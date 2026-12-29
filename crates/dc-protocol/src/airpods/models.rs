@@ -374,7 +374,7 @@ pub fn match_airpods(facts: &DeviceFacts<'_>) -> Option<AirpodsMatch> {
 const VENDOR: &str = "v004Cp";
 
 /// The product id after the first `v004Cp` that four hex digits and a `d` follow.
-fn product_id(modalias: &str) -> Option<u16> {
+pub(crate) fn product_id(modalias: &str) -> Option<u16> {
     let mut rest = modalias;
     while let Some(at) = rest.find(VENDOR) {
         let after = rest.get(at.saturating_add(VENDOR.len())..)?;

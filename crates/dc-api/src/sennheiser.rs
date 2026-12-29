@@ -15,8 +15,8 @@ use dc_core::{
 };
 
 pub use dc_protocol::sennheiser::messages::{
-    AntiWind, Codec, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Press, Prompts, SIDETONE_MAX, SoundMode,
-    Switch, Tap, TapAction, TapSensitivity,
+    AntiWind, Codec, EQ_BANDS, EQ_LIMIT, Gains, Pick, PowerOff, Press, Prompts, SIDETONE_MAX,
+    SoundMode, Switch, Tap, TapAction, TapSensitivity,
 };
 pub use dc_protocol::sennheiser::models::{
     Body, Feature, LEVEL_STEPS, SENNHEISER_MODELS, SennheiserModel,
@@ -90,6 +90,9 @@ pub struct SennheiserReadings {
     /// What each tap does, for the taps the model has.
     #[serde(default)]
     pub taps: BTreeMap<Press, Reading<WriteState<TapAction>>>,
+    /// The settings with a few fixed values, for the Momentum 3 and the PXC 550s: the place of the value in [`pick_choices`].
+    #[serde(default)]
+    pub picks: BTreeMap<Pick, Reading<WriteState<u8>>>,
 }
 
 /// A phone or computer the device is paired with. Its name is personal, so [`std::fmt::Debug`]
@@ -148,6 +151,8 @@ pub enum SennheiserSetting {
     TapSensitivity(TapSensitivity),
     /// Change what a tap does, to one of [`SennheiserModel::tap_choices`].
     Tap(Press, TapAction),
+    /// Change a setting with a few fixed values: the place in [`pick_choices`].
+    Pick(Pick, u8),
     /// Change the gain of one equalizer band. The others keep theirs.
     EqualizerBand {
         /// The band, 0 the lowest, less than the model has ([`SennheiserModel::eq_bands`]).
@@ -163,6 +168,7 @@ pub fn can_change(model: &SennheiserModel, setting: SennheiserSetting) -> bool {
     feature(model, setting).is_some_and(|f| model.changes(f))
         && (setting != SennheiserSetting::AntiWind(AntiWind::Auto) || model.anti_wind_auto)
         && !matches!(setting, SennheiserSetting::SoundMode(mode) if !mode.is_offered())
+        && !matches!(setting, SennheiserSetting::Pick(pick, place) if place >= pick.places())
         && !matches!(setting, SennheiserSetting::Tap(press, action) if !model.tap_choices(press).any(|a| a == action))
 }
 
@@ -229,6 +235,61 @@ pub const fn tap_words(action: TapAction) -> &'static str {
     }
 }
 
+/// What `pick` is called.
+#[must_use]
+pub const fn pick_title(pick: Pick) -> &'static str {
+    match pick {
+        Pick::NoisePlace | Pick::NoiseMode => "Noise cancelling",
+        Pick::CallEnhancement => "Call enhancement",
+        Pick::Sound => "Sound preset",
+        Pick::Boost => "Boost",
+        Pick::Distance => "Virtual speakers",
+        Pick::Reverb => "Reverb",
+        Pick::Loudness => "Dynamic loudness",
+        Pick::Language => "Language of the voice",
+    }
+}
+
+/// Its values in words, in the order of their places. One that is off or on has these two.
+#[must_use]
+pub const fn pick_choices(pick: Pick) -> &'static [&'static str] {
+    match pick {
+        Pick::NoisePlace => &["Off", "Airplane", "Outdoors", "Home"],
+        Pick::NoiseMode => &["Off", "On", "Adaptive"],
+        Pick::CallEnhancement | Pick::Loudness => &["Off", "On"],
+        Pick::Sound => &["Neutral", "Club", "Movie", "Speech", "Director"],
+        Pick::Boost => &["Off", "Rumble", "Thump", "Voice"],
+        Pick::Distance => &["Off", "Near", "Medium", "Far"],
+        Pick::Reverb => &["Off", "Low", "Medium", "High"],
+        Pick::Language => &[
+            "English", "German", "French", "Spanish", "Chinese", "Japanese", "Russian", "Korean",
+        ],
+    }
+}
+
+/// Its name in the JSON of `dcx`, and with `-` for `_` in `dcx set`. No model has both that share one.
+#[must_use]
+pub const fn pick_key(pick: Pick) -> &'static str {
+    match pick {
+        Pick::NoisePlace | Pick::NoiseMode => "noise_cancelling_mode",
+        Pick::CallEnhancement => "call_enhancement",
+        Pick::Sound => "sound_preset",
+        Pick::Boost => "sound_boost",
+        Pick::Distance => "virtual_speakers",
+        Pick::Reverb => "reverb",
+        Pick::Loudness => "dynamic_loudness",
+        Pick::Language => "voice_language",
+    }
+}
+
+/// Why `pick` cannot be changed now: it belongs to the director's sound, and another one is on.
+#[must_use]
+pub fn pick_kept(h: &SennheiserReadings, pick: Pick) -> Option<&'static str> {
+    let sound = h.picks.get(&Pick::Sound).and_then(Reading::value);
+    let director = sound.is_some_and(|w| *w.shown() == Pick::DIRECTOR);
+    (pick.of_the_director() && !director).then_some("choose the sound preset Director first")
+}
+
 /// Why the sound mode cannot be changed now: the headphones are in one this app could not put back.
 #[must_use]
 pub fn sound_mode_kept(h: &SennheiserReadings) -> Option<&'static str> {
@@ -290,6 +351,7 @@ pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Op
         SennheiserSetting::Prompts(_) => Some(Feature::Prompts),
         SennheiserSetting::TapSensitivity(_) => Some(Feature::TapSensitivity),
         SennheiserSetting::Tap(press, _) => Some(Feature::Press(press)),
+        SennheiserSetting::Pick(pick, _) => Some(Feature::Pick(pick)),
         SennheiserSetting::EqualizerBand { .. } => Some(Feature::Equalizer),
     }
 }
@@ -398,6 +460,7 @@ impl SennheiserReadings {
             tap_sensitivity: from.reading(|m| m.reads(Feature::TapSensitivity)),
             codec: from.reading(|m| m.reads(Feature::Codec)),
             taps: from.taps(),
+            picks: from.picks(),
         }
     }
 
@@ -503,6 +566,13 @@ impl SennheiserReadings {
             .or_insert(Reading::Error(ReadError::NotReported))
     }
 
+    /// The reading of a pick. One that nobody asked for was not reported.
+    pub(crate) fn pick_mut(&mut self, pick: Pick) -> &mut Reading<WriteState<u8>> {
+        self.picks
+            .entry(pick)
+            .or_insert(Reading::Error(ReadError::NotReported))
+    }
+
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_cancelling, since, end_writes);
@@ -523,6 +593,9 @@ impl SennheiserReadings {
         for tap in self.taps.values_mut() {
             stale_write(tap, since, end_writes);
         }
+        for pick in self.picks.values_mut() {
+            stale_write(pick, since, end_writes);
+        }
     }
 }
 
@@ -538,6 +611,11 @@ trait Empty {
 
     /// The readings of the taps, on a model that has them.
     fn taps(&self) -> BTreeMap<Press, Reading<WriteState<TapAction>>> {
+        BTreeMap::new()
+    }
+
+    /// The readings of the picks, on a model that has them.
+    fn picks(&self) -> BTreeMap<Pick, Reading<WriteState<u8>>> {
         BTreeMap::new()
     }
 }
@@ -572,6 +650,15 @@ impl Empty for Fill<'_> {
             .into_iter()
             .filter(|p| self.model.is_some_and(|m| m.reads(Feature::Press(*p))));
         taps.map(|p| (p, Reading::Error(self.why.clone())))
+            .collect()
+    }
+
+    fn picks(&self) -> BTreeMap<Pick, Reading<WriteState<u8>>> {
+        let picks = Pick::ALL
+            .into_iter()
+            .filter(|p| self.model.is_some_and(|m| m.reads(Feature::Pick(*p))));
+        picks
+            .map(|p| (p, Reading::Error(self.why.clone())))
             .collect()
     }
 }

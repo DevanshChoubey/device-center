@@ -12,6 +12,7 @@
 
 use super::messages::{Dial, Switch};
 use super::models::Feature;
+use super::picks::Pick;
 use crate::wire::{Basis, Source};
 
 /// A setting a model takes, and what that rests on.
@@ -98,6 +99,35 @@ macro_rules! older {
             },
         }
     };
+}
+
+/// The headphones of [`super::nautilus`]: `$line` is where `nautilus.json` has the change, and the command is its
+/// [`super::nautilus::Sent::code`].
+macro_rules! nautilus {
+    ($model:literal, $file:literal, $feature:expr, $command:literal, $property:literal, $line:literal) => {
+        Rests {
+            model: $model,
+            feature: $feature,
+            command: $command,
+            on: Basis::Official {
+                app: "Sennheiser Smart Control 4.9.4",
+                place: concat!($file, ", properties, ", $property),
+                read_in: Source::Command {
+                    name: $property,
+                    id: $command,
+                    url: concat!(
+                        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/sennheiser/nautilus.json#L",
+                        $line
+                    ),
+                    date: "2026-12-29",
+                },
+            },
+        }
+    };
+}
+
+const fn pick(pick: Pick) -> Feature {
+    Feature::Pick(pick)
 }
 
 const NOISE: Feature = Feature::NoiseCancelling;
@@ -204,6 +234,30 @@ pub const RESTS_ON: &[Rests] = &[
     older!("IE 80S BT", "ie80.json", ANSWER, 0x0604, "Setting_AutoCall", "1105"),
     older!("IE 80S BT", "ie80.json", SMART_PAUSE, 0x0602, "Setting_SmartPause", "1135"),
     older!("IE 80S BT", "ie80.json", POWER_OFF, 0x0109, "Config_SetTimer", "1191"),
+    nautilus!("MOMENTUM 3", "m3.json", pick(Pick::NoisePlace), 0x1708, "anc_mode", "69"),
+    nautilus!("MOMENTUM 3", "m3.json", SMART_PAUSE, 0xEF01, "proximity", "192"),
+    nautilus!("MOMENTUM 3", "m3.json", PROMPTS, 0x0701, "prompt_mode", "237"),
+    nautilus!("MOMENTUM 3", "m3.json", pick(Pick::Language), 0x0702, "prompt_language", "279"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::NoiseMode), 0x1703, "anc_state", "803"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Sound), 0x0A07, "sound_preset", "908"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Boost), 0xFF07, "boost", "984"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Distance), 0xFF01, "spatial", "1119"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Reverb), 0xFF03, "reverb", "1029"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Loudness), 0xFF09, "dlc", "1074"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::CallEnhancement), 0x0A03, "call_enhancement", "844"),
+    nautilus!("PXC 550", "pxc550.json", SMART_PAUSE, 0xEF01, "proximity", "674"),
+    nautilus!("PXC 550", "pxc550.json", PROMPTS, 0x0701, "prompt_mode", "719"),
+    nautilus!("PXC 550", "pxc550.json", pick(Pick::Language), 0x0702, "prompt_language", "761"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::NoiseMode), 0x1703, "anc_state", "1416"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Sound), 0x0A07, "sound_preset", "1610"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Boost), 0xFF07, "boost", "1724"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Distance), 0xFF01, "spatial", "1859"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Reverb), 0xFF03, "reverb", "1769"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Loudness), 0xFF09, "dlc", "1814"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::CallEnhancement), 0x0A03, "call_enhancement", "1457"),
+    nautilus!("PXC 550-II", "pxc550II.json", SMART_PAUSE, 0xEF01, "proximity", "1287"),
+    nautilus!("PXC 550-II", "pxc550II.json", PROMPTS, 0x0701, "prompt_mode", "1332"),
+    nautilus!("PXC 550-II", "pxc550II.json", pick(Pick::Language), 0x0702, "prompt_language", "1374"),
 ];
 
 #[cfg(test)]

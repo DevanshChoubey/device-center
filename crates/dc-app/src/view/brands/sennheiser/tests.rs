@@ -71,6 +71,7 @@ fn none(why: &ReadError) -> SennheiserReadings {
         tap_sensitivity: e(why),
         codec: e(why),
         taps: BTreeMap::new(),
+        picks: BTreeMap::new(),
     }
 }
 
@@ -111,6 +112,7 @@ fn all() -> SennheiserReadings {
         tap_sensitivity: no(),
         codec: value(Codec::AptXHd),
         taps: BTreeMap::new(),
+        picks: BTreeMap::new(),
     }
 }
 

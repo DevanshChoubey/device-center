@@ -3,10 +3,11 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::sennheiser::{
-    AntiWind, PowerOff, Press, Prompts, SennheiserSetting, SoundMode, Switch, TapAction,
-    TapSensitivity,
+    AntiWind, Pick, PowerOff, Press, Prompts, SennheiserSetting, SoundMode, Switch, TapAction,
+    TapSensitivity, pick_choices, pick_key,
 };
 
+use crate::Failure;
 use crate::args::OnOff;
 
 /// A Sennheiser setting to change. A model without it says so.
@@ -141,6 +142,55 @@ pub(crate) enum SennheiserChange {
         /// What it does.
         action: ActionArg,
     },
+    /// Another setting, for the Momentum 3 and the PXC 550 and 550-II: `dcx status --json` names those the headphones have.
+    Other {
+        /// Its name there, with - for _, such as sound-preset or voice-language.
+        #[arg(value_parser = pick)]
+        setting: &'static str,
+        /// Its value, as the app shows it, such as on, off or director.
+        value: String,
+    },
+}
+
+fn word(pick: Pick) -> String {
+    pick_key(pick).replace('_', "-")
+}
+
+/// The name of a setting. The noise cancelling of the Momentum 3 and of the PXC 550s share one: the device decides ([`place`]).
+fn pick(text: &str) -> Result<&'static str, String> {
+    Pick::ALL
+        .into_iter()
+        .find(|p| word(*p) == text)
+        .map(pick_key)
+        .ok_or_else(|| {
+            let mut all: Vec<_> = Pick::ALL.into_iter().map(word).collect();
+            all.sort();
+            all.dedup();
+            format!("possible values: {}", all.join(", "))
+        })
+}
+
+/// The setting `key` of headphones that have `these`. On others the first of that name is asked for, which dc-api refuses with its reason.
+fn place(key: &str, value: &str, these: &[Pick]) -> Result<SennheiserSetting, Failure> {
+    let named = |p: &&Pick| pick_key(**p) == key;
+    let Some(pick) = these
+        .iter()
+        .find(named)
+        .or_else(|| Pick::ALL.iter().find(named))
+        .copied()
+    else {
+        return Err(Failure::new(2, "Unknown setting."));
+    };
+    let choices = pick_choices(pick);
+    let found = (0_u8..)
+        .zip(choices)
+        .find(|(_, word)| word.eq_ignore_ascii_case(value));
+    found
+        .map(|(place, _)| SennheiserSetting::Pick(pick, place))
+        .ok_or_else(|| {
+            let words: Vec<_> = choices.iter().map(|w| w.to_lowercase()).collect();
+            Failure::new(2, format!("{} can be: {}.", word(pick), words.join(", ")))
+        })
 }
 
 /// An earbud on the command line.
@@ -280,9 +330,10 @@ pub(crate) enum PowerOffArg {
 }
 
 impl SennheiserChange {
-    /// The setting to send.
-    pub(crate) fn setting(&self) -> Setting {
-        Setting::Sennheiser(match self {
+    /// The setting to send to headphones or earbuds with `these` other settings.
+    pub(crate) fn setting(&self, these: &[Pick]) -> Result<Setting, Failure> {
+        Ok(Setting::Sennheiser(match self {
+            Self::Other { setting, value } => place(setting, value, these)?,
             Self::NoiseCancelling { state } => SennheiserSetting::NoiseCancelling(state.is_on()),
             Self::Adaptive { state } => SennheiserSetting::Adaptive(state.is_on()),
             Self::AntiWind { mode } => SennheiserSetting::AntiWind(match mode {
@@ -357,6 +408,34 @@ impl SennheiserChange {
                 tap,
                 action: does,
             } => SennheiserSetting::Tap(press(*side, *tap), action(*does)),
-        })
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use super::*;
+
+    #[derive(Parser)]
+    struct Line {
+        #[command(subcommand)]
+        change: SennheiserChange,
+    }
+
+    // our rule: what the app changes, `dcx` changes too
+    #[test]
+    fn every_other_setting_takes_the_words_the_app_shows() {
+        for pick in Pick::ALL {
+            for (at, shown) in (0_u8..).zip(pick_choices(pick)) {
+                let line = ["sennheiser", "other", &word(pick), &shown.to_lowercase()];
+                let change = Line::try_parse_from(line).unwrap().change;
+                let want = Setting::Sennheiser(SennheiserSetting::Pick(pick, at));
+                assert_eq!(change.setting(&[pick]).ok(), Some(want), "{line:?}");
+            }
+            assert!(place(pick_key(pick), "something", &[]).is_err());
+        }
+        assert!(Line::try_parse_from(["sennheiser", "other", "equalizer", "on"]).is_err());
     }
 }

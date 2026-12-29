@@ -231,11 +231,35 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             out.push(sum(payload));
             out
         }
+        Earbuds::Pixel2020 | Earbuds::PixelA if high == 0 => with(&[135, low, 0, len]),
+        Earbuds::Pixel2020 | Earbuds::PixelA => return None,
+        Earbuds::Beats => beats_frame(to_device, n, payload),
         Earbuds::Earfun => {
             let mut out = with(&[0xEF, high, low, len]);
             out.extend([sum(&out[3..]), 0xFE]);
             out
         }
+    })
+}
+
+fn beats_frame(to_device: bool, n: u16, payload: &[u8]) -> Vec<u8> {
+    let [high, low] = n.to_be_bytes();
+    // An answer is odd.
+    let low = if to_device { low & !1 } else { low | 1 };
+    let len = u8::try_from(payload.len()).unwrap() + 11;
+    let mut out = [&[0xFF, 0xB2, len, 0, 1, low, high], payload].concat();
+    out.extend(beats_check(&out).to_le_bytes());
+    out
+}
+
+/// The check of a Beats frame: a CRC-32 with the high bit first.
+fn beats_check(bytes: &[u8]) -> u32 {
+    let bits = bytes
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| b >> i & 1));
+    !bits.fold(0_u32, |crc, bit| {
+        let over = (crc >> 31) ^ u32::from(bit);
+        (crc << 1) ^ if over == 1 { 0x04C1_1DB7 } else { 0 }
     })
 }
 
@@ -358,7 +382,9 @@ fn read_numbers(family: Family) -> Vec<u16> {
         | Family::Airpods
         | Family::Edifier
         | Family::Jbl
-        | Family::Earbuds(Earbuds::OneMore | Earbuds::Baseus) => (0..=0xFF).collect(),
+        | Family::Earbuds(
+            Earbuds::OneMore | Earbuds::Baseus | Earbuds::Pixel2020 | Earbuds::PixelA,
+        ) => (0..=0xFF).collect(),
         Family::Nothing => numbers().filter(|n| n >> 12 >= 4).collect(),
         Family::Soundcore => (0x0000..=0x12FF).collect(),
         Family::Bose => (0..=0x07FF).chain(0x1F00..=0x1FFF).collect(),
@@ -377,6 +403,7 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Vivo => numbers().filter(|n| *n >= 0x8000).collect(),
         Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => (0x8300..=0x83FF).collect(),
         Family::Earbuds(Earbuds::Moondrop) => (0..=0x20FF).collect(),
+        Family::Earbuds(Earbuds::Beats) => (0x0100..=0x01FF).chain(0x0400..=0x05FF).collect(),
         Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
             .chain(0x0900..=0x0901)
             .chain(0x0CD0..=0x0CDF)

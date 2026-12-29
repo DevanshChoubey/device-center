@@ -374,7 +374,7 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Battery | high | yes, on Linux only; `protocol/airpods/messages.rs` | device | no such link (L2CAP) on Windows; not built on macOS |
+| Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
 | Conversation Awareness, Personalized Volume [AP2] | medium | no; `api/airpods.rs` gives the reason | device | the earbuds do not report the change |
@@ -383,7 +383,8 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 | Spatial Audio, head tracking [AP4] | medium | no | phone or Mac | the sound is made there |
 | Equalizer on newer models [AP7] | low | no; on Linux our sound correction | device `?` | not built |
 | Hearing test, Hearing Aid [AP3] | low, but vital for some | no; `protocol/airpods/guard.rs` | phone, then device | left out: health |
-| Rename, noise cancelling with one earbud, case sounds [AP1, AP7] | low | no; `protocol/airpods/guard.rs` | device | no report of the change |
+| Noise cancelling with one earbud, case sounds [AP1, AP7] | low | on four Beats, on Windows and macOS only; `protocol/earbuds/models/beats.rs` | device | over the AirPods' link: no report of the change |
+| Rename [AP1] | low | no; `protocol/airpods/guard.rs` | device | left out |
 | Find My: sound and map [AP6] | low | no | cloud | Apple account |
 | Changes over between Apple devices (not verified) | high | no | cloud | Apple account |
 
@@ -435,8 +436,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
-| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back |
+| Noise cancelling, transparency [SE1] | high | yes on every model but transparency on the Momentum 3; `protocol/sennheiser/models.rs`, `nautilus.rs` | device | never tried by us; the Momentum 3 can only be told to turn transparency over |
+| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back; the Momentum 3 takes raw filters. The five sounds of the PXC 550s: yes, `picks.rs` |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
@@ -498,6 +499,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Fit test, Hearing Wellness [PB1] | low | no; `protocol/pixel/guard/lists.rs` | device and app | hearing data |
 | Choosing the assistant, Gemini [PB1] | low | no | phone and cloud | left out |
 | Firmware updates [PB2] | low | no | cloud | left out |
+| Older ones (A-Series, 2020): Adaptive Sound, bass, in-ear detection, touch, sharing detection, attention alerts | medium | yes; `protocol/earbuds/models/pixel.rs` | device | nobody is known to have tried them |
 
 Google has a web app for Windows, macOS and ChromeOS that also updates the firmware [PB2]. So these owners need no phone, and our gap here is small.
 

@@ -43,6 +43,7 @@ fn keys(heard: &[Heard]) -> Vec<(Side, Press, u8)> {
             | Heard::Leader(_)
             | Heard::Role { .. }
             | Heard::Battery(_)
+            | Heard::Version(_)
             | Heard::Refused => None,
         })
         .collect()
@@ -257,7 +258,14 @@ fn what_the_audit_leaves_out_is_not_offered() {
             let drops =
                 drops || (m.maker == models::Maker::OneMore && offer.what == What::TwoDevices);
             let whole = m.name == "EarFun Clip 2" && matches!(offer.what, What::Key(_));
-            assert_eq!(offer.only_shown.is_some(), drops || whole, "{}", m.name);
+            // The number for off is not certain.
+            let ear = m.maker == models::Maker::Beats && offer.what == What::InEar;
+            assert_eq!(
+                offer.only_shown.is_some(),
+                drops || whole || ear,
+                "{}",
+                m.name
+            );
         }
     }
 }
@@ -530,6 +538,8 @@ fn the_audit_says_of_each_model_what_its_list_has() {
                 | models::Maker::Motorola
                 | models::Maker::Baseus
                 | models::Maker::Haylou
+                | models::Maker::Google
+                | models::Maker::Beats
         )
     }) {
         let mut has: Vec<(String, bool)> = m

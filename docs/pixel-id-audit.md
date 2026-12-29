@@ -44,8 +44,9 @@ A device is a Pixel Buds when it has the Maestro service. The product id in its 
 | Pixel Buds Pro 2 (2024) | `3005` | MagicPodsCore, and an owner's modalias `v00E0p3005d0100` ([BudsLink PR 44](https://github.com/maniacx/BudsLink/pull/44)) | The same |
 | Pixel Buds 2a (2025) | `3006` | MagicPodsCore only | Reads all 16 settings, and writes what a Pro 2 takes: Google's app has one settings table for the Pro, Pro 2 and 2a ([PairFree L131](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/pixel/PROTOCOL.md#L131)). No owner has reported trying any of it, and the app and `dcx` say so. An owner's pair answered on the Maestro service in another app, but its channel kept closing within 8 s, cause unknown ([PairFree issue 378](https://github.com/Omega-Destroyer/PairFree/issues/378)) |
 | Any other with the service, or no modalias | | | "Pixel Buds": five settings read, three written |
-| Pixel Buds A-Series (2021) | `3003` | MagicPodsCore only | Has no Maestro service ([pbpctrl issue 6](https://github.com/qzed/pbpctrl/issues/6)). It is a "Fast Pair device" with its battery. The id is not used |
-| Pixel Buds (2020), Pixel Buds (2017) | none found | no public source | Nothing |
+| Pixel Buds A-Series (2021) | `3003` | MagicPodsCore only | Has no Maestro service ([pbpctrl issue 6](https://github.com/qzed/pbpctrl/issues/6)), but an older one of its own: battery and settings since 2026-12-29, [earbuds-id-audit.md](earbuds-id-audit.md), "Older Pixel Buds". The id is not used |
+| Pixel Buds (2020) | none found | no public source | The same older service and page |
+| Pixel Buds (2017) | none found | no public source | Nothing |
 
 An id with one source only picks the name and which settings are offered. A setting is still written only after the buds
 themselves reported it on the same link.

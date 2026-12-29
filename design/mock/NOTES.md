@@ -1108,6 +1108,9 @@ from around you"), "Head tracking" ("Immersive audio stays in its place when you
 
 **The older headphones** (2026-12-29). Scene `senn-hd450`: the page has only the rows that the maker's app has for the model.
 
+**Packets of their own** (2026-12-29). Scenes `senn-m3`, `senn-m3-failed`, `senn-pxc`, `senn-pxc-director`, with the kit's choices and switches: only the rows that the maker's app has for the Momentum 3 and the PXC 550-II. The four
+settings of the sound preset "Director" are always there and locked with a reason until that sound is on.
+
 **What each tap does** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation, as is `senn-hd450`). Scenes `senn-buds`, `senn-tw3`, `senn-sport`, `senn-tap-wait`, `senn-tap-kept`, with the kit's choice rows in a group
 of their own after "Controls", the left earbud first: "Left, one tap" to "Right, touch and hold". A tap has only the functions that the
 maker's app has for it on that model, so the volume is on "touch and hold" alone. A tap whose function this app could not put back is locked and says so.
@@ -1130,6 +1133,9 @@ switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a ro
 Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (approved 2026-12-29 by the coordinator, under the owner's delegation), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
 coordinator, under the owner's delegation.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
+
+**Older Pixel Buds and Beats** (2026-12-29). Scenes `pixel-a`, `pixel-a-wait`, `pixel-2020`, `beats-serial`: the same page and rows. New are the group "Sounds around you" with a switch for each kind of alert, and the bass level
+as a row of choices from -1 to 4, because Google's app has only these six steps.
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 

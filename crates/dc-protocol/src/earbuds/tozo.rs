@@ -60,11 +60,11 @@ fn batteries(model: &Model, levels: &[u8]) -> Vec<Heard> {
         })
     };
     match (model.body, levels) {
-        (Body::Headphones, [one, ..]) => vec![cell(Part::Single, *one)],
+        (Body::Headphones | Body::OneLevel, [one, ..]) => vec![cell(Part::Single, *one)],
         (Body::Earbuds | Body::EarbudsOnly, [left, right]) => {
             vec![cell(Part::Left, *left), cell(Part::Right, *right)]
         }
-        (Body::Headphones | Body::Earbuds | Body::EarbudsOnly, _) => Vec::new(),
+        (Body::Headphones | Body::OneLevel | Body::Earbuds | Body::EarbudsOnly, _) => Vec::new(),
     }
 }
 

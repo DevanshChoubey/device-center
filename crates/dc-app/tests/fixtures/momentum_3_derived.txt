@@ -1,0 +1,18 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f47ebce79ce2893799384f36ee48eb0e36e, data/sennheiser/nautilus.json L8-L530 (the maker's file) and docs/sennheiser/PROTOCOL.md section 4.10, read 2026-12-29
+# model: Momentum 3 Wireless
+# address: 02:00:00:00:00:01
+# name: MOMENTUM 3
+# note: synthetic, by gen_sennheiser_nautilus.py: every value is made up
+0 out 2a eb fe 01 00 01 00 00 00 04 00 a5 00 12 00 03 00 2a
+10 in 2a eb fe 01 00 01 00 00 00 06 00 14 00 12 00 03 00 55 00 2a
+10 out 2a eb fe 01 00 01 00 00 00 04 00 69 00 17 00 09 00 2a
+20 in 2a eb fe 01 00 01 00 00 00 06 00 77 00 17 00 09 00 03 00 2a
+20 out 2a eb fe 01 00 01 00 00 00 08 00 4e 00 08 00 ef 00 01 00 02 00 2a
+30 in 2a eb fe 01 00 01 00 00 00 07 00 c9 00 08 00 ef 00 01 00 01 2a
+30 out 2a eb fe 01 00 01 00 00 00 04 00 f2 00 07 00 05 00 2a
+40 in 2a eb fe 01 00 01 00 00 00 05 00 d7 00 07 00 05 00 01 2a
+40 out 2a eb fe 01 00 01 00 00 00 04 00 8c 00 07 00 03 00 2a
+50 in 2a eb fe 01 00 01 00 00 00 06 00 4a 00 07 00 03 00 00 00 2a
+50 out 2a eb fe 01 00 01 00 00 00 04 00 1a 00 0a 00 10 00 2a
+60 in 2a eb fe 01 00 01 00 00 00 05 00 70 00 0a 00 10 00 0a 2a

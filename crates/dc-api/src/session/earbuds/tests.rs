@@ -873,3 +873,224 @@ async fn a_qcy_gesture_that_is_refused_is_not_confirmed() {
         e.check();
     }
 }
+
+const A_SERIES: &str = "Pixel Buds A-Series";
+
+/// An A-Series' link: it tells its firmware, its type and its batteries, then the value of each setting.
+fn a_series(kind: &str) -> Vec<(u32, String)> {
+    let line = |at, text: &str| (at, text.to_owned());
+    vec![
+        line(0, "out 87 04 00 00"),
+        line(5, "in 87 02 00 09 22 07 12 05 35 2e 36 2e 37"),
+        line(6, &format!("in 87 05 00 02 08 {kind}")),
+        line(
+            10,
+            "in 87 06 00 0e 32 0c 0a 04 08 5a 10 01 12 04 08 50 10 02",
+        ),
+    ]
+}
+
+// provenance: derived-doc, PairFree 67877f47 docs/pixel/PROTOCOL.md sections 2.2 to 5.3; the values and times are ours, and nobody has
+// recorded a real pair.
+#[tokio::test(start_paused = true)]
+async fn an_a_series_opens_tells_who_it_is_and_takes_a_change() {
+    let mut lines = a_series("02");
+    for (at, number, value) in [
+        (10, "05", "28 01"),
+        (20, "0c", "60 00"),
+        (30, "0e", "70 03"),
+        (40, "0d", "68 01"),
+        (50, "01", "08 01"),
+    ] {
+        lines.push((at, format!("out 87 08 00 02 18 {number}")));
+        lines.push((at + 10, format!("in 87 0a 00 04 1a 02 {value}")));
+    }
+    // Nothing comes to a setting that this pair does not have.
+    lines.push((60, "out 87 08 00 02 18 0b".to_owned()));
+    lines.push((2300, "out 87 09 00 04 1a 02 70 05".to_owned()));
+    lines.push((3300, "out 87 08 00 02 18 0e".to_owned()));
+    lines.push((3310, "in 87 0a 00 04 1a 02 70 05".to_owned()));
+    let e = connect(A_SERIES, &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(80)),
+            (Part::Right, None),
+            (Part::Case, Some(90))
+        ]
+    );
+    let firmware = e.state.borrow().firmware.value().cloned();
+    assert_eq!(firmware.as_deref(), Some("5.6.7"));
+    sleep(Duration::from_millis(2100)).await;
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(What::BassLevel), is(Choice::Step(2)));
+    assert_eq!(e.value(What::Bass), is(Choice::Off));
+    assert_eq!(e.reading(What::Touch), Reading::Error(ReadError::NoReply));
+    assert!(e.set(What::Touch, Choice::Off).await.is_err());
+    assert_eq!(e.set(What::BassLevel, Choice::Step(4)).await, CONFIRMED);
+    e.check();
+}
+
+/// The name of the one and the type of another: no setting is asked for.
+#[tokio::test(start_paused = true)]
+async fn another_pixel_than_the_name_says_is_left_alone() {
+    let e = connect(A_SERIES, &a_series("01")).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(80)));
+    assert!(matches!(e.reading(What::Bass), Reading::Unsupported { .. }));
+    assert!(e.set(What::Bass, Choice::On).await.is_err());
+    e.check();
+}
+
+/// A Beats frame. Its CRC is worked out bit by bit from the document's words, not by our code.
+fn beats(way: &str, sequence: u8, command: u16, payload: &[u8]) -> String {
+    let len = u8::try_from(payload.len().strict_add(11)).unwrap();
+    let mut out = vec![0xFF, 0xB2, len, 0, sequence];
+    out.extend(command.to_le_bytes());
+    out.extend(payload);
+    let mut crc = 0_u32;
+    for bit in out
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| b >> i & 1))
+    {
+        let over = (crc >> 31) ^ u32::from(bit);
+        crc = (crc << 1) ^ if over == 1 { 0x04C1_1DB7 } else { 0 };
+    }
+    out.extend((!crc).to_le_bytes());
+    format!("{way}{}", line(&out))
+}
+
+// provenance: derived-doc, PairFree 67877f47 docs/apple/B2P.md; the values and times are ours, and nobody has tried it on a real pair.
+#[tokio::test(start_paused = true)]
+async fn beats_tell_their_number_first_and_take_one_earbud_noise_cancelling() {
+    let e = connect(
+        "Beats Fit Pro",
+        &[
+            (0, beats("out", 1, 0x013A, &[])),
+            (10, beats("in", 1, 0x013B, &[0x12, 0x20])),
+            (10, beats("out", 2, 0x0152, &[])),
+            (20, beats("in", 2, 0x0153, &[0, 0, 77, 0, 0])),
+            (20, beats("out", 3, 0x047C, &[])),
+            (30, beats("in", 3, 0x047D, &[0])),
+            (30, beats("out", 4, 0x014C, &[])),
+            (40, beats("in", 4, 0x014D, &[2])),
+            (200, beats("out", 5, 0x047E, &[1])),
+            (205, beats("in", 5, 0x047F, &[0])),
+            (1200, beats("out", 6, 0x047C, &[])),
+            (1210, beats("in", 6, 0x047D, &[1])),
+        ],
+    )
+    .await;
+    assert_eq!(e.levels(), [(Part::Single, Some(77))]);
+    assert_eq!(
+        e.value(What::InEar),
+        Some(WriteState::Confirmed(Choice::On))
+    );
+    assert!(matches!(
+        e.set(What::InEar, Choice::Off).await,
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(e.set(What::OneEarbud, Choice::On).await, CONFIRMED);
+    e.check();
+}
+
+// The answers of these have no number that says which question they are to (Beats count, and no source says that an answer has the
+// number of its question). A question of the start got no answer; it comes just after the change, with the value of before.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_the_older_pixel_buds() {
+    let ask = |number: &str| format!("out 87 08 00 02 18 {number}");
+    let says = |value: &str| format!("in 87 0a 00 04 1a 02 {value}");
+    let mut lines = a_series("02");
+    for (at, number, value) in [
+        (10, "05", "28 01"),
+        (20, "0c", "60 00"),
+        (30, "0e", "70 03"),
+        (40, "0d", "68 01"),
+        (50, "01", "08 01"),
+        (60, "0b", "58 01"),
+    ] {
+        lines.extend([(at, ask(number)), (at + 10, says(value))]);
+    }
+    // Asked for once more by the person: the bass level gets no answer.
+    lines.push((200, "out 87 04 00 00".to_owned()));
+    lines.push((205, "in 87 05 00 02 08 02".to_owned()));
+    let refresh = lines.len();
+    lines.push((
+        210,
+        "in 87 06 00 0e 32 0c 0a 04 08 5a 10 01 12 04 08 50 10 02".to_owned(),
+    ));
+    for (at, number, value) in [
+        (210, "05", "28 01"),
+        (220, "0c", "60 00"),
+        (2230, "0d", "68 01"),
+        (2240, "01", "08 01"),
+        (2250, "0b", "58 01"),
+    ] {
+        lines.extend([(at, ask(number)), (at + 10, says(value))]);
+    }
+    lines.insert(refresh + 5, (230, ask("0e")));
+    lines.extend([
+        // to +2, which it already was when the question went out: first +4, then back
+        (2300, "out 87 09 00 04 1a 02 70 05".to_owned()),
+        (3300, ask("0e")),
+        (3310, says("70 05")),
+        (3310, ask("0e")),
+        (3320, says("70 03")),
+        (6300, ask("0e")),
+        (6310, says("70 05")),
+    ]);
+    let e = connect(A_SERIES, &lines).await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(2100)).await;
+    let set = e.set(What::BassLevel, Choice::Step(4));
+    let (outcome, ()) = tokio::join!(set, async {
+        sleep(Duration::from_millis(1500)).await;
+        assert!(matches!(
+            e.value(What::BassLevel),
+            Some(WriteState::Pending { .. })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_beats() {
+    let ask = |n, command| beats("out", n, command, &[]);
+    let e = connect(
+        "Beats Solo Buds",
+        &[
+            (0, ask(1, 0x013A)),
+            (10, beats("in", 1, 0x013B, &[0x26, 0x20])),
+            (10, ask(2, 0x0152)),
+            (20, beats("in", 2, 0x0153, &[0, 0, 77, 0, 0])),
+            (20, ask(3, 0x050C)),
+            (30, beats("in", 3, 0x050D, &[1])),
+            (200, ask(4, 0x013A)),
+            (210, beats("in", 4, 0x013B, &[0x26, 0x20])),
+            (210, ask(5, 0x0152)),
+            (220, beats("in", 5, 0x0153, &[0, 0, 77, 0, 0])),
+            (220, ask(6, 0x050C)),
+            (2300, beats("out", 7, 0x050A, &[0])),
+            (3300, ask(8, 0x050C)),
+            // The answer to number 6: they were off for a moment.
+            (3310, beats("in", 6, 0x050D, &[0])),
+            (3310, ask(9, 0x050C)),
+            (3320, beats("in", 8, 0x050D, &[1])),
+            (6300, ask(10, 0x050C)),
+            (6310, beats("in", 10, 0x050D, &[0])),
+        ],
+    )
+    .await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(2100)).await;
+    let set = e.set(What::CaseTones, Choice::Off);
+    let (outcome, ()) = tokio::join!(set, async {
+        sleep(Duration::from_millis(1500)).await;
+        assert!(matches!(
+            e.value(What::CaseTones),
+            Some(WriteState::Pending { .. })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
+}

@@ -2,6 +2,7 @@
 
 use dc_protocol::model::{GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::sennheiser::nautilus::NAUTILUS_UUID;
 use dc_protocol::sennheiser::older::OLDER_UUID;
 
 use super::*;
@@ -66,6 +67,20 @@ fn the_older_headphones_are_known_by_their_service_and_name() {
         named("HD 450BT", &[OLDER_UUID, SENNHEISER_UUID]),
         Kind::Sennheiser
     );
+    // The Momentum 3 and PXC 550s have a third one (the same section 4.10).
+    let kind = named("MOMENTUM 3", &[NAUTILUS_UUID]);
+    assert_eq!(kind.model_name(), Some("Momentum 3 Wireless"));
+    assert!(session_kind(kind).is_some_and(|k| k.profile()
+        == dc_transport::LinkProfile::Rfcomm {
+            service: NAUTILUS_UUID
+        }));
+    for (name, service) in [
+        ("MOMENTUM 3", OLDER_UUID),
+        ("HD 450BT", NAUTILUS_UUID),
+        ("MOMENTUM 3 of Alice", NAUTILUS_UUID),
+    ] {
+        assert_eq!(named(name, &[service]), Kind::NotRecognised, "{name}");
+    }
 }
 
 #[test]

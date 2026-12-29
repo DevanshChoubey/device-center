@@ -5,12 +5,14 @@
 //! the frame, the name and the form of each answer must fit.
 
 mod baseus;
+mod beats;
 mod earfun;
 mod groups;
 mod haylou;
 mod moondrop;
 mod motorola;
 mod onemore;
+mod pixel;
 mod qcy;
 mod qcy_items;
 mod soundpeats;
@@ -47,6 +49,10 @@ pub enum Maker {
     Qcy,
     /// TOZO.
     Tozo,
+    /// Google.
+    Google,
+    /// Beats, by Apple.
+    Beats,
 }
 
 /// The shape of the device, which decides the batteries.
@@ -58,6 +64,8 @@ pub enum Body {
     EarbudsOnly,
     /// Headphones or a neckband: one battery.
     Headphones,
+    /// Earbuds that tell one battery for all.
+    OneLevel,
 }
 
 /// A model.
@@ -123,6 +131,8 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(qcy::QCY)
         .chain(qcy_items::QCY_ITEMS)
         .chain(tozo::TOZO)
+        .chain(pixel::PIXEL)
+        .chain(beats::BEATS)
 }
 
 /// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
@@ -195,7 +205,9 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::Earfun
         | Protocol::OneMore
         | Protocol::Moondrop
-        | Protocol::Baseus => Reach::Serial(SPP_UUID),
+        | Protocol::Baseus
+        | Protocol::Beats => Reach::Serial(SPP_UUID),
+        Protocol::Pixel2020 | Protocol::PixelA => Reach::Serial(PIXEL_UUID),
         Protocol::Motorola => Reach::Serial(MOTOROLA_UUID),
         Protocol::Technics => Reach::Serial(AIROHA_UUID),
         Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
@@ -207,6 +219,11 @@ pub const fn reach(protocol: Protocol) -> Reach {
 
 /// The serial service of Haylou's maker, as HL Control names it.
 pub const HAYLOU_UUID: Uuid128 = Uuid128::from_short(0xFD3D);
+
+/// The service of the older Pixel Buds.
+pub const PIXEL_UUID: Uuid128 = Uuid128([
+    0x3A, 0x04, 0x6F, 0x6D, 0x24, 0xD2, 0x76, 0x55, 0x65, 0x34, 0x0D, 0x7E, 0xCB, 0x75, 0x97, 0x09,
+]);
 
 /// Motorola's own service.
 pub const MOTOROLA_UUID: Uuid128 = Uuid128([
@@ -223,12 +240,19 @@ pub const AIROHA_UUID: Uuid128 = Uuid128([
 /// paired one in the maker's own way.
 #[must_use]
 pub fn detect(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
-    let model = facts.name.and_then(model_by_name)?;
+    let model = beats_by_id(facts).or_else(|| facts.name.and_then(model_by_name))?;
     let there = match reach(model.protocol) {
         Reach::Serial(service) => facts.uuids.contains(&service),
         Reach::LowEnergy(_) => true,
     };
     there.then_some(model)
+}
+
+/// Beats by the product id under Apple's vendor id: their owners often give them another name.
+fn beats_by_id(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
+    let id = crate::airpods::models::product_id(facts.modalias?)?;
+    let id = format!("{id:04X}");
+    beats::BEATS.iter().find(|m| m.codes.contains(&id.as_str()))
 }
 
 const fn press(side: Side, press: Press) -> Key {

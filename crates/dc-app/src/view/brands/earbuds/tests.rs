@@ -165,6 +165,25 @@ fn what_cannot_be_changed_is_shown_with_the_reason() {
     assert_eq!(strip.write(0), None);
 }
 
+// provenance: docs/earbuds-id-audit.md, "Beats": 2 is on in both readings, and they disagree on off.
+#[test]
+fn in_ear_detection_of_beats_is_on_or_not_known() {
+    let mut s = device("Beats Fit Pro");
+    let unknown = |raw| words(Choice::Unknown(raw));
+    for (heard, shown) in [
+        (Choice::On, "On".to_owned()),
+        (Choice::Unknown(0), unknown(0)),
+        (Choice::Unknown(1), unknown(1)),
+    ] {
+        put(&mut s, What::InEar, live(heard));
+        let Some(Row::Value(ear)) = row(&s, "In-ear detection") else {
+            panic!("no value");
+        };
+        assert_eq!(ear.value, Some(shown));
+        assert!(ear.sub.unwrap().starts_with("It is not certain"));
+    }
+}
+
 #[test]
 fn a_gesture_the_earbuds_leave_out_has_no_row() {
     let mut s = device("SOUNDPEATS H3");

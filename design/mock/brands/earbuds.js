@@ -20,6 +20,8 @@
   const twoTaps = () => [["Left", ["Play or pause", "Previous track"]], ["Right", ["Play or pause", "Next track"]]]
     .map(([side, now]) => ({ title: side + " earbud", rows: ["double tap", "triple tap"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], MORE_ACTIONS)) }));
   const note = names => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: ${names}. They come from the maker's own app. A change counts only when the earbuds confirm it.`;
+  /* The older Pixel Buds and Beats over the serial port (2026-12-29). */
+  const LOUD = "The volume follows the noise around you", BOTH = "Changing it also turns attention alerts on";
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
@@ -54,7 +56,25 @@
           { title: "Noise control", rows: [strip(), sw("adapt", "Adaptive noise cancelling", "off"), pick("in", "Transparency lets in", "Everything", ["Everything", "Voices, and the music stops"])] },
           { title: "Sound", rows: [pick("eq", "Equalizer preset", "Direct", ["Direct", "More bass", "Vocal", "Custom", "More treble", "Dynamic", "Super bass", "Custom 2", "Custom 3"]), pick("delay", "Audio delay", "Automatic", ["Automatic", "Music: fewer gaps", "Video: less delay"])] },
           { title: "Device", rows: [pick("off", "Automatic power off", "After 30 min", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "Never"])] }],
-          note: note("equalizer preset, automatic power off") }) }],
+          note: note("equalizer preset, automatic power off") }) },
+      { id: "pixela", name: "Meadow Buds", model: "Pixel Buds A-Series", brand: "Google", cls: "earbuds", tone: "#5b8c5a", parts: parts(80, 75, 90), about: { firmware: "5.6.7" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [sw("adapt", "Adaptive Sound", "on", LOUD), sw("boost", "Bass boost", "off"), pick("bass", "Bass", "+2", ["-1", "0", "+1", "+2", "+3", "+4"]), sw("loud", "Loudness compensation", "on")] },
+          { title: "Controls", rows: [sw("ear", "In-ear detection", "on"), sw("touch", "Touch controls", "on")] }],
+          note: note("adaptive sound, bass boost, bass, loudness compensation, in-ear detection, touch controls") }) },
+      { id: "pixel20", name: "Prairie Buds", model: "Pixel Buds (2020)", brand: "Google", cls: "earbuds", tone: "#5b8c5a", parts: parts(70, 72, 40), about: { firmware: "5.6.7" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [sw("adapt", "Adaptive Sound", "off", LOUD), sw("boost", "Bass boost", "on")] },
+          { title: "Controls", rows: [sw("ear", "In-ear detection", "on"), sw("touch", "Touch controls", "on"), sw("share", "Sharing detection", "on", "Each earbud keeps its own volume while two people listen. Needs in-ear detection")] },
+          { title: "Sounds around you", rows: [sw("alerts", "Attention alerts", "on", "The earbuds listen for the sounds below"),
+            sw("baby", "Alert for a crying baby", "on", BOTH), sw("dog", "Alert for a barking dog", "off", BOTH), sw("siren", "Alert for sirens", "on", BOTH)] }],
+          note: note("adaptive sound, bass boost, in-ear detection, touch controls, sharing detection, attention alerts, alert for a crying baby, alert for a barking dog, alert for sirens") }) },
+      { id: "beatsfit", name: "Gym Buds", model: "Powerbeats Pro 2", brand: "Beats", cls: "earbuds", tone: "#b8860b", parts: [{ key: "one", label: "Earbuds", pct: 77 }], about: {},
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [sw("one", "Noise cancelling with one earbud", "off")] },
+          { title: "Controls", rows: [{ type: "value", key: "ear", title: "In-ear detection", value: "On", sub: "It is not certain how these earbuds take this change" }] },
+          { title: "Device", rows: [sw("case", "Case sounds", "on")] }],
+          note: note("noise cancelling with one earbud, case sounds") }) }],
     scenes: {
       "peats": ["Settings", { dev: A }],
       "peats-mode-wait": ["Mode waiting", { dev: A, f: { nc: "nc>off" } }],
@@ -66,7 +86,11 @@
       "peats-clip": ["No noise control, not tried", { dev: B }],
       "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
       "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],
-      "az100": ["Technics EAH-AZ100", { dev: E }]
+      "az100": ["Technics EAH-AZ100", { dev: E }],
+      "pixel-a": ["Pixel Buds A-Series", { dev: "pixela" }],
+      "pixel-a-wait": ["Its bass waiting", { dev: "pixela", f: { bass: "+2>+4" } }],
+      "pixel-2020": ["Pixel Buds of 2020: alerts", { dev: "pixel20" }],
+      "beats-serial": ["Beats over the serial port (Windows and macOS)", { dev: "beatsfit" }]
     }
   });
 })();

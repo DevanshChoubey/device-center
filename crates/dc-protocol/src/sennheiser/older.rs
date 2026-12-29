@@ -182,6 +182,8 @@ fn payload(request: Request) -> Option<Vec<u8>> {
         | Request::SetTapSensitivity(_)
         | Request::Press(_)
         | Request::SetPress(..)
+        | Request::Pick(_)
+        | Request::SetPick(..)
         | Request::PairedCount
         | Request::Paired(_) => return None,
     })

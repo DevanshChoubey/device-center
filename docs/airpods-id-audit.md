@@ -9,7 +9,8 @@ control of the Powerbeats Pro 2, and what every other setting is missing. No pac
 cancelling, transparency). 31 models are recognised from the Apple product id in the modalias. The batteries and
 charging are read on every model, and noise control on the models below; noise control is changed in
 `dcx`. Conversational awareness is not shown: the device reports it only once, at connect. Where the
-two earbuds are (in the ear, out of it, in the case) is read on true wireless models that report it. The link is an L2CAP channel, a new kind of link for this app. The owner has
+two earbuds are (in the ear, out of it, in the case) is read on true wireless models that report it. The link is an L2CAP channel, a new kind of link for this app, and on Linux only;
+on Windows and macOS 11 Beats are read over the serial port instead ([earbuds-id-audit.md](earbuds-id-audit.md), "Beats"). The owner has
 no AirPods or Beats, and nothing here has been tried on a real device.
 
 ## Sources

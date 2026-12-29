@@ -170,6 +170,16 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::AdaptiveCancelling
             | What::Delay
             | What::WindNoise
+            | What::AdaptiveSound
+            | What::Loudness
+            | What::BassLevel
+            | What::Sharing
+            | What::Alerts
+            | What::AlertBaby
+            | What::AlertDog
+            | What::AlertSiren
+            | What::OneEarbud
+            | What::CaseTones
             | What::TakenOut => offer.what.label().to_lowercase(),
         };
         if !names.contains(&name) {
@@ -200,6 +210,8 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Haylou => Brand::Haylou,
         Maker::Qcy => Brand::Qcy,
         Maker::Tozo => Brand::Tozo,
+        Maker::Google => Brand::Google,
+        Maker::Beats => Brand::Apple,
     }
 }
 
@@ -230,7 +242,7 @@ pub(crate) const fn on_low_energy(model: &Model) -> bool {
 #[must_use]
 pub const fn class(model: &Model) -> DeviceClass {
     match model.body {
-        Body::Earbuds | Body::EarbudsOnly => DeviceClass::Earbuds,
+        Body::Earbuds | Body::EarbudsOnly | Body::OneLevel => DeviceClass::Earbuds,
         Body::Headphones => DeviceClass::Headphones,
     }
 }
@@ -239,7 +251,7 @@ const fn parts(model: &Model) -> &'static [Part] {
     match model.body {
         Body::Earbuds => &[Part::Left, Part::Right, Part::Case],
         Body::EarbudsOnly => &[Part::Left, Part::Right],
-        Body::Headphones => &[Part::Single],
+        Body::Headphones | Body::OneLevel => &[Part::Single],
     }
 }
 

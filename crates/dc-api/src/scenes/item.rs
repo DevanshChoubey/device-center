@@ -406,6 +406,16 @@ pub(super) const fn scene_setting(what: What) -> bool {
         | What::AdaptiveCancelling
         | What::Delay
         | What::WindNoise
+        | What::AdaptiveSound
+        | What::Loudness
+        | What::BassLevel
+        | What::Sharing
+        | What::Alerts
+        | What::AlertBaby
+        | What::AlertDog
+        | What::AlertSiren
+        | What::OneEarbud
+        | What::CaseTones
         | What::Bass => true,
         What::TwoDevices
         | What::Connection
@@ -564,6 +574,7 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::SoundMode(_) => false,
     }
 }
