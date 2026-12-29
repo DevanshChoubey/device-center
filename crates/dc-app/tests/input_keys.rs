@@ -11,9 +11,9 @@
 mod rig;
 
 use dc_api::input_devices::{
-    DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange, KeyCopyChoice,
-    KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, OtherAction, PressDepth,
-    RapidDistances,
+    ComputerKey, DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange,
+    KeyCopyChoice, KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, MouseFunction,
+    OtherAction, PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
@@ -1471,4 +1471,20 @@ fn the_layer_of_the_fn_key_matches_its_snapshot() {
         rig.snapshot(&format!("input_keys_fn_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
+}
+
+// `ks-…`: what goes to the computer at once is said before it is chosen.
+#[test]
+fn the_choice_that_sends_the_computer_to_sleep_says_so() {
+    let mut s = fun60();
+    let all = [ComputerKey::Calculator, ComputerKey::Sleep];
+    s.keys.as_mut().unwrap().functions = all.map(MouseFunction::Computer).to_vec();
+    let line = "\u{201c}Computer sleeps\u{201d}: the computer goes to sleep at once.";
+    let (mut rig, _) = keys_of(&s);
+    rig.click("Computer");
+    shows("sleep", &rig, &["Computer sleeps", "Calculator", line]);
+    s.keys.as_mut().unwrap().functions.pop();
+    let (mut rig, _) = keys_of(&s);
+    rig.click("Computer");
+    hides("without", &rig, &[line]);
 }

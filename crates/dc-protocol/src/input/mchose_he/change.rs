@@ -29,7 +29,9 @@ impl Change {
             return Err(NotChanged::NoSuchKey);
         }
         match to {
-            DepthChange::Bottom(_) | DepthChange::LetGo(_) => Err(NotChanged::NotPossible),
+            DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
+                Err(NotChanged::NotPossible)
+            }
             DepthChange::To(depth) if !LIMITS.contains(depth) => Err(NotChanged::Depth),
             DepthChange::Distances(new) if !new.fit() => Err(NotChanged::Steps),
             DepthChange::To(_)
@@ -70,7 +72,7 @@ impl Change {
                     .with_distances(to.press, to.release)
                     .ok_or(NotChanged::Steps)?,
                 DepthChange::Original => was,
-                DepthChange::Bottom(_) | DepthChange::LetGo(_) => {
+                DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
                     return Err(NotChanged::NotPossible);
                 }
             };

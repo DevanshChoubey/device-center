@@ -163,6 +163,10 @@ pub struct InputKeys {
     pub let_go: bool,
     /// The keys whose number for letting go was set from here, each with the one in that copy.
     pub changed_let_go: Vec<(KeyPosition, RapidMove)>,
+    /// The same two for the dead zone at the top.
+    pub top: bool,
+    /// See [`Self::changed_let_go`].
+    pub changed_tops: Vec<(KeyPosition, RapidMove)>,
     /// The second jobs that a key of this keyboard can get.
     pub jobs: KeyJobs,
     /// The keys whose second job is not as in that copy, each with the one of then.
@@ -414,6 +418,7 @@ struct Reacts {
     changed_moves: Vec<(KeyPosition, RapidMoves)>,
     changed_bottoms: Vec<(KeyPosition, RapidMove)>,
     changed_let_go: Vec<(KeyPosition, RapidMove)>,
+    changed_tops: Vec<(KeyPosition, RapidMove)>,
     jobs: KeyJobs,
     changed_jobs: Vec<(KeyPosition, KeyJob)>,
 }
@@ -435,6 +440,7 @@ impl Reacts {
                 changed_moves: old.changed_moves.clone(),
                 changed_bottoms: old.changed_bottoms.clone(),
                 changed_let_go: old.changed_let_go.clone(),
+                changed_tops: old.changed_tops.clone(),
                 jobs: old.jobs,
                 changed_jobs: old.changed_jobs.clone(),
             };
@@ -444,6 +450,7 @@ impl Reacts {
         let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
         let bottoms = backup.and_then(|b| keys::changed_bottoms(b, reading).ok());
         let let_go = backup.and_then(|b| keys::changed_let_go(b, reading).ok());
+        let tops = backup.and_then(|b| keys::changed_tops(b, reading).ok());
         let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
         Self {
             depths: reading.depths.clone(),
@@ -452,6 +459,7 @@ impl Reacts {
             changed_moves: moves.unwrap_or_default(),
             changed_bottoms: bottoms.unwrap_or_default(),
             changed_let_go: let_go.unwrap_or_default(),
+            changed_tops: tops.unwrap_or_default(),
             jobs: reading.jobs,
             changed_jobs: jobs.unwrap_or_default(),
         }
@@ -474,6 +482,7 @@ impl InputSnapshot {
             changed_moves,
             changed_bottoms,
             changed_let_go,
+            changed_tops,
             jobs,
             changed_jobs,
         } = Reacts::of(reading, backup, old.as_ref());
@@ -521,6 +530,8 @@ impl InputSnapshot {
             changed_bottoms,
             let_go: reading.let_go,
             changed_let_go,
+            top: reading.top,
+            changed_tops,
             jobs,
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
@@ -665,7 +676,7 @@ impl InputKeys {
                 return Err(refused(why));
             }
         }
-        if let KeyRequest::Depths(_, DepthChange::LetGo(_)) = requested {
+        if let KeyRequest::Depths(_, DepthChange::LetGo(_) | DepthChange::Top(_)) = requested {
             return Err(refused(LET_GO_ONE));
         }
         match requested {
@@ -841,6 +852,7 @@ impl InputKeys {
             | DepthChange::Distances(_)
             | DepthChange::Bottom(_)
             | DepthChange::LetGo(_)
+            | DepthChange::Top(_)
                 if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
             {
                 Err(refused(BY_PRESS))
@@ -865,6 +877,16 @@ impl InputKeys {
             }
             DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
                 Err(refused(NO_WAY_BACK))
+            }
+            DepthChange::Top(new) => {
+                if !self.top {
+                    return Err(refused(TOP_CLOSED));
+                }
+                depth.ends.and_then(|e| e.top).ok_or(refused(NO_ENDS))?;
+                let what = "dead zone";
+                (new <= KeyEnds::MOST)
+                    .then_some(())
+                    .ok_or(ApiError::InvalidValue { what })
             }
             DepthChange::LetGo(new) => {
                 if !self.let_go {
@@ -952,7 +974,8 @@ impl Heard {
 
 const LET_GO_CLOSED: &str = "the number for letting go can be changed only after a yes in \"Try it\" on this model with this firmware: the sources disagree on what it means";
 const LET_GO_UNUSED: &str = "a key with rapid trigger does not use the number for letting go. Turn rapid trigger off for it first";
-const LET_GO_ONE: &str = "the number for letting go can be changed for one key at a time only";
+const TOP_CLOSED: &str = "the dead zone at the top can be changed only after a yes in \"Try it\" on this model with this firmware: nobody is known to have tried it";
+const LET_GO_ONE: &str = "this can be changed for one key at a time only";
 const NO_ENDS: &str =
     "this keyboard does not say how large the dead zone at the bottom of a key is";
 const UNKNOWN_ENDS: &str = "the keyboard says numbers for the bottom of this key that Device Center does not know, so its dead zone stays as it is";

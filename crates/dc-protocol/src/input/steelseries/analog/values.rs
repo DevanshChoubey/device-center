@@ -182,6 +182,7 @@ impl Key {
             steps,
             job: None,
             ends: None,
+            top: None,
         }
     }
 }
@@ -311,6 +312,7 @@ impl Values {
             fixed: None,
             rapid_needs_one: false,
             let_go: false,
+            top: false,
             farthest_move: None,
             one_move: true,
             stored: to_store(&self.keys),

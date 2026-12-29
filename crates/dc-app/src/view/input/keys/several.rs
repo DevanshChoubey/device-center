@@ -309,6 +309,7 @@ impl Told<'_> {
             odd,
             bottom: self.bottom(&all, Target::Several(keys)),
             let_go: None,
+            top: None,
         }
     }
 
@@ -507,8 +508,9 @@ impl Told<'_> {
             DepthChange::Distances(new) => {
                 format!("rapid trigger of {these} with {}", asked_moves(new))
             }
-            DepthChange::Bottom(zone) => zone_of(zone, &these),
-            // Never asked for several at once.
+            DepthChange::Bottom(zone) => zone_of(zone, "bottom", &these),
+            // Never asked for several at once, and neither is the other.
+            DepthChange::Top(zone) => zone_of(zone, "top", &these),
             DepthChange::LetGo(number) => format!("{} for letting go of {these}", mm(number)),
             DepthChange::Original => format!("the originals of {these}"),
         }
@@ -559,7 +561,9 @@ impl Told<'_> {
             DepthChange::Rapid(true) => "turned rapid trigger on".to_owned(),
             DepthChange::Rapid(false) => "turned rapid trigger off".to_owned(),
             DepthChange::Distances(new) => format!("took {}", asked_moves(new)),
-            DepthChange::Bottom(zone) => format!("took a dead zone of {}", mm(zone)),
+            DepthChange::Bottom(zone) | DepthChange::Top(zone) => {
+                format!("took a dead zone of {}", mm(zone))
+            }
             DepthChange::LetGo(number) => format!("took {} for letting go", mm(number)),
             DepthChange::Original => "put the originals back".to_owned(),
         };
@@ -588,6 +592,7 @@ impl Told<'_> {
             DepthChange::To(_)
             | DepthChange::Bottom(_)
             | DepthChange::LetGo(_)
+            | DepthChange::Top(_)
             | DepthChange::Original => "at ",
             DepthChange::Rapid(_) | DepthChange::Distances(_) => "",
         };

@@ -350,6 +350,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         rapid: Vec::new(),
         steps: Vec::new(),
         ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();

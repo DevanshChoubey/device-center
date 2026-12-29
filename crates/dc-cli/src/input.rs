@@ -137,6 +137,9 @@ pub(crate) enum InputCommand {
         /// Millimetres, such as 0.3, or 0 for none. The most is 1 mm, and on many keys less.
         #[arg(value_parser = input_keys::distance_of)]
         zone: PressDepth,
+        /// The one at the top, the first bit of the way: one key at a time, and only once you said yes in `dcx input try <device> start top-zone`.
+        #[arg(long)]
+        top: bool,
     },
     /// Change the number that says when a magnetic key counts as let go, one key at a time. The sources disagree on whether it counts from the top or
     /// from the bottom, so it is closed until you said yes in `dcx input try <device> start let-go`. Waits for the device to confirm it.
@@ -260,9 +263,12 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::RapidTrigger { device, key, state } => {
             react(device, key, DepthChange::Rapid(state.is_on()))
         }
-        InputCommand::DeadZone { device, key, zone } => {
-            react(device, key, DepthChange::Bottom(*zone))
-        }
+        InputCommand::DeadZone {
+            device,
+            key,
+            zone,
+            top,
+        } => react(device, key, input_keys::zone(*zone, *top)),
         InputCommand::LetGo { device, key, to } => react(device, key, DepthChange::LetGo(*to)),
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)

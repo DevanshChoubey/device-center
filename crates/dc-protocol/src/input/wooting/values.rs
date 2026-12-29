@@ -390,6 +390,7 @@ impl Values {
             mode: Some(keymap::reacting(on) | job),
             steps: Some(steps),
             ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -700,6 +701,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
         let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
         layer_not_tried: false,

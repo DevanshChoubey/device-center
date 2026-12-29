@@ -393,6 +393,7 @@ impl Profile {
             mode: Some(keymap::reacting(mode == RAPID) | job),
             steps: Some([press.into(), release.into()]),
             ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,

@@ -197,6 +197,9 @@ pub struct RawDepth {
     /// keyboard that is not asked for it or does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ends: Option<[u16; 2]>,
+    /// The dead zone at the top, in the same unit. `None` where it is not asked for: only where the person tries it or opened it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<u8>,
     /// What belongs to its second job. `None` in a copy from before this was kept, and for a model of which that is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<RawJob>,
@@ -217,7 +220,17 @@ impl RawDepth {
     /// Whether both say the same but for the second job.
     pub(super) fn is_but_for_the_job(&self, other: &Self) -> bool {
         let mode = |d: &Self| d.mode.map(keymap::is_rapid);
-        let all = |d: &Self| (d.position, d.count, d.per_mm, mode(d), d.steps, d.ends);
+        let all = |d: &Self| {
+            (
+                d.position,
+                d.count,
+                d.per_mm,
+                mode(d),
+                d.steps,
+                d.ends,
+                d.top,
+            )
+        };
         all(self) == all(other) && self.job.is_some() == other.job.is_some()
     }
 
@@ -233,6 +246,7 @@ impl RawDepth {
             && steps.is_none_or(|(a, b)| a == b)
             && jobs.is_none_or(|(a, b)| a == b)
             && ends.is_none_or(|(a, b)| a == b)
+            && self.top.zip(other.top).is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -265,6 +279,8 @@ pub struct KeyReading {
     pub rapid_needs_one: bool,
     /// Whether the number for letting go can be changed: the person opened that with a trial.
     pub let_go: bool,
+    /// The same for the dead zone at the top.
+    pub top: bool,
     /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
@@ -374,6 +390,8 @@ pub struct KeyBackup {
     unknown: Vec<KeyPosition>,
     /// The keys whose number for letting go was set from here: only of those it goes back.
     let_go: Vec<u8>,
+    /// The same for the dead zone at the top.
+    tops: Vec<u8>,
     /// As [`KeyBackup::is_cut_off`].
     cut_off: bool,
 }
@@ -401,6 +419,8 @@ struct Stored {
     unknown: Vec<KeyPosition>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     let_go: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tops: Vec<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cut_off: bool,
 }
@@ -442,6 +462,19 @@ fn by_the_bytes(layout: Layout, bytes: &[u8], depths: Vec<RawDepth>) -> Vec<RawD
     }
 }
 
+/// Whether a copy of such a device has bytes beside its keys.
+fn has_bytes(layout: Layout) -> bool {
+    matches!(
+        family(layout),
+        Family::Logitech
+            | Family::Atk
+            | Family::Via
+            | Family::Razer
+            | Family::Wooting
+            | Family::MchoseHe
+    ) || matches!(layout, Layout::ApexPro(_))
+}
+
 impl TryFrom<Stored> for KeyBackup {
     type Error = NotChanged;
 
@@ -457,6 +490,7 @@ impl TryFrom<Stored> for KeyBackup {
             written,
             unknown,
             let_go,
+            tops,
             cut_off,
         } = stored;
         let whole = match family(layout) {
@@ -498,18 +532,12 @@ impl TryFrom<Stored> for KeyBackup {
             | Family::Aula => false,
         };
         let depths = by_the_bytes(layout, &bytes, depths);
-        let has_bytes = matches!(
-            family(layout),
-            Family::Logitech
-                | Family::Atk
-                | Family::Via
-                | Family::Razer
-                | Family::Wooting
-                | Family::MchoseHe
-        ) || matches!(layout, Layout::ApexPro(_));
-        let whole = whole && (has_bytes || bytes.is_empty());
+        let whole = whole && (has_bytes(layout) || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
-        if !whole || written.len() > MOST || unknown.len().max(let_go.len()) > keys.len() {
+        if !whole
+            || written.len() > MOST
+            || unknown.len().max(let_go.len()).max(tops.len()) > keys.len()
+        {
             return Err(NotChanged::BadBackup);
         }
         Ok(Self {
@@ -523,6 +551,7 @@ impl TryFrom<Stored> for KeyBackup {
             written,
             unknown,
             let_go,
+            tops,
             cut_off,
         })
     }
@@ -541,6 +570,7 @@ impl From<KeyBackup> for Stored {
             written: backup.written,
             unknown: backup.unknown,
             let_go: backup.let_go,
+            tops: backup.tops,
             cut_off: backup.cut_off,
         }
     }
@@ -617,18 +647,23 @@ impl KeyBackup {
         &self.let_go
     }
 
-    /// Notes that the number for letting go of these keys is set from here.
-    fn lets_go(&mut self, positions: &[KeyPosition]) {
-        for position in positions {
-            let place = u8::try_from(position.0).ok();
-            let new = place.filter(|p| !self.let_go.contains(p));
-            self.let_go.extend(new);
+    /// The keys whose dead zone at the top was set from here.
+    pub(super) fn tops(&self) -> &[u8] {
+        &self.tops
+    }
+
+    /// Gives this place the depth and the dead zone at the top that a trial found there, to go back.
+    pub(super) fn with_top(&mut self, place: u8, count: u16, top: u8) {
+        note(&mut self.tops, &[place.into()]);
+        let mut depths = self.depths.iter_mut();
+        if let Some(depth) = depths.find(|d| d.position == place) {
+            (depth.count, depth.top) = (count, Some(top));
         }
     }
 
     /// Gives this place the number for letting go that a trial found there, to go back.
     pub(super) fn with_release(&mut self, place: u8, count: u16) {
-        self.lets_go(&[place.into()]);
+        note(&mut self.let_go, &[place.into()]);
         let mut depths = self.depths.iter_mut();
         if let Some(depth) = depths.find(|d| d.position == place) {
             depth.ends = depth.ends.map(|[_, bottom]| [count, bottom]);
@@ -641,11 +676,13 @@ impl KeyBackup {
     pub fn lacks(&self, reading: &KeyReading) -> bool {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
+        let tops = reading.raw_depths.iter().any(|d| d.top.is_some());
         let lacks = |d: &RawDepth| {
             d.mode.is_none()
                 || d.steps.is_none()
                 || (jobs && d.job.is_none())
                 || (ends && d.ends.is_none())
+                || (tops && d.top.is_none())
         };
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
@@ -714,6 +751,11 @@ impl KeyBackup {
                 let same = |e: &[u16; 2]| then().filter_map(|d| d.ends).all(|t| t == *e);
                 depth.ends = now.ends.filter(same);
                 added |= depth.ends.is_some();
+            }
+            if depth.top.is_none() {
+                let same = |e: &u8| then().filter_map(|d| d.top).all(|t| t == *e);
+                depth.top = now.top.filter(same);
+                added |= depth.top.is_some();
             }
         }
         added
@@ -857,6 +899,15 @@ impl KeyBackup {
     }
 }
 
+/// Adds the places of `positions` to those that something was set for from here.
+fn note(list: &mut Vec<u8>, positions: &[KeyPosition]) {
+    for position in positions {
+        let place = u8::try_from(position.0).ok();
+        let new = place.filter(|p| !list.contains(p));
+        list.extend(new);
+    }
+}
+
 fn since(then: Timestamp, now: Timestamp) -> i64 {
     now.as_millis().saturating_sub(then.as_millis())
 }
@@ -874,6 +925,8 @@ pub struct RestorePlan {
     pub steps: Vec<RawDepth>,
     /// The places whose dead zone at the bottom goes back.
     pub ends: Vec<RawDepth>,
+    /// The places whose dead zone at the top goes back.
+    pub tops: Vec<RawDepth>,
     /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
     pub left_out: Vec<KeyPosition>,
 }
@@ -1028,6 +1081,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         written: Vec::new(),
         unknown: Vec::new(),
         let_go: Vec::new(),
+        tops: Vec::new(),
         cut_off: false,
     })
     .ok()
@@ -1171,7 +1225,10 @@ pub fn change_depths(
         Family::RongYuan => {
             let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
             if let DepthChange::LetGo(_) = change {
-                backup.lets_go(positions);
+                note(&mut backup.let_go, positions);
+            }
+            if let DepthChange::Top(_) = change {
+                note(&mut backup.tops, positions);
             }
             (Box::new(dialog), positions.len() > 1)
         }
@@ -1314,6 +1371,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
                 rapid: Vec::new(),
                 steps: Vec::new(),
                 ends: Vec::new(),
+                tops: Vec::new(),
                 left_out: Vec::new(),
             };
             if family == Family::Wooting {
@@ -1588,6 +1646,25 @@ pub fn changed_let_go(
         differs.then_some((KeyPosition(then.position.into()), then_ends.release))
     };
     let ours = |d: &&RawDepth| backup.let_go.contains(&d.position);
+    Ok(backup.depths.iter().filter(ours).filter_map(was).collect())
+}
+
+/// The keys whose dead zone at the top was set from here and is not as in `backup`, each with the one of then. As [`changed_let_go`].
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_tops(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (then_top, now_top) = (keymap::ends(then)?.top?, keymap::ends(now)?.top?);
+        (then_top != now_top).then_some((KeyPosition(then.position.into()), then_top))
+    };
+    let ours = |d: &&RawDepth| backup.tops.contains(&d.position);
     Ok(backup.depths.iter().filter(ours).filter_map(was).collect())
 }
 

@@ -358,6 +358,15 @@ pub(crate) fn react(
     change(devices, device, key, Asked::Depth(to), json)
 }
 
+/// A dead zone at one end.
+pub(crate) fn zone(zone: PressDepth, top: bool) -> DepthChange {
+    if top {
+        DepthChange::Top(zone)
+    } else {
+        DepthChange::Bottom(zone)
+    }
+}
+
 /// Both distances for rapid trigger.
 pub(crate) fn distances(press: PressDepth, release: PressDepth) -> DepthChange {
     let (press, release) = (Some(press), Some(release));

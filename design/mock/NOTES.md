@@ -2067,7 +2067,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
-### The dead zone at the bottom, and letting go (approved 2026-12-29 by the coordinator, under the owner's delegation; but for `try-ends-row` and `try-top*`, proposed the same day)
+### The dead zone at the bottom, and letting go (approved 2026-12-29 by the coordinator, under the owner's delegation; `in-depth-ends-top` proposed the same day)
 
 Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the chosen keys, and `try-let*`. For the magnetic keyboards of MonsGeek, Akko and their relatives.
 
@@ -2081,6 +2081,7 @@ Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the c
 - **A yes while F is still held** leaves nothing behind: the old value goes back first in every case.
 - **The dead zone at the top** is one more row in "Try it" (`try-ends-row`, `try-top`, `-ask`, `-yes`), with the same care, for firmware from 4.00. It can only be felt on a key that would react sooner, so F gets a depth of 0.3 mm together with it. Both old values
   are saved first, and both go back.
+- **"Dead zone at the top"** has a group of its own above the other one, "At the top", once the person has said yes (`in-depth-ends-top`): one key at a time, 0 to 1.0 mm, with rapid trigger and without.
 - **"Put the original back"** and "Put every original back" include all of them.
 
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)

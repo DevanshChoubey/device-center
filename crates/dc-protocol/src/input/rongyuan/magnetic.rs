@@ -50,6 +50,11 @@ pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 /// The tables of what counts at the bottom: the number for letting go, which is only read, and the dead zone.
 pub(super) const ENDS: [(u8, u8); 2] = [(1, 4), (6, 4)];
 
+/// The table of the dead zones at the top, one byte a key. The firmware has it from 4.00 (hallboard e44694eb, `hallboard/protocol.py` L175-L176; the same in
+/// echtzeit-solutions/monsgeek-akko-linux b9bce32b, docs/PROTOCOL.md L662). It is asked for only where the person tries it or opened it.
+pub(super) const TOP: (u8, u8) = (0xFB, 2);
+pub(super) const TOP_SINCE: u16 = 0x0400;
+
 /// The most counts of a dead zone that are ever set: 1.00 mm in halves of a hundredth.
 const LARGEST_ZONE: u16 = 200;
 
@@ -73,9 +78,11 @@ const RAPID: u8 = 0x80;
 pub(super) fn is_ours(table: u8, page: u8) -> bool {
     let [press, release] = STEPS;
     let [let_go, bottom] = ENDS;
-    [DEPTH, MODE, press, release, HOLD, PARTNER, let_go, bottom]
-        .iter()
-        .any(|(t, pages)| *t == table && page < *pages)
+    [
+        DEPTH, MODE, press, release, HOLD, PARTNER, let_go, bottom, TOP,
+    ]
+    .iter()
+    .any(|(t, pages)| *t == table && page < *pages)
 }
 
 /// Whether the key does one thing, however it is pressed.
@@ -163,6 +170,24 @@ pub(super) fn let_go_of(bytes: &[u8]) -> Option<u8> {
     (bytes == built).then_some(position)
 }
 
+/// The report that sets the dead zone at the top of one key; `None` for one that is never set. As for [`set_let_go`] the guard takes it only with a
+/// permit.
+pub(super) fn set_top(position: u8, store: bool, count: u16) -> Option<Vec<u8>> {
+    let count = u8::try_from(count)
+        .ok()
+        .filter(|c| u16::from(*c) <= LARGEST_ZONE)?;
+    Some(set_byte(TOP.0, position, store, count))
+}
+
+/// Whether `bytes` is exactly a report of [`set_top`], for which key ever.
+pub(super) fn top_of(bytes: &[u8]) -> Option<u8> {
+    let &[SET, _, _, position, store, _, _, _, count] = bytes.first_chunk()? else {
+        return None;
+    };
+    let built = set_top(position, store == 1, count.into())?;
+    (bytes == built).then_some(position)
+}
+
 /// What counts at the bottom of a raw depth; `None` when that was not read.
 pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
     let of = |count| RapidMove {
@@ -172,6 +197,7 @@ pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
     depth.ends.map(|[release, bottom]| KeyEnds {
         release: of(release),
         bottom: of(bottom),
+        top: depth.top.map(|top| of(top.into())),
     })
 }
 
@@ -247,6 +273,7 @@ pub(super) fn raw_depth(
         steps: both(steps),
         ends: both(ends),
         job: None,
+        top: None,
     })
 }
 

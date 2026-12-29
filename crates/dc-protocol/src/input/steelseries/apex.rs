@@ -217,6 +217,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         rapid: Vec::new(),
         steps: Vec::new(),
         ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     for key in differing(backup, current) {
@@ -360,6 +361,7 @@ impl Keys {
             fixed: None,
             rapid_needs_one: false,
             let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
             stored: Vec::new(),

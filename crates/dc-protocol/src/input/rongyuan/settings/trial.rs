@@ -79,6 +79,9 @@ pub(super) fn can_try(board: Board, firmware: u16, plug: Plug) -> Vec<Trial> {
         if plug == Plug::Cable && keymap::can_try_let_go(board.id, firmware) {
             all.push(Trial::LetGo);
         }
+        if plug == Plug::Cable && keymap::can_try_top(board.id, firmware) {
+            all.push(Trial::Top);
+        }
         all
     }
 }
@@ -122,6 +125,7 @@ pub(super) fn all_found(id: u32, firmware: u16, opened: &[Opened]) -> Vec<Opened
         Trial::LastWins,
         Trial::TapHold,
         Trial::LetGo,
+        Trial::Top,
     ]
     .into_iter();
     let found = all.filter_map(|t| found(t, id, firmware, opened));

@@ -16,6 +16,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   on a real device.
 - MonsGeek, Akko and related magnetic keyboards: "Try it" for the number that says when a key counts as let go. The sources disagree on whether it counts from the top or from the bottom. You find out on the F key: it may repeat or stay
   pressed until its old number is back, which goes by itself after 30 seconds, and first of all after a yes, too. After a yes the number can be changed for one key at a time. Also as `dcx input try` and `dcx input let-go`. Not checked on a real device.
+- The same keyboards, with firmware 4.00 and up: "Try it" for a dead zone at the top, the first bit of the way in which nothing counts. Nobody is known to have tried it. The F key gets it together with a light touch, and both old values go back. Also as
+  `dcx input dead-zone --top`. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
 - Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light

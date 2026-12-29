@@ -431,6 +431,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         rapid: Vec::new(),
         steps: Vec::new(),
         ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     let mut keys = current.to_vec();
@@ -535,6 +536,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         fixed: None,
         rapid_needs_one: false,
         let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
         stored: Vec::new(),

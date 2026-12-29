@@ -19,7 +19,7 @@ pub mod unread;
 pub use keys::{
     ActionChip, BOTH, BottomRow, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE,
     DepthCell, DepthSlider, DepthView, Drawing, ForAll, JOBS_ROW, JOBS_TITLE, JobCell, JobClick,
-    JobDraft, JobKind, JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips,
+    JobDraft, JobKind, JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, LineAt, MacroChips,
     OlderCopies, Opened, PairWay, Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target,
     depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part,
     put_back,

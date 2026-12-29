@@ -34,6 +34,8 @@ pub enum Trial {
     TapHold,
     /// The number that says when a magnetic key of such a keyboard counts as let go.
     LetGo,
+    /// The dead zone at the top of the way of such a key.
+    Top,
 }
 
 /// An entry of the list.
@@ -69,6 +71,7 @@ pub static TRIED: &[&Tried] = &[
     &LAST_WINS,
     &TAP_HOLD,
     &LET_GO,
+    &TOP,
 ];
 
 static LIGHT_COLOUR: Tried = Tried {
@@ -189,12 +192,33 @@ static LET_GO: Tried = Tried {
     unsure: "The number says where a key counts as let go on its way up. The sources disagree on whether it counts from the top or from the bottom.",
 };
 
+/// Table FB. The two that read the maker's app agree on its bytes and on the first firmware with it; in the firmware itself one reading found it only on
+/// the model 3708.
+static TOP: Tried = Tried {
+    trial: Trial::Top,
+    family: Family::RongYuan,
+    command: 0x65,
+    sources: &[
+        told(
+            "https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L50-L75",
+        ),
+        told(
+            "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L90-L108",
+        ),
+        told(
+            "https://github.com/dniminenn/sharkfin/blob/717b5fc3ddbe73aa04d1ce75c3608d7462f05b56/docs/PROTOCOL.md?plain=1#L686",
+        ),
+    ],
+    unsure: "By a reading of the maker's app, keyboards with newer firmware have it. In the firmware itself it was found on one other model only, and nobody is \
+             known to have tried it.",
+};
+
 /// Whether the old value goes back also after a yes: the keys of the trial are not those the person wants to have so. The yes opens the
 /// setting.
 #[must_use]
 pub fn always_goes_back(trial: Trial) -> bool {
     match trial {
-        Trial::LastWins | Trial::TapHold | Trial::LetGo => true,
+        Trial::LastWins | Trial::TapHold | Trial::LetGo | Trial::Top => true,
         Trial::LightColour
         | Trial::SideLight
         | Trial::LogoBrightness
@@ -215,6 +239,7 @@ pub fn tried(trial: Trial) -> &'static Tried {
         Trial::LastWins => &LAST_WINS,
         Trial::TapHold => &TAP_HOLD,
         Trial::LetGo => &LET_GO,
+        Trial::Top => &TOP,
     }
 }
 
@@ -253,7 +278,9 @@ impl Before {
     #[must_use]
     pub fn setting(&self) -> Option<InputSetting> {
         match self.trial {
-            Trial::LightColour | Trial::LastWins | Trial::TapHold | Trial::LetGo => None,
+            Trial::LightColour | Trial::LastWins | Trial::TapHold | Trial::LetGo | Trial::Top => {
+                None
+            }
             Trial::SideLight => rongyuan::settings::trial::brightness(&self.old),
             Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
                 razer::trial::setting(self.trial, &self.old)
@@ -265,6 +292,12 @@ impl Before {
     #[must_use]
     pub fn let_go(&self) -> Option<RapidMove> {
         rongyuan::keymap::trial::let_go(self)
+    }
+
+    /// The old depth of a key and its old dead zone at the top.
+    #[must_use]
+    pub fn top(&self) -> Option<(RapidMove, RapidMove)> {
+        rongyuan::keymap::trial::top(self)
     }
 
     /// The old value as it was read, for a report.
@@ -289,7 +322,8 @@ impl Before {
                 | Trial::Profile
                 | Trial::LastWins
                 | Trial::TapHold
-                | Trial::LetGo => 0,
+                | Trial::LetGo
+                | Trial::Top => 0,
             },
         }
     }
@@ -300,7 +334,12 @@ impl Before {
 pub fn version(trial: Trial, firmware: u16) -> String {
     let [major, minor] = firmware.to_be_bytes();
     match trial {
-        Trial::LightColour | Trial::SideLight | Trial::LastWins | Trial::TapHold | Trial::LetGo => {
+        Trial::LightColour
+        | Trial::SideLight
+        | Trial::LastWins
+        | Trial::TapHold
+        | Trial::LetGo
+        | Trial::Top => {
             format!("{major:X}.{minor:02X}")
         }
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => format!("{major}.{minor}"),
@@ -319,7 +358,8 @@ pub fn ways(trial: Trial) -> &'static [u8] {
         | Trial::Profile
         | Trial::LastWins
         | Trial::TapHold
-        | Trial::LetGo => &[1],
+        | Trial::LetGo
+        | Trial::Top => &[1],
     }
 }
 
@@ -355,7 +395,10 @@ impl Permit {
     /// Whether it allows `bytes` with `command` for a device of `family`.
     pub(super) fn allows(&self, family: Family, command: u16, bytes: &[u8]) -> bool {
         let entry = tried(self.trial);
-        entry.family == family && entry.command == command && self.bytes == bytes
+        // Several trials have the same command, each with a table of its own.
+        let own =
+            family != Family::RongYuan || rongyuan::keymap::trial::is_about(self.trial, bytes);
+        entry.family == family && entry.command == command && self.bytes == bytes && own
     }
 }
 
@@ -422,7 +465,7 @@ pub fn look(model: &'static Model, slot: u8, trial: Trial) -> Option<Box<dyn Tal
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::look(model, trial)
         }
-        Trial::LastWins | Trial::TapHold | Trial::LetGo => {
+        Trial::LastWins | Trial::TapHold | Trial::LetGo | Trial::Top => {
             rongyuan::keymap::trial::look(model, slot, trial)
         }
     }
@@ -446,7 +489,7 @@ pub fn send(model: &'static Model, slot: u8, before: &Before, what: Send) -> Opt
         Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => {
             razer::trial::send(model, before, what)
         }
-        Trial::LastWins | Trial::TapHold | Trial::LetGo => {
+        Trial::LastWins | Trial::TapHold | Trial::LetGo | Trial::Top => {
             rongyuan::keymap::trial::send(model, slot, before, what)
         }
     }

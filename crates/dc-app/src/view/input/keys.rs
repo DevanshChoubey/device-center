@@ -4,11 +4,13 @@
 //! What a key does is always what the device last said. A change is chosen from a list: what a person types or
 //! clicks is never read.
 
+use std::collections::BTreeSet;
+
 use dc_api::input_devices::{
-    DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState, KeyAction,
-    KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
-    KeyWrite, LightZone, MacroId, MacroThere, MouseFunction, PressDepth, RapidDistances, RapidMove,
-    RapidMoves, distance_words,
+    ComputerKey, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState,
+    KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition,
+    KeyRequest, KeyWrite, LightZone, MacroId, MacroThere, MouseFunction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -68,6 +70,7 @@ mod bottom;
 mod jobs;
 mod several;
 
+pub use bottom::LineAt;
 use bottom::zone_of;
 pub(in crate::view::input) use jobs::jobs_sub;
 pub use jobs::{
@@ -229,6 +232,14 @@ impl KeysView {
         self.waits
     }
 
+    /// The line under those chips, where one of them does more than its name says.
+    #[must_use]
+    pub fn chips_note(&self, kind: Kind) -> Option<&'static str> {
+        let sleep = MouseFunction::Computer(ComputerKey::Sleep);
+        let has = kind == Kind::Computer && self.functions.contains(&sleep);
+        has.then_some("\u{201c}Computer sleeps\u{201d}: the computer goes to sleep at once.")
+    }
+
     /// The actions of `kind` for the chosen key.
     #[must_use]
     pub fn chips(&self, kind: Kind) -> Vec<ActionChip> {
@@ -305,7 +316,8 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
     let rapid = keys.changed_rapid.iter().map(|(position, _)| *position);
     let moves = keys.changed_moves.iter().map(|(position, _)| *position);
     let bottoms = keys.changed_bottoms.iter().map(|(position, _)| *position);
-    let let_go = keys.changed_let_go.iter().map(|(position, _)| *position);
+    let ends = keys.changed_let_go.iter().chain(&keys.changed_tops);
+    let ends: BTreeSet<KeyPosition> = ends.map(|(position, _)| *position).collect();
     let low = |p: &KeyPosition| keys.changed_bottoms.iter().any(|(d, _)| d == p);
     let deep = |p: &KeyPosition| keys.changed_depths.iter().any(|(d, _)| d == p);
     let quick = |p: &KeyPosition| keys.changed_rapid.iter().any(|(d, _)| d == p);
@@ -314,7 +326,10 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
         .chain(rapid.filter(move |p| !deep(p)))
         .chain(moves.filter(move |p| !deep(p) && !quick(p)))
         .chain(bottoms.filter(move |p| !deep(p) && !quick(p) && !far(p)))
-        .chain(let_go.filter(move |p| !deep(p) && !quick(p) && !far(p) && !low(p)))
+        .chain(
+            ends.into_iter()
+                .filter(move |p| !deep(p) && !quick(p) && !far(p) && !low(p)),
+        )
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -533,6 +548,9 @@ fn still_is(change: DepthChange, now: KeyDepth) -> String {
         (DepthChange::Distances(_), _) if let Some(moves) = now.moves => {
             format!("with {}", moves_in_words(moves))
         }
+        (DepthChange::Top(_), _) if let Some(top) = now.ends.and_then(|e| e.top) => {
+            distance_words(top)
+        }
         (DepthChange::LetGo(_), _) if let Some(ends) = now.ends => distance_words(ends.release),
         (DepthChange::Bottom(_), _) if let Some(ends) = now.ends => distance_words(ends.bottom),
         (
@@ -540,6 +558,7 @@ fn still_is(change: DepthChange, now: KeyDepth) -> String {
             | DepthChange::Distances(_)
             | DepthChange::Bottom(_)
             | DepthChange::LetGo(_)
+            | DepthChange::Top(_)
             | DepthChange::Original,
             _,
         ) => mm(now.press),
@@ -1037,7 +1056,8 @@ impl<'a> Told<'a> {
                     DepthChange::Distances(new) => {
                         format!("rapid trigger of {key} with {}", asked_moves(new))
                     }
-                    DepthChange::Bottom(zone) => zone_of(zone, &key),
+                    DepthChange::Bottom(zone) => zone_of(zone, "bottom", &key),
+                    DepthChange::Top(zone) => zone_of(zone, "top", &key),
                     DepthChange::LetGo(number) => {
                         format!("that {key} has {} for letting go", mm(number))
                     }
@@ -1348,6 +1368,8 @@ pub struct ChosenDepth {
     pub bottom: Option<BottomRow>,
     /// The number for letting go, once the person opened it; `None` for several keys, and with rapid trigger, which does not use it.
     pub let_go: Option<BottomRow>,
+    /// The dead zone at the top, as [`Self::let_go`], but also with rapid trigger.
+    pub top: Option<BottomRow>,
 }
 
 /// The row of the dead zone at the bottom, or of the number for letting go.
@@ -1475,8 +1497,8 @@ pub struct DepthView {
     pub chosen: Option<ChosenDepth>,
     /// The line about the last change.
     pub line: WriteLine,
-    /// Whether that was about the dead zone at the bottom, which has a group of its own.
-    pub line_at_the_bottom: bool,
+    /// Which group that was about.
+    pub line_at: LineAt,
     /// What "Try again" asks for, when the line offers it.
     pub retry: Option<KeyRequest>,
     /// "Put every original back"; `None` when no depth can be changed.
@@ -1554,7 +1576,7 @@ impl Told<'_> {
                 (Some(keys), Some(choice)) => Some(self.several(keys, choice.now)),
                 (Some(_) | None, _) => one.map(|o| self.chosen_depth(o)),
             },
-            line_at_the_bottom: self.is_at_the_bottom(),
+            line_at: self.line_at(),
             line: if can { line } else { WriteLine::None },
             retry: retry.filter(|_| can),
             back_all: can.then(|| self.back_all()),
@@ -1659,6 +1681,7 @@ impl Told<'_> {
             let_go: depth
                 .filter(|_| limits.is_some())
                 .and_then(|d| self.let_go(d)),
+            top: depth.filter(|_| limits.is_some()).and_then(|d| self.top(d)),
         }
     }
 

@@ -30,6 +30,7 @@ mod bottom;
 mod jobs;
 mod letting_go;
 mod several;
+mod top;
 mod trying;
 
 /// A keyboard built from the layouts the sources describe. Synthetic: no bytes of a real one.
@@ -73,6 +74,10 @@ struct Board {
     no_ends: bool,
     /// Only a test about the trial lets the number for letting go be written.
     may_let_go: bool,
+    /// The dead zones at the top. It answers for them only when it has them, and one is written only in a test about them.
+    tops: Option<Vec<u8>>,
+    /// It takes one, or a depth, and does not keep it.
+    deaf_tops: bool,
     deaf_ends: bool,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
@@ -140,6 +145,8 @@ impl Board {
             ends: [280_u16, 30].map(|n| n.to_le_bytes().repeat(128)),
             no_ends: false,
             may_let_go: false,
+            tops: None,
+            deaf_tops: false,
             deaf_ends: false,
             stubborn: None,
             leaves: None,
@@ -220,6 +227,10 @@ impl Board {
             magnetic::TABLE if frame[1] == 3 => return page(&self.steps[1], frame[3]),
             magnetic::TABLE if frame[1] == 1 => return page(&self.ends[0], frame[3]),
             magnetic::TABLE if frame[1] == 6 => return page(&self.ends[1], frame[3]),
+            magnetic::TABLE if frame[1] == 0xFB => {
+                let tops = self.tops.as_ref();
+                return tops.map_or_else(Vec::new, |tops| page(tops, frame[3]));
+            }
             magnetic::TABLE if frame[1] == 5 => return page(&self.holds, frame[3]),
             magnetic::TABLE if frame[1] == 9 => return page(&self.partners, frame[3]),
             other => panic!("{other:02X}"),
@@ -278,6 +289,9 @@ impl Board {
         if frame[1] == 6 {
             return self.set_bottom(frame);
         }
+        if frame[1] == 0xFB {
+            return self.set_top(frame);
+        }
         if frame[1] == 1 {
             return self.set_let_go(frame);
         }
@@ -307,6 +321,16 @@ impl Board {
                     self.partners[at] = value;
                 }
             }
+        }
+    }
+
+    /// The dead zone at the top: one key and one report at a time.
+    fn set_top(&mut self, frame: &[u8]) {
+        assert_eq!((frame[4], frame[9]), (1, 0));
+        let deaf = self.deaf_tops;
+        let tops = self.tops.as_mut().expect("it has none");
+        if !deaf {
+            tops[usize::from(frame[3])] = frame[8];
         }
     }
 
@@ -461,6 +485,7 @@ fn reads_keys_and_depths() {
             },
         }),
         ends: Some(KeyEnds {
+            top: None,
             release: RapidMove {
                 count: 280,
                 per_mm: 100

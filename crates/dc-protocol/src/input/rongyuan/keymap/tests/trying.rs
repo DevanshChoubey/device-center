@@ -233,7 +233,7 @@ fn a_yes_opens_one_job_for_one_model_and_firmware() {
 #[test]
 fn what_a_yes_opens_goes_back_all_the_same() {
     for entry in trial::TRIED {
-        let ours = BOTH.contains(&entry.trial) || entry.trial == Trial::LetGo;
+        let ours = BOTH.contains(&entry.trial) || matches!(entry.trial, Trial::LetGo | Trial::Top);
         assert_eq!(trial::always_goes_back(entry.trial), ours);
     }
 }

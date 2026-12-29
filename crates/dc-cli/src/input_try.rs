@@ -34,6 +34,8 @@ pub(crate) enum Which {
     TapHold,
     /// The number that says when a magnetic key counts as let go.
     LetGo,
+    /// The dead zone at the top of a magnetic key.
+    TopZone,
 }
 
 impl Which {
@@ -47,6 +49,7 @@ impl Which {
             Self::LastWins => Trial::LastWins,
             Self::TapHold => Trial::TapHold,
             Self::LetGo => Trial::LetGo,
+            Self::TopZone => Trial::Top,
         }
     }
 
@@ -60,6 +63,7 @@ impl Which {
             Trial::LastWins => Self::LastWins,
             Trial::TapHold => Self::TapHold,
             Trial::LetGo => Self::LetGo,
+            Trial::Top => Self::TopZone,
         }
     }
 
@@ -293,10 +297,16 @@ fn start(
 
 /// After a yes to a trial of which the old value goes back all the same.
 fn open(trial: Trial) -> String {
-    let command = if trial == Trial::LetGo {
-        "let-go"
-    } else {
-        "job"
+    let command = match trial {
+        Trial::LetGo => "let-go",
+        Trial::Top => "dead-zone --top",
+        Trial::LightColour
+        | Trial::SideLight
+        | Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::LastWins
+        | Trial::TapHold => "job",
     };
     format!(
         "It works, and it is open now: `dcx input {command}` sets it. The keys of the trial are as before. This counts for every device of this model \

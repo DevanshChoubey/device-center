@@ -481,6 +481,7 @@ impl Keys {
             | Write::Rapid(p, _)
             | Write::Bottom(p, _)
             | Write::LetGo(p, _)
+            | Write::Top(p, _)
             | Write::Step(_, p, _) => *p,
             Write::Key(key) => key.position,
             Write::Depth(depth) => depth.position,
@@ -552,7 +553,8 @@ fn kind(write: &Write) -> u8 {
         | Write::Rapid(..)
         | Write::Step(..)
         | Write::Bottom(..)
-        | Write::LetGo(..) => 0,
+        | Write::LetGo(..)
+        | Write::Top(..) => 0,
         Write::Tap(..) => 1,
         Write::Partner(..) => 2,
         Write::Hold(..) => 3,

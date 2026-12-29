@@ -211,6 +211,55 @@ fn failed_let_go() -> InputSnapshot {
     )
 }
 
+/// The same for the dead zone at the top.
+fn opened_top() -> InputSnapshot {
+    let mut s = opened();
+    let keys = s.keys.as_mut().unwrap();
+    keys.top = true;
+    for depth in &mut keys.depths {
+        let ends = depth.ends.as_mut().unwrap();
+        ends.top = Some(RapidMove {
+            count: 20,
+            per_mm: 100,
+        });
+    }
+    s
+}
+
+// `in-depth-ends-top`.
+#[test]
+fn the_dead_zone_at_the_top_has_a_group_of_its_own_once_it_was_opened() {
+    let title = "Dead zone at the top";
+    let (mut rig, _) = open(&opened());
+    rig.click("E, 2.0 millimetres");
+    hides("closed", &rig, &[title, "At the top"]);
+    let s = opened_top();
+    let (mut rig, fake) = open(&s);
+    rig.click("E, 2.0 millimetres");
+    let what = "The first bit of the way, in which nothing counts. Opened by you with \"Try it\".";
+    shows(
+        "open",
+        &rig,
+        &["At the top", title, what, "0.2 mm", "1.0 mm"],
+    );
+    // Below those of the depth, and above letting go and the bottom.
+    let sliders = rig.sliders();
+    let top = sliders[sliders.len().saturating_sub(3)].0;
+    rig.click_at(top.right_center() - egui::vec2(10.0, 0.0));
+    let most = DepthChange::Top(PressDepth(100));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depth(E, most)]);
+    assert!(says(
+        &rig,
+        "to confirm a dead zone of 1.0 mm at the top of E"
+    ));
+    // With rapid trigger, too, and not for several.
+    let (mut rig, _) = open(&s);
+    rig.click("W, 0.4 millimetres, changed");
+    shows("rapid", &rig, &[title]);
+    rig.click("W A S D");
+    hides("several", &rig, &[title]);
+}
+
 const UNSURE: &str = "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".";
 
 // `in-depth-ends-open`: one key at a time, only after a yes, and only without rapid trigger.
@@ -362,6 +411,7 @@ fn the_dead_zone_matches_its_snapshots() {
                 &["E, 2.0 millimetres"],
                 false,
             ),
+            ("top", opened_top(), &["E, 2.0 millimetres"], false),
             ("open", opened(), &["E, 2.0 millimetres"], false),
             (
                 "let_failed",

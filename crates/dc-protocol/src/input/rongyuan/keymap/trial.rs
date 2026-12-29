@@ -30,7 +30,7 @@ const TAPPED: u8 = 0x05;
 const WITHIN: u16 = 300;
 /// How many bytes an old value has for each key: its place, its mode, the other key, the time, and what a tap types.
 const EACH: usize = 8;
-/// The key that gets another number for letting go. Neither the page nor `dcx` needs it to answer.
+/// The key that gets another number for letting go, or a dead zone at the top. Neither the page nor `dcx` needs it to answer.
 pub(super) const LET_GO: &str = "F";
 /// What it types.
 const TYPES: u8 = 0x09;
@@ -38,6 +38,9 @@ const TYPES: u8 = 0x09;
 const TO: PressDepth = PressDepth(100);
 /// It must be pressed deeper than this, and its old number be larger, or nobody could notice the difference, in thousandths of a millimetre.
 const FAR_ENOUGH: u32 = 1500;
+/// What F gets for the dead zone at the top: a depth at which it would react to the lightest touch, and so large a dead zone that it does not.
+const TOUCH: PressDepth = PressDepth(30);
+const TOP: PressDepth = PressDepth(100);
 /// How many bytes of a report mean something here, for the report of the trial.
 const HEAD: usize = 12;
 
@@ -45,7 +48,7 @@ fn keys_of(trial: Trial) -> &'static [&'static str] {
     match trial {
         Trial::LastWins => &["A", "D"],
         Trial::TapHold => &["F"],
-        Trial::LetGo => &[LET_GO],
+        Trial::LetGo | Trial::Top => &[LET_GO],
         Trial::LightColour
         | Trial::SideLight
         | Trial::LogoBrightness
@@ -83,6 +86,9 @@ fn now(reading: &KeyReading, trial: Trial) -> Option<Vec<u8>> {
     if trial == Trial::LetGo {
         return number_now(reading);
     }
+    if trial == Trial::Top {
+        return top_now(reading);
+    }
     let one = |name: &&str| {
         let key = reading.offers.iter().find(|o| o.name == **name)?;
         let depth = |d: &&RawDepth| key.position == d.position.into();
@@ -92,10 +98,37 @@ fn now(reading: &KeyReading, trial: Trial) -> Option<Vec<u8>> {
     all.map(|all| all.concat())
 }
 
+/// Whether `bytes` can belong to `trial`: the reports that take a permit each belong to one trial and to no other.
+pub(in crate::input) fn is_about(trial: Trial, bytes: &[u8]) -> bool {
+    let (let_go, top) = (super::is_let_go(bytes), super::is_top(bytes));
+    (let_go, top) == (trial == Trial::LetGo, trial == Trial::Top)
+}
+
 /// The entry of a report that sets a number for letting go, for `Frame::trial`.
 pub(in crate::input) fn listed(bytes: &[u8]) -> Option<&'static Sent> {
+    if super::is_top(bytes) {
+        return Some(&SET_TOP);
+    }
     super::is_let_go(bytes).then_some(&SET_LET_GO)
 }
+
+static SET_TOP: Sent = Sent {
+    command: magnetic::SET as u16,
+    name: "set the dead zone at the top of one key",
+    purpose: Purpose::Change {
+        read_back: magnetic::TABLE as u16,
+    },
+    proofs: [
+        Proof {
+            url: "https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L317-L332",
+            real: false,
+        },
+        Proof {
+            url: "https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L90-L108",
+            real: false,
+        },
+    ],
+};
 
 static SET_LET_GO: Sent = Sent {
     command: magnetic::SET as u16,
@@ -128,6 +161,54 @@ pub(in crate::input) fn let_go(before: &Before) -> Option<RapidMove> {
     old_number(before).map(|(_, number)| number)
 }
 
+/// The old depth and dead zone at the top in `before`: the place, the count of the depth, that of the dead zone, and how many are a millimetre.
+fn old_top(before: &Before) -> Option<(u8, u16, u8, u16)> {
+    let [position, low, high, top, per_mm] = *before.old.as_array()?;
+    let count = u16::from_le_bytes([low, high]);
+    (before.trial == Trial::Top).then_some((position, count, top, per_mm.into()))
+}
+
+/// See [`Before::top`].
+pub(in crate::input) fn top(before: &Before) -> Option<(RapidMove, RapidMove)> {
+    let (_, count, top, per_mm) = old_top(before)?;
+    let of = |count| RapidMove { count, per_mm };
+    Some((of(count), of(top.into())))
+}
+
+/// What `reading` says of F, for [`old_top`].
+fn top_now(reading: &KeyReading) -> Option<Vec<u8>> {
+    let depth = key_of(reading)?;
+    let [low, high] = depth.count.to_le_bytes();
+    let per_mm = u8::try_from(depth.per_mm).ok()?;
+    Some(vec![depth.position, low, high, depth.top?, per_mm])
+}
+
+/// Why F gets no dead zone at the top now. A keyboard without the table can answer with anything: every key must have a value that a dead zone can be.
+fn why_no_top(reading: &KeyReading) -> Option<NotSent> {
+    let depth = key_of(reading)?;
+    if !is_ordinary(reading, depth) {
+        return Some(NotSent::KeyInUse);
+    }
+    let of = |d: &RawDepth| magnetic::ends(d)?.top.map(RapidMove::thousandths);
+    let known = reading
+        .raw_depths
+        .iter()
+        .all(|d| of(d).is_some_and(|t| t <= 1000));
+    if !known {
+        return Some(NotSent::AnotherForm);
+    }
+    // With such a one already nobody could tell whether it was taken.
+    of(depth)
+        .is_some_and(|t| t > 500)
+        .then_some(NotSent::NothingToNotice)
+}
+
+/// Whether the key types what is printed on it and does nothing besides.
+fn is_ordinary(reading: &KeyReading, depth: &RawDepth) -> bool {
+    let types = KeyStroke::new(0, TYPES).map(KeyAction::Key);
+    reading.map.action(depth.position.into()) == types && depth.mode == Some(0)
+}
+
 /// What `reading` says of F, for [`old_number`].
 fn number_now(reading: &KeyReading) -> Option<Vec<u8>> {
     let depth = key_of(reading)?;
@@ -150,8 +231,7 @@ fn key_of(reading: &KeyReading) -> Option<&RawDepth> {
 /// Why F does not get another number now: it does something else, or there would be nothing to notice.
 fn why_not(reading: &KeyReading) -> Option<NotSent> {
     let depth = key_of(reading)?;
-    let types = KeyStroke::new(0, TYPES).map(KeyAction::Key);
-    if reading.map.action(depth.position.into()) != types || depth.mode != Some(0) {
+    if !is_ordinary(reading, depth) {
         return Some(NotSent::KeyInUse);
     }
     let thousandths = |count| {
@@ -213,7 +293,8 @@ fn change_of(trial: Trial, old: &[(u8, u8, RawJob)]) -> Option<(u8, JobChange)> 
         | Trial::LogoBrightness
         | Trial::LogoLight
         | Trial::Profile
-        | Trial::LetGo => return None,
+        | Trial::LetGo
+        | Trial::Top => return None,
     };
     Some((first, JobChange::Use(job)))
 }
@@ -236,7 +317,9 @@ impl JobTrial {
         };
         let back = matches!(self.wanted, Some((_, Send::Back)));
         let plain = |(_, mode, _): &(u8, u8, RawJob)| magnetic::is_plain(*mode);
-        self.heard.refused = if self.trial == Trial::LetGo {
+        self.heard.refused = if self.trial == Trial::Top {
+            why_no_top(reading).filter(|_| !back)
+        } else if self.trial == Trial::LetGo {
             why_not(reading).filter(|_| !back)
         } else if !back && !is_known_form(reading) {
             Some(NotSent::AnotherForm)
@@ -267,6 +350,8 @@ impl JobTrial {
             // Everything else in it is what the keyboard has now, so nothing else is written.
             if let Some((place, number)) = old_number(&before) {
                 backup.with_release(place, number.count);
+            } else if let Some((place, count, top, _)) = old_top(&before) {
+                backup.with_top(place, count, top);
             } else {
                 backup.with_jobs(&old_jobs(&before.old));
             }
@@ -275,6 +360,8 @@ impl JobTrial {
             let talk = if let Some((place, _)) = old_number(&before) {
                 let to = DepthChange::LetGo(TO);
                 Keys::change_depths(self.model, &backup, &[place.into()], to)
+            } else if let Some((place, ..)) = old_top(&before) {
+                Keys::try_top(self.model, &backup, place.into(), (TOUCH, TOP))
             } else {
                 let (place, change) = change_of(self.trial, &jobs)?;
                 Keys::change_job(self.model, &backup, place.into(), change)

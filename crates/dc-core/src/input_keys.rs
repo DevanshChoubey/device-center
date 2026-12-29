@@ -426,19 +426,21 @@ pub struct KeyDepth {
     pub ends: Option<KeyEnds>,
 }
 
-/// What counts at the bottom of the way of one magnetic key, as the device counts it.
+/// What counts at the ends of the way of one magnetic key, as the device counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyEnds {
     /// The number for letting go. The sources do not agree from where it counts, so it is only shown as it is.
     pub release: RapidMove,
     /// The dead zone at the bottom: this close to it, movement counts for nothing. 0 is none.
     pub bottom: RapidMove,
+    /// The dead zone at the top: the first bit of the way, in which nothing counts. `None` where it is not asked for.
+    pub top: Option<RapidMove>,
 }
 
 impl KeyEnds {
     /// The whole way of a key, as the makers' programs have it for each of these keyboards.
     const WAY: u32 = 3300;
-    /// The most a dead zone at the bottom can be.
+    /// The most a dead zone at either end can be.
     pub const MOST: PressDepth = PressDepth(100);
     /// What a number for letting go can be at all.
     pub const LET_GO: DepthLimits = DepthLimits {
@@ -688,6 +690,8 @@ pub enum DepthChange {
     Bottom(PressDepth),
     /// The number for letting go, inside [`KeyEnds::let_go`]. Only for one key at a time, and only once the person opened it with a trial.
     LetGo(PressDepth),
+    /// The dead zone at the top, at most [`KeyEnds::MOST`]. As [`Self::LetGo`], for one key and only once it was opened.
+    Top(PressDepth),
     /// Back to what it was in the backup.
     Original,
 }
@@ -759,6 +763,7 @@ mod tests {
             let ends = KeyEnds {
                 release: of(release),
                 bottom: of(bottom),
+                top: None,
             };
             ends.most().map(|PressDepth(most)| most)
         };
@@ -780,6 +785,7 @@ mod tests {
             let ends = KeyEnds {
                 release: of(release),
                 bottom: of(bottom),
+                top: None,
             };
             ends.let_go().map(|l| (l.min.0, l.max.0))
         };

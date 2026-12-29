@@ -91,7 +91,7 @@ impl Change {
                     old.rapid_can_be_set()
                 }
                 To::Depth(DepthChange::Original) => true,
-                To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_)) => {
+                To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_)) => {
                     return Err(NotChanged::NotPossible);
                 }
                 To::Job(_) => pair_can_be_set(old_pair(backup)?),
@@ -125,7 +125,7 @@ impl Change {
                 }
                 old.key(with).map(|_| ()).ok_or(NotChanged::NoSuchKey)
             }
-            To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_))
+            To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_))
             | To::Job(JobChange::Use(
                 KeyJob::None
                 | KeyJob::Other
@@ -213,13 +213,15 @@ pub(super) fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Ke
             }
         }
         DepthChange::Original => return Ok(original),
-        DepthChange::Bottom(_) | DepthChange::LetGo(_) => return Err(NotChanged::NotPossible),
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
+            return Err(NotChanged::NotPossible);
+        }
     }
     let kept = match change {
         DepthChange::To(_) => is.depth_can_be_set(),
         DepthChange::Rapid(_) | DepthChange::Distances(_) => is.rapid_can_be_set(),
         DepthChange::Original => true,
-        DepthChange::Bottom(_) | DepthChange::LetGo(_) => false,
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => false,
     };
     kept.then_some(new).ok_or(NotChanged::NoWayBack)
 }

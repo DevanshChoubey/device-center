@@ -91,6 +91,7 @@ pub fn trial_words(trial: Trial) -> TrialWords {
         Trial::LastWins => last_wins(tried(trial).unsure),
         Trial::TapHold => tap_hold(tried(trial).unsure),
         Trial::LetGo => let_go(tried(trial).unsure),
+        Trial::Top => top(tried(trial).unsure),
     }
 }
 
@@ -139,8 +140,27 @@ fn let_go(unsure: &'static str) -> TrialWords {
     }
 }
 
+fn top(unsure: &'static str) -> TrialWords {
+    TrialWords {
+        title: "Dead zone at the top",
+        unsure,
+        other: unsure,
+        change: "F is to react at 0.3 mm and to ignore the first 1.0 mm. No other key changes. The key may repeat or stay pressed until the old values are back.",
+        question: "Did F type nothing at a light touch, and only further down?",
+        value: "0.3 mm and a dead zone of 1.0 mm for F",
+        then: "F has its old values again. You can now change this for one key at a time on the page \"Key depth\".",
+        care: Some("Use the mouse for the buttons here."),
+        how: Some(
+            "Open a place where you can type. Press F very slowly. Without the dead zone it would type at the lightest touch. If F stays pressed, choose No with the mouse, or wait.",
+        ),
+    }
+}
+
 /// The old value of `before`, in words.
 pub(super) fn old_value(before: &Before) -> Option<String> {
+    if let Some((press, top)) = before.top() {
+        return Some(both_of_f(press, top));
+    }
     if let Some(number) = before.let_go() {
         return Some(for_f(number));
     }
@@ -162,9 +182,25 @@ pub(super) fn old_value(before: &Before) -> Option<String> {
     }
 }
 
+/// "2.0 mm and a dead zone of 0 mm for F".
+fn both_of_f(press: RapidMove, top: RapidMove) -> String {
+    let (press, top) = (one_place(press), one_place(top));
+    format!("{press} and a dead zone of {top} for F")
+}
+
+/// "2.0 mm", as the pages have a depth, but "0 mm".
+fn one_place(number: RapidMove) -> String {
+    let words = distance_words(number);
+    if number.count == 0 || words.contains('.') {
+        words
+    } else {
+        words.replace(" mm", ".0 mm")
+    }
+}
+
 /// "2.8 mm for F".
 fn for_f(number: RapidMove) -> String {
-    format!("{} for F", distance_words(number))
+    format!("{} for F", one_place(number))
 }
 
 /// What the device has now, in words; `None` while that is not known.
@@ -187,7 +223,11 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
             })
         }
         // Not asked for before the trial, and not shown.
-        Trial::SideLight | Trial::LogoBrightness | Trial::LogoLight | Trial::Profile => None,
+        Trial::SideLight
+        | Trial::LogoBrightness
+        | Trial::LogoLight
+        | Trial::Profile
+        | Trial::Top => None,
         // Only such keys are tried.
         Trial::LastWins => Some("two ordinary keys".to_owned()),
         Trial::TapHold => Some("an ordinary key".to_owned()),

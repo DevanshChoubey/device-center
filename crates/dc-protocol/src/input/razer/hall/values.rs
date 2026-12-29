@@ -179,6 +179,7 @@ impl Values {
             mode: Some(keymap::reacting(key.rapid) | job),
             steps: Some([key.down, key.up]),
             ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,

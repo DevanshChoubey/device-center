@@ -333,7 +333,8 @@ fn what_a_model_has_after_a_trial_is_what_it_had_and_what_was_tried() {
                     | Trial::SideLight
                     | Trial::LastWins
                     | Trial::TapHold
-                    | Trial::LetGo => {
+                    | Trial::LetGo
+                    | Trial::Top => {
                         panic!("not of this maker")
                     }
                 })

@@ -170,6 +170,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
             rapid: Vec::new(),
             steps: Vec::new(),
             ends: Vec::new(),
+            tops: Vec::new(),
             left_out: Vec::new(),
         };
     };
@@ -181,6 +182,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
         rapid: Vec::new(),
         steps: Vec::new(),
         ends: Vec::new(),
+        tops: Vec::new(),
         left_out,
     }
 }
@@ -320,6 +322,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         fixed: None,
         rapid_needs_one: false,
         let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
         stored: sector.to_vec(),

@@ -338,6 +338,9 @@ fn depth(d: &KeyDepth) -> Value {
     if let (Some(ends), Some(one)) = (d.ends, one.as_object_mut()) {
         one.insert("letting_go".to_owned(), json!(ends.release));
         one.insert("dead_zone".to_owned(), json!(ends.bottom));
+        if let Some(top) = ends.top {
+            one.insert("dead_zone_top".to_owned(), json!(top));
+        }
         one.insert("dead_zone_most".to_owned(), json!(ends.most()));
     }
     one
@@ -437,8 +440,10 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
         all.insert("depth_limits".to_owned(), limits);
     }
-    if k.let_go {
-        all.insert("letting_go_open".to_owned(), json!(true));
+    for (open, word) in [(k.let_go, "letting_go_open"), (k.top, "dead_zone_top_open")] {
+        if open {
+            all.insert(word.to_owned(), json!(true));
+        }
     }
     if !k.depths.is_empty() {
         let depths: Vec<Value> = k.depths.iter().map(depth).collect();

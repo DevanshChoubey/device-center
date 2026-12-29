@@ -10,24 +10,44 @@ use super::{BottomRow, DepthSlider, Target, Told, mm};
 use crate::view::input::Ask;
 
 /// "a dead zone of 0.5 mm at the bottom of E".
-pub(super) fn zone_of(zone: PressDepth, these: &str) -> String {
+pub(super) fn zone_of(zone: PressDepth, end: &str, these: &str) -> String {
     match zone {
-        PressDepth(0) => format!("no dead zone at the bottom of {these}"),
-        PressDepth(_) => format!("a dead zone of {} at the bottom of {these}", mm(zone)),
+        PressDepth(0) => format!("no dead zone at the {end} of {these}"),
+        PressDepth(_) => format!("a dead zone of {} at the {end} of {these}", mm(zone)),
     }
 }
 
-fn is_about_it(request: KeyRequest) -> bool {
-    matches!(
-        request,
-        KeyRequest::Depth(_, DepthChange::Bottom(_) | DepthChange::LetGo(_))
-            | KeyRequest::Depths(_, DepthChange::Bottom(_) | DepthChange::LetGo(_))
-    )
+/// The group that the line about the last change stands in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineAt {
+    /// That of the depth and rapid trigger.
+    Key,
+    /// That of the dead zone at the top.
+    Top,
+    /// That of letting go and the bottom.
+    Bottom,
+}
+
+fn end_of(request: KeyRequest) -> LineAt {
+    match request {
+        KeyRequest::Depth(_, change) | KeyRequest::Depths(_, change) => match change {
+            DepthChange::Top(_) => LineAt::Top,
+            DepthChange::Bottom(_) | DepthChange::LetGo(_) => LineAt::Bottom,
+            DepthChange::To(_)
+            | DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Original => LineAt::Key,
+        },
+        KeyRequest::One(..)
+        | KeyRequest::Job(..)
+        | KeyRequest::Macro(_)
+        | KeyRequest::PutAllBack => LineAt::Key,
+    }
 }
 
 impl Told<'_> {
-    /// Whether the line about the last change is about the dead zone.
-    pub(super) fn is_at_the_bottom(&self) -> bool {
+    /// Which group the line about the last change is about.
+    pub(super) fn line_at(&self) -> LineAt {
         let last = match (self.ask, &self.keys.change) {
             (Ask::Ended(requested, _), _)
             | (
@@ -41,7 +61,7 @@ impl Told<'_> {
                 None
             }
         };
-        self.waits.or(last).is_some_and(is_about_it)
+        self.waits.or(last).map_or(LineAt::Key, end_of)
     }
 
     /// The row of the number for letting go of one key. It is shown as the keyboard has it.
@@ -60,6 +80,29 @@ impl Told<'_> {
             ),
             words: distance_words(ends.release),
             slider: DepthSlider::new(hundredths(ends.release), limits, enabled, false),
+        })
+    }
+
+    /// The row of the dead zone at the top of one key.
+    pub(super) fn top(&self, depth: &KeyDepth) -> Option<BottomRow> {
+        const WHAT: &str =
+            "The first bit of the way, in which nothing counts. Opened by you with \"Try it\".";
+        let top = depth.ends?.top.filter(|_| self.keys.top)?;
+        let enabled = self.enabled && self.chose();
+        let limits = DepthLimits {
+            min: PressDepth(0),
+            max: KeyEnds::MOST,
+        };
+        let mut changed = self.keys.changed_tops.iter();
+        let was = changed.find(|(key, _)| *key == depth.position);
+        Some(BottomRow {
+            target: Target::One(depth.position),
+            sub: was.map_or_else(
+                || WHAT.to_owned(),
+                |(_, was)| format!("{WHAT} The original is {}.", distance_words(*was)),
+            ),
+            words: distance_words(top),
+            slider: DepthSlider::new(hundredths(top), limits, enabled, false),
         })
     }
 

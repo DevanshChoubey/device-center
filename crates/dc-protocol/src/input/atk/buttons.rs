@@ -259,6 +259,7 @@ impl Buttons {
             fixed: None,
             rapid_needs_one: false,
             let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
             stored: self.shortcuts.clone(),

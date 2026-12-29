@@ -241,6 +241,7 @@ impl Values {
                 mode: Some(keymap::reacting(reacts.on) | job),
                 steps: Some(reacts.distances),
                 ends: None,
+                top: None,
                 job: Some(RawJob {
                     partner: keymap::jobs::NOBODY,
                     hold: 0,
@@ -360,6 +361,7 @@ pub(super) fn reading(
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
         let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
         layer_not_tried: false,

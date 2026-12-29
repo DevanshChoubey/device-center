@@ -227,6 +227,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         rapid: Vec::new(),
         steps: Vec::new(),
         ends: Vec::new(),
+        tops: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }
@@ -772,6 +773,7 @@ impl Keys {
             fixed: None,
             rapid_needs_one: false,
             let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
             stored: Vec::new(),

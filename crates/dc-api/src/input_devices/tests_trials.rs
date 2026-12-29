@@ -194,7 +194,7 @@ fn the_old_value_is_on_the_disk_before_the_change_and_goes_back_after_a_no() {
     let desk = Desk::new();
     assert_eq!(
         desk.service().trials(desk.id).can,
-        [Trial::LightColour, Trial::LetGo]
+        [Trial::LightColour, Trial::LetGo, Trial::Top]
     );
     desk.start(7).unwrap();
     assert!(matches!(desk.stage(), TrialStage::Asking { .. }));

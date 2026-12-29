@@ -467,7 +467,11 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
                 0 => ", no dead zone at the bottom".to_owned(),
                 _ => format!(", dead zone {} at the bottom", distance_words(ends.bottom)),
             });
-        format!(", at {} mm{rapid}{zone}", mm(d.press))
+        let top = d.ends.and_then(|e| e.top).filter(|top| top.count > 0);
+        let top = top.map_or_else(String::new, |top| {
+            format!(", dead zone {} at the top", distance_words(top))
+        });
+        format!(", at {} mm{rapid}{top}{zone}", mm(d.press))
     });
     let job = depth.and_then(|d| d.job);
     let job = job.and_then(|job| job_word(keys, job));

@@ -312,7 +312,7 @@ started from the maker's software (`rongyuan-settings.md`).
 - **It never meets the number for letting go.** The maker's app keeps that number to 3.3 mm less the dead zone (HB, [magnet.py:70 and 174-175](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L174-L175)). We keep the dead zone to 3.3 mm less that number: with 2.80 mm, as it comes, to 0.50 mm. A key whose numbers already
   break this stays as it is.
 - **Table 1** (the number for letting go) is read for that, and set only after a trial of the person (`docs/try-it.md`). OF says that its exact meaning is not known; hallboard's text counts it from
-  the bottom, PB from the top. Table FB, the dead zone at the top, is neither read nor set.
+  the bottom, PB from the top. Table FB, the dead zone at the top, is read and set only in and after its own trial. One reading of the maker's app has two bytes a key there (MA, `docs/PROTOCOL.md` L370), three have one; a keyboard with two would not pass the check that every key has at most 1.00 mm.
 - A keyboard that does not answer for the tables 1 and 6 is read and changed as before, without a dead zone.
 - **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.
 

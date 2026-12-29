@@ -705,6 +705,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_bottoms: Vec::new(),
         let_go: false,
         changed_let_go: Vec::new(),
+        top: false,
+        changed_tops: Vec::new(),
         changed_settings: Vec::new(),
         cut_off: false,
         read_by_another: None,
@@ -1244,6 +1246,7 @@ pub fn fun60_ends() -> InputSnapshot {
         depth.ends = Some(KeyEnds {
             release: of(280),
             bottom: of(30),
+            top: None,
         });
     }
     s

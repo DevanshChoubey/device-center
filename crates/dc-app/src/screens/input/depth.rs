@@ -21,7 +21,7 @@ use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
     BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll,
-    KeysPage, Picked, Picks, RapidWay, Target, depth_mark,
+    KeysPage, LineAt, Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -41,6 +41,8 @@ const FITS: u16 = 400;
 /// `.in-foot`: its height, and the depth from which it warns.
 const FOOT: f32 = 50.0;
 const SHALLOW: PressDepth = PressDepth(30);
+const TOP: &str = "At the top";
+const TOP_ROW: &str = "Dead zone at the top";
 const BOTTOM: &str = "At the bottom";
 const LET_GO: &str = "Letting go, and the bottom";
 const LET_GO_ROW: &str = "Number for letting go";
@@ -108,7 +110,13 @@ impl Page<'_> {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
                 write = self.chosen_depth(ui, chosen, svgs);
-                if chosen.bottom.is_none() || !view.line_at_the_bottom {
+                // A group that is not there any more has no line.
+                let there = match view.line_at {
+                    LineAt::Key => true,
+                    LineAt::Top => chosen.top.is_none(),
+                    LineAt::Bottom => chosen.bottom.is_none(),
+                };
+                if there {
                     let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
                     write = again.or(write.take());
                 }
@@ -126,6 +134,7 @@ impl Page<'_> {
                     check |= odd(ui, chosen, svgs, pal);
                 }
             });
+            write = at_the_top(ui, view, chosen, svgs, pal).or(write.take());
             write = at_the_bottom(ui, view, chosen, svgs, pal).or(write.take());
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
@@ -363,6 +372,27 @@ fn ends(ui: &mut Ui, least: &str, most: &str, pal: &Palette) {
     ui.add_space(18.0);
 }
 
+/// The group of the dead zone at the top, with the line about the last change of it.
+fn at_the_top(
+    ui: &mut Ui,
+    view: &DepthView,
+    chosen: &ChosenDepth,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<KeyRequest> {
+    let row = chosen.top.as_ref()?;
+    group_title(ui, TOP, pal);
+    let mut write = None;
+    group(ui, pal, |ui| {
+        if view.line_at == LineAt::Top {
+            write = write_line(ui, &view.line, view.retry.as_ref(), pal);
+        }
+        let of = (chosen.name.as_str(), TOP_ROW);
+        write = zone(ui, of, row, DepthChange::Top, svgs, pal).or(write.take());
+    });
+    write
+}
+
 /// The group of what counts at the bottom, with the line about the last change of it.
 fn at_the_bottom(
     ui: &mut Ui,
@@ -380,13 +410,14 @@ fn at_the_bottom(
     group_title(ui, title, pal);
     let mut write = None;
     group(ui, pal, |ui| {
-        if view.line_at_the_bottom {
+        if view.line_at == LineAt::Bottom {
             write = write_line(ui, &view.line, view.retry.as_ref(), pal);
         }
         if let Some(row) = &chosen.let_go {
             write = let_go(ui, &chosen.name, row, svgs, pal).or(write.take());
         }
-        write = bottom(ui, &chosen.name, row, svgs, pal).or(write.take());
+        let of = (chosen.name.as_str(), BOTTOM_ROW);
+        write = zone(ui, of, row, DepthChange::Bottom, svgs, pal).or(write.take());
     });
     write
 }
@@ -422,19 +453,20 @@ fn number_row(
     Some((range(ui, slider, &words, pal), slider))
 }
 
-/// The dead zone at the bottom of the keys called `name`.
-fn bottom(
+/// A dead zone of the keys that `of` names, with the title of the row; `to` makes the change of it.
+fn zone(
     ui: &mut Ui,
-    name: &str,
+    of: (&str, &str),
     row: &BottomRow,
+    to: impl Fn(PressDepth) -> DepthChange,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<KeyRequest> {
-    let (to, slider) = number_row(ui, (name, BOTTOM_ROW), row, svgs, pal)?;
+    let (at, slider) = number_row(ui, of, row, svgs, pal)?;
     let most = format!("{} mm", depth_mark(DepthSlider::depth(slider.max)));
     ends(ui, "None", &most, pal);
     ui.add_space(8.0);
-    to.map(|to| row.target.ask(DepthChange::Bottom(DepthSlider::depth(to))))
+    at.map(|at| row.target.ask(to(DepthSlider::depth(at))))
 }
 
 /// The keys whose rapid trigger stays as it is; whether "Check my device" was clicked.

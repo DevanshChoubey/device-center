@@ -672,6 +672,9 @@ impl Page<'_> {
             })
             .collect();
         let picked = pick_specs(ui, &specs, &names, self.tone, pal);
+        if let Some(note) = view.chips_note(kind) {
+            note_line(ui, note, pal);
+        }
         picked
             .and_then(|i| chips.get(i))
             .filter(|c| !c.on)

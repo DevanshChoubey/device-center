@@ -148,9 +148,12 @@ pub(in crate::input) fn setting(trial: Trial, old: &[u8]) -> Option<InputSetting
             let profile = wire::profile(old).ok()?;
             Some(InputSetting::Profile(profile.saturating_sub(FIRST)))
         }
-        Trial::LightColour | Trial::SideLight | Trial::LastWins | Trial::TapHold | Trial::LetGo => {
-            None
-        }
+        Trial::LightColour
+        | Trial::SideLight
+        | Trial::LastWins
+        | Trial::TapHold
+        | Trial::LetGo
+        | Trial::Top => None,
     }
 }
 
@@ -202,7 +205,8 @@ fn questions(trial: Trial) -> VecDeque<Question> {
         | Trial::SideLight
         | Trial::LastWins
         | Trial::TapHold
-        | Trial::LetGo => &[Firmware, Profiles, Profile],
+        | Trial::LetGo
+        | Trial::Top => &[Firmware, Profiles, Profile],
     };
     all.iter().copied().collect()
 }
@@ -258,7 +262,8 @@ impl Tryout {
             | Trial::SideLight
             | Trial::LastWins
             | Trial::TapHold
-            | Trial::LetGo => return Some(vec![profile]),
+            | Trial::LetGo
+            | Trial::Top => return Some(vec![profile]),
         };
         Some(self.set(&setting)?.arguments)
     }
@@ -298,7 +303,8 @@ impl Tryout {
             | Trial::SideLight
             | Trial::LastWins
             | Trial::TapHold
-            | Trial::LetGo => {
+            | Trial::LetGo
+            | Trial::Top => {
                 let (all, used) = (self.profiles.as_ref(), self.profile);
                 let (Some(all), Some(used)) = (all, used) else {
                     return Err(None);
@@ -321,7 +327,8 @@ impl Tryout {
             | Trial::SideLight
             | Trial::LastWins
             | Trial::TapHold
-            | Trial::LetGo => wire::SET_PROFILE,
+            | Trial::LetGo
+            | Trial::Top => wire::SET_PROFILE,
         };
         let command = Command::new(id, u8::try_from(old.len()).ok()?, old.to_vec());
         wire::within(&command).then_some(command)
@@ -396,7 +403,8 @@ impl Tryout {
                 | Trial::SideLight
                 | Trial::LastWins
                 | Trial::TapHold
-                | Trial::LetGo => Question::Profile,
+                | Trial::LetGo
+                | Trial::Top => Question::Profile,
             },
             Stage::Still => Question::Profile,
             Stage::Over => return None,
@@ -451,7 +459,8 @@ impl Tryout {
             | Trial::SideLight
             | Trial::LastWins
             | Trial::TapHold
-            | Trial::LetGo => Question::Profile,
+            | Trial::LetGo
+            | Trial::Top => Question::Profile,
         };
         let used = self.profile;
         let answered = self.learn(question, outcome);
