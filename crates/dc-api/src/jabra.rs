@@ -1,8 +1,8 @@
 //! The Jabra part of a device snapshot: the readings only these devices have, the settings a front
 //! end can ask for, and how the snapshot is filled when no session reads them.
 //!
-//! The model comes from the Bluetooth name. Six models have a session, which checks the product id
-//! before anything else; every other one is known by name only and nothing is sent to it
+//! The model comes from the Bluetooth name. The models that speak GNP have a session, which checks the product id
+//! before anything else; the others are known by name only and nothing is sent to them
 //! (`docs/jabra-id-audit.md`).
 //!
 //! Battery, parts and firmware are in the generic [`DeviceSnapshot`] fields; every Sony field is
@@ -16,7 +16,7 @@ pub use dc_protocol::jabra::extra::Extra;
 pub use dc_protocol::jabra::messages::{
     EqPreset, Equalizer, GAIN_LIMITS, HearThroughLevel, NoiseMode, Switch,
 };
-use dc_protocol::jabra::models::{Access, NameOnly};
+use dc_protocol::jabra::models::Tried;
 pub use dc_protocol::jabra::models::{Body, JABRA_MODELS, JabraModel, model_by_name};
 
 use crate::DeviceSnapshot;
@@ -140,14 +140,39 @@ pub const fn extra_title(extra: Extra) -> &'static str {
         Extra::HearThroughMusic => "Music during HearThrough",
         Extra::OneEarbudHearThrough => "HearThrough with one earbud",
         Extra::ButtonModes => "Noise control button",
-        Extra::Sidetone => "Hear your own voice in calls",
+        Extra::Sidetone | Extra::SmallSidetone => "Hear your own voice in calls",
         Extra::CallSound => "Sound of calls",
         Extra::CallVolume => "Adaptive call volume",
         Extra::AnswerByWearing => "Answer by putting an earbud in",
         Extra::MuteByTakingOut => "Mute by taking an earbud out",
         Extra::MuteReminder => "Reminder while muted",
-        Extra::SleepTimer => "Turn off when not used",
+        Extra::SleepTimer | Extra::LongSleepTimer => "Turn off when not used",
         Extra::Announcements => "Announcements",
+        Extra::OlderNoiseControl => "Noise control",
+        Extra::NoiseCancelling => "Noise cancelling",
+        Extra::NoiseCancellingLevel => "Noise cancelling level",
+        Extra::OlderHearThrough => "HearThrough",
+        Extra::PauseWhenApart => "Pause when the earbuds are apart",
+        Extra::VoicePrompts => "Voice prompts",
+        Extra::CallerName => "Say who is calling",
+        Extra::Vibration => "Vibration",
+        Extra::ButtonSounds => "Button sounds",
+        Extra::BusyLight => "Busy light",
+        Extra::Ringtone => "Ring in the headset",
+        Extra::SixHearThroughLevels | Extra::SevenHearThroughLevels => "HearThrough level",
+    }
+}
+
+/// The same for headphones, where the words for earbuds do not fit.
+#[must_use]
+pub const fn extra_title_on(extra: Extra, body: Body) -> &'static str {
+    let headphones = matches!(body, Body::Headband);
+    if headphones && matches!(extra, Extra::AnswerByWearing) {
+        "Answer by putting the headphones on"
+    } else if headphones && matches!(extra, Extra::MuteByTakingOut) {
+        "Mute by taking the headphones off"
+    } else {
+        extra_title(extra)
     }
 }
 
@@ -161,47 +186,83 @@ pub const fn extra_choices(extra: Extra) -> &'static [&'static str] {
             "HearThrough and off",
             "HearThrough and noise cancelling",
         ],
-        Extra::Sidetone => &["Off", "1", "2", "3", "4", "5", "6"],
+        Extra::Sidetone | Extra::SmallSidetone => &["Off", "1", "2", "3", "4", "5", "6"],
         Extra::CallSound => &["Neutral", "Bass", "Treble"],
         Extra::SleepTimer => &["Never", "15 minutes", "30 minutes", "1 hour", "2 hours"],
         Extra::Announcements => &["Voice", "Tones", "None"],
+        Extra::OlderNoiseControl => &[
+            "Off",
+            "Noise cancelling",
+            "HearThrough",
+            "HearThrough with music",
+        ],
+        Extra::NoiseCancellingLevel => &["1", "2", "3", "4", "5"],
+        Extra::OlderHearThrough => &["Off", "With music", "Without music"],
+        Extra::SixHearThroughLevels => &["1", "2", "3", "4", "5", "6"],
+        Extra::SevenHearThroughLevels => &["1", "2", "3", "4", "5", "6", "7"],
+        Extra::LongSleepTimer => &[
+            "Never",
+            "15 minutes",
+            "30 minutes",
+            "1 hour",
+            "2 hours",
+            "4 hours",
+            "6 hours",
+            "8 hours",
+        ],
         Extra::OneEarbudHearThrough
         | Extra::CallVolume
         | Extra::AnswerByWearing
         | Extra::MuteByTakingOut
-        | Extra::MuteReminder => &["Off", "On"],
+        | Extra::MuteReminder
+        | Extra::NoiseCancelling
+        | Extra::PauseWhenApart
+        | Extra::VoicePrompts
+        | Extra::CallerName
+        | Extra::Vibration
+        | Extra::ButtonSounds
+        | Extra::BusyLight
+        | Extra::Ringtone => &["Off", "On"],
     }
 }
 
-/// Its name in the JSON of `dcx`, and with `-` for `_` in `dcx set`.
+/// Its name in the JSON of `dcx`, and with `-` for `_` in `dcx set`. Two lists of values for the same setting have the same name:
+/// no model has both.
 #[must_use]
 pub const fn extra_key(extra: Extra) -> &'static str {
     match extra {
         Extra::HearThroughMusic => "hear_through_music",
         Extra::OneEarbudHearThrough => "one_earbud_hear_through",
         Extra::ButtonModes => "button_modes",
-        Extra::Sidetone => "sidetone",
+        Extra::Sidetone | Extra::SmallSidetone => "sidetone",
         Extra::CallSound => "call_sound",
         Extra::CallVolume => "call_volume",
         Extra::AnswerByWearing => "answer_by_wearing",
         Extra::MuteByTakingOut => "mute_by_taking_out",
         Extra::MuteReminder => "mute_reminder",
-        Extra::SleepTimer => "sleep_timer",
+        Extra::SleepTimer | Extra::LongSleepTimer => "sleep_timer",
         Extra::Announcements => "announcements",
+        Extra::OlderNoiseControl => "older_noise_control",
+        Extra::NoiseCancelling => "noise_cancelling",
+        Extra::NoiseCancellingLevel => "noise_cancelling_level",
+        Extra::OlderHearThrough => "older_hear_through",
+        Extra::PauseWhenApart => "pause_when_apart",
+        Extra::VoicePrompts => "voice_prompts",
+        Extra::CallerName => "caller_name",
+        Extra::Vibration => "vibration",
+        Extra::ButtonSounds => "button_sounds",
+        Extra::BusyLight => "busy_light",
+        Extra::Ringtone => "ringtone",
+        Extra::SixHearThroughLevels | Extra::SevenHearThroughLevels => "older_hear_through_level",
     }
 }
 
-const NO_FRAMES: &str = "device-center knows this Jabra model by name only: it is not known what it \
-                         answers over Bluetooth, so nothing is sent to it";
 const OTHER_PROTOCOL: &str = "device-center knows this Jabra model by name only: it speaks another \
                               protocol, which is not known well enough, so nothing is sent to it";
-const CHANGE_NOT_SEEN: &str =
-    "device-center only reads this model: it is not known how it takes a change";
-const EQ_NOT_SEEN: &str =
-    "device-center only reads this setting: it is not known how this model takes a change of it";
-const CURVE_NOT_SEEN: &str =
-    "it is not known whether this model takes other gains than those of the presets";
-const EQ_NOT_READ: &str = "it is not known how this model reports its equalizer";
+const OTHER_NOISE: &str = "this model does not have this noise control";
+/// Why the equalizer of a device is not shown.
+pub(crate) const OTHER_CURVE: &str =
+    "the equalizer of this device is laid out in a way device-center does not know";
 /// Why a noise mode of a model is not set.
 pub(crate) const MODE_NOT_SEEN: &str = "it is not known whether this model has this noise mode";
 const LEVEL_NOT_SEEN: &str = "it is not known how this model takes a HearThrough level";
@@ -212,66 +273,45 @@ const SIDE_NOT_SEEN: &str = "this model reports the level of the earbud that hol
 /// Why nothing is sent to `model`; `None` for a model with a session.
 #[must_use]
 pub const fn nothing_sent(model: &JabraModel) -> Option<&'static str> {
-    match model.access {
-        Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
-        Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
-        Access::Reads | Access::Mode { .. } | Access::Settings { .. } => None,
+    if model.readable() {
+        None
+    } else {
+        Some(OTHER_PROTOCOL)
     }
 }
 
 /// Why `feature` of `model` cannot be changed, for a front end that must say so before the user
 /// tries; `None` when the session takes the change. The session refuses with the same words.
 #[must_use]
-pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option<&'static str> {
-    match model.access {
-        Access::None(NameOnly::NoFrames) => Some(NO_FRAMES),
-        Access::None(NameOnly::OtherProtocol) => Some(OTHER_PROTOCOL),
-        Access::Reads => Some(CHANGE_NOT_SEEN),
-        Access::Mode { equalizer, .. } => match feature {
-            JabraFeature::Equalizer if equalizer => None,
-            JabraFeature::NoiseMode => None,
-            JabraFeature::HearThroughLevel => Some(LEVEL_NOT_SEEN),
-            JabraFeature::Equalizer | JabraFeature::Curve => Some(EQ_NOT_SEEN),
-            JabraFeature::Switch(_) | JabraFeature::Extra(_) => Some(SWITCH_NOT_SEEN),
-        },
-        Access::Settings {
-            hear_through_level,
-            switches,
-            extras,
-            ..
-        } => match feature {
-            JabraFeature::HearThroughLevel if !hear_through_level => Some(LEVEL_NOT_SEEN),
-            JabraFeature::Switch(switch) if !reads(switches, switch) => Some(SWITCH_NOT_SEEN),
-            // All of them, or none.
-            JabraFeature::Extra(_) if extras.is_empty() => Some(SWITCH_NOT_SEEN),
-            // Own gains were seen on the same earbuds as those, and on no others.
-            JabraFeature::Curve if extras.is_empty() => Some(CURVE_NOT_SEEN),
-            JabraFeature::NoiseMode
-            | JabraFeature::HearThroughLevel
-            | JabraFeature::Equalizer
-            | JabraFeature::Curve
-            | JabraFeature::Switch(_)
-            | JabraFeature::Extra(_) => None,
-        },
+pub fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option<&'static str> {
+    if let Some(reason) = nothing_sent(model) {
+        return Some(reason);
     }
+    let (has, reason) = match feature {
+        JabraFeature::NoiseMode => (!model.modes().is_empty(), OTHER_NOISE),
+        JabraFeature::HearThroughLevel => (model.has_hear_through_level(), LEVEL_NOT_SEEN),
+        JabraFeature::Equalizer | JabraFeature::Curve => (true, OTHER_CURVE),
+        JabraFeature::Switch(switch) => (model.switches().contains(&switch), SWITCH_NOT_SEEN),
+        JabraFeature::Extra(extra) => (model.extras().contains(&extra), SWITCH_NOT_SEEN),
+    };
+    (!has).then_some(reason)
 }
 
-const fn reads(mut switches: &[Switch], switch: Switch) -> bool {
-    while let [first, rest @ ..] = switches {
-        if *first as u8 == switch as u8 {
-            return true;
-        }
-        switches = rest;
-    }
-    false
-}
-
-/// That nobody has tried the change this app offers on `model`, where that is so.
+/// What nobody is known to have tried of the changes this app offers on `model`, where that is so.
 #[must_use]
 pub fn not_tried(model: &JabraModel) -> Option<String> {
-    model.not_tried().then(|| {
-        format!("{NOT_TRIED_START} a change on this model yet. A change counts only when the earbuds confirm it.")
-    })
+    let but = match model.settings()?.tried {
+        Tried::All => return None,
+        Tried::Nothing => String::new(),
+        Tried::Only(these) => format!(", except {these}"),
+    };
+    let device = match model.body {
+        Body::Earbuds | Body::Neckband => "earbuds",
+        Body::Headband => "headphones",
+    };
+    Some(format!(
+        "{NOT_TRIED_START} a change on this model yet{but}. A change counts only when the {device} confirm it."
+    ))
 }
 
 /// The Jabra model the snapshot names, if it names one.
@@ -282,10 +322,10 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static JabraModel> {
 
 /// What a front end can do with the settings of `model`.
 pub(crate) const fn settings_support(model: &JabraModel) -> SettingsSupport {
-    match model.access {
-        Access::None(_) => SettingsSupport::NotSupported,
-        Access::Reads => SettingsSupport::ReadingsOnly,
-        Access::Mode { .. } | Access::Settings { .. } => SettingsSupport::CliOnly,
+    if model.readable() {
+        SettingsSupport::CliOnly
+    } else {
+        SettingsSupport::NotSupported
     }
 }
 
@@ -316,7 +356,7 @@ pub(crate) fn batteries(model: &JabraModel, why: &ReadError) -> Vec<PartReading<
     let reading = |part| match (nothing_sent(model), part) {
         (Some(reason), _) => unsupported(reason),
         // Without the event subscription the earbuds never say which of them holds the link.
-        (None, Part::Left | Part::Right) if !model.has_settings() => unsupported(SIDE_NOT_SEEN),
+        (None, Part::Left | Part::Right) if !model.has_events() => unsupported(SIDE_NOT_SEEN),
         (None, Part::Left | Part::Right | Part::Case | Part::Single) => Reading::Error(why.clone()),
     };
     parts(model)
@@ -350,17 +390,17 @@ impl JabraReadings {
                 .iter()
                 .map(|extra| (*extra, Reading::Error(why.clone())))
                 .collect(),
-            noise_mode: Reading::Error(why.clone()),
+            noise_mode: if model.modes().is_empty() {
+                unsupported(OTHER_NOISE)
+            } else {
+                Reading::Error(why.clone())
+            },
             hear_through_level: if model.has_hear_through_level() {
                 Reading::Error(why.clone())
             } else {
                 unsupported(LEVEL_NOT_SEEN)
             },
-            equalizer: if model.reads_equalizer() {
-                Reading::Error(why.clone())
-            } else {
-                unsupported(EQ_NOT_READ)
-            },
+            equalizer: Reading::Error(why.clone()),
         }
     }
 
@@ -485,18 +525,52 @@ mod tests {
         assert_eq!(open("Jabra Elite 8 Active"), [true; 6]);
         assert_eq!(
             open("Jabra Elite 10"),
-            [true, true, true, false, true, false]
+            [true, true, true, true, true, false]
         );
-        assert_eq!(
-            open("Jabra Elite 85t"),
-            [true, false, true, false, false, false]
-        );
-        for name in ["Jabra Elite Active 75t", "Jabra Evolve2 55"] {
-            assert_eq!(open(name), [true, false, false, false, false, false]);
+        for name in [
+            "Jabra Elite 85t",
+            "Jabra Elite Active 75t",
+            "Jabra Evolve2 55",
+        ] {
+            assert_eq!(open(name), [true, false, true, false, false, false]);
         }
-        assert_eq!(open("Jabra Elite 7 Active"), [false; 6]);
+        for name in ["Jabra Elite 7 Active", "Jabra Elite 7 Pro"] {
+            assert_eq!(open(name), [true, false, true, true, true, false]);
+        }
+        assert_eq!(
+            open("Jabra Evolve2 85"),
+            [false, false, true, true, true, false]
+        );
         assert_eq!(open("Jabra Elite 5"), [false; 6]);
-        assert_eq!(open("Jabra Evolve2 85"), [false; 6]);
+    }
+
+    // rule B3 and the owner's rule: what nobody is known to have tried is said, and what somebody did is not called untried
+    #[test]
+    fn the_sentence_says_what_somebody_did_try() {
+        let said = |name| not_tried(named(name));
+        assert_eq!(said("Jabra Elite 8 Active"), None);
+        assert_eq!(said("Jabra Elite 5"), None);
+        let elite_10 = said("Jabra Elite 10").unwrap();
+        assert!(elite_10.contains("except noise control, the HearThrough level"));
+        let headset = said("Jabra Evolve2 85").unwrap();
+        assert!(!headset.contains("except") && headset.ends_with("the headphones confirm it."));
+    }
+
+    #[test]
+    fn a_setting_has_as_many_words_as_values() {
+        for extra in Extra::ALL {
+            assert_eq!(
+                extra_choices(extra).len(),
+                usize::from(extra.places()),
+                "{extra:?}"
+            );
+        }
+        // Two lists for one setting share a name, and no model has both.
+        for model in JABRA_MODELS {
+            let keys: std::collections::BTreeSet<_> =
+                model.extras().iter().map(|e| extra_key(*e)).collect();
+            assert_eq!(keys.len(), model.extras().len(), "{}", model.name);
+        }
     }
 
     // rule A1: a reading that is never asked for says why, and has no error that promises a value
@@ -507,7 +581,7 @@ mod tests {
             let quiet = nothing_sent(model).is_some();
             assert_eq!(
                 matches!(readings.noise_mode, Reading::Unsupported { .. }),
-                quiet,
+                model.modes().is_empty(),
                 "{}",
                 model.name
             );
@@ -515,7 +589,7 @@ mod tests {
                 let side = matches!(part.part, Part::Left | Part::Right);
                 assert_eq!(
                     matches!(part.reading, Reading::Unsupported { .. }),
-                    quiet || (side && !model.has_settings()),
+                    quiet || (side && !model.has_events()),
                     "{} {:?}",
                     model.name,
                     part.part

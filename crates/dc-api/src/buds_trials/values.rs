@@ -3,11 +3,10 @@
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::buds_trial::{BudsTrial, Tried};
 use dc_protocol::soundcore::messages::AmbientMode;
-use dc_protocol::{edifier, huawei, jabra};
+use dc_protocol::{edifier, huawei};
 
 use crate::edifier::EdifierSetting;
 use crate::huawei::HuaweiSetting;
-use crate::jabra::JabraSetting;
 use crate::nothing::{NothingNoise, NothingSetting};
 use crate::soundcore::SoundcoreSetting;
 use crate::{DeviceSnapshot, Setting};
@@ -17,8 +16,6 @@ use crate::{DeviceSnapshot, Setting};
 pub enum BudsValue {
     /// Noise control of a Nothing or CMF model.
     Nothing(NothingNoise),
-    /// The noise mode of a Jabra model.
-    Jabra(jabra::messages::NoiseMode),
     /// The noise control mode of a Soundcore model.
     Soundcore(AmbientMode),
     /// The equalizer preset of a Huawei model.
@@ -33,7 +30,6 @@ impl BudsValue {
     pub const fn setting(self) -> Setting {
         match self {
             Self::Nothing(mode) => Setting::Nothing(NothingSetting::NoiseControl(mode)),
-            Self::Jabra(mode) => Setting::Jabra(JabraSetting::NoiseMode(mode)),
             Self::Soundcore(mode) => Setting::Soundcore(SoundcoreSetting::Ambient(mode)),
             Self::Huawei(preset) => Setting::Huawei(HuaweiSetting::Equalizer(preset)),
             Self::Edifier(preset) => Setting::Edifier(EdifierSetting::Equalizer(preset)),
@@ -52,11 +48,6 @@ impl BudsValue {
                 NothingNoise::AncLow => "weak",
                 NothingNoise::AncAdaptive => "adaptive",
             },
-            Self::Jabra(mode) => match mode {
-                jabra::messages::NoiseMode::Off => "off",
-                jabra::messages::NoiseMode::HearThrough => "HearThrough",
-                jabra::messages::NoiseMode::Anc => "noise cancelling",
-            },
             Self::Soundcore(mode) => match mode {
                 AmbientMode::NoiseCancelling => "noise cancelling",
                 AmbientMode::Transparency => "transparency",
@@ -72,7 +63,6 @@ impl BudsValue {
     const fn cancels(self) -> bool {
         match self {
             Self::Nothing(mode) => !matches!(mode, NothingNoise::Off | NothingNoise::Transparency),
-            Self::Jabra(mode) => matches!(mode, jabra::messages::NoiseMode::Anc),
             Self::Soundcore(mode) => matches!(mode, AmbientMode::NoiseCancelling),
             Self::Huawei(_) | Self::Edifier(_) => false,
         }
@@ -127,7 +117,6 @@ pub fn buds_trial_words(trial: BudsTrial) -> BudsTrialWords {
 /// Every value that a yes opens, in the order to show them.
 pub(super) fn every(tried: &Tried) -> Vec<BudsValue> {
     use huawei::messages::EqPreset as Huawei;
-    use jabra::messages::NoiseMode as Jabra;
     match tried.trial {
         BudsTrial::WeakerCancelling => [
             NothingNoise::NoiseCancelling,
@@ -138,9 +127,6 @@ pub(super) fn every(tried: &Tried) -> Vec<BudsValue> {
         ]
         .map(BudsValue::Nothing)
         .to_vec(),
-        BudsTrial::NoiseMode if tried.model.starts_with("Jabra") => {
-            [Jabra::Anc, Jabra::Off].map(BudsValue::Jabra).to_vec()
-        }
         BudsTrial::NoiseMode => [
             AmbientMode::NoiseCancelling,
             AmbientMode::Transparency,
@@ -194,10 +180,7 @@ pub(super) const fn not_from(old: BudsValue) -> Option<&'static str> {
         BudsValue::Nothing(_) => {
             "noise cancelling is on already. Turn it off first, then try again: a trial only ever makes it quieter. Nothing was sent"
         }
-        BudsValue::Jabra(_)
-        | BudsValue::Soundcore(_)
-        | BudsValue::Huawei(_)
-        | BudsValue::Edifier(_) => {
+        BudsValue::Soundcore(_) | BudsValue::Huawei(_) | BudsValue::Edifier(_) => {
             "noise cancelling is on already. Turn it off on the earbuds first, then try again: a trial only ever makes it quieter. \
              Nothing was sent"
         }
@@ -212,11 +195,7 @@ pub(super) fn now(tried: &Tried, s: &DeviceSnapshot) -> Option<(BudsValue, Times
             let noise = &s.nothing.as_ref()?.noise_control;
             said(noise, BudsValue::Nothing)
         }
-        BudsTrial::NoiseMode => match (&s.jabra, &s.soundcore) {
-            (Some(j), _) => said(&j.noise_mode, BudsValue::Jabra),
-            (None, Some(c)) => said(&c.ambient, BudsValue::Soundcore),
-            (None, None) => None,
-        },
+        BudsTrial::NoiseMode => said(&s.soundcore.as_ref()?.ambient, BudsValue::Soundcore),
         BudsTrial::Equalizer => match (&s.huawei, &s.edifier) {
             (Some(h), _) => said(&h.eq_preset, BudsValue::Huawei),
             (None, Some(e)) => said(&e.equalizer, BudsValue::Edifier),

@@ -10,7 +10,7 @@ use dc_api::jabra::{
 use crate::Failure;
 use crate::args::OnOff;
 
-/// A Jabra setting to change (Elite 8 Active and Elite 10; some on three more).
+/// A Jabra setting to change. `dcx status` shows which of them the device has.
 #[derive(Debug, Subcommand)]
 pub(crate) enum JabraChange {
     /// The noise control mode.
@@ -18,8 +18,8 @@ pub(crate) enum JabraChange {
         /// The mode.
         mode: Mode,
     },
-    /// How much outside sound `HearThrough` lets in (Elite 8 Active and Elite 10).
-    #[command(about = "How much outside sound HearThrough lets in (Elite 8 Active and Elite 10)")]
+    /// How much outside sound `HearThrough` lets in .
+    #[command(about = "How much outside sound HearThrough lets in")]
     HearThroughLevel {
         /// From 0 (the least sound) to 4 (the most).
         #[arg(value_parser = level)]
@@ -30,7 +30,7 @@ pub(crate) enum JabraChange {
         /// The preset.
         preset: Preset,
     },
-    /// One band of the music equalizer; the others keep theirs (Elite 8 Active only).
+    /// One band of the music equalizer; the others keep theirs.
     EqBand {
         /// From 1 (the lowest) to 5 (the highest).
         #[arg(value_parser = clap::value_parser!(u8).range(1..=5))]
@@ -39,26 +39,26 @@ pub(crate) enum JabraChange {
         #[arg(allow_negative_numbers = true, value_parser = gain)]
         gain: i16,
     },
-    /// Whether music pauses when an earbud is taken out; it needs in-ear detection (Elite 8 Active and Elite 10).
+    /// Whether music pauses when an earbud is taken out; it needs in-ear detection.
     AutoPause {
         /// On or off.
         state: OnOff,
     },
-    /// Whether an earbud that is taken out is noticed (Elite 8 Active only).
+    /// Whether an earbud that is taken out is noticed.
     InEarDetection {
         /// On or off.
         state: OnOff,
     },
-    /// Whether wind noise is reduced (Elite 8 Active only).
+    /// Whether wind noise is reduced.
     ReduceWind {
         /// On or off.
         state: OnOff,
     },
-    /// Another setting of the Elite 8 Active, such as sidetone, sleep-timer or announcements.
+    /// Another setting that `dcx status` shows, such as sidetone, sleep-timer or announcements.
     Other {
         /// The setting.
         #[arg(value_parser = extra)]
-        setting: Extra,
+        setting: &'static str,
         /// Its value, as the app shows it, such as on, off or "15 minutes".
         value: String,
     },
@@ -145,17 +145,33 @@ fn word(extra: Extra) -> String {
     extra_key(extra).replace('_', "-")
 }
 
-fn extra(text: &str) -> Result<Extra, String> {
+/// The name of a setting, as `dcx status --json` has it. Two lists of values can share one: the device decides ([`place`]).
+fn extra(text: &str) -> Result<&'static str, String> {
     Extra::ALL
         .into_iter()
         .find(|e| word(*e) == text)
+        .map(extra_key)
         .ok_or_else(|| {
-            let all: Vec<_> = Extra::ALL.into_iter().map(word).collect();
+            let mut all: Vec<_> = Extra::ALL.into_iter().map(word).collect();
+            all.dedup();
+            all.sort();
+            all.dedup();
             format!("possible values: {}", all.join(", "))
         })
 }
 
-fn place(extra: Extra, value: &str) -> Result<Setting, Failure> {
+/// The setting `key` of a device that has `these`. On one that has none of that name the first is asked for, which dc-api refuses
+/// with its reason.
+fn place(key: &str, value: &str, these: &[Extra]) -> Result<Setting, Failure> {
+    let named = |e: &&Extra| extra_key(**e) == key;
+    let Some(extra) = these
+        .iter()
+        .find(named)
+        .or_else(|| Extra::ALL.iter().find(named))
+        .copied()
+    else {
+        return Err(Failure::new(2, "Unknown setting.".to_owned()));
+    };
     let choices = extra_choices(extra);
     let found = (0_u8..)
         .zip(choices)
@@ -169,11 +185,15 @@ fn place(extra: Extra, value: &str) -> Result<Setting, Failure> {
 }
 
 impl JabraChange {
-    /// The setting to send.
-    pub(crate) fn setting(&self, now: Option<Equalizer>) -> Result<Setting, Failure> {
+    /// The setting to send to a device with this equalizer curve and `these` settings.
+    pub(crate) fn setting(
+        &self,
+        now: Option<Equalizer>,
+        these: &[Extra],
+    ) -> Result<Setting, Failure> {
         let switch = |which, state: &OnOff| JabraSetting::Switch(which, matches!(state, OnOff::On));
         Ok(Setting::Jabra(match self {
-            Self::Other { setting, value } => return place(*setting, value),
+            Self::Other { setting, value } => return place(setting, value, these),
             Self::EqBand { band, gain } => return own_band(now, *band, *gain),
             Self::AutoPause { state } => switch(Switch::AutoPause, state),
             Self::InEarDetection { state } => switch(Switch::InEarDetection, state),
@@ -214,7 +234,7 @@ mod tests {
         let built = |words: [&str; 2]| {
             let line = ["jabra"].into_iter().chain(words);
             let change = Line::try_parse_from(line).unwrap().change;
-            change.setting(None).ok().unwrap()
+            change.setting(None, &[]).ok().unwrap()
         };
         for (word, switch) in [
             ("in-ear-detection", Switch::InEarDetection),
@@ -236,12 +256,12 @@ mod tests {
             Line::try_parse_from(words).map(|l| l.change)
         };
         let now = Some(Equalizer::Preset(EqPreset::BassBoost));
-        let built = |band, gain| line(band, gain).unwrap().setting(now).ok();
+        let built = |band, gain| line(band, gain).unwrap().setting(now, &[]).ok();
         let curve = |gains| Some(Setting::Jabra(JabraSetting::Curve(gains)));
         assert_eq!(built("5", "-7.5"), curve([270, -118, 0, 0, -450]));
         assert_eq!(built("3", "6"), curve([270, -118, 360, 0, 0]));
         assert_eq!(built("3", "6.5"), None);
-        assert!(line("1", "2").unwrap().setting(None).is_err());
+        assert!(line("1", "2").unwrap().setting(None, &[]).is_err());
         assert!(line("6", "0").is_err() && line("1", "0.3").is_err() && line("1", "8").is_err());
         assert_eq!(gain("-0.5"), Ok(-30));
         assert_eq!(gain("+7"), Ok(420));
@@ -255,9 +275,9 @@ mod tests {
                 let line = ["jabra", "other", &word(extra), &shown.to_lowercase()];
                 let change = Line::try_parse_from(line).unwrap().change;
                 let want = Setting::Jabra(JabraSetting::Extra(extra, at));
-                assert_eq!(change.setting(None).ok(), Some(want), "{line:?}");
+                assert_eq!(change.setting(None, &[extra]).ok(), Some(want), "{line:?}");
             }
-            assert!(place(extra, "something").is_err());
+            assert!(place(extra_key(extra), "something", &[]).is_err());
         }
         assert!(Line::try_parse_from(["jabra", "other", "button-layout", "on"]).is_err());
     }

@@ -470,10 +470,7 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: HuaweiChange,
     },
-    /// Settings of Jabra earbuds.
-    #[command(
-        about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10; noise control also on the Elite Active 75t, Elite 85t and Evolve2 55, the equalizer also on the Elite 85t)"
-    )]
+    /// Settings of Jabra earbuds and headphones.
     Jabra {
         /// The setting to change.
         #[command(subcommand)]

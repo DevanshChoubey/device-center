@@ -229,7 +229,7 @@ impl Equalizer {
     }
 }
 
-/// An on/off setting of the Elite 8 Active.
+/// An on/off setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Switch {
     /// Whether an earbud that is taken out is noticed.
@@ -245,7 +245,7 @@ impl Switch {
     pub const ALL: [Self; 3] = [Self::InEarDetection, Self::AutoPause, Self::ReduceWind];
 
     /// The setting byte.
-    const fn byte(self) -> u8 {
+    pub(super) const fn byte(self) -> u8 {
         match self {
             Self::InEarDetection => WEAR,
             Self::AutoPause => AUTO_PAUSE,
@@ -334,8 +334,8 @@ pub enum Request {
         extra: Extra,
         /// The place of the value.
         place: u8,
-        /// The level of the own voice as last reported, which goes with [`Extra::Sidetone`] when it is turned off.
-        level: Option<u8>,
+        /// The second byte of its value as last reported, for a setting that keeps it ([`Extra::keeps_a_byte`]).
+        kept: Option<u8>,
     },
     /// Change the noise mode.
     SetMode(NoiseMode),
@@ -374,18 +374,11 @@ impl Request {
             Self::Equalizer => (Kind::Read, CONFIG, vec![CURVE, 0]),
             Self::Switch(switch) => (Kind::Read, CONFIG, switch.question()),
             Self::SetSwitch(switch, on) => (Kind::Write, CONFIG, switch.change(on)),
-            Self::Extra(extra) => (Kind::Read, CONFIG, vec![extra.byte()]),
+            Self::Extra(extra) => (Kind::Read, CONFIG, extra.question().to_vec()),
             // Without the bytes it needs the payload is empty, which the guard refuses.
-            Self::SetExtra {
-                extra,
-                place,
-                level,
-            } => {
-                let kept: &[u8] = match level {
-                    Some(level) => &[0, level],
-                    None => &[],
-                };
-                let payload = extra.change(place, kept).unwrap_or_default();
+            Self::SetExtra { extra, place, kept } => {
+                let kept = kept.map_or_else(Vec::new, |byte| vec![0, byte]);
+                let payload = extra.change(place, &kept).unwrap_or_default();
                 (Kind::Write, CONFIG, payload)
             }
             Self::SetMode(mode) => (Kind::Write, CONFIG, vec![NOISE, MODE, mode.byte()]),
@@ -462,6 +455,8 @@ pub enum Value {
     Level(Result<HearThroughLevel, u8>),
     /// The equalizer curve.
     Equalizer(Equalizer),
+    /// An equalizer with other bands than the five this app knows, or with an overall gain.
+    OtherCurve,
     /// An on/off setting.
     Switch(Switch, Result<bool, u8>),
     /// A setting with a few fixed values.
@@ -470,7 +465,7 @@ pub enum Value {
         extra: Extra,
         /// The place of its value, or what the answer had instead.
         place: Result<u8, Unknown>,
-        /// The last byte of the answer: the level of the own voice, for [`Extra::Sidetone`].
+        /// The last byte of the answer: what [`Extra::keeps_a_byte`] keeps.
         last: Option<u8>,
     },
     /// An answer of another length or layout; the length of its payload.
@@ -534,9 +529,11 @@ fn value(request: Request, rest: &[u8]) -> Value {
             place: extra.place(rest),
             last: rest.last().copied(),
         },
-        (Request::Equalizer, _) => {
-            gains(rest).map_or(malformed, |g| Value::Equalizer(Equalizer::of(g)))
-        }
+        (Request::Equalizer, _) => match gains(rest) {
+            Some(g) => Value::Equalizer(Equalizer::of(g)),
+            None if is_a_curve(rest) => Value::OtherCurve,
+            None => malformed,
+        },
         (
             Request::ProductId
             | Request::Firmware
@@ -624,6 +621,14 @@ fn gains(rest: &[u8]) -> Option<[i16; 5]> {
         *slot = i16::from_be_bytes([*g1, *g0]);
     }
     Some(out)
+}
+
+/// Whether this is a curve at all: a count, the overall gain, and that many bands.
+fn is_a_curve(rest: &[u8]) -> bool {
+    let [count, _, _, bands @ ..] = rest else {
+        return false;
+    };
+    *count > 0 && bands.len() == usize::from(*count).saturating_mul(7)
 }
 
 /// Something the earbuds said without being asked.

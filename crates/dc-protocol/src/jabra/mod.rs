@@ -4,11 +4,12 @@
 //! Jabra earbuds that speak GNP over Bluetooth's serial port: the model, the batteries, the
 //! firmware version, the noise mode, the `HearThrough` level and the music equalizer.
 //!
-//! Four models have frames from real earbuds behind them, and two of those take changes. Every
-//! other Jabra device is known by its name only and nothing is sent to it
+//! Real devices of five models are behind the frames, and the settings forms of the vendor's app say which setting every model
+//! has (`forms`). The models that speak another protocol are known by name only and nothing is sent to them
 //! (`docs/jabra-id-audit.md`). The protocol of Jabra's USB dongles is not in here.
 
 pub mod extra;
+pub mod forms;
 pub mod frame;
 pub mod guard;
 pub mod messages;

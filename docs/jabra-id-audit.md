@@ -4,11 +4,9 @@ Every frame the Jabra port sends or reads, with its sources. Written 2026-12-21.
 `crates/dc-protocol/src/jabra/guard.rs` (`SENT`, `NEVER_SENT`) and `jabra/models.rs` (`JABRA_MODELS`); those files are
 the authority and their tests check them.
 
-**Result.** Six models are read: Elite 8 Active, Elite 10, Elite Active 75t, Elite 85t, Evolve2 55 and Elite 7 Active. On the first two the
-noise mode, the equalizer preset, the HearThrough level and the pause when an earbud is taken out can be changed, and on the Elite 8 Active in-ear detection, wind noise and eleven smaller settings too. On the Elite Active 75t, the Elite 85t
-and the Evolve2 55 the noise mode can be changed, and on the Elite 85t the equalizer preset. What each change since 2026-12-25 rests on is in `BASES` and `Extra::rests_on`, with its kind, and a test fails without it. 27 more
-models are recognised by name and are sent nothing. The owner has no Jabra device, and nothing here has been tried on
-a real device by us.
+**Result.** 26 models are read and can be changed, each by the settings form that the vendor's app has for its product id (since 2026-12-29); real devices of five of them are in public projects. The seven models that
+speak another protocol are recognised by name and are sent nothing. What each change rests on is in `BASES` (`jabra/models.rs`), `FORMS` (`jabra/forms.rs`) and `Extra::rests_on` (`jabra/extra.rs`), with its kind,
+and a test fails without it. The owner has no Jabra device, and nothing here has been tried on a real device by us.
 
 ## Sources
 
@@ -19,7 +17,7 @@ All read on 2026-12-21, for facts only (`docs/upstream-sync.md`, "New brands"). 
 | K | Kindleshard/unofficial-jabra-elite-8-active, `jabra-protocol-notes.md` | `cb19218` | GPL-3.0-or-later | A real Elite 8 Active, firmware 4.6.0: captures of the vendor's app, and its own changes with the value read back |
 | J | pLum0/JabraLibre, `README.md` and `JabraRfcomm.kt` | `0abedd6` | GPL-3.0-or-later | A real Elite 10, firmware 4.6.0 (capture, mode changes); a user's capture of an Elite Active 75t, firmware 2.0.0 |
 | E | undone37/EarCtl, `src/jabra.rs` | `8ea6751` | MIT | A real Elite 10 on Linux: battery, mode and equalizer changes |
-| P | Omega-Destroyer/PairFree, `docs/jabra/PROTOCOL.md`, `MODELS.md`, `data/jabra/` | `0ebba78` | GPL-3.0-or-later | None of its own: the vendor's app, read. Two user reports of reads: Elite Active 75t (2.0.0) and Elite 7 Active (2.2.0) |
+| P | Omega-Destroyer/PairFree, `docs/jabra/PROTOCOL.md`, `MODELS.md`, `data/jabra/`, and `SETTINGS.md` | `0ebba78`; `67877f4` for the settings of each model | GPL-3.0-or-later | None of its own: the vendor's app, read. Two user reports of reads: Elite Active 75t (2.0.0) and Elite 7 Active (2.2.0) |
 
 | H | dmitthedazed/hush, `docs/JABRA.md` | `6c6eadd` | MIT | A real Elite 85t, firmware 2.0.0, and an Elite 10: modes, equalizer, pause, each read back (2026-10-29). Read 2026-12-25 |
 | B | SeiyaFunaokaJP/BlueCaster, `vendor-control/src/jabra.rs` | `9907ae8` | MIT or Apache-2.0 | None: it reads the vendor's app, so B and P count as **one** source. It lists the product ids that take the noise mode. Read 2026-12-25 |
@@ -43,14 +41,25 @@ Also read, and not used as evidence for any frame:
 
 | Model | Product id | Read | Changed | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
-| Elite 8 Active | 11847, answered by a real one (K L124) | Batteries, firmware, noise mode, HearThrough level, equalizer, in-ear detection, pause, wind | The same but batteries and firmware | K: each change read back; J, E, P agree. In-ear detection and wind: official, K recorded the app switching each on a real pair and read it back (L255-L280) |
-| Elite 10 | 11846, from the vendor's app (P) | The same without in-ear detection and wind | Noise mode, equalizer preset, HearThrough level, pause | J and E: the mode and the presets on two real ones. The level: H set it on a real one, 0 to 4 with 0 the most (L33-L46), and P has the same command and values: two separate sources. The pause: official, H names the app's `res/raw/device_info.zip` for the Elite 10's command, and changed it on a real one |
-| Elite Active 75t | 9420, in a user's report (P) | Case battery, firmware, noise mode, equalizer | Noise mode | J: a recording of the vendor's app with a real one, the same topic and mode event; B lists the product id. **Nobody was seen to try a change with another program**, and the app and `dcx` say so |
-| Elite 85t | 9421 (H, a real one) | The same | Noise mode, equalizer preset | The mode: H set and read it back on a real one; B lists the product id. The equalizer: official, H names `libjabralib.so` of the app, and changed and restored it on a real one (L35-L48, L62). A preset is offered only when the curve that is read has the five bands we know |
-| Evolve2 55 | 9461 (G) | Battery, firmware, noise mode | Off and noise cancelling | G: recordings of a real one; B lists the product id. HearThrough and the equalizer: one source names the model. Other product ids of the Evolve2 55 (B has six) end the requests |
-| Elite 7 Active | 9447, in a user's report (P) | As the Elite Active 75t | Nothing | P's report: reads only. For the mode only B names this product, and no place in the app, so nothing official that we can follow and one ordinary source. A person can try noise cancelling (`docs/try-it.md`) |
-| Elite 10 Gen 2, 8 Active Gen 2, 7 Pro, 7 Sport, 75t, 65t, Active 65t, 85h, 45h, Flex, 65e, 45e, Active 45e; Evolve2 Buds, 65, 65 Flex, 75, 85; Evolve 65t, 65e | Not asked | Nothing | Nothing | Name only (P): no source shows a frame of a real one over Bluetooth |
-| Elite 2, 3, 3 Active, 4, 4 Active, 5, Connect 5t | Not asked | Nothing | Nothing | Name only: they speak Qualcomm's GAIA with Jabra's vendor id (P L135-L161), which only the vendor's app shows |
+| Elite 8 Active | 11847, answered by a real one (K L124) | Batteries, firmware, noise mode, HearThrough level, equalizer, in-ear detection, pause, wind, and the table "smaller settings" | The same but batteries and firmware | K: each change read back; J, E, P agree. In-ear detection and wind: official, K recorded the app switching each on a real pair and read it back (L255-L280) |
+| Elite 10 | 11846, from the vendor's app (P) | The same without wind | Everything but batteries and firmware | J and E: the mode and the presets on two real ones. The level: H set it on a real one, 0 to 4 with 0 the most (L33-L46). The pause: official, H names the app's `res/raw/device_info.zip`, and changed it on a real one. The rest: its form (F2 L9) |
+| Elite 85t | 9421 (H, a real one) | Case battery, firmware and its settings | Noise mode, equalizer, pause when apart, and the rest of its form (F2 L670) | H set the mode, the equalizer and the pause on a real one and read them back |
+| Elite Active 75t | 9420, in a user's report (P) | The same | The rows of its form (F2 L631) | J: a recording of the vendor's app with a real one, the same topic and mode event. **Nobody was seen to try a change with another program**, and the app and `dcx` say so |
+| Evolve2 55 | 9461 (G); 9459, 9462, 9464, 9490, 9492 (forms) | Battery, firmware and its settings | Off and noise cancelling, and the rows of its forms (F2 L985-L1236, all six the same) | G: recordings of a real one. The form has no HearThrough |
+| Elite 7 Active, 7 Pro, 7 Sport | 9447, 9439, 9494 | Case battery, firmware and their settings | Their forms (F2 L894, L851, L1311) | A real 7 Active answered that it has the three modes (P PROTOCOL.md L75-L77) |
+| Elite 10 Gen 2, 8 Active Gen 2 | 11865, 11866 | The same | Their forms (F2 L133, L177), with wind, one earbud and adaptive call volume | Official alone |
+| Elite 75t; 65t, Active 65t | 9383; 9342, 9353 | The same | Their forms (F2 L431; L241, L275) | Official alone. The 65t pair has `76` and `81` in place of the noise mode |
+| Elite 85h, 45h, Flex; 65e, 45e, Active 45e | 9355, 9381, 9520; 13655, 9347, 9362 | One battery, firmware and their settings | Their forms (F2 L294, L413, L1502; L221, L260, L345) | Official alone |
+| Evolve2 Buds, 65, 65 Flex, 75, 85; Evolve 65t, 65e | two to four ids each | The same | Their forms (F2 L1113, L382, L1354, L707, L563; L359, L317) | Official alone. All variants of a name have the same rows |
+| Elite 2, 3, 3 Active, 4, 4 Active, 5, Connect 5t | Not asked | Nothing | Nothing | Name only: they speak Qualcomm's GAIA with Jabra's vendor id (P PROTOCOL.md L135-L161), which only the vendor's app shows |
+
+**F2** is P's `docs/jabra/SETTINGS.md` at `67877f4` ([L1](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jabra/SETTINGS.md#L1)): the settings forms in `res/raw/device_info.zip` of Jabra Sound+ 5.22.0.0, one per product and firmware, with the
+command, the fixed bytes and the values of every row. That is official for exactly these products (rule H2). The noise mode, the equalizer and the button's modes are no rows but capabilities that a form reports
+(`ambiencemodes`, `music_equalizer`, `loopmodessupport`); their commands are in P's `PROTOCOL.md` ([L60-L97](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jabra/PROTOCOL.md#L60)). Codes that a form leaves blank come from the command's layout
+([L197-L199](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jabra/PROTOCOL.md#L197)).
+
+**Addresses.** Many rows of the forms name the address `08`, and this app writes to `04`. K recorded the vendor's app itself writing rows of `08` to `04` on a real Elite 8 Active, and P found the place in the app that
+turns every address into `04` (PROTOCOL.md L50). A device that does not answer there shows no value, and a setting without a value cannot be changed.
 
 The Evolve headsets' USB and dongle protocol is not assumed to be what they speak over Bluetooth.
 
@@ -101,7 +110,7 @@ and macOS takes one record: which one they get is not known.
 ### The Elite 8 Active's smaller settings (2026-12-28)
 
 All are command `13` with one setting byte, asked with that byte alone. K recorded the vendor's app writing each to a real pair (firmware 4.6.0), one change at a time, and
-read each value back: evidence from a real device, so they need no second source. No other model is offered them. `jabra/extra.rs` has the bytes and the line of each.
+read each value back: evidence from a real device, so they need no second source. The other models have those of these rows that their form has, and the ones in the next table. `jabra/extra.rs` has the bytes and the line of each.
 
 | Setting | Change | Values | K |
 | :--- | :--- | :--- | :--- |
@@ -119,6 +128,23 @@ read each value back: evidence from a real device, so they need no second source
 
 A value that is not in the table is shown as not recognised and is never written.
 
+Settings of the other models, from the forms (F2). Two lists of values for one byte are two settings in the code, and no model has both:
+
+| Setting | Change | Values | Models |
+| :--- | :--- | :--- | :--- |
+| Noise control, the older kind | `87` | 0 off, 1 noise cancelling, 2 HearThrough, 3 HearThrough with music | Elite 85h, Evolve2 85 |
+| Noise cancelling | `87` | 0, 1 | Elite 65e |
+| Noise cancelling level | `BE 03` | 0 the most to 4 the least | Evolve2 Buds, 65 Flex, Elite Flex |
+| HearThrough, the older kind | `76`, 0 or 1, then 0 with music or 1 without | off sends the second byte that was read | Elite 65t, Active 65t, Evolve 65t, 65e |
+| Its level | `81` | six steps `FA` to `04`, or seven `00` to `F4`, numbered as in the app | the same; Elite 85h, Evolve2 85 |
+| Pause when the earbuds are apart | `83` | 0 on, 1 off | Elite 65t, Active 65t, 75t, Active 75t, 85t |
+| Voice prompts | `3A` | 0, 1 | Elite 75t, Active 75t, 85h, 65e, Active 45e, Evolve 65t |
+| Hear your own voice, in smaller steps | `7C` | `FA`, `FC`, `FE`, `00`, `02`, `04` | Elite 65t, Active 65t, 75t, Active 75t, Evolve 65t |
+| Turn off when not used, longer | `90` | also `30`, `48`, `60`: 4, 6 and 8 hours | the headsets, Evolve2 Buds |
+| Say who is calling | `77` | 0, 1 | Elite 65t, Active 65t, 45e |
+| Vibration | `58` | 0, 1 | Elite 65e |
+| Button sounds, busy light, ring in the headset | `3F` (0, `FF`); `39`; `13 00` | off, on | Evolve2 headsets, Elite Flex; button sounds also Elite 45h and Evolve 65e, the light also Evolve 65e |
+
 - **F** is `docs/jabra/SETTINGS.md` of P (`0ebba78`): the settings forms of the vendor's app, one per model. L49-L87 is the Elite 8 Active's. The pause (L56) has the same bytes and the same address
   there as K saw, so it can be changed.
 - **In-ear detection** is changed with `92` and the value at the address `04`. F has the address `08`; K recorded the app itself writing it to `04` on a real one and read it back, and a real device beats a reading.
@@ -128,11 +154,12 @@ A value that is not in the table is shown as not recognised and is never written
 - The reply to a noise question does **not** say whether it is the mode or the level (P L74-L79), so replies are matched
   by sequence number.
 - The six presets' gains agree between K L188-L197 (captured) and P L99-L108 (percent of each band's highest gain).
-  Only these six curves are written.
-- **Own gains (2026-12-29), Elite 8 Active only.** K (`cb19218`) recorded the maker's app writing curves with its widget "Music equalizer" to a real one, and its own programs write any curve and read it back
+  Only these six curves and own gains are written.
+- **Own gains (2026-12-29).** K (`cb19218`) recorded the maker's app writing curves with its widget "Music equalizer" to a real one, and its own programs write any curve and read it back
   (notes L159-L181, L358). The app went to 450 and -450 in the lowest band, the only one that was moved to its ends. The earbuds report 7.5 decibels as the highest gain of that band, 6 of the next three and
-  10 of the last, so one step is a sixtieth of a decibel, and this app allows 450, 360, 360, 360 and 450 (`GAIN_LIMITS`): the lower of the two. The decibels were not measured by ear or instrument. The
-  other models that take presets keep to them: nobody has shown another curve on one.
+  10 of the last, so one step is a sixtieth of a decibel, and this app allows 450, 360, 360, 360 and 450 (`GAIN_LIMITS`): the lower of the two. The decibels were not measured by ear or instrument.
+  The vendor's app has its own equalizer on every model (P MODELS.md L63), and its setter compares each gain with the highest one of the band (PROTOCOL.md L93-L97). This app shows and writes a curve only when the device reports
+  exactly these five bands and no overall gain; any other is one row with the reason.
 - `7E` cannot be read back (K L171), so the app says that the earbuds do not say whether the equalizer is on. EarCtl
   wrote `7D` on an Elite 10 without `7E`; that this model takes `7E` rests on the protocol generation it shares with the
   Elite 8 Active (the same frames, commands and firmware 4.6.0), not on a capture. So an Elite 10 that refuses `7E` is
@@ -149,7 +176,7 @@ which of the ids `04` and `05` is left, so the id is not used. The link event `0
   link event (K L244); until that event both sides are not reported. If it differs, the levels are dropped and asked
   for again. The same report sent again changes and asks nothing.
 - While apart, the other earbud has no level.
-- The Elite Active 75t, Elite 85t and Elite 7 Active are not sent the subscription, so both sides are `Unsupported`. A real Elite 85t refused the mask `00000296` and took `00000292` (H): the
+- Only the Elite 8 Active and the Elite 10 are sent the subscription; on every other pair both sides are `Unsupported`. A real Elite 85t refused the mask `00000296` and took `00000292` (H): the
   sources do not agree on one. A mode changed on the earbuds is seen at the next reading.
 - The Evolve2 55 has one battery, and its answer has no count: flags, level and two bytes (G), with bit 7 of the flags clear (H names that bit).
 - The link event was not seen on an Elite 10; without it its sides stay "not reported".
@@ -171,13 +198,17 @@ From P `data/jabra/research/gnp_commands.json`: file access (`03`), tests (`04`,
 
 ## Left out
 
-- The Elite 8 Active's own five bands: K measured one band only, and the values may come back rounded (see `docs/vendor-parity.md`).
 - P's report files list answers under their first byte, not the selector asked for: do not read them as selectors.
-- The Elite 85t's pause (`83`, inverted: 0 is on): H changed it on a real one, where it follows the distance between the earbuds (more than 50 cm) and not the ear. That is another setting than our row says.
-- The Elite 85t's HearThrough and noise cancelling levels: H names no range for this model.
-- Elite 7 Active, 7 Pro, 7 Sport, 75t, Elite Flex, Evolve2 Buds and 65 Flex: only B names their product ids for the noise mode. A place in the app, or one recording, would open them.
-- GAIA models, the other Evolve headsets and every model without a capture: a `dcx record` capture or an open-source client
-  that shows answers of a real one over Bluetooth is what is missing.
+- The Elite 85t's pause (`83`, 0 is on): H changed it on a real one, where it follows the distance between the earbuds (more than 50 cm) and not the ear. So it is a setting of its own, "Pause when the earbuds are apart".
+- **What each press does** (`9A`): the forms name every press and its actions, but `9A` is on `NEVER_SENT` with the reason "one source only". Only the owner opens that list.
+- Voice language (`08`), names, hearing profiles (`9C`), the volume protection (`01`), the pairing list and the firmware lock: never sent, or not looked into, by the rules.
+- `98`: two rows of the forms (answer by turning the microphone arm, mute by raising it) have the same byte and nothing that tells them apart.
+- `88`, `99`, `3C`, `45`, `4C`, `97`, `AC`, `BC`, `DB`: rows about connections, calls on a computer or the arm, whose effect the forms do not explain.
+- `76` on the models with the noise mode: a real Elite 8 Active took another form of it than the form has (K L347).
+- The HearThrough and noise cancelling levels of the models whose form has no row for them: their highest level is not known.
+- The Evolve 65t's pause and caller names have the values the other way round.
+- Spatial sound (`E4`) and the Spotify button (`E5`): P does not know what the first answer means; the second needs a phone.
+- GAIA models: a `dcx record` capture or an open-source client that shows answers of a real one over Bluetooth is what is missing.
 
 ## Captures
 

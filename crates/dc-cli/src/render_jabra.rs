@@ -1,15 +1,18 @@
 //! What `dcx` prints for the readings of Jabra headphones and earbuds.
 
+use dc_api::DeviceSnapshot;
 use dc_api::jabra::{
-    EqPreset, Equalizer, Extra, HearThroughLevel, JabraReadings, JabraSetting, NoiseMode,
-    extra_choices, extra_title, gain_words,
+    Body, EqPreset, Equalizer, Extra, HearThroughLevel, JabraReadings, JabraSetting, NoiseMode,
+    extra_choices, extra_title_on, gain_words, model_of, not_tried,
 };
 use dc_core::Freshness;
 
 use crate::render::{reading, switch, unrecognised, write_state};
 
 /// The lines of a status block, as (label, text).
-pub(crate) fn lines(j: &JabraReadings) -> Vec<(String, String)> {
+pub(crate) fn lines(s: &DeviceSnapshot, j: &JabraReadings) -> Vec<(String, String)> {
+    let model = model_of(s);
+    let body = model.map_or(Body::Earbuds, |m| m.body);
     let mut lines = vec![
         (
             "Noise control".to_owned(),
@@ -38,8 +41,10 @@ pub(crate) fn lines(j: &JabraReadings) -> Vec<(String, String)> {
     ];
     for (extra, r) in &j.extras {
         let value = reading(r, |w| write_state(w, |v| choice(*extra, *v)));
-        lines.push((extra_title(*extra).to_owned(), value));
+        lines.push((extra_title_on(*extra, body).to_owned(), value));
     }
+    let untried = model.and_then(not_tried);
+    lines.extend(untried.map(|text| ("Note".to_owned(), text)));
     lines
 }
 

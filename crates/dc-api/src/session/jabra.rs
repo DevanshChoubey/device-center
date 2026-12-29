@@ -7,7 +7,7 @@
 //! - One request is in flight at a time, each with 5 s for its answer. An answer repeats the
 //!   request's sequence number, so one that comes too late, or that nobody asked for, is dropped.
 //! - The product id is asked first. Only when it is the model's own is anything else sent: the
-//!   event subscription (on models whose settings can be changed), then the questions.
+//!   event subscription (on the two models that were seen to take it), then the questions.
 //! - A battery report gives the level of the earbud that holds the link, and a link event says
 //!   which one that is. A report can come just before the event of a change, so its levels get
 //!   sides only when the link events before and after it agree: every report asks for events
@@ -18,7 +18,7 @@
 //!   the settings are asked for a moment later instead of taken from the event.
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::future::pending;
 use std::time::Duration;
@@ -30,7 +30,7 @@ use dc_protocol::jabra::messages::{
     Answer, Battery, EarbudLink, Event, Request, Side, Switch, Value, answer, event, is_equalizer,
     is_noise, is_switch,
 };
-use dc_protocol::jabra::models::{JabraModel, row};
+use dc_protocol::jabra::models::JabraModel;
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -74,7 +74,7 @@ pub(crate) async fn run_jabra(
         levels: None,
         earbuds: None,
         ask_changed: None,
-        voice_level: None,
+        kept: BTreeMap::new(),
         write: None,
         initialised: false,
     };
@@ -151,8 +151,8 @@ struct Session {
     earbuds: Option<EarbudLink>,
     /// When to ask for the settings an event said have changed.
     ask_changed: Option<Instant>,
-    /// The level of the own voice as last reported on this link: turning it off sends the level as it is.
-    voice_level: Option<u8>,
+    /// The second byte of a setting that keeps it, as last reported on this link: turning it off sends that byte as it is.
+    kept: BTreeMap<Extra, u8>,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -187,7 +187,8 @@ impl Session {
                 command = self.commands.recv() => match command {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
                     Some(SessionCommand::Refresh) => self.refresh(),
-                    Some(SessionCommand::Allow(tried)) => self.allow(tried),
+                    // No model has anything to try.
+                    Some(SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
                 () = wait_for(due.into_iter().flatten().min()) => self.timer(),
@@ -259,13 +260,13 @@ impl Session {
 
     /// Asks for the settings the model has.
     fn ask_settings(&mut self) {
-        self.ask(Request::Mode);
+        if !self.model.modes().is_empty() {
+            self.ask(Request::Mode);
+        }
         if self.model.has_hear_through_level() {
             self.ask(Request::Level);
         }
-        if self.model.reads_equalizer() {
-            self.ask(Request::Equalizer);
-        }
+        self.ask(Request::Equalizer);
         for switch in self.model.switches() {
             self.ask(Request::Switch(*switch));
         }
@@ -282,14 +283,6 @@ impl Session {
                 self.ask_settings();
             }
             Identity::Asked | Identity::Other => self.ask(Request::ProductId),
-        }
-    }
-
-    /// Uses the other row of the model, if it has one.
-    fn allow(&mut self, tried: bool) {
-        if let Some(model) = row(self.model.name, tried) {
-            self.model = model;
-            self.refresh();
         }
     }
 
@@ -424,7 +417,7 @@ impl Session {
                 if is_noise(setting)
                     || is_equalizer(setting)
                     || is_switch(setting)
-                    || Extra::of(setting).is_some() =>
+                    || self.model.extras().iter().any(|e| e.byte() == setting) =>
             {
                 self.changed();
             }
@@ -441,7 +434,7 @@ impl Session {
             certain: false,
         });
         self.show_battery();
-        if self.model.has_settings() && !self.queue.contains(&Request::Subscribe) {
+        if self.model.has_events() && !self.queue.contains(&Request::Subscribe) {
             self.queue.push_front(Request::Subscribe);
         }
     }
@@ -482,6 +475,7 @@ impl Session {
             Value::Mode(mode) => self.mode(mode, freshness),
             Value::Level(level) => self.level(level, freshness),
             Value::Equalizer(curve) => self.equalizer(curve, freshness),
+            Value::OtherCurve => self.other_curve(),
             Value::Switch(switch, on) => self.switch(switch, on, freshness),
             Value::Extra { extra, place, last } => self.extra(extra, place, last, freshness),
             Value::Malformed(len) => self.malformed(request, len),
@@ -490,7 +484,7 @@ impl Session {
 
     /// The product id. Only the model's own opens the rest of the session.
     fn product(&mut self, id: u16) {
-        if self.model.product != Some(id) {
+        if !self.model.products.contains(&id) {
             info!(id, "another product than the name says");
             self.unrecognised(&format!(
                 "the device calls itself {} but answers product id {id}, which is not that \
@@ -525,7 +519,7 @@ impl Session {
                 j.extras.values_mut().for_each(asked_again);
             }
         });
-        if model.has_settings() {
+        if model.has_events() {
             self.ask(Request::Subscribe);
         }
         self.ask(Request::Battery);
@@ -544,7 +538,7 @@ impl Session {
 
     /// Whether this model says whose level it reports. The case and a headset always have their own.
     fn tells(&self, part: Part) -> bool {
-        matches!(part, Part::Case | Part::Single) || self.model.has_settings()
+        matches!(part, Part::Case | Part::Single) || self.model.has_events()
     }
 
     /// Puts the levels on the parts they belong to.

@@ -318,11 +318,10 @@ impl DeviceManager {
 
 #[cfg(test)]
 mod tests {
-    use dc_core::{Freshness, Reading, Timestamp};
-    use dc_protocol::jabra::messages::NoiseMode;
-
     use super::*;
     use crate::nothing::NothingNoise;
+    use crate::soundcore::AmbientMode;
+    use dc_core::{Freshness, Reading, Timestamp};
 
     #[test]
     fn a_firmware_without_a_name_is_no_firmware() {
@@ -345,11 +344,8 @@ mod tests {
         let why = |old| values::not_from(old).unwrap_or_default();
         let cmf = why(BudsValue::Nothing(NothingNoise::NoiseCancelling));
         assert!(cmf.contains("Turn it off first,"), "{cmf}");
-        let jabra = why(BudsValue::Jabra(NoiseMode::Anc));
-        assert!(
-            jabra.contains("Turn it off on the earbuds first"),
-            "{jabra}"
-        );
+        let p31i = why(BudsValue::Soundcore(AmbientMode::NoiseCancelling));
+        assert!(p31i.contains("Turn it off on the earbuds first"), "{p31i}");
         assert_eq!(
             values::not_from(BudsValue::Nothing(NothingNoise::Off)),
             None

@@ -435,18 +435,23 @@ pub fn encode(sequence: u8, kind: Kind, command: u8, payload: &[u8]) -> Result<V
         return Err(Refusal::NeverSent(never.name));
     }
     let shown = setting.unwrap_or_default();
-    let extra = setting.filter(|_| command == CONFIG).and_then(Extra::of);
-    let extra = extra.filter(|_| matches!(kind, Kind::Read | Kind::Write));
+    // Compared before the list is walked, as every request but those of the settings ends here.
+    let extra = command == CONFIG
+        && matches!(kind, Kind::Read | Kind::Write)
+        && Extra::ALL.iter().any(|e| Some(e.byte()) == setting);
     let listed = SENT
         .iter()
         .any(|s| s.kind == kind && s.command == command && Some(s.setting) == setting);
-    if !listed && extra.is_none() {
+    if !listed && !extra {
         return Err(Refusal::NotListed(command, shown));
     }
-    if !extra.map_or_else(
-        || may_carry(kind, command, payload),
-        |extra| extra_may_carry(extra, kind, payload),
-    ) {
+    let of_an_extra = || {
+        extra
+            && Extra::ALL
+                .into_iter()
+                .any(|e| extra_may_carry(e, kind, payload))
+    };
+    if !may_carry(kind, command, payload) && !of_an_extra() {
         return Err(Refusal::Payload(command, shown));
     }
     assemble(sequence, kind, command, payload).ok_or(Refusal::Payload(command, shown))
@@ -456,9 +461,9 @@ pub fn encode(sequence: u8, kind: Kind, command: u8, payload: &[u8]) -> Result<V
 /// ([`Extra::rests_on`]).
 fn extra_may_carry(extra: Extra, kind: Kind, payload: &[u8]) -> bool {
     match kind {
-        Kind::Read => payload.len() == 1,
+        Kind::Read => payload == extra.question(),
         Kind::Write => {
-            let kept = payload.get(1..).unwrap_or_default();
+            let kept = payload.get(extra.question().len()..).unwrap_or_default();
             (0..extra.places()).any(|place| extra.change(place, kept).as_deref() == Some(payload))
         }
         Kind::Event | Kind::Reply => false,
@@ -531,6 +536,56 @@ mod tests {
         }
     }
 
+    /// Every question about a setting, after `13`.
+    const QUESTIONS: [&[u8]; 26] = [
+        &[0x13],
+        &[0x15],
+        &[0x1E],
+        &[0x39],
+        &[0x3A],
+        &[0x3F],
+        &[0x58],
+        &[0x76],
+        &[0x77],
+        &[0x7C],
+        &[0x7D, 0x00],
+        &[0x81],
+        &[0x83],
+        &[0x87],
+        &[0x8E],
+        &[0x8F],
+        &[0x90],
+        &[0x91],
+        &[0x92],
+        &[0xBE, 0x01],
+        &[0xBE, 0x02],
+        &[0xBE, 0x03],
+        &[0xBF],
+        &[0xEF, 0x00],
+        &[0xF0],
+        &[0xF1],
+    ];
+
+    /// Every change of two bytes, after `13`.
+    const SHORT_CHANGES: [(u8, &[u8]); 16] = [
+        (0x15, &[0, 1, 2]),
+        (0x1E, &[0, 0x14]),
+        (0x39, &[0, 1]),
+        (0x3A, &[0, 1, 2]),
+        (0x3F, &[0, 0xFF]),
+        (0x58, &[0, 1]),
+        (0x76, &[1, 2]),
+        (0x77, &[0, 1]),
+        (0x7E, &[1]),
+        (0x81, &[0, 2, 4, 0xF4, 0xF6, 0xF8, 0xFA, 0xFC, 0xFE]),
+        (0x83, &[0, 1]),
+        (0x87, &[0, 1, 2, 3]),
+        (0x90, &[0, 3, 6, 0x0C, 0x18, 0x30, 0x48, 0x60]),
+        (0x92, &[0, 1]),
+        (0xF0, &[0, 1]),
+        (0xF1, &[0, 1]),
+    ];
+
     // Typed out, so a change to the lists cannot move with the test. What each one was seen to do:
     // docs/jabra-id-audit.md.
     #[test]
@@ -551,53 +606,20 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            passed,
-            [
-                (Kind::Read, 0x02, vec![0x03]),
-                (Kind::Read, 0x02, vec![0x11]),
-                (Kind::Read, 0x12, vec![0x02]),
-                (Kind::Read, 0x13, vec![0x15]),
-                (Kind::Read, 0x13, vec![0x1E]),
-                (Kind::Read, 0x13, vec![0x3A]),
-                (Kind::Read, 0x13, vec![0x76]),
-                (Kind::Read, 0x13, vec![0x7C]),
-                (Kind::Read, 0x13, vec![0x7D, 0x00]),
-                (Kind::Read, 0x13, vec![0x8E]),
-                (Kind::Read, 0x13, vec![0x8F]),
-                (Kind::Read, 0x13, vec![0x90]),
-                (Kind::Read, 0x13, vec![0x91]),
-                (Kind::Read, 0x13, vec![0x92]),
-                (Kind::Read, 0x13, vec![0xBE, 0x01]),
-                (Kind::Read, 0x13, vec![0xBE, 0x02]),
-                (Kind::Read, 0x13, vec![0xBF]),
-                (Kind::Read, 0x13, vec![0xEF, 0x00]),
-                (Kind::Read, 0x13, vec![0xF0]),
-                (Kind::Read, 0x13, vec![0xF1]),
-                (Kind::Write, 0x13, vec![0x15, 0x00]),
-                (Kind::Write, 0x13, vec![0x15, 0x01]),
-                (Kind::Write, 0x13, vec![0x15, 0x02]),
-                (Kind::Write, 0x13, vec![0x1E, 0x00]),
-                (Kind::Write, 0x13, vec![0x1E, 0x14]),
-                (Kind::Write, 0x13, vec![0x3A, 0x00]),
-                (Kind::Write, 0x13, vec![0x3A, 0x01]),
-                (Kind::Write, 0x13, vec![0x3A, 0x02]),
-                (Kind::Write, 0x13, vec![0x76, 0x01]),
-                (Kind::Write, 0x13, vec![0x76, 0x02]),
-                (Kind::Write, 0x13, vec![0x7E, 0x01]),
-                (Kind::Write, 0x13, vec![0x90, 0x00]),
-                (Kind::Write, 0x13, vec![0x90, 0x03]),
-                (Kind::Write, 0x13, vec![0x90, 0x06]),
-                (Kind::Write, 0x13, vec![0x90, 0x0C]),
-                (Kind::Write, 0x13, vec![0x90, 0x18]),
-                (Kind::Write, 0x13, vec![0x92, 0x00]),
-                (Kind::Write, 0x13, vec![0x92, 0x01]),
-                (Kind::Write, 0x13, vec![0xF0, 0x00]),
-                (Kind::Write, 0x13, vec![0xF0, 0x01]),
-                (Kind::Write, 0x13, vec![0xF1, 0x00]),
-                (Kind::Write, 0x13, vec![0xF1, 0x01]),
-            ]
-        );
+        let mut want = vec![
+            (Kind::Read, 0x02, vec![0x03]),
+            (Kind::Read, 0x02, vec![0x11]),
+            (Kind::Read, 0x12, vec![0x02]),
+        ];
+        want.extend(QUESTIONS.map(|q| (Kind::Read, 0x13, q.to_vec())));
+        for (setting, values) in SHORT_CHANGES {
+            want.extend(
+                values
+                    .iter()
+                    .map(|v| (Kind::Write, 0x13, vec![setting, *v])),
+            );
+        }
+        assert_eq!(passed, want);
     }
 
     #[test]
@@ -621,7 +643,13 @@ mod tests {
                 (2, 1),
                 (2, 2),
                 (2, 3),
-                (2, 4)
+                (2, 4),
+                // how strong noise cancelling is: 0 to 4, as the forms have it
+                (3, 0),
+                (3, 1),
+                (3, 2),
+                (3, 3),
+                (3, 4)
             ]
         );
         // the pause has a byte of 0 before the value

@@ -1203,6 +1203,10 @@ page now, so both are gone and the mock's own lines for a model with controls st
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
 
+**The other models** (2026-12-29). Scenes `jabra-7`, `jabra-old`, `jabra-old-wait`, `jabra-curve`, `jabra-headset`, `jabra-headset-failed`, with the kit's choices and switches: each model has the rows that the maker's
+app has for it. Older models have "HearThrough" or "Noise control" as a choice under "Noise control", as they do not have the newer modes. Headphones have their own words ("Wear detection", "Pause when taken off", "Mute by
+taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone, and `jabra-name` is an Elite 5.
+
 **Own equalizer of the Elite 8 Active** (2026-12-29). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
 the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a
 centre above what people hear.
@@ -2015,7 +2019,7 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | The old value could not be put back | `try-stuck` |
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
-| Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Jabra Elite 7 Active) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
+| Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Soundcore P40i; until 2026-12-29 the Jabra Elite 7 Active, which needs no trial any more) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 

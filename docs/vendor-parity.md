@@ -401,13 +401,13 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, HearThrough [JA2] | high | partly: five models; `protocol/jabra/models.rs` | device | 27 models have a name and nothing else: no recording |
-| Equalizer: five bands and presets [JA2] | high | partly: presets on the Elite 8 Active, Elite 10 and Elite 85t, own bands on the Elite 8 Active; `protocol/jabra/messages.rs` | device | own bands: nobody has shown them on another model |
-| Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through, on the Elite 8 Active; `protocol/jabra/extra.rs` | device | the rest is not built |
+| Noise cancelling, HearThrough [JA2] | high | yes on every model that has it, but the seven that speak another protocol; `protocol/jabra/models.rs` | device | nobody is known to have tried most of them |
+| Equalizer: five bands and presets [JA2] | high | yes, where the device reports the five bands we know; `protocol/jabra/messages.rs` | device | the same |
+| Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through; `protocol/jabra/extra.rs` | device | what each press does is known (`9A`) and on the never-sent list: the owner |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
 | SmartSound: changes by the surroundings [JA2] | low | no | app `?` | needs the phone |
-| In-ear detection, sidetone [JA2: sidetone] | low | yes on the Elite 8 Active, with the sound of calls, answering and muting by wearing, the sleep timer and announcements; `protocol/jabra/extra.rs` | device | one recorded model |
+| In-ear detection, sidetone [JA2: sidetone] | low | yes, with the sound of calls, answering and muting by wearing, the sleep timer, announcements and others, each by the model's form; `protocol/jabra/forms.rs` | device | nobody is known to have tried most of them |
 | Find my Jabra, soundscapes [JA2, JA3] | low | no | app | left out |
 
 ### Sennheiser Smart Control Plus
@@ -651,9 +651,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
-| Any change; for the others all but the noise mode | Jabra Elite 7 Active; Elite Active 75t, Evolve2 55 | (a) one source names the model | the usual recording | the same |
-| Anything | Jabra, 27 more models | (a) names only | first one recording of connecting, battery and one change of noise control | the same |
-| Buttons | Jabra | (a), on the never-sent list | the usual recording | `jabra/guard.rs` |
+| Anything | Jabra, the seven models that speak GAIA | (a) the maker's app alone, and no answer of a real one | one recording of connecting, battery and one change of noise control | `jabra/models.rs` |
+| What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |
 | The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |
 | Any change | Soundcore P40i, P31i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30, Life Tune | (a) OpenSCQ30 | the usual recording: noise control (`06 81`) where the model has it, else one switch and one touch control | `soundcore/guard/lists.rs` |

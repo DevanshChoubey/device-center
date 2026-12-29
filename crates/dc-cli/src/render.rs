@@ -448,10 +448,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return lines;
     }
     if let Some(jabra) = &s.jabra {
-        let mut lines = crate::render_jabra::lines(jabra);
-        let untried = dc_api::jabra::model_of(s).and_then(dc_api::jabra::not_tried);
-        lines.extend(untried.map(|text| ("Note".to_owned(), text)));
-        return lines;
+        return crate::render_jabra::lines(s, jabra);
     }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);

@@ -14,6 +14,7 @@
 //! can be read back. An Elite 10 that refuses the first is sent the curve all the same, because a real
 //! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
@@ -26,7 +27,9 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Failure, Identity, Session};
-use crate::jabra::{JabraFeature, JabraReadings, JabraSetting, MODE_NOT_SEEN, change_refused};
+use crate::jabra::{
+    JabraFeature, JabraReadings, JabraSetting, MODE_NOT_SEEN, OTHER_CURVE, change_refused,
+};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -75,7 +78,7 @@ impl Write {
 }
 
 /// The first request of a change.
-const fn first(setting: JabraSetting, level: Option<u8>) -> Request {
+fn first(setting: JabraSetting, kept: &BTreeMap<Extra, u8>) -> Request {
     match setting {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
@@ -84,7 +87,7 @@ const fn first(setting: JabraSetting, level: Option<u8>) -> Request {
         JabraSetting::Extra(extra, place) => Request::SetExtra {
             extra,
             place,
-            level,
+            kept: kept.get(&extra).copied(),
         },
     }
 }
@@ -132,7 +135,7 @@ impl Session {
         }
         match self.begin(setting) {
             Ok(setting) => {
-                let request = first(setting, self.voice_level);
+                let request = first(setting, &self.kept);
                 self.queue.push_front(request);
                 self.write = Some(Write {
                     setting,
@@ -349,6 +352,17 @@ impl Session {
         });
     }
 
+    /// The device has an equalizer this app does not know.
+    pub(super) fn other_curve(&mut self) {
+        if self.verdict(Request::Equalizer, false) == Verdict::NotOurs {
+            self.readings(|j| {
+                j.equalizer = Reading::Unsupported {
+                    reason: OTHER_CURVE.to_owned(),
+                };
+            });
+        }
+    }
+
     /// The device said an on/off setting.
     pub(super) fn switch(&mut self, switch: Switch, on: Result<bool, u8>, freshness: Freshness) {
         let wanted = matches!(
@@ -362,8 +376,8 @@ impl Session {
         }
     }
 
-    /// The device said a setting with a few fixed values. `last` is the level of the own voice, which a later change of that
-    /// setting sends back.
+    /// The device said a setting with a few fixed values. `last` is what a setting that keeps a byte needs when it is
+    /// turned off.
     pub(super) fn extra(
         &mut self,
         extra: Extra,
@@ -371,8 +385,9 @@ impl Session {
         last: Option<u8>,
         freshness: Freshness,
     ) {
-        if extra == Extra::Sidetone {
-            self.voice_level = last.filter(|_| place.is_ok());
+        self.kept.remove(&extra);
+        if let Some(byte) = last.filter(|_| place.is_ok() && extra.keeps_a_byte()) {
+            self.kept.insert(extra, byte);
         }
         let wanted = matches!(
             self.write.as_ref().map(|w| w.setting),
