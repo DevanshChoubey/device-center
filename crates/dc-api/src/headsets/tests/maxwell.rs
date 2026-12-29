@@ -66,6 +66,7 @@ fn all_read() -> String {
         + &key(0, 3)
         + &key(0x28, 0x88)
         + &key(0x24, 2)
+        + &key(0x20, 7)
 }
 
 #[test]
@@ -82,7 +83,9 @@ fn a_maxwell_is_read_in_full() {
     assert_eq!(s.equalizer_presets[2], "Bass Boost");
     assert_eq!(s.volume_limiter, read(true, 0));
     assert!(matches!(s.balance, Reading::Unsupported { .. }));
-    assert_eq!(s.extras.len(), 1);
+    assert_eq!(s.extras.len(), 2);
+    assert_eq!(s.extras[1].offer.what, Extra::VoicePrompts);
+    assert_eq!(s.extras[1].reading, read(WriteState::Confirmed(7), 0));
     assert_eq!(s.extras[0].offer.what, Extra::NoiseFilter);
     assert_eq!(s.extras[0].reading, read(WriteState::Confirmed(2), 0));
     assert_eq!(s.tried, Tried::ByOthers);
@@ -289,7 +292,8 @@ fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
         + &parameter(1, &QUARTER)
         + &key(0, 11)
         + &key(0x28, 0x80)
-        + &key(0x24, 2);
+        + &key(0x24, 2)
+        + &key(0x20, 7);
     let rig = Rig::new(&format!("{DONGLE}{read}"));
     let s = rig.one();
     assert!(matches!(
@@ -366,6 +370,28 @@ fn the_noise_filter_is_written_once_and_read_back() {
             Some(says)
         );
         assert!(rig.recorded.finished());
+    }
+}
+
+// derived-upstream: audezectl f6dc2c5 `docs/PROTOCOL.md` L201 (Audeze's Android app 1.0.119): 0 to 15, 0 is off.
+#[test]
+fn the_voice_prompts_have_a_loudness() {
+    let rig = Rig::new(&format!("{DONGLE}{}", all_read()));
+    let quiet = battery_is(83)
+        + &out(0x80, &[0, 9, 0x20, 0, 0])
+        + &reply(&[(0x5B, &[0, 9, 0x20, 0, 0])])
+        + &key(0x20, 0);
+    let setting = HeadsetSetting::Extra(Extra::VoicePrompts, 0);
+    assert_eq!(
+        rig.set(&format!("{DONGLE}{quiet}"), setting),
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert!(rig.recorded.finished());
+    for m in MODELS.iter().filter(|m| m.maker == "Audeze") {
+        let allowed =
+            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::VoicePrompts, v));
+        assert_eq!(allowed(15).is_ok(), m.name == "Maxwell", "{}", m.name);
+        assert!(allowed(16).is_err());
     }
 }
 

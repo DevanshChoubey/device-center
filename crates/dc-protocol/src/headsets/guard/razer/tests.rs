@@ -53,6 +53,35 @@ fn each_model_takes_only_its_own_list() {
     assert!(encode(find(0x1038, 0x227E).unwrap(), Ask::read(BATTERY), 0).is_err());
 }
 
+/// The loudest that Synapse offers on the `HyperSpeed` is 10, although it takes 15. For the others no source says another limit.
+#[test]
+fn sidetone_goes_no_further_than_the_makers_app() {
+    for (product, most) in [(0x0565, 10), (0x0574, 15), (0x0577, 15), (0x057A, 15)] {
+        let m = model(product);
+        assert_eq!(m.sidetone_max, most, "{product:X}");
+        for level in 0..=20 {
+            let taken = encode(m, Ask::write(SIDETONE, level), 0).is_ok();
+            assert_eq!(taken, level <= most, "{product:X} {level}");
+        }
+    }
+}
+
+/// Somebody tried it on a real V3. On a V3 Pro nobody did, so there it is only asked for.
+#[test]
+fn the_function_key_is_changed_on_a_v3_alone() {
+    for (product, changes) in [(0x0577, false), (0x057A, true)] {
+        let m = model(product);
+        assert!(encode(m, Ask::read(FUNCTION_KEY), 0).is_ok());
+        for does in 0..4 {
+            let taken = encode(m, Ask::write(FUNCTION_KEY, does), 0).is_ok();
+            assert_eq!(taken, changes, "{product:X} {does}");
+        }
+        let why =
+            crate::headsets::guard::only_shown(m, crate::headsets::models::Extra::FunctionKey);
+        assert_eq!(why.is_none(), changes, "{product:X}");
+    }
+}
+
 #[test]
 fn what_must_not_be_sent_is_refused_by_the_bytes() {
     let m = model(0x0565);

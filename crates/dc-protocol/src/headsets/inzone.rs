@@ -42,6 +42,12 @@ const PROMPTS: ExtraOffer = ExtraOffer {
     values: Values::Switch,
 };
 
+/// `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md` L374-L386: heard on real Buds; on a real H9 II `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L173.
+const LANGUAGE: ExtraOffer = ExtraOffer {
+    what: Extra::VoiceLanguage,
+    values: Values::Named(&[(0, "English"), (1, "Japanese"), (2, "Chinese")]),
+};
+
 /// The H9 II (`slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L11-L47: a real one; each change L164-L175).
 pub(super) const H9_II: Model = Model {
     vendor: 0x054C,
@@ -82,6 +88,7 @@ pub(super) const H9_II: Model = Model {
             values: Values::Named(&[(0, "Off"), (1, "On"), (2, "As it was")]),
         },
         PROMPTS,
+        LANGUAGE,
     ],
 };
 /// The Buds (`penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md` L26-L42, L202-L215, L314-L486: real ones).
@@ -90,7 +97,7 @@ pub(super) const BUDS: Model = Model {
     name: "INZONE Buds",
     family: Family::InzoneBuds,
     power_off_choices: BUDS_MINUTES,
-    extras: &[NOISE_CONTROL, AMBIENT, VOICES, BALANCE, PROMPTS],
+    extras: &[NOISE_CONTROL, AMBIENT, VOICES, BALANCE, PROMPTS, LANGUAGE],
     ..H9_II
 };
 /// The H5: only its battery (`penguinwokrs/openinzone` 4dccfde, L40-L42; a real one: `HeyOkay/HaloBattery` ee15d11,

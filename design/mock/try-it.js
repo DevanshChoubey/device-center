@@ -83,20 +83,25 @@ const TRY = (() => {
     const line = !st || st === "chosen" ? "" : st === "wait" ? fwait(`Sending ${say}…`)
       : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${say}. The mouse does not say whether it took it.</div>`
       : `<div class="status-line err" role="status">Could not be sent: the receiver is unplugged. ${fbtn("Try again", "send:wait:sent:")}</div>`;
-    return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span><span class="row-sub">${sub}</span></span></div>
+    return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div>
       <div class="f-pick try-send"><span class="chips">${all.map(v => `<button class="chip" aria-label="${title}: ${v}" aria-pressed="${on && v === pick}" ${st === "wait" ? "disabled" : ""} data-fx="send::chosen">${v}</button>`).join("")}</span><button class="btn small primary" aria-label="Send ${title}" ${st === "chosen" && !i ? "" : "disabled"} data-fx="send:wait:sent:">Send</button></div>${line}`; };
   const sendPage = () => `${note("info", "<b>This mouse never says how it is set.</b> Choose a value and send it. Device Center can't check whether the mouse took it, and shows no value as the one it has.")}
     ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], [sendRow(r, i)])).join("")}
     <p class="footnote">There is no old value to put back, because the mouse does not tell it. As far as we know, nobody has tried these changes on this model yet.</p>`;
 
   /* A headset with a dongle that never answers: the same rows, and its dial, which it does say. */
-  const HEAD = "hsold", HROWS = [
-    ["Microphone", "Hear your own voice", "Also called sidetone or microphone monitoring", ["Off", "Low", "Medium", "High"]],
+  const HEAD = "hsold", VOICE = levels => ["Microphone", "Hear your own voice", "Also called sidetone or microphone monitoring", levels], FOUR = ["Off", "Low", "Medium", "High"], TEN = "12345678910".match(/10|\d/g);
+  const MICL = max => ["Microphone", "Microphone level", "", TEN.slice(0, max)], FILTER = ["Microphone", "Noise filter", "Keeps sounds around you out of your microphone", FOUR], LINE = ["Line-out", "Used for", "Speakers, or a mix for a stream", ["Speakers", "Stream"]];
+  const HROWS = [VOICE(FOUR), MICL(7), ["Microphone", "Light of the muted microphone", "", FOUR], ["Calls", "Game sound during a call", "What the game does while a call over Bluetooth is on", ["Mixed", "Lower", "Muted"]], ["When it is switched on", "Bluetooth", "", ["Off", "On"]],
     ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
+  /* These say the rest: the same rows below their own page. */
+  const BESIDE = { hselite: [VOICE(FOUR), MICL(10), FILTER, LINE], hsgamebuds: [VOICE(FOUR), MICL(10)] };
+  const hrows = all => [...new Set(all.map(r => r[0]))].map(g => fgrp(g, all.filter(r => r[0] === g).map(([, t, s, v]) => sendRow([t, s, v, "", ""], 1)))).join("");
+  const hnote = t => note("info", `<b>${t}</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.`);
+  const HEND = `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`;
+  const besidePage = (d, was) => was + hnote("This headset does not say everything it is set to.") + hrows(BESIDE[d.id]) + HEND;
   const headPage = was => { const at = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
-    return was.slice(0, at) + note("info", "<b>This headset never says what it is set to.</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.")
-      + HROWS.map(([g, t, s, all]) => fgrp(g, [sendRow([t, s, all, "", ""], 1)])).join("") + was.slice(at, end)
-      + `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`; };
+    return was.slice(0, at) + hnote("This headset never says what it is set to.") + hrows(HROWS) + was.slice(at, end) + HEND; };
 
   /* ---------- Try it on earbuds and headphones: the same pages, with their own words ---------- */
   const BUDS = "hwse", LOUD = "jabra75", bgo = go;
@@ -197,5 +202,5 @@ const TRY = (() => {
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };
-  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : d.id === BUDS ? budsPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : BESIDE[d.id] ? besidePage(d, was) : d.id === BUDS ? budsPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
 })();

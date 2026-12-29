@@ -536,6 +536,7 @@ fn refusal(e: &ApiError) -> (&'static str, &'static str) {
         | ApiError::FeatureNotOnModel { .. }
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
+        | ApiError::ChangedMore { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

@@ -178,7 +178,8 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
-    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout.
+    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout; or a question or a change of an Apex Pro
+    /// keyboard, whose commands have another meaning for a mouse.
     /// [`Self::new`] refuses both, for every device.
     ///
     /// # Errors
