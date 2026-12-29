@@ -62,6 +62,8 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 const PUSH_WAIT: Duration = Duration::from_millis(2500);
 /// How long an answer is waited for before the next request.
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
+/// After so long without an answer none is expected any more.
+const FORGET: Duration = Duration::from_secs(30);
 /// The shortest time between two writes to the device.
 const PACE: Duration = Duration::from_millis(450);
 /// How long after a change the setting is asked for, when the device said nothing.
@@ -97,6 +99,7 @@ pub(crate) async fn run_jbl(
         initialised: false,
         sent_at: None,
         asked: None,
+        owed: Vec::new(),
         reads: VecDeque::new(),
         write: None,
         battery_in_info: false,
@@ -152,6 +155,9 @@ struct Session {
     sent_at: Option<Instant>,
     /// The request waiting for its answer, and when the wait ends.
     asked: Option<(Request, Instant)>,
+    /// The questions that got no answer in time, and when they were given up. An answer does not say which question it is to, so the next
+    /// one to the same question may be the late one: it confirms no change.
+    owed: Vec<(Request, Instant)>,
     /// What is still to be asked.
     reads: VecDeque<Request>,
     write: Option<Write>,
@@ -463,6 +469,7 @@ impl Session {
             && due <= now
         {
             self.asked = None;
+            self.owed.push((request, now));
             self.no_answer(request, &Reading::Error(ReadError::NoReply));
         }
         if self
@@ -596,6 +603,7 @@ impl Session {
     /// One answer has both earbuds; one that is not in it is not reported.
     fn touch(&mut self, ears: [Option<TouchKeys>; 2]) {
         self.kept.touch = ears;
+        let late = self.was_owed(Request::Touch);
         let [left, right] = ears.map(|keys| keys.map(TouchKeys::set));
         for setting in [
             left.map(JblSetting::LeftTouch),
@@ -604,7 +612,7 @@ impl Session {
         .into_iter()
         .flatten()
         {
-            self.report(Request::Touch, Ok(setting));
+            self.report_as(Request::Touch, Ok(setting), late);
         }
         self.answered(Request::Touch);
         self.no_answer(Request::Touch, &Reading::Error(ReadError::NotReported));
@@ -693,6 +701,26 @@ impl Session {
 
     /// The device reported a setting: it confirms the change in flight, or keeps it waiting.
     fn report(&mut self, request: Request, reported: Result<JblSetting, Unreadable>) {
+        let late = self.was_owed(request);
+        self.report_as(request, reported, late);
+    }
+
+    /// Whether an answer to `request` is still to come from before the change in flight. The oldest one is taken to come first.
+    fn was_owed(&mut self, request: Request) -> bool {
+        self.owed.retain(|(_, at)| at.elapsed() < FORGET);
+        let at = self.owed.iter().position(|(owed, _)| *owed == request);
+        let given_up = at.map(|at| self.owed.remove(at).1);
+        let sent = self.write.as_ref().and_then(|w| w.sent);
+        given_up.is_some_and(|at| sent.is_none_or(|sent| sent >= at))
+    }
+
+    /// [`Self::report`]; with `late` it is no answer to the change in flight, and the value is asked for again.
+    fn report_as(
+        &mut self,
+        request: Request,
+        reported: Result<JblSetting, Unreadable>,
+        late: bool,
+    ) {
         self.answered(request);
         if !self.model_has(request) {
             return;
@@ -712,11 +740,11 @@ impl Session {
             }
         };
         // A change still waiting for its turn is met by this report as well, and is not sent then.
-        let confirmed = write.as_ref().is_some_and(|w| w.setting == value);
+        let confirmed = !late && write.as_ref().is_some_and(|w| w.setting == value);
         // Another value after the change went out: ask once more, now.
         if let Some(write) = write.as_mut()
             && write.sent.is_some()
-            && write.read_back.is_some()
+            && (write.read_back.is_some() || late)
             && !confirmed
         {
             write.read_back = Some(Instant::now());

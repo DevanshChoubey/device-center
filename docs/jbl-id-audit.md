@@ -190,7 +190,12 @@ noise control, volume, nothing.
 - **Touch controls of the newest frames** (Endurance Peak 4, Endurance Zone, Soundgear Clips, Sense Lite and Pro, Tour One M3, and the page with a function for each button of the others): there each gesture is a tag of its own, so a set takes up to
   four changes, and a link that drops between them leaves half a set. Not built.
 - **Touch controls of headphones** (Live 670NC, 675NC, 770NC, 775NC, Tour One M2): other cards. Not built.
-- **An own equalizer**: the readings differ on its number (103, 230) and on the calibration that goes with it.
+- **An own equalizer** stays closed, looked at again 2026-12-29 with PairFree `67877f47` (`docs/jbl/PROTOCOL.md` section 11).
+  - *The number of an own curve*: 230 in PairFree and earshot, 103 in gijogadds (`REA.md` L244-L250), which does not mention 230. They also differ on how far a band goes: 6 dB on most models, and 10 dB. Readings that disagree are closed (H2).
+  - *How loud it gets*: on the models with BES chips, which are most of them, JBL's app works out for every curve how much the sound has to be turned down (the "calibration"), from the device's own factory curve and its own library. gijogadds sends 0 there. Nobody has seen the value that the app
+    sends to a real device, and without it a raised band can be louder than JBL's app allows, or distorted.
+  - The newest frames have the same open point; Realtek's and Airoha's chips take filter coefficients in place of decibels, and Airoha's are written to the chip's stored keys.
+  - **What would open it**: one recording of JBL's app with one of these models, in which a band is raised, lowered and put back.
 
 ## Not supported
 

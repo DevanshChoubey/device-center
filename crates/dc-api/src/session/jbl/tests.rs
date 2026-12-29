@@ -225,6 +225,52 @@ async fn a_tune_flex_2_is_read_part_by_part() {
     d.check();
 }
 
+// rule H5: an answer has no number that says which question it is to. The question of a refresh gets none in time; it comes just after the change,
+// with what the earbud did for a moment before.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_does_not_confirm_a_change() {
+    let start = [
+        (1000, "out aa 93 01 04"),
+        (1050, "in aa 93 02 05 01"),
+        (1450, "out aa a8 01 01"),
+        (1500, "in aa a8 05 02 01 01 02 64"),
+        (1900, ASK_TOUCH),
+        (1950, TOUCH),
+    ];
+    let mut lines = start.to_vec();
+    lines.extend([
+        (3000, "out aa 25 01 00"),
+        (3050, "in aa 25 0d 01 00 00 64 ff 00 64 f2 64 64 00 28 00"),
+        (3450, ASK_NOISE),
+        (3500, AMBIENT),
+        (3900, "out aa 93 01 04"),
+        (3950, "in aa 93 02 05 01"),
+        (4350, "out aa a8 01 01"),
+        (4400, "in aa a8 05 02 01 01 02 64"),
+        (4800, ASK_TOUCH),
+        // no answer for four seconds
+        (9000, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
+        (
+            9050,
+            "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+        ),
+        (9450, ASK_TOUCH),
+        (9500, TOUCH),
+        (9900, ASK_TOUCH),
+        (9950, TOUCH),
+    ]);
+    let d = connect_earbuds("JBL TUNE BUDS", "b9 20", &lines).await;
+    d.at(3000).await;
+    d.commands.send(SessionCommand::Refresh).await.unwrap();
+    d.at(9000).await;
+    let volume = Setting::Jbl(JblSetting::LeftTouch(TouchSet::Volume));
+    assert_eq!(d.set(volume).await, NOT_CONFIRMED);
+    assert_eq!(
+        d.jbl().left_touch.value().map(|w| *w.shown()),
+        Some(TouchSet::NoiseControl)
+    );
+}
+
 // provenance: PairFree 67877f47 `docs/jbl/PROTOCOL.md` L272-L302 for the sets; the answers to the changes are synthetic.
 #[tokio::test(start_paused = true)]
 async fn the_touch_controls_of_one_earbud_are_changed_and_read_back() {
