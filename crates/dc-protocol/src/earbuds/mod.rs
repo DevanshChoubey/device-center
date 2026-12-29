@@ -253,10 +253,42 @@ pub(crate) fn change(
         Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou => Some(vec![byte]),
-        Protocol::Qcy | Protocol::QcyNew => qcy::change(offer.what, byte),
+        Protocol::Qcy | Protocol::QcyNew => qcy::change(offer.what, byte, last),
         Protocol::Tozo => return tozo::change(command, offer.what, byte, last),
     }?;
     Some(Ask { command, payload })
+}
+
+/// Whether what `new` tells takes the place of what `old` told, for a change that carries it. QCY's noise control is kept for
+/// each mode: a strength is told only while its mode is on.
+#[must_use]
+pub fn replaces(protocol: Protocol, new: &frame::Frame, old: &frame::Frame) -> bool {
+    new.command == old.command
+        && (!is_qcy_noise(protocol, new.command) || qcy::same_mode(&new.payload, &old.payload))
+}
+
+/// What goes with a change of `what` to `choice`, of what the earbuds told on this link.
+#[must_use]
+pub fn carried<'a>(
+    model: &models::Model,
+    what: What,
+    choice: Choice,
+    told: &'a [frame::Frame],
+) -> Option<&'a [u8]> {
+    let command = question(model.protocol, what)?.command;
+    let mut told = told.iter().filter(|f| f.command == command);
+    let one = if is_qcy_noise(model.protocol, command) {
+        let byte = model.offer(what)?.byte(choice)?;
+        told.find(|f| heard(model, f).contains(&Heard::Setting(what, byte)))
+    } else {
+        told.next()
+    };
+    one.map(|f| f.payload.as_slice())
+}
+
+fn is_qcy_noise(protocol: Protocol, command: u16) -> bool {
+    let noise = commands::of(protocol, What::Noise).map(|c| c.read);
+    matches!(protocol, Protocol::Qcy | Protocol::QcyNew) && noise == Some(command)
 }
 
 /// A percentage, or not known for 0 and for anything above 100.

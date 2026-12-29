@@ -344,7 +344,9 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** the chip maker JieLi's: `FE DC BA flags operation length(2) sequence values EF`; an answer has a status before the sequence. QCY's own items go inside operation FF: `FE 01 item` asks, `item length value`
   changes. On the older models the battery and game mode are attributes of JieLi's (C1 asks, C0 changes).
 - **Sent:** firmware 03 (older) or item 30; batteries attribute 0 or item 2F; noise control item 17 (mode, scene, strength); game mode attribute 5 or item 09; two devices item 24; dynamic equalizer 27; wind noise 2A;
-  gestures item 2B, one per change. The scenes for noise, for the way to work and for indoors are all shown as "Noise cancelling"; choosing it sends the scene and strength that QCY's panel begins with.
+  gestures item 2B, one per change. The scenes for noise, for the way to work and for indoors are all shown as "Noise cancelling"; choosing it sends back the scene (1 to 3) and strength
+  (0 to 2) that the earbuds last told for it on this link, and the ones that QCY's panel begins with only when they told none. The level of transparency (up to 7) the same. So after a new
+  connection with noise cancelling off, a strength chosen in QCY's app is not known and is replaced.
 - **Closed:** the 99 models with other chips: their battery is on a characteristic of its own (`0008`), and our LE link carries one pair of characteristics; the names that exist with two kinds of chip (among them
   QCY T13, T5, T7, T8, MeloBuds A30); LDAC, and two devices where a panel says that it switches LDAC (restarts); "sleep mode" (QCY's two apps read its byte the opposite way); noise control of the T13 ANC,
   T13 ANC2 and DT10 (goes with gains); gestures of the older models; every equalizer curve. **Weak point:** the earbuds ask questions of their own, and we do not answer them.

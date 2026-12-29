@@ -62,6 +62,43 @@ pub(super) const TRANSPARENCY: u8 = 4;
 pub(super) const PLAIN_CANCELLING: u8 = 5;
 pub(super) const PLAIN_TRANSPARENCY: u8 = 6;
 
+/// The scene and strength to go with a change to `byte`: those of `last`, which the earbuds told, where a panel has them for
+/// that mode, else those that the panel begins with.
+fn state_bytes(byte: u8, last: Option<&[u8]>) -> Option<[u8; 3]> {
+    let kept = match (byte, last) {
+        (CANCELLING, Some([1, scene @ 1..=3, strength @ 0..=2])) => Some([1, *scene, *strength]),
+        (TRANSPARENCY, Some([3, 1, level @ 0..=7])) => Some([3, 1, *level]),
+        _ => None,
+    };
+    kept.or_else(|| STATES.get(usize::from(byte)).copied())
+}
+
+/// Whether two states are of one mode, so that the newer takes the place of the older as the one to go back to.
+pub(super) fn same_mode(one: &[u8], other: &[u8]) -> bool {
+    // Adaptive and against wind have no strength; they do not take the place of one that has.
+    let mode = |state: &[u8]| match *state {
+        [1, 4 | 5, _] => 0,
+        [mode, ..] => mode,
+        [] => 0,
+    };
+    mode(one) == mode(other)
+}
+
+/// The items of one message, each as if it had come alone.
+pub(super) fn split(frame: Frame) -> Vec<Frame> {
+    if frame.command != ITEMS {
+        return vec![frame];
+    }
+    let each: Vec<_> = items(&frame.payload)
+        .into_iter()
+        .map(|(id, value)| Frame {
+            command: u16::from_be_bytes([ITEM, id]),
+            payload: value.to_vec(),
+        })
+        .collect();
+    if each.is_empty() { vec![frame] } else { each }
+}
+
 /// The number of a state on `model`. The scenes for indoors, for the way to work and for noise are all noise cancelling, with
 /// any strength, and transparency has any level.
 fn state(model: &Model, bytes: [u8; 3]) -> Option<u8> {
@@ -219,9 +256,9 @@ const KEY_NUMBERS: [(Key, u8); 8] = [
     (key(Side::Right, Press::Hold), 10),
 ];
 
-pub(super) fn change(what: What, byte: u8) -> Option<Vec<u8>> {
+pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8>> {
     match what {
-        What::Noise => STATES.get(usize::from(byte)).map(|s| s.to_vec()),
+        What::Noise => state_bytes(byte, last).map(|s| s.to_vec()),
         What::Key(key) => {
             let (_, number) = KEY_NUMBERS.iter().find(|(k, _)| *k == key)?;
             Some(vec![*number, byte])

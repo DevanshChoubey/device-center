@@ -219,6 +219,36 @@ fn a_qcy_change_is_the_one_that_owners_of_an_h3_send() {
     );
 }
 
+// The panels have scenes 1 to 3 with strengths 0 to 2, and transparency levels up to 7 (PairFree 67877f47, docs/qcy/PROTOCOL.md
+// section 5). What is outside of that, or another mode, is not sent back.
+#[test]
+fn a_qcy_change_keeps_a_known_scene_and_strength_of_the_same_mode() {
+    let h3 = model("QCY H3");
+    let set = |choice, last: [u8; 3]| set(h3, What::Noise, choice, Some(&last));
+    let sent = |bytes: &str| hex(&format!("fedcba c0 ff 0006 01 1703{bytes} ef"));
+    assert_eq!(set(Choice::NoiseCancelling, [1, 2, 1]), sent("010201"));
+    assert_eq!(set(Choice::NoiseCancelling, [1, 3, 0]), sent("010300"));
+    assert_eq!(set(Choice::Transparency, [3, 1, 6]), sent("030106"));
+    for strange in [[1, 2, 3], [1, 0, 1], [1, 5, 0], [3, 1, 6], [2, 0, 0]] {
+        assert_eq!(set(Choice::NoiseCancelling, strange), sent("010102"));
+    }
+    for strange in [[3, 1, 8], [3, 2, 0], [1, 1, 2]] {
+        assert_eq!(set(Choice::Transparency, strange), sent("030104"));
+    }
+    assert_eq!(set(Choice::Off, [1, 2, 1]), sent("020000"));
+    assert_eq!(set(Choice::Adaptive, [1, 2, 1]), sent("010500"));
+    // a model whose panel has one kind of each
+    let lite = model("QCY H3 Lite");
+    let bytes = change(
+        lite,
+        What::Noise,
+        Choice::NoiseCancelling,
+        Some(&[1, 2, 1]),
+        1,
+    );
+    assert_eq!(bytes.unwrap(), sent("010000"));
+}
+
 // observed by others: PairFree 67877f47, data/qcy/reports/MeloBudsN30_8071_2.0.3_windows.txt (a real N30).
 #[test]
 fn a_newer_qcy_model_tells_all_in_items() {

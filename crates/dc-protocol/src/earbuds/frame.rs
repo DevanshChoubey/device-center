@@ -633,7 +633,19 @@ impl Decoder {
         let mut out = Vec::new();
         while let Some(piece) = take(self.protocol, &mut self.pending) {
             if let Piece::Frame { frame, .. } = piece {
-                out.push(frame);
+                match self.protocol {
+                    Protocol::Qcy | Protocol::QcyNew => out.extend(qcy::split(frame)),
+                    Protocol::Soundpeats
+                    | Protocol::EarfunGaia
+                    | Protocol::Earfun
+                    | Protocol::OneMore
+                    | Protocol::Moondrop
+                    | Protocol::Motorola
+                    | Protocol::Baseus
+                    | Protocol::Technics
+                    | Protocol::Haylou
+                    | Protocol::Tozo => out.push(frame),
+                }
             }
         }
         if self.pending.len() > MOST_HELD {

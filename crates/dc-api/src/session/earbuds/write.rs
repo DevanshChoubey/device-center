@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::earbuds::{Choice, What, guard, question};
+use dc_protocol::earbuds::{Choice, What, carried, guard, question};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -137,9 +137,7 @@ impl Session {
 
     /// The bytes of a change, built on what the earbuds last told.
     fn bytes(&self, setting: EarbudsSetting) -> Result<Vec<u8>, guard::Refused> {
-        let last = question(self.model.protocol, setting.what)
-            .and_then(|ask| self.last.iter().find(|f| f.command == ask.command))
-            .map(|f| f.payload.as_slice());
+        let last = carried(self.model, setting.what, setting.choice, &self.last);
         guard::change(
             self.model,
             setting.what,

@@ -740,3 +740,27 @@ async fn the_ones_on_low_energy_that_say_nothing_show_nothing() {
         e.check();
     }
 }
+
+/// QCY: a strength that the person chose in the maker's app stays, also over "Off". The scene is the panel's only when the
+/// earbuds told none on this link.
+#[tokio::test(start_paused = true)]
+async fn a_qcy_model_keeps_the_strength_that_it_told() {
+    let lines = [
+        // set on the headphones: noise cancelling, scene 3, strength 0; then off, with another item in the message
+        (200, "in fe dc ba 80 ff 00 06 01 17 03 01 03 00 ef"),
+        (300, "in fe dc ba 80 ff 00 09 02 17 03 02 00 00 1d 01 05 ef"),
+        (400, "out fe dc ba c0 ff 00 06 04 17 03 01 03 00 ef"),
+        (1400, "out fe dc ba c0 ff 00 04 05 fe 01 17 ef"),
+        (1410, "in fe dc ba 00 ff 00 07 00 05 17 03 01 03 00 ef"),
+        // transparency was not told: as the panel has it
+        (1410, "out fe dc ba c0 ff 00 06 06 17 03 03 01 04 ef"),
+        (2410, "out fe dc ba c0 ff 00 04 07 fe 01 17 ef"),
+        (2420, "in fe dc ba 00 ff 00 07 00 07 17 03 03 01 04 ef"),
+    ];
+    let e = connect("QCY H3 Pro", &after(H3_PRO, &lines)).await;
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(e.value(NOISE), Some(WriteState::Confirmed(Choice::Off)));
+    assert_eq!(e.set(NOISE, Choice::NoiseCancelling).await, CONFIRMED);
+    assert_eq!(e.set(NOISE, Choice::Transparency).await, CONFIRMED);
+    e.check();
+}

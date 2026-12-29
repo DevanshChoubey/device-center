@@ -18,7 +18,8 @@ use dc_core::{
 use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::Model;
 use dc_protocol::earbuds::{
-    Ask, Cell, Heard, Side, What, batteries, guard, heard, opening, question, tells_firmware,
+    Ask, Cell, Heard, Side, What, batteries, guard, heard, opening, question, replaces,
+    tells_firmware,
 };
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
@@ -388,7 +389,8 @@ impl Session {
         }
         if self.stage == Stage::Ready {
             self.left_out(told, frame.command);
-            self.last.retain(|f| f.command != frame.command);
+            let protocol = self.model.protocol;
+            self.last.retain(|old| !replaces(protocol, frame, old));
             self.last.push(frame.clone());
         }
     }
