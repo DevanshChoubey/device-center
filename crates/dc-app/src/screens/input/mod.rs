@@ -176,6 +176,17 @@ fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
     })
 }
 
+fn screen_wait(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
+    banner(
+        ui,
+        BannerKind::Info,
+        "Key editing paused",
+        "Wait for the screen request to finish. To end a preview early, go back and choose Clear screen.",
+        svgs,
+        pal,
+    );
+}
+
 /// Draws the page of what each key or button does. Returns what a click asks for.
 pub fn keys(
     ui: &mut Ui,
@@ -191,6 +202,10 @@ pub fn keys(
     let draw = page_of(core, device, &name, pal);
     if let Some(note) = input::keys_banner(device, &now) {
         notice(ui, &note, svgs, pal);
+    }
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
     }
     let read = hub.keys_read_ended(id);
     let mut page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
@@ -216,6 +231,10 @@ pub fn depth(
         notice(ui, &note, svgs, pal);
     }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
+    }
     let read = hub.keys_read_ended(id);
     let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     draw.depth(ui, &page, svgs)
@@ -237,6 +256,10 @@ pub fn jobs(
         notice(ui, &note, svgs, pal);
     }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
+    }
     let read = hub.keys_read_ended(id);
     let draft = ui.data(|d| d.get_temp(draw.id.with(jobs::DRAFT)));
     let open = (opened(ui, &draw).key, draft);

@@ -819,7 +819,15 @@ impl InputHub {
     /// Whether a change of the device waits for its answer.
     #[must_use]
     pub fn busy(&self, id: DeviceId) -> bool {
-        self.asked.contains_key(&id) || self.macro_waits(id)
+        self.asked.contains_key(&id) || self.macro_waits(id) || self.screen_pending(id)
+    }
+
+    /// Key reads and writes share the keyboard reservation with a temporary picture.
+    pub(crate) fn screen_pending(&self, id: DeviceId) -> bool {
+        matches!(
+            self.screen(id),
+            Some(ScreenState::Active { .. } | ScreenState::Clearing(_))
+        )
     }
 
     /// Whether a change of its macros waits for its answer.
@@ -1008,7 +1016,7 @@ impl InputHub {
             self.open = None;
             return None;
         };
-        let macro_waits = self.macro_waits(id);
+        let busy = self.busy(id);
         let stores = self.get(id).is_some_and(|s| s.stores_macros);
         let service = self.service.as_ref()?;
         let open = match &mut self.open {
@@ -1027,7 +1035,7 @@ impl InputHub {
             (open.settings.asked, open.keys.asked) = (None, None);
             open.macros.asked = None;
         }
-        if !on || self.asked.contains_key(&id) || macro_waits {
+        if !on || busy {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.

@@ -122,6 +122,31 @@ fn only_send_writes_and_it_uses_the_preview_even_if_the_file_changes() {
     assert!(!says(&rig, "Picture sent"));
 }
 
+// The service reserves the keyboard until its release attempt ends (tests_screen.rs).
+// Avoid repeatedly requesting keys or offering changes that would return WritePending.
+#[test]
+fn key_pages_wait_for_the_screen_release() {
+    use dc_app::route::{InputSub, Route};
+
+    let keyboard = wired();
+    let id = keyboard.peripheral.id;
+    let (mut rig, fake) = open(keyboard, ThemeMode::Light);
+    prepare(&mut rig, &fake);
+    rig.click(SEND);
+    rig.advance_ms(100);
+    assert!(rig.core_mut().input_devices.busy(id));
+    fake.0.lock().unwrap().picture_sent = Some(Ok(at("14:32")));
+    rig.advance_ms(100);
+    for page in [InputSub::Keys, InputSub::Depth, InputSub::Jobs] {
+        rig.go(Route::Input(id, page));
+        assert!(says(&rig, "Key editing paused"));
+    }
+    fake.0.lock().unwrap().picture_released = Some(Ok(()));
+    rig.advance_ms(100);
+    assert!(!rig.core_mut().input_devices.busy(id));
+    assert!(!says(&rig, "Key editing paused"));
+}
+
 #[test]
 fn timer_release_without_a_click_and_recovery_on_a_fresh_page() {
     let keyboard = tkl();
