@@ -490,6 +490,8 @@ pub(super) const fn earbuds(what: What) -> &'static str {
         What::AlertSiren => "Alert for sirens",
         What::OneEarbud => "Noise cancelling with one earbud",
         What::CaseTones => "Case sounds",
+        What::VoiceAware => "VoiceAware",
+        What::Prompts => "Voice prompts",
         What::TakenOut => "When an earbud is taken out",
         What::MovieMode => "Movie mode",
         What::SpatialAudio => "Spatial audio",

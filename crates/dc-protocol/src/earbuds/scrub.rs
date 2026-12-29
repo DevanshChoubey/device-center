@@ -6,7 +6,7 @@
 //! made again and in Motorola's the CRC, so that a masked frame is still one.
 
 use super::frame::{Frame, Piece, beats_crc, take};
-use super::{Protocol, guard, pixel, text};
+use super::{Protocol, guard, jbl, pixel, text};
 use crate::pixel::hdlc::crc32;
 use crate::sony::scrub::Scrubbed;
 
@@ -31,6 +31,10 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         // The device type stands beside the serial numbers, so that whole message is masked.
         Protocol::Pixel2020 | Protocol::PixelA => {
             return guard::name_of(protocol, frame.command).is_some() && pixel::only_numbers(frame);
+        }
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            let known = |form: &Protocol| guard::name_of(*form, frame.command).is_some();
+            return jbl::FORMS.iter().any(known) && jbl::only_numbers(frame);
         }
         // Only single numbers are read; the others hold its address.
         Protocol::Haylou => {
@@ -150,7 +154,13 @@ impl EarbudsScrubber {
             | Protocol::QcyNew
             | Protocol::QcyItems
             | Protocol::QcyItemsOld => {}
-            Protocol::Pixel2020 | Protocol::PixelA => {
+            // The payload that we read is not the one in the frame.
+            Protocol::Pixel2020
+            | Protocol::PixelA
+            | Protocol::JblChip
+            | Protocol::JblAb155
+            | Protocol::JblAb1562
+            | Protocol::JblAb158 => {
                 if let Some(rest) = raw.get_mut(at..) {
                     rest.fill(0);
                 }

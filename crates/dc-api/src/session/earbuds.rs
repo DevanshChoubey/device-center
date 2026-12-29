@@ -19,9 +19,9 @@ use dc_core::{
     Battery, Clock, Freshness, LinkState, Part, Percent, ReadError, Reading, WriteState,
 };
 use dc_protocol::earbuds::frame::{Decoder, Frame};
-use dc_protocol::earbuds::models::Model;
+use dc_protocol::earbuds::models::{Model, at_first, in_form};
 use dc_protocol::earbuds::{
-    Ask, Cell, Heard, Side, What, batteries, guard, heard, opening, question, replaces,
+    Ask, Cell, Heard, Protocol, Side, What, batteries, guard, heard, opening, question, replaces,
     tells_firmware,
 };
 use dc_transport::Link;
@@ -58,6 +58,7 @@ pub(crate) async fn run_earbuds(
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
+    let model = at_first(model);
     let session = Session {
         rx: link.rx,
         tx: link.tx,
@@ -401,6 +402,7 @@ impl Session {
                     };
                 }),
                 Heard::Model(code) => self.known(Some(code)),
+                Heard::Form(protocol) => self.in_form(*protocol),
                 Heard::Leader(side) => {
                     self.leader = Some(*side);
                     self.by_role(freshness);
@@ -423,6 +425,17 @@ impl Session {
             let protocol = self.model.protocol;
             self.last.retain(|old| !replaces(protocol, frame, old));
             self.last.push(frame.clone());
+        }
+    }
+
+    /// The chip is known, which decides how the model is talked to. Nothing but the question for it was sent before.
+    fn in_form(&mut self, protocol: Protocol) {
+        let model = in_form(self.model, protocol);
+        if self.stage == Stage::Opening && model.protocol != self.model.protocol {
+            self.model = model;
+            for ask in opening(model) {
+                self.ask(ask);
+            }
         }
     }
 

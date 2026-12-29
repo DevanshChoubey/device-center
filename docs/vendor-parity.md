@@ -391,7 +391,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | on 35 models, only shown on 11, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | the models on Airoha chips; Bluetooth LE is not built on Windows and macOS |
+| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | on 35 models, only shown on 11, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | Bluetooth LE is not built on Windows and macOS; 11 more models have a serial link on all three (`protocol/earbuds/models/jbl.rs`) |
 | Equalizer presets | high | partly: 11 models; `protocol/jbl/messages.rs` | device | the same |
 | Own equalizer (not verified for the ordinary app) | medium | no; `protocol/jbl/guard.rs` | device | not built |
 | Personi-Fi, with a hearing test [JB1, JB2] | low | no | app, then device | left out: hearing |

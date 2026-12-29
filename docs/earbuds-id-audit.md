@@ -1,10 +1,10 @@
-# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO, older Pixel Buds, Beats
+# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO, older Pixel Buds, Beats, JBL with Airoha's chips
 
 Every frame that the shared earbuds module sends or reads, with its sources. Written 2026-12-28. The lists are in
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's and 11 Beats. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's, 11 Beats and 11 of JBL. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
 Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
@@ -639,6 +639,43 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | Powerbeats Fit | one | noise cancelling with one earbud |
 | Powerbeats Pro | one | battery only |
 | Powerbeats Pro 2 | one | noise cancelling with one earbud, sounds of the case |
+
+## JBL with Airoha's chips
+
+The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
+
+- **Source:** gijogadds/JBL-Headphones `797cb5a`: files of JBL Headphones 5.38.2, `data/product_list.json` (names, product ids, control classes) and `data/models/*.json` (what each model has) (**official**). PairFree `67877f47`,
+  [`docs/jbl/PROTOCOL.md` section 10](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jbl/PROTOCOL.md#L769): the commands, read from JBL Headphones 5.37.10 by class (**official**).
+- **Real devices of others** (PairFree, `data/jbl/reports`): a Live Buds 3 with firmware 8.1.5, a Tour Pro 3 with 6.0.1 and a Wave Beam 2 with 0.4.6.0 answered what is asked here. The owner of the Wave Beam 2 changed noise cancelling; with the
+  form of the later chips the earbuds had dropped the link. On every other model, and for every other setting, nobody is known to have tried a change.
+- **Link:** a serial channel of the chip maker's, service `00000000-0000-0000-0099-AABBCCDDEEFF`, on Linux, Windows and macOS. A device that does not list it stays a Fast Pair device: an owner's Tune 770NC did not (PairFree issue 247).
+- **Frames:** `05 type length(2) command(2) payload`, the low byte first, as Technics.
+- **Order:** the name of the chip first (`0A00`, key 1002), then the product id in the place where that chip has it (key 1003 or F500; `1C09` on the AB1562), which must be the model's. Before both are known no setting is asked for, and with a chip that
+  nobody knows none ever.
+- **Sent:** firmware 1C07, which earbud leads 0CD4, batteries 0CD6, case 000B; noise control 0901 (read) and 0E06, in the form of the chip; the chip's settings 2C83 (read) and 2C82: 9 voice prompts, 7 VoiceAware, and on the Live Buds 3 and Tour
+  Pro 3 2 in-ear detection and 1 automatic power off; spatial sound 0013 and 0012 on the Live Buds 3.
+- **Closed:**
+  - *Touch controls and the equalizer*: they are written to the keys that the chip stores (0A01, 0A0A), and passed on to the other earbud with 0D01. The same commands reach every other key of the chip. PairFree's list for these models has them under what it never sends by itself.
+  - *Smart Audio & Video* (1101): the command is that of the keys, which also turns the device off and resets it.
+  - *Adaptive noise cancelling* (0E17): the answer to a change looks like the answer to the question.
+  - *SafeSound, the sound limiter, Personi-Fi*: hearing. *Hi-Res, LE Audio*: they drop the link. *Finding the earbuds*: a sound in the ear.
+- **Not built yet:** balance and the levels of noise cancelling and Ambient Aware (sliders, which this page does not have).
+- **Left out:** the Quantum models (a dongle, and settings of their own), Club Pro+, Reflect Mini NC and Live Free NC+ (no file says what they have).
+- **Weak points:** on a model with an AB1562 or AB1563 (the Wave Beam 2 has one) the battery of the earbud that does not lead stays "not reported", because it is reached only with 0D01; over Fast Pair it was shown before. Which chip the Tune models have is not known.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| JBL Tune 670NC | one | noise control, VoiceAware, voice prompts |
+| JBL Tune 770NC | one | noise control, VoiceAware, voice prompts |
+| JBL Tune 775NC | one | noise control, VoiceAware, voice prompts |
+| JBL Tune 777NC | one | noise control, VoiceAware, voice prompts |
+| JBL Live Buds 3 | left, right, case | noise control, spatial audio, VoiceAware, voice prompts, in-ear detection, automatic power off |
+| JBL Tour Pro 3 | left, right, case | noise control, VoiceAware, voice prompts, in-ear detection, automatic power off |
+| JBL Endurance Race 2 | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL Wave Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL Vibe Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL LIVE FREE 2 TWS | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL Reflect Aero | left, right, case | noise control, VoiceAware, voice prompts |
 
 ## Looked at and not built
 

@@ -214,6 +214,14 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     ) => vec![*byte],
                     // `serial_tests.rs` has the answers.
                     (Protocol::Pixel2020 | Protocol::PixelA, _) => continue,
+                    // `jbl_tests.rs` has the answers.
+                    (
+                        Protocol::JblChip
+                        | Protocol::JblAb155
+                        | Protocol::JblAb1562
+                        | Protocol::JblAb158,
+                        _,
+                    ) => continue,
                     (Protocol::Technics, What::Noise) => vec![0, *byte, 50, 60],
                     (Protocol::Technics, What::Ambient) => vec![0, *byte, *byte],
                     (Protocol::Technics, What::Equalizer) => vec![0, 0, 0, *byte],

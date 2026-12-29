@@ -44,6 +44,7 @@ fn keys(heard: &[Heard]) -> Vec<(Side, Press, u8)> {
             | Heard::Role { .. }
             | Heard::Battery(_)
             | Heard::Version(_)
+            | Heard::Form(_)
             | Heard::Refused => None,
         })
         .collect()
@@ -525,6 +526,8 @@ fn the_audit_says_of_each_model_what_its_list_has() {
             "what happens when an earbud is taken out" => "taken-out",
             "wind noise reduction" => "wind-noise-reduction",
             "gestures" => "gestures",
+            "VoiceAware" => "voice-aware",
+            "voice prompts" => "voice-prompts",
             _ => return None,
         })
     };

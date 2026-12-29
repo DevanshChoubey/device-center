@@ -1,5 +1,6 @@
 //! Earbuds and headphones of makers whose settings are a short list: SOUNDPEATS, `EarFun`, 1MORE, Technics,
-//! Moondrop, Motorola, Baseus, Haylou, QCY and TOZO, the older Pixel Buds, and Beats over the serial port.
+//! Moondrop, Motorola, Baseus, Haylou, QCY and TOZO, the older Pixel Buds, Beats over the serial port, and JBL's models with Airoha's
+//! chips.
 //!
 //! Each maker has a wire format of its own ([`frame`]), its commands ([`commands`]) and its models ([`models`]). What a model
 //! has is a list of [`Offer`]s: a setting and the values it takes, in our words. Everything above this crate works on that
@@ -18,6 +19,7 @@ mod baseus;
 mod beats;
 mod earfun;
 mod haylou;
+mod jbl;
 mod moondrop;
 mod motorola;
 mod onemore;
@@ -71,6 +73,14 @@ pub enum Protocol {
     PixelA,
     /// Beats: `FF B2`, a length, a sequence number, a command, a payload and a CRC.
     Beats,
+    /// JBL's models with Airoha's chips, as long as the chip is not known: RACE frames, and only the question for it.
+    JblChip,
+    /// The same with one of the oldest chips.
+    JblAb155,
+    /// The same with an AB1562 or AB1563.
+    JblAb1562,
+    /// The same with a later chip.
+    JblAb158,
 }
 
 /// A setting of a model.
@@ -160,6 +170,8 @@ pub enum Heard {
         /// 1 to 100, or `None` when it is not known.
         level: Option<u8>,
     },
+    /// The chip, which decides the commands: the model goes on in this form.
+    Form(Protocol),
     /// The byte a setting has.
     Setting(What, u8),
     /// The question was understood and refused.
@@ -171,6 +183,9 @@ pub enum Heard {
 pub fn question(protocol: Protocol, what: What) -> Option<Ask> {
     commands::of(protocol, what).map(|c| match (protocol, what) {
         (Protocol::Technics, What::Equalizer) => technics::bank(),
+        (Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158, _) => {
+            jbl::question(what, c.read)
+        }
         (_, _) => Ask::read(c.read),
     })
 }
@@ -194,6 +209,9 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Tozo => tozo::opening(),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::opening(),
         Protocol::Beats => beats::opening(),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            jbl::opening(model.protocol)
+        }
     }
 }
 
@@ -215,8 +233,10 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::QcyItemsOld
         | Protocol::Tozo
         | Protocol::Pixel2020
-        | Protocol::PixelA => Vec::new(),
+        | Protocol::PixelA
+        | Protocol::JblChip => Vec::new(),
         Protocol::Beats => beats::batteries(),
+        Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => jbl::batteries(model),
         Protocol::Technics => technics::batteries(model),
     }
 }
@@ -238,7 +258,11 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::QcyItemsOld
         | Protocol::Tozo
         | Protocol::Pixel2020
-        | Protocol::PixelA => true,
+        | Protocol::PixelA
+        | Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158 => true,
         // Beats tell it in a block with the serial numbers.
         Protocol::Motorola | Protocol::Technics | Protocol::Haylou | Protocol::Beats => false,
     }
@@ -263,6 +287,9 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Tozo => tozo::heard(model, frame),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::heard(frame.command, &frame.payload),
         Protocol::Beats => beats::heard(model, frame.command, &frame.payload),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            jbl::heard(model, frame)
+        }
     }
 }
 
@@ -293,6 +320,9 @@ pub(crate) fn change(
         Protocol::QcyItemsOld => qcy::change(offer.what, byte, last),
         Protocol::Tozo => return tozo::change(command, offer.what, byte, last),
         Protocol::Pixel2020 | Protocol::PixelA => Some(pixel::change(offer.what, byte)),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            jbl::change(protocol, offer.what, byte, last)
+        }
     }?;
     Some(Ask { command, payload })
 }
@@ -350,6 +380,8 @@ fn text(bytes: &[u8]) -> Option<String> {
     fine.then(|| text.to_owned())
 }
 
+#[cfg(test)]
+mod jbl_tests;
 #[cfg(test)]
 mod le_tests;
 #[cfg(test)]

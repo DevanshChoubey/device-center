@@ -243,6 +243,8 @@ const fn feature(what: What) -> &'static str {
         What::Alerts | What::AlertBaby | What::AlertDog | What::AlertSiren => "attention alerts",
         What::OneEarbud => "noise cancelling with one earbud",
         What::CaseTones => "case sounds",
+        What::VoiceAware => "VoiceAware",
+        What::Prompts => "voice prompts",
         What::Key(_) => "gesture",
     }
 }

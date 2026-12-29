@@ -9,6 +9,7 @@ mod beats;
 mod earfun;
 mod groups;
 mod haylou;
+mod jbl;
 mod moondrop;
 mod motorola;
 mod onemore;
@@ -53,6 +54,8 @@ pub enum Maker {
     Google,
     /// Beats, by Apple.
     Beats,
+    /// JBL.
+    Jbl,
 }
 
 /// The shape of the device, which decides the batteries.
@@ -133,6 +136,7 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(tozo::TOZO)
         .chain(pixel::PIXEL)
         .chain(beats::BEATS)
+        .chain(jbl::JBL)
 }
 
 /// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
@@ -146,6 +150,26 @@ pub fn model_by_name(name: &str) -> Option<&'static Model> {
         let first = close.next();
         first.filter(|_| close.next().is_none())
     })
+}
+
+/// The form of `model` that a new link begins with: JBL's models with Airoha's chips do not know their chip yet.
+#[must_use]
+pub fn at_first(model: &'static Model) -> &'static Model {
+    if model.maker == Maker::Jbl {
+        jbl::in_form(model, Protocol::JblChip)
+    } else {
+        model
+    }
+}
+
+/// `model` with the commands of `protocol`, which its chip told; itself, if it has no such form.
+#[must_use]
+pub fn in_form(model: &'static Model, protocol: Protocol) -> &'static Model {
+    if model.maker == Maker::Jbl {
+        jbl::in_form(model, protocol)
+    } else {
+        model
+    }
 }
 
 /// How a maker's earbuds are reached.
@@ -209,7 +233,11 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::Beats => Reach::Serial(SPP_UUID),
         Protocol::Pixel2020 | Protocol::PixelA => Reach::Serial(PIXEL_UUID),
         Protocol::Motorola => Reach::Serial(MOTOROLA_UUID),
-        Protocol::Technics => Reach::Serial(AIROHA_UUID),
+        Protocol::Technics
+        | Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158 => Reach::Serial(AIROHA_UUID),
         Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
         Protocol::Qcy | Protocol::QcyNew => QCY,
         Protocol::QcyItems | Protocol::QcyItemsOld => QCY_ITEMS,

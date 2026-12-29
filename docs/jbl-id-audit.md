@@ -171,8 +171,8 @@ Live 460NC and 660NC (an older form of noise control), Tour One (another one), C
 
 ### Not built
 
-- **Models on Airoha chips** (Club Pro+, Live Free 2, Reflect Aero, Tune 670NC, 770NC, 775NC, 777NC, Endurance Race 2, Live Buds 3, Tour Pro 3, Wave Beam 2, Vibe Beam 2): the only source we could read names the commands but not
-  every answer, and the same link takes commands that write to the flash. It needs a recording first.
+- **Models on Airoha's chips**: 11 of them (Tune 670NC, 770NC, 775NC, 777NC, Live Buds 3, Tour Pro 3, Endurance Race 2, Wave Beam 2, Vibe Beam 2, Live Free 2, Reflect Aero) are supported since 2026-12-29 over another link and with other
+  commands: [earbuds-id-audit.md](earbuds-id-audit.md), "JBL with Airoha's chips". The Club Pro+, Reflect Mini NC, Live Free NC+ and the Quantum models are not.
 - **Touch controls** (`77`): the gestures differ per model, and the list of the app is in no source we could read.
 - **An own equalizer**: the readings differ on its number (103, 230) and on the calibration that goes with it.
 

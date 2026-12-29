@@ -183,6 +183,10 @@ pub enum What {
     OneEarbud,
     /// The sounds of the case.
     CaseTones,
+    /// How much of your own voice you hear in a call: on or off.
+    VoiceAware,
+    /// What the messages of the device are.
+    Prompts,
     /// What a gesture does.
     Key(Key),
 }
@@ -284,6 +288,14 @@ pub enum Choice {
     Music,
     /// For films and games: less delay.
     Video,
+    /// `TalkThru`: voices, and the music gets quiet.
+    TalkThru,
+    /// Ambient Aware: what is around, with the music.
+    AmbientAware,
+    /// A voice.
+    Spoken,
+    /// Tones.
+    Tones,
     /// An equalizer preset.
     Preset(Preset),
     /// A value this app does not know, as the earbuds sent it.
@@ -344,6 +356,8 @@ impl What {
             Self::AlertSiren => "Alert for sirens".to_owned(),
             Self::OneEarbud => "Noise cancelling with one earbud".to_owned(),
             Self::CaseTones => "Case sounds".to_owned(),
+            Self::VoiceAware => "VoiceAware".to_owned(),
+            Self::Prompts => "Voice prompts".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -381,6 +395,8 @@ impl What {
             Self::AlertSiren => "alert-sirens".to_owned(),
             Self::OneEarbud => "one-earbud-noise-cancelling".to_owned(),
             Self::CaseTones => "case-sounds".to_owned(),
+            Self::VoiceAware => "voice-aware".to_owned(),
+            Self::Prompts => "voice-prompts".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }
@@ -438,6 +454,10 @@ impl Choice {
             Self::Attention => "Voices, and the music stops",
             Self::Music => "Music: fewer gaps",
             Self::Video => "Video: less delay",
+            Self::TalkThru => "TalkThru",
+            Self::AmbientAware => "Ambient Aware",
+            Self::Spoken => "Voice",
+            Self::Tones => "Tones",
             Self::Preset(preset) => preset.word().0,
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
         };
@@ -494,6 +514,10 @@ impl Choice {
             Self::Attention => "attention",
             Self::Music => "music",
             Self::Video => "video",
+            Self::TalkThru => "talkthru",
+            Self::AmbientAware => "ambient-aware",
+            Self::Spoken => "voice",
+            Self::Tones => "tones",
             Self::Preset(preset) => preset.word().1,
             Self::Unknown(raw) => return format!("unknown-{raw}"),
         };

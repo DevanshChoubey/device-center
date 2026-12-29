@@ -268,6 +268,37 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Beats, 0x014E, "the microphone: nobody names its values"),
     never(Protocol::Beats, 0x015A, "noise control: what the headphones then answer is not known"),
     never(Protocol::Beats, 0x0430, "a block with the serial numbers"),
+    // The list for these models (PairFree 67877f47 data/jbl/commands.json `airoha.never_send`), and what else of the chip is dangerous.
+    never(Protocol::JblChip, 0x1101, "keys: among them power off, pairing and factory reset"),
+    never(Protocol::JblChip, 0x0A01, "writes a stored key"),
+    never(Protocol::JblChip, 0x0A09, "loads a stored key again"),
+    never(Protocol::JblChip, 0x0A0A, "writes the touch controls to the chip"),
+    never(Protocol::JblChip, 0x0D01, "passes a command on to the other earbud"),
+    never(Protocol::JblChip, 0x0010, "how they were used"),
+    never(Protocol::JblChip, 0x0011, "clears how they were used"),
+    never(Protocol::JblChip, 0x0016, "how they were used"),
+    never(Protocol::JblChip, 0x0030, "pairs a dongle"),
+    never(Protocol::JblChip, 0x0031, "switches the dongle"),
+    never(Protocol::JblChip, 0x0055, "names and addresses of other devices"),
+    never(Protocol::JblChip, 0x0056, "connects another device"),
+    never(Protocol::JblChip, 0x0057, "forgets a paired device"),
+    never(Protocol::JblChip, 0x0067, "writes the list of paired devices"),
+    never(Protocol::JblChip, 0x0083, "the case"),
+    never(Protocol::JblChip, 0x0090, "the clock"),
+    never(Protocol::JblChip, 0x0093, "passes on commands of another protocol"),
+    never(Protocol::JblChip, 0x0094, "writes what the device says of itself"),
+    never(Protocol::JblChip, 0x0015, "SafeSound: protects the hearing"),
+    never(Protocol::JblChip, 0x0050, "the sound limiter"),
+    never(Protocol::JblChip, 0x0063, "a hearing profile"),
+    never(Protocol::JblChip, 0x0071, "a hearing profile"),
+    never(Protocol::JblChip, 0x0073, "a hearing profile"),
+    never(Protocol::JblChip, 0x0076, "Hi-Res: drops the link"),
+    never(Protocol::JblChip, 0x0078, "makes the outside louder"),
+    never(Protocol::JblChip, 0x2C01, "plays a sound"),
+    never(Protocol::JblChip, 0x1C00, "firmware"),
+    never(Protocol::JblChip, 0x1C01, "firmware"),
+    never(Protocol::JblChip, 0x1C02, "firmware"),
+    never(Protocol::JblChip, 0x1C08, "firmware"),
 ];
 
 /// What the command is for, in our words, if it is one that is sent.
@@ -311,6 +342,9 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Pixel2020
         | Protocol::PixelA
         | Protocol::Beats => protocol,
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            Protocol::JblChip
+        }
     }
 }
 
@@ -358,7 +392,12 @@ pub fn change(
     let byte = offer.byte(choice).ok_or(Refused::NotOnModel)?;
     let ask = super::change(model.protocol, offer, byte, last).ok_or(Refused::NotReadYet)?;
     let length = of(model.protocol, what).map(|c| c.length);
-    if length != Some(ask.payload.len()) {
+    let fits = if model.maker == super::models::Maker::Jbl {
+        super::jbl::fits(model.protocol, what, &ask.payload)
+    } else {
+        length == Some(ask.payload.len())
+    };
+    if !fits {
         return Err(Refused::Command);
     }
     encode(model.protocol, &ask, sequence)

@@ -424,6 +424,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | JBL | Sense Pro | 🟡 | — | — | | | not tested on hardware by us; spatial sound, balance, automatic power off and voice prompts in the app (G143) and `dcx`; nobody is known to have tried a change; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Tune Flex 3, Tune Buds 3, Tune Beam 3 | 🟡 | — | — | | | not tested on hardware by us; spatial sound and VoiceAware settings in the app (G143) and `dcx`; the noise control mode is shown only; nobody is known to have tried a change; Windows and macOS: read over Fast Pair only |
 | Earbuds | JBL | Wave Flex 3, Wave Buds 3, Wave Beam 3, Vibe Flex 3, Vibe Buds 3, Vibe Beam 3 | 🟡 | — | — | | | not tested on hardware by us; VoiceAware settings in the app (G143) and `dcx`; the noise control mode is shown only; nobody is known to have tried a change; Windows and macOS: read over Fast Pair only |
+| Headphones | JBL | Tune 670NC, Tune 770NC, Tune 775NC, Tune 777NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; the battery, and noise control, VoiceAware and voice prompts changed in both the app and `dcx`, if the headphones list the chip maker's serial service, else read over Fast Pair only; nobody is known to have tried a change ([earbuds-id-audit.md](earbuds-id-audit.md), "JBL with Airoha's chips") |
+| Earbuds | JBL | Live Buds 3, Tour Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; the batteries, and noise control, VoiceAware, voice prompts, in-ear detection, automatic power off and, on the Live Buds 3, spatial audio changed in both the app and `dcx`; real ones answered the questions of another app, and nobody is known to have tried a change ([earbuds-id-audit.md](earbuds-id-audit.md)) |
+| Earbuds | JBL | Wave Beam 2, Vibe Beam 2, Endurance Race 2, LIVE FREE 2 TWS, Reflect Aero | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; the batteries, and noise control, VoiceAware and voice prompts changed in both the app and `dcx`; an owner changed the noise control of a Wave Beam 2 with another app, and nobody is known to have tried anything else; on the Wave Beam 2 the battery of only one earbud is known ([earbuds-id-audit.md](earbuds-id-audit.md)) |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
 | Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both, from Google's app (no owner has reported trying any) |
@@ -436,7 +439,7 @@ available on that system (the row says why)
 On Windows and macOS a 🟡 means the Bluetooth transport there (WinRT on Windows, IOBluetooth on
 macOS) opens the model's RFCOMM link, and nothing has been tried on real hardware yet. Those
 transports open RFCOMM links only: models on an L2CAP link (AirPods, and Beats beyond what their serial port gives) or a Bluetooth LE
-link (Edifier's X5 Pro, unknown models and Atom Max; JBL, which falls back to Fast Pair) show why instead. The owner's checks are in
+link (Edifier's X5 Pro, unknown models and Atom Max; JBL, which falls back to Fast Pair, but for its 11 models on Airoha's chips, which have a serial link) show why instead. The owner's checks are in
 [Hardware checklist: Windows and macOS transports](#hardware-checklist-windows-and-macos-transports).
 The "Reported by" column is for Linux unless it names another system.
 

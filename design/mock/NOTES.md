@@ -1131,6 +1131,8 @@ Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.
 **Older Pixel Buds and Beats** (2026-12-29). Scenes `pixel-a`, `pixel-a-wait`, `pixel-2020`, `beats-serial`: the same page and rows. New are the group "Sounds around you" with a switch for each kind of alert, and the bass level
 as a row of choices from -1 to 4, because Google's app has only these six steps.
 
+**JBL with Airoha's chips** (2026-12-29). Scenes `jbl-airoha`, `jbl-airoha-wait`, `jbl-tune`: the same page, with the words of the other JBL page ("Ambient Aware", "TalkThru", "VoiceAware"). VoiceAware is a switch here, because its level is a command of its own.
+
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
