@@ -8,14 +8,17 @@
 use std::collections::VecDeque;
 
 use dc_core::Timestamp;
+use dc_core::by_depth::DepthDoes::{LetGo, Nothing, Press};
+use dc_core::by_depth::{ByDepth, DepthKey, DepthPoints};
 use dc_core::input_keys::{
     Counts, DepthChange, JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction,
     PressDepth, RapidDistances,
 };
 use proptest::prelude::*;
 
+use super::deep::Dks;
 use super::proto::{Field, Value, fields, message, numbers};
-use super::values::matrix;
+use super::values::{Kind, Values, matrix};
 use super::*;
 use crate::input::keys::{
     back_up, change, change_depths, change_job, changed_depths, changed_jobs, changed_rapid, read,
@@ -583,6 +586,100 @@ fn a_key_that_stays_holds_itself() {
 }
 
 // The keyboard is asked for one way and has another afterwards.
+/// observed: 60HE+, firmware 2.14.1 (`docs/captures/README.md` L124-L127): W, and the left Shift when it is fully pressed.
+const RUN: [u8; 24] = [
+    0x0A, 0x12, 0x0A, 0x0C, 0x0A, 0x04, 0x17, 0x64, 0xFF, 0xFF, 0x12, 0x04, 0xA9, 0xA4, 0xA8, 0xAA,
+    0x40, 0x42, 0x48, 0x00, 0x10, 0x00, 0x18, 0x01,
+];
+
+/// The same in words.
+fn run() -> ByDepth {
+    let key = |modifiers, usage| KeyStroke::new(modifiers, usage).unwrap();
+    let walk = DepthKey {
+        key: key(0, 0x1A),
+        does: [Press, Nothing, Nothing, LetGo],
+    };
+    let run = DepthKey {
+        key: key(2, 0),
+        does: [LetGo, Press, LetGo, LetGo],
+    };
+    ByDepth {
+        points: None,
+        keys: [Some(walk), Some(run), None, None],
+    }
+}
+
+/// The jobs of a profile as they would be with this one for W.
+fn with_deep(jobs: &[u8], job: ByDepth) -> Option<Values> {
+    let kind = Kind::wanted(KeyJob::ByDepth(job), 23)?;
+    let profile = Values {
+        slot: 0,
+        base: BASE.to_vec(),
+        depths: Vec::new(),
+        rapids: Vec::new(),
+        jobs: jobs.to_vec(),
+    };
+    profile.with_job(W, None, kind)
+}
+
+#[test]
+fn a_key_that_does_several_things_by_depth_would_be_the_captured_message() {
+    let values = with_deep(&[], run()).unwrap();
+    assert_eq!(values.jobs, RUN);
+    assert_eq!(values.deep(W).and_then(Dks::job), Some(run()));
+    // It goes beside a pair, which stays byte for byte.
+    let both = with_deep(&PAIR, run()).unwrap();
+    assert_eq!(both.jobs[..14], PAIR[..14]);
+    assert_eq!(both.jobs[14..34], RUN[..20]);
+    let can = super::deep::CAN;
+    assert!(can.points.is_none() && can.fits(None) && !can.by_state);
+}
+
+#[test]
+fn what_could_stay_pressed_or_has_a_second_depth_is_never_built() {
+    let mut stays = run();
+    stays.keys[0] = stays.keys[0].map(|k| DepthKey {
+        does: [Press, Nothing, LetGo, Nothing],
+        ..k
+    });
+    assert_eq!(with_deep(&[], stays), None);
+    let points = Some(DepthPoints {
+        first: PressDepth(80),
+        second: PressDepth(300),
+    });
+    assert_eq!(with_deep(&[], ByDepth { points, ..run() }), None);
+    let mut second = RUN.to_vec();
+    second.splice(16..16, [0x18, 0x05]);
+    (second[1], second[3]) = (0x14, 0x0E);
+    let mut strange = RUN.to_vec();
+    strange[7] = 0xEA;
+    for jobs in [second, strange] {
+        let values = Values {
+            jobs,
+            ..with_deep(&[], run()).unwrap()
+        };
+        assert_eq!(values.deep(W).and_then(Dks::job), None);
+    }
+}
+
+// Until the owner opens it: `OPEN`.
+#[test]
+fn it_is_closed_so_nothing_of_it_is_offered_changed_or_taken_off() {
+    let mut keyboard = Keyboard::with(&[], &RUN);
+    let reading = keyboard.read();
+    assert_eq!(reading.jobs.by_depth, None);
+    assert_eq!(depth(&reading, W).job, Some(KeyJob::Other));
+    let mut backup = back_up(&reading).unwrap();
+    for key in [W, S] {
+        let change = JobChange::Use(KeyJob::ByDepth(run()));
+        let why = change_job(keyboard.model(), &mut backup, key.into(), change, later());
+        assert_eq!(why.err(), Some(NotChanged::NotPossible));
+    }
+    assert!(is_refused(&keyboard.job(&mut backup, W, JobChange::Off)));
+    assert_eq!(keyboard.changes(), []);
+    assert_eq!(keyboard.profile.jobs, RUN);
+}
+
 #[test]
 fn another_way_than_asked_for_is_not_confirmed() {
     let mut keyboard = Keyboard::with(&[], &PAIR);

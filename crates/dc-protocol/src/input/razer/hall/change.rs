@@ -140,6 +140,7 @@ impl Change {
             To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_))
             | To::Job(JobChange::Use(
                 KeyJob::None
+                | KeyJob::ByDepth(_)
                 | KeyJob::Other
                 | KeyJob::OneOf { .. }
                 | KeyJob::TapHold { .. }
@@ -266,6 +267,7 @@ fn pair(
         }
         JobChange::Use(
             KeyJob::None
+            | KeyJob::ByDepth(_)
             | KeyJob::Other
             | KeyJob::OneOf { .. }
             | KeyJob::TapHold { .. }

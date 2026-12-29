@@ -105,6 +105,26 @@ impl State {
                 self.ram[profile][at..at + 3].copy_from_slice(&new[..3]);
                 answer[0] = 0;
             }
+            0x15 => {
+                // The number of the job, and of the place for a key that does several things (`profile.c` L221-L257 there).
+                let job = if data[1] == 0 {
+                    0
+                } else {
+                    3 | u32::from(data[4]) << 4
+                };
+                let at = 4 * (usize::from(data[2]) * COLS + usize::from(data[3]) + 1);
+                let old = &mut self.ram[profile][at..at + 4];
+                let new = u32::from_le_bytes(old.try_into().unwrap()) & 0xF_FFFF | job << 20;
+                old.copy_from_slice(&new.to_le_bytes());
+                if data[1] == 1 {
+                    let depths = data[5..9].iter().rev();
+                    let bits = depths.fold(0_u32, |all, depth| all << 6 | u32::from(*depth));
+                    let at = 4 * (PLACES + 1) + usize::from(data[4]) * 19;
+                    self.ram[profile][at..at + 3].copy_from_slice(&bits.to_le_bytes()[..3]);
+                    self.ram[profile][at + 3..at + 19].copy_from_slice(&data[9..25]);
+                }
+                answer[0] = 0;
+            }
             0x16 => {
                 let at = PAIRS_AT + usize::from(data[5]) * 3;
                 let new = [data[1] | data[2] << 3, data[3] | data[4] << 3, data[6]];
@@ -307,7 +327,7 @@ fn a_pair_is_made_and_what_it_cannot_do_is_refused() {
     let told = &json["device"]["keys"];
     assert_eq!(
         told["jobs"],
-        serde_json::json!(["last-wins", "stays", "one-of"])
+        serde_json::json!(["last-wins", "stays", "one-of", "by-depth"])
     );
     let depths = told["depths"].as_array().unwrap();
     let back = depths.iter().find(|d| d["position"] == OTHER.0).unwrap();
@@ -317,6 +337,51 @@ fn a_pair_is_made_and_what_it_cannot_do_is_refused() {
     );
     assert_eq!(r.job(JobChange::Off), DONE);
     r.with(|k| assert_eq!(k.flash, before));
+}
+
+#[test]
+fn a_key_that_does_several_things_is_changed_and_goes_back() {
+    let r = Rig::new();
+    let before = r.with(|k| k.ram[0].clone());
+    r.service.read_keys(r.id).wait().unwrap();
+    let points = |second| {
+        let (first, second) = (PressDepth(80), PressDepth(second));
+        Some(DepthPoints { first, second })
+    };
+    let job = |points, words: &[&str]| {
+        let mut keys = words.iter().map(|word| depth_key_of(word).unwrap());
+        let keys = [(); 4].map(|()| keys.next());
+        JobChange::Use(KeyJob::ByDepth(ByDepth { points, keys }))
+    };
+    let walk = "w=press,nothing,nothing,let-go";
+    let run = "shift=nothing,press,nothing,let-go";
+    assert_eq!(r.job(job(points(300), &[walk, run])), DONE);
+    assert_eq!(r.keys().changed_jobs, [(ONE, KeyJob::None)]);
+    // Another way comes in place of it, at once.
+    assert_eq!(r.job(job(points(250), &[walk])), DONE);
+    let stuck = "w=press,nothing,let-go,nothing";
+    for (wrong, why) in [
+        (job(points(300), &[stuck]), "stay pressed"),
+        (job(points(300), &[walk, walk]), "twice"),
+        (job(points(80), &[walk]), "below the first"),
+        (job(points(300), &[]), "nothing would be typed"),
+        (job(None, &[walk]), "two points"),
+        (job(points(305), &[walk]), "depth"),
+        (job(points(900), &[walk]), "depth"),
+        (JobChange::Use(KeyJob::LastWins { with: OTHER }), "job"),
+    ] {
+        let said = r.job(wrong).unwrap_err().to_string();
+        assert!(said.contains(why), "{why}: {said}");
+    }
+    let stored = r.with(|k| k.flash[0].clone());
+    assert_eq!(r.job(JobChange::Off), DONE);
+    // What it typed stays in its place, which no key has now.
+    let keys = 4 * (PLACES + 1);
+    r.with(|k| {
+        assert_eq!(k.flash[0][..keys], before[..keys]);
+        assert_eq!(k.flash[0][keys..], stored[keys..]);
+    });
+    assert_eq!(r.keys().changed_jobs, []);
 }
 
 #[test]

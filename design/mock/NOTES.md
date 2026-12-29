@@ -2336,7 +2336,14 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
 
 - **Two depths** with a slider each, and below them up to four keys. "Add a key…" lets the person click the key in the drawing, as for the other second jobs.
 - **Four points for each key:** on the way down at the first and at the second depth, and on the way up at the same two. At each it does nothing, taps, presses or lets go. A click on a point opens these four below it.
-- **No key stays pressed.** "Use it" is off while a key is pressed and not let go at a later point, and the line says which.
+- **No key stays pressed,** on whatever way the key goes: pressed only past the first point, or past both, or past the second one several times. "Use it" is off while one can, and the line says which, how, and what to choose. Letting go at "Up, first" is always enough. The
+  protocol refuses such a job, too. (Condition of the yes, 2026-12-29.)
+- A tap at "Up, first" comes on some keyboards (Keychron) only when the key was past the second point. The line under "What is typed" says so while there is one.
+- Where the sources disagree on the second point (MonsGeek M1 V5 TMR, Attack Shark X65HE), its line says that it may be at 3.2 mm whatever is chosen, it begins there, and beside "Use it" stands what may come out differently (`in-more-deep-unsure`).
+- A keyboard that cannot keep something as it was chosen says at which point, and "Use it" is off. One that keeps the same in fewer things shows the fewer things.
+- A keyboard whose points are not chosen (Wooting; its changes are closed until the owner opens them) has one line in the place of the sliders, "Where the points are: The first is how deep the key must go. The second is all the way down."
+- On a narrow window each key has two lines of two points, with what each point is over it.
+- A job by depth that is in use can be changed at once: "Use it" is then in the place of "Take it off".
 - Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.
 - A keyboard that cannot do some of these at some point does not offer them there. A job with something we do not know is shown as "another job" and left alone.
 

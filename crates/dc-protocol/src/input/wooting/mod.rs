@@ -23,13 +23,14 @@ use super::{
 };
 
 mod change;
+mod deep;
 mod proto;
 mod values;
 
 use change::back;
 pub(in crate::input) use change::{Change, add_to};
 use values::{Values, codes, reading};
-pub(in crate::input) use values::{decode, depths_of, is_whole};
+pub(in crate::input) use values::{changed_jobs, decode, depths_of, is_whole};
 
 /// Wooting's USB vendor id.
 const VENDOR: u16 = 0x31E3;

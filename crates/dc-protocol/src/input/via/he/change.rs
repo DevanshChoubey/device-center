@@ -6,6 +6,7 @@ use dc_core::input_keys::{
 };
 
 use super::profile::{Profile, Slot, kind, limits, pair};
+use super::several::Several;
 use super::{Hall, MOST, boards};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
@@ -15,6 +16,8 @@ const TAKEN: &str = "this key has a second job already; take that off first";
 const OTHER_TAKEN: &str = "the other key has a second job already; take that off first";
 const SAME: &str = "a key cannot be a pair with itself";
 const NO_ROOM: &str = "this keyboard has no room for another pair; take one off first";
+const NO_PLACE: &str =
+    "this keyboard has no room for another key that acts by depth; take one off first";
 const NO_KEY: &str = "this key does not type a key now, and it is not known how it works with a second job; put it back first";
 const NOT_THIS: &str = "this key is not changed from here";
 const TENTHS: &str = "this keyboard counts in steps of 0.1 mm";
@@ -130,6 +133,17 @@ impl Change {
                 }
                 if self.places().any(|p| p == with) {
                     return Err(NotChanged::ReadOnly(SAME));
+                }
+            }
+            To::Job(JobChange::Use(KeyJob::ByDepth(job))) => {
+                job.can_be().map_err(|_| NotChanged::NotPossible)?;
+                Several::of(job).ok_or(NotChanged::Depth)?;
+                let inside = |depth| limits.contains(depth);
+                if !job
+                    .points
+                    .is_some_and(|p| inside(p.first) && inside(p.second))
+                {
+                    return Err(NotChanged::Depth);
                 }
             }
             To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_))
@@ -279,6 +293,24 @@ fn job(
             };
             asked.set_pair(number, new);
         }
+        JobChange::Use(KeyJob::ByDepth(job)) => {
+            let several = Several::of(job).ok_or(NotChanged::NotPossible)?;
+            let number = match asked.several_of(place) {
+                // One that we could not put back stays as it is.
+                Some((_, old)) if !old.can_be_written() || !asked.pairs_with(place).is_empty() => {
+                    return Err(NotChanged::ReadOnly(BY_DEPTH));
+                }
+                Some((number, _)) if asked.is_the_only_one(place, number) => Some(number),
+                Some(_) => asked.free_several(),
+                None => {
+                    free(asked, place, TAKEN)?;
+                    asked.free_several()
+                }
+            };
+            let number = number.ok_or(NotChanged::ReadOnly(NO_PLACE))?;
+            asked.set_several(number, several);
+            asked.set_key(place, asked.key(place).doing(number));
+        }
         JobChange::Use(KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. }) => {
             return Err(NotChanged::NotPossible);
         }
@@ -287,6 +319,12 @@ fn job(
             match pairs.as_slice() {
                 [] if !key.has_job() => {}
                 [] if key.stays() => asked.set_key(place, key.staying(false)),
+                // Its bytes stay where they are; without a key that has them they do nothing.
+                [] if let Some((_, old)) = asked.several_of(place)
+                    && old.can_be_written() =>
+                {
+                    asked.set_key(place, key.staying(false));
+                }
                 [pair] if !key.has_job() && pair.job() != KeyJob::Other => {
                     asked.set_pair(pair.number, [0; 3]);
                 }
@@ -321,6 +359,14 @@ pub(super) fn plan(to: &Profile, now: &Profile) -> Asked {
             let write = Hall::Stays(profile, at, then.stays());
             let list = if then.stays() { &mut on } else { &mut off };
             list.push(write);
+        }
+        if let Some((number, bytes)) = to.several_of(place)
+            && now.several_of(place) != Some((number, bytes))
+            && bytes.can_be_written()
+        {
+            new = new.doing(number);
+            asked.set_several(number, bytes);
+            on.push(Hall::Several(profile, at, number, bytes));
         }
         asked.set_key(place, new);
     }

@@ -118,7 +118,11 @@ fn kind(job: KeyJob, from_first: bool) -> Option<u8> {
         KeyJob::LastWins { .. } => return Some(LAST),
         KeyJob::OneOf { counts, .. } if from_first => counts,
         KeyJob::OneOf { counts, .. } => counts.turned(),
-        KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => {
+        KeyJob::None
+        | KeyJob::TapHold { .. }
+        | KeyJob::Stays { .. }
+        | KeyJob::ByDepth(_)
+        | KeyJob::Other => {
             return None;
         }
     };

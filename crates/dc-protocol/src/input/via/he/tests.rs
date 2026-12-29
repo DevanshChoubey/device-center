@@ -5,6 +5,8 @@
     reason = "small numbers of a made-up keyboard"
 )]
 
+mod several;
+
 use dc_core::Timestamp;
 use dc_core::input_keys::{
     Counts, DepthChange, JobChange, KeyChange, KeyDepth, KeyJob, KeyStroke, PressDepth,
@@ -125,6 +127,20 @@ impl Keyboard {
         answer
     }
 
+    /// `profile_set_adv_mode`: the four depths are packed into three bytes.
+    fn several_by_depth(&mut self, data: &[u8]) {
+        let at = 4 + (usize::from(data[2]) * 16 + usize::from(data[3])) * 4;
+        let bits = (0..4).fold(0, |all, i| all | u32::from(data[5 + i]) << (6 * i));
+        let several = 4 * 97 + usize::from(data[4]) * 19;
+        if !self.deaf {
+            let ram = &mut self.ram[usize::from(data[0])];
+            ram[several..several + 3].copy_from_slice(&bits.to_le_bytes()[..3]);
+            ram[several + 3..several + 19].copy_from_slice(&data[9..25]);
+            ram[at + 2] = ram[at + 2] & 0x0F | 3 << 4;
+            ram[at + 3] = data[4];
+        }
+    }
+
     /// `analog_matrix_rx`. `answer` begins with what is `data[2]` there.
     fn hall(&mut self, sent: &[u8], answer: &mut [u8]) {
         let data = &sent[1..];
@@ -165,6 +181,10 @@ impl Keyboard {
                         old[2] = old[2] & 0xF0 | new[2] & 0x0F;
                     }
                 }
+                answer[0] = 0;
+            }
+            0x15 if data[1] == 1 => {
+                self.several_by_depth(data);
                 answer[0] = 0;
             }
             0x15 => {

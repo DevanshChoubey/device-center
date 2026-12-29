@@ -27,6 +27,7 @@ static CABLE: Model = Model {
 };
 
 mod bottom;
+mod deep;
 mod jobs;
 mod letting_go;
 mod several;
@@ -97,6 +98,15 @@ struct Board {
     hangs: bool,
     /// How often it was asked for that.
     asked_taps: usize,
+    /// What belongs to keys that do several things by depth: the first points, what happens, and what the layers 2 and 3 type.
+    firsts: Vec<u8>,
+    does: Vec<u8>,
+    layers: [Vec<u8>; 2],
+    waiting_deep: Vec<(u8, u8, [u8; 4])>,
+    waiting_types: Vec<(u8, u8, [u8; 4])>,
+    /// It answers no question about what happens; it takes that and does not keep it.
+    no_deep: bool,
+    deaf_deep: bool,
 }
 
 const FUN60_ULTRA: u32 = 2307;
@@ -162,6 +172,14 @@ impl Board {
             no_taps: false,
             hangs: false,
             asked_taps: 0,
+            // derived-upstream: the same table: 50 and 0.
+            firsts: [50_u8, 0].repeat(128),
+            does: vec![0; 512],
+            layers: [0, 1].map(|_| vec![0; 512]),
+            waiting_deep: Vec::new(),
+            waiting_types: Vec::new(),
+            no_deep: false,
+            deaf_deep: false,
         }
     }
 
@@ -194,6 +212,9 @@ impl Board {
         if self.no_ends && frame[0] == magnetic::TABLE && matches!(frame[1], 1 | 6) {
             return Vec::new();
         }
+        if self.no_deep && frame[0] == magnetic::TABLE && frame[1] == 0x0A {
+            return Vec::new();
+        }
         if self.busy > 0 {
             self.busy = self.busy.saturating_sub(1);
             return frame.to_vec();
@@ -213,10 +234,10 @@ impl Board {
             _ if self.late => return last.to_vec(),
             KEYS => {
                 assert_eq!(frame[1], self.profile);
-                let keys = if frame[4] == 1 {
-                    &self.taps
-                } else {
-                    &self.keys
+                let keys = match frame[4] {
+                    0 => &self.keys,
+                    1 => &self.taps,
+                    layer => &self.layers[usize::from(layer == 3)],
                 };
                 return page(keys, frame[3]);
             }
@@ -236,6 +257,8 @@ impl Board {
             }
             magnetic::TABLE if frame[1] == 5 => return page(&self.holds, frame[3]),
             magnetic::TABLE if frame[1] == 9 => return page(&self.partners, frame[3]),
+            magnetic::TABLE if frame[1] == 4 => return page(&self.firsts, frame[3]),
+            magnetic::TABLE if frame[1] == 0x0A => return page(&self.does, frame[3]),
             other => panic!("{other:02X}"),
         }
         answer
@@ -250,6 +273,9 @@ impl Board {
         assert_eq!(frame[2], 0);
         if matches!(frame[1], 5 | 9) {
             return self.set_byte(frame);
+        }
+        if matches!(frame[1], 4 | 8) {
+            return self.set_deep(frame);
         }
         if frame[1] == 7 {
             self.waiting_modes.push((frame[3], frame[8]));
@@ -327,6 +353,30 @@ impl Board {
         }
     }
 
+    /// The first point of a key, or what happens. Never while the key does several things.
+    fn set_deep(&mut self, frame: &[u8]) {
+        let value = frame[8..12].try_into().unwrap();
+        self.waiting_deep.push((frame[1], frame[3], value));
+        if frame[4] == 0 {
+            return;
+        }
+        for (table, place, value) in self.waiting_deep.split_off(0) {
+            let at = usize::from(place);
+            assert_ne!(self.modes[at] & 0x7F, 2, "it is changed while it is in use");
+            if self.deaf_deep {
+                continue;
+            }
+            if table == 4 {
+                self.firsts.as_chunks_mut::<2>().0[at] = [value[0], value[1]];
+            } else {
+                let (rows, _) = self.does.as_chunks_mut::<128>();
+                for (row, byte) in rows.iter_mut().zip(value) {
+                    row[at] = byte;
+                }
+            }
+        }
+    }
+
     /// The dead zone at the top: one key and one report at a time.
     fn set_top(&mut self, frame: &[u8]) {
         assert_eq!((frame[4], frame[9]), (1, 0));
@@ -373,6 +423,16 @@ impl Board {
             taps[usize::from(frame[2])] = value;
             return;
         }
+        if frame[6] > 1 {
+            self.waiting_types.push((frame[6], frame[2], value));
+            if frame[5] == 1 {
+                for (layer, place, value) in self.waiting_types.split_off(0) {
+                    let (keys, _) = self.layers[usize::from(layer == 3)].as_chunks_mut::<4>();
+                    keys[usize::from(place)] = value;
+                }
+            }
+            return;
+        }
         assert_eq!(frame[6], 0);
         self.waiting
             .push((frame[2], self.stubborn.unwrap_or(value)));
@@ -392,7 +452,8 @@ impl Board {
         self.asked.clear();
         let mut last = vec![0; REPORT];
         while let Some(next) = talk.next() {
-            assert!(self.asked.len() < 400, "it never ends");
+            // A whole reading of a keyboard with everything is about 130 questions, and a change reads three times.
+            assert!(self.asked.len() < 600, "it never ends");
             if self.leaves.is_some_and(|n| self.asked.len() >= n) {
                 if next.read {
                     talk.answer(&[]);
@@ -429,9 +490,8 @@ fn only_pages_that_exist_pass_the_guard() {
     for args in [
         [4, PAGE, 0, 0],
         [0, PAGE, 8, 0],
-        // Layer 1 has what taps type; 2 and 3 are never read.
-        [0, PAGE, 0, 2],
-        [0, PAGE, 0, 3],
+        // Layer 1 has what taps type, 2 and 3 what a key types by depth.
+        [0, PAGE, 0, 4],
         [0, PAGE, 0, 0x40],
         [0, 1, 0, 0],
     ] {
@@ -442,10 +502,13 @@ fn only_pages_that_exist_pass_the_guard() {
         [0xFE, 1, 0, 0],
         [0, 1, 4, 0],
         [7, 1, 2, 0],
-        // The number for letting go and the dead zone at the bottom, but not their fifth page; the first points of several steps.
+        // The number for letting go, the dead zone at the bottom and the first points, but not their fifth page; what happens by depth, but
+        // not the ninth, and only where it is read.
         [1, 1, 4, 0],
         [6, 1, 4, 0],
-        [4, 1, 0, 0],
+        [4, 1, 4, 0],
+        [8, 1, 0, 0],
+        [0x0A, 1, 8, 0],
         [0, 0, 0, 0],
     ] {
         assert!(!passes(magnetic::TABLE, args), "{args:?}");
@@ -830,8 +893,8 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     ] {
         assert!(!passes(set_key(0, 9, true, value)), "{value:?}");
     }
-    // Layer 1 has what a tap types: `jobs::nothing_near_them_passes_the_guard`.
-    for to in [2_u8, 3, 4] {
+    // Layer 1 has what a tap types, 2 and 3 what a key types by depth: `jobs::nothing_near_them_passes_the_guard` and `deep`.
+    for to in [4_u8, 5, 0xFF] {
         let mut layer = set_key(0, 9, true, a);
         layer[6] = to;
         layer[7] = layer[7].wrapping_sub(to);
@@ -1216,9 +1279,10 @@ fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
     }
     // Any other table, all keys at once, or another value behind the first.
     for (at, value) in [
-        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`. So does 6: `bottom::only_a_dead_zone_of_one_key_passes`.
+        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`. So do 6: `bottom::only_a_dead_zone_of_one_key_passes`,
+        // and 4 and 8: `deep`.
         (1, 1),
-        (1, 4),
+        (1, 5),
         (1, 7),
         (1, 0xFC),
         (2, 1),
@@ -1291,15 +1355,7 @@ fn rapid_trigger_is_one_bit_of_one_key() {
     assert_eq!(magnetic::set_rapid(9, true, false)[8..10], [0, 0]);
     assert!(passes(on.clone()));
     // Any other way to react, another key behind it, and places without a key. The second jobs are in `jobs`.
-    for (at, value) in [
-        (8, 0x82),
-        (8, 2),
-        (8, 1),
-        (8, 6),
-        (8, 0x87 + 1),
-        (9, 1),
-        (2, 1),
-    ] {
+    for (at, value) in [(8, 0x81), (8, 1), (8, 6), (8, 0x87 + 1), (9, 1), (2, 1)] {
         let mut report = on.clone();
         report[at] = value;
         let sum = report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));

@@ -7,18 +7,19 @@
 //! the other key from table 9 without asking whether there is such a key (sharkfin fc754f09, docs/PROTOCOL.md L773-L779), and 255 stands
 //! there until somebody writes one.
 //!
-//! The fourth job, several actions by how deep the key is (mode 2), is not set here: the readings differ on where its second point is.
+//! The fourth job, several actions by how deep the key is (mode 2), is in [`super::deep`].
 //!
 //! What each does, the same in all of these: `GKihlstadius/hallboard` e44694eb, `hallboard/magnet.py` L330-L420, which names the functions of
 //! the maker's app (`setSnapKeySimple`, `setMagnetismInfoSimple`, `setKeyConfigSimple`); dniminenn/sharkfin fc754f09, docs/PROTOCOL.md L676-L697 and L755-L779,
 //! from the firmware; inarisound/OpenFun60 3f2e28f1, docs/PROTOCOL.md L70-L86; `PlayerintheBUG` e805f865, ui/PROTOCOLLO.md L79-L103.
 
+use dc_core::by_depth::ByDepth;
 use dc_core::input_keys::{Counts, JobChange, KeyAction, KeyChange, KeyJob, KeyJobs, KeyPosition};
 
-use super::trial;
 use super::{
     BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_tap, encode, magnetic, place,
 };
+use super::{deep, trial};
 use crate::input::Model;
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RawDepth, RawJob};
 use crate::input::trial::{Opened, Trial};
@@ -123,6 +124,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
     if are_known(id, firmware) {
         return KeyJobs {
             by_letter: None,
+            by_depth: deep::can(id, firmware),
             last_wins: true,
             one_of: None,
             tap_hold: true,
@@ -141,6 +143,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
         |trial| trying == Some(trial) || opened.iter().filter(ours).any(|o| o.trial == trial);
     KeyJobs {
         by_letter: None,
+        by_depth: None,
         last_wins: open(Trial::LastWins),
         one_of: None,
         tap_hold: open(Trial::TapHold),
@@ -154,7 +157,14 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
 
 /// Whether a mode with a second job is one that is set here.
 pub(super) fn is_ours(mode: u8) -> bool {
-    matches!(mode & JOB, TAP_HOLD | STAYS | REPEATS | LAST_WINS)
+    matches!(
+        mode & JOB,
+        BY_DEPTH | TAP_HOLD | STAYS | REPEATS | LAST_WINS
+    )
+}
+
+pub(super) fn is_by_depth(mode: u8) -> bool {
+    mode & JOB == BY_DEPTH
 }
 
 /// Whether a value may stand in the table of the other keys.
@@ -190,6 +200,7 @@ pub(in crate::input) fn job(depth: &RawDepth) -> Option<KeyJob> {
         | KeyJob::LastWins { .. }
         | KeyJob::TapHold { .. }
         | KeyJob::Stays { .. }
+        | KeyJob::ByDepth(_)
         | KeyJob::Other => job,
     })
 }
@@ -234,6 +245,7 @@ pub(super) enum Second {
     Stays {
         repeats: bool,
     },
+    ByDepth(ByDepth),
     /// It is taken off.
     Off,
 }
@@ -259,6 +271,10 @@ impl Second {
                 }
             }
             JobChange::Use(KeyJob::Stays { repeats }) => Self::Stays { repeats },
+            JobChange::Use(KeyJob::ByDepth(job)) => {
+                job.can_be().map_err(|_| NotChanged::NotPossible)?;
+                Self::ByDepth(job)
+            }
             JobChange::Use(KeyJob::None | KeyJob::OneOf { .. } | KeyJob::Other) => {
                 return Err(NotChanged::NotPossible);
             }
@@ -271,6 +287,7 @@ impl Second {
             Self::TapHold { .. } => TAP_HOLD,
             Self::Stays { repeats: false } => STAYS,
             Self::Stays { repeats: true } => REPEATS,
+            Self::ByDepth(_) => BY_DEPTH,
             Self::Off => 0,
         }
     }
@@ -287,14 +304,30 @@ fn tables(to: &RawDepth, now: &RawDepth) -> Vec<Write> {
         return Vec::new();
     };
     let position = to.position;
-    [
+    let mut writes = deep_tables(to, now);
+    let of_jobs = [
         (then.partner != is.partner).then_some(Write::Partner(position, then.partner)),
         (then.hold != is.hold).then_some(Write::Hold(position, then.hold)),
         (then.tap != is.tap).then_some(Write::Tap(position, then.tap)),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+    ];
+    writes.extend(of_jobs.into_iter().flatten());
+    writes
+}
+
+/// The same for what belongs to a key that does several things by depth.
+fn deep_tables(to: &RawDepth, now: &RawDepth) -> Vec<Write> {
+    let (Some(then), Some(is)) = (to.deep, now.deep) else {
+        return Vec::new();
+    };
+    let position = to.position;
+    let [third, fourth] = then.types;
+    let types = deep::LAYERS.into_iter().zip([third, fourth]).zip(is.types);
+    let types = types
+        .filter(|((_, then), is)| then != is)
+        .map(|((layer, value), _)| Write::Type(layer, position, value));
+    let first = (then.first != is.first).then_some(Write::First(position, then.first));
+    let does = (then.does != is.does).then_some(Write::Does(position, then.does));
+    first.into_iter().chain(does).chain(types).collect()
 }
 
 /// What of `backup` must be written next to a keyboard that says `now` because some key has or had a second job, and the places nothing else
@@ -315,8 +348,11 @@ pub(super) fn back(backup: &KeyBackup, now: &[RawDepth]) -> (Vec<Write>, Vec<u8>
         if (was_plain && is_plain && differ.is_empty()) || (mode == has && differ.is_empty()) {
             continue;
         }
-        let known = |m: u8| magnetic::is_plain(m) || is_ours(m);
-        if !can_go_back(old) || !known(mode) || !known(has) {
+        // What a key does by depth is known only where it was read.
+        let read = then.deep.is_some() && is.deep.is_some();
+        let known = |m: u8| magnetic::is_plain(m) || is_ours(m) && (read || !is_by_depth(m));
+        let deep = then.deep.is_none_or(deep::can_go_back);
+        if !can_go_back(old) || !deep || !known(mode) || !known(has) {
             busy.push(place);
         } else if !is_plain {
             writes.push(Write::Mode(place, has & !JOB));
@@ -362,7 +398,8 @@ impl Keys {
         if now.job.is_none() {
             return Err(NotChanged::Model);
         }
-        if old.mode.is_none() || !old.job.is_some_and(can_go_back) {
+        let deep = old.deep.is_none_or(deep::can_go_back);
+        if old.mode.is_none() || !old.job.is_some_and(can_go_back) || !deep {
             return Err(NotChanged::NoWayBack);
         }
         Ok((old, now))
@@ -376,13 +413,7 @@ impl Keys {
         backup: &KeyBackup,
         now: &KeyReading,
     ) -> Result<(), NotChanged> {
-        let kinds = self.kinds();
-        let has = match to {
-            Second::LastWins(_) => kinds.last_wins,
-            Second::TapHold { .. } => kinds.tap_hold,
-            Second::Stays { .. } => kinds.stays,
-            Second::Off => true,
-        };
+        let has = has_kind(self.kinds(), to);
         if !has {
             return Err(NotChanged::Model);
         }
@@ -395,7 +426,7 @@ impl Keys {
                     pairs.push(self.both(backup, other)?);
                 }
             }
-            Second::TapHold { .. } | Second::Stays { .. } => {}
+            Second::TapHold { .. } | Second::Stays { .. } | Second::ByDepth(_) => {}
         }
         for (_, before) in pairs.iter().filter(|_| to != Second::Off) {
             can_have(board, position, before, to, now)?;
@@ -404,26 +435,11 @@ impl Keys {
         let mut later = Vec::new();
         for (old, before) in &pairs {
             let mode = before.mode.ok_or(NotChanged::NoWayBack)?;
-            let after = match to {
-                Second::Off if magnetic::is_plain(mode) => *before,
-                Second::Off if !is_ours(mode) => return Err(NotChanged::ReadOnly(BY_PRESS)),
-                Second::Off => RawDepth {
-                    mode: Some(mode & !JOB),
-                    job: old.job,
-                    ..*before
-                },
-                Second::LastWins(_) | Second::TapHold { .. } | Second::Stays { .. } => {
-                    let other = if before.position == position {
-                        to
-                    } else {
-                        Second::LastWins(position)
-                    };
-                    with_job(before, mode, other)
-                }
-            };
+            let after = job_after(to, position, (old, before), now)?;
             let set = after.mode.filter(|m| *m != mode);
             let set = set.map(|m| Write::Mode(after.position, m));
-            let moved = tables(&after, before);
+            let mut moved = tables(&after, before);
+            moved.extend((after.count != before.count).then_some(Write::Depth(after)));
             if to == Second::Off {
                 first.extend(set);
                 later.extend(moved);
@@ -483,6 +499,9 @@ impl Keys {
             | Write::Bottom(p, _)
             | Write::LetGo(p, _)
             | Write::Top(p, _)
+            | Write::First(p, _)
+            | Write::Does(p, _)
+            | Write::Type(_, p, _)
             | Write::Step(_, p, _) => *p,
             Write::Key(key) => key.position,
             Write::Depth(depth) => depth.position,
@@ -493,7 +512,8 @@ impl Keys {
                 return false;
             };
             if sets_modes {
-                is.job == asked.job && is.mode.is_some_and(magnetic::is_plain)
+                (is.job, is.deep, is.count) == (asked.job, asked.deep, asked.count)
+                    && is.mode.is_some_and(magnetic::is_plain)
             } else {
                 is.mode == asked.mode
             }
@@ -511,6 +531,56 @@ impl Keys {
             tap: *taps.get(at)?,
         })
     }
+}
+
+fn has_kind(kinds: KeyJobs, to: Second) -> bool {
+    match to {
+        Second::LastWins(_) => kinds.last_wins,
+        Second::TapHold { .. } => kinds.tap_hold,
+        Second::Stays { .. } => kinds.stays,
+        Second::ByDepth(job) => kinds.by_depth.is_some_and(|can| can.fits(job.points)),
+        Second::Off => true,
+    }
+}
+
+/// What a key that says `before` should say once the one at `position` has the job `to`; `old` is what the backup has for it.
+fn job_after(
+    to: Second,
+    position: u8,
+    (old, before): (&RawDepth, &RawDepth),
+    now: &KeyReading,
+) -> Result<RawDepth, NotChanged> {
+    let mode = before.mode.ok_or(NotChanged::NoWayBack)?;
+    let deep = is_by_depth(mode);
+    Ok(match to {
+        Second::Off if magnetic::is_plain(mode) => *before,
+        Second::Off if !is_ours(mode) || deep && before.deep.is_none() => {
+            return Err(NotChanged::ReadOnly(BY_PRESS));
+        }
+        Second::Off => RawDepth {
+            mode: Some(mode & !JOB),
+            job: old.job,
+            deep: old.deep.or(before.deep),
+            // Its second point was the depth of the key.
+            count: if deep { old.count } else { before.count },
+            ..*before
+        },
+        Second::ByDepth(job) => {
+            let own = deep::own(&now.raw, position).ok_or(NotChanged::NoSuchKey)?;
+            RawDepth {
+                mode: Some(mode | to.mode()),
+                ..deep::with(before, own, &job)?
+            }
+        }
+        Second::LastWins(_) | Second::TapHold { .. } | Second::Stays { .. } => {
+            let other = if before.position == position {
+                to
+            } else {
+                Second::LastWins(position)
+            };
+            with_job(before, mode, other)
+        }
+    })
 }
 
 /// Whether the key that says `before` can have a job, or be the other key of the one at `position`.
@@ -534,14 +604,16 @@ fn can_have(
     let block = block.ok_or(NotChanged::NoSuchKey)?.block;
     let why = match to {
         Second::LastWins(_) if !board.types(place, block) => MOVED_KEY,
-        Second::TapHold { .. } | Second::Stays { .. }
+        Second::TapHold { .. } | Second::Stays { .. } | Second::ByDepth(_)
             if !matches!(action(block), KeyAction::Key(_)) =>
         {
             NO_KEY
         }
-        Second::LastWins(_) | Second::TapHold { .. } | Second::Stays { .. } | Second::Off => {
-            return Ok(());
-        }
+        Second::LastWins(_)
+        | Second::TapHold { .. }
+        | Second::Stays { .. }
+        | Second::ByDepth(_)
+        | Second::Off => return Ok(()),
     };
     Err(NotChanged::ReadOnly(why))
 }
@@ -559,7 +631,10 @@ fn kind(write: &Write) -> u8 {
         Write::Tap(..) => 1,
         Write::Partner(..) => 2,
         Write::Hold(..) => 3,
-        Write::Mode(..) => 4,
+        Write::First(..) => 4,
+        Write::Does(..) => 5,
+        Write::Type(..) => 6,
+        Write::Mode(..) => 7,
     }
 }
 
@@ -568,7 +643,7 @@ fn with_job(before: &RawDepth, mode: u8, to: Second) -> RawDepth {
     let job = before.job.map(|job| match to {
         Second::LastWins(partner) => RawJob { partner, ..job },
         Second::TapHold { tap, hold } => RawJob { hold, tap, ..job },
-        Second::Stays { .. } | Second::Off => job,
+        Second::Stays { .. } | Second::ByDepth(_) | Second::Off => job,
     });
     RawDepth {
         mode: Some(mode | to.mode()),
@@ -579,7 +654,17 @@ fn with_job(before: &RawDepth, mode: u8, to: Second) -> RawDepth {
 
 /// The report that sets what a tap of one key types. As the one of a key, in another layer.
 pub(super) fn set_tap(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
-    let head = [SET, profile, position, 0, 0, u8::from(store), TAP_LAYER];
+    set_layer(TAP_LAYER, (profile, position), store, value)
+}
+
+/// The same for the third or the fourth layer.
+pub(super) fn set_layer(
+    layer: u8,
+    (profile, position): (u8, u8),
+    store: bool,
+    value: [u8; 4],
+) -> Vec<u8> {
+    let head = [SET, profile, position, 0, 0, u8::from(store), layer];
     let check = !head.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
     let mut report = head.to_vec();
     report.push(check);

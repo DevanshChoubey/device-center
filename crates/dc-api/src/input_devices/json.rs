@@ -9,9 +9,9 @@ use super::{
     InputState, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory,
     KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
     MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, MoreKeys, NEVER_FREED, Offer,
-    SecondPress, SensitivityCurve, SensorMode, WheelMode, colour_word, curve_word, effect_word,
-    field_word, function_word, key_action_word, lamp_word, lift_word, lit_word, lock_word,
-    rotation_of, sensor_word, timer_word, wheel_word, zone_word,
+    SecondPress, SensitivityCurve, SensorMode, WheelMode, colour_word, curve_word, depth_does_word,
+    effect_word, field_word, function_word, key_action_word, lamp_word, lift_word, lit_word,
+    lock_word, rotation_of, sensor_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -353,6 +353,7 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         last_wins,
         one_of,
         by_letter,
+        by_depth,
         tap_hold,
         stays,
         lets_go: _,
@@ -365,6 +366,7 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         (stays, "stays"),
         (repeats, "repeats"),
         (one_of.is_some(), "one-of"),
+        (by_depth.is_some(), "by-depth"),
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());
@@ -410,6 +412,14 @@ fn second_job(job: KeyJob) -> Value {
         }
         KeyJob::Stays { repeats: false } => json!({ "kind": "stays" }),
         KeyJob::Stays { repeats: true } => json!({ "kind": "repeats" }),
+        KeyJob::ByDepth(job) => {
+            let typed = job.typed().map(|typed| {
+                let key = key_action_word(KeyAction::Key(typed.key));
+                json!({ "key": key, "does": typed.does.map(depth_does_word) })
+            });
+            let points = job.points.map(|p| json!([p.first.0, p.second.0]));
+            json!({ "kind": "by-depth", "points": points, "typed": typed.collect::<Vec<_>>() })
+        }
         KeyJob::Other => json!("other"),
     }
 }

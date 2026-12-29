@@ -7,9 +7,9 @@ use dc_api::input_devices::{
     KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
     KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, MoreKeys,
     NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorMode, SleepTimer, WheelMode,
-    colour_word, curve_word, distance_words, effect_word, function_word, key_action_word,
-    key_light_words, lamp_word, lift_word, lock_name, rotation_of, rotation_words, sensor_word,
-    systems_words, wheel_word, zone_word,
+    by_depth_words, colour_word, curve_word, distance_words, effect_word, function_word,
+    key_action_word, key_light_words, lamp_word, lift_word, lock_name, rotation_of, rotation_words,
+    sensor_word, systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -602,6 +602,12 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
         KeyJob::Stays { repeats: true } => {
             "pressed again and again until the next press".to_owned()
         }
+        KeyJob::ByDepth(job) => {
+            let points = job.points.map_or_else(String::new, |p| {
+                format!(" at {} and {} mm", mm(p.first), mm(p.second))
+            });
+            format!("by depth{points}: {}", by_depth_words(&job).join("; "))
+        }
         KeyJob::Other => "one that is only shown".to_owned(),
     })
 }
@@ -638,6 +644,7 @@ fn job_lines(jobs: KeyJobs) -> Vec<String> {
         last_wins,
         one_of,
         by_letter,
+        by_depth,
         tap_hold,
         stays,
         lets_go: _,
@@ -650,6 +657,7 @@ fn job_lines(jobs: KeyJobs) -> Vec<String> {
         (stays, "stays"),
         (repeats, "stays --repeat"),
         (one_of.is_some(), "one-of"),
+        (by_depth.is_some(), "by-depth"),
     ];
     let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
     let mut lines = vec![render::value_line("Second jobs", &words.join(", "))];
