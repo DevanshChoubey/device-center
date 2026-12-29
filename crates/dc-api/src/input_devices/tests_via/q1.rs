@@ -220,7 +220,7 @@ fn a_legacy_copy_keeps_the_original_default_and_gains_the_untouched_slots() {
     assert_eq!(a["inherited"]["down"], false);
     assert_eq!(a["original_inherited"]["down"], true);
     assert_eq!(a["override_changed"], true);
-    assert!(r.keys().changed_depths.is_empty());
+    assert_eq!(r.keys().changed_depths, []);
     assert_eq!(r.keys().changed_rapid, [(A, false)]);
     assert_eq!(r.keys().changed_moves[0].1.press.count, 400);
     assert_eq!(change(DepthChange::Original), confirmed);
@@ -246,7 +246,7 @@ fn an_override_equal_to_the_default_still_has_an_original() {
     r.profile(|p| p.ram[..7].copy_from_slice(&slot(1, 1200, 400, 300)));
     r.service.read_keys(r.id).wait().unwrap();
     let keys = r.keys();
-    assert!(keys.changed_depths.is_empty());
+    assert_eq!(keys.changed_depths, []);
     assert!(keys.slot_changed(A));
     assert_eq!(keys.inherited(A), Some([false, true, true, true]));
     assert_eq!(keys.original_inherited(A), Some([true; 4]));
@@ -415,6 +415,6 @@ fn an_inherited_original_is_not_offered_under_an_imprecise_new_default() {
     assert_eq!(keys.original_inherited(A), None);
     assert!(keys.can_react(A, DepthChange::Original).is_err());
     assert!(keys.can_react(A, act).is_err());
-    assert!(keys.changed_depths.is_empty());
+    assert_eq!(keys.changed_depths, []);
     assert_eq!(r.profile(|p| p.writes), 1);
 }
