@@ -503,7 +503,8 @@ fn with_a_headset_the_system_lists_too() -> (Rig, dc_api::desktop::fake::Remote)
     use dc_app::headsets::HeadsetHub;
 
     let recording = "dongle 1038 227e\nentry x 4087-00\nout 00 b0\nin b0 03 0a 03 64 3c 00 00 00 00\n\
-                     out 00 20\nin 20 07 01 00\nout 00 a0\nin a0 1e 03 00\n";
+                     out 00 20\nin 20 07 01 00\nout 00 a0\nin a0 1e 03 00\n\
+                     out 00 32 00\nout 00 32 01\nout 00 32 02\n";
     let clock = dc_core::Clock::fixed(at("14:31"));
     let headsets = Headsets::replay(recording, [0; 32], clock, std::sync::Arc::new(|| {})).unwrap();
     headsets.listed().wait().unwrap();

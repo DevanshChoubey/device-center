@@ -14,6 +14,8 @@
 //!   operation and the number of the value.
 //! - QCY's `JieLi` models: `FE DC BA`, flags, operation, length (2), an answer's status, sequence, values, `EF`. A command here
 //!   says item (`FE` asks, `FF` changes) or attribute (`C1` asks, `C0` changes), and its number.
+//! - QCY's other models: `FF`, length, then items (number, length, value); beside them the messages of the three characteristics
+//!   of their own ([`crate::address::Aside`]): number, length, value.
 //! - TOZO: command (2), length, payload, the sum of the payload.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
@@ -95,6 +97,7 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Technics => race(pending),
         Protocol::Haylou => haylou_frame(pending),
         Protocol::Qcy | Protocol::QcyNew => rcsp(pending),
+        Protocol::QcyItems | Protocol::QcyItemsOld => qcy_items(pending),
         Protocol::Tozo => tozo_frame(pending),
     }
 }
@@ -444,6 +447,56 @@ fn rcsp(pending: &mut Vec<u8>) -> Option<Piece> {
     ))
 }
 
+/// The start of a message with QCY's items.
+const ITEMS_START: u8 = 0xFF;
+
+fn qcy_items(pending: &mut Vec<u8>) -> Option<Piece> {
+    let [first, len, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let own = qcy::ASIDES.iter().any(|a| a.tag == first);
+    let total = usize::from(len).saturating_add(2);
+    if own || first == ITEMS_START {
+        let body = pending.get(2..total)?;
+        let (command, payload_at) = match (own, qcy::items(body).as_slice()) {
+            (true, _) => (u16::from(first), 2),
+            // A question, as it is sent.
+            (false, [(qcy::ITEM, [asked])]) => (u16::from_be_bytes([qcy::ITEM, *asked]), total),
+            (false, [(number, _)]) => (u16::from_be_bytes([qcy::ITEM, *number]), 4),
+            (false, []) => (0, 0),
+            (false, _) => (qcy::ITEMS, 2),
+        };
+        if payload_at > 0 {
+            let payload = pending.get(payload_at..total)?.to_vec();
+            return Some(Piece::Frame {
+                frame: Frame { command, payload },
+                raw: pending.drain(..total).collect(),
+                payload_at,
+            });
+        }
+    }
+    // Not a message after all: only its first byte is given up, a real one may follow inside.
+    Some(Piece::Other(pending.drain(..1).collect()))
+}
+
+fn qcy_items_bytes(command: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let [high, number] = command.to_be_bytes();
+    let len = u8::try_from(payload.len()).ok()?;
+    let mut out = match high {
+        qcy::ITEM if len == 0 => return Some(vec![ITEMS_START, 3, qcy::ITEM, 1, number]),
+        qcy::SET_ITEM if len > 0 => vec![ITEMS_START, len.checked_add(2)?, number, len],
+        // Of these only the gestures are written.
+        0 if qcy::ASIDES.iter().any(|a| a.tag == number)
+            && (len == 0 || command == qcy::KEY_TABLE) =>
+        {
+            vec![number, len]
+        }
+        _ => return None,
+    };
+    out.extend(payload);
+    Some(out)
+}
+
 fn tozo_frame(pending: &mut Vec<u8>) -> Option<Piece> {
     let [high, low, len, ..] = *pending.as_slice() else {
         return None;
@@ -600,6 +653,7 @@ pub(super) fn assemble(
         }
         Protocol::Haylou => haylou_bytes(command, payload, sequence.to_le_bytes()[0]),
         Protocol::Qcy | Protocol::QcyNew => rcsp_bytes(command, payload, sequence.to_le_bytes()[0]),
+        Protocol::QcyItems | Protocol::QcyItemsOld => qcy_items_bytes(command, payload),
         Protocol::Tozo => {
             let mut out = command.to_be_bytes().to_vec();
             out.push(u8::try_from(payload.len()).ok()?);
@@ -634,7 +688,10 @@ impl Decoder {
         while let Some(piece) = take(self.protocol, &mut self.pending) {
             if let Piece::Frame { frame, .. } = piece {
                 match self.protocol {
-                    Protocol::Qcy | Protocol::QcyNew => out.extend(qcy::split(frame)),
+                    Protocol::Qcy
+                    | Protocol::QcyNew
+                    | Protocol::QcyItems
+                    | Protocol::QcyItemsOld => out.extend(qcy::split(frame)),
                     Protocol::Soundpeats
                     | Protocol::EarfunGaia
                     | Protocol::Earfun

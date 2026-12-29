@@ -7,6 +7,10 @@ use super::frame::Frame;
 
 /// Asks for the model and the firmware version.
 pub const INFO: u16 = 0x0107;
+/// Changes the double tap of one earbud (Honor).
+pub const DOUBLE_TAP_SET: u16 = 0x011F;
+/// Asks for the double taps; also the reply (Honor).
+pub const DOUBLE_TAP: u16 = 0x0120;
 /// Asks for the batteries; also the reply.
 pub const BATTERY: u16 = 0x0108;
 /// The batteries, sent by the earbuds on their own.
@@ -19,6 +23,14 @@ pub const NOISE_SET: u16 = 0x2B04;
 pub const WEAR_SET: u16 = 0x2B10;
 /// Asks for wearing detection; also the reply.
 pub const WEAR: u16 = 0x2B11;
+/// Changes what press and hold does (Honor).
+pub const HOLD_SET: u16 = 0x2B16;
+/// Asks what press and hold does; also the reply (Honor).
+pub const HOLD: u16 = 0x2B17;
+/// Changes the noise control modes press and hold steps through (Honor).
+pub const HOLD_MODES_SET: u16 = 0x2B18;
+/// Asks for the noise control modes press and hold steps through; also the reply (Honor).
+pub const HOLD_MODES: u16 = 0x2B19;
 /// Which earbuds are worn, sent by the earbuds on their own.
 pub const EARS: u16 = 0x2B25;
 /// Asks for noise control; also the reply and what the earbuds send when it changes.
@@ -27,6 +39,18 @@ pub const NOISE: u16 = 0x2B2A;
 pub const EQ_SET: u16 = 0x2B49;
 /// Asks for the equalizer; also the reply.
 pub const EQ: u16 = 0x2B4A;
+/// Asks how long AI awareness lasts; also the reply (Honor).
+pub const AWARENESS_TIME: u16 = 0x2B63;
+/// Changes how long AI awareness lasts (Honor).
+pub const AWARENESS_TIME_SET: u16 = 0x2B64;
+/// How long AI awareness lasts, sent by the earbuds when it changes (Honor).
+pub const AWARENESS_TIME_REPORT: u16 = 0x2B67;
+/// Asks for AI awareness; also the reply (Honor).
+pub const AI_AWARENESS: u16 = 0x2B68;
+/// Changes AI awareness (Honor).
+pub const AI_AWARENESS_SET: u16 = 0x2B69;
+/// AI awareness, sent by the earbuds when it changes (Honor).
+pub const AI_AWARENESS_REPORT: u16 = 0x2B6A;
 /// Asks for low latency and changes it, by the tag of the field.
 pub const LATENCY: u16 = 0x2B6C;
 
@@ -66,42 +90,187 @@ impl NoiseMode {
     }
 }
 
-/// How strong noise cancelling is, in Huawei's words. Honor numbers its levels differently, so
-/// Honor earbuds have none here.
+/// How strong noise cancelling is, in the words of the maker's app. Which byte a level has depends
+/// on the model (`models::Numbering`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CancellingLevel {
-    /// The earbuds choose.
+    /// The earbuds choose (Huawei's word).
     Dynamic,
+    /// The earbuds choose (Honor's word).
+    Intelligent,
     /// Light, for quiet places.
     Cozy,
-    /// Balanced.
+    /// Balanced (Huawei's word).
     General,
+    /// Balanced (Honor's word).
+    Moderate,
     /// Deep, for loud places.
     Ultra,
     /// A byte no source names for the model.
     Unknown(u8),
 }
 
-impl CancellingLevel {
-    /// The level of a byte.
+/// Which earbud a double tap is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Side {
+    /// The left earbud.
+    Left,
+    /// The right earbud.
+    Right,
+}
+
+/// What a double tap does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TapAction {
+    /// Play or pause.
+    PlayPause,
+    /// The next track.
+    Next,
+    /// The previous track.
+    Previous,
+    /// The voice assistant.
+    Assistant,
+    /// Nothing.
+    Nothing,
+    /// A byte no source names for the model.
+    Unknown(u8),
+}
+
+impl TapAction {
+    /// The action of a byte.
     #[must_use]
     pub const fn from_byte(byte: u8) -> Self {
         match byte {
-            0 => Self::General,
-            1 => Self::Cozy,
-            2 => Self::Ultra,
-            3 => Self::Dynamic,
+            0 => Self::Assistant,
+            1 => Self::PlayPause,
+            2 => Self::Next,
+            7 => Self::Previous,
+            0xFF => Self::Nothing,
             other => Self::Unknown(other),
         }
     }
 
-    pub(super) const fn byte(self) -> u8 {
+    /// The byte of an action that can be set.
+    #[must_use]
+    pub const fn byte(self) -> Option<u8> {
         match self {
-            Self::General => 0,
-            Self::Cozy => 1,
-            Self::Ultra => 2,
-            Self::Dynamic => 3,
-            Self::Unknown(byte) => byte,
+            Self::Assistant => Some(0),
+            Self::PlayPause => Some(1),
+            Self::Next => Some(2),
+            Self::Previous => Some(7),
+            Self::Nothing => Some(0xFF),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+/// What press and hold does, on both earbuds alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum HoldAction {
+    /// Steps through the noise control modes.
+    NoiseControl,
+    /// Nothing.
+    Nothing,
+    /// A byte no source names for the model.
+    Unknown(u8),
+}
+
+impl HoldAction {
+    /// The action of a byte.
+    #[must_use]
+    pub const fn from_byte(byte: u8) -> Self {
+        match byte {
+            0x0A => Self::NoiseControl,
+            0xFF => Self::Nothing,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte of an action that can be set.
+    #[must_use]
+    pub const fn byte(self) -> Option<u8> {
+        match self {
+            Self::NoiseControl => Some(0x0A),
+            Self::Nothing => Some(0xFF),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+/// The noise control modes press and hold steps through, on both earbuds alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum HoldModes {
+    /// Noise cancelling and off.
+    CancellingOff,
+    /// Noise cancelling, off and awareness.
+    All,
+    /// Noise cancelling and awareness.
+    CancellingAwareness,
+    /// Off and awareness.
+    OffAwareness,
+    /// A byte no source names for the model.
+    Unknown(u8),
+}
+
+impl HoldModes {
+    /// The modes of a byte.
+    #[must_use]
+    pub const fn from_byte(byte: u8) -> Self {
+        match byte {
+            1 => Self::CancellingOff,
+            2 => Self::All,
+            3 => Self::CancellingAwareness,
+            4 => Self::OffAwareness,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte of modes that can be set.
+    #[must_use]
+    pub const fn byte(self) -> Option<u8> {
+        match self {
+            Self::CancellingOff => Some(1),
+            Self::All => Some(2),
+            Self::CancellingAwareness => Some(3),
+            Self::OffAwareness => Some(4),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
+/// How long AI awareness lasts after you stop speaking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum AwarenessTime {
+    /// 5 seconds.
+    Seconds5,
+    /// 10 seconds.
+    Seconds10,
+    /// 30 seconds.
+    Seconds30,
+    /// A byte Honor's app does not offer.
+    Unknown(u8),
+}
+
+impl AwarenessTime {
+    /// The time of a byte, which is the number of seconds.
+    #[must_use]
+    pub const fn from_byte(byte: u8) -> Self {
+        match byte {
+            5 => Self::Seconds5,
+            10 => Self::Seconds10,
+            30 => Self::Seconds30,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte of a time that can be set.
+    #[must_use]
+    pub const fn byte(self) -> Option<u8> {
+        match self {
+            Self::Seconds5 => Some(5),
+            Self::Seconds10 => Some(10),
+            Self::Seconds30 => Some(30),
+            Self::Unknown(_) => None,
         }
     }
 }
@@ -146,6 +315,16 @@ pub enum Request {
     LowLatency,
     /// Ask for the equalizer.
     Equalizer,
+    /// Ask for AI awareness.
+    AiAwareness,
+    /// Ask how long AI awareness lasts.
+    AwarenessTime,
+    /// Ask for the double taps.
+    DoubleTap,
+    /// Ask what press and hold does.
+    Hold,
+    /// Ask for the modes press and hold steps through.
+    HoldModes,
     /// Change the noise control mode. `level` is the one the earbuds last reported, for the models
     /// that must be told one.
     SetNoise {
@@ -162,6 +341,16 @@ pub enum Request {
     SetLowLatency(bool),
     /// Change the equalizer preset.
     SetEqualizer(EqPreset),
+    /// Change AI awareness.
+    SetAiAwareness(bool),
+    /// Change how long AI awareness lasts.
+    SetAwarenessTime(AwarenessTime),
+    /// Change the double tap of one earbud.
+    SetDoubleTap(Side, TapAction),
+    /// Change what press and hold does.
+    SetHold(HoldAction),
+    /// Change the modes press and hold steps through.
+    SetHoldModes(HoldModes),
 }
 
 /// The batteries as reported. A byte is a percentage, and 0 for a part that is not there.
@@ -185,6 +374,8 @@ pub enum Message {
         firmware: Option<String>,
         /// The model number, such as `BTFT0013-000141`.
         model: Option<String>,
+        /// The model code, such as `IRO-T10`.
+        code: Option<String>,
     },
     /// The batteries.
     Batteries(Batteries),
@@ -213,6 +404,33 @@ pub enum Message {
         /// The numbers of the presets the earbuds offer.
         offered: Vec<u8>,
     },
+    /// AI awareness, as a byte.
+    AiAwareness(u8),
+    /// How long AI awareness lasts, in seconds.
+    AwarenessTime(u8),
+    /// The double taps, as bytes.
+    DoubleTap {
+        /// Of the left earbud.
+        left: u8,
+        /// Of the right earbud.
+        right: u8,
+        /// The bytes the earbuds offer.
+        offered: Vec<u8>,
+    },
+    /// What press and hold does, as bytes.
+    Hold {
+        /// On the left earbud.
+        left: u8,
+        /// On the right earbud.
+        right: u8,
+    },
+    /// The modes press and hold steps through, as bytes.
+    HoldModes {
+        /// On the left earbud.
+        left: u8,
+        /// On the right earbud.
+        right: u8,
+    },
     /// An answer to a change of this command. It does not say whether the change was made.
     Answer(u16),
     /// Anything else, by its command.
@@ -231,6 +449,8 @@ fn known(frame: &Frame) -> Option<Message> {
         INFO => Some(Message::Info {
             firmware: text(frame.field(7)),
             model: text(frame.field(10)),
+            // Huawei's tag, then Honor's.
+            code: text(frame.field(15)).or_else(|| text(frame.field(17))),
         }),
         BATTERY | BATTERY_REPORT => batteries(frame),
         NOISE => {
@@ -246,7 +466,23 @@ fn known(frame: &Frame) -> Option<Message> {
             current: one(frame.field(2))?,
             offered: frame.field(3).unwrap_or_default().to_vec(),
         }),
-        NOISE_SET | WEAR_SET | EQ_SET => Some(Message::Answer(frame.command)),
+        AI_AWARENESS | AI_AWARENESS_REPORT => one(frame.field(1)).map(Message::AiAwareness),
+        AWARENESS_TIME | AWARENESS_TIME_REPORT => one(frame.field(1)).map(Message::AwarenessTime),
+        DOUBLE_TAP => Some(Message::DoubleTap {
+            left: one(frame.field(1))?,
+            right: one(frame.field(2))?,
+            offered: frame.field(3).unwrap_or_default().to_vec(),
+        }),
+        HOLD => Some(Message::Hold {
+            left: one(frame.field(1))?,
+            right: one(frame.field(2))?,
+        }),
+        HOLD_MODES => Some(Message::HoldModes {
+            left: one(frame.field(1))?,
+            right: one(frame.field(2))?,
+        }),
+        NOISE_SET | WEAR_SET | EQ_SET | AI_AWARENESS_SET | AWARENESS_TIME_SET | DOUBLE_TAP_SET
+        | HOLD_SET | HOLD_MODES_SET => Some(Message::Answer(frame.command)),
         _ => None,
     }
 }
@@ -313,6 +549,7 @@ mod tests {
             Message::Info {
                 firmware: Some("HarmonyOS 5.0.0.208(F001H003C90)".to_owned()),
                 model: Some("BTFT0013-000141".to_owned()),
+                code: Some("BTFT0013".to_owned()),
             }
         );
     }
@@ -451,5 +688,64 @@ mod tests {
             }
         );
         assert_eq!(event(1, 2), Message::Other(EAR_EVENT));
+    }
+
+    // provenance: observed by others: OpenFreebuds d362277 test_honor_3_pro.py (HONOR Earbuds 3 Pro,
+    // firmware 6.0.0.178, Honor's own app). The times are derived-doc: PairFree 67877f4
+    // docs/honor/PROTOCOL.md L41; those two frames are built here.
+    #[test]
+    fn what_the_earbuds_3_pro_say() {
+        for (frame, expected) in [
+            ("5A 00 06 00 2B 68 01 01 00 7E C1", Message::AiAwareness(0)),
+            ("5A 00 06 00 2B 6A 01 01 01 83 88", Message::AiAwareness(1)),
+            (
+                "5A 00 09 00 2B 69 7F 04 00 01 86 A0 DD 30",
+                Message::Answer(AI_AWARENESS_SET),
+            ),
+            (
+                "5A 00 10 00 01 20 01 01 01 02 01 01 03 05 01 02 07 00 FF 4B C5",
+                Message::DoubleTap {
+                    left: 1,
+                    right: 1,
+                    offered: vec![1, 2, 7, 0, 0xFF],
+                },
+            ),
+            (
+                "5A 00 06 00 01 1F 03 01 02 6D A1",
+                Message::Answer(DOUBLE_TAP_SET),
+            ),
+            (
+                "5A 00 16 00 2B 17 01 01 0A 02 01 0A 03 0B 00 01 02 03 04 05 06 07 08 09 0A A4 90",
+                Message::Hold {
+                    left: 0x0A,
+                    right: 0x0A,
+                },
+            ),
+            (
+                "5A 00 06 00 2B 16 03 01 00 F0 8E",
+                Message::Answer(HOLD_SET),
+            ),
+            (
+                "5A 00 15 00 2B 19 01 01 02 02 01 02 03 0A 01 02 03 04 05 06 07 08 09 0A 7D 45",
+                Message::HoldModes { left: 2, right: 2 },
+            ),
+            (
+                "5A 00 06 00 2B 18 03 01 00 52 D4",
+                Message::Answer(HOLD_MODES_SET),
+            ),
+        ] {
+            assert_eq!(read(frame), expected, "{frame}");
+        }
+        for command in [AWARENESS_TIME, AWARENESS_TIME_REPORT] {
+            let fields = vec![1, 1, 30];
+            assert_eq!(
+                decode(&Frame { command, fields }),
+                Message::AwarenessTime(30)
+            );
+        }
+        // One side alone is not both.
+        let fields = vec![1, 1, 0x0A];
+        let command = HOLD;
+        assert_eq!(decode(&Frame { command, fields }), Message::Other(HOLD));
     }
 }

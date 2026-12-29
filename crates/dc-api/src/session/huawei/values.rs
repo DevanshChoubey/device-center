@@ -10,6 +10,9 @@ use crate::{ApiError, DeviceSnapshot, Setting};
 
 /// Why the level is not shown in another mode.
 pub(super) const ONLY_CANCELLING: &str = "available while noise cancelling is on";
+/// The same where every change of the mode carries a level (`Second::Kept`).
+pub(super) const NOT_SAID: &str = "available while noise cancelling is on. These earbuds have not \
+    said their level since they connected, so a change of the mode sets it to Intelligent";
 /// What a report means for the change in flight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Heard {
@@ -74,6 +77,11 @@ pub(super) const fn words(feature: Feature) -> &'static str {
         Feature::WearDetection => "wearing detection",
         Feature::LowLatency => "low latency",
         Feature::Equalizer => "equalizer",
+        Feature::AiAwareness => "AI awareness",
+        Feature::AwarenessTime => "time of AI awareness",
+        Feature::DoubleTap => "double tap",
+        Feature::Hold => "press and hold",
+        Feature::HoldModes => "noise modes of press and hold",
     }
 }
 
@@ -180,6 +188,13 @@ pub(super) fn other_model(h: &mut HuaweiReadings, model: &HuaweiModel) {
     no(&mut h.wear_detection, model.lacks(Feature::WearDetection));
     no(&mut h.low_latency, model.lacks(Feature::LowLatency));
     no(&mut h.eq_preset, model.lacks(Feature::Equalizer));
+    let r = &mut h.honor;
+    no(&mut r.ai_awareness, model.lacks(Feature::AiAwareness));
+    no(&mut r.awareness_time, model.lacks(Feature::AwarenessTime));
+    no(&mut r.double_tap_left, model.lacks(Feature::DoubleTap));
+    no(&mut r.double_tap_right, model.lacks(Feature::DoubleTap));
+    no(&mut r.hold, model.lacks(Feature::Hold));
+    no(&mut r.hold_modes, model.lacks(Feature::HoldModes));
 }
 
 /// What failed on an earlier link, or was refused there, is not read yet, unless the model lacks it.
@@ -202,10 +217,11 @@ pub(super) fn all_read(s: &DeviceSnapshot) -> bool {
                 && read(&h.wear_detection)
                 && read(&h.low_latency)
                 && read(&h.eq_preset)
+                && super::honor::all_read(&h.honor)
         })
 }
 
-fn read<T>(reading: &Reading<T>) -> bool {
+pub(super) fn read<T>(reading: &Reading<T>) -> bool {
     !matches!(
         reading,
         Reading::Error(ReadError::NotReadYet)

@@ -400,3 +400,33 @@ async fn an_unknown_model_that_says_it_is_headphones_has_one_battery() {
     assert_eq!(e.percent(), Some(96));
     e.check();
 }
+
+// provenance: derived-doc: marcwgls/earbuds-tray-windows 858eefc docs/PROTOCOLS_EDIFIER.md: the batteries of
+// real NeoBuds Pro 3 (L69-L77) and `CC 20 06` while Edifier's app showed off (L88), framed here as it says
+// (XOR `A5`). Mode 1 is adaptive in Edifier's app (`guard::FROM_THE_APP`); that report is made here.
+#[tokio::test(start_paused = true)]
+async fn neobuds_pro_3_change_noise_control_in_their_own_group() {
+    let start: &[_] = &[
+        (0, "out aa ec f2 00 00 88"),
+        (0, "out aa ec cc 00 00 62"),
+        (50, "in bb ec f2 00 06 a6 eb f4 91 a7 b4 10"),
+        (60, "in bb ec cc 00 02 85 a3 9d"),
+        (3000, "out aa ec c1 00 02 85 a4 82"),
+        (3050, "in bb ec cc 00 02 85 a4 9e"),
+    ];
+    let e = connect("NeoBuds Pro 3", &[start]).await;
+    assert_eq!(confirmed(&e.readings().noise_control), Some(NoiseMode::Off));
+    let to = |mode| Setting::Edifier(EdifierSetting::NoiseControl(mode));
+    assert_eq!(
+        e.set(to(NoiseMode::Adaptive)).await,
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(
+        confirmed(&e.readings().noise_control),
+        Some(NoiseMode::Adaptive)
+    );
+    assert!(e.set(to(NoiseMode::Light)).await.is_err());
+    let note = e.state.borrow().settings_not_tried();
+    assert!(note.is_some_and(|text| text.contains("noise control")));
+    e.check();
+}

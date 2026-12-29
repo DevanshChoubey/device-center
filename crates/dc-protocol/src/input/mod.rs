@@ -383,13 +383,13 @@ pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
         Family::Mchose => mchose::keys_not_known(model),
+        Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo | Family::Ninjutso | Family::Aula => true,
         Family::Razer
         | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
@@ -440,6 +440,7 @@ pub fn is_left_unread(model: &Model, number: u8) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo => rapoo::keys_not_known(model),
         // No source lists every collection of the interface.
@@ -450,7 +451,6 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
@@ -461,23 +461,40 @@ pub fn keys_not_known(model: &Model) -> bool {
 }
 
 /// Whether nothing is asked of `model` to see that it is there, so that it is not opened for that either. Every program that has such a keyboard open can
-/// get what another one asked it: how deep each key is.
+/// get what another one asked it: how deep each key is. Nor is there a question that the older mice of `SteelSeries` with a cable answer.
 #[must_use]
 pub fn opened_only_for_settings(model: &Model) -> bool {
-    matches!(model.family, Family::Wooting | Family::MchoseHe)
+    match model.family {
+        Family::Wooting | Family::MchoseHe => true,
+        Family::SteelSeries => steelseries::is_silent(model),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Via
+        | Family::Asus
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
+        | Family::Lamzu
+        | Family::Mchose => false,
+    }
 }
 
 /// Whether every program that may open the interface with the settings of `model` can ask there how deep each key is now, and so see what is typed. Device
 /// Center never asks that. Where a source names the command: [`Family::Wooting`] `49` and `4A`, [`Family::MchoseHe`] the debug mode, Razer `02/9C`,
-/// `RongYuan` `E5` with table FE. The keyboards of VIA have words of their own in the app.
+/// `RongYuan` `E5` with table FE, the Apex Pro of `SteelSeries` `D7`, `F3 50` or `A2`. The keyboards of VIA have words of their own in the app.
 #[must_use]
 pub fn tells_how_deep(model: &Model) -> bool {
     match model.family {
         Family::Wooting | Family::MchoseHe => true,
         Family::Razer => razer::hall::is(model),
         Family::RongYuan => model.kind == Kind::Keyboard,
+        Family::SteelSeries => steelseries::is_magnetic(model),
         Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk
@@ -498,11 +515,11 @@ pub fn tells_how_deep(model: &Model) -> bool {
 pub fn rule_comes_along(model: &Model) -> bool {
     let released = match model.family {
         Family::Razer => razer::hall::rule_was_released(model),
+        Family::SteelSeries => steelseries::rule_was_released(model),
         Family::RongYuan => true,
         Family::Wooting
         | Family::MchoseHe
         | Family::Logitech
-        | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Atk

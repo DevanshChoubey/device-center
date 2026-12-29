@@ -55,6 +55,37 @@ fn by_cable_the_bit_of_the_receiver_is_not_there() {
     assert_eq!(bytes(keep(model(0x1830)))[0], 9);
 }
 
+// derived-upstream: OpenMouse-Project/mouse-protocol ef29e64d, `src/steelseries/rival-5.ts` L105-L129 (SteelSeries GG 121.0.0); flozz/rivalcfg 189ff05f,
+// `rivalcfg/devices/{aerox3,aerox5,rival3}.py` with `handlers/multidpi_range_choice.py` L111-L161 and `devices/dpi/*.py`.
+#[test]
+fn the_older_mice_with_a_cable_have_words_of_their_own() {
+    let to = |product, what, value| bytes(send(model(product), what, value));
+    let rate = Unread::PollingRate;
+    assert_eq!(to(0x1836, rate, 1000), [0x2B, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(to(0x1850, rate, 125), [0x2B, 4, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(to(0x1836, Unread::Dpi, 800), [0x2D, 1, 1, 0x12, 0, 0, 0, 0]);
+    assert_eq!(to(0x1850, Unread::Dpi, 800), [0x2D, 1, 0, 9, 0, 0, 0, 0]);
+    for product in [0x1824, 0x184C] {
+        assert_eq!(to(product, rate, 500), [4, 0, 2, 0, 0, 0, 0, 0]);
+        let dpi = to(product, Unread::Dpi, 1600);
+        assert_eq!(dpi, [0x0B, 0, 1, 1, 0x24, 0, 0, 0]);
+        assert_eq!(bytes(keep(model(product)))[..2], [9, 0]);
+    }
+    for product in [0x183C, 0x183E] {
+        let dpi = to(product, Unread::Dpi, 1600);
+        assert_eq!(dpi, [0x2D, 1, 0, 0x12, 0x12, 0x12, 0x12, 0x12]);
+        assert!(
+            send(model(product), rate, 500).is_none(),
+            "it says its rate"
+        );
+        assert_eq!(bytes(keep(model(product)))[..2], [0x11, 0]);
+    }
+    for product in [0x1836, 0x1850, 0x1824, 0x184C, 0x183C, 0x183E] {
+        assert!(send(model(product), Unread::SleepAfter, 5).is_none());
+        assert!(send(model(product), Unread::DimAfter, 60).is_none());
+    }
+}
+
 // Rule H2, for each product and not only for the command.
 #[test]
 fn every_product_has_two_places_of_its_own() {
@@ -86,7 +117,8 @@ fn every_product_has_two_places_of_its_own() {
 fn nothing_goes_to_another_model_and_no_other_value() {
     let names = ["Aerox 3 Wireless", "Aerox 5 Wireless", "Prime Wireless"];
     for m in models() {
-        let ours = m.vendor == VENDOR && names.iter().any(|n| m.name.starts_with(n));
+        let older = [0x1836, 0x1850, 0x1824, 0x184C, 0x183C, 0x183E].contains(&m.product);
+        let ours = m.vendor == VENDOR && (older || names.iter().any(|n| m.name.starts_with(n)));
         let may = ours && !m.name.contains("Gen 2") && m.product != 0x1878;
         assert_eq!(!offers(m).is_empty(), may, "{} {:04X}", m.name, m.product);
         if !may {

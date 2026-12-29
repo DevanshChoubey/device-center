@@ -1,4 +1,5 @@
-//! Replies of the Logitech PRO X 2 LIGHTSPEED: HID++ 2.0 in shape, in frames of report `51`.
+//! Replies of the Logitech PRO X 2 LIGHTSPEED: HID++ 2.0 in shape, in frames of report `51`; and of the later headsets, whose frames
+//! start with `50 23` instead ([`super::guard::addressed`]).
 //!
 //! A frame is the report id, a length that counts all that follows it, a byte that is 0 when the message fits one frame,
 //! and the message. The dongle answers for itself; the headset sits behind the feature [`BRIDGE`] of the dongle, whose
@@ -13,7 +14,8 @@ pub const BRIDGE: u8 = 3;
 
 /// The message of a frame that holds all of it.
 fn message(bytes: &[u8]) -> Option<&[u8]> {
-    let [0x51, length, 0, rest @ ..] = bytes else {
+    // The later headsets have an address after the report.
+    let ([0x51, length, 0, rest @ ..] | [0x50, 0x23, length, 0, rest @ ..]) = bytes else {
         return None;
     };
     rest.get(..usize::from(*length).checked_sub(1)?)
@@ -152,6 +154,37 @@ mod tests {
         assert_eq!(battery(&[50, 50]), Ok(BatteryReport::NotReported));
         assert_eq!(sidetone(&[1, 1, 0xFF, 4]), Some(0xFF));
         assert_eq!(sidetone(&[2, 1, 4]), None);
+    }
+
+    // observed: G522 LIGHTSPEED (046D:0B18), G325 LIGHTSPEED (046D:0B21, firmware 1.0.2177), PRO X 3 LIGHTSPEED (046D:0B45, firmware
+    // 1.0.2843), ASTRO A20 X (046D:0B35): their answers in HeadsetControl 17fc34f `tests/test_protocols.cpp`, L2058 (47 %), L2374 (44 %),
+    // L1990 and L2079 (78 %), and L2051-L2052 (off, on).
+    #[test]
+    fn the_later_headsets_answer_with_an_address() {
+        let later = |message: &[u8]| {
+            let length = u8::try_from(message.len().saturating_add(1)).unwrap();
+            let mut bytes = [&[0x50, 0x23, length, 0][..], message].concat();
+            bytes.resize(64, 0);
+            bytes
+        };
+        for (said, percent) in [
+            ([0x2F, 0x32, 0], 47),
+            ([0x2C, 0x28, 0], 44),
+            ([0x4E, 0x50, 0], 78),
+        ] {
+            let bytes = later(&[&[3, 0x10, 0, 6, 0, 5, 0x0D][..], &said].concat());
+            assert_eq!(headset(5, 0, &bytes), Reply::Answer(&said));
+            assert_eq!(battery(&said), Ok(level(percent, Some(false))));
+        }
+        assert_eq!(connected(&[3, 0xE8, 0, 0, 1]), Some(false));
+        assert_eq!(connected(&[3, 0xE8, 0, 1, 1]), Some(true));
+        assert_eq!(headset(5, 0, &later(&[3, 0x11])), Reply::Other);
+        assert_eq!(dongle(3, 0, &later(&[3, 0, 0, 1])), Reply::Other);
+        // Another address.
+        let mut other = later(&[3, 0x0D, 3, 0xE8, 0, 1, 1]);
+        assert_eq!(dongle(3, 0, &other), Reply::Answer(&[3, 0xE8, 0, 1, 1]));
+        other[1] = 0x24;
+        assert_eq!(dongle(3, 0, &other), Reply::Other);
     }
 
     // derived-upstream: csmarvz/g-lite 584433c docs/research/prox2.md L25-L29.

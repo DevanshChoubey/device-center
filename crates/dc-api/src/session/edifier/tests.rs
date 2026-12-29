@@ -99,6 +99,7 @@ async fn connect_text(text: &str) -> Device {
         service: None,
         notify: NOTIFY,
         write: WRITE,
+        asides: &[],
         discover: true,
     };
     let opened = Instant::now();

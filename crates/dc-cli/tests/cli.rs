@@ -3387,6 +3387,55 @@ fn freebuds_status_and_a_change_confirmed_by_reading_it_back() {
     }
 }
 
+const EARBUDS_3_PRO: &str =
+    include_str!("../../dc-app/tests/fixtures/honor_earbuds_3_pro_derived.txt");
+
+// provenance: the fixture's own header; the double tap is OpenFreebuds d362277 test_honor_3_pro.py:161-168
+#[test]
+fn honor_earbuds_3_pro_status_and_gestures() {
+    let env = Env::new();
+    let device = "HONOR Earbuds 3 Pro";
+    // Without the change that the app's test makes.
+    let mut start: Vec<_> = EARBUDS_3_PRO
+        .lines()
+        .filter(|l| !l.starts_with('5'))
+        .collect();
+    start.push("");
+    let start = start.join("\n");
+    let fixture = env.fixture("honor.txt", &start);
+    let out = env.run(&["--replay", path(&fixture), "status", device]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, case", "66%"),
+        ("Noise cancelling level", "Intelligent  live, "),
+        ("AI awareness", "On  read "),
+        ("AI awareness goes back after", "10 seconds  read "),
+        ("Double tap, right", "Play or pause  read "),
+        ("Press and hold", "Noise control  read "),
+        (
+            "Press and hold steps through",
+            "Noise cancelling, awareness and off  read ",
+        ),
+        ("Equalizer", "\u{2014}  this model has no equalizer"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    // The earbuds answer, and then say what they have.
+    for (tap, code) in [("next-track", 0), ("play-pause", 0), ("sleep", 2)] {
+        let tail = "300 out 5a 00 06 00 01 1f 02 01 02 5a 91\n\
+                    310 in 5a 00 06 00 01 1f 03 01 02 6d a1\n\
+                    310 out 5a 00 07 00 01 20 01 00 02 00 e8 97\n\
+                    320 in 5a 00 10 00 01 20 01 01 01 02 01 02 03 05 01 02 07 00 ff 83 b0\n";
+        let fixture = env.fixture("tap.txt", &format!("{start}{tail}"));
+        let args = ["--replay", path(&fixture), "set", device, "huawei"];
+        let out = env.run(&[&args[..], &["double-tap", "right", tap]].concat());
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+    }
+}
+
 const ELITE_8_ACTIVE: &str =
     include_str!("../../dc-api/tests/fixtures/elite_8_active_init_derived.txt");
 

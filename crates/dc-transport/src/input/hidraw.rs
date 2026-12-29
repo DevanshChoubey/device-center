@@ -284,8 +284,12 @@ impl InputBus for HidrawInput {
             return Err(HidError::NotTheListedInterface);
         }
         same(self)?;
+        let hid = fs::canonicalize(class.join("device")).ok();
+        let usb = hid.as_deref().and_then(|hid| hid.parent()?.parent());
+        let version = usb.and_then(|usb| text(usb, "bcdDevice"));
         Ok(Box::new(Node {
             file,
+            firmware: version.and_then(|v| u16::from_str_radix(&v, 16).ok()),
             model: interface.model,
             channel: interface.model.channel,
             asked: 0,
@@ -296,6 +300,8 @@ impl InputBus for HidrawInput {
 /// An open node.
 struct Node {
     file: File,
+    /// See [`InputLink::firmware`].
+    firmware: Option<u16>,
     model: &'static Model,
     channel: Channel,
     /// The number of the feature report that was last sent, for a channel that numbers them.
@@ -306,6 +312,10 @@ struct Node {
 const DROPPED: usize = 64;
 
 impl InputLink for Node {
+    fn firmware(&self) -> Option<u16> {
+        self.firmware
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
@@ -604,6 +614,31 @@ mod tests {
         assert_eq!(found(&[&its[..], &keys].concat(), "01\n"), None);
     }
 
+    #[test]
+    fn the_version_of_the_usb_device_is_read_when_it_is_opened() {
+        let descriptor = [
+            0x06, 0xC0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0xF0, 0x81,
+            0x02, 0x09, 0xF1, 0x91, 0x02, 0xC0,
+        ];
+        let (dir, hid) = logitech(0xC082);
+        fs::write(hid.join("uevent"), "HID_ID=0003:00001038:00001640\n").unwrap();
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        let usb = dir.path().join("devices/usb1/1-4");
+        fs::write(usb.join("1-4:1.2/bInterfaceNumber"), "01\n").unwrap();
+        let node = dir.path().join("hidraw0");
+        fs::write(&node, "").unwrap();
+        let number = fs::metadata(&node).unwrap().rdev();
+        let (major, minor) = (rustix::fs::major(number), rustix::fs::minor(number));
+        let class = dir.path().join("class/hidraw/hidraw0/dev");
+        fs::write(class, format!("{major}:{minor}\n")).unwrap();
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let found = bus.interfaces().unwrap();
+        let version = || bus.open(&found[0]).unwrap().firmware();
+        assert_eq!(version(), None);
+        fs::write(usb.join("bcdDevice"), "0416\n").unwrap();
+        assert_eq!(version(), Some(0x0416));
+    }
+
     // It can be the answer to another program's question, and then nothing may be sent: so the conversation has to see it.
     #[test]
     fn what_comes_before_a_change_of_a_wooting_keyboard_is_not_dropped() {
@@ -615,6 +650,7 @@ mod tests {
             file: File::from(std::os::fd::OwnedFd::from(ours)),
             model,
             channel: model.channel,
+            firmware: None,
             asked: 0,
         };
         theirs.write_all(&[3, 0xD1, 0xDA, 0x4A]).unwrap();

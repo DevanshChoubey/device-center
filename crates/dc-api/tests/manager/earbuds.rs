@@ -41,6 +41,7 @@ fn reason<T>(reading: &Reading<T>) -> Option<&str> {
 async fn the_link_goes_to_the_address_that_the_makers_advert_ties_to_the_device() {
     for (name, ours) in [
         ("QCY H3 Pro", AddressClaim::Qcy),
+        ("QCY MeloBuds Pro", AddressClaim::Qcy),
         ("TOZO NC9", AddressClaim::Tozo),
     ] {
         let scripted = earbuds(name, Vec::new(), TransportError::ServiceNotFound);

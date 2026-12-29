@@ -19,6 +19,7 @@ use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transpo
 use tokio::time::sleep;
 
 use super::*;
+use crate::huawei::{AwarenessTime, CancellingLevel, HoldAction, HoldModes, Side, TapAction};
 use crate::session::COMMAND_CAPACITY;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
@@ -643,6 +644,265 @@ async fn earbuds_take_only_the_presets_they_list() {
     assert!(matches!(
         e.set(HuaweiSetting::Equalizer(EqPreset::Bass)).await,
         Err(ApiError::Refused { .. })
+    ));
+    e.check();
+}
+
+/// Connecting to HONOR Earbuds 3 Pro that say `noise` about noise control.
+fn earbuds_3_pro<'a>(code: &'a str, noise: &'a str, more: &'a [String; 2]) -> Vec<(u32, &'a str)> {
+    vec![
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, code),
+        (100, ASK_NOISE),
+        (100, ASK_WEAR),
+        (100, "out 5a 00 05 00 2b 68 01 00 31 b3"),
+        (100, more[0].as_str()),
+        (100, "out 5a 00 07 00 01 20 01 00 02 00 e8 97"),
+        (100, "out 5a 00 07 00 2b 17 01 00 02 00 30 a7"),
+        (100, "out 5a 00 07 00 2b 19 01 00 02 00 ff 0f"),
+        (
+            110,
+            "in 5a 00 10 00 01 08 01 01 4b 02 03 4b 4d 42 03 03 00 00 00 3e 20",
+        ),
+        (120, noise),
+        (130, WEAR_ON),
+        (140, "in 5a 00 06 00 2b 68 01 01 00 7e c1"),
+        (150, more[1].as_str()),
+        (160, TAPS),
+        (
+            170,
+            "in 5a 00 16 00 2b 17 01 01 ff 02 01 ff 03 0b 00 01 02 03 04 05 06 07 08 09 0a fc c8",
+        ),
+        (
+            180,
+            "in 5a 00 15 00 2b 19 01 01 02 02 01 02 03 0a 01 02 03 04 05 06 07 08 09 0a 7d 45",
+        ),
+    ]
+}
+
+const E3P: &str = "HONOR Earbuds 3 Pro";
+/// Play or pause on both; play or pause, next, previous, the assistant and nothing offered.
+const TAPS: &str = "in 5a 00 10 00 01 20 01 01 01 02 01 01 03 05 01 02 07 00 ff 4b c5";
+
+/// The question for the time of AI awareness and its answer, 10 seconds.
+fn time() -> [String; 2] {
+    [
+        made("out", 0x2B63, &[(1, &[])]),
+        made("in", 0x2B63, &[(1, &[10])]),
+    ]
+}
+
+// provenance: observed by others: OpenFreebuds d362277 test_honor_3_pro.py, recorded between Honor's app
+// and a real pair (firmware 6.0.0.178). Made here in that layout: the info reply (which field has the
+// code is not published), the frames of the time, the replies after a change of the tap and the modes.
+#[tokio::test(start_paused = true)]
+async fn the_earbuds_3_pro_take_what_their_app_changes() {
+    let code = made("in", 0x0107, &[(7, b"6.0.0.178"), (15, b"IRO-T10")]);
+    let more = time();
+    let next = made(
+        "in",
+        0x0120,
+        &[(1, &[1]), (2, &[2]), (3, &[1, 2, 7, 0, 255])],
+    );
+    let modes = made("in", 0x2B19, &[(1, &[3]), (2, &[3])]);
+    let to_30 = made("out", 0x2B64, &[(1, &[30])]);
+    let is_30 = made("in", 0x2B67, &[(1, &[30])]);
+    let mut lines = earbuds_3_pro(&code, "in 5a 00 07 00 2b 2a 01 02 02 01 63 72", &more);
+    lines.extend([
+        // Off keeps the level, ultra, though the earbuds then report 0.
+        (1000, "out 5a 00 07 00 2b 04 01 02 00 02 f2 6f"),
+        (1050, NOISE_OFF),
+        (2000, "out 5a 00 07 00 2b 04 01 02 01 02 c1 5e"),
+        (2050, "in 5a 00 07 00 2b 2a 01 02 02 01 63 72"),
+        (3000, "out 5a 00 07 00 2b 04 01 02 01 03 d1 7f"),
+        (3050, "in 5a 00 07 00 2b 2a 01 02 03 01 50 43"),
+        (4000, "out 5a 00 06 00 2b 69 01 01 01 18 54"),
+        (4050, "in 5a 00 06 00 2b 6a 01 01 01 83 88"),
+        (5000, to_30.as_str()),
+        (5050, is_30.as_str()),
+        (6000, "out 5a 00 06 00 01 1f 02 01 02 5a 91"),
+        (6050, "in 5a 00 06 00 01 1f 03 01 02 6d a1"),
+        (6050, "out 5a 00 07 00 01 20 01 00 02 00 e8 97"),
+        (6100, next.as_str()),
+        (7000, "out 5a 00 09 00 2b 16 01 01 0a 02 01 ff 2d 3e"),
+        (7050, "in 5a 00 06 00 2b 16 03 01 00 f0 8e"),
+        (7050, "out 5a 00 07 00 2b 17 01 00 02 00 30 a7"),
+        (
+            7100,
+            "in 5a 00 16 00 2b 17 01 01 0a 02 01 0a 03 0b 00 01 02 03 04 05 06 07 08 09 0a a4 90",
+        ),
+        (8000, "out 5a 00 09 00 2b 18 01 01 03 02 01 03 c2 52"),
+        (8050, "in 5a 00 06 00 2b 18 03 01 00 52 d4"),
+        (8050, "out 5a 00 07 00 2b 19 01 00 02 00 ff 0f"),
+        (8100, modes.as_str()),
+    ]);
+    let e = connect(E3P, &lines).await;
+    let h = e.readings();
+    assert_eq!(confirmed(&h.cancelling_level), Some(CancellingLevel::Ultra));
+    assert_eq!(confirmed(&h.honor.ai_awareness), Some(false));
+    assert_eq!(
+        confirmed(&h.honor.awareness_time),
+        Some(AwarenessTime::Seconds10)
+    );
+    assert_eq!(
+        confirmed(&h.honor.double_tap_right),
+        Some(TapAction::PlayPause)
+    );
+    assert_eq!(confirmed(&h.honor.hold), Some(HoldAction::Nothing));
+    assert_eq!(confirmed(&h.honor.hold_modes), Some(HoldModes::All));
+    assert!(!e.state.borrow().awaiting_first_read);
+    for (at, setting) in [
+        (1000, HuaweiSetting::NoiseControl(NoiseMode::Off)),
+        (
+            2000,
+            HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling),
+        ),
+        (
+            3000,
+            HuaweiSetting::CancellingLevel(CancellingLevel::Intelligent),
+        ),
+        (4000, HuaweiSetting::AiAwareness(true)),
+        (5000, HuaweiSetting::AwarenessTime(AwarenessTime::Seconds30)),
+        (6000, HuaweiSetting::DoubleTap(Side::Right, TapAction::Next)),
+        (7000, HuaweiSetting::Hold(HoldAction::NoiseControl)),
+        (
+            8000,
+            HuaweiSetting::HoldModes(HoldModes::CancellingAwareness),
+        ),
+    ] {
+        e.sleep_until_ms(at).await;
+        assert_eq!(e.set(setting).await, CONFIRMED, "{setting:?}");
+    }
+    // The other earbud keeps its tap.
+    assert_eq!(
+        confirmed(&e.readings().honor.double_tap_left),
+        Some(TapAction::PlayPause)
+    );
+    e.check();
+}
+
+// provenance: observed by others: OpenFreebuds d362277 test_honor_3_pro.py:85-91: with the level not
+// known, their app's frame has 3, intelligent.
+#[tokio::test(start_paused = true)]
+async fn a_level_the_earbuds_have_not_said_is_said_to_be_unknown() {
+    let code = info("IRO-T10-00L001");
+    let more = time();
+    let mut lines = earbuds_3_pro(&code, NOISE_OFF, &more);
+    lines.extend([
+        (1000, "out 5a 00 07 00 2b 04 01 02 01 03 d1 7f"),
+        (1050, "in 5a 00 07 00 2b 2a 01 02 03 01 50 43"),
+        (1100, NOISE_OFF),
+    ]);
+    let e = connect(E3P, &lines).await;
+    let why = |reason: &str| Reading::Unsupported {
+        reason: reason.to_owned(),
+    };
+    assert_eq!(e.readings().cancelling_level, why(NOT_SAID));
+    e.sleep_until_ms(1000).await;
+    let on = HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling);
+    assert_eq!(e.set(on).await, CONFIRMED);
+    e.sleep_until_ms(1200).await;
+    assert_eq!(e.readings().cancelling_level, why(ONLY_CANCELLING));
+    e.check();
+}
+
+// The name can be anybody's: other earbuds are asked for nothing more and take nothing.
+#[tokio::test(start_paused = true)]
+async fn another_model_code_leaves_the_earbuds_3_pro_settings_alone() {
+    let other = made("in", 0x0107, &[(10, b"BTV-ME10-00USFY"), (17, b"BTV-ME10")]);
+    let e = connect(
+        E3P,
+        &[
+            (0, ASK_INFO),
+            (0, ASK_BATTERY),
+            (100, other.as_str()),
+            // Not believed either.
+            (110, TAPS),
+        ],
+    )
+    .await;
+    assert_eq!(
+        e.readings().honor.double_tap_left,
+        Reading::Unsupported {
+            reason: OTHER_MODEL.to_owned()
+        }
+    );
+    assert_eq!(
+        e.set(HuaweiSetting::Hold(HoldAction::Nothing)).await,
+        Err(ApiError::Refused {
+            reason: OTHER_MODEL
+        })
+    );
+    e.check();
+}
+
+// A value without a word here could not be put back, a tap the earbuds do not list is not sent, and
+// two earbuds that disagree about press and hold are not one value.
+#[tokio::test(start_paused = true)]
+async fn what_could_not_be_put_back_is_not_replaced() {
+    let code = made("in", 0x0107, &[(15, b"IRO-T10")]);
+    let more = time();
+    let taps = made("in", 0x0120, &[(1, &[1]), (2, &[1]), (3, &[1, 2])]);
+    let hold = made("in", 0x2B17, &[(1, &[10]), (2, &[255])]);
+    let modes = made("in", 0x2B19, &[(1, &[9]), (2, &[9])]);
+    let mut lines = earbuds_3_pro(&code, NOISE_OFF, &more);
+    lines[15].1 = &taps;
+    lines[16].1 = &hold;
+    lines[17].1 = &modes;
+    let e = connect(E3P, &lines).await;
+    assert!(matches!(
+        e.readings().honor.hold,
+        Reading::Error(ReadError::InvalidValue { .. })
+    ));
+    for (setting, refused) in [
+        (
+            HuaweiSetting::DoubleTap(Side::Left, TapAction::Assistant),
+            true,
+        ),
+        (HuaweiSetting::HoldModes(HoldModes::All), true),
+        (HuaweiSetting::Hold(HoldAction::Nothing), false),
+    ] {
+        let answer = e.set(setting).await;
+        let as_refusal = matches!(answer, Err(ApiError::Refused { .. }));
+        assert!(answer.is_err() && as_refusal == refused, "{answer:?}");
+    }
+    e.check();
+}
+
+// The link goes while a change waits: it is not confirmed, and nothing stays live.
+#[tokio::test(start_paused = true)]
+async fn a_lost_link_ends_a_change_of_the_earbuds_3_pro() {
+    let code = made("in", 0x0107, &[(15, b"IRO-T10")]);
+    let more = time();
+    let mut lines = earbuds_3_pro(&code, NOISE_OFF, &more);
+    lines.push((1000, "out 5a 00 06 00 2b 69 01 01 01 18 54"));
+    let e = connect(E3P, &lines).await;
+    e.sleep_until_ms(1000).await;
+    let (tx, rx) = oneshot::channel();
+    let setting = Setting::Huawei(HuaweiSetting::AiAwareness(true));
+    e.commands
+        .send(SessionCommand::Set(setting, tx))
+        .await
+        .unwrap();
+    sleep(Duration::from_millis(100)).await;
+    e.commands.send(SessionCommand::Close).await.unwrap();
+    assert_eq!(rx.await.unwrap(), NOT_CONFIRMED);
+    sleep(Duration::from_millis(10)).await;
+    let honor = e.readings().honor;
+    assert!(matches!(
+        honor.ai_awareness,
+        Reading::Value {
+            value: WriteState::NotConfirmed { .. },
+            freshness: Freshness::Stale { .. }
+        }
+    ));
+    assert!(matches!(
+        honor.hold,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
     ));
     e.check();
 }

@@ -148,7 +148,7 @@ HEADSET_READS = [
     "the volume limiter only read",
 ]
 HEADSET_CHANGES = [
-    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "noise filter of the microphone",
+    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
     "function key",
@@ -167,6 +167,7 @@ HEADSET_NOTES = [
 # A part that only one headset of the row has: how it starts, whose it is, and what the page adds for that one.
 HEADSET_ONLY = {
     "on the V3 Pro also ": ("BlackShark V3 Pro", ""),
+    "on the V3 also the ": ("BlackShark V3", ""),
     "with the newer receiver of the Barracuda (0584) also ": ("Barracuda", "; changes only with the newer receiver, 0584"),
 }
 
@@ -187,7 +188,7 @@ NAMES = {
     "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
     "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
     "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
-    "QCY": ("earbuds/models/qcy.rs", r'\bqcy\("([^"]+)"', ("QCY",)),
+    "QCY": ("earbuds/models/qcy.rs earbuds/models/qcy_items.rs", r'\b(?:qcy\(|items\(&\[)"([^"]+)"', ("QCY",)),
     "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
@@ -279,7 +280,7 @@ def headsets(names, text, systems, where):
 
 def names_in_code(root, brand):
     path, form, _ = NAMES[brand]
-    text = read(root, f"{PROTOCOL}/{path}").split("#[cfg(test)]")[0]
+    text = "\n".join(read(root, f"{PROTOCOL}/{one}") for one in path.split()).split("#[cfg(test)]")[0]
     text = re.sub(r"^\s*//.*$", "", text, flags=re.M)
     found = list(dict.fromkeys(re.findall(form, text))) + KNOWN_TOO.get(brand, [])
     if len(found) < 3:
@@ -469,9 +470,10 @@ def steelseries(root):
     if not apex:
         raise Unreadable("input/steelseries/apex.rs: no product id")
     body = re.sub(r"//.*$", "", text, flags=re.M).split("pub static MODELS: &[Model] = &[")[-1].split("\n];")[0]
-    body = body.replace("apex::PRODUCT", apex[1])
-    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
-    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard)\(", body)):
+    third = re.search(r"pub(?:\(\w+\))? const GEN_3: u16 = (0x[0-9A-F]{4});", read(root, f"{PROTOCOL}/input/steelseries/apex.rs"))
+    body = body.replace("apex::PRODUCT", apex[1]).replace("apex::GEN_3", third[1] if third else "apex::GEN_3")
+    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard|analog|rival_5)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
+    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard|analog|rival_5)\(", body)):
         raise Unreadable(f"{path}: not every entry could be read")
     states = {}
     for row in table(section(read(root, AUDIT), "## SteelSeries", AUDIT), ("USB ids (receiver, cable)", "Model"), AUDIT):

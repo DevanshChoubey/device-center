@@ -629,16 +629,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::AutoPlay(_) => true,
                 }
         }
-        Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {
-            let mode = match x {
-                HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(mode),
-                HuaweiSetting::CancellingLevel(_)
-                | HuaweiSetting::WearDetection(_)
-                | HuaweiSetting::LowLatency(_)
-                | HuaweiSetting::Equalizer(_) => true,
-            };
-            mode && crate::huawei::refuses(m, x.feature()).is_none()
-        }),
+        Setting::Huawei(x) => huawei_changes(s, *x),
         Setting::Jabra(x) => crate::jabra::model_of(s)
             .is_some_and(|m| crate::jabra::change_refused(m, x.feature()).is_none()),
     }
@@ -649,6 +640,24 @@ fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
         EdifierSetting::NoiseControl(m) => e.noise_modes.contains(&m),
         EdifierSetting::SoundMode(m) => e.sound_modes.contains(&m),
         EdifierSetting::Equalizer(p) => e.eq_presets.contains(&p),
+    })
+}
+
+fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
+    crate::huawei::model_of(s).is_some_and(|m| {
+        let mode = match setting {
+            HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(&mode),
+            HuaweiSetting::CancellingLevel(_)
+            | HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::Equalizer(_)
+            | HuaweiSetting::AiAwareness(_)
+            | HuaweiSetting::AwarenessTime(_)
+            | HuaweiSetting::DoubleTap(..)
+            | HuaweiSetting::Hold(_)
+            | HuaweiSetting::HoldModes(_) => true,
+        };
+        mode && crate::huawei::refuses(m, setting.feature()).is_none()
     })
 }
 
@@ -748,14 +757,20 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
             tried_for_now: live == ForNow::Any,
         })
     };
+    // One above the maker's limit, which another program set, would be refused when the scene is used.
+    let is_offered = s
+        .sidetone
+        .value()
+        .is_none_or(|v| *v.shown() <= s.sidetone_max);
     let all = [
-        take(&s.sidetone, &HeadsetSetting::Sidetone),
+        take(&s.sidetone, &HeadsetSetting::Sidetone).filter(|_| is_offered),
         take(&s.power_off, &HeadsetSetting::PowerOff),
         take(&s.equalizer, &HeadsetSetting::Equalizer),
     ];
     let extras = s
         .extras
         .iter()
+        .filter(|e| e.only_shown.is_none())
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }

@@ -50,15 +50,30 @@ pub enum Feature {
     LowLatency,
     /// The equalizer preset.
     Equalizer,
+    /// AI awareness: the earbuds go to awareness while you speak.
+    AiAwareness,
+    /// How long AI awareness lasts after you stop speaking.
+    AwarenessTime,
+    /// What a double tap does, on each earbud.
+    DoubleTap,
+    /// What press and hold does.
+    Hold,
+    /// The noise control modes press and hold steps through.
+    HoldModes,
 }
 
 /// The features that are settings.
-const SETTINGS: [Feature; 5] = [
+const SETTINGS: [Feature; 10] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::WearDetection,
     Feature::LowLatency,
     Feature::Equalizer,
+    Feature::AiAwareness,
+    Feature::AwarenessTime,
+    Feature::DoubleTap,
+    Feature::Hold,
+    Feature::HoldModes,
 ];
 
 /// The second byte of a noise control change.
@@ -72,9 +87,30 @@ pub enum Second {
     Normal,
     /// Honor: the level the earbuds last reported, up to 3.
     Reported,
+    /// Honor's Earbuds 3 Pro: the level last reported while noise cancelling was on, with every mode,
+    /// off too, or Intelligent. They report 0 in the other modes, and keep whatever byte they are sent.
+    Kept,
 }
 
-/// How a model changes its noise control mode. Off is `00 00` on all of them.
+/// Which byte a noise cancelling level has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numbering {
+    /// Huawei: 0 general, 1 cozy, 2 ultra, 3 dynamic.
+    Huawei,
+    /// Honor's Earbuds 3 Pro: 0 cozy, 1 moderate, 2 ultra, 3 intelligent.
+    HonorFirst,
+}
+
+impl Numbering {
+    const fn levels(self) -> [CancellingLevel; 4] {
+        match self {
+            Self::Huawei => [General, Cozy, Ultra, Dynamic],
+            Self::HonorFirst => [Cozy, Moderate, Ultra, Intelligent],
+        }
+    }
+}
+
+/// How a model changes its noise control mode. Off is `00 00`, except with [`Second::Kept`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Noise {
     /// The byte after noise cancelling.
@@ -92,6 +128,8 @@ pub struct HuaweiModel {
     pub other_names: &'static [&'static str],
     /// The end of the model number it reports, after the last `-`. Empty when no source has it.
     pub ids: &'static [&'static str],
+    /// The model code it reports, where a source has this and not the number.
+    pub code: Option<&'static str>,
     /// Who made it.
     pub maker: Maker,
     /// What it is.
@@ -108,10 +146,11 @@ pub struct HuaweiModel {
     pub noise: Option<Noise>,
     /// The noise cancelling levels it takes.
     pub levels: &'static [CancellingLevel],
+    /// Which byte each level has.
+    pub numbering: Numbering,
     /// The equalizer presets it takes, with their numbers.
     pub presets: &'static [(EqPreset, u8)],
-    /// The other features it has: [`Feature::InEar`], [`Feature::WearDetection`] and
-    /// [`Feature::LowLatency`].
+    /// The other features it has, without noise control, its level and the equalizer.
     pub others: &'static [Feature],
     /// Features that are read and never changed, with the reason.
     pub read_only: &'static [(Feature, &'static str)],
@@ -135,6 +174,7 @@ const LATENCY_IS_HEAD: &str = "on this model the sources disagree on what this c
 const PRESETS_DISAGREE: &str = "the sources disagree on which equalizer presets this model has";
 const HONOR_LEVELS: &str = "the sources disagree on what Honor's level numbers mean";
 pub(super) const HONOR_WEAR: &str = "the earbuds answer this change and do not make it";
+const NO_EQUALIZER: &str = "this model has no equalizer";
 const HONOR_SILENT: &str = "these earbuds do not answer this request";
 
 impl HuaweiModel {
@@ -154,9 +194,14 @@ impl HuaweiModel {
             Feature::NoiseControl => self.noise.is_some(),
             Feature::CancellingLevel => !self.levels.is_empty(),
             Feature::Equalizer => !self.presets.is_empty(),
-            Feature::InEar | Feature::WearDetection | Feature::LowLatency => {
-                self.others.contains(&feature)
-            }
+            Feature::InEar
+            | Feature::WearDetection
+            | Feature::LowLatency
+            | Feature::AiAwareness
+            | Feature::AwarenessTime
+            | Feature::DoubleTap
+            | Feature::Hold
+            | Feature::HoldModes => self.others.contains(&feature),
         };
         if has {
             return None;
@@ -185,6 +230,46 @@ impl HuaweiModel {
         number
             .rsplit_once('-')
             .is_some_and(|(_, id)| self.ids.contains(&id))
+    }
+
+    /// Whether a reported model code or number names this row's code: `IRO-T10`, alone or before a `-`.
+    #[must_use]
+    pub fn has_code(&self, reported: &str) -> bool {
+        self.code.is_some_and(|code| {
+            reported
+                .strip_prefix(code)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        })
+    }
+
+    /// Whether a source has what this model reports about itself, so that it can be checked.
+    #[must_use]
+    pub const fn can_be_checked(&self) -> bool {
+        !self.ids.is_empty() || self.code.is_some()
+    }
+
+    /// The level of a byte. One the model does not take is unknown.
+    #[must_use]
+    pub fn level(&self, byte: u8) -> CancellingLevel {
+        self.numbering
+            .levels()
+            .into_iter()
+            .nth(usize::from(byte))
+            .filter(|level| self.levels.contains(level))
+            .unwrap_or(CancellingLevel::Unknown(byte))
+    }
+
+    /// The byte of a level the model takes.
+    #[must_use]
+    pub fn level_byte(&self, level: CancellingLevel) -> Option<u8> {
+        let at = self
+            .numbering
+            .levels()
+            .into_iter()
+            .position(|l| l == level)?;
+        u8::try_from(at)
+            .ok()
+            .filter(|_| self.levels.contains(&level))
     }
 
     /// The preset of a number.
@@ -216,6 +301,7 @@ const fn named(name: &'static str, ids: &'static [&'static str]) -> HuaweiModel 
         name,
         other_names: &[],
         ids,
+        code: None,
         maker: Maker::Huawei,
         class: DeviceClass::Earbuds,
         one_battery: false,
@@ -224,6 +310,7 @@ const fn named(name: &'static str, ids: &'static [&'static str]) -> HuaweiModel 
         evidence: Evidence::NameOnly,
         noise: None,
         levels: &[],
+        numbering: Numbering::Huawei,
         presets: &[],
         others: &[],
         read_only: &[],
@@ -245,10 +332,11 @@ const fn honor(
     }
 }
 
-use CancellingLevel::{Cozy, Dynamic, General, Ultra};
+use CancellingLevel::{Cozy, Dynamic, General, Intelligent, Moderate, Ultra};
 use EqPreset::{Adaptive, Bass, Default, Game, Movie, Podcast, Sport, Treble, Voice};
 use Feature::{
-    CancellingLevel as Level, Equalizer, InEar, LowLatency, NoiseControl, WearDetection,
+    AiAwareness, AwarenessTime, CancellingLevel as Level, DoubleTap, Equalizer, Hold, HoldModes,
+    InEar, LowLatency, NoiseControl, WearDetection,
 };
 
 const RESUME: Noise = Noise {
@@ -291,6 +379,31 @@ const X5_PRO: HuaweiModel = HuaweiModel {
         &["荣耀亲选耳机 X5 Pro", "荣耀亲选耳机X5 Pro"],
         &["00USFY"],
     )
+};
+
+/// The other Honor earbuds with frames of their own, recorded with Honor's app (`OpenFreebuds` d362277
+/// `test_honor_3_pro.py`), and tried by a second owner (`PairFree` 67877f4 `data/honor/reports`).
+const EARBUDS_3_PRO: HuaweiModel = HuaweiModel {
+    evidence: Evidence::Recorded,
+    code: Some("IRO-T10"),
+    charging: true,
+    noise: Some(Noise {
+        cancelling: Second::Kept,
+        awareness: Some(Second::Kept),
+    }),
+    levels: &[Intelligent, Cozy, Moderate, Ultra],
+    numbering: Numbering::HonorFirst,
+    others: &[
+        InEar,
+        WearDetection,
+        AiAwareness,
+        AwarenessTime,
+        DoubleTap,
+        Hold,
+        HoldModes,
+    ],
+    why_not: &[(Equalizer, NO_EQUALIZER)],
+    ..honor("HONOR Earbuds 3 Pro", &["荣耀Earbuds 3 Pro"], &[])
 };
 
 /// Every model.
@@ -568,7 +681,7 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     honor("HONOR Earbuds 2", &[], &[]),
     honor("HONOR Earbuds 2 SE", &[], &[]),
     honor("HONOR Earbuds 2 Lite", &[], &[]),
-    honor("HONOR Earbuds 3 Pro", &[], &[]),
+    EARBUDS_3_PRO,
     honor("HONOR Earbuds S2", &["荣耀Earbuds S2"], &[]),
     honor("HONOR Earbuds X10 Pro", &["荣耀Earbuds X10 Pro"], &[]),
     honor("HONOR Earbuds X9", &[], &[]),
@@ -714,7 +827,7 @@ mod tests {
     #[test]
     fn a_model_that_takes_changes_has_evidence_and_a_number() {
         for m in HUAWEI_MODELS.iter().filter(|m| m.has_settings()) {
-            assert!(!m.ids.is_empty(), "{}", m.name);
+            assert!(m.can_be_checked(), "{}", m.name);
             let changed = SETTINGS
                 .into_iter()
                 .filter(|f| m.never_changes(*f).is_none());
@@ -737,9 +850,54 @@ mod tests {
             settable,
             [
                 "HONOR CHOICE Earbuds X5 Pro",
-                "HONOR CHOICE Earbuds X5s Pro"
+                "HONOR CHOICE Earbuds X5s Pro",
+                "HONOR Earbuds 3 Pro"
             ]
         );
+    }
+
+    // provenance: derived-doc: PairFree 67877f4 docs/honor/PROTOCOL.md L33-L41 and
+    // data/honor/devices.json, product L001 (Honor AI Space 10.63.11.300); OpenFreebuds d362277
+    // honor_earbuds_3_pro.py and test_honor_3_pro.py
+    #[test]
+    fn the_earbuds_3_pro_have_what_their_app_has() {
+        let m = model_by_name("HONOR Earbuds 3 Pro").unwrap();
+        for (byte, level) in [(0, Cozy), (1, Moderate), (2, Ultra), (3, Intelligent)] {
+            assert_eq!(m.level(byte), level);
+            assert_eq!(m.level_byte(level), Some(byte));
+        }
+        assert_eq!(m.level(4), CancellingLevel::Unknown(4));
+        assert_eq!(m.level_byte(General), None);
+        for feature in SETTINGS {
+            let open = !matches!(feature, Equalizer | LowLatency);
+            assert_eq!(m.never_changes(feature).is_none(), open, "{feature:?}");
+        }
+        for (reported, same) in [
+            ("IRO-T10", true),
+            ("IRO-T10-00L001", true),
+            ("IRO-T100", false),
+            ("BTV-ME10-00USFY", false),
+        ] {
+            assert_eq!(m.has_code(reported), same, "{reported}");
+        }
+    }
+
+    // Huawei's numbers stay what they were, and no other row has what only the 3 Pro was seen with.
+    #[test]
+    fn a_level_has_the_byte_of_its_model() {
+        let m = model_by_name("HUAWEI FreeBuds 6i").unwrap();
+        for (byte, level) in [(0, General), (1, Cozy), (2, Ultra), (3, Dynamic)] {
+            assert_eq!(m.level(byte), level);
+            assert_eq!(m.level_byte(level), Some(byte));
+        }
+        let five = model_by_name("HUAWEI FreeBuds 5").unwrap();
+        assert_eq!(five.level(2), CancellingLevel::Unknown(2));
+        assert_eq!(five.level_byte(Ultra), None);
+        for m in HUAWEI_MODELS.iter().filter(|m| m.code.is_none()) {
+            for feature in [AiAwareness, AwarenessTime, DoubleTap, Hold, HoldModes] {
+                assert!(m.lacks(feature).is_some(), "{} {feature:?}", m.name);
+            }
+        }
     }
 
     #[test]
@@ -768,7 +926,8 @@ mod tests {
             assert!(!AGREED.iter().skip(i + 1).any(twice), "{}", a.model);
             let m = model_by_name(a.model).unwrap();
             assert_eq!(m.name, a.model);
-            assert!(m.maker == Maker::Huawei || a.what == What::Batteries);
+            let honor = a.what == What::Batteries || a.model == "HONOR Earbuds 3 Pro";
+            assert!(m.maker == Maker::Huawei || honor);
             assert_eq!(m.nothing_sent(), None, "{}", a.model);
             match a.what {
                 What::Batteries => assert_eq!(m.evidence, Evidence::Agreed, "{}", a.model),
@@ -835,7 +994,10 @@ mod tests {
             changed("HUAWEI FreeBuds SE 5 MAX"),
             [NoiseControl, Level, LowLatency]
         );
-        assert_eq!(changed("HUAWEI FreeBuds Neo"), SETTINGS);
+        assert_eq!(
+            changed("HUAWEI FreeBuds Neo"),
+            [NoiseControl, Level, WearDetection, LowLatency, Equalizer]
+        );
         assert_eq!(
             changed("HUAWEI FreeBuds Lipstick"),
             [NoiseControl, Level, WearDetection]

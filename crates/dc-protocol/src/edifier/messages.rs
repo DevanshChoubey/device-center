@@ -90,6 +90,8 @@ pub enum NoiseMode {
     Light,
     /// Broadband noise cancelling.
     Broadband,
+    /// Noise cancelling whose strength the earbuds choose.
+    Adaptive,
     /// Wind noise reduction.
     Wind,
 }

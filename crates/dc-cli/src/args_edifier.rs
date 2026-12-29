@@ -37,6 +37,8 @@ pub(crate) enum Mode {
     Light,
     /// Broadband noise cancelling.
     Broadband,
+    /// Noise cancelling whose strength the earbuds choose.
+    Adaptive,
     /// Wind noise reduction.
     Wind,
     /// Ambient sound.
@@ -79,6 +81,7 @@ impl EdifierChange {
                 Mode::Comfort => NoiseMode::Comfort,
                 Mode::Light => NoiseMode::Light,
                 Mode::Broadband => NoiseMode::Broadband,
+                Mode::Adaptive => NoiseMode::Adaptive,
                 Mode::Wind => NoiseMode::Wind,
                 Mode::Ambient => NoiseMode::Ambient,
                 Mode::Off => NoiseMode::Off,

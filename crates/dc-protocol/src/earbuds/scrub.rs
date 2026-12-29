@@ -26,6 +26,7 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         // Three or four numbers, or both earbuds'.
         Protocol::Qcy => 0x0305,
         Protocol::QcyNew => 0xFE30,
+        Protocol::QcyItems | Protocol::QcyItemsOld => 0x0007,
         Protocol::Tozo => 0x0001,
         // Only single numbers are read; the others hold its address.
         Protocol::Haylou => {
@@ -41,7 +42,19 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
             return body.is_empty()
                 || matches!(body, [0 | 1, rest @ ..] if rest.len() == 9 || rest.len() == 10);
         }
-        if matches!(protocol, Protocol::Qcy | Protocol::QcyNew | Protocol::Tozo) {
+        if matches!(protocol, Protocol::QcyItems | Protocol::QcyItemsOld)
+            && text(body).is_some_and(|t| is_version(&t))
+        {
+            return true;
+        }
+        if matches!(
+            protocol,
+            Protocol::Qcy
+                | Protocol::QcyNew
+                | Protocol::QcyItems
+                | Protocol::QcyItemsOld
+                | Protocol::Tozo
+        ) {
             return body.len() <= 3 || (body.len() == 6 && body.iter().all(|b| *b < 0x80));
         }
         let body = body.strip_prefix(&[0]).unwrap_or(body);
@@ -126,7 +139,9 @@ impl EarbudsScrubber {
             | Protocol::Technics
             | Protocol::Haylou
             | Protocol::Qcy
-            | Protocol::QcyNew => {}
+            | Protocol::QcyNew
+            | Protocol::QcyItems
+            | Protocol::QcyItemsOld => {}
             Protocol::Tozo => {
                 if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
                     *sum = 0;
