@@ -2276,6 +2276,14 @@ button "Keep it": it writes how the keys react now into the profile in use, all 
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
 
+## Keyboard screen on wired Apex Pro keyboards (approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+`inputs.js`, scenes `in-screen-*`. Only on the supported wired Apex Pro TKL (2023) and Apex Pro Gen 3, below Keys.
+The preview shows the local PNG in black and white, at twice the screen's 128 × 40 pixels. Dropping a file or pasting
+a path and choosing Preview never sends it. Cancel discards the preview. Send for 30 seconds starts a temporary display.
+Clear screen requests release early, including after the app starts again. A reply from the transport confirms only
+that the request went out. Unsupported files say “Save it as a PNG first.” Unavailable devices cannot send anything.
+
 ## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
 
 "Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so

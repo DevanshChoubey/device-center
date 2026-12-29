@@ -326,9 +326,35 @@ const INP = (() => {
   });
   document.addEventListener("click", e => { const t = e.target.closest && e.target.closest("[data-insave]"); if (!t) return; const [k, now, to] = t.dataset.insave.split(":"); S.f["in.edit"] = ""; S.f["in.colour"] = ""; fxRun(fto(k, now, to)); });
 
+  /* Keyboard screen. A preview is a local picture. The device never reports its screen. */
+  const screen = state => {
+    const button = (name, next, primary = false) => `<button class="btn ${primary ? "primary" : ""}" data-fx="${ui("screen", next)}">${name}</button>`;
+    const note = "Not yet tested with Device Center. Keep the keyboard plugged in and Device Center open for 30 seconds. A picture left on the screen can cause burn-in. The keyboard can’t confirm what it shows.";
+    const path = '<input aria-label="PNG file path" placeholder="PNG file path" style="color:inherit;background:var(--fill);border:0;border-radius:6px;padding:6px 10px;width:100%;min-width:0">';
+    const preview = '<svg width="256" height="80" viewBox="0 0 128 40" shape-rendering="crispEdges" role="img" aria-label="Black and white preview"><rect width="128" height="40" fill="black"/><path fill="white" d="M8 33 28 10 43 26 56 15 78 33ZM78 33 105 7 121 33Z"/><circle cx="80" cy="10" r="6" fill="white"/></svg>';
+    const clear = fr("Return control to the keyboard", "Use this if a picture stays on the screen.", button("Clear screen", "cleared"));
+    const rows = {
+      empty: [fr("Drop a PNG here or paste its path below"), fr(path, "", button("Preview", "ready")), clear],
+      loading: [fr("Reading PNG…", "", button("Cancel", "empty")), clear],
+      ready: [fr("Preview", "128 × 40 pixels", preview), fr("Temporary picture", "", button("Cancel", "empty") + button("Send for 30 seconds", "sent", true)), clear],
+      failed: [fr("Drop a PNG here or paste its path below"), fr(path, "", button("Preview", "ready")), '<div class="status-line err">Save it as a PNG first.</div>', clear],
+      sending: [fr("Sending picture…", "", button("Cancel", "clearing"))],
+      sent: [fr("Picture sent", "The keyboard can’t confirm what it shows.", button("Clear screen", "clearing"))],
+      clearing: [fr("Returning control to the keyboard…")],
+      cleared: [fr("Drop a PNG here or paste its path below"), fr(path, "", button("Preview", "ready")), fr("Clear request sent", "The keyboard can’t confirm what it shows.", button("Clear screen", "clearing"))],
+      error: [fr("Couldn’t return control to the keyboard", "Keep it plugged in and try again.", button("Clear screen", "clearing"))]
+    };
+    return fgrp("Keyboard screen", rows[state], note);
+  };
+
   /* ---------- The page ---------- */
   const page = d => {
     const x = X(d), w = word(d), out = b => hero(d) + banner(d) + b;
+    if (["inapex", "inapexpro"].includes(d.id) && fv("in.screen", "")) {
+      const keys = [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true, go: "sub:in-map" })];
+      if (x.deep) keys.push(row({ icon: ICO.depth, color: d.tone, title: "How deep each key must go", sub: "0.4 to 2.0 mm", link: true, go: "sub:in-depth" }));
+      return out(fgrp("Keys", keys) + screen(fv("in.screen", "")));
+    }
     /* Only what its keys do is known. */
     if (x.keysOnly) { const n = Object.keys(parse(val(d, "map").now, "~")).length;
       return out(`${fgrp("Keys", [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: n ? `${n} changed` : "Nothing is changed here", link: true, go: "sub:in-map" })])}<p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "Device Center knows no other settings of this keyboard yet."}</p>`); }
@@ -467,6 +493,9 @@ const INP = (() => {
       "in-batteries": ["Batteries", sc(null, {}, { view: "batteries" })], "in-batteries-asleep": ["Batteries: mouse asleep", sc(M, { "in.state": "asleep" }, { view: "batteries" })] }
   };
   Object.assign(scenes, UNB.scenes(sc), MAG.scenes(sc, F6), ACC.scenes(sc));
+  scenes["Mice and keyboards: keyboard screen"] = Object.fromEntries(
+    ["empty", "loading", "ready", "failed", "sending", "sent", "clearing", "cleared", "error"].map(state =>
+      ["in-screen-" + state, ["Keyboard screen · " + state, sc(state === "ready" ? "inapexpro" : "inapex", { "in.screen": state })]]));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
   return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
