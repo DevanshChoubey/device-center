@@ -10,7 +10,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - More settings of gaming headsets we already had. Not checked on a real device by us.
   - SteelSeries Arctis Nova Pro Wireless: microphone level, the presets, your own equalizer (ten bands), the line-out and its mix, the screen of the base, Bluetooth when switched on, what the game does during a call, and the
     light of the muted microphone. It also shows the battery in the base, noise control and whether the microphone is muted.
-  - Arctis Nova 7 (newer firmware), Nova 5 and Nova 3 Wireless: microphone level and the equalizer in the headset; on the Nova 7 and 5 also for Bluetooth and the light of the muted microphone; on the Nova 7 also the equalizer of the
+  - Arctis Nova 7 (newer firmware), Nova 5 and Nova 3 Wireless: microphone level and the equalizer in the headset; on the Nova 7 and 5 also the light of the muted microphone; on the Nova 7 and 3 also the equalizer for Bluetooth, which the Nova 5 only shows; on the Nova 7 also the equalizer of the
     microphone, Bluetooth when switched on and what the game does during a call.
   - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
   - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
@@ -31,6 +31,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   two MAX ones need access that you give yourself. Not checked on a real device by us.
 - New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
   Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
+
+### Changed
+
+- Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once.
 
 ## 0.1.31
 

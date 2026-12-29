@@ -26,6 +26,7 @@ use crate::session::reading::{fail, observe, update};
 use crate::{ApiError, WriteOutcome};
 
 mod astro;
+mod equalizer;
 mod inzone;
 mod later;
 mod logitech;
@@ -104,6 +105,11 @@ enum Fault {
     Hid(HidError),
     /// The guard refused the question, or the service is stopping.
     Refused,
+    /// A change moved something beside what was asked for; whether the old values are back.
+    ChangedMore {
+        /// They were read again.
+        put_back: bool,
+    },
 }
 
 impl From<HidError> for Fault {
@@ -1022,6 +1028,10 @@ impl Session<'_> {
             Err(Fault::Declined) => *reading = Reading::Error(ReadError::NotReported),
             Err(Fault::Invalid(Invalid { what, raw })) => *reading = invalid(what, raw),
             Err(Fault::Missing) => *reading = unsupported(missing),
+            // Only a change ends so.
+            Err(Fault::ChangedMore { .. }) => {
+                *reading = Reading::Error(ReadError::NotReadYet);
+            }
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         }
         Ok(())
@@ -1059,6 +1069,8 @@ impl Session<'_> {
             Err(Fault::Declined) => Reading::Error(ReadError::NotReported),
             Err(Fault::Invalid(Invalid { what, raw })) => invalid(what, raw),
             Err(Fault::Missing) => unsupported(NOT_THERE),
+            // Only a change ends so.
+            Err(Fault::ChangedMore { .. }) => Reading::Error(ReadError::NotReadYet),
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         };
         Ok(())
@@ -1068,6 +1080,20 @@ impl Session<'_> {
     fn is_the_closed_one(&self) -> bool {
         cfg!(not(windows))
             && matches!(self.dongle.model.linux_rule, LinuxRule::Interface(n) if n != self.dongle.interface)
+    }
+
+    /// Shows an equalizer as it was read after a change that moved more of it. What was not read is unknown, and is asked for next time.
+    fn show_again(&self, s: &mut HeadsetSnapshot, moved: &[(Extra, Option<u8>)]) {
+        let read_at = self.now();
+        for extra in &mut s.extras {
+            let Some((_, value)) = moved.iter().find(|(what, _)| *what == extra.offer.what) else {
+                continue;
+            };
+            extra.reading = Reading::Error(ReadError::NotReadYet);
+            if let Some(value) = value {
+                observe(&mut extra.reading, *value, Freshness::Snapshot { read_at });
+            }
+        }
     }
 
     /// The headset could not be read.
@@ -1087,8 +1113,8 @@ impl Session<'_> {
                 | HidError::Os(_)
                 | HidError::NotOnThisPlatform),
             ) => HeadsetState::Failed(e.to_string()),
-            // The service is stopping: what is known stays as it is.
-            Fault::Refused => return,
+            // The service is stopping, or a change ended so: what is known stays as it is.
+            Fault::Refused | Fault::ChangedMore { .. } => return,
         };
         let quiet = state == HeadsetState::NoAnswer;
         s.is_gone(state, self.now());
@@ -1106,6 +1132,9 @@ impl Session<'_> {
     pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
             HeadsetSetting::Extra(what, value) => match model.extra(what) {
+                Some(_) if dc_protocol::headsets::guard::nova::is_only_shown(model, what) => {
+                    (Offer::No(super::ONLY_SHOWN), false, what.title())
+                }
                 Some(offer) => (Offer::Change, offer.takes(value), what.title()),
                 None => (Offer::No(super::NO_EXTRA), false, what.title()),
             },
@@ -1184,13 +1213,27 @@ impl Session<'_> {
         setting: HeadsetSetting,
     ) -> Result<WriteOutcome, ApiError> {
         let mut sent = false;
+        let mut moved = Vec::new();
         let answer = self.open().and_then(|mut talk| {
-            let answer =
-                talk.in_its_mode(features, |talk, features| talk.change(features, setting));
+            let answer = talk.in_its_mode(features, |talk, features| {
+                let answer = talk.change(features, setting);
+                if matches!(answer, Err(Fault::ChangedMore { .. })) {
+                    moved = talk.whole_equalizer(features, setting);
+                }
+                answer
+            });
             sent = talk.sent;
             answer
         });
         let requested = setting.value();
+        if sent && answer != Ok(requested) {
+            // Never told to keep what may not be what was asked for, nor an earlier band that waits for it.
+            features.unsaved = false;
+        }
+        if let Err(Fault::ChangedMore { put_back }) = answer {
+            self.show_again(s, &moved);
+            return Err(ApiError::ChangedMore { put_back });
+        }
         let reading = setting
             .reading_of(s)
             .ok_or(ApiError::Refused { reason: NOT_THERE })?;
@@ -1212,6 +1255,8 @@ impl Session<'_> {
                     Fault::Declined => Err(ApiError::Refused { reason: DECLINED }),
                     Fault::Missing => Err(ApiError::Refused { reason: NOT_THERE }),
                     Fault::Refused => Err(ApiError::Shutdown),
+                    // Dealt with above.
+                    Fault::ChangedMore { put_back } => Err(ApiError::ChangedMore { put_back }),
                     Fault::Off | Fault::Hid(_) => {
                         self.give_up(s, &fault);
                         if sent {
@@ -1232,6 +1277,25 @@ impl Session<'_> {
 }
 
 impl Talk<'_> {
+    /// Every band beside that of `setting`, itself included, as the headset has it now. After one that is not known no other is asked for.
+    fn whole_equalizer(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+    ) -> Vec<(Extra, Option<u8>)> {
+        let HeadsetSetting::Extra(of, _) = setting else {
+            return Vec::new();
+        };
+        let bands = self.model.extras.iter().map(|e| e.what);
+        let mut known = true;
+        let read = bands.filter(|b| equalizer::is_beside(of, *b)).map(|band| {
+            let value = known.then(|| self.extra(features, band).ok()).flatten();
+            known = value.is_some();
+            (band, value)
+        });
+        read.collect()
+    }
+
     /// [`Fault::Off`] unless the dongle says that the headset is on.
     fn is_on(&mut self, features: &mut Features) -> Result<(), Fault> {
         match self.status(features, false)?.0 {
@@ -1293,7 +1357,7 @@ impl Talk<'_> {
             Family::AudezeMaxwell => self.maxwell_change(setting),
             Family::Inzone | Family::InzoneBuds => self.inzone_change(setting),
             Family::Razer | Family::RazerListening => self.razer_change(setting),
-            Family::RazerFeature => self.razer_x_change(setting),
+            Family::RazerFeature => self.razer_x_change(features, setting),
             Family::RazerRemote => self.remote_change(setting),
             Family::RazerTells => Err(Fault::Missing),
             Family::AstroThree | Family::AstroFour | Family::AstroFive => {
@@ -1336,7 +1400,7 @@ impl Talk<'_> {
         if self.is_nova() {
             self.nova_change(features, what, value)
         } else if self.model.family == Family::ArctisNine {
-            self.nine_change(what, value)
+            self.nine_change(features, what, value)
         } else if self.model.family == Family::CenturionLater {
             self.later_change(features, what, value)
         } else {
@@ -1430,14 +1494,7 @@ impl Talk<'_> {
                 }
             }
             Family::NovaPercent | Family::NovaSteps => {
-                // The dongle takes and repeats a setting for a headset that is off, which confirms
-                // nothing.
-                self.is_on(features)?;
-                self.send(request, None)?;
-                self.pause(1)?;
-                self.send(Request::Save, None)?;
-                self.pause(SAVE_SLICES)?;
-                self.is_on(features)?;
+                return self.change_and_keep(features, setting, request);
             }
             Family::CloudTwo
             | Family::CorsairVoid
@@ -1461,6 +1518,26 @@ impl Talk<'_> {
             }
         }
         self.said(features, setting)
+    }
+
+    /// Changes a setting of a Nova 7, and tells it to keep it only after it said that it has it.
+    fn change_and_keep(
+        &mut self,
+        features: &mut Features,
+        setting: HeadsetSetting,
+        request: Request,
+    ) -> Result<u8, Fault> {
+        // The dongle takes and repeats a setting for a headset that is off, which confirms nothing.
+        self.is_on(features)?;
+        self.send(request, None)?;
+        self.pause(1)?;
+        self.is_on(features)?;
+        let says = self.said(features, setting)?;
+        if says == setting.value() {
+            self.send(Request::Save, None)?;
+            self.pause(SAVE_SLICES)?;
+        }
+        Ok(says)
     }
 
     /// What the headset says of the setting that was changed.

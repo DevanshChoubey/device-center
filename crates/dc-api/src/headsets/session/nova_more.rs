@@ -7,7 +7,7 @@
 use dc_protocol::headsets::arctis;
 use dc_protocol::headsets::guard::Request;
 use dc_protocol::headsets::guard::nova::{
-    self as guard, Ask, Bands, Block, Curve, bands, encode, gain, with_gain,
+    self as guard, Ask, Bands, Block, Curve, bands, encode, gain,
 };
 use dc_protocol::headsets::models::{Extra, Family};
 use dc_protocol::headsets::nova_pro;
@@ -26,7 +26,7 @@ const PRO_SLICES: u32 = 3;
 const ELITE_SLICES: u32 = 5;
 
 /// Which equalizer a band is of, on a headset with full bands.
-const fn curve_of(what: Extra) -> Option<Curve> {
+pub(super) const fn curve_of(what: Extra) -> Option<Curve> {
     if matches!(what, Extra::Band(_)) {
         Some(Curve::Dongle)
     } else if matches!(what, Extra::BluetoothBand(_)) {
@@ -148,7 +148,7 @@ impl Talk<'_> {
     }
 
     /// The ten bands of an equalizer.
-    fn nova_bands(&mut self, curve: Curve) -> Result<Bands, Fault> {
+    pub(super) fn nova_bands(&mut self, curve: Curve) -> Result<Bands, Fault> {
         let answer = self.nova_block(Block::Curve(curve))?;
         bands(self.model, curve, &answer).ok_or(Fault::Missing)
     }
@@ -189,7 +189,7 @@ impl Talk<'_> {
         }
         let band = what.band().ok_or(Fault::Missing)?;
         if self.model.family == Family::NovaPro {
-            let gains = self.nova_part::<10>(GAINS, 40)?;
+            let gains = self.nova_gains()?;
             return gains.get(usize::from(band)).copied().ok_or(Fault::Missing);
         }
         let curve = curve_of(what).ok_or(Fault::Missing)?;
@@ -236,19 +236,16 @@ impl Talk<'_> {
         value: u8,
     ) -> Result<u8, Fault> {
         self.is_on(features)?;
-        let says = match (curve_of(what), what.band()) {
-            (Some(curve), Some(band)) if self.model.family != Family::NovaPro => {
-                self.change_curve(features, curve, band, value)?
-            }
-            _ => {
-                let ask = self.nova_ask(what, value)?;
-                self.rest()?;
-                self.nova_send(&ask)?;
-                self.pause(1)?;
-                self.rest()?;
-                self.is_on(features)?;
-                self.nova_extra(what)?
-            }
+        let says = if what.band().is_some() {
+            self.change_band(features, what, value)?
+        } else {
+            let ask = self.nova_ask(what, value)?;
+            self.rest()?;
+            self.nova_send(&ask)?;
+            self.pause(1)?;
+            self.rest()?;
+            self.is_on(features)?;
+            self.nova_extra(what)?
         };
         // A Nova 5 and a Nova 3 keep it by themselves, as SteelSeries' description has no command for it. For an Arctis Pro Wireless the
         // sources disagree on the command.
@@ -283,43 +280,44 @@ impl Talk<'_> {
             *shares.get_mut(share).ok_or(Fault::Missing)? = value;
             return Ok(Ask::Stream(shares));
         }
-        let Some(band) = what.band() else {
-            return Ok(Ask::Set(what, value));
-        };
-        let mut gains = self.nova_part::<10>(GAINS, 40)?;
-        *gains.get_mut(usize::from(band)).ok_or(Fault::Missing)? = value;
-        Ok(Ask::Gains(gains))
+        Ok(Ask::Set(what, value))
     }
 
-    /// Changes one gain of an equalizer with full bands. Everything else in it goes back byte for byte, and must be the same afterwards.
-    fn change_curve(
+    /// Sends the ten bands of an equalizer, with the name and the end that a Nova 7 wants.
+    pub(super) fn send_curve(
         &mut self,
         features: &mut Features,
         curve: Curve,
-        band: u8,
-        value: u8,
-    ) -> Result<u8, Fault> {
-        let before = self.nova_bands(curve)?;
-        let wanted = with_gain(self.model, before, band, value).ok_or(Fault::Missing)?;
+        bands: Bands,
+    ) -> Result<(), Fault> {
         let named = self.model.family == Family::NovaPercent;
         if named {
             self.nova_send(&Ask::Name(curve))?;
             self.pause(NAME_SLICES)?;
         }
-        self.nova_send(&Ask::Bands(curve, wanted))?;
+        self.nova_send(&Ask::Bands(curve, bands))?;
         if named {
             self.pause(1)?;
             self.nova_send(&Ask::Apply)?;
         }
         self.pause(1)?;
-        self.is_on(features)?;
-        let after = self.nova_bands(curve)?;
-        let (says, _) = gain(self.model, &after, band).ok_or(Fault::Missing)?;
-        // The gain is right and something else is not: that was not asked for, so it does not count.
-        if says == value && after != wanted {
-            return Err(Fault::NoReply);
-        }
-        Ok(says)
+        self.is_on(features)
+    }
+
+    /// The ten gains of the own preset of a Nova Pro Wireless.
+    pub(super) fn nova_gains(&mut self) -> Result<[u8; 10], Fault> {
+        self.nova_part::<10>(GAINS, 40)
+    }
+
+    /// Sends them.
+    pub(super) fn send_halves(
+        &mut self,
+        features: &mut Features,
+        gains: [u8; 10],
+    ) -> Result<(), Fault> {
+        self.nova_send(&Ask::Gains(gains))?;
+        self.pause(1)?;
+        self.is_on(features)
     }
 }
 

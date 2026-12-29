@@ -623,3 +623,73 @@ fn the_udev_rules_name_exactly_the_listed_dongles() {
     lines.sort();
     assert_eq!(lines, expected);
 }
+
+/// Every command of these tables with what it rests on: which headsets, the command, and whether it changes something.
+fn rests_on() -> Vec<(&'static str, u16, bool, crate::wire::Basis)> {
+    let mut all = Vec::new();
+    for s in (nova::SETTINGS.iter()).chain(nova::FIVE).chain(nova::THREE) {
+        all.push(("nova", u16::from(s.command), true, s.basis));
+    }
+    for s in nova::SENT {
+        let asks = [0x80, 0x32, 0x22].contains(&s.command);
+        all.push(("nova", u16::from(s.command), !asks, s.basis));
+    }
+    for s in addressed::SENT {
+        let sets = s.name.contains("set the ");
+        all.push(("later Logitech", s.feature, sets, s.basis));
+    }
+    for (_, list) in astro::LISTS {
+        for s in *list {
+            let asks = [0x54, 0x7C, 0x72, 0x68].contains(&s.id);
+            all.push(("astro", u16::from(s.id), !asks, s.basis));
+        }
+    }
+    for (product, list) in razer::LISTS {
+        for s in *list {
+            let name = match product {
+                0x0565 => "BlackShark V2 HyperSpeed",
+                0x0574 => "Barracuda X Chroma",
+                _ => "razer",
+            };
+            all.push((name, u16::from(s.id), !s.values.is_empty(), s.basis));
+        }
+    }
+    for list in razer_pa::LISTS {
+        for s in list.sent {
+            all.push(("razer_pa", u16::from(s.id), !s.values.is_empty(), s.basis));
+        }
+    }
+    for s in razer_x::SENT {
+        let (class, number) = s.command;
+        let id = u16::from_be_bytes([class, number]);
+        all.push(("razer_x", id, number < 0x80, s.basis));
+    }
+    all
+}
+
+/// What one project saw on a real headset is enough for a question. A change needs the maker's own app, recorded or read, or two
+/// separate sources (H2).
+#[test]
+fn a_change_never_rests_on_one_run_alone() {
+    // Released with 0.1.29 and older, each seen on a real one of the model: they stay until the owner says otherwise. No more come here.
+    let released = [
+        (
+            "BlackShark V2 HyperSpeed",
+            vec![0x13, 0x18, 0x19, 0x27, 0x2C, 0x66],
+        ),
+        ("Barracuda X Chroma", vec![0x13, 0x18, 0x19, 0x27, 0x2C]),
+        // What the function key of a BlackShark V3 Pro and a V3 does.
+        ("razer", vec![0x6A, 0x6A]),
+    ];
+    let mut found = released.clone().map(|(name, _)| (name, Vec::new()));
+    for (name, id, changes, basis) in rests_on() {
+        if !(changes && matches!(basis, crate::wire::Basis::Seen(_))) {
+            continue;
+        }
+        let Some((_, ids)) = found.iter_mut().find(|(known, _)| *known == name) else {
+            panic!("{name} {id:X} is changed on the word of one project");
+        };
+        ids.push(id);
+    }
+    assert_eq!(found, released);
+}

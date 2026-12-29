@@ -746,7 +746,10 @@ fn extra_lines(s: &HeadsetSnapshot, e: &ExtraReading, lines: &mut Vec<(&'static 
     let mut ours = s.extras.iter().map(|o| o.offer.what);
     let last = ours.rfind(|o| std::mem::discriminant(o) == kind);
     if e.reading.value().is_none() || last == Some(what) {
-        lines.push(("", extra_values(s, what)));
+        let takes = e
+            .only_shown
+            .map_or_else(|| extra_values(s, what), str::to_owned);
+        lines.push(("", takes));
     }
 }
 
@@ -890,6 +893,10 @@ fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<Headset
     let Some(e) = s.extras.iter().find(|e| e.offer.what == what) else {
         return Ok(HeadsetSetting::Extra(what, 0));
     };
+    // It says why, whatever was asked for.
+    if e.only_shown.is_some() {
+        return Ok(HeadsetSetting::Extra(what, 0));
+    }
     e.offer
         .all()
         .into_iter()

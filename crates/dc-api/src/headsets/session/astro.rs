@@ -59,7 +59,13 @@ impl Talk<'_> {
         let most = if five { 12 } else { u8::MAX };
         let dial = match self.astro(Ask::Balance) {
             Ok(data) => data.first().map(|v| balance(*v, most)),
-            Err(Fault::NoReply | Fault::Declined | Fault::Invalid(_) | Fault::Missing) => None,
+            Err(
+                Fault::NoReply
+                | Fault::Declined
+                | Fault::Invalid(_)
+                | Fault::Missing
+                | Fault::ChangedMore { .. },
+            ) => None,
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         };
         Ok((level.or(said), dial))

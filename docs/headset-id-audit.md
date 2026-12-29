@@ -55,7 +55,7 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
 | :--- | :--- | :--- | :--- | :--- |
 | Nova Pro Wireless | microphone level `37`, preset `2E`, ten bands `33`, line-out `43` and its mix `47`, screen `83` `85` `89`, Bluetooth when switched on `B2`, sound during a call `B3`, light of the muted microphone `BF` | official (LAM) | `20`, `B0`, `80` | read by ASM; no change by anybody named |
 | Nova 7 Gen 2 and the newer Nova 7 | microphone level `37`, light `AE`, `B2`, `B3`, three equalizers `33` | official (LAM) | `20`, `A0`, `B0`, `32` | nobody named |
-| Nova 5 | microphone level `37`, light `AE`, equalizer `33`: two sources (HC, LAM). Equalizer for Bluetooth `34`: ASM alone, which changed it on a real one and read it back | see left | `20`, `A0`, `32`, `22` | ASM: the equalizers |
+| Nova 5 | microphone level `37`, light `AE`, equalizer `33`: two sources (HC, LAM). Equalizer for Bluetooth: read with `22` and only shown. Its change `34` has one source, ASM, which is neither the maker's nor a second one, so it is not sent | see left | `20`, `A0`, `32`, `22` | ASM: the equalizers |
 | Nova 3 Wireless | microphone level `37`, equalizer | official (LAM) | `20`, `32` | nobody named |
 | Arctis 9 | equalizer `0B`, own equalizer `03`, microphone level `05`, surround sound `07` | official (steelmc) | `1B`, `13`, `15`, `17` | steelmc: each, with the headset off |
 | G933, G935 | equalizer `8310`, lights `8070` | official (Logitech's papers) | the same feature | equalizer: g-lite |
@@ -68,10 +68,19 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
   `27` applies it. **On a Nova 5 `27` is the volume limiter**: it is on its never-sent list.
 - **Own preset of a Nova Pro Wireless:** heard only while preset 4, "Custom", is chosen, so the bands are locked on every other one.
 - **Mix of the line-out (`47`):** four bytes; the maker's app repeats the first as the second (ASM's recording), LAM has 0 there. We repeat it.
-- **`B3`:** LAM's labels say off, on, auto; its own backlog and ASM say nothing, 12 dB lower, muted. We use the second: "Mixed", "Lower", "Muted".
+- **`B3`, what the game does during a call: 0 nothing, 1 12 dB lower, 2 muted**, in the app "Mixed", "Lower", "Muted". The first project's older files call the three values off, on and auto, which contradicts its own backlog. The backlog counts: LAM `1ccd4e4`
+  `docs/v3-backlog.md` L319 ("do nothing / −12 dB attenuation / mute all other audio") is part of its reading of SteelSeries' description of the device, the file `base_arctis_nova_pro_wireless.device` that it names at L303; `docs/ARCHITECTURE.md` L157 says the same, and
+  so does the file made from the maker's one for the Nova 7 Gen 2 (`base_arctis_nova_7_gen2.yaml` L67-L73: none, attenuate_12db, mute). Two other projects have the same three: ASM `cf5ece8` `nova_pro_wireless.yaml` L352-L360 (none, -12_db, mute) and HeadsetControl `17fc34f`
+  `steelseries_arctis_nova_7.hpp` L413-L428. Nobody is known to have heard the three on a real one with their numbers beside it.
 - **Logitech equalizer:** offered only on the G933 and G935, the models for which G HUB's own list has it (g-lite). A PRO X Wireless answers and stores it but nobody heard it; the G733 and G535 are not in the list.
 - **How often it is asked.** Asking a real Nova 5 made it crackle (ASM: 9 times in 3.5 minutes when asked every 2 s, twice in 9 minutes at every 30 s). So the equalizers, lights and the screen are asked for once when the headset is switched on,
   and after a change. The old questions stay at once a minute.
+- **After a change of one band** the whole equalizer is read again and compared, on every headset that has one here: Nova 7, 5, 3 and Pro Wireless, Arctis 9, G933 and G935, PRO X 2, G522, G325 and PRO X 3, BlackShark V3 X. When more moved than was asked for, the old one is sent
+  once and read again, and the app says whether it is back. `dc-api`, `headsets/session/equalizer.rs`.
+- **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band is then forgotten when the headset is switched off, unless another change is confirmed after it. Sidetone and timer
+  of a Nova 7 are stored only after they were read back; before, `09` came first.
+- **One project that saw it on a real headset is enough for a question, not for a change** (`Basis::Seen`). A test refuses it, except for what 0.1.31 and older already had: the settings of the BlackShark V2 HyperSpeed (bbesli) and the Barracuda X Chroma (tochtlani),
+  each written and read back on a real one, and the function key of the BlackShark V3 Pro and V3 (openrazer pull request 2794). Those are for the owner.
 - **What the headset stores.** The equalizer of a Nova 7 and Nova Pro Wireless is stored (`09`) once, 10 seconds after the last change or when the app closes. The Nova 5 and 3 get no `09`: only one source has it. The Arctis 9 forgets its settings when
   its transmitter loses power. A slider sends one value, when it is let go.
 - **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.

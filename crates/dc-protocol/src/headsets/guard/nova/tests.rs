@@ -244,6 +244,8 @@ fn what_a_headset_does_not_take_is_not_sent() {
             Ask::Bands(Curve::Dongle, with_gain(model(0x227E), flat, 0, 0).unwrap()),
         ),
         (0x2232, Ask::Bands(Curve::Microphone, focus)),
+        // One source alone: only shown.
+        (0x2232, Ask::Bands(Curve::Bluetooth, focus)),
         // 27 is the volume limiter of a Nova 5.
         (0x2232, Ask::Apply),
         (0x2269, Ask::Apply),

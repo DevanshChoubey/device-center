@@ -256,6 +256,7 @@ fn refused_line(ask: &FindAsk) -> Option<String> {
             | ApiError::WritePending
             | ApiError::InvalidValue { .. }
             | ApiError::Refused { .. }
+            | ApiError::ChangedMore { .. }
             | ApiError::ControlChannelBusy
             | ApiError::HeldBySystem
             | ApiError::ConnectionRefused

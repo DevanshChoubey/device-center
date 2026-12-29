@@ -10,6 +10,7 @@
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::maxwell::PRESETS;
+use dc_protocol::headsets::guard::nova::is_only_shown;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
 pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tried, Values};
@@ -229,6 +230,8 @@ pub struct ExtraReading {
     pub hertz: Option<u16>,
     /// It is read when the headset is switched on and after a change, not every minute.
     pub once: bool,
+    /// Why it is only shown, where it cannot be changed here ([`ONLY_SHOWN`]).
+    pub only_shown: Option<&'static str>,
 }
 
 /// Something a headset only tells ([`Told::words`]).
@@ -279,6 +282,9 @@ impl HeadsetSetting {
 
 /// Why a further setting is not there.
 const NO_EXTRA: &str = "Device Center does not have this setting on this headset";
+/// Of a setting that is read and not changed.
+pub const ONLY_SHOWN: &str =
+    "it is only shown on this headset, because one source alone says how it is changed";
 /// Of a headset whose settings others changed.
 const TRIED_BY_OTHERS: &str = "Others have changed these settings on this model, but nobody has yet with Device \
                                Center. A change counts only when the headset confirms it.";
@@ -350,6 +356,7 @@ fn extras_of(model: &Model) -> Vec<ExtraReading> {
         reading: Reading::Error(ReadError::NotReadYet),
         hertz: None,
         once: session::asked_once(model, offer.what),
+        only_shown: is_only_shown(model, offer.what).then_some(ONLY_SHOWN),
     };
     model.extras.iter().map(one).collect()
 }

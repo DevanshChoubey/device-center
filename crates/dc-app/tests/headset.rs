@@ -17,13 +17,16 @@ mod rig;
 
 use std::sync::Arc;
 
+use dc_api::ApiError;
 use dc_api::headsets::{
-    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
+    Balance, Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
 use dc_app::headsets::HeadsetHub;
 use dc_app::route::Route;
+use dc_app::view::headset::{Ask, page as page_of_settings};
+use dc_app::view::kit::{Page, Row};
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
 };
@@ -397,6 +400,9 @@ fn shows(name: &str, rig: &Rig, texts: &[&str]) {
 
 const CONFIRMED: &str =
     "Every setting shows what the headset last confirmed. It is read once a minute.";
+/// The same where a group says that it is read at another time.
+const CONFIRMED_ELSE: &str =
+    "Every setting shows what the headset last confirmed. Everything else is read once a minute.";
 
 #[test]
 fn every_scene_says_what_the_mock_says() {
@@ -518,11 +524,11 @@ fn every_scene_says_what_the_mock_says() {
         ),
         (
             "headset-logitech",
-            &["Logitech G733", "High", "30 of 100", CONFIRMED],
+            &["Logitech G733", "High", "30 of 100", CONFIRMED_ELSE],
         ),
         (
             "headset-logitech-low",
-            &["Low", "Headset \u{b7} battery", CONFIRMED],
+            &["Low", "Headset \u{b7} battery", CONFIRMED_ELSE],
         ),
         (
             "headset-logitech-charging",
@@ -717,7 +723,7 @@ fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
                 &rig,
                 &[
                     "SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still 30 minutes.",
-                    CONFIRMED,
+                    CONFIRMED_ELSE,
                 ],
             );
         }
@@ -947,7 +953,7 @@ fn the_id(rig: &Rig) -> DeviceId {
 
 #[test]
 fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
-    let change = format!("{IS_ON}out 00 39 03\nout 00 09\n{IS_ON}out 00 20\nin 20 07 03 00\n");
+    let change = format!("{IS_ON}out 00 39 03\n{IS_ON}out 00 20\nin 20 07 03 00\nout 00 09\n");
     let mut rig = played(&format!("{READ}{change}"));
     assert_eq!(selected(&rig, VOICE, &LEVELS), ["Low"]);
     rig.click("Hear your own voice: High");
@@ -960,7 +966,7 @@ fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
 // The open point of docs/headset-id-audit.md: a Nova 7 Gen 2 that takes the timer and never says it.
 #[test]
 fn a_timer_whose_read_back_stays_silent_ends_as_not_confirmed() {
-    let change = format!("{IS_ON}out 00 a3 3c\nout 00 09\n{IS_ON}out 00 a0\n");
+    let change = format!("{IS_ON}out 00 a3 3c\n{IS_ON}out 00 a0\n");
     let mut rig = played(&format!("{READ}{change}"));
     // The row is below the first screenful.
     rig.resize(1140.0, 1400.0, 1.0);
@@ -1106,6 +1112,8 @@ fn the_further_settings_have_the_rows_of_their_mocks() {
             "Read when the headset is switched on, and after a change.",
         ],
     );
+    let texts = painted(&rig);
+    assert!(texts.iter().any(|t| t.starts_with(CONFIRMED_ELSE)));
     assert_eq!(rig.selected("Equalizer: Custom"), Some(true));
     let locked = "Only while the equalizer is on Custom.";
     let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t == text);
@@ -1129,6 +1137,68 @@ fn the_further_settings_have_the_rows_of_their_mocks() {
         ],
     );
     assert_eq!(rig.selected("Strips: Blue"), Some(true));
+}
+
+/// A Nova 5 as in the mock, `headset-nova5`.
+fn nova_five() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 2232"), percent(76), false);
+    s.sidetone = read(WriteState::Confirmed(2));
+    s.power_off = read(WriteState::Confirmed(30));
+    let bands = [10, 13, 18, 13, 15, 28, 32, 13, 20, 20];
+    let values = [15, 4].into_iter().chain(bands).chain([20; 10]);
+    assert_eq!(s.extras.len(), 22);
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
+    s
+}
+
+// design/mock/brands/headsets.js, `headset-nova5`: one source alone says how its Bluetooth equalizer is changed.
+#[test]
+fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
+    let mut rig = tall(nova_five(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    shows(
+        "headset-nova5",
+        &rig,
+        &[
+            "Equalizer for Bluetooth",
+            "+6 dB",
+            "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
+            CONFIRMED_ELSE,
+        ],
+    );
+    let s = nova_five();
+    let now = dc_app::view::time::Now {
+        at: now(),
+        tz: jiff::tz::TimeZone::UTC,
+    };
+    let of = |s: &HeadsetSnapshot, ask: Ask<'_>, title: &str| {
+        let Page::Groups { groups, .. } = page_of_settings(s, ask, &now) else {
+            panic!("no groups");
+        };
+        groups.into_iter().find(|g| g.title == title).unwrap()
+    };
+    let bluetooth = of(&s, Ask::Nothing, "Equalizer for Bluetooth").rows;
+    assert_eq!(bluetooth.len(), 10);
+    assert!(bluetooth.iter().all(|r| matches!(r, Row::Value(_))));
+
+    // A change moved more bands, and after that the headset did not say what it has: the page says so in place of the bands.
+    let mut s = nova_five();
+    for extra in &mut s.extras {
+        extra.reading = Reading::Error(ReadError::NotReadYet);
+    }
+    let answer = Err(ApiError::ChangedMore { put_back: false });
+    let ask = Ask::Ended(HeadsetSetting::Extra(Extra::Band(3), 0), &answer);
+    let rows = of(&s, ask, "Equalizer in the headset").rows;
+    let [Row::Value(row)] = &rows[..] else {
+        panic!("{rows:?}");
+    };
+    assert_eq!(
+        row.sub.as_deref(),
+        Some("The headset changed more than was asked. The old equalizer could not be put back.")
+    );
 }
 
 // design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.

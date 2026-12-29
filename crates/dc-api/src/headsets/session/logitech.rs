@@ -15,12 +15,12 @@ use super::{Fault, Features, Talk};
 /// The gain that value 0 is, on both.
 const LOWEST: i8 = -12;
 
-fn value_of(gain: i8) -> Result<u8, Fault> {
+pub(super) fn value_of(gain: i8) -> Result<u8, Fault> {
     let above = gain.checked_sub(LOWEST).and_then(|v| u8::try_from(v).ok());
     above.ok_or(Fault::Missing)
 }
 
-fn gain_of(value: u8) -> Result<i8, Fault> {
+pub(super) fn gain_of(value: u8) -> Result<i8, Fault> {
     let gain = i8::try_from(value).ok().and_then(|v| v.checked_add(LOWEST));
     gain.ok_or(Fault::Missing)
 }
@@ -67,7 +67,7 @@ impl Talk<'_> {
         Ok(feature)
     }
 
-    fn logitech_gains(&mut self, known: &mut Features) -> Result<[i8; BANDS], Fault> {
+    pub(super) fn logitech_gains(&mut self, known: &mut Features) -> Result<[i8; BANDS], Fault> {
         let feature = self.logitech_equalizer(known)?;
         if let Some(gains) = self.said.gains {
             return Ok(gains);
@@ -159,28 +159,35 @@ impl Talk<'_> {
         value: u8,
     ) -> Result<u8, Fault> {
         self.is_on(known)?;
-        if self.model.family == Family::Centurion {
-            let band = usize::from(what.band().ok_or(Fault::Missing)?);
-            let mut gains = self.pro_x_2_gains(known)?;
-            *gains.get_mut(band).ok_or(Fault::Missing)? = gain_of(value)?;
-            // Now, and then for after it was switched off: what the maker of g-lite did with a real one, and Solaar does.
-            for ask in [pro_x_2::Ask::Use(gains), pro_x_2::Ask::Keep(gains)] {
-                self.sent = true;
-                self.pro_x_2_eq(ask, known.equalizer)?;
-            }
-            self.said.few_gains = None;
-        } else if let Some(band) = what.band() {
-            let mut gains = self.logitech_gains(known)?;
-            *gains.get_mut(usize::from(band)).ok_or(Fault::Missing)? = gain_of(value)?;
-            self.logitech(Ask::SetGains(gains), known.equalizer)?;
-            self.said.gains = None;
-        } else {
-            let zone = self.logitech_zone(known, what)?;
-            let show = zone.show(value).ok_or(Fault::Missing)?;
-            self.logitech(Ask::Show(zone.number, show), known.lights)?;
+        if what.band().is_some() {
+            return self.change_band(known, what, value);
         }
+        let zone = self.logitech_zone(known, what)?;
+        let show = zone.show(value).ok_or(Fault::Missing)?;
+        self.logitech(Ask::Show(zone.number, show), known.lights)?;
         self.pause(1)?;
         self.logitech_extra(known, what)
+    }
+
+    /// Sends a G933 all ten gains.
+    pub(super) fn send_ten(&mut self, known: &Features, gains: [i8; BANDS]) -> Result<(), Fault> {
+        self.said.gains = None;
+        self.logitech(Ask::SetGains(gains), known.equalizer)?;
+        self.pause(1)
+    }
+
+    /// Sends a PRO X 2 all five: now, and then for after it was switched off, as the maker of g-lite did with a real one, and Solaar does.
+    pub(super) fn send_few(
+        &mut self,
+        known: &Features,
+        gains: pro_x_2::Gains,
+    ) -> Result<(), Fault> {
+        self.said.few_gains = None;
+        for ask in [pro_x_2::Ask::Use(gains), pro_x_2::Ask::Keep(gains)] {
+            self.sent = true;
+            self.pro_x_2_eq(ask, known.equalizer)?;
+        }
+        self.pause(1)
     }
 
     /// Asks a PRO X 2 for its equalizer, or tells it one: several frames for one answer.
@@ -207,7 +214,7 @@ impl Talk<'_> {
         })
     }
 
-    fn pro_x_2_gains(&mut self, known: &mut Features) -> Result<pro_x_2::Gains, Fault> {
+    pub(super) fn pro_x_2_gains(&mut self, known: &mut Features) -> Result<pro_x_2::Gains, Fault> {
         if known.equalizer.is_none() {
             let said = self.pro_x_2_eq(pro_x_2::Ask::Find, None)?;
             known.equalizer = hidpp::feature(pro_x_2::EQUALIZER, &said);

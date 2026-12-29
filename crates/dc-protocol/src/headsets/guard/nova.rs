@@ -292,9 +292,8 @@ pub static SENT: &[Sent] = &[
     sent(SEVEN, 0x27, "equalizer is complete", seven!(0x27, "equalizer is complete", "nova_7_gen2.yaml#L201-L229")),
     // `20` with the equalizer of a real one: `super::SENT`. The change also in `HeadsetControl` for both headsets.
     sent(FIVE_FAMILY, 0x33, "equalizer", separate!(0x33, "equalizer", hc!("nova_5.hpp#L438-L489"), lam!("nova_5.yaml#L153-L160"))),
-    // Read back on a real 2232, and written there by the author of this file's lines.
+    // Only asked: the change (`34`) has this one source for a Nova 5, so it is only shown there ([`is_only_shown`]).
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer", Basis::Seen(read_in!(0x22, "Bluetooth equalizer", asm!("src/arctis_sound_manager/devices/nova_5.yaml#L164-L167")))),
-    sent(FIVE_FAMILY, 0x34, "Bluetooth equalizer", Basis::Seen(read_in!(0x34, "Bluetooth equalizer", asm!("src/arctis_sound_manager/devices/nova_5.yaml#L164-L167")))),
     sent(FIVE_FAMILY, 0x33, "equalizer of a Nova 3", three!(0x33, "equalizer", "nova_3_wireless.yaml#L185-L192")),
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer of a Nova 3", three!(0x22, "Bluetooth equalizer", "nova_3_wireless.yaml#L260-L305")),
     sent(FIVE_FAMILY, 0x34, "Bluetooth equalizer of a Nova 3", three!(0x34, "Bluetooth equalizer", "nova_3_wireless.yaml#L194-L201")),
@@ -306,6 +305,13 @@ const NOVA_THREE: u16 = 0x2269;
 /// Whether `model` is a Nova 3 Wireless.
 fn is_three(model: &Model) -> bool {
     model.products.contains(&NOVA_THREE)
+}
+
+/// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. One project alone says how to change it, and a
+/// change needs an official source or two that are separate (H2).
+#[must_use]
+pub fn is_only_shown(model: &Model, what: Extra) -> bool {
+    matches!(what, Extra::BluetoothBand(_)) && in_halves(model)
 }
 
 /// The settings of `model`.
@@ -417,6 +423,9 @@ pub fn with_gain(model: &Model, mut bands: Bands, n: u8, value: u8) -> Option<Ba
     Some(bands)
 }
 
+/// Why a Nova 5 does not get another Bluetooth equalizer.
+const ONLY_SHOWN: &str = "one source alone says how this is changed";
+
 /// What an Arctis Pro Wireless wants behind every command.
 const CHECK: u8 = 0xAA;
 
@@ -493,6 +502,9 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
             .into_iter()
             .any(|c| c.number() == n && bands_at(model, c).is_some())
     };
+    if (family, command) == (Family::NovaFive, 0x34) && !is_three(model) {
+        return Err(Refusal::NotOnModel(ONLY_SHOWN));
+    }
     let whole = |bands: &[u8]| Bands::try_from(bands).is_ok_and(|b| is_whole(model, &b));
     let fits = match (family, command, rest) {
         (Family::NovaPro | Family::NovaElite, 0x80, []) | (Family::NovaPercent, 0x27, []) => true,

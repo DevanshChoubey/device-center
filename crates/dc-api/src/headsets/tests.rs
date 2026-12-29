@@ -412,11 +412,11 @@ fn an_arctis_7_that_is_not_connected_is_not_asked_for_its_level() {
 
 // ---- changes: only the headset's own answer counts (rule A5)
 
-/// The question whether a Nova 7 is on, around a change.
+/// The question whether a Nova 7 is on, around a change. `09` has it keep the change: only once it said that it has it.
 const NOVA_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00\n";
 
 fn nova_sidetone(after: &str) -> String {
-    format!("{NOVA}{NOVA_ON}out 00 39 02\nout 00 09\n{NOVA_ON}out 00 20\n{after}")
+    format!("{NOVA}{NOVA_ON}out 00 39 02\n{NOVA_ON}out 00 20\n{after}")
 }
 
 #[test]
@@ -424,14 +424,14 @@ fn a_change_is_confirmed_by_reading_it_back() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
     let setting = HeadsetSetting::Sidetone(2);
     assert_eq!(
-        rig.set(&nova_sidetone("in 20 07 02 00\n"), setting),
+        rig.set(&nova_sidetone("in 20 07 02 00\nout 00 09\n"), setting),
         Ok(WriteOutcome::Confirmed)
     );
     assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(2), 0));
     assert!(rig.recorded.finished());
 
     let timer =
-        format!("{NOVA}{NOVA_ON}out 00 a3 0f\nout 00 09\n{NOVA_ON}out 00 a0\nin a0 0f 03 00\n");
+        format!("{NOVA}{NOVA_ON}out 00 a3 0f\n{NOVA_ON}out 00 a0\nin a0 0f 03 00\nout 00 09\n");
     assert_eq!(
         rig.set(&timer, HeadsetSetting::PowerOff(15)),
         Ok(WriteOutcome::Confirmed)
@@ -473,7 +473,7 @@ fn a_change_that_is_not_there_afterwards_is_not_confirmed() {
 #[test]
 fn a_timer_whose_read_back_stays_silent_is_not_confirmed() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
-    let silent = format!("{NOVA}{NOVA_ON}out 00 a3 0f\nout 00 09\n{NOVA_ON}out 00 a0\n");
+    let silent = format!("{NOVA}{NOVA_ON}out 00 a3 0f\n{NOVA_ON}out 00 a0\n");
     assert_eq!(
         rig.set(&silent, HeadsetSetting::PowerOff(15)),
         Ok(WriteOutcome::NotConfirmed)
@@ -511,7 +511,7 @@ fn nothing_is_sent_to_a_headset_that_is_off() {
 // The headset may have taken it, so this is no "not connected; try again".
 #[test]
 fn a_link_lost_after_a_change_was_sent_is_not_confirmed() {
-    for lost in ["unplug\n", "out 00 09\nout 00 b0\nin b0 02 50 03 64 3c\n"] {
+    for lost in ["unplug\n", "out 00 b0\nin b0 02 50 03 64 3c\n"] {
         let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
         let change = format!("{NOVA}{NOVA_ON}out 00 39 02\n{lost}");
         assert_eq!(
@@ -536,7 +536,7 @@ fn a_link_lost_after_a_change_was_sent_is_not_confirmed() {
 #[test]
 fn a_battery_out_of_range_does_not_make_the_headset_off() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
-    let odd = nova_sidetone("in 20 07 02 00\n").replace("b0 03 50", "b0 03 7f");
+    let odd = nova_sidetone("in 20 07 02 00\nout 00 09\n").replace("b0 03 50", "b0 03 7f");
     assert_eq!(
         rig.set(&odd, HeadsetSetting::Sidetone(2)),
         Ok(WriteOutcome::Confirmed)

@@ -150,6 +150,47 @@ fn a_pro_x_3_takes_changes_and_the_rest_stays() {
     );
 }
 
+// All bands are compared, not the changed one alone.
+#[test]
+fn a_pro_x_3_that_changes_another_band_too_gets_the_old_ones_back() {
+    let asked = |all: String| {
+        [
+            asks("0f", "3", "00", "00"),
+            asks("0f", "1", "00 00", &format!("00 {all} 00")),
+        ]
+        .concat()
+    };
+    let told = |all: String| asks("0f", "2", &format!("00 00 00 {all}"), "");
+    // 20 kHz went up, too.
+    let moved = bands("b4").replace("4e 20 16 00 78", "4e 20 16 00 8c");
+    for (after, put_back) in [(bands("78"), true), (moved.clone(), false)] {
+        let rig = pro_x_3();
+        let recording = [
+            is_on("0b45"),
+            asked(bands("78")),
+            told(bands("b4")),
+            asked(moved.clone()),
+            told(bands("78")),
+            asked(after),
+        ];
+        assert_eq!(
+            rig.set(
+                &recording.concat(),
+                HeadsetSetting::Extra(Extra::Band(5), 180)
+            ),
+            Err(ApiError::ChangedMore { put_back })
+        );
+        let expected = if put_back {
+            ["0 dB", "0 dB"]
+        } else {
+            ["+3 dB", "+1 dB"]
+        };
+        let s = rig.one();
+        assert_eq!([5, 9].map(|n| words(&s, Extra::Band(n))), expected);
+        assert!(rig.recorded.finished());
+    }
+}
+
 // A G325 has its microphone as number 0, a timer alone, and a noise filter.
 #[test]
 fn a_g325_has_its_own_microphone_and_a_noise_filter() {

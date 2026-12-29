@@ -93,6 +93,14 @@ KIT.brand({
         { title: "Equalizer in the headset", note: HEADSET.once, rows: HEADSET.bands("eq", [0, 0, 1, 2, 4, 5, 4, 4, 2, 1], 12, "", undefined, 1) }] }) },
     { id: "hsnova", name: "SteelSeries Arctis Nova 7 Gen 2", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
       parts: HEADSET.one(80), page: HEADSET.nova },
+    { id: "hsnova5", name: "SteelSeries Arctis Nova 5 or 5X", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
+      parts: HEADSET.one(76), page: () => ({ groups: [
+        { title: "Microphone", rows: [HEADSET.own(2, 10), HEADSET.mic(15, 1, 15), { type: "choice", key: "mutelight", title: "Light of the muted microphone", value: "4", options: [["0", "Off"], ["1", "Low"], ["4", "Medium"], ["10", "High"]] }] },
+        { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 100%", sub: "Turn the dial on the headset to change it" }] },
+        { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] },
+        { title: "Equalizer in the headset", rows: HEADSET.bands("eq", [-5, -3.5, -1, -3.5, -2.5, 4, 6, -3.5, 0, 0], 10) },
+        { title: "Equalizer for Bluetooth", note: "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
+          rows: HEADSET.bands("eqbt", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 10).map(r => ({ type: "value", title: r.title, value: r.value === null ? null : HEADSET.db(r.value) })) }] }) },
     { id: "hsnovacharging", name: "SteelSeries Arctis Nova 7 Gen 2", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
       parts: HEADSET.one(80, { charging: true }), page: HEADSET.nova },
     { id: "hsold", name: "SteelSeries Arctis Nova 7 or 7X", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
@@ -215,6 +223,7 @@ KIT.brand({
   ],
   scenes: {
     "headset": ["Arctis Nova 7 Gen 2", { dev: "hsnova" }],
+    "headset-nova5": ["Nova 5: the equalizer for Bluetooth is only shown", { dev: "hsnova5" }],
     "headset-nova-pro": ["Nova Pro Wireless: own equalizer, line-out, screen", { dev: "hsnovapro" }],
     "headset-nova-pro-preset": ["Nova Pro Wireless: a preset, so the bands are locked", { dev: "hsnovapro", f: { preset: "1" } }],
     "headset-nova-omni": ["Nova Pro Omni: some settings can only be sent", { dev: "hselite" }],

@@ -103,6 +103,38 @@ fn one_band_is_changed_and_the_others_stay() {
     assert!(rig.recorded.finished());
 }
 
+// All bands are compared, not the changed one alone.
+#[test]
+fn a_v3_x_that_changes_another_band_too_gets_the_old_ones_back() {
+    let (mut wanted, mut moved) = (BANDS, BANDS);
+    wanted[2] = 0x86;
+    moved[2] = 0x86;
+    moved[11] = 0;
+    let change = |after: &[u8; 12]| {
+        let script = Script::at(0).there().says(0x18, 0x81, &BANDS);
+        script
+            .out(0x18, 0x01, &wanted)
+            .line("in", 2, 0x18, 0x01, &[0; 12])
+            .says(0x18, 0x81, after)
+    };
+    let set =
+        |rig: &Rig, script: Script| rig.set(&script.on(), HeadsetSetting::Extra(Extra::Band(0), 0));
+    for (after, put_back, last) in [(BANDS, true, 12), (moved, false, 6)] {
+        let rig = Rig::new(&Script::at(0).all().on());
+        let back = change(&moved).out(0x18, 0x01, &BANDS);
+        let back = back.line("in", 2, 0x18, 0x01, &[0; 12]);
+        let end = set(&rig, back.says(0x18, 0x81, &after));
+        assert_eq!(end, Err(ApiError::ChangedMore { put_back }));
+        let s = rig.one();
+        assert_eq!(s.extras[11].reading, read(WriteState::Confirmed(last), 0));
+        assert!(rig.recorded.finished());
+    }
+    // A band that stays as it was is only not confirmed, and nothing goes back.
+    let rig = Rig::new(&Script::at(0).all().on());
+    assert_eq!(set(&rig, change(&BANDS)), Ok(WriteOutcome::NotConfirmed));
+    assert!(rig.recorded.finished());
+}
+
 // A headset that is off answers in the right form, with `FF` for everything.
 #[test]
 fn a_v3_x_that_is_off_is_off_and_not_at_255_percent() {

@@ -102,13 +102,95 @@ fn a_band_of_a_nova_7_is_changed_alone_and_kept_later() {
     assert!(rig.recorded.finished());
 }
 
+/// Ends the service with a recording in which `09` waits, and says whether it was sent.
+fn is_told_to_keep(rig: Rig) -> bool {
+    rig.recorded.then(&format!("{NOVA}out 00 09\n")).unwrap();
+    drop(rig.headsets);
+    rig.recorded.finished()
+}
+
+/// The equalizer goes back once, and the headset then says `after`.
+fn put_back(after: &str) -> String {
+    let flat = seven("00");
+    format!(
+        "out 00 a7 00 01 43 75 73 74 6f 6d\nout 00 33 00 {flat}\nout 00 27\n{NOVA_ON}out 00 32 00\nin 32 00 {after} 00 00\n"
+    )
+}
+
+/// +1.5 dB at 32 Hz, and at 64 Hz 1 dB that nobody asked for.
+fn moved() -> String {
+    seven("0f").replace("40 00 01 00", "40 00 01 0a")
+}
+
 #[test]
-fn a_change_that_moved_something_else_does_not_count() {
+fn a_change_that_moved_something_else_is_put_back_and_not_kept() {
     let rig = nova_seven();
-    let other = seven("0f").replace("40 00 01 00", "40 00 01 0a");
-    let end = change(&rig, &first_band(&other), Extra::Band(0), 135);
-    assert_eq!(end, Ok(WriteOutcome::NotConfirmed));
-    // One that is off, and a value between two steps.
+    let recording = first_band(&moved()) + &put_back(&seven("00"));
+    let end = change(&rig, &recording, Extra::Band(0), 135);
+    assert_eq!(end, Err(ApiError::ChangedMore { put_back: true }));
+    assert_eq!(
+        end.unwrap_err().to_string(),
+        "the headset changed more than was asked. The old equalizer was put back"
+    );
+    let s = rig.one();
+    assert_eq!(words(&s, Extra::Band(0)), "0 dB");
+    assert_eq!(words(&s, Extra::Band(1)), "0 dB");
+    assert!(rig.recorded.finished());
+    assert!(!is_told_to_keep(rig));
+}
+
+#[test]
+fn what_cannot_be_put_back_is_shown_as_it_is() {
+    let rig = nova_seven();
+    let recording = first_band(&moved()) + &put_back(&moved());
+    let end = change(&rig, &recording, Extra::Band(0), 135);
+    assert_eq!(end, Err(ApiError::ChangedMore { put_back: false }));
+    let s = rig.one();
+    assert_eq!(words(&s, Extra::Band(0)), "+1.5 dB");
+    assert_eq!(words(&s, Extra::Band(1)), "+1 dB");
+    assert!(rig.recorded.finished());
+    assert!(!is_told_to_keep(rig));
+
+    // Silent afterwards: the old bands are none that it has now, so none is shown, and the next round asks for them.
+    let rig = nova_seven();
+    let silent = first_band(&moved()) + &put_back("").replace("in 32 00  00 00\n", "");
+    let end = change(&rig, &silent, Extra::Band(0), 135);
+    assert_eq!(end, Err(ApiError::ChangedMore { put_back: false }));
+    let s = rig.one();
+    for n in [0, 1, 9] {
+        assert_eq!(
+            extra(&s, Extra::Band(n)).reading,
+            Reading::Error(ReadError::NotReadYet)
+        );
+    }
+    assert_eq!(words(&s, Extra::BluetoothBand(1)), "0 dB");
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn a_band_that_waits_is_not_kept_after_a_change_that_failed() {
+    let microphone = format!("{NOVA}{NOVA_ON}out 00 37 02\n{NOVA_ON}out 00 20\nin 20 05 01 00\n");
+    let sidetone = format!("{NOVA}{NOVA_ON}out 00 39 02\n{NOVA_ON}out 00 20\nin 20 05 01 00\n");
+    for (recording, setting) in [
+        (microphone, HeadsetSetting::Extra(Extra::MicrophoneLevel, 2)),
+        (sidetone, HeadsetSetting::Sidetone(2)),
+    ] {
+        let rig = nova_seven();
+        let done = change(&rig, &first_band(&seven("0f")), Extra::Band(0), 135);
+        assert_eq!(done, Ok(WriteOutcome::Confirmed));
+        assert_eq!(
+            rig.set(&recording, setting),
+            Ok(WriteOutcome::NotConfirmed),
+            "{setting:?}"
+        );
+        assert!(rig.recorded.finished(), "{setting:?}");
+        assert!(!is_told_to_keep(rig), "{setting:?}");
+    }
+}
+
+#[test]
+fn nothing_goes_to_a_nova_7_that_is_off_and_no_value_between_two_steps() {
+    let rig = nova_seven();
     let off = format!("{NOVA}out 00 b0\nin b0 02 50 03 64 3c\n");
     assert_eq!(
         change(&rig, &off, Extra::Band(0), 130),
@@ -244,6 +326,14 @@ fn a_nova_5_has_its_own_gains_and_needs_no_command_to_keep_them() {
     assert_eq!(
         change(&rig, &recording, Extra::MicrophoneLevel, 3),
         Ok(WriteOutcome::Confirmed)
+    );
+    // The equalizer for Bluetooth is only shown: one source alone says how it is changed.
+    assert!(extra(&s, Extra::BluetoothBand(0)).only_shown.is_some());
+    assert_eq!(extra(&s, Extra::Band(0)).only_shown, None);
+    let refused = change(&rig, five, Extra::BluetoothBand(0), 20);
+    assert!(
+        matches!(refused, Err(ApiError::Refused { reason }) if reason.contains("only shown")),
+        "{refused:?}"
     );
     drop(rig.headsets);
     assert!(rig.recorded.finished());

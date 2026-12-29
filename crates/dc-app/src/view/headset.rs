@@ -78,6 +78,11 @@ const NOT_READ: &str = "Not read";
 const ONLY_CUSTOM: &str = "Only while the equalizer is on Custom.";
 /// The preset with the own bands, of a headset with presets and bands.
 const CUSTOM: &str = "Custom";
+/// The footnote of a page where a group says that it is read at another time ([`READ_ONCE`]).
+const CONFIRMED_ELSE: &str =
+    "Every setting shows what the headset last confirmed. Everything else is read once a minute.";
+/// Under an equalizer that is not changed here, before the reason.
+const READ_ONLY: &str = "Read when the headset is switched on.";
 /// Under settings that are not read every minute.
 const READ_ONCE: &str = "Read when the headset is switched on, and after a change.";
 
@@ -501,6 +506,9 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::EveryFiveMinutes => {
             CONFIRMED_SELDOM.to_owned()
         }
+        Some(_) | None if s.state == HeadsetState::On && has_a_note_of_its_own(&groups) => {
+            CONFIRMED_ELSE.to_owned()
+        }
         Some(_) | None => state_note(&s.state).to_owned(),
     };
     let has_case = s.peripheral.batteries.iter().any(|b| b.part == Part::Case);
@@ -528,6 +536,12 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
             None => note,
         }),
     }
+}
+
+/// Whether a group says that it is read at another time than the rest.
+fn has_a_note_of_its_own(groups: &[Group<HeadsetSetting>]) -> bool {
+    let mut notes = groups.iter().filter_map(|g| g.note.as_deref());
+    notes.any(|note| note.starts_with(READ_ONCE) || note.starts_with(READ_ONLY))
 }
 
 // ---- What can only be sent
@@ -859,15 +873,19 @@ impl Rows<'_> {
             let Some(first) = ours.peek().copied() else {
                 continue;
             };
+            let shown = first.only_shown;
             let known = ours.any(|e| e.reading.value().is_some());
             out.push(Group {
                 title: title.to_owned(),
                 rows: if known {
                     self.extras(&bands)
                 } else {
-                    vec![self.dash(title, &first.reading)]
+                    vec![self.unknown_equalizer(title, first)]
                 },
-                note: self.read_once(&bands),
+                note: match shown {
+                    Some(why) => Some(format!("{READ_ONLY} {}", sentence(why))),
+                    None => self.read_once(&bands),
+                },
             });
         }
         // Said once, where the settings it speaks of end.
@@ -876,6 +894,21 @@ impl Rows<'_> {
             last.note = Some(read.map_or_else(|| more.clone(), |read| format!("{read} {more}")));
         }
         out
+    }
+
+    /// One line for an equalizer that is not known, with what a change of it led to.
+    fn unknown_equalizer(&self, title: &str, first: &ExtraReading) -> Row<HeadsetSetting> {
+        if let Ask::Ended(HeadsetSetting::Extra(what, _), Err(error)) = self.ask
+            && what.band().is_some()
+            && std::mem::discriminant(&what) == std::mem::discriminant(&first.offer.what)
+        {
+            return Row::Value(Value {
+                title: title.to_owned(),
+                sub: Some(sentence(&error.to_string())),
+                value: None,
+            });
+        }
+        self.dash(title, &first.reading)
     }
 
     /// The rows of what the headset only tells.
@@ -894,7 +927,21 @@ impl Rows<'_> {
 
     /// The rows of those of `all` that the headset has.
     fn extras(&self, all: &[Extra]) -> Vec<Row<HeadsetSetting>> {
-        all.iter().filter_map(|what| self.extra(*what)).collect()
+        all.iter()
+            .filter_map(|what| self.only_shown(*what).or_else(|| self.extra(*what)))
+            .collect()
+    }
+
+    /// The value of a setting that cannot be changed here.
+    fn only_shown(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
+        let mut all = self.s.extras.iter();
+        let e = all.find(|e| e.offer.what == what && e.only_shown.is_some())?;
+        let value = *e.reading.value()?.shown();
+        Some(Row::Value(Value {
+            title: band_title(what.band()?, e.hertz),
+            sub: None,
+            value: Some(e.offer.words(value)),
+        }))
     }
 
     fn dash<T>(&self, title: &str, reading: &Reading<T>) -> Row<HeadsetSetting> {

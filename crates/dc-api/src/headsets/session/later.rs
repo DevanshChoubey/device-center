@@ -95,7 +95,7 @@ impl Talk<'_> {
     }
 
     /// The bands, when the first equalizer is in use and its gains have the known range.
-    fn later_bands(&mut self, known: &mut Features) -> Result<Bands, Fault> {
+    pub(super) fn later_bands(&mut self, known: &mut Features) -> Result<Bands, Fault> {
         if let Some(bands) = self.said.bands {
             return Ok(bands);
         }
@@ -120,6 +120,13 @@ impl Talk<'_> {
         let bands = Bands::read(&self.later(Ask::Bands, feature)?).ok_or(Fault::Missing)?;
         self.said.bands = Some(bands);
         Ok(bands)
+    }
+
+    /// Sends all ten bands.
+    pub(super) fn send_later(&mut self, known: &Features, bands: Bands) -> Result<(), Fault> {
+        self.said.bands = None;
+        self.later(Ask::SetBands(bands), known.equalizer)?;
+        self.pause(1)
     }
 
     /// Where the gain of the microphone is, when the headset takes at least the range that is offered.
@@ -177,12 +184,10 @@ impl Talk<'_> {
         if self.later_extra(known, what)? == value {
             return Ok(value);
         }
-        if let Some(band) = what.band() {
-            let bands = self.later_bands(known)?;
-            let bands = bands.with(usize::from(band), value).ok_or(Fault::Missing)?;
-            self.later(Ask::SetBands(bands), known.equalizer)?;
-            self.said.bands = None;
-        } else if what == Extra::NoiseFilter {
+        if what.band().is_some() {
+            return self.change_band(known, what, value);
+        }
+        if what == Extra::NoiseFilter {
             self.later(Ask::SetNoise(value == 1), known.noise)?;
         } else {
             let (feature, low) = self.later_gain(known)?;

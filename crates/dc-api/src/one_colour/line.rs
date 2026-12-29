@@ -236,6 +236,7 @@ pub(super) fn ended(error: &ApiError, gone: bool) -> End {
         ApiError::FeatureNotOnModel { .. }
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
+        | ApiError::ChangedMore { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused
