@@ -269,6 +269,11 @@ fn what_it_would_forget_is_stored_on_a_click_and_goes_back() {
     let keys = || service.snapshots().remove(0).keys.unwrap();
     assert_eq!((keys().to_keep, keys().kept_here), (Some(vec![A]), false));
     assert_eq!(press(&keyboard).1, first, "a change alone stores nothing");
+    // Said before the first click, by the page and by `dcx`.
+    let said = service.snapshots().remove(0).keep_not_tried().unwrap();
+    assert!(said.starts_with(
+        "This writes the keyboard's own memory, and as far as we know nobody has tried it on this model."
+    ));
     clock.advance(2_000);
     let pair = JobChange::Use(KeyJob::LastWins { with: D });
     assert_eq!(

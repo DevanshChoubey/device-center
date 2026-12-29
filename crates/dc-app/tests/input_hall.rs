@@ -149,7 +149,10 @@ fn how_the_keys_react_is_kept_only_when_it_is_asked_for() {
         &rig,
         "2 keys react differently from what the keyboard has stored"
     ));
-    assert!(says(&rig, "nobody has tried to store how the keys react"));
+    assert!(says(
+        &rig,
+        "This writes the keyboard's own memory, and as far as we know nobody has tried it on this model."
+    ));
     assert_eq!(fake.key_sets(), []);
     rig.click("Keep it");
     assert_eq!(fake.key_sets(), [KeyRequest::Keep]);

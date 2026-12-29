@@ -2127,7 +2127,7 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
 
-## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, waits for a yes)
+## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 `key-notes.js`, states `kn-*`, group "Keys and lights (proposed)"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
 
@@ -2135,4 +2135,7 @@ The page "Depth" as for Wooting, without "Second jobs". The line while another p
   Caps Lock is looked at, never a key. "Lights go off with the screen": only on devices that are known not to store it, and the line says how many of them there are. The old value is on the disk first, as for a game.
 - Where the desktop does not allow it, the row says so and has no switch (`kn-nonote`, `kn-noscreen`).
 - **A fifth kind of action, "Use the mouse"**: a click, turning the wheel, or a move of the pointer. It is safe in the same way as "Press keys": the same limits, "Stop", off when it comes from a file.
+- **Conditions of the yes.** Caps Lock: only the state of the lamp is read, on Linux that of the LED and never an input device; no udev rule and no new permission in the packages. Where only listening to keys would tell it, the row says "Not here".
+  The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
+  goes to the computer only: what the left and right button of a device do is never written.
 - **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.

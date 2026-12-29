@@ -13,6 +13,10 @@ use crate::peripherals::Kind;
 /// How each of these sentences starts.
 pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
 
+/// Said beside "Keep it in the keyboard" and by `dcx` before it does so. Only the Huntsman V3 Pro family has it.
+const KEEP_WRITES: &str = "This writes the keyboard's own memory, and as far as we know nobody has tried it on this model. \
+                           It counts only when the keyboard confirms it.";
+
 /// Said in the app and by `dcx`.
 const LAYER_UNSURE: &str = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked about \
                             layer 2.";
@@ -115,12 +119,11 @@ impl InputSnapshot {
             .then(|| self.told("to change how deep a key of this model must go yet"))
     }
 
-    /// The same for storing how the keys react in the keyboard.
+    /// The same for storing how the keys react in the keyboard, and that this writes its memory. Said before the first time.
     #[must_use]
     pub fn keep_not_tried(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
-        (keys.to_keep.is_some())
-            .then(|| self.told("to store how the keys react in a keyboard of this model yet"))
+        keys.to_keep.is_some().then(|| KEEP_WRITES.to_owned())
     }
 
     /// The same for rapid trigger.

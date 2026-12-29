@@ -1,5 +1,7 @@
 //! `dcx input keys`, `key` and `depth`: what the keys of a mouse or keyboard do and how far they are pressed.
 
+use std::io::Write as _;
+
 use clap::Subcommand;
 use dc_api::input_devices::{
     self, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice,
@@ -167,6 +169,12 @@ pub(crate) fn keys(
         }
         Some(KeysCommand::Keep) => {
             let device = find(devices, device)?;
+            // What is said of it is known once its keys were read. When that fails, so does the rest, and that says why.
+            let _ = devices.read_keys(device.peripheral.id).wait();
+            let device = now(devices, device);
+            if let Some(text) = device.keep_not_tried() {
+                writeln!(std::io::stderr().lock(), "{text}")?;
+            }
             let outcome = devices.keep_keys(device.peripheral.id).wait();
             tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
         }
