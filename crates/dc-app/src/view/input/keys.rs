@@ -66,6 +66,7 @@ pub struct OlderCopies {
 
 mod deeper;
 mod jobs;
+mod ready;
 mod several;
 
 pub use deeper::{DOES_TITLE, DeeperRow, DeeperView, GUARD_TITLE, PRESSES, Slides};
@@ -74,6 +75,10 @@ pub(in crate::view::input) use jobs::jobs_sub;
 pub use jobs::{
     ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, SecondKey,
     TapTime, has_jobs, jobs_page,
+};
+pub use ready::{
+    PUT_BACK, READY, READY_LEAD, READY_SUB, ReadyChange, ReadyList, ReadyView, has_ready,
+    ready_list, ready_name, ready_page, ready_sub,
 };
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
@@ -496,6 +501,8 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     Some(match requested {
         KeyRequest::PutAllBack => format!("Not every {} has its original back", part(s)),
         KeyRequest::Keep => "How the keys react was not stored whole".to_owned(),
+        KeyRequest::Ready(set) => format!("Not every key has \u{201c}{}\u{201d}", ready_name(*set)),
+        KeyRequest::Unready => "Not every key has back what it had before the set".to_owned(),
         KeyRequest::One(position, _) | KeyRequest::Macro(position) => {
             let still = told.sentence(*position).filter(|_| !told.old);
             let still = still.map_or_else(
@@ -990,6 +997,8 @@ impl<'a> Told<'a> {
                     | KeyRequest::Depths(..)
                     | KeyRequest::Job(..)
                     | KeyRequest::Deeper(..)
+                    | KeyRequest::Ready(_)
+                    | KeyRequest::Unready
                     | KeyRequest::Keep,
                 )
                 | None => false,
@@ -1085,6 +1094,12 @@ impl<'a> Told<'a> {
             }
             KeyRequest::PutAllBack => "the originals".to_owned(),
             KeyRequest::Keep => "that it keeps how its keys react".to_owned(),
+            KeyRequest::Ready(set) => {
+                let plan = self.keys.ready_plan(set);
+                let n = plan.map_or(0, |p| p.keys.len());
+                format!("\u{201c}{}\u{201d} for {n} keys", ready_name(set))
+            }
+            KeyRequest::Unready => "what the keys had before the set".to_owned(),
             KeyRequest::Macro(position) => {
                 let given = match self.macros {
                     MacroState::Waiting(MacroAsk::Give(_, which))
@@ -1166,8 +1181,18 @@ impl<'a> Told<'a> {
             let again = self.enabled.then_some(requested);
             return (WriteLine::NotConfirmed { text }, again);
         }
+        if let KeyRequest::Ready(_) | KeyRequest::Unready = requested {
+            let text = self.set_not_whole(requested);
+            return (
+                WriteLine::NotConfirmed { text },
+                self.enabled.then_some(requested),
+            );
+        }
         let still = match requested {
-            KeyRequest::Depths(..) | KeyRequest::Job(..) => String::new(),
+            KeyRequest::Depths(..)
+            | KeyRequest::Job(..)
+            | KeyRequest::Ready(_)
+            | KeyRequest::Unready => String::new(),
             KeyRequest::Deeper(..) if self.old => " What it has now is not known.".to_owned(),
             KeyRequest::Deeper(..) => " It still has what is shown here.".to_owned(),
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
@@ -1510,6 +1535,8 @@ pub struct DepthView {
     pub keep: Option<KeepRow>,
     /// "Put every original back"; `None` when no depth can be changed.
     pub back_all: Option<(bool, String)>,
+    /// Whether a row leads to the ready sets.
+    pub ready: bool,
     /// The footnote.
     pub footnote: String,
 }
@@ -1618,6 +1645,7 @@ impl Told<'_> {
             },
             keep: keep.filter(|_| can && !self.old),
             back_all: can.then(|| self.back_all()),
+            ready: can && self.chose() && has_ready(self.s),
             footnote: match (self.old, can) {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),
@@ -1743,6 +1771,8 @@ impl Told<'_> {
                     KeyRequest::One(..)
                     | KeyRequest::Macro(_)
                     | KeyRequest::Job(..)
+                    | KeyRequest::Ready(_)
+                    | KeyRequest::Unready
                     | KeyRequest::Keep,
                 )
                 | None => false,

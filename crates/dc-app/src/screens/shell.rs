@@ -458,6 +458,8 @@ pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
             )
         }
         Route::Input(id, InputSub::Macro(_)) => Route::Input(id, InputSub::Macros),
+        Route::Input(id, InputSub::Ready(Some(_))) => Route::Input(id, InputSub::Ready(None)),
+        Route::Input(id, InputSub::Ready(None)) => Route::Input(id, InputSub::Depth),
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
         Route::Check(None) | Route::Actions(ActionsPage::List) => Route::Settings,
         Route::Scenes(page) => match page {
@@ -506,7 +508,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 let read = core.input_devices.keys_read_ended(*now);
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
-                    InputSub::Depth => input::has_depths(s, read),
+                    InputSub::Depth | InputSub::Ready(_) => input::has_depths(s, read),
                     InputSub::Jobs => input::has_jobs(s, read),
                     InputSub::Access => input::access::access_page(s).is_some(),
                     InputSub::Screen => s.screen.is_some(),
@@ -883,6 +885,7 @@ fn screen(
             InputSub::Access => super::input::access::show(ui, s, svgs, pal),
             InputSub::Jobs => super::input::jobs(ui, core, s, svgs, pal),
             InputSub::Screen => super::input::screen::show(ui, core, s, svgs, pal),
+            InputSub::Ready(set) => super::input::ready::show(ui, core, s, set, svgs, pal),
             InputSub::Macros => super::input::macros::all(ui, core, s, svgs, pal),
             InputSub::Macro(which) => super::input::macros::one(ui, core, s, which, svgs, pal),
             InputSub::NewMacro => super::input::macros::new(ui, core, s, svgs, pal),

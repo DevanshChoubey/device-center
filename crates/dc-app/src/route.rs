@@ -1,6 +1,6 @@
 //! Where the window is.
 
-use dc_api::input_devices::{MacroId, Trial};
+use dc_api::input_devices::{MacroId, ReadySet, Trial};
 use dc_core::DeviceId;
 
 /// A page of one device.
@@ -52,6 +52,8 @@ pub enum InputSub {
     Depth,
     /// What else a magnetic key can do.
     Jobs,
+    /// The ready sets for games, or one of them.
+    Ready(Option<ReadySet>),
     /// The macros that a mouse stores.
     Macros,
     /// One of them.

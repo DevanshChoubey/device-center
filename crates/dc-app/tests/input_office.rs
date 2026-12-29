@@ -436,7 +436,7 @@ fn one_that_is_not_connected_has_no_receiver_to_plug_in() {
 #[test]
 fn the_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
-    let scenes = [
+    let scenes = vec![
         ("input_office", master(16, false), 1140.0),
         (
             "input_office_failed",

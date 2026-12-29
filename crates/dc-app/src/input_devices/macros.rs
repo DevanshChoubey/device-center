@@ -202,6 +202,7 @@ impl InputHub {
                 InputSub::Keys
                 | InputSub::Depth
                 | InputSub::Jobs
+                | InputSub::Ready(_)
                 | InputSub::Macros
                 | InputSub::Knobs
                 | InputSub::OwnKeys
@@ -260,6 +261,7 @@ fn page_for(route: Route) -> MacroPage {
             InputSub::Keys
             | InputSub::Depth
             | InputSub::Jobs
+            | InputSub::Ready(_)
             | InputSub::Knobs
             | InputSub::OwnKeys
             | InputSub::Access

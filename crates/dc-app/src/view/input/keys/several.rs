@@ -148,7 +148,7 @@ pub(super) fn few(names: &[String]) -> String {
 }
 
 /// The least and the most: "0.4 to 2.0 mm", or the one there is.
-fn between(all: &[PressDepth]) -> Option<(PressDepth, String)> {
+pub(super) fn between(all: &[PressDepth]) -> Option<(PressDepth, String)> {
     let (least, most) = (all.iter().min()?, all.iter().max()?);
     let words = if least == most {
         mm(*least)

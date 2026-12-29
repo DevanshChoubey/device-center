@@ -20,8 +20,8 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll, KeepRow,
-    KeysPage, Picked, Picks, RapidWay, Target, depth_mark,
+    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthCell, DepthSlider, DepthView, Drawing, ForAll,
+    KeepRow, KeysPage, Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -129,6 +129,7 @@ impl Page<'_> {
             write = Some(KeyRequest::Keep);
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
+        let back = back.or(view.ready.then(|| self.ready_row(ui, svgs)).flatten());
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
@@ -168,24 +169,7 @@ impl Page<'_> {
     }
 
     fn depths(&self, ui: &mut Ui, view: &DepthView) -> Option<KeyPosition> {
-        let cells: Vec<Cell<'_>> = view
-            .keys
-            .iter()
-            .map(|k| Cell {
-                position: k.position,
-                label: format!(
-                    "{}, {} millimetres{}",
-                    k.name,
-                    k.depth,
-                    if k.changed { ", changed" } else { "" }
-                ),
-                cap: &k.cap,
-                below: Some(&k.depth),
-                changed: k.changed,
-                pending: k.pending,
-                on: k.on,
-            })
-            .collect();
+        let cells: Vec<Cell<'_>> = view.keys.iter().map(cell).collect();
         match &view.drawing {
             Drawing::Board(board) => self.board(ui, board, &cells),
             // Only a mouse has a list, and no mouse has depths.
@@ -357,6 +341,24 @@ impl Page<'_> {
         );
         line(y(press), 104.0, Stroke::new(3.0 * scale, self.tone));
         words(&depth_mark(press), y(press), MARK, pal.text);
+    }
+}
+
+/// One key with its depth.
+pub(super) fn cell(k: &DepthCell) -> Cell<'_> {
+    Cell {
+        position: k.position,
+        label: format!(
+            "{}, {} millimetres{}",
+            k.name,
+            k.depth,
+            if k.changed { ", changed" } else { "" }
+        ),
+        cap: &k.cap,
+        below: Some(&k.depth),
+        changed: k.changed,
+        pending: k.pending,
+        on: k.on,
     }
 }
 
