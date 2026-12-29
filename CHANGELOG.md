@@ -7,6 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SteelSeries Arctis GameBuds and GameBuds X can change one single or double press on either earbud. The app and `dcx headset set` check every assignment before and after the change. Calls, holds and triple presses stay the same. Not checked on a real device by us.
 - Cambridge Audio Melomania A100 SE, M100 (T100), P100, P100 SE and X100 gain noise control including ANC strength, gaming mode, wear detection and automatic power-off. Optional controls depend on the model and firmware. Changes require two matching reads. The original A100 keeps its existing controls. Not checked on a real device.
 - Eleven Xiaomi and Redmi models can change the type of transparency while transparency is active. The app checks which types the model offers and reads back the result. Not checked on a real device.
 - Soundcore adds ten model readers and noise controls for Life Q35, Life Tune, Life Tune Pro, Liberty Air 2 Pro, Life Dot 2 NC and Life A2 NC. Some devices may not identify themselves. Not checked on a real device.

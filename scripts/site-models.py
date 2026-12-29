@@ -151,7 +151,7 @@ HEADSET_CHANGES = [
     "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
-    "function key", "stored sidetone gain", "light brightness",
+    "function key", "stored sidetone gain", "light brightness", "single and double presses on each earbud",
 ]
 # What else is said about one of these, and adds or takes nothing.
 HEADSET_ASIDES = [
