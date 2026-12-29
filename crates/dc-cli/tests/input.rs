@@ -647,6 +647,13 @@ fn one_colour_is_only_sent_with_a_yes() {
         "{out}"
     );
 
+    // A recording does not say the firmware of the USB device, so a keyboard that needs it gets nothing.
+    let (code, out, _) = dcx("device 1038 1640\n", &["lights-all", "off", "--yes"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Left out: The way this keyboard is changed"),
+        "{out}"
+    );
     let (code, _, err) = dcx(START, &["lights-all", "put-back"]);
     assert_eq!(code, 1);
     assert!(err.contains("nothing to put back"), "{err}");

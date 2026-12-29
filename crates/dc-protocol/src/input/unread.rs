@@ -9,6 +9,7 @@
 
 use super::guard::{Frame, Sent};
 use super::{Exchange, Family, Model, logitech, steelseries};
+use dc_core::input::Colour;
 
 /// What can be sent to a device that never says how it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -115,6 +116,57 @@ pub fn send(model: &'static Model, what: Unread, value: u16) -> Option<Delivery>
 pub fn keep(model: &'static Model) -> Option<Delivery> {
     let bytes = can_keep(model).then(|| steelseries::unread::keep(model.product))?;
     Delivery::new(model, bytes)
+}
+
+/// What the lights of a keyboard are told that never says which colours they have. Without power it shows its own lights again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lights {
+    /// Every key shows this colour; black is dark.
+    One(Colour),
+    /// Its own lights again, as they were before the first colour.
+    Own,
+}
+
+/// Whether the lights of `model` can only be told, and never say what they show.
+#[must_use]
+pub fn only_told(model: &Model) -> bool {
+    steelseries::analog::is(model)
+}
+
+/// Whether one of `model` with this firmware can be told that, or why not.
+///
+/// # Errors
+/// The reason, to be shown.
+pub fn can_be_told(model: &Model, firmware: Option<u16>) -> Result<(), &'static str> {
+    if only_told(model) {
+        steelseries::analog::lights::can(firmware)
+    } else {
+        Err("this model tells itself what its lights show")
+    }
+}
+
+/// Whether somebody is known to have told this model to show its own lights again. One colour was sent to each of them.
+#[must_use]
+pub fn own_lights_tried(model: &Model) -> bool {
+    steelseries::analog::lights::own_tried(model)
+}
+
+/// Everything that is sent to tell `model` that, once each. No answer comes. `None` when it cannot be told.
+#[must_use]
+pub fn tell(model: &Model, firmware: Option<u16>, lights: Lights) -> Option<Vec<Exchange>> {
+    can_be_told(model, firmware).ok()?;
+    let reports = steelseries::analog::lights::reports(match lights {
+        Lights::One(colour) => Some(colour),
+        Lights::Own => None,
+    });
+    let exchange = |bytes| {
+        Some(Exchange {
+            frame: Some(Frame::unread(model, bytes).ok()?),
+            wait: steelseries::analog::lights::TAKES,
+            read: false,
+        })
+    };
+    reports.into_iter().map(exchange).collect()
 }
 
 /// One report on its way, and what comes back.

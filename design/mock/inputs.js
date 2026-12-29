@@ -44,6 +44,7 @@ const INP = (() => {
   DEVICES.inhuntsv2 = { ...DEVICES.inkeys, id: "inhuntsv2", name: "Razer Huntsman V2", tone: "#4caf50", zones: { keys: ["two", "ff3b30", 1, "2f6bff"] }, speeds: 2, timed: ["wave", "back", "stars"],
     effects: ["off", "static", "breathing", "spectrum", "wave", "reactive", "two", "random", "back", "stars"], vals: { profile: "1", poll: "1000", "bri.keys": "75" } };
   DEVICES.inhunts60 = { ...DEVICES.inkeys60, id: "inhunts60", name: "Razer Huntsman V3 Pro Mini", tone: "#4caf50" };   /* magnetic.js: a change that stays */
+  DEVICES.inapexpro = { ...DEVICES.inkeys60, id: "inapexpro", name: "SteelSeries Apex Pro Gen 3", presses: true, top: 4.0 };   /* magnetic.js: a second press */
   Object.assign(DEVICES, ATK.devices);   /* atk-mice.js */
   const X = d => DEVICES[d.id];
   const KIND = { mouse: "Mouse", keyboard: "Keyboard" };
@@ -252,7 +253,9 @@ const INP = (() => {
       <div class="in-older">The ${t}s of a ${it} of this model were saved before, and some of them differ now. Until you choose, nothing can be changed here. No copy is deleted. You are asked only once.</div>
       ${all.map(([at, k]) => row({ title: `As saved on ${at}`, sub: `${k} ${t}s differ now`, right: `<button class="btn small" aria-label="Use the copy of ${at}">Use this copy</button>` })).join("")}
       ${row({ title: "As they are now", sub: "A new copy is made of what they do now", right: `<button class="btn small">Use these</button>` })}</div>`; };
-  const layerPick = d => { const n = X(d).layers; if (!n) return ""; const on = +fv("in.layer", "1");
+  const layerPick = d => { if (X(d).presses) { const on = fv("in.layer", "1");
+      return `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Which press">${[["1", "First press"], ["2", "Second press, further down"]].map(([i, l]) => `<button class="${i === on ? "on" : ""}" aria-pressed="${i === on}" ${i === on ? "" : `data-fx="${ui("layer", i)}"`}>${l}</button>`).join("")}</span></div>`; }
+    const n = X(d).layers; if (!n) return ""; const on = +fv("in.layer", "1");
     return `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Layer">${Array.from({ length: n }, (_, i) => `<button class="${i + 1 === on ? "on" : ""}" aria-pressed="${i + 1 === on}" ${i + 1 === on ? "" : `data-fx="${ui("layer", i + 1)}"`}>Layer ${i + 1}</button>`).join("")}</span></div>`; };
   const CHOOSE = "Choose above which ones are the original.";
   const keysPage = d => {
@@ -270,7 +273,7 @@ const INP = (() => {
     const still = mapSay(d, v), want = wait ? wait[sel] || P[sel].orig : null, why = P[sel].why, does = OTHER.includes(now) ? low(now) : now === "Does nothing" ? "nothing" : now, was = P[sel].orig;
     const choose = why ? "" : `<div class="in-cats"><span class="seg g wrap" role="group" aria-label="Kind of action">${cats.map(q => `<button class="${q === cat ? "on" : ""}" aria-pressed="${q === cat}" ${q === cat ? "" : `data-fx="${ui("cat", q)}"`}>${LIST[q][0]}</button>`).join("")}</span></div>
         ${cat === "acts" ? ACN.button.body() : `<div class="f-pick"><span class="chips ${cat === "letters" || cat === "fkeys" ? "in-small" : ""}">${LIST[cat][1].map(a => `<button class="chip ${want === a && a !== now ? "pending" : ""}" aria-label="${P[sel].full}: ${a}" aria-pressed="${a === now}" ${a === now ? "" : `data-fx="${set(a)}"`} ${locked ? "disabled" : ""}>${a}</button>`).join("")}</span></div>`}`;
-    const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `${other ? "Some keys do neither what they did at first nor what you changed them to. This keyboard has several profiles and doesn't say which one it uses, so nothing is changed here. Choose the profile you changed first, or undo what another program changed. " : ""}Each ${t} shows what the ${word(d)} last said.` : `${fv("in.forgets", "") ? `The ${word(d)} can forget a change when it is switched off.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer.`} Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.${fv("in.untried", "") ? ` As far as we know, nobody has tried to change a ${t} of this model yet. A change counts only when the ${word(d)} confirms it.` : X(d).keysOnly ? ` As far as we know, nobody has tried to turn a key off or make it a media key on this model yet. A change counts only when the ${word(d)} confirms it.` : ""}`;
+    const foot = isOld(d) ? `Values from 14:29. ${offNote(d)}` : fixed ? `${other ? "Some keys do neither what they did at first nor what you changed them to. This keyboard has several profiles and doesn't say which one it uses, so nothing is changed here. Choose the profile you changed first, or undo what another program changed. " : ""}Each ${t} shows what the ${word(d)} last said.` : `${X(d).presses ? "The keyboard forgets this when it is unplugged." : fv("in.forgets", "") ? `The ${word(d)} can forget a change when it is switched off.` : `The ${word(d)} keeps this itself, in the profile in use, also on another computer.`} Device Center never reads what you ${mouse ? "click" : "type"}: you choose from the list. Letters are those of a US keyboard.${fv("in.untried", "") ? ` As far as we know, nobody has tried to change a ${t} of this model yet. A change counts only when the ${word(d)} confirms it.` : X(d).keysOnly ? ` As far as we know, nobody has tried to turn a key off or make it a media key on this model yet. A change counts only when the ${word(d)} confirms it.` : ""}`;
     return `${banner(d)}${older(d)}<div class="group-title">${title}</div><div class="group">${layerPick(d)}${POP.second(X(d)) ? POP.layerNote(map, layer2(d) ? 2 : 1) : ""}<div class="in-draw">${draw}</div>
         <div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} changed` : fixed || +fv("in.older", "0") ? "" : "Nothing is changed here"}<span>${mouse ? drawn ? `Choose a button in the drawing or in the list. ${drawn + 1} to ${all13.length} are only in the list.` : "Choose a button." : X(d).layers ? "Choose a key. They are in the order of a list, not as on the keyboard." : "Choose a key in the drawing."}</span></div></div>
       <div class="group-title">${P[sel].full}</div><div class="group">
@@ -281,7 +284,7 @@ const INP = (() => {
   };
 
   /* ---------- How deep each key must go: one key, or several (magnetic.js). Without InputKeys::limits it is only read. ---------- */
-  const deepPage = d => {
+  const deepPage = d => { const TOP = X(d).top || 3.4;
     if (X(d).deep && MAG.chosen() !== "one") return MAG.page(d, { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO });
     const c = ctx(d), v = val(d, "depth"), at = depthOf(v.now), sel = fv("in.key", "w"), one = at(sel), P = partsOf(d), y = p => 26 + p * 22, can = X(d).deep, locked = c.lock || !!+fv("in.older", "0"), k = `${d.id}.depth`;
     const ids = rowsOf(d).flat().map(q => q.id), n = ids.filter(i => at(i) !== ORIG).length, keys = Object.keys(parse(val(d, "map").now, "~")), both = new Set([...keys, ...ids.filter(i => at(i) !== ORIG)]).size;
@@ -298,9 +301,9 @@ const INP = (() => {
       <div class="group-title">${P[sel].full}</div><div class="group"><div class="in-depth">${side}<div>
         ${fr("Counts as pressed after", can ? one === ORIG ? "Not changed here." : `The original is ${ORIG} mm.` : "", `<span class="row-value in-big">${one} mm</span>`)}${slide}
         ${can ? "" : fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}</div></div>
-        ${can ? `${status(d, "depth", say, c)}${UNB.rapid(d, sel, P, val(d, "rapid"), c, locked || !!v.wait)}` : ""}</div>
+        ${can ? `${status(d, "depth", say, c)}${UNB.rapid(d, sel, P, val(d, "rapid"), c, locked || !!v.wait)}` : ""}</div>${MAG.deeper(d, sel, one, P[sel].full, locked)}
       ${can ? `<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: both ? `${both} key${both > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!both && !locked, act: both && !locked ? "in-map" : "" })}</div>` : ""}
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : X(d).presses ? "The keyboard forgets this when it is unplugged. As far as we know, nobody has tried to change how much deeper and for how long. A change counts only when the keyboard confirms it." : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
   };
 
   const ORIG = "2.0", TOP = 3.4;
@@ -381,7 +384,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inhuntsv2", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inapexpro", "inhuntsv2", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });

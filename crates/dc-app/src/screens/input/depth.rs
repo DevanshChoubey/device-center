@@ -121,6 +121,8 @@ impl Page<'_> {
                 }
             });
         }
+        let deeper = view.deeper.as_ref();
+        let deeper = deeper.and_then(|deeper| self.deeper(ui, deeper, svgs));
         if let Some(keep) = &view.keep
             && self.keep_row(ui, keep, svgs)
         {
@@ -131,6 +133,7 @@ impl Page<'_> {
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
             .or(check.then_some(Intent::Check(CheckIntent::Open(self.device))))
+            .or(deeper)
             .or(back)
             .or(asked)
     }

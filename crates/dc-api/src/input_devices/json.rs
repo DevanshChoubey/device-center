@@ -6,11 +6,12 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
-    KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, MOST_ROTATION, MacroEnd,
-    MacroPlay, MacroThere, More, MoreForm, NEVER_FREED, Offer, SensitivityCurve, WheelMode,
-    colour_word, curve_word, effect_word, field_word, function_word, key_action_word, lamp_word,
-    lift_word, lit_word, lock_word, timer_word, wheel_word, zone_word,
+    InputState, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory,
+    KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
+    MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, NEVER_FREED, Offer,
+    SecondPress, SensitivityCurve, WheelMode, colour_word, curve_word, effect_word, field_word,
+    function_word, key_action_word, lamp_word, lift_word, lit_word, lock_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -131,6 +132,16 @@ fn whole(s: &InputSnapshot) -> Value {
         }
         if s.cut_off().is_some() {
             all.insert("cut_off".to_owned(), json!(true));
+        }
+        if s.deeper_not_tried().is_some() {
+            // `true`: none of it; else what of it.
+            let all_of_it = k.deeper.as_ref().is_some_and(|d| d.not_tried);
+            let what = if all_of_it {
+                json!(true)
+            } else {
+                json!(["guard_deeper", "guard_ms"])
+            };
+            all.insert("deeper_not_tried".to_owned(), what);
         }
         second_jobs(k.jobs, &mut all);
         if s.rapid_not_tried().is_some() {
@@ -449,10 +460,29 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let depths: Vec<Value> = k.depths.iter().map(depth).collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }
+    deeper(k, &mut all);
     if let Some(change) = k.change.as_ref().map(key_write) {
         all.insert("change".to_owned(), change);
     }
     all
+}
+
+/// The second press of each key, and its guard against slips.
+fn deeper(k: &InputKeys, all: &mut Map<String, Value>) {
+    if let Some(all_deeper) = &k.deeper {
+        let one = |d: &KeyDeeper| {
+            let second = match d.second {
+                SecondPress::Bottom => json!("bottom"),
+                SecondPress::At(depth) => json!(depth.0),
+                SecondPress::Other => json!("other"),
+            };
+            let by = d.by.map(|by| by.0);
+            json!({ "position": d.position.0, "second_press": second, "guarded": d.guarded, "guard_deeper": by })
+        };
+        let list: Vec<Value> = all_deeper.keys.iter().map(one).collect();
+        all.insert("deeper".to_owned(), Value::Array(list));
+        all.insert("guard_ms".to_owned(), json!(all_deeper.lasts));
+    }
 }
 
 /// The last change of the keys, unless it was confirmed.

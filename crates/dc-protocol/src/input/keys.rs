@@ -16,8 +16,9 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
-    KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMoves,
+    DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding,
+    KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth,
+    RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -508,6 +509,9 @@ impl KeyBackup {
             Family::Via => via::position(self.layout, key),
             Family::Razer => buttons::place(self.layout, key),
             Family::Logitech => KeyPosition::in_layer(key.layer, key.position),
+            Family::SteelSeries if matches!(self.layout, Layout::ApexPro(_)) => {
+                KeyPosition::in_layer(key.layer, key.position)
+            }
             Family::RongYuan
             | Family::SteelSeries
             | Family::Corsair
@@ -564,8 +568,10 @@ impl KeyBackup {
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
+        let apex = matches!(self.layout, Layout::ApexPro(_));
         let rest = || hall::completed(self.layout, &self.stored, &reading.stored).is_some();
         (razer && (!layer().is_empty() || rest()))
+            || (apex && analog::adds(&self.stored, &reading.stored, &[]).is_some())
             || self.depths.iter().any(lacks)
             || (none && family(self.layout) == Family::Via)
     }
@@ -594,6 +600,19 @@ impl KeyBackup {
                 self.stored = whole;
                 return true;
             }
+        }
+        if let Layout::ApexPro(_) = self.layout {
+            // It did not answer about the second press and the guard when the copy was made, so they were never changed from here with this one.
+            // With another one they can have been.
+            let told = others.iter().filter(|o| o.layout == self.layout);
+            let same = |o: &Self| deeper_before(o).is_none_or(|had| Some(had) == deeper(reading));
+            let adds = analog::adds(&self.stored, &reading.stored, &reading.raw);
+            if let Some((stored, keys)) = adds.filter(|_| told.copied().all(same)) {
+                self.stored = stored;
+                self.keys.extend(keys);
+                return true;
+            }
+            return false;
         }
         if family(self.layout) == Family::Via && self.depths.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
@@ -1127,6 +1146,47 @@ pub fn change_depths(
     backup.count(now)?;
     backup.cut_off |= stored_at_the_end;
     Ok(dialog)
+}
+
+/// The second press and the guard against slips of the keys in `reading`; `None` for a keyboard that has none, or did not answer about them.
+#[must_use]
+pub fn deeper(reading: &KeyReading) -> Option<DeeperKeys> {
+    let Some(Layout::ApexPro(product)) = reading.layout else {
+        return None;
+    };
+    analog::deeper_of(product, &reading.stored)
+}
+
+/// The same as `backup` has it.
+#[must_use]
+pub fn deeper_before(backup: &KeyBackup) -> Option<DeeperKeys> {
+    let Layout::ApexPro(product) = backup.layout else {
+        return None;
+    };
+    analog::deeper_of(product, &backup.stored)
+}
+
+/// Changes the second press of one key of `model`, or its guard against slips, in the profile of `backup`.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change_deeper(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: DeeperChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    if !analog::is(model) {
+        return Err(NotChanged::Model);
+    }
+    let change = analog::Change::deeper(position, change)?;
+    let dialog = analog::Keyboard::change(model, backup, change)?;
+    backup.count(now)?;
+    Ok(Box::new(dialog))
 }
 
 /// Gives one magnetic key of `model` a second job, or takes it off, in the profile of `backup`, which must be the one in use. Of two

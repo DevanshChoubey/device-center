@@ -1,6 +1,7 @@
 //! The background thread that finds, reads and changes the headsets.
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,6 +13,7 @@ use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
+use super::trials::{Desk, HeadsetTrialView, HeadsetTry};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
 use crate::peripherals::{Peripheral, Source, peripheral_id};
@@ -51,6 +53,9 @@ enum Order {
         what: HeadsetUnread,
         done: Completer<HeadsetSent>,
     },
+    /// Trials are kept in this folder.
+    Trials(PathBuf),
+    Try(HeadsetTry, Completer<()>),
 }
 
 /// The headsets with a USB dongle on this computer. Dropping it stops the thread and closes every
@@ -67,15 +72,19 @@ impl std::fmt::Debug for Headsets {
     }
 }
 
-struct Shared {
+pub(super) struct Shared {
     snapshots: Mutex<BTreeMap<DeviceId, HeadsetSnapshot>>,
-    stop: AtomicBool,
-    repaint: Repaint,
+    /// The trial that runs, how the last one ended, or one that was cut off.
+    pub(super) trial: Mutex<Option<HeadsetTrialView>>,
+    /// How long the person has to answer a trial, where a test gives less than usual.
+    pub(super) limit: Mutex<Option<Duration>>,
+    pub(super) stop: AtomicBool,
+    pub(super) repaint: Repaint,
 }
 
 impl Shared {
     /// Publishes what is known about a headset, and wakes the front end if that is news.
-    fn publish(&self, snapshot: &HeadsetSnapshot) {
+    pub(super) fn publish(&self, snapshot: &HeadsetSnapshot) {
         let mut all = self
             .snapshots
             .lock()
@@ -160,6 +169,8 @@ impl Headsets {
     ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
+            trial: Mutex::default(),
+            limit: Mutex::default(),
             stop: AtomicBool::new(false),
             repaint,
         });
@@ -171,6 +182,7 @@ impl Headsets {
             shared: Arc::clone(&shared),
             known: BTreeMap::new(),
             open,
+            trials: Desk::default(),
         };
         let thread = std::thread::Builder::new()
             .name("headsets".to_owned())
@@ -249,6 +261,34 @@ impl Headsets {
         ticket
     }
 
+    /// Keeps trials in this folder, reads what an earlier run left, and opens on every headset what a person opened there. Without it
+    /// nothing can be tried.
+    pub fn keep_trials_in(&self, dir: &Path) {
+        self.order(Order::Trials(dir.to_owned()));
+    }
+
+    /// The trial that runs, how the last one ended, or one that was cut off.
+    #[must_use]
+    pub fn trial(&self) -> Option<HeadsetTrialView> {
+        let trial = self.shared.trial.lock();
+        trial.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Does a step of a trial.
+    #[must_use]
+    pub fn try_it(&self, step: HeadsetTry) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Try(step, done));
+        ticket
+    }
+
+    /// Gives a person this long for the answer (tests).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn limit_trials(&self, limit: Duration) {
+        let mut now = self.shared.limit.lock();
+        *now.as_deref_mut().unwrap_or(&mut None) = Some(limit);
+    }
+
     /// Queues an order. One that does not fit any more is answered at once.
     fn order(&self, order: Order) {
         let Some(orders) = &self.orders else { return };
@@ -257,6 +297,9 @@ impl Headsets {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Err(TrySendError::Full(Order::Send { done, .. })) => {
+                done.complete(Err(ApiError::TooManyRequests));
+            }
+            Err(TrySendError::Full(Order::Try(_, done))) => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
@@ -269,36 +312,37 @@ impl Drop for Headsets {
         self.shared.stop.store(true, Ordering::Relaxed);
         self.orders = None;
         if let Some(thread) = self.thread.take() {
-            // A tenth of a second at most: the longest single wait of a session.
+            // A tenth of a second at most, the longest single wait of a session; while a trial runs, as long as its old value takes.
             let _ = thread.join();
         }
     }
 }
 
 /// A dongle and what the worker keeps about it.
-struct Known {
-    dongle: Dongle,
-    snapshot: HeadsetSnapshot,
-    features: Features,
+pub(super) struct Known {
+    pub(super) dongle: Dongle,
+    pub(super) snapshot: HeadsetSnapshot,
+    pub(super) features: Features,
     /// The open dongle of a headset that is listened to.
     held: Option<Box<dyn HidLink>>,
     /// When it was last asked for its battery or its link, of a headset that is listened to. It outlasts a dongle that is
     /// closed and opened again, but not one that is unplugged.
     asked: Option<Timestamp>,
-    plugged: bool,
-    next: Option<Instant>,
+    pub(super) plugged: bool,
+    pub(super) next: Option<Instant>,
     /// When it is told to keep a changed equalizer.
     keep: Option<Instant>,
 }
 
-struct Worker {
-    bus: Box<dyn HidBus>,
+pub(super) struct Worker {
+    pub(super) bus: Box<dyn HidBus>,
     key: [u8; 32],
-    clock: Clock,
-    shared: Arc<Shared>,
-    known: BTreeMap<DeviceId, Known>,
+    pub(super) clock: Clock,
+    pub(super) shared: Arc<Shared>,
+    pub(super) known: BTreeMap<DeviceId, Known>,
     /// Whether dongles may be opened.
-    open: bool,
+    pub(super) open: bool,
+    pub(super) trials: Desk,
 }
 
 impl Worker {
@@ -312,9 +356,11 @@ impl Worker {
             let until = Instant::now().checked_add(rest);
             loop {
                 if self.shared.stop.load(Ordering::Relaxed) {
-                    self.keep_due(true);
+                    self.end();
                     return;
                 }
+                self.trial_due(false);
+                let until = self.trials.until().into_iter().chain(until).min();
                 let left = until.map_or(rest, |u| u.saturating_duration_since(Instant::now()));
                 match inbox.recv_timeout(left) {
                     Ok(Order::Listed(done)) => done.complete(Ok(())),
@@ -341,14 +387,28 @@ impl Worker {
                     Ok(Order::Send { id, what, done }) => {
                         done.complete(self.send(id, what));
                     }
+                    Ok(Order::Trials(dir)) => {
+                        self.keep_trials_in(&dir);
+                        self.read_due(false);
+                    }
+                    Ok(Order::Try(step, done)) => {
+                        self.try_it(step, done);
+                        self.read_due(false);
+                    }
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => {
-                        self.keep_due(true);
+                        self.end();
                         return;
                     }
                 }
             }
         }
+    }
+
+    /// Device Center ends: nobody says yes to a trial any more, and a changed equalizer is kept now.
+    fn end(&mut self) {
+        self.trial_due(true);
+        self.keep_due(true);
     }
 
     /// Reads which dongles are plugged in.
@@ -397,6 +457,7 @@ impl Worker {
                 known.held = None;
                 known.snapshot.forget_sent();
                 known.snapshot.is_gone(HeadsetState::Unplugged, now);
+                self.trials.note(known);
                 self.shared.publish(&known.snapshot);
             }
         }
@@ -475,6 +536,8 @@ impl Worker {
                     stop: &self.shared.stop,
                 }
                 .read(&mut known.snapshot, &mut known.features);
+                self.trials
+                    .look(&self.shared, &*self.bus, &self.clock, known);
                 let remote = known.dongle.model.family == Family::RazerRemote;
                 known.next = now.checked_add(match known.snapshot.state {
                     // Whether it is back is asked without that mode, where it can be.
@@ -509,6 +572,9 @@ impl Worker {
 
     fn send(&mut self, id: DeviceId, what: HeadsetUnread) -> Result<HeadsetSent, ApiError> {
         let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
+        if self.trials.holds(id) {
+            return Err(ApiError::WritePending);
+        }
         let (model, product) = (known.dongle.model, known.dongle.product);
         let frame = unread::frame(model, product, what, known.snapshot.can_keep)?;
         if !known.plugged || !self.open {
@@ -531,7 +597,10 @@ impl Worker {
 
     fn set(&mut self, id: DeviceId, setting: HeadsetSetting) -> Result<WriteOutcome, ApiError> {
         let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
-        Session::allowed(known.dongle.model, setting)?;
+        if self.trials.holds(id) {
+            return Err(ApiError::WritePending);
+        }
+        Session::allowed(known.dongle.model, setting, known.features.five.opened)?;
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }

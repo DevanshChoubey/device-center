@@ -1527,16 +1527,32 @@ Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a num
 | `31 n`, then `key press release` | sets them; it does nothing to the left Windows key |
 | `B2 n`, `32 n`, then `key mode` | 2 is rapid trigger, 0 none; another mode is shown as none and stays as it is |
 | `B4 n`, `34 n`, then `key tenths` | how far a key moves for rapid trigger, down and up, 1 to 40 tenths of a millimetre; from here 2.0 mm at most |
+| `B3 02 n`, `33 02 n`, then `key press release` | where a second press starts, further down than the first; `FF FF` is the very bottom, as the keyboard comes |
+| `E3 02 n`, `63 02 n` | what the second press does, as in the normal layer; the keyboard comes with nothing there. The layer `01`, which is that of the key of the maker, is never asked for |
+| `B5 n`, `35 n`, then `key 0 or 1` | "Protection Mode": for a moment after a key next to it was pressed, the key must go deeper to count |
+| `B6 n`, `36 n`, then `key tenths` | how much deeper, 1 to 40; the firmware takes numbers below 0, too, which make a key count sooner: never sent, and shown as "another depth" |
+| `3A n`, then `key r g b`, 15 at most | the colour of these keys, until it has no power or gets `3B`. No question tells the colours |
+| `3B` | its own lights again |
+| `B7`, `37`, then four bytes, low one first | how long that lasts, in milliseconds, one time for all keys; from here 1 to 1000, as the source has it |
 
 - **Depth.** The 255ths are no even steps. For each tenth of a millimetre from 0.1 to 4.0 we send the pair that the maker's app sends (captured from it by OpenGG, in steelseriesgg-rs `src/devices/keyboards/apex_pro_2024_profile.rs` L89-L130). The
   curve in the firmware (steelmc `src/curve.rs` L8-L29) has the same places up to 3.0 mm. **They disagree by one step on what a depth is called:** steelmc sends 34 for 1.4 mm, the maker's app 31. We follow the app. A depth that is no pair of the app is
   not shown, and goes back as it was.
 - **Only the firmware 4.16.8.** Asking for the version (`90`) is on our never-sent list, so the version of the USB device decides, as in the source: `0416`. With another one, or where the system does not tell, nothing is sent and the page says why.
   **Weak:** `0416` says 4.16, not the last 8.
+- **Is there a 4.16 without these commands?** (Asked by the coordinator, looked up 2026-12-29.) No source names one. The maker's description of the three keyboards has `33` and `35` for all of them, without a condition about the firmware (steelseriesgg-rs
+  `docs/development/gg-keyboard-apis.md` L203-L216, `base_apex_pro`). The one number inside 4.16 that the maker's app looks at is 4.16.3, and what comes with that is Rapid Tap alone (`docs/development/apex-7-gg-capture.md` L160-L189, about the Apex 7).
+  That is no proof, so the keyboard decides: only when it answers `E3 02`, `B3 02`, `B5`, `B6` and `B7`, each in its form, there are a second press and a guard. Without one of the answers there is neither, and the rest works as before.
+- **The second press stays below the first.** The keyboard ignores one that is not (steelmc `src/keyboard.rs` L499), and what it does when the first is moved below the second nobody says. So a first press that would come to the second or below it is refused with
+  the reason, for one key and for several. When both go back, the second goes to the bottom first, and to its place last.
+- **What was seen on a real Apex Pro Gen 3** (steelmc README L426-L427): the guard on and off, read back and felt; where a second press starts and what it does, sent and read back, not felt. **Tried by nobody:** `36` and `37`, and all of this on the 1610 and 1614.
+- **One colour on all devices** (2026-12-29). `3A` and `3B` only change the memory of the chip that lights the keys (steelmc `src/commands.rs` L31-L32, README L463-L464), and the author saw both work on a real Apex Pro Gen 3 (`src/keyboard.rs` L48). `3A` was also seen on a real
+  1610, 1614 (with the firmware 4.8.1) and 1640 (Ven0m0/steelseriesgg-rs `15572915`, `.claude/rules/experimental-protocol.md` L21, L26, L28); `3B` on the 1610 and 1614 by nobody we know of, and the page says so. All 113 keys of the chip's own table are told (steelmc `src/keys.rs`
+  L173-L180), also those that this keyboard does not have, as the source does. The keyboard never says which colours it has: it counts as "Sent", never as confirmed. "Put back" sends `3B`. Only with the firmware `0416`, as above. The Apex Pro TKL (2023), 1628, stays out: its way back
+  is `41`, which is never sent. A test holds that neither `41` nor `09` can go out on this way.
 - **Gone without power.** Nothing here is stored. `09` would write over one of the five stored sets of settings, whose number the keyboard does not check: it is never sent.
 - **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
-- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner. Protection Mode (`35` to `37`) and
-  the second press (`33`) have no page yet.
+- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner.
 
 ### Never sent
 

@@ -22,7 +22,7 @@ use crate::theme::size::{BTN_SMALL_HEIGHT, BTN_SMALL_PAD_X, CONTENT_MAX};
 use crate::theme::text::{BTN_SMALL, ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::input::{
-    ActionKind, Board, ChosenKey, Count, Drawing, KeyCell, KeysPage, KeysView,
+    ActionKind, Board, ChosenKey, Count, Drawing, KeyCell, KeysPage, KeysView, PRESSES,
 };
 use crate::widgets::chips::{ChipSpec, outline};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -155,7 +155,7 @@ impl Page<'_> {
         group_title(ui, view.title, pal);
         group(ui, pal, |ui| {
             if let Some((layers, shown)) = &view.layers {
-                self.layers(ui, layers, *shown);
+                self.layers(ui, layers, *shown, view.presses);
             }
             if let Some(note) = &view.layer_note {
                 note_line(ui, note, pal);
@@ -213,9 +213,12 @@ impl Page<'_> {
     }
 
     /// The layers of a keyboard, of which one is shown.
-    fn layers(&self, ui: &mut Ui, layers: &[u16], shown: u16) {
+    fn layers(&self, ui: &mut Ui, layers: &[u16], shown: u16, presses: bool) {
         let labels: Vec<String> = layers.iter().map(|l| format!("Layer {l}")).collect();
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let mut labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        if presses {
+            labels = PRESSES.to_vec();
+        }
         let on = layers.iter().position(|l| *l == shown);
         if let Some(layer) = self.strip(ui, &labels, on).and_then(|i| layers.get(i)) {
             ui.data_mut(|d| d.insert_temp(self.id.with("layer"), *layer));

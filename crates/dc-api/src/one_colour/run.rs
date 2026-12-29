@@ -15,9 +15,11 @@ use super::back::plan_back;
 use super::disk::KeptError;
 use super::kept::{Edit, Kept, Whose};
 use super::line::{End, Line, State, Still, ended, is_gone};
-use super::plan::{Change, Deed, Losses, Plan, Wish, away, current, plan};
+use super::plan::{Change, Deed, Losses, OWN_LIGHTS, Plan, Wish, away, current, plan};
 use super::words;
-use crate::input_devices::{InputField, InputSetting, InputSnapshot, InputState};
+use crate::input_devices::{
+    Colour, InputField, InputSetting, InputSnapshot, InputState, Lights, ToldLights,
+};
 use crate::{ApiError, WriteOutcome};
 
 /// How long a device that counts its changes rests between two: a little more than its memory needs.
@@ -42,6 +44,21 @@ pub enum Do {
     Keep(Vec<Edit>),
     /// Ask this device for this change, then call [`Run::answered`].
     Set(DeviceId, InputSetting),
+    /// Tell this device what its lights show, then call [`Run::was_told`].
+    Tell(DeviceId, Lights),
+}
+
+/// What a keyboard that is only told gets for this.
+fn lights(sends: &InputSetting) -> Lights {
+    let dark = Colour { r: 0, g: 0, b: 0 };
+    // It is told nothing but its lights: what is no light is none of ours.
+    if let InputSetting::Light(_, light) = sends
+        && *sends != OWN_LIGHTS
+    {
+        Lights::One(light.colour.unwrap_or(dark))
+    } else {
+        Lights::Own
+    }
 }
 
 /// What was asked of the front end and has no answer yet.
@@ -136,6 +153,7 @@ impl Run {
             whose: None,
             counted: false,
             cut: false,
+            told: false,
             says: Vec::new(),
         };
         Self {
@@ -188,10 +206,20 @@ impl Run {
         let id = self.turn();
         match &self.waits {
             Waits::Read => id.map(Do::Read),
-            Waits::Set(change) => id.map(|id| Do::Set(id, change.sends.clone())),
+            Waits::Set(change) => id.map(|id| self.asks(id, &change.sends)),
             Waits::Disk => Some(Do::Keep(Vec::new())),
             Waits::Keep(edits) | Waits::Forget(edits) => Some(Do::Keep(edits.clone())),
             Waits::Nothing | Waits::Fresh | Waits::Look => None,
+        }
+    }
+
+    /// How the device whose turn it is gets `sends`.
+    fn asks(&self, id: DeviceId, sends: &InputSetting) -> Do {
+        let line = self.turn.and_then(|at| self.lines.get(at));
+        if line.is_some_and(|l| l.told) {
+            Do::Tell(id, lights(sends))
+        } else {
+            Do::Set(id, sends.clone())
         }
     }
 
@@ -335,13 +363,24 @@ impl Run {
                     self.waits = Waits::Disk;
                     return Some(Do::Keep(Vec::new()));
                 }
-                Some(InputState::Unplugged) => self.end(End::Unplugged),
+                Some(InputState::Unplugged) => self.is_away(id),
                 Some(other) => {
                     let why = away(&other).unwrap_or_default();
                     self.end(End::LeftOut(why.to_owned()));
                 }
             }
         }
+    }
+
+    /// The device whose turn it is is not plugged in. One that is only told has its own lights again by that.
+    fn is_away(&mut self, id: DeviceId) {
+        let own = (self.goal == Goal::Back).then(|| self.kept.own_again(id));
+        let Some(edit) = own.flatten() else {
+            self.end(End::Unplugged);
+            return;
+        };
+        self.owed.push(edit);
+        self.end(End::LeftOut(words::OWN_BY_ITSELF.to_owned()));
     }
 
     /// Ends the device whose turn it is, without what was still to be sent.
@@ -420,6 +459,7 @@ impl Run {
         let Some(line) = self.line() else { return };
         line.whose = Some(Whose::of(device));
         line.counted = counted;
+        line.told = false;
         // The person was not asked about this: it was asleep then, or it was changed after that.
         let unseen = elsewhere.iter().any(|e| !line.seen.contains(e));
         match plan {
@@ -443,6 +483,10 @@ impl Run {
                 line.done = targets.iter().map(InputSetting::field).collect();
                 line.targets = targets;
                 self.already();
+            }
+            Plan::Tells(deed) => {
+                line.told = true;
+                self.take_up(deed);
             }
             Plan::Does(_) if unseen => {
                 self.end(End::LeftOut(words::left_elsewhere(&elsewhere)));
@@ -541,7 +585,7 @@ impl Run {
         line.state = State::Sending(change.becomes.field());
         let sends = change.sends.clone();
         self.waits = Waits::Set(change);
-        Some(Do::Set(id, sends))
+        Some(self.asks(id, &sends))
     }
 
     /// The reading of [`Do::Read`] ended.
@@ -554,7 +598,14 @@ impl Run {
         if self.waits != Waits::Read || self.line().is_none_or(|l| l.id != id) {
             return;
         }
+        // One without settings can still have lights that are told.
+        let device = devices.iter().find(|d| d.peripheral.id == id);
+        let told = device.is_some_and(|d| match d.told_lights {
+            ToldLights::Can { .. } | ToldLights::Cannot(_) => true,
+            ToldLights::No | ToldLights::NotLooked => false,
+        });
         match result {
+            Err(ApiError::NotSupported { .. }) if told => self.waits = Waits::Look,
             Ok(()) => self.waits = Waits::Look,
             Err(error) => self.end(ended(error, is_gone(id, devices))),
         }
@@ -593,6 +644,29 @@ impl Run {
                     line.state = State::Ended(End::Refused(why.to_owned()));
                 }
             }
+        }
+    }
+
+    /// The device was told, at that time, or could not be. It never says whether it did it.
+    pub fn was_told(
+        &mut self,
+        id: DeviceId,
+        result: &Result<Timestamp, ApiError>,
+        devices: &[InputSnapshot],
+    ) {
+        if !matches!(self.waits, Waits::Set(_)) || self.line().is_none_or(|l| l.id != id || !l.told)
+        {
+            return;
+        }
+        match result {
+            Ok(at) => {
+                if self.goal == Goal::Back {
+                    // Nothing will ever say more than that.
+                    self.is_back(vec![OWN_LIGHTS]);
+                }
+                self.end(End::Sent(*at));
+            }
+            Err(error) => self.end(ended(error, is_gone(id, devices))),
         }
     }
 

@@ -38,6 +38,7 @@ mod connect;
 mod find;
 mod follow;
 mod headset;
+mod headset_try;
 mod input;
 mod input_keys;
 mod input_macros;

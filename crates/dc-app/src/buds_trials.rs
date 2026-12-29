@@ -215,9 +215,9 @@ impl BudsHub {
                 self.failed = None;
                 return;
             }
-            // Those of mice and keyboards are `crate::input_devices`.
-            TrialIntent::Start(_, Which::Input(_), _)
-            | TrialIntent::Close(_, Open::Input(_))
+            // Those of mice and keyboards are `crate::input_devices`, those of headsets `crate::headsets`.
+            TrialIntent::Start(_, Which::Input(_) | Which::Headset, _)
+            | TrialIntent::Close(_, Open::Input(_) | Open::Headset(_))
             | TrialIntent::Device(_)
             | TrialIntent::Copy
             | TrialIntent::Save => return,

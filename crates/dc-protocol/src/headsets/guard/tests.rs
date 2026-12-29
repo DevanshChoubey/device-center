@@ -61,6 +61,15 @@ fn accepted(m: &Model) -> Vec<Vec<u8>> {
     out
 }
 
+/// Neither its sidetone nor its timer; only where the feature of the sidetone is.
+fn g533_frames() -> Vec<Vec<u8>> {
+    vec![
+        vec![0x11, 0xFF, 0, 0x0D, 0x83, 0x00],
+        vec![0x11, 0xFF, 0, 0x0D, 0x1F, 0x20],
+        vec![0x11, 0xFF, 8, 0x0D],
+    ]
+}
+
 /// `head` followed by each of `values`.
 fn each(head: &[u8], values: impl IntoIterator<Item = u8>) -> Vec<Vec<u8>> {
     values.into_iter().map(|v| [head, &[v]].concat()).collect()
@@ -208,6 +217,7 @@ fn each_model_takes_exactly_these_frames() {
         ((0x046D, 0x0AF7), pro_x_2_frames()),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
         ((0x046D, 0x0B1F), logitech_timer.clone()),
+        ((0x046D, 0x0A66), g533_frames()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
         ((0x046D, 0x0A87), logitech_timer.clone()),
         ((0x046D, 0x0AC4), logitech_timer.clone()),
@@ -631,7 +641,9 @@ fn rests_on() -> Vec<(&'static str, u16, bool, crate::wire::Basis)> {
         all.push(("nova", u16::from(s.command), true, s.basis));
     }
     for s in nova::SENT {
-        let asks = [0x80, 0x32, 0x22].contains(&s.command);
+        // `10` of a Nova 5 asks for its firmware (Arctis-Sound-Manager 86ab0ef: "Four read-only queries").
+        let firmware = s.command == 0x10 && s.families == [Family::NovaFive];
+        let asks = [0x80, 0x32, 0x22].contains(&s.command) || firmware;
         all.push(("nova", u16::from(s.command), !asks, s.basis));
     }
     for s in addressed::SENT {
@@ -693,4 +705,23 @@ fn a_change_never_rests_on_one_run_alone() {
         ids.push(id);
     }
     assert_eq!(found, released);
+}
+
+/// Of a Cloud Alpha Wireless, beside the frames of the table above.
+#[test]
+fn a_cloud_alpha_switches_its_voice_prompts() {
+    let alpha = model(0x03F0, 0x098D);
+    for (on, expected) in [
+        (None, &[0x21, 0xBB, 0x09][..]),
+        (Some(false), &[0x21, 0xBB, 0x13, 0]),
+        (Some(true), &[0x21, 0xBB, 0x13, 1]),
+    ] {
+        assert_eq!(voice_prompts(alpha, on).unwrap().bytes(), expected);
+    }
+    assert!(voice_prompts(model(0x03F0, 0x018B), None).is_err());
+    assert!(check(Family::CloudAlpha, &[0x21, 0xBB, 0x13, 2], None).is_err());
+    // The sources do not agree on these.
+    for command in [0x05, 0x10, 0x11] {
+        assert!(check(Family::CloudAlpha, &[0x21, 0xBB, command], None).is_err());
+    }
 }

@@ -343,9 +343,9 @@ Each of the `settings` has:
 - `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
   `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
   back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
-  run. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
+  run. Each device has `id`, `name`, `plan` (`changes`, `tells`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
   `changed_elsewhere` (only for `put-back`), `outcome` (`null` when nothing was tried, else `confirmed`, `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`,
-  `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was sent something did not confirm it, or when
+  `unplugged`, `sent` or `left-out`) and `text`, a sentence for people. A keyboard that never says which colours it has is `tells`, and then `sent`: that is not confirmed, and does not change the exit code. The exit code is 3 when a device that was sent something did not confirm it, or when
   `put-back --yes` left one as it is, and 1 when all is well but `error` is set.
   `put-back` leaves out a device whose lights something else changed since, also with `--yes`, until `--changed-elsewhere <device>` names it. A light that shows
   something that cannot be set again is only changed when `--no-way-back <device>` names its device. What was kept at another port or by another connection can be of
@@ -359,6 +359,7 @@ Each of the `settings` has:
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
 - `dcx input job <device> <key> last-wins <other> --json`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
+- `dcx input second-press <device> <key> <mm|bottom> --json` sets where a second press of a magnetic key starts, and `dcx input guard <device> <key> on`, `off`, `deeper <mm>` or `lasts <ms>` its guard against slips; the time is for every key. A device that has them has `deeper` in `keys`: for each key `position`, `second_press` (hundredths of a millimetre, `"bottom"` or `"other"`), `guarded` and `guard_deeper` (hundredths of a millimetre, or `null`), and beside it `guard_ms`. What a second press does is in `map` and `places` with "Layer 2" in the name. `deeper_not_tried`: `true`, or the names of what nobody is known to have changed on this model.
 - In place of `<key>`, `depth`, `rapid-trigger` and `rapid-distances` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.

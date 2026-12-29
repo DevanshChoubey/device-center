@@ -4,8 +4,8 @@ use std::io::Write as _;
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice,
-    KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
+    self, DeeperChange, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange,
+    KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -41,6 +41,49 @@ pub(crate) enum Asked {
     Does(KeyChange),
     /// How far it is pressed.
     Depth(DepthChange),
+    /// Its second press, or its guard against slips.
+    Deeper(DeeperChange),
+}
+
+/// The guard of a key against slips.
+#[derive(Debug, Clone, Subcommand)]
+pub(crate) enum GuardCommand {
+    /// Guard it.
+    On,
+    /// Guard it no more.
+    Off,
+    /// How much deeper it must go then, in millimetres: 0.1 to 4.0.
+    Deeper {
+        /// Millimetres such as 2.0.
+        #[arg(value_parser = distance_of)]
+        millimetres: PressDepth,
+    },
+    /// How long a guard lasts, in milliseconds: 1 to 1000. That is for every key.
+    Lasts {
+        /// Milliseconds such as 500.
+        milliseconds: u32,
+    },
+}
+
+impl GuardCommand {
+    pub(crate) fn change(&self) -> DeeperChange {
+        match self {
+            Self::On => DeeperChange::Guard(true),
+            Self::Off => DeeperChange::Guard(false),
+            Self::Deeper { millimetres } => DeeperChange::By(*millimetres),
+            Self::Lasts { milliseconds } => DeeperChange::Lasts(*milliseconds),
+        }
+    }
+}
+
+/// `bottom`, or millimetres with at most two decimals.
+pub(crate) fn second_of(text: &str) -> Result<DeeperChange, String> {
+    if text == "bottom" {
+        return Ok(DeeperChange::Second(None));
+    }
+    hundredths(text)
+        .map(|depth| DeeperChange::Second(Some(depth)))
+        .ok_or_else(|| "give \"bottom\" or millimetres such as 3.0".to_owned())
 }
 
 /// The second job of a magnetic key, beside what it does.
@@ -208,6 +251,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.deeper_not_tried(),
             device.keep_not_tried(),
             device.jobs_not_tried(),
         ];
@@ -335,6 +379,10 @@ pub(crate) fn change(
     let has = read(devices, &device)?;
     let outcome = match asked {
         Asked::Does(action) => devices.set_key(id, key_of(&has, key)?, action).wait(),
+        Asked::Deeper(change) => {
+            let key = key_of(&has, key)?;
+            devices.set_deeper(id, key, change).wait()
+        }
         Asked::Depth(depth) => {
             let (keys, left) = keys_of(&has, key, depth)?;
             if keys.is_empty() {
@@ -402,6 +450,10 @@ mod tests {
             );
         }
         assert_eq!(depth_of("original"), Ok(DepthChange::Original));
+        assert_eq!(second_of("bottom"), Ok(DeeperChange::Second(None)));
+        let three = DeeperChange::Second(Some(PressDepth(300)));
+        assert_eq!(second_of("3.0"), Ok(three));
+        assert!(second_of("original").is_err());
         for wrong in [
             "", ".", "1.", ".5", "1.505", "-1", "+1", "1,5", "700", "1.5mm",
         ] {

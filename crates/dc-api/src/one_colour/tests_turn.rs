@@ -194,6 +194,7 @@ fn between(
                 kept = kept.with(&edits);
                 run.was_kept(Ok(kept.clone()));
             }
+            Do::Tell(..) => panic!("each of these says what it has"),
             Do::Set(id, setting) => {
                 set(&mut devices[0], &setting);
                 sent.push(setting);
@@ -329,6 +330,7 @@ fn the_file_has_no_light_that_was_noted_and_not_sent() {
         while let Some(next) = run.due(&all, now()) {
             match next {
                 Do::Read(id) => run.was_read(id, &Ok(()), &all),
+                Do::Tell(..) => panic!("each of these says what it has"),
                 Do::Set(id, setting) => {
                     set(&mut all[0], &setting);
                     sent.push(setting.field());

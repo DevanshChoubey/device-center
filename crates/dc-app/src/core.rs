@@ -1393,6 +1393,7 @@ impl AppCore {
             }
             if matches!(self.route, Route::Sub(_, SubPage::TryIt)) {
                 self.buds_trials.leave_page();
+                self.headsets.trials.leave_page();
                 self.checks.leave();
             }
             if self.route == Route::Scenes(ScenesPage::StartGame) {
@@ -1523,6 +1524,35 @@ impl AppCore {
             | TrialIntent::Close(..) => {
                 self.checks.leave();
                 self.buds_trials.apply(self.manager.as_ref(), step);
+            }
+        }
+        (None, None)
+    }
+
+    /// Does a step of "Try it" on a headset: the page to go to, and a text to copy.
+    pub(crate) fn apply_headset_trial(
+        &mut self,
+        step: TrialIntent,
+    ) -> (Option<Route>, Option<String>) {
+        let report = |core: &Self| core.headsets.trials.view().and_then(|v| v.report.clone());
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, report(self));
+            }
+            TrialIntent::Save => {
+                let report = report(self);
+                self.save_trial(report);
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.headsets.apply_trial(step);
             }
         }
         (None, None)

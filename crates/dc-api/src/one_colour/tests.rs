@@ -143,6 +143,7 @@ fn play_with(
         match next {
             Do::Read(id) => run.was_read(id, &Ok(()), devices),
             Do::Keep(edits) => run.was_kept(disk(run.kept().clone(), &edits)),
+            Do::Tell(id, _) => run.was_told(id, &Ok(now()), devices),
             Do::Set(id, setting) => {
                 sent.push(setting.clone());
                 let answer = answers(&setting);
@@ -182,7 +183,7 @@ pub(super) fn agreed(
 ) -> BTreeMap<DeviceId, Losses> {
     let of = |d: &InputSnapshot| match plan(d, wish, kept) {
         Plan::Does(deed) => Some((d.peripheral.id, deed.loses)),
-        Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } => None,
+        Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } | Plan::Tells(_) => None,
     };
     devices.iter().filter_map(of).collect()
 }
@@ -194,7 +195,7 @@ pub(super) fn words(run: &Run) -> Vec<String> {
 
 pub(super) fn said(device: &InputSnapshot, wish: Wish) -> String {
     match plan(device, wish, &Kept::default()) {
-        Plan::Does(deed) => deed.line,
+        Plan::Does(deed) | Plan::Tells(deed) => deed.line,
         Plan::Nothing { line, .. } => line,
         Plan::LeftOut(why) => format!("- {why}"),
         Plan::NotRead => "?".to_owned(),

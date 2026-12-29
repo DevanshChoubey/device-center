@@ -1,10 +1,10 @@
 //! Orders about what not every device has: settings of a kind of their own ([`super::extras`]) and what can only be sent
 //! ([`super::unread`]).
 
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Timestamp};
 
 use super::extras::Wish;
-use super::{Extra, Sending, SentNote, Shared, Worker};
+use super::{Extra, Lights, Sending, SentNote, Shared, Worker};
 use crate::ticket::Completer;
 use crate::{ApiError, WriteOutcome};
 
@@ -30,6 +30,12 @@ pub(super) enum More {
         what: Sending,
         done: Completer<SentNote>,
     },
+    /// Its lights are to show this.
+    Tell {
+        id: DeviceId,
+        lights: Lights,
+        done: Completer<Timestamp>,
+    },
 }
 
 impl More {
@@ -47,6 +53,10 @@ impl More {
                 done.complete(Err(error));
             }
             Self::Send { id, done, .. } => {
+                shared.changing().remove(&id);
+                done.complete(Err(error));
+            }
+            Self::Tell { id, done, .. } => {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
@@ -76,6 +86,11 @@ impl Worker {
             }
             More::Send { id, what, done } => {
                 let end = self.send_unread(id, what);
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
+            More::Tell { id, lights, done } => {
+                let end = self.tell_lights(id, lights);
                 self.shared.changing().remove(&id);
                 done.complete(end);
             }

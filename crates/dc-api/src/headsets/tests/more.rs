@@ -366,6 +366,12 @@ fn a_nova_5_has_its_own_gains_and_needs_no_command_to_keep_them() {
         change(&rig, &recording, Extra::MicrophoneLevel, 3),
         Ok(WriteOutcome::Confirmed)
     );
+    // A minute later only its battery and the balance: asking often made a real one crackle.
+    let s = rig.again(&format!("{five}{on}"));
+    assert_eq!(s.asked, Asked::SettingsOnce);
+    assert_eq!(words(&s, Extra::Band(6)), "+6 dB");
+    assert_eq!(s.state, HeadsetState::On);
+    assert!(rig.recorded.finished());
     // The equalizer for Bluetooth is only shown: one source alone says how it is changed.
     assert!(extra(&s, Extra::BluetoothBand(0)).only_shown.is_some());
     assert_eq!(extra(&s, Extra::Band(0)).only_shown, None);

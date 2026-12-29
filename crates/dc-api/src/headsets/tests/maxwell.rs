@@ -309,9 +309,9 @@ fn an_unknown_preset_or_limiter_value_is_invalid_not_guessed() {
 #[test]
 fn equalizer_presets_are_offered_only_on_a_maxwell() {
     for m in MODELS {
-        let offered = session::Session::allowed(m, HeadsetSetting::Equalizer(1)).is_ok();
+        let offered = session::Session::allowed(m, HeadsetSetting::Equalizer(1), false).is_ok();
         assert_eq!(offered, m.maker == "Audeze", "{}", m.name);
-        assert!(session::Session::allowed(m, HeadsetSetting::Equalizer(11)).is_err());
+        assert!(session::Session::allowed(m, HeadsetSetting::Equalizer(11), false).is_err());
     }
 }
 
@@ -389,7 +389,7 @@ fn the_voice_prompts_have_a_loudness() {
     assert!(rig.recorded.finished());
     for m in MODELS.iter().filter(|m| m.maker == "Audeze") {
         let allowed =
-            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::VoicePrompts, v));
+            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::VoicePrompts, v), false);
         assert_eq!(allowed(15).is_ok(), m.name == "Maxwell", "{}", m.name);
         assert!(allowed(16).is_err());
     }
@@ -399,7 +399,7 @@ fn the_voice_prompts_have_a_loudness() {
 fn a_noise_filter_is_only_where_the_model_has_one_and_takes_only_its_values() {
     for m in MODELS {
         let allowed =
-            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::NoiseFilter, v));
+            |v| session::Session::allowed(m, HeadsetSetting::Extra(Extra::NoiseFilter, v), false);
         assert_eq!(allowed(2).is_ok(), m.maker == "Audeze", "{}", m.name);
         assert!(allowed(3).is_err());
     }
