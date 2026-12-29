@@ -17,7 +17,9 @@
 //! - The earbuds announce a changed noise mode with an event that can still carry the old mode, so
 //!   the settings are asked for a moment later instead of taken from the event.
 //! - Seven models have Qualcomm's frames (`dc_protocol::jabra::gaia`). They are asked first which features they have, and nothing
-//!   about another one. Their answers have no sequence number, so an answer is told by its question. Their battery report names the sides.
+//!   about another one. Their answers have no sequence number, so an answer is told by its question, and after a question without an answer
+//!   the next one to the same question may be the late one: it confirms nothing, and the question is asked once more. Their battery report
+//!   names the sides, and they say how far each band of the equalizer goes.
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -26,6 +28,7 @@ use std::future::pending;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, Part, Percent, ReadError, Reading};
+use dc_protocol::jabra::bands::Bands;
 use dc_protocol::jabra::extra::Extra;
 use dc_protocol::jabra::frame::{Decoder, Frame};
 use dc_protocol::jabra::gaia;
@@ -84,6 +87,10 @@ pub(crate) async fn run_jabra(
         earbuds: None,
         ask_changed: None,
         kept: BTreeMap::new(),
+        late: Vec::new(),
+        doubtful: false,
+        highest_gains: None,
+        bands: None,
         write: None,
         initialised: false,
     };
@@ -172,6 +179,14 @@ struct Session {
     ask_changed: Option<Instant>,
     /// The second byte of a setting that keeps it, as last reported on this link: turning it off sends that byte as it is.
     kept: BTreeMap<Extra, u8>,
+    /// The questions without an answer in time, on a model whose answers have no number: the next answer may be the late one.
+    late: Vec<Request>,
+    /// The answer being read may be such a late one.
+    doubtful: bool,
+    /// How far each band of the equalizer goes, as the device said.
+    highest_gains: Option<[u8; 5]>,
+    /// The bands of the equalizer, from a device that says them.
+    bands: Option<Bands>,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -309,6 +324,10 @@ impl Session {
             if self.has(Request::HighestLevel) {
                 self.ask(Request::HighestLevel);
             }
+            // The bands are shown with their limits, so these come first.
+            if self.has(Request::HighestGains) {
+                self.ask(Request::HighestGains);
+            }
         } else {
             if self.model.has_hear_through_level() {
                 self.ask(Request::Level);
@@ -348,6 +367,12 @@ impl Session {
         if let Some(asked) = self.asked.filter(|a| a.due <= now) {
             self.asked = None;
             debug!(request = ?asked.request, "no answer");
+            if self.model.is_gaia()
+                && !self.is_change(asked.request)
+                && !self.late.contains(&asked.request)
+            {
+                self.late.push(asked.request);
+            }
             self.failed(asked.request, Failure::NoReply);
         }
         self.write_timer(now);
@@ -396,7 +421,9 @@ impl Session {
             Request::Level | Request::HighestLevel => {
                 self.readings(|j| failure.put(&mut j.hear_through_level));
             }
-            Request::Equalizer => self.readings(|j| failure.put(&mut j.equalizer)),
+            Request::Equalizer | Request::HighestGains => {
+                self.readings(|j| failure.put(&mut j.equalizer));
+            }
             Request::Switch(switch) => self.readings(|j| failure.put(j.switch_mut(switch))),
             Request::Extra(extra) => self.readings(|j| {
                 if let Some(reading) = j.extras.get_mut(&extra) {
@@ -411,6 +438,7 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         }
@@ -473,7 +501,12 @@ impl Session {
             }
             Some((request, Answer::Value(value))) => {
                 self.asked = None;
+                self.doubtful = self.was_late(request);
                 self.value(request, value);
+                if self.doubtful && !self.reads_back(request) {
+                    self.ask(request);
+                }
+                self.doubtful = false;
             }
             Some((request, Answer::Acknowledged)) => {
                 self.asked = None;
@@ -486,6 +519,12 @@ impl Session {
             }
         }
         self.initialised = true;
+    }
+
+    /// Whether an earlier `request` had no answer, so that this one may be its. It is so once.
+    fn was_late(&mut self, request: Request) -> bool {
+        let at = self.late.iter().position(|late| *late == request);
+        at.map(|at| self.late.swap_remove(at)).is_some()
     }
 
     fn event(&mut self, event: Event) {
@@ -586,6 +625,11 @@ impl Session {
             Value::OtherCurve => self.other_curve(),
             Value::Features(features) => self.features(features),
             Value::HighestLevel(highest) => self.highest_level(highest),
+            Value::HighestGains(gains) => {
+                self.highest_gains = Some(gains);
+                self.ask(Request::Equalizer);
+            }
+            Value::Gains(hertz, gains) => self.bands(hertz, gains, freshness),
             Value::Missing => self.missing(request),
             Value::Switch(switch, on) => self.switch(switch, on, freshness),
             Value::Extra { extra, place, last } => self.extra(extra, place, last, freshness),
@@ -673,6 +717,9 @@ impl Session {
         if !self.has(Request::Level) {
             self.readings(|j| missing(j, JabraFeature::HearThroughLevel));
         }
+        if !self.has(Request::Equalizer) {
+            self.readings(|j| missing(j, JabraFeature::Equalizer));
+        }
         if !self.has(Request::Battery) {
             self.state.send_modify(|s| {
                 for part in &mut s.battery {
@@ -707,6 +754,7 @@ impl Session {
             | Request::Features
             | Request::Reports(_)
             | Request::HighestLevel
+            | Request::HighestGains
             | Request::Firmware
             | Request::Subscribe
             | Request::Battery
@@ -718,6 +766,7 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         }
@@ -794,7 +843,9 @@ impl Session {
             Request::Level | Request::HighestLevel => {
                 self.unread(Request::Level, invalid("HearThrough level length"));
             }
-            Request::Equalizer => self.unread(request, invalid("equalizer layout length")),
+            Request::Equalizer | Request::HighestGains => {
+                self.unread(Request::Equalizer, invalid("equalizer layout length"));
+            }
             Request::Switch(_) | Request::Extra(_) => {
                 self.unread(request, invalid("on/off setting length"));
             }
@@ -805,6 +856,7 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         }

@@ -10,7 +10,11 @@ const JABRA = {
     words: v => ({ custom: "custom curve", neutral: "Neutral", bass: "Bass boost", smooth: "Smooth", speech: "Speech", treble: "Treble boost", energize: "Energize" })[v] }),
   /* The five bands of the Elite 8 Active (2026-12-29): one step is half a decibel; the middle three go to 6 dB, the others to 7.5. */
   bands: () => ["180 Hz", "750 Hz", "3 kHz", "12 kHz", "Highest"].map((title, i) => ({ type: "slider", key: `b${i}`, title, value: 0, min: i % 4 ? -12 : -15, max: i % 4 ? 12 : 15,
-    words: v => v ? `${v > 0 ? "+" : "-"}${(Math.abs(v) / 2).toFixed(1)} dB` : "0 dB" })),
+    words: v => +v ? `${v > 0 ? "+" : "-"}${(Math.abs(v) / 2).toFixed(1)} dB` : "0 dB" })),
+  /* Bands the earbuds say themselves, with how far each goes in decibels (2026-12-29). `now` is the gain of each in half decibels. */
+  ownBands: (hz, most, now = [0, 0, 0, 0, 0]) => hz.map((title, i) => ({ type: "slider", key: `b${i}`, title, value: Math.round(now[i] * 2), min: -2 * most[i], max: 2 * most[i],
+    words: v => +v ? `${v > 0 ? "+" : "-"}${(Math.abs(+v === Math.round(now[i] * 2) ? now[i] : v / 2)).toFixed(1)} dB` : "0 dB" })),
+  soundOf: (value, bands) => ({ title: "Sound", rows: [{ ...JABRA.eq(), sub: undefined, value }, ...bands], note: "Device Center cannot tell whether the equalizer of the earbuds is on." }),
   pause: () => ({ type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }),
   /* The settings with a few values that a recording of a real Elite 8 Active has (2026-12-28). */
   pick: (key, title, value, options, sub) => ({ type: "choice", key, title, sub, value, options: options.map(o => [o]) }),
@@ -27,7 +31,6 @@ const JABRA = {
   untried: what => `Every setting shows what the ${what || "earbuds"} last confirmed. As far as we know, nobody has tried a change on this model yet. A change counts only when the ${what || "earbuds"} confirm it.`,
   sleepLong: () => ({ title: "Battery", rows: [JABRA.pick("sleep", "Turn off when not used", "30 minutes", ["Never", "15 minutes", "30 minutes", "1 hour", "2 hours", "4 hours", "6 hours", "8 hours"])] }),
   sound: note => ({ title: "Sound", rows: [JABRA.eq(), ...JABRA.bands()], note: note || JABRA.EQ_NOTE }),
-  noSound: () => ({ title: "Sound", rows: [{ type: "value", key: "eq", title: "EQ preset", value: "—", sub: "The equalizer of this model is not known well enough, so Device Center does not show it; change it in the Jabra Sound+ app." }] }),
   battery: () => ({ title: "Battery", rows: [JABRA.pick("sleep", "Turn off when not used", "30 minutes", ["Never", "15 minutes", "30 minutes", "1 hour", "2 hours"])] }),
   EQ_NOTE: "The earbuds do not say whether their equalizer is on."
 };
@@ -77,14 +80,16 @@ KIT.brand({
     /* Seven models speak another protocol and list what they have (2026-12-29): a row is there only for what is listed. */
     { id: "jabragaia", name: "Gym Buds", model: "Jabra Elite 5", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "—" },
       page: () => ({ note: JABRA.untried(), groups: [
-        { title: "Noise control", rows: [JABRA.pick("modes3", "Noise control", "Noise cancelling", ["Off", "Noise cancelling", "HearThrough"]), JABRA.level()] }, JABRA.noSound(),
+        { title: "Noise control", rows: [JABRA.pick("modes3", "Noise control", "Noise cancelling", ["Off", "Noise cancelling", "HearThrough"]), JABRA.level()] },
+        JABRA.soundOf("neutral", JABRA.ownBands(["100 Hz", "400 Hz", "1.5 kHz", "4 kHz", "9 kHz"], [6, 6, 6, 6, 6])),
         { title: "Controls", rows: [{ type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" }, JABRA.pause(), JABRA.press()[0], JABRA.press()[2]] },
         { title: "Calls", rows: [JABRA.sw("voice", "Hear your own voice in calls", "on"), JABRA.sw("answer", "Answer by putting an earbud in", "off", "Needs in-ear detection"),
           JABRA.sw("mute", "Mute by taking an earbud out", "off", "Needs in-ear detection")] }] }) },
     { id: "jabrafew", name: "Bus Buds", model: "Jabra Elite 3", brand: "Jabra", tone: "#8e8e93", about: { firmware: "—" },
       parts: [{ key: "l", label: "Left", pct: 60 }, { key: "r", label: "Right", pct: 65 }, { key: "case", label: "Case", pct: 70 }],
       page: () => ({ note: JABRA.untried(), groups: [
-        { title: "Noise control", rows: [JABRA.sw("hear", "HearThrough", "on"), JABRA.level()] }, JABRA.noSound(),
+        { title: "Noise control", rows: [JABRA.sw("hear", "HearThrough", "on"), { ...JABRA.level(), value: 4 }] },
+        JABRA.soundOf("bass", JABRA.ownBands(["80 Hz", "300 Hz", "1 kHz", "3 kHz", "10 kHz"], [6, 6, 6, 6, 10], [3.6, -2, 0, 0, 0])),
         { title: "Controls", rows: [JABRA.pick("music", "Music during HearThrough", "Muted", ["Plays on", "Muted"])] },
         { title: "Calls", rows: [JABRA.sw("voice", "Hear your own voice in calls", "off")] }] }) },
     /* The name is a model's, and the product id it answered is another one's. */
@@ -117,6 +122,7 @@ KIT.brand({
     "jabra-headset-failed": ["Its noise control not confirmed", { dev: "jabraheadset", f: { older: "Noise cancelling!HearThrough" } }],
     "jabra-gaia": ["Elite 5: what the earbuds list", { dev: "jabragaia" }],
     "jabra-gaia-wait": ["Its noise control waiting", { dev: "jabragaia", f: { modes3: "Noise cancelling>HearThrough" } }],
+    "jabra-gaia-band-wait": ["A band waiting, as far as the earbuds allow", { dev: "jabragaia", f: { b4: "0>12" } }],
     "jabra-gaia-few": ["Elite 3: little is listed", { dev: "jabrafew" }],
     "jabra-other": ["Another product than the name says", { dev: "jabraother", f: { "model.read": "none:the device calls itself Jabra Elite 8 Active but answers product id 11846, which is not that model's, so nothing more is sent to it" } }]
   }

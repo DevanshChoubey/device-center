@@ -208,7 +208,7 @@ From P `data/jabra/research/gnp_commands.json`: file access (`03`), tests (`04`,
 - The HearThrough and noise cancelling levels of the models whose form has no row for them: their highest level is not known.
 - The Evolve 65t's pause and caller names have the values the other way round.
 - Spatial sound (`E4`) and the Spotify button (`E5`): P does not know what the first answer means; the second needs a phone.
-- The models with Qualcomm's frames: a `dcx record` capture of a real pair, which would settle the levels and the equalizer.
+- The models with Qualcomm's frames: a `dcx record` capture of a real pair, which would settle the levels and whether a changed equalizer is heard.
 
 ## Captures
 
@@ -237,10 +237,17 @@ The Elite 2, 3, 3 Active, 4, 4 Active and 5 and the Connect 5t speak GAIA versio
 | 4 | 5, 6 | music during HearThrough | 1 with, 2 without |
 | 3 | 1, 2 | own voice in calls | 1 on, 2 off |
 | 16 | 1 to 8 | in-ear detection, answer, mute, pause | 1 on, 2 off |
+| 7 | 2 | how far each band of the equalizer goes | the first and the last band, then whole decibels, one byte a band |
+| 5 of vendor `001D` | 5, 6 | the bands and their gains, and a change of the gains | the first and the last band; read: hertz, width, filter and gain for each, seven bytes; changed: the gains alone, signed, a sixtieth of a decibel |
 
-A 0 as the value of a switch means that the earbuds do not have it: then it has no row. An answer has no sequence number and is told by its command.
+A 0 as the value of a switch means that the earbuds do not have it: then it has no row. An answer has no sequence number and is told by its command: after a question
+without an answer the next one to it may be the late one, so it confirms no change, and the question is asked once more.
+
+**The equalizer** (`jabra/bands.rs`; PairFree `docs/jabra/PROTOCOL.md` L155-L161, L224-L226, and L96-L108 for the presets). The page has the bands that the earbuds report, each as far as they say and never further. A preset is the vendor app's
+part of each band's highest gain, cut off towards 0. Shown only with five bands (0 to 4) whose centres rise and whose highest gains are 1 to 12 decibels: the presets have five numbers, and a larger number is more likely another unit.
+Anything else is one row with the reason. A change is the gains alone, read back whole. **Not known:** whether the earbuds must be told to use their own curve instead of a built-in one; Qualcomm's part has a selected preset (operations 2 and 3),
+but no source says that the vendor's app sends it, so nothing is sent, and the page says that it cannot tell whether the equalizer is on. A change made in another app is seen at the next reading, because reports of this part are not asked for.
 
 - **Closed:** what a press does (features 9 and 13; the buttons of Jabra are for the owner); the strength of noise cancelling (12) and of the own voice (3, operation 3), because no source says which end is the stronger one; the
   reminder while muted (16, operation 10), for which the vendor's app itself sends the command of another setting; the noise test for fitting (10, operations 8 and 9).
-- **Not built:** the equalizer. It is known (highest gains in feature 7, the bands through Qualcomm's own vendor id `001D`, feature 5, operations 5 and 6, a sixtieth of a decibel), but its bands and limits are the pair's own, and the app's
-  sliders and presets are made for the five bands of the other models. The page says so and names the vendor's app. The firmware version: no command for it is known.
+- **Not built:** the firmware version: no command for it is known.

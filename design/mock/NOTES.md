@@ -1224,7 +1224,8 @@ app has for it. Older models have "HearThrough" or "Noise control" as a choice u
 taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone.
 
 **Models that list what they have** (2026-12-29). Scenes `jabra-gaia` (Elite 5), `jabra-gaia-wait`, `jabra-gaia-few` (Elite 3), with the rows of the other models only: "Noise control" as a choice of three, or a switch "HearThrough" on a pair without
-noise cancelling, then the level. A row is there only for what the earbuds list. The equalizer is one row with the reason. No model is known by name only any more, so `jabra-name` is gone; the app still has the state.
+noise cancelling, then the level. A row is there only for what the earbuds list. The equalizer has the presets and five sliders, as on the other models, with the names and the ends that the earbuds
+report (also `jabra-gaia-band-wait`); nothing says there that a preset turns it on, and the note says that Device Center cannot tell whether it is on. No model is known by name only any more, so `jabra-name` is gone; the app still has the state.
 
 **Own equalizer of the Elite 8 Active** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
 the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a

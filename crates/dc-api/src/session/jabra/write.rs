@@ -12,12 +12,14 @@
 //!
 //! An equalizer preset or own curve is two changes, the equalizer turned on and then the curve. Only the curve
 //! can be read back. An Elite 10 that refuses the first is sent the curve all the same, because a real
-//! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides.
+//! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides. Earbuds that say their own bands
+//! (`dc_protocol::jabra::gaia`) take the gains in one change.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::jabra::bands::Bands;
 use dc_protocol::jabra::extra::{Extra, Unknown};
 use dc_protocol::jabra::messages::{
     Equalizer, HearThroughLevel, NoiseMode, Request, Switch, gains_fit,
@@ -77,8 +79,23 @@ impl Write {
     }
 }
 
+/// The gains a change of the equalizer asks for, on earbuds that say their bands.
+fn gains(setting: JabraSetting, bands: Bands) -> Option<[i16; 5]> {
+    match setting {
+        JabraSetting::Equalizer(preset) => Some(bands.preset(preset)),
+        JabraSetting::Curve(gains) => Some(gains),
+        JabraSetting::NoiseMode(_)
+        | JabraSetting::HearThroughLevel(_)
+        | JabraSetting::Switch(..)
+        | JabraSetting::Extra(..) => None,
+    }
+}
+
 /// The first request of a change.
-fn first(setting: JabraSetting, kept: &BTreeMap<Extra, u8>) -> Request {
+fn first(setting: JabraSetting, kept: &BTreeMap<Extra, u8>, bands: Option<Bands>) -> Request {
+    if let Some((bands, gains)) = bands.and_then(|b| gains(setting, b).map(|g| (b, g))) {
+        return Request::SetGains(bands, gains);
+    }
     match setting {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
@@ -135,7 +152,7 @@ impl Session {
         }
         match self.begin(setting) {
             Ok(setting) => {
-                let request = first(setting, &self.kept);
+                let request = first(setting, &self.kept, self.bands);
                 self.queue.push_front(request);
                 self.write = Some(Write {
                     setting,
@@ -172,11 +189,14 @@ impl Session {
             return Err(ApiError::InvalidValue { what: "setting" });
         }
         if let JabraSetting::Curve(gains) = setting
-            && !gains_fit(gains)
+            && !self
+                .bands
+                .map_or_else(|| gains_fit(gains), |bands| bands.fits(gains))
         {
             return Err(ApiError::InvalidValue { what: "gain" });
         }
         let now = self.clock.now();
+        let bands = self.bands;
         let mut begun = false;
         if self.identity == Identity::Confirmed {
             self.readings(|j| {
@@ -186,9 +206,7 @@ impl Session {
                     JabraSetting::Equalizer(preset) => {
                         start(&mut j.equalizer, Equalizer::Preset(preset), now)
                     }
-                    JabraSetting::Curve(gains) => {
-                        start(&mut j.equalizer, Equalizer::of(gains), now)
-                    }
+                    JabraSetting::Curve(gains) => start(&mut j.equalizer, curve(bands, gains), now),
                     JabraSetting::Switch(switch, on) => start(j.switch_mut(switch), on, now),
                     JabraSetting::Extra(extra, place) => j
                         .extras
@@ -308,6 +326,8 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::HighestGains
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         });
@@ -348,17 +368,31 @@ impl Session {
             Some(JabraSetting::Equalizer(want)) if curve == Equalizer::Preset(want)
         ) || matches!(
             self.write.as_ref().map(|w| w.setting),
-            Some(JabraSetting::Curve(want)) if curve == Equalizer::of(want)
+            Some(JabraSetting::Curve(want)) if curve == self::curve(self.bands, want)
         );
         self.known(Request::Equalizer, wanted, curve, freshness, |j| {
             &mut j.equalizer
         });
     }
 
+    /// The device said its bands and their gains.
+    pub(super) fn bands(&mut self, hertz: [u16; 5], gains: [i16; 5], freshness: Freshness) {
+        let bands = self.highest_gains.and_then(|most| Bands::new(hertz, most));
+        let Some(bands) = bands else {
+            self.other_curve();
+            return;
+        };
+        self.bands = Some(bands);
+        self.readings(|j| j.equalizer_bands = Some(bands));
+        self.equalizer(bands.curve(gains), freshness);
+    }
+
     /// The device has an equalizer this app does not know.
     pub(super) fn other_curve(&mut self) {
         if self.verdict(Request::Equalizer, false) == Verdict::NotOurs {
+            self.bands = None;
             self.readings(|j| {
+                j.equalizer_bands = None;
                 j.equalizer = Reading::Unsupported {
                     reason: OTHER_CURVE.to_owned(),
                 };
@@ -443,11 +477,25 @@ impl Session {
         if write.stage != Stage::Asking {
             return Verdict::Waiting;
         }
-        if wanted {
+        if wanted && !self.doubtful {
             return Verdict::Confirmed;
         }
         self.ask_again();
         Verdict::Waiting
+    }
+
+    /// Whether `request` is the change in flight, whose answer says nothing about a value.
+    pub(super) fn is_change(&self, request: Request) -> bool {
+        self.write
+            .as_ref()
+            .is_some_and(|w| w.stage == Stage::Sent(request))
+    }
+
+    /// Whether the write in flight waits for the answer to `question`, which it asks again itself.
+    pub(super) fn reads_back(&self, question: Request) -> bool {
+        self.write
+            .as_ref()
+            .is_some_and(|w| w.read_back() == question)
     }
 
     /// Asks again, or ends a write that had its time.
@@ -551,6 +599,11 @@ fn own(setting: Setting, model: &'static str) -> Result<JabraSetting, ApiError> 
         | Setting::Huawei(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })
+}
+
+/// The curve with these gains: a preset, if it is one of these bands.
+fn curve(bands: Option<Bands>, gains: [i16; 5]) -> Equalizer {
+    bands.map_or_else(|| Equalizer::of(gains), |bands| bands.curve(gains))
 }
 
 /// Marks the reading as waiting for `want`, if the device reported a value on this link.

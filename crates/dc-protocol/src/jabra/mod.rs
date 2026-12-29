@@ -7,6 +7,7 @@
 //! Real devices of five models are behind the frames, and the settings forms of the vendor's app say which setting every model
 //! has (`forms`). Seven models have the same settings in Qualcomm's frames (`gaia`; `docs/jabra-id-audit.md`). The protocol of Jabra's USB dongles is not in here.
 
+pub mod bands;
 pub mod extra;
 pub mod forms;
 pub mod frame;

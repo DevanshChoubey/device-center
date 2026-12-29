@@ -3,8 +3,8 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::jabra::{
-    EqPreset, Equalizer, Extra, GAIN_LIMITS, GAIN_STEP, HearThroughLevel, JabraSetting, NoiseMode,
-    Switch, extra_choices, extra_key,
+    EqPreset, Extra, GAIN_STEP, HearThroughLevel, JabraSetting, NoiseMode, Switch, extra_choices,
+    extra_key,
 };
 
 use crate::Failure;
@@ -25,7 +25,7 @@ pub(crate) enum JabraChange {
         #[arg(value_parser = level)]
         level: HearThroughLevel,
     },
-    /// The music equalizer: turned on, with the curve of a preset.
+    /// The music equalizer: the curve of a preset, turned on where the device can do that.
     Equalizer {
         /// The preset.
         preset: Preset,
@@ -35,7 +35,7 @@ pub(crate) enum JabraChange {
         /// From 1 (the lowest) to 5 (the highest).
         #[arg(value_parser = clap::value_parser!(u8).range(1..=5))]
         band: u8,
-        /// In decibels, in steps of 0.5: -7.5 to 7.5, and -6 to 6 for the bands 2 to 4.
+        /// In decibels, in steps of 0.5, as far as the device allows for this band.
         #[arg(allow_negative_numbers = true, value_parser = gain)]
         gain: i16,
     },
@@ -116,25 +116,41 @@ fn gain(text: &str) -> Result<i16, String> {
     let whole = steps
         .zip(decibels)
         .map(|(half, d)| i16::from(d).saturating_mul(2).saturating_add(half))
-        .filter(|s| *s <= 15)
+        .filter(|s| *s <= 24)
         .map(|s| if minus { s.saturating_neg() } else { s });
     whole
         .map(|s| s.saturating_mul(GAIN_STEP))
-        .ok_or_else(|| "the gain is from -7.5 to 7.5 decibels, in steps of 0.5".to_owned())
+        .ok_or_else(|| "the gain is from -12 to 12 decibels, in steps of 0.5".to_owned())
+}
+
+/// The equalizer the device has now, in sixtieths of a decibel.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Now {
+    /// The gain of each band.
+    pub(crate) gains: [i16; 5],
+    /// The most each band can be raised or lowered.
+    pub(crate) limits: [i16; 5],
+}
+
+/// A gain without its sign, such as "7.5".
+fn plain(gain: i16) -> String {
+    let half = if gain % 60 == 0 { "" } else { ".5" };
+    format!("{}{half}", gain / 60)
 }
 
 /// The curve the earbuds have, with one band changed.
-fn own_band(now: Option<Equalizer>, band: u8, gain: i16) -> Result<Setting, Failure> {
+fn own_band(now: Option<Now>, band: u8, gain: i16) -> Result<Setting, Failure> {
     let Some(now) = now else {
         let why = "The earbuds have not said their equalizer curve, so one band cannot be changed.";
         return Err(Failure::new(1, why.to_owned()));
     };
     let at = usize::from(band.saturating_sub(1));
-    if GAIN_LIMITS.get(at).is_some_and(|limit| gain.abs() > *limit) {
-        let why = "This band goes from -6 to 6 decibels.";
-        return Err(Failure::new(2, why.to_owned()));
+    if let Some(limit) = now.limits.get(at).filter(|limit| gain.abs() > **limit) {
+        let limit = plain(*limit);
+        let why = format!("This band goes from -{limit} to {limit} decibels.");
+        return Err(Failure::new(2, why));
     }
-    let mut gains = now.gains();
+    let mut gains = now.gains;
     if let Some(own) = gains.get_mut(at) {
         *own = gain;
     }
@@ -185,12 +201,8 @@ fn place(key: &str, value: &str, these: &[Extra]) -> Result<Setting, Failure> {
 }
 
 impl JabraChange {
-    /// The setting to send to a device with this equalizer curve and `these` settings.
-    pub(crate) fn setting(
-        &self,
-        now: Option<Equalizer>,
-        these: &[Extra],
-    ) -> Result<Setting, Failure> {
+    /// The setting to send to a device with this equalizer and `these` settings.
+    pub(crate) fn setting(&self, now: Option<Now>, these: &[Extra]) -> Result<Setting, Failure> {
         let switch = |which, state: &OnOff| JabraSetting::Switch(which, matches!(state, OnOff::On));
         Ok(Setting::Jabra(match self {
             Self::Other { setting, value } => return place(setting, value, these),
@@ -255,14 +267,23 @@ mod tests {
             let words = ["jabra", "eq-band", band, gain];
             Line::try_parse_from(words).map(|l| l.change)
         };
-        let now = Some(Equalizer::Preset(EqPreset::BassBoost));
+        let now = Some(Now {
+            gains: [270, -118, 0, 0, 0],
+            limits: [450, 360, 360, 360, 450],
+        });
         let built = |band, gain| line(band, gain).unwrap().setting(now, &[]).ok();
         let curve = |gains| Some(Setting::Jabra(JabraSetting::Curve(gains)));
         assert_eq!(built("5", "-7.5"), curve([270, -118, 0, 0, -450]));
         assert_eq!(built("3", "6"), curve([270, -118, 360, 0, 0]));
         assert_eq!(built("3", "6.5"), None);
         assert!(line("1", "2").unwrap().setting(None, &[]).is_err());
-        assert!(line("6", "0").is_err() && line("1", "0.3").is_err() && line("1", "8").is_err());
+        assert!(line("6", "0").is_err() && line("1", "0.3").is_err());
+        assert!(line("1", "12.5").is_err());
+        let refused = |band, gain| line(band, gain).unwrap().setting(now, &[]).unwrap_err();
+        let words = refused("1", "8").message;
+        assert_eq!(words, "This band goes from -7.5 to 7.5 decibels.");
+        let words = refused("2", "-6.5").message;
+        assert_eq!(words, "This band goes from -6 to 6 decibels.");
         assert_eq!(gain("-0.5"), Ok(-30));
         assert_eq!(gain("+7"), Ok(420));
         assert!(gain("--1").is_err() && gain("").is_err() && gain("1.05").is_err());

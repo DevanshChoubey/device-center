@@ -230,7 +230,22 @@ fn an_elite_5_has_what_it_lists() {
         &["Jabra Elite 5", "Left", "80", "Right", "85", "Case", "90"],
     );
     assert_eq!(rig.selected("Noise control: Noise cancelling"), Some(true));
-    assert_eq!(rig.slider_words(), ["3 of 4"]);
+    assert_eq!(
+        rig.slider_words(),
+        ["3 of 4", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB"]
+    );
+    assert_eq!(rig.selected("EQ preset: Neutral"), Some(true));
+    shows(
+        &rig,
+        &[
+            "100 Hz",
+            "400 Hz",
+            "1.5 kHz",
+            "4 kHz",
+            "9 kHz",
+            "Device Center cannot tell whether the equalizer of the earbuds is on.",
+        ],
+    );
     assert_eq!(rig.selected("Noise control button: All three"), Some(true));
     assert_eq!(
         rig.selected("Music during HearThrough: Plays on"),
@@ -257,7 +272,11 @@ fn an_elite_5_has_what_it_lists() {
 fn an_elite_3_has_hear_through_and_no_noise_cancelling() {
     let rig = page(ELITE_3);
     assert!(rig.switch_on("HearThrough"));
-    assert_eq!(rig.slider_words(), ["4 of 4"]);
+    assert_eq!(
+        rig.slider_words(),
+        ["4 of 4", "+3.6 dB", "-2.0 dB", "0 dB", "0 dB", "0 dB"]
+    );
+    assert_eq!(rig.selected("EQ preset: Bass boost"), Some(true));
     assert!(!rig.has("In-ear detection") && !rig.has("Noise control button"));
     assert!(!rig.switch_on("Hear your own voice in calls"));
 }

@@ -1,6 +1,12 @@
+use super::super::bands::Bands;
 use super::super::frame::tests::hex;
 use super::super::models::{JABRA_MODELS, model_by_name};
 use super::*;
+
+/// Five bands of 6 dB each way.
+fn six() -> Bands {
+    Bands::new([60, 250, 1000, 4000, 8000], [6; 5]).unwrap()
+}
 
 /// Every request that can be built for these earbuds.
 fn every() -> Vec<Request> {
@@ -9,6 +15,9 @@ fn every() -> Vec<Request> {
         Request::Battery,
         Request::Level,
         Request::HighestLevel,
+        Request::HighestGains,
+        Request::Equalizer,
+        Request::SetGains(six(), [0; 5]),
     ];
     all.extend((0..=u8::MAX).map(Request::Reports));
     all.extend((0..=LEVELS).filter_map(|l| HearThroughLevel::new(l).map(Request::SetLevel)));
@@ -37,7 +46,12 @@ fn frame(feature: u8, kind: u16, operation: u8, payload: &[u8]) -> Frame {
 
 fn reply(request: Request, payload: &[u8]) -> Answer {
     let (feature, operation, _) = parts(request).unwrap();
-    answer(request, &frame(feature, REPLY, operation, payload))
+    let vendor = vendor(request);
+    let frame = Frame {
+        vendor,
+        ..frame(feature, REPLY, operation, payload)
+    };
+    answer(request, &frame)
 }
 
 const fn set(extra: Extra, place: u8) -> Request {
@@ -92,7 +106,7 @@ fn requests_byte_for_byte() {
     }
 }
 
-// Rule H1, typed out: a change to the list cannot move with the test. Features 7, 9, 12 and 13, the levels of the own voice (3, 3) and the
+// Rule H1, typed out: a change to the list cannot move with the test. Features 9, 12 and 13, a change of the highest gains (7, 1), the levels of the own voice (3, 3) and the
 // reminder (16, 10) are on no list.
 #[test]
 fn nothing_else_can_be_built() {
@@ -107,6 +121,8 @@ fn nothing_else_can_be_built() {
     want.extend((1..=7).map(|operation| (4, operation)));
     want.extend((4..=7).map(|operation| (10, operation)));
     want.extend((1..=8).map(|operation| (16, operation)));
+    // How far the bands go; and Qualcomm's part, the bands and their gains.
+    want.extend([(7, 2), (5, 5), (5, 6)]);
     want.sort_unstable();
     assert_eq!(built, want);
     let mut listed: Vec<_> = SENT.iter().map(|s| (s.feature, s.operation)).collect();
@@ -118,7 +134,7 @@ fn nothing_else_can_be_built() {
         Request::Firmware,
         Request::Subscribe,
         Request::Mode,
-        Request::Equalizer,
+        Request::SetCurve([0; 5]),
         Request::EqualizerOn,
         Request::Switch(Switch::ReduceWind),
         Request::Extra(Extra::MuteReminder),
@@ -269,4 +285,85 @@ fn the_name_is_not_enough() {
     assert_eq!(service(elite_5, &[]), None);
     assert_eq!(service(elite_8, &[SPP_UUID, GAIA_UUID]), Some(SPP_UUID));
     assert_eq!(service(elite_8, &[GAIA_UUID]), None);
+}
+
+// provenance: derived-doc, PairFree 67877f47 docs/jabra/PROTOCOL.md L155-L159 and L224-L226, and JabraGaiaSessionTest.kt L100-L117: the first and
+// the last band, seven bytes a band (hertz, width times 4096, filter, gain in sixtieths), and "Bass boost" of 6 dB as 00d8 ff8a.
+#[test]
+fn the_equalizer_byte_for_byte() {
+    use super::super::messages::EqPreset;
+    let bass = Request::SetGains(six(), six().preset(EqPreset::BassBoost));
+    for (request, bytes) in [
+        (Request::HighestGains, "ff 03 00 00 00 67 0e 02"),
+        (Request::Equalizer, "ff 03 00 02 00 1d 0a 05 00 04"),
+        (
+            bass,
+            "ff 03 00 0c 00 1d 0a 06 00 04 00 d8 ff 8a 00 00 00 00 00 00",
+        ),
+    ] {
+        assert_eq!(encode(request), Ok(hex(bytes)), "{request:?}");
+    }
+    let mut bands = vec![0, 4];
+    for (hertz, gain) in [
+        (60_u16, 216_i16),
+        (250, -118),
+        (1000, 0),
+        (4000, 0),
+        (8000, 0),
+    ] {
+        bands.extend(hertz.to_be_bytes());
+        bands.extend([0x10, 0x00, 13]);
+        bands.extend(gain.to_be_bytes());
+    }
+    assert_eq!(
+        reply(Request::Equalizer, &bands),
+        Answer::Value(Value::Gains(six().hertz(), [216, -118, 0, 0, 0]))
+    );
+    assert_eq!(
+        reply(Request::HighestGains, &[0, 4, 6, 6, 5, 6, 7]),
+        Answer::Value(Value::HighestGains([6, 6, 5, 6, 7]))
+    );
+    assert_eq!(reply(bass, &[]), Answer::Acknowledged);
+    // The same number of Jabra's own vendor is something else.
+    let own = frame(MUSIC, REPLY, 5, &bands);
+    assert_eq!(answer(Request::Equalizer, &own), Answer::Unrelated);
+}
+
+// Rules H1 and the owner's: never beyond what the earbuds say.
+#[test]
+fn no_gain_beyond_the_reported_limit_is_built() {
+    let uneven = Bands::new(six().hertz(), [6, 5, 4, 3, 12]).unwrap();
+    for (band, limit) in uneven.limits().into_iter().enumerate() {
+        for (gain, fits) in [
+            (limit, true),
+            (-limit, true),
+            (limit + 1, false),
+            (-limit - 1, false),
+            (i16::MAX, false),
+            (i16::MIN, false),
+        ] {
+            let mut gains = [0; 5];
+            gains[band] = gain;
+            let built = encode(Request::SetGains(uneven, gains));
+            assert_eq!(built.is_ok(), fits, "{band} {gain}");
+        }
+    }
+}
+
+#[test]
+fn another_number_of_bands_is_an_equalizer_we_do_not_know() {
+    let other = Answer::Value(Value::OtherCurve);
+    for payload in [
+        &[0, 9, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6][..],
+        &[1, 5, 6, 6, 6, 6, 6],
+        &[0, 4, 6],
+    ] {
+        assert_eq!(reply(Request::HighestGains, payload), other, "{payload:?}");
+    }
+    for payload in [&[0, 2][..], &[0, 4, 1, 2, 3], &[0, 4]] {
+        assert_eq!(reply(Request::Equalizer, payload), other, "{payload:?}");
+    }
+    for request in [Request::HighestGains, Request::Equalizer] {
+        assert_eq!(reply(request, &[]), Answer::Value(Value::Malformed(0)));
+    }
 }

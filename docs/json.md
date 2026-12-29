@@ -693,6 +693,7 @@ A reading the model lacks is `unsupported` with the reason.
 | `noise_control` | `off`, `hear-through`, `noise-cancelling` |
 | `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most) |
 | `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
+| `equalizer_bands` | Only from earbuds that say their bands (Elite 2 to 5 and Connect 5t): `hertz`, the centre of each, and `highest_gains`, how far each can be raised or lowered, in sixtieths of a decibel. Added 2026-12-29 |
 | `in_ear_detection` | On or off |
 | `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection |
 | `reduce_wind` | On or off |

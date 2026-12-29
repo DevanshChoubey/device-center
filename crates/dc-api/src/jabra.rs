@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
+pub use dc_protocol::jabra::bands::Bands;
 pub use dc_protocol::jabra::extra::Extra;
 pub use dc_protocol::jabra::messages::{
     EqPreset, Equalizer, GAIN_LIMITS, HearThroughLevel, NoiseMode, Switch,
@@ -36,6 +37,9 @@ pub struct JabraReadings {
     pub hear_through_level: Reading<WriteState<HearThroughLevel>>,
     /// The music equalizer curve. The earbuds do not say whether the equalizer is on.
     pub equalizer: Reading<WriteState<Equalizer>>,
+    /// The bands of the equalizer, from earbuds that say them; `None` for the five known ones.
+    #[serde(default)]
+    pub equalizer_bands: Option<Bands>,
     /// Whether an earbud that is taken out is noticed.
     pub in_ear_detection: Reading<WriteState<bool>>,
     /// Whether music pauses when an earbud is taken out; it needs in-ear detection.
@@ -56,7 +60,8 @@ pub enum JabraSetting {
     HearThroughLevel(HearThroughLevel),
     /// The music equalizer, turned on and set to the curve of a preset.
     Equalizer(EqPreset),
-    /// The music equalizer, turned on and set to own gains, low band to high, in sixtieths of a decibel inside [`GAIN_LIMITS`].
+    /// The music equalizer, turned on and set to own gains, low band to high, in sixtieths of a decibel inside
+    /// [`JabraReadings::gain_limits`].
     Curve([i16; 5]),
     /// An on/off setting.
     Switch(Switch, bool),
@@ -131,6 +136,19 @@ pub fn gain_words(sixtieths: i32) -> String {
         / 60;
     let sign = if sixtieths < 0 { '-' } else { '+' };
     format!("{sign}{}.{} dB", tenths / 10, tenths % 10)
+}
+
+/// A frequency in words, such as "250 Hz" or "1.5 kHz".
+fn hertz(value: u16) -> String {
+    if value < 1000 {
+        return format!("{value} Hz");
+    }
+    let (whole, tenths) = (value / 1000, value % 1000 / 100);
+    if tenths == 0 {
+        format!("{whole} kHz")
+    } else {
+        format!("{whole}.{tenths} kHz")
+    }
 }
 
 /// The title of a setting with a few fixed values.
@@ -262,9 +280,6 @@ pub const fn extra_key(extra: Extra) -> &'static str {
 
 const OTHER_PROTOCOL: &str = "device-center knows this Jabra model by name only: it speaks another \
                               protocol, which is not known well enough, so nothing is sent to it";
-/// Why there is no equalizer of a model with Qualcomm's frames.
-const EQUALIZER_NOT_SEEN: &str = "the equalizer of this model is not known well enough, so device-center does not show it; \
-                                  change it in the Jabra Sound+ app";
 const FIRMWARE_NOT_SEEN: &str = "it is not known how this model says its firmware version";
 const OTHER_NOISE: &str = "this model does not have this noise control";
 /// Why the equalizer of a device is not shown.
@@ -297,7 +312,8 @@ pub fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option<&'sta
     let (has, reason) = match feature {
         JabraFeature::NoiseMode => (!model.modes().is_empty(), OTHER_NOISE),
         JabraFeature::HearThroughLevel => (model.has_hear_through_level(), LEVEL_NOT_SEEN),
-        JabraFeature::Equalizer | JabraFeature::Curve => (!model.is_gaia(), EQUALIZER_NOT_SEEN),
+        // Every model has one; earbuds that list no equalizer say so themselves (`missing`).
+        JabraFeature::Equalizer | JabraFeature::Curve => (true, OTHER_CURVE),
         JabraFeature::Switch(switch) => (model.switches().contains(&switch), SWITCH_NOT_SEEN),
         JabraFeature::Extra(extra) => (model.extras().contains(&extra), SWITCH_NOT_SEEN),
     };
@@ -407,11 +423,8 @@ impl JabraReadings {
             } else {
                 unsupported(LEVEL_NOT_SEEN)
             },
-            equalizer: if model.is_gaia() {
-                unsupported(EQUALIZER_NOT_SEEN)
-            } else {
-                Reading::Error(why.clone())
-            },
+            equalizer: Reading::Error(why.clone()),
+            equalizer_bands: None,
         }
     }
 
@@ -421,11 +434,34 @@ impl JabraReadings {
             noise_mode: unsupported(reason),
             hear_through_level: unsupported(reason),
             equalizer: unsupported(reason),
+            equalizer_bands: None,
             in_ear_detection: unsupported(reason),
             auto_pause: unsupported(reason),
             reduce_wind: unsupported(reason),
             extras: BTreeMap::new(),
         }
+    }
+
+    /// The names of the bands, low to high.
+    #[must_use]
+    pub fn band_names(&self) -> [String; 5] {
+        self.equalizer_bands.map_or_else(
+            || BANDS.map(str::to_owned),
+            |bands| bands.hertz().map(hertz),
+        )
+    }
+
+    /// The most each band can be raised or lowered, in sixtieths of a decibel.
+    #[must_use]
+    pub fn gain_limits(&self) -> [i16; 5] {
+        self.equalizer_bands.map_or(GAIN_LIMITS, Bands::limits)
+    }
+
+    /// The gain of each band of `curve`, in sixtieths of a decibel.
+    #[must_use]
+    pub fn gains(&self, curve: Equalizer) -> [i16; 5] {
+        self.equalizer_bands
+            .map_or_else(|| curve.gains(), |bands| bands.gains(curve))
     }
 
     /// The reading of an on/off setting.
@@ -567,9 +603,9 @@ mod tests {
             open("Jabra Evolve2 85"),
             [false, false, true, true, true, false]
         );
-        // Qualcomm's frames: the noise modes are in `extras`, and the equalizer is not known.
+        // Qualcomm's frames: the noise modes are in `extras`.
         for name in ["Jabra Elite 3", "Jabra Elite 5"] {
-            assert_eq!(open(name), [false, true, false, true, true, false]);
+            assert_eq!(open(name), [false, true, true, true, true, false]);
         }
     }
 
@@ -583,6 +619,19 @@ mod tests {
         assert!(elite_10.contains("except noise control, the HearThrough level"));
         let headset = said("Jabra Evolve2 85").unwrap();
         assert!(!headset.contains("except") && headset.ends_with("the headphones confirm it."));
+    }
+
+    #[test]
+    fn frequencies_in_words() {
+        for (value, words) in [
+            (60, "60 Hz"),
+            (999, "999 Hz"),
+            (1000, "1 kHz"),
+            (1550, "1.5 kHz"),
+            (16_000, "16 kHz"),
+        ] {
+            assert_eq!(hertz(value), words);
+        }
     }
 
     #[test]

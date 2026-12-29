@@ -404,8 +404,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, HearThrough [JA2] | high | yes on every model that has it, but the seven that speak another protocol; `protocol/jabra/models.rs` | device | nobody is known to have tried most of them |
-| Equalizer: five bands and presets [JA2] | high | yes, where the device reports the five bands we know; `protocol/jabra/messages.rs` | device | the same |
+| Noise cancelling, HearThrough [JA2] | high | yes on every model that has it; `protocol/jabra/models.rs`, and `gaia.rs` for the seven that speak another protocol | device | nobody is known to have tried most of them |
+| Equalizer: five bands and presets [JA2] | high | yes, where the device reports the five bands we know (`protocol/jabra/messages.rs`), and on the seven with another protocol the five that they report (`bands.rs`) | device | the same |
 | Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through; `protocol/jabra/extra.rs` | device | what each press does is known (`9A`) and on the never-sent list: the owner |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |

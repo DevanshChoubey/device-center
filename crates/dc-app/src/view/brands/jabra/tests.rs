@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use dc_api::SettingsSupport;
+use dc_api::jabra::Bands;
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::*;
@@ -55,6 +56,7 @@ fn all() -> JabraReadings {
         noise_mode: live(NoiseMode::Anc),
         hear_through_level: live(level(3)),
         equalizer: live(Equalizer::Preset(EqPreset::Neutral)),
+        equalizer_bands: None,
         in_ear_detection: live(true),
         auto_pause: live(false),
         reduce_wind: live(true),
@@ -324,6 +326,9 @@ fn of_the_model(model: &str) -> JabraReadings {
             Some(reason) => no(reason),
             None => all().equalizer,
         },
+        equalizer_bands: row
+            .is_gaia()
+            .then(|| Bands::new([100, 400, 1500, 4000, 9000], [6, 6, 6, 6, 10]).unwrap()),
     }
 }
 
@@ -341,15 +346,9 @@ fn every_setting_of_every_model_has_its_control() {
         assert!(note.starts_with("Every setting shows"), "{note}");
         assert!(g.iter().all(|g| !g.rows.is_empty()), "{}", model.name);
         let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
-        // The equalizer of a model with Qualcomm's frames is one row with the reason.
-        let shown = if model.is_gaia() {
-            vec![("EQ preset", None)]
-        } else {
-            Vec::new()
-        };
-        assert_eq!(values(&rows), shown, "{}: {rows:?}", model.name);
+        assert_eq!(values(&rows), [], "{}: {rows:?}", model.name);
         // the presets and five bands, then one row each
-        let want = if model.is_gaia() { 1 } else { 6 }
+        let want = 6
             + usize::from(!model.modes().is_empty())
             + usize::from(model.has_hear_through_level())
             + model.switches().len()
@@ -405,6 +404,7 @@ fn nothing(reason: &str) -> JabraReadings {
         noise_mode: no(reason),
         hear_through_level: no(reason),
         equalizer: no(reason),
+        equalizer_bands: None,
         in_ear_detection: no(reason),
         auto_pause: no(reason),
         reduce_wind: no(reason),
@@ -497,6 +497,7 @@ fn before_and_without_an_answer() {
         noise_mode: Reading::Error(why.clone()),
         hear_through_level: Reading::Error(why.clone()),
         equalizer: Reading::Error(why.clone()),
+        equalizer_bands: None,
         in_ear_detection: Reading::Error(why.clone()),
         auto_pause: Reading::Error(why.clone()),
         reduce_wind: Reading::Error(why),
@@ -559,4 +560,35 @@ fn the_settings_with_a_few_values_are_choices_and_switches() {
         Row::Switch(s) if s.title == "Reminder while muted"
             && s.write() == Some(Setting::Jabra(JabraSetting::Extra(Extra::MuteReminder, 1)))
     )));
+}
+
+// `jabra-gaia`: the bands and their ends are the earbuds' own, and nothing says that a preset turns the equalizer on.
+#[test]
+fn earbuds_that_say_their_bands_have_those() {
+    let mut r = of_the_model("Jabra Elite 5");
+    r.equalizer = live(Equalizer::Preset(EqPreset::TrebleBoost));
+    let (g, _) = groups(&device("Jabra Elite 5", r));
+    let sound = g.iter().find(|g| g.title == "Sound").unwrap();
+    assert_eq!(sound.note.as_deref(), Some(EQ_NOTE_BANDS));
+    let these: Vec<&Slider> = sound
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Slider(slider) => Some(slider),
+            _ => None,
+        })
+        .collect();
+    let titles: Vec<_> = these.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["100 Hz", "400 Hz", "1.5 kHz", "4 kHz", "9 kHz"]);
+    let ends: Vec<_> = these.iter().map(|s| (s.range.min, s.range.max)).collect();
+    assert_eq!(ends[0], (-360, 360));
+    assert_eq!(ends[4], (-600, 600));
+    // 40 % of 10 dB
+    assert_eq!(these[4].value, 240);
+    assert!(!format!("{sound:?}").contains("turns the equalizer on"));
+    // The others keep their gains: 33 % of 6 dB, not of the bands of the other models.
+    assert_eq!(
+        these[4].targets.last().cloned(),
+        Some(set(JabraSetting::Curve([-72, -118, 0, 118, 600])))
+    );
 }

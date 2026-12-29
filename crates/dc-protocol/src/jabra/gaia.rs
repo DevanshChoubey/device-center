@@ -1,6 +1,6 @@
 // Facts (the features, the commands and their values, the frame) from the vendor's own app, Jabra Sound+ 5.22.0, as Omega-Destroyer/PairFree
 // (GPL-3.0) read its plugins: `docs/jabra/PROTOCOL.md`, "GAIA devices" (L135-L168) and L222-L226, and `data/jabra/research/gaia_commands.json`,
-// commit 67877f47, read 2026-12-29. PairFree tried them on no real pair. No code or file taken.
+// commit 67877f47, read 2026-12-29; the equalizer from "GAIA EQ" there (L155-L161). PairFree tried them on no real pair. No code or file taken.
 
 //! The Jabra earbuds with Qualcomm's frames ([`crate::gaia`]) and Jabra's own commands: the Elite 2, 3, 3 Active, 4, 4 Active and 5 and the
 //! Connect 5t.
@@ -8,7 +8,10 @@
 //! A command is a feature, a kind of frame and an operation in one number. The earbuds say which features they have, and nothing else is asked.
 //! An answer comes back as the [`Answer`] that the other models would have given, so that one session serves both. An answer has no number of
 //! its own: it is told by its feature and operation.
+//!
+//! The equalizer is Qualcomm's own part, with another vendor id. The earbuds say how far each band goes, and no gain beyond that is built.
 
+use super::bands::COUNT;
 use super::extra::{Extra, Unknown};
 use super::guard::Refusal;
 use super::messages::{Answer, Battery, HearThroughLevel, Request, Switch, Value};
@@ -18,6 +21,8 @@ use crate::wire::{Basis, Source};
 
 /// Jabra's vendor id.
 pub const VENDOR: u16 = 0x0067;
+/// Qualcomm's vendor id, for the bands of the equalizer.
+const QUALCOMM: u16 = 0x001D;
 /// The service of Qualcomm's frames. The vendor's app opens it where the earbuds list it, and else the serial port.
 pub const GAIA_UUID: Uuid128 = crate::model::OPPO_SHARED_UUID;
 
@@ -26,8 +31,13 @@ const REGISTER: u8 = 2;
 const SIDETONE: u8 = 3;
 const HEAR_THROUGH: u8 = 4;
 const BATTERY: u8 = 5;
+const HIGHEST_GAINS: u8 = 7;
 const SOUND_MODES: u8 = 10;
 const WORN: u8 = 16;
+/// The equalizer, of Qualcomm's own features.
+const MUSIC: u8 = 5;
+/// The first and the last band this app asks for.
+const RANGE: [u8; 2] = [0, 4];
 
 /// The features whose reports are asked for, where the earbuds have them.
 pub const REPORTS: [u8; 5] = [BATTERY, SOUND_MODES, HEAR_THROUGH, SIDETONE, WORN];
@@ -49,6 +59,8 @@ const BUTTON: [&[u8]; 3] = [&[2, 1, 0], &[2, 0], &[2, 1]];
 /// A command they are sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sent {
+    /// Whose command it is.
+    pub vendor: u16,
     /// The feature.
     pub feature: u8,
     /// The operation.
@@ -70,6 +82,7 @@ impl Sent {
 macro_rules! row {
     ($feature:expr, $operation:literal, $line:literal, $what:literal) => {
         Sent {
+            vendor: VENDOR,
             feature: $feature,
             operation: $operation,
             what: $what,
@@ -77,6 +90,19 @@ macro_rules! row {
                 "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/jabra/research/gaia_commands.json#L",
                 $line
             ),
+        }
+    };
+}
+
+/// The same of Qualcomm's part, which the text names and the table of Jabra's own commands does not have.
+macro_rules! music {
+    ($operation:literal, $what:literal) => {
+        Sent {
+            vendor: QUALCOMM,
+            feature: MUSIC,
+            operation: $operation,
+            what: $what,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jabra/PROTOCOL.md#L157",
         }
     };
 }
@@ -110,6 +136,9 @@ pub static SENT: &[Sent] = &[
     row!(WORN, 6, "129", "change whether an earbud taken out mutes"),
     row!(WORN, 7, "133", "ask whether the music pauses when an earbud is taken out"),
     row!(WORN, 8, "137", "change whether the music pauses when an earbud is taken out"),
+    row!(HIGHEST_GAINS, 2, "227", "ask how far each band of the equalizer goes"),
+    music!(5, "ask for the bands of the equalizer"),
+    music!(6, "change the gains of the equalizer"),
 ];
 
 /// The number of a command, as it goes over the air.
@@ -198,6 +227,12 @@ fn parts(request: Request) -> Option<(u8, u8, Vec<u8>)> {
         Request::Battery => ask(BATTERY, 1),
         Request::Level => ask(HEAR_THROUGH, 3),
         Request::HighestLevel => ask(HEAR_THROUGH, 7),
+        Request::HighestGains => ask(HIGHEST_GAINS, 2),
+        Request::Equalizer => (MUSIC, 5, RANGE.to_vec()),
+        Request::SetGains(bands, gains) if bands.fits(gains) => {
+            let gains = gains.into_iter().flat_map(i16::to_be_bytes);
+            (MUSIC, 6, RANGE.into_iter().chain(gains).collect())
+        }
         // 0 is the strongest.
         Request::SetLevel(level) => (HEAR_THROUGH, 4, vec![LEVELS.checked_sub(level.get())?]),
         Request::Switch(switch) => {
@@ -217,22 +252,45 @@ fn parts(request: Request) -> Option<(u8, u8, Vec<u8>)> {
             (feature, set, value_of(extra, place)?)
         }
         Request::Reports(_)
+        | Request::SetGains(..)
         | Request::ProductId
         | Request::Firmware
         | Request::Subscribe
         | Request::Mode
         | Request::SetMode(_)
-        | Request::Equalizer
         | Request::EqualizerOn
         | Request::SetEqualizer(_)
         | Request::SetCurve(_) => return None,
     })
 }
 
-/// The feature a request needs; `None` for one that these earbuds are never sent.
+/// Whose command a request is.
+const fn vendor(request: Request) -> u16 {
+    if matches!(request, Request::Equalizer | Request::SetGains(..)) {
+        QUALCOMM
+    } else {
+        VENDOR
+    }
+}
+
+/// The feature a request needs, of those the earbuds list; `None` for one that these earbuds are never sent. They list Jabra's own, so
+/// the bands need the one that says how far they go.
 #[must_use]
 pub fn feature(request: Request) -> Option<u8> {
-    parts(request).map(|(feature, _, _)| feature)
+    let (feature, _, _) = parts(request)?;
+    Some(if vendor(request) == QUALCOMM {
+        HIGHEST_GAINS
+    } else {
+        feature
+    })
+}
+
+/// The entry of the list a request has.
+fn listed(request: Request) -> Option<&'static Sent> {
+    let (feature, operation, _) = parts(request)?;
+    let own = (vendor(request), feature, operation);
+    SENT.iter()
+        .find(|s| (s.vendor, s.feature, s.operation) == own)
 }
 
 /// The bytes of a request to these earbuds: the only way to build any.
@@ -242,21 +300,17 @@ pub fn feature(request: Request) -> Option<u8> {
 pub fn encode(request: Request) -> Result<Vec<u8>, Refusal> {
     let (feature, operation, payload) = parts(request).ok_or(Refusal::NotListed(0, 0))?;
     let refused = Refusal::NotListed(feature, operation);
-    let listed = |s: &Sent| (s.feature, s.operation) == (feature, operation);
-    if !SENT.iter().any(listed) {
+    if listed(request).is_none() {
         return Err(refused);
     }
-    crate::gaia::assemble(VENDOR, packed(feature, 0, operation), &payload).ok_or(refused)
+    crate::gaia::assemble(vendor(request), packed(feature, 0, operation), &payload).ok_or(refused)
 }
 
 /// The command of a request, and what it rests on: the vendor's own app.
 #[must_use]
 pub fn rests_on(change: Request) -> Option<(u16, Basis)> {
-    let (feature, operation, _) = parts(change)?;
-    let row = SENT
-        .iter()
-        .find(|s| (s.feature, s.operation) == (feature, operation))?;
-    let id = packed(feature, 0, operation);
+    let row = listed(change)?;
+    let id = row.command();
     Some((
         id,
         Basis::Official {
@@ -292,7 +346,8 @@ pub fn answer(request: Request, frame: &Frame) -> Answer {
     let Some((feature, operation, _)) = parts(request) else {
         return Answer::Unrelated;
     };
-    let is = |kind| frame.vendor == VENDOR && frame.command == packed(feature, kind, operation);
+    let is =
+        |kind| frame.vendor == vendor(request) && frame.command == packed(feature, kind, operation);
     if is(REFUSED) {
         return Answer::Refused(frame.payload.first().copied().unwrap_or_default());
     }
@@ -303,11 +358,13 @@ pub fn answer(request: Request, frame: &Frame) -> Answer {
         Request::SetSwitch(..)
         | Request::SetExtra { .. }
         | Request::SetLevel(_)
+        | Request::SetGains(..)
         | Request::Reports(_) => Answer::Acknowledged,
         Request::Features
         | Request::Battery
         | Request::Level
         | Request::HighestLevel
+        | Request::HighestGains
         | Request::Switch(_)
         | Request::Extra(_)
         | Request::ProductId
@@ -337,6 +394,14 @@ fn value(request: Request, payload: &[u8]) -> Value {
             })
         }
         (Request::HighestLevel, [highest]) => Value::HighestLevel(*highest),
+        (Request::HighestGains, [first, last, gains @ ..]) if [*first, *last] == RANGE => gains
+            .try_into()
+            .map_or(Value::OtherCurve, Value::HighestGains),
+        (Request::Equalizer, [first, last, bands @ ..]) if [*first, *last] == RANGE => {
+            gains(bands).unwrap_or(Value::OtherCurve)
+        }
+        // Another number of bands, or none.
+        (Request::HighestGains | Request::Equalizer, [_, _, ..]) => Value::OtherCurve,
         (Request::Level, [level]) => Value::Level(
             LEVELS
                 .checked_sub(*level)
@@ -364,6 +429,8 @@ fn value(request: Request, payload: &[u8]) -> Value {
             Request::Features
             | Request::Battery
             | Request::HighestLevel
+            | Request::HighestGains
+            | Request::SetGains(..)
             | Request::Level
             | Request::Switch(_)
             | Request::Reports(_)
@@ -382,6 +449,17 @@ fn value(request: Request, payload: &[u8]) -> Value {
             _,
         ) => Value::Malformed(payload.len()),
     }
+}
+
+/// The bands of the equalizer: seven bytes for each, the centre in hertz, the width, the kind of filter and the gain.
+fn gains(bands: &[u8]) -> Option<Value> {
+    let (bands, []) = bands.as_chunks::<7>() else {
+        return None;
+    };
+    let bands: &[[u8; 7]; COUNT] = bands.try_into().ok()?;
+    let hertz = bands.map(|[c1, c0, ..]| u16::from_be_bytes([c1, c0]));
+    let gains = bands.map(|[.., g1, g0]| i16::from_be_bytes([g1, g0]));
+    Some(Value::Gains(hertz, gains))
 }
 
 /// The place of a value the earbuds report. The modes of the button can come in any order.

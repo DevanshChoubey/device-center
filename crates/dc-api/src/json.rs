@@ -1153,6 +1153,16 @@ fn jabra(r: &mut Readings, j: &JabraReadings) {
     r.setting("noise_control", &j.noise_mode);
     r.setting("hear_through_level", &j.hear_through_level);
     r.setting("equalizer", &j.equalizer);
+    if let Some(bands) = j.equalizer_bands {
+        // As old or as new as the gains.
+        r.put(
+            "equalizer_bands",
+            self::reading(&j.equalizer, |_| {
+                let bands = json!({ "hertz": bands.hertz(), "highest_gains": bands.limits() });
+                (bands, None)
+            }),
+        );
+    }
     r.setting("in_ear_detection", &j.in_ear_detection);
     r.setting("auto_pause", &j.auto_pause);
     r.setting("reduce_wind", &j.reduce_wind);

@@ -696,3 +696,24 @@ async fn jabra_readings() {
         }),
     );
 }
+
+// derived-doc: the values are those of dc-app's Elite 3 fixture (PairFree 67877f47, docs/jabra/PROTOCOL.md L155-L159).
+#[tokio::test(start_paused = true)]
+async fn jabra_bands_that_the_earbuds_say() {
+    let r = readings(
+        include_str!("../../../dc-app/tests/fixtures/elite_3_derived.txt"),
+        500,
+    )
+    .await;
+    assert_values(
+        &r,
+        "read",
+        &json!({
+            "equalizer": { "preset": "bass-boost" },
+            "equalizer_bands": {
+                "hertz": [80, 300, 1000, 3000, 10000],
+                "highest_gains": [360, 360, 360, 360, 600],
+            },
+        }),
+    );
+}

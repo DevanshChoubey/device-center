@@ -51,14 +51,21 @@ fn passes_gaia(raw: &[u8], payload_at: usize) -> bool {
     };
     let plain = frame.command & !0x0180;
     let report = gaia::report(&frame).is_some();
-    let longest = if plain == FEATURES { 64 } else { 4 };
-    frame.vendor == gaia::VENDOR
-        && frame.payload.len() <= longest
-        && (report || gaia::SENT.iter().any(|s| s.command() == plain))
+    let longest = match (frame.vendor, plain) {
+        (gaia::VENDOR, FEATURES) => 64,
+        (gaia::VENDOR, HIGHEST_GAINS) => 7,
+        (gaia::VENDOR, _) => 4,
+        // The equalizer: two bytes, then seven for each of five bands.
+        _ => 37,
+    };
+    let sent = |s: &gaia::Sent| (s.vendor, s.command()) == (frame.vendor, plain);
+    frame.payload.len() <= longest && (report || gaia::SENT.iter().any(sent))
 }
 
 /// The command that lists the features: a number and a version for each.
 const FEATURES: u16 = 0x0201;
+/// The one that says how far each band of the equalizer goes.
+const HIGHEST_GAINS: u16 = 0x0E02;
 /// The first byte of a frame of `super::gaia`. No frame of the other models starts with it: they start with a small address.
 const GAIA_START: u8 = 0xFF;
 
@@ -195,6 +202,10 @@ mod tests {
     #[test]
     fn the_other_frames_pass_only_with_known_commands() {
         let stream = "ff 03 00 00 00 67 02 01 ff 03 00 05 00 67 03 01 00 05 01 0a 01 ff 03 00 03 00 67 0b 01 50 46 32";
+        let out = JabraScrubber::new().push(&hex(stream));
+        assert_eq!((out.bytes, out.masked, out.unmasked), (hex(stream), 0, 0));
+        // how far the bands go, and a change of their gains
+        let stream = "ff 03 00 07 00 67 0f 02 00 04 06 06 06 06 06 ff 03 00 0c 00 1d 0a 06 00 04 00 d8 ff 8a 00 00 00 00 00 00";
         let out = JabraScrubber::new().push(&hex(stream));
         assert_eq!((out.bytes, out.masked, out.unmasked), (hex(stream), 0, 0));
         // another vendor, a command of another feature, and too long an answer
