@@ -161,6 +161,32 @@ impl InputSnapshot {
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
         let bottoms = self.has_bottoms();
+        if let Some(keys) = self
+            .keys
+            .as_ref()
+            .filter(|k| bottoms && (k.let_go || k.top))
+        {
+            // What the person opened with a trial stands here, too.
+            let zones = if keys.top {
+                "the dead zones"
+            } else {
+                "the dead zone at the bottom"
+            };
+            let all = [
+                (self.depths_not_tried().is_some(), "the depth"),
+                (self.rapid_not_tried().is_some(), "rapid trigger"),
+                (true, zones),
+                (keys.let_go, "the number for letting go"),
+            ];
+            let all: Vec<&str> = all.iter().filter(|a| a.0).map(|a| a.1).collect();
+            let (last, first) = all.split_last()?;
+            let what = if first.is_empty() {
+                (*last).to_owned()
+            } else {
+                format!("{} or {last}", first.join(", "))
+            };
+            return Some(self.told(&format!("to change {what} of a key of this model yet")));
+        }
         let what = match (self.depths_not_tried(), self.rapid_not_tried()) {
             (Some(_), Some(_)) if bottoms => {
                 "to change how deep a key of this model must go, its rapid trigger or its dead zone yet"

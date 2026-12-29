@@ -858,6 +858,30 @@ fn nobody_is_known_to_have_tried_a_dead_zone() {
     assert!(s.depth_page_not_tried().unwrap().contains(
         "to change how deep a key of this model must go, its rapid trigger or its dead zone yet"
     ));
+    // Once the person opened more of it, that is named, too.
+    let mut told = |tried: bool, let_go, top| {
+        let keys = s.keys.as_mut().unwrap();
+        (keys.depths_not_tried, keys.rapid_not_tried) = (!tried, !tried);
+        (keys.let_go, keys.top) = (let_go, top);
+        s.depth_page_not_tried().unwrap()
+    };
+    for (text, says) in [
+        (
+            told(true, true, false),
+            "to change the dead zone at the bottom or the number for letting go of a key of this model yet",
+        ),
+        (
+            told(true, false, true),
+            "to change the dead zones of a key of this model yet",
+        ),
+        (
+            told(false, true, true),
+            "to change the depth, rapid trigger, the dead zones or the number for letting go of a key of this model yet",
+        ),
+    ] {
+        assert!(text.contains(says), "{text}");
+    }
+    told(false, false, false);
     for depth in &mut s.keys.as_mut().unwrap().depths {
         depth.ends = None;
     }
