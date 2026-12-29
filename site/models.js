@@ -935,6 +935,7 @@ window.siteModels = [
 ["Razer","BlackWidow V3 Tenkeyless","change"],
 ["Razer","BlackWidow V4","change"],
 ["Razer","BlackWidow V4 75%","change"],
+["Razer","BlackWidow V4 75% Xbox 25th Anniversary Edition","shown"],
 ["Razer","BlackWidow V4 Low-profile HyperSpeed","change"],
 ["Razer","BlackWidow V4 Low-profile Tenkeyless HyperSpeed","change"],
 ["Razer","BlackWidow V4 Mini HyperSpeed","change"],
