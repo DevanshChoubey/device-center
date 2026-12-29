@@ -2052,6 +2052,17 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 - **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
 - **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
 
+### One of two keys: which one counts (proposed 2026-12-29)
+
+Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "last pressed" (Keychron and Lemokey with magnetic keys, Wooting) have the chip "One of two" in the place of "Last key wins"; the others keep theirs.
+
+- **Which one counts** is a row with one sentence about the chosen way, and the ways below it as chips: "Last pressed", "Always A", "Always D", "The deeper one", "Neither". "Always" has the names of the two keys, so nobody must know which one is the first.
+- **"Last pressed" is chosen at first**, as on the other keyboards. A click on a chip sends nothing; "Use it" does.
+- **A way that is in use** can be changed at once to another one of the same two keys with "Use it", without taking it off first.
+- **Below the key** in the drawing stands "last", "one", "deep" or "none".
+- **The warning about games** stays for all of them: they are one kind of thing (SOCD).
+- **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
+
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `games.js`; states `#scene=gm-*`, group "Games" of the state list; pictures `review/games-*.png`. What was found about systems and devices: `docs/research/games.md`. No approved scene changes.

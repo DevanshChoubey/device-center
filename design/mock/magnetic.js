@@ -59,23 +59,31 @@ const MAG = (() => {
      Nothing is sent until "Use it"; taking a job off is sent at once. State: in.key the key, in.job what is open, in.pair the second key, in.jobs what the keyboard has. ---------- */
   const JOBS = { none: "Nothing more", snap: "Last key wins", hold: "Tap and hold", stay: "Stays on" };
   const TAG = { snap: "last", hold: "hold", stay: "on" };
+  /* Keyboards that know more ways than "last" (Keychron, Lemokey, Wooting) have one chip for all of them, "One of two", and below it which key counts. State: in.kinds, in.win; in.jobs then has the way, too: a=snap+d+this. */
+  const WINS = { last: ["Last pressed", (a, b) => `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`, "last"],
+    this: [a => `Always ${a}`, (a, b) => `While both are held, only ${a} counts. When it is let go, ${b} counts if it is still held.`, "one"],
+    that: [(a, b) => `Always ${b}`, (a, b) => `While both are held, only ${b} counts. When it is let go, ${a} counts if it is still held.`, "one"],
+    deep: ["The deeper one", (a, b) => `While both are held, only the one that is further down counts.`, "deep"],
+    none: ["Neither", (a, b) => `While both are held, none of them counts. When one is let go, the other one counts.`, "none"] };
   const more = (d, h) => {
     const { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
-    const c = ctx(d), P = partsOf(d), key = fv("in.key", "a"), jobs = Object.fromEntries(fv("in.jobs", "").split(",").filter(Boolean).map(j => j.split("="))), has = jobs[key] ? jobs[key].split("+") : ["none"], open = fv("in.job", has[0]);
-    const pair = fv("in.pair", has[1] || ""), picking = !pair && fv("in.pick", "") === "1", w = fv("in.wait", ""), bad = fv("in.bad", ""), off = c.lock || !!w, name = i => P[i].full, isSet = open === has[0] && pair === (has[1] || "") && open !== "none";
-    const draw = board(q => { const j = jobs[q.id], t = j ? TAG[j.split("+")[0]] : "", on = q.id === key || (open !== "none" && open !== "stay" && q.id === pair);
+    const kinds = fv("in.kinds", "") === "1", LABEL = kinds ? { ...JOBS, snap: "One of two" } : JOBS, wins = Object.keys(WINS).filter(k => k !== fv("in.without", ""));
+    const c = ctx(d), P = partsOf(d), key = fv("in.key", "a"), jobs = Object.fromEntries(fv("in.jobs", "").split(",").filter(Boolean).map(j => j.split("="))), has = jobs[key] ? jobs[key].split("+") : ["none"], open = fv("in.job", has[0]), win = fv("in.win", has[2] || "last");
+    const pair = fv("in.pair", has[1] || ""), picking = !pair && fv("in.pick", "") === "1", w = fv("in.wait", ""), bad = fv("in.bad", ""), off = c.lock || !!w, name = i => P[i].full, isSet = open === has[0] && pair === (has[1] || "") && win === (has[2] || "last") && open !== "none", said = (x) => typeof x === "function" ? x(name(key), pair ? name(pair) : "the other key") : x;
+    const draw = board(q => { const j = jobs[q.id], t = j ? (kinds && j.split("+")[2] ? WINS[j.split("+")[2]][2] : TAG[j.split("+")[0]]) : "", on = q.id === key || (open !== "none" && open !== "stay" && q.id === pair);
       return { on, cls: `deep ${j ? "changed" : ""} ${w && on ? "pending" : ""}`, aria: `${q.full}${j ? `, ${JOBS[j.split("+")[0]].toLowerCase()}` : ""}${P[q.id].why ? ", stays as it is" : ""}`, fx: P[q.id].why || off ? "" : picking ? (q.id === key ? "" : ui("pair", q.id)) : ui("key", q.id), html: `<span>${q.l}</span><small>${t || "&nbsp;"}</small>` }; }, rowsOf(d));
-    const chips = `<div class="in-cats"><span class="chips" role="group" aria-label="What else ${name(key)} does">${Object.entries(JOBS).map(([id, l]) => `<button class="chip" aria-pressed="${open === id}" ${off ? "disabled" : ""} ${open === id ? "" : `data-fx="${ui("job", id)}"`}>${l}</button>`).join("")}</span></div>`;
+    const chips = `<div class="in-cats"><span class="chips" role="group" aria-label="What else ${name(key)} does">${Object.entries(LABEL).filter(([id]) => !kinds || id !== "hold").map(([id, l]) => `<button class="chip" aria-pressed="${open === id}" ${off ? "disabled" : ""} ${open === id ? "" : `data-fx="${ui("job", id)}"`}>${l}</button>`).join("")}</span></div>`;
     const second = (title, sub) => fr(title, sub, `<span class="chips">${pair ? `<span class="row-value">${name(pair)}</span>` : ""}<button class="btn small" ${off ? "disabled" : ""} data-fx="${pair ? ui("pair", "") : ui("pick", picking ? "" : "1")}">${picking ? "Cancel" : pair ? "Another key…" : "Choose a key…"}</button></span>`);
     const slide = (t, sub, v, max, at) => fr(t, sub, `<span class="row-value">${v}</span>`) + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="1" max="${max}" value="${at}" aria-label="${t}" ${off ? "disabled" : ""}></div>`;
     const warn = `<div class="banner warn" role="note" style="margin:0 16px 12px">${I.warn}<span class="grow"><b>Some games forbid this.</b> It is also called Snap Tap or SOCD. Check the rules of your game before you use it there.</span></div>`;
     const body = { none: fr("Nothing more", `${name(key)} does one thing, however it is pressed.`, ""),
-      snap: second("Together with", `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`) + warn,
+      snap: second("Together with", kinds ? "While both are held, not both of them count." : `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`)
+        + (kinds ? fr("Which one counts", said(WINS[win][1]), "") + `<div class="in-cats" style="padding-top:0"><span class="chips" role="group" aria-label="Which one counts">${wins.map(k => `<button class="chip" aria-pressed="${win === k}" ${off ? "disabled" : ""} ${win === k ? "" : `data-fx="${ui("win", k)}"`}>${said(WINS[k][0])}</button>`).join("")}</span></div>` : "") + warn,
       hold: second("When it is only tapped", `Held, it is ${name(key)} as before. Tapped, it is this key.`) + slide("Counts as held after", "A shorter press is a tap", "200 ms", 100, 20),
       stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", "") }[open];
     const ready = open === "stay" || (open !== "none" && pair), use = open === "none" || isSet ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span>${jobs[pair] && open === "snap" ? `${name(pair)} has another job. Take that off first.` : ""}</span><button class="btn small primary" ${ready && !off && !(jobs[pair] && open === "snap") ? "" : "disabled"}>Use it</button></div>`;
     const back = has[0] === "none" ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span></span><button class="btn small in-back" ${off ? "disabled" : ""}>${ICO.back}Take it off</button></div>`;
-    const what = open === "snap" && pair ? `"${JOBS[open]}" for ${name(key)} and ${name(pair)}` : `"${JOBS[open]}" for ${name(key)}`;
+    const what = open === "snap" && pair ? `"${LABEL[open]}" for ${name(key)} and ${name(pair)}` : `"${LABEL[open]}" for ${name(key)}`;
     const line = w ? fwait(`Waiting for ${d.name} to confirm ${what}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${what}. ${bad === "half" ? `${name(key)} took it and ${name(pair)} did not. Take it off ${name(key)}, then try again.` : `It has no second job. ${fbtn("Try again", "in.bad:::")}`}</div>` : "";
     const n = Object.keys(jobs).length;
     return `${banner(d)}<div class="group-title">What else a key can do</div><div class="group"><div class="in-draw">${draw}</div><div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} key${n > 1 ? "s have" : " has"} a second job` : "No key has a second job"}<span>${picking ? `<b>Click the second key.</b>` : "Choose a key."}</span></div></div>
@@ -93,6 +101,10 @@ const MAG = (() => {
       "in-more-snap-failed": ["Last key wins: not confirmed", s({ "in.job": "snap", "in.pair": "d", "in.bad": "all" })],
       "in-more-snap-half": ["Last key wins: only one of the two took it", s({ "in.jobs": "a=snap+d", "in.bad": "half" })],
       "in-more-snap-set": ["Last key wins: in use", s({ "in.jobs": "a=snap+d,d=snap+a" })],
+      "in-more-two": ["One of two: no second key yet", s({ "in.kinds": "1", "in.job": "snap" })],
+      "in-more-two-ready": ["One of two: the deeper one, ready to be used", s({ "in.kinds": "1", "in.job": "snap", "in.pair": "d", "in.win": "deep" })],
+      "in-more-two-set": ["One of two: always one of them, in use", s({ "in.kinds": "1", "in.jobs": "a=snap+d+this,d=snap+a+that,w=stay" })],
+      "in-more-two-failed": ["One of two: not confirmed", s({ "in.kinds": "1", "in.job": "snap", "in.pair": "d", "in.win": "none", "in.bad": "all" })],
       "in-more-hold": ["Tap and hold", s({ "in.key": "caps", "in.job": "hold", "in.pair": "esc" })],
       "in-more-stay": ["Stays on", s({ "in.key": "w", "in.job": "stay" })],
       "in-more-several": ["Several in use", s({ "in.key": "caps", "in.jobs": "a=snap+d,d=snap+a,caps=hold+esc,w=stay" })],
