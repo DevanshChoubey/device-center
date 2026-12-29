@@ -1217,14 +1217,14 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 
 ### Further settings of 2026-12-28 (no new kind of row; described to the coordinator with the report of the part)
 
-Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custom") and `headset-g933`; the scenes of the Nova 7 Gen 2 and the G733 have the new rows, too. Choice, slider, switch and value rows only. New on the page:
+Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custom") and `headset-g933`, **approved 2026-12-28 by the coordinator, under the owner's delegation**; the scenes of the Nova 7 Gen 2 and the G733 have the new rows, too. Choice, slider, switch and value rows only. New on the page:
 
 - **Groups:** "Line-out", "Screen of the base", "Lights", and "Set on the headset" for what is only read (noise control, ambient level, muted microphone). "Battery in the base" is a value row under "Power".
 - **Equalizer in the headset**, "Equalizer for Bluetooth", "Equalizer of the microphone": last on the page, a slider for each band with its frequency as the title and its gain in dB. An equalizer that was not read is one dash row, not ten.
   On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
 - **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
-- **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
-- **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`) has more of these
+- **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
+- **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
   rows; rows of one group share its title.
 - Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
 
@@ -2115,11 +2115,8 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 ## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
 
 "Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so
-"Presses again after" and "Lets go after" are one slider, "Reacts again after", with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
+"Presses again after" and "Lets go after" are one slider, "Reacts again after" (**approved 2026-12-28 by the coordinator, under the owner's delegation**), with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
 than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
-
-**The Apex Pro TKL (2023) and Gen 3** do not say how their keys react (`send-keyboard` in `try-it.js`): the row "What each key does" stays, and under it comes "Send" with "This keyboard does not say how its keys react." and two rows, "How deep all keys must go"
-and "Rapid trigger for all keys". No new kind of row.
 
 ## Magnetic keys of Wooting (no page of its own)
 

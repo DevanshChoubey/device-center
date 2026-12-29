@@ -84,7 +84,7 @@ page is a no, and a trial that was cut off stays on Home until the old value is 
 
 # Send
 
-Some SteelSeries mice and keyboards never say how they are set, so nobody can check what is sent. Approved by the owner on 2026-12-26 with the same words. The page has choices and
+Some SteelSeries mice never say how they are set, so nobody can check what is sent. Approved by the owner on 2026-12-26 with the same words. The page has choices and
 a Send button, and shows no state. What was sent last is a note with its time, in memory only: it goes when the mouse is unplugged or Device Center closes.
 `dcx input send` says the same. `Purpose::Unread` marks these commands in the guard; only `Frame::unread` lets them through.
 
@@ -96,18 +96,14 @@ a Send button, and shows no state. What was sent last is a note with its time, i
 | DPI | | `2D`; `0B` | the same, and Rival 5 (183C, 183E), which tells its polling rate | one step, as above |
 | Sleep | `69` | `29` | the wireless ones | minutes, or never |
 | Lights get dark | `63` | `23` | the same | seconds, or never. The same report holds the brightness and the smart mode, so it also sets full brightness and turns that mode off; the page says so |
-| How deep all magnetic keys must go | | `38 61` | Apex Pro TKL (2023) (1628), Apex Pro TKL Gen 3 (1642) | 0.2 to 4.0 mm, the same for all 68 keys, because what each one had is not known |
-| Rapid trigger for all magnetic keys | | `38 62` | the same | on, off |
 
 Each product has two places of its own in `steelseries/unread.rs` (`MODELS`), and a test fails without: a recording of the maker's app with a real Aerox 3 Wireless (gort818), OpenMouse with a real one by cable, rivalcfg 189ff05f, and
 steelmc 7f97b20b, which says that it checked every command against the firmware of the model but not where. None of them is official. steelmc uses the names of rivalcfg for models and fields, so only its check counts as a second word.
 For the Aerox 5 Wireless and Prime Wireless nobody is on record by name who saw each command work. **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
 
-**The two keyboards** (since 2026-12-28) rest on the maker's own description of them, `apex_pro_tkl_2022`, as `Ven0m0/steelseriesgg-rs` 15572915 tells it (`docs/development/gg-keyboard-apis.md` L98-L112): official. On a real 1628 the maker's app was seen to send both
-(`apex-pro-tkl-2023-gg-capture.md` L411-L422), and the depth was felt; on a real 1642 the depth was felt, rapid trigger is on no record. Each has its own table of depths, from the maker. The keyboard answers neither, stores neither, and has its stored
-values again when it is unplugged; there is nothing to keep. What its keys do can be read and stays on the page above. **Left out:** `38 65`, the distance for rapid trigger (no source names its unit), `38 66`, Rapid Tap, which goes as another kind of report than
-the rest, so the keyboard would have to be opened another way, and writing the stored profile, which is a question to the owner.
+**Not sent to the Apex Pro TKL (2023) and Gen 3:** depth and rapid trigger of their magnetic keys (`38 61`, `38 62`). The maker's app sends them for all 68 keys at once, Fn among them, and one source calls that number fixed (Kaan88/mdapex `2d194462` `PROTOCOL.md` L62). No source shows
+that the keyboard takes a report without Fn, and Device Center never writes to Fn. A capture of a shorter report that works, or a word of the owner, opens it.
 
 ## Headsets
 

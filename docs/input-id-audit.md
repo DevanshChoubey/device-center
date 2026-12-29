@@ -1276,8 +1276,8 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 183C, 183E (cable only) | Rival 5 | has none | report rate, **changed; nobody was seen to do it**; DPI: "Send" | the same |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
-| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**; depth and rapid trigger of all keys: "Send" | see "Apex Pro TKL (2023)" below |
-| 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it**; depth and rapid trigger of all keys: "Send" | as the 1628: see below, and [try-it.md](try-it.md) |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
+| 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it** | as the 1628: see below |
 | 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
 | 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same, **changed; on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
@@ -2173,6 +2173,13 @@ them the lights, keys and depths that work today would stop; the owner decides. 
 | Razer 0266 (Huntsman V2 Analog), 0282 (Huntsman Mini Analog) | not `02/9C`, which their firmware does not have; in the mode of the factory `FE/A7`, the raw value of the sensor of each key | [protocol.md L336-L346, L364-L369](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L336-L346), on a real 0266; the 0282 only by reading |
 | RongYuan keyboards with magnetic keys (MonsGeek, Akko and others) | `E5` with table FE: how deep each key is now, answered on the interface that the rule opens | [sharkfin L667](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L667); older firmware (yc500) does not have it |
 | the same | `1B` turns on reports of each key that moves. The switch is on the interface that the rule opens; the reports come on another one (FFFF:0001), which it does not open | the same source, L759-L806, on real keyboards |
+
+| SteelSeries 1624 (Apex Pro Mini Wireless, receiver) | on its cable, as 1626, `A2` gives the value of each sensor; whether the receiver passes that on is not known | [HallJoy, Mini Wireless](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/STEELSERIES_APEX_PRO_MINI_WIRELESS_ISSUE13_2026-11-25.md?plain=1#L7-L13), for the 1626; not seen working on a real one |
+| SteelSeries 1628 (Apex Pro TKL 2023) | a reader of its firmware 1.19.7 found no such question, and says that this is no proof | [HallJoy, TKL 2023](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/STEELSERIES_APEX_PRO_TKL2023_LOG_2026-10-27.md?plain=1#L102-L112) |
+| SteelSeries 1644, 1646 (Apex Pro TKL Wireless Gen 3) | not known; nobody has looked | none |
+
+**New Apex Pro keyboards get no rule from us** (coordinator, 2026-12-28): 1642, where `F3 50` gives the value of each sensor (HallJoy, `steelseries_apex_gen3_protocol.h`), 1626 (`A2`, above), 1630 and 1632, of which nobody knows, and 1610, 1614 and 1640 (`D7`). The app shows one to copy, with
+its price. A test fails when a keyboard named Apex Pro is in the file and not one of the four above.
 
 A RongYuan keyboard without magnetic keys cannot tell a depth. Many models share one id, so a rule cannot tell them apart.
 

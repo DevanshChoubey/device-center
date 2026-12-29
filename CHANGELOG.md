@@ -23,8 +23,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
 - SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
   says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
-- SteelSeries Apex Pro TKL (2023) and Apex Pro TKL Gen 3: "Send" how deep all keys must go, and rapid trigger for all keys. The keyboard does not say whether it took it, and has its stored values again when it is unplugged. Also as `dcx input send`.
-  The Apex Pro TKL Gen 3 is new in Device Center: what its keys do is read and changed. Not checked on a real device.
+- SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
 - Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
   G733 is recognised. Not checked on a real device by us.
 - Battery of the Corsair Scimitar Elite Wireless SE by its receiver. Not checked on a real device by us.
