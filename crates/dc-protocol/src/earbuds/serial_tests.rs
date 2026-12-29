@@ -230,9 +230,15 @@ fn beats_answer_by_the_layout() {
         [cell(Part::Single, Some(77), Some(true))]
     );
     assert_eq!(answer(0x047D, &[1]), [Heard::Setting(What::OneEarbud, 1)]);
-    // on is 2; the two readings call 0 and 1 off
-    for (raw, byte) in [(2, 2), (1, 1), (0, 1)] {
-        assert_eq!(answer(0x014D, &[raw]), [Heard::Setting(What::InEar, byte)]);
+    // Both readings have 2 for on. They disagree on off, so no other number is ever shown as off.
+    let ear = model(FIT).offer(What::InEar).unwrap();
+    for (raw, shown) in [
+        (2, Choice::On),
+        (1, Choice::Unknown(1)),
+        (0, Choice::Unknown(0)),
+    ] {
+        assert_eq!(answer(0x014D, &[raw]), [Heard::Setting(What::InEar, raw)]);
+        assert_eq!(ear.choice(raw), shown);
     }
     // not on this model, another length, and a damaged frame
     assert_eq!(answer(0x050D, &[1]), []);

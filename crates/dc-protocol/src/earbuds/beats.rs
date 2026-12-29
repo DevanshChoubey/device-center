@@ -40,8 +40,6 @@ pub(super) fn heard(model: &Model, command: u16, payload: &[u8]) -> Vec<Heard> {
                 },
             })];
         }
-        // 2 is on. The one reading has 0 for off, the other 1; both say that it is not on.
-        (0x014C, [0]) => return vec![Heard::Setting(What::InEar, 1)],
         (0x014C, [_]) => What::InEar,
         (0x047C, [_]) => What::OneEarbud,
         (0x050C, [_]) => What::CaseTones,

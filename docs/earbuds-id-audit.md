@@ -618,7 +618,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Sent:** product id 013A; battery 0152; noise cancelling with one earbud 047C, changed with 047E; the sounds of the case 050C, changed with 050A; the question for in-ear detection 014C.
 - **Closed:**
   - *Noise control* (015A): the document guesses how the headphones' two answers to the question 0158 are to be read, so no change could be confirmed. It needs a recording.
-  - *Changing in-ear detection* (014A): the document gives off as 0 in one place and as 1 in another; 2 is on in both. It is shown and not changed. A wrong value here does little harm, so "Try it" is possible later; a recording is better.
+  - *Changing in-ear detection* (014A): the document gives off as 0 in one place and as 1 in another; 2 is on in both. So 2 is shown as on, any other value as not recognised and never as off, and it is not changed. A wrong value here does little harm, so "Try it" is possible later; a recording is better.
   - *The microphone* (014E): three values that nobody names.
   - Restart, factory reset, the name, the block with the serial numbers; the press-and-hold modes and the end of a call, whose layouts are not known.
 - **Not built:** Powerbeats 3, Solo 3, Studio 3, Beats X and Flex, which have another frame, and Beats 360.

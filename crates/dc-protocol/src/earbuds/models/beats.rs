@@ -14,7 +14,8 @@ use super::{Body, Maker, Model, ONE_ZERO, plain};
 
 static EAR: &[Offer] = &[Offer {
     what: What::InEar,
-    values: &[(Choice::On, 2), (Choice::Off, 1)],
+    // Off is 0 in the one reading and 1 in the other, so neither is ever shown as off.
+    values: &[(Choice::On, 2)],
     only_shown: Some("it is not certain how these earbuds take this change"),
 }];
 static ONE_EARBUD: &[Offer] = &[plain(What::OneEarbud, ONE_ZERO)];
