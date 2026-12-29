@@ -1450,7 +1450,7 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   800 DPI while held (Razer), Next profile (Logitech), Scroll left, Scroll right, Layer 2 while held. Only what the device takes is there; a device that takes none has no such kind.
 - **Second layer.** The strip "Layer 1 | Layer 2" of the keyboards, with a line under it: what layer 2 is, and whether a button leads there. The main buttons cannot be changed
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
-  On a Razer keyboard with a second layer (2026-12-28) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
+  On a Razer keyboard with a second layer (approved 2026-12-28 by the coordinator, under the owner's delegation) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
 - **Rotation, dynamic sensitivity, lamps of the receiver (2026-12-28).** For the few mice that have them: a slider from -44 to 44 degrees, "Not turned" at 0; a switch and a choice of three; one choice for each lamp, under the
   polling rate. A wheel with three modes has "In fine steps" as a third choice. A Craft has a switch "Crown turns smoothly", a keyboard with a small screen a slider for it. All are the rows that are there. Scene `pop-viper-page`.
@@ -1480,7 +1480,7 @@ Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in
 - **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
 Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
 
-**More rows of Logitech (2026-12-28).** Rows of the kit in groups that are there already, each only for a device that says it has the setting. Nothing here looks new:
+**More rows of Logitech (approved 2026-12-28 by the coordinator, under the owner's delegation).** Rows of the kit in groups that are there already, each only for a device that says it has the setting. Nothing here looks new:
 - **Keys:** "The keys are for", a choice of the systems the keyboard itself names; "Switch off Caps Lock", "… Insert", "… the Windows key" and so on, one switch for each key the keyboard
   names, with "On: the key does nothing." The group says that a change can be lost when the keyboard is switched off.
 - **Lighting:** "Light stays on, hands away", "… hands near" and "… on the cable", each a choice of times. The usual time of the keyboard and the one it has are among them.

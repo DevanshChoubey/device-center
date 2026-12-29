@@ -139,8 +139,8 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
     keyboard(&[0x0257], 10, NOT_TRIED, HUNTSMAN_MINI),
     keyboard(&[0x0258, 0x0271], 10, NOT_TRIED, BLACKWIDOW_MINI),
     // BlackWidow V3 Pro, cable. Couiz/rztray 6518c4db, docs/protocol.md section 3.7: its author's own one; no line says that the second layer
-    // was written.
-    keyboard(&[0x025A], 10, TRIED, FULL).with_second(Second::NotTried),
+    // was read or written there, and it is one ordinary source for this model, so that layer stays closed.
+    keyboard(&[0x025A], 10, TRIED, FULL),
     // DeathStalker V2 Pro and its Tenkeyless: cable, receiver.
     keyboard(&[0x0292, 0x0290], 10, NOT_TRIED, FULL),
     keyboard(&[0x0298, 0x0296], 10, NOT_TRIED, NO_NUMBERS),

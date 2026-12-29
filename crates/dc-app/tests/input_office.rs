@@ -354,7 +354,7 @@ fn keys_are_switched_off_and_the_light_gets_its_times() {
         "Light stays on, hands away",
         "Light stays on, on the cable",
         "15 seconds",
-        "120 minutes",
+        "2 hours",
     ];
     shows("off", &rig, &texts);
     let near = InputSetting::LitFor(LitWhile::HandsNear, 600);

@@ -1258,6 +1258,8 @@ pub fn with_fn_layer() -> InputSnapshot {
     }
     map.keys.extend(does);
     keys.offers.extend(second);
+    // What was changed is only known from the copy.
+    keys.has_backup = true;
     keys.layer_not_tried = true;
     s
 }
