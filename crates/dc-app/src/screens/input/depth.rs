@@ -151,7 +151,7 @@ impl Page<'_> {
             write = Some(KeyRequest::Keep);
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
-        let back = back.or(view.ready.then(|| self.ready_row(ui, svgs)).flatten());
+        let back = back.or(view.ready.and_then(|sub| self.ready_row(ui, sub, svgs)));
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))

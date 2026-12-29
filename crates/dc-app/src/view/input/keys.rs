@@ -87,8 +87,8 @@ pub use jobs::{
 };
 pub use layers::LayerPart;
 pub use ready::{
-    PUT_BACK, READY, READY_LEAD, READY_SUB, ReadyChange, ReadyList, ReadyView, has_ready,
-    ready_list, ready_name, ready_page, ready_sub,
+    PUT_BACK, READY, READY_LEAD, ReadyChange, ReadyList, ReadyView, ready_list, ready_name,
+    ready_page, ready_sub,
 };
 pub(super) use several::few;
 pub use several::{Choice, Picked, Picks, Target};
@@ -1737,8 +1737,8 @@ pub struct DepthView {
     pub keep: Option<KeepRow>,
     /// "Put every original back"; `None` when no depth can be changed.
     pub back_all: Option<(bool, String)>,
-    /// Whether a row leads to the ready sets.
-    pub ready: bool,
+    /// The line under the row that leads to the ready sets, where there are some.
+    pub ready: Option<&'static str>,
     /// The footnote.
     pub footnote: String,
 }
@@ -1885,7 +1885,7 @@ impl Told<'_> {
             },
             keep: keep.filter(|_| can && !self.old),
             back_all: can.then(|| self.back_all()),
-            ready: can && self.chose() && has_ready(self.s),
+            ready: ready::ready_row(self.keys).filter(|_| can && self.chose()),
             footnote: self.depth_note(choice, has_profile, now),
         }
     }

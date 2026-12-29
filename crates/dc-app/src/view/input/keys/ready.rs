@@ -1,8 +1,8 @@
 //! "Ready sets for games" (design/mock/ready.js, scenes `rdy-*`): the list, and what one of them changes, as plain data.
 
 use dc_api::input_devices::{
-    InputSnapshot, KeyCopyChoice, KeyDepth, KeyOffer, KeyPosition, KeyRequest, PressDepth,
-    RapidGoal, ReadyPlan, ReadySet, ReadyState,
+    InputKeys, InputSnapshot, KeyCopyChoice, KeyDepth, KeyOffer, KeyPosition, KeyRequest,
+    PressDepth, RapidGoal, ReadyPlan, ReadySet, ReadyState,
 };
 
 use super::several::{between, few};
@@ -16,8 +16,6 @@ use crate::view::time::Now;
 
 /// The title of the list, and of the row that leads to it.
 pub const READY: &str = "Ready sets for games";
-/// Under the row.
-pub const READY_SUB: &str = "Three starting points for depth and rapid trigger";
 /// Under the title of the list.
 pub const READY_LEAD: &str = "These sets are a starting point from Device Center, not from the maker of the keyboard. Nobody measured which numbers are \
                               best; try them, and change single keys afterwards.";
@@ -109,11 +107,16 @@ pub struct ReadyView {
     pub footnote: String,
 }
 
-/// Whether there is a set for this device.
-#[must_use]
-pub fn has_ready(s: &InputSnapshot) -> bool {
-    let keys = s.keys.as_ref();
-    keys.is_some_and(|k| ReadySet::ALL.iter().any(|set| k.ready_plan(*set).is_ok()))
+/// The line under the row that leads to the sets; `None` when there is none for this keyboard.
+pub(super) fn ready_row(keys: &InputKeys) -> Option<&'static str> {
+    let any = ReadySet::ALL
+        .iter()
+        .any(|set| keys.ready_plan(*set).is_ok());
+    any.then_some(if keys.has_rapid() {
+        "Three starting points for depth and rapid trigger"
+    } else {
+        "Three starting points for how deep the keys must go"
+    })
 }
 
 /// The list of the sets for `s`.
