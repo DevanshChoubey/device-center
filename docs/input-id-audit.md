@@ -804,6 +804,7 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 | Debounce | all | 49 | D, O, G, F; F, K. 0 to 10 ms; old set 1 to 10 |
 | W A S D and arrows swapped | all | no | M, D, G, O, F |
 | Keys, press depth | 124 and 118 | 32 and none | `docs/research/input/remapping.md` |
+| Dead zone at the bottom of a magnetic key (`65` with table 6, 0 to 1.00 mm, counted from the bottom) | 118 | none | G, from the maker's app; O; PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865; F, from the firmware. Lines: `docs/research/input/remapping.md` |
 
 **Closed, and why:**
 

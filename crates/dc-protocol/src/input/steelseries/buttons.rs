@@ -351,6 +351,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();

@@ -172,6 +172,7 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
 | Press depth [AK1] | high on magnetic keyboards | yes on about 120 models, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
 | Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | yes, with both distances, one key or several at once; `app/screens/input/depth.rs` | device | never tried by us |
+| Dead zones [AK1, AK2] | medium | the one at the bottom, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us, and nobody is known to have; the one at the top is for "Try it" |
 | SOCD (Snap Key), mod-tap, toggle keys [AK1, AK2] | medium | yes on 2949, 2307, 4211 and 2268; the first two can be tried on the others; `protocol/input/rongyuan/keymap/jobs.rs` | device | never tried by us; nobody confirmed by hand what they do |
 | DKS [AK1, AK2] | medium | no | device | the sources differ on its second point (`docs/research/input/remapping.md`) |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |

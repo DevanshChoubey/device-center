@@ -226,6 +226,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }

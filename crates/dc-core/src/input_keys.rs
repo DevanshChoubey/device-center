@@ -422,6 +422,36 @@ pub struct KeyDepth {
     pub moves: Option<RapidMoves>,
     /// What it does besides, by how it is pressed; `None` on a model of which that is not known.
     pub job: Option<KeyJob>,
+    /// What counts at the bottom of its way; `None` when that was not read.
+    pub ends: Option<KeyEnds>,
+}
+
+/// What counts at the bottom of the way of one magnetic key, as the device counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEnds {
+    /// The number for letting go. The sources do not agree from where it counts, so it is only shown as it is.
+    pub release: RapidMove,
+    /// The dead zone at the bottom: this close to it, movement counts for nothing. 0 is none.
+    pub bottom: RapidMove,
+}
+
+impl KeyEnds {
+    /// The whole way of a key, as the makers' programs have it for each of these keyboards.
+    const WAY: u32 = 3300;
+    /// The most a dead zone at the bottom can be.
+    pub const MOST: PressDepth = PressDepth(100);
+
+    /// The most the dead zone can be on this key: with the number for letting go it is never more than the whole way, which is what
+    /// the maker's program keeps to. `None` when these two numbers are already none that it would set.
+    #[must_use]
+    pub fn most(self) -> Option<PressDepth> {
+        let PressDepth(most) = Self::MOST;
+        let release = self.release.thousandths();
+        let left = Self::WAY.checked_sub(release).filter(|_| release > 0)?;
+        let fits = self.bottom.per_mm > 0 && self.bottom.thousandths() <= left.min(1000);
+        let left = u16::try_from(left / 10).ok()?;
+        fits.then_some(PressDepth(left.min(most)))
+    }
 }
 
 /// What a magnetic key does besides its usual job, by how it is pressed.
@@ -637,6 +667,8 @@ pub enum DepthChange {
     Rapid(bool),
     /// How far it has to move for that. Whether it is on stays as it is.
     Distances(RapidDistances),
+    /// The dead zone at the bottom, at most [`KeyEnds::most`].
+    Bottom(PressDepth),
     /// Back to what it was in the backup.
     Original,
 }
@@ -697,6 +729,36 @@ mod tests {
             assert_eq!(ComputerKey::from_usage(key.usage().unwrap()), Some(key));
         }
         assert_eq!(ComputerKey::from_usage(0xE9), None);
+    }
+
+    #[test]
+    fn a_dead_zone_at_the_bottom_ends_where_letting_go_counts() {
+        // derived-upstream: GKihlstadius/hallboard e44694eb, hallboard/magnet.py L70-L73 and L174-L175: 0 to 1.0 mm, and the number for
+        // letting go at most 3.3 mm less the dead zone.
+        let most = |per_mm, release, bottom| {
+            let of = |count| RapidMove { count, per_mm };
+            let ends = KeyEnds {
+                release: of(release),
+                bottom: of(bottom),
+            };
+            ends.most().map(|PressDepth(most)| most)
+        };
+        for (release, bottom, expected) in [
+            (280, 30, Some(50)),
+            (280, 50, Some(50)),
+            (280, 51, None),
+            (230, 100, Some(100)),
+            (50, 0, Some(100)),
+            (50, 101, None),
+            (330, 0, Some(0)),
+            (331, 0, None),
+            (0, 30, None),
+        ] {
+            assert_eq!(most(100, release, bottom), expected, "{release} {bottom}");
+        }
+        // Halves of a hundredth are not rounded up.
+        assert_eq!(most(200, 561, 60), Some(49));
+        assert_eq!(most(0, 280, 30), None);
     }
 
     #[test]

@@ -46,6 +46,7 @@ impl Change {
         match change {
             DepthChange::To(depth) if !LIMITS.contains(depth) => return Err(NotChanged::Depth),
             DepthChange::Distances(new) if !new.fit() => return Err(NotChanged::Steps),
+            DepthChange::Bottom(_) => return Err(NotChanged::NotPossible),
             DepthChange::To(_)
             | DepthChange::Distances(_)
             | DepthChange::Rapid(_)
@@ -140,6 +141,7 @@ impl Change {
                     depths.extend(originals.iter().filter(|(k, _)| k == key));
                     rapids.push((*key, old.rapid_of(*key).ok_or(unknown)?));
                 }
+                DepthChange::Bottom(_) => return Err(NotChanged::NotPossible),
                 DepthChange::Rapid(true) => {
                     let known = [own.down, own.up.unwrap_or(own.down)];
                     if !known.iter().all(|d| is_known(*d)) {

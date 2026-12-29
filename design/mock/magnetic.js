@@ -18,13 +18,13 @@ const MAG = (() => {
 
   /* The dead zone at the bottom (RongYuan); and where a key counts as let go, only for one key and only after a yes in "Try it" (in.rel). That one is only used without rapid trigger, so it is not there with it. State: in.ends, in.rel, in.bottom, in.endwait, in.endbad. */
   const ends = (d, these, fast, off) => { if (fv("in.ends", "") !== "1") return "";
-    const rel = fv("in.rel", ""), bot = fv("in.bottom", "0.3"), w = fv("in.endwait", ""), bad = fv("in.endbad", ""), most = (3.3 - parseFloat(bot.split(" to ").at(-1))).toFixed(1);
+    const rel = fv("in.rel", ""), bot = fv("in.bottom", "0.3"), w = fv("in.endwait", ""), bad = fv("in.endbad", ""), most = (3.3 - parseFloat(bot.split(" to ").at(-1))).toFixed(1), zone = Math.min(1, 3.3 - parseFloat(rel || "2.8")).toFixed(1);
     const slider = (t, sub, v, min, max, caps) => { const mixed = v.includes(" to "); return fr(t, mixed ? `${sub}. The slider gives them all the same.` : sub, `<span class="row-value">${v} mm</span>`)
       + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" class="${mixed ? "nothumb" : ""}" min="${min * 10}" max="${max * 10}" value="${mixed ? min * 10 : Math.round(v * 10)}" aria-label="${these}, ${t}" ${off || w ? "disabled" : ""}><span class="in-ends"><i>${caps[0]}</i><i>${caps[1]}</i></span></div>`; };
     const say = x => { const [what, v] = x.split(":"); return what === "rel" ? `that ${these} has ${v} mm for letting go` : `a dead zone of ${v} mm at the bottom of ${these}`; }, still = x => x.startsWith("rel") ? `${rel} mm` : `${bot} mm`;
     return `<div class="group-title">${rel && !fast ? "Letting go, and the bottom" : "At the bottom"}</div><div class="group">${w ? fwait(`Waiting for ${d.name} to confirm ${say(w)}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(bad)}. Still ${still(bad)}. ${fbtn("Try again", `in.endbad:::in.endwait:${bad}`)}</div>` : ""}
       ${fast || !rel ? "" : slider("Number for letting go", "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".", rel, .1, most, ["0.1 mm", `${most} mm`])}
-      ${slider("Dead zone at the bottom", "The last bit of the way, in which small movements do not count", bot, 0, 1, ["None", "1.0 mm"])}</div>`; };
+      ${slider("Dead zone at the bottom", "The last bit of the way, in which small movements do not count", bot, 0, zone, ["None", `${zone} mm`])}</div>`; };
 
   const page = (d, h) => {
     const { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;

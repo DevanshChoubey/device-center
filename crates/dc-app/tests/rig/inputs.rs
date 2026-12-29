@@ -14,10 +14,10 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite,
-    LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId,
-    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
-    RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    KeyEnds, KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke,
+    KeyWrite, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd,
+    MacroId, MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction,
+    PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -701,6 +701,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
+        changed_bottoms: Vec::new(),
         changed_settings: Vec::new(),
         cut_off: false,
         read_by_another: None,
@@ -1093,6 +1094,7 @@ pub fn fun60() -> InputSnapshot {
             rapid: shallow,
             moves: Some(moves(50)),
             job: None,
+            ends: None,
         }
     });
     let depths = depths.collect();
@@ -1231,6 +1233,19 @@ pub fn moves(count: u16) -> RapidMoves {
     }
 }
 
+/// The FUN60 Ultra with what it says of the bottom of each key: 2.8 mm for letting go and a dead zone of 0.3 mm.
+pub fn fun60_ends() -> InputSnapshot {
+    let mut s = fun60();
+    let of = |count| RapidMove { count, per_mm: 100 };
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        depth.ends = Some(KeyEnds {
+            release: of(280),
+            bottom: of(30),
+        });
+    }
+    s
+}
+
 /// The M1 V5 HE, whose depths can only be read.
 pub fn depths_only_read() -> InputSnapshot {
     let mut s = m1v5();
@@ -1241,6 +1256,7 @@ pub fn depths_only_read() -> InputSnapshot {
         rapid: false,
         moves: Some(moves(50)),
         job: None,
+        ends: None,
     };
     keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
     s
@@ -1338,6 +1354,7 @@ pub fn q2he() -> InputSnapshot {
             },
         }),
         job: Some(KeyJob::None),
+        ends: None,
     });
     let depths = depths.collect();
     let mut keys = keys(all, &[]);

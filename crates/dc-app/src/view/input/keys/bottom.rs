@@ -1,0 +1,113 @@
+//! The dead zone at the bottom of a magnetic key, or of several (design/mock/magnetic.js, `ends`).
+
+use dc_api::input_devices::{
+    DepthChange, DepthLimits, KeyDepth, KeyEnds, KeyRequest, KeySet, KeyWrite, PressDepth,
+    distance_words,
+};
+
+use super::several::{between, hundredths};
+use super::{BottomRow, DepthSlider, Target, Told, mm};
+use crate::view::input::Ask;
+
+/// "a dead zone of 0.5 mm at the bottom of E".
+pub(super) fn zone_of(zone: PressDepth, these: &str) -> String {
+    match zone {
+        PressDepth(0) => format!("no dead zone at the bottom of {these}"),
+        PressDepth(_) => format!("a dead zone of {} at the bottom of {these}", mm(zone)),
+    }
+}
+
+fn is_about_it(request: KeyRequest) -> bool {
+    matches!(
+        request,
+        KeyRequest::Depth(_, DepthChange::Bottom(_))
+            | KeyRequest::Depths(_, DepthChange::Bottom(_))
+    )
+}
+
+impl Told<'_> {
+    /// Whether the line about the last change is about the dead zone.
+    pub(super) fn is_at_the_bottom(&self) -> bool {
+        let last = match (self.ask, &self.keys.change) {
+            (Ask::Ended(requested, _), _)
+            | (
+                _,
+                Some(
+                    KeyWrite::NotConfirmed { requested, .. }
+                    | KeyWrite::OtherChanged { requested, .. },
+                ),
+            ) => Some(*requested),
+            (Ask::Nothing | Ask::Busy | Ask::Waiting(_), Some(KeyWrite::Pending { .. }) | None) => {
+                None
+            }
+        };
+        self.waits.or(last).is_some_and(is_about_it)
+    }
+
+    /// The row for these keys; `None` when the keyboard does not say it.
+    pub(super) fn bottom(&self, all: &[KeyDepth], target: Target) -> Option<BottomRow> {
+        const WHAT: &str = "The last bit of the way, in which small movements do not count";
+        let can = |d: &&KeyDepth| d.ends.and_then(KeyEnds::most).is_some();
+        let ready: Vec<KeyDepth> = all.iter().filter(can).copied().collect();
+        let zones = |of: &[KeyDepth]| -> Vec<PressDepth> {
+            let all = of.iter().filter_map(|d| d.ends);
+            all.map(|e| hundredths(e.bottom)).collect()
+        };
+        let shown = if ready.is_empty() { all } else { &ready };
+        let zones = zones(shown);
+        let (least, words) = between(&zones)?;
+        let mixed = zones.iter().any(|z| *z != least);
+        let words = match shown.first().and_then(|d| d.ends) {
+            Some(ends) if !mixed => distance_words(ends.bottom),
+            Some(_) | None => words,
+        };
+        let keys = KeySet::of(ready.iter().map(|d| d.position)).unwrap_or_default();
+        let most = self.keys.most_at_the_bottom(keys);
+        let slider = most.and_then(|max| {
+            let limits = DepthLimits {
+                min: PressDepth(0),
+                max,
+            };
+            let enabled = self.enabled && self.chose();
+            let slider = DepthSlider::new(least, limits, enabled, false)?;
+            Some(DepthSlider { mixed, ..slider })
+        });
+        let one = match target {
+            Target::One(key) => Some(key),
+            Target::Several(_) => None,
+        };
+        let mut changed = self.keys.changed_bottoms.iter();
+        let was = changed
+            .find(|(key, _)| Some(*key) == one)
+            .map(|(_, was)| *was);
+        let sub = match (slider, was) {
+            (None, _) => format!(
+                "{WHAT}. It stays as it is: next to the other numbers the keyboard has here, Device Center knows no other that is safe."
+            ),
+            (Some(_), _) if mixed => format!("{WHAT}. The slider gives them all the same."),
+            (Some(_), Some(was)) => format!("{WHAT}. The original is {}.", distance_words(was)),
+            (Some(_), None) => WHAT.to_owned(),
+        };
+        let sub = if ready.is_empty() || ready.len() == all.len() {
+            sub
+        } else {
+            let left: Vec<KeyDepth> = all.iter().filter(|d| !can(d)).copied().collect();
+            let their = if left.len() == 1 {
+                "keeps its"
+            } else {
+                "keep their"
+            };
+            let stop = if sub.ends_with('.') { "" } else { "." };
+            format!("{sub}{stop} {} {their} own.", self.few_of(&left))
+        };
+        Some(BottomRow {
+            target: match target {
+                Target::One(_) => target,
+                Target::Several(_) => Target::Several(keys),
+            },
+            sub,
+            words,
+            slider,
+        })
+    }
+}

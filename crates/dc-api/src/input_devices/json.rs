@@ -335,6 +335,11 @@ fn depth(d: &KeyDepth) -> Value {
     if let (Some(job), Some(one)) = (d.job, one.as_object_mut()) {
         one.insert("job".to_owned(), second_job(job));
     }
+    if let (Some(ends), Some(one)) = (d.ends, one.as_object_mut()) {
+        one.insert("letting_go".to_owned(), json!(ends.release));
+        one.insert("dead_zone".to_owned(), json!(ends.bottom));
+        one.insert("dead_zone_most".to_owned(), json!(ends.most()));
+    }
     one
 }
 

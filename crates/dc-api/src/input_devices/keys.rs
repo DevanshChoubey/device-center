@@ -23,9 +23,9 @@ use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
-    KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
-    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMoves,
-    Shared, Worker, exchange, hear,
+    KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
+    KeyPosition, KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances,
+    RapidMove, RapidMoves, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -155,6 +155,8 @@ pub struct InputKeys {
     pub changed_rapid: Vec<(KeyPosition, bool)>,
     /// The keys whose distances for rapid trigger are not as in that copy, each with those of then.
     pub changed_moves: Vec<(KeyPosition, RapidMoves)>,
+    /// The keys whose dead zone at the bottom is not as in that copy, each with the one of then.
+    pub changed_bottoms: Vec<(KeyPosition, RapidMove)>,
     /// The second jobs that a key of this keyboard can get.
     pub jobs: KeyJobs,
     /// The keys whose second job is not as in that copy, each with the one of then.
@@ -398,6 +400,54 @@ pub(super) fn not_kept(failure: Failure) -> ApiError {
     })
 }
 
+/// How the magnetic keys react, and what of that is not as in the copy.
+struct Reacts {
+    depths: Vec<KeyDepth>,
+    changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    changed_rapid: Vec<(KeyPosition, bool)>,
+    changed_moves: Vec<(KeyPosition, RapidMoves)>,
+    changed_bottoms: Vec<(KeyPosition, RapidMove)>,
+    jobs: KeyJobs,
+    changed_jobs: Vec<(KeyPosition, KeyJob)>,
+}
+
+impl Reacts {
+    fn of(reading: &KeyReading, backup: Option<&KeyBackup>, old: Option<&InputKeys>) -> Self {
+        // The depths are not read again when only a key was changed.
+        let same_profile = |old: &&InputKeys| {
+            let profile = old.map.value().map(|m| m.profile);
+            profile == Some(reading.map.profile)
+        };
+        if let Some(old) = old.filter(same_profile)
+            && reading.depths.is_empty()
+        {
+            return Self {
+                depths: old.depths.clone(),
+                changed_depths: old.changed_depths.clone(),
+                changed_rapid: old.changed_rapid.clone(),
+                changed_moves: old.changed_moves.clone(),
+                changed_bottoms: old.changed_bottoms.clone(),
+                jobs: old.jobs,
+                changed_jobs: old.changed_jobs.clone(),
+            };
+        }
+        let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
+        let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
+        let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
+        let bottoms = backup.and_then(|b| keys::changed_bottoms(b, reading).ok());
+        let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
+        Self {
+            depths: reading.depths.clone(),
+            changed_depths: changed.unwrap_or_default(),
+            changed_rapid: rapid.unwrap_or_default(),
+            changed_moves: moves.unwrap_or_default(),
+            changed_bottoms: bottoms.unwrap_or_default(),
+            jobs: reading.jobs,
+            changed_jobs: jobs.unwrap_or_default(),
+        }
+    }
+}
+
 impl InputSnapshot {
     fn take_keys(
         &mut self,
@@ -407,36 +457,15 @@ impl InputSnapshot {
         now: Timestamp,
     ) {
         let old = self.keys.take();
-        // The depths are not read again when only a key was changed.
-        let same_profile = |old: &&InputKeys| {
-            let profile = old.map.value().map(|m| m.profile);
-            profile == Some(reading.map.profile)
-        };
-        let (depths, changed_depths, changed_rapid, changed_moves, jobs, changed_jobs) =
-            match old.as_ref().filter(same_profile) {
-                Some(old) if reading.depths.is_empty() => (
-                    old.depths.clone(),
-                    old.changed_depths.clone(),
-                    old.changed_rapid.clone(),
-                    old.changed_moves.clone(),
-                    old.jobs,
-                    old.changed_jobs.clone(),
-                ),
-                Some(_) | None => {
-                    let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
-                    let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
-                    let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
-                    let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
-                    (
-                        reading.depths.clone(),
-                        changed.unwrap_or_default(),
-                        rapid.unwrap_or_default(),
-                        moves.unwrap_or_default(),
-                        reading.jobs,
-                        jobs.unwrap_or_default(),
-                    )
-                }
-            };
+        let Reacts {
+            depths,
+            changed_depths,
+            changed_rapid,
+            changed_moves,
+            changed_bottoms,
+            jobs,
+            changed_jobs,
+        } = Reacts::of(reading, backup, old.as_ref());
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
@@ -477,6 +506,7 @@ impl InputSnapshot {
             changed_depths,
             changed_rapid,
             changed_moves,
+            changed_bottoms,
             jobs,
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
@@ -691,6 +721,13 @@ impl InputKeys {
         }
     }
 
+    /// The most that the dead zone at the bottom can be on every one of `keys` that has one that can be changed; `None` when none has.
+    #[must_use]
+    pub fn most_at_the_bottom(&self, keys: KeySet) -> Option<PressDepth> {
+        let all = self.depths.iter().filter(|d| keys.contains(d.position));
+        all.filter_map(|d| d.ends.and_then(KeyEnds::most)).min()
+    }
+
     /// The key at `position`, when its depth and its second job are known and it can be changed.
     fn magnetic(&self, position: KeyPosition) -> Result<&KeyDepth, ApiError> {
         let offer = self.offers.iter().find(|o| o.position == position);
@@ -782,7 +819,10 @@ impl InputKeys {
         let depth = depth.ok_or(refused(NO_DEPTH))?;
         let does = self.map.value().and_then(|m| m.action(position));
         match change {
-            DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Distances(_)
+            DepthChange::To(_)
+            | DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Bottom(_)
                 if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
             {
                 Err(refused(BY_PRESS))
@@ -807,6 +847,13 @@ impl InputKeys {
             }
             DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
                 Err(refused(NO_WAY_BACK))
+            }
+            DepthChange::Bottom(new) => {
+                let ends = depth.ends.ok_or(refused(NO_ENDS))?;
+                let most = ends.most().ok_or(refused(UNKNOWN_ENDS))?;
+                let fits = new <= most;
+                fits.then_some(())
+                    .ok_or(ApiError::InvalidValue { what: "dead zone" })
             }
             DepthChange::To(_)
             | DepthChange::Rapid(_)
@@ -872,6 +919,9 @@ impl Heard {
     }
 }
 
+const NO_ENDS: &str =
+    "this keyboard does not say how large the dead zone at the bottom of a key is";
+const UNKNOWN_ENDS: &str = "the keyboard says numbers for the bottom of this key that Device Center does not know, so its dead zone stays as it is";
 const NONE_HAS_IT: &str = "no key has rapid trigger now. Once it is on for one key, which the maker's app can do, it can be changed here for the others: this \
                            keyboard has another switch for all keys, and does not say whether that is on";
 const LAST_KEEPS_IT: &str =

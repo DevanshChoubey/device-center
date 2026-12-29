@@ -26,6 +26,7 @@ static CABLE: Model = Model {
     wait: Duration::from_millis(20),
 };
 
+mod bottom;
 mod jobs;
 mod several;
 mod trying;
@@ -51,6 +52,7 @@ struct Board {
     waiting: Vec<(u8, [u8; 4])>,
     waiting_depths: Vec<(u8, [u8; 2])>,
     waiting_modes: Vec<(u8, u8)>,
+    waiting_bottoms: Vec<(u8, [u8; 2])>,
     waiting_steps: Vec<(usize, u8, [u8; 2])>,
     /// It takes a distance for rapid trigger and does not keep it.
     deaf_steps: bool,
@@ -64,6 +66,11 @@ struct Board {
     deaf_key: Option<u8>,
     /// How far each key moves for rapid trigger, down and up.
     steps: [Vec<u8>; 2],
+    /// The number for letting go and the dead zone at the bottom of each key.
+    ends: [Vec<u8>; 2],
+    /// It answers no question about them; it takes a dead zone and does not keep it.
+    no_ends: bool,
+    deaf_ends: bool,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
     /// Hears nothing after this many reports.
@@ -83,8 +90,8 @@ struct Board {
 }
 
 const FUN60_ULTRA: u32 = 2307;
-/// 8 pages of keys, 2 of modes, 4 of depths and 4 of each distance, 2 of other keys, 2 of times, 8 of what taps type.
-const PAGES_OF_ALL: usize = 8 + 2 + 4 + 8 + 2 + 2 + 8;
+/// 8 pages of keys, 2 of modes, 4 of depths, 4 of each distance, 4 of each number for the bottom, 2 of other keys, 2 of times, 8 of what taps type.
+const PAGES_OF_ALL: usize = 8 + 2 + 4 + 8 + 8 + 2 + 2 + 8;
 
 /// What every key types as long as nobody changed it.
 fn factory(id: u32) -> Vec<u8> {
@@ -117,6 +124,7 @@ impl Board {
             waiting: Vec::new(),
             waiting_depths: Vec::new(),
             waiting_modes: Vec::new(),
+            waiting_bottoms: Vec::new(),
             waiting_steps: Vec::new(),
             deaf_steps: false,
             deaf_modes: false,
@@ -125,6 +133,10 @@ impl Board {
             deaf_key: None,
             // The same table: 50 for both.
             steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
+            // The same table: 280 and 30.
+            ends: [280_u16, 30].map(|n| n.to_le_bytes().repeat(128)),
+            no_ends: false,
+            deaf_ends: false,
             stubborn: None,
             leaves: None,
             // derived-upstream: the same table: 0 and 255.
@@ -165,6 +177,9 @@ impl Board {
         {
             return Vec::new();
         }
+        if self.no_ends && frame[0] == magnetic::TABLE && matches!(frame[1], 1 | 6) {
+            return Vec::new();
+        }
         if self.busy > 0 {
             self.busy = self.busy.saturating_sub(1);
             return frame.to_vec();
@@ -199,6 +214,8 @@ impl Board {
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
             magnetic::TABLE if frame[1] == 2 => return page(&self.steps[0], frame[3]),
             magnetic::TABLE if frame[1] == 3 => return page(&self.steps[1], frame[3]),
+            magnetic::TABLE if frame[1] == 1 => return page(&self.ends[0], frame[3]),
+            magnetic::TABLE if frame[1] == 6 => return page(&self.ends[1], frame[3]),
             magnetic::TABLE if frame[1] == 5 => return page(&self.holds, frame[3]),
             magnetic::TABLE if frame[1] == 9 => return page(&self.partners, frame[3]),
             other => panic!("{other:02X}"),
@@ -267,6 +284,10 @@ impl Board {
             }
             return;
         }
+        if frame[1] == 6 {
+            return self.set_bottom(frame);
+        }
+        // Among others the number for letting go: it is never written.
         assert_eq!(frame[1], 0);
         self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
         if frame[4] == 1 {
@@ -274,6 +295,19 @@ impl Board {
                 let (depths, _) = self.depths.as_chunks_mut::<2>();
                 if self.deaf_key != Some(place) {
                     depths[usize::from(place)] = value;
+                }
+            }
+        }
+    }
+
+    /// The same for a dead zone at the bottom.
+    fn set_bottom(&mut self, frame: &[u8]) {
+        self.waiting_bottoms.push((frame[3], [frame[8], frame[9]]));
+        if frame[4] == 1 {
+            for (place, value) in self.waiting_bottoms.split_off(0) {
+                let (zones, _) = self.ends[1].as_chunks_mut::<2>();
+                if !self.deaf_ends {
+                    zones[usize::from(place)] = value;
                 }
             }
         }
@@ -341,6 +375,7 @@ fn only_pages_that_exist_pass_the_guard() {
     let passes = |command, args| Frame::new(Family::RongYuan, packet_with(command, args)).is_ok();
     assert!(passes(KEYS, [3, PAGE, 7, 0]));
     assert!(passes(magnetic::TABLE, [0, 1, 3, 0]) && passes(magnetic::TABLE, [7, 1, 1, 0]));
+    assert!(passes(magnetic::TABLE, [1, 1, 3, 0]) && passes(magnetic::TABLE, [6, 1, 3, 0]));
     for args in [
         [4, PAGE, 0, 0],
         [0, PAGE, 8, 0],
@@ -357,7 +392,10 @@ fn only_pages_that_exist_pass_the_guard() {
         [0xFE, 1, 0, 0],
         [0, 1, 4, 0],
         [7, 1, 2, 0],
-        [1, 1, 0, 0],
+        // The number for letting go and the dead zone at the bottom, but not their fifth page; the first points of several steps.
+        [1, 1, 4, 0],
+        [6, 1, 4, 0],
+        [4, 1, 0, 0],
         [0, 0, 0, 0],
     ] {
         assert!(!passes(magnetic::TABLE, args), "{args:?}");
@@ -400,6 +438,16 @@ fn reads_keys_and_depths() {
             },
             release: RapidMove {
                 count: 50,
+                per_mm: 100
+            },
+        }),
+        ends: Some(KeyEnds {
+            release: RapidMove {
+                count: 280,
+                per_mm: 100
+            },
+            bottom: RapidMove {
+                count: 30,
                 per_mm: 100
             },
         }),
@@ -987,10 +1035,9 @@ fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
     }
     // Any other table, all keys at once, or another value behind the first.
     for (at, value) in [
-        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`.
+        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`. So does 6: `bottom::only_a_dead_zone_of_one_key_passes`.
         (1, 1),
         (1, 4),
-        (1, 6),
         (1, 7),
         (1, 0xFC),
         (2, 1),

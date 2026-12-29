@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyJobs, KeyMap, KeyOffer,
+    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs, KeyMap, KeyOffer,
     KeyPosition, KeyStroke, MediaKey, OtherAction, PressDepth, RapidDistances, RapidMove,
     RapidMoves,
 };
@@ -214,6 +214,13 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
                 && step.per_mm == magnetic::per_mm(firmware)
                 && (step.count == 0 || step.is_known())
         }
+        Write::Bottom(position, zone) => {
+            let most = KeyEnds::MOST.0.saturating_mul(zone.per_mm) / 100;
+            board.can_change(position)
+                && board.limits(id).is_some()
+                && zone.per_mm == magnetic::per_mm(firmware)
+                && zone.count <= most
+        }
         Write::Mode(position, _)
         | Write::Partner(position, _)
         | Write::Hold(position, _)
@@ -264,6 +271,8 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
             can_change_somewhere(false, c)
                 && (magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
                     .is_some_and(|built| bytes == built)
+                    || magnetic::set_bottom(c, d == 1, u16::from_le_bytes([v0, v1]))
+                        .is_some_and(|built| bytes == built)
                     || [false, true]
                         .iter()
                         .any(|on| bytes == magnetic::set_rapid(c, d == 1, *on))
@@ -308,28 +317,14 @@ enum Page {
     Depth(u8),
     /// Of one of the two tables of distances for rapid trigger.
     Step(usize, u8),
+    /// Of one of the two tables of what counts at the bottom.
+    End(usize, u8),
     /// The other key of a pair.
     Partner(u8),
     /// How long a tap is at most.
     Hold(u8),
     /// What a tap types.
     Tap(u8),
-}
-
-/// The page at `index`, in the order they are read.
-fn page(index: usize) -> Option<Page> {
-    let keys = (0..PAGES).map(Page::Keys);
-    let modes = (0..magnetic::MODE.1).map(Page::Mode);
-    let depths = (0..magnetic::DEPTH.1).map(Page::Depth);
-    let steps = magnetic::STEPS.iter().enumerate();
-    let steps =
-        steps.flat_map(|(table, (_, pages))| (0..*pages).map(move |p| Page::Step(table, p)));
-    let partners = (0..magnetic::PARTNER.1).map(Page::Partner);
-    let holds = (0..magnetic::HOLD.1).map(Page::Hold);
-    let taps = (0..PAGES).map(Page::Tap);
-    let seconds = partners.chain(holds).chain(taps);
-    let mut all = keys.chain(modes).chain(depths).chain(steps).chain(seconds);
-    all.nth(index)
 }
 
 fn modifier(usage: u8) -> u8 {
@@ -440,6 +435,11 @@ pub(in crate::input) fn moves(depth: &RawDepth) -> Option<RapidMoves> {
     magnetic::moves(depth)
 }
 
+/// What counts at the bottom of a key; `None` when that was not read.
+pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
+    magnetic::ends(depth)
+}
+
 /// Whether a key that reacts like this has rapid trigger.
 pub(in crate::input) fn is_rapid(mode: u8) -> bool {
     magnetic::is_rapid(mode)
@@ -461,6 +461,7 @@ pub(in crate::input) fn plan(
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
         left_out: Vec::new(),
     };
     let id = id_of(backup.layout()).unwrap_or(0);
@@ -499,6 +500,23 @@ pub(in crate::input) fn plan(
             let safe = then.can_change() && (!rapid || then.are_known());
             if same_unit && safe && changes(depth.position) {
                 plan.steps.push(*depth);
+            } else {
+                add(&mut plan.left_out, depth.position);
+            }
+        }
+        if let (Some(then), Some(is)) = (ends(depth), ends(now))
+            && then.bottom != is.bottom
+        {
+            // The number for letting go is that of now: it is never written.
+            let fits = same_unit
+                && KeyEnds {
+                    bottom: then.bottom,
+                    ..is
+                }
+                .most()
+                .is_some();
+            if fits && changes(depth.position) {
+                plan.ends.push(*depth);
             } else {
                 add(&mut plan.left_out, depth.position);
             }
@@ -549,6 +567,8 @@ enum Depth {
     Rapid(bool),
     /// The same depth, with these distances for it.
     Distances(RapidDistances),
+    /// The same depth, with this dead zone at the bottom.
+    Bottom(PressDepth),
     /// The one of the backup.
     Old,
 }
@@ -561,6 +581,8 @@ enum Write {
     Rapid(u8, bool),
     /// The first or the second distance for rapid trigger.
     Step(usize, u8, RapidMove),
+    /// The dead zone at the bottom.
+    Bottom(u8, RapidMove),
     /// The whole mode of a key: its second job, or none any more, and rapid trigger as it is.
     Mode(u8, u8),
     /// The other key of a pair.
@@ -592,6 +614,12 @@ fn steps_to(to: &RawDepth, now: &RawDepth) -> Vec<Write> {
         .collect()
 }
 
+/// The write that makes the dead zone at the bottom of `now` that of `to`.
+fn bottom_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
+    let (then, is) = (ends(to)?.bottom, ends(now)?.bottom);
+    (then != is).then_some(Write::Bottom(to.position, then))
+}
+
 /// Whether a key has rapid trigger.
 fn on(depth: &RawDepth) -> bool {
     depth.mode.is_some_and(magnetic::is_rapid)
@@ -614,9 +642,17 @@ fn depth_after(to: Depth, old: &RawDepth, before: &RawDepth) -> Result<RawDepth,
                 return Err(NotChanged::Steps);
             }
         }
+        Depth::Bottom(new) => {
+            let [release, _] = before.ends.ok_or(NotChanged::NoWayBack)?;
+            after.ends = Some([release, count(new)]);
+        }
         Depth::Old if old.per_mm == before.per_mm => {
             (after.count, after.mode) = (old.count, old.mode.or(before.mode));
             after.steps = old.steps.or(before.steps);
+            let bottom = old.ends.map(|[_, bottom]| bottom);
+            after.ends = before
+                .ends
+                .map(|[release, is]| [release, bottom.unwrap_or(is)]);
         }
         Depth::Old => return Err(NotChanged::OtherDevice),
     }
@@ -632,6 +668,9 @@ fn keeps_working(old: &RawDepth, before: &RawDepth, after: &RawDepth) -> Result<
         ..*old
     };
     let (turned, moved) = (after.mode != before.mode, after.steps != before.steps);
+    if after.ends != before.ends && ends(after).and_then(KeyEnds::most).is_none() {
+        return Err(NotChanged::Depth);
+    }
     let unsafe_on = on(after) && (turned || moved) && !known(after);
     let not_back = turned && !on(after) && on(old) && !known(&back);
     let not_sent = moved && !moves(after).is_some_and(RapidMoves::can_change);
@@ -665,11 +704,28 @@ fn writes_back(backup: &KeyBackup, now: &KeyReading) -> (Vec<Write>, bool) {
         let now = at(&now.raw_depths, then.position)?;
         Some(steps_to(then, &now))
     });
+    let bottoms = plan.ends.iter().filter_map(|then| {
+        let now = at(&now.raw_depths, then.position)?;
+        bottom_to(then, &now)
+    });
     let keys = plan.writes.iter().copied().map(Write::Key);
     let depths = plan.depths.iter().copied().map(Write::Depth);
     let all = keys.chain(depths).chain(rapid).chain(steps.flatten());
-    let all = all.chain(seconds);
+    let all = all.chain(bottoms).chain(seconds);
     (all.collect(), turns_on)
+}
+
+/// The `depths` of a backup, with the numbers for letting go that a keyboard has `now`: those are never written.
+fn with_release_of(now: &KeyReading, depths: &[RawDepth]) -> Vec<RawDepth> {
+    let one = |then: &RawDepth| {
+        let is = now.raw_depths.iter().find(|d| d.position == then.position);
+        let release = is.and_then(|d| d.ends).map(|[release, _]| release);
+        let ends = then
+            .ends
+            .map(|[old, bottom]| [release.unwrap_or(old), bottom]);
+        RawDepth { ends, ..*then }
+    };
+    depths.iter().map(one).collect()
 }
 
 /// Where the dialog stands.
@@ -686,6 +742,15 @@ enum Step {
     /// Which of the writes.
     Write(usize),
     Done,
+}
+
+/// What a keyboard says nothing about.
+#[derive(Debug, Clone, Copy, Default)]
+struct Silent {
+    /// Second jobs.
+    jobs: bool,
+    /// What counts at the bottom.
+    ends: bool,
 }
 
 /// Reads the keys and the depths, and changes keys when that is its job.
@@ -710,11 +775,13 @@ pub struct Keys {
     steps: [Vec<u8>; 2],
     /// What belongs to second jobs: the other keys, the times, and what taps type; empty when that is not read.
     seconds: [Vec<u8>; 3],
+    /// The numbers for letting go and the dead zones at the bottom; empty when that is not read.
+    ends: [Vec<u8>; 2],
     /// What the person found out about second jobs, and the one that is tried now.
     opened: Vec<Opened>,
     trying: Option<Trial>,
-    /// It did not answer a question about second jobs: nothing more is asked about them.
-    silent_on_jobs: bool,
+    /// What it did not answer a question about: nothing more is asked about that.
+    silent: Silent,
     /// Every write that went out: none goes out twice.
     sent: Vec<Write>,
     /// What every key should do in the end.
@@ -799,6 +866,13 @@ fn changeable(
                 return Err(NotChanged::Depth);
             }
         }
+        DepthChange::Bottom(new) => {
+            let then = ends(&old).filter(|_| old.mode.is_some_and(magnetic::is_plain));
+            let most = then.and_then(KeyEnds::most);
+            if new > most.ok_or(NotChanged::NoWayBack)? {
+                return Err(NotChanged::Depth);
+            }
+        }
         DepthChange::To(depth) if !limits.is_some_and(|l| l.contains(depth)) => {
             return Err(NotChanged::Depth);
         }
@@ -827,7 +901,8 @@ impl Keys {
             seconds: [Vec::new(), Vec::new(), Vec::new()],
             opened: Vec::new(),
             trying: None,
-            silent_on_jobs: false,
+            ends: [Vec::new(), Vec::new()],
+            silent: Silent::default(),
             sent: Vec::new(),
             asked: Vec::new(),
             asked_depths: Vec::new(),
@@ -882,6 +957,7 @@ impl Keys {
             DepthChange::Original => Depth::Old,
             DepthChange::Rapid(on) => Depth::Rapid(on),
             DepthChange::Distances(new) => Depth::Distances(new),
+            DepthChange::Bottom(new) => Depth::Bottom(new),
             DepthChange::To(depth) => Depth::New(depth),
         };
         Ok(Self::new(model, Job::Depths { to, old }, Some(backup)))
@@ -894,31 +970,40 @@ impl Keys {
         Self::new(model, job, Some(backup))
     }
 
-    /// How many pages are read: the depths not when only a key is changed.
-    fn pages(&self) -> usize {
-        let magnetic = self.board.is_none_or(|(b, _)| b.magnetic);
-        let (modes, depths) = match self.job {
-            _ if !magnetic => (0, 0),
-            Job::Change { .. } => (magnetic::MODE.1, 0),
-            Job::Read | Job::Depths { .. } | Job::Second { .. } | Job::Restore { .. } => {
-                (magnetic::MODE.1, magnetic::DEPTH.1)
+    /// The pages in the order they are read: the depths not when only a key is changed.
+    fn all_pages(&self) -> Vec<Page> {
+        let mut all: Vec<Page> = (0..PAGES).map(Page::Keys).collect();
+        if !self.board.is_none_or(|(b, _)| b.magnetic) {
+            return all;
+        }
+        all.extend((0..magnetic::MODE.1).map(Page::Mode));
+        if matches!(self.job, Job::Change { .. }) {
+            return all;
+        }
+        all.extend((0..magnetic::DEPTH.1).map(Page::Depth));
+        for (table, (_, pages)) in magnetic::STEPS.iter().enumerate() {
+            all.extend((0..*pages).map(|p| Page::Step(table, p)));
+        }
+        if !self.silent.ends {
+            for (table, (_, pages)) in magnetic::ENDS.iter().enumerate() {
+                all.extend((0..*pages).map(|p| Page::End(table, p)));
             }
-        };
-        let steps = if depths > 0 {
-            magnetic::STEPS[0].1.saturating_add(magnetic::STEPS[1].1)
-        } else {
-            0
-        };
-        let seconds = if depths > 0 && self.has_jobs() {
-            [magnetic::PARTNER.1, magnetic::HOLD.1, PAGES]
-                .iter()
-                .fold(0, |sum: u8, n| sum.saturating_add(*n))
-        } else {
-            0
-        };
-        [PAGES, modes, depths, steps, seconds]
-            .iter()
-            .fold(0, |sum, n| sum.saturating_add(usize::from(*n)))
+        }
+        // Last, so that a keyboard that does not answer for them is asked nothing further.
+        if self.has_jobs() {
+            all.extend((0..magnetic::PARTNER.1).map(Page::Partner));
+            all.extend((0..magnetic::HOLD.1).map(Page::Hold));
+            all.extend((0..PAGES).map(Page::Tap));
+        }
+        all
+    }
+
+    fn page(&self, index: usize) -> Option<Page> {
+        self.all_pages().get(index).copied()
+    }
+
+    fn pages(&self) -> usize {
+        self.all_pages().len()
     }
 
     /// The second jobs that are known on this keyboard.
@@ -935,26 +1020,49 @@ impl Keys {
             Job::Second { backup, .. } | Job::Restore { backup } => had(backup),
             Job::Read | Job::Change { .. } | Job::Depths { .. } => false,
         };
-        !self.silent_on_jobs && (self.kinds().any() || had)
+        !self.silent.jobs && (self.kinds().any() || had)
     }
 
-    /// A question was not answered. One about second jobs ends only what is asked about those: what else was read stands, and no such job is
-    /// offered. Not where the conversation is about them.
+    /// A question was not answered. One about second jobs, or about what counts at the bottom, ends only what is asked about those: what
+    /// else was read stands, and no such change is offered. Not where the conversation is about them.
     fn no_reply(&mut self) {
-        let about_jobs = match self.step {
-            Step::Page(index) => matches!(
-                page(index),
-                Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_))
-            ),
-            Step::Info | Step::Between(_) | Step::Profile(_) | Step::Write(_) | Step::Done => false,
+        let Step::Page(index) = self.step else {
+            return self.fail(ReadError::NoReply);
         };
-        let goes_on = matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none();
-        if about_jobs && goes_on {
-            self.silent_on_jobs = true;
+        let goes_on = match self.page(index) {
+            Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_)) => {
+                matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none()
+            }
+            Some(Page::End(..)) => !self.needs_ends(),
+            Some(Page::Keys(_) | Page::Mode(_) | Page::Depth(_) | Page::Step(..)) | None => false,
+        };
+        if !goes_on {
+            return self.fail(ReadError::NoReply);
+        }
+        if matches!(self.page(index), Some(Page::End(..))) {
+            let is_end = |p: &Page| matches!(p, Page::End(..));
+            let first = self.all_pages().iter().position(is_end);
+            self.silent.ends = true;
+            self.ends.iter_mut().for_each(Vec::clear);
+            // Without them the pages after them come where they were.
+            self.before_page(first.unwrap_or(index));
+        } else {
+            self.silent.jobs = true;
             self.seconds.iter_mut().for_each(Vec::clear);
             self.before_page(self.pages());
-        } else {
-            self.fail(ReadError::NoReply);
+        }
+    }
+
+    /// Whether what counts at the bottom is changed or can go back in this conversation, so that it has to be read.
+    fn needs_ends(&self) -> bool {
+        match &self.job {
+            Job::Read | Job::Change { .. } | Job::Second { .. } => false,
+            Job::Depths { to, old } => match to {
+                Depth::Bottom(_) => true,
+                Depth::Old => old.iter().any(|d| d.ends.is_some()),
+                Depth::New(_) | Depth::Rapid(_) | Depth::Distances(_) => false,
+            },
+            Job::Restore { backup } => backup.depths().iter().any(|d| d.ends.is_some()),
         }
     }
 
@@ -974,6 +1082,9 @@ impl Keys {
             Write::Rapid(position, on) => magnetic::set_rapid(position, self.stores(index), on),
             Write::Step(table, position, step) => {
                 magnetic::set_step(table, position, self.stores(index), step.count)?
+            }
+            Write::Bottom(position, zone) => {
+                magnetic::set_bottom(position, self.stores(index), zone.count)?
             }
             Write::Mode(position, mode) => {
                 magnetic::set_byte(magnetic::MODE.0, position, self.stores(index), mode)
@@ -1000,12 +1111,13 @@ impl Keys {
             Step::Info | Step::Between(_) => packet(INFO, 0),
             Step::Profile(_) if self.is_old() => packet(PROFILE_OLD, 0),
             Step::Profile(_) => packet(PROFILE, MARK),
-            Step::Page(index) => match page(index)? {
+            Step::Page(index) => match self.page(index)? {
                 Page::Keys(page) if self.is_old() => packet_with(KEYS_OLD, [profile, page, 0, 0]),
                 Page::Keys(page) => packet_with(KEYS, [profile, PAGE, page, LAYER]),
                 Page::Depth(page) => table(magnetic::DEPTH.0, page),
                 Page::Mode(page) => table(magnetic::MODE.0, page),
                 Page::Step(of, page) => table(magnetic::STEPS.get(of)?.0, page),
+                Page::End(of, page) => table(magnetic::ENDS.get(of)?.0, page),
                 Page::Partner(page) => table(magnetic::PARTNER.0, page),
                 Page::Hold(page) => table(magnetic::HOLD.0, page),
                 Page::Tap(page) => packet_with(KEYS, [profile, PAGE, page, jobs::TAP_LAYER]),
@@ -1079,6 +1191,7 @@ impl Keys {
         self.depths.clear();
         self.steps.iter_mut().for_each(Vec::clear);
         self.seconds.iter_mut().for_each(Vec::clear);
+        self.ends.iter_mut().for_each(Vec::clear);
         self.before_page(0);
     }
 
@@ -1122,8 +1235,9 @@ impl Keys {
     }
 
     fn take_page(&mut self, index: usize, report: &[u8]) {
+        let page = self.page(index);
         let [partners, holds, taps] = &mut self.seconds;
-        match page(index) {
+        match page {
             Some(Page::Partner(_)) => partners.extend(report),
             Some(Page::Hold(_)) => holds.extend(report),
             Some(Page::Tap(_)) => taps.extend(report),
@@ -1133,6 +1247,11 @@ impl Keys {
             Some(Page::Step(of, _)) => {
                 if let Some(steps) = self.steps.get_mut(of) {
                     steps.extend(report);
+                }
+            }
+            Some(Page::End(of, _)) => {
+                if let Some(ends) = self.ends.get_mut(of) {
+                    ends.extend(report);
                 }
             }
             None => {}
@@ -1198,6 +1317,7 @@ impl Keys {
                 // Those of a second job are in an order of their own (`jobs::back`).
                 Write::Key(_)
                 | Write::Rapid(_, false)
+                | Write::Bottom(..)
                 | Write::Mode(..)
                 | Write::Partner(..)
                 | Write::Hold(..)
@@ -1213,6 +1333,7 @@ impl Keys {
             Write::Partner(..) => 5,
             Write::Hold(..) => 6,
             Write::Mode(..) => 7,
+            Write::Bottom(..) => 8,
         };
         first.sort_by_key(order);
         later.sort_by_key(order);
@@ -1239,6 +1360,7 @@ impl Keys {
             Write::Key(_)
             | Write::Depth(_)
             | Write::Rapid(_, false)
+            | Write::Bottom(..)
             | Write::Mode(..)
             | Write::Partner(..)
             | Write::Hold(..)
@@ -1326,7 +1448,7 @@ impl Keys {
                 let turns_on;
                 (self.writes, turns_on) = writes_back(&backup, now);
                 self.asked = backup.keys().to_vec();
-                self.asked_depths = backup.depths().to_vec();
+                self.asked_depths = with_release_of(now, backup.depths());
                 if turns_on && self.writes.is_empty() {
                     return Err(NotChanged::Steps);
                 }
@@ -1385,6 +1507,7 @@ impl Keys {
             self.writes.push(Write::Rapid(position, on(&after)));
         }
         self.writes.extend(steps_to(&after, &before));
+        self.writes.extend(bottom_to(&after, &before));
         Ok(())
     }
 
@@ -1431,6 +1554,7 @@ impl Keys {
                     &self.depths,
                     &self.modes,
                     &self.steps,
+                    &self.ends,
                 )?;
                 raw.job = self.raw_job(place);
                 depths.extend(magnetic::depth(&raw, self.firmware)?);
@@ -1497,10 +1621,10 @@ impl Keys {
             }
             Step::Profile(_) => new && report.first() == Some(&PROFILE),
             Step::Page(index) => {
-                let empty = matches!(page(index), Some(Page::Keys(0..=4)))
+                let empty = matches!(self.page(index), Some(Page::Keys(0..=4)))
                     && report.iter().all(|b| *b == 0);
                 // 255 is no other key: at first the whole table says so.
-                let may_be_ff = matches!(page(index), Some(Page::Partner(_)));
+                let may_be_ff = matches!(self.page(index), Some(Page::Partner(_)));
                 let said = may_be_ff || report.iter().any(|b| *b != 0xFF);
                 new && report != self.last && !empty && said
             }

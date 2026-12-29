@@ -20,8 +20,8 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll, KeysPage,
-    Picked, Picks, RapidWay, Target, depth_mark,
+    BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll,
+    KeysPage, Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -41,6 +41,8 @@ const FITS: u16 = 400;
 /// `.in-foot`: its height, and the depth from which it warns.
 const FOOT: f32 = 50.0;
 const SHALLOW: PressDepth = PressDepth(30);
+const BOTTOM: &str = "At the bottom";
+const BOTTOM_ROW: &str = "Dead zone at the bottom";
 /// What a key with distances nobody knows gets first ([`BOTH`]).
 const BACK_SEVERAL: &str = "Put the originals back";
 const SET_BOTH: &str = "Set both to 0.2 mm";
@@ -104,8 +106,10 @@ impl Page<'_> {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
                 write = self.chosen_depth(ui, chosen, svgs);
-                let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
-                write = again.or(write.take());
+                if chosen.bottom.is_none() || !view.line_at_the_bottom {
+                    let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
+                    write = again.or(write.take());
+                }
                 if chosen.slider.is_some() {
                     if chosen
                         .rapid
@@ -120,6 +124,16 @@ impl Page<'_> {
                     check |= odd(ui, chosen, svgs, pal);
                 }
             });
+            if let Some(row) = &chosen.bottom {
+                group_title(ui, BOTTOM, pal);
+                group(ui, pal, |ui| {
+                    if view.line_at_the_bottom {
+                        let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
+                        write = again.or(write.take());
+                    }
+                    write = bottom(ui, &chosen.name, row, svgs, pal).or(write.take());
+                });
+            }
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
@@ -223,23 +237,13 @@ impl Page<'_> {
         let words = format!("{}, {}", chosen.name, chosen.words);
         let to = range(ui, slider, &words, pal);
         let mut asked = to.map(|to| chosen.target.ask(DepthChange::To(DepthSlider::depth(to))));
-        let bottom = ui.cursor().top();
-        let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
-        for (place, what, first) in [
-            (slider.min, "Light touch", true),
-            (slider.max, "All the way", false),
-        ] {
-            let end = format!("{what}, {} mm", depth_mark(DepthSlider::depth(place)));
-            let text = galley(ui, &end, ROW_SUB, pal.text_2a, f32::INFINITY);
-            let x = if first {
-                left + SLIDER_ROW_PAD_X
-            } else {
-                right - SLIDER_ROW_PAD_X - text.size().x
-            };
-            ui.painter()
-                .galley(pos2(x, bottom - 4.0), text, pal.text_2a);
-        }
-        ui.add_space(18.0);
+        let end = |what, place| format!("{what}, {} mm", depth_mark(DepthSlider::depth(place)));
+        ends(
+            ui,
+            &end("Light touch", slider.min),
+            &end("All the way", slider.max),
+            pal,
+        );
         if self.put_back_line(ui, chosen, slider, svgs) {
             asked = Some(chosen.target.ask(DepthChange::Original));
         }
@@ -347,6 +351,42 @@ fn range(ui: &mut Ui, slider: DepthSlider, words: &str, pal: &Palette) -> Option
         RangeOutcome::Released(to) if slider.mixed || to != slider.at => Some(to),
         RangeOutcome::Released(_) | RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
     }
+}
+
+/// `.in-ends`: what the two ends of a slider are, under it.
+fn ends(ui: &mut Ui, least: &str, most: &str, pal: &Palette) {
+    let bottom = ui.cursor().top();
+    let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
+    for (end, first) in [(least, true), (most, false)] {
+        let text = galley(ui, end, ROW_SUB, pal.text_2a, f32::INFINITY);
+        let x = if first {
+            left + SLIDER_ROW_PAD_X
+        } else {
+            right - SLIDER_ROW_PAD_X - text.size().x
+        };
+        ui.painter()
+            .galley(pos2(x, bottom - 4.0), text, pal.text_2a);
+    }
+    ui.add_space(18.0);
+}
+
+/// The dead zone at the bottom of the keys called `name`.
+fn bottom(
+    ui: &mut Ui,
+    name: &str,
+    row: &BottomRow,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<KeyRequest> {
+    let spec = plain(BOTTOM_ROW, Some(&row.sub), Some(&row.words));
+    row_with(ui, svgs, &spec, pal, |_| {});
+    let slider = row.slider?;
+    let words = format!("{name}, {BOTTOM_ROW}, {}", row.words);
+    let to = range(ui, slider, &words, pal);
+    let most = format!("{} mm", depth_mark(DepthSlider::depth(slider.max)));
+    ends(ui, "None", &most, pal);
+    ui.add_space(8.0);
+    to.map(|to| row.target.ask(DepthChange::Bottom(DepthSlider::depth(to))))
 }
 
 /// The keys whose rapid trigger stays as it is; whether "Check my device" was clicked.

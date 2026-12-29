@@ -438,6 +438,14 @@ pub(crate) fn depth_limits(limits: DepthLimits) -> String {
     format!("{} to {} mm", mm(limits.min), mm(limits.max))
 }
 
+/// The dead zones a key takes, or every one of several.
+pub(crate) fn zone_limit(most: PressDepth) -> String {
+    format!(
+        "Here the dead zone at the bottom can be 0 to {} mm: with the number for letting go, it is never more than the whole way of a key.",
+        mm(most)
+    )
+}
+
 /// What a key does now, and how far it is pressed.
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
@@ -453,7 +461,13 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
             (false, Some((false, moves))) => format!(", for rapid trigger {moves}"),
             (false, Some((true, _)) | None) => String::new(),
         };
-        format!(", at {} mm{rapid}", mm(d.press))
+        let zone = d
+            .ends
+            .map_or_else(String::new, |ends| match ends.bottom.count {
+                0 => ", no dead zone at the bottom".to_owned(),
+                _ => format!(", dead zone {} at the bottom", distance_words(ends.bottom)),
+            });
+        format!(", at {} mm{rapid}{zone}", mm(d.press))
     });
     let job = depth.and_then(|d| d.job);
     let job = job.and_then(|job| job_word(keys, job));

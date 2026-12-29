@@ -24,6 +24,8 @@ pub(super) struct State {
     pub(super) modes: [u8; 128],
     /// How far each key moves for rapid trigger, down and up.
     steps: [[[u8; 2]; 128]; 2],
+    /// The number for letting go and the dead zone at the bottom of each key.
+    ends: [[[u8; 2]; 128]; 2],
     /// What belongs to second jobs: the other key of a pair, the time of a tap, and what a tap types.
     pub(super) partners: [u8; 128],
     pub(super) holds: [u8; 128],
@@ -61,6 +63,8 @@ impl Keyboard {
             modes: [0; 128],
             // 0.50 mm.
             steps: [[[50, 0]; 128]; 2],
+            // 2.80 and 0.30 mm.
+            ends: [280_u16, 30].map(|n| [n.to_le_bytes(); 128]),
             partners: [255; 128],
             holds: [0; 128],
             taps: [[0; 4]; 128],
@@ -96,6 +100,8 @@ impl State {
             0x8A if frame[4] == 1 => return page(self.taps.as_flattened(), frame[3]),
             0x8A => return page(self.keys.as_flattened(), frame[3]),
             0xE5 if frame[1] == 0 => return page(self.depths.as_flattened(), frame[3]),
+            0xE5 if frame[1] == 1 => return page(self.ends[0].as_flattened(), frame[3]),
+            0xE5 if frame[1] == 6 => return page(self.ends[1].as_flattened(), frame[3]),
             0xE5 if frame[1] == 7 => return page(&self.modes, frame[3]),
             0xE5 if frame[1] == 5 => return page(&self.holds, frame[3]),
             0xE5 if frame[1] == 9 => return page(&self.partners, frame[3]),
@@ -119,6 +125,12 @@ impl State {
                     table[usize::from(frame[3])] = [frame[8], frame[9]];
                 }
             }
+            0x65 if frame[1] == 6 => {
+                self.writes = self.writes.saturating_add(1);
+                if !self.forgetful {
+                    self.ends[1][usize::from(frame[3])] = [frame[8], frame[9]];
+                }
+            }
             0x65 if frame[1] == 7 => {
                 self.writes = self.writes.saturating_add(1);
                 if !self.forgetful {
@@ -126,6 +138,7 @@ impl State {
                 }
             }
             0x65 => {
+                assert_eq!(frame[1], 0, "no other table is written");
                 self.writes = self.writes.saturating_add(1);
                 let deaf = self.deaf_key == Some(KeyPosition::from(frame[3]));
                 if !self.forgetful && !deaf {
@@ -737,5 +750,109 @@ fn the_report_has_what_the_keyboard_says_about_rapid_trigger() {
         text.contains("mode 00, distances 0 and 0: Esc 1 2"),
         "{text}"
     );
+    assert!(
+        text.contains("letting go 280, dead zone 30: Esc 1 2"),
+        "{text}"
+    );
     assert_eq!(r.keyboard.with(|k| k.writes), 0);
+}
+
+fn zone(depth: u16) -> DepthChange {
+    DepthChange::Bottom(PressDepth(depth))
+}
+
+#[test]
+fn a_dead_zone_at_the_bottom_is_changed_after_a_copy_and_goes_back() {
+    let r = rig();
+    assert_eq!(r.set(Q, zone(50)), Ok(WriteOutcome::Confirmed));
+    let shown = |r: &Rig| {
+        let keys = r.keys();
+        let key = keys.depths.iter().find(|d| d.position == Q).unwrap();
+        (key.ends.unwrap().bottom.thousandths(), keys.changed_bottoms)
+    };
+    let (now, changed) = shown(&r);
+    assert_eq!((now, changed.len(), changed[0].0), (500, 1, Q));
+    assert_eq!(changed[0].1.thousandths(), 300);
+    assert_eq!((r.depth(Q), r.keys().has_backup), (200, true));
+    // It stays shown when only a key was changed since.
+    r.clock.advance(2_000);
+    let off = r.service.set_key(r.id, W, KeyChange::Off).wait();
+    assert_eq!(off, Ok(WriteOutcome::Confirmed));
+    assert_eq!(shown(&r).1.len(), 1);
+    assert_eq!(r.set(Q, DepthChange::Original), Ok(WriteOutcome::Confirmed));
+    assert_eq!(shown(&r), (300, Vec::new()));
+    // Several, and all of it.
+    assert_eq!(r.set_all(WASD, zone(0)), Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keys().changed_bottoms.len(), 4);
+    r.clock.advance(2_000);
+    let all = r.service.restore_keys(r.id).wait();
+    assert_eq!(all, Ok(WriteOutcome::Confirmed));
+    assert_eq!(r.keys().changed_bottoms, []);
+    assert!(r.keyboard.with(|k| k.ends[1].iter().all(|z| *z == [30, 0])));
+}
+
+#[test]
+fn a_dead_zone_that_does_not_fit_or_does_not_arrive_is_told() {
+    let r = rig();
+    r.keyboard.with(|k| k.ends[0][14] = 310_u16.to_le_bytes());
+    r.keyboard.with(|k| k.ends[1][14] = [10, 0]);
+    r.keyboard.with(|k| k.ends[0][21] = [0, 0]);
+    r.service.read_keys(r.id).wait().unwrap();
+    let keys = r.keys();
+    let most = |all: &[KeyPosition]| {
+        let set = KeySet::of(all.iter().copied()).unwrap();
+        keys.most_at_the_bottom(set).map(|PressDepth(most)| most)
+    };
+    assert_eq!((most(&[Q]), most(&[Q, W])), (Some(50), Some(20)));
+    // Of one that says 0 for letting go nothing is known.
+    assert_eq!((most(&[WASD[3]]), most(&[Q, WASD[3]])), (None, Some(50)));
+    let what = "dead zone";
+    assert_eq!(r.set(Q, zone(51)), Err(ApiError::InvalidValue { what }));
+    assert!(r.set_all([Q, W], zone(30)).is_err());
+    let Err(ApiError::Refused { reason }) = r.set(WASD[3], zone(10)) else {
+        panic!("it was changed");
+    };
+    assert!(reason.contains("does not know"), "{reason}");
+    assert_eq!(r.keyboard.with(|k| k.writes), 0);
+    r.keyboard.with(|k| k.forgetful = true);
+    assert_eq!(r.set(Q, zone(40)), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(r.keys().changed_bottoms, []);
+}
+
+// Nobody is known to have said that this works, on any model.
+#[test]
+fn nobody_is_known_to_have_tried_a_dead_zone() {
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let mut s = r.service.snapshots().remove(0);
+    let told = s.bottoms_not_tried().unwrap();
+    assert!(told.contains("to change the dead zone at the bottom of a key of this model yet"));
+    assert!(s.depth_page_not_tried().unwrap().contains("dead zone"));
+    let keys = s.keys.as_mut().unwrap();
+    (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
+    assert!(s.depth_page_not_tried().unwrap().contains(
+        "to change how deep a key of this model must go, its rapid trigger or its dead zone yet"
+    ));
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        depth.ends = None;
+    }
+    assert_eq!(s.bottoms_not_tried(), None);
+    assert!(!s.depth_page_not_tried().unwrap().contains("dead zone"));
+}
+
+#[test]
+fn json_has_the_dead_zone_and_the_most_it_can_be() {
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let text = super::json_device(&r.service.snapshots().remove(0));
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let one = &json["device"]["keys"]["depths"][0];
+    assert_eq!(
+        one["dead_zone"],
+        serde_json::json!({ "count": 30, "per_mm": 100 })
+    );
+    assert_eq!(
+        (&one["letting_go"]["count"], &one["dead_zone_most"]),
+        (&280.into(), &50.into())
+    );
 }

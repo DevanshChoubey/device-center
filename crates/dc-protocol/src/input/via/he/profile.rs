@@ -392,6 +392,7 @@ impl Profile {
             per_mm: 10,
             mode: Some(keymap::reacting(mode == RAPID) | job),
             steps: Some([press.into(), release.into()]),
+            ends: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -429,6 +430,7 @@ impl Profile {
             press: PressDepth(d.count.saturating_mul(10)),
             rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
             moves: keymap::moves(d),
+            ends: None,
             job: keymap::jobs::any(d),
         });
         reading.depths = shown.collect();

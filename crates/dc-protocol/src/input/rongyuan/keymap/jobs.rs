@@ -479,6 +479,7 @@ impl Keys {
             | Write::Hold(p, _)
             | Write::Tap(p, _)
             | Write::Rapid(p, _)
+            | Write::Bottom(p, _)
             | Write::Step(_, p, _) => *p,
             Write::Key(key) => key.position,
             Write::Depth(depth) => depth.position,
@@ -545,7 +546,11 @@ fn can_have(
 /// Writes of one kind stay together: the last of them says to store.
 fn kind(write: &Write) -> u8 {
     match write {
-        Write::Key(_) | Write::Depth(_) | Write::Rapid(..) | Write::Step(..) => 0,
+        Write::Key(_)
+        | Write::Depth(_)
+        | Write::Rapid(..)
+        | Write::Step(..)
+        | Write::Bottom(..) => 0,
         Write::Tap(..) => 1,
         Write::Partner(..) => 2,
         Write::Hold(..) => 3,

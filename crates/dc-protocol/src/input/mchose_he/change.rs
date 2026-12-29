@@ -29,6 +29,7 @@ impl Change {
             return Err(NotChanged::NoSuchKey);
         }
         match to {
+            DepthChange::Bottom(_) => Err(NotChanged::NotPossible),
             DepthChange::To(depth) if !LIMITS.contains(depth) => Err(NotChanged::Depth),
             DepthChange::Distances(new) if !new.fit() => Err(NotChanged::Steps),
             DepthChange::To(_)
@@ -69,6 +70,7 @@ impl Change {
                     .with_distances(to.press, to.release)
                     .ok_or(NotChanged::Steps)?,
                 DepthChange::Original => was,
+                DepthChange::Bottom(_) => return Err(NotChanged::NotPossible),
             };
             new.set_record(*key, record).ok_or(no_way)?;
         }

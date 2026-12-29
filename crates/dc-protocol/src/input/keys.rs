@@ -17,7 +17,7 @@
 use dc_core::input::InputField;
 use dc_core::input_keys::{
     DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
-    KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMoves,
+    KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMove, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -187,6 +187,10 @@ pub struct RawDepth {
     /// How far it moves for rapid trigger, down and up, in the same unit. `None` as for [`Self::mode`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<[u16; 2]>,
+    /// The number for letting go and the dead zone at the bottom, in the same unit. `None` in a copy from before this was kept, and for a
+    /// keyboard that is not asked for it or does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends: Option<[u16; 2]>,
     /// What belongs to its second job. `None` in a copy from before this was kept, and for a model of which that is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<RawJob>,
@@ -207,7 +211,7 @@ impl RawDepth {
     /// Whether both say the same but for the second job.
     pub(super) fn is_but_for_the_job(&self, other: &Self) -> bool {
         let mode = |d: &Self| d.mode.map(keymap::is_rapid);
-        let all = |d: &Self| (d.position, d.count, d.per_mm, mode(d), d.steps);
+        let all = |d: &Self| (d.position, d.count, d.per_mm, mode(d), d.steps, d.ends);
         all(self) == all(other) && self.job.is_some() == other.job.is_some()
     }
 
@@ -217,10 +221,12 @@ impl RawDepth {
         let modes = self.mode.zip(other.mode);
         let steps = self.steps.zip(other.steps);
         let jobs = self.job.zip(other.job);
+        let ends = self.ends.zip(other.ends);
         (self.position, self.count, self.per_mm) == (other.position, other.count, other.per_mm)
             && modes.is_none_or(|(a, b)| a == b)
             && steps.is_none_or(|(a, b)| a == b)
             && jobs.is_none_or(|(a, b)| a == b)
+            && ends.is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -288,7 +294,7 @@ pub struct KeyReading {
 type Reacts = (Option<u8>, Option<[u16; 2]>);
 
 impl KeyReading {
-    /// What magnetic keys said about rapid trigger, for a report: the firmware, then the mode, both distances as they were
+    /// What magnetic keys said about rapid trigger and the bottom of their way, for a report: the firmware, then the mode, both distances as they were
     /// read, and the keys that have them. Nothing about what the keys do. `None` without such keys.
     #[must_use]
     pub fn rapid_report(&self) -> Option<Vec<String>> {
@@ -297,9 +303,30 @@ impl KeyReading {
         let mut lines = vec![format!(
             "firmware {major:X}.{minor:02X}, {per_mm} counts are a millimetre"
         )];
-        let mut groups: Vec<(Reacts, Vec<&str>)> = Vec::new();
+        let groups = self.grouped(|d| (d.mode, d.steps));
+        lines.extend(groups.iter().map(|((mode, steps), keys): &(Reacts, _)| {
+            let mode = mode.map_or_else(|| "--".to_owned(), |m| format!("{m:02X}"));
+            let steps = steps.map_or_else(
+                || "not read".to_owned(),
+                |[press, release]| format!("{press} and {release}"),
+            );
+            format!("mode {mode}, distances {steps}: {}", keys.join(" "))
+        }));
+        // What counts at the bottom, where that was read.
+        let groups = self.grouped(|d| d.ends);
+        lines.extend(groups.iter().filter_map(|(ends, keys)| {
+            let [release, bottom] = (*ends)?;
+            let keys = keys.join(" ");
+            Some(format!("letting go {release}, dead zone {bottom}: {keys}"))
+        }));
+        Some(lines)
+    }
+
+    /// The names of the keys that say the same, in the order they were read.
+    fn grouped<T: PartialEq>(&self, what: impl Fn(&RawDepth) -> T) -> Vec<(T, Vec<&str>)> {
+        let mut groups: Vec<(T, Vec<&str>)> = Vec::new();
         for depth in &self.raw_depths {
-            let same = (depth.mode, depth.steps);
+            let same = what(depth);
             let mut names = self.offers.iter();
             let name = names.find(|o| o.position == depth.position.into());
             let name = name.map_or("?", |o| o.name.as_str());
@@ -309,15 +336,7 @@ impl KeyReading {
                 groups.push((same, vec![name]));
             }
         }
-        lines.extend(groups.iter().map(|((mode, steps), keys)| {
-            let mode = mode.map_or_else(|| "--".to_owned(), |m| format!("{m:02X}"));
-            let steps = steps.map_or_else(
-                || "not read".to_owned(),
-                |[press, release]| format!("{press} and {release}"),
-            );
-            format!("mode {mode}, distances {steps}: {}", keys.join(" "))
-        }));
-        Some(lines)
+        groups
     }
 }
 
@@ -578,8 +597,13 @@ impl KeyBackup {
     #[must_use]
     pub fn lacks(&self, reading: &KeyReading) -> bool {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
-        let lacks =
-            |d: &RawDepth| d.mode.is_none() || d.steps.is_none() || (jobs && d.job.is_none());
+        let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
+        let lacks = |d: &RawDepth| {
+            d.mode.is_none()
+                || d.steps.is_none()
+                || (jobs && d.job.is_none())
+                || (ends && d.ends.is_none())
+        };
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
@@ -642,6 +666,11 @@ impl KeyBackup {
                 let same = |j: &RawJob| then().filter_map(|d| d.job).all(|t| t == *j);
                 depth.job = now.job.filter(same);
                 added |= depth.job.is_some();
+            }
+            if depth.ends.is_none() {
+                let same = |e: &[u16; 2]| then().filter_map(|d| d.ends).all(|t| t == *e);
+                depth.ends = now.ends.filter(same);
+                added |= depth.ends.is_some();
             }
         }
         added
@@ -800,6 +829,8 @@ pub struct RestorePlan {
     pub rapid: Vec<(KeyPosition, bool)>,
     /// The places whose distances for rapid trigger go back, with those.
     pub steps: Vec<RawDepth>,
+    /// The places whose dead zone at the bottom goes back.
+    pub ends: Vec<RawDepth>,
     /// Places that differ from the backup and stay as they are: no two sources show that they can be written.
     pub left_out: Vec<KeyPosition>,
 }
@@ -1218,6 +1249,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
                 depths: Vec::new(),
                 rapid: Vec::new(),
                 steps: Vec::new(),
+                ends: Vec::new(),
                 left_out: Vec::new(),
             };
             if family == Family::Wooting {
@@ -1449,6 +1481,26 @@ pub fn changed_moves(
         let now = now.find(|now| now.position == then.position)?;
         let (moves, now) = (keymap::moves(then)?, keymap::moves(now)?);
         (moves != now).then_some((KeyPosition(then.position.into()), moves))
+    };
+    Ok(backup.depths.iter().filter_map(was).collect())
+}
+
+/// The keys whose dead zone at the bottom is not as in `backup`, each with the one of then. Empty when `current` has no depths, or does
+/// not say.
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_bottoms(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (then_ends, now_ends) = (keymap::ends(then)?, keymap::ends(now)?);
+        let differs = then_ends.bottom != now_ends.bottom;
+        differs.then_some((KeyPosition(then.position.into()), then_ends.bottom))
     };
     Ok(backup.depths.iter().filter_map(was).collect())
 }

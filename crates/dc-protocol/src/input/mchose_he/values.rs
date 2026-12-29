@@ -240,6 +240,7 @@ impl Values {
                 per_mm: 1000,
                 mode: Some(keymap::reacting(reacts.on) | job),
                 steps: Some(reacts.distances),
+                ends: None,
                 job: Some(RawJob {
                     partner: keymap::jobs::NOBODY,
                     hold: 0,
@@ -350,6 +351,7 @@ pub(super) fn reading(
                 press: PressDepth(d.count / 10),
                 rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
                 moves: keymap::moves(d),
+                ends: None,
                 job: keymap::jobs::job(d),
             })
             .collect(),

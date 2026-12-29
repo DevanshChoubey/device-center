@@ -4,11 +4,12 @@ use clap::Subcommand;
 use dc_api::input_devices::{
     self, Counts, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange,
     KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
+    RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
 use crate::input::{failed, find, now};
-use crate::render_input::{depth_limits, key_lines, keys_not_confirmed, line};
+use crate::render_input::{depth_limits, key_lines, keys_not_confirmed, line, zone_limit};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 
@@ -232,6 +233,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.bottoms_not_tried(),
             device.jobs_not_tried(),
         ];
         for text in not_tried.iter().flatten() {
@@ -345,6 +347,23 @@ fn choose_copy(devices: &InputDevices, device: &str, query: &str) -> Result<(), 
     chosen.wait().map_err(|e| failed(&e))
 }
 
+/// `dcx input depth`, `rapid-trigger`, `rapid-distances` and `dead-zone`.
+pub(crate) fn react(
+    devices: &InputDevices,
+    device: &str,
+    key: &str,
+    to: DepthChange,
+    json: bool,
+) -> Result<u8, Failure> {
+    change(devices, device, key, Asked::Depth(to), json)
+}
+
+/// Both distances for rapid trigger.
+pub(crate) fn distances(press: PressDepth, release: PressDepth) -> DepthChange {
+    let (press, release) = (Some(press), Some(release));
+    DepthChange::Distances(RapidDistances { press, release })
+}
+
 /// `dcx input key` and `dcx input depth`.
 pub(crate) fn change(
     devices: &InputDevices,
@@ -379,6 +398,11 @@ pub(crate) fn change(
                 USAGE,
                 format!("This device takes a depth of {}.", depth_limits(limits)),
             )
+        }
+        (ApiError::InvalidValue { .. }, Asked::Depth(DepthChange::Bottom(_)), _) => {
+            let keys = keys_of(&has, key, DepthChange::Original).map(|(keys, _)| keys);
+            let most = keys.ok().and_then(|keys| has.most_at_the_bottom(keys));
+            most.map_or_else(|| failed(&e), |most| Failure::new(USAGE, zone_limit(most)))
         }
         _ => failed(&e),
     })?;

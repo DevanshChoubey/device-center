@@ -178,6 +178,7 @@ impl Values {
             per_mm: PER_MM,
             mode: Some(keymap::reacting(key.rapid) | job),
             steps: Some([key.down, key.up]),
+            ends: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -210,6 +211,7 @@ impl Values {
             press: PressDepth(d.count.div_euclid(TENTH).saturating_mul(10)),
             rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
             moves: keymap::moves(d),
+            ends: None,
             job: keymap::jobs::job(d),
         });
         reading.depths = shown.collect();

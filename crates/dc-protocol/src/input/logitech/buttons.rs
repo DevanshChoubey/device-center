@@ -169,6 +169,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
             depths: Vec::new(),
             rapid: Vec::new(),
             steps: Vec::new(),
+            ends: Vec::new(),
             left_out: Vec::new(),
         };
     };
@@ -179,6 +180,7 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
         left_out,
     }
 }

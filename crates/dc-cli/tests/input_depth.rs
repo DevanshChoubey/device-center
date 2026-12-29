@@ -38,6 +38,8 @@ const FUN60: [usize; 61] = [
 #[derive(Clone)]
 struct Keyboard {
     depths: [u16; 128],
+    /// The dead zones at the bottom.
+    zones: [u16; 128],
     modes: [u8; 128],
     /// The other key of a pair, the time of a tap, and what a tap types.
     partners: [u8; 128],
@@ -49,6 +51,7 @@ impl Keyboard {
     fn new() -> Self {
         Self {
             depths: [200; 128],
+            zones: [30; 128],
             modes: [0; 128],
             partners: [255; 128],
             holds: [0; 128],
@@ -87,6 +90,8 @@ impl Keyboard {
             (0, words(&self.depths)),
             (2, steps.clone()),
             (3, steps),
+            (1, words(&[280; 128])),
+            (6, words(&self.zones)),
             (9, self.partners.to_vec()),
             (5, self.holds.to_vec()),
         ] {
@@ -359,4 +364,32 @@ fn a_job_that_cannot_be_sends_nothing() {
         assert_eq!((got, out.as_str()), (code, ""), "{args:?}: {err}");
         assert!(err.contains(says), "{args:?}: {err}");
     }
+}
+
+#[test]
+fn a_dead_zone_at_the_bottom_is_set_and_goes_back_with_the_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = Keyboard::new();
+    let mut then = Keyboard::new();
+    (then.zones[A], then.zones[D]) = (50, 50);
+    let recording = first(&was) + &sets(6, &[A, D], &[50, 0]) + &then.again();
+    let (code, out, err) = dcx(dir.path(), &recording, &["dead-zone", NAME, "a,d", "0.5"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+    let (code, out, err) = dcx(dir.path(), &then.read(), &["keys", NAME]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("a, at 2.00 mm, dead zone 0.5 mm at the bottom\n"),
+        "{out}"
+    );
+    assert!(out.contains("to change the dead zone at the bottom of a key of this model yet"));
+
+    let recording = then.read().repeat(2) + &sets(6, &[A, D], &[30, 0]) + &was.again();
+    rest();
+    let (code, out, err) = dcx(dir.path(), &recording, &["depth", NAME, "a,d", "original"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+
+    // Nothing goes out for one that is too large, and the most is told.
+    let (code, _, err) = dcx(dir.path(), &was.read(), &["dead-zone", NAME, "a", "0.6"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("can be 0 to 0.50 mm"), "{err}");
 }

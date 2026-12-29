@@ -64,9 +64,11 @@ pub struct OlderCopies {
     pub line: WriteLine,
 }
 
+mod bottom;
 mod jobs;
 mod several;
 
+use bottom::zone_of;
 pub(in crate::view::input) use jobs::jobs_sub;
 pub use jobs::{
     ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, PairWay,
@@ -302,11 +304,14 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
     let depths = keys.changed_depths.iter().map(|(position, _)| *position);
     let rapid = keys.changed_rapid.iter().map(|(position, _)| *position);
     let moves = keys.changed_moves.iter().map(|(position, _)| *position);
+    let bottoms = keys.changed_bottoms.iter().map(|(position, _)| *position);
     let deep = |p: &KeyPosition| keys.changed_depths.iter().any(|(d, _)| d == p);
     let quick = |p: &KeyPosition| keys.changed_rapid.iter().any(|(d, _)| d == p);
+    let far = |p: &KeyPosition| keys.changed_moves.iter().any(|(d, _)| d == p);
     depths
         .chain(rapid.filter(move |p| !deep(p)))
         .chain(moves.filter(move |p| !deep(p) && !quick(p)))
+        .chain(bottoms.filter(move |p| !deep(p) && !quick(p) && !far(p)))
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -525,9 +530,14 @@ fn still_is(change: DepthChange, now: KeyDepth) -> String {
         (DepthChange::Distances(_), _) if let Some(moves) = now.moves => {
             format!("with {}", moves_in_words(moves))
         }
-        (DepthChange::To(_) | DepthChange::Distances(_) | DepthChange::Original, _) => {
-            mm(now.press)
-        }
+        (DepthChange::Bottom(_), _) if let Some(ends) = now.ends => distance_words(ends.bottom),
+        (
+            DepthChange::To(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::Original,
+            _,
+        ) => mm(now.press),
     }
 }
 
@@ -1022,6 +1032,7 @@ impl<'a> Told<'a> {
                     DepthChange::Distances(new) => {
                         format!("rapid trigger of {key} with {}", asked_moves(new))
                     }
+                    DepthChange::Bottom(zone) => zone_of(zone, &key),
                     DepthChange::Original => format!("the original depth of {key}"),
                 }
             }
@@ -1325,6 +1336,21 @@ pub struct ChosenDepth {
     pub rapid: Option<RapidRow>,
     /// Of several keys, those whose rapid trigger stays as it is, in a sentence.
     pub odd: Option<String>,
+    /// The dead zone at the bottom; `None` when that is not known.
+    pub bottom: Option<BottomRow>,
+}
+
+/// The row of the dead zone at the bottom.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BottomRow {
+    /// Which keys it changes.
+    pub target: Target,
+    /// What it is, and what it was before the first change here, or why it stays as it is.
+    pub sub: String,
+    /// How large it is, in words.
+    pub words: String,
+    /// How it is changed; `None` when it is only shown.
+    pub slider: Option<DepthSlider>,
 }
 
 /// The row of rapid trigger.
@@ -1429,6 +1455,8 @@ pub struct DepthView {
     pub chosen: Option<ChosenDepth>,
     /// The line about the last change.
     pub line: WriteLine,
+    /// Whether that was about the dead zone at the bottom, which has a group of its own.
+    pub line_at_the_bottom: bool,
     /// What "Try again" asks for, when the line offers it.
     pub retry: Option<KeyRequest>,
     /// "Put every original back"; `None` when no depth can be changed.
@@ -1506,6 +1534,7 @@ impl Told<'_> {
                 (Some(keys), Some(choice)) => Some(self.several(keys, choice.now)),
                 (Some(_) | None, _) => one.map(|o| self.chosen_depth(o)),
             },
+            line_at_the_bottom: self.is_at_the_bottom(),
             line: if can { line } else { WriteLine::None },
             retry: retry.filter(|_| can),
             back_all: can.then(|| self.back_all()),
@@ -1604,6 +1633,9 @@ impl Told<'_> {
                 .zip(limits)
                 .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
             rapid: depth.map(|d| self.rapid(*d, limits.is_some())),
+            bottom: depth
+                .filter(|_| limits.is_some())
+                .and_then(|d| self.bottom(&[*d], Target::One(position))),
         }
     }
 

@@ -8,8 +8,8 @@ use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
     self, Access, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
-    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
-    RapidDistances, field_word, lit_word, lock_word, timer_word, zone_word,
+    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth, field_word,
+    lit_word, lock_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -127,6 +127,17 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
+    /// Change the dead zone at the bottom of a magnetic key: this close to the end of its way, small movements do not count. Only where `dcx input
+    /// keys <device>` shows one; waits for the device to confirm it. `dcx input depth <device> <key> original` puts it back with the depth.
+    DeadZone {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
+        key: String,
+        /// Millimetres, such as 0.3, or 0 for none. The most is 1 mm, and on many keys less.
+        #[arg(value_parser = input_keys::distance_of)]
+        zone: PressDepth,
+    },
     /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), one of two, tap and hold, stays on. Only where `dcx input keys
     /// <device>` lists "Second jobs"; waits for the device to confirm it. The copy kept before the first change is the same as for `key`.
     Job {
@@ -223,16 +234,22 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             action,
         } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
         InputCommand::Depth { device, key, depth } => {
-            input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
+            input_keys::react(&devices, device, key, *depth, cli.json)
         }
         InputCommand::Job {
             device,
             key,
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
-        InputCommand::RapidTrigger { device, key, state } => {
-            let rapid = Asked::Depth(DepthChange::Rapid(matches!(state, OnOff::On)));
-            input_keys::change(&devices, device, key, rapid, cli.json)
+        InputCommand::RapidTrigger { device, key, state } => input_keys::react(
+            &devices,
+            device,
+            key,
+            DepthChange::Rapid(state.is_on()),
+            cli.json,
+        ),
+        InputCommand::DeadZone { device, key, zone } => {
+            input_keys::react(&devices, device, key, DepthChange::Bottom(*zone), cli.json)
         }
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)
@@ -243,9 +260,8 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             press,
             release,
         } => {
-            let (press, release) = (Some(*press), Some(*release));
-            let distances = DepthChange::Distances(RapidDistances { press, release });
-            input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
+            let distances = input_keys::distances(*press, *release);
+            input_keys::react(&devices, device, key, distances, cli.json)
         }
         InputCommand::LightsAll {
             light,

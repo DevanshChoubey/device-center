@@ -123,6 +123,18 @@ impl InputSnapshot {
             .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
+    /// The same for the dead zone at the bottom of its keys: nobody is known to have said that a change of it works.
+    #[must_use]
+    pub fn bottoms_not_tried(&self) -> Option<String> {
+        self.has_bottoms()
+            .then(|| self.told("to change the dead zone at the bottom of a key of this model yet"))
+    }
+
+    fn has_bottoms(&self) -> bool {
+        let keys = self.keys.as_ref();
+        keys.is_some_and(|k| k.limits.is_some() && k.depths.iter().any(|d| d.ends.is_some()))
+    }
+
     /// The same for the second jobs of a key: how they work when somebody types.
     #[must_use]
     pub fn jobs_not_tried(&self) -> Option<String> {
@@ -145,17 +157,27 @@ impl InputSnapshot {
         ))
     }
 
-    /// One sentence for both, for a page that has both.
+    /// One sentence for all of them, for a page that has them all.
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
-        match (self.depths_not_tried(), self.rapid_not_tried()) {
-            (Some(_), Some(_)) => {
-                Some(self.told(
-                    "to change how deep a key of this model must go, or its rapid trigger, yet",
-                ))
+        let bottoms = self.has_bottoms();
+        let what = match (self.depths_not_tried(), self.rapid_not_tried()) {
+            (Some(_), Some(_)) if bottoms => {
+                "to change how deep a key of this model must go, its rapid trigger or its dead zone yet"
             }
-            (one, other) => one.or(other),
-        }
+            (Some(_), Some(_)) => {
+                "to change how deep a key of this model must go, or its rapid trigger, yet"
+            }
+            (Some(_), None) if bottoms => {
+                "to change how deep a key of this model must go, or its dead zone, yet"
+            }
+            (None, Some(_)) if bottoms => {
+                "to change rapid trigger or the dead zone of a key of this model yet"
+            }
+            (None, None) => return self.bottoms_not_tried(),
+            (one, other) => return one.or(other),
+        };
+        Some(self.told(what))
     }
 
     fn told(&self, what: &str) -> String {

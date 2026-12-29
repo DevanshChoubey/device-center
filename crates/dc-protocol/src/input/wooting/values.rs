@@ -389,6 +389,7 @@ impl Values {
             per_mm: 100,
             mode: Some(keymap::reacting(on) | job),
             steps: Some(steps),
+            ends: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -671,6 +672,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         press: PressDepth(d.count),
         rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
         moves: keymap::moves(d),
+        ends: None,
         job: shown_job(d, codes),
     });
     KeyReading {

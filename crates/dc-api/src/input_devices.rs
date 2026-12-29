@@ -46,7 +46,7 @@ pub use dc_core::input::{
 };
 pub use dc_core::input_keys::{
     ComputerKey, Counts, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange,
-    KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey,
+    KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey,
     MouseButton, MouseFunction, OtherAction, PairWays, PressDepth, RapidDistances, RapidMove,
     RapidMoves,
 };

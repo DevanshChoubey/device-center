@@ -10,12 +10,18 @@
 //! again: it has rapid trigger only with two distances that are far shorter than its whole way (`is_known`). A distance
 //! of 0 is what the makers' programs leave on a key without rapid trigger; it is only ever put back, and to such a key.
 //!
-//! The release depth (table 1) is neither read nor set: the sources differ on its meaning. Setting the other alone is
-//! what was done and felt on real keyboards.
+//! Table 6, the dead zone at the bottom, is set too: 0 to 1.00 mm, counted from the bottom in the unit of the depths. So say
+//! `GKihlstadius/hallboard` e44694eb, `hallboard/magnet.py` L62-L85, which has it from the maker's app; inarisound/OpenFun60 3f2e28f1,
+//! docs/PROTOCOL.md L79 and L107; `PlayerintheBUG` e805f865, ui/PROTOCOLLO.md L86 and L108; and dniminenn/sharkfin 717b5fc,
+//! docs/PROTOCOL.md L681 and L712, from the firmware.
+//!
+//! Table 1, the number for letting go, is read and never set: the sources differ on its meaning. It is read because the maker's app keeps
+//! it and the dead zone together to the whole way of a key, 3.3 mm (hallboard, the same file, L70 and L174-L175). Setting the depth alone
+//! is what was done and felt on real keyboards.
 //! Sources, facts only: `docs/research/input/remapping.md`.
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthLimits, KeyDepth, PressDepth, RapidMove, RapidMoves};
+use dc_core::input_keys::{DepthLimits, KeyDepth, KeyEnds, PressDepth, RapidMove, RapidMoves};
 
 use super::REPORT;
 use super::wire::packet_with;
@@ -40,6 +46,12 @@ pub(super) const PARTNER: (u8, u8) = (9, 2);
 /// The tables of how far a key moves down and up for rapid trigger.
 pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 
+/// The tables of what counts at the bottom: the number for letting go, which is only read, and the dead zone.
+pub(super) const ENDS: [(u8, u8); 2] = [(1, 4), (6, 4)];
+
+/// The most counts of a dead zone that are ever set: 1.00 mm in halves of a hundredth.
+const LARGEST_ZONE: u16 = 200;
+
 /// The most counts of these distances that are ever set: 2.00 mm in halves of a hundredth. 0.01 to 2.00 mm in the maker's
 /// software, by `OpenFun60` fb385b9 `mcp/Tools.cs` L209, hallboard e44694eb `hallboard/magnet.py` L72-L73 and
 /// `PlayerintheBUG` 1f28144e `ui/PROTOCOLLO.md` L109. The dialog keeps to the unit of the keyboard.
@@ -58,7 +70,9 @@ const RAPID: u8 = 0x80;
 
 /// Whether a table and a page of it may be asked for.
 pub(super) fn is_ours(table: u8, page: u8) -> bool {
-    [DEPTH, MODE, STEPS[0], STEPS[1], HOLD, PARTNER]
+    let [press, release] = STEPS;
+    let [let_go, bottom] = ENDS;
+    [DEPTH, MODE, press, release, HOLD, PARTNER, let_go, bottom]
         .iter()
         .any(|(t, pages)| *t == table && page < *pages)
 }
@@ -108,6 +122,31 @@ pub(super) fn set_step(table: usize, position: u8, store: bool, count: u16) -> O
     report.extend(count.to_le_bytes());
     report.resize(REPORT, 0);
     Some(report)
+}
+
+/// The report that sets the dead zone at the bottom of one key; `None` for one that is never set.
+pub(super) fn set_bottom(position: u8, store: bool, count: u16) -> Option<Vec<u8>> {
+    if count > LARGEST_ZONE {
+        return None;
+    }
+    let [_, (table, _)] = ENDS;
+    let mut report = packet_with(SET, [table, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.extend(count.to_le_bytes());
+    report.resize(REPORT, 0);
+    Some(report)
+}
+
+/// What counts at the bottom of a raw depth; `None` when that was not read.
+pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
+    let of = |count| RapidMove {
+        count,
+        per_mm: depth.per_mm,
+    };
+    depth.ends.map(|[release, bottom]| KeyEnds {
+        release: of(release),
+        bottom: of(bottom),
+    })
 }
 
 /// The distances of a raw depth; `None` when they were not read.
@@ -166,19 +205,21 @@ pub(super) fn raw_depth(
     depths: &[u8],
     modes: &[u8],
     steps: &[Vec<u8>; 2],
+    ends: &[Vec<u8>; 2],
 ) -> Result<RawDepth, ReadError> {
     let count = |table: &[u8]| {
         let (pairs, _) = table.as_chunks::<2>();
         let pair = pairs.get(usize::from(position));
         pair.map(|p| u16::from_le_bytes(*p))
     };
-    let [press, release] = steps;
+    let both = |[a, b]: &[Vec<u8>; 2]| count(a).zip(count(b)).map(|(a, b)| [a, b]);
     Ok(RawDepth {
         position,
         count: count(depths).ok_or(ReadError::NotReported)?,
         per_mm: per_mm(firmware),
         mode: modes.get(usize::from(position)).copied(),
-        steps: count(press).zip(count(release)).map(|(p, r)| [p, r]),
+        steps: both(steps),
+        ends: both(ends),
         job: None,
     })
 }
@@ -201,6 +242,7 @@ pub(super) fn depth(key: &RawDepth, firmware: u16) -> Result<Option<KeyDepth>, R
         press,
         rapid: is_rapid(mode),
         moves: moves(key),
+        ends: ends(key),
         job: super::keymap::jobs::job(key),
     }))
 }
