@@ -166,6 +166,9 @@ fn number(field: InputField, v: u16) -> String {
             match (v, v.checked_rem(60)) {
                 (0, _) => "never".to_owned(),
                 (60, _) => "1 minute".to_owned(),
+                (7200.., _) if v.is_multiple_of(3600) => {
+                    format!("{} hours", v.div_euclid(3600))
+                }
                 (_, Some(0)) => format!("{} minutes", v.checked_div(60).unwrap_or(v)),
                 (_, Some(_) | None) => format!("{v} seconds"),
             }

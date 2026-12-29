@@ -1450,6 +1450,8 @@ fn what_the_keys_do_while_fn_is_held_has_the_same_keys() {
     }
     // The keys have the same names as in the first layer.
     assert_eq!((rig.count("Minus"), minus), (1, 1));
+    let back = ["Put the original back", "Put every original back\u{2026}"];
+    assert!(back.iter().all(|b| !rig.disabled(b)));
     rig.click("Media");
     rig.click("D: Mute");
     let mute = KeyChange::Media(MediaKey::Mute);

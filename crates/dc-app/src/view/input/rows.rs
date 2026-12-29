@@ -493,6 +493,9 @@ pub(super) fn time_words(seconds: u16) -> String {
     match (seconds.checked_div(60), seconds.checked_rem(60)) {
         _ if seconds == 0 => "Never".to_owned(),
         (Some(1), Some(0)) => "1 minute".to_owned(),
+        (Some(minutes), Some(0)) if minutes >= 120 && minutes.is_multiple_of(60) => {
+            format!("{} hours", minutes.div_euclid(60))
+        }
         (Some(minutes), Some(0)) => format!("{minutes} minutes"),
         (_, _) => format!("{seconds} seconds"),
     }

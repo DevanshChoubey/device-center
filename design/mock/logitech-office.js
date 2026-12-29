@@ -21,7 +21,7 @@ globalThis.OFFICE = (() => {
     inshakes: { name: "Logitech MX Master 4", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 60, office: true, dpi: { min: 200, max: 8000, step: 50, stages: 1 },
       zones: {}, effects: [], speeds: 0, vals: { dpi: "1000", shakes: "60" } }
   };
-  const time = s => +s % 60 ? `${s} seconds` : +s === 60 ? "1 minute" : `${s / 60} minutes`;
+  const time = s => +s % 60 ? `${s} seconds` : +s === 60 ? "1 minute" : s >= 7200 && s % 3600 === 0 ? `${s / 3600} hours` : `${s / 60} minutes`;
   const TIMES = ["5", "10", "15", "30", "60", "180", "300", "600", "1800", "7200"].map(t => [t, time(t)]);
   const page = (d, x, { kr, dpiRows, foot }) => {
     const v = x.vals, taken = fv("in.taken", "") ? { readOnly: "Another program has taken this wheel over, so its direction can only be read here." } : {};

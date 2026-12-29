@@ -14,7 +14,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Razer Huntsman V3 Pro family: rapid trigger all the way, until the keyboard is unplugged. Not checked on a real device.
 - Keys and buttons of Razer devices and of Logitech mice can do more: screen brighter and darker, browser, mail and calculator. On Razer mice and keyboards with several profiles also the next and the previous profile, on Razer keyboards also
   that the computer sleeps or wakes up. More steps for "DPI while held". Not checked on a real device.
-- Razer BlackWidow V4 Pro 75%, Huntsman V2 and BlackWidow V3 Pro by cable: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
+- Razer BlackWidow V4 Pro 75% and Huntsman V2: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
 - The same in `dcx input`.
 
 ## 0.1.31

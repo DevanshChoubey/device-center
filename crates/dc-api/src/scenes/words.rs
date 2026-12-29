@@ -147,6 +147,8 @@ fn gains(all: impl IntoIterator<Item = i8>) -> String {
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
+    } else if minutes >= 120 && minutes.is_multiple_of(60) {
+        format!("After {} hours", minutes.div_euclid(60))
     } else {
         format!("After {minutes} minutes")
     }

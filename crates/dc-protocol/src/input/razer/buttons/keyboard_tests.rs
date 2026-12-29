@@ -498,13 +498,14 @@ fn an_empty_key_does_nothing_and_can_be_put_back() {
     assert!(can_write_key(empty));
 }
 
-// Real keyboards of these three took a change of this layer or gave it whole; for the others one list says so.
+// Real keyboards of these two took a change of this layer or gave it whole. For the others one list says so, and of the 025A no line says that its
+// second layer was read or written on the real one.
 #[test]
 fn the_second_layer_is_of_the_keyboards_with_a_real_one_behind_it() {
     for product in products() {
         let mut keyboard = Keyboard::new(product);
         let mut backup = keyboard.backup();
-        let has = [0x026C, 0x02B3, 0x025A].contains(&product);
+        let has = [0x026C, 0x02B3].contains(&product);
         let layers = backup.keys().iter().any(|k| k.layer == 1);
         assert_eq!(layers, has, "{product:04X}");
         let off = KeyChange::Off;
