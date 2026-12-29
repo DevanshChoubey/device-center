@@ -85,6 +85,10 @@ pub fn other_melomania(name: Option<&str>) -> Option<&'static OtherModel> {
 
 /// Optional controls exposed by Melomania Connect's per-model configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Independent flags in the model configuration"
+)]
 pub struct ConnectCaps {
     /// Mono playback.
     pub mono: bool,

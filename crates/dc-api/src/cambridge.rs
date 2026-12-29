@@ -170,7 +170,20 @@ pub(crate) fn cambridge_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     s.auto_power_off = no(model);
     s.voice_notifications = no(model);
     s.paired_hosts = no(model);
-    s.cambridge = Some(CambridgeReadings {
+    s.cambridge = Some(unreadable_readings(model, why, caps));
+}
+
+fn unreadable_readings(
+    model: &str,
+    why: &ReadError,
+    caps: Option<dc_protocol::cambridge::models::ConnectCaps>,
+) -> CambridgeReadings {
+    fn no<T>(model: &str) -> Reading<T> {
+        Reading::Unsupported {
+            reason: format!("not available on {model}"),
+        }
+    }
+    CambridgeReadings {
         noise_control: Reading::Unsupported {
             reason: "the earbuds do not say which mode is on".to_owned(),
         },
@@ -214,7 +227,7 @@ pub(crate) fn cambridge_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
         } else {
             no(model)
         },
-    });
+    }
 }
 
 #[cfg(test)]

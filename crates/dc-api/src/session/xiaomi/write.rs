@@ -207,10 +207,8 @@ impl Session {
                 NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings
             )
         );
-        if !transparency {
-            if let Some(reason) = self.held(model, asked, setting) {
-                return Err(ApiError::Refused { reason });
-            }
+        if !transparency && let Some(reason) = self.held(model, asked, setting) {
+            return Err(ApiError::Refused { reason });
         }
         if matches!(setting, XiaomiSetting::Strength(_)) {
             self.level_allowed(setting)?;
@@ -311,15 +309,13 @@ impl Session {
         let wanted = self.write.as_ref().map(|w| w.wanted);
         let now = self.clock.now();
         let transparency = matches!(change, ConfigSet::TransparencyType(_));
-        let setting = match wanted {
-            Some(Wanted::Strength(level)) => XiaomiSetting::Strength(level),
-            _ => {
-                self.not_sent(ApiError::StateUnknown {
-                    feature: "noise level",
-                });
-                return Ok(());
-            }
+        let Some(Wanted::Strength(level)) = wanted else {
+            self.not_sent(ApiError::StateUnknown {
+                feature: "noise level",
+            });
+            return Ok(());
         };
+        let setting = XiaomiSetting::Strength(level);
         let allowed = self.level_allowed(setting).and_then(|()| {
             let state = self.state.borrow();
             if transparency {

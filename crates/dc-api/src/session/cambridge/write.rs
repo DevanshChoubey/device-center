@@ -125,7 +125,13 @@ impl Session {
                 };
                 Ok((change, Request::SetMono(on)))
             }
-            _ => Err(ApiError::FeatureNotOnModel {
+            CambridgeSetting::AmbientMode(_)
+            | CambridgeSetting::GameMode(_)
+            | CambridgeSetting::WearDetect(_)
+            | CambridgeSetting::SleepMode(_)
+            | CambridgeSetting::Loudness(_)
+            | CambridgeSetting::SideTone(_)
+            | CambridgeSetting::AutoPowerOff(_) => Err(ApiError::FeatureNotOnModel {
                 feature: "Connect settings",
                 model: MODEL,
             }),

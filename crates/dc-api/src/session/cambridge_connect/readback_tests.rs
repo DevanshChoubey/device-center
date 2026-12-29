@@ -46,7 +46,16 @@ fn id(frame: &[u8]) -> u16 {
 }
 fn reply(id: u16, value: &[u8]) -> Vec<u8> {
     let [hi, lo] = (id | 0x0100).to_be_bytes();
-    let mut bytes = vec![0xff, 3, 0, value.len() as u8, 0x0b, 0x9e, hi, lo];
+    let mut bytes = vec![
+        0xff,
+        3,
+        0,
+        u8::try_from(value.len()).unwrap(),
+        0x0b,
+        0x9e,
+        hi,
+        lo,
+    ];
     bytes.extend_from_slice(value);
     bytes
 }
@@ -152,4 +161,81 @@ async fn delayed_previous_read_after_new_read_cannot_confirm_write() {
         Err(oneshot::error::TryRecvError::Empty)
     ));
     assert_eq!(result.await.unwrap().unwrap(), WriteOutcome::NotConfirmed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn timeout_quarantines_late_replies_until_explicit_refresh() {
+    use super::LATE_REPLY_QUARANTINE;
+    use std::time::Duration;
+    let mut h = harness("Melomania X100");
+    h.ready(7, [1, 17]).await;
+    let result = h.set(CambridgeSetting::AmbientMode(3)).await;
+    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x000f);
+    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x0010);
+    assert_eq!(result.await.unwrap().unwrap(), WriteOutcome::NotConfirmed);
+
+    // The late answer cannot make a new change safe, even if its value matches.
+    h.inbound.send(reply(0x0010, &[3])).await.unwrap();
+    tokio::task::yield_now().await;
+    assert!(
+        h.set(CambridgeSetting::AmbientMode(1))
+            .await
+            .await
+            .unwrap()
+            .is_err()
+    );
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    for _ in 0..6 {
+        let packet = h.outbound.recv().await.unwrap();
+        let command = id(&packet);
+        assert_ne!(command, 0x0010);
+        let value: &[u8] = match command {
+            0x0002 => &[1, 17],
+            0x0003 => &[1, 0, 0, 0, 80, 81, 82, 0, 0],
+            0x0004 => &[1, 0, 0, 1, 0, 0],
+            0x0009 => &[0, 30, 0],
+            _ => &[0],
+        };
+        h.inbound.send(reply(command, value)).await.unwrap();
+    }
+    tokio::time::advance(
+        LATE_REPLY_QUARANTINE
+            .checked_add(Duration::from_secs(1))
+            .unwrap(),
+    )
+    .await;
+    tokio::task::yield_now().await;
+    assert!(
+        h.outbound.try_recv().is_err(),
+        "no automatic read or write retry"
+    );
+    assert!(
+        h.set(CambridgeSetting::AmbientMode(1))
+            .await
+            .await
+            .unwrap()
+            .is_err()
+    );
+
+    h.commands.send(SessionCommand::Refresh).await.unwrap();
+    for _ in 0..7 {
+        let packet = h.outbound.recv().await.unwrap();
+        let command = id(&packet);
+        let value: &[u8] = match command {
+            0x0002 => &[1, 17],
+            0x0003 => &[1, 0, 0, 0, 80, 81, 82, 0, 0],
+            0x0004 => &[1, 0, 0, 1, 0, 0],
+            0x0009 => &[0, 30, 0],
+            _ => &[0],
+        };
+        h.inbound.send(reply(command, value)).await.unwrap();
+    }
+    tokio::task::yield_now().await;
+    let result = h.set(CambridgeSetting::AmbientMode(1)).await;
+    assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x000f);
+    for _ in 0..2 {
+        assert_eq!(id(&h.outbound.recv().await.unwrap()), 0x0010);
+        h.inbound.send(reply(0x0010, &[1])).await.unwrap();
+    }
+    assert_eq!(result.await.unwrap().unwrap(), WriteOutcome::Confirmed);
 }

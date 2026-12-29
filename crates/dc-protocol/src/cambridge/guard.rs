@@ -184,12 +184,12 @@ pub fn encode_connect(model: &str, command: u16, payload: &[u8]) -> Result<Vec<u
     let caps = super::models::connect_caps(model).ok_or(Refusal::NotListed(command))?;
     let allowed = match (command, payload) {
         // API level, battery, firmware, timeout and ambient reads.
-        (0x0002..=0x0004 | 0x0009 | 0x0010, []) => true,
+        (0x0002..=0x0004 | 0x0009 | 0x0010 | 0x0201 | 0x0207, []) |
         // Off, high/medium/low ANC, and low/high/voice transparency.
-        (0x000F, [0..=6]) => true,
+        (0x000F, [0..=6]) |
         // Never, thirty minutes, or one hour, in hours/minutes/seconds.
-        (0x0008, [0, 0, 0] | [0, 30, 0] | [1, 0, 0]) => true,
-        (0x0200 | 0x0206, [0 | 1]) | (0x0201 | 0x0207, []) => true,
+        (0x0008, [0, 0 | 30, 0] | [1, 0, 0]) |
+        (0x0200 | 0x0206, [0 | 1]) => true,
         (0x0208, [0 | 1]) | (0x0209, []) => caps.mono,
         (0x020A, [0 | 1]) | (0x020B, []) => caps.sleep,
         (0x0014, [0 | 1]) | (0x0015, []) => caps.loudness,

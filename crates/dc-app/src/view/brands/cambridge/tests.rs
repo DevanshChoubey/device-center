@@ -11,6 +11,11 @@ use crate::view::fixtures::{at, live_at, now};
 use crate::view::kit::{Group, ModeStrip, Switch};
 
 fn buds(mono: Reading<WriteState<bool>>) -> DeviceSnapshot {
+    fn no<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: "not on A100".to_owned(),
+        }
+    }
     let mut s = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([7; 16]),
         Some("Listening Buds".to_owned()),
@@ -20,11 +25,6 @@ fn buds(mono: Reading<WriteState<bool>>) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    fn no<T>() -> Reading<T> {
-        Reading::Unsupported {
-            reason: "not on A100".to_owned(),
-        }
-    }
     s.cambridge = Some(CambridgeReadings {
         noise_control: no(),
         mono,
@@ -264,8 +264,12 @@ fn connect_noise_strength_uses_reported_value_and_offers_readback_targets() {
         .iter()
         .flat_map(|g| &g.rows)
         .find_map(|r| match r {
-            Row::Choice(c) if c.title == NOISE => Some(c),
-            _ => None,
+            Row::Choice(c) => (c.title == NOISE).then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
         })
         .expect("noise choice");
     assert!(choice.options[1].on);

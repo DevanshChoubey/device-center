@@ -291,10 +291,7 @@ fn decode_gestures(
 
 fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageError> {
     let l = &model.layout;
-    let second = |offset: usize| match model.body {
-        Body::Earbuds => Some(offset.saturating_add(1)),
-        Body::Headband => None,
-    };
+    let second = |offset: usize| (model.body == Body::Earbuds).then(|| offset.saturating_add(1));
     let at = |offset: usize| byte_at(body, offset, cmd::STATE);
     let opt = |offset: Option<usize>| offset.map(at).transpose();
     let too_short = MessageError::TooShort {

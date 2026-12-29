@@ -1,4 +1,4 @@
-//! Fictional A3027-family states, based on OpenSCQ30's A3027 packet fields and
+//! Fictional A3027-family states, based on `OpenSCQ30`'s A3027 packet fields and
 //! PairFree's transcription of the Soundcore 2.9.9 A3951-family parser.
 
 use dc_protocol::soundcore::frame::Frame;
@@ -31,11 +31,11 @@ fn q35_and_tune_pro_read_both_known_state_lengths() {
                 (4, None, Some(1))
             );
             assert_eq!(state.firmware_left.as_deref(), Ok("01.23"));
-            let modes = state.sound_modes.expect("modes");
-            assert_eq!(modes.ambient, AmbientMode::NoiseCancelling);
-            assert_eq!(modes.nc_mode, Some(NcMode::Indoor));
-            assert_eq!(modes.manual_level, None);
-            assert_eq!(modes.transparency, None);
+            let noise = state.sound_modes.expect("noise");
+            assert_eq!(noise.ambient, AmbientMode::NoiseCancelling);
+            assert_eq!(noise.nc_mode, Some(NcMode::Indoor));
+            assert_eq!(noise.manual_level, None);
+            assert_eq!(noise.transparency, None);
             assert!(state.equalizer.is_some());
             assert!(state.auto_power_off.is_none());
         }

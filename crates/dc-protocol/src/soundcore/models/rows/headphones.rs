@@ -141,7 +141,7 @@ pub(in super::super) const LIFE_TUNE_PRO: SoundcoreModel = q35(
     [0x30, 0x30],
 );
 
-/// Life 2 Neo: Soundcore 2.9.9's A3951 manager and OpenSCQ30's A3033 state layout.
+/// Life 2 Neo: Soundcore 2.9.9's A3951 manager and `OpenSCQ30`'s A3033 state layout.
 pub(in super::super) const LIFE_2_NEO: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::Life2Neo,
     name: "Life 2 Neo",

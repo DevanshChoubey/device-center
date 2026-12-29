@@ -293,7 +293,7 @@ pub(in super::super) const LIBERTY_2_PRO: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Liberty 2 Pro+: Soundcore 2.9.9's A3951 manager and OpenSCQ30's A3930 state layout.
+/// Liberty 2 Pro+: Soundcore 2.9.9's A3951 manager and `OpenSCQ30`'s A3930 state layout.
 /// This state has no serial or firmware; it cannot establish the model on its own.
 pub(in super::super) const LIBERTY_2_PRO_PLUS: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::Liberty2ProPlus,
@@ -349,7 +349,7 @@ pub(in super::super) const LIBERTY_2_PRO_PLUS: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Liberty Air 2 Pro. Soundcore 2.9.9's A3951 manager and OpenSCQ30 describe the
+/// Liberty Air 2 Pro. Soundcore 2.9.9's A3951 manager and `OpenSCQ30` describe the
 /// same state fields. Firmware and serial are in a separate reply. The 88-byte variant
 /// has an alternate battery scale, which this layout does not yet read.
 pub(in super::super) const LIBERTY_AIR_2_PRO: SoundcoreModel = SoundcoreModel {

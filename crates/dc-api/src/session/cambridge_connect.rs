@@ -17,12 +17,16 @@ use dc_protocol::cambridge::{
     models::connect_caps,
 };
 use dc_transport::Link;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
 const GAP: Duration = Duration::from_millis(100);
+// Replies have no transaction ID. After a read times out, discard its late replies for this
+// additional period before an explicit refresh may ask again. This is a bounded assumption,
+// not proof that the device cannot send an older response after the period has elapsed.
+const LATE_REPLY_QUARANTINE: Duration = Duration::from_secs(30);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Value {
     Byte(u8),
@@ -51,7 +55,7 @@ struct Session {
     clock: Clock,
     model: &'static str,
     queue: VecDeque<Request>,
-    outstanding: HashSet<u16>,
+    outstanding: HashMap<u16, Instant>,
     next_send: Instant,
     first_due: Instant,
     write: Option<Pending>,
@@ -91,9 +95,12 @@ pub(crate) async fn run_cambridge_connect(
         clock,
         model,
         queue: VecDeque::new(),
-        outstanding: HashSet::new(),
+        outstanding: HashMap::new(),
         next_send: Instant::now(),
-        first_due: Instant::now() + REPLY_WAIT + Duration::from_secs(2),
+        first_due: Instant::now()
+            .checked_add(REPLY_WAIT)
+            .and_then(|t| t.checked_add(Duration::from_secs(2)))
+            .unwrap_or_else(Instant::now),
         write: None,
         api: None,
         initialised: false,
@@ -108,7 +115,7 @@ pub(crate) async fn run_cambridge_connect(
 
 impl Session {
     fn queue_read(&mut self, id: u16) {
-        if !self.outstanding.contains(&id) && !self.queue.iter().any(|q| q.read && q.id == id) {
+        if !self.outstanding.contains_key(&id) && !self.queue.iter().any(|q| q.read && q.id == id) {
             self.queue.push_back(Request {
                 id,
                 payload: vec![],
@@ -155,7 +162,11 @@ impl Session {
                 chunk = self.rx.recv() => match chunk { Some(bytes) => self.receive(&bytes), None => return true },
                 cmd = self.commands.recv() => match cmd {
                     Some(SessionCommand::Set(setting, reply)) => self.set(setting, reply),
-                    Some(SessionCommand::Refresh) => self.refresh(),
+                    Some(SessionCommand::Refresh) => {
+                        let now = Instant::now();
+                        self.outstanding.retain(|_, sent| now.duration_since(*sent) < REPLY_WAIT.checked_add(LATE_REPLY_QUARANTINE).unwrap_or(Duration::MAX));
+                        self.refresh();
+                    },
                     Some(SessionCommand::Allow(_)) => {},
                     Some(SessionCommand::Close) | None => return false,
                 },
@@ -167,9 +178,9 @@ impl Session {
                         let Some(q) = self.queue.pop_front() else { continue; };
                         if let Ok(frame) = encode_connect(self.model, q.id, &q.payload) {
                             if self.tx.send(frame).await.is_err() { return true; }
-                            if q.read { self.outstanding.insert(q.id); }
+                            if q.read { self.outstanding.insert(q.id, Instant::now()); }
                         }
-                        self.next_send = Instant::now() + GAP;
+                        self.next_send = Instant::now().checked_add(GAP).unwrap_or_else(Instant::now);
                     }
                 }
             }
@@ -189,7 +200,10 @@ impl Session {
                     read,
                     value,
                     matches: 0,
-                    due: Instant::now() + REPLY_WAIT + GAP,
+                    due: Instant::now()
+                        .checked_add(REPLY_WAIT)
+                        .and_then(|t| t.checked_add(GAP))
+                        .unwrap_or_else(Instant::now),
                     reply,
                 });
                 self.queue.push_front(Request {
@@ -212,14 +226,11 @@ impl Session {
         if self.write.is_some() {
             return Err(ApiError::WritePending);
         }
-        let setting = match setting {
-            Setting::Cambridge(s) => s,
-            _ => {
-                return Err(ApiError::FeatureNotOnModel {
-                    feature: "settings of another brand",
-                    model: self.model,
-                });
-            }
+        let Setting::Cambridge(setting) = setting else {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: "settings of another brand",
+                model: self.model,
+            });
         };
         let (set, read, value, payload) = match setting {
             CambridgeSetting::AmbientMode(v) if v <= 6 => (0x000f, 0x0010, Value::Byte(v), vec![v]),
@@ -227,14 +238,18 @@ impl Session {
                 0x0008,
                 0x0009,
                 Value::Seconds(v),
-                vec![(v / 3600) as u8, ((v % 3600) / 60) as u8, (v % 60) as u8],
+                match v {
+                    1800 => vec![0, 30, 0],
+                    3600 => vec![1, 0, 0],
+                    _ => vec![0, 0, 0],
+                },
             ),
-            CambridgeSetting::GameMode(v) => (0x0200, 0x0201, Value::Bool(v), vec![v as u8]),
-            CambridgeSetting::WearDetect(v) => (0x0206, 0x0207, Value::Bool(v), vec![v as u8]),
-            CambridgeSetting::Mono(v) => (0x0208, 0x0209, Value::Bool(v), vec![v as u8]),
-            CambridgeSetting::SleepMode(v) => (0x020a, 0x020b, Value::Bool(v), vec![v as u8]),
-            CambridgeSetting::Loudness(v) => (0x0014, 0x0015, Value::Bool(v), vec![v as u8]),
-            CambridgeSetting::SideTone(v) => (0x0019, 0x001a, Value::Bool(v), vec![v as u8]),
+            CambridgeSetting::GameMode(v) => (0x0200, 0x0201, Value::Bool(v), vec![u8::from(v)]),
+            CambridgeSetting::WearDetect(v) => (0x0206, 0x0207, Value::Bool(v), vec![u8::from(v)]),
+            CambridgeSetting::Mono(v) => (0x0208, 0x0209, Value::Bool(v), vec![u8::from(v)]),
+            CambridgeSetting::SleepMode(v) => (0x020a, 0x020b, Value::Bool(v), vec![u8::from(v)]),
+            CambridgeSetting::Loudness(v) => (0x0014, 0x0015, Value::Bool(v), vec![u8::from(v)]),
+            CambridgeSetting::SideTone(v) => (0x0019, 0x001a, Value::Bool(v), vec![u8::from(v)]),
             CambridgeSetting::AmbientMode(_) | CambridgeSetting::AutoPowerOff(_) => {
                 return Err(ApiError::InvalidValue {
                     what: "Cambridge setting",
@@ -253,14 +268,14 @@ impl Session {
                 model: self.model,
             });
         }
-        if (read == 0x0015 && !self.api.is_some_and(|v| v >= (1, 14)))
-            || (read == 0x001a && !self.api.is_some_and(|v| v >= (1, 17)))
+        if (read == 0x0015 && self.api.is_none_or(|v| v < (1, 14)))
+            || (read == 0x001a && self.api.is_none_or(|v| v < (1, 17)))
         {
             return Err(ApiError::StateUnknown {
                 feature: "API version",
             });
         }
-        if self.outstanding.contains(&read)
+        if self.outstanding.contains_key(&read)
             || self.queue.iter().any(|q| q.id == read && q.read)
             || !self
                 .state
@@ -275,6 +290,10 @@ impl Session {
         }
         Ok((set, read, value, payload))
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "Keep late reply filtering and ordered confirmation transitions together"
+    )]
     fn receive(&mut self, bytes: &[u8]) {
         for frame in self.decoder.push(bytes) {
             if frame.vendor != VENDOR {
@@ -285,20 +304,24 @@ impl Session {
                 continue;
             }
             let id = frame.command & !0x0180;
-            let asked = kind == 0x0100 && self.outstanding.remove(&id);
-            // Connect's state responses have no transaction identifier. Do not treat an
-            // unsolicited packet as a reading or a write confirmation.
-            if !asked {
+            if kind != 0x0100 {
                 continue;
             }
-            let freshness = if asked {
-                Freshness::Snapshot {
-                    read_at: self.clock.now(),
-                }
-            } else {
-                Freshness::Live {
-                    received_at: self.clock.now(),
-                }
+            let Some(sent) = self.outstanding.get(&id).copied() else {
+                continue;
+            };
+            // Expired questions stay quarantined, even when a late answer arrives. Only an
+            // explicit refresh after the quarantine may replace them with a new question.
+            if sent.elapsed() >= REPLY_WAIT {
+                continue;
+            }
+            if self.write.as_ref().is_some_and(|p| Instant::now() >= p.due) {
+                self.end_write(WriteOutcome::NotConfirmed);
+                continue;
+            }
+            self.outstanding.remove(&id);
+            let freshness = Freshness::Snapshot {
+                read_at: self.clock.now(),
             };
             if id == 0x0002 {
                 if let [major, minor] = frame.payload.as_slice() {
@@ -314,13 +337,13 @@ impl Session {
                     }
                     self.initialised = true;
                 } else {
-                    self.outstanding.insert(id);
+                    self.outstanding.insert(id, sent);
                 }
                 continue;
             }
             if id == 0x0003 {
                 if frame.payload.len() != 9 {
-                    self.outstanding.insert(id);
+                    self.outstanding.insert(id, sent);
                     continue;
                 }
                 self.battery(&frame.payload, freshness);
@@ -336,7 +359,7 @@ impl Session {
                     });
                     self.initialised = true;
                 } else {
-                    self.outstanding.insert(id);
+                    self.outstanding.insert(id, sent);
                 }
                 continue;
             }
@@ -345,15 +368,18 @@ impl Session {
             };
             if (id == 0x0209 && !caps.mono)
                 || (id == 0x020b && !caps.sleep)
-                || (id == 0x0015 && (!caps.loudness || !self.api.is_some_and(|v| v >= (1, 14))))
-                || (id == 0x001a && (!caps.side_tone || !self.api.is_some_and(|v| v >= (1, 17))))
+                || (id == 0x0015 && (!caps.loudness || self.api.is_none_or(|v| v < (1, 14))))
+                || (id == 0x001a && (!caps.side_tone || self.api.is_none_or(|v| v < (1, 17))))
             {
                 continue;
             }
             let value = match (id, frame.payload.as_slice()) {
                 (0x0010, [v @ 0..=6]) => Some(Value::Byte(*v)),
                 (0x0009, [h, m, s]) if *m < 60 && *s < 60 => Some(Value::Seconds(
-                    u32::from(*h) * 3600 + u32::from(*m) * 60 + u32::from(*s),
+                    u32::from(*h)
+                        .saturating_mul(3600)
+                        .saturating_add(u32::from(*m).saturating_mul(60))
+                        .saturating_add(u32::from(*s)),
                 )),
                 (0x0201 | 0x0207 | 0x0209 | 0x020b | 0x0015 | 0x001a, [v @ 0..=1]) => {
                     Some(Value::Bool(*v == 1))
@@ -371,7 +397,7 @@ impl Session {
                     if !matching {
                         self.end_write(WriteOutcome::NotConfirmed);
                     } else if let Some(p) = self.write.as_mut() {
-                        p.matches += 1;
+                        p.matches = p.matches.saturating_add(1);
                         if p.matches >= 2 {
                             self.state.send_modify(|s| {
                                 if let Some(c) = &mut s.cambridge {
@@ -400,7 +426,7 @@ impl Session {
             ) {
                 // A malformed reply cannot retire a question: a later valid response might
                 // still belong to it, so prevent a new write from claiming that response.
-                self.outstanding.insert(id);
+                self.outstanding.insert(id, sent);
             }
         }
     }
@@ -458,6 +484,14 @@ impl Session {
         if let Some(p) = self.write.take() {
             if result == WriteOutcome::NotConfirmed {
                 self.queue.retain(|q| q.id != p.read && q.id != p.set);
+                // An in-flight read or a delayed duplicate could otherwise be mistaken for the
+                // next write's readback. Recovery requires a later explicit refresh.
+                self.outstanding.insert(
+                    p.read,
+                    Instant::now()
+                        .checked_sub(REPLY_WAIT)
+                        .unwrap_or_else(Instant::now),
+                );
                 self.state.send_modify(|s| {
                     if let Some(c) = &mut s.cambridge {
                         expire(c, p.read);
@@ -520,10 +554,10 @@ fn is_live(c: &CambridgeReadings, id: u16) -> bool {
 }
 fn mark_pending(c: &mut CambridgeReadings, id: u16, v: Value, now: dc_core::Timestamp) {
     fn mark<T: Clone>(r: &mut Reading<WriteState<T>>, v: T, now: dc_core::Timestamp) {
-        if let Reading::Value { value, .. } = r {
-            if let Ok(pending) = value.clone().request(v, now) {
-                *value = pending;
-            }
+        if let Reading::Value { value, .. } = r
+            && let Ok(pending) = value.clone().request(v, now)
+        {
+            *value = pending;
         }
     }
     match (id, v) {

@@ -42,7 +42,7 @@ pub(in super::super) const LIFE_P2_MINI: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
-/// Life Note 3S, read from the Soundcore 2.9.9 A3933 parser and OpenSCQ30 a3945.
+/// Life Note 3S, read from the Soundcore 2.9.9 A3933 parser and `OpenSCQ30` a3945.
 pub(in super::super) const LIFE_NOTE_3S: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::LifeNote3s,
     name: "Life Note 3S",

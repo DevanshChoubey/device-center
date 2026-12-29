@@ -1,9 +1,14 @@
 //! Fictional state bodies following the A3933 and A3951-family layouts in
-//! PairFree devices.json and OpenSCQ30 (not captures of real devices).
+//! PairFree devices.json and `OpenSCQ30` (not captures of real devices).
 use dc_protocol::soundcore::frame::Frame;
 use dc_protocol::soundcore::messages::{Message, decode};
 use dc_protocol::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModelId};
 
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "A malformed synthetic fixture must fail this test helper"
+)]
 fn state(id: SoundcoreModelId, body: Vec<u8>) -> Box<dc_protocol::soundcore::messages::State> {
     let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).expect("model");
     let Message::State(state) = decode(

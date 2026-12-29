@@ -301,8 +301,8 @@ fn synthetic_older_states_mask_private_fields_and_keep_known_readings() {
             &frame,
         );
         for &(offset, len) in p.at {
-            for at in offset..offset + len {
-                assert_ne!(got[at], PLANTED, "{} byte {at}", model.name);
+            for (at, byte) in got.iter().enumerate().skip(offset).take(len) {
+                assert_ne!(*byte, PLANTED, "{} byte {at}", model.name);
             }
         }
         if let Some((offset, _)) = p.serial {

@@ -1040,10 +1040,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Soundcore(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Soundcore,
-            support: match read_only(model) {
-                Some(_) => Support::NotPorted,
-                None => Support::CliOnly,
-            },
+            support: support_of(read_only(model).is_none()),
         }),
         Kind::Nothing { by_name, .. } => Some(known(
             by_name.map_or(NOTHING_DEVICE, |model| model.name),

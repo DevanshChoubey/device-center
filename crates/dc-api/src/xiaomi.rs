@@ -128,13 +128,10 @@ impl NoiseLevel {
     #[must_use]
     pub fn wire(self) -> Option<u8> {
         match self {
-            NoiseLevel::Balanced => Some(0),
-            NoiseLevel::Light => Some(1),
-            NoiseLevel::Deep => Some(2),
+            NoiseLevel::Balanced | NoiseLevel::Regular => Some(0),
+            NoiseLevel::Light | NoiseLevel::Voices => Some(1),
+            NoiseLevel::Deep | NoiseLevel::Surroundings => Some(2),
             NoiseLevel::Step { step, .. } => step.checked_sub(1),
-            NoiseLevel::Regular => Some(0),
-            NoiseLevel::Voices => Some(1),
-            NoiseLevel::Surroundings => Some(2),
             NoiseLevel::Unknown(_) => None,
         }
     }

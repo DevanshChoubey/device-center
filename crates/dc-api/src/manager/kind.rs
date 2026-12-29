@@ -496,7 +496,7 @@ impl Kind {
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
             Self::Cambridge | Self::CambridgeConnect(_) => {
-                cambridge_unreadable(s, &ReadError::NotConnected)
+                cambridge_unreadable(s, &ReadError::NotConnected);
             }
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
             Self::Sennheiser | Self::SennheiserOlder(_) => {
