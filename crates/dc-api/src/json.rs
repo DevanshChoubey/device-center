@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
-use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::edifier::{EdifierReadings, NoiseMode as EdifierNoiseMode};
 use crate::huawei::{self, HuaweiReadings};
 use crate::jabra::{
     EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
@@ -272,6 +272,8 @@ words! {
         Vivo: "vivo", Iqoo: "iqoo", Jbl: "jbl",
         Huawei: "huawei", Honor: "honor",
         Jabra: "jabra",
+        Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun", OneMore: "1more", Technics: "technics", Moondrop: "moondrop",
+        Motorola: "motorola", Baseus: "baseus", Haylou: "haylou", Qcy: "qcy", Tozo: "tozo",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -292,7 +294,8 @@ words! {
         ServiceMissing: "service-missing", NotAnswering: "not-answering",
         NotOnThisSystem: "not-on-this-system",
     };
-    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device" };
+    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device",
+        GameController: "game-controller" };
     Level {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
@@ -792,19 +795,13 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     } else if let Some(a) = &s.airpods {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
-        r.setting("noise_control", &e.noise_control);
-        // Only some models have these; the others do not list them.
-        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
-            r.setting("sound_mode", &e.sound_mode);
-        }
-        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
-            r.setting("equalizer", &e.equalizer);
-        }
-        if !matches!(e.ldac, Reading::Unsupported { .. }) {
-            r.value("ldac", &e.ldac);
-        }
+        edifier(&mut r, e);
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
+    } else if let Some(e) = &s.earbuds {
+        for setting in &e.settings {
+            r.setting(setting.what.key().replace('-', "_"), &setting.reading);
+        }
     } else if let Some(j) = &s.jbl {
         jbl(&mut r, j);
     } else if let Some(h) = &s.huawei {
@@ -1005,6 +1002,20 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     );
 }
 
+fn edifier(r: &mut Readings, e: &EdifierReadings) {
+    r.setting("noise_control", &e.noise_control);
+    // Only some models have these; the others do not list them.
+    if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+        r.setting("sound_mode", &e.sound_mode);
+    }
+    if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+        r.setting("equalizer", &e.equalizer);
+    }
+    if !matches!(e.ldac, Reading::Unsupported { .. }) {
+        r.value("ldac", &e.ldac);
+    }
+}
+
 fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("noise_control", &v.noise_control);
     r.setting("noise_cancelling_level", &v.noise_level);
@@ -1013,6 +1024,16 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("game_mode", &v.game_mode);
     r.setting("wear_detection", &v.wear_detection);
     r.value("wear", &v.places);
+}
+
+impl Json for crate::earbuds::Choice {
+    fn json(&self) -> Value {
+        if let Self::Unknown(raw) = self {
+            json!({ "unknown": raw })
+        } else {
+            json!(self.key())
+        }
+    }
 }
 
 impl Json for crate::vivo::Places {

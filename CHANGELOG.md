@@ -33,11 +33,30 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   checked on a real device.
 - The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
   On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- SOUNDPEATS, TRUEFREE and EarFun earbuds and headphones: 69 SOUNDPEATS and TRUEFREE models and 17 EarFun models tell their batteries and firmware, and what each has of noise control and its kind,
+  transparency, game mode, movie mode, spatial audio, dynamic equalizer, bass boost, in-ear detection, touch controls, gestures, microphone and automatic power off can be changed, in the app and with
+  `dcx set <device> earbuds <setting> <value>`. A change counts only when the earbuds tell the new value. The equalizer is not offered, because these earbuds cannot be asked for it. It comes from a public
+  reading of the makers' own apps; on all but two models nobody that we know of has tried a change, and the page says so. Which model has what: `docs/earbuds-id-audit.md`. Not checked on a real device.
+- 1MORE (46 models), Technics (9), Moondrop (7), Motorola (8) and the Baseus Bowie MH1: batteries, and what each has of noise control, equalizer presets, game mode, spatial audio, bass boost, in-ear detection,
+  gestures and more, in the app and `dcx set <device> earbuds …`. On the 1MORE PistonBuds PRO Q30, Technics EAH-AZ100 and Moondrop Space Travel, Space Travel 2 and EDGE other people changed settings with other
+  programs; on the rest nobody that we know of has. Moondrop's own names of the presets of its newer earbuds are only on its server, so they are "Preset 1" to "Preset 5". Not checked on a real device.
+- Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
+  the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
+  connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
+  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
+  itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
+  reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
 
 ### Fixed
 
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
+- Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit
+  S3, S5 and S10, NeoBuds Pro, Pro 2 and Planar, NeoDots, LolliClip, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN and W320TN. They are now asked for batteries and firmware as the list says; all but the
+  W800BT Plus on Windows and macOS too. Worked out from the maker's list, not seen on a real device.
+- Linux: an Xbox controller with the older Bluetooth firmware, without the xpadneo driver, showed about 52% whether its batteries were full or empty. The controller sends flags that the kernel takes for a
+  number. It now shows "not reported", or the real level where the Bluetooth service has it. Copies with the same ids are covered, too. Found in the code, not checked on a real device.
 
 ## 0.1.31
 

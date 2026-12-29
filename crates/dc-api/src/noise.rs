@@ -5,6 +5,7 @@ use dc_core::{Brand, Reading};
 
 use crate::bose::{AnrMode, AudioMode, BoseReadings};
 use crate::cambridge::NoiseControl as Cambridge;
+use crate::earbuds::{Choice, What};
 use crate::edifier::NoiseMode as Edifier;
 use crate::huawei::NoiseMode as Huawei;
 use crate::jabra::NoiseMode as Jabra;
@@ -69,6 +70,8 @@ pub fn noise(s: &DeviceSnapshot) -> Option<Reading<Noise>> {
         word(&e.noise_control, |m| Some(edifier(*m.shown())))
     } else if let Some(v) = &s.vivo {
         word(&v.noise_control, |m| Some(vivo(*m.shown())))
+    } else if let Some(e) = &s.earbuds {
+        word(e.get(What::Noise)?, |m| earbuds(*m.shown()))
     } else if let Some(j) = &s.jbl {
         word(&j.noise_control, |m| jbl(*m.shown()))
     } else if let Some(h) = &s.huawei {
@@ -235,6 +238,59 @@ fn edifier(m: Edifier) -> Noise {
         | Edifier::Comfort
         | Edifier::Light
         | Edifier::Broadband => Noise::NoiseCancelling,
+    }
+}
+
+/// The other values are kinds of noise cancelling, each with its own place on the list of its model.
+const fn earbuds(m: Choice) -> Option<Noise> {
+    match m {
+        Choice::NoiseCancelling
+        | Choice::Level(_)
+        | Choice::Wind
+        | Choice::Strong
+        | Choice::Mild
+        // the scenes of the Bowie MH1
+        | Choice::Indoor
+        | Choice::Outdoor
+        | Choice::Commuting
+        | Choice::Travelling => Some(Noise::NoiseCancelling),
+        Choice::Off => Some(Noise::Off),
+        // The last two are kinds of it, on 1MORE.
+        Choice::Transparency | Choice::Full | Choice::Voice => Some(Noise::Transparency),
+        Choice::Adaptive => Some(Noise::Adaptive),
+        Choice::On
+        | Choice::EarAdaptive
+        | Choice::Standard
+        | Choice::Balanced
+        | Choice::Traffic
+        | Choice::Natural
+        | Choice::Automatic
+        | Choice::Left
+        | Choice::Right
+        | Choice::Minutes(_)
+        | Choice::Never
+        | Choice::Nothing
+        | Choice::PlayPause
+        | Choice::Next
+        | Choice::Previous
+        | Choice::VolumeUp
+        | Choice::VolumeDown
+        | Choice::Assistant
+        | Choice::GameMode
+        | Choice::NoiseControl
+        | Choice::NoiseSwitch
+        | Choice::Redial
+        | Choice::SpatialAudio
+        | Choice::Bass
+        | Choice::HighQuality
+        | Choice::Pause
+        | Choice::PauseAndPlay
+        | Choice::Attention
+        | Choice::Slot(_)
+        | Choice::Music
+        | Choice::Video
+        | Choice::Preset(_)
+        | Choice::Unknown(_) => None,
     }
 }
 

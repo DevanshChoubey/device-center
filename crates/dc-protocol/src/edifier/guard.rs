@@ -627,8 +627,12 @@ mod tests {
             ("NeoBuds Evo", Request::SetEqualizer(EqPreset::Custom)),
             ("NeoBuds Evo", Request::SetSoundMode(SoundMode::Spatial)),
             ("W200BT Plus", Request::SetEqualizer(EqPreset::Rock)),
-            ("WH950NB", Request::Battery),
+            ("WH700NB Pro", Request::Battery),
+            ("WH700NB Pro", Request::SetNoiseControl(NoiseMode::Deep)),
+            ("WH950NB", Request::DeviceState),
+            ("WH950NB", Request::NoiseControl),
             ("WH950NB", Request::SetNoiseControl(NoiseMode::Deep)),
+            ("LolliClip", Request::NoiseControl),
         ] {
             let protocol = by_name(Some(model)).unwrap().protocol;
             assert_eq!(

@@ -3,7 +3,8 @@
 //!
 //! - Linux: `UPower` over D-Bus, with its change signals; where it is missing, the kernel's own list
 //!   (`/sys/class/power_supply`), looked at every two minutes.
-//! - Windows and macOS: not available yet ([`for_this_system`] is `None`).
+//! - Windows and macOS: not available yet ([`for_this_system`] is `None`). Game controllers are read there by `dc-api`,
+//!   which gives them in the same form ([`Via::Controllers`]).
 //!
 //! The computer's own battery, its mains supply and any UPS are never listed. Only the list the
 //! system already keeps is read: nothing is sent to a device from here.
@@ -67,6 +68,12 @@ impl Identity {
         Self { address, key }
     }
 
+    /// Of a device that is not from this system's own list: what tells it from others, and its address if it has one.
+    #[must_use]
+    pub fn of(key: String, address: Option<[u8; 6]>) -> Self {
+        Self { address, key }
+    }
+
     /// The Bluetooth address, for a device that has one.
     #[must_use]
     pub fn address(&self) -> Option<[u8; 6]> {
@@ -109,6 +116,8 @@ pub struct Supply {
     pub kind: Kind,
     /// Its battery.
     pub battery: Reading<PeripheralBattery>,
+    /// Whether the device may be off, and its battery from when it was last on.
+    pub may_be_off: bool,
 }
 
 impl fmt::Debug for Supply {
@@ -129,6 +138,8 @@ pub enum Via {
     /// The kernel's list, because the service is missing. Bluetooth devices whose battery only the
     /// Bluetooth service knows are not in it.
     Kernel,
+    /// Only game controllers, read by this app, on a system whose own list is not read yet.
+    Controllers,
 }
 
 /// The batteries the system lists now.
@@ -236,7 +247,7 @@ impl<S: Supplies, K: Supplies> Supplies for Linux<S, K> {
 
     fn look_again(&self) -> Duration {
         match self.via {
-            Via::Service => self.service.look_again(),
+            Via::Service | Via::Controllers => self.service.look_again(),
             Via::Kernel => self.kernel.look_again(),
         }
     }

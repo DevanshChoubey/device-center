@@ -7,9 +7,10 @@
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 use dc_protocol::sony::v2::TEN_BAND_PRESETS;
 
-use super::item::Item;
+use super::item::{Item, scene_setting};
 use super::words::{self, BANDS, EQUALIZER, LEVEL, NOISE, sennheiser_band};
 use crate::bose::{BoseReadings, BoseSetting};
+use crate::earbuds::EarbudsSetting;
 use crate::edifier::EdifierSetting;
 use crate::headsets::{Base, HeadsetSetting, HeadsetSnapshot, HeadsetState};
 use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
@@ -265,6 +266,15 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
         f.take("Game mode", &v.game_mode, |on| {
             to(VivoSetting::GameMode(*on))
         });
+    } else if let Some(e) = &s.earbuds {
+        for setting in &e.settings {
+            let what = setting.what;
+            if scene_setting(what) {
+                f.take(words::earbuds(what), &setting.reading, |c| {
+                    Some(Setting::Earbuds(EarbudsSetting { what, choice: *c }))
+                });
+            }
+        }
     } else if let Some(j) = &s.jbl {
         jbl(f, j);
     } else if let Some(h) = &s.huawei {
@@ -591,6 +601,9 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             EdifierSetting::Equalizer(p) => e.eq_presets.contains(p),
         }),
         Setting::Vivo(x) => vivo_changes(s, *x),
+        Setting::Earbuds(x) => crate::earbuds::model_of(s)
+            .and_then(|m| m.offer(x.what))
+            .is_some_and(|o| o.only_shown.is_none() && o.byte(x.choice).is_some()),
         Setting::Jbl(x) => {
             s.jbl.as_ref().is_some_and(|j| j.link_refused.is_none())
                 && match x {

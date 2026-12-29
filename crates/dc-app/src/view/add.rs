@@ -141,6 +141,22 @@ impl Target {
                 }
                 // vivo's and iQOO's headbands are the two models called "Headphones".
                 Brand::Vivo | Brand::Iqoo if h.model.ends_with("Headphones") => ArtKind::Headphones,
+                Brand::Soundpeats
+                | Brand::Truefree
+                | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
+                | Brand::Haylou
+                | Brand::Qcy
+                | Brand::Tozo
+                    if dc_api::earbuds::model_by_name(h.model)
+                        .is_some_and(|m| m.body == dc_api::earbuds::Body::Headphones) =>
+                {
+                    ArtKind::Headphones
+                }
                 // JBL's Live 770NC is a headband.
                 Brand::Jbl if h.model.contains("770NC") => ArtKind::Headphones,
                 // The FreeBuds Studio are Huawei's only headband here.
@@ -160,6 +176,17 @@ impl Target {
                 | Brand::Oppo
                 | Brand::Dizo
                 | Brand::Vivo
+                | Brand::Soundpeats
+                | Brand::Truefree
+                | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
+                | Brand::Haylou
+                | Brand::Qcy
+                | Brand::Tozo
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor
@@ -202,6 +229,17 @@ impl Target {
                 | Brand::Oppo
                 | Brand::Dizo
                 | Brand::Vivo
+                | Brand::Soundpeats
+                | Brand::Truefree
+                | Brand::Earfun
+                | Brand::OneMore
+                | Brand::Technics
+                | Brand::Moondrop
+                | Brand::Motorola
+                | Brand::Baseus
+                | Brand::Haylou
+                | Brand::Qcy
+                | Brand::Tozo
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor

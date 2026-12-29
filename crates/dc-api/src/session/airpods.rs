@@ -532,6 +532,7 @@ fn own(setting: Setting, model: &'static str) -> Result<AirpodsSetting, ApiError
         | Setting::Sennheiser(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Huawei(_)
         | Setting::Jbl(_)
         | Setting::Jabra(_) => "settings of another brand",

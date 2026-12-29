@@ -62,7 +62,7 @@ class Models(Copy):
         # Made up here from the documents by hand, not copied from the script's output.
         for brand, model, state in [
             ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "shown"),
-            ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "name"), ("Edifier", "XS3", "name"),
+            ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "name"), ("Edifier", "XS3", "shown"), ("Edifier", "X1 Lite", "name"),
             ("Edifier", "X5 Pro", "change"), ("Apple", "AirPods Max 2", "change"),
             ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
             ("Redmi", "Buds 4 Active", "change"), ("Redmi", "Buds 3", "shown"), ("Redmi", "Buds 6 Play", "change"),

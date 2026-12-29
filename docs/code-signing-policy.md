@@ -43,6 +43,9 @@ interface with the settings of the mouse. On Linux only the helper program opens
 report but those with the numbers 1 and 3 is overwritten and dropped, by its number alone, before anything looks at it; nothing of
 it is kept or logged.
 
+For some game controllers on Windows the battery comes in the same report as the buttons. Only the battery is kept; the rest is
+dropped at once and never stored, logged or shown.
+
 device-center talks to the Bluetooth devices you paired and to the operating system on this
 computer. It has no account, no cloud service and no telemetry. Its only use of the network is the
 update check: after it starts and then once a day, the app asks GitHub

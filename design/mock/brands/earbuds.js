@@ -1,0 +1,72 @@
+/* SOUNDPEATS, TRUEFREE and EarFun: demo devices and scenes of the settings page. The format is described over pageKit in ../index.html.
+   Names, firmware and values are fictional. What each model has: crates/dc-protocol/src/earbuds/models/. The page is
+   crates/dc-app/src/view/brands/earbuds.rs, which draws whatever is on the list of the model, in this order. */
+(() => {
+  const parts = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "c", label: "Case", pct: c }];
+  const MODES = [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]];
+  const MODE = { off: "Off", transparency: "Transparency", nc: "Noise cancelling" };
+  const strip = o => ({ type: "modes", key: "nc", title: "Noise control", value: "nc", options: MODES, words: v => MODE[v] || v, ...o });
+  const sw = (key, title, value, sub) => ({ type: "switch", key, title, value, ...(sub ? { sub } : {}) });
+  const game = () => sw("game", "Game mode", "off", "Less audio delay, for games");
+  const pick = (key, title, value, words) => ({ type: "choice", key, title, value, options: words.map(w => [w, w]) });
+  const DROPS = "Only shown: a change drops the connection, and on some models it also changes the sound quality. Change it in the maker's app.";
+  const two = () => ({ type: "value", key: "two", title: "Two devices at once", sub: DROPS, value: "Off", words: v => v });
+  const ACTIONS = ["Nothing", "Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Game mode", "Noise control", "Voice assistant"];
+  const EAR_TAPS = [...ACTIONS.slice(0, 6), "Voice assistant", "Noise control"], EAR_LONG = [...ACTIONS.slice(0, 6), "Voice assistant", "Noise cancelling on or off", "Game mode"];
+  const gestures = (list, long = list) => [["Left", ["Volume down", "Play or pause", "Previous track", long.includes("Noise control") ? "Noise control" : "Voice assistant"]], ["Right", ["Volume up", "Play or pause", "Next track", "Next track"]]]
+    .map(([side, now]) => ({ title: side + " earbud", rows: ["single tap", "double tap", "triple tap", "touch and hold"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], i < 2 ? list : long)) }));
+  // 1MORE has two of the four gestures.
+  const MORE_ACTIONS = ["Nothing", "Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Voice assistant"];
+  const twoTaps = () => [["Left", ["Play or pause", "Previous track"]], ["Right", ["Play or pause", "Next track"]]]
+    .map(([side, now]) => ({ title: side + " earbud", rows: ["double tap", "triple tap"].map((g, i) => pick(side + i, `${side} ${g}`, now[i], MORE_ACTIONS)) }));
+  const note = names => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: ${names}. They come from the maker's own app. A change counts only when the earbuds confirm it.`;
+  const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
+  KIT.brand({
+    group: "SOUNDPEATS and EarFun settings",
+    devices: [
+      { id: A, name: "Ridge Buds", model: "SOUNDPEATS H3", brand: "SOUNDPEATS", cls: "earbuds", tone: "#e0702f", parts: parts(80, 75, 47), about: { firmware: "0.4.9" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip(), pick("kind", "Noise cancelling", "Standard", ["Standard", "Indoor", "Outdoor", "Traffic"]), pick("in", "Transparency lets in", "Standard", ["Voices", "Standard"])] },
+          { title: "Sound", rows: [game()] },
+          { title: "Controls", rows: [sw("touch", "Touch controls", "on")] }, ...gestures(ACTIONS),
+          { title: "Device", rows: [two()] }] }) },
+      { id: B, name: "Coast Clips", model: "SOUNDPEATS POP Clip", brand: "SOUNDPEATS", cls: "earbuds", tone: "#2f8fe0", parts: parts(64, 66, 90), about: { firmware: "0.8.7" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [game(), sw("movie", "Movie mode", "off"), sw("dyn", "Dynamic equalizer", "on")] },
+          ...gestures(ACTIONS.filter(a => a !== "Noise control"))],
+          note: note("game mode, movie mode, dynamic equalizer, gestures") }) },
+      { id: C, name: "Harbour Buds", model: "EarFun Air Pro 4", brand: "EarFun", cls: "earbuds", tone: "#3aa37a", parts: parts(91, 88, 35), about: { firmware: "1.2.6" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip(), pick("kind", "Noise cancelling", "Adaptive", ["Standard", "Balanced", "Adaptive", "Adapts to your ear", "Against wind"]), pick("in", "Transparency lets in", "Standard", ["Standard", "Everything"])] },
+          { title: "Sound", rows: [game(), pick("mic", "Microphone", "Automatic", ["Automatic", "Left", "Right"])] },
+          { title: "Controls", rows: [sw("ear", "In-ear detection", "on")] }, ...gestures(EAR_TAPS, EAR_LONG),
+          { title: "Device", rows: [{ ...two(), sub: "Only shown: on this model a change restarts the earbuds or also changes the sound quality. Change it in the maker's app." }, pick("off", "Automatic power off", "Never", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "After 120 min", "Never"])] }],
+          note: note("noise control, noise cancelling, transparency lets in, game mode, in-ear detection, microphone, automatic power off, gestures") }) },
+      { id: D, name: "Cedar Buds", model: "1MORE PistonBuds PRO Q30", brand: "1MORE", cls: "earbuds", tone: "#c9a227", parts: parts(72, 70, 55), about: { firmware: "1.2.1a" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [pick("nc", "Noise control", "Adaptive", ["Off", "Adaptive", "Strong noise cancelling", "Mild noise cancelling", "Against wind", "Transparency"])] },
+          { title: "Sound", rows: [pick("eq", "Equalizer preset", "Studio", ["Studio", "Less bass", "More bass", "Acoustic", "Classical", "Podcast", "Deep", "Electronic", "Hip-hop", "Lounge", "Pop", "Loud", "Custom"]), game(), sw("spatial", "Spatial audio", "off")] },
+          ...twoTaps(),
+          { title: "Device", rows: [{ ...two(), sub: "Only shown: a change restarts the earbuds. Change it in the maker's app." }] }],
+          note: note("spatial audio") }) },
+      { id: E, name: "Quartz Buds", model: "Technics EAH-AZ100", brand: "Technics", cls: "earbuds", tone: "#8d8f98", parts: parts(80, 82, 66), about: {},
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip(), sw("adapt", "Adaptive noise cancelling", "off"), pick("in", "Transparency lets in", "Everything", ["Everything", "Voices, and the music stops"])] },
+          { title: "Sound", rows: [pick("eq", "Equalizer preset", "Direct", ["Direct", "More bass", "Vocal", "Custom", "More treble", "Dynamic", "Super bass", "Custom 2", "Custom 3"]), pick("delay", "Audio delay", "Automatic", ["Automatic", "Music: fewer gaps", "Video: less delay"])] },
+          { title: "Device", rows: [pick("off", "Automatic power off", "After 30 min", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "Never"])] }],
+          note: note("equalizer preset, automatic power off") }) }],
+    scenes: {
+      "peats": ["Settings", { dev: A }],
+      "peats-mode-wait": ["Mode waiting", { dev: A, f: { nc: "nc>off" } }],
+      "peats-mode-failed": ["Mode not confirmed", { dev: A, f: { nc: "nc!off" } }],
+      "peats-mode-unrec": ["Mode not recognised", { dev: A, f: { nc: "unrecognised value (0x07)" } }],
+      "peats-reading": ["Reading", { dev: A, f: { "kit.state": "reading" } }],
+      "peats-noanswer": ["No answer", { dev: A, f: { "kit.state": "noanswer" } }],
+      "peats-lost": ["Link lost", { dev: A, f: { "kit.link": "stale" } }],
+      "peats-clip": ["No noise control, not tried", { dev: B }],
+      "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
+      "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],
+      "az100": ["Technics EAH-AZ100", { dev: E }]
+    }
+  });
+})();

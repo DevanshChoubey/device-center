@@ -30,7 +30,7 @@ pub(crate) struct Setting {
 }
 
 /// The fields of the snapshot that hold the readings of one family.
-const FAMILIES: [&str; 16] = [
+const FAMILIES: [&str; 17] = [
     "galaxy",
     "pixel",
     "nothing",
@@ -44,6 +44,7 @@ const FAMILIES: [&str; 16] = [
     "airpods",
     "edifier",
     "vivo",
+    "earbuds",
     "jbl",
     "huawei",
     "jabra",

@@ -95,7 +95,8 @@ async fn connect_text(text: &str) -> Device {
     };
     let transport = RecordedTransport::new(device, parse(text).unwrap());
     let profile = LinkProfile::Gatt {
-        manufacturer: MANUFACTURER,
+        claim: dc_protocol::address::AddressClaim::Starts(MANUFACTURER),
+        service: None,
         notify: NOTIFY,
         write: WRITE,
         discover: true,

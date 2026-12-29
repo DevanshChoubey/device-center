@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, docs/baseus/PROTOCOL.md (the version of a real one, and the layout of each answer); read 2026-12-28
+# model: Baseus Bowie MH1
+# address: 02:00:00:00:00:01
+# name: Baseus Bowie MH1
+# note: the other values and the times are ours
+0 out ba 19
+10 in aa 19 00 10 12 10 12
+10 out ba 02
+20 in aa 02 46 00 46 01
+20 out ba 33
+30 in aa 33 01 66
+30 out ba 23
+40 in aa 23 00
+40 out ba 53
+50 in aa 53 00

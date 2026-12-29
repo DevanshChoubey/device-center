@@ -120,7 +120,8 @@ impl EdifierReadings {
 pub(crate) fn edifier_profile(model: &EdifierModel) -> LinkProfile {
     match model.protocol.link {
         ControlLink::LowEnergy => LinkProfile::Gatt {
-            manufacturer: MANUFACTURER,
+            claim: dc_protocol::address::AddressClaim::Starts(MANUFACTURER),
+            service: None,
             notify: NOTIFY,
             write: WRITE,
             discover: true,

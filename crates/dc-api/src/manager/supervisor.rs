@@ -73,6 +73,7 @@ use crate::airpods::airpods_unreadable;
 use crate::bose_snapshot::bose_unreadable;
 use crate::cambridge::cambridge_unreadable;
 use crate::check::journal::Ended;
+use crate::earbuds::{earbuds_profile, earbuds_unreadable, on_low_energy, settings_unsupported};
 use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
 use crate::gfps_snapshot::gfps_unreadable;
@@ -89,6 +90,7 @@ use crate::sennheiser::sennheiser_unreadable;
 use crate::session::airpods::run_airpods;
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
+use crate::session::earbuds::run_earbuds;
 use crate::session::edifier::run_edifier_model;
 use crate::session::galaxy::run_galaxy;
 use crate::session::gfps::run_gfps;
@@ -194,6 +196,13 @@ pub(crate) enum SessionKind {
         /// The model's table entry, or `UNKNOWN`.
         model: &'static EdifierModel,
     },
+    /// A model of `crate::earbuds`, reached over RFCOMM or, some makers', over GATT on a second, LE address.
+    Earbuds {
+        /// The model's table entry.
+        model: &'static crate::earbuds::Model,
+        /// The Fast Pair service of one on LE, if the device lists it, for when no LE link is opened.
+        fast_pair: Option<Uuid128>,
+    },
     /// A vivo model, reached over RFCOMM on vivo's control service.
     Vivo {
         /// The model's table entry.
@@ -227,6 +236,13 @@ pub(crate) enum SessionKind {
 pub(crate) const NO_EDIFIER_CHANNEL: &str =
     "no Edifier control channel found; reconnect the device to try again";
 
+/// Why earbuds on Bluetooth LE show nothing, or only their batteries, when no advert names them.
+pub(crate) const NO_EARBUDS_CHANNEL: &str = "no control channel was found over Bluetooth LE; close the maker's app on your phone,      then reconnect the device to try again";
+
+/// Why they do when the address was found and could not be opened.
+const EARBUDS_NOT_OPENED: &str =
+    "the control channel over Bluetooth LE could not be opened; reconnect the device to try again";
+
 /// Why a device shows nothing while the opens of its control channel fail in the system.
 pub(super) const CHANNEL_NOT_OPENED: &str = "the device's control channel could not be opened";
 
@@ -254,6 +270,7 @@ impl SessionKind {
             | Self::MaybeSoundcore { .. }
             | Self::Huawei { .. }
             | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Earbuds { model, .. } => earbuds_profile(model),
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),
@@ -307,6 +324,7 @@ impl SessionKind {
             Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
+            Self::Earbuds { model, .. } => run_earbuds(link, model, clock, state, commands).await,
             Self::Vivo { model, tested } => {
                 run_vivo(link, model, *tested, clock, state, commands).await
             }
@@ -344,6 +362,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
@@ -374,6 +393,7 @@ impl SessionKind {
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jbl { .. }
             | Self::Jabra { .. } => {
@@ -408,6 +428,7 @@ impl SessionKind {
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier { model } => edifier_model_unreadable(s, model, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
+            Self::Earbuds { model, .. } => earbuds_unreadable(s, model, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
             Self::Huawei { model } => huawei_unreadable(s, model, error),
             Self::Jabra { model } => jabra_unreadable(s, model, error),
@@ -428,6 +449,10 @@ impl SessionKind {
             Self::MaybeSoundcore { .. } => {
                 *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
             }
+            Self::Earbuds { model, .. } if on_low_energy(model) => {
+                self.unreadable(s, &ReadError::NotConnected);
+                errors_to_refusal(s, NO_EARBUDS_CHANNEL);
+            }
             Self::Jbl { model, .. } => {
                 let why = s.jbl.as_mut().and_then(|j| j.link_refused.take());
                 jbl_unsupported(s, model, why.as_deref().unwrap_or(NO_LINK));
@@ -446,6 +471,7 @@ impl SessionKind {
             | Self::Sennheiser
             | Self::Airpods { .. }
             | Self::Vivo { .. }
+            | Self::Earbuds { .. }
             | Self::Huawei { .. }
             | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
@@ -525,6 +551,15 @@ pub(super) async fn run(
     };
     if let SessionKind::Jbl { model, .. } = supervisor.target.kind {
         supervisor.state.send_modify(|s| link_tried_again(s, model));
+    }
+    // What an earlier connection read over Fast Pair no longer counts.
+    if let SessionKind::Earbuds { model, .. } = supervisor.target.kind
+        && supervisor.state.borrow().gfps.is_some()
+    {
+        let why = ReadError::NotReadYet;
+        supervisor
+            .state
+            .send_modify(|s| earbuds_unreadable(s, model, &why));
     }
     async move {
         let exit = supervisor.serve().await;
@@ -666,6 +701,7 @@ impl Supervisor {
                 Ok(())
             }
             Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
+            Err(error) if self.earbuds_go_on_over_fast_pair(&error) => Ok(()),
             Err(error) => self.open_failed(error).await,
         }
     }
@@ -691,6 +727,30 @@ impl Supervisor {
         self.state.send_modify(|s| {
             s.link = LinkState::Connecting;
             read_over_fast_pair(s, reason);
+        });
+        true
+    }
+
+    /// The same for earbuds on Bluetooth LE: no LE link was opened, and Fast Pair has their batteries.
+    fn earbuds_go_on_over_fast_pair(&mut self, error: &TransportError) -> bool {
+        let SessionKind::Earbuds {
+            model,
+            fast_pair: Some(profile),
+        } = self.target.kind
+        else {
+            return false;
+        };
+        let Some(reason) = earbuds_not_opened(error) else {
+            return false;
+        };
+        info!(reason, "no Bluetooth LE link; going on over Fast Pair");
+        self.target.kind = SessionKind::Gfps { profile };
+        self.attempt = 0;
+        self.busy_since = None;
+        self.state.send_modify(|s| {
+            s.link = LinkState::Connecting;
+            gfps_unreadable(s, &ReadError::NotReadYet);
+            settings_unsupported(s, model, reason);
         });
         true
     }
@@ -1101,6 +1161,15 @@ fn jbl_not_opened(error: &TransportError) -> Option<&'static str> {
         | TransportError::AdapterOff
         | TransportError::NotOnThisPlatform => None,
     }
+}
+
+/// The same for earbuds on Bluetooth LE.
+fn earbuds_not_opened(error: &TransportError) -> Option<&'static str> {
+    jbl_not_opened(error).map(|reason| match reason {
+        NO_LINK => NO_EARBUDS_CHANNEL,
+        NOT_OPENED => EARBUDS_NOT_OPENED,
+        reason => reason,
+    })
 }
 
 /// Resolves once a check runs for `device`.

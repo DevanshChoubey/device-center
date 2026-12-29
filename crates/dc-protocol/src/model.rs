@@ -13,6 +13,15 @@ use crate::sony::models::SONY_MODELS;
 pub struct Uuid128(pub [u8; 16]);
 
 impl Uuid128 {
+    /// The UUID that the Bluetooth numbers' 16-bit `short` stands for: `0000xxxx-0000-1000-8000-00805f9b34fb`.
+    #[must_use]
+    pub const fn from_short(short: u16) -> Self {
+        let [high, low] = short.to_be_bytes();
+        Self([
+            0, 0, high, low, 0, 0, 0x10, 0, 0x80, 0, 0, 0x80, 0x5F, 0x9B, 0x34, 0xFB,
+        ])
+    }
+
     /// Parses the canonical `8-4-4-4-12` hex form (either case). Returns `None` on anything else.
     ///
     /// This is a plain function, not a `const fn`; the Sony UUIDs are `const` byte arrays below.

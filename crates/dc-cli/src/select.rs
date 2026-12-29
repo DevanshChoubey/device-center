@@ -118,6 +118,11 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.ldac)
                 })
                 && vivo_settled(s)
+                && !s
+                    .earbuds
+                    .iter()
+                    .flat_map(|e| &e.settings)
+                    .any(|x| waiting(&x.reading))
                 && jbl_settled(s)
                 && huawei_settled(s)
                 && jabra_settled(s)
@@ -456,6 +461,10 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         })
         || jbl_pending(s)
         || vivo_pending(s)
+        || s.earbuds
+            .iter()
+            .flat_map(|e| &e.settings)
+            .any(|x| pending(&x.reading))
         || huawei_pending(s)
         || jabra_pending(s)
         || xiaomi_pending(s)
