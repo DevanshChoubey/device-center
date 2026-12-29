@@ -346,7 +346,7 @@ enum At {
 const TRIES: u8 = 3;
 /// The longest wait for one answer. Those of the mouse came within 10 ms (`OpenMouse` mouse-protocol ef29e64, `bragi-hid.ts` L28).
 pub const ANSWER: Duration = Duration::from_millis(500);
-/// How long a visit may take before [`Visit::hurry`] sends it on the way back. That one takes at most [`TRIES`] times two waits more.
+/// How long a visit may take before [`Visit::hurry`] sends it on the way back. That one takes at most three times two waits more.
 pub const LIMIT: Duration = Duration::from_secs(3);
 
 /// One change, from the first question to the last.
@@ -355,6 +355,7 @@ pub struct Visit {
     device: Device,
     parts: Vec<(Property, u32)>,
     old: Vec<(Property, u32)>,
+    now: Vec<(Property, u32)>,
     at: At,
     last: Option<u32>,
     tries: u8,
@@ -370,6 +371,7 @@ impl Visit {
             device,
             parts: parts(device, change)?,
             old: Vec::new(),
+            now: Vec::new(),
             at: At::Mode,
             last: None,
             tries: 0,
@@ -384,6 +386,7 @@ impl Visit {
             device,
             parts: Vec::new(),
             old: Vec::new(),
+            now: Vec::new(),
             at: At::IsBack,
             last: None,
             tries: 0,
@@ -394,6 +397,12 @@ impl Visit {
     #[must_use]
     pub fn old(&self) -> &[(Property, u32)] {
         &self.old
+    }
+
+    /// What each number is after the change, as far as the device said it in its own mode.
+    #[must_use]
+    pub fn now(&self) -> &[(Property, u32)] {
+        &self.now
     }
 
     /// Whether mode 2 may have reached the device and it has not said since that it is back.
@@ -488,6 +497,9 @@ impl Visit {
             At::IsBack if value == OWN => self.go(At::Forget),
             At::IsBack => self.again(),
             At::Now(n) => {
+                if let Some((property, _)) = self.parts.get(n) {
+                    self.now.push((*property, value));
+                }
                 let as_asked = self.parts.get(n).is_some_and(|(_, v)| *v == value);
                 let next = n.saturating_add(1);
                 self.go(match (as_asked, next < self.parts.len()) {

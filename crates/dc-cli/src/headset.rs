@@ -240,6 +240,11 @@ pub(crate) enum HeadsetChange {
         /// Such as `nothing` or `battery`.
         shows: String,
     },
+    /// How bright the lights of the headset are.
+    LightLevel {
+        /// 0 to 100, in percent.
+        level: String,
+    },
     /// What a tap on an earbud does.
     Tap {
         /// Which earbud, and how many taps.
@@ -371,6 +376,9 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
                 say(text)?;
             }
             if let Some(text) = s.about_its_base() {
+                say(text)?;
+            }
+            if let Some(text) = s.about_its_special_mode() {
                 say(text)?;
             }
             if let Some(text) = s.settings_not_tried().or_else(|| s.some_not_tried()) {
@@ -521,6 +529,7 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
             extra_setting(s, Extra::VoiceLanguage, language)?
         }
         HeadsetChange::VoicePrompts { state } => extra_setting(s, Extra::VoicePrompts, state)?,
+        HeadsetChange::LightLevel { level } => extra_setting(s, Extra::LightLevel, level)?,
         HeadsetChange::Tap { which, does } => extra_setting(s, which.extra(), does)?,
         HeadsetChange::Band { band: n, decibels } => {
             extra_setting(s, Extra::Band(band(n)), decibels)?
@@ -581,6 +590,10 @@ fn not_confirmed(now: &HeadsetSnapshot, setting: HeadsetSetting) -> String {
         HeadsetSetting::Equalizer(_) => ("equalizer preset", equalizer(now)),
     };
     let text = format!("Not confirmed by the headset. Its {label}: {text}");
+    let text = match now.about_its_special_mode() {
+        Some(more) if !now.special.takes_a_change() => format!("{text}\n{more}"),
+        Some(_) | None => text,
+    };
     and_an_earlier_one(now, text, "\n")
 }
 

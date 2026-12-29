@@ -73,6 +73,8 @@ pub enum Extra {
     SideLight,
     /// How loud you hear the microphone in the ear cup, of a headset that has another one at an arm.
     EarSidetone,
+    /// How bright the lights of the headset are, in percent.
+    LightLevel,
     /// What a tap on an earbud does.
     Tap(Tap),
     /// One band of the equalizer, counted from 0.
@@ -176,6 +178,7 @@ impl Extra {
             Self::LogoLight => "Logo",
             Self::SideLight => "Strips",
             Self::EarSidetone => "Hear your own voice, ear cup microphone",
+            Self::LightLevel => "Brightness of the lights",
             Self::Tap(tap) => tap.title(),
             Self::Band(n) => band_title(&BANDS, n, "Equalizer"),
             Self::BluetoothBand(n) => band_title(&BLUETOOTH_BANDS, n, "Bluetooth equalizer"),
@@ -222,6 +225,7 @@ impl Extra {
             | Self::LogoLight
             | Self::SideLight
             | Self::EarSidetone
+            | Self::LightLevel
             | Self::Tap(_) => None,
         }
     }
@@ -327,6 +331,7 @@ impl ExtraOffer {
             ),
             Values::Switch if value == 0 => "Off".to_owned(),
             Values::Switch => "On".to_owned(),
+            Values::Level { .. } if self.what == Extra::LightLevel => format!("{value}%"),
             Values::Level { max, .. } => format!("{value} of {max}"),
             Values::Balance { max, step } => {
                 let even = max.checked_div(2).unwrap_or(0);

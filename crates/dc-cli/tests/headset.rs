@@ -496,6 +496,47 @@ fn a_nova_elite_is_sent_the_sidetone_of_its_other_microphone() {
     assert_eq!(omni.0, 2);
 }
 
+// The frames: `dc-api`, `headsets/tests/corsair.rs`.
+#[test]
+fn a_virtuoso_xt_is_changed_in_one_visit() {
+    let says = |number: &str, value: &str| {
+        format!("out 02 09 02 {number}\nin 01 01 02 00 {value}\n").repeat(2)
+    };
+    let on = "out 02 09 02 0f\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 02 00\n";
+    let settings = [
+        says("46", "01 00 00 00"),
+        says("47", "2c 01 00 00"),
+        says("0d", "01 00 00 00"),
+        says("0e", "a0 bb 0d 00"),
+        says("02", "e8 03 00 00"),
+    ]
+    .concat();
+    // It is looked at once more when the folder for the note is known.
+    let read = format!("dongle 1b1c 0a64\n{on}{settings}{on}");
+    let name = "Corsair Virtuoso RGB Wireless XT";
+    let (code, out, _) = dcx(&read, &["status", name]);
+    assert_eq!(code, 0);
+    assert!(out.contains("60%") || out.contains("100%"), "{out}");
+    assert!(out.contains("a short pop"), "{out}");
+    let visit = [
+        says("03", "01 00 00 00"),
+        says("02", "e8 03 00 00"),
+        "out 02 09 01 03 00 02\nin 01 01 01 00\n".to_owned(),
+        "out 02 09 01 02 00 58 02\nin 01 01 01 00\n".to_owned(),
+        "out 02 09 01 03 00 01\nin 01 01 01 00\n".to_owned(),
+        says("03", "01 00 00 00"),
+        says("02", "58 02 00 00"),
+    ];
+    let changed = format!("{read}{}", visit.concat());
+    let (code, out, err) = dcx(&changed, &["set", name, "light-level", "60"]);
+    assert_eq!((code, out.trim(), err.as_str()), (0, "Confirmed", ""));
+    // Another program has it.
+    let taken = format!("{read}{}", says("03", "02 00 00 00"));
+    let (code, _, err) = dcx(&taken, &["set", name, "sidetone", "40"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("another program"), "{err}");
+}
+
 // derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the
 // same while the headset is off.
 #[test]

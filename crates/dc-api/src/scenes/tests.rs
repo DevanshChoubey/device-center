@@ -1,11 +1,14 @@
 //! The rules of scenes. Every expected value is a rule of this module or of `docs/engineering-rules.md` (A1, A2, A5,
 //! D5, D7), written out by hand; device values are made up.
 
-use dc_core::{Brand, DeviceId, Freshness, LinkState, Reading, Timestamp, WriteState};
+use std::sync::Arc;
+
+use dc_core::{Brand, Clock, DeviceId, Freshness, LinkState, Reading, Timestamp, WriteState};
 
 use super::find::of_device;
 use super::item::Memory;
 use super::*;
+use crate::headsets::{HeadsetSetting, Headsets};
 use crate::input_devices::{
     Dpi, InputField, InputSetting, KeyChange, KeyPosition, KeyStroke, LightZone, Limits, Offer,
 };
@@ -999,4 +1002,38 @@ fn a_button_that_does_something_to_the_mouse_travels_too() {
     assert_eq!(super::value(&held), "DPI 400");
     assert_eq!(super::value(&key(MouseFunction::DpiUp)), "DPI up");
     assert!(!super::models::in_range(&key(MouseFunction::DpiHeld(1))));
+}
+
+/// A change in Corsair's special mode is a pop in the ear and a risk: no scene, game or program makes one (coordinator, 2026-12-29).
+#[test]
+fn a_headset_with_a_special_mode_is_in_no_scene_and_takes_none() {
+    let recording = "dongle 1b1c 0a64\nout 02 09 02 0f\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 02 00\n\
+                     out 02 09 02 46\nout 02 09 02 0d\nout 02 09 02 02\n";
+    let all = Headsets::replay(recording, [7; 32], Clock::system(), Arc::new(|| {})).unwrap();
+    all.listed().wait().unwrap();
+    let list = all.snapshots();
+    assert_eq!(list[0].state, crate::headsets::HeadsetState::On);
+    let places = places(&[], &list, &[]);
+    assert!(
+        places[0].found.is_empty(),
+        "nothing of it can be put in a scene"
+    );
+    // A file that somebody wrote by hand.
+    let part = Part {
+        id: Some(places[0].id),
+        reach: Reach::Headset,
+        model: None,
+        items: vec![Item::Headset(HeadsetSetting::Sidetone(30))],
+    };
+    let mut scene = Scene::new("By hand".to_owned());
+    scene.parts.push(part);
+    for by in [By::Hand, By::Game] {
+        let run = Run::new(&scene, &places, by);
+        let steps = run.steps();
+        assert!(
+            matches!(steps[0].state, State::Not(Why::Away(_))),
+            "{:?}",
+            steps[0].state
+        );
+    }
 }

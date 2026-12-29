@@ -730,7 +730,18 @@ pub static MODELS: &[Model] = &[
     },
     // Which interface, and what is on it: `HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp`; `HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25, where the keys
     // are on another one. 0A40: `battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1141-L1148 (a scan of a real one), and `OpenLinkHub` 4bf0a06, `devices.go` L938.
-    newer_corsair(&[0x0A64], "Virtuoso RGB Wireless XT", 3),
+    // Changed only in a short visit in its special mode, `crate::corsair_visit`: the owner's words, 2026-12-29, "Allow for these two".
+    Model {
+        sidetone: Offer::Change,
+        sidetone_max: 100,
+        power_off: Offer::Change,
+        power_off_choices: &[0, 5, 10, 15, 30, 60, 90],
+        extras: &[super::extras::offer_of(
+            Extra::LightLevel,
+            Values::Level { min: 0, max: 100 },
+        )],
+        ..newer_corsair(&[0x0A64], "Virtuoso RGB Wireless XT", 3)
+    },
     newer_corsair(&[0x0A3E, 0x0A40], "Virtuoso RGB Wireless SE", 3),
     newer_corsair(&[0x0A6B], "HS80 RGB Wireless", 3),
     // `corsair_void_v2w.hpp`; the usage: `table.js` L1077-L1093 (a real Void Wireless v2 on Windows).

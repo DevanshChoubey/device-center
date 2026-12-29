@@ -10,9 +10,11 @@ mod trials;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::time::{Duration, Instant};
 
 use dc_api::headsets::{
-    HeadsetSent, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets,
+    Extra, HeadsetSent, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets,
+    SpecialMode,
 };
 use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
 use dc_core::{Clock, DeviceId};
@@ -21,6 +23,9 @@ pub use trials::HeadsetTrials;
 
 use crate::view::headset::{Ask, SendState};
 use crate::view::input::trial::TrialIntent;
+
+/// How long a slider rests before a change that the headset can be heard to take is sent.
+const RESTS: Duration = Duration::from_millis(700);
 
 /// How a change ended.
 type Answer = Result<WriteOutcome, ApiError>;
@@ -33,6 +38,8 @@ pub struct HeadsetHub {
     list: Vec<HeadsetSnapshot>,
     asked: BTreeMap<DeviceId, (HeadsetSetting, Ticket<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (HeadsetSetting, Answer)>,
+    /// Chosen on a slider that may still move ([`RESTS`]).
+    choosing: BTreeMap<DeviceId, (HeadsetSetting, Instant)>,
     sending: BTreeMap<DeviceId, (HeadsetUnread, Ticket<HeadsetSent>)>,
     not_sent: BTreeMap<DeviceId, (HeadsetUnread, ApiError)>,
     /// The headset whose dialog "Keep what the headset has now?" is open.
@@ -46,6 +53,8 @@ pub struct HeadsetHub {
 pub enum SendIntent {
     /// Send this once.
     Send(HeadsetUnread),
+    /// Look at every headset again now: one that is owed the way back is sent it.
+    TryNow,
     /// Open the dialog that asks before it keeps what it has.
     AskKeep,
     /// The dialog was confirmed.
@@ -127,6 +136,9 @@ impl HeadsetHub {
         if let Some((setting, _)) = self.asked.get(&id) {
             return Ask::Waiting(*setting);
         }
+        if let Some((setting, _)) = self.choosing.get(&id) {
+            return Ask::Choosing(*setting);
+        }
         self.ended
             .get(&id)
             .map_or(Ask::Nothing, |(setting, answer)| {
@@ -138,6 +150,7 @@ impl HeadsetHub {
     #[must_use]
     pub fn waiting(&self) -> bool {
         !self.asked.is_empty()
+            || !self.choosing.is_empty()
             || !self.sending.is_empty()
             || self.list.iter().any(HeadsetSnapshot::waits)
     }
@@ -154,6 +167,44 @@ impl HeadsetHub {
         if self.asked.contains_key(&id) {
             return;
         }
+        // Each change of this headset is a pop in the ear, and a slider that is moved with the keyboard asks at every step.
+        let visits = self
+            .get(id)
+            .is_some_and(|s| s.special != SpecialMode::Never);
+        let slides = matches!(
+            setting,
+            HeadsetSetting::Sidetone(_) | HeadsetSetting::Extra(Extra::LightLevel, _)
+        );
+        let before = self.choosing.remove(&id).map(|(before, _)| before);
+        if visits && (slides || before.is_some()) {
+            self.ended.remove(&id);
+            self.choosing.insert(id, (setting, Instant::now()));
+            // Another setting that still waited goes out now, and this one after it.
+            let other =
+                before.filter(|b| std::mem::discriminant(b) != std::mem::discriminant(&setting));
+            if let Some(other) = other {
+                self.ask_for(id, other);
+            }
+            return;
+        }
+        self.ask_for(id, setting);
+    }
+
+    /// Sends what was chosen with a slider once it rests.
+    fn send_chosen(&mut self) -> bool {
+        let rests = |(id, (setting, since)): (&DeviceId, &(HeadsetSetting, Instant))| {
+            let due = since.elapsed() >= RESTS && !self.asked.contains_key(id);
+            due.then_some((*id, *setting))
+        };
+        let due: Vec<(DeviceId, HeadsetSetting)> = self.choosing.iter().filter_map(rests).collect();
+        for (id, setting) in &due {
+            self.choosing.remove(id);
+            self.ask_for(*id, *setting);
+        }
+        !due.is_empty()
+    }
+
+    fn ask_for(&mut self, id: DeviceId, setting: HeadsetSetting) {
         match &self.service {
             Some(service) => {
                 self.ended.remove(&id);
@@ -192,6 +243,11 @@ impl HeadsetHub {
         match step {
             SendIntent::Send(what) => self.send_now(id, what),
             SendIntent::AskKeep => self.keeping = Some(id),
+            SendIntent::TryNow => {
+                if let Some(service) = &self.service {
+                    service.refresh();
+                }
+            }
             SendIntent::Keep => {
                 if self.keep_dialog().is_some() {
                     self.send_now(id, HeadsetUnread::Keep);
@@ -254,7 +310,7 @@ impl HeadsetHub {
             .iter()
             .filter_map(|(id, (setting, ticket))| Some((*id, *setting, ticket.poll()?)))
             .collect();
-        let mut changed = !answered.is_empty() | self.take_sent();
+        let mut changed = !answered.is_empty() | self.take_sent() | self.send_chosen();
         changed |= self.trials.poll(self.service.as_ref());
         for (id, setting, answer) in answered {
             self.asked.remove(&id);
@@ -275,5 +331,66 @@ impl HeadsetHub {
                 .any(|s| s.peripheral.id == *id && s.state == HeadsetState::On)
         });
         changed
+    }
+}
+
+#[cfg(all(test, feature = "test-seams"))]
+#[allow(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "a helper outside #[test] functions"
+)]
+mod tests {
+    use super::*;
+
+    /// The Virtuoso XT without any answer: how often it is asked for something does not matter here, only what the hub sends.
+    fn hub() -> (HeadsetHub, DeviceId) {
+        let all = Headsets::replay(
+            "dongle 1b1c 0a64\n",
+            [7; 32],
+            Clock::system(),
+            std::sync::Arc::new(|| {}),
+        );
+        let service = all.unwrap();
+        service.listed().wait().unwrap();
+        let mut hub = HeadsetHub::on(service);
+        hub.tick();
+        let id = hub.list()[0].peripheral.id;
+        (hub, id)
+    }
+
+    #[test]
+    fn a_slider_that_is_moved_step_by_step_makes_one_change() {
+        let (mut hub, id) = hub();
+        for level in 40..60 {
+            hub.request(id, HeadsetSetting::Sidetone(level));
+            hub.tick();
+            assert!(hub.asked.is_empty(), "sent while it still moves");
+        }
+        let last = HeadsetSetting::Sidetone(59);
+        assert!(matches!(hub.ask(id), Ask::Choosing(s) if s == last));
+        assert!(hub.waiting(), "nothing would wake the app to send it");
+        hub.choosing
+            .insert(id, (last, Instant::now().checked_sub(RESTS).unwrap()));
+        hub.tick();
+        assert!(hub.choosing.is_empty());
+        assert!(matches!(hub.asked.get(&id), Some((s, _)) if *s == last));
+    }
+
+    #[test]
+    fn another_setting_does_not_swallow_the_one_that_still_waits() {
+        let (mut hub, id) = hub();
+        hub.request(id, HeadsetSetting::Sidetone(10));
+        let next = HeadsetSetting::PowerOff(30);
+        hub.request(id, next);
+        assert!(matches!(
+            hub.asked.get(&id),
+            Some((HeadsetSetting::Sidetone(10), _))
+        ));
+        assert!(matches!(hub.choosing.get(&id), Some((s, _)) if *s == next));
+        // What is chosen from a list goes out at once.
+        let (mut hub, id) = self::hub();
+        hub.request(id, next);
+        assert!(matches!(hub.asked.get(&id), Some((s, _)) if *s == next));
     }
 }

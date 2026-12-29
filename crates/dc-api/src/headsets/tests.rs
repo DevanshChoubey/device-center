@@ -247,9 +247,12 @@ fn the_newer_corsair_headsets_tell_their_battery() {
     let xt = "dongle 1b1c 0a64\nout 02 09 02 0f\n";
     // The volume wheel, and an answer to another program, come first.
     let s = one(&format!(
-        "{xt}in 0e 01 02 00\nin 01 01 02 00 01 00\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 01 00\n"
+        "{xt}in 0e 01 02 00\nin 01 01 02 00 01 00\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 01 00\n\
+         out 02 09 02 46\nout 02 09 02 0d\nout 02 09 02 02\n"
     ));
+    // Its settings are asked for since 2026-12-29 (`tests/corsair.rs`); this one does not say them.
     assert_eq!(s.battery(), Some(&battery(percent(65), Some(true), 0)));
+    assert_eq!(s.sidetone, Reading::Error(ReadError::NoReply));
     let s = one(&format!("{xt}in 01 00 02 05 00 00\n"));
     assert_eq!(s.state, HeadsetState::Off);
     let s = one(xt);
@@ -1284,6 +1287,7 @@ fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
 }
 
 mod astro;
+mod corsair;
 mod inzone;
 mod later;
 mod latest;

@@ -21,7 +21,8 @@ use crate::view::headset::{self, KEEP_SUB, KEEP_TITLE};
 use crate::view::home::recognised;
 use crate::view::kit::Page;
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::banner::{BannerButton, BannerKind, banner_with_actions};
+use crate::widgets::button::BtnKind;
 
 /// Draws the page into the page's column. Returns the change a click asks for.
 pub fn show(
@@ -56,14 +57,9 @@ pub fn show(
         off: !headset::is_live(headset),
     };
     hero_card(ui, &hero, svgs, pal);
-    let put_right = trial::banner(ui, core, Some(headset), svgs, pal);
-    if let Some(note) = headset::banner(headset, &now) {
-        let kind = if note.warn {
-            BannerKind::Warn
-        } else {
-            BannerKind::Info
-        };
-        banner(ui, kind, &note.title, &note.text, svgs, pal);
+    let mut put_right = trial::banner(ui, core, Some(headset), svgs, pal);
+    if state_banner(ui, headset, &now, svgs, pal) {
+        put_right = Some(Intent::SendHeadset(id, SendIntent::TryNow));
     }
     let state = core.headsets.send_state(id);
     let mut write = None;
@@ -110,4 +106,34 @@ pub fn show(
         .map(|setting| Intent::WriteHeadset(id, setting))
         .or(tries)
         .or(put_right)
+}
+
+/// The banner about how the headset stands. Whether its button was clicked.
+fn state_banner(
+    ui: &mut Ui,
+    headset: &HeadsetSnapshot,
+    now: &Now,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> bool {
+    let Some(note) = headset::banner(headset, now) else {
+        return false;
+    };
+    let kind = if note.warn {
+        BannerKind::Warn
+    } else {
+        BannerKind::Info
+    };
+    let again = [BannerButton {
+        label: "Try now",
+        kind: BtnKind::Plain,
+        name: None,
+    }];
+    let buttons = if headset::can_try_now(headset) {
+        &again[..]
+    } else {
+        &[]
+    };
+    let (_, clicked) = banner_with_actions(ui, kind, &note.title, &note.text, buttons, svgs, pal);
+    clicked.is_some()
 }

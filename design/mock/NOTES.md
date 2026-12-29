@@ -2135,7 +2135,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
-## A short visit in Corsair's special mode (proposed 2026-12-29, not approved yet)
+## A short visit in Corsair's special mode (approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 `visit.js`, scenes `vis-mouse-*` (Ironclaw RGB Wireless by its cable, 1B4C) and `vis-head-*` (Virtuoso RGB Wireless XT through its receiver, 0A64). The owner opened the visit for these two alone ("Allow for these two", 2026-12-29, told by the coordinator). Values are made up.
 
@@ -2148,7 +2148,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **Only shown on the mouse:** the polling rate, because a change makes the mouse leave USB in the middle of the visit. Lift-off is not there: what its numbers mean on this mouse is not known.
 - **Stages:** only those the mouse says are switched on. If it does not say them in its own mode, the stage is only shown.
 
-## A picture on the keyboard's screen (proposed 2026-12-29, not approved yet)
+## A picture on the keyboard's screen (approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 `ready.js`, group "Mice and keyboards: a picture on the screen", scenes `scr-*`. For the Apex keyboards with a screen that Device Center knows by cable: 1640, 1610 and 1614 (`61`, back with `69`), 1628 and 1642 (`1F 81`, back with `1F 82`).
 
@@ -2157,7 +2157,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **A time limit, 10 minutes at first:** such a screen can keep a mark of a picture that stays for hours (steelmc, `apex-oled/README.md`). It is also given back when Device Center is closed. After a crash the page says that a picture may still be there.
 - **The picture** is read on this computer, made to fit in black and white, and shown as it will look. Its file is not kept.
 
-## Ready sets for games (proposed 2026-12-29, not approved yet)
+## Ready sets for games (approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 `ready.js`, group "Mice and keyboards: ready sets for games", scenes `rdy-*`. A page of its own, reached from the page about depth, only where Device Center can change depth.
 

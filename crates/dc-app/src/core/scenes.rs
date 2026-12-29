@@ -212,7 +212,7 @@ impl AppCore {
                 .find(|(of, _)| *of == id)
                 .map(|(_, answer)| answer.clone()),
             Item::Headset(setting) => match self.headsets.ask(id) {
-                headset::Ask::Waiting(_) => None,
+                headset::Ask::Waiting(_) | headset::Ask::Choosing(_) => None,
                 headset::Ask::Ended(what, answer) if what == *setting => Some(answer.clone()),
                 headset::Ask::Ended(..) | headset::Ask::Nothing => {
                     Some(Ok(WriteOutcome::NotConfirmed))

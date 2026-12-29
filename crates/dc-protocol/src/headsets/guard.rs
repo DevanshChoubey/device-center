@@ -86,6 +86,20 @@ impl Frame {
         Self { bytes }
     }
 
+    /// A report of the short visit that one Corsair headset is allowed: only [`crate::corsair_visit`] makes those.
+    #[must_use]
+    pub fn of_visit(frame: &crate::corsair_visit::Frame) -> Self {
+        let mut bytes = frame.bytes().to_vec();
+        // [`Self::padded`] fills it up again.
+        bytes.truncate(
+            bytes
+                .iter()
+                .rposition(|b| *b != 0)
+                .map_or(0, |at| at.saturating_add(1)),
+        );
+        Self { bytes }
+    }
+
     /// The report id (0 when the interface numbers none) and the bytes, zero-padded to `length`, the
     /// length the interface declares for this report. `None` if the bytes do not fit.
     #[must_use]

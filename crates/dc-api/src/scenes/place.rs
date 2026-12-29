@@ -8,7 +8,7 @@ use super::find::{Found, keys_of, of_device, of_headset, of_input};
 use super::item::Reach;
 use super::library::{Part, valid_model};
 use super::models::known;
-use crate::headsets::{HeadsetSnapshot, HeadsetState};
+use crate::headsets::{HeadsetSnapshot, HeadsetState, SpecialMode};
 use crate::input_devices::{InputSnapshot, InputState, KeyPosition};
 use crate::{DeviceSnapshot, Silence};
 
@@ -83,6 +83,9 @@ fn from_headset(s: &HeadsetSnapshot) -> Place {
         model: Some(name.clone()).filter(|m| known(Reach::Headset, m)),
         name,
         away: match &s.state {
+            HeadsetState::On if s.special != SpecialMode::Never => {
+                Some("is changed by hand only, on its page")
+            }
             HeadsetState::On => None,
             HeadsetState::NotReadYet => Some("has not been read yet"),
             HeadsetState::Off => Some("is off or out of reach"),

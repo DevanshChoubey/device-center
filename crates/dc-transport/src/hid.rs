@@ -46,6 +46,24 @@ pub enum HidError {
     NotOnThisPlatform,
 }
 
+/// The USB serial number in an identity of this crate ([`Dongle::identity`], [`crate::input::Interface::identity`]), without the place where the
+/// device is plugged in. `None` when it has none. Personal data (rule D7), like the identity.
+#[must_use]
+pub fn serial_number(identity: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(identity).ok()?;
+    let number = match text.rsplit_once(" serial ") {
+        Some((_, number)) => number,
+        // Windows: the instance id of the USB device. One that the system made up, for a device without a number, has an "&" in it
+        // (derived-doc: windows-driver-docs c779498a, `install/instance-ids.md`, read 2026-12-23).
+        None => text
+            .split_once(r" usb USB\VID_")
+            .and_then(|(_, rest)| rest.split_once('\\'))
+            .map(|(_, own)| own)
+            .filter(|own| !own.contains('&'))?,
+    };
+    Some(number.trim().to_owned()).filter(|n| !n.is_empty())
+}
+
 /// A listed dongle that is plugged in.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Dongle {
@@ -168,5 +186,29 @@ pub fn system_hid() -> Result<Box<dyn HidBus>, HidError> {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(HidError::NotOnThisPlatform)
+    }
+}
+
+#[cfg(test)]
+mod serial_tests {
+    use super::serial_number;
+
+    // Made up, in the shapes that the three systems' `identity` functions build.
+    #[test]
+    fn a_serial_number_is_the_same_in_every_port() {
+        let of = |text: &str| serial_number(text.as_bytes());
+        let number = Some("MADE-UP 1".to_owned());
+        assert_eq!(of("1b1c:1b4c port 1-2 serial MADE-UP 1"), number);
+        assert_eq!(of("1b1c:1b4c port 3-4.1 serial MADE-UP 1"), number);
+        assert_eq!(of("1b1c:1b4c location 0112 serial MADE-UP 1"), number);
+        assert_eq!(of("1b1c:1b4c port 1-2 serial "), None);
+        assert_eq!(
+            of(r"1b1c:1b4c usb USB\VID_1B1C&PID_1B4C\MADEUP1"),
+            Some("MADEUP1".to_owned())
+        );
+        // One that Windows made from the place.
+        assert_eq!(of(r"1b1c:1b4c usb USB\VID_1B1C&PID_1B4C\5&2F0&0&3"), None);
+        assert_eq!(of("recorded 1b4c"), None);
+        assert_eq!(serial_number(&[0xFF, 0xFE]), None);
     }
 }

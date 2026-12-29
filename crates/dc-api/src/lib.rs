@@ -45,6 +45,7 @@ pub mod check;
 mod confirm;
 mod console;
 pub mod control;
+mod corsair_visits;
 
 /// The desktop around the app: tray icon, notifications, open at login, the media players and
 /// the headset microphone and codec (`dc-desktop`), for front ends, which import only this crate (rule C1).

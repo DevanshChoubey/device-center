@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use dc_api::ApiError;
 use dc_api::headsets::{
     Balance, Extra, HeadsetOpened, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetTrial,
-    HeadsetTrialView, Headsets, LEVEL_WHILE_CHARGING,
+    HeadsetTrialView, Headsets, LEVEL_WHILE_CHARGING, SpecialMode,
 };
 use dc_api::input_devices::{Because, TrialStage};
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
@@ -1368,6 +1368,68 @@ fn a_nova_elite_has_a_row_for_the_microphone_in_its_ear_cup() {
     assert!(!painted(&omni).iter().any(|t| t == TITLE));
 }
 
+/// The Virtuoso XT as in the mock, `vis-head-*` (design/mock/visit.js).
+fn virtuoso(special: SpecialMode) -> HeadsetSnapshot {
+    let mut s = charged(model("1b1c 0a64"), percent(65), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.power_off = read(WriteState::Confirmed(15));
+    for extra in &mut s.extras {
+        extra.reading = read(WriteState::Confirmed(100));
+    }
+    s.special = special;
+    s
+}
+
+#[test]
+fn a_headset_with_a_special_mode_says_what_a_change_does() {
+    let foot = "Every setting shows what the headset last confirmed, in its own mode. Others have changed these settings on this model, but \
+                nobody has yet with Device Center. A change counts only when the headset confirms it after the special mode is off.";
+    for (scene, special, title, can) in [
+        (
+            "vis-head-before",
+            SpecialMode::Before,
+            "A change takes a moment here.",
+            true,
+        ),
+        (
+            "vis-head-stuck",
+            SpecialMode::Owed,
+            "Corsair Virtuoso RGB Wireless XT may still be in Corsair's special mode.",
+            false,
+        ),
+        (
+            "vis-head-back",
+            SpecialMode::Back,
+            "Corsair Virtuoso RGB Wireless XT is back in its own mode.",
+            true,
+        ),
+        (
+            "vis-head-other",
+            SpecialMode::AnotherProgram,
+            "Another program has this headset.",
+            false,
+        ),
+        (
+            "vis-head-wake",
+            SpecialMode::JustWoke,
+            "This computer just woke up.",
+            false,
+        ),
+    ] {
+        let mut rig = tall(virtuoso(special), ThemeMode::Dark);
+        rig.resize(1140.0, 1400.0, 1.0);
+        let all = painted(&rig);
+        assert!(all.iter().any(|t| t.contains(title)), "{scene}: {all:?}");
+        shows(scene, &rig, &["30 of 100", "100%", foot]);
+        assert_eq!(
+            all.iter().any(|t| t == "Try now"),
+            special == SpecialMode::Owed,
+            "{scene}"
+        );
+        assert_eq!(!rig.disabled("Turn off when not used: 30"), can, "{scene}");
+    }
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_later_arctis_match_their_snapshots() {
@@ -1379,6 +1441,8 @@ fn the_later_arctis_match_their_snapshots() {
             ("nova_4", nova_four(), 2100.0),
             ("nova_elite", nova_elite(), 2800.0),
             ("gamebuds", game_buds(), 1900.0),
+            ("virtuoso_xt", virtuoso(SpecialMode::Before), 1150.0),
+            ("virtuoso_xt_stuck", virtuoso(SpecialMode::Owed), 1150.0),
         ] {
             let mut rig = tall(shown, mode);
             rig.resize(1140.0, height, 1.0);

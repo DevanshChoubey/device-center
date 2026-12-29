@@ -13,9 +13,11 @@ use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
+use super::special::{OWED, SpecialMode, WOKE, Wakes};
 use super::trials::{Desk, HeadsetTrialView, HeadsetTry};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
+use crate::corsair_visits::Notes;
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
 use crate::ticket::Completer;
@@ -183,6 +185,8 @@ impl Headsets {
             known: BTreeMap::new(),
             open,
             trials: Desk::default(),
+            visits: Notes::default(),
+            wakes: Wakes::default(),
         };
         let thread = std::thread::Builder::new()
             .name("headsets".to_owned())
@@ -343,11 +347,15 @@ pub(super) struct Worker {
     /// Whether dongles may be opened.
     pub(super) open: bool,
     pub(super) trials: Desk,
+    /// The notes about the special mode of a Corsair headset.
+    visits: Notes,
+    wakes: Wakes,
 }
 
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
+            self.look_at_the_clocks();
             self.rescan();
             self.keep_due(false);
             self.read_due(false);
@@ -389,6 +397,7 @@ impl Worker {
                     }
                     Ok(Order::Trials(dir)) => {
                         self.keep_trials_in(&dir);
+                        self.keep_visits_in(&dir);
                         self.read_due(false);
                     }
                     Ok(Order::Try(step, done)) => {
@@ -409,6 +418,7 @@ impl Worker {
     fn end(&mut self) {
         self.trial_due(true);
         self.keep_due(true);
+        self.settle_visits();
     }
 
     /// Reads which dongles are plugged in.
@@ -529,6 +539,8 @@ impl Worker {
                 }
                 .overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if all || known.next.is_none_or(|next| next <= now) {
+                // What is owed comes before every question.
+                Self::settle(&*self.bus, &self.clock, &self.shared, &self.visits, known);
                 Session {
                     bus: &*self.bus,
                     dongle: &known.dongle,
@@ -550,6 +562,7 @@ impl Worker {
                     {
                         POLL_REMOTE
                     }
+                    _ if known.snapshot.special == SpecialMode::Owed => POLL_OFF,
                     HeadsetState::Off | HeadsetState::Unplugged => POLL_OFF,
                     // Opening it again asks no device anything.
                     HeadsetState::NoAccess | HeadsetState::SeemsOff => RESCAN,
@@ -568,6 +581,79 @@ impl Worker {
             }
             self.shared.publish(&known.snapshot);
         }
+    }
+
+    fn look_at_the_clocks(&mut self) {
+        let rest = if self.open { RESCAN } else { POLL };
+        let at = Instant::now();
+        self.wakes.look(at, self.clock.now(), rest);
+        let woke = self.wakes.just_now(at);
+        for known in self.known.values_mut() {
+            let special = &mut known.snapshot.special;
+            *special = match *special {
+                SpecialMode::Before | SpecialMode::Back | SpecialMode::AnotherProgram if woke => {
+                    SpecialMode::JustWoke
+                }
+                SpecialMode::JustWoke if !woke => SpecialMode::Before,
+                same @ (SpecialMode::Never
+                | SpecialMode::Before
+                | SpecialMode::Back
+                | SpecialMode::AnotherProgram
+                | SpecialMode::JustWoke
+                | SpecialMode::Owed
+                | SpecialMode::NoNote) => same,
+            };
+        }
+    }
+
+    /// The notes about the special mode are in this folder: what is owed is settled before anything else is asked.
+    fn keep_visits_in(&mut self, dir: &Path) {
+        self.visits = Notes::within(dir);
+        for known in self.known.values_mut() {
+            if known.snapshot.special != SpecialMode::Never {
+                known.next = None;
+            }
+        }
+    }
+
+    /// Sends the way back where it is owed.
+    fn settle(bus: &dyn HidBus, clock: &Clock, shared: &Shared, visits: &Notes, known: &mut Known) {
+        Session {
+            bus,
+            dongle: &known.dongle,
+            clock,
+            stop: &shared.stop,
+        }
+        .settle_visit(&mut known.snapshot, visits);
+    }
+
+    /// Once more while Device Center ends.
+    fn settle_visits(&mut self) {
+        for known in self.known.values_mut() {
+            if self.open && known.plugged && known.snapshot.special == SpecialMode::Owed {
+                Self::settle(&*self.bus, &self.clock, &self.shared, &self.visits, known);
+            }
+        }
+    }
+
+    /// Whether a visit can be made now.
+    fn may_visit(&mut self, id: DeviceId) -> Result<(), ApiError> {
+        let woke = self.wakes.just_now(Instant::now());
+        let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
+        Self::settle(&*self.bus, &self.clock, &self.shared, &self.visits, known);
+        let special = known.snapshot.special;
+        self.shared.publish(&known.snapshot);
+        let reason = match special {
+            _ if woke => WOKE,
+            SpecialMode::Owed => OWED,
+            SpecialMode::NoNote => super::special::NO_NOTE,
+            SpecialMode::Never
+            | SpecialMode::Before
+            | SpecialMode::Back
+            | SpecialMode::AnotherProgram
+            | SpecialMode::JustWoke => return Ok(()),
+        };
+        Err(ApiError::Refused { reason })
     }
 
     fn send(&mut self, id: DeviceId, what: HeadsetUnread) -> Result<HeadsetSent, ApiError> {
@@ -604,6 +690,12 @@ impl Worker {
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
+        let visited = known.snapshot.special != SpecialMode::Never;
+        if visited {
+            self.look_at_the_clocks();
+            self.may_visit(id)?;
+        }
+        let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
         let value = setting.value();
         let reading = setting
             .reading_of(&mut known.snapshot)
@@ -625,13 +717,21 @@ impl Worker {
             dc_core::Reading::Unsupported { .. } | dc_core::Reading::Error(_) => old,
         });
         self.shared.publish(&known.snapshot);
-        let outcome = Session {
+        let session = Session {
             bus: &*self.bus,
             dongle: &known.dongle,
             clock: &self.clock,
             stop: &self.shared.stop,
-        }
-        .change(&mut known.snapshot, &mut known.features, setting);
+        };
+        let outcome = if visited {
+            let outcome = session.visit(&mut known.snapshot, setting, &self.visits);
+            if known.snapshot.special == SpecialMode::Owed {
+                known.next = Instant::now().checked_add(POLL_OFF);
+            }
+            outcome
+        } else {
+            session.change(&mut known.snapshot, &mut known.features, setting)
+        };
         if known.features.unsaved {
             known.keep = Instant::now().checked_add(KEEP_AFTER);
         }

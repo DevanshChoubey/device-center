@@ -412,7 +412,8 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
 | Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
-| Corsair Virtuoso RGB Wireless XT, SE | 1B1C:0A64; 0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real XT and a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
+| Corsair Virtuoso RGB Wireless XT | 1B1C:0A64 | read, % | change, in a [short visit](#the-visit-of-a-virtuoso-xt) | change, same | – | HC 17fc34f: a real one |
+| Corsair Virtuoso RGB Wireless SE | 1B1C:0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
 | Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
 | Corsair Void Wireless v2 | 1B1C:2A08 | read, % | not offered, same | not offered, same | – | HC; battery-hub: a real one on Windows |
 | Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | not offered, same | not offered, same | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
@@ -605,9 +606,24 @@ says that nobody of them tried its V3 Pro code (L404-L406). And the question it 
 | Logitech G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
 | HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
 | HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
-| Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent. **The Virtuoso XT (0A64) alone** may be visited there for one change (owner, 2026-12-29: "Allow for these two", with the mouse 1B4C): `dc-protocol/src/corsair_visit.rs`; the app does not use it yet |
+| Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent. **The Virtuoso XT (0A64) alone** may be visited there for one change (owner, 2026-12-29: "Allow for these two", with the mouse 1B4C): [below](#the-visit-of-a-virtuoso-xt) |
 | Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
 | Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | The same source or a sister model only; the computer charges them then |
+
+## The visit of a Virtuoso XT
+
+Sidetone (`46`, `47`), timer (`0D`, `0E`) and brightness of the lights (`02`) of the 0A64, changed in a short visit in Corsair's special mode (`03` = 2). HeadsetControl `17fc34f`, `corsair_virtuoso_xt.hpp` L142-L265: its author changed them on a real XT, and they were still there after it was switched off and on
+(L327-L341). Nobody has yet with Device Center. `dc-protocol/src/corsair_visit.rs`, `dc-api/src/corsair_visits.rs`, `dc-api/src/headsets/session/visit.rs`.
+
+1. The mode and the old value are asked for, each until it is said twice. In mode 2 already: another program has it, and nothing is sent.
+2. A note goes to the disk (`corsair-visits.json`). Without it nothing is sent. It has the kind of device, the time, a random number and a keyed hash of the USB serial number of the receiver with that number. The mark is nowhere else. A note goes away after 30 days.
+3. Mode 2, the change, mode 1, the mode again. The note goes when the headset says 1. Then the value is read, and only that counts.
+4. After 3 seconds, or when the app closes, the way back is taken at once; it is tried three times. If the headset does not say 1, the page says so, nothing else can be changed, and the way back is sent again every 15 seconds, at the next start, and by `dcx`.
+
+- No visit in the first 30 seconds after the computer woke up. `dcx` cannot notice that, because it only runs for a moment.
+- A slider starts a visit 0.7 seconds after it last moved. No scene, no game and no program starts one.
+- The settings are read when the headset is switched on and after a change, not every minute.
+- Not known: whether the receiver of a real one has a serial number; what a second `03` = 1 does to a headset that is back already (it is not sent then).
 
 ## Never sent
 

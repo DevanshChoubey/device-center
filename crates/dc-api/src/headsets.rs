@@ -32,10 +32,12 @@ use crate::session::reading::update;
 
 mod service;
 mod session;
+mod special;
 mod trials;
 mod unread;
 
 pub use service::Headsets;
+pub use special::SpecialMode;
 pub use trials::{
     HEADSET_TRIAL, HEADSET_TRIAL_CHANGE, HEADSET_TRIAL_QUESTION, HEADSET_TRIAL_THEN,
     HEADSET_TRIAL_UNSURE, HeadsetOpened, HeadsetTrial, HeadsetTrialView, HeadsetTry,
@@ -203,6 +205,8 @@ pub struct HeadsetSnapshot {
     /// A confirmed change waited to be stored in the headset, and then another change failed: the headset is not told to store it, so it
     /// may be gone when the headset is switched off.
     pub may_lose: bool,
+    /// Corsair's special mode, of the one headset that takes a change only there.
+    pub special: SpecialMode,
     /// Whether its equalizer for Bluetooth can be tried, or was opened by a person.
     pub trial: HeadsetTrial,
 }
@@ -441,7 +445,7 @@ impl HeadsetSnapshot {
                 Asked::EveryFiveMinutes
             } else if model.family == Family::RazerTells {
                 Asked::Never
-            } else if is_five(model) {
+            } else if is_five(model) || session::visited(model).is_some() {
                 Asked::SettingsOnce
             } else {
                 Asked::EveryMinute
@@ -457,6 +461,11 @@ impl HeadsetSnapshot {
             last_sent: None,
             can_keep: false,
             may_lose: false,
+            special: if session::visited(model).is_some() {
+                SpecialMode::NoNote
+            } else {
+                SpecialMode::Never
+            },
             trial: HeadsetTrial::No,
         }
     }
@@ -519,6 +528,30 @@ impl HeadsetSnapshot {
                 "The base does not say whether the headset is on: while it is off, its battery is the last one it \
                  had. A change lasts until the base loses power. To keep it, save it in the maker's app.",
             ),
+        }
+    }
+
+    /// What is to be said of Corsair's special mode, in the one headset that takes a change only there.
+    #[must_use]
+    pub const fn about_its_special_mode(&self) -> Option<&'static str> {
+        match self.special {
+            SpecialMode::Never => None,
+            SpecialMode::Before | SpecialMode::NoNote => Some(
+                "This headset takes a change only in a special mode of Corsair's, for a moment. You hear a short pop, and its lights and \
+                 buttons may pause. Others have changed these settings on this model, but nobody has yet with Device Center.",
+            ),
+            SpecialMode::Owed => Some(
+                "It may still be in Corsair's special mode. Turn it off and on again if its buttons or lights behave oddly.",
+            ),
+            SpecialMode::Back => {
+                Some("It was left in Corsair's special mode, and is back in its own mode.")
+            }
+            SpecialMode::AnotherProgram => Some(
+                "Another program has it in Corsair's special mode. Close iCUE, OpenLinkHub or ckb-next to change it here.",
+            ),
+            SpecialMode::JustWoke => {
+                Some("This computer just woke up. Changes are on again in half a minute.")
+            }
         }
     }
 

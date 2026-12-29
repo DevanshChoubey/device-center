@@ -6,8 +6,8 @@
 
 use dc_api::headsets::{
     Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
-    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Tap, Told, Values,
-    headset_levels, headset_unread_line,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, SpecialMode, Tap, Told,
+    Values, headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
 use dc_api::{ApiError, WriteOutcome};
@@ -72,6 +72,10 @@ const CONFIRMED_SETTINGS_ONCE: &str = "Every setting shows what the headset last
                                        change, and once a minute only for its battery and the balance, because asking often can make it crackle.";
 /// The same of a headset whose receiver has to be put in another mode for it.
 const CONFIRMED_SELDOM: &str = "Every setting shows what the headset last confirmed. It is read every five minutes and when you open this page.";
+/// The same of the one that takes a change only in Corsair's special mode.
+const CONFIRMED_IN_ITS_MODE: &str = "Every setting shows what the headset last confirmed, in its own mode. Others have changed these settings on this \
+                                     model, but nobody has yet with Device Center. A change counts only when the headset confirms it after the \
+                                     special mode is off.";
 const BATTERY_ONLY: &str = "Device Center only reads the battery of this model.";
 const UNTIL_IT_ANSWERS: &str = "Changes are off until the headset answers.";
 /// A setting that was never read.
@@ -125,7 +129,10 @@ const LATER_GROUPS: [(&str, &[Extra]); 7] = [
         "Screen of the base",
         &[Extra::ScreenBrightness, Extra::ScreenOff, Extra::HomeScreen],
     ),
-    ("Lights", &[Extra::SideLight, Extra::LogoLight]),
+    (
+        "Lights",
+        &[Extra::SideLight, Extra::LogoLight, Extra::LightLevel],
+    ),
     (
         "Voice prompts",
         &[Extra::VoicePrompts, Extra::VoiceLanguage],
@@ -149,6 +156,8 @@ const LINE_OUT: (&str, &[Extra]) = (
 pub enum Ask<'a> {
     /// Nothing, or its end no longer matters.
     Nothing,
+    /// This was chosen on a slider that may still move. Nothing was sent.
+    Choosing(HeadsetSetting),
     /// This change was asked for and has no answer yet.
     Waiting(HeadsetSetting),
     /// This change ended so.
@@ -403,7 +412,8 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
         })
     };
     match &s.state {
-        HeadsetState::NotReadYet | HeadsetState::On => None,
+        HeadsetState::On => special_banner(s),
+        HeadsetState::NotReadYet => None,
         HeadsetState::Off => banner(
             false,
             "The headset is off or out of reach.",
@@ -448,6 +458,52 @@ pub fn banner(s: &HeadsetSnapshot, now: &Now) -> Option<Banner> {
     }
 }
 
+/// What is to be said of Corsair's special mode (design/mock/visit.js).
+fn special_banner(s: &HeadsetSnapshot) -> Option<Banner> {
+    let name = name(s);
+    let (warn, title, text) = match s.special {
+        SpecialMode::Never => return None,
+        SpecialMode::Before | SpecialMode::NoNote => (
+            false,
+            "A change takes a moment here.".to_owned(),
+            "This headset takes a change only in a special mode of Corsair's. Device Center switches it on, makes the one change, and \
+             switches it off again. You hear a short pop, and its lights and buttons may pause for that moment.",
+        ),
+        SpecialMode::Owed => (
+            true,
+            format!("{name} may still be in Corsair's special mode."),
+            "Turn it off and on again if its buttons or lights behave oddly. Device Center keeps trying to switch the mode off.",
+        ),
+        SpecialMode::Back => (
+            false,
+            format!("{name} is back in its own mode."),
+            "You can change it again.",
+        ),
+        SpecialMode::AnotherProgram => (
+            false,
+            "Another program has this headset.".to_owned(),
+            "It is in Corsair's special mode already, and Device Center did not do that. Close iCUE, OpenLinkHub or ckb-next to change it \
+             here.",
+        ),
+        SpecialMode::JustWoke => (
+            false,
+            "This computer just woke up.".to_owned(),
+            "Changes are on again in half a minute.",
+        ),
+    };
+    Some(Banner {
+        warn,
+        title,
+        text: text.to_owned(),
+    })
+}
+
+/// Whether the banner has the button that sends the way back again.
+#[must_use]
+pub fn can_try_now(s: &HeadsetSnapshot) -> bool {
+    s.state == HeadsetState::On && s.special == SpecialMode::Owed
+}
+
 // ---- The settings
 
 /// What a row needs to know of the whole page.
@@ -481,7 +537,7 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         s,
         ask,
         name: name(s),
-        enabled: s.state == HeadsetState::On && !waits,
+        enabled: s.state == HeadsetState::On && !waits && s.special.takes_a_change(),
     };
     let (groups, fixed) = rows.groups();
     if s.state == HeadsetState::NotReadYet {
@@ -515,6 +571,9 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         Some(reason) if !unread => reason,
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::Once => {
             CONFIRMED_ONCE.to_owned()
+        }
+        Some(_) | None if s.state == HeadsetState::On && s.special != SpecialMode::Never => {
+            CONFIRMED_IN_ITS_MODE.to_owned()
         }
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::SettingsOnce => {
             CONFIRMED_SETTINGS_ONCE.to_owned()
@@ -1166,8 +1225,8 @@ impl Rows<'_> {
                 Row::Slider(Slider {
                     title: title.clone(),
                     sub: sub.map(str::to_owned),
-                    value: i32::from(value),
-                    words: words(value),
+                    value: i32::from(self.chosen(&to).unwrap_or(value)),
+                    words: words(self.chosen(&to).unwrap_or(value)),
                     range: Range::new(end(all.first()), end(all.last())).step(step),
                     enabled: self.enabled && !locked,
                     notes: Vec::new(),
@@ -1231,6 +1290,7 @@ impl Rows<'_> {
             | Extra::LogoLight
             | Extra::SideLight
             | Extra::EarSidetone
+            | Extra::LightLevel
             | Extra::Tap(_)
             | Extra::BluetoothBand(_)
             | Extra::MicrophoneBand(_) => false,
@@ -1358,8 +1418,8 @@ impl Rows<'_> {
         Row::Slider(Slider {
             title: SIDETONE.to_owned(),
             sub: Some(SIDETONE_SUB.to_owned()),
-            value: i32::from(value),
-            words: words(value),
+            value: i32::from(self.chosen(&HeadsetSetting::Sidetone).unwrap_or(value)),
+            words: words(self.chosen(&HeadsetSetting::Sidetone).unwrap_or(value)),
             range: Range::new(0, i32::from(max)),
             enabled: self.enabled,
             notes: Vec::new(),
@@ -1367,6 +1427,14 @@ impl Rows<'_> {
             line: stand.line,
             retry: stand.retry,
         })
+    }
+
+    /// Where the slider of this setting stands while it may still move, as when it is dragged.
+    fn chosen(&self, to: &dyn Fn(u8) -> HeadsetSetting) -> Option<u8> {
+        match self.ask {
+            Ask::Choosing(setting) => same(setting, to),
+            Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..) => None,
+        }
     }
 
     /// `text` about a change that failed, and that an earlier one may be lost with it, where that is so.
@@ -1391,7 +1459,7 @@ impl Rows<'_> {
         let shown = state.map(|v| *v.shown());
         let asked = match self.ask {
             Ask::Waiting(setting) => same(setting, to),
-            Ask::Nothing | Ask::Ended(..) => None,
+            Ask::Nothing | Ask::Choosing(_) | Ask::Ended(..) => None,
         };
         let waits = match state {
             Some(WriteState::Pending { requested, .. }) => Some(*requested),
@@ -1409,12 +1477,19 @@ impl Rows<'_> {
             } else {
                 String::new()
             };
-            let text = format!("Waiting for {name} to confirm{what}\u{2026}");
+            let text = if self.s.special == SpecialMode::Never {
+                format!("Waiting for {name} to confirm{what}\u{2026}")
+            } else {
+                let value = words(value);
+                format!(
+                    "Waiting for {name} to confirm {value}, and to be back in its own mode\u{2026}"
+                )
+            };
             return stand(WriteLine::Waiting(text), None);
         }
         let ended = match self.ask {
             Ask::Ended(setting, answer) => same(setting, to).map(|value| (value, answer)),
-            Ask::Nothing | Ask::Waiting(_) => None,
+            Ask::Nothing | Ask::Choosing(_) | Ask::Waiting(_) => None,
         };
         if let Some((_, Err(error))) = ended {
             return stand(
@@ -1430,7 +1505,19 @@ impl Rows<'_> {
         match failed {
             Some(value) => {
                 let still = shown.map_or_else(String::new, |now| format!(" Still {}.", words(now)));
-                let text = format!("{name} did not confirm the change.{still}");
+                let text = match self.s.special {
+                    SpecialMode::Never => format!("{name} did not confirm the change.{still}"),
+                    SpecialMode::Before | SpecialMode::Back => format!(
+                        "{name} did not confirm {}.{still} It is back in its own mode.",
+                        words(value)
+                    ),
+                    SpecialMode::Owed
+                    | SpecialMode::AnotherProgram
+                    | SpecialMode::JustWoke
+                    | SpecialMode::NoNote => {
+                        format!("{name} did not confirm {}.{still}", words(value))
+                    }
+                };
                 let text = self.and_an_earlier_one(text);
                 stand(WriteLine::NotConfirmed { text }, Some(value))
             }
@@ -1513,7 +1600,7 @@ fn extra_title(what: Extra) -> &'static str {
         | Extra::NoiseGate => what.title(),
         Extra::StreamMain => "Computer",
         Extra::LineOut => "Used for",
-        Extra::ScreenBrightness => "Brightness",
+        Extra::ScreenBrightness | Extra::LightLevel => "Brightness",
         Extra::ScreenOff => "Goes dark after",
         Extra::StreamMicrophone => "Microphone",
         Extra::StreamChat => "Chat",
@@ -1573,6 +1660,7 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_) => None,
+        Extra::LightLevel => Some("Of the light on the headset"),
         Extra::EarSidetone => Some("This headset has one at the arm and one in the ear cup"),
         Extra::LineOut => Some("Speakers, or a mix for a stream"),
         Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
@@ -1678,7 +1766,7 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
         let asked = match (reading.value(), ask) {
             (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(*requested),
             (_, Ask::Ended(asked, _)) => same(asked, to),
-            (_, Ask::Nothing | Ask::Waiting(_)) => None,
+            (_, Ask::Nothing | Ask::Choosing(_) | Ask::Waiting(_)) => None,
         };
         out.alerts.push(row(
             AlertKind::NotConfirmed,

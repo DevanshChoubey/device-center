@@ -41,6 +41,9 @@ mod razer_pa;
 mod razer_tells;
 mod razer_x;
 mod trial;
+mod visit;
+
+pub(super) use visit::visited;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -380,6 +383,16 @@ impl Talk<'_> {
         }
     }
 
+    /// The same of an older Logitech headset.
+    fn hidpp_sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
+        let feature = features.sidetone.ok_or(Fault::Missing)?;
+        let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
+        if level > self.model.sidetone_max {
+            return Err(out_of_range("sidetone level", level));
+        }
+        Ok(level)
+    }
+
     /// The current sidetone level, on a model where it can be asked for.
     fn sidetone(&mut self, features: &Features) -> Result<u8, Fault> {
         if self.model.family == Family::AudezeMaxwell {
@@ -401,18 +414,13 @@ impl Talk<'_> {
             return self.remote_sidetone();
         }
         if self.model.family == Family::HidPp {
-            let feature = features.sidetone.ok_or(Fault::Missing)?;
-            let level = self.call(Request::Sidetone, Some(feature), 0, first)?;
-            if level > self.model.sidetone_max {
-                return Err(Fault::Invalid(Invalid {
-                    what: "sidetone level",
-                    raw: u16::from(level),
-                }));
-            }
-            return Ok(level);
+            return self.hidpp_sidetone(features);
         }
         if self.model.family == Family::ArctisPro {
             return self.pro_setting(0);
+        }
+        if self.model.family == Family::CorsairNew {
+            return self.visited_sidetone();
         }
         let (family, max) = (self.model.family, self.model.sidetone_max);
         if family == Family::CenturionLater {
@@ -509,6 +517,9 @@ impl Talk<'_> {
         if self.model.family == Family::AudezeMaxwell {
             return self.maxwell_extra(what);
         }
+        if self.model.family == Family::CorsairNew {
+            return self.visited_extra(what);
+        }
         if self.model.family == Family::CloudAlpha && what == Extra::VoicePrompts {
             return self.alpha_prompts();
         }
@@ -581,13 +592,13 @@ impl Talk<'_> {
             Family::NovaPro => self.ask(Request::PowerOff, None, |r| {
                 nova_pro::power_off(r).map(|v| v.map_err(Fault::Invalid))
             }),
+            Family::CorsairNew => self.visited_power_off(),
             // The guard sends the question to none of the others.
             Family::NovaPercent
             | Family::NovaSteps
             | Family::NovaFive
             | Family::ArctisOne
             | Family::ArctisSeven
-            | Family::CorsairNew
             | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
@@ -996,7 +1007,8 @@ impl Session<'_> {
             });
         }
         // Of a Nova 5 only the battery and the balance are asked for every minute: its settings once, and after a change.
-        let once = is_five(self.dongle.model);
+        // So are those of a headset whose answers are asked for twice.
+        let once = is_five(self.dongle.model) || visited(self.dongle.model).is_some();
         if self.dongle.model.sidetone == Offer::Change && !(once && is_answered(&s.sidetone)) {
             let answer = talk.sidetone(features);
             let says_on_change = self.dongle.model.family == Family::CloudThreeS;

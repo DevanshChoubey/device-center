@@ -12,7 +12,7 @@ use super::words::{self, BANDS, EQUALIZER, LEVEL, NOISE, sennheiser_band};
 use crate::bose::{BoseReadings, BoseSetting};
 use crate::earbuds::EarbudsSetting;
 use crate::edifier::EdifierSetting;
-use crate::headsets::{Base, HeadsetSetting, HeadsetSnapshot, HeadsetState};
+use crate::headsets::{Base, HeadsetSetting, HeadsetSnapshot, HeadsetState, SpecialMode};
 use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
 use crate::input_devices::{
     InputKeys, InputSettings, InputSnapshot, InputState, KeyAction, KeyChange,
@@ -733,7 +733,8 @@ fn vivo_changes(s: &DeviceSnapshot, setting: VivoSetting) -> bool {
 /// What a headset with a USB dongle says now.
 #[must_use]
 pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
-    if s.state != HeadsetState::On {
+    // A change in Corsair's special mode is for the person alone, until the owner says otherwise (2026-12-29).
+    if s.state != HeadsetState::On || s.special != SpecialMode::Never {
         return Vec::new();
     }
     // The base of an A50 of the third or fourth generation has a live and a saved value of each, and only the command `61`, which we
