@@ -17,8 +17,8 @@ use dc_api::input_devices::{
     KeyEnds, KeyJob, KeyJobs, KeyLayers, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
     KeyStroke, KeyWrite, LayerKey, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits,
     Macro, MacroEnd, MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer,
-    OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView,
-    Trials, Unstored, WheelMode, layer_action,
+    OlderCopy, OtherAction, PairRoom, PressDepth, RapidMove, RapidMoves, Sending, SentNote,
+    TrialView, Trials, Unstored, WheelMode, layer_action,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -698,6 +698,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         functions: Vec::new(),
         depths_not_tried: false,
         rapid_not_tried: false,
+        letter_jobs: Vec::new(),
         jobs: dc_api::input_devices::KeyJobs::default(),
         changed_jobs: Vec::new(),
         older: Vec::new(),
@@ -1347,6 +1348,23 @@ pub fn four_layers(own: &[(u8, char, KeyAction)]) -> InputSnapshot {
         ..MoreKeys::default()
     };
     s.keys = Some(keys);
+    s
+}
+
+/// The same with ordinary switches and pairs that count by letter: these keys have one.
+pub fn by_letter(jobs: &[(KeyPosition, KeyJob)], free: u8) -> InputSnapshot {
+    let mut s = four_layers(&[]);
+    let keys = s.keys.as_mut().unwrap();
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::Known),
+        by_letter: Some(PairRoom { all: 20, free }),
+        not_tried: true,
+        ..KeyJobs::default()
+    };
+    keys.letter_jobs = jobs.to_vec();
+    keys.changed_jobs = jobs.iter().map(|j| (j.0, KeyJob::None)).collect();
+    keys.has_backup = true;
     s
 }
 

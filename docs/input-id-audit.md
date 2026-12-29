@@ -2430,7 +2430,7 @@ research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` 
 happened. The light is set, read, and only then kept, once.
 
 **Layer keys, and tap and hold** (from version 11 on, and Vial) go out with the same `05`; only their codes are new: the maker's own source (Keychron/qmk_firmware 57e682ca, `quantum/keycodes.h` L41-L60, L106). One that would leave no way back is refused before
-anything is sent, by the map that was just read. Codes and the rule: `docs/research/input/via.md`, "Codes of keys". The app says that nobody is known to have tried them.
+anything is sent, by the map that was just read. On keyboards of other makers we don't know the options of the firmware: with two held layers at once the worst is a layer that stays on until the key is pressed again or the cable is pulled. Codes and the rule: `docs/research/input/via.md`, "Codes of keys". The app says that nobody is known to have tried them.
 
 **Keys in versions 10 and 11.** The VIA app has one way to set a key for every version from 8 on, and Remap, which was written apart from it, the
 same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
@@ -2499,12 +2499,12 @@ asked for the version, as before. A Red Square receiver (`342D:E411`) has report
 
 ### What Keychron keyboards have beside VIA
 
-Polling rate, debounce, and the time until they sleep on their battery, on Keychron and Lemokey keyboards with any switches. Added 2026-12-29; **no keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so.
+Polling rate, debounce, the time until they sleep on their battery, and pairs of keys of which one counts, on Keychron and Lemokey keyboards. Added 2026-12-29; **no keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so.
 
 Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/keychron_raw_hid.c#L171-L232) (GPL-2.0-or-later, branch `2025q3`), and beside it `usb_report_rate.c`,
-`debounce/keychron_debounce.c` and `wireless/wireless.c`. Facts only. The code is in `crates/dc-protocol/src/input/via/keychron.rs`.
+`debounce/keychron_debounce.c`, `wireless/wireless.c` and `snap_click/snap_click.c`. Facts only. The code is in `crates/dc-protocol/src/input/via/keychron.rs` and `letters.rs`.
 
-**Which keyboards.** That firmware does not build every keyboard with all three. `crates/dc-protocol/src/input/via/more.txt` has the 293 that are built with one of them, each with its ids, what it has, and the folder of that firmware that says so (`keyboards/keychron/…`, `keyboards/lemokey/…`); `scripts/keychron-more.py` made it from
+**Which keyboards.** That firmware does not build every keyboard with all of them. `crates/dc-protocol/src/input/via/more.txt` has the 301 that are built with one, each with its ids, what it has, and the folder of that firmware that says so (`keyboards/keychron/…`, `keyboards/lemokey/…`); `scripts/keychron-more.py` made it from
 the build files. All of it is one branch, `2025q3`; a keyboard that only an older branch has is left out. Only the keyboards of this list are asked, and only for what the list says.
 
 | Setting | Built with | Keyboards |
@@ -2512,23 +2512,28 @@ the build files. All of it is one branch, `2025q3`; a keyboard that only an olde
 | Polling rate | `common/usb_report_rate.c` | 14: C100 8K, C1, C2 and C3 Pro 8K, V1, V3 and V6 8K |
 | Debounce | `common/debounce/` | 258: most wired Q and V, the Max and 8K models, K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
 | Sleep | `common/wireless/` | 196: the Max models, the magnetic ones (HE), the K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
+| Pairs of keys, "Snap Click" | `common/snap_click/` | 266: every one of the 301 but the magnetic ones, which have pairs of their own. They need the keys, and those we know of 86 |
 
-125 of the 293 are among the 304 Keychron and Lemokey ids whose keys we know (`via/boards.txt`, `via/keychron.txt`); the other 168 are not in the list of the VIA project. **Left out:** the other 179 of the 304. That branch does not say that they have these commands: K2 to K10 Pro but the K8 Pro, Q1 of the first
+125 of the first 293 are among the 304 Keychron and Lemokey ids whose keys we know (`via/boards.txt`, `via/keychron.txt`); the other 168 are not in the list of the VIA project. **Left out:** the other 179 of the 304. That branch does not say that they have these commands: K2 to K10 Pro but the K8 Pro, Q1 of the first
 version, and many magnetic ones that only Keychron Launcher has.
 
 After its answer for the version of VIA, the keyboard is asked which of these it has, and what it does not name is not asked for. Older firmware does not know the question and shows none of them.
 
 | Bytes | What | Read back by |
 |---|---|---|
-| `A7 01` | the version of these commands (2 is spoken), and a bit for each thing it has: 2 debounce, 4 sleep, 5 rate | |
+| `A7 01` | the version of these commands (2 is spoken), and a bit for each thing it has: 2 debounce, 3 pairs, 4 sleep, 5 rate | |
 | `A7 0D` | the rate: 0 is 8000 Hz, 6 is 125 Hz, and a bit for each one there is | |
 | `A7 0E` rate | sets it | `A7 0D` |
 | `A7 05` | the debounce: whose kinds (0 only), the kind, the time in ms | |
 | `A7 06` kind, time | sets it; the kind goes back as it was read. 0 to 50 ms are offered. Where the kind is "none" the time is only shown | `A7 05` |
 | `A7 0B` | seconds until the light goes out, seconds until it sleeps | |
 | `A7 0C` both | sets them; the first goes back as it was read. From 60 seconds, as the firmware takes no less | `A7 0B` |
+| `A7 07` | how many pairs it has room for (20) | |
+| `A7 08` from, count | these pairs, 9 at most: the kind (0 none, 1 regular, 2 the last one, 3 the first key, 4 the second, 5 neither) and the codes of the two keys | |
+| `A7 09` from, 1, kind, key, key | sets one pair. New ones are of the kinds 2 to 5; another one only goes back. "Take it off" writes the empty pair | `A7 08` |
+| `A7 0A` | stores all pairs. Sent only after `A7 08` has said that every pair is what it should be, once for a change. The keyboard does not say later whether it stored them, and the page says so | |
 
-The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`), pairs of keys (`A7 07` to `0A`), the language (`A7 03`, `04`): no row in the app yet.
+The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`): the firmware refuses the change; see `docs/vendor-parity.md`; the language (`A7 03`, `04`): no row in the app yet.
 
 ### Magnetic keys of Keychron and Lemokey
 

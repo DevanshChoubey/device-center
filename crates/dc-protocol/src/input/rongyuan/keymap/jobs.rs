@@ -122,6 +122,7 @@ pub(in crate::input::rongyuan) fn can_try(id: u32, firmware: u16) -> bool {
 pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Trial>) -> KeyJobs {
     if are_known(id, firmware) {
         return KeyJobs {
+            by_letter: None,
             last_wins: true,
             one_of: None,
             tap_hold: true,
@@ -139,6 +140,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
     let open =
         |trial| trying == Some(trial) || opened.iter().filter(ours).any(|o| o.trial == trial);
     KeyJobs {
+        by_letter: None,
         last_wins: open(Trial::LastWins),
         one_of: None,
         tap_hold: open(Trial::TapHold),

@@ -22,6 +22,7 @@ use crate::widgets::galley;
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
 use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 /// Where the page keeps what is chosen.
 pub(super) const DRAFT: &str = "job-draft";
@@ -137,6 +138,19 @@ impl Page<'_> {
         }
         if let Some(way) = &chosen.way {
             self.which_counts(ui, way, svgs);
+        }
+        if let Some(letters) = &chosen.letters {
+            let row = plain("It counts by letter", Some(letters), None);
+            row_with(ui, svgs, &row, pal, |_| {});
+        }
+        if let Some(text) = &chosen.full {
+            let line = StatusLine {
+                text,
+                error: true,
+                spinning: false,
+                retry: Retry::None,
+            };
+            status_line_in_card(ui, &line, pal);
         }
         if let Some(time) = chosen.time {
             self.tap_time(ui, &chosen.name, time, svgs);

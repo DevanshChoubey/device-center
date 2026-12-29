@@ -47,8 +47,8 @@ pub use dc_core::input::{
 pub use dc_core::input_keys::{
     ComputerKey, Counts, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange,
     KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey,
-    MoreKeys, MouseButton, MouseFunction, OtherAction, PairWays, PressDepth, RapidDistances,
-    RapidMove, RapidMoves,
+    MoreKeys, MouseButton, MouseFunction, OtherAction, PairRoom, PairWays, PressDepth,
+    RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;

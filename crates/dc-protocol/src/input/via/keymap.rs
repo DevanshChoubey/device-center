@@ -24,7 +24,7 @@ use super::he;
 use super::keycode::{LAYERS_SINCE, can_write, decode, encode, functions, is_for_computer, label};
 use super::size::{self, Map, Question as Edge};
 use super::vial::{self, Part};
-use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
+use super::{Ask, At, MOST, Outcome, PIECE, Question, letters, version};
 use crate::input::Exchange;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
@@ -171,13 +171,26 @@ fn code(block: Block) -> Option<u16> {
     }
 }
 
+/// The number of the plain key that a key types, and `None` when it does something else, also with others held.
+pub(super) fn plain_code(key: &RawKey) -> Option<u8> {
+    let code = u8::try_from(code(key.block)?).ok()?;
+    match decode(code.into(), 0) {
+        KeyAction::Key(_) => Some(code),
+        KeyAction::Mouse(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(_)
+        | KeyAction::Off
+        | KeyAction::Other(_) => None,
+    }
+}
+
 fn may_write(block: Block) -> bool {
     code(block).is_some_and(can_write)
 }
 
 /// Whether these are all the keys of the keyboard `layout` names.
 ///
-/// `magnetic` and `depths` say how magnetic keys react; they are empty for other keyboards.
+/// `magnetic` and `depths` say how magnetic keys react; on others `magnetic` has their pairs, or nothing.
 pub(in crate::input) fn is_whole(
     layout: Layout,
     profile: u8,
@@ -189,7 +202,12 @@ pub(in crate::input) fn is_whole(
         return false;
     };
     let have = keys.iter().map(|k| Some((k.layer, k.position)));
-    he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
+    let beside = if letters::is(shape.ids) {
+        profile == PROFILE && depths.is_empty() && letters::is_whole(magnetic)
+    } else {
+        he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
+    };
+    beside
         && have.eq((0..shape.keys()).map(|i| shape.key(i)))
         && keys.iter().all(|k| code(k.block).is_some())
 }
@@ -817,6 +835,7 @@ impl Keys {
             layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             offers: keys().map(offer).collect(),
             depths: Vec::new(),

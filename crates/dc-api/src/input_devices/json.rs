@@ -133,6 +133,11 @@ fn whole(s: &InputSnapshot) -> Value {
             all.insert("cut_off".to_owned(), json!(true));
         }
         second_jobs(k.jobs, &mut all);
+        if k.jobs.by_letter.is_some() {
+            let one = |(at, job): &(KeyPosition, KeyJob)| json!({ "position": at.0, "job": second_job(*job) });
+            let jobs: Vec<Value> = k.letter_jobs.iter().map(one).collect();
+            all.insert("key_jobs".to_owned(), json!(jobs));
+        }
         if s.rapid_not_tried().is_some() {
             all.insert("rapid_not_tried".to_owned(), json!(true));
         }
@@ -312,6 +317,7 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
     let KeyJobs {
         last_wins,
         one_of,
+        by_letter,
         tap_hold,
         stays,
         lets_go: _,
@@ -327,6 +333,10 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());
+    if let Some(room) = by_letter {
+        let room = json!({ "all": room.all, "free": room.free });
+        all.insert("pairs_by_letter".to_owned(), room);
+    }
     if not_tried {
         all.insert("jobs_not_tried".to_owned(), json!(true));
     }

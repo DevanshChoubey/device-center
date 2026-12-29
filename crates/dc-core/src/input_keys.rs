@@ -574,6 +574,15 @@ pub enum PairWays {
     WhileHeld,
 }
 
+/// How many pairs a keyboard has room for that keeps them by letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairRoom {
+    /// At all.
+    pub all: u8,
+    /// Without those that are in use.
+    pub free: u8,
+}
+
 /// Which second jobs a keyboard is known to have, or the person found that it has.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[expect(
@@ -585,6 +594,10 @@ pub struct KeyJobs {
     pub last_wins: bool,
     /// Another of two keys can win, too; `None` where that is not known.
     pub one_of: Option<PairWays>,
+    /// Every key that types one of the two letters belongs to a pair, on every layer, and none can be asked for that needs the depth of a
+    /// key. `None` where a pair is two keys, whatever they type.
+    #[serde(default)]
+    pub by_letter: Option<PairRoom>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
     /// A press stays until the next one.

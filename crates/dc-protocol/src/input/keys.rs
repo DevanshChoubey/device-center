@@ -36,6 +36,7 @@ use super::steelseries::{analog, apex, buttons as steelseries};
 use super::trial::Opened;
 use super::via::he;
 use super::via::keymap as via;
+use super::via::letters;
 use super::wooting;
 use super::{Exchange, Family, Model, Plug};
 
@@ -304,6 +305,8 @@ pub struct KeyReading {
     pub rapid_not_tried: bool,
     /// The second jobs that a key of this keyboard can get.
     pub jobs: KeyJobs,
+    /// The keys that have one, where it counts by letter; otherwise [`Self::depths`] says it.
+    pub letter_jobs: Vec<(KeyPosition, KeyJob)>,
     /// `false` when a change is lost once the device is switched off or unplugged.
     pub kept: bool,
     /// The firmware version, of a device that was asked for it with its keys: two bytes, `0306` is 3.06.
@@ -313,7 +316,7 @@ pub struct KeyReading {
     /// Every depth in the unit of the keyboard; empty when none was read.
     pub(super) raw_depths: Vec<RawDepth>,
     /// The whole stored profile of a Logitech mouse, which is stored as one piece; the keys that the buttons of an ATK
-    /// mouse press; how the magnetic keys of a Keychron keyboard react; empty for others.
+    /// mouse press; how the magnetic keys of a Keychron keyboard react, or its pairs of keys; empty for others.
     pub(super) stored: Vec<u8>,
     /// What a Logitech mouse calls itself; empty for others.
     pub(super) name: String,
@@ -445,7 +448,9 @@ fn is_after(layout: Layout, keys: &[RawKey], left: &[RawKey], tried: &[RawKey]) 
 /// How the keys of a copy react. Older versions had fewer words for the second jobs; where the bytes say them all, they count.
 fn by_the_bytes(layout: Layout, bytes: &[u8], depths: Vec<RawDepth>) -> Vec<RawDepth> {
     match family(layout) {
-        Family::Via => he::depths_of(bytes).unwrap_or(depths),
+        Family::Via if via::ids(layout).is_some_and(he::is) => {
+            he::depths_of(bytes).unwrap_or(depths)
+        }
         Family::Wooting => wooting::depths_of(bytes).unwrap_or(depths),
         Family::Razer
         | Family::RongYuan
@@ -460,6 +465,7 @@ fn by_the_bytes(layout: Layout, bytes: &[u8], depths: Vec<RawDepth>) -> Vec<RawD
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Aula
+        | Family::Via
         | Family::Lamzu
         | Family::Glorious => depths,
     }
@@ -690,9 +696,10 @@ impl KeyBackup {
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
+        let pairs = self.stored.is_empty() && !reading.stored.is_empty();
         (razer && !layer().is_empty())
             || self.depths.iter().any(lacks)
-            || (none && family(self.layout) == Family::Via)
+            || ((none || pairs) && family(self.layout) == Family::Via)
     }
 
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
@@ -713,7 +720,7 @@ impl KeyBackup {
                 return true;
             }
         }
-        if family(self.layout) == Family::Via && self.depths.is_empty() {
+        if family(self.layout) == Family::Via && self.depths.is_empty() && self.stored.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
             let told = others.iter().filter(|o| o.layout == self.layout);
             if !told.clone().all(|o| o.stored.is_empty()) {
@@ -721,7 +728,7 @@ impl KeyBackup {
             }
             self.depths.clone_from(&reading.raw_depths);
             self.stored.clone_from(&reading.stored);
-            return !self.depths.is_empty();
+            return !self.stored.is_empty();
         }
         let mut added = false;
         for depth in &mut self.depths {
@@ -1050,6 +1057,9 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::RongYuan if model.plug == Plug::Receiver => None,
         Family::RongYuan => Some(Box::new(keymap::Keys::read(model))),
         Family::Via if he::is(ids) => Some(Box::new(he::Magnetic::read(ids))),
+        Family::Via if letters::is(ids) => {
+            Some(Box::new(letters::Letters::with(via::Keys::read(ids))))
+        }
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if analog::is(model) => Some(Box::new(analog::Keyboard::read(model)?)),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read(model))),
@@ -1158,6 +1168,8 @@ pub fn change(
             let keys = via::Keys::change(backup, position, change)?;
             if he::is(keys.ids()) {
                 Box::new(he::Magnetic::with(keys, backup))
+            } else if letters::is(keys.ids()) {
+                Box::new(letters::Letters::with(keys))
             } else {
                 Box::new(keys)
             }
@@ -1295,6 +1307,9 @@ pub fn change_job(
     check(model, backup)?;
     let dialog: Box<dyn KeyDialog> = match model.family {
         Family::RongYuan => Box::new(keymap::Keys::change_job(model, backup, position, change)?),
+        Family::Via if via::ids(backup.layout).is_some_and(letters::is) => {
+            Box::new(letters::Letters::change(backup, position, change)?)
+        }
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
         Family::MchoseHe => return Err(NotChanged::NotPossible),
         Family::Wooting => {
@@ -1354,7 +1369,9 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),
         Family::Via => {
             let mut plan = via::plan(backup.layout, &backup.keys, &current.raw);
-            he::add_to(&mut plan, &backup.stored, &current.stored);
+            if via::ids(backup.layout).is_some_and(he::is) {
+                he::add_to(&mut plan, &backup.stored, &current.stored);
+            }
             plan
         }
         Family::Logitech => logitech::plan(backup, &current.stored),
@@ -1694,6 +1711,9 @@ pub fn changed_jobs(
     current: &KeyReading,
 ) -> Result<Vec<(KeyPosition, KeyJob)>, NotChanged> {
     changed(backup, current)?;
+    if via::ids(backup.layout).is_some_and(letters::is) {
+        return Ok(letters::changed(&backup.stored, current));
+    }
     let was = |then: &RawDepth| {
         let mut now = current.raw_depths.iter();
         let now = now.find(|now| now.position == then.position)?;
@@ -1729,6 +1749,8 @@ pub fn restore(
             let keys = via::Keys::restore(backup).ok_or(NotChanged::Model)?;
             if he::is(keys.ids()) {
                 Box::new(he::Magnetic::restore(keys, backup))
+            } else if letters::is(keys.ids()) {
+                Box::new(letters::Letters::restore(keys, backup))
             } else {
                 Box::new(keys)
             }
@@ -1760,7 +1782,8 @@ pub fn restore(
     };
     backup.note(now);
     // Depths are stored in rounds, also when they go back.
-    backup.cut_off |= !backup.depths.is_empty();
+    let pairs = !backup.stored.is_empty() && via::ids(backup.layout).is_some_and(letters::is);
+    backup.cut_off |= !backup.depths.is_empty() || pairs;
     Ok(dialog)
 }
 

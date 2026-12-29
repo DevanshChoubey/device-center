@@ -1524,6 +1524,21 @@ fn several_keys_are_put_together_and_sent_once() {
     assert_eq!(fake.key_sets(), [KeyRequest::One(CAPS, wanted)]);
 }
 
+// The maker's program can hold keys of the right side, too, which have no chip here: nobody could take one out.
+#[test]
+fn a_held_key_of_the_right_side_is_not_in_the_draft() {
+    let right_ctrl = 0x10;
+    let (mut rig, fake) = keys_of(&fun60_more(KeyAction::Key(stroke(right_ctrl, A))));
+    shows("now", &rig, &["Does now: Right Ctrl + A"]);
+    rig.click("Several keys");
+    shows("start", &rig, &["Choose what is held, and one more key."]);
+    rig.click("Caps Lock, together: Shift");
+    shows("ready", &rig, &["The key will type Left Shift + A."]);
+    rig.click("Use it");
+    let wanted = KeyChange::Key(stroke(0x02, A));
+    assert_eq!(fake.key_sets(), [KeyRequest::One(CAPS, wanted)]);
+}
+
 // `in-several-set`: it opens where the key is, and the cap says the last key.
 #[test]
 fn a_key_with_several_is_shown_as_it_is() {

@@ -101,7 +101,7 @@ fn allowed(bytes: &[u8]) -> bool {
 }
 
 /// Command, argument and one more byte of every message that is one, but for those with a test of their own.
-const ALLOWED: [[u8; 3]; 112] = [
+const ALLOWED: [[u8; 3]; 114] = [
     [0x01, 0, 0],
     [0x02, 0x02, 0],
     // The layout options, the knobs and the times for tapping of a Vial keyboard: opened by the owner on 2026-12-26.
@@ -156,6 +156,9 @@ const ALLOWED: [[u8; 3]; 112] = [
     [0xA7, 0x06, 3],
     [0xA7, 0x06, 4],
     [0xA7, 0x06, 5],
+    // Of the pairs of keys, one empties a place only with a 1 behind it, and has a test of its own (`keychron/tests.rs`).
+    [0xA7, 0x07, 0],
+    [0xA7, 0x0A, 0],
     [0xA7, 0x0B, 0],
     [0xA7, 0x0D, 0],
     [0xA7, 0x0E, 0],

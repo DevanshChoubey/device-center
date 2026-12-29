@@ -1977,6 +1977,7 @@ impl Keys {
             layer_unsure: false,
             depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
             rapid_not_tried: board.magnetic && !Tried::rapid(id, self.firmware),
+            letter_jobs: Vec::new(),
             jobs: if self.seconds.iter().any(Vec::is_empty) {
                 KeyJobs::default()
             } else {

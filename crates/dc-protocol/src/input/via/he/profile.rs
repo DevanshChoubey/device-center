@@ -440,6 +440,7 @@ impl Profile {
         reading.rapid_not_tried = true;
         let can = reading.limits.is_some();
         reading.jobs = KeyJobs {
+            by_letter: None,
             last_wins: can,
             one_of: can.then_some(PairWays::Known),
             tap_hold: false,

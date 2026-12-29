@@ -2210,9 +2210,9 @@ Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboard
 - **Tap and hold** keeps what the key types now, for a tap. Held, it is a left Ctrl, Shift, Alt or Win, or a layer (with the same rule). A key that types no plain key has to get one first.
 - "Put every original back" writes layer 1 first, so that no key leads to a layer whose way back is gone.
 
-## All keys at once, and "One of two" by letter (Keychron)
+## "One of two" by letter (Keychron)
 
-- **All keys at once:** a switch in the group "Keys". A keyboard that says that it cannot be changed shows it as read.
+- "All keys at once" was drawn and taken out again on 2026-12-29: the firmware refuses the change (`docs/vendor-parity.md`).
 - **"One of two"** on the page "Second jobs", as for magnetic keys, without "The deeper one" and "Stays on". It counts by letter, so the page says that every key that types it belongs to the pair. The keyboard has
   room for a number of pairs that it says itself. When none is free, "Use it" is off. That a pair is kept when the keyboard is unplugged cannot be read, and the footnote says so.
 

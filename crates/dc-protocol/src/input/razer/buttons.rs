@@ -526,6 +526,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         },
         depths_not_tried: false,
         rapid_not_tried: false,
+        letter_jobs: Vec::new(),
         jobs: dc_core::input_keys::KeyJobs::default(),
         offers: raw.iter().filter(shown).filter_map(offer).collect(),
         depths: Vec::new(),

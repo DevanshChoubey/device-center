@@ -355,6 +355,7 @@ impl Keys {
             layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             raw,
             raw_depths: Vec::new(),

@@ -711,6 +711,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         functions: Vec::new(),
         depths_not_tried: !tried,
         rapid_not_tried: !tried,
+        letter_jobs: Vec::new(),
         jobs: KeyJobs {
             last_wins: true,
             one_of: Some(PairWays::WhileHeld),

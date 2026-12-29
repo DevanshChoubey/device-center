@@ -23,10 +23,10 @@ use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
-    KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeySet, Known, MoreKeys, MouseFunction, Order, OtherAction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves, Shared, Worker, exchange, hear,
+    Counts, DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot,
+    JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap,
+    KeyOffer, KeyPosition, KeySet, KeyStroke, Known, MoreKeys, MouseFunction, Order, OtherAction,
+    PressDepth, RapidDistances, RapidMove, RapidMoves, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -59,6 +59,10 @@ const NO_WAY_BACK: &str = "the distances this key has for rapid trigger now are 
 static NEVER: AtomicBool = AtomicBool::new(false);
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
 const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
+/// Why a key belongs to no pair that counts by letter.
+const NO_LETTER: &str = "only a key that types one plain key can belong to a pair";
+const SAME_LETTER: &str = "a pair needs two different letters";
+const NO_ROOM: &str = "the keyboard has no room for another pair; take one off first";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
@@ -172,6 +176,8 @@ pub struct InputKeys {
     pub changed_tops: Vec<(KeyPosition, RapidMove)>,
     /// The second jobs that a key of this keyboard can get.
     pub jobs: KeyJobs,
+    /// The keys that have one, on a keyboard where it counts by letter; on others [`Self::depths`] says it. [`Self::job`] knows both.
+    pub letter_jobs: Vec<(KeyPosition, KeyJob)>,
     /// The keys whose second job is not as in that copy, each with the one of then.
     pub changed_jobs: Vec<(KeyPosition, KeyJob)>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
@@ -423,6 +429,7 @@ struct Reacts {
     changed_let_go: Vec<(KeyPosition, RapidMove)>,
     changed_tops: Vec<(KeyPosition, RapidMove)>,
     jobs: KeyJobs,
+    letter_jobs: Vec<(KeyPosition, KeyJob)>,
     changed_jobs: Vec<(KeyPosition, KeyJob)>,
 }
 
@@ -435,6 +442,9 @@ impl Reacts {
         };
         if let Some(old) = old.filter(same_profile)
             && reading.depths.is_empty()
+            // What counts by letter is read again with the keys: another key can type that letter now.
+            && old.jobs.by_letter.is_none()
+            && reading.jobs.by_letter.is_none()
         {
             return Self {
                 depths: old.depths.clone(),
@@ -445,6 +455,7 @@ impl Reacts {
                 changed_let_go: old.changed_let_go.clone(),
                 changed_tops: old.changed_tops.clone(),
                 jobs: old.jobs,
+                letter_jobs: Vec::new(),
                 changed_jobs: old.changed_jobs.clone(),
             };
         }
@@ -464,6 +475,7 @@ impl Reacts {
             changed_let_go: let_go.unwrap_or_default(),
             changed_tops: tops.unwrap_or_default(),
             jobs: reading.jobs,
+            letter_jobs: reading.letter_jobs.clone(),
             changed_jobs: jobs.unwrap_or_default(),
         }
     }
@@ -487,13 +499,18 @@ impl InputSnapshot {
             changed_let_go,
             changed_tops,
             jobs,
+            letter_jobs,
             changed_jobs,
         } = Reacts::of(reading, backup, old.as_ref());
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
         let change = old
-            .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
+            .filter(|old| {
+                old.map.value() == Some(&reading.map)
+                    && old.depths == depths
+                    && old.letter_jobs == letter_jobs
+            })
             .and_then(|old| old.change);
         self.keys = Some(InputKeys {
             offers: keys::offers(reading, backup),
@@ -537,6 +554,7 @@ impl InputSnapshot {
             top: reading.top,
             changed_tops,
             jobs,
+            letter_jobs,
             changed_jobs,
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
@@ -798,14 +816,74 @@ impl InputKeys {
         depth.ok_or(refused(NO_DEPTH))
     }
 
+    /// The second job of the key at `position`; `None` when that is not known.
+    #[must_use]
+    pub fn job(&self, position: KeyPosition) -> Option<KeyJob> {
+        if self.jobs.by_letter.is_some() {
+            let mut all = self.letter_jobs.iter();
+            let job = all.find(|(p, _)| *p == position);
+            return Some(job.map_or(KeyJob::None, |j| j.1));
+        }
+        self.depths.iter().find(|d| d.position == position)?.job
+    }
+
+    /// The same for a key that can be changed: a magnetic one, or one that types a plain key where it counts by letter.
+    fn job_of_free(&self, position: KeyPosition) -> Result<Option<KeyJob>, ApiError> {
+        if self.jobs.by_letter.is_none() {
+            return Ok(self.magnetic(position)?.job);
+        }
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        if let Some(why) = &offer.read_only {
+            return Err(refused(super::settings::reason(why)));
+        }
+        self.letter(position).ok_or(refused(NO_LETTER))?;
+        Ok(self.job(position))
+    }
+
+    /// The plain key that the one at `position` types: nothing else is held with it.
+    fn letter(&self, position: KeyPosition) -> Option<KeyStroke> {
+        let KeyAction::Key(stroke) = self.map.value()?.action(position)? else {
+            return None;
+        };
+        let plain = if stroke.usage() == 0 {
+            stroke.modifiers().is_power_of_two()
+        } else {
+            stroke.modifiers() == 0
+        };
+        plain.then_some(stroke)
+    }
+
+    /// Whether a pair of these two can be on a keyboard that counts by letter.
+    fn letters_fit(&self, job: KeyJob, position: KeyPosition, same: bool) -> Result<(), ApiError> {
+        let Some(room) = self.jobs.by_letter else {
+            return Ok(());
+        };
+        if let KeyJob::OneOf {
+            counts: Counts::Deeper,
+            ..
+        } = job
+        {
+            return Err(refused(NO_JOBS));
+        }
+        let with = job.partner().and_then(|with| self.letter(with));
+        if with == self.letter(position) {
+            return Err(refused(SAME_LETTER));
+        }
+        if room.free == 0 && !same {
+            return Err(refused(NO_ROOM));
+        }
+        Ok(())
+    }
+
     /// Whether `change` of the second job can be asked for on the key at `position`, by what the keyboard said when it was read.
     ///
     /// # Errors
     /// Why not.
     pub fn can_get(&self, position: KeyPosition, change: JobChange) -> Result<(), ApiError> {
-        let key = self.magnetic(position)?;
+        let has = self.job_of_free(position)?;
         let JobChange::Use(job) = change else {
-            return match key.job {
+            return match has {
                 Some(KeyJob::Other) => Err(refused(BY_PRESS)),
                 Some(_) => Ok(()),
                 None => Err(refused(NO_JOBS)),
@@ -823,25 +901,25 @@ impl InputKeys {
             return Err(refused(NO_JOBS));
         }
         // The same two keys in another way.
-        let partner = |key: &KeyDepth| key.job.and_then(KeyJob::partner);
+        let partner = |at| self.job(at).and_then(KeyJob::partner);
         let same = job.partner().is_some_and(|with| {
-            let back = self.depths.iter().find(|d| d.position == with);
-            self.jobs.one_of.is_some()
-                && partner(key) == Some(with)
-                && back.and_then(partner) == Some(position)
+            // Of several keys that type the same letter only one is named as the partner.
+            let back = self.jobs.by_letter.is_some() || partner(with) == Some(position);
+            self.jobs.one_of.is_some() && partner(position) == Some(with) && back
         });
-        if !same && key.job != Some(KeyJob::None) {
+        if !same && has != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
         }
         if let Some(with) = job.partner() {
             if with == position {
                 return Err(refused(SAME_KEY));
             }
-            let other = self.magnetic(with);
+            let other = self.job_of_free(with);
             let other = other.map_err(|error| self.naming(with, error))?;
-            if !same && other.job != Some(KeyJob::None) {
+            if !same && other != Some(KeyJob::None) {
                 return Err(self.naming(with, refused(HAS_JOB)));
             }
+            self.letters_fit(job, position, same)?;
         }
         if let KeyJob::TapHold { within, .. } = job
             && !(KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10))

@@ -306,6 +306,7 @@ impl Values {
             layer_unsure: false,
             depths_not_tried: !analog.depths_tried,
             rapid_not_tried: !analog.depths_tried,
+            letter_jobs: Vec::new(),
             jobs: KeyJobs::default(),
             raw: self.blocks.clone(),
             raw_depths,

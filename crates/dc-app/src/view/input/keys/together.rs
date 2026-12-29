@@ -12,6 +12,8 @@ const HELD: [(u8, &str); 4] = [
     (0x04, "Alt"),
     (0x08, "Win"),
 ];
+/// The bits of all of them.
+const CHIPS: u8 = 0x0F;
 /// Where the last key is chosen.
 const LISTS: [Kind; 3] = [Kind::Letters, Kind::Special, Kind::FKeys];
 
@@ -113,7 +115,8 @@ fn start(key: KeyPosition, now: Option<KeyStroke>) -> TogetherDraft {
     let mut lists = LISTS.into_iter();
     TogetherDraft {
         key,
-        held: now.map_or(0, KeyStroke::modifiers),
+        // Only what has a chip: nobody could take out the others.
+        held: now.map_or(0, KeyStroke::modifiers) & CHIPS,
         last,
         list: lists
             .find(|list| keys_of(*list).any(|k| k == last))

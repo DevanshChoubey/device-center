@@ -406,6 +406,7 @@ pub(super) fn reading(
         functions: Vec::new(),
         depths_not_tried: !tried[0],
         rapid_not_tried: !tried[1],
+        letter_jobs: Vec::new(),
         jobs: KeyJobs::default(),
         kept: true,
         firmware: Some(firmware),

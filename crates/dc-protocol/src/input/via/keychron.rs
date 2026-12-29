@@ -14,7 +14,7 @@
 use dc_core::ReadError;
 use dc_core::input::{InputField, InputSetting, Limits, Offer};
 
-use super::{Ask, Outcome, Question, version};
+use super::{Ask, Outcome, Question, letters, version};
 use crate::input::Exchange;
 use crate::input::settings::{Dialog, Settings};
 
@@ -35,12 +35,17 @@ const SLEEP: u16 = 60;
 /// What is offered for the second.
 const SLEEPS: [u16; 9] = [60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400];
 
-/// What the keyboard with these ids is built with, in the order it is asked for.
-fn built_with((vendor, product): (u16, u16)) -> Vec<Item> {
+/// Whether the keyboard with these ids is built with what this letter stands for in the list.
+pub(super) fn has_letter((vendor, product): (u16, u16), letter: char) -> bool {
     let ids = format!("{vendor:04x} {product:04x} ");
     let line = BUILT.lines().find_map(|line| line.strip_prefix(&ids));
-    let letters = line.and_then(|l| l.split(' ').next()).unwrap_or_default();
-    let has = |i: &Item| letters.contains(i.letter());
+    let letters = line.and_then(|l| l.split(' ').next());
+    letters.is_some_and(|l| l.contains(letter))
+}
+
+/// What the keyboard with these ids is built with, in the order it is asked for.
+fn built_with(ids: (u16, u16)) -> Vec<Item> {
+    let has = |i: &Item| has_letter(ids, i.letter());
     Item::ALL.into_iter().filter(has).collect()
 }
 
@@ -50,11 +55,8 @@ pub(super) fn is(ids: (u16, u16)) -> bool {
 }
 
 /// Whether the keyboard with these ids is built with magnetic keys, by the same list.
-pub(super) fn is_magnetic((vendor, product): (u16, u16)) -> bool {
-    let ids = format!("{vendor:04x} {product:04x} ");
-    let line = BUILT.lines().find_map(|line| line.strip_prefix(&ids));
-    let letters = line.and_then(|l| l.split(' ').next());
-    letters.is_some_and(|l| l.contains('h'))
+pub(super) fn is_magnetic(ids: (u16, u16)) -> bool {
+    has_letter(ids, 'h')
 }
 
 /// What is sent after `A7`.
@@ -70,6 +72,14 @@ pub(super) enum More {
     SetSleep(u16, u16),
     Rate,
     SetRate(u8),
+    /// How many pairs of keys it has room for (`letters.rs`).
+    Room,
+    /// So many pairs, from this one on.
+    Pairs(u8, u8),
+    /// The pair at this place.
+    SetPair(u8, letters::Pair),
+    /// Stores all pairs.
+    StorePairs,
 }
 
 impl More {
@@ -83,6 +93,10 @@ impl More {
             Self::SetSleep(..) => 0x0C,
             Self::Rate => 0x0D,
             Self::SetRate(_) => 0x0E,
+            Self::Room => 0x07,
+            Self::Pairs(..) => 0x08,
+            Self::SetPair(..) => 0x09,
+            Self::StorePairs => 0x0A,
         };
         vec![0xA7, command]
     }
@@ -90,7 +104,14 @@ impl More {
     /// What follows them.
     pub(super) fn rest(self) -> Vec<u8> {
         match self {
-            Self::Which | Self::Debounce | Self::Sleep | Self::Rate => Vec::new(),
+            Self::Which
+            | Self::Debounce
+            | Self::Sleep
+            | Self::Rate
+            | Self::Room
+            | Self::StorePairs => Vec::new(),
+            Self::Pairs(from, count) => vec![from, count],
+            Self::SetPair(place, [kind, one, other]) => vec![place, 1, kind, one, other],
             Self::SetDebounce(kind, time) => vec![kind, time],
             Self::SetSleep(light, sleep) => [light.to_le_bytes(), sleep.to_le_bytes()].concat(),
             Self::SetRate(number) => vec![number],
@@ -99,14 +120,23 @@ impl More {
 
     pub(super) fn changes(self) -> bool {
         match self {
-            Self::Which | Self::Debounce | Self::Sleep | Self::Rate => false,
-            Self::SetDebounce(..) | Self::SetSleep(..) | Self::SetRate(_) => true,
+            Self::Which
+            | Self::Debounce
+            | Self::Sleep
+            | Self::Rate
+            | Self::Room
+            | Self::Pairs(..) => false,
+            Self::SetDebounce(..)
+            | Self::SetSleep(..)
+            | Self::SetRate(_)
+            | Self::SetPair(..)
+            | Self::StorePairs => true,
         }
     }
 
     /// What has these bytes after `A7`, when it is one that may be sent.
     pub(super) fn of(after: &[u8]) -> Option<Self> {
-        let [command, first, second, third, fourth] = *after.first_chunk()?;
+        let [command, first, second, third, fourth, fifth] = *after.first_chunk()?;
         match command {
             0x01 => Some(Self::Which),
             0x05 => Some(Self::Debounce),
@@ -114,6 +144,17 @@ impl More {
                 let fits = first < NO_DEBOUNCE && second <= LONGEST;
                 fits.then_some(Self::SetDebounce(first, second))
             }
+            0x07 => Some(Self::Room),
+            0x08 => (1..=letters::PIECE)
+                .contains(&second)
+                .then_some(Self::Pairs(first, second)),
+            // One at a time.
+            0x09 => {
+                let pair = [third, fourth, fifth];
+                let fits = second == 1 && letters::is_sound(pair);
+                fits.then_some(Self::SetPair(first, pair))
+            }
+            0x0A => Some(Self::StorePairs),
             0x0B => Some(Self::Sleep),
             0x0C => {
                 let light = u16::from_le_bytes([first, second]);
@@ -273,17 +314,25 @@ fn bit(number: u8) -> u8 {
     1_u8.checked_shl(number.into()).unwrap_or(0)
 }
 
+/// Whether the keyboard says that it has pairs that count by letter (`MISC_SNAP_CLICK`).
+pub(super) fn has_pairs(outcome: &Outcome) -> bool {
+    bits(outcome) & 1 << 3 != 0
+}
+
+/// The bits for what it has. None when it is of another version, or the question came back as it was sent.
+fn bits(outcome: &Outcome) -> u8 {
+    match outcome {
+        Outcome::Values(values) => match values.as_slice() {
+            [0, low, high, bits, ..] if [*low, *high] == VERSION => *bits,
+            _ => 0,
+        },
+        Outcome::Refused | Outcome::Silent => 0,
+    }
+}
+
 /// Which of them the keyboard has, by its answer. None when it is of another version, or the question came back as it was sent.
 fn there(outcome: &Outcome) -> Vec<Item> {
-    let Outcome::Values(values) = outcome else {
-        return Vec::new();
-    };
-    let [0, low, high, bits, ..] = values.as_slice() else {
-        return Vec::new();
-    };
-    if [*low, *high] != VERSION {
-        return Vec::new();
-    }
+    let bits = bits(outcome);
     let has = |i: &Item| bits & i.bit() != 0;
     Item::ALL.into_iter().filter(has).collect()
 }

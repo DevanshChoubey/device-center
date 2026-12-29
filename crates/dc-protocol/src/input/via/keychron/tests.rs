@@ -218,8 +218,8 @@ fn the_list_has_each_keyboard_once_with_the_folder_that_says_so() {
         last = ids;
         let id = |text| u16::from_str_radix(text, 16).unwrap();
         let has = super::built_with((id(vendor), id(product)));
-        // An h at the end is no setting: the keys are magnetic.
-        let settings = letters.strip_suffix('h').unwrap_or(letters);
+        // The last one is no setting: the keys are magnetic (h), or there are pairs that count by letter (c).
+        let settings = letters.strip_suffix(['h', 'c']).unwrap_or(letters);
         assert_eq!(has.len(), settings.len(), "{line}");
         let maker = if id(vendor) == 0x362D {
             "lemokey/"
@@ -354,6 +354,11 @@ fn only_these_messages_may_be_sent() {
         &[0x0C, 5, 0, 60, 0],
         &[0x0D],
         &[0x0E, 6],
+        &[7],
+        &[8, 9, 9],
+        &[9, 19, 1, 5, 4, 7],
+        &[9, 0, 1],
+        &[0x0A],
     ] {
         assert!(takes(good), "{good:02x?}");
     }
@@ -368,14 +373,19 @@ fn only_these_messages_may_be_sent() {
         &[0x0C, 5, 0, 59, 0],
         &[0x0C, 5, 0, 61, 0],
         &[0x0E, 7],
-        // The firmware, the language, pairs of keys, the switch at the back, the factory reset, and what comes after it.
+        // The firmware, the language, the switch at the back, the factory reset, and what comes after it.
         &[2],
         &[3],
         &[4],
-        &[7],
+        // No pairs and too many at once, two at once, a kind that is none, a pair without its second key, and none with keys.
         &[8],
+        &[8, 0, 10],
+        &[9, 0, 2, 2, 4, 7],
+        &[9, 0, 1, 6, 4, 7],
+        &[9, 0, 1, 2, 4],
+        &[9, 0, 1, 0, 4, 7],
         &[9],
-        &[0x0A],
+        &[0x0A, 1],
         &[0x0F],
         &[0x10],
         &[0x11],
@@ -390,7 +400,13 @@ fn only_these_messages_may_be_sent() {
 
 #[test]
 fn each_change_is_known_as_one() {
-    for (command, read_back) in [(0xA706, 0xA705), (0xA70C, 0xA70B), (0xA70E, 0xA70D)] {
+    for (command, read_back) in [
+        (0xA706, 0xA705),
+        (0xA70C, 0xA70B),
+        (0xA70E, 0xA70D),
+        (0xA709, 0xA708),
+        (0xA70A, 0xA708),
+    ] {
         let all = guard::sent(Family::Via).iter();
         let sent = all.clone().find(|s| s.command == command).unwrap();
         assert_eq!(sent.purpose, Purpose::Change { read_back });

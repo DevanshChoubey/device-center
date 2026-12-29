@@ -483,6 +483,30 @@ pub static SENT: &[Sent] = &[
         common!("debounce/keychron_debounce.c#L200-L209"),
     ),
     more(
+        0xA707,
+        "how many pairs of keys it has room for, of which one counts",
+        Purpose::Ask,
+        common!("snap_click/snap_click.c#L131-L135"),
+    ),
+    more(
+        0xA708,
+        "these pairs",
+        Purpose::Ask,
+        common!("snap_click/snap_click.c#L137-L145"),
+    ),
+    more(
+        0xA709,
+        "set one of these pairs",
+        Purpose::Change { read_back: 0xA708 },
+        common!("snap_click/snap_click.c#L147-L165"),
+    ),
+    more(
+        0xA70A,
+        "store these pairs",
+        Purpose::Change { read_back: 0xA708 },
+        common!("snap_click/snap_click.c#L167-L171"),
+    ),
+    more(
         0xA70B,
         "the time until it sleeps",
         Purpose::Ask,

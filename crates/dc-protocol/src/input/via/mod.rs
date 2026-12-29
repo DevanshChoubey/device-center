@@ -25,6 +25,7 @@ pub(in crate::input) mod he;
 pub(in crate::input) mod keychron;
 pub(in crate::input) mod keycode;
 pub(in crate::input) mod keymap;
+pub(super) mod letters;
 pub(in crate::input) mod light;
 mod lookalikes;
 mod never;

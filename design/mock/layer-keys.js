@@ -1,9 +1,9 @@
-/* Keys of a VIA keyboard that lead to another layer, and keys that are something else while held; and for a Keychron keyboard all keys at once and "One of two".
+/* Keys of a VIA keyboard that lead to another layer, and keys that are something else while held; and for a Keychron keyboard "One of two".
    Loaded before inputs.js, whose rows and page it is given. Only with in.lay, so every approved scene is as before. Values are made up. Notes: NOTES.md, "Layer keys, tap and hold".
    State: in.layer, in.taken the layers on which the chosen key does something of its own. */
 const LAY = (() => {
   const ID = "laykey", TOP = 4, BELOW = "Same as the layer below", MODS = ["Left Ctrl", "Left Shift", "Left Alt", "Left Win"], CUT = { "Left Ctrl": "Ctrl", "Left Shift": "Shift", "Left Alt": "Alt", "Left Win": "Win" };
-  const devices = { [ID]: { name: "Keychron V3 Max", kind: "keyboard", by: "cable", tone: "#5b8def", noBattery: "The battery can't be read by cable.", layers: TOP, nkey: true, zones: {}, effects: [], speeds: 0, vals: { map: "-", nkro: "on" } } };
+  const devices = { [ID]: { name: "Keychron V3 Max", kind: "keyboard", by: "cable", tone: "#5b8def", noBattery: "The battery can't be read by cable.", layers: TOP, pairs: true, zones: {}, effects: [], speeds: 0, vals: { map: "-" } } };
   const on = d => !!d && fv("in.lay", "") === "1", at = () => +fv("in.layer", "1"), taken = () => fv("in.taken", "").split(",").filter(Boolean).map(Number).filter(l => l > at());
   const held = l => `Layer ${l} while held`, flip = l => `Layer ${l} on and off`, isFlip = t => t.endsWith(" on and off"), when = (tap, h) => `${tap}, ${h} when held`;
   const tapOf = t => t.endsWith(" when held") ? t.slice(0, t.indexOf(", ")) : t;
@@ -45,8 +45,6 @@ const LAY = (() => {
   const brief = t => t.includes(" + ") ? "+" + ({ Escape: "Esc", Delete: "Del" }[t.split(" + ").at(-1)] || t.split(" + ").at(-1)) : t.endsWith(" click") && more() ? t.slice(0, -6) : null;
   const NEW = () => more() ? " As far as we know, nobody has tried several keys at once or a mouse button on a key of this model yet. A change counts only when the keyboard confirms it." : "";
   const FOOT = " As far as we know, nobody has tried layer keys or tap and hold on this model yet. A change counts only when the keyboard confirms that it has stored it.";
-  const nkey = (x, kr) => !x.nkey ? [] : kr({ type: "switch", key: "nkro", title: "All keys at once", sub: "Also called N-key rollover. Every key you hold counts, not only six. Switch it off if a computer or its start menu does not take the keyboard.", value: x.vals.nkro,
-    ...(fv("in.nkfix", "") ? { readOnly: "The keyboard says that it decides this itself, so it can only be read here." } : {}) });
   const scenes = sc => { const HB = "invia", s = (f, dev = HB) => sc(dev, { "in.lay": "1", [dev + ".map"]: "-", "in.key": "k10", ...f }, { sub: "in-map" }), m = "k10=", sev = f => sc("inkeys60", { "in.several": "1", "in.key": "caps", "in.cat": "several", "inkeys60.map": "-", ...f }, { sub: "in-map" });
     return { "Mice and keyboards: layer keys, tap and hold": {
       "in-layer": ["Layers: nothing chosen yet", s({ "in.cat": "layer" })],
@@ -67,9 +65,8 @@ const LAY = (() => {
       "in-several-failed": ["Not confirmed", sev({ "inkeys60.map": "-!caps=Ctrl + C", "in.held": "Ctrl", "in.with": "C" })],
       "in-several-mouse": ["A key as a mouse button", sev({ "in.cat": "mouse", "inkeys60.map": "caps=Middle click" })] },
     "Mice and keyboards: more for a Keychron keyboard": {
-      "in-nkey": ["All keys at once", sc(ID, {})], "in-nkey-wait": ["Waiting", sc(ID, { [ID + ".nkro"]: "on>off" })], "in-nkey-failed": ["Not confirmed", sc(ID, { [ID + ".nkro"]: "on!off" })], "in-nkey-read": ["The keyboard decides it", sc(ID, { "in.nkfix": "1" })],
       "in-snap-click": ["One of two: ready to be used", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12" }, { sub: "in-more" })],
       "in-snap-click-set": ["One of two, in use", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.jobs": "k10=snap+k12+last,k12=snap+k10+last" }, { sub: "in-more" })],
       "in-snap-click-full": ["No room for another pair", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12", "in.full": "20" }, { sub: "in-more" })] } }; };
-  return { devices, BELOW, on, NEW, more, several, brief, short, part, body, note, nkey, scenes, FOOT, ID };
+  return { devices, BELOW, on, NEW, more, several, brief, short, part, body, note, scenes, FOOT, ID };
 })();

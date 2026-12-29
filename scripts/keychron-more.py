@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Makes crates/dc-protocol/src/input/via/more.txt: which Keychron and Lemokey keyboards are built with a debounce, a time until they
-sleep, or a polling rate that a program can set.
+sleep, a polling rate that a program can set, or pairs of keys of which one counts.
 
 Only facts are taken: USB ids, and which parts of the maker's own firmware each keyboard is built with. From a checkout of it:
 
@@ -16,8 +16,9 @@ import sys
 HEAD = """\
 # Made by scripts/keychron-more.py. Do not edit. Facts from https://github.com/Keychron/qmk_firmware, commit
 # {commit}, branch 2025q3: the keyboards that are built with keyboards/keychron/common/keychron_raw_hid.c.
-# USB vendor and product id, what they are built with (d: common/debounce, s: common/wireless, r: common/usb_report_rate.c), h where
-# the keys are magnetic (common/analog_matrix), and the folder below keyboards/ that says so."""
+# USB vendor and product id, what they are built with (d: common/debounce, s: common/wireless, r: common/usb_report_rate.c,
+# c: common/snap_click, which only counts where the keys are not magnetic), h where the keys are magnetic (common/analog_matrix),
+# and the folder below keyboards/ that says so."""
 COMMON = "keyboards/keychron/common/"
 
 
@@ -46,6 +47,9 @@ def main():
     git = ["git", "-C", root, "rev-parse", "HEAD"]
     commit = subprocess.run(git, check=True, capture_output=True, text=True).stdout.strip()
     print(HEAD.format(commit=commit))
+    # Every keyboard here is built with the common part, and that with this.
+    common = (root / COMMON / "keychron_common.mk").read_text(encoding="utf-8")
+    pairs = re.search(r"^include \S+/snap_click/snap_click\.mk$", common, re.MULTILINE)
     lines = {}
     for path in [*root.glob("keyboards/keychron/**/keyboard.json"), *root.glob("keyboards/lemokey/**/keyboard.json")]:
         board = path.parent
@@ -71,9 +75,11 @@ def main():
         }
         has = "".join(letter for letter, there in parts.items() if there)
         ids = int(about["vid"], 16), int(about["pid"], 16)
-        # Magnetic keys are a fact about the keyboard, and no setting of these.
-        if has and f"included {COMMON}analog_matrix/analog_matrix.mk" in text:
-            has += "h"
+        # Magnetic keys are a fact about the keyboard, and no setting of these. They have pairs of their own, by place and not by letter.
+        if f"included {COMMON}analog_matrix/analog_matrix.mk" in text:
+            has += "h" if has else ""
+        elif pairs:
+            has += "c"
         if has:
             place = str(board.relative_to(root / "keyboards"))
             old = lines.setdefault(ids, (has, place))

@@ -23,6 +23,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   to have tried it. Not checked on a real device.
 - Keychron and other keyboards with VIA from version 11 on and with Vial: a key can turn on another layer while it is held, or switch a layer on and off, and it can be something else while it is held (such as A on a tap and Ctrl held). A key that would leave
   no way back to the first layer is refused. Also as `dcx input key <device> <key> hold-layer-2`, `toggle-layer-2` or `a/hold-ctrl`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keychron and Lemokey keyboards with ordinary switches, by cable: "One of two" for two keys such as A and D, of which only one counts while both are held: the last one pressed, always the same one, or neither. It counts by letter, on every layer. Some games forbid
+  this: check the rules of your game. Also as `dcx input job`. The app says that nobody is known to have tried it. Not checked on a real device.
 - MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
   `dcx input set <device> sensor-angle` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.

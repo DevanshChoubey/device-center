@@ -6,9 +6,9 @@ use dc_api::input_devices::{
     Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
     KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
     KeyWrite, LiftOff, Light, LightEffect, Limits, LitWhile, MoreKeys, NEVER_FREED, Offer,
-    PressDepth, SensorAngle, SensorMode, SleepTimer, angle_word, colour_word, distance_words,
-    effect_word, function_word, key_action_word, key_light_words, lift_word, lock_name,
-    sensor_word, systems_words, wheel_word, zone_word,
+    PairRoom, PressDepth, SensorAngle, SensorMode, SleepTimer, angle_word, colour_word,
+    distance_words, effect_word, function_word, key_action_word, key_light_words, lift_word,
+    lock_name, sensor_word, systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -489,7 +489,7 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
         });
         format!(", at {} mm{rapid}{top}{zone}", mm(d.press))
     });
-    let job = depth.and_then(|d| d.job);
+    let job = keys.job(offer.position);
     let job = job.and_then(|job| job_word(keys, job));
     does(offer, map) + &at + &job.map_or_else(String::new, |j| format!(", second job: {j}"))
 }
@@ -547,6 +547,44 @@ fn layer_lines(more: MoreKeys) -> Vec<String> {
         );
     }
     lines
+}
+
+/// The second jobs that a key can get.
+fn job_lines(jobs: KeyJobs) -> Vec<String> {
+    if !jobs.any() {
+        return Vec::new();
+    }
+    let KeyJobs {
+        last_wins,
+        one_of,
+        by_letter,
+        tap_hold,
+        stays,
+        lets_go: _,
+        repeats,
+        not_tried: _,
+    } = jobs;
+    let all = [
+        (last_wins, "last-wins"),
+        (tap_hold, "tap-hold"),
+        (stays, "stays"),
+        (repeats, "stays --repeat"),
+        (one_of.is_some(), "one-of"),
+    ];
+    let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
+    let mut lines = vec![render::value_line("Second jobs", &words.join(", "))];
+    lines.extend(by_letter.map(letters_line));
+    lines
+}
+
+/// How pairs count on a keyboard that keeps them by letter, and what is not known of them.
+fn letters_line(room: PairRoom) -> String {
+    let text = format!(
+        "every key that types one of the two belongs to the pair, on every layer; {} of {} are free. The keyboard confirms a pair, and does \
+         not say whether it keeps it when it is unplugged",
+        room.free, room.all
+    );
+    render::value_line("Pairs by letter", &text)
 }
 
 /// What a key can do besides: hold others with another one, and lead to a layer.
@@ -610,26 +648,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }
-    if keys.jobs.any() {
-        let KeyJobs {
-            last_wins,
-            one_of,
-            tap_hold,
-            stays,
-            lets_go: _,
-            repeats,
-            not_tried: _,
-        } = keys.jobs;
-        let all = [
-            (last_wins, "last-wins"),
-            (tap_hold, "tap-hold"),
-            (stays, "stays"),
-            (repeats, "stays --repeat"),
-            (one_of.is_some(), "one-of"),
-        ];
-        let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
-        lines.push(render::value_line("Second jobs", &words.join(", ")));
-    }
+    lines.extend(job_lines(keys.jobs));
     let Some(map) = keys.map.value() else {
         return lines;
     };
