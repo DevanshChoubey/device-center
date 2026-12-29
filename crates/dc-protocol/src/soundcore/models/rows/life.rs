@@ -171,7 +171,7 @@ pub(in super::super) const LIFE_DOT_2S: SoundcoreModel = SoundcoreModel {
         firmware_right: None,
         serial: None,
         code_in_serial: false,
-        personal: Personal::At(&[blank(24, 2, 0xff), blank(26, 21, 0)]),
+        personal: Personal::At(&[blank(24, 2, 0xff), blank(27, 20, 0)]),
         buttons: Some((47, &ButtonFormat::LIFE_P3)),
         equalizer: Some(shown(
             6,

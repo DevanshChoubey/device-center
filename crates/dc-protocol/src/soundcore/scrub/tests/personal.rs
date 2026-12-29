@@ -248,14 +248,14 @@ const SYNTHETIC: &[Synthetic] = &[
         model: SoundcoreModelId::LifeDot2s,
         len: 59,
         serial: None,
-        at: &[(24, 2), (26, 21)],
+        at: &[(24, 2), (27, 20)],
     },
     // A3930: gender, age and custom HearID. Unmapped bytes are all private by default.
     Synthetic {
         model: SoundcoreModelId::Liberty2ProPlus,
         len: 82,
         serial: None,
-        at: &[(24, 41)],
+        at: &[(24, 2), (27, 20), (49, 16)],
     },
     // A3951: gender, age, basic HearID and custom HearID curves.
     Synthetic {

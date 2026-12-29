@@ -175,6 +175,13 @@ pub(super) fn request_for(
     if let Some(reason) = mode_field(setting).and_then(|field| mode_field_off(model, field)) {
         return Err(ApiError::NotSupported { reason });
     }
+    if let SoundcoreSetting::NcMode(mode) = setting
+        && let Some(off) = dc_protocol::soundcore::guard::OFF_NC_MODES
+            .iter()
+            .find(|off| off.model == model.id && off.mode == mode)
+    {
+        return Err(ApiError::NotSupported { reason: off.reason });
+    }
     let sound = |change: &dyn Fn(&mut SoundModes)| modes(readings, carry, model, change);
     let (request, want) = match setting {
         SoundcoreSetting::Ambient(v) => (sound(&|m| m.ambient = v)?, Want::Ambient(v)),

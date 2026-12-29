@@ -115,7 +115,7 @@ pub fn connect_caps(name: &str) -> Option<ConnectCaps> {
     })
 }
 
-/// Recognises a Melomania A100; `None` for any other device, an A100 SE among them.
+/// Recognises a supported Melomania by service fingerprint and model name.
 #[must_use]
 pub fn match_cambridge(facts: &DeviceFacts<'_>) -> Option<CambridgeMatch> {
     let services =
