@@ -77,8 +77,8 @@ pub use jobs::{
     TapTime, has_jobs, jobs_page,
 };
 pub use ready::{
-    PUT_BACK, READY, READY_LEAD, READY_SUB, ReadyChange, ReadyList, ReadyView, has_ready,
-    ready_list, ready_name, ready_page, ready_sub,
+    PUT_BACK, READY, READY_LEAD, ReadyChange, ReadyList, ReadyView, ready_list, ready_name,
+    ready_page, ready_sub,
 };
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
@@ -1535,8 +1535,8 @@ pub struct DepthView {
     pub keep: Option<KeepRow>,
     /// "Put every original back"; `None` when no depth can be changed.
     pub back_all: Option<(bool, String)>,
-    /// Whether a row leads to the ready sets.
-    pub ready: bool,
+    /// The line under the row that leads to the ready sets, where there are some.
+    pub ready: Option<&'static str>,
     /// The footnote.
     pub footnote: String,
 }
@@ -1645,7 +1645,7 @@ impl Told<'_> {
             },
             keep: keep.filter(|_| can && !self.old),
             back_all: can.then(|| self.back_all()),
-            ready: can && self.chose() && has_ready(self.s),
+            ready: ready::ready_row(self.keys).filter(|_| can && self.chose()),
             footnote: match (self.old, can) {
                 (true, true) => format!("{from}{}", off_note(self.s)),
                 (true, false) => from.trim_end().to_owned(),

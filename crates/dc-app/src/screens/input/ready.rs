@@ -18,8 +18,8 @@ use crate::theme::text::HOME_TITLE;
 use crate::theme::tokens::Palette;
 use crate::view::galaxy::WriteLine;
 use crate::view::input::{
-    Count, Drawing, KeysPage, PUT_BACK, READY, READY_LEAD, READY_SUB, ReadyList, ReadyView, Shown,
-    ready_name, ready_sub,
+    Count, Drawing, KeysPage, PUT_BACK, READY, READY_LEAD, ReadyList, ReadyView, Shown, ready_name,
+    ready_sub,
 };
 use crate::view::time::Now;
 use crate::widgets::button::{BtnKind, btn};
@@ -98,12 +98,12 @@ fn shown<'p, T>(
 
 impl Page<'_> {
     /// The row on the page of the depths that leads here.
-    pub(super) fn ready_row(&self, ui: &mut Ui, svgs: &mut Svgs) -> Option<Intent> {
+    pub(super) fn ready_row(&self, ui: &mut Ui, sub: &str, svgs: &mut Svgs) -> Option<Intent> {
         let pal = self.pal;
         ui.add_space(CHECK_ACTIONS_TOP);
         let mut clicked = false;
         group(ui, pal, |ui| {
-            clicked = row(ui, svgs, &link(READY, READY_SUB, None), pal).clicked();
+            clicked = row(ui, svgs, &link(READY, sub, None), pal).clicked();
         });
         let to = Route::Input(self.device, InputSub::Ready(None));
         clicked.then_some(Intent::Go(to))

@@ -17,7 +17,9 @@ unsafe extern "C" {
 #[must_use]
 pub fn slept_so_far() -> Option<Duration> {
     // SAFETY: it takes a number, reads a counter and gives a number back.
-    let (awake, all) = unsafe { (clock_gettime_nsec_np(AWAKE), clock_gettime_nsec_np(ALL)) };
+    let awake = unsafe { clock_gettime_nsec_np(AWAKE) };
+    // SAFETY: as above.
+    let all = unsafe { clock_gettime_nsec_np(ALL) };
     if awake == 0 || all == 0 {
         return None;
     }

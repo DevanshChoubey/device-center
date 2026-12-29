@@ -155,6 +155,7 @@ impl Headsets {
         self.order(Order::Open(allowed));
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn on(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
@@ -164,6 +165,7 @@ impl Headsets {
         Self::with(bus, key, clock, repaint, true)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub(super) fn with(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
