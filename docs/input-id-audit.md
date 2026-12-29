@@ -2638,6 +2638,7 @@ udev rule alone cannot look at the usage page. The options:
 | A rule that the user writes for one keyboard | Exact, and the user decides. **Chosen 2026-12-27 (coordinator, under the owner's delegation):** the app and `dcx input access` show it for this keyboard, to copy. Neither installs it. |
 | No access | What there is until then. |
 
+The magnetic keyboards of Keychron and Lemokey answer `A9 30`, how deep a key is, to every program with the rule, so their rule has the price of the Wooting ones (`via::tells_how_deep`).
 Even exact access has a price: through this interface every program of the user can change what the keys do, and on some
 firmware read which keys are held down (02 03). That must be the user's decision. The app says so
 (`VIA_NO_ACCESS`), and a keyboard that is already open to the user, as some VIA guides advise, just works.
