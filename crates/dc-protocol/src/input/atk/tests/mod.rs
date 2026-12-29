@@ -213,7 +213,13 @@ fn a_real_r1_pro_is_read_as_its_app_showed_it() {
     ] {
         assert_eq!(value(&known, setting.field()), Some(setting));
     }
-    assert!(known.offers.iter().all(|o| o.kept && o.read_only.is_none()));
+    // This model offers a separate profile switch to keep changes after power-off.
+    assert!(
+        known
+            .offers
+            .iter()
+            .all(|o| !o.kept && o.read_only.is_none())
+    );
     assert_eq!(known.not_tried.len(), 0);
     // The receiver does 1000 Hz at most.
     assert_eq!(
