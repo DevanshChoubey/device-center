@@ -12,7 +12,7 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputField, InputSetting, InputSnapshot, LiftOff, Limits, SensorMode, rotation_number,
+    InputField, InputSetting, InputSnapshot, LiftOff, Limits, More, SensorMode, rotation_number,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -97,7 +97,7 @@ fn a7_v2() -> InputSnapshot {
 fn turned(degrees: i8, mode: SensorMode) -> InputSnapshot {
     let mut s = a7_v2();
     let (min, max) = (rotation_number(-30), rotation_number(30));
-    let modes = SensorMode::ALL.map(SensorMode::number).to_vec();
+    let modes = SensorMode::OF_MCHOSE.map(SensorMode::number).to_vec();
     s.peripheral.name = Some("MCHOSE A7 V2 Ultra+".to_owned());
     let added = settings(&[
         (
@@ -146,6 +146,42 @@ fn the_sensor_can_be_turned_and_has_three_modes() {
     rig.click_at(slider.right_center() - egui::vec2(10.0, 0.0));
     let most = InputSetting::Rotation(30);
     assert_eq!(fake.sets(), [most]);
+}
+
+// The same two rows with the names of another maker, and its long range beside the polling rate.
+#[test]
+fn an_atk_mouse_has_modes_of_its_own_and_a_long_range() {
+    let modes = SensorMode::OF_ATK.map(SensorMode::number).to_vec();
+    let far = |on: bool| InputSetting::More(More::LongRange, on.into());
+    let first = vec![
+        (
+            can(InputField::DpiStages, dpi()),
+            stages(&[400, 800, 1600], 1),
+        ),
+        (
+            can(InputField::SensorMode, Limits::Choices(modes)),
+            InputSetting::SensorMode(SensorMode::Competitive),
+        ),
+        (
+            can(
+                InputField::More(More::LongRange),
+                Limits::Choices(vec![0, 1]),
+            ),
+            far(false),
+        ),
+    ];
+    let (mut rig, fake) = page(mchose("ATK F1 PRO MAX", first));
+    let texts = [
+        "Performance mode",
+        "Basic",
+        "Competitive",
+        "Competitive Max",
+        "Long range",
+        "For playing far away from the receiver. The maker calls it Ultra Long Range Mode",
+    ];
+    shows("rows", &rig, &texts);
+    rig.switch_and_step("Long range");
+    assert_eq!(fake.sets(), [far(true)]);
 }
 
 /// A V3 mouse behind its receiver.

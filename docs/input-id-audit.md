@@ -1877,7 +1877,8 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `10` | `4A` | CID and MID |
 | `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
 | `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
-| `07`, `0F` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
+| `12`, `17` | | which firmware it has; whether long range is on |
+| `07`, `0F`, `16` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
 `83` (pairing). The first protocol’s profile command (`0F`) is available only for the Keep operation described below. Macros remain closed. The guard checks the address, length and check bytes of each write, and refuses the left and the right button.
@@ -1901,6 +1902,9 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
 | Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
+| Performance mode: Basic, Competitive, Competitive Max | `B5`, six bytes: the sleep of the sensor as it was read, then 0, 1 or 2 | not built | ATK HUB 3.2.35 byte 185, VX; OM `ef29e64d` `docs/atk-testing.md` L170-L181 and L245-L254 |
+| Rotation of the sensor, -30 to 30 | `BD`: the angle, then 1 for on; 0 degrees is off | none has it | ATK HUB 3.2.35 byte 189, VX; the same document L108-L131 and L292-L295 |
+| Long range | commands `16` and `17` | not built | ATK HUB 3.2.35, VX; AC `a976598a` `docs/audit/ultra-long-range-hardware.md`, the frames of a real MAD R+ |
 
 **Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
 **Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
@@ -1909,6 +1913,10 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
 **Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
 beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
+**Performance mode:** 3 ("MAX 13K") is known by its number only: then the row is not shown. ATK HUB offers Competitive Max on some mice, and its readers do not agree on which: it is there where an owner chose it (2,37 and 2,54), and where it is on already.
+**Rotation:** not on 2,128 and 2,137 (`SensorAngle` false in ATK HUB 3.2.37), on 42 others only from the firmware on that ATK HUB asks for (`turns_since`, AC `a976598a` `atk_control/hub_data.py` L246-L290; the mouse says its firmware to `12`), and only where the four bytes were ever written. An angle that is stored and off is shown as "Not turned".
+**Long range:** asked for only behind a receiver, as ATK HUB shows it, and not on the 23 mice that it leaves out (`FarDistance` false). A mouse that does not answer has no row.
+
 **Keeping changes after power-off.** The first-protocol A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro
 (2,8) update a working profile when changed. The **Keep in the mouse** action is available after Device Center
 has confirmed a change and has read the settings. It briefly switches profiles and returns to the profile that
@@ -1925,13 +1933,14 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 | Mouse | CID, MID | Changed by its owner | Source |
 | --- | --- | --- | --- |
-| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons, rotation | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
 | A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, motion sync, ripple control, buttons | AC |
 | A9 Ultimate+ | 1,53 | everything but motion sync and ripple control; keys on buttons too | GR |
-| VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
+| VXE R1 Pro | 2,8 | everything but keys on buttons, rotation and long range | AC, OM |
+| ATK MAD R+; F1 Pro Max | 2,54; 2,37 | everything but keys on buttons | AC; OM `ef29e64d` `docs/atk-testing.md` L100-L142 |
 | VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
 | VXE R1 SE+ | 2,31 | rate, stages | AC |
-| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
+| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons; the performance mode only of 2,83, and no rotation or long range | OM; AC |
 | VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
 | VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
 | VXE R1 S NK (second) | 2,9 | everything but keys on buttons | AC |
@@ -1949,7 +1958,8 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Rotation, sensor mode, choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Performance mode of the second protocol** (`1F`): AC takes it from another project. **Long range of the second:** its numbers mean something else there.
 
 ### Not certain
 

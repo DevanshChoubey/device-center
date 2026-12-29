@@ -32,6 +32,14 @@ pub(super) enum Part {
     Buttons,
     /// A key or media key on a button.
     Keys,
+    /// How hard the sensor works.
+    SensorMode,
+    /// The fastest of its modes, which not every mouse has.
+    SensorMax,
+    /// How far the sensor is turned.
+    Rotation,
+    /// Whether the radio reaches further.
+    Range,
 }
 
 /// A source: the project, its commit, and the place in it.
@@ -120,6 +128,14 @@ const fn bitmouse(place: &'static str) -> Basis {
     Basis::Official {
         place,
         read_in: ("cobanov/atkctl", ATKCTL, "docs/PROTOCOL.md"),
+    }
+}
+
+/// The first protocol in ATK HUB 3.2.35, `filter-*.js`, class `CompxMouse`; `place` is where in it.
+const fn compx(place: &'static str) -> Basis {
+    Basis::Official {
+        place,
+        read_in: ("Konzumik/vxe-ctl", VXE_CTL, "ref/PROTOCOL.md"),
     }
 }
 
@@ -224,6 +240,26 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
             place: "ATK HUB 3.2.35, filter-*.js, class CompxMouse, bytes 256 + 32i",
             read_in: ("Konzumik/vxe-ctl", VXE_CTL, "ref/PROTOCOL.md"),
         },
+    ),
+    (
+        V1,
+        Part::SensorMode,
+        compx("ATK HUB 3.2.35, filter-*.js, class CompxMouse, byte 185"),
+    ),
+    (
+        V1,
+        Part::SensorMax,
+        compx("ATK HUB 3.2.35, filter-*.js, class CompxMouse, byte 185, 2 is MAX"),
+    ),
+    (
+        V1,
+        Part::Rotation,
+        compx("ATK HUB 3.2.35, filter-*.js, class CompxMouse, bytes 189 and 191"),
+    ),
+    (
+        V1,
+        Part::Range,
+        compx("ATK HUB 3.2.35, filter-*.js, class CompxMouse, commands 0x16 and 0x17"),
     ),
     (V2, Part::Rate, bitmouse("ATK Hub 3.2.27, bitmouse, 0x01")),
     (V2, Part::Stages, bitmouse("ATK Hub 3.2.27, bitmouse, 0x02")),
@@ -417,12 +453,17 @@ pub(super) fn is_based(of: u8, part: Part) -> bool {
 }
 
 use Part::{
-    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, Motion, RadioSleep, Rate, Ripple,
-    Sleep, Stages, Straight,
+    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, Motion, RadioSleep, Range, Rate,
+    Ripple, Rotation, SensorMax, SensorMode, Sleep, Stages, Straight,
 };
 
-const ALL_BUT_KEYS: &[Part] = &[
+const R1_PRO: &[Part] = &[
     Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light, Buttons,
+    SensorMode,
+];
+const EVERYTHING_BUT_KEYS: &[Part] = &[
+    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light, Buttons,
+    SensorMode, SensorMax, Rotation, Range,
 ];
 const NO_LIGHT_OR_BUTTONS: &[Part] = &[
     Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple,
@@ -437,20 +478,22 @@ const SERIES: &[Part] = NO_LIGHT_OR_BUTTONS;
 static TRIED: &[(bool, u8, u32, &[Part])] = &[
     // Motion sync and ripple control: the same, `OpenMouse` at `ef29e64d` for 1,3 and 2,39.
     // A9 Ultimate, A9 Ultra Max 2.0 Tri-Mode, A9 Ultimate+.
-    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Ripple, Light, Buttons]),
+    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Ripple, Light, Buttons, Rotation]),
     (false, 1, 37, &[Rate, Stages, Debounce, Sleep, Straight, Motion, Ripple, Buttons]),
     (false, 1, 53, &[Rate, Stages, Heights, Debounce, RadioSleep, Straight, Buttons, Keys]),
     // R1 Pro, R1 Pro Max.
-    (false, 2, 8, ALL_BUT_KEYS),
+    (false, 2, 8, R1_PRO),
     (false, 2, 27, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light]),
     // R1 SE+, two of them.
     (false, 2, 31, &[Rate, Stages]),
     (false, 2, 32, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light]),
-    // X1 Pro Max, MAD R+, R1 NK, A9 Plus NK.
+    // F1 Pro Max (`OpenMouse` at `ef29e64d`, `docs/atk-testing.md` L100-L155), X1 Pro Max, MAD R+, R1 NK, A9 Plus NK. The mode, the angle and the range of
+    // the MAD R+: `atk-control` `a976598a`, `docs/PROTOCOL.md` and `docs/audit/ultra-long-range-hardware.md`.
+    (false, 2, 37, EVERYTHING_BUT_KEYS),
     (false, 2, 39, NO_LIGHT_OR_BUTTONS),
-    (false, 2, 54, ALL_BUT_KEYS),
+    (false, 2, 54, EVERYTHING_BUT_KEYS),
     (false, 2, 67, &[Rate, Stages, Light, Buttons]),
-    (false, 2, 83, NO_LIGHT_OR_BUTTONS),
+    (false, 2, 83, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, SensorMode]),
     // Pulsar X2H Mini: `OpenMouse` `ef29e64d`, `docs/pulsar-x2h-mini-testing.md`.
     (false, 6, 0x0D, &[Rate, Stages, LiftOff, Debounce, Straight, Motion, Ripple]),
     // Redragon M933-ULT, by its cable and behind its receiver: `docs/redragon-m933-ult.md`.
@@ -480,9 +523,13 @@ mod tests {
     use super::super::identities::ROWS;
     use super::*;
 
-    const PARTS: [Part; 14] = [
+    const PARTS: [Part; 18] = [
         Rate, Stages, Colours, LiftOff, Heights, Debounce, Sleep, RadioSleep, Straight, Light,
-        Buttons, Keys, Motion, Ripple,
+        Buttons, Keys, Motion, Ripple, SensorMode, SensorMax, Rotation, Range,
+    ];
+    /// What only the first protocol has here.
+    const FIRST: [Part; 7] = [
+        Light, Colours, RadioSleep, SensorMode, SensorMax, Rotation, Range,
     ];
 
     #[test]
@@ -502,9 +549,9 @@ mod tests {
                 // The mice of Lamzu and Pulsar have no light, buttons or heights here.
                 let of_series = [ATLANTIS, PULSAR, M933].contains(&protocol);
                 let none = if of_series {
-                    [Light, Colours, RadioSleep, Heights, Buttons, Keys].contains(&part)
+                    FIRST.contains(&part) || [Heights, Buttons, Keys].contains(&part)
                 } else {
-                    protocol == V2 && [Light, Colours, RadioSleep].contains(&part)
+                    protocol == V2 && FIRST.contains(&part)
                 };
                 let expected = usize::from(!none);
                 assert_eq!(bases.len(), expected, "{protocol} {part:?}");

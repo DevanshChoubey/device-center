@@ -492,6 +492,9 @@ impl Buttons {
             }
             Ask::Battery
             | Ask::SetProfile(_)
+            | Ask::Firmware
+            | Ask::Range
+            | Ask::SetRange { .. }
             | Ask::Write { .. }
             | Ask::BatteryAt { .. }
             | Ask::Charging { .. }

@@ -182,6 +182,9 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
                 SensorMode::Performance => 1,
                 SensorMode::Esports => 2,
                 SensorMode::Ultra => 3,
+                SensorMode::Basic | SensorMode::Competitive | SensorMode::CompetitiveMax => {
+                    return None;
+                }
             };
             let data = [height, 0, 0, 0, 0, 0, number];
             return Some(vec![Ask::change(SENSOR, report(SENSOR, &data), SLOW)]);

@@ -88,7 +88,7 @@ pub(super) fn offers(mouse: Mouse, got: &Got) -> Vec<Offer> {
         && let (Some(angle), Some(bits)) = (block.get(AT_ANGLE), block.get(AT_SENSOR))
     {
         let (angle, bits) = (angle.cast_signed(), bits & MODE);
-        let both = sensor(angle, SensorMode::of_number(bits.into()), bits);
+        let both = sensor(angle, of_bits(bits), bits);
         // All of these are written in one block. With a number in it that nobody knows, none of it is.
         let unknown = both.iter().find_map(|o| o.read_only.clone());
         offers.extend(both);
@@ -149,7 +149,7 @@ pub(super) fn value(mouse: Mouse, got: &Got, field: InputField) -> Option<InputS
         }
         InputField::SensorMode => {
             let bits = byte(AT_SENSOR)? & MODE;
-            InputSetting::SensorMode(SensorMode::of_number(bits.into())?)
+            InputSetting::SensorMode(of_bits(bits)?)
         }
         InputField::MotionSync => InputSetting::MotionSync(byte(AT_SENSOR)? & SYNC != 0),
         InputField::RippleControl => InputSetting::RippleControl(byte(AT_SENSOR)? & RIPPLE != 0),
@@ -208,7 +208,8 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
         InputSetting::StraightLines(on) => (AT_SENSOR, switched(sensor, STRAIGHT, *on)),
         InputSetting::Rotation(degrees) => (AT_ANGLE, degrees.cast_unsigned()),
         InputSetting::SensorMode(mode) => {
-            let bits = u8::try_from(mode.number()).ok()?;
+            let bits = SensorMode::OF_MCHOSE.iter().position(|m| m == mode)?;
+            let bits = u8::try_from(bits).ok()?;
             (AT_SENSOR, sensor & !MODE | bits)
         }
         InputSetting::MotionSync(on) => (AT_SENSOR, switched(sensor, SYNC, *on)),
@@ -227,4 +228,9 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
     *block.get_mut(place)? = value;
     let report = report(SET_SETTINGS, &block);
     Some(vec![Ask::change(SET_SETTINGS, report, SETTLE)])
+}
+
+/// The mode with these two bits; `None` for 3, which is none of the maker's app.
+fn of_bits(bits: u8) -> Option<SensorMode> {
+    SensorMode::OF_MCHOSE.get(usize::from(bits)).copied()
 }

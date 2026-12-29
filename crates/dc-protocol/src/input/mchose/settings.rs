@@ -101,7 +101,7 @@ fn sensor(angle: i8, mode: Option<SensorMode>, bits: u8) -> [Offer; 2] {
     if !ANGLES.contains(&angle) {
         turned.read_only = Some(format!("the mouse says {angle}\u{b0}, which {NOT_IN_APP}"));
     }
-    let all = SensorMode::ALL.map(SensorMode::number).to_vec();
+    let all = SensorMode::OF_MCHOSE.map(SensorMode::number).to_vec();
     let mut works = offer(InputField::SensorMode, Limits::Choices(all));
     if mode.is_none() {
         works.read_only = Some(format!("the mouse says number {bits}, which {NOT_IN_APP}"));

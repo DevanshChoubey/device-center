@@ -161,7 +161,7 @@ pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Opti
         InputField::ReceiverLamp => plain(Plain::Lamp),
         InputField::ReceiverLamps => plain(Plain::Lamps),
         InputField::ScreenBrightness => plain(Plain::Screen),
-        InputField::More(more) => plain(plain::of_more(more)),
+        InputField::More(more) => plain::of_more(more).and_then(plain),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
         InputField::SmartReel => of(SMART_REEL, 2),
         InputField::WheelStage => of(WHEEL_STAGE, 2),
@@ -658,7 +658,9 @@ pub(super) fn value(
         InputField::ReceiverLamp => plain(Plain::Lamp),
         InputField::ReceiverLamps => plain(Plain::Lamps),
         InputField::ScreenBrightness => plain(Plain::Screen),
-        InputField::More(more) => plain(plain::of_more(more)),
+        InputField::More(more) => {
+            plain::of_more(more).map_or(Err(ReadError::FeatureNotOnModel), plain)
+        }
         InputField::Wheel if ways.wheel_of_three => plain(Plain::Wheel),
         InputField::Wheel => switch("scroll wheel mode", answer).map(|free| {
             InputSetting::Wheel(if free {

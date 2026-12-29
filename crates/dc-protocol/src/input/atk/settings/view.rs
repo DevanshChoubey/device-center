@@ -1,11 +1,12 @@
 //! What the bytes of a mouse mean, and the bytes of a change.
 
 use super::{
-    AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION, AT_PULSAR_SLEEP,
-    AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Ask, BTreeMap,
-    Colour, Dpi, DpiStages, Identity, InputField, InputSetting, LiftOff, Light, LightEffect,
-    LightZone, Limits, Model, Offer, Part, Plug, STAGES, Sensor, Series, V2, ceiling, check, dpi,
-    identities, is_based, is_tried, pair, protocol, series, sums, unpair,
+    ANGLES, AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION,
+    AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_ROTATION, AT_SENSOR_SLEEP, AT_SLEEP,
+    AT_STRAIGHT, Ask, BTreeMap, Colour, Dpi, DpiStages, Identity, InputField, InputSetting,
+    LiftOff, Light, LightEffect, LightZone, Limits, Model, More, Offer, Part, Plug, STAGES, Sensor,
+    SensorMode, Series, V2, ceiling, check, dpi, identities, is_based, is_tried, pair, protocol,
+    rotation_number, series, sums, unpair,
 };
 
 /// The rates, each with its code in the first and in the second protocol.
@@ -45,13 +46,19 @@ pub(super) enum Item {
     Straight,
     Motion,
     Ripple,
+    /// How hard the sensor works.
+    SensorMode,
+    /// How far it is turned.
+    Rotation,
+    /// Whether the radio reaches further.
+    Range,
     /// What the light does, and how fast.
     Light,
     Brightness,
 }
 
 /// What is offered, in the order it is shown, and what it rests on.
-pub(super) const ITEMS: [(InputField, Item, Part); 11] = [
+pub(super) const ITEMS: [(InputField, Item, Part); 14] = [
     (InputField::DpiStages, Item::Stages, Part::Stages),
     (InputField::StageColours, Item::Colours, Part::Colours),
     (InputField::PollingRate, Item::Rate, Part::Rate),
@@ -61,6 +68,9 @@ pub(super) const ITEMS: [(InputField, Item, Part); 11] = [
     (InputField::StraightLines, Item::Straight, Part::Straight),
     (InputField::MotionSync, Item::Motion, Part::Motion),
     (InputField::RippleControl, Item::Ripple, Part::Ripple),
+    (InputField::SensorMode, Item::SensorMode, Part::SensorMode),
+    (InputField::Rotation, Item::Rotation, Part::Rotation),
+    (InputField::More(More::LongRange), Item::Range, Part::Range),
     (InputField::Light(LIGHT), Item::Light, Part::Light),
     (InputField::Brightness(LIGHT), Item::Brightness, Part::Light),
 ];
@@ -77,6 +87,10 @@ pub(super) enum Value {
     Straight(bool),
     Motion(bool),
     Ripple(bool),
+    SensorMode(SensorMode),
+    /// In degrees.
+    Rotation(i8),
+    Range(bool),
     Light(Light),
     /// In percent.
     Brightness(u8),
@@ -96,6 +110,11 @@ impl Value {
             (Item::Straight, InputSetting::StraightLines(v)) => Some(Self::Straight(*v)),
             (Item::Motion, InputSetting::MotionSync(v)) => Some(Self::Motion(*v)),
             (Item::Ripple, InputSetting::RippleControl(v)) => Some(Self::Ripple(*v)),
+            (Item::SensorMode, InputSetting::SensorMode(v)) => Some(Self::SensorMode(*v)),
+            (Item::Rotation, InputSetting::Rotation(v)) => Some(Self::Rotation(*v)),
+            (Item::Range, InputSetting::More(More::LongRange, v @ 0..=1)) => {
+                Some(Self::Range(*v == 1))
+            }
             (Item::Light, InputSetting::Light(_, v)) => Some(Self::Light(*v)),
             (Item::Brightness, InputSetting::Brightness(_, v)) => Some(Self::Brightness(*v)),
             _ => None,
@@ -113,6 +132,9 @@ impl Value {
             Self::Straight(v) => InputSetting::StraightLines(v),
             Self::Motion(v) => InputSetting::MotionSync(v),
             Self::Ripple(v) => InputSetting::RippleControl(v),
+            Self::SensorMode(v) => InputSetting::SensorMode(v),
+            Self::Rotation(v) => InputSetting::Rotation(v),
+            Self::Range(v) => InputSetting::More(More::LongRange, v.into()),
             Self::Light(v) => InputSetting::Light(LIGHT, v),
             Self::Brightness(v) => InputSetting::Brightness(LIGHT, v),
         }
@@ -134,6 +156,10 @@ pub(super) struct Held {
     /// The settings and the stages of the second.
     pub(super) config: Vec<u8>,
     pub(super) table: Vec<u8>,
+    /// The version of the mouse, where it was asked for.
+    pub(super) firmware: Option<(u8, u8)>,
+    /// Whether its radio reaches further, 0 or 1.
+    pub(super) range: Option<u8>,
 }
 
 /// What they mean for the mouse they are of.
@@ -284,6 +310,41 @@ impl<'a> View<'a> {
         self.switch(8, (AT_RIPPLE, 0))
     }
 
+    /// How hard the sensor works: behind the two about its sleep, which must be whole. 3 is a mode that only some mice have ("MAX 13K"), and is not shown.
+    fn sensor_mode(self) -> Option<SensorMode> {
+        let row = self.at(AT_SENSOR_SLEEP);
+        let _own_sleep = unpair(row, 0).filter(|on| *on <= 1).zip(unpair(row, 2))?;
+        let number = unpair(row, 4).filter(|_| self.series().is_none())?;
+        SensorMode::OF_ATK.get(usize::from(number)).copied()
+    }
+
+    /// Whether the maker's app turns its sensor only from some firmware on.
+    pub(super) fn turns_by_firmware(self) -> bool {
+        let (cid, mid) = self.numbers();
+        !self.second() && self.series().is_none() && identities::turns_since(cid, mid).is_some()
+    }
+
+    /// How far the sensor is turned, where this mouse with this firmware has that. An angle that is stored and off turns nothing.
+    fn rotation(self) -> Option<i8> {
+        let row = self.at(AT_ROTATION);
+        let degrees = unpair(row, 0)?.cast_signed();
+        let on = unpair(row, 2).filter(|on| *on <= 1)? == 1;
+        let (cid, mid) = self.numbers();
+        let since = identities::turns_since(cid, mid);
+        let new = since.is_none_or(|since| self.held.firmware.is_some_and(|now| now >= since));
+        let has =
+            new && self.series().is_none() && !self.identity.lacks(self.model, identities::NO_TURN);
+        let degrees = if on { degrees } else { 0 };
+        (has && ANGLES.contains(&degrees)).then_some(degrees)
+    }
+
+    /// Whether the mouse is asked for its long range: only behind its receiver, as in the maker's app, and not where that says that it has none.
+    pub(super) fn can_reach_further(self) -> bool {
+        let ours = !self.second() && self.series().is_none();
+        let behind = self.model.plug == Plug::Receiver;
+        ours && behind && !self.identity.lacks(self.model, identities::NO_FAR)
+    }
+
     /// A switch at `second` in the settings of the second protocol, or in a row of the first one's memory.
     fn switch(self, second: usize, (row, at): (u16, usize)) -> Option<bool> {
         let on = if self.second() {
@@ -432,6 +493,9 @@ impl<'a> View<'a> {
             | Item::Straight
             | Item::Motion
             | Item::Ripple
+            | Item::SensorMode
+            | Item::Rotation
+            | Item::Range
             | Item::Light
             | Item::Brightness => part,
         }
@@ -500,6 +564,9 @@ impl<'a> View<'a> {
             Item::Straight => self.straight().map(Value::Straight),
             Item::Motion => self.motion().map(Value::Motion),
             Item::Ripple => self.ripple().map(Value::Ripple),
+            Item::SensorMode => self.sensor_mode().map(Value::SensorMode),
+            Item::Rotation => self.rotation().map(Value::Rotation),
+            Item::Range => self.held.range.map(|on| Value::Range(on == 1)),
             Item::Light => self.light().map(|l| Value::Light(l.0)),
             Item::Brightness => self.light().map(|l| Value::Brightness(l.1)),
         }
@@ -553,6 +620,20 @@ impl<'a> View<'a> {
             Value::Brightness(_) => {
                 Limits::Choices(BRIGHTNESS.iter().map(|b| b.1.into()).collect())
             }
+            Value::SensorMode(now) => {
+                // The maker's app shows the third one only on some mice, by lists that its readers do not agree on: so where somebody chose it, or it is on.
+                let max = now == SensorMode::CompetitiveMax
+                    || is_tried(self.second(), self.numbers(), Part::SensorMax);
+                let all = SensorMode::OF_ATK.into_iter();
+                let all = all.filter(|m| max || *m != SensorMode::CompetitiveMax);
+                Limits::Choices(all.map(SensorMode::number).collect())
+            }
+            Value::Rotation(_) => Limits::Range {
+                min: rotation_number(*ANGLES.start()),
+                max: rotation_number(*ANGLES.end()),
+                step: 1,
+            },
+            Value::Range(_) => Limits::Choices(vec![0, 1]),
             Value::Straight(_) | Value::Motion(_) | Value::Ripple(_) | Value::Colours(_) => {
                 Limits::Fixed
             }
@@ -608,6 +689,20 @@ impl<'a> View<'a> {
             Value::Straight(on) => one(AT_STRAIGHT, u8::from(*on)),
             Value::Motion(on) => one(AT_MOTION, u8::from(*on)),
             Value::Ripple(on) => one(AT_RIPPLE, u8::from(*on)),
+            // The whole row, as the app writes it, with the sleep of the sensor as it was read.
+            Value::SensorMode(mode) => {
+                let number = SensorMode::OF_ATK.iter().position(|m| m == mode)?;
+                let sleep = self.at(AT_SENSOR_SLEEP).get(..4)?;
+                Ask::Write {
+                    address: AT_SENSOR_SLEEP,
+                    data: [sleep, &pair(u8::try_from(number).ok()?)].concat(),
+                }
+            }
+            Value::Rotation(degrees) => Ask::Write {
+                address: AT_ROTATION,
+                data: [pair(degrees.cast_unsigned()), pair(u8::from(*degrees != 0))].concat(),
+            },
+            Value::Range(on) => Ask::SetRange { on: *on },
             Value::LiftOff(height) => {
                 let mut heights = heights(self.sensor(), false).iter();
                 one(AT_LIFT, heights.find(|h| h.0 == *height)?.1)
@@ -737,7 +832,12 @@ impl<'a> View<'a> {
                 }
             }
             // No mouse of this protocol was seen to have one.
-            Value::Light(_) | Value::Brightness(_) | Value::Colours(_) => return None,
+            Value::Light(_)
+            | Value::Brightness(_)
+            | Value::Colours(_)
+            | Value::SensorMode(_)
+            | Value::Rotation(_)
+            | Value::Range(_) => return None,
         }])
     }
 

@@ -36,6 +36,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   this: check the rules of your game. Also as `dcx input job`. The app says that nobody is known to have tried it. Not checked on a real device.
 - MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
   `dcx input set <device> rotation` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
+- ATK, VXE and VGN mice (the ones of the first protocol): the performance mode ("Basic", "Competitive" and on some "Competitive Max"), turning the sensor by up to 30 degrees either way, and the long range of the radio behind a receiver, each on the mice that the maker's app has it for.
+  Also as `dcx input set <device> sensor-mode`, `rotation` and `more long-range`. The app says where nobody is known to have tried it on your model. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
 - Huawei: what the taps, press and hold, the swipe and the pinch do, on 26 models, among them the FreeBuds 4i to 7i, Pro 2 to Pro 5, SE to SE 5 MAX, FreeClip, FreeClip 2 and FreeArc; also which noise modes press and
   hold steps through. Each model has what Huawei's own app has for it, for each earbud where the app does. What only Huawei's app can use, such as quick play, is shown and not replaced. In `dcx`: `gesture`. The app says
