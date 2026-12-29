@@ -17,6 +17,9 @@ const RAW_HID: &[u8] = &[
     0x02, 0xC0,
 ];
 
+/// Ids that no list has.
+const HOBBY: (u16, u16) = (0xFEED, 1);
+
 fn message(bytes: &[u8]) -> Vec<u8> {
     let mut report = vec![0];
     report.extend_from_slice(bytes);
@@ -57,7 +60,7 @@ fn value(settings: &Settings, field: InputField) -> Option<Result<InputSetting, 
 
 #[test]
 fn only_the_one_collection_is_recognised() {
-    assert_eq!(model_of(&parse(RAW_HID).unwrap()), Some(&MODEL));
+    assert_eq!(model_of(HOBBY, &parse(RAW_HID).unwrap()), Some(&MODEL));
     let changed = |at: usize, to: u8| {
         let mut bytes = RAW_HID.to_vec();
         bytes[at] = to;
@@ -65,12 +68,32 @@ fn only_the_one_collection_is_recognised() {
     };
     // Another page, another usage, and reports of 64 bytes.
     for (at, to) in [(1, 0x61), (4, 0x62), (28, 0x40)] {
-        assert_eq!(model_of(&changed(at, to)), None, "{at}");
+        assert_eq!(model_of(HOBBY, &changed(at, to)), None, "{at}");
     }
     // The keys on the same interface.
     let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
     let both = parse(&[RAW_HID, &keys].concat()).unwrap();
-    assert_eq!(model_of(&both), None);
+    assert_eq!(model_of(HOBBY, &both), None);
+}
+
+// Read from a real MADLIONS MAD68 HE: `OpenMouse-Project/keyboard-protocol` `dc94eed9`, `docs/atk-support.md`.
+#[test]
+fn a_keyboard_that_only_looks_like_it_is_not_recognised() {
+    let raw = parse(RAW_HID).unwrap();
+    for ids in [
+        (0x373B, 0x105C),
+        (0x373B, 0x1044),
+        (0x373B, 0xFFFF),
+        (0x3794, 0xB010),
+        (0x3794, 0xB011),
+        (0x0C45, 0xFDFD),
+        (0x05AC, 0x024F),
+    ] {
+        assert_eq!(model_of(ids, &raw), None, "{ids:04x?}");
+    }
+    // Another board of a maker that is in the list, and one that is.
+    assert_eq!(model_of((0x3434, 0xFFFF), &raw), Some(&MODEL));
+    assert_eq!(model_of((0x3434, 0x0230), &raw), Some(&MODEL));
 }
 
 fn allowed(bytes: &[u8]) -> bool {

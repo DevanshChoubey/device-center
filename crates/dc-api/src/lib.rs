@@ -67,6 +67,7 @@ pub mod desktop {
 pub mod connected_inputs;
 mod device_id;
 mod disk;
+pub mod earbuds;
 pub mod edifier;
 mod error;
 mod events;

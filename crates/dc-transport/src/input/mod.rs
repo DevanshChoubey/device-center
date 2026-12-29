@@ -13,6 +13,8 @@ pub use crate::hid::HidError;
 
 #[cfg(target_os = "linux")]
 mod bluetooth;
+#[cfg(any(test, target_os = "linux", windows))]
+mod fetch;
 #[cfg(target_os = "linux")]
 mod helper;
 #[cfg(target_os = "linux")]
@@ -23,6 +25,8 @@ mod listing;
 #[cfg(any(test, target_os = "macos"))]
 mod macos;
 mod recorded;
+#[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+mod unread;
 #[cfg(any(windows, test))]
 pub(crate) mod windows;
 
@@ -146,6 +150,12 @@ pub trait InputLink: Send {
     /// # Errors
     /// [`HidError`].
     fn fetch(&mut self) -> Result<Vec<u8>, HidError>;
+
+    /// The version that the USB device says it has (`bcdDevice`): `0x0416` is 4.16. `None` when the system does not tell, and on
+    /// Bluetooth.
+    fn firmware(&self) -> Option<u16> {
+        None
+    }
 }
 
 /// The mice and keyboards of this computer.

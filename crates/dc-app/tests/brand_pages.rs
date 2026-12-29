@@ -11,10 +11,11 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// The picture's name and the session. Two of a brand where the page differs much by model.
-const PAGES: [(&str, &str); 17] = [
+const PAGES: [(&str, &str); 21] = [
     ("airpods_pro_2", "airpods_pro_2_init_derived.txt"),
     ("cambridge_a100", "cambridge_a100_init_derived.txt"),
     ("cmf_buds_pro_2", "nothing_cmf_buds_pro_2_init_derived.txt"),
+    ("earfun_air_pro_4", "earfun_air_pro_4_init_derived.txt"),
     ("edifier_x5_pro", "edifier_x5_pro_observed.txt"),
     ("fast_pair_buds", "gfps_buds_init_derived.txt"),
     ("fast_pair_headphones", "gfps_headphones_init_derived.txt"),
@@ -25,6 +26,8 @@ const PAGES: [(&str, &str); 17] = [
     ("nothing_ear", "nothing_ear_init_derived.txt"),
     ("pixel_buds", "pixel_buds_init_derived.txt"),
     ("pixel_buds_pro_2", "pixel_buds_pro_2_init_derived.txt"),
+    ("qcy_h3_pro", "qcy_h3_pro_init_derived.txt"),
+    ("qcy_melobuds_pro", "qcy_melobuds_pro_init_derived.txt"),
     ("redmi_buds_6_play", "redmi_buds_6_play_init_derived.txt"),
     (
         "soundcore_liberty_4_nc",
@@ -34,6 +37,7 @@ const PAGES: [(&str, &str); 17] = [
         "soundcore_liberty_5_pro",
         "soundcore_liberty_5_pro_derived.txt",
     ),
+    ("soundpeats_h3", "soundpeats_h3_init_derived.txt"),
     ("vivo_tws_4", "vivo_tws_4_init_derived.txt"),
 ];
 
@@ -68,6 +72,27 @@ fn every_brand_page_matches_its_snapshot() {
             rig.snapshot(&format!("page_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
+    }
+}
+
+/// A change that the earbuds did not make (scene `peats-mode-failed`): the old mode stays, and the page says so.
+#[test]
+fn a_change_the_earbuds_did_not_make_matches_its_snapshot() {
+    use dc_app::view::labels::ModeStatus;
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let mut rig = whole_page("soundpeats_h3_kept_derived.txt", mode);
+        rig.click("Transparency");
+        rig.advance_ms(11_000);
+        let Some(ModeStatus::Line { text, failed: true }) = rig.drawn_mode_status() else {
+            panic!("{:?}", rig.drawn_mode_status());
+        };
+        assert_eq!(
+            text,
+            "SOUNDPEATS H3 did not confirm Transparency. Still on Off."
+        );
+        rig.snapshot(&format!("page_soundpeats_h3_not_confirmed_{theme}"));
+        results.extend(rig.take_snapshot_results());
     }
 }
 

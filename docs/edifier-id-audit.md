@@ -173,7 +173,7 @@ New commands, sent only to a model listed with them:
 | :--- | :--- | :--- | :--- |
 | W820NB | V1 | battery, version, noise control, game mode | noise control `C1 [01]` off, `[02]` noise cancelling, `[03]` ambient; game mode `09 [00]`, `[01]` (earlink L57-L84 and edifier-proto L10-L56) |
 | W820NB Double Gold | V1 | the same, equalizer, LDAC | the same, and `C4 [00]` to `[03]` (its capture and SimpleEdifier) |
-| W820NB Plus | V2 XOR | battery, version, noise control group `10`, sound mode, equalizer | modes 1, 2, 4, 5 (edifier-control L58-L70, portal-anc L106-L248). Mode 3 has no meaning here: one says wind, the other a call. Since 2026-12-24 scenes 0, 1, 2 and equalizer presets 0 to 4 (edifier-control `README.md` L65-L68, set and read back; Edifier's app in Blackcat-guo/edifier-connect-next `59cf291`, `core/src/tables.rs` L264-L271). Preset 5 has two names: read only |
+| W820NB Plus | V2 XOR | battery, version, noise control group `10`, sound mode, equalizer | modes 1, 2, 4, 5 (edifier-control L58-L70, portal-anc L106-L248). Mode 3 has no meaning here: one owner's headphones say wind, as Edifier's app has it for group 16 (PairFree `67877f4`, `EdifierModeTables.kt` L37), the other's a call. Two real devices disagree, so it stays closed. Since 2026-12-24 scenes 0, 1, 2 and equalizer presets 0 to 4 (edifier-control `README.md` L65-L68, set and read back; Edifier's app in Blackcat-guo/edifier-connect-next `59cf291`, `core/src/tables.rs` L264-L271). Preset 5 has two names: read only |
 | W830NB | V2 XOR | battery, noise control group `1B`, sound mode | modes 1, 2, 3, 4, 6. Not ambient: one source sends a level with it, the other none. Since 2026-12-24 scenes 0, 1, 2 (EncoDeck `8ee8018`, `EdifierDeviceController.cs` L423-L430, set and read back) |
 | W860NB PRO | V2 XOR | battery, version, noise control group `10` | modes 1 to 5 (HyperEars L70-L112, edifier-fit900nb's table) |
 | Fit900NB | V2 plain | battery, version, noise control group `10`, sound mode | modes 1 to 5 (`10 03` in its capture, the others in its table and in HyperEars on the same group); scenes 0, 1, 2 (its capture). Since 2026-12-24 equalizer presets 0 to 3 (pgntgz/QuietFlow `f861e06`, `docs/protocol-fit900nb.md` L54-L56, another owner's capture; edifier-connect-next L152) |
@@ -183,13 +183,26 @@ New commands, sent only to a model listed with them:
 | NeoBuds Evo | V2 XOR | batteries, version, noise control group `1F`, game mode, equalizer | modes 1 to 6 (NeoBuds-Connect L70-L90, edifier-fit900nb L151). Since 2026-12-26 equalizer presets 0 to 2 and game mode: **official**, NeoBuds-Connect L144-L145 names Edifier's app 8.5.6 with class and address (`guard::FROM_THE_APP`). Nobody is known to have tried them, and the app says so. Preset 3 is a person's own curve: read only |
 | W200BT Plus | V1 | battery, version, equalizer | nothing: one source. The presets can be tried (`docs/try-it.md`) |
 | FitClip Ultra | V2 XOR | batteries, game mode | nothing. Noise control is never asked for: the earbuds drop the link at `CC` (EncoDeck `EdifierProfiles.cs` L86) |
-| NeoBuds Pro 3 | V2 XOR | batteries | nothing: they report noise control group `20`, which nobody explains |
+| NeoBuds Pro 3 | V2 XOR | batteries, noise control group `20` | since 2026-12-29 modes 1 adaptive, 2 deep, 3 comfort, 4 ambient, 5 wind, 6 off: **official**, Edifier Connect 8.5.8, `ProtocolConfigurations.getANC`, group 32 (PairFree `67877f4`, `EdifierModeTables.kt` L53; `guard::FROM_THE_APP`). Real ones reported `20 06` while that app showed off (earbuds-tray-windows L88). Nobody is known to have asked them for noise control (`CC`) or changed it, and the app says so. **Weak point:** a FitClip Ultra, which has no noise control, drops the link at that question |
 
-**Named only.** WH950NB, WH700NB, WH700NB Pro, WH500, W800BT Plus, Pro and SE, ES850NB, Stax Spirit S3, S5 and S10,
-NeoBuds Pro, Pro 2, Plus and Planar, NeoDots, LolliClip, Comfo C and Flex, X1 Lite, X2s, X3 Lite, X3 Pro, X5 Lite,
-XS3, W240TN, W260NC and W320TN: no public source says how they frame messages (the XS3 has one, earlink, and needs a
-greeting). They are named and treated like a device whose model is not known. Missing for each: a capture of the
-app reading the battery and changing noise control.
+**From the maker's list, not seen (2026-12-28).** Until 0.1.31 these 19 were spoken to like the X5 Pro, over Bluetooth LE with the XOR. The product list in Edifier Connect 8.5.8, as PairFree
+`67877f47` reads it (`data/edifier/commands.json`, `EdifierDevices.kt` L10 and L13, `docs/edifier/PROTOCOL.md` sections 1, 2 and 4; **official**), says otherwise, so they probably
+never answered. Nobody reported that. Now they are asked as the list says, for batteries and firmware only:
+
+| Link, frames | Headphones, battery `D0` | Earbuds, device state `F2` |
+| :--- | :--- | :--- |
+| Serial, V2 plain | WH950NB, WH700NB, WH500 | NeoBuds Pro 2, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN, W320TN |
+| Serial, V2 XOR | Stax Spirit S3, S5 | Stax Spirit S10, NeoBuds Planar, NeoDots, LolliClip |
+| Serial, V1 | | NeoBuds Pro |
+| Bluetooth LE, V2 plain | W800BT Plus | |
+
+- They are not asked for noise control: a FitClip Ultra drops the link at that question, and the list does not say which mode group each has.
+- **Weak point:** the same list calls the X5 Pro serial and plain, and the W820NB Plus plain, while real ones use the XOR, and a real X5 Pro was seen on Bluetooth LE. Those keep what was recorded. So the
+  list can be wrong for one of the 19, too. That shows no false value: a question carries no payload, and in the wrong reading a percentage is over 100, which is an error.
+- The XS3 may need a greeting first (earlink), which we do not send.
+
+**Named only.** WH700NB Pro, W800BT Pro and SE, ES850NB, NeoBuds Plus, Comfo C and Flex, X1 Lite and W260NC: the list does not have them by these names. They are treated like a device whose
+model is not known. Missing for each: a capture of the app reading the battery and changing noise control.
 
 **What confirms a change.** Noise control as above. The sound mode and the equalizer are confirmed by the answer to a
 question (`08`, `D5`) with the value asked for; the answer to the change makes the session ask once. The battery of

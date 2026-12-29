@@ -2,9 +2,9 @@
 //! [`LinkProfile::GattNamed`](crate::LinkProfile::GattNamed) on BlueZ.
 //!
 //! Some earbuds (Edifier's) put their control channel on a second, LE address next to the classic
-//! one that carries audio. That address advertises manufacturer data that starts with the classic
-//! address, and only an address that does so is used ([`claims_address`]). The steps, each with a
-//! deadline:
+//! one that carries audio. That address advertises manufacturer data that names the classic
+//! address, each maker in its own way, and only an address that does so is used
+//! ([`AddressClaim`]). The steps, each with a deadline:
 //!
 //! 1. The classic device must be paired and connected.
 //! 2. An LE device BlueZ already knows (and still hears, or is connected to) that claims the
@@ -14,7 +14,9 @@
 //!    `ServiceNotFound`.
 //! 3. The LE address is connected and its services resolved ([`CONNECT_LIMIT`]).
 //! 4. Notifications start on the notify characteristic; every chunk to send is written to the
-//!    write characteristic without response.
+//!    write characteristic without response. A characteristic of its own ([`Aside`]) is subscribed to as well where
+//!    it can notify, and read or written when a chunk asks for that. One that is missing, or does not answer, leaves its
+//!    question without an answer.
 //!
 //! JBL's second address advertises no classic address; it is named after the classic device, so for
 //! `GattNamed` the name decides ([`named_after`]) and the session checks the address the device
@@ -35,28 +37,31 @@ use std::time::Duration;
 use bluer::gatt::WriteOp;
 use bluer::gatt::remote::{Characteristic, CharacteristicWriteRequest};
 use bluer::{Adapter, AdapterEvent, Address, Device, DiscoveryFilter, DiscoveryTransport, Uuid};
+use dc_protocol::address::{AddressClaim, Aside, AsideAsk, Route, route};
 use dc_protocol::model::Uuid128;
-use futures_util::stream::StreamExt;
+use futures_util::stream::{self, SelectAll, StreamExt};
 use tokio::sync::mpsc;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::bluez::{Stage, map_bluer_error};
 use crate::redact::sanitize;
-use crate::{BtAddr, Link, TransportError, claims_address, named_after};
+use crate::{BtAddr, Link, TransportError, named_after};
 
 /// How long the LE scan for the second address may run.
 pub(crate) const SCAN_LIMIT: Duration = Duration::from_secs(30);
 /// How long connecting to the second address and resolving its services may take.
 pub(crate) const CONNECT_LIMIT: Duration = Duration::from_secs(15);
+/// How long subscribing to an [`Aside`], reading or writing it may take. Nothing else goes out meanwhile; the session waits as
+/// long for an answer before its next question.
+const ASIDE_LIMIT: Duration = Duration::from_secs(2);
 /// Capacity of each `Link` channel.
 const LINK_CAPACITY: usize = 64;
 
 /// How the second address is told from others, and how it is written to.
 #[derive(Clone)]
 pub(crate) enum Peer {
-    /// Its manufacturer data for this company starts with the classic address; written without
-    /// response.
-    Claims(u16),
+    /// Its manufacturer data names the classic address in this way; written without response.
+    Claims(AddressClaim),
     /// It is named after the classic device, called `classic`, with `suffix`; written with
     /// response.
     Named {
@@ -80,8 +85,10 @@ impl std::fmt::Debug for Peer {
 pub(crate) struct GattTarget {
     pub(crate) classic: BtAddr,
     pub(crate) peer: Peer,
+    pub(crate) service: Option<Uuid128>,
     pub(crate) notify: Uuid128,
     pub(crate) write: Uuid128,
+    pub(crate) asides: &'static [Aside],
     pub(crate) discover: bool,
 }
 
@@ -149,7 +156,7 @@ pub(crate) async fn open(
         }
         characteristics(&peer, &target).await
     };
-    let (notify, write) = match timeout_at(deadline, ready).await {
+    let found = match timeout_at(deadline, ready).await {
         Ok(Ok(found)) => found,
         Ok(Err(e)) => {
             let _ = peer.disconnect().await;
@@ -160,7 +167,7 @@ pub(crate) async fn open(
             return Err(TransportError::Timeout);
         }
     };
-    let notifications = match notify.notify().await {
+    let notifications = match found.notify.notify().await {
         Ok(stream) => stream,
         Err(e) => {
             let _ = peer.disconnect().await;
@@ -171,13 +178,20 @@ pub(crate) async fn open(
         Peer::Claims(_) => WriteOp::Command,
         Peer::Named { .. } => WriteOp::Request,
     };
+    let told = subscribe(&found.asides).await;
     last.used(target.classic, peer.address());
     let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
     let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
     runtime.spawn(supervise(
         peer,
         Box::pin(notifications),
-        (write, op_type),
+        told,
+        Written {
+            write: found.write,
+            op_type,
+            listed: target.asides,
+            asides: found.asides,
+        },
         from_host,
         to_host,
     ));
@@ -188,8 +202,8 @@ pub(crate) async fn open(
 #[derive(Debug, Clone, Copy)]
 struct Seen<'a> {
     address: BtAddr,
-    /// The manufacturer data of the company in [`Peer::Claims`].
-    data: Option<&'a [u8]>,
+    /// The manufacturer data, by company.
+    data: &'a [(u16, &'a [u8])],
     /// The signal strength; `None` when BlueZ does not hear the device.
     rssi: Option<i16>,
     connected: bool,
@@ -198,10 +212,9 @@ struct Seen<'a> {
 /// Whether to connect to `seen` as the second address of `classic`: it is another address, it claims
 /// the classic one, and BlueZ hears or holds it. BlueZ remembers a device it stopped hearing, without
 /// an RSSI, and connecting to that waits for the whole timeout.
-fn is_peer(seen: Seen<'_>, classic: BtAddr) -> bool {
-    seen.address != classic
-        && seen.data.is_some_and(|d| claims_address(d, classic))
-        && in_reach(seen)
+fn is_peer(seen: Seen<'_>, claim: AddressClaim, classic: BtAddr) -> bool {
+    let named = |(company, data): &(u16, &[u8])| claim.names(*company, data, classic.0);
+    seen.address != classic && seen.data.iter().any(named) && in_reach(seen)
 }
 
 /// [`is_peer`] for a second address that is only named after the classic device: `named` says
@@ -220,18 +233,26 @@ fn in_reach(seen: Seen<'_>) -> bool {
 async fn usable(device: &Device, target: &GattTarget) -> bool {
     let seen = Seen {
         address: BtAddr(device.address().0),
-        data: None,
+        data: &[],
         rssi: device.rssi().await.ok().flatten(),
         connected: device.is_connected().await.unwrap_or(false),
     };
     match &target.peer {
-        Peer::Claims(manufacturer) => {
+        Peer::Claims(claim) => {
             let data = device.manufacturer_data().await.ok().flatten();
-            let data = data
-                .as_ref()
-                .and_then(|m| m.get(manufacturer))
-                .map(Vec::as_slice);
-            is_peer(Seen { data, ..seen }, target.classic)
+            let data: Vec<_> = data
+                .iter()
+                .flatten()
+                .map(|(company, data)| (*company, data.as_slice()))
+                .collect();
+            is_peer(
+                Seen {
+                    data: &data,
+                    ..seen
+                },
+                *claim,
+                target.classic,
+            )
         }
         Peer::Named { classic, suffix } => {
             let name = device.name().await.ok().flatten();
@@ -325,41 +346,138 @@ fn same(uuid: Uuid, ours: Uuid128) -> bool {
     uuid == Uuid::from_bytes(ours.0)
 }
 
-/// The notify and write characteristics of the second address.
-async fn characteristics(
-    peer: &Device,
-    target: &GattTarget,
-) -> Result<(Characteristic, Characteristic), TransportError> {
+/// The characteristics of the link.
+struct Found {
+    notify: Characteristic,
+    write: Characteristic,
+    /// Those of their own that the device has.
+    asides: Vec<(Aside, Characteristic)>,
+}
+
+/// The notify and write characteristics of the second address, and those of their own.
+async fn characteristics(peer: &Device, target: &GattTarget) -> Result<Found, TransportError> {
     let mut notify = None;
     let mut write = None;
+    let mut asides: Vec<(Aside, Characteristic)> = Vec::new();
     for service in peer.services().await.map_err(|e| os(&e))? {
+        if let Some(only) = target.service
+            && !service.uuid().await.is_ok_and(|uuid| same(uuid, only))
+        {
+            continue;
+        }
         for c in service.characteristics().await.map_err(|e| os(&e))? {
             let Ok(uuid) = c.uuid().await else { continue };
             if notify.is_none() && same(uuid, target.notify) {
                 notify = Some(c);
             } else if write.is_none() && same(uuid, target.write) {
                 write = Some(c);
+            } else if let Some(aside) = target.asides.iter().find(|a| same(uuid, a.uuid))
+                && !asides.iter().any(|(have, _)| have == aside)
+            {
+                asides.push((*aside, c));
             }
         }
     }
     match (notify, write) {
-        (Some(n), Some(w)) => Ok((n, w)),
+        (Some(notify), Some(write)) => Ok(Found {
+            notify,
+            write,
+            asides,
+        }),
         (None, _) | (_, None) => Err(TransportError::ServiceNotFound),
+    }
+}
+
+/// A stream of values or chunks.
+type Told = Pin<Box<dyn futures_util::Stream<Item = Vec<u8>> + Send>>;
+
+/// What the characteristics of their own tell, as chunks of the link. One that does not notify is only ever read.
+async fn subscribe(asides: &[(Aside, Characteristic)]) -> SelectAll<Told> {
+    // Without any, or once they all end, nothing comes: that does not end the link.
+    let never: Told = Box::pin(stream::pending());
+    let mut all = SelectAll::from_iter([never]);
+    for (aside, c) in asides {
+        let flags = c.flags().await.unwrap_or_default();
+        if !(flags.notify || flags.indicate) {
+            continue;
+        }
+        if let Ok(Ok(values)) = timeout(ASIDE_LIMIT, c.notify()).await {
+            let aside = *aside;
+            all.push(Box::pin(
+                values.filter_map(move |value| std::future::ready(aside.told(&value))),
+            ));
+        }
+    }
+    all
+}
+
+/// Where what is sent goes.
+struct Written {
+    write: Characteristic,
+    op_type: WriteOp,
+    /// All that the model can have.
+    listed: &'static [Aside],
+    /// Those of them that the device has.
+    asides: Vec<(Aside, Characteristic)>,
+}
+
+impl Written {
+    /// Sends `chunk` where [`route`] says. What is for a characteristic that the device does not have is dropped. The answer of
+    /// a read comes back.
+    ///
+    /// # Errors
+    /// The link's characteristic did not take it.
+    async fn send(&self, chunk: &[u8]) -> bluer::Result<Option<Vec<u8>>> {
+        let (aside, ask) = match route(self.listed, chunk) {
+            Route::Aside(aside, ask) => (aside, ask),
+            Route::Nowhere => return Ok(None),
+            Route::Link => {
+                let request = CharacteristicWriteRequest {
+                    op_type: self.op_type,
+                    ..CharacteristicWriteRequest::default()
+                };
+                return self.write.write_ext(chunk, &request).await.map(|()| None);
+            }
+        };
+        let Some((_, c)) = self.asides.iter().find(|(have, _)| *have == aside) else {
+            return Ok(None);
+        };
+        // A device that refuses or does not answer leaves the question open; the session says so.
+        let value = timeout(ASIDE_LIMIT, async {
+            match ask {
+                AsideAsk::Read => c.read().await.ok(),
+                AsideAsk::Write(value) => {
+                    let quick = c
+                        .flags()
+                        .await
+                        .is_ok_and(|flags| flags.write_without_response);
+                    let request = CharacteristicWriteRequest {
+                        op_type: if quick {
+                            WriteOp::Command
+                        } else {
+                            WriteOp::Request
+                        },
+                        ..CharacteristicWriteRequest::default()
+                    };
+                    let _ = c.write_ext(value, &request).await;
+                    None
+                }
+            }
+        });
+        let value = value.await.ok().flatten();
+        Ok(value.and_then(|value| aside.told(&value)))
     }
 }
 
 /// Runs the link until either side ends, then disconnects the second address.
 async fn supervise(
     peer: Device,
-    mut notifications: Pin<Box<dyn futures_util::Stream<Item = Vec<u8>> + Send>>,
-    (write, op_type): (Characteristic, WriteOp),
+    mut notifications: Told,
+    mut told: SelectAll<Told>,
+    written: Written,
     mut from_host: mpsc::Receiver<Vec<u8>>,
     to_host: mpsc::Sender<Vec<u8>>,
 ) {
-    let request = CharacteristicWriteRequest {
-        op_type,
-        ..CharacteristicWriteRequest::default()
-    };
     loop {
         tokio::select! {
             () = to_host.closed() => break,
@@ -369,10 +487,21 @@ async fn supervise(
                     break;
                 }
             }
+            Some(chunk) = told.next() => {
+                if to_host.send(chunk).await.is_err() {
+                    break;
+                }
+            }
             chunk = from_host.recv() => {
                 let Some(chunk) = chunk else { break };
-                if write.write_ext(&chunk, &request).await.is_err() {
-                    break;
+                match written.send(&chunk).await {
+                    Ok(None) => {}
+                    Ok(Some(answer)) => {
+                        if to_host.send(answer).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
                 }
             }
         }
@@ -389,11 +518,12 @@ mod tests {
     /// Manufacturer data that starts with the classic address (`claims_address`; BudsLink
     /// `socketByGatt.js` `_isCandidate` :183-212, c7d169b). The rest is ours.
     const CLAIM: &[u8] = &[2, 0, 0, 0, 0, 1, 0x64];
+    const EDIFIER: AddressClaim = AddressClaim::Starts(0x07E0);
 
     fn seen(rssi: Option<i16>, connected: bool) -> Seen<'static> {
         Seen {
             address: LE,
-            data: Some(CLAIM),
+            data: &[(0x07E0, CLAIM)],
             rssi,
             connected,
         }
@@ -403,37 +533,45 @@ mod tests {
     // connected to and used up the attempt (BudsLink pull request 76, read 2026-12-21).
     #[test]
     fn a_remembered_address_that_is_not_heard_is_not_used() {
-        assert!(!is_peer(seen(None, false), CLASSIC));
+        assert!(!is_peer(seen(None, false), EDIFIER, CLASSIC));
     }
 
     #[test]
     fn an_address_that_is_heard_or_connected_is_used() {
-        assert!(is_peer(seen(Some(-60), false), CLASSIC));
+        assert!(is_peer(seen(Some(-60), false), EDIFIER, CLASSIC));
         // A connected device stops advertising, so it has no RSSI.
-        assert!(is_peer(seen(None, true), CLASSIC));
-        assert!(is_peer(seen(Some(-60), true), CLASSIC));
+        assert!(is_peer(seen(None, true), EDIFIER, CLASSIC));
+        assert!(is_peer(seen(Some(-60), true), EDIFIER, CLASSIC));
     }
 
     #[test]
     fn only_an_address_that_claims_the_classic_one_is_used() {
         let heard = seen(Some(-60), true);
-        assert!(!is_peer(
-            Seen {
-                data: None,
-                ..heard
-            },
-            CLASSIC
-        ));
+        assert!(!is_peer(Seen { data: &[], ..heard }, EDIFIER, CLASSIC));
         let other = Seen {
-            data: Some(&[2, 0, 0, 0, 0, 9, 0x64]),
+            data: &[(0x07E0, &[2, 0, 0, 0, 0, 9, 0x64])],
             ..heard
         };
-        assert!(!is_peer(other, CLASSIC));
+        assert!(!is_peer(other, EDIFIER, CLASSIC));
         let itself = Seen {
             address: CLASSIC,
             ..heard
         };
-        assert!(!is_peer(itself, CLASSIC));
+        assert!(!is_peer(itself, EDIFIER, CLASSIC));
+    }
+
+    // The manufacturer data may hold several companies' parts: any one that names the paired address counts, each in its
+    // maker's way (`dc_protocol::address` has the layouts).
+    #[test]
+    fn an_address_is_claimed_in_the_makers_own_way() {
+        let tozo: &[u8] = &[0, 0, 0, 1, 0xB3, b'W', b'R', 0x0E];
+        let heard = Seen {
+            data: &[(0x004C, CLAIM), (0x0002, tozo)],
+            ..seen(Some(-60), false)
+        };
+        assert!(is_peer(heard, AddressClaim::Tozo, CLASSIC));
+        assert!(!is_peer(heard, AddressClaim::Qcy, CLASSIC));
+        assert!(!is_peer(heard, EDIFIER, CLASSIC));
     }
 
     // Owner ruling on #156 (one discovery per connection) and the coordinator's decision of

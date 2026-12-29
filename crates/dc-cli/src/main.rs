@@ -52,6 +52,7 @@ mod render;
 mod render_airpods;
 mod render_bose;
 mod render_cambridge;
+mod render_earbuds;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
@@ -697,6 +698,9 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
         Change::Vivo { change } => Ok(change.setting()),
+        Change::Earbuds { setting, value } => dc_api::earbuds::named_change(setting, value)
+            .map(Setting::Earbuds)
+            .map_err(|e| Failure::new(USAGE, e)),
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
         Change::Jabra { change } => Ok(change.setting()),
@@ -889,6 +893,9 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         Setting::Vivo(vivo) => of_brand(s.vivo.as_ref(), "vivo", |r| {
             render_vivo::confirmed_value(r, vivo)
         }),
+        Setting::Earbuds(earbuds) => of_brand(s.earbuds.as_ref(), "`earbuds`", |r| {
+            render_earbuds::confirmed_value(r, earbuds)
+        }),
         Setting::Jbl(jbl) => of_brand(s.jbl.as_ref(), "JBL", |r| {
             render_jbl::confirmed_value(r, jbl)
         }),
@@ -920,6 +927,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
+        ApiError::ChangedMore { .. } => format!("{}.", capitalised(&e.to_string())),
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::HeldBySystem => format!(
             "The computer's own Bluetooth service is using the control channel of {device}. Turn \

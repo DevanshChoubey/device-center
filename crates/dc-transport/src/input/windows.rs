@@ -121,6 +121,15 @@ fn to_open(
                 && declares(main, reports);
             return fits.then(|| vec![main.clone()]);
         }
+        Channel::Fetched { report, .. } => {
+            let caps = &main.caps;
+            let whole = report.1.checked_add(1);
+            let fits = caps.is_the_makers_own()
+                && caps.takes_output(report.0)
+                && Some(caps.output) == whole
+                && Some(caps.input) == whole;
+            return fits.then(|| vec![main.clone()]);
+        }
         Channel::Interrupt { reports, .. } => reports,
     };
     if !main.caps.is_the_makers_own() {
@@ -176,11 +185,14 @@ mod bus {
     use std::collections::VecDeque;
     use std::time::Duration;
 
+    use dc_protocol::input::fetched::Fetching;
     use dc_protocol::input::{Channel, Frame, Model, Plug, ReportKind, models};
     use dc_transport_windows::hid::{HidCollection, HidFailure, settle};
     use dc_transport_windows::{FeatureLink, ReportLink, hid_collections, next_reports};
 
     use super::{error, listed};
+    use crate::input::fetch::fetched;
+    use crate::input::unread::only_ours;
     use crate::input::{HidError, InputBus, InputLink, Interface};
 
     /// The mice and keyboards of a Windows system.
@@ -245,6 +257,14 @@ mod bus {
                         waiting: VecDeque::new(),
                     }
                 }
+                Channel::Fetched { report, how } => {
+                    let main = collections.first().ok_or(HidError::Unplugged)?;
+                    Open::Fetched {
+                        link: ReportLink::open(main).map_err(error)?,
+                        report,
+                        how,
+                    }
+                }
                 Channel::Interrupt { limit, .. } => Open::Reports {
                     links: collections
                         .iter()
@@ -280,6 +300,12 @@ mod bus {
             limit: Duration,
             waiting: VecDeque<Vec<u8>>,
         },
+        /// Output reports, and one input report that is asked for.
+        Fetched {
+            link: ReportLink,
+            report: (u8, usize),
+            how: Fetching,
+        },
         /// One link for each of the collections, in their order.
         Reports {
             links: Vec<ReportLink>,
@@ -291,6 +317,7 @@ mod bus {
 
     /// The next report: one that came together with the last, or one that comes now. Empty when none does.
     fn next(
+        model: &Model,
         links: &[ReportLink],
         limit: Duration,
         waiting: &mut VecDeque<Vec<u8>>,
@@ -298,7 +325,7 @@ mod bus {
         if let Some(report) = waiting.pop_front() {
             return Ok(report);
         }
-        waiting.extend(next_reports(links, limit)?);
+        waiting.extend(only_ours(model, limit, |left| next_reports(links, left))?);
         Ok(waiting.pop_front().unwrap_or_default())
     }
 
@@ -360,6 +387,13 @@ mod bus {
                     Some(ReportKind::Output) => Ok(link.write(bytes)),
                     None => Err(HidError::NotTheListedInterface),
                 },
+                // Whatever the interface sends by itself stays unread.
+                (Open::Fetched { link, how, .. }, channel) => match channel.kind_of(bytes) {
+                    // These take it only this way (`nico2525nn/rapoo-control` `cc597229`, `docs/PROTOCOL.md` 59-66).
+                    Some(ReportKind::Output) if *how != Fetching::Emptied => Ok(link.set(bytes)),
+                    Some(ReportKind::Output) => Ok(link.write(bytes)),
+                    Some(ReportKind::Feature) | None => Err(HidError::NotTheListedInterface),
+                },
                 (Open::Reports { links, waiting, .. }, Channel::Interrupt { .. })
                     if self.model.channel.kind_of(bytes).is_some() =>
                 {
@@ -381,11 +415,27 @@ mod bus {
     }
 
     impl InputLink for Link {
+        fn firmware(&self) -> Option<u16> {
+            let usb = !self.collections.iter().any(|c| c.ids.bluetooth);
+            let first = self.collections.first().filter(|_| usb);
+            first.and_then(|c| c.caps.version)
+        }
+
         fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
             self.write(frame.bytes())?.map_err(|e| self.failed(e))
         }
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+            if let Open::Fetched { link, report, how } = &self.open {
+                return fetched(*report, *how, |buffer| {
+                    let got = link.input(report.0).map_err(|e| self.failed(e))?;
+                    let count = got.len().min(buffer.len());
+                    if let (Some(to), Some(from)) = (buffer.get_mut(..count), got.get(..count)) {
+                        to.copy_from_slice(from);
+                    }
+                    Ok(count)
+                });
+            }
             let numbered = matches!(self.model.channel, Channel::Numbered(_));
             let got = match &mut self.open {
                 Open::Feature(link) if numbered => link.get_numbered(self.asked),
@@ -394,13 +444,15 @@ mod bus {
                     links,
                     limit,
                     waiting,
-                } => next(links, *limit, waiting),
+                } => next(self.model, links, *limit, waiting),
+                // Answered above.
+                Open::Fetched { .. } => Ok(Vec::new()),
                 Open::Commands {
                     reports,
                     limit,
                     waiting,
                     ..
-                } => next(reports, *limit, waiting),
+                } => next(self.model, reports, *limit, waiting),
             };
             got.map_err(|e| self.failed(e))
         }
@@ -586,6 +638,31 @@ mod tests {
             variant: 0,
             charging: false,
             wait: Duration::ZERO,
+        }
+    }
+
+    // The collections of a VT7 MAX: `matheusgomes062/rvt` `e0454e07`, `docs/PROTOCOL.md` 29-41.
+    #[test]
+    fn a_mouse_whose_answers_are_fetched_is_one_collection_with_the_same_report_in_and_out() {
+        let model = find(0x24AE, 0x1416).unwrap();
+        let mut main = taking(collection(1, 4, (0xFF00, 0x0E)), &[6], 32);
+        main.caps.input = 33;
+        let keys = collection(1, 1, (1, 6));
+        let status = taking(collection(1, 8, (0xFF00, 2)), &[7], 15);
+        let all = [keys.clone(), main.clone(), status.clone()];
+        assert_eq!(to_open(model, &main, &all), Some(vec![main.clone()]));
+        assert_eq!(to_open(model, &keys, &all), None);
+        assert_eq!(to_open(model, &status, &all), None);
+        let wrong: [fn(&mut HidCollection); 4] = [
+            |c| c.ids.interface = 2,
+            |c| c.caps.input = 32,
+            |c| c.caps.output = 65,
+            |c| c.caps.output_numbers = vec![7],
+        ];
+        for (at, change) in wrong.iter().enumerate() {
+            let mut other = main.clone();
+            change(&mut other);
+            assert_eq!(to_open(model, &other, &[]), None, "{at}");
         }
     }
 

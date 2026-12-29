@@ -44,6 +44,10 @@ out 00 20
 in 20 07 01 00
 out 00 a0
 in a0 1e 03 00
+out 00 32 00
+in 32 00 20 00 01 0f 86 05 40 00 01 00 86 05 7d 00 01 00 86 05 fa 00 01 00 86 05 f4 01 01 00 86 05 e8 03 01 00 86 05 d0 07 01 00 86 05 a0 0f 01 00 86 05 40 1f 01 00 86 05 80 3e 01 00 86 05 00 00
+out 00 32 01
+out 00 32 02
 ";
 const NAME: &str = "SteelSeries Arctis Nova 7 Gen 2";
 const ON: &str = "out 00 b0\nin b0 03 50 03 64 3c\n";
@@ -65,6 +69,10 @@ fn list_and_status_show_what_the_headset_said() {
         "after 30 minutes  read ",
         "minutes: never, 1, 5, 10, 15, 30, 45, 60, 75, 90",
         "game 100%, chat 60%  read ",
+        "7 of 7  read ",
+        "decibels: -12, -11.5 and so on to 12",
+        "set on the headset itself",
+        "nobody has tried the microphone level, the light, Bluetooth and the equalizers on this model yet.",
     ] {
         assert!(out.contains(text), "{text}: {out}");
     }
@@ -72,14 +80,14 @@ fn list_and_status_show_what_the_headset_said() {
 
 #[test]
 fn set_waits_for_the_headset() {
-    let set = |says: &str| {
+    let set = |says: &str, kept: &str| {
         let recording =
-            format!("{NOVA}{ON}out 00 39 03\nout 00 09\n{ON}out 00 20\nin 20 07 {says} 00\n");
+            format!("{NOVA}{ON}out 00 39 03\n{ON}out 00 20\nin 20 07 {says} 00\n{kept}");
         dcx(&recording, &["set", NAME, "sidetone", "3"])
     };
-    let (code, out, _) = set("03");
+    let (code, out, _) = set("03", "out 00 09\n");
     assert_eq!((code, out.as_str()), (0, "Confirmed\n"));
-    let (code, out, _) = set("01");
+    let (code, out, _) = set("01", "");
     assert_eq!(code, 3);
     assert!(
         out.starts_with(
@@ -87,6 +95,95 @@ fn set_waits_for_the_headset() {
         ),
         "{out}"
     );
+}
+
+// The layout of the equalizer: dc-protocol, `headsets/guard/nova/tests.rs`.
+#[test]
+fn a_band_is_shown_with_its_frequency_and_set_in_decibels() {
+    let (_, out, _) = dcx(NOVA, &["status", NAME]);
+    let band = |n: &str| {
+        out.lines()
+            .map(str::trim_start)
+            .find(|l| l.starts_with(n))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(band("Equalizer band 1 ").contains("+1.5 dB"), "{out}");
+    assert!(band("Equalizer band 1 ").ends_with(" at 32 Hz"), "{out}");
+    assert!(band("Equalizer band 10").ends_with(" at 16000 Hz"), "{out}");
+    let read = NOVA.lines().nth(8).unwrap();
+    let louder = read.replace("80 3e 01 00", "80 3e 01 e2");
+    let bands = louder
+        .trim_start_matches("in 32 00 ")
+        .trim_end_matches(" 00 00");
+    let recording = format!(
+        "{NOVA}{ON}out 00 32 00\n{read}\nout 00 a7 00 01 43 75 73 74 6f 6d\nout 00 33 00 {bands}\nout 00 27\n{ON}out 00 32 00\n\
+         {louder}\nout 00 09\n"
+    );
+    let (code, out, err) = dcx(&recording, &["set", NAME, "band", "10", "-3"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+    let (code, _, err) = dcx(NOVA, &["set", NAME, "band", "1", "13"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("Give decibels: -12, -11.5"), "{err}");
+    let (code, _, _) = dcx(NOVA, &["set", NAME, "band", "11", "1"]);
+    assert_eq!(code, 2);
+}
+
+// The headset moves 8 kHz, too, and gets its old bands back.
+#[test]
+fn a_change_that_moved_more_says_so_and_what_became_of_the_old_bands() {
+    let read = NOVA.lines().nth(8).unwrap();
+    let send = |answer: &str| {
+        let bands = answer
+            .trim_start_matches("in 32 00 ")
+            .trim_end_matches(" 00 00");
+        format!(
+            "out 00 a7 00 01 43 75 73 74 6f 6d\nout 00 33 00 {bands}\nout 00 27\n{ON}out 00 32 00\n"
+        )
+    };
+    let wanted = read.replace("80 3e 01 00", "80 3e 01 e2");
+    let moved = wanted.replace("40 1f 01 00", "40 1f 01 0a");
+    let recording = |after: &str| {
+        format!(
+            "{NOVA}{ON}out 00 32 00\n{read}\n{}{moved}\n{}{after}\n",
+            send(&wanted),
+            send(read)
+        )
+    };
+    for (after, end) in [
+        (read, "The old equalizer was put back."),
+        (moved.as_str(), "The old equalizer could not be put back."),
+    ] {
+        let (code, out, err) = dcx(&recording(after), &["set", NAME, "band", "10", "-3"]);
+        assert_eq!((code, out.as_str()), (1, ""));
+        assert_eq!(
+            err,
+            format!("The headset changed more than was asked. {end}\n")
+        );
+    }
+}
+
+// observed: the bands are dc-protocol's `FIVE_FOCUS`, of a real Nova 5; the same are made up for Bluetooth.
+#[test]
+fn the_bluetooth_equalizer_of_a_nova_5_is_shown_and_not_set() {
+    let bands = "0a 86 05 40 00 01 0d 86 05 7d 00 01 12 86 05 fa 00 01 0d 86 05 f4 01 01 0f 86 05 e8 03 01 1c 86 05 d0 07 01 20 86 05 \
+                 a0 0f 01 0d 86 05 40 1f 01 14 86 05 80 3e 01 14 86 05";
+    let five = format!(
+        "dongle 1038 2232\nout 00 b0\nin b0 03 00 4c 03 64 64 00\nout 00 20\nin 20 20 00 04 {bands} 0f 00 01\nout 00 a0\n\
+         in a0 1e 04 00 00\nout 00 22\nin 22 20 00 04 {bands} 00\n"
+    );
+    let name = "SteelSeries Arctis Nova 5 or 5X";
+    let why = "is only shown on this headset, because one source alone says how it is changed";
+    let (_, out, err) = dcx(&five, &["status", name]);
+    assert!(
+        out.contains("Bluetooth equalizer band 1") && out.contains(why),
+        "{out}{err}"
+    );
+    for decibels in ["-3", "loud"] {
+        let (code, _, err) = dcx(&five, &["set", name, "bluetooth-band", "1", decibels]);
+        assert_eq!(code, 1);
+        assert_eq!(err, format!("It {why}.\n"));
+    }
 }
 
 #[test]
@@ -161,6 +258,8 @@ out 06 08 80 05 5a 04 00 01 09 28 00
 in 07 0a 80 05 5b 06 00 01 09 28 00 00 88
 out 06 08 80 05 5a 04 00 01 09 24 00
 in 07 0a 80 05 5b 06 00 01 09 24 00 00 02
+out 06 08 80 05 5a 04 00 01 09 20 00
+in 07 0a 80 05 5b 06 00 01 09 20 00 00 07
 ";
 
 #[test]
@@ -176,6 +275,7 @@ fn a_maxwell_shows_its_presets_and_selects_one() {
         "on  read ",
         "high  read ",
         "off, low, high",
+        "7 of 15  read ",
     ] {
         assert!(out.contains(text), "{text}: {out}");
     }
@@ -247,6 +347,44 @@ fn send_never_says_that_the_headset_has_it() {
     let (code, _, err) = dcx(NOVA, &["send", NAME, "power-off", "30"]);
     assert_eq!(code, 1);
     assert!(err.contains("status"), "{err}");
+}
+
+// The layout of its answers: `dc-api`, `headsets/tests/latest.rs`.
+#[test]
+fn a_nova_pro_omni_is_read_and_the_rest_is_sent() {
+    let status = "out 01 b0\nin 01 b0 01 02 01 02 57 40 05 01 02 0a 03 00 08 08 02 00\n";
+    let screen = "out 01 80\nin 01 80 05 0a 00 01 00 00 00 00 01 02\n";
+    let name = "SteelSeries Arctis Nova Pro Omni";
+    let read = format!("dongle 1038 2290\n{status}{screen}");
+    let (code, out, _) = dcx(&read, &["status", name]);
+    assert_eq!(code, 0);
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    for line in [
+        "Noise cancelling level medium",
+        "Battery in the base 64 %",
+        "Screen goes dark 30 minutes",
+    ] {
+        assert!(words.contains(line), "{line}: {out}");
+    }
+    let (code, out, _) = dcx(&read, &["send", name]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains(
+            "sidetone: off, low, medium, high\nmicrophone-level: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10\nnoise-filter: off, low, medium, high\n\
+             line-out: speakers, stream"
+        ),
+        "{out}"
+    );
+    let sent = format!("{read}{status}out 01 3c 01 03\n");
+    let (code, out, err) = dcx(&sent, &["send", name, "noise-filter", "high"]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(out.contains("Sent: noise filter: high."), "{out}");
+    let changed = format!(
+        "{read}{status}out 01 b8 03\n{}out 01 09\n",
+        status.replace("08 08 02", "08 08 03")
+    );
+    let (code, out, err) = dcx(&changed, &["set", name, "cancelling-level", "high"]);
+    assert_eq!((code, out.trim(), err.as_str()), (0, "Confirmed", ""));
 }
 
 // derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the

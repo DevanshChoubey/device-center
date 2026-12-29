@@ -35,6 +35,7 @@ fn supply(name: &str, serial: &str, percent: u8, read_at: i64) -> Supply {
                 read_at: at(read_at),
             },
         },
+        may_be_off: false,
     }
 }
 
@@ -48,6 +49,16 @@ fn listed(supplies: Vec<Supply>) -> Result<Listed, DesktopError> {
 
 fn view(supplies: Vec<Supply>) -> SystemView {
     SystemView::new(SystemStatus::NotReadYet).after(listed(supplies), &KEY, at(1_000))
+}
+
+/// What is shown after one more read, for the tests of the controllers.
+pub(in crate::peripherals) fn after(
+    before: Option<&SystemView>,
+    read: Result<Listed, DesktopError>,
+    now: Timestamp,
+) -> SystemView {
+    let first = SystemView::new(SystemStatus::NotReadYet);
+    before.unwrap_or(&first).after(read, &KEY, now)
 }
 
 fn own(address: [u8; 6], model: Option<&'static str>) -> DeviceSnapshot {

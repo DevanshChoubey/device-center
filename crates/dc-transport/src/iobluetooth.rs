@@ -259,9 +259,11 @@ mod tests {
         );
         assert_eq!(
             rfcomm_service(LinkProfile::Gatt {
-                manufacturer: 1,
+                claim: dc_protocol::address::AddressClaim::Starts(1),
+                service: None,
                 notify: Uuid128([1; 16]),
                 write: Uuid128([2; 16]),
+                asides: &[],
                 discover: true,
             }),
             Err(TransportError::Unsupported {

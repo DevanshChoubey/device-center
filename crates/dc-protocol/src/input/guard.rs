@@ -6,7 +6,8 @@
 use thiserror::Error;
 
 use super::{
-    Family, atk, corsair, logitech, mchose, mchose_he, razer, rongyuan, steelseries, via, wooting,
+    Family, asus, atk, aula, corsair, glorious, lamzu, logitech, mchose, mchose_he, ninjutso,
+    rapoo, razer, rongyuan, steelseries, via, wooting,
 };
 
 /// One independent source of a command.
@@ -177,7 +178,8 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
-    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout.
+    /// Checks a change that only one `SteelSeries` mouse takes: a brightness of 0 to 100, or DPI stages in its own layout; or a question or a change of an Apex Pro
+    /// keyboard, whose commands have another meaning for a mouse.
     /// [`Self::new`] refuses both, for every device.
     ///
     /// # Errors
@@ -241,6 +243,12 @@ impl Frame {
             | Family::CorsairNxp
             | Family::Atk
             | Family::Mchose
+            | Family::Asus
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
+            | Family::Lamzu
             | Family::Wooting
             | Family::MchoseHe
             | Family::Via => None,
@@ -266,6 +274,12 @@ impl Frame {
             | Family::CorsairNxp
             | Family::Atk
             | Family::Mchose
+            | Family::Asus
+            | Family::Lamzu
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
             | Family::Wooting
             | Family::MchoseHe
             | Family::Via => None,
@@ -289,7 +303,7 @@ impl Frame {
     }
 }
 
-const FAMILIES: [Family; 11] = [
+const FAMILIES: [Family; 17] = [
     Family::Razer,
     Family::RongYuan,
     Family::Logitech,
@@ -299,6 +313,12 @@ const FAMILIES: [Family; 11] = [
     Family::Via,
     Family::Atk,
     Family::Mchose,
+    Family::Asus,
+    Family::Lamzu,
+    Family::Rapoo,
+    Family::Ninjutso,
+    Family::Glorious,
+    Family::Aula,
     Family::Wooting,
     Family::MchoseHe,
 ];
@@ -316,6 +336,12 @@ pub fn sent(family: Family) -> &'static [Sent] {
         Family::Via => via::SENT,
         Family::Atk => atk::SENT,
         Family::Mchose => mchose::SENT,
+        Family::Asus => asus::SENT,
+        Family::Lamzu => lamzu::SENT,
+        Family::Rapoo => rapoo::SENT,
+        Family::Ninjutso => ninjutso::SENT,
+        Family::Glorious => glorious::SENT,
+        Family::Aula => aula::SENT,
         Family::Wooting => wooting::SENT,
         Family::MchoseHe => mchose_he::SENT,
     }
@@ -334,6 +360,12 @@ pub fn never_sent(family: Family) -> &'static [NeverSent] {
         Family::Via => via::NEVER_SENT,
         Family::Atk => atk::NEVER_SENT,
         Family::Mchose => mchose::NEVER_SENT,
+        Family::Asus => asus::NEVER_SENT,
+        Family::Lamzu => lamzu::NEVER_SENT,
+        Family::Rapoo => rapoo::NEVER_SENT,
+        Family::Ninjutso => ninjutso::NEVER_SENT,
+        Family::Glorious => glorious::NEVER_SENT,
+        Family::Aula => aula::NEVER_SENT,
         Family::Wooting => wooting::NEVER_SENT,
         Family::MchoseHe => mchose_he::NEVER_SENT,
     }
@@ -364,6 +396,12 @@ fn listed(family: Family, bytes: &[u8]) -> Option<&'static Sent> {
         Family::Via => via::command_of(bytes),
         Family::Atk => atk::command_of(bytes),
         Family::Mchose => mchose::command_of(bytes),
+        Family::Asus => asus::command_of(bytes),
+        Family::Lamzu => lamzu::command_of(bytes),
+        Family::Rapoo => rapoo::command_of(bytes),
+        Family::Ninjutso => ninjutso::command_of(bytes),
+        Family::Glorious => glorious::command_of(bytes),
+        Family::Aula => aula::command_of(bytes),
         Family::Wooting => wooting::command_of(bytes),
         Family::MchoseHe => mchose_he::command_of(bytes),
     };

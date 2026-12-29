@@ -7,9 +7,10 @@
 use dc_core::{Freshness, LinkState, Reading, WriteState};
 use dc_protocol::sony::v2::TEN_BAND_PRESETS;
 
-use super::item::Item;
+use super::item::{Item, scene_setting};
 use super::words::{self, BANDS, EQUALIZER, LEVEL, NOISE, sennheiser_band};
 use crate::bose::{BoseReadings, BoseSetting};
+use crate::earbuds::EarbudsSetting;
 use crate::edifier::EdifierSetting;
 use crate::headsets::{Base, HeadsetSetting, HeadsetSnapshot, HeadsetState};
 use crate::huawei::{HuaweiSetting, settable_modes as huawei_modes};
@@ -265,6 +266,15 @@ fn others(f: &mut Finder<'_>, s: &DeviceSnapshot) {
         f.take("Game mode", &v.game_mode, |on| {
             to(VivoSetting::GameMode(*on))
         });
+    } else if let Some(e) = &s.earbuds {
+        for setting in &e.settings {
+            let what = setting.what;
+            if scene_setting(what) {
+                f.take(words::earbuds(what), &setting.reading, |c| {
+                    Some(Setting::Earbuds(EarbudsSetting { what, choice: *c }))
+                });
+            }
+        }
     } else if let Some(j) = &s.jbl {
         jbl(f, j);
     } else if let Some(h) = &s.huawei {
@@ -591,6 +601,9 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             EdifierSetting::Equalizer(p) => e.eq_presets.contains(p),
         }),
         Setting::Vivo(x) => vivo_changes(s, *x),
+        Setting::Earbuds(x) => crate::earbuds::model_of(s)
+            .and_then(|m| m.offer(x.what))
+            .is_some_and(|o| o.only_shown.is_none() && o.byte(x.choice).is_some()),
         Setting::Jbl(x) => {
             s.jbl.as_ref().is_some_and(|j| j.link_refused.is_none())
                 && match x {
@@ -605,19 +618,28 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::PowerOff(_) => true,
                 }
         }
-        Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {
-            let mode = match x {
-                HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(mode),
-                HuaweiSetting::CancellingLevel(_)
-                | HuaweiSetting::WearDetection(_)
-                | HuaweiSetting::LowLatency(_)
-                | HuaweiSetting::Equalizer(_) => true,
-            };
-            mode && crate::huawei::refuses(m, x.feature()).is_none()
-        }),
+        Setting::Huawei(x) => huawei_changes(s, *x),
         Setting::Jabra(x) => crate::jabra::model_of(s)
             .is_some_and(|m| crate::jabra::change_refused(m, x.feature()).is_none()),
     }
+}
+
+fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
+    crate::huawei::model_of(s).is_some_and(|m| {
+        let mode = match setting {
+            HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(&mode),
+            HuaweiSetting::CancellingLevel(_)
+            | HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::Equalizer(_)
+            | HuaweiSetting::AiAwareness(_)
+            | HuaweiSetting::AwarenessTime(_)
+            | HuaweiSetting::DoubleTap(..)
+            | HuaweiSetting::Hold(_)
+            | HuaweiSetting::HoldModes(_) => true,
+        };
+        mode && crate::huawei::refuses(m, setting.feature()).is_none()
+    })
 }
 
 fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {
@@ -716,14 +738,20 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
             tried_for_now: live == ForNow::Any,
         })
     };
+    // One above the maker's limit, which another program set, would be refused when the scene is used.
+    let is_offered = s
+        .sidetone
+        .value()
+        .is_none_or(|v| *v.shown() <= s.sidetone_max);
     let all = [
-        take(&s.sidetone, &HeadsetSetting::Sidetone),
+        take(&s.sidetone, &HeadsetSetting::Sidetone).filter(|_| is_offered),
         take(&s.power_off, &HeadsetSetting::PowerOff),
         take(&s.equalizer, &HeadsetSetting::Equalizer),
     ];
     let extras = s
         .extras
         .iter()
+        .filter(|e| e.only_shown.is_none())
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }

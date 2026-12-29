@@ -77,6 +77,9 @@ impl RecordedInput {
                 let mut id = || u16::from_str_radix(parts.next()?, 16).ok();
                 let ids = id().zip(id()).ok_or(error("not two USB ids"))?;
                 let name = parts.next().map(str::to_owned);
+                if word == "via" && via::only_looks_like_it(ids) {
+                    return Err(error("a keyboard that does not speak VIA"));
+                }
                 let (model, name) = if word == "via" {
                     (&via::MODEL, name)
                 } else {

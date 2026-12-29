@@ -213,6 +213,8 @@ pub(super) struct Device {
     pub(super) level: u32,
     /// Seconds since 1970; 0: never read.
     pub(super) update_time: u64,
+    /// The percentage is no level: the kernel made it from flags ([`super::sysfs::is_flags`]).
+    pub(super) made_from_flags: bool,
 }
 
 impl Device {
@@ -253,6 +255,7 @@ impl Device {
                 .get("UpdateTime")
                 .and_then(|v| u64::try_from(v).ok())
                 .unwrap_or_default(),
+            made_from_flags: false,
         }
     }
 
@@ -282,23 +285,36 @@ pub(super) fn percent(value: f64) -> Option<Percent> {
 }
 
 /// `devices`, where a mouse is one also when the service takes it for a keyboard: that goes by the keyboard the kernel
-/// gives it for its macros. `class_dir` is the kernel's list of batteries.
+/// gives it for its macros. And a percentage that is none is marked. `class_dir` is the kernel's list of batteries.
 pub(super) fn with_kinds(mut devices: Vec<Device>, class_dir: &Path) -> Vec<Device> {
-    for d in &mut devices {
-        if d.kind == KEYBOARD
-            && !d.is_from_bluetooth_service()
-            && super::sysfs::is_mouse_with_keys(&class_dir.join(d.entry()))
-        {
+    for d in devices
+        .iter_mut()
+        .filter(|d| !d.is_from_bluetooth_service())
+    {
+        let dir = class_dir.join(d.entry());
+        if d.kind == KEYBOARD && super::sysfs::is_mouse_with_keys(&dir) {
             d.kind = MOUSE;
         }
+        d.made_from_flags = super::sysfs::is_flags(&dir);
     }
     devices
 }
 
 /// The batteries of wireless devices among `devices`.
 pub(super) fn supplies(devices: Vec<Device>, now: Timestamp) -> Vec<Supply> {
+    // Where the Bluetooth service has the level of a controller whose kernel entry is no level, that one counts.
+    let read: Vec<[u8; 6]> = devices
+        .iter()
+        .filter(|d| d.is_from_bluetooth_service())
+        .filter_map(|d| Identity::new(&d.serial, d.entry()).address())
+        .collect();
+    let better = |d: &Device| {
+        let address = || Identity::new(&d.serial, d.entry()).address();
+        d.made_from_flags && address().is_some_and(|a| read.contains(&a))
+    };
     let mut found: Vec<(bool, String, Supply)> = devices
         .into_iter()
+        .filter(|d| !better(d))
         .filter_map(|d| {
             let kind = kind(&d)?;
             let entry = d.entry().to_owned();
@@ -307,6 +323,7 @@ pub(super) fn supplies(devices: Vec<Device>, now: Timestamp) -> Vec<Supply> {
                 name: named(&d.model),
                 kind,
                 battery: battery(&d, now),
+                may_be_off: false,
             };
             Some((d.is_from_bluetooth_service(), entry, supply))
         })
@@ -350,7 +367,7 @@ fn kind(d: &Device) -> Option<Kind> {
 
 /// The battery reading. Whatever is not known is an error, never 0% (rule A1).
 fn battery(d: &Device, now: Timestamp) -> Reading<PeripheralBattery> {
-    if !d.present {
+    if !d.present || d.made_from_flags {
         return Reading::Error(ReadError::NotReported);
     }
     // `BatteryLevel`: 1 is "no coarse level, use the percentage"; with any other the percentage is

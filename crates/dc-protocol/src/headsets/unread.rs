@@ -10,12 +10,17 @@
 //! | 7+ | the same | the same | `09` |
 //! | Arctis 1 Wireless | `35 1 0 l`, 1 to 18; off: `35` | `53 m` | `09` |
 //! | Arctis 7 | the same | `51 m` | `09` |
-//! | Arctis Pro Wireless | `39 AA l`, 0 to 9 | `3C AA t`, in steps of ten | one source, so not sent |
+//! | Nova 4 | `39 l`, 0 to 3 | `A3 m` | `09` |
+//! | Nova Elite, Nova Pro Omni | `38 1 l`, 1 to 10; off: `38 0 1` | can be read | with the last change of the others |
+//! | `GameBuds` | `39 l`, 0 to 10 | can be read | the same |
+//!
+//! Beside these some take a microphone level, the light of the muted microphone, Bluetooth and more ([`Offers::extras`]).
 //!
 //! A headset for the `PlayStation` (Nova 7P, 7P+) has no sidetone.
 
+use super::extras::{ExtraOffer, Values, offer_of};
 use super::guard::{Frame, Proof, Refusal, denied};
-use super::models::{Family, Model};
+use super::models::{Extra, Family, Model};
 
 /// What can be sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,6 +29,8 @@ pub enum Unread {
     Sidetone(u8),
     /// Minutes until it switches itself off: one of [`Offers::power_off`]; 0 is never.
     PowerOff(u8),
+    /// One of [`Offers::extras`].
+    Extra(Extra, u8),
     /// Keep what it has now, also what another program set.
     Keep,
 }
@@ -33,10 +40,14 @@ pub enum Unread {
 pub struct Offers {
     /// The levels as the headset numbers them, the lowest first; empty where it has none.
     pub sidetone: &'static [u8],
-    /// Minutes, the shortest first; 0 is never.
+    /// Minutes, the shortest first; 0 is never. Empty where the headset says its timer.
     pub power_off: &'static [u8],
+    /// Its further settings that it does not say.
+    pub extras: &'static [ExtraOffer],
     /// Whether it can be told to keep them.
     pub keep: bool,
+    /// Whether it says its other settings.
+    pub says_others: bool,
 }
 
 /// One command, on some models, with its sources.
@@ -75,14 +86,42 @@ macro_rules! lam {
         }
     };
 }
+/// The same project later.
+macro_rules! hc_new {
+    ($at:literal) => {
+        Proof {
+            url: concat!(
+                "https://github.com/Sapd/HeadsetControl/blob/17fc34ffe23904e6396646e036d8133670608d3e/lib/devices/",
+                $at
+            ),
+            real: true,
+        }
+    };
+}
+macro_rules! asm {
+    ($at:literal) => {
+        Proof {
+            url: concat!(
+                "https://github.com/loteran/Arctis-Sound-Manager/blob/cf5ece805f6ddc3077c94ff961bba224980d6bff/src/arctis_sound_manager/devices/",
+                $at
+            ),
+            real: false,
+        }
+    };
+}
 const NOVA_SEVEN: &[u16] = &[0x2202, 0x2206, 0x223A, 0x227A];
 const NOVA_SEVEN_P: &[u16] = &[0x220A];
 const SEVEN_PLUS: &[u16] = &[0x220E, 0x2236];
 const SEVEN_X_PLUS: &[u16] = &[0x2216];
 const SEVEN_PLUS_ALL: &[u16] = &[0x220E, 0x2236, 0x2212, 0x2216];
-const ONE: &[u16] = &[0x12B3, 0x12B6];
+const ONE: &[u16] = &[0x12B3, 0x12B6, 0x12D0, 0x12D2];
 const SEVEN: &[u16] = &[0x1260, 0x12AD];
-const PRO: &[u16] = &[0x1290];
+const NOVA_SEVEN_ALL: &[u16] = &[0x2202, 0x2206, 0x223A, 0x227A, 0x220A];
+const ELITE: &[u16] = &[0x2244, 0x2270];
+const OMNI: &[u16] = &[0x2290];
+const ELITE_AND_OMNI: &[u16] = &[0x2244, 0x2270, 0x2290];
+const BUDS: &[u16] = &[0x230A, 0x2317];
+const NOVA_FOUR: &[u16] = &[0x12F2, 0x12F6];
 
 const fn sent(
     products: &'static [u16],
@@ -218,21 +257,138 @@ pub static SENT: &[Sent] = &[
         ],
     ),
     sent(
-        PRO,
-        0x39,
-        "sidetone",
+        NOVA_SEVEN_ALL,
+        0x37,
+        "microphone level",
         [
-            hc!("steelseries_arctis_pro_wireless.hpp#L101-L120"),
-            lam!("base_arctis_pro_wireless.yaml#L17-L21"),
+            hc!("steelseries_arctis_nova_7.hpp#L367-L384"),
+            lam!("base_arctis_nova_7.yaml#L30-L33"),
         ],
     ),
     sent(
-        PRO,
+        NOVA_SEVEN_ALL,
+        0xAE,
+        "light of the muted microphone",
+        [
+            hc!("steelseries_arctis_nova_7.hpp#L346-L363"),
+            lam!("base_arctis_nova_7.yaml#L56-L59"),
+        ],
+    ),
+    sent(
+        NOVA_SEVEN_ALL,
+        0xB2,
+        "Bluetooth when switched on",
+        [
+            hc!("steelseries_arctis_nova_7.hpp#L399-L407"),
+            lam!("base_arctis_nova_7.yaml#L66-L69"),
+        ],
+    ),
+    sent(
+        NOVA_SEVEN_ALL,
+        0xB3,
+        "sound during a call",
+        [
+            hc!("steelseries_arctis_nova_7.hpp#L415-L434"),
+            lam!("base_arctis_nova_7.yaml#L71-L78"),
+        ],
+    ),
+    sent(
+        ELITE_AND_OMNI,
+        0x38,
+        "sidetone",
+        [
+            lam!("base_arctis_nova_elite.yaml#L87-L91"),
+            hc_new!("steelseries_arctis_nova_pro_omni.hpp#L142-L170"),
+        ],
+    ),
+    sent(
+        ELITE_AND_OMNI,
+        0x37,
+        "microphone level",
+        [
+            lam!("base_arctis_nova_elite.yaml#L80-L83"),
+            asm!("nova_pro_omni.yaml#L137"),
+        ],
+    ),
+    sent(
+        ELITE_AND_OMNI,
+        0x43,
+        "line-out",
+        [
+            lam!("base_arctis_nova_elite.yaml#L142-L145"),
+            asm!("nova_elite.yaml#L74"),
+        ],
+    ),
+    sent(
+        OMNI,
         0x3C,
+        "noise filter",
+        [
+            lam!("nova_pro_omni.yaml#L41-L47"),
+            asm!("nova_pro_omni.yaml#L470-L484"),
+        ],
+    ),
+    sent(
+        BUDS,
+        0x39,
+        "sidetone",
+        [
+            lam!("base_arctis_gamebuds_dongle.yaml#L114-L117"),
+            asm!("gamebuds.yaml#L263-L278"),
+        ],
+    ),
+    sent(
+        BUDS,
+        0x37,
+        "microphone level",
+        [
+            lam!("base_arctis_gamebuds_dongle.yaml#L109-L112"),
+            asm!("gamebuds.yaml#L253-L262"),
+        ],
+    ),
+    sent(
+        NOVA_FOUR,
+        0x39,
+        "sidetone",
+        [
+            lam!("base_arctis_nova_4.yaml#L67-L74"),
+            asm!("nova_4.yaml#L133-L143"),
+        ],
+    ),
+    sent(
+        NOVA_FOUR,
+        0xA3,
         "power-off timer",
         [
-            hc!("steelseries_arctis_pro_wireless.hpp#L122-L138"),
-            lam!("base_arctis_pro_wireless.yaml#L35-L39"),
+            lam!("base_arctis_nova_4.yaml#L93-L96"),
+            asm!("nova_4.yaml#L154-L166"),
+        ],
+    ),
+    sent(
+        NOVA_FOUR,
+        0x37,
+        "microphone level",
+        [
+            lam!("base_arctis_nova_4.yaml#L62-L65"),
+            asm!("nova_4.yaml#L124-L132"),
+        ],
+    ),
+    sent(
+        NOVA_FOUR,
+        0xAE,
+        "light of the muted microphone",
+        [
+            lam!("base_arctis_nova_4.yaml#L98-L108"),
+            asm!("nova_4.yaml#L144-L153"),
+        ],
+    ),
+    sent(
+        NOVA_FOUR,
+        0x09,
+        "keep",
+        [
+            lam!("base_arctis_nova_4.yaml#L39-L41"),
+            hc!("protocols/steelseries_protocol.hpp#L42"),
         ],
     ),
 ];
@@ -244,19 +400,80 @@ const fn offer(sidetone: &'static [u8], keep: bool) -> Offers {
     Offers {
         sidetone,
         power_off: MINUTES,
+        extras: &[],
         keep,
+        says_others: false,
     }
 }
 
+const fn microphone(max: u8) -> ExtraOffer {
+    // 0 is silence, which is the headset's own button to choose.
+    offer_of(Extra::MicrophoneLevel, Values::Level { min: 1, max })
+}
+const LIGHT: ExtraOffer = offer_of(
+    Extra::MuteLight,
+    Values::Named(&[(0, "Off"), (1, "Low"), (2, "Medium"), (3, "High")]),
+);
+const LINE_OUT: ExtraOffer = offer_of(
+    Extra::LineOut,
+    Values::Named(&[(1, "Speakers"), (2, "Stream")]),
+);
+static NOVA_EXTRAS: [ExtraOffer; 4] = [
+    microphone(7),
+    LIGHT,
+    offer_of(Extra::StartBluetooth, Values::Switch),
+    offer_of(
+        Extra::CallSound,
+        Values::Named(&[(0, "Mixed"), (1, "Lower"), (2, "Muted")]),
+    ),
+];
+
 /// Not kept: `HeadsetControl` saves an equalizer of these with report 6 (`06 09`, `steelseries_arctis_nova_7.hpp` L409) and only a 227E
 /// with `00 09`, which is what Linux-Arctis-Manager has for all of them.
-static NOVA_OFFERS: Offers = offer(&[0, 1, 2, 3], false);
-static NOVA_P_OFFERS: Offers = offer(&[], false);
+static NOVA_OFFERS: Offers = Offers {
+    extras: &NOVA_EXTRAS,
+    ..offer(&[0, 1, 2, 3], false)
+};
+static NOVA_P_OFFERS: Offers = Offers {
+    extras: &NOVA_EXTRAS,
+    ..offer(&[], false)
+};
 static PLUS_OFFERS: Offers = offer(&[0, 1, 2, 3], true);
 static WITHOUT_SIDETONE: Offers = offer(&[], true);
 /// Of 18 levels. One source has a scale up to 100; nobody was seen to go above 18.
 static OLDER_OFFERS: Offers = offer(&[0, 6, 12, 18], true);
-static PRO_OFFERS: Offers = offer(&[0, 3, 6, 9], false);
+static FOUR_OFFERS: Offers = Offers {
+    extras: &[microphone(7), LIGHT],
+    ..offer(&[0, 1, 2, 3], true)
+};
+/// Four of its ten levels.
+const TEN_LEVELS: Offers = Offers {
+    sidetone: &[0, 3, 6, 10],
+    power_off: &[],
+    extras: &[],
+    keep: true,
+    says_others: true,
+};
+static ELITE_OFFERS: Offers = Offers {
+    extras: &[microphone(10), LINE_OUT],
+    ..TEN_LEVELS
+};
+static OMNI_OFFERS: Offers = Offers {
+    extras: &[
+        microphone(10),
+        offer_of(
+            Extra::NoiseFilter,
+            Values::Named(&[(0, "Off"), (1, "Low"), (2, "Medium"), (3, "High")]),
+        ),
+        LINE_OUT,
+    ],
+    ..TEN_LEVELS
+};
+/// The maker's app sends these four.
+static BUDS_OFFERS: Offers = Offers {
+    extras: &[microphone(10)],
+    ..TEN_LEVELS
+};
 
 /// What can be sent to `model`, which has this USB product id. `None` for one that can say what it is set to.
 #[must_use]
@@ -272,8 +489,14 @@ pub fn offers(product: u16) -> Option<&'static Offers> {
         Some(&WITHOUT_SIDETONE)
     } else if has(&[ONE, SEVEN]) {
         Some(&OLDER_OFFERS)
-    } else if has(&[PRO]) {
-        Some(&PRO_OFFERS)
+    } else if has(&[ELITE]) {
+        Some(&ELITE_OFFERS)
+    } else if has(&[OMNI]) {
+        Some(&OMNI_OFFERS)
+    } else if has(&[BUDS]) {
+        Some(&BUDS_OFFERS)
+    } else if has(&[NOVA_FOUR]) {
+        Some(&FOUR_OFFERS)
     } else {
         None
     }
@@ -284,20 +507,26 @@ pub fn offers(product: u16) -> Option<&'static Offers> {
 /// # Errors
 /// [`Refusal`] for another product, a value that is not offered, and every command that is never sent.
 pub fn encode(model: &Model, product: u16, what: Unread) -> Result<Frame, Refusal> {
-    let (command, bytes) = report(model.family, what).ok_or(Refusal::NotOnModel(NOT_HERE))?;
+    let (command, bytes) = report(model, what).ok_or(Refusal::NotOnModel(NOT_HERE))?;
     let offers = offers(product)
         .filter(|_| model.products.contains(&product))
         .ok_or(Refusal::NotOnModel(NOT_HERE))?;
     let fits = match what {
         Unread::Sidetone(level) => offers.sidetone.contains(&level),
         Unread::PowerOff(minutes) => offers.power_off.contains(&minutes),
+        Unread::Extra(what, value) => {
+            let offer = offers.extras.iter().find(|o| o.what == what);
+            offer.is_some_and(|o| o.takes(value))
+        }
         Unread::Keep => offers.keep,
     };
     if let Some(never) = denied(model.family, command) {
         return Err(Refusal::NeverSent(never));
     }
     let listed = |s: &&Sent| s.command == command && s.products.contains(&product);
-    if !SENT.iter().any(|s| listed(&s)) {
+    // The save of the ones that say the rest is on the list of the others.
+    let kept = offers.says_others && what == Unread::Keep;
+    if !kept && !SENT.iter().any(|s| listed(&s)) {
         return Err(Refusal::NotListed(command));
     }
     if fits {
@@ -310,11 +539,15 @@ pub fn encode(model: &Model, product: u16, what: Unread) -> Result<Frame, Refusa
 const NOT_HERE: &str = "this cannot be sent to this headset";
 
 /// The number of the command, and its report with the report id first.
-fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
+fn report(model: &Model, what: Unread) -> Option<(u32, Vec<u8>)> {
+    let family = model.family;
+    if let Unread::Extra(what, value) = what {
+        return extra(model, what, value);
+    }
     let (id, command, rest) = match (family, what) {
-        (Family::NovaSteps, Unread::Sidetone(level)) => (0, 0x39, vec![level]),
+        (Family::NovaSteps | Family::GameBuds, Unread::Sidetone(level)) => (0, 0x39, vec![level]),
         (Family::NovaSteps, Unread::PowerOff(minutes)) => (0, 0xA3, vec![minutes]),
-        (Family::NovaSteps, Unread::Keep) => (0, 0x09, vec![]),
+        (Family::NovaSteps | Family::GameBuds, Unread::Keep) => (0, 0x09, vec![]),
         (Family::ArctisOne | Family::ArctisSeven, Unread::Sidetone(0)) => (6, 0x35, vec![]),
         (Family::ArctisOne | Family::ArctisSeven, Unread::Sidetone(level)) => {
             (6, 0x35, vec![1, 0, level])
@@ -322,19 +555,25 @@ fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
         (Family::ArctisOne, Unread::PowerOff(minutes)) => (6, 0x53, vec![minutes]),
         (Family::ArctisSeven, Unread::PowerOff(minutes)) => (6, 0x51, vec![minutes]),
         (Family::ArctisOne | Family::ArctisSeven, Unread::Keep) => (6, 0x09, vec![]),
-        (Family::ArctisPro, Unread::Sidetone(level)) => (0, 0x39, vec![0xAA, level]),
-        (Family::ArctisPro, Unread::PowerOff(minutes)) => {
-            (0, 0x3C, vec![0xAA, minutes.checked_div(10)?])
+        // The microphone at the arm; a level goes with "off", too.
+        (Family::NovaElite, Unread::Sidetone(level)) => {
+            (1, 0x38, vec![u8::from(level > 0), level.max(1)])
         }
-        (Family::ArctisPro, Unread::Keep)
+        (Family::NovaElite, Unread::Keep) => (1, 0x09, vec![]),
+        // It says its timer.
+        (Family::NovaElite | Family::GameBuds, Unread::PowerOff(_) | Unread::Extra(..))
+        | (_, Unread::Extra(..))
         | (
             Family::NovaPercent
+            | Family::ArctisPro
             | Family::NovaFive
             | Family::NovaPro
             | Family::ArctisNine
             | Family::HidPp
             | Family::Centurion
+            | Family::CenturionLater
             | Family::CorsairVoid
+            | Family::CorsairNew
             | Family::CloudTwo
             | Family::CloudThreeS
             | Family::CloudThree
@@ -355,6 +594,33 @@ fn report(family: Family, what: Unread) -> Option<(u32, Vec<u8>)> {
     };
     let mut bytes = vec![id, command];
     bytes.extend(rest);
+    Some((u32::from(command), bytes))
+}
+
+/// The same for a further setting.
+fn extra(model: &Model, what: Extra, value: u8) -> Option<(u32, Vec<u8>)> {
+    // Its report has two more bytes, for the light of the dongle: L98-L108 of the first source.
+    let four = NOVA_FOUR.iter().any(|p| model.products.contains(p));
+    let command = [
+        (Extra::MicrophoneLevel, 0x37),
+        (Extra::MuteLight, 0xAE),
+        (Extra::StartBluetooth, 0xB2),
+        (Extra::CallSound, 0xB3),
+        (Extra::LineOut, 0x43),
+        (Extra::NoiseFilter, 0x3C),
+    ];
+    let command = command.iter().find(|c| c.0 == what)?.1;
+    let id = u8::from(model.family == Family::NovaElite);
+    let mut bytes = vec![id, command];
+    if what == Extra::NoiseFilter {
+        // Whether it is on, and a level, which is never 0.
+        bytes.extend([u8::from(value > 0), value.max(1)]);
+    } else {
+        bytes.push(value);
+    }
+    if what == Extra::MuteLight && four {
+        bytes.extend([0x01, 0x14]);
+    }
     Some((u32::from(command), bytes))
 }
 
@@ -392,8 +658,45 @@ mod tests {
             (0x12AD, Unread::Sidetone(6), &[6, 0x35, 1, 0, 6]),
             (0x1260, Unread::PowerOff(60), &[6, 0x51, 60]),
             (0x1260, Unread::Keep, &[6, 0x09]),
-            (0x1290, Unread::Sidetone(9), &[0, 0x39, 0xAA, 9]),
-            (0x1290, Unread::PowerOff(90), &[0, 0x3C, 0xAA, 9]),
+            (
+                0x2202,
+                Unread::Extra(Extra::MicrophoneLevel, 7),
+                &[0, 0x37, 7],
+            ),
+            (0x220A, Unread::Extra(Extra::MuteLight, 3), &[0, 0xAE, 3]),
+            (
+                0x2206,
+                Unread::Extra(Extra::StartBluetooth, 1),
+                &[0, 0xB2, 1],
+            ),
+            (0x2202, Unread::Extra(Extra::CallSound, 2), &[0, 0xB3, 2]),
+            (
+                0x12F2,
+                Unread::Extra(Extra::MuteLight, 2),
+                &[0, 0xAE, 2, 1, 0x14],
+            ),
+            (0x12F6, Unread::Sidetone(3), &[0, 0x39, 3]),
+            (0x12F6, Unread::Keep, &[0, 0x09]),
+            (0x2244, Unread::Sidetone(10), &[1, 0x38, 1, 10]),
+            (0x2290, Unread::Sidetone(0), &[1, 0x38, 0, 1]),
+            (
+                0x2290,
+                Unread::Extra(Extra::NoiseFilter, 0),
+                &[1, 0x3C, 0, 1],
+            ),
+            (
+                0x2290,
+                Unread::Extra(Extra::NoiseFilter, 3),
+                &[1, 0x3C, 1, 3],
+            ),
+            (0x2270, Unread::Extra(Extra::LineOut, 2), &[1, 0x43, 2]),
+            (0x2270, Unread::Keep, &[1, 0x09]),
+            (0x230A, Unread::Sidetone(6), &[0, 0x39, 6]),
+            (
+                0x2317,
+                Unread::Extra(Extra::MicrophoneLevel, 10),
+                &[0, 0x37, 10],
+            ),
         ] {
             assert_eq!(
                 bytes(product, what).as_deref(),
@@ -406,13 +709,18 @@ mod tests {
     #[test]
     fn what_is_not_known_of_a_headset_is_not_sent_to_it() {
         for (product, what) in [
-            // The PlayStation ones have no sidetone, and one source alone says how a Pro Wireless keeps something.
+            // The PlayStation ones have no sidetone, and a Pro Wireless says what it has.
             (0x220A, Unread::Sidetone(1)),
             (0x2212, Unread::Sidetone(1)),
-            (0x1290, Unread::Keep),
+            (0x1290, Unread::Sidetone(3)),
+            (0x2244, Unread::Extra(Extra::NoiseFilter, 1)),
+            (0x2244, Unread::PowerOff(10)),
+            (0x2202, Unread::Extra(Extra::MicrophoneLevel, 0)),
+            (0x2202, Unread::Extra(Extra::MicrophoneLevel, 8)),
+            (0x2202, Unread::Extra(Extra::NoiseControl, 1)),
+            (0x230A, Unread::Sidetone(5)),
             (0x2202, Unread::Sidetone(4)),
             (0x12B3, Unread::Sidetone(19)),
-            (0x1290, Unread::PowerOff(100)),
             (0x2202, Unread::PowerOff(91)),
         ] {
             assert!(bytes(product, what).is_err(), "{product:#x} {what:?}");
@@ -422,11 +730,16 @@ mod tests {
         for model in MODELS {
             for product in model.products {
                 let reads = model.sidetone.is_change() || model.power_off.is_change();
-                assert!(!reads || offers(*product).is_none(), "{product:#x}");
+                let others = offers(*product).is_some_and(|o| o.says_others);
+                assert_eq!(reads && offers(*product).is_some(), others, "{product:#x}");
+                // Nothing is both read and sent.
+                for offer in offers(*product).map_or(&[][..], |o| o.extras) {
+                    assert_eq!(model.extra(offer.what), None, "{product:#x}");
+                }
                 let any = [Unread::Sidetone(0), Unread::PowerOff(0), Unread::Keep];
                 let sends = any.iter().any(|w| encode(model, *product, *w).is_ok());
                 assert_eq!(sends, offers(*product).is_some(), "{product:#x}");
-                if sends {
+                if sends && !others {
                     // The ordinary way still takes none of them.
                     for request in [
                         Request::SetSidetone(0),

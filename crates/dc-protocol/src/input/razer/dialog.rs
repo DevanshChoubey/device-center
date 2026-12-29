@@ -479,6 +479,7 @@ impl Dialog for Read {
             values,
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }
@@ -879,6 +880,7 @@ impl Dialog for Change {
             values: vec![(field, self.value.clone())],
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

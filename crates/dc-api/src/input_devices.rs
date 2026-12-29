@@ -30,9 +30,10 @@ use crate::{ApiError, Repaint, Ticket, WriteOutcome};
 
 pub(crate) use access::why_no_access;
 pub use access::{
-    KEYS_NOT_KNOWN, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS, NO_ACCESS_SHORT,
-    NOT_SHOWN_NO_ACCESS, SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS, THROUGH_HELPER,
-    THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS, ask_for_access, says_no_access,
+    KEYS_NOT_KNOWN, MAY_CARRY_A_KEYBOARD, MAY_SEND_KEYS_TOO, NO_ACCESS, NO_ACCESS_SETTINGS,
+    NO_ACCESS_SHORT, NOT_SHOWN_NO_ACCESS, SENDS_KEYS_TOO, SYSTEM_BATTERY, TELLS_NO_ACCESS,
+    THROUGH_HELPER, THROUGH_HELPER_BESIDE_A_KEYBOARD, THROUGH_HELPER_IN_CASE, VIA_NO_ACCESS,
+    ask_for_access, says_no_access,
 };
 pub(crate) use backups::Failure;
 #[cfg(feature = "desktop")]
@@ -1019,7 +1020,11 @@ mod check_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_analog;
+#[cfg(test)]
 mod tests_apex;
+#[cfg(test)]
+mod tests_asus;
 #[cfg(test)]
 mod tests_atk;
 #[cfg(test)]
@@ -1033,7 +1038,11 @@ mod tests_huntsman;
 #[cfg(test)]
 mod tests_jobs;
 #[cfg(test)]
+mod tests_kept;
+#[cfg(test)]
 mod tests_keys;
+#[cfg(test)]
+mod tests_lamzu;
 #[cfg(test)]
 mod tests_leaving;
 #[cfg(test)]
@@ -1048,6 +1057,8 @@ mod tests_mchose;
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]
 mod tests_one_entry;
+#[cfg(test)]
+mod tests_rapoo;
 #[cfg(test)]
 mod tests_razer;
 #[cfg(test)]

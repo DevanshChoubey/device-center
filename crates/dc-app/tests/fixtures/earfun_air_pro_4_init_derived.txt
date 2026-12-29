@@ -1,0 +1,32 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, docs/earfun/PROTOCOL.md (the layout of each answer); read 2026-12-28
+# model: EarFun Air Pro 4
+# address: 02:00:00:00:00:01
+# name: EarFun Air Pro 4
+# note: the values and times are ours
+0 out ff 04 00 00 00 0a 03 09
+10 in ff 04 00 06 00 0a 83 09 00 31 2e 32 2e 36
+10 out ff 04 00 00 00 0a 03 06
+20 in ff 04 00 02 00 0a 83 06 00 5b
+20 out ff 04 00 00 00 0a 03 07
+30 in ff 04 00 02 00 0a 83 07 00 58
+30 out ff 04 00 00 00 0a 03 17
+40 in ff 04 00 02 00 0a 83 17 00 23
+40 out ff 04 00 00 00 0a 03 15
+50 in ff 04 00 02 00 0a 83 15 00 01
+50 out ff 04 00 00 00 0a 03 3b
+60 in ff 04 00 02 00 0a 83 3b 00 04
+60 out ff 04 00 00 00 0a 03 3d
+70 in ff 04 00 02 00 0a 83 3d 00 00
+70 out ff 04 00 00 00 0a 03 13
+80 in ff 04 00 02 00 0a 83 13 00 00
+80 out ff 04 00 00 00 0a 03 26
+90 in ff 04 00 02 00 0a 83 26 00 00
+90 out ff 04 00 00 00 0a 03 4a
+100 in ff 04 00 02 00 0a 83 4a 00 00
+100 out ff 04 00 00 00 0a 03 31
+110 in ff 04 00 02 00 0a 83 31 00 00
+110 out ff 04 00 00 00 0a 03 48
+120 in ff 04 00 02 00 0a 83 48 00 ff
+120 out ff 04 00 00 00 0a 03 0b
+130 in ff 04 00 11 00 0a 83 0b 00 01 05 01 04 02 01 02 02 03 06 03 10 11 07 11 09

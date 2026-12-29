@@ -903,6 +903,8 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier NeoBuds Pro 3** (`edifier-adaptive`; 2026-12-29): the six chips of `edifier-six` with "Adaptive" in place of "Light" ("Adaptive noise cancelling" in a sentence), and the usual line that nobody is known to have
+  tried it. Nothing else is new. Approved 2026-12-29 by the coordinator, under the owner's delegation.
 - **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
   the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
   value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
@@ -1080,6 +1082,18 @@ control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelli
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
 
+## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (approved 2026-12-28 by the coordinator, under the owner's delegation)
+
+`brands/earbuds.js`, drawn with the page kit, no new component and no new state. Three demo devices: a SOUNDPEATS H3 with every group, a POP Clip without noise
+control that nobody has tried, an EarFun Air Pro 4. The page is drawn from the list of the model: Noise control, Sound, Controls, Left earbud, Right earbud, Device; a group without rows is
+left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode", "Dynamic equalizer", "Bass boost", "Microphone", the kinds "Indoor",
+"Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
+For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
+switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
+Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (approved 2026-12-29 by the coordinator, under the owner's delegation), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
+coordinator, under the owner's delegation.
+Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
+
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
@@ -1152,6 +1166,14 @@ detection" with "The earbuds pause the music when you take one out"; "Left earbu
 which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
 detection, read only). The names of modes, levels and presets are Huawei's own.
 
+**HONOR Earbuds 3 Pro** (approved 2026-12-29 by the coordinator, under the owner's delegation, with the pictures `huawei_honor_3`). Scenes `huawei-honor-3` (and `-off`, `-wait`,
+`-failed`, `-unrec`). New on the page, all of kinds that other pages have: "AI awareness" with "The earbuds go to awareness while you speak"; "Goes back after" with "5 seconds", "10 seconds" and "30 seconds", greyed with
+"Available while AI awareness is on." while it is off; the group "Gestures" with "Double tap, left", "Double tap, right" ("Play or pause", "Next track", "Previous track", "Voice assistant", "Nothing"; only what the earbuds
+list), "Press and hold" ("Noise control", "Nothing") and "Noise modes to step through" ("Noise cancelling, awareness and off", "Noise cancelling and awareness", "Noise cancelling and off", "Awareness and off": always at
+least two). The levels are Honor's words, "Intelligent", "Cozy", "Moderate", "Ultra", on this model alone. While noise cancelling is off and the earbuds have not said their level since connecting, the level says "Available
+while noise cancelling is on. These earbuds have not said their level since they connected, so a change of the mode sets it to Intelligent." A value this app does not know is shown as that and is not replaced; the other
+earbud can still be changed. The strengths of the CHOICE X5 Pro and X5s Pro stay closed: the sources disagree.
+
 ## Add device: no line about dcx (2026-12-21)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line
@@ -1204,8 +1226,9 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
 - **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
 - **INZONE Buds** are "Earbuds with a USB dongle" and have three batteries. In the sidebar, on Home and for the warning of a low battery the lower earbud counts, never the case. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
-- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key"; and a footnote that says why it is asked only once.
-- **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power".
+- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key" as a value row with the reason why it is only shown (since 2026-12-29, as the coordinator asked); and a footnote that says why it is asked only once.
+- **More than is offered:** a sidetone that another program set above the maker's limit (11 to 15 on a BlackShark V2 HyperSpeed, whose slider ends at 10) is shown as its number alone, "13", with the slider at its end. Nothing is changed by itself.
+- **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power". Since 2026-12-28 also the ten bands of its equalizer, as on the other headsets that have one; on an INZONE H9 II and the Buds the choice "Language" under "Voice prompts", and on an Audeze Maxwell a slider in place of that switch (**approved 2026-12-29 by the coordinator, under the owner's delegation**).
 - **Razer Barracuda X (2022)** (`headset-razer-remote`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): the footnote says "It is read every five minutes and when you open this page.", because its receiver has to be put in another mode for each reading.
 - **Razer BlackShark V2 Pro for PlayStation** (`headset-razer-ps`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): battery only, "Not reported yet" until it tells one, and the footnote "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known."
 - **Astro A50** (`headset-astro-a50`, `headset-astro-a50-gen5`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Microphone level" and "Noise gate" with the microphone; a group "What the stream port carries" with four sliders.
@@ -1214,6 +1237,25 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
   can only open its dongle while the headset is on.", never how to mend the access; "Seems off" in the short line.
 - The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "As far as we know, nobody has tried these changes on this
   model yet." where none does (the PlayStation dongle of the Maxwell 2).
+
+### Further settings of 2026-12-28 (no new kind of row; described to the coordinator with the report of the part)
+
+Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custom") and `headset-g933`, **approved 2026-12-28 by the coordinator, under the owner's delegation**; the scenes of the Nova 7 Gen 2 and the G733 have the new rows, too. Choice, slider, switch and value rows only. New on the page:
+
+- **Groups:** "Line-out", "Screen of the base", "Lights", and "Set on the headset" for what is only read (noise control, ambient level, muted microphone). "Battery in the base" is a value row under "Power".
+- **Equalizer in the headset**, "Equalizer for Bluetooth", "Equalizer of the microphone": last on the page, a slider for each band with its frequency as the title and its gain in dB. An equalizer that was not read is one dash row, not ten.
+  On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
+- **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
+  Where a group says so, the last line of the page is "Every setting shows what the headset last confirmed. Everything else is read once a minute."
+- **Bluetooth equalizer of a Nova 5** (`headset-nova5`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
+  only shown on this headset, because one source alone says how it is changed."
+- **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
+  equalizer. No new kind of row; the line is the one of a refused change.
+- **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
+- **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
+- **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
+  rows; rows of one group share its title.
+- Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
 
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 
@@ -1243,6 +1285,10 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
 - **None:** "No wireless devices" with the button to add headphones.
 - **The system's battery service:** missing with the kernel's list in its place (a note), missing (a warning), not answering (a warning), and
   Windows and macOS, where this is not available yet (a note). The app's own devices are listed in every case.
+  Since 2026-12-28 the app reads game controllers there itself; they are rows like any other. One that does not tell its level has the dash and
+  "battery level not reported" of every unknown battery, and the tooltip says why. This and the two sentences "Only headphones, earbuds
+  and game controllers are listed." and "Only headphones, earbuds, game controllers and some mice and keyboards on USB are listed.": approved 2026-12-28 by the
+  coordinator, under the owner's delegation.
 - **Tray popover:** the approved cards of the app's own devices, then "Other devices": one line each, connected ones only, the low ones
   first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
   be read it says so in one line. On Windows and macOS there is no section.
@@ -1258,7 +1304,7 @@ reported", "values from 14:29"; "Looking for other devices…"; "No wireless dev
 appear here when they are connected." or "Headphones and earbuds appear here once they are paired."; "Add headphones or earbuds"; "Some Bluetooth devices may
 be missing here. The system's battery service (UPower) is not running."; "The batteries of other wireless devices cannot be read. The system's battery
 service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
-not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
+not answer."; "Only headphones, earbuds and game controllers are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
 
 **A headset on a dongle has a page (approved 2026-12-22 by the coordinator, under the owner's delegation, G152).** Its row on the Batteries page has
@@ -2115,6 +2161,12 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
+
+## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
+
+"Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so
+"Presses again after" and "Lets go after" are one slider, "Reacts again after" (**approved 2026-12-28 by the coordinator, under the owner's delegation**), with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
+than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
 
 ## Magnetic keys of Wooting (no page of its own)
 

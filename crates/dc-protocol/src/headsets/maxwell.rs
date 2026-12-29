@@ -4,7 +4,7 @@
 //! A reply comes as input report 7, asked for (`GET_REPORT`): `07 len route` and `len` bytes of a stream
 //! of messages `05 kind length body`. Sources: `docs/headset-id-audit.md`, "Audeze Maxwell".
 
-use super::guard::maxwell::{Ask, MINUTES, SIDETONE_MAX};
+use super::guard::maxwell::{Ask, MINUTES, PROMPTS_MAX, SIDETONE_MAX};
 use super::models::{
     Extra, ExtraOffer, Family, LinuxRule, Model, ONE_SOURCE, Offer, Tried, Values,
 };
@@ -23,6 +23,16 @@ const RESULT: u8 = 0x5D;
 const FILTER: ExtraOffer = ExtraOffer {
     what: Extra::NoiseFilter,
     values: Values::Named(&[(0, "Off"), (1, "Low"), (2, "High")]),
+};
+
+/// The loudness of the spoken messages. Its author changed it and read it back on a real one with the `PlayStation` dongle (audezectl f6dc2c5,
+/// `docs/PROTOCOL.md` L28). `audezeforlinux` has another name for the setting, from reading the firmware alone.
+const PROMPTS: ExtraOffer = ExtraOffer {
+    what: Extra::VoicePrompts,
+    values: Values::Level {
+        min: 0,
+        max: PROMPTS_MAX,
+    },
 };
 
 const fn maxwell(products: &'static [u16], name: &'static str) -> Model {
@@ -46,7 +56,7 @@ const fn maxwell(products: &'static [u16], name: &'static str) -> Model {
         tried: Tried::ByOthers,
         linux_rule: LinuxRule::Without,
         limiter: true,
-        extras: &[FILTER],
+        extras: &[FILTER, PROMPTS],
     }
 }
 
@@ -57,6 +67,8 @@ const fn second(products: &'static [u16]) -> Model {
         power_off: Offer::No(ONE_SOURCE),
         power_off_choices: &[],
         limiter: false,
+        // Nobody was seen to change the spoken messages on one.
+        extras: &[FILTER],
         // Its collections while the headset is on: no keyboard (audezeforlinux e158a4e, `docs/DEVICE.md` L26-L51). Nobody
         // lists those of the interface 0 it has while the headset is off.
         linux_rule: LinuxRule::Interface(5),
@@ -205,12 +217,14 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
             (RESPONSE, [0xD6, 0x0C, state, ..]) if *state != 0 => Some(Ok(Answer::Dongle)),
             _ => None,
         },
-        Ask::SidetoneLevel | Ask::Preset | Ask::Limiter | Ask::NoiseFilter => match (kind, body) {
-            (RESPONSE, [0x01, 0x09, key, 0, state, value, ..]) if *key == key_of(ask) => {
-                status(*state, Answer::Value(*value))
+        Ask::SidetoneLevel | Ask::Preset | Ask::Limiter | Ask::NoiseFilter | Ask::Prompts => {
+            match (kind, body) {
+                (RESPONSE, [0x01, 0x09, key, 0, state, value, ..]) if *key == key_of(ask) => {
+                    status(*state, Answer::Value(*value))
+                }
+                _ => None,
             }
-            _ => None,
-        },
+        }
         Ask::SidetoneOn => match (kind, body) {
             (RESPONSE, [0x83, 0x2C, state, key, 0, value, ..]) if *key == key_of(ask) => {
                 status(*state, Answer::Value(*value))
@@ -227,8 +241,10 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
             }
             _ => None,
         },
-        Ask::SetSidetoneLevel(_) | Ask::SetPreset(_) | Ask::SetNoiseFilter(_) => match (kind, body)
-        {
+        Ask::SetSidetoneLevel(_)
+        | Ask::SetPreset(_)
+        | Ask::SetNoiseFilter(_)
+        | Ask::SetPrompts(_) => match (kind, body) {
             (RESPONSE, [0x00, 0x09, key, 0, state, ..]) if *key == key_of(ask) => {
                 status(*state, Answer::Done)
             }
@@ -246,14 +262,15 @@ pub fn answer(ask: Ask, message: &Message) -> Option<Result<Answer, Invalid>> {
 /// The setting key or parameter `ask` is about.
 fn key_of(ask: Ask) -> u8 {
     use super::guard::maxwell::{
-        KEY_LIMITER, KEY_NOISE_FILTER, KEY_PRESET, KEY_SIDETONE_LEVEL, PARAM_POWER_OFF,
-        PARAM_SIDETONE_ON,
+        KEY_LIMITER, KEY_NOISE_FILTER, KEY_PRESET, KEY_PROMPTS, KEY_SIDETONE_LEVEL,
+        PARAM_POWER_OFF, PARAM_SIDETONE_ON,
     };
     match ask {
         Ask::Battery | Ask::Dongle => 0,
         Ask::Preset | Ask::SetPreset(_) => KEY_PRESET,
         Ask::Limiter => KEY_LIMITER,
         Ask::NoiseFilter | Ask::SetNoiseFilter(_) => KEY_NOISE_FILTER,
+        Ask::Prompts | Ask::SetPrompts(_) => KEY_PROMPTS,
         Ask::SidetoneLevel | Ask::SetSidetoneLevel(_) => KEY_SIDETONE_LEVEL,
         Ask::SidetoneOn | Ask::SetSidetoneOn(_) => PARAM_SIDETONE_ON,
         Ask::PowerOff | Ask::SetPowerOff(_) => PARAM_POWER_OFF,

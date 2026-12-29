@@ -25,6 +25,7 @@ pub mod iobluetooth;
 mod link;
 mod listing;
 mod modalias;
+pub mod pads;
 mod radio;
 mod recorded;
 mod redact;

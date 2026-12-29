@@ -13,14 +13,16 @@ use std::time::Duration;
 
 use dc_protocol::headsets::descriptor;
 use dc_protocol::input::{
-    Channel, Family, Frame, Plug, ReportKind, find, logitech, recognise, through_helper,
+    Channel, Family, Frame, Model, Plug, ReportKind, find, logitech, recognise, through_helper,
 };
 use rustix::fs::OFlags;
 
 use super::bluetooth::BluetoothInput;
+use super::fetch::fetched;
 use super::helper::Helper;
 use super::listed::{answer_with_number, is_the_listed_one, keys_come_along, layout};
 use super::listing::{batteries, hid_name, slot_of, uevent, unique};
+use super::unread::only_ours;
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
 use crate::hid::hidraw::{failure, identity, names, next_report, text, usb_ids, write_report};
 
@@ -83,7 +85,10 @@ impl HidrawInput {
             Some(model) if model.plug == Plug::Bluetooth => return None,
             Some(model) if model.is_on(number) => (model, None),
             Some(_) => return None,
-            None => (recognise(&descriptor)?, hid_name(&uevent)),
+            None => (
+                recognise((vendor, product), &descriptor)?,
+                hid_name(&uevent),
+            ),
         };
         // Such a receiver has what is typed arrive on this interface: it is not opened.
         if model.family == Family::Logitech
@@ -279,8 +284,13 @@ impl InputBus for HidrawInput {
             return Err(HidError::NotTheListedInterface);
         }
         same(self)?;
+        let hid = fs::canonicalize(class.join("device")).ok();
+        let usb = hid.as_deref().and_then(|hid| hid.parent()?.parent());
+        let version = usb.and_then(|usb| text(usb, "bcdDevice"));
         Ok(Box::new(Node {
             file,
+            firmware: version.and_then(|v| u16::from_str_radix(&v, 16).ok()),
+            model: interface.model,
             channel: interface.model.channel,
             asked: 0,
         }))
@@ -290,6 +300,9 @@ impl InputBus for HidrawInput {
 /// An open node.
 struct Node {
     file: File,
+    /// See [`InputLink::firmware`].
+    firmware: Option<u16>,
+    model: &'static Model,
     channel: Channel,
     /// The number of the feature report that was last sent, for a channel that numbers them.
     asked: u8,
@@ -299,6 +312,10 @@ struct Node {
 const DROPPED: usize = 64;
 
 impl InputLink for Node {
+    fn firmware(&self) -> Option<u16> {
+        self.firmware
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
@@ -321,7 +338,12 @@ impl InputLink for Node {
                 Ok(())
             }
             // What came before is looked at: it can say that somebody else reads the device, and then nothing is sent.
-            ReportKind::Output if matches!(self.channel, Channel::Commands { .. }) => {
+            ReportKind::Output
+                if matches!(
+                    self.channel,
+                    Channel::Commands { .. } | Channel::Fetched { .. }
+                ) =>
+            {
                 write_report(&mut self.file, bytes)
             }
             ReportKind::Output => {
@@ -359,9 +381,15 @@ impl InputLink for Node {
                 report.truncate(got);
                 Ok(report)
             }
-            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => Ok(
-                answer_with_number(reports, next_report(&mut self.file, limit)?),
-            ),
+            Channel::Fetched { report, how } => fetched(report, how, |buffer| {
+                dc_transport_linux::get_input(&self.file, buffer).map_err(|e| failure(&e))
+            }),
+            Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => {
+                let file = &mut self.file;
+                let next = |left| Ok(next_report(file, left)?.into_iter().collect());
+                let came = only_ours(self.model, limit, next)?.pop();
+                Ok(answer_with_number(reports, came))
+            }
         }
     }
 }
@@ -586,6 +614,31 @@ mod tests {
         assert_eq!(found(&[&its[..], &keys].concat(), "01\n"), None);
     }
 
+    #[test]
+    fn the_version_of_the_usb_device_is_read_when_it_is_opened() {
+        let descriptor = [
+            0x06, 0xC0, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0xF0, 0x81,
+            0x02, 0x09, 0xF1, 0x91, 0x02, 0xC0,
+        ];
+        let (dir, hid) = logitech(0xC082);
+        fs::write(hid.join("uevent"), "HID_ID=0003:00001038:00001640\n").unwrap();
+        fs::write(hid.join("report_descriptor"), descriptor).unwrap();
+        let usb = dir.path().join("devices/usb1/1-4");
+        fs::write(usb.join("1-4:1.2/bInterfaceNumber"), "01\n").unwrap();
+        let node = dir.path().join("hidraw0");
+        fs::write(&node, "").unwrap();
+        let number = fs::metadata(&node).unwrap().rdev();
+        let (major, minor) = (rustix::fs::major(number), rustix::fs::minor(number));
+        let class = dir.path().join("class/hidraw/hidraw0/dev");
+        fs::write(class, format!("{major}:{minor}\n")).unwrap();
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let found = bus.interfaces().unwrap();
+        let version = || bus.open(&found[0]).unwrap().firmware();
+        assert_eq!(version(), None);
+        fs::write(usb.join("bcdDevice"), "0416\n").unwrap();
+        assert_eq!(version(), Some(0x0416));
+    }
+
     // It can be the answer to another program's question, and then nothing may be sent: so the conversation has to see it.
     #[test]
     fn what_comes_before_a_change_of_a_wooting_keyboard_is_not_dropped() {
@@ -595,7 +648,9 @@ mod tests {
         let model = find(0x31E3, 0x1320).unwrap();
         let mut node = Node {
             file: File::from(std::os::fd::OwnedFd::from(ours)),
+            model,
             channel: model.channel,
+            firmware: None,
             asked: 0,
         };
         theirs.write_all(&[3, 0xD1, 0xDA, 0x4A]).unwrap();
@@ -718,7 +773,13 @@ mod tests {
 
     impl dc_mouse_helper::Door for Pretend {
         fn check(&self, hello: &Hello) -> Result<(), Refusal> {
-            let right = [(0x3554, 0xF58A), (0x3837, 0x4019), (0x2023, 0xF017)];
+            let right = [
+                (0x3554, 0xF58A),
+                (0x3837, 0x4019),
+                (0x2023, 0xF017),
+                (0x24AE, 0x1416),
+                (0x0B05, 0x1ACE),
+            ];
             let right = right.contains(&hello.ids) && hello.port() == "1-4";
             right.then_some(()).ok_or(Refusal::Unplugged)
         }
@@ -762,6 +823,11 @@ mod tests {
                 _ => report.copy_from_slice(&POWER),
             }
             Ok(report.len())
+        }
+
+        fn get_input(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+            report[..3].copy_from_slice(&[1, 1, 0x64]);
+            Ok(3)
         }
 
         fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
@@ -825,6 +891,54 @@ mod tests {
         assert_eq!(link.fetch(), Ok(FIRST_A5.to_vec()));
         let numbered = [vec![0], second].concat();
         assert_eq!(*mouse.0.lock().unwrap(), [asked, numbered]);
+    }
+
+    // A VT7 MAX, whose answers are fetched: `matheusgomes062/rvt` `e0454e07`, `docs/PROTOCOL.md` 29-41.
+    #[test]
+    fn a_mouse_whose_answers_are_fetched_is_asked_by_the_helper_program_too() {
+        let settings = [
+            0x06, 0x00, 0xFF, 0x09, 0x0E, 0xA1, 0x01, 0x85, 0x06, 0x75, 0x08, 0x95, 0x20, 0x09,
+            0x0E, 0x81, 0x02, 0x09, 0x0E, 0x91, 0x02, 0xC0,
+        ];
+        let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
+        let (dir, _) = atk((0x24AE, 0x1416), 1, &[&keys[..], &settings].concat());
+        // Without the helper program it is found and stays closed.
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let one = bus.interfaces().unwrap().remove(0);
+        assert_eq!(bus.open(&one).err(), Some(HidError::PermissionDenied));
+        let mouse = Pretend::default();
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![6, 0xA5, 0xAA];
+        asked.resize(33, 0);
+        let frame = Frame::new(Family::Rapoo, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(link.fetch(), Ok(vec![6, 1, 1, 0x64]));
+        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
+    }
+
+    // The ROG Omni receiver, whose three collections are the maker's own: `phifogg/squire-gear` `b1062ce2`, `CLAUDE.md` 321. It can carry
+    // a keyboard.
+    #[test]
+    fn the_omni_receiver_is_never_opened_by_the_app_itself() {
+        let part = |number: u8| {
+            [
+                0x06, 0x01, 0xFF, 0x09, number, 0xA1, 0x01, 0x85, number, 0x75, 0x08, 0x95, 0x3F,
+                0x09, 0x02, 0x81, 0x02, 0x09, 0x03, 0x91, 0x02, 0xC0,
+            ]
+        };
+        let all = [part(1), part(2), part(3)].concat();
+        let (dir, _) = atk((0x0B05, 0x1ACE), 2, &all);
+        let bus = HidrawInput::at(dir.path(), dir.path());
+        let one = bus.interfaces().unwrap().remove(0);
+        // The node could be opened here: it is a file of the test.
+        assert_eq!(bus.open(&one).err(), Some(HidError::PermissionDenied));
+        let mouse = Pretend::default();
+        let mut link = through(&dir, &mouse);
+        let mut asked = vec![3, 0x12, 7];
+        asked.resize(64, 0);
+        let frame = Frame::new(Family::Asus, asked.clone()).unwrap();
+        link.send(&frame).unwrap();
+        assert_eq!(*mouse.0.lock().unwrap(), [asked]);
     }
 
     /// The one mouse of `dir`, opened by a helper that has `mouse`. Who opens the node gets an error: it is not there.

@@ -118,6 +118,11 @@ pub(crate) fn settled(s: &DeviceSnapshot) -> bool {
                         || waiting(&e.ldac)
                 })
                 && vivo_settled(s)
+                && !s
+                    .earbuds
+                    .iter()
+                    .flat_map(|e| &e.settings)
+                    .any(|x| waiting(&x.reading))
                 && jbl_settled(s)
                 && huawei_settled(s)
                 && jabra_settled(s)
@@ -134,6 +139,12 @@ fn huawei_settled(s: &DeviceSnapshot) -> bool {
             || waiting(&h.wear_detection)
             || waiting(&h.low_latency)
             || waiting(&h.eq_preset)
+            || waiting(&h.honor.ai_awareness)
+            || waiting(&h.honor.awareness_time)
+            || waiting(&h.honor.double_tap_left)
+            || waiting(&h.honor.double_tap_right)
+            || waiting(&h.honor.hold)
+            || waiting(&h.honor.hold_modes)
     })
 }
 
@@ -456,6 +467,10 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         })
         || jbl_pending(s)
         || vivo_pending(s)
+        || s.earbuds
+            .iter()
+            .flat_map(|e| &e.settings)
+            .any(|x| pending(&x.reading))
         || huawei_pending(s)
         || jabra_pending(s)
         || xiaomi_pending(s)
@@ -515,6 +530,12 @@ fn huawei_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.wear_detection)
             || pending(&h.low_latency)
             || pending(&h.eq_preset)
+            || pending(&h.honor.ai_awareness)
+            || pending(&h.honor.awareness_time)
+            || pending(&h.honor.double_tap_left)
+            || pending(&h.honor.double_tap_right)
+            || pending(&h.honor.hold)
+            || pending(&h.honor.hold_modes)
     })
 }
 

@@ -6,6 +6,7 @@ use std::pin::Pin;
 
 use crate::Listing;
 use dc_core::steps::{LinkNotes, Permission, Radio, RadioHealth};
+use dc_protocol::address::{AddressClaim, Aside};
 use dc_protocol::model::Uuid128;
 use tokio::sync::mpsc;
 
@@ -90,16 +91,21 @@ pub enum LinkProfile {
         psm: u16,
     },
     /// A Bluetooth LE GATT link on a second, LE address of the device, one chunk per notification
-    /// or write each way. The LE address is the one whose manufacturer data for `manufacturer`
-    /// starts with the paired device's address (see [`claims_address`]); it is looked for only
-    /// while the paired device is connected. Writes go without response.
+    /// or write each way. The LE address is the one whose manufacturer data names the paired device's
+    /// address in the maker's way (`claim`); it is looked for only while the paired device is
+    /// connected. Writes go without response.
     Gatt {
-        /// The Bluetooth company id of the manufacturer data.
-        manufacturer: u16,
+        /// Where the maker's advert has the paired device's address.
+        claim: AddressClaim,
+        /// The service that must hold both characteristics; `None` takes them from any.
+        service: Option<Uuid128>,
         /// The characteristic the device notifies on.
         notify: Uuid128,
         /// The characteristic written to.
         write: Uuid128,
+        /// Characteristics that carry a value of their own, in the same service. What each tells, and what is asked of it,
+        /// goes through the link's one stream in the form of [`Aside`].
+        asides: &'static [Aside],
         /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
         /// `false` uses an address BlueZ hears, or else, once, the one the last open for this
         /// device used, and answers [`TransportError::ServiceNotFound`] at once without either.
@@ -138,7 +144,7 @@ pub fn named_after(name: &str, classic: &str, suffix: &str) -> bool {
 /// address, a name) makes an LE address the paired device's.
 #[must_use]
 pub fn claims_address(data: &[u8], classic: BtAddr) -> bool {
-    data.get(..6) == Some(&classic.0[..])
+    AddressClaim::Starts(0).names(0, data, classic.0)
 }
 
 /// An open byte link. It is closed when `rx` yields `None`; dropping the `Link` closes it.

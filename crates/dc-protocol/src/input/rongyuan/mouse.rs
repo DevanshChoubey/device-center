@@ -737,6 +737,7 @@ impl Dialog for Talk {
             offers,
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

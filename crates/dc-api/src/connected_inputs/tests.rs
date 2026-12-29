@@ -94,6 +94,21 @@ fn a_keyboard_that_may_speak_via_is_ours_only_once_it_answered() {
     assert_eq!(joined(keyboard(), &other, &[]).control, Control::NotYet);
 }
 
+// An ATK, EDGE or MADLIONS keyboard: the system does not say that it speaks VIA, because it does not.
+#[test]
+fn a_keyboard_that_only_looks_like_via_is_one_we_do_not_know() {
+    let shown = joined(listed("MAD68", "recorded0", None), &[], &[]);
+    assert_eq!(
+        (&shown.control, shown.shown_as.len()),
+        (&Control::NotYet, 0)
+    );
+    let recording = dc_transport::input::RecordedInput::parse("via 373b 105c MAD68\ndenied");
+    assert_eq!(
+        recording.unwrap_err().problem,
+        "a keyboard that does not speak VIA"
+    );
+}
+
 #[test]
 fn a_device_behind_a_receiver_is_found_by_its_name() {
     let mut inputs = inputs("device 1532 00ab\ndenied");

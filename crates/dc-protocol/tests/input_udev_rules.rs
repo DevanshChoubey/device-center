@@ -230,6 +230,16 @@ fn no_rule_is_for_a_keyboard_that_can_tell_how_deep_its_keys_are() {
         assert!(without.contains(maker), "{maker}: {without:?}");
     }
     assert!(!released.contains("Wooting") && !released.contains("MCHOSE"));
+    // An Apex Pro gets one only when a release had it: these four. By their name, so that a new one can't be forgotten.
+    let magnetic = |m: &&Model| m.vendor == 0x1038 && m.name.contains("Apex Pro");
+    let all: Vec<_> = dc_protocol::input::models().filter(magnetic).collect();
+    assert_eq!(all.len(), 11);
+    for model in all {
+        assert!(tells_how_deep(model), "{:04x}", model.product);
+        let id = format!(r#"attrs{{idproduct}}=="{:04x}""#, model.product);
+        let old = [0x1624, 0x1628, 0x1644, 0x1646].contains(&model.product);
+        assert_eq!(rules.contains(&id), old, "{id}");
+    }
     for vendor in ["31e3", "41e4"] {
         assert!(!rules.contains(vendor), "{vendor}");
     }

@@ -59,7 +59,13 @@ impl Talk<'_> {
         let most = if five { 12 } else { u8::MAX };
         let dial = match self.astro(Ask::Balance) {
             Ok(data) => data.first().map(|v| balance(*v, most)),
-            Err(Fault::NoReply | Fault::Declined | Fault::Invalid(_) | Fault::Missing) => None,
+            Err(
+                Fault::NoReply
+                | Fault::Declined
+                | Fault::Invalid(_)
+                | Fault::Missing
+                | Fault::ChangedMore { .. },
+            ) => None,
             Err(fault @ (Fault::Off | Fault::Hid(_) | Fault::Refused)) => return Err(fault),
         };
         Ok((level.or(said), dial))
@@ -141,12 +147,27 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::StartNoise
             | Extra::StartBluetooth
             | Extra::VoicePrompts
+            | Extra::VoiceLanguage
             | Extra::BlockCalls
             | Extra::DongleLight
             | Extra::NoiseLevel
             | Extra::CallSound
             | Extra::FunctionKey
-            | Extra::PowerSaving => None,
+            | Extra::PowerSaving
+            | Extra::StreamMain
+            | Extra::CancellingLevel
+            | Extra::WearSensor
+            | Extra::LineOut
+            | Extra::MuteLight
+            | Extra::ScreenBrightness
+            | Extra::ScreenOff
+            | Extra::HomeScreen
+            | Extra::Surround
+            | Extra::LogoLight
+            | Extra::SideLight
+            | Extra::Band(_)
+            | Extra::BluetoothBand(_)
+            | Extra::MicrophoneBand(_) => None,
         },
     }
 }

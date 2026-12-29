@@ -931,6 +931,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::EdifierModel(_)
         | Kind::CambridgeOther(_)
         | Kind::Vivo(..)
+        | Kind::Earbuds(..)
         | Kind::VivoListed(_)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
@@ -975,23 +976,26 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             crate::vivo::brand_of(Some(model)),
             crate::vivo::support(model),
         )),
+        Kind::Earbuds(model, _) => Some(known(
+            model.name,
+            crate::earbuds::brand(model),
+            Support::CliOnly,
+        )),
         Kind::SonyV1 { model, .. } => {
             Some(known(model.name, Brand::Sony, sony_support(Family::SonyV1)))
         }
         Kind::SonyV2 { model, .. } => {
             Some(known(model.name, Brand::Sony, sony_support(Family::SonyV2)))
         }
-        Kind::Bose(model) => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Bose,
-            support: support_of(has_settings(model)),
-        }),
+        Kind::Bose(model) => {
+            let support = support_of(has_settings(model));
+            Some(known(model.name, Brand::Bose, support))
+        }
         // As for Bose: a model with no setting to show pairs as a plain audio device.
-        Kind::Airpods(model) => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::Apple,
-            support: support_of(model.noise_control.is_some()),
-        }),
+        Kind::Airpods(model) => {
+            let support = support_of(model.noise_control.is_some());
+            Some(known(model.name, Brand::Apple, support))
+        }
         // The model is not known (the classic device lists Edifier's serial service only), so the
         // flow names the brand, as for a Nothing device whose name points at no model.
         Kind::Edifier => Some(known(EDIFIER_DEVICE, Brand::Edifier, Support::CliOnly)),
@@ -1001,11 +1005,9 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             Brand::Edifier,
             support_of(model.protocol.has_settings()),
         )),
-        Kind::CambridgeOther(model) => Some(Recognition::Model {
-            name: model.name,
-            brand: Brand::CambridgeAudio,
-            support: Support::NotPorted,
-        }),
+        Kind::CambridgeOther(model) => {
+            Some(known(model.name, Brand::CambridgeAudio, Support::NotPorted))
+        }
         // As for Bose: a model that is only read pairs as a plain audio device.
         Kind::Jbl { model, .. } => Some(known(
             model.name,

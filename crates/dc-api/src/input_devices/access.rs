@@ -1,8 +1,8 @@
 //! What to do when the system does not let this user open a device.
 
 use dc_protocol::input::{
-    Model, find, interface_not_shown, keys_not_known, rule_comes_along, sends_keys_too,
-    through_helper,
+    Model, carries_a_keyboard, find, interface_not_shown, keys_not_known, rule_comes_along,
+    sends_keys_too, through_helper,
 };
 
 use super::{InputSnapshot, InputState};
@@ -69,7 +69,7 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
-/// What to say when the system does not let this user open a keyboard that can tell every program how deep each key is: the magnetic ones of Wooting, MCHOSE and Razer. No rule comes
+/// What to say when the system does not let this user open a keyboard that can tell every program how deep each key is: the magnetic ones of Wooting, MCHOSE, Razer and `SteelSeries`. No rule comes
 /// with Device Center for these: "Magnetic keys of Wooting" in `docs/input-id-audit.md`.
 pub const TELLS_NO_ACCESS: &str = if cfg!(target_os = "linux") {
     "Linux does not let Device Center open this keyboard. Device Center does not change that by itself: every program you run could then see how deep each \
@@ -120,6 +120,21 @@ pub const THROUGH_HELPER_IN_CASE: &str = "No source shows whether the keys that 
                                            together with its settings, so a small helper program asks it. Should they, \
                                            they never reach Device Center.";
 
+/// [`MAY_SEND_KEYS_TOO`], of a receiver that can carry a keyboard beside the mouse.
+pub const MAY_CARRY_A_KEYBOARD: &str = "Device Center needs its helper program to ask this receiver, and the program is \
+                                         not installed or was not allowed to start. The .deb package of Device Center \
+                                         installs it, and so do the packages made from that; the Flatpak, the plain \
+                                         archive and a build of your own do not. It is needed because this receiver can \
+                                         carry a keyboard beside the mouse, and it is not proven that nothing you type \
+                                         comes together with the settings of the mouse. Should it, it never reaches \
+                                         Device Center";
+
+/// [`THROUGH_HELPER_IN_CASE`], of a mouse behind such a receiver.
+pub const THROUGH_HELPER_BESIDE_A_KEYBOARD: &str = "The receiver of this mouse can carry a keyboard, too, and it is not \
+                                                     proven that nothing you type comes together with the settings of \
+                                                     the mouse, so a small helper program asks it. Should it, it never \
+                                                     reaches Device Center.";
+
 /// Why a mouse is not opened on a system that hands over everything its interface sends, while no source shows what that
 /// is ("The interface with the keys" in `docs/input-id-audit.md`).
 pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this computer yet. No source shows whether \
@@ -135,6 +150,9 @@ pub(crate) fn why_no_access(model: &Model) -> &'static str {
         (false, _) => NO_ACCESS,
         _ if cfg!(windows) => NO_ACCESS,
         (true, false) => SENDS_KEYS_TOO,
+        (true, true) if cfg!(target_os = "linux") && carries_a_keyboard(model) => {
+            MAY_CARRY_A_KEYBOARD
+        }
         (true, true) if cfg!(target_os = "linux") && through_helper(model) => MAY_SEND_KEYS_TOO,
         (true, true) => KEYS_NOT_KNOWN,
     }
@@ -144,7 +162,14 @@ pub(crate) fn why_no_access(model: &Model) -> &'static str {
 /// words where there is no room for more.
 #[must_use]
 pub fn says_no_access(reason: &str) -> bool {
-    [NO_ACCESS, SENDS_KEYS_TOO, MAY_SEND_KEYS_TOO, KEYS_NOT_KNOWN].contains(&reason)
+    [
+        NO_ACCESS,
+        SENDS_KEYS_TOO,
+        MAY_SEND_KEYS_TOO,
+        MAY_CARRY_A_KEYBOARD,
+        KEYS_NOT_KNOWN,
+    ]
+    .contains(&reason)
 }
 
 impl InputSnapshot {
@@ -160,7 +185,9 @@ impl InputSnapshot {
         let (vendor, product) = self.ids;
         let model = find(vendor, product).filter(|m| through_helper(m))?;
         let asked = matches!(self.state, InputState::On | InputState::Off);
-        let why = if keys_not_known(model) {
+        let why = if carries_a_keyboard(model) {
+            THROUGH_HELPER_BESIDE_A_KEYBOARD
+        } else if keys_not_known(model) {
             THROUGH_HELPER_IN_CASE
         } else {
             THROUGH_HELPER

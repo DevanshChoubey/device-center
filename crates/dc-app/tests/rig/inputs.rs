@@ -693,6 +693,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         fixed: None,
         rapid_needs_one: false,
         farthest_move: None,
+        one_move: false,
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),
@@ -1431,6 +1432,20 @@ pub fn huntsman_v2() -> InputSnapshot {
     keys.jobs = KeyJobs::default();
     keys.rapid_needs_one = false;
     keys.farthest_move = Some(PressDepth(0));
+    s
+}
+
+/// A `SteelSeries` Apex Pro Gen 3, as far as its letters: what they do and how they react is changed until it is unplugged, and one distance is for both ways.
+pub fn apex_pro() -> InputSnapshot {
+    let mut s = huntsman();
+    s.peripheral.name = Some("SteelSeries Apex Pro Gen 3".to_owned());
+    (s.ids, s.settings) = ((0x1038, 0x1640), None);
+    let keys = s.keys.as_mut().unwrap();
+    keys.fixed = None;
+    keys.jobs = KeyJobs::default();
+    keys.rapid_needs_one = false;
+    keys.farthest_move = None;
+    keys.one_move = true;
     s
 }
 

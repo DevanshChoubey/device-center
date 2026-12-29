@@ -24,6 +24,7 @@ const BATTERY: u16 = 0x0CD6;
 
 /// Setting keys.
 pub(crate) const KEY_PRESET: u8 = 0x00;
+pub(crate) const KEY_PROMPTS: u8 = 0x20;
 pub(crate) const KEY_NOISE_FILTER: u8 = 0x24;
 pub(crate) const KEY_LIMITER: u8 = 0x28;
 pub(crate) const KEY_SIDETONE_LEVEL: u8 = 0x2C;
@@ -31,6 +32,8 @@ pub(crate) const KEY_SIDETONE_LEVEL: u8 = 0x2C;
 pub(crate) const PARAM_POWER_OFF: u8 = 0x01;
 pub(crate) const PARAM_SIDETONE_ON: u8 = 0x07;
 
+/// The loudest voice prompts; 0 is off. Another project's code goes up to 100, the maker's app does not.
+pub const PROMPTS_MAX: u8 = 15;
 /// The loudest sidetone level.
 pub const SIDETONE_MAX: u8 = 31;
 /// The equalizer presets, by their number minus 1, as the maker's app names them.
@@ -69,6 +72,8 @@ pub enum Ask {
     Limiter,
     /// The noise filter of the microphone.
     NoiseFilter,
+    /// How loud the spoken messages are.
+    Prompts,
     /// Sets the sidetone level, 1 to [`SIDETONE_MAX`].
     SetSidetoneLevel(u8),
     /// Switches sidetone. The headset toggles on any write, so write it only when it differs.
@@ -79,6 +84,8 @@ pub enum Ask {
     SetPreset(u8),
     /// Sets the noise filter: 0 off, 1 low, 2 high.
     SetNoiseFilter(u8),
+    /// Sets the loudness of the spoken messages, 0 (off) to [`PROMPTS_MAX`].
+    SetPrompts(u8),
 }
 
 impl Ask {
@@ -97,6 +104,8 @@ impl Ask {
             | Self::SetSidetoneOn(_)
             | Self::SetPowerOff(_)
             | Self::NoiseFilter
+            | Self::Prompts
+            | Self::SetPrompts(_)
             | Self::SetPreset(_)
             | Self::SetNoiseFilter(_) => HEADSET,
         }
@@ -297,6 +306,24 @@ pub static SENT: &[Sent] = &[
         ),
     ),
     sent(
+        (GET_KEY, HEADSET, KEY_PROMPTS),
+        "loudness of the voice prompts",
+        Values::None,
+        app(
+            "fragment_settings.xml, voice prompt level",
+            audezectl!("voice prompt level", GET_KEY, "L201"),
+        ),
+    ),
+    sent(
+        (SET_KEY, HEADSET, KEY_PROMPTS),
+        "loudness of the voice prompts",
+        Values::Range(0, PROMPTS_MAX),
+        app(
+            "fragment_settings.xml, voice prompt level",
+            audezectl!("voice prompt level", SET_KEY, "L201"),
+        ),
+    ),
+    sent(
         (GET_KEY, HEADSET, KEY_NOISE_FILTER),
         "noise filter",
         Values::None,
@@ -316,6 +343,7 @@ fn has(model: &Model, ask: Ask) -> bool {
         Ask::Limiter => model.limiter,
         Ask::PowerOff | Ask::SetPowerOff(_) => model.power_off.is_change(),
         Ask::NoiseFilter | Ask::SetNoiseFilter(_) => model.extra(Extra::NoiseFilter).is_some(),
+        Ask::Prompts | Ask::SetPrompts(_) => model.extra(Extra::VoicePrompts).is_some(),
         Ask::Battery
         | Ask::Dongle
         | Ask::SidetoneLevel
@@ -392,6 +420,8 @@ fn build(ask: Ask) -> Option<Vec<u8>> {
         Ask::SetPreset(number) => (SET_KEY, HEADSET, KEY_PRESET, vec![number]),
         Ask::NoiseFilter => (GET_KEY, HEADSET, KEY_NOISE_FILTER, vec![]),
         Ask::SetNoiseFilter(level) => (SET_KEY, HEADSET, KEY_NOISE_FILTER, vec![level]),
+        Ask::Prompts => (GET_KEY, HEADSET, KEY_PROMPTS, vec![]),
+        Ask::SetPrompts(level) => (SET_KEY, HEADSET, KEY_PROMPTS, vec![level]),
     };
     let [low, high] = command.to_le_bytes();
     // The battery question has one byte of 0 after the command; the others the key and a 0.

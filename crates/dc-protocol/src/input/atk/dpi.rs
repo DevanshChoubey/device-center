@@ -34,6 +34,7 @@ fn ranges(sensor: Sensor, second: bool) -> &'static [Range] {
         Sensor::P3395 | Sensor::P3395Ultra => &[(100, 26_000, 50)],
         Sensor::P3950 => &[(50, 30_000, 50)],
         Sensor::Ultra | Sensor::P3955 => &[(50, 30_000, 50), (10, 10_000, 10)],
+        Sensor::Om76 => &[(100, 10_000, 10), (100, 30_000, 100), (200, 45_000, 200)],
         Sensor::Core26k => &[(50, 10_000, 50), (100, 26_000, 100)],
         Sensor::Se => &[(200, 10_000, 50), (200, 18_000, 100)],
         Sensor::P3311 if second => &[(200, 15_000, 100)],
@@ -86,7 +87,10 @@ fn axis(sensor: Sensor, byte: u8, bits: u8) -> Option<u16> {
         return value.checked_mul(if bits & 2 == 0 { 1 } else { 2 });
     }
     // From which value the codes count, and how far apart two of them are.
-    let (start, step) = match (sensor == Sensor::Ultra, bits & 2 != 0) {
+    let fine = matches!(sensor, Sensor::Ultra | Sensor::Om76);
+    let (start, step) = match (fine, bits & 2 != 0) {
+        // `m933-configurator` `a9fa26b2`, `configurator/M933.cs`, `DecodeDpi`; `OpenMouse` `ef29e64d`, `docs/redragon-m933-ult.md`.
+        (true, true) if sensor == Sensor::Om76 => (0, 100),
         (true, true) => (10_050, 50),
         (true, false) => (10, 10),
         (false, false) => (50, 50),
@@ -106,7 +110,14 @@ fn coded(sensor: Sensor, value: u16) -> Option<(u8, u8)> {
         let mut codes = (1..=235_u8).filter(|c| !GAPS.contains(c));
         return Some((codes.nth(step.checked_sub(1)?)?, u8::from(double) << 1));
     }
-    let (code, range) = match (sensor == Sensor::Ultra, value > 10_000) {
+    if sensor == Sensor::Om76 && value > 10_000 {
+        let double = value > 30_000;
+        let code = if double { value / 200 } else { value / 100 };
+        let [low, high] = code.to_le_bytes();
+        return (high <= 3).then_some((low, high << 2 | if double { 3 } else { 2 }));
+    }
+    let fine = matches!(sensor, Sensor::Ultra | Sensor::Om76);
+    let (code, range) = match (fine, value > 10_000) {
         (true, true) => (value.checked_sub(10_050)? / 50, 2),
         (true, false) => ((value / 10).checked_sub(1)?, 0),
         (false, _) => ((value / 50).checked_sub(1)?, 0),

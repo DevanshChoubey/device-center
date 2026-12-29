@@ -1088,9 +1088,11 @@ async fn edifier_link_uses_its_own_scrubber() {
     let tapped = testing::tapped(inner, sink, [7; 32]);
     tapped.paired_devices().await.unwrap();
     let profile = LinkProfile::Gatt {
-        manufacturer: MANUFACTURER,
+        claim: dc_protocol::address::AddressClaim::Starts(MANUFACTURER),
+        service: None,
         notify: NOTIFY,
         write: WRITE,
+        asides: &[],
         discover: true,
     };
     let mut link = tapped.open(addr, profile).await.unwrap();

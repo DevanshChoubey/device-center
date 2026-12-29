@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use dc_protocol::headsets::guard::maxwell::{Ask, SIDETONE_MAX, encode};
+use dc_protocol::headsets::guard::maxwell::{Ask, PROMPTS_MAX, SIDETONE_MAX, encode};
 use dc_protocol::headsets::maxwell::{Answer, REPLY_REPORT, Stream, answer, limiter};
 use dc_protocol::headsets::models::Extra;
 use dc_protocol::headsets::{BatteryReport, Invalid};
@@ -44,6 +44,7 @@ impl Talk<'_> {
                 | Ask::SetPowerOff(_)
                 | Ask::SetPreset(_)
                 | Ask::SetNoiseFilter(_)
+                | Ask::SetPrompts(_)
         );
         self.link.write(&frame)?;
         let mut stream = Stream::default();
@@ -140,8 +141,25 @@ impl Talk<'_> {
         }
     }
 
+    /// A further setting.
+    pub(super) fn maxwell_extra(&mut self, what: Extra) -> Result<u8, Fault> {
+        if what == Extra::NoiseFilter {
+            return self.maxwell_filter();
+        }
+        if what != Extra::VoicePrompts {
+            return Err(Fault::Missing);
+        }
+        match self.value(Ask::Prompts)? {
+            level @ 0..=PROMPTS_MAX => Ok(level),
+            raw => Err(Fault::Invalid(Invalid {
+                what: "loudness of the voice prompts",
+                raw: u16::from(raw),
+            })),
+        }
+    }
+
     /// The noise filter of the microphone, 0 to 2.
-    pub(super) fn maxwell_filter(&mut self) -> Result<u8, Fault> {
+    fn maxwell_filter(&mut self) -> Result<u8, Fault> {
         match self.value(Ask::NoiseFilter)? {
             level @ 0..=2 => Ok(level),
             raw => Err(Fault::Invalid(Invalid {
@@ -192,11 +210,15 @@ impl Talk<'_> {
                 self.maxwell_preset()
             }
             HeadsetSetting::Extra(what, level) => {
-                if what != Extra::NoiseFilter {
+                let ask = if what == Extra::NoiseFilter {
+                    Ask::SetNoiseFilter(level)
+                } else if what == Extra::VoicePrompts {
+                    Ask::SetPrompts(level)
+                } else {
                     return Err(Fault::Missing);
-                }
-                self.race(Ask::SetNoiseFilter(level))?;
-                self.maxwell_filter()
+                };
+                self.race(ask)?;
+                self.maxwell_extra(what)
             }
         }
     }

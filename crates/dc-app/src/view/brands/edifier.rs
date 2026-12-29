@@ -118,6 +118,7 @@ fn segment(mode: NoiseMode) -> Segment<NoiseMode> {
         NoiseMode::Comfort => (Face::NoiseCancelling, "Comfort"),
         NoiseMode::Light => (Face::NoiseCancelling, "Light"),
         NoiseMode::Broadband => (Face::NoiseCancelling, "Broadband"),
+        NoiseMode::Adaptive => (Face::NoiseCancelling, "Adaptive"),
         NoiseMode::Wind => (Face::Wind, "Wind"),
     };
     Segment::new(face, label, mode)
@@ -133,6 +134,7 @@ fn words(mode: NoiseMode) -> &'static str {
         NoiseMode::Comfort => "Comfort noise cancelling",
         NoiseMode::Light => "Light noise cancelling",
         NoiseMode::Broadband => "Broadband noise cancelling",
+        NoiseMode::Adaptive => "Adaptive noise cancelling",
         NoiseMode::Wind => "Wind noise reduction",
     }
 }

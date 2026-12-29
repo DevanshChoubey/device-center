@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use dc_protocol::input::fetched::{Fetch, Fetcher, Fetching};
 use dc_protocol::input::guard::Purpose;
 use dc_protocol::input::{Channel, Frame};
 
@@ -36,6 +37,13 @@ pub trait Node {
     /// # Errors
     /// The same.
     fn get_feature(&mut self, report: &mut [u8]) -> Result<usize, Refusal>;
+
+    /// Gets the input report whose number is in the first byte of `report` into it, from the device itself and not from what it sends.
+    /// Its length.
+    ///
+    /// # Errors
+    /// The same.
+    fn get_input(&mut self, report: &mut [u8]) -> Result<usize, Refusal>;
 }
 
 /// Finds and opens mice.
@@ -80,7 +88,16 @@ pub(crate) fn exchange(
     match frame.command().purpose {
         // What counts is what is read back afterwards, with a question of its own.
         Purpose::Change { .. } | Purpose::Unread => Ok(Vec::new()),
-        Purpose::Ask => answer(&mut *node, mouse, frame.bytes(), mouse.patience(limit)),
+        Purpose::Ask => match mouse.model.channel {
+            Channel::Fetched { how, .. } => fetched(&mut *node, mouse, frame.bytes(), how, limit),
+            Channel::Feature(_)
+            | Channel::Interrupt { .. }
+            | Channel::Both { .. }
+            | Channel::Numbered(_)
+            | Channel::Commands { .. } => {
+                answer(&mut *node, mouse, frame.bytes(), mouse.patience(limit))
+            }
+        },
     }
 }
 
@@ -115,6 +132,40 @@ fn features(node: &mut dyn Node, mouse: Mouse, frame: &Frame, limit: Duration) -
     let said = said.map_or_default(<[u8]>::to_vec);
     wipe(&mut got);
     Ok(said)
+}
+
+/// The input report with the number of `asked`, fetched until it is the answer. What the mouse types meanwhile is not read: nothing here
+/// asks for the next report of the interface.
+fn fetched(
+    node: &mut dyn Node,
+    mouse: Mouse,
+    asked: &[u8],
+    how: Fetching,
+    limit: Duration,
+) -> Answer {
+    let end = Instant::now().checked_add(limit.saturating_add(mouse.model.wait));
+    std::thread::sleep(mouse.model.wait);
+    let mut fetcher = Fetcher::new(how, asked.first().copied().unwrap_or(0));
+    let mut report = vec![0; asked.len()];
+    let said = loop {
+        wipe(&mut report);
+        if let (Some(to), Some(number)) = (report.first_mut(), asked.first()) {
+            *to = *number;
+        }
+        let length = node.get_input(&mut report)?;
+        let next = report.get(..length).map(|r| fetcher.take(r));
+        match next {
+            Some(Fetch::Said(said)) => break said,
+            Some(Fetch::Again) if end.is_some_and(|e| Instant::now() < e) => {
+                std::thread::sleep(how.every());
+            }
+            Some(Fetch::Again | Fetch::Lost) | None => break Vec::new(),
+        }
+    };
+    wipe(&mut report);
+    Ok(Some(said)
+        .filter(|s| mouse.is_fetched_answer(asked, s))
+        .unwrap_or_default())
 }
 
 /// The report that answers `asked`; empty when none came in time. All others are overwritten, unread but for their number.

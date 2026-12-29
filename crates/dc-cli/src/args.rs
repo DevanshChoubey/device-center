@@ -426,6 +426,16 @@ pub(crate) enum Change {
         #[command(subcommand)]
         change: EdifierChange,
     },
+    /// Settings of the makers whose devices share one list.
+    #[command(
+        about = "Settings of SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO devices, such as `noise-control off` (each model takes some of them)"
+    )]
+    Earbuds {
+        /// The setting, as `dcx status --json` names it but with dashes: `noise-control`, `game-mode`, `left-double`.
+        setting: String,
+        /// The value: `on`, `off`, `noise-cancelling`, `next`. A wrong one lists those there are.
+        value: String,
+    },
     /// Settings of vivo earbuds.
     #[command(
         about = "Settings of vivo earbuds (TWS Air3 Pro, 3e, 4, 5 and 5 Hi-Fi; each takes some of them)"
@@ -444,7 +454,7 @@ pub(crate) enum Change {
     },
     /// Settings of Huawei and Honor earbuds.
     #[command(
-        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro, HONOR Earbuds 3 Pro)"
     )]
     Huawei {
         /// The setting to change.

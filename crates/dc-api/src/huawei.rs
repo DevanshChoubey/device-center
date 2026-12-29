@@ -10,7 +10,9 @@ use dc_protocol::huawei::evidence::{AGREED, What, agreed};
 use dc_protocol::huawei::models::{Maker, Second, model_by_name};
 use dc_protocol::wire::Basis;
 
-pub use dc_protocol::huawei::messages::{CancellingLevel, EqPreset, NoiseMode};
+pub use dc_protocol::huawei::messages::{
+    AwarenessTime, CancellingLevel, EqPreset, HoldAction, HoldModes, NoiseMode, Side, TapAction,
+};
 pub use dc_protocol::huawei::models::{Feature, HuaweiModel};
 
 use crate::DeviceSnapshot;
@@ -37,6 +39,28 @@ pub struct HuaweiReadings {
     /// The numbers of the presets the earbuds say they offer; empty while they have not said.
     #[serde(default)]
     pub eq_offered: Vec<u8>,
+    /// AI awareness, the double taps and press and hold: Honor alone.
+    #[serde(default = "HonorReadings::not_read")]
+    pub honor: HonorReadings,
+}
+
+/// The readings only some Honor earbuds have.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct HonorReadings {
+    /// AI awareness: the earbuds go to awareness while you speak.
+    pub ai_awareness: Reading<WriteState<bool>>,
+    /// How long AI awareness lasts after you stop speaking.
+    pub awareness_time: Reading<WriteState<AwarenessTime>>,
+    /// The double tap of the left earbud.
+    pub double_tap_left: Reading<WriteState<TapAction>>,
+    /// The double tap of the right earbud.
+    pub double_tap_right: Reading<WriteState<TapAction>>,
+    /// The bytes of the double taps the earbuds say they offer; empty while they have not said.
+    pub taps_offered: Vec<u8>,
+    /// What press and hold does, on both earbuds alike.
+    pub hold: Reading<WriteState<HoldAction>>,
+    /// The noise control modes press and hold steps through, on both earbuds alike.
+    pub hold_modes: Reading<WriteState<HoldModes>>,
 }
 
 /// A setting a front end can ask Huawei or Honor earbuds to change.
@@ -52,6 +76,16 @@ pub enum HuaweiSetting {
     LowLatency(bool),
     /// Change the equalizer preset.
     Equalizer(EqPreset),
+    /// Turn AI awareness on or off.
+    AiAwareness(bool),
+    /// Change how long AI awareness lasts.
+    AwarenessTime(AwarenessTime),
+    /// Change the double tap of one earbud.
+    DoubleTap(Side, TapAction),
+    /// Change what press and hold does.
+    Hold(HoldAction),
+    /// Change the noise control modes press and hold steps through.
+    HoldModes(HoldModes),
 }
 
 impl HuaweiSetting {
@@ -64,6 +98,11 @@ impl HuaweiSetting {
             Self::WearDetection(_) => Feature::WearDetection,
             Self::LowLatency(_) => Feature::LowLatency,
             Self::Equalizer(_) => Feature::Equalizer,
+            Self::AiAwareness(_) => Feature::AiAwareness,
+            Self::AwarenessTime(_) => Feature::AwarenessTime,
+            Self::DoubleTap(..) => Feature::DoubleTap,
+            Self::Hold(_) => Feature::Hold,
+            Self::HoldModes(_) => Feature::HoldModes,
         }
     }
 }
@@ -106,6 +145,42 @@ pub fn presets(model: &HuaweiModel, readings: &HuaweiReadings) -> Vec<EqPreset> 
         .collect()
 }
 
+/// The double taps to offer: those this app has a word for, and of these what the earbuds list.
+#[must_use]
+pub fn taps(readings: &HuaweiReadings) -> Vec<TapAction> {
+    [
+        TapAction::PlayPause,
+        TapAction::Next,
+        TapAction::Previous,
+        TapAction::Assistant,
+        TapAction::Nothing,
+    ]
+    .into_iter()
+    .filter(|tap| {
+        tap.byte()
+            .is_some_and(|byte| readings.honor.taps_offered.contains(&byte))
+    })
+    .collect()
+}
+
+/// The times of AI awareness to offer.
+pub const AWARENESS_TIMES: [AwarenessTime; 3] = [
+    AwarenessTime::Seconds5,
+    AwarenessTime::Seconds10,
+    AwarenessTime::Seconds30,
+];
+
+/// What press and hold can do.
+pub const HOLD_ACTIONS: [HoldAction; 2] = [HoldAction::NoiseControl, HoldAction::Nothing];
+
+/// The modes press and hold can step through.
+pub const HOLD_MODES: [HoldModes; 4] = [
+    HoldModes::All,
+    HoldModes::CancellingAwareness,
+    HoldModes::CancellingOff,
+    HoldModes::OffAwareness,
+];
+
 /// That nobody has tried some changes on this model, and that they come from the maker's own app where
 /// that is so; `None` where a project saw each of them work on a real pair.
 #[must_use]
@@ -146,6 +221,11 @@ const fn name(feature: Feature) -> Option<&'static str> {
         Feature::WearDetection => Some("wearing detection"),
         Feature::LowLatency => Some("low latency"),
         Feature::Equalizer => Some("equalizer"),
+        Feature::AiAwareness => Some("AI awareness"),
+        Feature::AwarenessTime => Some("time of AI awareness"),
+        Feature::DoubleTap => Some("double tap"),
+        Feature::Hold => Some("press and hold"),
+        Feature::HoldModes => Some("noise modes of press and hold"),
     }
 }
 
@@ -158,6 +238,24 @@ pub fn no_way_back(
     feature: Feature,
     readings: &HuaweiReadings,
 ) -> Option<&'static str> {
+    let honor = &readings.honor;
+    let unknown = match feature {
+        Feature::AwarenessTime => no_byte(&honor.awareness_time, |t| t.byte()),
+        Feature::Hold => no_byte(&honor.hold, |h| h.byte()),
+        Feature::HoldModes => no_byte(&honor.hold_modes, |m| m.byte()),
+        Feature::NoiseControl
+        | Feature::CancellingLevel
+        | Feature::InEar
+        | Feature::WearDetection
+        | Feature::LowLatency
+        | Feature::Equalizer
+        | Feature::AiAwareness
+        // One earbud at a time: `tap_no_way_back`.
+        | Feature::DoubleTap => false,
+    };
+    if unknown {
+        return Some(NO_WAY_BACK);
+    }
     agreed(model.name, What::Has(feature))?;
     let unlisted = feature == Feature::Equalizer
         && shown(&readings.eq_preset).is_some()
@@ -172,16 +270,37 @@ pub fn no_way_back(
         Feature::CancellingLevel => {
             shown(&readings.cancelling_level).is_some_and(|level| !model.levels.contains(level))
         }
-        // Every mode and both positions of a switch are there.
-        Feature::NoiseControl | Feature::InEar | Feature::WearDetection | Feature::LowLatency => {
-            false
-        }
+        // Every mode and both positions of a switch are there; the rest is above.
+        Feature::NoiseControl
+        | Feature::InEar
+        | Feature::WearDetection
+        | Feature::LowLatency
+        | Feature::AiAwareness
+        | Feature::AwarenessTime
+        | Feature::DoubleTap
+        | Feature::Hold
+        | Feature::HoldModes => false,
     };
     stuck.then_some(NO_WAY_BACK)
 }
 
+/// Whether the device holds a value that has no byte to send.
+fn no_byte<T>(reading: &Reading<WriteState<T>>, byte: impl Fn(&T) -> Option<u8>) -> bool {
+    shown(reading).is_some_and(|value| byte(value).is_none())
+}
+
 fn shown<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
     reading.value().map(WriteState::shown)
+}
+
+/// Why the double tap of this earbud cannot be changed now: it has a value this app could not put back.
+#[must_use]
+pub fn tap_no_way_back(readings: &HuaweiReadings, side: Side) -> Option<&'static str> {
+    let reading = match side {
+        Side::Left => &readings.honor.double_tap_left,
+        Side::Right => &readings.honor.double_tap_right,
+    };
+    no_byte(reading, |t| t.byte()).then_some(NO_WAY_BACK)
 }
 
 /// The noise control modes the model takes, in the order to show them.
@@ -203,6 +322,13 @@ pub(crate) fn repeats_level(model: &HuaweiModel) -> bool {
     model
         .noise
         .is_some_and(|noise| noise.cancelling == Second::Reported)
+}
+
+/// Whether every change of the mode carries the level last reported while noise cancelling was on.
+pub(crate) fn keeps_level(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| noise.cancelling == Second::Kept)
 }
 
 /// What the app can do with a model once it is listed.
@@ -260,6 +386,15 @@ impl HuaweiReadings {
             low_latency: of(model, Feature::LowLatency, why),
             eq_preset: of(model, Feature::Equalizer, why),
             eq_offered: Vec::new(),
+            honor: HonorReadings {
+                ai_awareness: of(model, Feature::AiAwareness, why),
+                awareness_time: of(model, Feature::AwarenessTime, why),
+                double_tap_left: of(model, Feature::DoubleTap, why),
+                double_tap_right: of(model, Feature::DoubleTap, why),
+                taps_offered: Vec::new(),
+                hold: of(model, Feature::Hold, why),
+                hold_modes: of(model, Feature::HoldModes, why),
+            },
         }
     }
 
@@ -278,6 +413,7 @@ impl HuaweiReadings {
             low_latency,
             eq_preset,
             eq_offered: _,
+            honor,
         } = self;
         stale(noise_control, since, end_writes);
         stale(cancelling_level, since, end_writes);
@@ -287,6 +423,39 @@ impl HuaweiReadings {
         stale(wear_detection, since, end_writes);
         stale(low_latency, since, end_writes);
         stale(eq_preset, since, end_writes);
+        let HonorReadings {
+            ai_awareness,
+            awareness_time,
+            double_tap_left,
+            double_tap_right,
+            taps_offered: _,
+            hold,
+            hold_modes,
+        } = honor;
+        stale(ai_awareness, since, end_writes);
+        stale(awareness_time, since, end_writes);
+        stale(double_tap_left, since, end_writes);
+        stale(double_tap_right, since, end_writes);
+        stale(hold, since, end_writes);
+        stale(hold_modes, since, end_writes);
+    }
+}
+
+impl HonorReadings {
+    /// For a snapshot written before these readings were there.
+    fn not_read() -> Self {
+        fn no<T>() -> Reading<T> {
+            Reading::Error(ReadError::NotReadYet)
+        }
+        Self {
+            ai_awareness: no(),
+            awareness_time: no(),
+            double_tap_left: no(),
+            double_tap_right: no(),
+            taps_offered: Vec::new(),
+            hold: no(),
+            hold_modes: no(),
+        }
     }
 }
 

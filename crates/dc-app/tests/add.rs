@@ -581,6 +581,17 @@ fn session_of(brand: Brand) -> Option<&'static str> {
         Brand::Iqoo => return None,
         Brand::Huawei => "huawei_freebuds_5_derived.txt",
         Brand::Honor => "honor_x5_pro_derived.txt",
+        Brand::Soundpeats => "soundpeats_h3_init_derived.txt",
+        Brand::Truefree => "truefree_clip_c10_init_derived.txt",
+        Brand::Earfun => "earfun_air_pro_4_init_derived.txt",
+        Brand::OneMore => "1more_q30_init_derived.txt",
+        Brand::Technics => "technics_az100_init_derived.txt",
+        Brand::Moondrop => "moondrop_space_travel_2_init_derived.txt",
+        Brand::Motorola => "motorola_buds_2_init_derived.txt",
+        Brand::Baseus => "baseus_mh1_init_derived.txt",
+        Brand::Haylou => "haylou_s40_init_derived.txt",
+        Brand::Qcy => "qcy_h3_pro_init_derived.txt",
+        Brand::Tozo => "tozo_aerosound6_pro_init_derived.txt",
     })
 }
 
@@ -611,6 +622,17 @@ fn every_brand_the_add_flow_promises_controls_for_has_its_page() {
         Brand::Iqoo,
         Brand::Huawei,
         Brand::Honor,
+        Brand::Soundpeats,
+        Brand::Truefree,
+        Brand::Earfun,
+        Brand::OneMore,
+        Brand::Technics,
+        Brand::Moondrop,
+        Brand::Motorola,
+        Brand::Baseus,
+        Brand::Haylou,
+        Brand::Qcy,
+        Brand::Tozo,
     ] {
         let Some(fixture) = session_of(brand) else {
             continue;

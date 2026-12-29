@@ -2,6 +2,12 @@
 //!
 //! `docs/headset-id-audit.md` has the sources of every row.
 
+pub use super::extras::{Extra, ExtraOffer, Values};
+use super::nova_offers::{
+    ARCTIS_NINE, ARCTIS_PRO, G93X, G325, G522, G733, GAME_BUDS, NOVA_ELITE, NOVA_FIVE, NOVA_PRO,
+    NOVA_SEVEN, NOVA_THREE, PRO_X_2, PRO_X_3,
+};
+
 /// How a headset's dongle is talked to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -21,12 +27,21 @@ pub enum Family {
     ArctisNine,
     /// `SteelSeries` Arctis Nova Pro Wireless, to its base station: report 6, the battery in nine steps.
     NovaPro,
+    /// `SteelSeries` Arctis Nova Elite and Nova Pro Omni, to their base station: as a Nova Pro Wireless, but report 1, a percentage and
+    /// noise control that can be changed.
+    NovaElite,
+    /// `SteelSeries` Arctis `GameBuds`: two earbuds, and all that can be read in one answer.
+    GameBuds,
     /// Logitech's HID++ 2.0.
     HidPp,
     /// Logitech's newer protocol, through a bridge in the dongle.
     Centurion,
+    /// The same with an address in each frame, and later layouts of the settings.
+    CenturionLater,
     /// Corsair Void.
     CorsairVoid,
+    /// The newer Corsair headsets, which are asked for one number at a time.
+    CorsairNew,
     /// `HyperX` Cloud II Wireless sold under HP's vendor id.
     CloudTwo,
     /// `HyperX` Cloud III S Wireless.
@@ -74,165 +89,6 @@ impl Offer {
     #[must_use]
     pub const fn is_change(self) -> bool {
         matches!(self, Offer::Change)
-    }
-}
-
-/// A setting beside those every headset can have. What each model has and takes is in its [`Model::extras`].
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum Extra {
-    /// How much of the sounds around you the microphone leaves out.
-    NoiseFilter,
-    /// Noise cancelling, ambient sound or neither.
-    NoiseControl,
-    /// How much ambient sound comes through.
-    AmbientLevel,
-    /// Voices come through more than other ambient sound.
-    VoiceFocus,
-    /// The balance of game and chat, where the headset takes a change.
-    Balance,
-    /// Noise control when the headset is switched on.
-    StartNoise,
-    /// Bluetooth when the headset is switched on.
-    StartBluetooth,
-    /// Spoken messages of the headset.
-    VoicePrompts,
-    /// The sound preset, of a headset that has its own numbers for them.
-    Preset,
-    /// Calls over Bluetooth are kept out.
-    BlockCalls,
-    /// What the light of the dongle shows.
-    DongleLight,
-    /// How strong noise cancelling or ambient sound is, of a headset with one level for both.
-    NoiseLevel,
-    /// What the game does while a call over Bluetooth is on.
-    CallSound,
-    /// What the function key does.
-    FunctionKey,
-    /// It saves power when it is not used.
-    PowerSaving,
-    /// How loud the microphone is.
-    MicrophoneLevel,
-    /// From which loudness on the microphone sends.
-    NoiseGate,
-    /// How loud the microphone is on the stream port of a base.
-    StreamMicrophone,
-    /// The same of the chat.
-    StreamChat,
-    /// The same of the game.
-    StreamGame,
-    /// The same of what is plugged into its aux input.
-    StreamAux,
-}
-
-impl Extra {
-    /// What it is called.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::NoiseFilter => "Noise filter",
-            Self::NoiseControl => "Noise control",
-            Self::AmbientLevel => "Ambient sound level",
-            Self::VoiceFocus => "Focus on voices",
-            Self::Balance => "Balance",
-            Self::StartNoise => "Noise control when switched on",
-            Self::StartBluetooth => "Bluetooth when switched on",
-            Self::VoicePrompts => "Voice prompts",
-            Self::Preset => "Equalizer",
-            Self::BlockCalls => "Block Bluetooth calls",
-            Self::DongleLight => "Light on the dongle",
-            Self::NoiseLevel => "Noise control level",
-            Self::CallSound => "Game sound during a call",
-            Self::FunctionKey => "Function key",
-            Self::PowerSaving => "Power saving",
-            Self::MicrophoneLevel => "Microphone level",
-            Self::NoiseGate => "Noise gate",
-            Self::StreamMicrophone => "Stream, microphone",
-            Self::StreamChat => "Stream, chat",
-            Self::StreamGame => "Stream, game",
-            Self::StreamAux => "Stream, aux",
-        }
-    }
-}
-
-/// The values an [`Extra`] takes on a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Values {
-    /// These, each with its name.
-    Named(&'static [(u8, &'static str)]),
-    /// 0 is off and 1 is on.
-    Switch,
-    /// Every level of a range.
-    Level {
-        /// The lowest.
-        min: u8,
-        /// The highest.
-        max: u8,
-    },
-    /// 0 is all game and `max` all chat, in steps.
-    Balance {
-        /// All chat; half of it is even.
-        max: u8,
-        /// One step.
-        step: u8,
-    },
-}
-
-/// An [`Extra`] of a model, and the values it takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExtraOffer {
-    /// Which one.
-    pub what: Extra,
-    /// Its values.
-    pub values: Values,
-}
-
-impl ExtraOffer {
-    /// Whether it takes a value.
-    #[must_use]
-    pub fn takes(&self, value: u8) -> bool {
-        match self.values {
-            Values::Named(all) => all.iter().any(|(v, _)| *v == value),
-            Values::Switch => value <= 1,
-            Values::Level { min, max } => (min..=max).contains(&value),
-            Values::Balance { max, step } => value <= max && value.checked_rem(step) == Some(0),
-        }
-    }
-
-    /// Every value it takes, in order.
-    #[must_use]
-    pub fn all(&self) -> Vec<u8> {
-        (0..=u8::MAX).filter(|v| self.takes(*v)).collect()
-    }
-
-    /// A value in words, also one that it does not take but the headset has.
-    #[must_use]
-    pub fn words(&self, value: u8) -> String {
-        match self.values {
-            Values::Named(all) => all.iter().find(|(v, _)| *v == value).map_or_else(
-                || {
-                    if self.what == Extra::Preset && super::razer_pa::ESPORTS.contains(&value) {
-                        "Esports preset".to_owned()
-                    } else {
-                        format!("Value {value}")
-                    }
-                },
-                |(_, name)| (*name).to_owned(),
-            ),
-            Values::Switch if value == 0 => "Off".to_owned(),
-            Values::Switch => "On".to_owned(),
-            Values::Level { max, .. } => format!("{value} of {max}"),
-            Values::Balance { max, step } => {
-                let even = max.checked_div(2).unwrap_or(0);
-                let steps = value.abs_diff(even).checked_div(step).unwrap_or(0);
-                match value.cmp(&even) {
-                    std::cmp::Ordering::Equal => "Even".to_owned(),
-                    std::cmp::Ordering::Less => format!("Game +{steps}"),
-                    std::cmp::Ordering::Greater => format!("Chat +{steps}"),
-                }
-            }
-        }
     }
 }
 
@@ -325,6 +181,8 @@ const HP: u16 = 0x03F0;
 /// `SteelSeries` settings that cannot be read back.
 pub(super) const NO_READ_BACK: &str = "this headset does not say what it is set to, so a change could not be \
                             checked";
+/// A Nova 7P.
+const DIAL_FOR_SIDETONE: &str = "it is set with the dial on the headset";
 /// Only one independent source for a command.
 pub(super) const ONE_SOURCE: &str = "how to change it on this model is not confirmed yet";
 /// No source has a command for it.
@@ -342,6 +200,11 @@ const G733_CURVES: Curves = Curves {
     a: [3500, 3675, 3850],
     b: [3671, 3734, 3859],
 };
+/// Of the third G733 the maker's app has a battery model (`battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L133-L142: G HUB, `battery.xml` of `g733_0b1f`).
+const G733_THIRD_CURVES: Curves = Curves {
+    a: [3681, 3734, 3837],
+    b: [3681, 3734, 3837],
+};
 const G535_CURVES: Curves = Curves {
     a: [3686, 3748, 3889],
     b: [3671, 3734, 3859],
@@ -356,6 +219,8 @@ const PRO_X_CURVES: Curves = Curves {
 const NOVA_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
 /// The times of a Nova Pro Wireless, by the number it has for each ([`crate::headsets::nova_pro`]).
 const NOVA_PRO_MINUTES: &[u8] = &[0, 1, 5, 10, 15, 30, 60];
+/// The times of an Arctis Pro Wireless, which counts in tens (Linux-Arctis-Manager 1ccd4e4, `base_arctis_pro_wireless.yaml` L35-L39).
+const PRO_MINUTES: &[u8] = &[0, 10, 20, 30, 60, 90, 120];
 /// The values a Logitech headset was seen to accept (`HeadsetControl` daba7f2, `logitech_g535.hpp`,
 /// `validateInactiveTime`; `g933-utils` cb79d38, `notes/notes.txt`).
 const LOGITECH_MINUTES: &[u8] = &[0, 1, 2, 5, 10, 15, 30];
@@ -402,6 +267,25 @@ const fn logitech(
         limiter: false,
         extras: &[],
     }
+}
+
+/// A later Logitech headset. The number of its dongle, its settings and its frames: `HeadsetControl` 17fc34f, the file of each in
+/// `lib/devices/`, with answers of a real one in `tests/test_protocols.cpp` L1700-L2520.
+const fn later_logitech(
+    products: &'static [u16],
+    name: &'static str,
+    extras: &'static [ExtraOffer],
+) -> Model {
+    let mut model = logitech(products, name, PRO_X_CURVES, (0xFFA0, 1), Offer::Change);
+    model.family = Family::CenturionLater;
+    model.curves = None;
+    model.report = 0x50;
+    model.sidetone_max = super::guard::addressed::SIDETONE_MAX;
+    model.tried = Tried::ByOthers;
+    // No source lists what else passes its interfaces.
+    model.linux_rule = LinuxRule::Without;
+    model.extras = extras;
+    model
 }
 
 const fn steelseries(
@@ -481,6 +365,20 @@ const fn hyperx(
     }
 }
 
+/// A `SteelSeries` headset with a base station of the later kind. Its sidetone and microphone level cannot be read.
+const fn elite(products: &'static [u16], name: &'static str) -> Model {
+    let mut model = steelseries(products, name, Family::NovaElite, Offer::Change);
+    model.report = 1;
+    model.sidetone = Offer::No(NO_READ_BACK);
+    model.sidetone_max = 0;
+    model.balance = false;
+    model.power_off_choices = NOVA_PRO_MINUTES;
+    model.extras = &NOVA_ELITE;
+    model.linux_rule = LinuxRule::Interface(3);
+    model.tried = Tried::ByNobody;
+    model
+}
+
 /// `model`, on which nobody was seen to change a setting.
 const fn untried(mut model: Model) -> Model {
     model.tried = Tried::ByNobody;
@@ -490,32 +388,85 @@ const fn untried(mut model: Model) -> Model {
 /// Logitech's HID++ collection for long reports.
 const HIDPP_LONG: (u16, u16) = (0xFF43, 0x0202);
 
+/// Its settings are taken only in "software mode", which switches off what the headset does by itself.
+const SOFTWARE_MODE: &str = "it takes changes only in a mode in which its own buttons stop working, so Device Center does not try";
+
+/// A newer Corsair headset: its battery alone. Only the interface with the settings gets a rule, and only where a source says what is on it.
+const fn newer_corsair(products: &'static [u16], name: &'static str, interface: u8) -> Model {
+    Model {
+        vendor: CORSAIR,
+        products,
+        maker: "Corsair",
+        name,
+        family: Family::CorsairNew,
+        interface: Some(interface),
+        usage: (0xFF42, 1),
+        report: 0x02,
+        sidetone: Offer::No(SOFTWARE_MODE),
+        sidetone_max: 0,
+        power_off: Offer::No(SOFTWARE_MODE),
+        power_off_choices: &[],
+        balance: false,
+        curves: None,
+        tried: Tried::Seen,
+        linux_rule: if matches!(products, [0x2A02 | 0x0A97]) {
+            LinuxRule::Without
+        } else {
+            LinuxRule::Interface(interface)
+        },
+        limiter: false,
+        extras: &[],
+    }
+}
+
 /// Every headset this app opens.
 pub static MODELS: &[Model] = &[
-    steelseries(
-        &[0x227E],
-        "Arctis Nova 7 Gen 2",
-        Family::NovaPercent,
-        Offer::Change,
-    ),
+    Model {
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x227E],
+            "Arctis Nova 7 Gen 2",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    },
     // The maker's own description gives all of these the protocol of the Gen 2, word for word
     // (Linux-Arctis-Manager 1ccd4e4, `nova_7_gen2.yaml` L1-L70), the updated WoW Edition, 22AB, too
     // (also Arctis-Sound-Manager 4a0f228, `tests/test_status_offsets_vs_spec.py` L111-L125).
-    untried(steelseries(
-        &[0x22A1, 0x22A5, 0x22A9, 0x22AB, 0x22AD, 0x229E],
-        "Arctis Nova 7 or 7X (newer firmware)",
-        Family::NovaPercent,
-        Offer::Change,
-    )),
+    untried(Model {
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x22A1, 0x22A5, 0x22A9, 0x22AB, 0x22AD, 0x229E],
+            "Arctis Nova 7 or 7X (newer firmware)",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    }),
     Model {
         sidetone_max: 10,
+        extras: &NOVA_FIVE,
         ..steelseries(
-            &[0x2232, 0x2253],
+            // The white 5X, 2264: `nova_5.yaml` L18-L27 there, and Arctis-Sound-Manager cf5ece8, `devices/nova_5.yaml` L18.
+            &[0x2232, 0x2253, 0x2264],
             "Arctis Nova 5 or 5X",
             Family::NovaFive,
             Offer::Change,
         )
     },
+    // The same description names them, too (`nova_7_gen2.yaml` L67-L83). Its dial is for sidetone, which cannot be set, and the balance is
+    // always 64: `HeadsetControl` 17fc34f, `steelseries_arctis_nova_7p.hpp` L10-L24.
+    untried(Model {
+        sidetone: Offer::No(DIAL_FOR_SIDETONE),
+        sidetone_max: 0,
+        balance: false,
+        extras: &NOVA_SEVEN,
+        ..steelseries(
+            &[0x2298, 0x22A7],
+            "Arctis Nova 7P (newer firmware)",
+            Family::NovaPercent,
+            Offer::Change,
+        )
+    }),
     steelseries(
         &[0x2202, 0x2206, 0x223A, 0x227A],
         "Arctis Nova 7 or 7X",
@@ -535,6 +486,7 @@ pub static MODELS: &[Model] = &[
     untried(Model {
         sidetone_max: 10,
         balance: false,
+        extras: &NOVA_THREE,
         ..steelseries(
             &[0x2269, 0x226D],
             "Arctis Nova 3P or 3X Wireless",
@@ -565,23 +517,44 @@ pub static MODELS: &[Model] = &[
         )
     },
     // The ids and the interface: `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L27, L52, and
-    // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L16-L36. Its other ids have one source each.
-    older_steelseries(&[0x12B3, 0x12B6], "Arctis 1 Wireless", Family::ArctisOne, 3),
+    // `Linux-Arctis-Manager` 1ccd4e4, `arctis_1_wireless.yaml` L3-L36, which has the Cyberpunk 2077 edition, 12D0 and 12D2, from SteelSeries'
+    // `arctis-1w-tx`.
+    older_steelseries(
+        &[0x12B3, 0x12B6, 0x12D0, 0x12D2],
+        "Arctis 1 Wireless",
+        Family::ArctisOne,
+        3,
+    ),
+    // `HeadsetControl` 580e62d, `steelseries_arctis_1.hpp` L24-L29; Arctis-Sound-Manager cf5ece8, `devices/arctis_1_wireless.yaml` L10-L14.
+    older_steelseries(
+        &[0x12D5, 0x12D7],
+        "Arctis 7P or 7X Wireless",
+        Family::ArctisOne,
+        3,
+    ),
     // `HeadsetControl` 580e62d, `steelseries_arctis_7.hpp` L26-L28, L58; `Linux-Arctis-Manager` 1ccd4e4,
     // `arctis_7.yaml` L13-L29 (interface 5 also from an owner's log of a 12AD).
     older_steelseries(&[0x1260, 0x12AD], "Arctis 7", Family::ArctisSeven, 5),
     // The base station: `Linux-Arctis-Manager` 1ccd4e4, `arctis_pro_wireless.yaml` L8-L28, and torvalds/linux c912c0c,
     // `hid-steelseries-arctis.c` L350-L355 (interface 0).
-    Model {
+    // What it says of its settings, and how they are changed: SteelSeries' `arctis-pro-wireless.device` in the same project,
+    // `base_arctis_pro_wireless.yaml` L17-L160, with an owner's answer in `arctis_pro_wireless.yaml` L21-L22.
+    untried(Model {
         usage: (0xFF00, 1),
         report: 0,
+        sidetone: Offer::Change,
+        sidetone_max: 9,
+        power_off: Offer::Change,
+        power_off_choices: PRO_MINUTES,
+        extras: &ARCTIS_PRO,
         ..older_steelseries(&[0x1290], "Arctis Pro Wireless", Family::ArctisPro, 0)
-    },
+    }),
     // steelmc 7f97b20b, `arctis/src/protocol.rs` L6-L14, `arctis/udev/70-arctis.rules` L2: a real transmitter, each setting
     // changed, read back and put back, but with the headset off (`README.md` L43), so nobody has heard a change yet. Interface 0 also in `HeadsetControl` and the Linux driver.
     untried(Model {
         interface: Some(0),
         balance: false,
+        extras: &ARCTIS_NINE,
         ..steelseries(&[0x12C2], "Arctis 9", Family::ArctisNine, Offer::Change)
     }),
     // Official: SteelSeries' `base_arctis_nova_pro_wireless.device` in Linux-Arctis-Manager 1ccd4e4, with
@@ -592,6 +565,7 @@ pub static MODELS: &[Model] = &[
         report: 6,
         balance: false,
         power_off_choices: NOVA_PRO_MINUTES,
+        extras: &NOVA_PRO,
         ..steelseries(
             &[0x12E0, 0x12E5, 0x225D],
             "Arctis Nova Pro Wireless",
@@ -599,22 +573,79 @@ pub static MODELS: &[Model] = &[
             Offer::Change,
         )
     }),
-    logitech(
-        &[0x0AB5, 0x0AFE],
-        "G733",
-        G733_CURVES,
-        HIDPP_LONG,
-        Offer::Change,
-    ),
-    logitech(&[0x0A5B], "G933", G933_CURVES, HIDPP_LONG, Offer::Change),
-    logitech(
-        &[0x0A87],
-        "G935",
-        G933_CURVES,
-        HIDPP_LONG,
-        // Read and set on a real one: g935-linux d2ec7e7, `g935-control.py` L506-L507, L1139-L1155.
-        Offer::Change,
-    ),
+    // Official: SteelSeries' `base_arctis_nova_elite_tx.device`, which `arctis_nova_pro_omni_tx.device` includes, in the same project,
+    // `base_arctis_nova_elite.yaml`, `nova_elite.yaml` L36-L58 and `nova_pro_omni.yaml` L190-L212 (the ids and the interface). A real Omni:
+    // `HeadsetControl` 17fc34f, `steelseries_arctis_nova_pro_omni.hpp`; Arctis-Sound-Manager cf5ece8, `devices/nova_pro_omni.yaml` L1-L36.
+    // Beside the listed interface each has only one with media keys (the same file, L21-L25; `devices/nova_elite.yaml` L255-L275).
+    elite(&[0x2244, 0x2270], "Arctis Nova Elite"),
+    // Only while the switch of its base is on USB-1.
+    elite(&[0x2290], "Arctis Nova Pro Omni"),
+    // Official: SteelSeries' `base_arctis_gamebuds_dongle.device` in the same project, `base_arctis_gamebuds_dongle.yaml`. The interface, on a
+    // real one: `HeadsetControl` 17fc34f, `steelseries_arctis_gamebuds.hpp`; Arctis-Sound-Manager cf5ece8, `devices/gamebuds.yaml` L15-L32.
+    untried(Model {
+        sidetone: Offer::No(NO_READ_BACK),
+        sidetone_max: 0,
+        balance: false,
+        extras: &GAME_BUDS,
+        linux_rule: LinuxRule::Interface(3),
+        ..steelseries(
+            &[0x230A, 0x2317],
+            "Arctis GameBuds",
+            Family::GameBuds,
+            Offer::Change,
+        )
+    }),
+    // Official: SteelSeries' `base_arctis_nova_4_tx.device` in the same project, `base_arctis_nova_4.yaml`. Nobody has seen its interface, so
+    // the collection alone tells it.
+    Model {
+        interface: None,
+        linux_rule: LinuxRule::Without,
+        ..steelseries(
+            &[0x12F2, 0x12F6],
+            "Arctis Nova 4 or 4X",
+            Family::NovaSteps,
+            Offer::No(NO_READ_BACK),
+        )
+    },
+    Model {
+        extras: &G733,
+        ..logitech(
+            &[0x0AB5, 0x0AFE],
+            "G733",
+            G733_CURVES,
+            HIDPP_LONG,
+            Offer::Change,
+        )
+    },
+    // `HeadsetControl` 17fc34f, `logitech_g633_g933_935.hpp` L38; `OpenRGB` 04aeccb4, `LogitechControllerDetect.cpp` L105. Its timer: `g-lite` c73c2212,
+    // `app/FoundDevice.cs` L145-L153.
+    Model {
+        // Nobody is on record who changed something on one.
+        tried: Tried::ByNobody,
+        extras: &G733,
+        ..logitech(
+            &[0x0B1F],
+            "G733",
+            G733_THIRD_CURVES,
+            HIDPP_LONG,
+            Offer::Change,
+        )
+    },
+    Model {
+        extras: &G93X,
+        ..logitech(&[0x0A5B], "G933", G933_CURVES, HIDPP_LONG, Offer::Change)
+    },
+    Model {
+        extras: &G93X,
+        ..logitech(
+            &[0x0A87],
+            "G935",
+            G933_CURVES,
+            HIDPP_LONG,
+            // Read and set on a real one: g935-linux d2ec7e7, `g935-control.py` L506-L507, L1139-L1155.
+            Offer::Change,
+        )
+    },
     logitech(
         &[0x0AC4],
         "G535",
@@ -637,6 +668,7 @@ pub static MODELS: &[Model] = &[
     Model {
         family: Family::Centurion,
         curves: None,
+        extras: &PRO_X_2,
         report: 0x51,
         ..logitech(
             &[0x0AF7],
@@ -645,6 +677,19 @@ pub static MODELS: &[Model] = &[
             (0xFFA0, 1),
             Offer::Change,
         )
+    },
+    later_logitech(&[0x0B18], "G522 LIGHTSPEED", &G522),
+    later_logitech(&[0x0B21], "G325 LIGHTSPEED", &G325),
+    later_logitech(&[0x0B45], "PRO X 3 LIGHTSPEED", &PRO_X_3),
+    // Only its battery: `HeadsetControl` 17fc34f, `logitech_astro_a20x.hpp`, answers of a real one on Windows.
+    Model {
+        maker: "Astro",
+        interface: Some(5),
+        sidetone: Offer::No(ONE_SOURCE),
+        sidetone_max: 0,
+        power_off: Offer::No(ONE_SOURCE),
+        power_off_choices: &[],
+        ..later_logitech(&[0x0B35], "A20 X", &[])
     },
     Model {
         vendor: CORSAIR,
@@ -666,6 +711,15 @@ pub static MODELS: &[Model] = &[
         limiter: false,
         extras: &[],
     },
+    // Which interface, and what is on it: `HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp`; `HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25, where the keys
+    // are on another one. 0A40: `battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1141-L1148 (a scan of a real one), and `OpenLinkHub` 4bf0a06, `devices.go` L938.
+    newer_corsair(&[0x0A64], "Virtuoso RGB Wireless XT", 3),
+    newer_corsair(&[0x0A3E, 0x0A40], "Virtuoso RGB Wireless SE", 3),
+    newer_corsair(&[0x0A6B], "HS80 RGB Wireless", 3),
+    // `corsair_void_v2w.hpp`; the usage: `table.js` L1077-L1093 (a real Void Wireless v2 on Windows).
+    newer_corsair(&[0x2A08], "Void Wireless v2", 4),
+    newer_corsair(&[0x2A02], "Virtuoso MAX Wireless", 4),
+    newer_corsair(&[0x0A97], "HS80 MAX Wireless", 4),
     hyperx(
         &[0x018B, 0x0696],
         "Cloud II Wireless",
@@ -764,7 +818,25 @@ impl Model {
     /// other programs changed, so it is not sent.
     #[must_use]
     pub const fn forgets(&self) -> bool {
-        matches!(self.family, Family::AstroThree | Family::AstroFour)
+        matches!(
+            self.family,
+            // An Arctis 9: steelmc 7f97b20b, `arctis/README.md` L35.
+            // An Arctis Pro Wireless: the sources disagree on how it keeps something (`09` or `90`), so it is not told to.
+            Family::AstroThree | Family::AstroFour | Family::ArctisNine | Family::ArctisPro
+        )
+    }
+
+    /// Which of its further settings nobody is known to have changed on this very model, although others of it were.
+    #[must_use]
+    pub fn not_tried(&self) -> Option<&'static str> {
+        if self.products == [0x227E] {
+            // The equalizer was, on its sister 2298 (loteran/Arctis-Sound-Manager cf5ece8, `CHANGELOG.md` L1656).
+            Some("the microphone level, the light, Bluetooth and the equalizers")
+        } else if self.products == [0x0A87] {
+            Some("the equalizer")
+        } else {
+            None
+        }
     }
 
     /// Whether a collection with this page and usage is the listed one.

@@ -199,6 +199,29 @@ fn a_part_that_was_not_kept_is_named() {
 }
 
 #[test]
+fn a_keyboard_with_one_distance_for_both_ways_has_one_slider() {
+    let mut s = apex_pro();
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        depth.rapid = true;
+    }
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "until it is unplugged"));
+    let one = ["Reacts again after"];
+    let two = ["Presses again after", "Lets go after"];
+    shows("one key", &rig, &one);
+    hides("one key", &rig, &two);
+    rig.click("W A S D");
+    shows("four keys", &rig, &one);
+    hides("four keys", &rig, &two);
+    let sliders = 2;
+    let held = rig.drag_nth_slider_to_max(sliders - 1);
+    rig.release_at(held);
+    let most = dc_api::input_devices::RapidDistances::both(PressDepth(200));
+    let asked = KeyRequest::Depths(KeySet::of(WASD).unwrap(), DepthChange::Distances(most));
+    assert_eq!(fake.key_sets(), [asked]);
+}
+
+#[test]
 fn one_changed_key_is_told_as_one() {
     let mut s = huntsman();
     let keys = s.keys.as_mut().unwrap();

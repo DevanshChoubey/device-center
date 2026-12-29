@@ -1,0 +1,598 @@
+# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO
+
+Every frame that the shared earbuds module sends or reads, with its sources. Written 2026-12-28. The lists are in
+`crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
+files are the authority and their tests check them.
+
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY and 63 of TOZO. What each one has is below.
+The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
+**Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
+Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
+
+## Sources
+
+Read on 2026-12-28, for facts only (`docs/upstream-sync.md`). No code was copied, and no maker's app or firmware was opened by us.
+
+| Short | Where | Commit | Licence | What it is |
+| :--- | :--- | :--- | :--- | :--- |
+| P | Omega-Destroyer/PairFree: `docs/soundpeats/PROTOCOL.md`, `data/soundpeats/`; `docs/earfun/PROTOCOL.md`, `data/earfun/` | `67877f47` | GPL-3.0 | A reading of the makers' apps (PeatsAudio 1.9.45, SOUNDPEATS 2.5.3, EarFun Audio 20.1.61) that names each class it is from: **official** under rule H2 |
+| R | The same, `data/soundpeats/reports/` | the same | the same | Answers of nine real models: H3, Air5 Pro+, Air4 Pro, C30, POP Clip2, Clip1, Aura Nebula, T3 Pro and the TRUEFREE Clip C10 |
+| V | The same, `data/earfun/emulator_vectors.json` | the same | the same | What EarFun's own app sent for an Air Pro 4 that was only imitated: the bytes of a change, no proof that earbuds obey |
+
+A real device beats the app. The server's list gives the H3 a movie mode, and a real H3 on the same firmware says nothing to that question: it is not
+offered. The Clip C10 is on no list, and a real one answered the questions it is asked here.
+Gadgetbridge has newer support for some EarFun models. Its repository could not be reached from here and the copy we could read is older, so it is
+**not** counted.
+
+## Frames
+
+- **SOUNDPEATS and EarFun's Qualcomm models:** `FF 04 00 length 00 0A command payload` on the serial port (`1101`). A question is `03xx`, its
+  answer `83xx` with a status byte and the value. Some SOUNDPEATS models leave the status byte out of the firmware and the gestures (R, C30).
+- **EarFun's others:** `EF command length payload sum FE`; the answer has the number of the question and no status byte.
+- A battery is a percentage as sent (P: the apps show the number). 0, FF and anything over 100 is "not reported".
+
+## Sent
+
+| Setting | SOUNDPEATS read, write | EarFun GAIA | EarFun own |
+| :--- | :--- | :--- | :--- |
+| Firmware | 0309 | 0309 | 1010 |
+| Batteries | 0306, 0307, case 0323 | 0306, 0307, case 0317 | 1014, case 1018 |
+| Noise control | 0310, 0311 | 0315, 0314 | 2080, 2085 |
+| Kind of noise cancelling | 0324, 0325 | 033B, 033A | 2310, 2315 |
+| Transparency | 034C, 034D | 033D, 033C | 2300, 2305 |
+| Game mode | 030E, 030F | 0313, 0312 | 2030, 2035 |
+| Two devices (read) | 0314 | 0326; written on two models: 0327 | 2140; written on three: 2145 |
+| In-ear detection | 030C, 030D | 034A, 0349 (Air Pro 4 only; 0 is on) | |
+| Touch controls | 0312, 0313 (the byte says "off") | | |
+| Gestures | 03AA, 03AB: one per change | 030B, 030A: one per change | 2070, 2075: all eight at once, the other seven as they were told |
+| Movie mode, spatial audio, dynamic equalizer, bass | 0327/0328, 0357/0358, 0331/0332, 033C/033D | | spatial 2190/2195, bass 2340/2345 |
+| Microphone, automatic power off | | 0331/0330, 0348/0347 | 2130/2135 |
+
+The bytes of each value differ per model; they are in `models/`.
+
+## Recognised by
+
+The **whole** Bluetooth name (upper and lower case aside) and the serial port. That is not enough for a change:
+
+- A SOUNDPEATS model must then tell a firmware code of its own list. With another code only the batteries are read. Until it told one, no setting is
+  asked for.
+- EarFun has no code. The answer must have the maker's frame, and each setting must answer its own question before it is shown.
+- A value that is on no list is shown as unrecognised, and is not replaced, because the app could not put it back.
+
+## How a change counts
+
+It is sent once. It counts when the earbuds then tell the new value, by themselves (a real H3 does so after about two seconds) or when asked, within ten
+seconds. An acknowledgement alone counts for nothing. A real H3 is silent for 6 to 15 seconds after a touch: a change in that time can end as "not
+confirmed" although the earbuds make it later; the value that comes then is shown.
+
+## Never sent
+
+`NEVER_SENT` in `guard.rs` has each with its number: factory reset, restart, power off, renaming, find and other sounds, connecting, disconnecting and pairing, the
+lists of paired phones (names and addresses), the serial number, volume limits, voice prompt language (a real T3 Pro restarted for ever after it),
+codecs, LE Audio and Auracast (they drop the link), the fit test and draining water with sound, firmware.
+
+## Closed, and why
+
+| What | Why |
+| :--- | :--- |
+| Equalizer, all of them | The earbuds cannot be asked for it (P), so the old curve cannot be kept and no change can be confirmed |
+| Two devices, on SOUNDPEATS and most EarFun models | Shown only: the change drops the link and on some models switches the codec or restarts the earbuds |
+| Scenes on the C30 | Its firmware answers and takes them differently (P, section 3.1) |
+| Movie mode on the Air5 Lite and Chasers | Works only together with two devices |
+| Touch controls on some older SOUNDPEATS models | The app shows this switch the other way round there, and P could only infer that it writes it so too |
+| Pausing and answering bits, Air Pro 4+ and 5 | One byte with other bits in it whose meaning is not known |
+| Gestures of the Clip 2; buttons of the headphones; gestures during calls | The Clip 2 takes twelve at once; the rest is not built |
+| Air Pro 4+, 5, Free Pro 3 and others: an opening on another vendor | EarFun's app sends one before it asks (P). We do not. If these models need it, they will not answer and the app shows nothing for them |
+
+## SOUNDPEATS and TRUEFREE
+
+| Model | Firmware codes | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| SOUNDPEATS GoFree 2s | S29 | left, right, case | game mode, spatial audio, dynamic equalizer, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Air3 Deluxe HS | BS519W2D, AIR3DELUXEHSW53D | left, right, case | game mode, in-ear detection, gestures |
+| SOUNDPEATS Air3 | BS390RB | left, right, case | game mode, in-ear detection |
+| SOUNDPEATS Air3 Pro | Air3Pro | left, right, case | noise control, game mode |
+| SOUNDPEATS Air4 | AIR4-BS590R2E | left, right, case | noise cancelling on or off, game mode, touch controls |
+| SOUNDPEATS Air4 Lite | WUQIAIRLITE | left, right, case | game mode, two devices (shown), gestures |
+| SOUNDPEATS Air4 Pro | AIR4PRO-BS588R2E | left, right, case | noise control, game mode, in-ear detection, touch controls, gestures |
+| SOUNDPEATS Air5 | QCC3091AIR5 | left, right, case | noise cancelling on or off, game mode, touch controls, gestures |
+| SOUNDPEATS Air5 Lite | ZKLXAIR5LITE | left, right, case | game mode, bass boost, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Air5 Pro | S1 | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Air5 Pro+ | S2 | left, right, case | noise control, kind of noise cancelling, transparency, game mode, touch controls, gestures |
+| SOUNDPEATS Air6 HS | S14 | left, right, case | game mode, spatial audio, dynamic equalizer, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Air6 Lite | S36 | left, right, case | game mode, spatial audio, dynamic equalizer, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Air6 Pro | S27, S32 | left, right, case | batteries and firmware only |
+| SOUNDPEATS AirClip | S11 | left, right, case | game mode, movie mode, dynamic equalizer, gestures |
+| SOUNDPEATS Arc | S9 | left, right, case | game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS Aura Nebula | S30 | left, right, case | noise control, kind of noise cancelling (with wind), transparency, game mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Breezy | ZKLXBREEZY | left, right, case | game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS C30 | S22, S15 | left, right, case | noise control, game mode, movie mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS CC3 Pro | S25 | left, right, case | game mode, spatial audio, dynamic equalizer, two devices (shown), gestures |
+| SOUNDPEATS Chasers | ZKLXCHASERS | left, right, case | game mode, dynamic equalizer, two devices (shown), touch controls, gestures |
+| SOUNDPEATS ChatFree | JLChatFree | left, right, case | game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS Clear | JL6973Clear | left, right, case | game mode, touch controls |
+| SOUNDPEATS Clear Dot | JEILIClearDot | left, right, case | game mode, touch controls, gestures |
+| SOUNDPEATS Clear-Pods | JL6973D8ClearPods | left, right, case | game mode, touch controls, gestures |
+| SOUNDPEATS Clip1 | S7 | left, right, case | game mode, dynamic equalizer, two devices (shown), in-ear detection, touch controls, gestures |
+| SOUNDPEATS Cove Pro | S21 | one | noise control, kind of noise cancelling (with wind), transparency, game mode, spatial audio, two devices (shown) |
+| SOUNDPEATS CyberGear | ATS3019DK12 | left, right, case | game mode |
+| SOUNDPEATS A8 | ECHO7018 | one | noise control, game mode |
+| SOUNDPEATS Engine 4 | WuQiEngine4 | left, right, case | game mode, two devices (shown), touch controls |
+| SOUNDPEATS Force Pro | QCC3046FORCEPRO | one | batteries and firmware only |
+| SOUNDPEATS GoFree | 3007AGOFREE, 7034MXGOFREE | left, right, case | game mode, two devices (shown), touch controls |
+| SOUNDPEATS GoFree 2 | NEW-WQ7034MXGoFree2, WQ7034MXGoFree2, 7034MXGoFree2S | left, right, case | two devices (shown), touch controls |
+| SOUNDPEATS GoFree 2+ | WUQIGoFree2J | left, right, case | game mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS H1 | BT5107 | left, right, case | game mode |
+| SOUNDPEATS H3 | S5 | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS HearFit | JULIATS3025HearFit | left, right, case | game mode, touch controls, gestures |
+| SOUNDPEATS Life | T57 | left, right, case | noise control, game mode |
+| SOUNDPEATS Life3 | JIELILIFE3 | left, right, case | game mode, touch controls, gestures |
+| SOUNDPEATS LinkFree | JLLinkFree | left, right, case | game mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS Mini HS | WUQIMINIHS | left, right, case | game mode, two devices (shown), touch controls |
+| SOUNDPEATS Mini Pro | QCC3040 | left, right, case | noise control, game mode, in-ear detection |
+| SOUNDPEATS Mini Pro HS | WQT7033 | left, right, case | noise control, game mode |
+| SOUNDPEATS Opera03 | OPERA03 | left, right, case | noise control |
+| SOUNDPEATS Opera05 | OPERA05 | left, right, case | noise control |
+| SOUNDPEATS PearlClip | BT893X | left, right, case | game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS PearlClip Pro | BT893XPro, S13 | left, right, case | game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS POP Clip | S6, S24 | left, right, case | game mode, movie mode, dynamic equalizer, gestures |
+| SOUNDPEATS POP Clip2 | S19, S33 | left, right, case | game mode, spatial audio, dynamic equalizer, gestures |
+| SOUNDPEATS Q3 Pro | S12 | left, right, case | noise control, game mode, movie mode, two devices (shown), touch controls, gestures |
+| SOUNDPEATS Q30 HD+ | QCC3040Q30HD, QCC3046Q30HD | one | batteries and firmware only |
+| SOUNDPEATS Q35 HD+ | Q35HD, QCC3046Q35HD | one | batteries and firmware only |
+| SOUNDPEATS Q40 HD | S8, S23 | one | game mode, movie mode, dynamic equalizer, two devices (shown) |
+| SOUNDPEATS RunFree | JULIRUNFREE | one | game mode |
+| SOUNDPEATS RunFree HS | RUNFREEHS | one | game mode |
+| SOUNDPEATS RunFree Lite | FREELITE | one | game mode, two devices (shown) |
+| SOUNDPEATS RunFree Lite2 | JULI3025Lite2, WUQIRFLite2 | one | batteries and firmware only |
+| SOUNDPEATS Sonic | T28 | left, right, case | game mode |
+| SOUNDPEATS Sonic Pro | T28Pro, T28_Pro | left, right, case | batteries and firmware only |
+| SOUNDPEATS Space | R1292A7018F | one | noise control, game mode |
+| SOUNDPEATS Space Lite | JLSPACELITE | one | noise control, game mode, movie mode |
+| SOUNDPEATS Space Pro | ZKLXSPACEPRO | one | noise control, game mode, movie mode, two devices (shown) |
+| SOUNDPEATS T3 Pro | ZKLXT3PRO, S28 | left, right, case | noise control, game mode, movie mode, dynamic equalizer, touch controls, gestures |
+| SOUNDPEATS TrueAir2 | BS343RB | left, right, case | game mode |
+| SOUNDPEATS Truengine 3 SE | BT5106-3040 | left, right, case | game mode |
+| SOUNDPEATS Wings2 | TS03WINGS2 | left, right, case | game mode, touch controls |
+| TRUEFREE Clip C10 | T2 | left, right, case | game mode, movie mode, dynamic equalizer, two devices (shown), touch controls, gestures |
+| TRUEFREE F2 | WuQi7034MXF2 | left, right, case | batteries and firmware only |
+| TRUEFREE C1 | JL6973D8C1 | left, right, case | batteries and firmware only |
+
+"One" battery: what the product is, not something the app's data says.
+
+## EarFun
+
+| Model | Frames | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| EarFun Free Pro 3 | GAIA | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices, microphone, gestures |
+| EarFun Air Pro 3 | GAIA | left, right, case | noise control, kind of noise cancelling, game mode, two devices, microphone, gestures |
+| EarFun Air Pro 4 | GAIA | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), in-ear detection, microphone, automatic power off, gestures |
+| EarFun Air Pro 4+, EarFun Air Pro 4+AI | GAIA | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), microphone, automatic power off, gestures |
+| EarFun Air Pro 5 | GAIA | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), microphone, automatic power off, gestures |
+| EarFun Air S | GAIA | left, right | noise control, game mode, gestures |
+| EarFun Free 2S | GAIA | left, right | game mode, gestures |
+| EarFun Wave Pro X | GAIA | one | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), automatic power off |
+| EarFun Air 2 NC | own | left, right, case | noise control, game mode, spatial audio, two devices (shown), automatic power off, gestures |
+| EarFun Air Life | own | left, right | game mode, automatic power off, gestures |
+| EarFun OpenJump | own | left, right, case | game mode, spatial audio, two devices (shown), automatic power off, gestures |
+| EarFun Clip | own | left, right, case | game mode, bass boost, two devices (shown), automatic power off, gestures |
+| EarFun Clip 2 | own | left, right, case | game mode, bass boost, two devices (shown), automatic power off, gestures (shown) |
+| EarFun Air Pro 4i | own | left, right, case | noise control, kind of noise cancelling, transparency, game mode, two devices (shown), automatic power off, gestures |
+| EarFun Wave Life | own | one | noise control, game mode, two devices, automatic power off |
+| EarFun Tune Pro | own | one | noise control, game mode, spatial audio, two devices, automatic power off |
+| EarFun Wave Pro 2 | own | one | noise control, game mode, spatial audio, two devices, automatic power off |
+
+Not opened, because their chips speak other protocols: EarFun Air, Air 2, Air Pro 2, Air Pro SV, Free 1S, Free Pro 2 and Wave Pro. SOUNDPEATS
+Capsule3 Pro and Pro+ speak QCY's protocol over Bluetooth LE. The Free 2S also exists with another chip under the same name; that one does not answer.
+
+## 1MORE
+
+- **Source:** PairFree `67877f47`, `docs/1more/PROTOCOL.md` and `data/1more/`: a reading of 1MORE 2.0.0 and 2.1.3 and of 1MORE Life 5.0.3 that names files and classes, and
+  1MORE's own product list. **Official.** An owner of a PistonBuds PRO Q30 says that battery, noise modes, equalizer, gestures and game mode work with that program (its issue 63).
+- **Frames:** `11 01 command(2) length(2) sequence(2) xor payload` on the serial port; answers begin with `01 00` or `01 01`. PairFree found it better not to insist on the XOR of an
+  answer, and 1MORE's apps do not look at it. We take an answer with a wrong XOR only when it is short and to a question that we ask.
+- **Sent:** greeting 004D, batteries and firmware 004E, noise control 005F/005E, equalizer preset 006A/0069, connection 006C/006B, spatial audio 0083/0082, taking an earbud out 0063/0062,
+  gestures 0087/0084; read only: two devices 0077 (a change restarts the earbuds).
+- **Recognised by** the whole name and the serial port, then by the greeting's frame. "1MORE PistonBuds Pro" and "1MORE PistonBuds PRO" are two models, so there upper and lower case count.
+- **Closed:** the 22 numbered presets of the ColorBuds 2 and ComfoBuds Pro and gestures for both earbuds at once (not built); own curves, lights, sleep detection, the wake word, hearing one's own voice;
+  the S52 and S22Ultra (1MORE's app reaches them over another platform). Better sound (LDAC) may end when the earbuds are put away: the maker's app says so.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| 1MORE Aero | left, right, case | noise control, equalizer preset, spatial audio, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE AERO Q32 | left, right, case | noise control, equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE ColorBuds 2 | left, right, case | noise control, spatial audio, what happens when an earbud is taken out |
+| 1MORE ComfoBuds 2 | left, right, case | equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE ComfoBuds Mini, 1MORE ComfoBuds Mi | left, right, case | noise control, what happens when an earbud is taken out |
+| 1MORE ComfoBuds Pro | left, right, case | noise control, spatial audio, what happens when an earbud is taken out |
+| 1MORE EVO | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown) |
+| 1MORE Fit | left, right, case | equalizer preset, game mode, spatial audio, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE Fit SE | left, right, case | spatial audio, gestures |
+| 1MORE G50 | one | equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ20 | one | equalizer preset, game mode, two devices (shown) |
+| 1MORE HQ31 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ36 | one | noise control, equalizer preset, connection, two devices (shown) |
+| 1MORE HQ51 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE HQ60 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE NANO | one | equalizer preset, two devices (shown) |
+| 1MORE PistonBuds Pro | left, right, case | noise control, equalizer preset, game mode, spatial audio, what happens when an earbud is taken out |
+| 1MORE PistonBuds PRO Q30, 1MORE PistonBuds PRO | left, right, case | noise control, equalizer preset, game mode, spatial audio, two devices (shown), gestures |
+| 1MORE Q12 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE Q21 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
+| 1MORE Q22 | left, right, case | noise control, equalizer preset, connection, two devices (shown), gestures |
+| 1MORE Q50 | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE S-31 | left, right, case | equalizer preset, gestures |
+| 1MORE S10AI | left, right, case | equalizer preset, game mode, gestures |
+| 1MORE S10S | left, right, case | equalizer preset, game mode, gestures |
+| 1MORE S11 | left, right | equalizer preset, game mode, gestures |
+| 1MORE S12 | left, right | equalizer preset, game mode, gestures |
+| 1MORE S15 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S20 | left, right, case | equalizer preset, connection, gestures |
+| 1MORE S20NOVA | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S20PRO | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S20Ultra | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S21 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S21Air | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S22 | left, right, case | equalizer preset, connection, two devices (shown), gestures |
+| 1MORE S25 | left, right, case | equalizer preset, connection, spatial audio, two devices (shown), gestures |
+| 1MORE S31 | left, right, case | equalizer preset, spatial audio, gestures |
+| 1MORE S32 | left, right, case | equalizer preset, game mode |
+| 1MORE S51, 1MORE Fit S51 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE S70 | left, right, case | equalizer preset, game mode, two devices (shown), gestures |
+| 1MORE S90 | left, right, case | noise control, equalizer preset, connection, what happens when an earbud is taken out, two devices (shown), gestures |
+| 1MORE SonoFlow | one | noise control, equalizer preset, two devices (shown) |
+| 1MORE SonoFlow QC30 | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE SonoFlow S | one | noise control, equalizer preset, connection, spatial audio, two devices (shown) |
+| 1MORE SonoFlow SE | one | noise control, equalizer preset, two devices (shown) |
+| 1MORE Z30 | left, right, case | batteries and firmware only |
+
+## Technics
+
+- **Sources:** PairFree `67877f47`, `docs/technics/PROTOCOL.md` (Technics Audio Connect 5.0.1, classes named: **official**), and benk7557/technics-az100-windows-app `fe4ce85` (MIT), which recorded that
+  app with a **real EAH-AZ100E** and changed noise control, adaptive noise cancelling, the ambient style and the delay on it, each read back (2026-10-20 and 21).
+- **Frames:** `05 5A length(2) command(2) payload`, lowest byte first; `5B` answers, `5D` reports. On the serial service of Airoha's chips (`00000000-0000-0000-0099-aabbccddeeff`), which many makers use, and where
+  the same numbers mean other things.
+- **So the model id comes first** (command 0). With an id that is not the model's nothing else is asked, not even a battery.
+- **Sent:** model id 0000, which earbud leads 0CD4, batteries 0CD6 and 0040, noise control 000A/000B (with both strengths as they were told), adaptive 0067/0068, ambient style 0021/0022, equalizer 0901/0900, delay 003A/003B
+  (AZ100), automatic power off 0006/0007.
+- **Firmware** is not shown: the question for it has a number of the firmware updates.
+- **Not sent on purpose:** 0030, "keep the noise control change". The real AZ100 kept changes without it, also in its case.
+- **Closed:** noise control of the AZ40 and AZ40M2 (what a change carries is not known there); the delay on other models (a capability byte decides); LDAC, LE Audio (clears all pairings), two devices, wearing
+  detection, gestures, the ear tip test.
+
+| Model | Ids | Settings |
+| :--- | :--- | :--- |
+| EAH-AZ100 | A0 to A3 | noise control, adaptive noise cancelling, ambient style, delay (each tried by another project), equalizer preset, automatic power off |
+| EAH-A1000 | C0 to C2 | noise control, adaptive noise cancelling, ambient style, equalizer preset, automatic power off |
+| EAH-A800, AZ60, AZ60M2, AZ80 | 41 and 42; 50 to 53; 80 to 83; 70 to 73 | noise control, ambient style, equalizer preset, automatic power off |
+| EAH-AZ70W | 10, 13, 14 | noise control, equalizer preset, automatic power off |
+| EAH-AZ40, AZ40M2 | 60 to 63; 90 to 93 | ambient style, equalizer preset, automatic power off |
+
+## Moondrop
+
+Real earbuds, seen by projects that do not build on each other. Licences: MIT, GPL-3.0, MIT or Apache-2.0; facts only.
+
+| Short | Project | What it saw |
+| :--- | :--- | :--- |
+| M1 | herikk04/moondrop-pc `4198d9a` | A Space Travel 2 over the serial port: batteries, modes and presets, each change read back |
+| M2 | guwen777/Mooncontroller `681c2bb` | A Space Travel 2 and a Golden Ages 2 over Bluetooth LE: the same bytes for the modes |
+| M3 | shitodcy/moondrop-space-travel-linux `2e1c917` | A recording of Moondrop's app with a first Space Travel; its three presets changed from Linux |
+| M4 | ARelaxedScholar/jericho-falls `ab7bd18` | Answers of an EDGE (1.4.0), EVO 2 (1.2.0) and MIRAGE (3.5.2) over the serial port |
+| M5 | huime180/MiuixMoondrop `7ef7b02` | An EDGE: one battery, and the modes set and heard |
+| P | PairFree `67877f47`, `docs/moondrop/`, `data/moondrop/reports/` | Moondrop's app 2.28.0 (**official**; its names are shortened), and reports of a Space Travel 2 and a PILL (1.6.0) |
+
+- **Frames:** GAIA as for SOUNDPEATS, vendor `001D`; the number is feature, kind and command. A greeting `FF 01 00 00 00 0A 03 00` comes first, as in the app.
+- **Sent:** the greeting 0300, firmware 0005, batteries 1A01, noise control 1003 and 1004, equalizer preset 0A02 and 0A03.
+- **Noise control is told as 0, 1, 2 and set as 1, 2, 4** (M1, M2 and M5 agree).
+- **The presets of the Space Travel 2 and PILL have no names** in the app (its server has them), so they are "Preset 1" to "Preset 5" and "Custom" here. Those of the first Space Travel are named as in M3 and Gadgetbridge (`a0948ee`).
+- **Closed:** noise control of the Pudding and MIRAGE (M4 and M5 give 1 and 4 opposite meanings; a person could settle it by listening); the Golden Ages 2 (only seen over Bluetooth LE);
+  gestures (one change carries all of them, and P warns of a serial number in the answer); output level, codecs, two devices, curves; about 40 more names of the maker's catalogue whose answers nobody has shown.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Space Travel | none told: its features do not have them (M3) | equalizer preset |
+| Space Travel 2 | left, right | noise control, equalizer preset |
+| PILL | left, right | equalizer preset (its list was read, a change was not tried) |
+| EDGE | one | noise control |
+| EVO 2 | left, right | none |
+| Pudding, MIRAGE | left, right, case | none |
+
+## Motorola
+
+- **Source:** PairFree `67877f47`, `docs/motorola/PROTOCOL.md`: Moto Buds 2.001, classes named: **official**. An owner's report of moto buds 2 shows batteries and settings being answered; it does not say that a change worked.
+- **Frames:** `HEAD length command type result length sequence payload CRC-32 TAIL` on Motorola's own service `fc9d9fe0-4899-11ee-be56-0242ac120002`.
+- **Sent:** protocol version 0000, batteries 0005 (they also tell charging), noise control 0200/0201, equalizer preset 0302/0303, spatial audio 030A/030B, game mode 030E/030F, bass boost 031C/031D, in-ear detection 0402/0403.
+- **Firmware** is not shown: it comes in one answer with three serial numbers.
+- **Closed:** the preset "Manual" and curves, head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
+
+| Model | Settings |
+| :--- | :--- |
+| Moto Buds, moto buds bass, moto buds 2 | noise control, equalizer preset, game mode, bass boost, in-ear detection |
+| Moto Buds +, moto buds 2 plus, moto buds 2 ultra | the same, and spatial audio |
+| moto buds 2 fusion | noise control, equalizer preset, game mode, in-ear detection (an owner has no bass boost, though the app's list has it) |
+| moto buds loop | equalizer preset, game mode, in-ear detection |
+
+## Baseus
+
+- **Source:** PairFree `67877f47`, `docs/baseus/PROTOCOL.md`: Baseus 2.18.0, classes named (**official**), and recordings of that app with a **real Bowie MH1**, firmware 1.0.18.
+- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. Nothing says how long an answer is, so only the eight that are known are read; what comes with another one is dropped and asked again at the next look.
+- **Sent:** firmware 19, battery 02, noise control 33/34 (off, transparency, five scenes), game mode 23/24, bass boost 53/54.
+- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit, and the other
+  Baseus models: their answers have other lengths and nobody has recorded them.
+
+## Haylou
+
+- **Sources:** two people who each have a **real S40** and do not take from each other (rule H2, two separate sources): Flopster101/HLControl `5066d36` (GPL-3.0; over the serial link on Linux, "confirmed
+  working") and santiagorelancio/haylou-s40-windows `a2a335e` (MIT; over Bluetooth LE on Windows, each value written and read back). revolutedigital/haylou-s30-pro-windows `b87d65c` (MIT) has whole answers
+  of a real S30 Pro in the same frame.
+- **Frames:** `AA BB CC type operation length(2) sequence values DD EE FF`; an answer has a status before the sequence. A question carries a mask with one bit per value; we ask for one value at a time, because the
+  whole state begins with the headphones' Bluetooth address.
+- **Recognised by** the whole name "Haylou S40" and the serial service `FD3D`, which HL Control names as that of Haylou's maker. **Weak point:** HL Control opens the serial channel by its number, 10, and only then
+  tries `FD3D` and the serial port. Nobody wrote down which service an S40 lists for channel 10. Without `FD3D` in its list the S40 is not opened.
+- **Sent:** battery 02 (value 2); noise control 09 (value 9), written with 08 04; game mode 0B, 08 05; two devices 11, 08 09; wind noise reduction 14, 08 0C. Reported by itself: battery 0E 05, noise control 0E 08.
+  An answer to a change is the same when the S40 ignores it, so only the value read back counts.
+- **Closed:** LDAC (restarts the headphones), the equalizer (what is read back is not what was written), spatial audio (two kinds, and nobody says what they do), the strength of noise cancelling, wear detection and
+  "anti-leak" (taken without any effect on a real S40), renaming, and HL Control's 16 other models, which its author does not have.
+
+## QCY
+
+- **Source:** PairFree `67877f47`, `docs/qcy/PROTOCOL.md`, `data/qcy/`: a reading of QCY 4.0.7 and QCY Audio 1.2.2 that names classes, and QCY's own control panels per model (**official**). Its reports hold what a
+  **real** H3 Pro, T13 ANC2, MeloBuds N30 and N65 answered. lucianothesilva/qcy-menubar `645e6c1` and GMarzochi/QCY_H3_WIndowsEdition `0f98016` (both MIT) change noise control on their authors' own H3 and H3 Pro with
+  the same bytes, the first also game mode.
+- **Models with JieLi's chips** here; the others are below.
+- **Link:** Bluetooth LE, Linux only: service `A002`, written on `0001`, told on `0002`. The LE address is taken only when its advert, under QCY's company number `521C`, holds the paired device's address; two more
+  projects read that place from their own earbuds (hamidriaz1998/qcy `bf2ffa8`, Samakz777/qcy-pc `90c67ed`).
+- **Frames:** the chip maker JieLi's: `FE DC BA flags operation length(2) sequence values EF`; an answer has a status before the sequence. QCY's own items go inside operation FF: `FE 01 item` asks, `item length value`
+  changes. On the older models the battery and game mode are attributes of JieLi's (C1 asks, C0 changes).
+- **Sent:** firmware 03 (older) or item 30; batteries attribute 0 or item 2F; noise control item 17 (mode, scene, strength); game mode attribute 5 or item 09; two devices item 24; dynamic equalizer 27; wind noise 2A;
+  gestures item 2B, one per change. The scenes for noise, for the way to work and for indoors are all shown as "Noise cancelling"; choosing it sends back the scene (1 to 3) and strength
+  (0 to 2) that the earbuds last told for it on this link, and the ones that QCY's panel begins with only when they told none. The level of transparency (up to 7) the same. So after a new
+  connection with noise cancelling off, a strength chosen in QCY's app is not known and is replaced.
+- **Closed:** the names that exist with two kinds of chip (among them
+  QCY T13, T5, T7, T8, MeloBuds A30); LDAC, and two devices where a panel says that it switches LDAC (restarts); "sleep mode" (QCY's two apps read its byte the opposite way); noise control of the T13 ANC,
+  T13 ANC2 and DT10 (goes with gains); gestures of the older models; every equalizer curve. **Weak point:** the earbuds ask questions of their own, and we do not answer them.
+
+| Model | Items | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| QCY AT02 | older | left, right, case | batteries and firmware only |
+| QCY AilyBuds Clear | older | left, right, case | game mode |
+| QCY AilyBuds E10 | older | left, right, case | game mode |
+| QCY AilyBuds E20 | older | left, right, case | noise control (off and adaptive), wind noise reduction, game mode |
+| QCY AilyBuds Lite | older | left, right, case | game mode |
+| QCY AilyPods | older | left, right, case | game mode |
+| QCY Ailypods Neo | older | left, right, case | batteries and firmware only |
+| QCY Air | older | left, right, case | game mode |
+| QCY ArcBuds Lite | older | left, right, case | game mode |
+| QCY Buds | older | left, right, case | game mode |
+| QCY Buds ANC | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY CT01 APP | older | left, right, case | game mode, two devices |
+| QCY Crossky C10 | older | left, right, case | game mode, two devices |
+| QCY Crossky C50i | newer | left, right, case | game mode, gestures |
+| QCY Crossky GTR | older | left, right, case | game mode |
+| QCY Crossky GTR2 | older | left, right, case | game mode |
+| QCY DT08 | older | left, right, case | game mode |
+| QCY DT10 | older | left, right, case | game mode |
+| QCY Era 7 | older | one | game mode |
+| QCY FairyBuds | older | left, right, case | game mode |
+| QCY H2 | older | one | game mode |
+| QCY H2 Pro | older | one | game mode |
+| QCY H2APP PRO HEADSET | older | one | game mode |
+| QCY H3 | older | one | noise control, game mode |
+| QCY H3 ANC HEADSET | older | one | noise control, game mode |
+| QCY H3 Lite | older | one | noise control, game mode |
+| QCY H3 Lite ANC APP | older | one | noise control, game mode |
+| QCY H3 PRO ANC | older | one | noise control, game mode |
+| QCY H3 Pro | older | one | noise control, game mode |
+| QCY H3S | older | one | noise control |
+| QCY H3S EXTREME ANC | older | one | noise control |
+| QCY HT12 MeloBuds N50 | older | left, right, case | noise control, game mode, two devices |
+| QCY HT16 MeloBuds | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY HT20 MeloBuds NEO BT6 | newer | left, right, case | noise control, gestures, two devices |
+| QCY M18 | older | left, right, case | batteries and firmware only |
+| QCY MeloBuds N20 | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY MeloBuds N20 Pro | newer | left, right, case | noise control, gestures |
+| QCY MeloBuds N30 | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY MeloBuds N50 | older | left, right, case | noise control, game mode, two devices |
+| QCY MeloBuds N65 | newer | left, right, case | noise control, dynamic equalizer, gestures |
+| QCY MeloBuds Neo | older | left, right, case | game mode |
+| QCY T13 ANC | older | left, right, case | game mode |
+| QCY T13 ANC2 | older | left, right, case | game mode |
+| QCY T13 ANC2 APP | older | left, right, case | game mode |
+| QCY T13 PRO ANC BT6 | newer | left, right, case | noise control, gestures, two devices |
+| QCY T13 Plus | newer | left, right, case | noise control, game mode, gestures, two devices |
+| QCY T13X | older | left, right, case | game mode |
+| QCY T13X APP | older | left, right, case | game mode |
+| QCY T17 | older | left, right, case | batteries and firmware only |
+| QCY T19 | older | left, right, case | game mode |
+| QCY T1C Pro | older | left, right, case | batteries and firmware only |
+| QCY T29 APP | older | left, right, case | game mode |
+| QCY T30 AIR | older | left, right, case | game mode |
+| QCY T31 MeloBuds Neo | older | left, right, case | game mode |
+| QCY T41 Motif | older | left, right, case | game mode |
+| QCY T43 Buds | older | left, right, case | game mode |
+| QCY TWS QT26 | older | left, right, case | game mode |
+| QCY TWS QT27 | older | left, right, case | game mode |
+| QCY TWS QT29 | older | left, right, case | game mode |
+| QCY-T35 AilyBuds | older | left, right, case | game mode |
+| QCY-T37 ANC AilyBuds | older | left, right, case | noise control (off and adaptive), wind noise reduction, game mode |
+
+### QCY with other chips (2026-12-29)
+
+- **Source:** the same reading of QCY's app and panels (**official**), sections 1 to 5. It names the chips as the app does; the app speaks to all of them like this except JieLi's. Beside it real devices: PairFree's reports of a
+  MeloBuds Pro (2.0.6) and a T18 (1.0.98); GiorgioRafael/OpenQCY-Desktop `ee7e849` (MIT, `docs/protocol-research.md`) and hamidriaz1998/qcy `bf2ffa8` (MIT), each a MeloBuds N70 (3.0.13); Samakz777/qcy-pc `90c67ed` (MIT,
+  `docs/PROCESSO-QCY-PC.md`), an HT05 (5.0.3). All three have the same service, characteristics and frames.
+- **Link:** Bluetooth LE, Linux only: service `A001`, written on `1001`, told on `1002`. Three values are on characteristics of their own in that service: the firmware on `0007` (read), the batteries on `0008` (read, and told when they
+  change), the gestures on `000D` (read, and written one at a time: a real T18 ignored a whole table). Our link carries them beside its own messages as number, length, value (`dc_protocol::address::Aside`). WuQi's update service has `1001` and `1002`
+  too, so the service must be `A001`. Nothing is ever written on `0007` or `0008`, and no other characteristic is touched. The address is found as above.
+- **Frames:** `FF length`, then `item length value`, one or more; `FE 01 item` asks.
+- **Sent:** noise control item 17 (three bytes, as above) or, on the four oldest with noise control, item 0C with one byte: `02` off, `41` to `43`, `51` to `53` and `61` to `63` the scenes with their strength, `71` wind, `A0` to `A6` transparency. The scene and
+  strength of a mode go back as the earbuds last told them on this link; without that, the panel's first. Game mode 09, two devices 24 and in-ear detection 06 (on 1, off 2), dynamic equalizer 27, wind noise 2A and spatial audio 2D (on 1, off 0).
+- **Tried by others:** an HT05 took noise control, game mode and gestures and told each back (qcy-pc, section 7); noise control on an N70 (OpenQCY). On every other model nobody is known to have tried a change. The N70 takes a new noise control mode only
+  1.5 to 2.5 s after the last one (hamidriaz1998); a change that comes too early is "not confirmed".
+- **Closed:** QCY T5, QCY Crossky Link2, QCY MeloBuds A30, QCY T8S, QCY QT12, QCY T7, QCY T1C, QCY T2C, QCY T13, QCY T8: a product with JieLi's chip has the same name, or, for the Crossky Link2, one is a headset and one a pair of earbuds. LDAC; two devices on the MeloBuds Pro, HT08 MeloBuds Pro Plus, AilyBuds Pro+, HT10 Hires, Crossky
+  R70 and C50S, where the panel says that LDAC ends it (restarts); "sleep mode"; the newer in-ear detection 2C (carries what the music and noise control do); balance, adaptive volume, touch sensitivity, lights; the gestures of the models with ZR's chips (a
+  table of their own) and of names whose products differ in them; every equalizer curve (`000B`). What is never sent is the list of the newer JieLi models, checked by a test.
+- **Weak point:** which chip an address has is also in its advert, and is not compared: the name decides. A model whose name is in the list and that answers in another form shows nothing.
+
+| Model | Noise control in | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| QCY AilyBuds E50 | three bytes | left, right, case | noise control (off/transparency/adaptive), wind noise reduction, game mode, spatial audio, gestures, two devices |
+| QCY AilyBuds Pro | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY AilyBuds Pro+ | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY AilyPodsBuds Lite | three bytes | left, right, case | batteries and firmware only |
+| QCY ArcBuds | one byte | left, right, case | noise control (not adaptive), game mode, gestures |
+| QCY BARAM | three bytes | one | game mode, two devices |
+| QCY C1 | three bytes | one | game mode |
+| QCY C1 CANAL | three bytes | one | game mode |
+| QCY C1 OPEN | three bytes | one | game mode |
+| QCY C2 | three bytes | one | game mode |
+| QCY CT03 | three bytes | left, right, case | batteries and firmware only |
+| QCY CT06 BlueTooth 6.0 | three bytes | left, right, case | game mode, dynamic equalizer, gestures, two devices |
+| QCY Crossky C30 | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY Crossky C30S | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY Crossky C50 | three bytes | left, right, case | game mode, dynamic equalizer, gestures, two devices |
+| QCY Crossky C50S | three bytes | left, right, case | game mode, dynamic equalizer, gestures |
+| QCY Crossky Link | three bytes | one | game mode |
+| QCY Crossky R50 | three bytes | left, right, case | game mode, gestures, two devices |
+| QCY Crossky R70 | three bytes | left, right, case | game mode, gestures |
+| QCY DT06 | three bytes | left, right, case | game mode, gestures |
+| QCY Era 5 | three bytes | one | noise control (off and transparency), game mode, spatial audio, two devices |
+| QCY G1 | three bytes | left, right, case | game mode, gestures |
+| QCY H2S Lite | three bytes | one | game mode, two devices |
+| QCY H4 | three bytes | one | noise control (not adaptive), game mode |
+| QCY H4 ANC HEADSET | three bytes | one | noise control (not adaptive), game mode |
+| QCY HEROAD GT2 | three bytes | one | batteries and firmware only |
+| QCY HT01 | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY HT01C | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY HT02 | three bytes | left, right, case | gestures |
+| QCY HT03 | three bytes | left, right, case | game mode, gestures |
+| QCY HT03S | three bytes | left, right, case | game mode, gestures |
+| QCY HT07 ANC APP | one byte | left, right, case | noise control (not adaptive), game mode, gestures |
+| QCY HT08 | three bytes | left, right, case | noise control, game mode, in-ear detection, gestures, two devices |
+| QCY HT08 MeloBuds Pro Plus | three bytes | left, right, case | noise control, game mode, gestures |
+| QCY HT10 Hires ANC APP | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY HT10ANC APP | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY HT19 MeloBuds DUAL BT6 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY HT27 | three bytes | left, right, case | batteries and firmware only |
+| QCY Heroad V200 | three bytes | one | batteries and firmware only |
+| QCY Heroad VT200 | three bytes | one | batteries and firmware only |
+| QCY M10 | three bytes | left, right, case | batteries and firmware only |
+| QCY MeloBuds HT18 Lite | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N60 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N70 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N70i | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds Pro | three bytes | left, right, case | noise control, game mode, gestures |
+| QCY Melobuds ANC | one byte | left, right, case | noise control (neither adaptive nor wind), game mode, gestures |
+| QCY QT10 | three bytes | left, right, case | gestures |
+| QCY QT10 Pro | three bytes | left, right, case | game mode, gestures |
+| QCY QT10S | three bytes | left, right, case | gestures |
+| QCY QT11 | three bytes | left, right, case | game mode, gestures |
+| QCY QT12S | three bytes | left, right, case | batteries and firmware only |
+| QCY QT16 | three bytes | left, right, case | game mode, gestures |
+| QCY RACE | three bytes | left, right, case | game mode, gestures, two devices |
+| QCY T11S | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY T17S | three bytes | left, right, case | game mode, gestures |
+| QCY T18 | three bytes | left, right, case | batteries and firmware only |
+| QCY T1S | three bytes | left, right, case | batteries and firmware only |
+| QCY T1X | three bytes | left, right, case | gestures |
+| QCY T3 | three bytes | left, right, case | gestures |
+| QCY T33 APP | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY T4 | three bytes | left, right, case | batteries and firmware only |
+| QCY T4S | three bytes | left, right, case | gestures |
+| QCY T5 Pro | three bytes | left, right, case | gestures |
+| QCY T5S | three bytes | left, right, case | gestures |
+| QCY T6 | three bytes | left, right, case | batteries and firmware only |
+| QCY T7S | three bytes | left, right, case | gestures |
+| QCY T9 | three bytes | left, right, case | batteries and firmware only |
+| QCY T9S | three bytes | left, right, case | gestures |
+| QCY TWS HT05 | one byte | left, right, case | noise control (neither adaptive nor wind), game mode, gestures |
+| QCY TWS HT07 | three bytes | left, right, case | game mode, gestures |
+| QCY-T22APP | three bytes | one | game mode |
+
+## TOZO
+
+- **Source:** PairFree `67877f47`, `docs/tozo/PROTOCOL.md`, `data/tozo/`: a reading of TOZO 5.5.2 and 5.5.3 that names classes (**official**), TOZO's own product list, and recordings of the maker's app with a **real
+  AeroSound6 Pro**; a report of a real NC9 Pro. OurKode/tozo-control `edb421b` (GPL-3.0; its author's AeroSound3) sends the same bytes for noise control and game mode; vvr3ddy/tozo-eq `4908681` (MIT) has frame and
+  advert from a real Open EarRing.
+- **Link:** Bluetooth LE, Linux only: written on `B611`, told on `B612`, in whatever service holds them. The LE address is taken only when its advert holds the paired device's address and the letters `WR` or `WOER`.
+  The charging case adverts in the same way and has the same two characteristics; the maker's app knows it by a byte of 09 to 0C after `WR`, and such an address is not opened.
+- **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
+- **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
+  0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
+- **Closed:** the models on another chip maker's protocol (TOZO-NC2, -NC7, -NC9, -T10, -T6 and others, Gaming Pods, T9); names that exist with both; cases and speakers; noise control of the NC9 Pro and
+  Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
+  earbuds); the equalizer.
+- **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
+  under a long number of the maker's own, which we do not look for. The TOZO HT3 also talks over a serial channel (PatrickFanella/tozo-control `56a3891`); not built, because the service is not named.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| TOZO NC9 Pro | left, right | game mode, gestures, two devices |
+| TOZO A1 | left, right | game mode, gestures |
+| TOZO A3 | left, right | batteries and firmware only |
+| TOZO A5 NC | left, right | noise control, game mode, gestures, two devices |
+| TOZO AeroSound | left, right | noise control, game mode |
+| TOZO AeroSound Pro | left, right | noise control, game mode, gestures, two devices |
+| TOZO AeroSound2 | left, right | noise control, game mode |
+| TOZO AeroSound3 | left, right | noise control, game mode, gestures |
+| TOZO AeroSound4 | left, right | noise control, game mode, gestures |
+| TOZO AeroSound6 Pro | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO Agile Dots | left, right | batteries and firmware only |
+| TOZO Agile Dots 2 | left, right | batteries and firmware only |
+| TOZO Agile Nova | left, right | game mode |
+| TOZO Agile Solo | left, right | game mode |
+| TOZO Agile Vela | left, right | game mode, gestures |
+| TOZO Anybuds Fits | left, right | batteries and firmware only |
+| TOZO Anybuds Pro | left, right | noise control |
+| TOZO Color Pods | left, right | noise control, game mode |
+| TOZO Crystal Buds | left, right | batteries and firmware only |
+| TOZO Crystal Pods | left, right | noise control, game mode, gestures |
+| TOZO E1 | left, right | game mode |
+| TOZO E2 | left, right | game mode |
+| TOZO E20 | left, right | batteries and firmware only |
+| TOZO E21 | left, right | batteries and firmware only |
+| TOZO E3 | left, right | game mode, gestures |
+| TOZO Golden X1 | left, right | noise control |
+| TOZO H10 | one | noise control |
+| TOZO H100 | one | batteries and firmware only |
+| TOZO H20 | one | noise control, game mode, two devices |
+| TOZO HA1 | one | batteries and firmware only |
+| TOZO HT1 | one | batteries and firmware only |
+| TOZO HT2 | one | noise control |
+| TOZO HT3 | one | noise control, game mode |
+| TOZO NC11 | left, right | noise control, game mode, gestures |
+| TOZO NC20 | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO NC20 Pro | left, right | noise control, game mode, in-ear detection, gestures, two devices |
+| TOZO NC3 | left, right | noise control, game mode |
+| TOZO NC9 | left, right | noise control, game mode |
+| TOZO O2 | left, right | batteries and firmware only |
+| TOZO Open EarRing | left, right | game mode |
+| TOZO Open EarRing 2 | left, right | game mode, gestures |
+| TOZO Open X2 Pro | left, right | game mode, gestures, two devices |
+| TOZO OpenBuds | left, right | batteries and firmware only |
+| TOZO OpenEgo | left, right | batteries and firmware only |
+| TOZO OpenReal | one | batteries and firmware only |
+| TOZO OpenRhyme | left, right | game mode |
+| TOZO OpenRhyme 2 | left, right | game mode, gestures |
+| TOZO OpenWear | left, right | game mode, gestures |
+| TOZO OpenZeo | left, right | game mode |
+| TOZO QuietFit | left, right | noise control, game mode, gestures |
+| TOZO T10 | left, right | batteries and firmware only |
+| TOZO T10S | left, right | game mode |
+| TOZO T12S | left, right | batteries and firmware only |
+| TOZO T20 | left, right | batteries and firmware only |
+| TOZO T21 | left, right | batteries and firmware only |
+| TOZO T6 | left, right | batteries and firmware only |
+| TOZO T6S | left, right | game mode |
+| TOZO Tonal Dots | left, right | batteries and firmware only |
+| TOZO Tonal Fits | left, right | batteries and firmware only |
+| TOZO Tonal Pods | left, right | batteries and firmware only |
+| TOZO Z6 | left, right | batteries and firmware only |
+| TOZO-A1 | left, right | batteries and firmware only |
+| TOZO-T12 | left, right | batteries and firmware only |
+
+## Looked at and not built
+
+| Brand | What is missing |
+| :--- | :--- |
+| boAt | One reading of its app exists (PairFree, `docs/boat/PROTOCOL.md`), for five chip families. BES models need a key agreement and encryption; JieLi models a key inside the maker's app, which we do not take. The simple family (WuQi) names a service that a real Nirvana Ion does not list (its issue 336). Needed: a recording of the app with one WuQi or Bluetrum model |

@@ -127,6 +127,8 @@ pub struct InputKeys {
     /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]); 0 on a keyboard without
     /// rapid trigger ([`InputKeys::has_rapid`]).
     pub farthest_move: Option<PressDepth>,
+    /// Whether there is one distance for rapid trigger, the same down and up.
+    pub one_move: bool,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -482,6 +484,7 @@ impl InputSnapshot {
             fixed: reading.fixed,
             rapid_needs_one: reading.rapid_needs_one,
             farthest_move: reading.farthest_move,
+            one_move: reading.one_move,
             media_not_tried: reading.media_not_tried,
             other_keys: backup
                 .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
@@ -961,6 +964,7 @@ impl Desk<'_> {
         match self.bus.open(&known.interface) {
             Err(e) => error = Some(e),
             Ok(mut link) => {
+                dialog.hear_firmware(link.firmware());
                 loop {
                     // Closing waits for the end of a round, and for its pauses: a part of one would not be in effect.
                     let in_a_round = dialog.is_in_a_round();

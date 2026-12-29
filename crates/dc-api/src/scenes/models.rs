@@ -66,6 +66,7 @@ pub(super) fn fits(model: &str, setting: &Setting) -> bool {
         Setting::Airpods(_) => AIRPODS_MODELS.iter().any(|m| m.name == model),
         Setting::Edifier(_) => EDIFIER.iter().any(|m| m.name == model),
         Setting::Vivo(_) => VIVO_MODELS.iter().any(|m| m.name == model),
+        Setting::Earbuds(_) => crate::earbuds::models().any(|m| m.name == model),
         Setting::Huawei(_) => HUAWEI_MODELS.iter().any(|m| m.name == model),
         Setting::Jabra(_) => JABRA_MODELS.iter().any(|m| m.name == model),
     }
@@ -97,6 +98,7 @@ pub(super) fn known(reach: Reach, model: &str) -> bool {
                 .chain(VIVO_MODELS.iter().map(|m| m.name))
                 .chain(HUAWEI_MODELS.iter().map(|m| m.name))
                 .chain(JABRA_MODELS.iter().map(|m| m.name))
+                .chain(crate::earbuds::models().map(|m| m.name))
                 .any(|name| name == model)
         }
     }
@@ -174,6 +176,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Jbl(_)
         | Setting::Huawei(_)
         | Setting::Jabra(_) => true,

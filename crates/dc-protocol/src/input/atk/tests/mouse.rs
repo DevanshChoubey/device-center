@@ -128,6 +128,11 @@ impl First {
         match frame[1] {
             ONLINE => v1(ONLINE, 0, &[u8::from(self.online), 0, 0, 0]),
             _ if !self.online => Vec::new(),
+            HANDSHAKE => v1(
+                HANDSHAKE,
+                0,
+                &[1, 2, 3, 4, self.numbers[0], self.numbers[1], 1, 0],
+            ),
             IDENTITY_V1 => v1(IDENTITY_V1, 0, &[self.numbers[0], self.numbers[1], 0]),
             BATTERY_V1 => v1(BATTERY_V1, 0, &[20, 0, 0x0D, 0xF6]),
             PROFILE_V1 => v1(PROFILE_V1, 0, &[self.profile]),

@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::airpods::{AirpodsReadings, NoiseMode as AirpodsNoiseMode, Placement};
 use crate::bose::{AnrMode, AudioMode, BoseReadings, Cnc, EqBand, Language, SpatialMode};
 use crate::cambridge::{CambridgeReadings, NoiseControl as CambridgeNoise};
-use crate::edifier::NoiseMode as EdifierNoiseMode;
+use crate::edifier::{EdifierReadings, NoiseMode as EdifierNoiseMode};
 use crate::huawei::{self, HuaweiReadings};
 use crate::jabra::{
     EqPreset as JabraEqPreset, Equalizer as JabraEqualizer, HearThroughLevel, JabraReadings,
@@ -272,6 +272,8 @@ words! {
         Vivo: "vivo", Iqoo: "iqoo", Jbl: "jbl",
         Huawei: "huawei", Honor: "honor",
         Jabra: "jabra",
+        Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun", OneMore: "1more", Technics: "technics", Moondrop: "moondrop",
+        Motorola: "motorola", Baseus: "baseus", Haylou: "haylou", Qcy: "qcy", Tozo: "tozo",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -292,7 +294,8 @@ words! {
         ServiceMissing: "service-missing", NotAnswering: "not-answering",
         NotOnThisSystem: "not-on-this-system",
     };
-    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device" };
+    Source { System: "system", HeadsetDongle: "headset-dongle", InputDevice: "input-device",
+        GameController: "game-controller" };
     Level {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
@@ -368,7 +371,7 @@ words! {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Off: "off",
         Deep: "noise-cancelling-deep", Comfort: "noise-cancelling-comfort",
         Light: "noise-cancelling-light", Broadband: "noise-cancelling-broadband",
-        Wind: "wind",
+        Adaptive: "noise-cancelling-adaptive", Wind: "wind",
     };
     crate::edifier::SoundMode { Music: "music", Game: "game", Spatial: "spatial" };
     crate::edifier::EqPreset {
@@ -390,7 +393,20 @@ words! {
         Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
     };
     huawei::CancellingLevel {
-        Dynamic: "dynamic", Cozy: "cozy", General: "general", Ultra: "ultra",
+        Dynamic: "dynamic", Intelligent: "intelligent", Cozy: "cozy", General: "general",
+        Moderate: "moderate", Ultra: "ultra",
+    } Unknown;
+    huawei::AwarenessTime {
+        Seconds5: "5-seconds", Seconds10: "10-seconds", Seconds30: "30-seconds",
+    } Unknown;
+    huawei::TapAction {
+        PlayPause: "play-pause", Next: "next-track", Previous: "previous-track",
+        Assistant: "voice-assistant", Nothing: "none",
+    } Unknown;
+    huawei::HoldAction { NoiseControl: "noise-control", Nothing: "none" } Unknown;
+    huawei::HoldModes {
+        CancellingOff: "noise-cancelling-off", All: "all",
+        CancellingAwareness: "noise-cancelling-awareness", OffAwareness: "off-awareness",
     } Unknown;
     huawei::EqPreset {
         Default: "default", Bass: "bass", Treble: "treble", Voice: "voice", Sport: "sport",
@@ -792,19 +808,13 @@ fn readings(s: &DeviceSnapshot) -> Map<String, Value> {
     } else if let Some(a) = &s.airpods {
         airpods(&mut r, a);
     } else if let Some(e) = &s.edifier {
-        r.setting("noise_control", &e.noise_control);
-        // Only some models have these; the others do not list them.
-        if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
-            r.setting("sound_mode", &e.sound_mode);
-        }
-        if !matches!(e.equalizer, Reading::Unsupported { .. }) {
-            r.setting("equalizer", &e.equalizer);
-        }
-        if !matches!(e.ldac, Reading::Unsupported { .. }) {
-            r.value("ldac", &e.ldac);
-        }
+        edifier(&mut r, e);
     } else if let Some(v) = &s.vivo {
         vivo(&mut r, v);
+    } else if let Some(e) = &s.earbuds {
+        for setting in &e.settings {
+            r.setting(setting.what.key().replace('-', "_"), &setting.reading);
+        }
     } else if let Some(j) = &s.jbl {
         jbl(&mut r, j);
     } else if let Some(h) = &s.huawei {
@@ -880,6 +890,12 @@ fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
     r.setting("wear_detection", &h.wear_detection);
     r.setting("low_latency", &h.low_latency);
     r.setting("equalizer", &h.eq_preset);
+    r.setting("ai_awareness", &h.honor.ai_awareness);
+    r.setting("ai_awareness_time", &h.honor.awareness_time);
+    r.setting("double_tap_left", &h.honor.double_tap_left);
+    r.setting("double_tap_right", &h.honor.double_tap_right);
+    r.setting("press_and_hold", &h.honor.hold);
+    r.setting("press_and_hold_modes", &h.honor.hold_modes);
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
@@ -1005,6 +1021,20 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     );
 }
 
+fn edifier(r: &mut Readings, e: &EdifierReadings) {
+    r.setting("noise_control", &e.noise_control);
+    // Only some models have these; the others do not list them.
+    if !matches!(e.sound_mode, Reading::Unsupported { .. }) {
+        r.setting("sound_mode", &e.sound_mode);
+    }
+    if !matches!(e.equalizer, Reading::Unsupported { .. }) {
+        r.setting("equalizer", &e.equalizer);
+    }
+    if !matches!(e.ldac, Reading::Unsupported { .. }) {
+        r.value("ldac", &e.ldac);
+    }
+}
+
 fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("noise_control", &v.noise_control);
     r.setting("noise_cancelling_level", &v.noise_level);
@@ -1013,6 +1043,16 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("game_mode", &v.game_mode);
     r.setting("wear_detection", &v.wear_detection);
     r.value("wear", &v.places);
+}
+
+impl Json for crate::earbuds::Choice {
+    fn json(&self) -> Value {
+        if let Self::Unknown(raw) = self {
+            json!({ "unknown": raw })
+        } else {
+            json!(self.key())
+        }
+    }
 }
 
 impl Json for crate::vivo::Places {

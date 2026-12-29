@@ -105,6 +105,36 @@ fn rig(product: u16) -> Rig {
 
 const RATE: Sending = Sending::Value(Unread::PollingRate, 500);
 
+// The bytes: `the_older_mice_with_a_cable_have_words_of_their_own` in `dc-protocol`, `input/unread/tests.rs`.
+#[test]
+fn an_older_mouse_with_a_cable_is_not_asked_and_takes_what_is_sent() {
+    let Rig(mouse, service, id) = rig(0x184C);
+    let snapshot = service.snapshots().remove(0);
+    assert_eq!(snapshot.state, InputState::On);
+    assert_eq!(unread_offers(&snapshot).len(), 2);
+    assert!(service.send_unread(id, RATE).wait().is_ok());
+    assert!(service.can_keep(id));
+    assert!(service.send_unread(id, Sending::Keep).wait().is_ok());
+    let sent = [[4, 0, 2, 0, 0, 0, 0], [9, 0, 0, 0, 0, 0, 0]];
+    assert_eq!(mouse.changes(), sent);
+}
+
+#[test]
+fn a_rival_5_tells_its_rate_and_its_dpi_can_only_be_sent() {
+    let Rig(mouse, service, id) = rig(0x183C);
+    service.read_settings(id).wait().unwrap();
+    let snapshot = service.snapshots().remove(0);
+    assert_eq!(snapshot.settings.as_ref().unwrap().offers.len(), 1);
+    assert_eq!(unread_offers(&snapshot).len(), 1);
+    assert!(
+        service
+            .send_unread(id, Sending::Value(Unread::Dpi, 800))
+            .wait()
+            .is_ok()
+    );
+    assert_eq!(mouse.changes(), [[0x2D, 1, 0, 9, 9, 9, 9]]);
+}
+
 #[test]
 fn what_was_sent_is_told_with_its_time_and_never_as_what_the_mouse_has() {
     let Rig(mouse, service, id) = rig(0x1838);

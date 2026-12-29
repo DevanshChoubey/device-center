@@ -13,6 +13,7 @@
 //! - Which earbud is worn is only ever sent when it changes, so until then it is `NotReported`.
 //! - There is no silence check (rule H6): nobody showed that idle earbuds answer.
 
+mod honor;
 mod values;
 
 use std::convert::Infallible;
@@ -22,7 +23,8 @@ use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
 use dc_protocol::huawei::frame::{Decoder, Frame};
 use dc_protocol::huawei::guard::encode;
 use dc_protocol::huawei::messages::{
-    Batteries, EQ_SET, LATENCY, Message, NOISE_SET, Request, WEAR_SET, decode,
+    AI_AWARENESS_SET, AWARENESS_TIME_SET, Batteries, DOUBLE_TAP_SET, EQ_SET, HOLD_MODES_SET,
+    HOLD_SET, LATENCY, Message, NOISE_SET, Request, WEAR_SET, decode,
 };
 use dc_protocol::huawei::models::{OTHER_MODEL, row};
 use dc_transport::Link;
@@ -34,13 +36,13 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::huawei::{
-    CancellingLevel, EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode,
-    huawei_unreadable, repeats_level,
+    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, huawei_unreadable,
+    keeps_level, repeats_level,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 use values::{
-    Heard, ONLY_CANCELLING, all_read, battery, expire, invalid, not_read_yet, other_model, own,
-    refused, report, silent, start, words,
+    Heard, NOT_SAID, ONLY_CANCELLING, all_read, battery, expire, invalid, not_read_yet,
+    other_model, own, refused, report, silent, start, words,
 };
 
 /// Why a preset the model's row has is refused.
@@ -184,6 +186,7 @@ impl Session {
             not_read_yet(&mut s.firmware, None);
             if let Some(h) = s.huawei.as_mut() {
                 let lacks = |feature| model.lacks(feature);
+                honor::start(&mut h.honor, model);
                 not_read_yet(&mut h.noise_control, lacks(Feature::NoiseControl));
                 not_read_yet(&mut h.cancelling_level, lacks(Feature::CancellingLevel));
                 for ear in &mut h.in_ear {
@@ -217,6 +220,11 @@ impl Session {
             (Feature::WearDetection, Request::WearDetection),
             (Feature::LowLatency, Request::LowLatency),
             (Feature::Equalizer, Request::Equalizer),
+            (Feature::AiAwareness, Request::AiAwareness),
+            (Feature::AwarenessTime, Request::AwarenessTime),
+            (Feature::DoubleTap, Request::DoubleTap),
+            (Feature::Hold, Request::Hold),
+            (Feature::HoldModes, Request::HoldModes),
         ] {
             if self.model.lacks(feature).is_none() {
                 self.send(request).await?;
@@ -265,6 +273,7 @@ impl Session {
                     silent(&mut h.wear_detection, ReadError::NoReply);
                     silent(&mut h.low_latency, ReadError::NoReply);
                     silent(&mut h.eq_preset, ReadError::NoReply);
+                    honor::no_reply(&mut h.honor);
                 }
             });
         }
@@ -302,7 +311,11 @@ impl Session {
         let live = Freshness::Live { received_at: now };
         let read = Freshness::Snapshot { read_at: now };
         match message {
-            Message::Info { firmware, model } => self.info(firmware, model, read).await?,
+            Message::Info {
+                firmware,
+                model,
+                code,
+            } => self.info(firmware, model, code, read).await?,
             Message::Batteries(batteries) => self.batteries(batteries, live),
             Message::Answer(command) => self.answer(command).await?,
             // Until the model number is known these bytes may mean something else.
@@ -311,6 +324,11 @@ impl Session {
             | Message::WearDetection(_)
             | Message::LowLatency(_)
             | Message::Equalizer { .. }
+            | Message::AiAwareness(_)
+            | Message::AwarenessTime(_)
+            | Message::DoubleTap { .. }
+            | Message::Hold { .. }
+            | Message::HoldModes { .. }
                 if self.identity != Identity::Same => {}
             Message::Noise { mode, level } => self.noise(mode, level, live),
             Message::InEar { left, right } => self.in_ear(left, right, live),
@@ -321,6 +339,15 @@ impl Session {
                 self.switch(Feature::LowLatency, "low latency", byte, read);
             }
             Message::Equalizer { current, offered } => self.equalizer(current, offered, read),
+            Message::AiAwareness(byte) => self.ai_awareness(byte, read),
+            Message::AwarenessTime(byte) => self.awareness_time(byte, read),
+            Message::DoubleTap {
+                left,
+                right,
+                offered,
+            } => self.double_tap([left, right], offered, read),
+            Message::Hold { left, right } => self.hold(left, right, read),
+            Message::HoldModes { left, right } => self.hold_modes(left, right, read),
             Message::Other(_) => {}
         }
         Ok(())
@@ -331,6 +358,7 @@ impl Session {
         &mut self,
         firmware: Option<String>,
         number: Option<String>,
+        code: Option<String>,
         freshness: Freshness,
     ) -> Result<(), Stop> {
         self.state.send_modify(|s| {
@@ -338,10 +366,10 @@ impl Session {
                 Reading::Value { value, freshness }
             });
         });
-        let Some(number) = number.filter(|_| !self.model.ids.is_empty()) else {
+        let Some(same) = says_same(self.model, number.as_deref(), code.as_deref()) else {
             return Ok(());
         };
-        if self.model.reports(&number) {
+        if same {
             if self.identity != Identity::Same {
                 self.identity = Identity::Same;
                 self.wait();
@@ -354,6 +382,7 @@ impl Session {
                         asked_again(&mut h.wear_detection);
                         asked_again(&mut h.low_latency);
                         asked_again(&mut h.eq_preset);
+                        honor::asked_again(&mut h.honor);
                     }
                 });
                 self.ask_settings().await?;
@@ -426,6 +455,11 @@ impl Session {
             HuaweiSetting::WearDetection(_) => (WEAR_SET, Request::WearDetection),
             HuaweiSetting::LowLatency(_) => (LATENCY, Request::LowLatency),
             HuaweiSetting::Equalizer(_) => (EQ_SET, Request::Equalizer),
+            HuaweiSetting::AiAwareness(_) => (AI_AWARENESS_SET, Request::AiAwareness),
+            HuaweiSetting::AwarenessTime(_) => (AWARENESS_TIME_SET, Request::AwarenessTime),
+            HuaweiSetting::DoubleTap(..) => (DOUBLE_TAP_SET, Request::DoubleTap),
+            HuaweiSetting::Hold(_) => (HOLD_SET, Request::Hold),
+            HuaweiSetting::HoldModes(_) => (HOLD_MODES_SET, Request::HoldModes),
         };
         if command == changed {
             write.asked = true;
@@ -474,19 +508,19 @@ impl Session {
 
     fn cancelling_level(&mut self, level: u8, cancelling: bool, freshness: Freshness) {
         if !cancelling {
+            let reason = if keeps_level(self.model) && self.cancelling.is_none() {
+                NOT_SAID
+            } else {
+                ONLY_CANCELLING
+            };
             self.readings(|h| {
                 h.cancelling_level = Reading::Unsupported {
-                    reason: ONLY_CANCELLING.to_owned(),
+                    reason: reason.to_owned(),
                 };
             });
             return;
         }
-        let known = CancellingLevel::from_byte(level);
-        let value = if self.model.levels.contains(&known) {
-            known
-        } else {
-            CancellingLevel::Unknown(level)
-        };
+        let value = self.model.level(level);
         let wanted = match self.wanted(Feature::CancellingLevel) {
             Some(HuaweiSetting::CancellingLevel(level)) => Some(level),
             Some(_) | None => None,
@@ -502,7 +536,11 @@ impl Session {
             return;
         }
         let wanted = match self.wanted(feature) {
-            Some(HuaweiSetting::WearDetection(on) | HuaweiSetting::LowLatency(on)) => Some(on),
+            Some(
+                HuaweiSetting::WearDetection(on)
+                | HuaweiSetting::LowLatency(on)
+                | HuaweiSetting::AiAwareness(on),
+            ) => Some(on),
             Some(_) | None => None,
         };
         let value = match byte {
@@ -515,6 +553,8 @@ impl Session {
         self.readings(|h| {
             let reading = if feature == Feature::LowLatency {
                 &mut h.low_latency
+            } else if feature == Feature::AiAwareness {
+                &mut h.honor.ai_awareness
             } else {
                 &mut h.wear_detection
             };
@@ -614,12 +654,30 @@ impl Session {
                 reason: NOT_OFFERED,
             });
         }
+        if let HuaweiSetting::DoubleTap(_, tap) = setting
+            && !self.offers_tap(tap)
+        {
+            return Err(ApiError::Refused {
+                reason: honor::TAP_NOT_OFFERED,
+            });
+        }
         let held = self
             .state
             .borrow()
             .huawei
             .as_ref()
-            .and_then(|h| crate::huawei::no_way_back(self.model, feature, h));
+            .and_then(|h| match setting {
+                HuaweiSetting::DoubleTap(side, _) => crate::huawei::tap_no_way_back(h, side),
+                HuaweiSetting::NoiseControl(_)
+                | HuaweiSetting::CancellingLevel(_)
+                | HuaweiSetting::WearDetection(_)
+                | HuaweiSetting::LowLatency(_)
+                | HuaweiSetting::Equalizer(_)
+                | HuaweiSetting::AiAwareness(_)
+                | HuaweiSetting::AwarenessTime(_)
+                | HuaweiSetting::Hold(_)
+                | HuaweiSetting::HoldModes(_) => crate::huawei::no_way_back(self.model, feature, h),
+            });
         if let Some(reason) = held {
             return Err(ApiError::Refused { reason });
         }
@@ -637,6 +695,11 @@ impl Session {
                 HuaweiSetting::WearDetection(v) => start(&mut h.wear_detection, v, now, feature),
                 HuaweiSetting::LowLatency(v) => start(&mut h.low_latency, v, now, feature),
                 HuaweiSetting::Equalizer(v) => start(&mut h.eq_preset, v, now, feature),
+                HuaweiSetting::AiAwareness(_)
+                | HuaweiSetting::AwarenessTime(_)
+                | HuaweiSetting::DoubleTap(..)
+                | HuaweiSetting::Hold(_)
+                | HuaweiSetting::HoldModes(_) => honor::begin(&mut h.honor, setting, now, feature),
             }
         });
         Ok(begun?.then_some((setting, bytes)))
@@ -656,6 +719,11 @@ impl Session {
             HuaweiSetting::WearDetection(on) => Request::SetWearDetection(on),
             HuaweiSetting::LowLatency(on) => Request::SetLowLatency(on),
             HuaweiSetting::Equalizer(preset) => Request::SetEqualizer(preset),
+            HuaweiSetting::AiAwareness(on) => Request::SetAiAwareness(on),
+            HuaweiSetting::AwarenessTime(time) => Request::SetAwarenessTime(time),
+            HuaweiSetting::DoubleTap(side, tap) => Request::SetDoubleTap(side, tap),
+            HuaweiSetting::Hold(action) => Request::SetHold(action),
+            HuaweiSetting::HoldModes(modes) => Request::SetHoldModes(modes),
         }
     }
 
@@ -682,6 +750,11 @@ impl Session {
             Feature::LowLatency => expire(&mut h.low_latency),
             Feature::Equalizer => expire(&mut h.eq_preset),
             Feature::InEar => {}
+            Feature::AiAwareness
+            | Feature::AwarenessTime
+            | Feature::DoubleTap
+            | Feature::Hold
+            | Feature::HoldModes => honor::not_confirmed(&mut h.honor, feature),
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -723,6 +796,18 @@ impl Session {
             }
         }
     }
+}
+
+/// Whether the earbuds say they are this model: by the number, or by the model code where the row has
+/// one. `None` when they say nothing that can be checked.
+fn says_same(model: &HuaweiModel, number: Option<&str>, code: Option<&str>) -> Option<bool> {
+    let by_code = model.code.is_some();
+    let said = [number, code.filter(|_| by_code)];
+    let mut said = said.into_iter().flatten().peekable();
+    if !model.can_be_checked() || said.peek().is_none() {
+        return None;
+    }
+    Some(said.any(|text| model.reports(text) || model.has_code(text)))
 }
 
 fn after_reply_wait() -> Instant {

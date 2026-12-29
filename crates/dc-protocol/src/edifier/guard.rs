@@ -262,6 +262,13 @@ pub static FROM_THE_APP: &[FromTheApp] = &[
         "CommandManager.setSceneModeState, classes4.dex 0x004f46dc: 00 off, 01 on",
         "https://github.com/trulyliu/NeoBuds-Connect/blob/302ec8157adb94bc216b4658b6dc14e78fe4adae/MECHANICS.md#L145",
     ),
+    // The group is what real earbuds reported (`catalog::NEOBUDS_PRO_3`).
+    from_the_app(
+        "NeoBuds Pro 3",
+        NOISE_SET,
+        "ProtocolConfigurations.getANC, group 32: 1 adaptive, 2 high, 3 medium, 4 ambient, 5 wind, 6 off",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/android/protocol/src/main/kotlin/io/github/omegadestroyer/pairfree/protocol/edifier/EdifierModeTables.kt#L53",
+    ),
 ];
 
 /// A line of `marcwgls/earbuds-tray-windows` `docs/PROTOCOLS_EDIFIER.md`.
@@ -552,7 +559,7 @@ mod tests {
                 assert!(a.source.agrees_id(u16::from(a.command)), "{a:?}");
                 crate::sources::official(a.url).is_some()
             };
-            for command in [SOUND_SET, EQ_SET] {
+            for command in [NOISE_SET, SOUND_SET, EQ_SET] {
                 assert!(
                     of(command).is_none_or(official),
                     "{} {command:02X}",
@@ -596,6 +603,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn neobuds_pro_3_take_the_modes_of_the_group_they_report() {
+        // The six modes: the group and the mode, without a level (PairFree 67877f4
+        // docs/edifier/PROTOCOL.md L164-L175; "AmbientSound" has none, "AdjustableAmbientSound" has).
+        let pro_3 = by_name(Some("NeoBuds Pro 3")).unwrap();
+        let opened = |a: &&FromTheApp| (a.model, a.command) == (pro_3.name, NOISE_SET);
+        assert!(FROM_THE_APP.iter().any(|a| opened(&a)));
+        for (request, bytes) in [
+            (
+                Request::SetNoiseControl(NoiseMode::Adaptive),
+                "aa ec c1 00 02 85 a4 82",
+            ),
+            (
+                Request::SetNoiseControl(NoiseMode::Deep),
+                "aa ec c1 00 02 85 a7 85",
+            ),
+            (
+                Request::SetNoiseControl(NoiseMode::Comfort),
+                "aa ec c1 00 02 85 a6 84",
+            ),
+            (
+                Request::SetNoiseControl(NoiseMode::Ambient),
+                "aa ec c1 00 02 85 a1 7f",
+            ),
+            (
+                Request::SetNoiseControl(NoiseMode::Wind),
+                "aa ec c1 00 02 85 a0 7e",
+            ),
+            (
+                Request::SetNoiseControl(NoiseMode::Off),
+                "aa ec c1 00 02 85 a3 81",
+            ),
+        ] {
+            let sent = encode_for(pro_3.protocol, request).unwrap();
+            assert_eq!(sent, hex(bytes), "{request:?}");
+        }
+        assert_eq!(
+            encode_for(pro_3.protocol, Request::SetNoiseControl(NoiseMode::Light)),
+            Err(Refusal::NotOnModel)
+        );
+    }
+
     /// The command of a frame of either version: both have it third.
     fn bytes_command(frame: &[u8]) -> u8 {
         frame[2]
@@ -623,12 +672,16 @@ mod tests {
             ("W830NB", Request::SetEqualizer(EqPreset::Rock)),
             ("W830NB", Request::SetNoiseControl(NoiseMode::Ambient)),
             ("Atom Max", Request::SetNoiseControl(NoiseMode::Comfort)),
-            ("NeoBuds Pro 3", Request::NoiseControl),
+            ("NeoBuds Pro 3", Request::Version),
             ("NeoBuds Evo", Request::SetEqualizer(EqPreset::Custom)),
             ("NeoBuds Evo", Request::SetSoundMode(SoundMode::Spatial)),
             ("W200BT Plus", Request::SetEqualizer(EqPreset::Rock)),
-            ("WH950NB", Request::Battery),
+            ("WH700NB Pro", Request::Battery),
+            ("WH700NB Pro", Request::SetNoiseControl(NoiseMode::Deep)),
+            ("WH950NB", Request::DeviceState),
+            ("WH950NB", Request::NoiseControl),
             ("WH950NB", Request::SetNoiseControl(NoiseMode::Deep)),
+            ("LolliClip", Request::NoiseControl),
         ] {
             let protocol = by_name(Some(model)).unwrap().protocol;
             assert_eq!(
