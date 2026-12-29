@@ -340,6 +340,9 @@ Each of the `settings` has:
 
 ### Keys
 
+- `dcx input screen <device> picture.png --json` waits for the release request before printing
+  `{"format":1,"picture_sent":true,"release_sent":true,"can_confirm":false}`. With `--restore`
+  in place of the path, `picture_sent` is false. The keyboard gives no display readback.
 - `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
   `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
   back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
