@@ -550,6 +550,7 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::SoundMode(_) => false,
     }
 }

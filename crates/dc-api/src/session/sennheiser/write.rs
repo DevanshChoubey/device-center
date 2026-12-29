@@ -26,7 +26,7 @@ use tracing::debug;
 use super::{Fit, Session};
 use crate::sennheiser::{
     FAMILY_LABEL, LEVEL_STEPS, SennheiserReadings, SennheiserSetting, can_change, feature,
-    noise_cancelling_covered, sound_mode_kept, tap_kept,
+    noise_cancelling_covered, pick_kept, sound_mode_kept, tap_kept,
 };
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
@@ -92,6 +92,7 @@ const fn change(setting: SennheiserSetting, feature: Feature) -> Request {
                 | Feature::Prompts
                 | Feature::TapSensitivity
                 | Feature::Codec
+                | Feature::Pick(_)
                 | Feature::Press(_) => Dial::NoiseControl,
             };
             Request::SetDial(dial, level)
@@ -102,6 +103,7 @@ const fn change(setting: SennheiserSetting, feature: Feature) -> Request {
         SennheiserSetting::Prompts(prompts) => Request::SetPrompts(prompts),
         SennheiserSetting::TapSensitivity(tap) => Request::SetTapSensitivity(tap),
         SennheiserSetting::Tap(press, action) => Request::SetPress(press, action),
+        SennheiserSetting::Pick(pick, place) => Request::SetPick(pick, place),
         SennheiserSetting::EqualizerBand { band, gain } => Request::SetBand { band, gain },
     }
 }
@@ -122,6 +124,7 @@ const fn read_back(feature: Feature) -> Request {
         Feature::TapSensitivity => Request::TapSensitivity,
         Feature::Codec => Request::Codec,
         Feature::Press(press) => Request::Press(press),
+        Feature::Pick(pick) => Request::Pick(pick),
     }
 }
 
@@ -165,6 +168,7 @@ fn moved(model: &SennheiserModel, setting: SennheiserSetting) -> Vec<Request> {
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::EqualizerBand { .. } => Vec::new(),
     };
     features
@@ -189,6 +193,7 @@ fn mark(h: &mut SennheiserReadings, setting: SennheiserSetting, now: Timestamp) 
         SennheiserSetting::Prompts(prompts) => start(&mut h.voice_prompts, prompts, now),
         SennheiserSetting::TapSensitivity(tap) => start(&mut h.tap_sensitivity, tap, now),
         SennheiserSetting::Tap(press, action) => start(h.tap_mut(press), action, now),
+        SennheiserSetting::Pick(pick, place) => start(h.pick_mut(pick), place, now),
         SennheiserSetting::EqualizerBand { band, gain } => {
             let gains = current(&h.equalizer).map(|w| w.shown().clone());
             gains
@@ -218,6 +223,7 @@ fn end(h: &mut SennheiserReadings, feature: Feature) {
         Feature::Prompts => update(&mut h.voice_prompts, time_out),
         Feature::TapSensitivity => update(&mut h.tap_sensitivity, time_out),
         Feature::Press(press) => update(h.tap_mut(press), time_out),
+        Feature::Pick(pick) => update(h.pick_mut(pick), time_out),
         // They are only read.
         Feature::PairedDevices | Feature::Codec => {}
     }
@@ -315,7 +321,15 @@ impl Session {
         } else {
             None
         };
+        let pick = if let SennheiserSetting::Pick(pick, _) = setting {
+            let state = self.state.borrow();
+            let h = state.sennheiser.as_ref();
+            h.and_then(|h| pick_kept(h, pick))
+        } else {
+            None
+        };
         kept.or(tap)
+            .or(pick)
             .map_or(Ok(()), |reason| Err(ApiError::Refused { reason }))
     }
 
@@ -565,6 +579,7 @@ const fn called(setting: SennheiserSetting) -> &'static str {
         SennheiserSetting::Prompts(_) => "voice prompts",
         SennheiserSetting::TapSensitivity(_) => "tap sensitivity",
         SennheiserSetting::Tap(..) => "this tap",
+        SennheiserSetting::Pick(pick, _) => pick.name(),
         SennheiserSetting::EqualizerBand { .. } => "equalizer",
     }
 }
@@ -604,6 +619,7 @@ fn in_range(setting: SennheiserSetting, model: Option<&SennheiserModel>) -> Resu
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::EqualizerBand { .. } => Ok(()),
     }
 }

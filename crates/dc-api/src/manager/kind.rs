@@ -23,7 +23,7 @@ use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model
 use dc_protocol::oppo::models::{FAMILY_LABEL, on_shared_service};
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
 use dc_protocol::sennheiser::models::{SennheiserModel, is_sennheiser};
-use dc_protocol::sennheiser::older;
+use dc_protocol::sennheiser::{nautilus, older};
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::vivo::models::{Tested, VivoMatch, VivoModel, match_vivo};
@@ -628,12 +628,14 @@ fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s
 }
 
-/// One of the older Sennheiser headphones: their service, and the whole name.
+/// One of the Sennheiser headphones known by a service of their own and the whole name: the older ones, or the Momentum 3 and PXC 550s.
 fn older_sennheiser_of(device: &PairedDevice) -> Option<&'static SennheiserModel> {
     let name = device.name.as_deref()?;
-    older::is_older(&device.uuids)
+    let older = older::is_older(&device.uuids)
         .then(|| older::model(name))
-        .flatten()
+        .flatten();
+    let nautilus = nautilus::is_nautilus(&device.uuids).then(|| nautilus::model(name));
+    older.or(nautilus.flatten())
 }
 
 /// The snapshot of a Sennheiser device when it is first listed. The session fills in the model,

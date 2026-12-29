@@ -11,6 +11,7 @@
 //! count once in [`Scrubbed::unmasked`].
 
 use super::frame::{Piece, VENDOR, parse, take};
+use super::nautilus::{self, EDGE};
 use super::older;
 use crate::sony::scrub::Scrubbed;
 
@@ -40,6 +41,14 @@ fn passes(vendor: u16, command: u16, len: usize) -> bool {
         }
 }
 
+/// Whether a packet of `super::nautilus` is one this app sends, or its answer: at most six numbers and three words.
+fn passes_nautilus(raw: &[u8]) -> bool {
+    nautilus::Decoder::new()
+        .push(raw)
+        .iter()
+        .any(|body| body.len() <= 12 && nautilus::code_of(body).is_some())
+}
+
 /// Whether a request, answer, error or report about a setting is this short.
 fn setting(kind: u16, question: u16, len: usize) -> bool {
     match question {
@@ -59,6 +68,8 @@ fn setting(kind: u16, question: u16, len: usize) -> bool {
 #[derive(Debug, Clone, Default)]
 pub struct SennheiserScrubber {
     pending: Vec<u8>,
+    /// Whether the link has the packets of `super::nautilus`, by its first byte.
+    nautilus: Option<bool>,
 }
 
 impl SennheiserScrubber {
@@ -72,6 +83,14 @@ impl SennheiserScrubber {
     pub fn push(&mut self, bytes: &[u8]) -> Scrubbed {
         self.pending.extend_from_slice(bytes);
         let mut out = Scrubbed::default();
+        if self.pending.is_empty() {
+            return out;
+        }
+        let starts = self.pending.first() == Some(&EDGE);
+        if *self.nautilus.get_or_insert(starts) {
+            self.push_nautilus(&mut out);
+            return out;
+        }
         while let Some(piece) = take(&mut self.pending) {
             match piece {
                 Piece::Junk(junk) => {
@@ -98,6 +117,32 @@ impl SennheiserScrubber {
             }
         }
         out
+    }
+
+    fn push_nautilus(&mut self, out: &mut Scrubbed) {
+        loop {
+            let edges = self.pending.iter().enumerate().filter(|(_, b)| **b == EDGE);
+            let mut edges = edges.map(|(at, _)| at);
+            let end = match (edges.next(), edges.next()) {
+                (Some(0), Some(end)) => end,
+                (Some(0), None) | (None, _) => return,
+                (Some(junk), _) => {
+                    self.pending.drain(..junk);
+                    out.bytes.resize(out.bytes.len().saturating_add(junk), 0);
+                    out.unmasked = out.unmasked.saturating_add(1);
+                    continue;
+                }
+            };
+            let mut raw: Vec<u8> = self.pending.drain(..=end).collect();
+            if !passes_nautilus(&raw) {
+                let last = raw.len().saturating_sub(1);
+                if let Some(inside) = raw.get_mut(1..last) {
+                    inside.fill(0);
+                }
+                out.masked = out.masked.saturating_add(1);
+            }
+            out.bytes.extend(raw);
+        }
     }
 
     /// Ends the stream.
@@ -168,6 +213,29 @@ mod tests {
         assert_eq!((out.bytes.as_slice(), out.masked), (&battery[..], 0));
         let other = [0xFF, 1, 0, 2, 4, 0x94, 0x81, 0x99, b'A', b'l'];
         assert_eq!(SennheiserScrubber::new().push(&other).masked, 1);
+    }
+
+    // `nautilus::tests`: the packet of the noise cancelling question passes; one of another command, and a damaged one, do not.
+    #[test]
+    fn packets_of_their_own_pass_the_same_way() {
+        let known = [
+            0x2A, 0xEB, 0xFE, 1, 0, 1, 0, 0, 0, 4, 0, 0x69, 0, 0x17, 0, 9, 0, 0x2A,
+        ];
+        let twice = [&known[..], &known[..]].concat();
+        let mut s = SennheiserScrubber::new();
+        let mut got = s.push(&twice[..20]).bytes;
+        let out = s.push(&twice[20..]);
+        got.extend(out.bytes);
+        assert_eq!((got, out.masked), (twice, 0));
+        let mut other = known;
+        other[15] = 0x10;
+        let out = SennheiserScrubber::new().push(&other);
+        let mut zeroed = vec![0; known.len()];
+        (zeroed[0], zeroed[17]) = (0x2A, 0x2A);
+        assert_eq!((out.bytes, out.masked), (zeroed, 1));
+        let mut s = SennheiserScrubber::new();
+        assert_eq!(s.push(b"\x2AAlice").bytes, b"");
+        assert_eq!(s.finish().bytes, vec![0; 6]);
     }
 
     #[test]

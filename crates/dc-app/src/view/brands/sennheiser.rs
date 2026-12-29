@@ -6,17 +6,18 @@
 //! model it is: its page has one "Model" row until then.
 
 use dc_api::sennheiser::{
-    AntiWind, Body, EQ_LIMIT, Gains, LEVEL_STEPS, NoiseMode, PowerOff, Prompts, SennheiserHost,
-    SennheiserModel, SennheiserReadings, SennheiserSetting, SoundMode, Switch, TapSensitivity,
-    has_settings, model_of, noise_cancelling_covered, refused, sound_mode_kept, tap_kept,
-    tap_title, tap_words, transparency_level_ignored,
+    AntiWind, Body, EQ_LIMIT, Gains, LEVEL_STEPS, NoiseMode, Pick, PowerOff, Prompts,
+    SennheiserHost, SennheiserModel, SennheiserReadings, SennheiserSetting, SoundMode, Switch,
+    TapSensitivity, has_settings, model_of, noise_cancelling_covered, pick_choices, pick_kept,
+    pick_title, refused, sound_mode_kept, tap_kept, tap_title, tap_words,
+    transparency_level_ignored,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::Reading;
 
 use crate::view::connection::devices::{CONNECTED, GROUP, HOST_NOT_CONNECTED, NOTE, UNNAMED};
 use crate::view::device::link_is_connected;
-use crate::view::kit::{Field, Kit, Page, Range, SETTINGS_GROUP, has, on_off};
+use crate::view::kit::{Field, Kit, Page, Range, SETTINGS_GROUP, has, on_off, unrecognised};
 use crate::view::time::Now;
 use crate::writes::Writes;
 
@@ -33,6 +34,8 @@ pub const LEVEL_LOCK: &str = "Turn off Adaptive noise cancelling to change this"
 pub const NOT_HEARD: &str = "Not heard: Transparency is on";
 /// Why noise cancelling cannot be turned on now.
 pub const COVERED_LOCK: &str = "Turn off Transparency to change this";
+/// Why a setting of the director's sound cannot be changed now.
+pub const DIRECTOR_LOCK: &str = "Choose the sound preset Director to change this";
 /// The equalizer is one of the headphones' sound modes.
 pub const EQ_NOTE: &str = "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer.";
 
@@ -145,6 +148,48 @@ fn noise_control(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReading
         "Playback pauses while transparency is on",
     );
     anti_wind(k, model, h);
+    picks(k, h, &[Pick::NoisePlace, Pick::NoiseMode]);
+}
+
+/// The rows of the settings with a few fixed values that the headphones have, of `these`.
+fn picks(k: &mut Kit<'_>, h: &SennheiserReadings, these: &[Pick]) {
+    for pick in these {
+        let Some(reading) = h.picks.get(pick) else {
+            continue;
+        };
+        let (title, choices) = (pick_title(*pick), pick_choices(*pick));
+        let to = |place| Setting::Sennheiser(SennheiserSetting::Pick(*pick, place));
+        let row = if choices == ["Off", "On"] {
+            let on = Field::from(reading).map(|place| place == 1);
+            k.switch(title, on, |on| to(u8::from(on)))
+        } else {
+            let options: Vec<_> = choices.iter().copied().zip(0_u8..).collect();
+            let words = |place: &u8| {
+                choices.get(usize::from(*place)).map_or_else(
+                    || unrecognised(u32::from(*place)),
+                    |word| (*word).to_owned(),
+                )
+            };
+            k.choice(title, reading, &options, words, to)
+        };
+        if let Some(sub) = pick_sub(*pick) {
+            row.sub(sub);
+        }
+        row.locked(pick_kept(h, *pick).map(|_| DIRECTOR_LOCK));
+    }
+}
+
+const fn pick_sub(pick: Pick) -> Option<&'static str> {
+    match pick {
+        Pick::NoisePlace => Some(
+            "What it is made for. It can be changed only while the switch on the headphones is on",
+        ),
+        Pick::CallEnhancement => Some("Makes voices on calls clearer"),
+        Pick::Sound => Some("Director has settings of its own"),
+        Pick::Distance => Some("How far away the sound seems"),
+        Pick::Loudness => Some("Evens out loud and quiet parts"),
+        Pick::NoiseMode | Pick::Boost | Pick::Reverb | Pick::Language => None,
+    }
 }
 
 fn anti_wind(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
@@ -205,6 +250,9 @@ fn level(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
 
 fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     k.group("Sound");
+    let director = [Pick::Boost, Pick::Distance, Pick::Reverb, Pick::Loudness];
+    picks(k, h, &[Pick::Sound]);
+    picks(k, h, &director);
     sound_mode(k, model, h);
     switch(k, model, h, Switch::BassBoost, "Bass boost", "");
     equalizer(k, model, h);
@@ -309,6 +357,7 @@ fn prompts_and_taps(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserRead
         .sub("What you hear when something changes")
         .read_only(refused(model, SennheiserSetting::Prompts(Prompts::Off)));
     }
+    picks(k, h, &[Pick::Language]);
     let sub = "Off, taps do nothing";
     switch(k, model, h, Switch::Touch, "Touch controls", sub);
     if has(&h.tap_sensitivity) {
@@ -354,6 +403,7 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
         "Some outside sound comes through during calls",
     );
     sidetone(k, model, h);
+    picks(k, h, &[Pick::CallEnhancement]);
     prompts_and_taps(k, model, h);
     if has(&h.auto_power_off) {
         k.choice(

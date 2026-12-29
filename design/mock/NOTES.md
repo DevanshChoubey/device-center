@@ -1102,6 +1102,9 @@ from around you"), "Head tracking" ("Immersive audio stays in its place when you
 
 **The older headphones** (2026-12-29). Scene `senn-hd450`: the page has only the rows that the maker's app has for the model.
 
+**Packets of their own** (2026-12-29). Scenes `senn-m3`, `senn-m3-failed`, `senn-pxc`, `senn-pxc-director`, with the kit's choices and switches: only the rows that the maker's app has for the Momentum 3 and the PXC 550-II. The four
+settings of the sound preset "Director" are always there and locked with a reason until that sound is on.
+
 **What each tap does** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation, as is `senn-hd450`). Scenes `senn-buds`, `senn-tw3`, `senn-sport`, `senn-tap-wait`, `senn-tap-kept`, with the kit's choice rows in a group
 of their own after "Controls", the left earbud first: "Left, one tap" to "Right, touch and hold". A tap has only the functions that the
 maker's app has for it on that model, so the volume is on "touch and hold" alone. A tap whose function this app could not put back is locked and says so.

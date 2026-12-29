@@ -486,6 +486,9 @@ fn edifier_uuids(model: &str) -> Option<Vec<Uuid128>> {
 /// Sennheiser devices are recognised by their service alone; the model is read from the model id
 /// the fixture replays. The older ones are recognised by their name, so a fixture's `name` header has to be the model's.
 fn sennheiser_uuids(model: &str) -> Option<Vec<Uuid128>> {
+    if (SENNHEISER_MODELS.iter()).any(|m| m.name == model && m.is_nautilus()) {
+        return Some(vec![dc_protocol::sennheiser::nautilus::NAUTILUS_UUID]);
+    }
     if dc_protocol::sennheiser::older::model(model).is_some() {
         return Some(vec![dc_protocol::sennheiser::older::OLDER_UUID]);
     }

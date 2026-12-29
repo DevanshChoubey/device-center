@@ -520,6 +520,7 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }

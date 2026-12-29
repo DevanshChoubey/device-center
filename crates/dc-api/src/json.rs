@@ -1065,6 +1065,18 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     for (press, action) in &h.taps {
         r.setting(crate::sennheiser::tap_key(*press), action);
     }
+    for (pick, reading) in &h.picks {
+        let choices = crate::sennheiser::pick_choices(*pick);
+        let value = |place: &u8| match choices.get(usize::from(*place)) {
+            Some(_) if choices == ["Off", "On"] => json!(*place == 1),
+            Some(word) => json!(word.to_lowercase()),
+            None => json!({ "unknown": place }),
+        };
+        r.put(
+            crate::sennheiser::pick_key(*pick),
+            self::reading(reading, |w| written(w, value)),
+        );
+    }
     r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(

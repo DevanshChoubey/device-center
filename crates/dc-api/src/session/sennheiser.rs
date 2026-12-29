@@ -12,6 +12,8 @@
 //! - After connecting, the model id is asked for. A model of the table is asked to report its
 //!   batteries and the settings this app reads on it, then its values are read. A model id of no
 //!   model we know ends the requests: the batteries of an unknown model cannot be read safely.
+//! - The older headphones, and the Momentum 3 and PXC 550s, never say which model they are: the Bluetooth name does, and their own
+//!   frames are read as the same messages (`dc_protocol::sennheiser::older` and `nautilus`).
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
 
 use std::collections::VecDeque;
@@ -20,13 +22,13 @@ use std::future::pending;
 use std::time::Duration;
 
 use dc_core::{Battery, Clock, Freshness, LinkState, PartReading, Percent, ReadError, Reading};
-use dc_protocol::sennheiser::frame::{Decoder, Frame};
+use dc_protocol::sennheiser::frame::Decoder;
 use dc_protocol::sennheiser::messages::{
-    BadGains, Codec, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Press,
-    Raw, Reports, Request, Switch, TapAction, decode,
+    BadGains, Codec, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, Pick, PowerOff,
+    Press, Raw, Reports, Request, Switch, TapAction, decode,
 };
 use dc_protocol::sennheiser::models::{Body, Feature, ModelId, SennheiserModel};
-use dc_protocol::sennheiser::older;
+use dc_protocol::sennheiser::{nautilus, older};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -59,7 +61,7 @@ const FORGET: Duration = Duration::from_secs(30);
 pub(crate) async fn run_sennheiser(
     link: Link,
     clock: Clock,
-    older: Option<&'static SennheiserModel>,
+    named: Option<&'static SennheiserModel>,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
@@ -67,11 +69,11 @@ pub(crate) async fn run_sennheiser(
     let session = Session {
         rx: link.rx,
         tx: link.tx,
-        decoder: Decoder::new(),
+        decoder: Wire::of(named),
         clock,
         state,
         commands,
-        older,
+        named,
         model: None,
         queue: VecDeque::new(),
         asked: None,
@@ -85,6 +87,26 @@ pub(crate) async fn run_sennheiser(
         initialised: false,
     };
     session.run().instrument(span).await
+}
+
+/// The frames of the model.
+enum Wire {
+    /// Those of the newer headphones and earbuds.
+    Newer(Decoder),
+    /// The same with other numbers.
+    Older(Decoder),
+    /// Packets of their own.
+    Nautilus(nautilus::Decoder, &'static SennheiserModel),
+}
+
+impl Wire {
+    fn of(named: Option<&'static SennheiserModel>) -> Self {
+        match named {
+            None => Self::Newer(Decoder::new()),
+            Some(model) if model.is_nautilus() => Self::Nautilus(nautilus::Decoder::new(), model),
+            Some(_) => Self::Older(Decoder::new()),
+        }
+    }
 }
 
 /// Why the session ends.
@@ -117,12 +139,12 @@ enum Fit {
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
-    decoder: Decoder,
+    decoder: Wire,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
-    /// The model of the older headphones, whose name says it and which have other commands.
-    older: Option<&'static SennheiserModel>,
+    /// The model, where the name says it because the device never does.
+    named: Option<&'static SennheiserModel>,
     /// The model, once the device has said.
     model: Option<&'static SennheiserModel>,
     /// Requests waiting to be sent.
@@ -212,9 +234,10 @@ impl Session {
                 not_read_yet(&mut h.tap_sensitivity);
                 not_read_yet(&mut h.codec);
                 h.taps.values_mut().for_each(not_read_yet);
+                h.picks.values_mut().for_each(not_read_yet);
             }
         });
-        match self.older {
+        match self.named {
             Some(model) => self.identify(model),
             None => self.queue.push_back(Request::ModelId),
         }
@@ -234,10 +257,10 @@ impl Session {
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
         });
         self.sent(request);
-        let bytes = if self.older.is_some() {
-            older::encode(request)
-        } else {
-            request.encode()
+        let bytes = match &self.decoder {
+            Wire::Newer(_) => request.encode(),
+            Wire::Older(_) => older::encode(request),
+            Wire::Nautilus(_, model) => nautilus::encode(model, request),
         };
         match bytes {
             Ok(bytes) => self.tx.send(bytes).await.map_err(|_| Stop::LinkLost),
@@ -285,6 +308,7 @@ impl Session {
             | Feature::Prompts
             | Feature::TapSensitivity
             | Feature::Codec
+            | Feature::Pick(_)
             | Feature::Press(_) => None,
         }));
         out
@@ -313,6 +337,7 @@ impl Session {
             Feature::TapSensitivity => Some(Request::TapSensitivity),
             Feature::Codec => Some(Request::Codec),
             Feature::Press(press) => Some(Request::Press(*press)),
+            Feature::Pick(pick) => Some(Request::Pick(*pick)),
         });
         settings.chain(taps.map(Request::Press))
     }
@@ -407,6 +432,7 @@ impl Session {
                     no_reply(reading);
                 }
             }),
+            Request::Pick(pick) => self.readings(|h| no_reply(h.pick_mut(pick))),
             // Charging is left unknown; a subscription is not a value.
             Request::Charging
             | Request::Subscribe(_)
@@ -421,6 +447,7 @@ impl Session {
             | Request::SetPrompts(_)
             | Request::SetTapSensitivity(_)
             | Request::SetPress(..)
+            | Request::SetPick(..)
             | Request::SetBand { .. } => {}
         }
     }
@@ -440,57 +467,74 @@ impl Session {
         Fit::Late
     }
 
-    /// What a frame says, and the number of the question it is about.
-    fn read(&self, frame: &Frame) -> (Message, u16) {
-        if self.older.is_some() {
-            return older::answer(frame).unwrap_or((Message::Other, frame.command));
+    fn receive(&mut self, bytes: &[u8]) {
+        match &mut self.decoder {
+            Wire::Newer(decoder) => {
+                for frame in decoder.push(bytes) {
+                    self.message(decode(&frame), frame.command & !0x0180);
+                }
+            }
+            Wire::Older(decoder) => {
+                for frame in decoder.push(bytes) {
+                    let (message, question) =
+                        older::answer(&frame).unwrap_or((Message::Other, frame.command));
+                    self.message(message, question);
+                }
+            }
+            Wire::Nautilus(decoder, model) => {
+                let model = *model;
+                for body in decoder.push(bytes) {
+                    let asked = self.asked.map(|a| a.request);
+                    let (message, question) =
+                        nautilus::answer(model, asked, &body).unwrap_or((Message::Other, 0));
+                    self.message(message, question);
+                }
+            }
         }
-        (decode(frame), frame.command & !0x0180)
     }
 
-    fn receive(&mut self, bytes: &[u8]) {
-        for frame in self.decoder.push(bytes) {
-            let (message, question) = self.read(&frame);
-            let fit = match &message {
-                Message::Other => {
-                    // Never the payload.
-                    debug!(vendor = frame.vendor, command = frame.command, "ignored");
-                    continue;
-                }
-                Message::Failed(command) | Message::Acknowledged(command) => self.fit(*command),
-                Message::Battery(Origin::Report, _)
-                | Message::Charging(Origin::Report, _)
-                | Message::NoiseCancelling(Origin::Report, _)
-                | Message::Modes(Origin::Report, _)
-                | Message::Switch(Origin::Report, ..)
-                | Message::Dial(Origin::Report, ..)
-                | Message::Sidetone(Origin::Report, _)
-                | Message::SoundMode(Origin::Report, _)
-                | Message::Codec(Origin::Report, _)
-                | Message::Equalizer(Origin::Report, _) => Fit::Report,
-                Message::ModelId(_)
-                | Message::Subscribed
-                | Message::Battery(Origin::Answer, _)
-                | Message::Charging(Origin::Answer, _)
-                | Message::NoiseCancelling(Origin::Answer, _)
-                | Message::Modes(Origin::Answer, _)
-                | Message::Switch(Origin::Answer, ..)
-                | Message::Dial(Origin::Answer, ..)
-                | Message::Sidetone(Origin::Answer, _)
-                | Message::SoundMode(Origin::Answer, _)
-                | Message::Equalizer(Origin::Answer, _)
-                | Message::Codec(Origin::Answer, _)
-                | Message::EqConfig(_)
-                | Message::Prompts(_)
-                | Message::TapSensitivity(_)
-                | Message::Press(..)
-                | Message::PowerOff(_)
-                | Message::PairedCount(_)
-                | Message::Paired(_) => self.fit(question),
-            };
-            self.initialised = true;
-            self.handle(message, fit);
-        }
+    /// What a frame says, and the number of the question it is about.
+    fn message(&mut self, message: Message, question: u16) {
+        let fit = match &message {
+            Message::Other => {
+                // Never the payload.
+                debug!(command = question, "ignored");
+                return;
+            }
+            Message::Failed(command) | Message::Acknowledged(command) => self.fit(*command),
+            Message::Battery(Origin::Report, _)
+            | Message::Charging(Origin::Report, _)
+            | Message::NoiseCancelling(Origin::Report, _)
+            | Message::Modes(Origin::Report, _)
+            | Message::Switch(Origin::Report, ..)
+            | Message::Dial(Origin::Report, ..)
+            | Message::Sidetone(Origin::Report, _)
+            | Message::SoundMode(Origin::Report, _)
+            | Message::Codec(Origin::Report, _)
+            | Message::Equalizer(Origin::Report, _) => Fit::Report,
+            Message::ModelId(_)
+            | Message::Subscribed
+            | Message::Battery(Origin::Answer, _)
+            | Message::Charging(Origin::Answer, _)
+            | Message::NoiseCancelling(Origin::Answer, _)
+            | Message::Modes(Origin::Answer, _)
+            | Message::Switch(Origin::Answer, ..)
+            | Message::Dial(Origin::Answer, ..)
+            | Message::Sidetone(Origin::Answer, _)
+            | Message::SoundMode(Origin::Answer, _)
+            | Message::Equalizer(Origin::Answer, _)
+            | Message::Codec(Origin::Answer, _)
+            | Message::EqConfig(_)
+            | Message::Prompts(_)
+            | Message::TapSensitivity(_)
+            | Message::Press(..)
+            | Message::Pick(..)
+            | Message::PowerOff(_)
+            | Message::PairedCount(_)
+            | Message::Paired(_) => self.fit(question),
+        };
+        self.initialised = true;
+        self.handle(message, fit);
     }
 
     fn handle(&mut self, message: Message, fit: Fit) {
@@ -545,6 +589,7 @@ impl Session {
                 freshness,
             ),
             Message::Press(press, action) => self.press(press, action, fit, freshness),
+            Message::Pick(pick, place) => self.pick(pick, place, fit, freshness),
             Message::Codec(_, codec) => self.codec(codec, freshness),
             Message::PairedCount(count) => self.paired_count(count, freshness),
             Message::Paired(paired) => self.paired(paired, freshness),
@@ -593,8 +638,8 @@ impl Session {
                 &ReadError::NotReadYet,
             ));
         });
-        // The older ones send no reports.
-        if !model.is_older() {
+        // Those known by their name send no reports.
+        if self.named.is_none() {
             self.queue.push_back(Request::Subscribe(Reports::Battery));
         }
         if model.noise_control {
@@ -835,6 +880,16 @@ impl Session {
             Feature::Press(press),
             |h| h.tap_mut(press),
             action.map_err(|raw| invalid("tap function", u32::from(raw))),
+            fit,
+            freshness,
+        );
+    }
+
+    fn pick(&mut self, pick: Pick, place: Result<u8, u16>, fit: Fit, freshness: Freshness) {
+        self.value(
+            Feature::Pick(pick),
+            |h| h.pick_mut(pick),
+            place.map_err(|raw| invalid(pick.name(), u32::from(raw))),
             fit,
             freshness,
         );

@@ -45,6 +45,12 @@ const SENN = {
       ["Play or pause", "Next track", "Previous track", "Noise cancelling or transparency", "Voice assistant", "Lock the touch controls", "Nothing"]),
       locked: fv("kit.model") === "kept" && side === "Right" && i ? "Change this tap in the Sennheiser app first: this app cannot go back to what it does now" : "" }))
     .concat(SENN.tap(`${side}hold`, `${side}, touch and hold`, side === "Left" ? "Volume down" : "Volume up", ["Volume up", "Volume down"]))),
+  /* The settings with a few values of the Momentum 3 and the PXC 550s (2026-12-29). A setting of the director's sound waits for that sound. */
+  pick: (key, title, value, options, sub, more) => ({ type: "choice", key, title, sub, value, options: options.map(o => [o]), ...more }),
+  director: f => { const more = { locked: f("sound") === "Director" ? "" : "Choose the sound preset Director to change this" }; return [
+    SENN.pick("boost", "Boost", "Off", ["Off", "Rumble", "Thump", "Voice"], "", more), SENN.pick("far", "Virtual speakers", "Medium", ["Off", "Near", "Medium", "Far"], "How far away the sound seems", more),
+    SENN.pick("reverb", "Reverb", "Low", ["Off", "Low", "Medium", "High"], "", more), SENN.onOff("loud", "Dynamic loudness", "off", "Evens out loud and quiet parts", more)]; },
+  language: value => SENN.pick("lang", "Language of the voice", value, ["English", "German", "French", "Spanish", "Chinese", "Japanese", "Russian", "Korean"]),
   READ_ONLY: "Not confirmed on this model yet, so Device Center only shows it"
 };
 KIT.brand({
@@ -113,6 +119,22 @@ KIT.brand({
       parts: [{ key: "one", label: "Headphones", pct: 85 }],
       page: () => ({ groups: [{ title: "Sound", rows: [SENN.mode()] }, { title: "Controls", rows: [SENN.sidetone(2)] }],
         note: "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: sound mode, sidetone. A change counts only when the headphones confirm it." }) },
+    /* Two that speak a language of their own (2026-12-29). */
+    { id: "sennm3", name: "Train Cans", model: "Momentum 3 Wireless", brand: "Sennheiser", cls: "headphones", tone: "#8e8e93",
+      parts: [{ key: "one", label: "Headphones", pct: 85 }],
+      page: () => ({ groups: [
+        { title: "Noise control", rows: [SENN.pick("place", "Noise cancelling", "Outdoors", ["Off", "Airplane", "Outdoors", "Home"], "What it is made for. It can be changed only while the switch on the headphones is on")] },
+        { title: "Sound", rows: [SENN.codec("AAC")] },
+        { title: "Controls", rows: [SENN.onOff("smart", "Smart pause", "on", "Playback pauses when you take the headphones off"), SENN.prompts(), SENN.language("English")] }],
+        note: "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: noise cancelling, smart pause, voice prompts, language of the voice. A change counts only when the headphones confirm it." }) },
+    { id: "sennpxc", name: "Plane Cans", model: "PXC 550-II", brand: "Sennheiser", cls: "headphones", tone: "#8e8e93",
+      parts: [{ key: "one", label: "Headphones", pct: 60 }],
+      page: (d, f) => ({ groups: [
+        { title: "Noise control", rows: [SENN.pick("ncmode", "Noise cancelling", "Adaptive", ["Off", "On", "Adaptive"])] },
+        { title: "Sound", rows: [SENN.pick("sound", "Sound preset", "Movie", ["Neutral", "Club", "Movie", "Speech", "Director"], "Director has settings of its own"), ...SENN.director(f)] },
+        { title: "Controls", rows: [SENN.onOff("smart", "Smart pause", "off", "Playback pauses when you take the headphones off"), SENN.onOff("calls", "Call enhancement", "on", "Makes voices on calls clearer"),
+          { ...SENN.prompts(), value: "tones" }, SENN.language("German")] }],
+        note: "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: noise cancelling, sound preset, boost, virtual speakers, reverb, dynamic loudness, call enhancement, smart pause, voice prompts, language of the voice. A change counts only when the headphones confirm it." }) },
     /* Listed before it said which model it is (kit.model: "reading", or "unknown" for an id no table has). */
     { id: "sennfam", name: "Desk Phones", model: "Sennheiser headphones or earbuds", brand: "Sennheiser", tone: "#8e8e93",
       parts: [{ key: "one", label: "Headphones", pct: null }],
@@ -141,6 +163,10 @@ KIT.brand({
     "senn-tap-kept": ["A tap this app could not put back", { dev: "sennsport", f: { "kit.model": "kept" } }],
     "senn-5": ["Momentum 5: immersive audio", { dev: "senn5" }],
     "senn-hd450": ["HD 450BT, an older one", { dev: "sennhd" }],
+    "senn-m3": ["Momentum 3", { dev: "sennm3" }],
+    "senn-m3-failed": ["Its noise cancelling kept", { dev: "sennm3", f: { place: "Outdoors!Airplane" } }],
+    "senn-pxc": ["PXC 550-II: the director's settings wait", { dev: "sennpxc" }],
+    "senn-pxc-director": ["The sound Director", { dev: "sennpxc", f: { sound: "Director" } }],
     "senn-none": ["Model without settings (none is left)", { dev: "sennold", f: { "kit.model": "none" } }],
     "senn-model-reading": ["Model being read", { dev: "sennfam", f: { "kit.model": "reading" } }],
     "senn-model-noanswer": ["Model not answered", { dev: "sennfam", f: { "model.read": "noanswer" } }],
