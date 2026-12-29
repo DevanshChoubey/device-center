@@ -319,7 +319,6 @@ impl Clock for Breaks {
         Duration::ZERO
     }
 
-    #[expect(clippy::panic, reason = "what the test is about")]
     fn sleep(&self, _: Duration) {
         panic!("made up");
     }
