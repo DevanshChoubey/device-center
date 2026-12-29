@@ -146,6 +146,11 @@ each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "AT
 system matters. **Windows:** all of it. **Linux:** all of it with the helper program that the `.deb` installs, because the settings come together with the keys that the buttons press; the VXE R1 NK
 by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of this was tried on a real mouse by us.
 
+On the A9 Ultimate, MAD R+ and VXE R1 Pro with the documented USB links, **Keep in the mouse** stores the
+current profile’s settings after a confirmed edit. The mouse briefly switches to another profile and back, so its
+pointer speed and button actions can change for a moment. Device Center checks that the original profile is active.
+Switch the mouse off and on to check that its settings stayed. [Supported links and evidence](input-id-audit.md#atk-vxe-and-vgn)
+
 | Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Motion sync, ripple control | Lift-off |
 |---|---|---|---|---|---|---|---|---|---|
 | VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes | yes |

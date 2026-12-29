@@ -1860,11 +1860,10 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `10` | `4A` | CID and MID |
 | `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
 | `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
-| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
+| `07`, `0F` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
-`83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
-address, length and check bytes of each write, and refuses the left and the right button.
+`83` (pairing). The first protocol’s profile command (`0F`) is available only for the Keep operation described below. Macros remain closed. The guard checks the address, length and check bytes of each write, and refuses the left and the right button.
 
 ### Settings
 
@@ -1893,7 +1892,16 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
 **Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
 beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
-**A9 Ultimate (1,3)** forgets a change when it is switched off (AC), and the app says so. ATK HUB switches the profile back and forth to store it; we do not.
+**Keeping changes after power-off.** The first-protocol A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro
+(2,8) update a working profile when changed. The **Keep in the mouse** action is available after Device Center
+has confirmed a change and has read the settings. It briefly switches profiles and returns to the profile that
+was active. The pointer speed and button actions may change in between. The app warns before sending, and
+`dcx input set --keep` prints the same warning.
+
+- [ATK Control’s protocol and hardware evidence](https://github.com/NasirA1991/atk-control/blob/main/docs/PROTOCOL.md#onboard-profile-commit) reports that DPI edits made with this sequence survived a power cycle on a VXE R1 Pro and a MAD R+. The A9 Ultimate owner’s [report](https://github.com/NasirA1991/atk-control/issues/11) records persistence after reconnection.
+- [ATK Control’s reading of ATK HUB](https://github.com/NasirA1991/atk-control/blob/main/atk_control/protocol.py#L859-L877) encodes command `0F` with address 0, length 1, and a zero-based slot 0–3. Device Center reads the original slot using `0E`, sends each switch once, and separately reads each active slot. It rechecks the current mouse identity before sending a restoration. [Independent reading of ATK HUB 3.2.32 by hrtz](https://github.com/azaek/hrtz/blob/main/docs/PROTOCOL.md#atk)
+- The allowed links are A9 Ultimate cable `373B:11B6` and 8K receiver `373B:11D9`, MAD R+ cable `373B:104B` and 8K receiver `373B:1040`, and R1 Pro 1K receiver `3554:F58A` and 4K receiver `3554:F505`. Each also requires the exact first-protocol CID/MID. The same USB ID can front a different mouse.
+- Device Center can verify that the original profile returned. Check the settings after switching the mouse off and on to verify persistence. This operation has not been tested on hardware with Device Center.
 
 **Tried by whom.** On these pairs an owner is known to have changed the named things and read them back. Everywhere else, and for everything not named, the app
 and `dcx` say that nobody is known to have tried. What an owner tried is not always offered: see "What stays closed".
@@ -1924,7 +1932,7 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+- **Rotation, sensor mode, choosing a profile by hand, macros:** no row, or changing them is out of scope.
 
 ### Not certain
 
@@ -2623,7 +2631,7 @@ The keyboard stores each change at once. **Never sent:** the factory reset (`A7 
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
-version it answers is 4. No keyboard was read. Two official sources, which agree bit for bit:
+version it answers is 4. Version 5 is covered below. No keyboard was read. Two official sources, which agree bit for bit:
 
 - **The firmware the maker published:** [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/analog_matrix.c#L862-L978),
   branch `2025q3`, with `profile.c`, `analog_matrix_type.h` and `action_socd.c` beside it: the K2, K4, K6, K8, K10, Q0 to Q6, Q12 HE and the Lemokey L1, P1, P2, P3 HE.
@@ -2632,7 +2640,7 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 
 | Bytes | What | Read back by |
 |---|---|---|
-| `A9 01` | version; 4 is spoken, all others end it here | |
+| `A9 01` | version; 4 selects this format | |
 | `A9 10` | profile in use, how many, length of one, how many keys by depth and pairs | |
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
@@ -2649,7 +2657,42 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
 - **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
-- **Version 5** counts in finer steps, with 7 bytes for a key instead of 4. It is only in Launcher, its places for pairs are not in the reading, and it stays closed.
+#### Version 5 profile defaults
+
+The cable interface uses the VIA raw HID collection `FF60:0061` with 32-byte
+reports. That descriptor and the five IDs already present in `keychron.txt`
+route discovery to the magnetic VIA reader. The device reports command version 5.
+[MKF raw HID configuration](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/configs/raw_config.h)
+
+The
+[Keychron MKF firmware](https://github.com/Keychron/MKF/tree/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix)
+and the [Launcher command layout](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/src/keychron/index.ts)
+agree on the travel commands and seven-byte key slots. Nobody is known to
+have tried this change on a real keyboard outside Launcher.
+
+| Bytes | What |
+|---|---|
+| `A9 01` | Magnetic command version. The v5 write requires exactly 5. |
+| `A9 10` | Active profile, profile count, length in bytes and travel unit at byte 8. For writing the device must report 3 profiles, unit 3 (0.001 mm) and the exact MKF profile length. |
+| `A9 12` profile, offset (LE16), length | Reads up to 26 bytes with an echoed profile, offset and length. A v5 change compares the entire profile, including the opaque tail, against the pre-write profile with only the global actuation field amended. |
+| `A9 14` profile, mode, actuation (LE16), down (LE16), up (LE16), `01` | Sets the profile default, without a key bitmap. The existing mode and rapid-trigger distances are copied exactly, including in the command for restoring the original actuation. |
+| `A9 1F` profile | Stores the profile after matching read-back, and requires a success reply. |
+
+The five supported Q1 HE 8K variants are USB `3434:1010`–`3434:1013` and
+`3434:1016`. Each PID and its switch curves come from
+[the exact MKF model configs](https://github.com/Keychron/MKF/tree/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/keyboard/keymap/q1_he_8k).
+The Launcher definitions supply the 0.10 mm minimum. The maximum is the smallest
+`full_travel_unit - btm_dead_travel` among the switches for that PID: 3.00 mm
+for the original four variants and 3.40 mm for ANSI v2. Existing fields
+outside the proven range or a profile default that cannot be represented
+exactly in hundredths are shown without write controls.
+
+The profile default applies where a key inherits its actuation from the
+profile. Keys with individual overrides retain them. The global branch does
+not refresh live key thresholds in this firmware. Reload the profile or
+power-cycle the keyboard to apply the saved default. Device Center does not
+select profiles. V5 individual depth, rapid-trigger and second-job writes
+stay closed.
 - **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
 
 ### Magnetic keys of Wooting

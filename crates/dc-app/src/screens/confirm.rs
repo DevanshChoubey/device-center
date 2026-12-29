@@ -251,7 +251,9 @@ fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Op
 fn keep_in_mouse(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let (name, model) = (input::name(device), input::model_line(device));
     let keep = Intent::Unread(device.peripheral.id, UnreadIntent::Keep);
-    keep_in(ctx, "mouse", (&name, &model), keep, svgs, pal)
+    let warning = dc_api::input_devices::keeps_by_switching_profiles(device)
+        .then_some(dc_api::input_devices::KEEP_PROFILE_WARNING);
+    keep_in(ctx, "mouse", (&name, &model), keep, warning, svgs, pal)
 }
 
 /// The same for a headset (design/mock/try-it.js `dialog`).
@@ -268,6 +270,7 @@ fn keep_in_headset(
         "headset",
         (&name, headset::MODEL_LINE),
         keep,
+        None,
         svgs,
         pal,
     )
@@ -278,10 +281,11 @@ fn keep_in(
     it: &str,
     (name, model): (&str, &str),
     keep: Intent,
+    warning: Option<&str>,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    let away = if it == "mouse" {
+    let away = if it == "mouse" && warning.is_none() {
         "unplugged"
     } else {
         "switched off"
@@ -299,11 +303,13 @@ fn keep_in(
         "The {it} writes everything it has now into its memory: your changes, and also what another program set since it was \
          plugged in."
     );
+    let mut lines = vec![(body.as_str(), false)];
+    lines.extend(warning.map(|warning| (warning, false)));
     let spec = DialogSpec {
         icon: Icon::Warn,
         icon_color: pal.orange,
         title: &title,
-        body: &[(&body, false)],
+        body: &lines,
         facts: &facts,
         cancel: "Cancel",
         confirm: "Keep",

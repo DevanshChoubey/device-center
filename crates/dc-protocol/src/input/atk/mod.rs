@@ -7,7 +7,7 @@
 //!
 //! Which mouse is there, also behind a receiver, only its answer to a question for two numbers (CID and MID) says:
 //! nearly every receiver is shared by many mice, and vendor 3554 by many makers. Nothing but [`SENT`] is built: no
-//! pairing, reset, firmware, profile change or macro.
+//! pairing, reset, firmware or macros. A profile switch is used only to keep current settings.
 //!
 //! **Linux and macOS** hand over everything an interface sends, and the one with the settings nearly always also
 //! carries the media keys and keys that the mouse's buttons press. There the app does not
@@ -26,6 +26,7 @@ mod battery;
 pub mod buttons;
 mod dpi;
 mod identities;
+pub mod keep;
 mod products;
 mod series;
 pub mod settings;
@@ -66,6 +67,7 @@ const BATTERY_V1: u8 = 0x04;
 const WRITE: u8 = 0x07;
 const READ: u8 = 0x08;
 const PROFILE_V1: u8 = 0x0E;
+const SET_PROFILE_V1: u8 = 0x0F;
 const IDENTITY_V1: u8 = 0x10;
 
 const SET_RATE: u8 = 0x01;
@@ -372,6 +374,15 @@ pub static SENT: &[Sent] = &[
     asks(V1, BATTERY_V1, "battery"),
     asks(V1, IDENTITY_V1, "which mouse it is"),
     asks(V1, PROFILE_V1, "which of its profiles it uses"),
+    Sent {
+        proofs: [keep::WIRE, keep::HUB],
+        ..changes(
+            V1,
+            SET_PROFILE_V1,
+            PROFILE_V1,
+            "switch profiles while keeping settings",
+        )
+    },
     asks(V1, READ, "a setting in the mouse's memory"),
     changes(V1, WRITE, READ, "set a setting in the mouse's memory"),
     asks(V2, LINK, "whether the receiver reaches its mouse"),

@@ -523,6 +523,17 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
             .collect();
         all.insert("older_copies".to_owned(), Value::Array(older));
     }
+    if let Some((depth, limits)) = k.profile_depth {
+        let mut profile = Map::from_iter([
+            ("at".to_owned(), json!(depth.0)),
+            ("min".to_owned(), json!(limits.min.0)),
+            ("max".to_owned(), json!(limits.max.0)),
+        ]);
+        if let Some(original) = k.original_profile_depth {
+            profile.insert("original".to_owned(), json!(original.0));
+        }
+        all.insert("profile_depth".to_owned(), Value::Object(profile));
+    }
     if let Some(limits) = k.limits {
         let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
         all.insert("depth_limits".to_owned(), limits);

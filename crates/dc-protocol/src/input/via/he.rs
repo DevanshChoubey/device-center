@@ -8,10 +8,10 @@
 //! and is lost without power until the whole profile is stored. So the order is: read the whole profile, change the keys, read the whole
 //! profile again, and store it only when every byte is what it should be. Calibration is not part of a profile and stays as it is.
 //!
-//! The answer to the version decides. 4 is the one whose firmware is published. 5 counts otherwise, and is not spoken.
+//! The reported version selects the wire format. Version 5 uses finer units and a separate profile format.
 
 use dc_core::ReadError;
-use dc_core::input_keys::KeyPosition;
+use dc_core::input_keys::{DepthLimits, KeyPosition, PressDepth};
 
 use super::keymap::Keys;
 use super::{Ask, Outcome, Question, boards, version};
@@ -19,6 +19,7 @@ use crate::input::Exchange;
 use crate::input::keys::{KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 
 mod change;
+mod fine;
 mod profile;
 mod several;
 
@@ -29,7 +30,22 @@ use profile::{Head, Profile, Slot};
 pub(in crate::input) use profile::{changed_jobs, depths_of, is_whole};
 use several::Several;
 
-/// The version that is spoken.
+/// Profile default and allowed range when the exact v5 layout was read.
+pub(in crate::input) fn profile_depth(
+    ids: (u16, u16),
+    bytes: &[u8],
+) -> Option<(PressDepth, DepthLimits)> {
+    let (_, global) = fine::copied(bytes)?;
+    let limits = fine::write_limits(ids)?;
+    let depth = global.depth()?;
+    (global.fits(limits.max) && limits.contains(depth)).then_some((depth, limits))
+}
+
+pub(in crate::input) fn original_profile_depth(bytes: &[u8]) -> Option<PressDepth> {
+    fine::copied(bytes)?.1.depth()
+}
+
+/// The version 4 command format.
 const VERSION: u8 = 4;
 /// The most bytes of a profile in one answer.
 const PIECE: u8 = 26;
@@ -57,6 +73,8 @@ pub(super) enum Hall {
     Bytes(u8, u16, u8),
     /// How one key reacts, by row and column, or all that have nothing of their own (`None`).
     Set(u8, Option<(u8, u8)>, Slot),
+    /// An MKF v5 profile default. No per-key bitmap is permitted.
+    SetGlobal(u8, fine::Global),
     /// Whether a press of a key stays until the next one.
     Stays(u8, (u8, u8), bool),
     /// What a key does by depth, at this place of those that have such a thing.
@@ -78,7 +96,7 @@ impl Hall {
                 let [low, high] = from.to_le_bytes();
                 return vec![0xA9, 0x12, profile, low, high, count];
             }
-            Self::Set(..) => 0x14,
+            Self::Set(..) | Self::SetGlobal(..) => 0x14,
             Self::Stays(..) | Self::Several(..) => 0x15,
             Self::Pair(..) => 0x16,
             Self::Store(_) => 0x1F,
@@ -103,6 +121,7 @@ impl Hall {
                 rest.extend(rows.as_flattened());
                 rest
             }
+            Self::SetGlobal(profile, global) => global.args(profile),
             Self::Stays(profile, (row, col), on) => {
                 vec![profile, if on { 3 } else { 0 }, row, col]
             }
@@ -123,6 +142,7 @@ impl Hall {
         match self {
             Self::Version | Self::Profiles | Self::Bytes(..) => false,
             Self::Set(..)
+            | Self::SetGlobal(..)
             | Self::Stays(..)
             | Self::Several(..)
             | Self::Pair(..)
@@ -145,6 +165,9 @@ impl Hall {
                 profile
                     .filter(|_| fits)
                     .map(|p| Self::Bytes(p, from, fourth))
+            }
+            0x14 if let Some(global) = fine::Global::from_args(args) => {
+                (first < 3).then_some(Self::SetGlobal(first, global))
             }
             0x14 => {
                 let slot = Slot::new([second, third, fourth, fifth]);
@@ -190,6 +213,7 @@ enum Job {
     /// Only the key map, which `Keys` reads or changes.
     Keys,
     Change(Change),
+    Global(Change),
     Restore,
 }
 
@@ -200,6 +224,7 @@ enum Step {
     Via,
     Version,
     Profiles,
+    FineProfiles,
     Bytes,
     /// The other conversation, about what the keys do.
     Keys,
@@ -219,6 +244,8 @@ pub(in crate::input) struct Magnetic {
     step: Step,
     question: Option<Question>,
     head: Option<Head>,
+    fine: Option<fine::Matrix>,
+    fine_asked: Option<Vec<u8>>,
     bytes: Vec<u8>,
     /// The profile before the change, and as it should be then.
     before: Option<Profile>,
@@ -242,6 +269,8 @@ impl Magnetic {
             step: Step::Via,
             question: Some(Question::new(Ask::Version)),
             head: None,
+            fine: None,
+            fine_asked: None,
             bytes: Vec::new(),
             before: None,
             asked: None,
@@ -268,13 +297,14 @@ impl Magnetic {
         backup: &KeyBackup,
         change: Change,
     ) -> Result<Self, NotChanged> {
-        change.check(ids, backup)?;
-        Ok(Self::new(
-            ids,
-            Keys::read(ids),
-            Job::Change(change),
-            Some(backup),
-        ))
+        let job = if fine::copied(backup.stored()).is_some() {
+            change.check_global(ids, backup)?;
+            Job::Global(change)
+        } else {
+            change.check(ids, backup)?;
+            Job::Change(change)
+        };
+        Ok(Self::new(ids, Keys::read(ids), job, Some(backup)))
     }
 
     pub(in crate::input) fn restore(keys: Keys, backup: &KeyBackup) -> Self {
@@ -320,6 +350,9 @@ impl Magnetic {
             Step::Version if values.and_then(<[u8]>::first) == Some(&VERSION) => {
                 self.ask(Step::Profiles, Hall::Profiles);
             }
+            Step::Version if values.and_then(<[u8]>::first) == Some(&fine::VERSION) => {
+                self.ask(Step::FineProfiles, Hall::Profiles);
+            }
             // It does not speak VIA, which the other conversation finds out again and says; or it has another firmware, and then only what
             // every keyboard with VIA has.
             Step::Via | Step::Version => self.go_on(),
@@ -335,6 +368,18 @@ impl Magnetic {
                 }
                 _ => self.fail(no_answer),
             },
+            Step::FineProfiles => {
+                self.fine = values
+                    .zip(boards::find(self.ids))
+                    .and_then(|(values, board)| {
+                        fine::Matrix::of(values, &board, fine::write_limits(self.ids).is_some())
+                    });
+                if self.fine.is_some() {
+                    self.read_bytes();
+                } else {
+                    self.go_on();
+                }
+            }
             Step::Bytes => match values {
                 Some(values) => {
                     let left = self.left();
@@ -342,6 +387,7 @@ impl Magnetic {
                     self.bytes.extend(taken);
                     self.piece();
                 }
+                None if self.fine.is_some() && !self.wrote => self.go_on(),
                 None => self.fail(no_answer),
             },
             Step::Write(index) => {
@@ -360,22 +406,44 @@ impl Magnetic {
     }
 
     fn left(&self) -> usize {
-        let all = self.head.map_or(0, |h| usize::from(h.size));
+        let all = self.byte_window().map_or(0, |(_, size)| usize::from(size));
         all.saturating_sub(self.bytes.len())
+    }
+
+    fn byte_window(&self) -> Option<(u8, u16)> {
+        self.head
+            .map(|head| (head.profile, head.size))
+            .or_else(|| self.fine.map(|matrix| (matrix.profile, matrix.size)))
     }
 
     /// The next part of the profile.
     fn piece(&mut self) {
         let left = self.left();
-        let Some(head) = self.head else {
+        let Some((profile, _)) = self.byte_window() else {
             return self.fail(ReadError::NotReported);
         };
         if left == 0 {
-            return self.profile_is_read(head);
+            if let Some(head) = self.head {
+                return self.profile_is_read(head);
+            }
+            if let Some(matrix) = self.fine {
+                if self.wrote {
+                    return self.compare_fine(matrix);
+                }
+                if matrix.writes()
+                    && self
+                        .backup
+                        .as_ref()
+                        .is_some_and(|b| b.profile() != matrix.profile)
+                {
+                    return self.end(KeyOutcome::Refused(NotChanged::OtherProfile));
+                }
+            }
+            return self.go_on();
         }
         let from = u16::try_from(self.bytes.len()).unwrap_or(u16::MAX);
         let count = u8::try_from(left).unwrap_or(PIECE).min(PIECE);
-        self.ask(Step::Bytes, Hall::Bytes(head.profile, from, count));
+        self.ask(Step::Bytes, Hall::Bytes(profile, from, count));
     }
 
     fn profile_is_read(&mut self, head: Head) {
@@ -408,11 +476,26 @@ impl Magnetic {
         {
             if let Some(before) = &self.before {
                 before.tell(self.ids, reading);
+            } else if let Some((matrix, board)) = self.fine.zip(boards::find(self.ids)) {
+                if self.left() == 0 {
+                    reading.depths = matrix.depths(&board, &self.bytes).unwrap_or_default();
+                }
+                if self.left() == 0
+                    && matrix.writes()
+                    && let Some(copy) = fine::copy(matrix.profile, &self.bytes)
+                {
+                    reading.map.profile = matrix.profile;
+                    reading.stored = copy;
+                    reading.depths_not_tried = true;
+                }
             }
             self.reading = Some(reading.clone());
         }
+        if whole && let Job::Global(change) = self.job {
+            return self.write_fine(change, outcome);
+        }
         let plan = match &self.job {
-            Job::Keys => None,
+            Job::Keys | Job::Global(_) => None,
             _ if !whole => None,
             Job::Change(change) => Some(self.plan_change(*change)),
             Job::Restore => self.plan_restore(),
@@ -432,6 +515,59 @@ impl Magnetic {
                 }
             }
         }
+    }
+
+    fn write_fine(&mut self, change: Change, outcome: KeyOutcome) {
+        let command = self.fine_command(change);
+        let (matrix, current, to) = match command {
+            Ok(command) => command,
+            Err(why) => return self.end(KeyOutcome::Refused(why)),
+        };
+        let cut_off = self.backup.as_ref().is_some_and(KeyBackup::is_cut_off);
+        if current == to && !cut_off {
+            return self.over(outcome);
+        }
+        self.fine_asked = fine::expected(&self.bytes, to.actuation());
+        if current != to {
+            self.writes.push(Hall::SetGlobal(matrix.profile, to));
+        }
+        self.write(0);
+    }
+
+    fn fine_command(
+        &self,
+        change: Change,
+    ) -> Result<(fine::Matrix, fine::Global, fine::Global), NotChanged> {
+        let matrix = self.fine.filter(|m| m.writes() && self.left() == 0);
+        let matrix = matrix.ok_or(NotChanged::NoWayBack)?;
+        let backup = self.backup.as_ref().ok_or(NotChanged::BadBackup)?;
+        let read = self.reading.as_ref().ok_or(NotChanged::Model)?;
+        if Some(backup.layout()) != read.layout {
+            return Err(NotChanged::OtherDevice);
+        }
+        let original = change.check_global(self.ids, backup)?;
+        let limits = fine::write_limits(self.ids).ok_or(NotChanged::Model)?;
+        let current = fine::global(&self.bytes).filter(|global| global.fits(limits.max));
+        let current = current.ok_or(NotChanged::NoWayBack)?;
+        let actuation = change.global_actuation(original)?;
+        Ok((matrix, current, current.with_actuation(actuation)))
+    }
+
+    fn compare_fine(&mut self, matrix: fine::Matrix) {
+        if self.fine_asked.as_ref() != Some(&self.bytes) {
+            return self.fail(ReadError::NotReported);
+        }
+        let Some(reading) = &mut self.reading else {
+            return self.fail(ReadError::NotReported);
+        };
+        let Some(copy) = fine::copy(matrix.profile, &self.bytes) else {
+            return self.fail(ReadError::NotReported);
+        };
+        if let Some(board) = boards::find(self.ids) {
+            reading.depths = matrix.depths(&board, &self.bytes).unwrap_or_default();
+        }
+        reading.stored = copy;
+        self.ask(Step::Store, Hall::Store(matrix.profile));
     }
 
     fn plan_change(&self, change: Change) -> Result<Asked, NotChanged> {
@@ -512,6 +648,7 @@ impl KeyDialog for Magnetic {
                 Step::Via
                 | Step::Version
                 | Step::Profiles
+                | Step::FineProfiles
                 | Step::Bytes
                 | Step::Write(_)
                 | Step::Store => {

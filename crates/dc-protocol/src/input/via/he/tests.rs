@@ -141,6 +141,20 @@ impl Keyboard {
         }
     }
 
+    fn fine_write(&mut self, profile: usize, data: &[u8], answer: &mut [u8]) {
+        assert_eq!(data[8], 1, "v5 never changes individual keys");
+        assert!(data[9..].iter().all(|byte| *byte == 0));
+        let word = |at| u16::from_le_bytes([data[at], data[at + 1]]);
+        let packed = u64::from(data[1])
+            | u64::from(word(2)) << 2
+            | u64::from(word(4)) << 16
+            | u64::from(word(6)) << 30;
+        if !self.deaf {
+            self.ram[profile][..6].copy_from_slice(&packed.to_le_bytes()[..6]);
+        }
+        answer[0] = 0;
+    }
+
     /// `analog_matrix_rx`. `answer` begins with what is `data[2]` there.
     fn hall(&mut self, sent: &[u8], answer: &mut [u8]) {
         let data = &sent[1..];
@@ -151,6 +165,9 @@ impl Keyboard {
             0x10 => {
                 let [low, high] = self.size.to_le_bytes();
                 answer[..6].copy_from_slice(&[self.current, 3, low, high, 20, 20]);
+                if self.hall == 5 {
+                    answer[6] = if self.ids == K2 { 2 } else { 3 };
+                }
             }
             0x12 => {
                 let from = usize::from(u16::from_le_bytes([data[1], data[2]]));
@@ -159,6 +176,7 @@ impl Keyboard {
                     *to = *byte;
                 }
             }
+            0x14 if self.hall == 5 => self.fine_write(profile, data, answer),
             0x14 => {
                 let [mode, act, down, up] = [1, 2, 3, 4].map(|i| u32::from(data[i]));
                 assert!(mode <= 2 && act <= 39, "it would refuse");
@@ -319,8 +337,8 @@ fn it_tells_how_every_key_reacts_and_what_it_does() {
 
 #[test]
 fn another_firmware_has_only_its_keys() {
-    // 5 counts otherwise; an older one does not know the command.
-    for hall in [0, 1, 3, 5] {
+    // Older versions do not speak the supported profile formats.
+    for hall in [0, 1, 3] {
         let mut keyboard = Keyboard::new();
         keyboard.hall = hall;
         let reading = keyboard.read();
@@ -338,6 +356,149 @@ fn another_firmware_has_only_its_keys() {
         confirmed(keyboard.talk(dialog));
         assert_eq!(keyboard.codes[usize::from(A)], 5);
     }
+}
+
+#[test]
+fn version_five_reads_hundredths_without_enabling_per_key_changes() {
+    // derived-upstream: OpenMouse-Project/keyboard-protocol 518e27c7,
+    // src/keychron/index.ts decodeKeychronProfilesInfo and decodeKeychronKeySlot.
+    // Global mode 1, 2.55 mm actuation, 0.49 mm press, 0.13 mm release.
+    let mut keyboard = Keyboard::new();
+    keyboard.hall = 5;
+    let profile = &mut keyboard.ram[0];
+    profile.fill(0);
+    profile[..7].copy_from_slice(&[0xfd, 3, 49, 0x40, 3, 0, 0]);
+    // D has its own mode 2 and 3.01 mm actuation.
+    let at = 7 * (usize::from(D) + 1);
+    profile[at..at + 7].copy_from_slice(&[0xb6, 4, 40, 0x80, 2, 0, 0]);
+    let reading = keyboard.read();
+    assert_eq!(reading.depths.len(), 84);
+    let a = reading
+        .depths
+        .iter()
+        .find(|d| d.position == KeyPosition(A))
+        .unwrap();
+    let d = reading
+        .depths
+        .iter()
+        .find(|d| d.position == KeyPosition(D))
+        .unwrap();
+    assert_eq!(a.press, PressDepth(255));
+    assert!(!a.rapid);
+    assert_eq!(d.press, PressDepth(301));
+    assert!(d.rapid);
+    assert_eq!(d.moves.unwrap().release.thousandths(), 100);
+    assert!(reading.limits.is_none());
+    let mut backup = back_up(&reading).unwrap();
+    let result = change_depths(
+        &MODEL,
+        &mut backup,
+        &[KeyPosition(A)],
+        DepthChange::To(PressDepth(80)),
+        later(),
+    );
+    assert_eq!(result.err(), Some(NotChanged::NoWayBack));
+    assert_eq!(keyboard.changes(), [] as [u8; 0]);
+}
+
+/// derived-upstream: Keychron/MKF 09cef81f, `analog_matrix_type.h` and
+/// `profile.c`. This is the Q1 HE 8K ANSI with an override and an opaque tail.
+fn fifth() -> Keyboard {
+    let mut keyboard = Keyboard::new();
+    keyboard.hall = 5;
+    keyboard.ids = (0x3434, 0x1010);
+    let size = 7 * 97 + 20 * 21 + 20 * 3 + 32;
+    let mut profile = vec![0; size];
+    // Mode 1, 1700 raw (1.7 mm), 20 raw down and 30 raw up.
+    profile[..7].copy_from_slice(&[0x91, 0x1a, 20, 0x80, 7, 0, 0]);
+    let at = 7 * (usize::from(D) + 1);
+    profile[at..at + 7].copy_from_slice(&[0xe2, 1, 40, 0x80, 2, 0, 0]);
+    profile[size - 20] = b'n';
+    keyboard.ram = [profile.clone(), profile.clone(), profile.clone()];
+    keyboard.flash = [profile.clone(), profile.clone(), profile];
+    keyboard.size = u16::try_from(size).unwrap();
+    keyboard
+}
+
+fn whole(keyboard: &Keyboard) -> Vec<u16> {
+    boards::find(keyboard.ids)
+        .unwrap()
+        .used
+        .iter()
+        .map(|place| u16::try_from(*place).unwrap())
+        .collect()
+}
+
+#[test]
+fn version_five_q1_variants_are_discovered_through_via() {
+    // Keychron/MKF 09cef81f, apps/configs/raw_config.h.
+    let raw = [
+        0x06, 0x60, 0xff, 0x09, 0x61, 0xa1, 0x01, 0x75, 0x08, 0x95, 0x20, 0x09, 0x62, 0x81, 0x02,
+        0x09, 0x63, 0x91, 0x02, 0xc0,
+    ];
+    let descriptor = crate::headsets::descriptor::parse(&raw).unwrap();
+    for product in [0x1010, 0x1011, 0x1012, 0x1013, 0x1016] {
+        let mut keyboard = fifth();
+        keyboard.ids.1 = product;
+        assert!(super::super::is_listed(keyboard.ids));
+        assert!(super::super::tells_how_deep(keyboard.ids));
+        let model = crate::input::recognise(keyboard.ids, &descriptor).unwrap();
+        let result = keyboard.talk(read(model, 0, keyboard.ids).unwrap());
+        let KeyOutcome::Read(reading) = result else {
+            panic!("{result:?}");
+        };
+        assert!(reading.profile_depth().is_some(), "{product:04x}");
+    }
+}
+
+#[test]
+fn version_five_saves_and_restores_only_the_profile_default() {
+    let mut keyboard = fifth();
+    let old = keyboard.ram.clone();
+    let reading = keyboard.read();
+    let (before, limits) = reading.profile_depth().unwrap();
+    assert_eq!(before, PressDepth(170));
+    assert_eq!((limits.min, limits.max), (PressDepth(10), PressDepth(300)));
+    let mut backup = back_up(&reading).unwrap();
+    assert_eq!(backup.original_profile_depth(), Some(before));
+    let to = DepthChange::To(PressDepth(120));
+    let partial = change_depths(&MODEL, &mut backup, &[KeyPosition(A)], to, later());
+    assert!(matches!(partial, Err(NotChanged::ReadOnly(_))));
+    let all = whole(&keyboard);
+    let changed = confirmed(keyboard.depths(&mut backup, &all, to));
+    assert_eq!(changed.profile_depth().unwrap().0, PressDepth(120));
+    assert_eq!(keyboard.changes(), [0x14, 0x1f]);
+    // 1200 raw, low-endian: the board is asked once, with no key bitmap.
+    let sent = keyboard
+        .sent
+        .iter()
+        .find(|s| s.starts_with(&[0, 0xa9, 0x14]))
+        .unwrap();
+    assert_eq!(
+        &sent[..12],
+        &[0, 0xa9, 0x14, 0, 1, 0xb0, 4, 20, 0, 30, 0, 1]
+    );
+    assert!(sent[12..].iter().all(|byte| *byte == 0));
+    assert_eq!(&keyboard.ram[0][2..], &old[0][2..]);
+    assert_eq!(keyboard.ram[1..], old[1..]);
+    assert_eq!(keyboard.flash, keyboard.ram);
+    let back = confirmed(keyboard.depths(&mut backup, &all, DepthChange::Original));
+    assert_eq!(back.profile_depth().unwrap().0, PressDepth(170));
+    assert_eq!(keyboard.ram, old);
+    assert_eq!(keyboard.flash, old);
+}
+
+#[test]
+fn version_five_does_not_save_a_changed_profile_tail() {
+    let mut keyboard = fifth();
+    let old = keyboard.flash.clone();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    keyboard.astray = Some(700);
+    let all = whole(&keyboard);
+    let outcome = keyboard.depths(&mut backup, &all, DepthChange::To(PressDepth(120)));
+    assert_eq!(outcome, KeyOutcome::NotConfirmed(ReadError::NotReported));
+    assert_eq!(keyboard.changes(), [0x14]);
+    assert_eq!(keyboard.flash, old);
 }
 
 #[test]

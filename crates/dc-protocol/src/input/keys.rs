@@ -358,6 +358,12 @@ pub struct KeyReading {
 type Reacts = (Option<u8>, Option<[u16; 2]>);
 
 impl KeyReading {
+    /// The saved whole-keyboard depth and range on a version 5 Keychron profile.
+    #[must_use]
+    pub fn profile_depth(&self) -> Option<(PressDepth, DepthLimits)> {
+        he::profile_depth(via::ids(self.layout?)?, &self.stored)
+    }
+
     /// What magnetic keys said about rapid trigger and the bottom of their way, for a report: the firmware, then the mode, both distances as they were
     /// read, and the keys that have them. Nothing about what the keys do. `None` without such keys.
     #[must_use]
@@ -618,6 +624,12 @@ impl From<KeyBackup> for Stored {
 }
 
 impl KeyBackup {
+    /// The original saved whole-keyboard depth on a version 5 Keychron profile.
+    #[must_use]
+    pub fn original_profile_depth(&self) -> Option<PressDepth> {
+        he::original_profile_depth(&self.stored)
+    }
+
     /// The profile it is of.
     #[must_use]
     pub fn profile(&self) -> u8 {

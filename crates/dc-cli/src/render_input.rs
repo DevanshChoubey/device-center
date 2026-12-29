@@ -752,6 +752,12 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
     lines.extend(more_lines(keys.more));
+    if let Some((depth, limits)) = keys.profile_depth {
+        lines.push(render::value_line(
+            "Profile default actuation",
+            &format!("{} mm ({})", mm(depth), depth_limits(limits)),
+        ));
+    }
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }

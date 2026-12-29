@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use dc_api::input_devices::{
     ComputerKey, DeeperChange, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot,
     InputState, KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer,
-    KeyPosition, KeyRequest, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys,
+    KeyPosition, KeyRequest, KeySet, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys,
     MouseFunction, PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
@@ -297,7 +297,7 @@ pub fn has_keys(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
 #[must_use]
 pub fn has_depths(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
     match &s.keys {
-        Some(keys) => !keys.depths.is_empty(),
+        Some(keys) => keys.profile_depth.is_some() || !keys.depths.is_empty(),
         None => word(s) == "keyboard" && has_keys(s, read),
     }
 }
@@ -1165,6 +1165,17 @@ impl<'a> Told<'a> {
             }
             KeyRequest::Job(position, change) => self.say_job(position, change),
             KeyRequest::Deeper(position, change) => self.say_deeper(position, change),
+            KeyRequest::Depths(keys, change) if self.keys.profile_depth_keys() == Some(keys) => {
+                match change {
+                    DepthChange::To(depth) => format!("the profile default of {}", mm(depth)),
+                    DepthChange::Original => "the original profile default".to_owned(),
+                    DepthChange::Rapid(_)
+                    | DepthChange::Distances(_)
+                    | DepthChange::Bottom(_)
+                    | DepthChange::LetGo(_)
+                    | DepthChange::Top(_) => self.say_several(keys, change),
+                }
+            }
             KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
                 let key = self.switch(position);
@@ -1261,7 +1272,11 @@ impl<'a> Told<'a> {
             return self.job_not_taken((position, change));
         }
         if let KeyRequest::Depths(keys, change) = requested {
-            let text = self.not_all_took(keys, change, differing);
+            let text = if self.keys.profile_depth_keys() == Some(keys) {
+                "The keyboard did not confirm the profile default.".to_owned()
+            } else {
+                self.not_all_took(keys, change, differing)
+            };
             let again = self.enabled.then_some(requested);
             return (WriteLine::NotConfirmed { text }, again);
         }
@@ -1606,6 +1621,8 @@ pub struct DepthView {
     pub older: Option<OlderCopies>,
     /// No depth of this keyboard is changed here.
     pub only_read: bool,
+    /// A separate control for the stored profile default.
+    pub profile: Option<ProfileDepthView>,
     /// Which keys can be chosen at once; `None` when no depth can be changed.
     pub choice: Option<Choice>,
     /// Every key, in the order of the offers.
@@ -1632,6 +1649,23 @@ pub struct DepthView {
     pub back_all: Option<(bool, String)>,
     /// The footnote.
     pub footnote: String,
+}
+
+/// The profile default actuation shown on the depth page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileDepthView {
+    /// The exact physical set required by the profile request.
+    pub keys: KeySet,
+    /// The depth read from the profile.
+    pub depth: PressDepth,
+    /// The identity of the currently read profile.
+    pub profile: u8,
+    /// The offered depth bounds.
+    pub limits: DepthLimits,
+    /// Whether a change can be sent now.
+    pub enabled: bool,
+    /// Whether the original is available and differs.
+    pub back: bool,
 }
 
 /// "Keep it in the keyboard" (design/mock/magnetic.js, approved 2026-12-28 by the coordinator, under the owner's delegation).
@@ -1704,9 +1738,12 @@ impl Told<'_> {
         let on = |p: KeyPosition| {
             several.map_or_else(|| one.is_some_and(|o| o.position == p), |s| s.contains(p))
         };
+        let profile = self.profile_depth_view();
+        let has_profile = profile.is_some();
         DepthView {
-            older: self.older(copy, now).filter(|_| can),
-            only_read: !can,
+            older: self.older(copy, now).filter(|_| can || has_profile),
+            only_read: !can && !has_profile,
+            profile,
             keys: offers.iter().map(|o| self.depth_cell(o, on)).collect(),
             count: (can && self.chose()).then(|| count(changed_in_depth(keys).count())),
             choice,
@@ -1727,12 +1764,12 @@ impl Told<'_> {
             },
             line_at: self.line_at(),
             // The other groups have their own.
-            line: if can && !(of_deeper && several.is_none()) {
+            line: if has_profile || can && !(of_deeper && several.is_none()) {
                 line
             } else {
                 WriteLine::None
             },
-            retry: retry.filter(|_| can && !(of_deeper && several.is_none())),
+            retry: retry.filter(|_| has_profile || can && !(of_deeper && several.is_none())),
             deeper: match several {
                 Some(_) => None,
                 None => one.filter(|_| can).and_then(|o| self.deeper(o)),
@@ -1751,6 +1788,22 @@ impl Told<'_> {
                 }
             },
         }
+    }
+
+    fn profile_depth_view(&self) -> Option<ProfileDepthView> {
+        let (depth, limits) = self.keys.profile_depth?;
+        let back = self
+            .keys
+            .original_profile_depth
+            .is_some_and(|original| self.can_go_back(original != depth));
+        Some(ProfileDepthView {
+            keys: self.keys.profile_depth_keys()?,
+            depth,
+            profile: self.keys.map.value()?.profile,
+            limits,
+            enabled: self.enabled,
+            back,
+        })
     }
 
     /// The row about keeping it. A line about that belongs there, and not to a key.

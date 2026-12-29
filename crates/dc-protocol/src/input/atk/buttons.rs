@@ -491,6 +491,7 @@ impl Buttons {
                 self.go_on();
             }
             Ask::Battery
+            | Ask::SetProfile(_)
             | Ask::Write { .. }
             | Ask::BatteryAt { .. }
             | Ask::Charging { .. }

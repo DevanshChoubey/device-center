@@ -126,6 +126,10 @@ pub struct InputKeys {
     pub depths: Vec<KeyDepth>,
     /// The depths it takes; `None` when they are only read.
     pub limits: Option<DepthLimits>,
+    /// The stored profile default and the range it accepts.
+    pub profile_depth: Option<(PressDepth, DepthLimits)>,
+    /// The profile default in the backup, when known.
+    pub original_profile_depth: Option<PressDepth>,
     /// Where a change of its keys goes.
     pub memory: KeyMemory,
     /// Nobody was seen to change a key of this model: two separate sources say how
@@ -574,6 +578,7 @@ impl InputSnapshot {
             .filter(|old| {
                 old.map.value() == Some(&reading.map)
                     && old.depths == depths
+                    && old.profile_depth == reading.profile_depth()
                     && old.letter_jobs == letter_jobs
                     && old.deeper == deeper
             })
@@ -586,6 +591,8 @@ impl InputSnapshot {
             },
             depths,
             limits: reading.limits,
+            profile_depth: reading.profile_depth(),
+            original_profile_depth: backup.and_then(KeyBackup::original_profile_depth),
             memory: memory(reading),
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
@@ -723,6 +730,13 @@ impl InputKeys {
         (self.offers.iter()).filter(move |o| if layers { first(o) } else { !second(o) })
     }
 
+    /// The full set required for a change of the profile default, when offered.
+    #[must_use]
+    pub fn profile_depth_keys(&self) -> Option<KeySet> {
+        self.profile_depth?;
+        KeySet::of(self.physical().map(|key| key.position)).filter(|keys| !keys.is_empty())
+    }
+
     /// Whether the key at `position` can be changed so and every layer still has a way back, by what the keyboard said when it was read. It is checked
     /// again on what it says right before the change.
     ///
@@ -767,12 +781,43 @@ impl InputKeys {
         }
     }
 
+    fn can_change_profile_depth(
+        &self,
+        keys: KeySet,
+        change: DepthChange,
+        limits: DepthLimits,
+    ) -> Result<(), ApiError> {
+        if self.profile_depth_keys() != Some(keys) {
+            return Err(refused(
+                "Select all physical keys to change the profile default.",
+            ));
+        }
+        match change {
+            DepthChange::To(depth) if limits.contains(depth) => Ok(()),
+            DepthChange::To(_) => Err(ApiError::InvalidValue { what: "depth" }),
+            DepthChange::Original if self.original_profile_depth.is_some() => Ok(()),
+            DepthChange::Original => Err(refused("There is no saved original profile depth.")),
+            DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::LetGo(_)
+            | DepthChange::Top(_) => Err(refused(
+                "Only actuation depth can be changed for this profile.",
+            )),
+        }
+    }
+
     /// Whether `requested` can be asked for, by what is known.
     pub(super) fn possible(&self, requested: KeyRequest) -> Result<(), ApiError> {
         if let KeyRequest::One(..) | KeyRequest::Macro(_) = requested
             && let Some(why) = self.fixed
         {
             return Err(refused(why));
+        }
+        if let KeyRequest::Depths(keys, change) = requested
+            && let Some((_, limits)) = self.profile_depth
+        {
+            return self.can_change_profile_depth(keys, change, limits);
         }
         if let KeyRequest::Depth(_, DepthChange::Rapid(on))
         | KeyRequest::Depths(_, DepthChange::Rapid(on)) = requested

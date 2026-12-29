@@ -477,6 +477,29 @@ pub(crate) fn change(
             devices.set_deeper(id, key, change).wait()
         }
         Asked::Depth(depth) => {
+            if has.profile_depth.is_some() {
+                let all = has
+                    .profile_depth_keys()
+                    .filter(|_| key.trim().eq_ignore_ascii_case("all"))
+                    .ok_or_else(|| Failure::new(USAGE, "Use all to change the profile default."))?;
+                let outcome = devices.set_depths(id, all, depth).wait();
+                let outcome = outcome.map_err(|e| match (&e, depth, has.profile_depth) {
+                    (ApiError::InvalidValue { .. }, DepthChange::To(_), Some((_, limits))) => {
+                        Failure::new(
+                            USAGE,
+                            format!("The profile default accepts {}.", depth_limits(limits)),
+                        )
+                    }
+                    _ => failed(&e),
+                })?;
+                let code = tell(devices, device, outcome, json)?;
+                if !json && code == 0 {
+                    say(
+                        "Profile default read back. Reselect the profile to apply it to live keys.",
+                    )?;
+                }
+                return Ok(code);
+            }
             let (keys, left) = keys_of(&has, key, depth)?;
             if keys.is_empty() {
                 return Err(Failure::new(1, "No key of this device can take that."));

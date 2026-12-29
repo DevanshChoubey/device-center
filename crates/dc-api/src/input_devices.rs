@@ -88,8 +88,8 @@ pub use trials::{
     trial_words,
 };
 pub use unread::{
-    Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
-    unread_title, unread_value,
+    KEEP_PROFILE_WARNING, Sending, SentNote, Unread, UnreadOffer, keeps_by_switching_profiles,
+    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
 };
 pub use words::{
     colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,

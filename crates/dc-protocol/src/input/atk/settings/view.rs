@@ -567,9 +567,9 @@ impl<'a> View<'a> {
                 field: *field,
                 limits,
                 read_only: None,
-                // An A9 Ultimate forgets a change when it is switched off, unless its profile is changed and changed
-                // back, which is not done here (`OpenMouse`, `src/drivers/atk/hid.ts`, `commitA9Settings`).
-                kept: self.second() || self.numbers() != (1, 3),
+                // These first-protocol settings need a profile round trip to persist.
+                kept: !super::super::keep::supported(self.model, self.identity)
+                    && (self.second() || self.numbers() != (1, 3)),
             })
         };
         ITEMS.iter().filter_map(offer).collect()

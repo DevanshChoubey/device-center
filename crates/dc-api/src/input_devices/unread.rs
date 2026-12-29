@@ -4,11 +4,12 @@
 //! Keeping is offered only after something was changed here, because it also keeps what another program set.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, MutexGuard, PoisonError};
 
 use dc_core::{DeviceId, Timestamp};
 pub use dc_protocol::input::unread::{Unread, UnreadOffer};
-use dc_protocol::input::{find, unread};
+use dc_protocol::input::{atk::keep, find, unread};
 
 use super::keys::refused;
 use super::more::More;
@@ -113,6 +114,24 @@ pub fn not_tried_to_send(snapshot: &InputSnapshot) -> &'static str {
     }
 }
 
+/// What happens before the original profile is restored. Shown before asking the mouse.
+pub const KEEP_PROFILE_WARNING: &str = "The mouse briefly switches to another profile and back. Its pointer speed and button actions may change during the switch. Keep the mouse connected.";
+
+/// Whether this mouse keeps settings by switching profiles temporarily.
+#[must_use]
+pub fn keeps_by_switching_profiles(snapshot: &InputSnapshot) -> bool {
+    let (vendor, product) = snapshot.ids;
+    let name = find(vendor, product).and_then(keep::eligible_name);
+    name.is_some()
+        && snapshot.peripheral.name.as_deref() == name
+        && snapshot.settings.as_ref().is_some_and(|settings| {
+            settings
+                .offers
+                .iter()
+                .any(|offer| !offer.kept && offer.read_only.is_none())
+        })
+}
+
 impl Shared {
     fn unread(&self) -> MutexGuard<'_, BTreeMap<DeviceId, Notes>> {
         self.unread.lock().unwrap_or_else(PoisonError::into_inner)
@@ -145,12 +164,13 @@ impl InputDevices {
     pub fn can_keep(&self, id: DeviceId) -> bool {
         let changed = self.shared.unread().get(&id).is_some_and(|n| n.changed);
         let snapshots = self.shared.snapshots.lock();
-        let ids = snapshots
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&id)
-            .map(|s| s.ids);
-        let model = ids.and_then(|(vendor, product)| find(vendor, product));
-        changed && model.is_some_and(unread::can_keep)
+        let snapshots = snapshots.unwrap_or_else(PoisonError::into_inner);
+        changed
+            && snapshots.get(&id).is_some_and(|snapshot| {
+                let (vendor, product) = snapshot.ids;
+                keeps_by_switching_profiles(snapshot)
+                    || find(vendor, product).is_some_and(unread::can_keep)
+            })
     }
 
     /// Sends something that nothing can confirm, once. The answer says that the device got it, never that it took it.
@@ -183,6 +203,37 @@ impl Worker {
                 if !shared.unread().get(&id).is_some_and(|n| n.changed) {
                     return Err(refused(NOTHING_CHANGED));
                 }
+                if known
+                    .snapshots
+                    .values()
+                    .any(|s| s.peripheral.id == id && keeps_by_switching_profiles(s))
+                {
+                    let slot = desk.awake(known, id)?;
+                    let result = desk.keep_profile(known, slot, model);
+                    if let Some(snapshot) = known.snapshots.get_mut(&slot) {
+                        if let Some(settings) = &mut snapshot.settings {
+                            settings.are_old(desk.clock.now());
+                        }
+                        snapshot.keys = None;
+                    }
+                    known.read.remove(&slot);
+                    known.keys_read.remove(&slot);
+                    let outcome = result?;
+                    if outcome == keep::Outcome::ReturnUnconfirmed {
+                        // The temporary profile may now be active; a new Keep must not start from it.
+                        shared.unread().entry(id).or_default().changed = false;
+                    }
+                    profile_result(outcome)?;
+                    let note = SentNote {
+                        what,
+                        at: desk.clock.now(),
+                    };
+                    let mut notes = shared.unread();
+                    let notes = notes.entry(id).or_default();
+                    notes.changed = false;
+                    notes.last = Some(note);
+                    return Ok(note);
+                }
                 unread::keep(model)
             }
         };
@@ -210,7 +261,65 @@ impl Worker {
     }
 }
 
+fn profile_result(outcome: keep::Outcome) -> Result<(), ApiError> {
+    match outcome {
+        keep::Outcome::Returned => Ok(()),
+        keep::Outcome::NotSent => Err(refused(super::settings::NOT_SENT)),
+        keep::Outcome::SwitchUnconfirmed => Err(refused(
+            "The original profile is active. The temporary switch could not be confirmed, so check your settings after switching the mouse off and on.",
+        )),
+        keep::Outcome::ReturnUnconfirmed => Err(refused(
+            "The mouse may still be on the temporary profile. Reconnect it and restore the original profile in ATK HUB before trying again.",
+        )),
+    }
+}
+
 impl Desk<'_> {
+    fn keep_profile(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        model: &'static dc_protocol::input::Model,
+    ) -> Result<keep::Outcome, ApiError> {
+        let mut keep = keep::Keep::new(model).ok_or(refused(NOT_HERE))?;
+        let mut link = self
+            .bus
+            .open(&known.interface)
+            .map_err(|error| self.lost(known, slot, error))?;
+        let finish = AtomicBool::new(false);
+        let mut reopened = false;
+        while !self.stopping() || keep.outcome() == keep::Outcome::ReturnUnconfirmed {
+            let Some(next) = keep.step() else {
+                break;
+            };
+            // Once a profile write was handed to the system, finish the bounded restoration even on shutdown.
+            let stop = if keep.outcome() == keep::Outcome::ReturnUnconfirmed {
+                &finish
+            } else {
+                self.stop()
+            };
+            match exchange(&mut *link, &next, stop) {
+                Ok(Some(report)) => hear(report, |r| keep.answer(r)),
+                Ok(None) if !next.read => {}
+                Ok(None) => break,
+                Err(error) => {
+                    self.lost(known, slot, error);
+                    if reopened || keep.outcome() != keep::Outcome::ReturnUnconfirmed {
+                        break;
+                    }
+                    reopened = true;
+                    drop(link);
+                    let Ok(again) = self.bus.open(&known.interface) else {
+                        break;
+                    };
+                    link = again;
+                    keep.recover();
+                }
+            }
+        }
+        Ok(keep.outcome())
+    }
+
     fn deliver(
         &self,
         known: &mut Known,

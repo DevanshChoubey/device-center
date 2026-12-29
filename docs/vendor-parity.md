@@ -202,7 +202,8 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 | Light that shows the DPI stage, and its colours | medium | yes in the first protocol; `protocol/input/atk/settings/view.rs` | device | the second protocol's is not certain |
 | Motion Sync, ripple control | medium | yes; `protocol/input/atk/settings/view.rs` | device | not tried by us |
 | Rotation, sensor mode | medium | no | device | no row in the app |
-| Profiles, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
+| Keep current profile settings after power-off | medium | on A9 Ultimate, MAD R+ and VXE R1 Pro on documented links; `protocol/input/atk/keep.rs` | device | original profile read back; verify persistence after power-off |
+| Manual profile selection, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
 ### M HUB (MCHOSE mice)
