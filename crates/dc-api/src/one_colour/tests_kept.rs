@@ -128,6 +128,7 @@ fn only_one_program_at_a_time_sends() {
             match run.due(all, now()) {
                 Some(Do::Read(id)) => run.was_read(id, &Ok(()), all),
                 Some(Do::Keep(edits)) => run.was_kept(store.edit(&edits)),
+                Some(Do::Tell(..)) => panic!("each of these says what it has"),
                 Some(Do::Set(id, setting)) => {
                     set(&mut all[0], &setting);
                     run.answered(id, &Ok(WriteOutcome::Confirmed), all, now());
@@ -438,6 +439,7 @@ fn a_run_that_is_cut_sends_nothing_more() {
             match next {
                 Do::Keep(edits) => run.was_kept(Ok(run.kept().clone().with(&edits))),
                 Do::Read(id) => run.was_read(id, &Ok(()), &all),
+                Do::Tell(..) => panic!("each of these says what it has"),
                 Do::Set(id, setting) => {
                     sent += 1;
                     // It is on its way when the person chooses.

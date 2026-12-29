@@ -70,6 +70,7 @@ pub use macros::{
 #[cfg(feature = "testing")]
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
+pub use told_lights::{Lights, ToldLights};
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialView, TrialWords, Trials,
     trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways, trial_words,
@@ -105,6 +106,7 @@ mod rule;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
+mod told_lights;
 mod trials;
 mod turns;
 mod unread;
@@ -188,6 +190,8 @@ pub struct InputSnapshot {
     pub battery_from_system: bool,
     /// Whether it is known to have a light that can be set, before its settings were read.
     pub known_lit: bool,
+    /// Whether its lights can only be told, and never say what they show.
+    pub told_lights: ToldLights,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
     /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose

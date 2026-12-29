@@ -21,6 +21,8 @@
 //! source names a 4.16 without these commands: `docs/input-id-audit.md`. The second press and the guard are offered only when the keyboard answered all
 //! four questions about them.
 //!
+//! What their lights show is told in [`lights`], and never confirmed.
+//!
 //! Never asked or sent: `D7`, how deep each key is now, and `DA`, their calibration. Rapid Tap needs `1B`, which is on the list of what is never sent to
 //! this family.
 
@@ -37,6 +39,7 @@ use crate::input::keys::{
 use crate::input::{Exchange, Family, Model};
 
 mod change;
+pub(in crate::input) mod lights;
 mod values;
 
 use change::{Asked, Write};

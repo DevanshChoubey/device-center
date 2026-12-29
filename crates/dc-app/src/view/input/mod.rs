@@ -176,6 +176,7 @@ impl Shown {
             only_ours: false,
             battery_from_system: own.is_some(),
             known_lit: false,
+            told_lights: dc_api::input_devices::ToldLights::No,
             keys: None,
             stores_macros: false,
             macros: None,

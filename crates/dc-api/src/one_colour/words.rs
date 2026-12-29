@@ -2,6 +2,7 @@
 
 use super::kept::Before;
 use super::line::End;
+use super::plan::OWN_LIGHTS;
 use crate::ApiError;
 use crate::input_devices::{InputField, InputSetting, LightEffect, LightZone};
 use crate::scenes::{Item, value};
@@ -32,6 +33,19 @@ pub(super) const NOT_KEPT: &str =
 pub(super) const NOT_TAKEN: &str = "Does not offer what it had before any more";
 pub(super) const PARTLY: &str = ". Its effect can come back with another speed or direction";
 pub(super) const NOT_TRIED: &str = ". As far as we know, nobody has tried this on this model yet";
+
+/// What a keyboard gets that never says which colours it has.
+pub(super) const TOLD: &str =
+    "Gets this colour: all keys, until it is unplugged. It can't say whether it has it";
+pub(super) const TOLD_OFF: &str =
+    "Goes dark: all keys, until it is unplugged. It can't say whether it is dark";
+/// After these, for a model on which the way back was not seen.
+pub(super) const OWN_NOT_TRIED: &str = ". As far as we know, nobody has tried to put its own lights back on this model yet. Unplugging it does that too";
+/// What it gets back.
+pub(super) const OWN: &str = "Its own lights again";
+/// When it is not there to be told.
+pub(super) const OWN_BY_ITSELF: &str =
+    "Is not plugged in. Without power it goes back to its own lights by itself";
 
 /// Why a device whose settings could not be read is left out, without a full stop.
 #[must_use]
@@ -193,7 +207,9 @@ pub(super) fn elsewhere(found: &[InputSetting]) -> String {
 fn shown(had: &[InputSetting]) -> String {
     let mut words: Vec<String> = Vec::new();
     for setting in had {
-        let one = if let InputSetting::Brightness(_, percent) = setting {
+        let one = if *setting == OWN_LIGHTS {
+            "its own lights".to_owned()
+        } else if let InputSetting::Brightness(_, percent) = setting {
             format!("brightness {percent}%")
         } else {
             value(&Item::Input(setting.clone()))
@@ -241,6 +257,8 @@ pub(super) fn outcome(
         End::Refused(why) | End::LeftOut(why) => capitalised(why.trim_end_matches('.')),
         End::NoAnswer => "It gave no answer and may be asleep or out of reach".to_owned(),
         End::NotConfirmed => "Sent, and it did not say that it has it".to_owned(),
+        End::Sent(_) if back => return OWN.to_owned(),
+        End::Sent(_) => return "It does not say whether it took it".to_owned(),
         End::Unplugged => "Is not plugged in".to_owned(),
         End::Stopped if done.is_empty() => {
             return "Stopped before its turn. Nothing was sent".to_owned();
@@ -260,7 +278,7 @@ pub(super) fn outcome(
     format!("{why}. {verb}: {}. Not: {}", parts(done), parts(&left))
 }
 
-fn capitalised(text: &str) -> String {
+pub(super) fn capitalised(text: &str) -> String {
     let mut chars = text.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()

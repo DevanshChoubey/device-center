@@ -667,6 +667,7 @@ impl Walk {
                     return self.step_dcx();
                 }
             }
+            Some(Do::Tell(..)) => panic!("every device here says what it has"),
             None => self.check(run.done(), "dcx is stuck"),
         }
         let done = run.done();
@@ -951,7 +952,7 @@ impl Walk {
             World::drawn(real, port, real.values(profile))
         });
         let (targets, said) = match plan_back(&probe, kept) {
-            Plan::Does(deed) => (deed.targets, deed.line),
+            Plan::Does(deed) | Plan::Tells(deed) => (deed.targets, deed.line),
             Plan::Nothing { targets, line, .. } => (targets, line),
             Plan::LeftOut(why) => (Vec::new(), why),
             Plan::NotRead => panic!("it was read"),
@@ -1140,7 +1141,7 @@ impl Walk {
             return;
         };
         let goes = |s: &InputSnapshot| match plan(s, wish, kept) {
-            Plan::Does(d) => page.is_on(s.peripheral.id, &d.loses),
+            Plan::Does(d) | Plan::Tells(d) => page.is_on(s.peripheral.id, &d.loses),
             Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } => false,
         };
         let list = self.list(APP);

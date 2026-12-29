@@ -212,7 +212,7 @@ impl Rig {
     fn start(&self, wish: Wish, anyway: &[DeviceId]) -> Run {
         let kept = Kept::load(self.dir.path()).unwrap();
         let loses = |s: &InputSnapshot| match plan(s, wish, &kept) {
-            Plan::Does(deed) => deed.loses,
+            Plan::Does(deed) | Plan::Tells(deed) => deed.loses,
             Plan::NotRead | Plan::LeftOut(_) | Plan::Nothing { .. } => Losses::default(),
         };
         let all = self.service.snapshots();
@@ -237,6 +237,10 @@ impl Rig {
                     assert!(!kept.is_empty(), "what it had is on disk first");
                     let answer = self.service.set(id, setting).wait();
                     run.answered(id, &answer, &self.service.snapshots(), self.clock.now());
+                }
+                Some(Do::Tell(id, lights)) => {
+                    let end = self.service.tell_lights(id, lights).wait();
+                    run.was_told(id, &end, &self.service.snapshots());
                 }
                 None => self.clock.advance(100),
             }
@@ -632,7 +636,7 @@ fn a_plan_names_what_each_device_does() {
     let lines = |wish| -> Vec<String> {
         let all = rig.service.snapshots();
         let line = |s: &InputSnapshot| match plan(s, wish, &Kept::default()) {
-            Plan::Does(deed) => deed.line,
+            Plan::Does(deed) | Plan::Tells(deed) => deed.line,
             Plan::Nothing { line, .. } => line,
             Plan::LeftOut(why) => why,
             Plan::NotRead => panic!("it was read"),

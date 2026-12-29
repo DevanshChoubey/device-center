@@ -30,6 +30,8 @@ struct State {
     deeper: bool,
     firmware: Option<u16>,
     asked: usize,
+    /// What its lights were told: a colour for each key, or nothing for its own.
+    lights: std::collections::BTreeMap<u8, [u8; 3]>,
 }
 
 #[derive(Clone)]
@@ -39,6 +41,16 @@ impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         self.asked = self.asked.saturating_add(1);
         let command = frame[1];
+        if command == 0x3A {
+            for key in frame[3..].chunks(4).take(frame[2].into()) {
+                self.lights.insert(key[0], key[1..].try_into().unwrap());
+            }
+            return Vec::new();
+        }
+        if command == 0x3B {
+            self.lights.clear();
+            return Vec::new();
+        }
         let second = matches!(command & 0x7F, 0x63 | 0x33) && frame[2] == 2;
         if !self.deeper && (second || matches!(command & 0x7F, 0x35..=0x37)) {
             return Vec::new();
@@ -122,6 +134,7 @@ fn rig(firmware: Option<u16>) -> (Keyboard, InputDevices, Clock, DeviceId, tempf
         deeper: true,
         firmware,
         asked: 0,
+        lights: std::collections::BTreeMap::new(),
     })));
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     talk::QUICK.set(true);
@@ -263,4 +276,41 @@ fn a_keyboard_that_does_not_know_a_second_press_has_the_rest() {
         service.set_depth(id, A, deeper).wait(),
         Ok(WriteOutcome::Confirmed)
     );
+}
+
+#[test]
+fn its_lights_are_told_and_it_shows_its_own_again() {
+    let (keyboard, service, _clock, id, _dir) = rig(Some(0x0416));
+    let told = |service: &InputDevices| service.snapshots()[0].told_lights;
+    assert_eq!(told(&service), ToldLights::NotLooked);
+    // It has no settings to show; the firmware is looked at all the same, and nothing is asked for that.
+    let read = service.read_settings(id).wait();
+    assert!(
+        matches!(read, Err(ApiError::NotSupported { .. })),
+        "{read:?}"
+    );
+    assert_eq!(told(&service), ToldLights::Can { own_tried: true });
+    assert_eq!(keyboard.0.lock().unwrap().asked, 0);
+
+    let wanted = Colour { r: 255, g: 0, b: 0 };
+    service.tell_lights(id, Lights::One(wanted)).wait().unwrap();
+    let lights = keyboard.0.lock().unwrap().lights.clone();
+    assert_eq!(lights.len(), 113);
+    assert!(lights.values().all(|c| *c == [255, 0, 0]));
+    assert_eq!(service.snapshots()[0].settings, None, "nothing is claimed");
+    service.tell_lights(id, Lights::Own).wait().unwrap();
+    let state = keyboard.0.lock().unwrap();
+    assert!(state.lights.is_empty());
+    assert_eq!(state.asked, 9, "eight reports for all keys, and one");
+}
+
+#[test]
+fn with_another_firmware_its_lights_are_told_nothing() {
+    let (keyboard, service, _clock, id, _dir) = rig(Some(0x0408));
+    let _ = service.read_settings(id).wait();
+    let told = service.snapshots()[0].told_lights;
+    assert!(matches!(told, ToldLights::Cannot(why) if why.contains("4.16.8")));
+    let end = service.tell_lights(id, Lights::Own).wait();
+    assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
+    assert_eq!(keyboard.0.lock().unwrap().asked, 0);
 }

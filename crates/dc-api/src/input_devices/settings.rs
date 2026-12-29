@@ -723,6 +723,7 @@ impl Desk<'_> {
     /// Reads all settings of the device in `slot` and publishes them.
     pub(super) fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
         self.note_profile(known, slot);
+        self.look_at_told(known, slot)?;
         let Some(dialog) = (self.dialogs.read)(known.interface.model, slot) else {
             return Err(ApiError::NotSupported {
                 reason: NO_SETTINGS,
