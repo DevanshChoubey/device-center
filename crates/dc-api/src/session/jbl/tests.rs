@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use dc_core::{DeviceId, Timestamp, WriteState};
 use dc_protocol::jbl::messages::{Equalizer, NoiseMode, PowerOff, SpatialSound};
-use dc_protocol::jbl::models::{JBL_MODELS, NOTIFY, PEER_NAME_SUFFIX, WRITE};
+use dc_protocol::jbl::models::{JBL_MODELS, NOTIFY, WRITE};
 use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
@@ -82,7 +82,7 @@ async fn connect(name: &str, text: &str) -> Device {
     };
     let transport = RecordedTransport::new(device, parse(text).unwrap());
     let profile = LinkProfile::GattNamed {
-        suffix: PEER_NAME_SUFFIX,
+        suffix: model.peer_suffix(),
         notify: NOTIFY,
         write: WRITE,
         discover: true,
@@ -185,6 +185,7 @@ async fn a_live_770nc_is_read_once_it_showed_whose_link_it_is() {
     assert_eq!(j.voice_aware, read_at(VoiceAware::Off, 2850));
     assert_eq!(j.balance, read_at(0, 3300));
     assert_eq!(j.power_off, read_at(PowerOff::Never, 3750));
+    assert_eq!(j.auto_play, read_at(true, 4200));
     assert!(matches!(
         j.noise_cancelling_level,
         Reading::Unsupported { .. }
@@ -195,7 +196,7 @@ async fn a_live_770nc_is_read_once_it_showed_whose_link_it_is() {
 #[tokio::test(start_paused = true)]
 async fn a_tune_flex_2_is_read_part_by_part() {
     let d = connect("JBL Tune Flex 2", FLEX).await;
-    d.at(3000).await;
+    d.at(5000).await;
     assert_eq!(
         d.batteries(),
         [
@@ -208,9 +209,13 @@ async fn a_tune_flex_2_is_read_part_by_part() {
     assert_eq!(j.noise_control, read_at(NoiseMode::AmbientAware, 600));
     assert_eq!(j.noise_cancelling_level, read_at(6, 1050));
     assert_eq!(j.equalizer, read_at(Equalizer::Off, 1500));
-    assert_eq!(j.voice_prompts, read_at(true, 1950));
-    assert_eq!(j.balance, read_at(0, 2400));
-    assert!(matches!(j.spatial_sound, Reading::Unsupported { .. }));
+    assert_eq!(j.spatial_sound, read_at(SpatialSound::Off, 1950));
+    assert_eq!(j.voice_prompts, read_at(true, 2400));
+    assert_eq!(j.balance, read_at(0, 2850));
+    assert_eq!(j.power_off, read_at(PowerOff::After(30), 3300));
+    // The real earbuds say the first of these with their level, and nothing of the second.
+    assert_eq!(j.adaptive_noise_cancelling, read_at(true, 1050));
+    assert_eq!(j.auto_compensation, Reading::Error(ReadError::NotReported));
     d.check();
 }
 
@@ -264,9 +269,9 @@ async fn a_link_of_another_device_is_left_without_reading_or_showing_anything() 
         OTHER_DEVICE,
     )
     .await;
-    // another product id under the same name (the Chinese Live 770NC, 20CF)
-    let china = INFO_LIVE.replace("ce 20", "cf 20");
-    refused_link(&[(100, &china)], OTHER_PRODUCT).await;
+    // another product id under the same name
+    let other = INFO_LIVE.replace("ce 20", "cd 20");
+    refused_link(&[(100, &other)], OTHER_PRODUCT).await;
     refused_link(
         &[(2500, "out aa 11 00"), (2600, NC), (9000, NC)],
         NO_IDENTITY,
@@ -421,10 +426,14 @@ async fn a_read_that_is_refused_or_not_answered_says_so_and_the_next_goes_on() {
             (4550, "out aa 91 01 21"),
             (4600, "in aa 91 09 22 01 01 04 06 05 01 a1 06"),
             (5000, "out aa a2 02 01 ff"),
-            (9000, "out aa 93 01 04"),
-            (9050, "in aa 93 02 05 01"),
-            (9450, "out aa a8 01 01"),
-            (9500, "in aa a8 05 02 01 01 02 64"),
+            (9000, "out aa 06 03 00 01 00 0c"),
+            (9050, "in aa 06 06 00 02 00 0c 02 00 01"),
+            (9450, "out aa 93 01 04"),
+            (9500, "in aa 93 02 05 01"),
+            (9900, "out aa a8 01 01"),
+            (9950, "in aa a8 05 02 01 01 02 64"),
+            (10350, "out aa 06 03 00 01 00 0b"),
+            (10400, "in aa 06 07 00 02 00 0b 03 00 78 00"),
         ]),
     )
     .await;
@@ -432,7 +441,7 @@ async fn a_read_that_is_refused_or_not_answered_says_so_and_the_next_goes_on() {
     d.at(8900).await;
     assert!(d.state.borrow().awaiting_first_read);
     assert_eq!(d.jbl().equalizer, Reading::Error(ReadError::NotReadYet));
-    d.at(10_000).await;
+    d.at(11_000).await;
     assert!(!d.state.borrow().awaiting_first_read);
     assert_eq!(d.batteries()[0], (Part::Left, Err(ReadError::NoReply)));
     let j = d.jbl();
@@ -634,20 +643,30 @@ async fn a_reading_that_does_not_come_as_expected_offers_no_change() {
             (1450, "out aa a2 02 01 ff"),
             // the form with a finer width, which this app does not read, so it counts as no answer
             (1500, "in aa a2 03 00 02 ff 00"),
-            (5450, "out aa 93 01 04"),
-            (5500, "in aa ee 02 93 01"),
-            (5900, "out aa a8 01 01"),
-            (5950, "in aa a8 05 02 01 01 02 64"),
-            (6500, "out aa 91 03 20 04 02"),
-            (6550, "in aa 91 03 22 04 02"),
+            (5450, "out aa 06 03 00 01 00 0c"),
+            // another feature than the one asked for: its name, which is not read
+            (5500, "in aa 06 06 00 02 00 01 02 41 42"),
+            (9450, "out aa 93 01 04"),
+            (9500, "in aa ee 02 93 01"),
+            (9900, "out aa 98 01 01"),
+            (9950, "in aa 98 03 02 02 00"),
+            (10350, "out aa a8 01 01"),
+            (10400, "in aa a8 05 02 01 01 02 64"),
+            (10800, "out aa 06 03 00 01 00 0b"),
+            (10850, "in aa 06 07 00 02 00 0b 03 00 78 00"),
+            (11500, "out aa 91 03 20 04 02"),
+            (11550, "in aa 91 03 22 04 02"),
         ],
     )
     .await;
-    d.at(6500).await;
+    d.at(11_500).await;
     let j = d.jbl();
     assert_eq!(j.noise_cancelling_level, read_at(5, 1050));
-    assert_eq!(j.balance, read_at(0, 5950));
+    assert_eq!(j.balance, read_at(0, 10400));
+    assert_eq!(j.auto_compensation, Reading::Error(ReadError::NotReported));
     for setting in [
+        JblSetting::SpatialSound(SpatialSound::Music),
+        JblSetting::AutoCompensation(true),
         JblSetting::Equalizer(Equalizer::Bass),
         JblSetting::VoicePrompts(true),
     ] {
@@ -676,16 +695,20 @@ async fn a_status_without_the_power_off_says_so() {
 #[tokio::test(start_paused = true)]
 async fn the_noise_cancelling_level_is_changed_and_read_back() {
     let lines = [
-        (3000, "out aa 91 03 20 04 03"),
-        (3100, "in aa 00 02 91 00"),
-        (3450, "out aa 91 01 21"),
-        (3500, "in aa 91 09 22 01 01 04 03 05 01 a1 06"),
+        (5000, "out aa 91 03 20 04 03"),
+        (5100, "in aa 00 02 91 00"),
+        (5450, "out aa 91 01 21"),
+        (5500, "in aa 91 09 22 01 01 04 03 05 01 a1 06"),
+        (5900, "out aa 91 03 20 01 00"),
+        (5950, "in aa 91 09 22 01 00 04 03 05 01 a1 06"),
     ];
     let d = connect("JBL Tune Flex 2", &with(FLEX, &lines)).await;
-    d.at(3000).await;
+    d.at(5000).await;
     let level = |n| Setting::Jbl(JblSetting::NoiseCancellingLevel(n));
     assert_eq!(d.set(level(3)).await, CONFIRMED);
-    assert_eq!(d.jbl().noise_cancelling_level, read_at(3, 3500));
+    assert_eq!(d.jbl().noise_cancelling_level, read_at(3, 5500));
+    let adaptive = Setting::Jbl(JblSetting::AdaptiveNoiseCancelling(false));
+    assert_eq!(d.set(adaptive).await, CONFIRMED);
     for wrong in [0, 8] {
         assert_eq!(
             d.set(level(wrong)).await,
@@ -714,12 +737,14 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
             (1450, "out aa a8 01 01"),
             // refused, so there is no balance to change
             (1500, "in aa ee 02 a8 01"),
-            (2050, "out aa 91 07 10 01 00 02 00 03 00"),
-            (2660, "in aa 91 07 12 01 00 02 00 03 00"),
+            (1900, "out aa 06 03 00 01 00 0b"),
+            (1950, "in aa 06 07 00 02 00 0b 03 00 78 00"),
+            (2450, "out aa 91 07 10 01 00 02 00 03 00"),
+            (3060, "in aa 91 07 12 01 00 02 00 03 00"),
         ]),
     )
     .await;
-    d.at(2050).await;
+    d.at(2450).await;
     assert_eq!(d.batteries()[1], (Part::Right, Err(ReadError::NotReported)));
     // provenance: observed (Wave Buds 2, 2026-09-17; ncr/omarchy-headphones a342576
     // docs/captures/jbl-wave-buds-2.txt:65-66): off, and the report of it 610 ms later. Until
@@ -736,7 +761,7 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
         (JblSetting::SpatialSound(SpatialSound::Music), NOT_PROVEN),
         (JblSetting::LowVolumeEqualizer(true), NOT_PROVEN),
         (JblSetting::VoiceAware(VoiceAware::Low), NOT_PROVEN),
-        (JblSetting::PowerOff(PowerOff::Never), NOT_PROVEN),
+        (JblSetting::AutoPlay(true), NOT_PROVEN),
     ] {
         assert_eq!(
             d.set(Setting::Jbl(setting)).await,
@@ -872,4 +897,165 @@ async fn closing_makes_every_value_stale_and_ends_a_waiting_change() {
             ..
         }
     ));
+}
+
+// ---- opened on 2026-12-29 -----------------------------------------------------------------------
+
+/// The information of a Tune 780NC: product id, address and firmware. The address is ours.
+const INFO_780: &str = "in 00 dd 01 00 01 00 19 00 00 00 04 00 02 00 5f 21 0a 00 06 00 02 00 00 00 00 01 0c 00 03 00 19 2b 0a";
+const ACK_FOUR: &str = "in 00 dd 02 00 01 00 02 00 00 00";
+
+/// The start of a link with a Tune 780NC, up to its last answer at 3630 ms.
+fn start_780() -> Vec<(u32, &'static str)> {
+    vec![
+        // It says that the link is paired, which this app does not need.
+        (30, "in 00 dd 03 00 01 00 07 00 00 00 2e 00 01 00 01"),
+        (450, "out 00 dd 01 00 01 00 06 00 04 00 0a 00 0c 00"),
+        (480, INFO_780),
+        (900, "out 00 dd 01 00 01 00 02 00 0d 00"),
+        (930, "in 00 dd 01 00 01 00 07 00 00 00 0d 00 01 00 30"),
+        (1350, "out 00 dd 01 00 01 00 06 00 18 00 19 00 1a 00"),
+        (
+            1380,
+            "in 00 dd 01 00 01 00 11 00 00 00 18 00 01 00 7f 19 00 01 00 7f 1a 00 01 00 7f",
+        ),
+        (1800, "out 00 dd 01 00 01 00 02 00 22 00"),
+        (1830, "in 00 dd 01 00 01 00 07 00 00 00 22 00 01 00 02"),
+        (2250, "out 00 dd 01 00 01 00 02 00 40 0c"),
+        (2280, "in 00 dd 01 00 01 00 07 00 00 00 40 0c 01 00 00"),
+        (2700, "out 00 dd 01 00 01 00 02 00 23 00"),
+        (2730, "in 00 dd 01 00 01 00 07 00 00 00 23 00 01 00 02"),
+        (3150, "out 00 dd 01 00 01 00 02 00 15 00"),
+        (3180, "in 00 dd 01 00 01 00 07 00 00 00 15 00 01 00 32"),
+        (3600, "out 00 dd 01 00 01 00 02 00 12 00"),
+        (3630, "in 00 dd 01 00 01 00 08 00 00 00 12 00 02 00 08 07"),
+    ]
+}
+
+// provenance: observed, NeoHBz/JBLProtocol4 e7a5a50: the values are those a real Tune 780NC gave (`proto/fixtures/gatt.public.tsv` t00043:
+// firmware 19 2b 0a, battery 30, spatial 02, VoiceAware 02, balance 32, power off 0807), asked for one after the other as here
+// (`notes/stage5-findings.md` L52-L56); the changes and their reports are the test vectors of `notes/protocol.md` L131-L152.
+#[tokio::test(start_paused = true)]
+async fn a_tune_780nc_is_read_and_changed_in_the_newest_frames() {
+    let mut lines = start_780();
+    lines.extend([
+        (5000, "out 00 dd 02 00 01 00 05 00 18 00 01 00 ff"),
+        (
+            5030,
+            "in 00 dd 03 00 01 00 11 00 00 00 18 00 01 00 ff 19 00 01 00 7f 1a 00 01 00 7f",
+        ),
+        (5031, ACK_FOUR),
+        (5450, "out 00 dd 02 00 01 00 05 00 23 00 01 00 83"),
+        (5480, "in 00 dd 03 00 01 00 07 00 00 00 23 00 01 00 83"),
+        (5900, "out 00 dd 02 00 01 00 06 00 12 00 02 00 08 87"),
+        (5930, "in 00 dd 03 00 01 00 08 00 00 00 12 00 02 00 08 87"),
+        // The headphones keep "on" and not the level that was sent with it.
+        (6350, "out 00 dd 02 00 01 00 05 00 40 0c 01 00 ff"),
+        (6380, "in 00 dd 03 00 01 00 07 00 00 00 40 0c 01 00 80"),
+    ]);
+    let d = connect("JBL Tune 780NC", &text_of(&lines)).await;
+    d.at(5000).await;
+    assert_eq!(
+        d.state.borrow().firmware.value().map(String::as_str),
+        Some("25.43.10")
+    );
+    assert_eq!(d.batteries(), [(Part::Single, Ok((48, Some(false))))]);
+    let j = d.jbl();
+    assert_eq!(j.noise_control, read_at(NoiseMode::Off, 1380));
+    assert_eq!(j.spatial_sound, read_at(SpatialSound::Off, 1830));
+    assert_eq!(j.voice_prompts, read_at(false, 2280));
+    assert_eq!(j.voice_aware, read_at(VoiceAware::Off, 2730));
+    assert_eq!(j.balance, read_at(0, 3180));
+    assert_eq!(j.power_off, read_at(PowerOff::Never, 3630));
+    for setting in [
+        JblSetting::NoiseControl(NoiseMode::NoiseCancelling),
+        JblSetting::VoiceAware(VoiceAware::High),
+        JblSetting::PowerOff(PowerOff::After(30)),
+        JblSetting::VoicePrompts(true),
+    ] {
+        assert_eq!(d.set(Setting::Jbl(setting)).await, CONFIRMED, "{setting:?}");
+    }
+    let equalizer = Setting::Jbl(JblSetting::Equalizer(Equalizer::Bass));
+    assert!(d.set(equalizer).await.is_err());
+    d.check();
+}
+
+// The same check as on the older ones: the link of a neighbour's headphones is left, and nothing of it is shown. An address the other way round
+// is the same one: no source says which way it comes.
+#[tokio::test(start_paused = true)]
+async fn the_newest_frames_say_whose_link_it_is_too() {
+    let link = |info: &str| {
+        let mut lines = start_780();
+        lines.truncate(2);
+        let mut text = text_of(&lines);
+        writeln!(text, "480 {info}").unwrap();
+        text
+    };
+    let foreign = INFO_780.replace("02 00 00 00 00 01", "02 00 00 00 00 09");
+    let d = connect("JBL Tune 780NC", &link(&foreign)).await;
+    let state = d.state.clone();
+    assert!(!d.session.await.unwrap().initialised);
+    let refused = state.borrow().jbl.clone().unwrap().link_refused;
+    assert_eq!(refused.as_deref(), Some(OTHER_DEVICE));
+
+    let turned = INFO_780.replace("02 00 00 00 00 01", "01 00 00 00 00 02");
+    let d = connect("JBL Tune 780NC", &link(&turned)).await;
+    d.at(800).await;
+    assert!(d.state.borrow().firmware.value().is_some());
+
+    // One that does not answer is told what kind of host this is, as the maker's app does first, and asked once more.
+    let mut lines = start_780();
+    lines.truncate(2);
+    lines.extend([
+        (2950, "out 00 dd 02 00 01 00 05 00 2f 00 01 00 01"),
+        (2980, "in 00 dd 03 00 01 00 07 00 00 00 2f 00 01 00 01"),
+        (2981, ACK_FOUR),
+        (3400, "out 00 dd 01 00 01 00 06 00 04 00 0a 00 0c 00"),
+        (3430, INFO_780),
+        (3850, "out 00 dd 01 00 01 00 02 00 0d 00"),
+    ]);
+    let d = connect("JBL Tune 780NC", &text_of(&lines)).await;
+    d.at(3860).await;
+    assert!(d.state.borrow().firmware.value().is_some());
+    d.check();
+}
+
+// provenance: derived-doc, earshot jbl.md L326-L334, L341 (2da98aa): headphones have their battery in the information; the frames are synthetic.
+#[tokio::test(start_paused = true)]
+async fn headphones_of_the_makers_list_have_their_battery_in_the_information() {
+    let info = INFO_LIVE.replace("ce 20 00 ff", "b3 20 00 5a");
+    let d = connect(
+        "JBL Tune 520BT",
+        &text_of(&[
+            (100, &info),
+            (100, "out aa 25 01 00"),
+            // refused: the battery of the information stays
+            (150, "in aa ee 02 25 01"),
+            (550, "out aa 93 01 04"),
+            (600, "in aa 93 02 05 01"),
+            (1000, "out aa a8 01 01"),
+            (1050, "in aa a8 05 02 01 01 02 64"),
+            (1450, "out aa 21 01 30"),
+            // a status without the minutes: this model may have the older form
+            (1500, "in aa 22 0a 30 00 00 1e 00 00 00 00 00 00"),
+            (3000, "out aa 11 00"),
+            (3050, &info.replace(" 5a 01 00", " 59 01 00")),
+            (3450, "out aa 25 01 00"),
+            (3500, "in aa ee 02 25 01"),
+            (3900, "out aa 93 01 04"),
+            (3950, "in aa 93 02 05 01"),
+        ]),
+    )
+    .await;
+    d.at(2000).await;
+    let percent = |d: &Device| d.batteries()[0].1.clone().map(|(percent, _)| percent);
+    assert_eq!(percent(&d), Ok(90));
+    let j = d.jbl();
+    assert!(matches!(j.noise_control, Reading::Unsupported { .. }));
+    assert_eq!(j.power_off, Reading::Error(ReadError::NotReported));
+    d.at(3000).await;
+    d.commands.send(SessionCommand::Refresh).await.unwrap();
+    d.at(3100).await;
+    assert_eq!(percent(&d), Ok(89));
+    d.check();
 }

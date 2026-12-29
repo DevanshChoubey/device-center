@@ -3,8 +3,8 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::bose::{
-    AnrMode, BoseEqPreset, BoseSetting, Language, Sidetone, SpatialMode, bose_eq_preset_gains,
-    bose_highest_mode,
+    AnrMode, BoseEqPreset, BoseSetting, Language, Own, Sidetone, SpatialMode, bose_action,
+    bose_eq_preset_gains, bose_highest_mode, bose_own_key,
 };
 
 use crate::Failure;
@@ -104,6 +104,67 @@ pub(crate) enum BoseChange {
         /// When to power off.
         when: PowerOffArg,
     },
+    /// What a button does. The device says what can be chosen.
+    Shortcut {
+        /// The action, as the app shows it, such as "battery level", spotify or nothing.
+        #[arg(value_parser = action)]
+        action: u8,
+        /// Which button.
+        #[arg(long, value_enum, default_value_t = ButtonArg::Shortcut)]
+        button: ButtonArg,
+    },
+    /// Another switch, such as adaptive-volume, touch-controls or keep-level. `dcx status` shows which ones the device has.
+    Other {
+        /// The setting.
+        #[arg(value_parser = own)]
+        setting: Own,
+        /// On or off.
+        state: OnOff,
+    },
+}
+
+/// A button on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ButtonArg {
+    /// The shortcut of headphones.
+    Shortcut,
+    /// The shortcut of the left earbud.
+    Left,
+    /// The shortcut of the right earbud.
+    Right,
+    /// The action button of the QC35 II.
+    Action,
+}
+
+impl ButtonArg {
+    const fn number(self) -> u8 {
+        match self {
+            Self::Shortcut => 128,
+            Self::Left => 4,
+            Self::Right => 3,
+            Self::Action => 16,
+        }
+    }
+}
+
+fn action(text: &str) -> Result<u8, String> {
+    let all = (0..=u8::MAX).filter_map(|a| Some((a, bose_action(a)?)));
+    let named = |(_, word): &(u8, &str)| word.eq_ignore_ascii_case(&text.replace('-', " "));
+    all.clone().find(named).map(|(a, _)| a).ok_or_else(|| {
+        let words: Vec<_> = all.map(|(_, w)| w.to_lowercase()).collect();
+        format!("possible values: {}", words.join(", "))
+    })
+}
+
+fn own(text: &str) -> Result<Own, String> {
+    let word = |own| bose_own_key(own).replace('_', "-");
+    Own::ALL
+        .into_iter()
+        .find(|own| word(*own) == text)
+        .ok_or_else(|| {
+            let all: Vec<_> = Own::ALL.into_iter().map(word).collect();
+            format!("possible values: {}", all.join(", "))
+        })
 }
 
 /// A noise reduction level on the command line.
@@ -335,6 +396,8 @@ impl BoseChange {
                 battery_announce: battery_announce.map(OnOff::is_on),
             },
             Self::AutoPowerOff { when } => BoseSetting::AutoPowerOff(when.minutes()),
+            Self::Shortcut { action, button } => BoseSetting::Shortcut(button.number(), *action),
+            Self::Other { setting, state } => BoseSetting::Own(*setting, state.is_on()),
         };
         Ok(Setting::Bose(setting))
     }
@@ -475,5 +538,28 @@ mod tests {
             BoseSetting::AutoPowerOff(180)
         );
         assert!(rejected(&["auto-power-off", "10m"]));
+    }
+
+    #[test]
+    fn a_button_and_a_switch_take_the_words_of_the_app() {
+        let built = |args: &[&str]| parse(args).ok().and_then(|c| c.setting().ok());
+        let bose = |setting| Some(Setting::Bose(setting));
+        assert_eq!(
+            built(&["shortcut", "battery-level"]),
+            bose(BoseSetting::Shortcut(128, 3))
+        );
+        assert_eq!(
+            built(&["shortcut", "Voice assistant", "--button", "left"]),
+            bose(BoseSetting::Shortcut(4, 1))
+        );
+        assert_eq!(built(&["shortcut", "switch device"]), None);
+        for own in Own::ALL {
+            let word = bose_own_key(own).replace('_', "-");
+            assert_eq!(
+                built(&["other", &word, "off"]),
+                bose(BoseSetting::Own(own, false))
+            );
+        }
+        assert_eq!(built(&["other", "le-audio", "on"]), None);
     }
 }

@@ -11,6 +11,8 @@
 
 use super::*;
 use crate::galaxy::frame::{Decoder, Framing};
+use crate::galaxy::messages::more::Switches;
+use crate::galaxy::messages::{GalaxySwitch, Kept};
 
 /// The frame as recorded, read by the frame reader of the model's framing.
 fn recorded(id: GalaxyModelId, hex: &str) -> ExtendedStatus {
@@ -84,6 +86,8 @@ fn recorded_galaxy_buds() {
             sidetone: NotInLayout,
             low_latency: NotInLayout,
             charging: NotInLayout,
+            switches: Switches::NONE,
+            kept: Kept::default(),
         }
     );
 }
@@ -119,6 +123,8 @@ fn recorded_galaxy_buds_plus() {
             sidetone: Present(false),
             low_latency: Present(false),
             charging: NotInLayout,
+            switches: Switches::NONE,
+            kept: Kept::default(),
         }
     );
 }
@@ -154,6 +160,8 @@ fn recorded_galaxy_buds_live() {
             sidetone: NotInLayout,
             low_latency: Present(false),
             charging: NotInLayout,
+            switches: Switches::NONE,
+            kept: Kept::default(),
         }
     );
 }
@@ -201,6 +209,8 @@ fn recorded_galaxy_buds_pro() {
             sidetone: Present(false),
             low_latency: Present(false),
             charging: NotInLayout,
+            switches: Switches::NONE,
+            kept: Kept::default(),
         }
     );
 }
@@ -226,7 +236,8 @@ fn recorded_galaxy_buds2() {
             wear: both(WearState::Wearing),
             case: Present(51),
             eq: Present(GalaxyEq::Dynamic),
-            touch_lock: NotInLayout,
+            // byte 10 is 0x3f: every gesture on, all touch locked
+            touch_lock: Present(true),
             touch: touch(2, 2),
             noise_control: Present(NoiseControl::NoiseReduction),
             noise_cycle: Present(cycle),
@@ -246,8 +257,11 @@ fn recorded_galaxy_buds2() {
             sidetone: Present(true),
             low_latency: Present(false),
             charging: not_charging(),
+            switches: s.switches,
+            kept: s.kept,
         }
     );
+    assert_eq!(s.switches.get(GalaxySwitch::TripleTap), Present(true));
 }
 
 // SM-R510, revision 13. The file has ambient_custom_volume_left 3, above the table's largest
@@ -274,7 +288,7 @@ fn recorded_galaxy_buds2_pro() {
             wear: both(WearState::Case),
             case: Present(88),
             eq: Present(GalaxyEq::BassBoost),
-            touch_lock: NotInLayout,
+            touch_lock: Present(false),
             touch: touch(2, 2),
             noise_control: Present(NoiseControl::Off),
             noise_cycle: Present(cycle),
@@ -290,8 +304,13 @@ fn recorded_galaxy_buds2_pro() {
             sidetone: Present(true),
             low_latency: Present(false),
             charging: not_charging(),
+            switches: s.switches,
+            kept: s.kept,
         }
     );
+    // byte 34 is 1, which is off; byte 44 is 1
+    assert_eq!(s.switches.get(GalaxySwitch::CallsInEar), Present(false));
+    assert_eq!(s.switches.get(GalaxySwitch::ClearCalls), Present(true));
 }
 
 // SM-R400N, revision 2. The Buds FE's noise cycle byte (101) is not read: its BudsLink config
@@ -299,6 +318,8 @@ fn recorded_galaxy_buds2_pro() {
 // file's detect_conversations and outside_double_tap are not read.
 #[test]
 fn recorded_galaxy_buds_fe() {
+    use GalaxySwitch as S;
+
     let s = recorded(
         GalaxyModelId::BudsFe,
         "fd31106102063a590100110000008f3300004a014a01030004650001001000000101110300000000e80300009d0e1d005000c2cfdd",
@@ -312,7 +333,7 @@ fn recorded_galaxy_buds_fe() {
             wear: both(WearState::Wearing),
             case: Present(0),
             eq: Present(GalaxyEq::Off),
-            touch_lock: NotInLayout,
+            touch_lock: Present(false),
             touch: touch(3, 3),
             noise_control: Present(NoiseControl::Off),
             noise_cycle: NotInLayout,
@@ -332,8 +353,29 @@ fn recorded_galaxy_buds_fe() {
             sidetone: Present(false),
             low_latency: Present(false),
             charging: not_charging(),
+            switches: s.switches,
+            kept: Kept::default(),
         }
     );
+    // byte 34 is 0: calls go to the earbuds when they are worn. Byte 10 is 0x8f: the four gestures work, not those in calls.
+    for switch in S::ALL {
+        let expected = match switch {
+            S::CallsInEar | S::SingleTap | S::DoubleTap | S::TripleTap | S::TouchHold => {
+                Present(true)
+            }
+            S::DoubleTapCalls | S::TouchHoldCalls => Present(false),
+            S::PauseMedia
+            | S::ClearCalls
+            | S::Siren
+            | S::AdaptiveVolume
+            | S::SoundFit
+            | S::VoiceBoost
+            | S::EvenVolume
+            | S::ConversationBoost
+            | S::Swipe => NotInLayout,
+        };
+        assert_eq!(s.switches.get(switch), expected, "{switch:?}");
+    }
 }
 
 // SM-R640, revision 4. provenance: derived-upstream: GalaxyBudsClient (9896f5e)

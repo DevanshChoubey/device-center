@@ -12,7 +12,8 @@ use dc_api::ApiError;
 use dc_api::input_devices::{Colour, InputDevices, InputSetting, InputSnapshot};
 use dc_api::one_colour::{
     Deed, Do, Edit, Kept, KeptError, MayBeSame, Plan, Run, Shows, State, Store, Wish,
-    changed_elsewhere, changes_elsewhere, may_be_same, not_read, plan, plan_back, what_is_kept,
+    changed_elsewhere, changes_elsewhere, may_be_same, not_read, own_by_itself, plan, plan_back,
+    what_is_kept,
 };
 use dc_core::{Clock, DeviceId, Timestamp};
 use serde_json::{Value, json};
@@ -22,6 +23,9 @@ use crate::{Failure, NOT_CONFIRMED, app, input, say};
 
 /// How often it is looked whether a device has rested long enough.
 const TICK: Duration = Duration::from_millis(50);
+
+/// Of a device that is not here.
+const GONE: &str = "Is not plugged in. What it showed is kept, so it can be put back later";
 
 /// What the lights are to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,15 +83,28 @@ struct Row {
     may_be: bool,
     /// The person named it: it is changed though what it shows now is lost then.
     anyway: bool,
-    /// How it ended, once it was sent: a word and a sentence, and whether it has what was asked for.
-    ended: Option<(&'static str, String, bool)>,
+    /// How it ended, once it was sent.
+    ended: Option<Ended>,
+}
+
+/// How one device ended: a word and a sentence, whether it has what was asked for, and whether it was only told: then it never says
+/// whether it does it, which is no failure.
+struct Ended {
+    word: &'static str,
+    sentence: String,
+    well: bool,
+    told: bool,
 }
 
 impl Row {
     /// Whether it is changed.
     fn goes(&self) -> bool {
         let lost = |d: &Deed| !d.loses.is_empty() || self.elsewhere.is_some();
-        matches!(&self.plan, Plan::Does(deed) if self.anyway || !lost(deed))
+        match &self.plan {
+            Plan::Does(deed) => self.anyway || !lost(deed),
+            Plan::Tells(_) => true,
+            Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => false,
+        }
     }
 
     /// Whether the run of a put back has it: not one that waits for the person to name it.
@@ -96,7 +113,7 @@ impl Row {
     }
 
     fn text(&self) -> String {
-        if let Some((word, sentence, _)) = &self.ended {
+        if let Some(Ended { word, sentence, .. }) = &self.ended {
             return format!("{word}: {sentence}");
         }
         let text = match &self.plan {
@@ -108,6 +125,7 @@ impl Row {
                 Some(_) => format!("{}. What it shows now cannot be put back", deed.line),
                 None => deed.line.clone(),
             },
+            Plan::Tells(deed) => deed.line.clone(),
             Plan::Nothing { line, .. } => line.clone(),
             Plan::LeftOut(why) => format!("Left out: {why}"),
             Plan::NotRead => "Left out: its settings could not be read".to_owned(),
@@ -124,6 +142,7 @@ impl Row {
     fn json(&self) -> Value {
         let (what, shows) = match &self.plan {
             Plan::Does(deed) if self.goes() => ("changes", Some(deed.shows)),
+            Plan::Tells(deed) => ("tells", Some(deed.shows)),
             Plan::Nothing { shows, .. } => ("nothing-to-do", Some(*shows)),
             Plan::Does(_) | Plan::LeftOut(_) | Plan::NotRead => ("left-out", None),
         };
@@ -133,7 +152,7 @@ impl Row {
             Shows::Same => None,
         });
         let back = match &self.plan {
-            Plan::Does(deed) => Some(deed.no_way_back.is_none()),
+            Plan::Does(deed) | Plan::Tells(deed) => Some(deed.no_way_back.is_none()),
             Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => None,
         };
         json!({
@@ -143,7 +162,7 @@ impl Row {
             "shows": shows,
             "can_be_put_back": back,
             "changed_elsewhere": self.elsewhere.is_some(),
-            "outcome": self.ended.as_ref().map(|(word, ..)| word.to_lowercase().replace(' ', "-")),
+            "outcome": self.ended.as_ref().map(|e| e.word.to_lowercase().replace(' ', "-")),
             "text": self.text(),
         })
     }
@@ -212,7 +231,7 @@ pub(crate) fn run(
     }
     // One that was only left out because nobody named it is not put back, and a script is to know that.
     let waits = |r: &Row| sent && asked == Asked::PutBack && !r.is_asked();
-    let failed = |r: &Row| waits(r) || r.ended.as_ref().is_some_and(|(_, _, well)| !well);
+    let failed = |r: &Row| waits(r) || r.ended.as_ref().is_some_and(|e| !e.well && !e.told);
     Ok(code(rows.iter().any(failed), error))
 }
 
@@ -297,10 +316,7 @@ fn rows(
                 || Row {
                     id,
                     name: model.to_owned(),
-                    plan: Plan::LeftOut(
-                        "Is not plugged in. What it showed is kept, so it can be put back later"
-                            .to_owned(),
-                    ),
+                    plan: Plan::LeftOut(own_by_itself(kept, id).unwrap_or(GONE).to_owned()),
                     elsewhere: None,
                     changes: Vec::new(),
                     may_be: false,
@@ -390,7 +406,7 @@ fn send(
             let list: Vec<_> = going().map(|r| (r.id, r.name.clone())).collect();
             let agreed = going().filter(|r| r.anyway).filter_map(|r| match &r.plan {
                 Plan::Does(deed) => Some((r.id, deed.loses.clone())),
-                Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => None,
+                Plan::Tells(_) | Plan::Nothing { .. } | Plan::LeftOut(_) | Plan::NotRead => None,
             });
             Run::new(wish, &list, &agreed.collect(), kept)
         }
@@ -413,6 +429,10 @@ fn send(
                 let read = devices.read_settings(id).wait();
                 run.was_read(id, &read, &devices.snapshots());
             }
+            Some(Do::Tell(id, lights)) => {
+                let end = devices.tell_lights(id, lights).wait();
+                run.was_told(id, &end, &devices.snapshots());
+            }
             Some(Do::Keep(edits)) => run.was_kept(store.edit(&edits)),
             Some(Do::Set(id, setting)) => {
                 let answer = devices.set(id, setting).wait();
@@ -425,8 +445,13 @@ fn send(
     for line in run.lines() {
         let row = rows.iter_mut().find(|r| r.id == line.id);
         if let (Some(row), State::Ended(end)) = (row, &line.state) {
-            let sentence = line.outcome(run.goal()).unwrap_or_default();
-            row.ended = Some((end.word(), sentence, end.is_well()));
+            let sentence = line.outcome_at(run.goal(), crate::render::day_time);
+            row.ended = Some(Ended {
+                word: end.word(),
+                sentence: sentence.unwrap_or_default(),
+                well: end.is_well(),
+                told: line.sent_at().is_some(),
+            });
         }
     }
     run.kept_error()
@@ -452,8 +477,18 @@ fn tell(
     }
     if sent {
         let ended = || rows.iter().filter_map(|r| r.ended.as_ref());
-        let well = ended().filter(|(_, _, well)| *well).count();
+        let well = ended().filter(|e| e.well).count();
         say(&format!("{well} of {} confirmed.", ended().count()))?;
+        if ended().any(|e| e.told) {
+            say(match asked {
+                Asked::PutBack | Asked::Forget => {
+                    "A keyboard that was only sent its lights can't say what they show. If it does not show its own, unplug it and plug it in again."
+                }
+                Asked::Wish(_) => {
+                    "A keyboard that was only sent the colour can't say whether it has it. `put-back` or unplugging it gives it its own lights again."
+                }
+            })?;
+        }
         return if rows
             .iter()
             .any(|r| r.ended.is_none() && r.elsewhere.is_some())

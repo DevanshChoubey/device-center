@@ -5,6 +5,7 @@
 
 use dc_core::{Freshness, Part, ReadError, Reading, Timestamp};
 use dc_protocol::model::ModelEntry;
+use dc_protocol::sony::listed::Listed;
 use dc_protocol::sony::v1::{BatteryKind, MessageError};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -29,8 +30,16 @@ pub(super) enum Want {
     PairedHosts,
     /// The touch sensor function of each earbud (v2 only).
     TouchFunctions,
+    /// Which functions each earbud can have (v2 only).
+    TouchChoices,
     /// The noise control cycle (v2 only).
     NcCycle,
+    /// A setting the device lists itself (v2 only); the one its answer is read with.
+    Listed(Listed),
+    /// What a general setting is (v2 only).
+    GeneralName(u8),
+    /// Whether a way of listening could be turned on now (v2 only).
+    ListedAvailable(Listed),
 }
 
 /// How many replies (or undecodable replies) of each kind arrived so far.
@@ -54,6 +63,8 @@ pub(super) struct Replies {
     paired_hosts: u32,
     touch_functions: u32,
     nc_cycle: u32,
+    /// Those of what only some devices list.
+    listed: Vec<(Want, u32)>,
     /// The GETs asked for whose reply has not come, oldest first. A GET has no
     /// identity on the wire, so a reply after its 5 s cannot be told from the answer to a later
     /// GET or to a write's read-back: a write is decided only by the reply that comes after every
@@ -108,6 +119,21 @@ impl Replies {
             Want::PairedHosts => &mut self.paired_hosts,
             Want::TouchFunctions => &mut self.touch_functions,
             Want::NcCycle => &mut self.nc_cycle,
+            Want::TouchChoices
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => {
+                let at = self.listed.iter().position(|(w, _)| *w == want);
+                let at = at.unwrap_or_else(|| {
+                    self.listed.push((want, 0));
+                    self.listed.len().saturating_sub(1)
+                });
+                // The entry was found or pushed just above; the fallback is never used.
+                match self.listed.get_mut(at) {
+                    Some((_, count)) => count,
+                    None => &mut self.nc_cycle,
+                }
+            }
         }
     }
 
@@ -131,6 +157,14 @@ impl Replies {
             Want::PairedHosts => self.paired_hosts,
             Want::TouchFunctions => self.touch_functions,
             Want::NcCycle => self.nc_cycle,
+            Want::TouchChoices
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => self
+                .listed
+                .iter()
+                .find(|(w, _)| *w == want)
+                .map_or(0, |(_, count)| *count),
         }
     }
 

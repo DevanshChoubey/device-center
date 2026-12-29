@@ -48,7 +48,7 @@ fn without_the_serial_port_or_answers_there_is_no_session() {
     let session = |name, uuids: &[Uuid128]| kind(name, uuids).session().is_some();
     assert!(session("Jabra Elite 10", &[SPP_UUID]));
     assert!(session("Jabra Elite 7 Active", &[SPP_UUID]));
-    assert!(!session("Jabra Evolve2 85", &[SPP_UUID]));
+    assert!(session("Jabra Evolve2 85", &[SPP_UUID]));
     assert!(!session("Jabra Elite 3", &[SPP_UUID]));
 }
 
@@ -71,8 +71,17 @@ fn a_listed_device_says_what_it_has() {
         (s.class, s.settings, s.battery.len()),
         (
             Some(dc_core::DeviceClass::Headphones),
-            SettingsSupport::NotSupported,
+            SettingsSupport::CliOnly,
             1
+        )
+    );
+    let s = listed("Jabra Elite 5");
+    assert_eq!(
+        (s.class, s.settings, s.battery.len()),
+        (
+            Some(dc_core::DeviceClass::Earbuds),
+            SettingsSupport::NotSupported,
+            3
         )
     );
     assert!(matches!(s.battery[0].reading, Reading::Unsupported { .. }));

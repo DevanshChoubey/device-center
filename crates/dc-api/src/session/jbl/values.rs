@@ -22,6 +22,9 @@ pub(super) fn set_request(setting: JblSetting, voice: VoiceLevel) -> Request {
         JblSetting::VoiceAware(v) => v.request(voice),
         JblSetting::Balance(v) => Request::SetBalance(v),
         JblSetting::PowerOff(v) => Request::SetPowerOff(v),
+        JblSetting::AdaptiveNoiseCancelling(v) => Request::SetAdaptive(v),
+        JblSetting::AutoCompensation(v) => Request::SetCompensation(v),
+        JblSetting::AutoPlay(v) => Request::SetAutoPlay(v),
     }
 }
 
@@ -37,6 +40,9 @@ pub(super) fn read_request(setting: JblSetting) -> Request {
         JblSetting::VoiceAware(_) => Request::VoiceAware,
         JblSetting::Balance(_) => Request::Balance,
         JblSetting::PowerOff(_) => Request::Status,
+        JblSetting::AdaptiveNoiseCancelling(_) => Request::Adaptive,
+        JblSetting::AutoCompensation(_) => Request::Compensation,
+        JblSetting::AutoPlay(_) => Request::AutoPlay,
     }
 }
 
@@ -60,6 +66,9 @@ pub(super) fn feature(setting: JblSetting) -> &'static str {
         JblSetting::VoiceAware(_) => "VoiceAware",
         JblSetting::Balance(_) => "balance",
         JblSetting::PowerOff(_) => "automatic power off",
+        JblSetting::AdaptiveNoiseCancelling(_) => "adaptive noise cancelling",
+        JblSetting::AutoCompensation(_) => "automatic compensation",
+        JblSetting::AutoPlay(_) => "automatic play and pause",
     }
 }
 
@@ -75,7 +84,10 @@ pub(super) fn not_on_model(setting: JblSetting) -> ApiError {
             | JblSetting::VoicePrompts(_)
             | JblSetting::VoiceAware(_)
             | JblSetting::Balance(_)
-            | JblSetting::PowerOff(_) => NOT_PROVEN,
+            | JblSetting::PowerOff(_)
+            | JblSetting::AdaptiveNoiseCancelling(_)
+            | JblSetting::AutoCompensation(_)
+            | JblSetting::AutoPlay(_) => NOT_PROVEN,
         },
     }
 }
@@ -93,6 +105,7 @@ pub(super) fn own(setting: Setting, model: &'static JblModel) -> Result<JblSetti
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

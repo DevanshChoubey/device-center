@@ -34,7 +34,9 @@ fn keys_of(trial: Trial) -> &'static [&'static str] {
         | Trial::SideLight
         | Trial::LogoBrightness
         | Trial::LogoLight
-        | Trial::Profile => &[],
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => &[],
     }
 }
 
@@ -115,7 +117,9 @@ fn change_of(trial: Trial, old: &[(u8, u8, RawJob)]) -> Option<(u8, JobChange)> 
         | Trial::SideLight
         | Trial::LogoBrightness
         | Trial::LogoLight
-        | Trial::Profile => return None,
+        | Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_) => return None,
     };
     Some((first, JobChange::Use(job)))
 }

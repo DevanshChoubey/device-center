@@ -2,13 +2,16 @@
 //! device's snapshot and the writes in flight, no egui. Every text is the approved mock's
 //! (`design/mock/index.html`, commit ad7aa27) at the line each item names.
 
-use dc_api::{AmbientCustom, DeviceSnapshot, GalaxyReadings, GalaxySetting, galaxy_can_set};
+use dc_api::{
+    AmbientCustom, DeviceSnapshot, GalaxyReadings, GalaxySetting, galaxy_ambient_tone,
+    galaxy_can_set, galaxy_can_set_feature,
+};
 use dc_core::WriteState;
 
 use super::noise::{
     GroupLine, SwitchRow, group_line, is_pending, not_confirmed, reason, stale_of, switch_row,
 };
-use super::{Cell, Field, WriteLine, can_change_field, cell, out_of_range};
+use super::{Cell, Field, WriteLine, can_change_field, cell, feature_of, out_of_range};
 use crate::writes::Writes;
 
 /// The title of the first group (mock :1084).
@@ -24,7 +27,7 @@ pub const CUSTOM_TITLE: &str = "Custom ambient sound";
 pub const SIDETONE_TITLE: &str = "Sidetone";
 /// The line under the sidetone title (mock :1087).
 pub const SIDETONE_SUB: &str = "Hear yourself on calls";
-/// The largest value of a volume or tone slider (mock :1086).
+/// The largest value of a volume or tone slider of any model (mock :1086). A model may stop lower ([`SliderRow::max`]).
 pub const SLIDER_MAX: u8 = 4;
 
 /// Which value of the custom set a slider changes.
@@ -40,6 +43,8 @@ pub enum Knob {
 
 /// The sliders of the custom set, in the order they are drawn (mock :1086).
 pub const KNOBS: [Knob; 3] = [Knob::Left, Knob::Right, Knob::Tone];
+/// The footnote on a model whose set has no tone.
+pub const FOOTNOTE_NO_TONE: &str = "Custom ambient sound is written as one set: the switch, both volumes and the conversation boost.";
 
 /// The label of a slider (mock :1086).
 pub fn knob_label(k: Knob) -> &'static str {
@@ -88,6 +93,8 @@ pub struct SliderRow {
     pub value: Option<u8>,
     /// Why there is no slider: the value the earbuds sent is outside 0 to 4.
     pub reason: Option<String>,
+    /// The highest value the model takes, which is where the slider ends.
+    pub max: u8,
     /// The slider can be used.
     pub enabled: bool,
 }
@@ -103,6 +110,8 @@ pub struct CustomGroup {
     pub sliders: Vec<SliderRow>,
     /// The line under the group.
     pub line: GroupLine,
+    /// The footnote.
+    pub note: &'static str,
 }
 
 /// The Ambient Sound page.
@@ -124,17 +133,35 @@ fn knob_value(set: AmbientCustom, k: Knob) -> u8 {
     }
 }
 
-fn slider_rows(shown: AmbientCustom, enabled: bool) -> Vec<SliderRow> {
+/// The highest value of `knob` the model takes, with everything else as low as it goes; [`SLIDER_MAX`] where it takes none.
+fn top_of(s: &DeviceSnapshot, knob: Knob) -> u8 {
+    let low = AmbientCustom {
+        enabled: false,
+        left: 0,
+        right: 0,
+        tone: 0,
+    };
+    let takes = |v: &u8| {
+        let set = GalaxySetting::AmbientCustom(with_knob(low, knob, *v));
+        galaxy_can_set(s, &set).is_ok()
+    };
+    (1..=SLIDER_MAX).rev().find(takes).unwrap_or(SLIDER_MAX)
+}
+
+fn slider_rows(s: &DeviceSnapshot, shown: AmbientCustom, enabled: bool) -> Vec<SliderRow> {
     KNOBS
         .iter()
+        .filter(|k| **k != Knob::Tone || galaxy_ambient_tone(s))
         .map(|k| {
             let v = knob_value(shown, *k);
-            let in_range = v <= SLIDER_MAX;
+            let max = top_of(s, *k);
+            let in_range = v <= max;
             SliderRow {
                 knob: *k,
                 label: knob_label(*k),
                 value: in_range.then_some(v),
                 reason: (!in_range).then(|| out_of_range(u32::from(v))),
+                max,
                 enabled: enabled && in_range,
             }
         })
@@ -163,18 +190,7 @@ fn custom_group(s: &DeviceSnapshot, writes: &Writes, g: &GalaxyReadings) -> Cust
         Some(WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) | None => false,
     };
     let enabled = can_change_field(s, Field::Custom, r, writes);
-    // The sliders reach `SLIDER_MAX`; a model whose volumes or tone stop lower would refuse the top
-    // of them, so its sliders show the value and take no change.
-    let top = galaxy_can_set(
-        s,
-        &GalaxySetting::AmbientCustom(AmbientCustom {
-            enabled: false,
-            left: SLIDER_MAX,
-            right: SLIDER_MAX,
-            tone: SLIDER_MAX,
-        }),
-    );
-    let sliders_enabled = enabled && top.is_ok();
+    let refused = galaxy_can_set_feature(s, feature_of(Field::Custom)).err();
     let switch = SwitchRow {
         title: CUSTOM_TITLE,
         sub: reason(&c),
@@ -185,7 +201,7 @@ fn custom_group(s: &DeviceSnapshot, writes: &Writes, g: &GalaxyReadings) -> Cust
     };
     let retry = not_confirmed(r, GalaxySetting::AmbientCustom).map(|setting| (setting, enabled));
     let mut line = group_line(s, g, writes, &[Field::Custom], retry);
-    if let (Err(refused), true) = (&top, shown.is_some())
+    if let (Some(refused), true) = (&refused, shown.is_some())
         && line.line == WriteLine::None
     {
         line.line = WriteLine::Refused(refused.reason());
@@ -193,8 +209,13 @@ fn custom_group(s: &DeviceSnapshot, writes: &Writes, g: &GalaxyReadings) -> Cust
     CustomGroup {
         switch,
         shown,
-        sliders: shown.map_or_else(Vec::new, |set| slider_rows(set, sliders_enabled)),
+        sliders: shown.map_or_else(Vec::new, |set| slider_rows(s, set, enabled)),
         line,
+        note: if galaxy_ambient_tone(s) {
+            FOOTNOTE
+        } else {
+            FOOTNOTE_NO_TONE
+        },
     }
 }
 

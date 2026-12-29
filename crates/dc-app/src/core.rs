@@ -52,6 +52,7 @@ const MINUTE_MS: i64 = 60_000;
 
 pub mod actions;
 mod batteries;
+pub mod dark;
 mod find;
 mod games;
 mod music;
@@ -193,6 +194,7 @@ pub struct AppCore {
     putting: scenes::Putting,
     programs: programs::Programs,
     games: games::Games,
+    dark: dark::DarkLights,
     /// The presets stored in the headphones.
     sound_presets: SoundPresets,
     /// The forgets in flight and the last one each device refused.
@@ -288,6 +290,7 @@ impl AppCore {
             putting: scenes::Putting::default(),
             programs: programs::Programs::default(),
             games: games::Games::default(),
+            dark: dark::DarkLights::default(),
             // No folder here: a test gives its own, the app the real one.
             sound_presets: SoundPresets::default(),
             forgets: Forgets::new(),
@@ -511,8 +514,11 @@ impl AppCore {
             // Before the scenes: one can ask the same device next, and then its answer is gone.
             | self.tick_one_colour()
             | self.tick_actions()
+            | self.tick_keys_and_screen()
+            | self.tick_dark_answers(&writes)
             | self.tick_game_answers(&writes)
             | self.tick_scenes(&writes)
+            | self.tick_dark()
             | self.tick_games()
             | self.tick_updates();
         let mut repaint_after = self.repaint_after(add_wake);
@@ -524,6 +530,9 @@ impl AppCore {
             repaint_after = repaint_after.min(due);
         }
         if let Some(due) = self.programs_due_in() {
+            repaint_after = repaint_after.min(due.max(MIN_IDLE));
+        }
+        if let Some(due) = self.note_ends_in() {
             repaint_after = repaint_after.min(due.max(MIN_IDLE));
         }
         if let Some(due) = self.games_due_in() {
@@ -1384,6 +1393,7 @@ impl AppCore {
             }
             if matches!(self.route, Route::Sub(_, SubPage::TryIt)) {
                 self.buds_trials.leave_page();
+                self.headsets.trials.leave_page();
                 self.checks.leave();
             }
             if self.route == Route::Scenes(ScenesPage::StartGame) {
@@ -1519,6 +1529,35 @@ impl AppCore {
         (None, None)
     }
 
+    /// Does a step of "Try it" on a headset: the page to go to, and a text to copy.
+    pub(crate) fn apply_headset_trial(
+        &mut self,
+        step: TrialIntent,
+    ) -> (Option<Route>, Option<String>) {
+        let report = |core: &Self| core.headsets.trials.view().and_then(|v| v.report.clone());
+        match step {
+            TrialIntent::Copy => {
+                self.checks.note_copied();
+                return (None, report(self));
+            }
+            TrialIntent::Save => {
+                let report = report(self);
+                self.save_trial(report);
+            }
+            TrialIntent::Device(id) => return (Some(Route::Device(id)), None),
+            TrialIntent::Start(..)
+            | TrialIntent::Answer(_)
+            | TrialIntent::Again(_)
+            | TrialIntent::PutBack
+            | TrialIntent::Leave
+            | TrialIntent::Close(..) => {
+                self.checks.leave();
+                self.headsets.apply_trial(step);
+            }
+        }
+        (None, None)
+    }
+
     /// Changes a setting that a trial opened on earbuds.
     pub(crate) fn set_opened(&mut self, id: DeviceId, value: dc_api::buds_trials::BudsValue) {
         self.buds_trials.set(self.manager.as_ref(), id, value);
@@ -1570,7 +1609,8 @@ impl AppCore {
             };
         }
         // What a game changed goes back while the devices are still connected.
-        if self.close_games() {
+        // The lights come back first: a game set them before the screen went off.
+        if self.close_dark() || self.close_games() {
             return CloseStep::Wait;
         }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.

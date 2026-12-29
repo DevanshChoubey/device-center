@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::soundcore::messages::{AmbientMode, ModeField, SoundModes};
 use crate::soundcore::models::{SOUNDCORE_MODELS, SoundcoreModel, row as soundcore};
-use crate::{edifier, huawei, jabra, nothing, soundcore as sc};
+use crate::{edifier, huawei, nothing, soundcore as sc};
 
 fn hex(text: &str) -> Vec<u8> {
     let bytes = text.split_whitespace();
@@ -61,21 +61,6 @@ fn the_weaker_strengths_go_out_with_the_row_of_a_trial_alone() {
     for m in NOTHING_MODELS.iter().filter(|m| m.id != 0xB168) {
         assert_eq!(row(m.id, true), None, "{}", m.name);
     }
-}
-
-#[test]
-fn the_noise_mode_of_the_elite_7_active_does_not_let_sound_in() {
-    use jabra::messages::{NoiseMode, Request};
-    use jabra::models::{JABRA_MODELS, row};
-    let tried = tried("Jabra Elite 7 Active").unwrap();
-    assert_eq!(row(tried.model, false).unwrap().modes(), []);
-    let open = row(tried.model, true).unwrap();
-    assert_eq!(open.modes(), [NoiseMode::Off, NoiseMode::Anc]);
-    assert!(!open.sets_equalizer() && !open.has_settings());
-    let frame = Request::SetMode(NoiseMode::Anc).encode(1).unwrap();
-    assert!(ends_with(&frame, &hex("13 BE 01 04"), 0), "{frame:02X?}");
-    let others = JABRA_MODELS.iter().filter(|m| m.name != tried.model);
-    assert!(others.into_iter().all(|m| row(m.name, true).is_none()));
 }
 
 /// The block of the noise control in a recorded state (`captures/d1202_01.83.txt`, `a3955_01.61.txt`).

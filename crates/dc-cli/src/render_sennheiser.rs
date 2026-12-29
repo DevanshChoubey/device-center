@@ -2,8 +2,8 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
-    AntiWind, Body, NoiseMode, PowerOff, SennheiserHost, SennheiserReadings, SennheiserSetting,
-    SoundMode, Switch, model_of,
+    AntiWind, Body, NoiseMode, PowerOff, Prompts, SennheiserHost, SennheiserReadings,
+    SennheiserSetting, SoundMode, Switch, TapSensitivity, model_of,
 };
 use dc_core::{Freshness, Reading};
 
@@ -72,6 +72,22 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
             reading(&h.equalizer, |w| write_state(w, |v| gains(v))),
         ),
         (
+            "Voice prompts".to_owned(),
+            reading(&h.voice_prompts, |w| {
+                write_state(w, |v| prompts(*v).to_owned())
+            }),
+        ),
+        (
+            "Tap sensitivity".to_owned(),
+            reading(&h.tap_sensitivity, |w| {
+                write_state(w, |v| tap(*v).to_owned())
+            }),
+        ),
+        (
+            "Codec".to_owned(),
+            reading(&h.codec, |v| v.name().to_owned()),
+        ),
+        (
             "Paired devices".to_owned(),
             reading(&h.paired_devices, |v| paired(v)),
         ),
@@ -96,6 +112,11 @@ const fn label(s: Switch) -> &'static str {
         Switch::AutoAnswer => "Auto answer",
         Switch::ComfortCall => "Comfort call",
         Switch::BassBoost => "Bass boost",
+        Switch::Touch => "Touch controls",
+        Switch::BatteryProtection => "Battery protection",
+        Switch::LowLatency => "Low latency",
+        Switch::Immersive => "Immersive audio",
+        Switch::HeadTracking => "Head tracking",
     }
 }
 
@@ -123,7 +144,7 @@ const fn sound_mode(v: SoundMode) -> &'static str {
         SoundMode::Off => "Off",
         SoundMode::Equalizer => "Equalizer",
         SoundMode::SpeechClarity => "Speech clarity",
-        SoundMode::Personal => "Sound personalization",
+        SoundMode::Personal => "A mode of the Sennheiser app",
     }
 }
 
@@ -190,7 +211,29 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::SoundMode(_) => {
             crate::confirmed(&h.sound_mode, |v| sound_mode(*v).to_owned())
         }
+        SennheiserSetting::Prompts(_) => {
+            crate::confirmed(&h.voice_prompts, |v| prompts(*v).to_owned())
+        }
+        SennheiserSetting::TapSensitivity(_) => {
+            crate::confirmed(&h.tap_sensitivity, |v| tap(*v).to_owned())
+        }
         SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(v)),
+    }
+}
+
+const fn prompts(v: Prompts) -> &'static str {
+    match v {
+        Prompts::Off => "Off",
+        Prompts::Tones => "Tones",
+        Prompts::Voice => "Voice and tones",
+    }
+}
+
+const fn tap(v: TapSensitivity) -> &'static str {
+    match v {
+        TapSensitivity::High => "High",
+        TapSensitivity::Medium => "Medium",
+        TapSensitivity::Low => "Low",
     }
 }
 

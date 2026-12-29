@@ -33,8 +33,6 @@ pub(crate) struct Buds {
 pub(crate) enum Brand {
     /// The CMF Buds: noise control.
     Cmf,
-    /// The Elite 7 Active: noise mode.
-    Jabra,
     /// The P31i: noise control mode.
     Soundcore,
     /// The `FreeBuds` SE 2: equalizer.
@@ -88,7 +86,6 @@ impl Buds {
     fn name(&self) -> &'static str {
         match self.brand {
             Brand::Cmf => "CMF Buds",
-            Brand::Jabra => "Jabra Elite 7 Active",
             Brand::Soundcore => "Pocket Earbuds",
             Brand::Huawei => "HUAWEI FreeBuds SE 2",
             Brand::Edifier => "EDIFIER W200BT Plus",
@@ -98,7 +95,7 @@ impl Buds {
     fn uuids(&self) -> Vec<Uuid128> {
         match self.brand {
             Brand::Cmf => vec![NOTHING],
-            Brand::Jabra | Brand::Huawei => vec![SPP_UUID],
+            Brand::Huawei => vec![SPP_UUID],
             Brand::Soundcore => {
                 // As `d1202.toml:3` of the device simulator has it, in the table of the models.
                 let mut all = dc_protocol::soundcore::models::SOUNDCORE_MODELS.iter();
@@ -125,7 +122,6 @@ impl Buds {
         }
         match self.brand {
             Brand::Cmf => self.cmf(frame),
-            Brand::Jabra => self.jabra(frame),
             Brand::Soundcore => self.soundcore(frame),
             Brand::Huawei => self.huawei(frame),
             Brand::Edifier => self.edifier(frame),
@@ -151,22 +147,6 @@ impl Buds {
         out.extend(says);
         out.extend(dc_protocol::nothing::frame::crc16(&out).to_le_bytes());
         vec![out]
-    }
-
-    fn jabra(&mut self, frame: &[u8]) -> Vec<Vec<u8>> {
-        let (head, body) = (&frame[..5], &frame[4..]);
-        let says = match body {
-            [0x02, 0x11] => hex("02 11 e7 24"),
-            [0x02, 0x03] => vec![2, 3, 5, b'2', b'.', b'2', b'.', b'0' + self.firmware],
-            [0x13, 0xBE, 1] => vec![0x13, 0xBE, self.has],
-            [0x13, 0xBE, 1, mode] => {
-                self.change(body, *mode);
-                [&[0xFF], head].concat()
-            }
-            _ => return Vec::new(),
-        };
-        let shape = 0xC0 | u8::try_from(says.len() + 4).unwrap();
-        vec![[vec![9, 4, frame[2], shape], says].concat()]
     }
 
     fn soundcore(&mut self, frame: &[u8]) -> Vec<Vec<u8>> {

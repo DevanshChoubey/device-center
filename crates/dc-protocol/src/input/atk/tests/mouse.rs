@@ -332,6 +332,7 @@ pub(super) fn light(effect: LightEffect, speed: Option<u8>) -> InputSetting {
         Light {
             effect,
             colour: None,
+            second: None,
             speed,
         },
     )

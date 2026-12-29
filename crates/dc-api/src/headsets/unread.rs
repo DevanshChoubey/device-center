@@ -7,7 +7,9 @@ use dc_core::Timestamp;
 use dc_protocol::headsets::guard::{Frame, Refusal};
 use dc_protocol::headsets::models::Model;
 use dc_protocol::headsets::unread;
-pub use dc_protocol::headsets::unread::{Offers as HeadsetOffers, Unread as HeadsetUnread};
+pub use dc_protocol::headsets::unread::{
+    BAND_LIMIT as HEADSET_BAND_LIMIT, Offers as HeadsetOffers, Unread as HeadsetUnread,
+};
 
 use super::HeadsetSnapshot;
 use crate::ApiError;
@@ -78,8 +80,25 @@ pub fn headset_unread_line(offers: &HeadsetOffers, what: HeadsetUnread) -> Strin
             let words = offer.map_or_else(String::new, |o| o.words(value));
             format!("{}: {}", what.title().to_lowercase(), words.to_lowercase())
         }
+        HeadsetUnread::Bands(gains) => {
+            let gains: Vec<String> = gains.into_iter().map(headset_gain).collect();
+            format!("{} dB", gains.join(", "))
+        }
         HeadsetUnread::Keep => "what it has now is to be kept".to_owned(),
     }
+}
+
+/// A gain in half decibels, without its unit: "+1.5", "-3", "0".
+#[must_use]
+pub fn headset_gain(halves: i8) -> String {
+    let sign = match halves.signum() {
+        1 => "+",
+        -1 => "-",
+        _ => "",
+    };
+    let of = halves.unsigned_abs();
+    let half = if of % 2 == 1 { ".5" } else { "" };
+    format!("{sign}{}{half}", of / 2)
 }
 
 impl HeadsetSnapshot {

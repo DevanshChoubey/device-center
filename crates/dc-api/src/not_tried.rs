@@ -3,6 +3,7 @@
 //! the same words.
 
 use dc_core::DeviceClass;
+use dc_protocol::bose::{guard as bose, models::BOSE_MODELS};
 use dc_protocol::{edifier, galaxy, nothing, sony};
 
 use crate::DeviceSnapshot;
@@ -10,7 +11,42 @@ use crate::input_devices::NOT_TRIED_START;
 
 /// The settings that can be changed on the model of `s` and that no real one was seen to take, from the protocol's own lists.
 /// Empty for a model with none, and for one no list knows.
-fn settings(s: &DeviceSnapshot) -> &'static [&'static str] {
+fn settings(s: &DeviceSnapshot) -> Vec<String> {
+    let mut all: Vec<_> = of_the_model(s).iter().map(|n| (*n).to_owned()).collect();
+    all.extend(crate::sony::listed_not_tried(s));
+    if crate::touch::touch_not_tried(s) {
+        all.push("touch controls".to_owned());
+    }
+    if s.galaxy.is_some() {
+        let model = galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| Some(m.name) == s.model);
+        let more = model.map_or_else(Vec::new, |m| galaxy::messages::more_not_tried(m.id));
+        all.extend(more.into_iter().map(ToOwned::to_owned));
+    }
+    all.extend(bose_not_tried(s).map(ToOwned::to_owned));
+    all.extend(crate::bose_own::not_tried(s));
+    all
+}
+
+/// Only what the device said it has: a setting without a value cannot be changed.
+fn bose_not_tried(s: &DeviceSnapshot) -> impl Iterator<Item = &'static str> {
+    let model = BOSE_MODELS.iter().find(|m| Some(m.name) == s.model);
+    let named = model.map_or_else(Vec::new, |m| bose::not_tried(m.id));
+    named.into_iter().filter(|name| {
+        s.bose.as_ref().is_some_and(|b| match *name {
+            "equalizer" => b.eq.value().is_some(),
+            "sidetone" => b.sidetone.value().is_some(),
+            "auto pause" => b.auto_pause.value().is_some(),
+            "auto answer" => b.auto_answer.value().is_some(),
+            "auto transparency" => b.auto_transparency.value().is_some(),
+            "voice prompts" => b.voice_prompts.value().is_some(),
+            _ => false,
+        })
+    })
+}
+
+fn of_the_model(s: &DeviceSnapshot) -> &'static [&'static str] {
     // A Nothing or CMF name can stand for two product ids, so the id the device reported decides.
     let id = s.nothing.as_ref().and_then(|n| n.model_id.value());
     if let Some(id) = id.and_then(|text| u16::from_str_radix(text, 16).ok()) {
@@ -18,6 +54,12 @@ fn settings(s: &DeviceSnapshot) -> &'static [&'static str] {
     }
     if let Some(model) = crate::sennheiser::model_of(s) {
         return model.not_tried();
+    }
+    if s.pixel.is_some() {
+        let pixel = dc_protocol::pixel::models::PIXEL_MODELS
+            .iter()
+            .find(|m| Some(m.name) == s.model);
+        return pixel.map_or(&[], |m| m.not_tried());
     }
     if s.edifier.is_some() {
         return s.model.map_or(&[][..], edifier::catalog::not_tried);
@@ -93,15 +135,37 @@ mod tests {
         assert_eq!(unknown.settings_not_tried(), None, "no model");
     }
 
+    // `galaxy::messages::BASES`: what only an app was read for. The gestures were changed on a real Buds3 Pro.
+    #[test]
+    fn the_settings_of_the_newer_galaxy_models_are_named_too() {
+        let model = galaxy::models::GALAXY_MODELS
+            .iter()
+            .find(|m| m.name == "Galaxy Buds3 Pro")
+            .unwrap();
+        let mut s = of(model.name, DeviceClass::Earbuds);
+        let unread = dc_core::ReadError::NotReadYet;
+        crate::galaxy_snapshot::galaxy_unreadable(&mut s, model, &unread);
+        let named = settings(&s);
+        for name in ["siren detection", "own equalizer curve"] {
+            assert!(named.iter().any(|n| n == name), "{named:?}");
+        }
+        assert!(!named.iter().any(|n| n == "touch gestures"), "{named:?}");
+    }
+
     #[test]
     fn a_galaxy_setting_named_there_can_be_changed() {
         for model in &galaxy::models::GALAXY_MODELS {
             let s = of(model.name, DeviceClass::Earbuds);
             for name in settings(&s) {
-                let feature = match *name {
+                let feature = match name.as_str() {
                     "equalizer" => GalaxyFeature::Eq,
                     "low latency" => GalaxyFeature::LowLatency,
                     "noise control cycle" => GalaxyFeature::NoiseCycle,
+                    "noise control" => GalaxyFeature::NoiseControl,
+                    "noise cancelling level" => GalaxyFeature::AncLevel,
+                    "ambient level" => GalaxyFeature::AmbientLevel,
+                    "stereo balance" => GalaxyFeature::StereoBalance,
+                    "sidetone" => GalaxyFeature::Sidetone,
                     other => panic!("no feature for {other}"),
                 };
                 assert_eq!(

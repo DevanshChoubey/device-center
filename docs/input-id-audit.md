@@ -270,7 +270,7 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 |---|---|---|---|---|---|
 | 05:84 | 05:04 | profile in use | the answer and the change: number 1 to 5 | one of the list below | S, F; U read it |
 | 00:81 | never | firmware, only where something can be tried | answer: its two numbers | | O `razerchromacommon.c`, S `PARITY.md` L77 |
-| 05:81 | never | profiles it has | answer: the most there can be, then the number of each | | S, F, H |
+| 05:81 | never | profiles it has | answer: the most there can be (of a keyboard: how many there are), then the number of each | | S, F, H |
 | 04:85 | 04:05 | resolution now | profile, X, Y (2 bytes each, high first), 0, 0 | 100 to the model's highest | H, U, S |
 | 04:86 | 04:06 | DPI stages | profile, active number, count, then per stage: number, X, Y, 0, 0 | 1 to 5 stages | H, U, F |
 | 00:85 | 00:05 | polling rate | 1, 2 or 8 for 1000, 500, 125 Hz | those three | H, U |
@@ -282,10 +282,32 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
 | 02:96 | 02:16 | wheel acceleration | profile, 0 or 1 | 0, 1 | F saw the maker's app send it and the mouse accept it; H read it |
 | 02:97 | 02:17 | smart reel | profile, 0 or 1 | 0, 1 | H, U |
 | 15:80 | 15:00 | wheel stage, Naga V2 Pro alone | profile, stage from 1 | 1 to 6, profile 1 alone | not on this one: RTX, RZX |
+| 02:B0 | 02:30 | wheel with three modes, Naga V3 Pro alone | profile, 0 steps, 1 free, 2 fine steps | 0 to 2, profile 1 alone | not on this one: below, "Added 2026-12-28" |
+| 0B:94 | 0B:14 | rotation of the sensor, Viper V3 Pro and V4 Pro | 1, 0 or 1, degrees as a signed byte | -44 to 44; 0 is sent as off | the same |
+| 0B:90 | 0B:10 | dynamic sensitivity, the same | 1, 0 or 1 | 0, 1 | the same |
+| 0B:91 | 0B:11 | its curve, the same | 1, 0 classic, 1 natural, 2 jump | 0 to 2 | the same |
+| 07:95 | 07:15 | three lamps of the receiver, Viper V4 Pro alone | one byte for each: 0 off, 1 battery, 2 connection, 3 polling rate, 4 DPI stage | 0 to 4 | the same |
+| 17:83 | 17:03 | small screen, BlackWidow V4 Pro 75% alone | percent | 0 to 100 | the same |
 | 02:A0 | 02:20 | rapid trigger all the way, Huntsman V3 with analog keys | profile 0 alone, 0 or 1 | 0, 1 | not on this one: below, "Analog keys" |
 | 0F:84 | 0F:04 | brightness | profile, light, 0 to 255 | the bytes of 0 to 100 % | H, S |
 | 0F:82 | 0F:02 | light effect | profile, light, effect, 2 bytes, colours, colours | see below | H, S |
 
+- **Added 2026-12-28** (`razer/plain.rs`). FN is MatthewSaintBull/freenapse 29577169 (MIT), RT Couiz/rztray 6518c4db (MIT), UN justinthevoid/uncoil 46055f5e (GPL-3.0), O openrazer d2ef6275.
+  - **Rotation and dynamic sensitivity**: FN `FEATURES.md` L253-L254 with a real Viper V3 Pro, RT `docs/protocol.md` L342-L349 with a real Viper V4 Pro. `01 00 F6` was read: off, with -10 degrees kept; it is shown as "not turned", and 0 is sent as `01 00 00`. A curve of one's own (mode 3,
+    `0B:13`) is not made and not chosen: with one, the row says that the value is not known. Not on other mice: FN saw many refuse the questions (00AA among them), also some that RT lists.
+  - **Wheel with three modes**: UN `docs/PROTOCOL.md` L128, written to and put back on a real 00E8 (firmware 1.01), read on both. RT (L497, from data) would first send `15:0B`, the modes its button goes through; UN did not, and it worked. The Basilisk V4 Pro (00E2, 00E3) is only on RT's list.
+  - **Three lamps of a receiver**: O `razerchromacommon.c` L1711-L1734 (there for 00BF), RT L481-L482 through the receiver of a real Viper V4 Pro, so on 00E6 alone. **One lamp** (`07:90`, `07:10`, transaction id FF): O L1642-L1668 and FN L275, but neither says that it was seen on a real one: only to try ([try-it.md](try-it.md)), as are dimming on the battery, tuned presses, the dial, the wheel of the Basilisk V4 Pro and the profile of 38 more keyboards.
+  - **Lift-off distance: closed, waits for the owner** (coordinator, 2026-12-29). `0B:8B` asks and `0B:0B` sets: kind of calibration (0), sensor (4), 1 for one distance, then 0, 1 or 2 for 1, 2 or 3 mm. FN `src/sensor.rs` L7-L12 with a real Viper V3 Pro and RT
+    L328-L349 with a real Viper V4 Pro have these bytes. Before them FN sends `0B:03` with 0 and RT with 1, and MV gives the third byte another meaning ([popular-mice.md](popular-mice.md), note 11). It is in the family of the calibration, which stays closed, so `0B:0B` is on
+    `NEVER_SENT`, and no list has `0B:8B`.
+  - **Small screen**: UN L391 has `17:03` from the log of the maker's app, and read 100 with `17:83` from its own keyboard; RT L524 the same. Nobody says whether it stays without power, so the page says that it can be lost.
+  - **Profile of a keyboard** (05:81, 05:84, 05:04): 026C by xp3z41x/OpenRazerProfiler d7ac6710 `docs/PROTOCOLO.md` L60-L61, which also saw the lights and keys follow; 0266 by easyrazer 695830eb `huntsman-v2-analog/protocol.md` L51-L60; 025A and 025C by RT L400-L412. All on real ones. The
+    list of a keyboard begins with how many profiles there are, not how many there can be. No profile is made, deleted or reset. The V3 Pro family lists six; its source only reads the one in use: not changed.
+  - **More effects of the keys** (`razer/lighting.rs`). Bytes behind profile and light: two colours in turn `02 02 00 02 rgb rgb`; a wave the other way `04 02 28`; stars `07 xx S 00`; breathing in colours of its own `02 xx 00 00`; a ring around a key `06 00 28 01 rgb`.
+    The first two are the same in O (`razerkbd_driver.c` L2510-L2590, L3554-L3700), RT L431-L440, xp3z41x/OpenRazerProfiler d7ac6710 (**RP**, `docs/PROTOCOLO.md` L88-L101) and easyrazer 695830eb (**ER**, `huntsman-v2-analog/protocol.md` L157-L170): on all 45 ids that have a wave. **xx differs:** for breathing 0 in O and ER, 3 in RT and RP;
+    for stars 0 in O, ER and RP, 3 in RT. So both only where one was seen on a real keyboard (026C: RP; 0266: ER; 025A, 025C: RT) or its firmware was read (the V3 Pro family: ER, "Class 0F matches V2"), each with its own byte. The ring: 0266, 025A, 025C and the V3 Pro family; a real 026C does not list it. The speed of a wave (4B, 28, 0F; lower is faster) and of
+    stars (3, 2, 1) on the same keyboards; elsewhere O has one speed. Stars in one or two colours: O and RT differ, not sent. A picture sent by a program (08) and the fire (09): not sent.
+  - **Sleep time of the 025A and 025C**: 15 to 60 minutes (RT L286-L301, on real ones), with the question 07:88 first, as on the 02C9.
 - **07:03** was on the list of commands that are never sent. It moved on two proofs: O (code), and H, which set 360 s and
   300 s on a real mouse and read both back with 07:83.
 - **Wheel stage** (00A7, 00A8): **RTX** anoraknophobia/RazerTux 552afae7 (GPL-2.0), `docs/hardware-notes.md` L75-L79 and `razertux/razer/naga_v2_pro.py`
@@ -557,8 +579,11 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
   two ids only; `Frame::new` still refuses it everywhere.
 - **New, wireless and their cables:** 00EB, 025C, 02BA, 02B9, 02CC, 02CD. For the last three the usage is taken from their sisters.
 - **New, by cable:** mice 0068, 006A, 0093, 0096, 00A1; keyboards and keypads 021E, 0226, 0227, 0228, 022B, 0241, 0243, 024E, 025D, 025E,
-  0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. An 0287 or 028D with firmware from 1.5 on has
-  another usage (000C:0001) and is not found.
+  0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. 02F0 (BlackWidow V4 75% Xbox edition, 2026-12-28) by RT alone: only read. RT has its number and
+  no descriptor, and its interface 3 and usage 01:00 are taken from its sister 02A5. So no Linux rule comes with Device Center for it: the page shows one to copy, only when Linux shows
+  the settings alone on that interface. An 0287 or 028D with firmware from 1.5 on has
+  another usage (000C:0001) and is not found. No source read here has the report descriptor of 0287, 028D or 02A5 either. Their Linux rules came with earlier releases and stay until the owner
+  decides (coordinator, 2026-12-29).
 
 ### Left out
 
@@ -632,7 +657,11 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
 | `02/A0`, `02/20` | profile, on or off: rapid trigger goes on until a key is let go all the way, for every key that has it | `02/A0` |
 | `02/8D` with profile 0 | what a key does now; never set on these | |
 
-- **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
+- **A change goes to profile 0 alone** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says.
+- **"Keep it in the keyboard"** (approved 2026-12-28 by the coordinator, under the owner's delegation) writes how the keys react now into the stored profile in use, 1 to 6, only on a click: `02/19`, `02/1A` and `02/21` with its number (protocol.md, "Actuation" and "Snap
+  Tap"). What the profile has is read whole first and is in the copy on the disk; a copy from before gets it from the next reading, unless there is another copy of such a keyboard. By the source each message erases at least two pages however many keys it has (firmware.md L161-L162), so
+  only what differs is written, up to 13 keys at once. Each message is read back before the next one, and none is sent twice. "Put every original back" writes back what the profile had. The three questions about a stored profile have a way of their own in the guard, too: only for the product ids that can keep it, and only about their own keys. The guard takes a change of a stored profile only with a permit that this job alone makes for exactly
+  those bytes. Not part of it: what the keys do, and `02/20` (rapid trigger all the way). Nobody is known to have tried it.
 - **Rapid trigger all the way** (2026-12-28): protocol.md L76, and the place of its byte in the firmware (firmware.md L129); RT `protocol.md` L508 has the same two commands. A row on the page of the keyboard, for now alone. Nobody is known to have tried it.
 - **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
   the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.
@@ -642,6 +671,23 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
 - **Linux.** Every program that may open interface 3 can ask `02/9C`: how deep keys are now, many at a time, and so what is typed. So 02B0, 02CF, 02D0, 02D8, 02E5 and 02E6, which are new, have no rule from us; the page shows one to
   copy, with the first sentence of Wooting. The interface has one feature report and nothing that is typed (protocol.md L35); with anything else on it there is no rule. For 02A6 and 02A7: "What the released rules let other programs ask" below.
 - **Never sent:** `02/9C` (how deep a key is now: it says what is held down) and `00/04` (the mode in which the keyboard tells that by itself, in report `0B`).
+
+### Analog keys of the Razer Huntsman V2 Analog and Huntsman Mini Analog
+
+1532:0266 and 0282, by cable, on interface 3 with transaction id 1F (`crates/dc-protocol/src/input/razer/hall/assigned.rs`). No keyboard was read here. One official source:
+[easyrazer 695830eb](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L70-L91), a reading of Synapse 4 and of the firmware 1.06.00 of the V2 Analog (the handler
+of a key press; the depths of a profile at +0x8E4, firmware.md L147). Its author changed depths on a real V2 Analog. By its firmware 1.03.00 the Mini Analog does the same (L412-L420); nobody tried it there, and the app says so.
+
+| Command | What | Read back by |
+|---|---|---|
+| `02/92`, `02/12`, 80 bytes | profile, key, layer, where it counts, where it is let go, then what the key does, as in `02/8D` | `02/92` |
+
+- **One byte for a depth:** n / 255 * 2.1 + 1.5 mm. The firmware keeps where a key counts to 15 to 250, and where it is let go to at least 5 and at most 10 below that. The maker's app leaves 0, which is then 1.62 mm. The page shows what the keyboard
+  makes of the byte, and offers 1.6 to 3.5 mm.
+- **What the key does goes back as it was just read.** A key that does something Device Center would not write, such as a macro, keeps its depth. The Fn key is left alone.
+- **Only profile 0, and only the normal layer:** it is gone without power, also when the profile is changed. Every write of a stored profile erases a page of the memory (firmware.md L156-L165).
+- **No rapid trigger and no pair:** the firmware does not have them (L122); the maker's app does them on the computer. So the page has no row for them.
+- **Closed:** `02/11` and `02/91`, the depths alone: from the firmware only, tried by nobody. Tartarus Pro (0244): RT only.
 
 ## RongYuan (MonsGeek, Akko and others)
 
@@ -1154,6 +1200,8 @@ Added 2026-12-28. Code: `logitech/office/more.rs`. The first three from Logitech
   versions; f3 writes the computer and the way. The real number of the computer is sent, not FF, which an MX Keys S ignores in 40A3. Two ways for the same systems, a way without a part or a system without a name: not offered. The paper calls the choice persistent.
 - **How long the light of the keys stays on** (1982 version 3, the three times of the table above): one time changes, the rest of the block goes back as with a change of the level, and only while the mode is automatic or a level: "set with its own keys" cannot be
   written. 5 seconds to 2 hours; the keyboard's own usual times (f2, bytes 4 to 9) are among the choices.
+- **How the crown of a Craft turns** (4600, `x4600_crown_v0.pdf`, tables 2 and 3): f1 gives who gets its turns, the mode (1 free, 2 steps) and three times; f2 writes them, and 0 leaves each as it is. Only the mode is sent. The first byte stays 0: 2 would send the turns to a program instead
+  of the system. S `settings_templates.py` L664-L669 has the same.
 - **How strongly an MX Master 4 shakes** (19B0): no paper. OpenMouse (`mouse-protocol` ef29e64d, `src/logitech/haptics.ts` L1-L60) recorded what Options+ sends to a real one and what it answers; S `settings_templates.py` L4369-L4408 has the same functions, and OL
   6e55f377 `haptic_feedback.rs` L149-L230 reads the same in Options+ 2.8. f1 gives flags (bit 0 it shakes, bit 1 saving battery) and strength; f2 writes both. Bit 1 goes back as it was; S clears it. The strengths are those of Options+: 25, 45, 60, 100. Another
   bit: not offered. Through its receiver it was changed on a real one; by Bluetooth nobody did. Playing a wave (f4) is not sent.
@@ -1479,16 +1527,32 @@ Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a num
 | `31 n`, then `key press release` | sets them; it does nothing to the left Windows key |
 | `B2 n`, `32 n`, then `key mode` | 2 is rapid trigger, 0 none; another mode is shown as none and stays as it is |
 | `B4 n`, `34 n`, then `key tenths` | how far a key moves for rapid trigger, down and up, 1 to 40 tenths of a millimetre; from here 2.0 mm at most |
+| `B3 02 n`, `33 02 n`, then `key press release` | where a second press starts, further down than the first; `FF FF` is the very bottom, as the keyboard comes |
+| `E3 02 n`, `63 02 n` | what the second press does, as in the normal layer; the keyboard comes with nothing there. The layer `01`, which is that of the key of the maker, is never asked for |
+| `B5 n`, `35 n`, then `key 0 or 1` | "Protection Mode": for a moment after a key next to it was pressed, the key must go deeper to count |
+| `B6 n`, `36 n`, then `key tenths` | how much deeper, 1 to 40; the firmware takes numbers below 0, too, which make a key count sooner: never sent, and shown as "another depth" |
+| `3A n`, then `key r g b`, 15 at most | the colour of these keys, until it has no power or gets `3B`. No question tells the colours |
+| `3B` | its own lights again |
+| `B7`, `37`, then four bytes, low one first | how long that lasts, in milliseconds, one time for all keys; from here 1 to 1000, as the source has it |
 
 - **Depth.** The 255ths are no even steps. For each tenth of a millimetre from 0.1 to 4.0 we send the pair that the maker's app sends (captured from it by OpenGG, in steelseriesgg-rs `src/devices/keyboards/apex_pro_2024_profile.rs` L89-L130). The
   curve in the firmware (steelmc `src/curve.rs` L8-L29) has the same places up to 3.0 mm. **They disagree by one step on what a depth is called:** steelmc sends 34 for 1.4 mm, the maker's app 31. We follow the app. A depth that is no pair of the app is
   not shown, and goes back as it was.
 - **Only the firmware 4.16.8.** Asking for the version (`90`) is on our never-sent list, so the version of the USB device decides, as in the source: `0416`. With another one, or where the system does not tell, nothing is sent and the page says why.
   **Weak:** `0416` says 4.16, not the last 8.
+- **Is there a 4.16 without these commands?** (Asked by the coordinator, looked up 2026-12-29.) No source names one. The maker's description of the three keyboards has `33` and `35` for all of them, without a condition about the firmware (steelseriesgg-rs
+  `docs/development/gg-keyboard-apis.md` L203-L216, `base_apex_pro`). The one number inside 4.16 that the maker's app looks at is 4.16.3, and what comes with that is Rapid Tap alone (`docs/development/apex-7-gg-capture.md` L160-L189, about the Apex 7).
+  That is no proof, so the keyboard decides: only when it answers `E3 02`, `B3 02`, `B5`, `B6` and `B7`, each in its form, there are a second press and a guard. Without one of the answers there is neither, and the rest works as before.
+- **The second press stays below the first.** The keyboard ignores one that is not (steelmc `src/keyboard.rs` L499), and what it does when the first is moved below the second nobody says. So a first press that would come to the second or below it is refused with
+  the reason, for one key and for several. When both go back, the second goes to the bottom first, and to its place last.
+- **What was seen on a real Apex Pro Gen 3** (steelmc README L426-L427): the guard on and off, read back and felt; where a second press starts and what it does, sent and read back, not felt. **Tried by nobody:** `36` and `37`, and all of this on the 1610 and 1614.
+- **One colour on all devices** (2026-12-29). `3A` and `3B` only change the memory of the chip that lights the keys (steelmc `src/commands.rs` L31-L32, README L463-L464), and the author saw both work on a real Apex Pro Gen 3 (`src/keyboard.rs` L48). `3A` was also seen on a real
+  1610, 1614 (with the firmware 4.8.1) and 1640 (Ven0m0/steelseriesgg-rs `15572915`, `.claude/rules/experimental-protocol.md` L21, L26, L28); `3B` on the 1610 and 1614 by nobody we know of, and the page says so. All 113 keys of the chip's own table are told (steelmc `src/keys.rs`
+  L173-L180), also those that this keyboard does not have, as the source does. The keyboard never says which colours it has: it counts as "Sent", never as confirmed. "Put back" sends `3B`. Only with the firmware `0416`, as above. The Apex Pro TKL (2023), 1628, stays out: its way back
+  is `41`, which is never sent. A test holds that neither `41` nor `09` can go out on this way.
 - **Gone without power.** Nothing here is stored. `09` would write over one of the five stored sets of settings, whose number the keyboard does not check: it is never sent.
 - **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
-- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner. Protection Mode (`35` to `37`) and
-  the second press (`33`) have no page yet.
+- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner.
 
 ### Never sent
 

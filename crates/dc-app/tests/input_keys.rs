@@ -1294,7 +1294,7 @@ fn the_pages_match_their_snapshots() {
     };
     let mut unread = fun60();
     unread.keys = None;
-    let scenes: [(&str, InputSnapshot, InputSub, f32); 15] = [
+    let scenes: Vec<(&str, InputSnapshot, InputSub, f32)> = vec![
         ("input_buttons_stored", g502x(), InputSub::Keys, 1000.0),
         ("input_keys_older", older_copies(), InputSub::Keys, 1140.0),
         ("input_keys_layers", layers(), InputSub::Keys, 800.0),

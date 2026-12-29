@@ -14,6 +14,7 @@ pub mod device;
 pub mod galaxy;
 pub mod headphones;
 pub mod headset;
+pub mod headset_trial;
 pub mod home;
 pub mod input;
 pub mod kit;

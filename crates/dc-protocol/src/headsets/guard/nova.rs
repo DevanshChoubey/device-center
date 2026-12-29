@@ -61,6 +61,8 @@ pub enum Ask {
     Screen,
     /// [`Block::Curve`].
     Curve(Curve),
+    /// The firmware of a Nova 5 and of its dongle ([`versions`]).
+    Versions,
     /// Sets one of [`SETTINGS`].
     Set(Extra, u8),
     /// What the line-out of a Nova Pro Wireless carries: the computer, what is plugged in, the microphone; 0 to 100 each.
@@ -292,12 +294,17 @@ pub static SENT: &[Sent] = &[
     sent(SEVEN, 0x27, "equalizer is complete", seven!(0x27, "equalizer is complete", "nova_7_gen2.yaml#L201-L229")),
     // `20` with the equalizer of a real one: `super::SENT`. The change also in `HeadsetControl` for both headsets.
     sent(FIVE_FAMILY, 0x33, "equalizer", separate!(0x33, "equalizer", hc!("nova_5.hpp#L438-L489"), lam!("nova_5.yaml#L153-L160"))),
-    // Only asked: the change (`34`) has this one source for a Nova 5, so it is only shown there ([`is_only_shown`]).
+    // Only asked: the change (`34`) has no two separate sources for a Nova 5, and nobody says that a real one took it ([`is_only_shown`], [`TRIED`]).
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer", Basis::Seen(read_in!(0x22, "Bluetooth equalizer", asm!("src/arctis_sound_manager/devices/nova_5.yaml#L164-L167")))),
+    // Measured on a real 2232 (its commit 86ab0ef). Asked only for a trial, and where one opened something.
+    sent(FIVE_FAMILY, VERSIONS, "firmware", Basis::Seen(read_in!(0x10, "firmware", asm!("src/arctis_sound_manager/devices/nova_5.yaml#L221-L231")))),
     sent(FIVE_FAMILY, 0x33, "equalizer of a Nova 3", three!(0x33, "equalizer", "nova_3_wireless.yaml#L185-L192")),
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer of a Nova 3", three!(0x22, "Bluetooth equalizer", "nova_3_wireless.yaml#L260-L305")),
     sent(FIVE_FAMILY, 0x34, "Bluetooth equalizer of a Nova 3", three!(0x34, "Bluetooth equalizer", "nova_3_wireless.yaml#L194-L201")),
 ];
+
+/// The question for the firmware.
+const VERSIONS: u8 = 0x10;
 
 /// The commands that belong to a Nova 3 Wireless in the shared family; its gains are written like those of a Nova 7.
 const NOVA_THREE: u16 = 0x2269;
@@ -307,8 +314,8 @@ fn is_three(model: &Model) -> bool {
     model.products.contains(&NOVA_THREE)
 }
 
-/// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. One project alone says how to change it, and a
-/// change needs an official source or two that are separate (H2).
+/// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. Two projects name the change, but
+/// one began as a copy of the other and neither names the maker's file, so they count as one source (H2).
 pub(super) fn is_only_shown(model: &Model, what: Extra) -> bool {
     matches!(what, Extra::BluetoothBand(_)) && in_halves(model)
 }
@@ -353,6 +360,12 @@ pub fn bands_at(model: &Model, curve: Curve) -> Option<usize> {
 
 /// How a gain is written: on a Nova 5 in half decibels from -10 dB, else in tenths with a sign.
 fn in_halves(model: &Model) -> bool {
+    is_five(model)
+}
+
+/// Whether `model` is a Nova 5. Asking a real one often made it crackle (`loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_5.yaml` L63-L70).
+#[must_use]
+pub fn is_five(model: &Model) -> bool {
     model.family == Family::NovaFive && !is_three(model)
 }
 
@@ -422,6 +435,99 @@ pub fn with_gain(model: &Model, mut bands: Bands, n: u8, value: u8) -> Option<Ba
     Some(bands)
 }
 
+/// What a person may try on their own Nova 5 ("Try it", rule H2), and what a yes opens there: nothing else sends it, and [`encode`] refuses it.
+///
+/// One ordinary source: `elegos/Linux-Arctis-Manager` names the command and its bands. `loteran/Arctis-Sound-Manager` names it too, but its
+/// file began as a copy of that one, and nobody says that a real one took it. That one sends a name (`A5`) before it, this one does not; we
+/// send none. No harm from it is known on this headset or one like it: the Nova 3 of the same family takes the same command.
+pub static TRIED: Tried = Tried {
+    command: 0x34,
+    source: read_in!(0x34, "Bluetooth equalizer", lam!("nova_5.yaml#L162-L169")),
+};
+
+/// A command that is only tried, and its one source.
+#[derive(Debug, Clone, Copy)]
+pub struct Tried {
+    /// Its number.
+    pub command: u8,
+    /// Where it is named.
+    pub source: Source,
+}
+
+/// Makes the report with the ten Bluetooth bands of a Nova 5, for a trial or once the person said that it works.
+///
+/// A gain goes no further than the range that a source names for these bands: -10 to +10 dB, a number from 0 to 40 (`loteran/Arctis-Sound-Manager`
+/// cf5ece8, `devices/nova_5.yaml` L135-L140 and L162-L167). `Linux-Arctis-Manager` has -12 to +12 there, which that number cannot say.
+///
+/// # Errors
+/// [`Refusal`] for another model, and for bands that the headset cannot have.
+pub fn encode_tried(model: &Model, bands: &Bands) -> Result<Frame, Refusal> {
+    if !is_five(model) {
+        return Err(Refusal::NotOnModel(super::NO_QUESTION));
+    }
+    if !is_whole(model, bands) {
+        return Err(Refusal::Value(u32::from(TRIED.command)));
+    }
+    let bytes = [&[0, TRIED.command][..], bands].concat();
+    Ok(Frame { bytes })
+}
+
+/// How many bands a trial turns down, and by how much, in half decibels.
+const DOWN: usize = 3;
+const BY: u8 = 12;
+
+/// The bands that a trial sends: the lowest three 6 dB lower, none below -10 dB, and everything else as it is. `None` when none of the three can go
+/// down: a trial never makes anything louder.
+#[must_use]
+pub fn lower(model: &Model, bands: &Bands) -> Option<Bands> {
+    if !is_five(model) {
+        return None;
+    }
+    let mut new = *bands;
+    for [_, _, _, gain, ..] in new.as_chunks_mut::<6>().0.iter_mut().take(DOWN) {
+        *gain = gain.saturating_sub(BY);
+    }
+    (new != *bands).then_some(new)
+}
+
+/// The ten gains of a Nova 5, in half decibels from -10 dB.
+#[must_use]
+pub fn gains(bands: &Bands) -> [u8; 10] {
+    let mut gains = [0; 10];
+    for (gain, band) in gains.iter_mut().zip(bands.as_chunks::<6>().0) {
+        *gain = parts(*band).2;
+    }
+    gains
+}
+
+/// The firmware of a Nova 5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Versions {
+    /// Of the headset, "1.7".
+    pub headset: String,
+    /// Of its dongle, "0.1.22.0".
+    pub dongle: String,
+}
+
+/// The answer to [`Ask::Versions`]: twelve letters each, that of the dongle from byte 1 and that of the headset from byte 25, which is empty while the
+/// headset is off. `None` when one of them is no version.
+#[must_use]
+pub fn versions(report: &[u8]) -> Option<Versions> {
+    let (first, rest) = report.split_first()?;
+    let of = |from: usize| {
+        let text = rest.get(from..)?.get(..12)?;
+        let text = std::str::from_utf8(text).ok()?.trim_end_matches('\0');
+        let part = |p: &str| p.parse::<u32>().ok().map(|n| n.to_string());
+        let parts: Option<Vec<String>> = text.split('.').map(part).collect();
+        parts.filter(|p| p.len() > 1).map(|p| p.join("."))
+    };
+    (*first == VERSIONS).then_some(())?;
+    Some(Versions {
+        dongle: of(0)?,
+        headset: of(24)?,
+    })
+}
+
 /// Why a Nova 5 does not get another Bluetooth equalizer.
 const ONLY_SHOWN: &str = "one source alone says how this is changed";
 
@@ -440,6 +546,7 @@ fn build(model: &Model, ask: &Ask) -> Option<Vec<u8>> {
     let seven = model.family == Family::NovaPercent;
     let rest = match ask {
         Ask::Screen => vec![0x80],
+        Ask::Versions => vec![VERSIONS],
         Ask::Curve(curve) => match (seven, curve) {
             (true, _) => vec![0x32, curve.number()],
             (false, Curve::Bluetooth) => vec![0x22],
@@ -514,6 +621,7 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
         (Family::NovaPercent, 0x32, [n]) => has(*n),
         (Family::NovaPercent, 0xA7, [n, 1, name @ ..]) => has(*n) && name == NAME,
         (Family::NovaPercent, 0x33, [n, bands @ ..]) => has(*n) && whole(bands),
+        (Family::NovaFive, VERSIONS, []) => is_five(model),
         (Family::NovaFive, 0x22, []) => has(1),
         (Family::NovaFive, 0x33, bands) => has(0) && whole(bands),
         (Family::NovaFive, 0x34, bands) => has(1) && whole(bands),

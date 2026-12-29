@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Jabra Elite 7 Active
 # note: synthetic: elite_active_75t_read_derived.txt with this product id, so the battery and the firmware are not an Elite 7 Active's
+# note: the settings from 50 ms on: https://github.com/Omega-Destroyer/PairFree at 67877f47ebce79ce2893799384f36ee48eb0e36e, docs/jabra/SETTINGS.md L894; their values are made up
 0 out 04 09 01 46 02 11
 10 in 09 04 01 c8 02 11 e7 24
 10 out 04 09 02 46 12 02
@@ -14,3 +15,23 @@
 40 in 09 04 04 c7 13 be 04
 40 out 04 09 05 47 13 7d 00
 50 in 09 04 05 ec 13 7d 05 00 00 1e 00 b4 00 00 06 c2 18 02 ee 00 00 06 76 18 0b b8 00 00 06 29 18 2e e0 00 00 06 3d 28 59 10 00 00 08 28
+50 out 04 09 06 46 13 92
+60 in 09 04 06 c7 13 92 01
+60 out 04 09 07 46 13 8e
+70 in 09 04 07 c8 13 8e 00 01
+70 out 04 09 08 46 13 bf
+80 in 09 04 08 ca 13 bf 03 00 01 02
+80 out 04 09 09 46 13 3a
+90 in 09 04 09 c7 13 3a 01
+90 out 04 09 0a 46 13 7c
+100 in 09 04 0a c8 13 7c 00 00
+100 out 04 09 0b 46 13 15
+110 in 09 04 0b c7 13 15 00
+110 out 04 09 0c 46 13 91
+120 in 09 04 0c c8 13 91 01 01
+120 out 04 09 0d 46 13 8f
+130 in 09 04 0d c8 13 8f 00 00
+130 out 04 09 0e 46 13 1e
+140 in 09 04 0e c7 13 1e 14
+140 out 04 09 0f 46 13 90
+150 in 09 04 0f c7 13 90 06

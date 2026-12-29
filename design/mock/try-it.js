@@ -100,11 +100,22 @@ const TRY = (() => {
   const hnote = t => note("info", `<b>${t}</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.`);
   const HEND = `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`;
   const besidePage = (d, was) => was + hnote("This headset does not say everything it is set to.") + hrows(BESIDE[d.id]) + HEND;
+  /* Ten bands for a headset that never tells them: all in one frame, one button for the ten. */
+  const FOUR4 = "hsnova4", HZ = ["31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
+  const bandsAt = () => FX() && S.f ? S.f.bands || "" : "";
+  const sendBands = () => { const st = bandsAt(), set = st ? [3, 2, 1, 0, 0, 0, -1, 0, 1, 2] : HZ.map(() => 0), db = v => `${v > 0 ? "+" : ""}${v} dB`;
+    const line = st === "wait" ? fwait("Sending ten bands…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${set.map(v => (v > 0 ? "+" : "") + v).join(", ")} dB. The headset does not say whether it took them.</div>`
+      : st === "failed" ? `<div class="status-line err" role="status">Could not be sent: the headset is off. ${fbtn("Try again", "bands:wait:sent:")}</div>` : "";
+    return fgrp("Equalizer in the headset", [`<div class="row noicon"><span class="row-main"><span class="row-title">Ten bands, sent together</span><span class="row-sub">They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.</span></span><button class="btn small primary" aria-label="Send the ten bands" ${st === "wait" ? "disabled" : ""} data-fx="bands:wait:sent:">Send</button></div>${line}`,
+      ...HZ.map((h, i) => fr(h, "", `<span class="row-value">${db(set[i])}</span>`) + `<div class="slider-row"><input type="range" min="-12" max="12" step="0.5" value="${set[i]}" aria-label="${h}" aria-valuetext="${db(set[i])}" ${st === "wait" ? "disabled" : ""}></div>`)]); };
+  const FROWS = [VOICE(FOUR), MICL(7), ["Microphone", "Light of the muted microphone", "", FOUR], ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
+  const fourPage = was => { const a = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
+    return was.slice(0, a) + hnote("This headset never says what it is set to.") + hrows(FROWS) + was.slice(a, end) + sendBands() + HEND; };
   const headPage = was => { const at = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
     return was.slice(0, at) + hnote("This headset never says what it is set to.") + hrows(HROWS) + was.slice(at, end) + HEND; };
 
   /* ---------- Try it on earbuds and headphones: the same pages, with their own words ---------- */
-  const BUDS = "hwse", LOUD = "jabra75", bgo = go;
+  const BUDS = "hwse", LOUD = "sc-p40i", bgo = go;
   const bhead = `<div class="home-head chk-head"><h1>Try it: equalizer</h1></div>`;
   const BREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.30, Linux (x86_64)\nModel: HUAWEI FreeBuds SE 2\nFirmware: 5.0.0.110\nSetting: equalizer\nNot certain: only one project shows how to choose the presets\n\nBefore: default\nSent: 2B 49: 01 01 09\nAnswered: voices\nThe person said: yes, after 11 s\nPut back: no, it was kept`;
   const bstart = loud => `${loud ? bhead.replace("equalizer", "noise control") : bhead}<p class="chk-lead">You can find out on your own earbuds whether Device Center can set this. No harm from it is known on these earbuds or ones like them.</p>
@@ -126,6 +137,30 @@ const TRY = (() => {
     const mine = k === "open" ? fgrp("Opened by you", [chips("Equalizer", "For all earbuds of this model with firmware 5.0.0.110.", ["Default", "Bass", "Treble", "Voices"], "Voices"), `<div class="row noicon"><span class="row-main"><span class="row-sub">The one that is marked is what the device last said it has.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`])
       : fgrp("Not certain on this model", [k === "close" ? closed : "", `<div class="row noicon"><span class="row-main"><span class="row-title">Equalizer</span><span class="row-sub">It is not certain how to set it on this model. Find out on your earbuds: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`]);
     const end = was.lastIndexOf('<div class="group-title">'); return was.slice(0, end) + mine + was.slice(end); };
+
+  /* ---------- Try it on a gaming headset: the same pages, for the equalizer that a Nova 5 uses over Bluetooth ---------- */
+  const NOVA = "hsnova5", FLAT = "all ten bands at 0 dB";
+  const nhead = `<div class="home-head chk-head"><h1>Try it: equalizer for Bluetooth</h1></div>`;
+  const NREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.32, Linux (x86_64)\nModel: SteelSeries Arctis Nova 5 or 5X (1038:2232)\nFirmware: headset 1.7, dongle 0.1.22.0\nSetting: equalizer for Bluetooth\nNot certain: no two separate sources say how it is changed\n\nBefore: 0 0 0 0 0 0 0 0 0 0 dB\nSent: -6 -6 -6 0 0 0 0 0 0 0 dB\nAnswered: -6 -6 -6 0 0 0 0 0 0 0 dB\nThe person said: yes, after 14 s\nPut back: no, it was kept`;
+  const nback = `<button class="btn" data-go="dev:${NOVA}">Back to the device</button>`;
+  const npages = {
+    start: () => nstart(""), low: () => nstart("<b>It can't be tried now.</b> The lowest three bands are at -10 dB already, and a trial never makes anything louder. Nothing was sent."),
+    ask: () => `${nhead}${fgrp("Did it work?", [`<div class="row noicon"><span class="row-main"><span class="row-title">Does the music from your phone have less bass now?</span><span class="row-sub">The headset says that it has the new value. Only you can hear whether it does what it should.</span></span></div>`,
+      `<div class="status-line" role="timer"><span>The old value goes back in 21 seconds.</span></div>`])}${acts([bgo("yes", "Yes, keep it"), bgo("no", "No, put it back")])}<p class="footnote">Not sure? Choose No. You can try it again.</p>`,
+    no: () => `${nhead}${note("info", `<b>The old value is back.</b> The headset says: ${FLAT}.`)}${acts([...files(true), nback])}${report(NREPORT.replace("yes, it worked", "no, it did not work").replace("yes, after", "no, after").replace("no, it was kept", "yes; read again: 0 0 0 0 0 0 0 0 0 0 dB"), 1)}`,
+    yes: () => `${nhead}${note("info", "<b>It works, and it stays.</b> You can now set each band on the page of this headset. This counts for all headsets of this model with this firmware on this computer. After an update of the firmware it is closed again.")}${acts([`<button class="btn primary" data-go="dev:${NOVA}">Back to the device</button>`, ...files(false)])}${report(NREPORT)}`
+  };
+  function nstart(why) { return `${nhead}<p class="chk-lead">You can find out on your own headset whether Device Center can set this. No harm from it is known on this headset or one like it.</p>
+    ${fgrp("What is not certain", [`<div class="row noicon"><span class="row-main"><span class="row-sub">What this equalizer has can be read. How to change it is not confirmed by a second source, and nobody is known to have seen it work.</span></span></div>`])}
+    ${fgrp("What will happen", [step(1, "The old value is saved", "All ten bands are kept on this computer."), step(2, "One change is sent", "The lowest three bands go down by 6 dB, so there is less bass. Nothing gets louder. Play music from your phone over Bluetooth first: this equalizer is not used for the sound of the computer."),
+      step(3, "The headset is asked whether it has it", "If not, the old value goes back at once."), step(4, "You say whether it worked", "You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.")])}
+    ${why ? note("warn", why) : ""}
+    ${acts(why ? [nback] : [bgo("ask", "Try it", "primary"), `<button class="btn" data-go="dev:${NOVA}">Cancel</button>`])}
+    <p class="footnote">If the headset goes off or the computer fails in the middle, Device Center offers to put the old value back the next time it finds the headset.</p>`; }
+  const novaPage = was => { const k = at(); if (!k) return was;
+    const mine = k === "open" ? fgrp("Opened by you", [`<div class="row noicon"><span class="row-main"><span class="row-title">Equalizer for Bluetooth</span><span class="row-sub">For all headsets of this model with firmware 1.7.</span></span><button class="btn small" data-fx="try::close">Close it again</button></div>`])
+      : fgrp("Not certain on this model", [k === "close" ? closed : "", `<div class="row noicon"><span class="row-main"><span class="row-title">Equalizer for Bluetooth</span><span class="row-sub">It is not certain how to set it on this model. Find out on your headset: the old value goes back unless you say that it worked.</span></span><button class="btn small" data-fx="try::start" data-sub="try">Try it…</button></div>`]);
+    const end = was.lastIndexOf('<p class="footnote">'); return was.slice(0, end) + mine + was.slice(end); };
 
   /* ---------- Nine settings ---------- */
   const link = (title, sub, k) => row({ title, sub, link: true, go: k });
@@ -176,11 +211,12 @@ const TRY = (() => {
     return extra[d.id] ? put(extra[d.id]()) : was;
   };
   const open = () => S.sub === "try" && !!at() || !!subs[S.sub];
-  const sub = d => subs[S.sub] ? subs[S.sub]() : d && (d.id === BUDS || d.id === LOUD) ? (bpages[at()] || bpages.start)() : (pages[at()] || pages.start)();
+  const sub = d => subs[S.sub] ? subs[S.sub]() : d && d.id === NOVA ? (npages[at()] || npages.start)() : d && (d.id === BUDS || d.id === LOUD) ? (bpages[at()] || bpages.start)() : (pages[at()] || pages.start)();
   const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${TITLES[S.sub] || "Try it"}</span>`;
   document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-sub=try]")) S.sub = "try"; }, true);
   const sc = (dev, f, o) => ({ view: "device", dev, ...o, f: { bat: "bat-inputs", "in.dev": dev, ...f } });
   const b = (k, sub) => ({ view: "device", dev: BUDS, ...(sub ? { sub: "try" } : {}), f: { try: k } });
+  const h = (k, sub) => ({ ...b(k, sub), dev: NOVA });
   const t = k => sc(KEYS, { try: k }, { sub: "try" }), n = (dev, f, o) => sc(dev, { nine: "1", ...f }, o);
   const scenes = {
     "Try it": {
@@ -193,8 +229,13 @@ const TRY = (() => {
     "Try it on earbuds and headphones": {
       "try-buds": ["The row on their page", b("row")], "try-buds-start": ["Before it starts", b("start", 1)], "try-buds-loud": ["Noise cancelling is on: nothing is tried", { ...b("loud", 1), dev: LOUD }], "try-buds-ask": ["Did it work?", b("ask", 1)],
       "try-buds-no": ["No: the old value is back", b("no", 1)], "try-buds-yes": ["Yes: open on these earbuds", b("yes", 1)], "try-buds-open": ["The setting is open", b("open")] },
+    "Try it on gaming headsets": {
+      "try-headset": ["The row on its page", h("row")], "try-headset-start": ["Before it starts", h("start", 1)], "try-headset-low": ["Nothing can go down: nothing is tried", h("low", 1)], "try-headset-ask": ["Did it work?", h("ask", 1)],
+      "try-headset-no": ["No: the old value is back", h("no", 1)], "try-headset-yes": ["Yes: open on this headset", h("yes", 1)], "try-headset-open": ["The setting is open", h("open")] },
     "Send: a device that never answers": {
       "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },
+    "Send: ten bands": Object.fromEntries([["", "Nothing sent"], ["chosen", "Bands moved, not sent"], ["wait", "Sending"], ["sent", "Sent, and not checked"], ["failed", "Could not be sent"]].map(([k, n]) =>
+      ["send-bands" + (k && "-" + k), [n, { view: "device", dev: FOUR4, f: { send: "", bands: k } }]])),
     "Nine settings": {
       "nine-vial": ["Knobs, layout, tapping and holding", n(VIAL)], "nine-knob": ["What each knob does", n(VIAL, {}, { sub: "nine-knob" })],
       "nine-side": ["The light at the sides", n(SIDE, { "in.zone": "sides" })], "nine-colours": ["Colour of each key", n(SIDE, {}, { sub: "nine-colours" })],
@@ -202,5 +243,5 @@ const TRY = (() => {
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };
-  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : BESIDE[d.id] ? besidePage(d, was) : d.id === BUDS ? budsPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : d.id === FOUR4 ? fourPage(was) : BESIDE[d.id] ? besidePage(d, was) : d.id === BUDS ? budsPage(was) : d.id === NOVA ? novaPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
 })();

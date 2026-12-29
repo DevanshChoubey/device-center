@@ -173,26 +173,35 @@ fn buds_fe_charging_is_byte_43_at_any_revision() {
     }
 }
 
-// BudsLink reads the charging byte of the Buds3 and later at 42 (`:675-677`); PairFree at 43
-// (`readBuds4`, and its Buds Core note). They disagree, so it is not read; the Pro, Live, Buds+
-// and Buds have none. The Buds4 Pro's is read: recordings show it at 43 (`tests/observed.rs`).
+// Samsung's own apps have the charging byte of the Buds3 and later at 43 (PairFree 67877f4, `docs/samsung/PROTOCOL.md` L295, L412,
+// L441-L444, L456-L459; openbuds db6d2ca, `re/vendors/samsung/PROTOCOL.md` L142). BudsLink reads 42 (`:675-677`), which is head
+// tracking there. The Buds4 Pro's place is also in recordings (`tests/observed.rs`). The Pro, Live, Buds+ and Buds have no byte.
 #[test]
-fn charging_is_not_read_where_sources_disagree_or_there_is_no_byte() {
+fn charging_is_byte_43_on_the_buds3_and_later() {
     for m in &GALAXY_MODELS {
         let mut p = zeros(20, 64);
-        p[42] = 0x15;
+        p[42] = 1;
         p[43] = 0x15;
         let s = extended(m, &p);
-        let reads = matches!(
-            m.id,
-            GalaxyModelId::Buds2
-                | GalaxyModelId::Buds2Pro
-                | GalaxyModelId::BudsFe
-                | GalaxyModelId::Buds4Pro
-        );
-        assert_eq!(matches!(s.charging, Present(_)), reads, "{}", m.name);
-        if !reads {
-            assert_eq!(s.charging, NotInLayout, "{}", m.name);
+        match m.id {
+            GalaxyModelId::Buds2 => {} // byte 36, tested above
+            GalaxyModelId::Buds
+            | GalaxyModelId::BudsPlus
+            | GalaxyModelId::BudsLive
+            | GalaxyModelId::BudsPro => assert_eq!(s.charging, NotInLayout, "{}", m.name),
+            GalaxyModelId::Buds2Pro
+            | GalaxyModelId::BudsFe
+            | GalaxyModelId::BudsCore
+            | GalaxyModelId::Buds3
+            | GalaxyModelId::Buds3Pro
+            | GalaxyModelId::Buds3Fe
+            | GalaxyModelId::Buds4
+            | GalaxyModelId::Buds4Pro
+            | GalaxyModelId::T1 => assert!(
+                matches!(s.charging, Present(c) if c.left && c.right && c.case),
+                "{}",
+                m.name
+            ),
         }
     }
 }
@@ -504,14 +513,31 @@ fn noise_cycle_is_read_only_where_its_order_is_settled() {
     }
 }
 
-// The advanced touch lock byte is not ported: NotInLayout on every model that has it, and also
-// where the touch control is a pinch.
+// The touch byte with one bit for each gesture is read on the models whose touch message is known (`messages/more.rs`), and stays
+// unread on the others that have it: the Buds3 and Buds3 FE.
 #[test]
-fn advanced_touch_lock_byte_is_never_read() {
+fn the_touch_byte_is_read_where_its_message_is_known() {
     for m in &GALAXY_MODELS {
-        let s = extended(m, &zeros(20, 64));
-        let advanced = m.caps.advanced_touch_lock || m.caps.advanced_touch_is_pinch;
-        assert_eq!(s.touch_lock == NotInLayout, advanced, "{}", m.name);
+        let mut p = zeros(20, 64);
+        p[10] = 0x80;
+        let s = extended(m, &p);
+        let expected = match m.id {
+            GalaxyModelId::Buds3 | GalaxyModelId::Buds3Fe => NotInLayout,
+            // the whole byte is the lock: 0x80 is not one of its values
+            GalaxyModelId::Buds
+            | GalaxyModelId::BudsPlus
+            | GalaxyModelId::BudsLive
+            | GalaxyModelId::BudsPro => continue,
+            GalaxyModelId::Buds2
+            | GalaxyModelId::Buds2Pro
+            | GalaxyModelId::BudsFe
+            | GalaxyModelId::BudsCore
+            | GalaxyModelId::Buds3Pro
+            | GalaxyModelId::Buds4
+            | GalaxyModelId::Buds4Pro
+            | GalaxyModelId::T1 => Present(false),
+        };
+        assert_eq!(s.touch_lock, expected, "{}", m.name);
     }
 }
 
@@ -548,6 +574,8 @@ fn the_low_latency_switch_is_byte_10_on_the_plus_and_byte_8_later() {
                 assert_eq!(extended(m, &ones).low_latency, NotInLayout, "{}", m.name);
                 continue;
             }
+            // Samsung's app names no such switch for it.
+            GalaxyModelId::T1 => continue,
             GalaxyModelId::BudsPlus => 10,
             GalaxyModelId::BudsLive
             | GalaxyModelId::BudsPro

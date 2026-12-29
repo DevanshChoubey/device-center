@@ -15,7 +15,7 @@
 //!   still masked inside them, as the Sony scrubber's search does. Each pattern masked counts
 //!   once in [`Scrubbed::masked`].
 //! - **Every other function** (device management `04xx`, serial `0007`, product name `0102`,
-//!   audio-mode configs `1F06`, buttons, anything unknown): every payload byte becomes `00`. Such
+//!   audio-mode configs `1F06`, anything unknown): every payload byte becomes `00`. Such
 //!   a frame counts once in [`Scrubbed::masked`] if it held anything.
 //! - A partial frame left at [`BoseScrubber::finish`] is zeroed whole and counts once in
 //!   [`Scrubbed::unmasked`]. A frame is held back until its last byte arrives.
@@ -26,7 +26,7 @@ use super::messages::function as f;
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Functions whose payload holds no personal data and passes.
-const KEPT: [u16; 17] = [
+const KEPT: [u16; 25] = [
     f::FIRMWARE,
     f::BATTERY,
     f::CHARGING,
@@ -44,6 +44,14 @@ const KEPT: [u16; 17] = [
     f::VOICE_PROMPTS,
     f::AUTO_POWER_OFF,
     f::NOTIFICATIONS,
+    f::ALERTS,
+    f::BUTTONS,
+    f::KEEP_LEVEL,
+    f::IN_EAR_SETTINGS,
+    f::OFF_WHEN_STILL,
+    f::FLIP_TO_OFF,
+    f::AUTO_VOLUME,
+    f::TOUCH_CONTROLS,
 ];
 
 const HEADER: usize = 4;

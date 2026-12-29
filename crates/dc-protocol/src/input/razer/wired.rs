@@ -21,6 +21,10 @@ enum At {
     FourthUnnamed,
 }
 
+/// The keyboards of which no source has the report descriptor or the usage of the interface. 02F0: rztray has its number and nothing else about it; the usage
+/// is that of its sister 02A5.
+pub(super) const INTERFACE_NOT_SHOWN: [u16; 1] = [0x02F0];
+
 const fn device(product: u16, name: &'static str, kind: Kind, at: At) -> Model {
     let (interface, usage) = match at {
         At::First => (0, (0x0001, 0x0002)),
@@ -126,6 +130,8 @@ pub static MODELS: &[Model] = &[
     device(0x02E3, "Reclusa X Mini 65%", Kind::Keyboard, At::Third),
     device(0x02E5, "Huntsman V3 Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
     device(0x02E6, "Huntsman V3 Pro Low-profile Tenkeyless 8KHz", Kind::Keyboard, At::Fourth),
+    // rztray 6518c4db alone has it (`catalog/gen/keyboards.rs`, from the maker's app), the same as 02A5: it is only read.
+    device(0x02F0, "BlackWidow V4 75% Xbox 25th Anniversary Edition", Kind::Keyboard, At::FourthUnnamed),
     device(0x02EA, "Huntsman V3 HE Magnetic Tenkeyless", Kind::Keyboard, At::Fourth),
     device(0x0A24, "BlackWidow V3 Tenkeyless", Kind::Keyboard, At::Third),
 ];

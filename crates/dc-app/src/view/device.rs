@@ -6,6 +6,7 @@ use dc_core::{Battery, DeviceClass, Freshness, LinkState, Part, ReadError, Readi
 use super::time::{Now, ago, at_phrase, day_time};
 use crate::paint::svg::Art;
 use crate::route::SubPage;
+use crate::view::galaxy::more::Place;
 
 /// Where a device's link and values stand, as one state a screen can name. Worked out from the
 /// link and the newest value (plan, call 10).
@@ -155,6 +156,12 @@ pub fn drawn_freshness(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Freshness
             | SubPage::OppoTouch
             | SubPage::TryIt,
         ) => Vec::new(),
+        // AirPods have the Ear Detection page too (`view::galaxy::ear`).
+        Scope::Sub(SubPage::GalaxyEar) if snapshot.airpods.is_some() => snapshot
+            .airpods
+            .iter()
+            .map(|a| freshness_of(&a.ear_detection))
+            .collect(),
         // The Galaxy pages draw only Galaxy readings (`galaxy_drawn`).
         Scope::Sub(
             SubPage::GalaxyNoise
@@ -200,18 +207,25 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             freshness_of(&g.detect_conversations),
             freshness_of(&g.conversation_timeout),
             freshness_of(&g.one_earbud),
-        ],
+        ]
+        .into_iter()
+        .chain(more_freshness(g, Place::Noise))
+        .collect(),
         // `view::galaxy::sound`.
-        Scope::Sub(SubPage::GalaxySound) => {
-            vec![
-                freshness_of(&g.eq),
-                freshness_of(&g.stereo_balance),
-                freshness_of(&g.low_latency),
-            ]
-        }
+        Scope::Sub(SubPage::GalaxySound) => vec![
+            freshness_of(&g.eq),
+            freshness_of(&g.stereo_balance),
+            freshness_of(&g.low_latency),
+        ]
+        .into_iter()
+        .chain(more_freshness(g, Place::Sound))
+        .collect(),
         // `view::galaxy::ambient::page`.
         Scope::Sub(SubPage::GalaxyAmbient) => {
             vec![freshness_of(&g.ambient_custom), freshness_of(&g.sidetone)]
+                .into_iter()
+                .chain(more_freshness(g, Place::Ambient))
+                .collect()
         }
         // `view::galaxy::controls::page`.
         Scope::Sub(SubPage::GalaxyControls) => vec![
@@ -219,9 +233,17 @@ fn galaxy_drawn(snapshot: &DeviceSnapshot, scope: Scope) -> Vec<Option<Freshness
             freshness_of(&g.outside_double_tap),
             freshness_of(&g.touch_and_hold),
             freshness_of(&g.noise_cycle),
-        ],
+        ]
+        .into_iter()
+        .chain(more_freshness(g, Place::Controls))
+        .collect(),
         // `view::galaxy::ear::ear_page`: where the earbuds are.
-        Scope::Sub(SubPage::GalaxyEar) => g.wear.iter().map(|w| freshness_of(&w.reading)).collect(),
+        Scope::Sub(SubPage::GalaxyEar) => g
+            .wear
+            .iter()
+            .map(|w| freshness_of(&w.reading))
+            .chain(more_freshness(g, Place::Ear))
+            .collect(),
         // A card and a sidebar row draw the mode only while the link is not connected; on a
         // connected link an old mode is "Not read yet" (`view::galaxy::home::mode_line`).
         Scope::Summary if link_is_connected(snapshot) => Vec::new(),
@@ -409,7 +431,19 @@ fn galaxy_values(s: &DeviceSnapshot) -> Vec<Option<Freshness>> {
             freshness_of(&g.ambient_custom),
             freshness_of(&g.low_latency),
         ])
+        .chain(g.more.switches.values().map(freshness_of))
+        .chain(g.more.curve.iter().map(freshness_of))
         .collect()
+}
+
+/// The freshness of the switches of the newer models a Galaxy page draws under its own groups.
+fn more_freshness(
+    g: &dc_api::GalaxyReadings,
+    place: Place,
+) -> impl Iterator<Item = Option<Freshness>> {
+    crate::view::galaxy::more::switches(place)
+        .filter_map(|switch| g.more.switches.get(&switch))
+        .map(freshness_of)
 }
 
 fn any_busy(s: &DeviceSnapshot) -> Option<&ReadError> {

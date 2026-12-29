@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use dc_core::pointer::PointerWork;
 use dc_desktop::open::{self, OpenError, Target};
 use dc_desktop::typing::{self, Job, Played, Stage, Stop, TypeError};
 
@@ -62,16 +63,17 @@ impl Ended {
     /// What to tell the person: a few words, and more. It never says what the action holds.
     #[must_use]
     pub fn words(&self, does: &Does) -> (&'static str, String) {
-        let unit = match does {
-            Does::Text(_) => "letters",
-            Does::Keys(_) | Does::Open(_) | Does::Scene(_) => "keys",
-        };
+        let (unit, done) = units(does);
         let of = |played: &Played| match played.of {
             0 => String::new(),
-            all => format!("{} of {all} {unit} were typed.", played.done),
+            all => format!("{} of {all} {unit} were {done}.", played.done),
         };
         match self {
             Self::Opened => ("Started.", String::new()),
+            // Its page says how much it is.
+            Self::Typed(_) if matches!(does, Does::Mouse(_)) => {
+                ("Done.", "It was handed to your system.".to_owned())
+            }
             Self::Typed(played) => (
                 "Typed.",
                 format!("All {} {unit} were handed to your system.", played.of),
@@ -81,6 +83,17 @@ impl Ended {
             Self::NotTyped(error) => not_typed(error, does),
             Self::Busy => ("Not started.", "Another action is being done.".to_owned()),
         }
+    }
+}
+
+/// What is counted of an action, and what was done with that.
+fn units(does: &Does) -> (&'static str, &'static str) {
+    match does {
+        Does::Text(_) => ("letters", "typed"),
+        Does::Keys(_) | Does::Open(_) | Does::Scene(_) => ("keys", "typed"),
+        Does::Mouse(PointerWork::Click(..)) => ("clicks", "done"),
+        Does::Mouse(PointerWork::Wheel(..)) => ("steps of the wheel", "done"),
+        Does::Mouse(PointerWork::Move { .. }) => ("moves", "done"),
     }
 }
 
@@ -99,7 +112,15 @@ fn not_opened(error: OpenError) -> &'static str {
 }
 
 fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
+    let mouse = matches!(does, Does::Mouse(_));
+    let (none, some) = if mouse {
+        ("Nothing was done.", "Not all of it was done.")
+    } else {
+        ("Nothing was typed.", "Not all of it was typed.")
+    };
     let why = match error {
+        TypeError::NotOffered if mouse => "This desktop does not let apps use the mouse.",
+        TypeError::NotAllowed if mouse => "Your system has not allowed using the mouse yet.",
         TypeError::NotOffered => "This desktop does not let apps type.",
         TypeError::NotAllowed => "Your system has not allowed typing yet.",
         TypeError::Layout if matches!(does, Does::Text(_)) => {
@@ -115,26 +136,20 @@ fn not_typed(error: &TypeError, does: &Does) -> (&'static str, String) {
         }
         TypeError::Held => "Shift, Ctrl, Alt or the Windows or Command key was held down.",
         TypeError::Hung(played) => {
-            let unit = if matches!(does, Does::Text(_)) {
-                "letters"
-            } else {
-                "keys"
-            };
-            let much = format!("{} of {} {unit} were typed.", played.done, played.of);
+            let (unit, done) = units(does);
+            let much = format!("{} of {} {unit} were {done}.", played.done, played.of);
             return (
-                "Not all of it was typed.",
+                some,
                 format!("{much} This computer took much too long, so the rest was left out."),
             );
         }
         // Some keys may have been typed before the system failed.
         TypeError::Desktop(_) => {
-            return (
-                "Not all of it was typed.",
-                "The system did not take the keys.".to_owned(),
-            );
+            let what = if mouse { "it" } else { "the keys" };
+            return (some, format!("The system did not take {what}."));
         }
     };
-    ("Nothing was typed.", why.to_owned())
+    (none, why.to_owned())
 }
 
 enum Said {
@@ -172,6 +187,7 @@ fn work(does: &Does) -> Option<Work> {
             let steps = steps.map(|s| (s.key, Duration::from_millis(s.wait_ms.into())));
             Work::Type(Job::Keys(steps.collect(), keys.times))
         }
+        Does::Mouse(work) => Work::Type(Job::Pointer(*work)),
         Does::Scene(_) => return None,
     })
 }

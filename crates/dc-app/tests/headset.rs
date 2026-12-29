@@ -16,15 +16,18 @@
 mod rig;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use dc_api::ApiError;
 use dc_api::headsets::{
-    Balance, Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
+    Balance, Extra, HeadsetOpened, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetTrial,
+    HeadsetTrialView, Headsets, LEVEL_WHILE_CHARGING,
 };
+use dc_api::input_devices::{Because, TrialStage};
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
-use dc_app::headsets::HeadsetHub;
-use dc_app::route::Route;
+use dc_app::headsets::{HeadsetHub, HeadsetTrials};
+use dc_app::route::{Route, SubPage};
 use dc_app::view::headset::{Ask, page as page_of_settings};
 use dc_app::view::kit::{Page, Row};
 use dc_core::{
@@ -156,6 +159,18 @@ fn nova_omni() -> HeadsetSnapshot {
         told.reading = read(value);
     }
     s
+}
+
+/// An Arctis Nova 4 as in the mock, `send-bands`.
+#[cfg(feature = "snapshots")]
+fn nova_four() -> HeadsetSnapshot {
+    HeadsetSnapshot {
+        balance: read(Balance {
+            game: 100,
+            chat: 100,
+        }),
+        ..charged(model("1038 12f2"), Charge::Level(Level::Normal), false)
+    }
 }
 
 /// The `GameBuds` as in the mock, `headset-gamebuds`.
@@ -350,10 +365,12 @@ fn scene(name: &str) -> HeadsetSnapshot {
         },
         "headset-corsair" => charged(model(VOID), percent(62), false),
         "headset-hyperx" => cloud(read(WriteState::Confirmed(1))),
-        "headset-alpha" => HeadsetSnapshot {
-            power_off: read(WriteState::Confirmed(20)),
-            ..charged(model(ALPHA), percent(54), false)
-        },
+        "headset-alpha" => {
+            let mut s = charged(model(ALPHA), percent(54), false);
+            s.power_off = read(WriteState::Confirmed(20));
+            s.extras[0].reading = read(WriteState::Confirmed(1));
+            s
+        }
         "headset-hyperx-unsaid" => cloud(Reading::Error(ReadError::NotReported)),
         other => panic!("{other} is no scene"),
     }
@@ -584,9 +601,11 @@ fn every_scene_says_what_the_mock_says() {
             &[
                 "HyperX Cloud Alpha Wireless",
                 "54",
-                "How to change it on this model is not confirmed yet.",
+                "What is known about changing it on this model is contradictory, so Device Center does not try.",
+                "Voice prompts",
+                "Read when the headset is switched on, and after a change.",
                 "Never",
-                CONFIRMED,
+                CONFIRMED_ELSE,
             ],
         ),
         (
@@ -1026,7 +1045,8 @@ fn until_shown(rig: &mut Rig, text: &str) {
 fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";
     let mut rig = arctis_seven_plus(&format!("out 00 39 02\n{is_on}out 00 09\n"));
-    rig.resize(1140.0, 1400.0, 1.0);
+    // High enough for its ten bands, which stand above the button.
+    rig.resize(1140.0, 2300.0, 1.0);
     let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t.contains(text));
     assert!(!has(&rig, "Keep in the headset"));
     rig.click("Hear your own voice: Medium");
@@ -1044,6 +1064,42 @@ fn what_is_sent_to_a_headset_is_said_with_its_time_and_never_marked() {
     rig.click("Keep\u{2026}");
     rig.click("Keep");
     until_shown(&mut rig, "The headset does not say whether it kept them.");
+}
+
+// design/mock/try-it.js, `send-bands*`.
+#[test]
+fn ten_bands_go_out_together_with_the_button_and_not_while_a_slider_moves() {
+    let mut rig = arctis_seven_plus("out 00 33 30 18 18 18 18 18 18 18 18 18\n");
+    rig.resize(1140.0, 2100.0, 1.0);
+    let start = [
+        "Equalizer in the headset",
+        "Ten bands, sent together",
+        "They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.",
+        "31 Hz",
+        "16 kHz",
+        "0 dB",
+    ];
+    shows("send-bands", &rig, &start);
+    let id = the_id(&rig);
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    shows("send-bands-chosen", &rig, &["+12 dB", "0 dB"]);
+    assert_eq!(rig.core().headsets.send_state(id).waits, None);
+    assert!(!painted(&rig).iter().any(|t| t.contains("Sent at")));
+    rig.click("Send the ten bands");
+    until_shown(
+        &mut rig,
+        ": +12, 0, 0, 0, 0, 0, 0, 0, 0, 0 dB. The headset does not say whether it took them.",
+    );
+    // The sliders stay where they are.
+    shows("send-bands-sent", &rig, &["+12 dB"]);
+}
+
+#[test]
+fn a_headset_whose_bands_are_not_known_for_certain_has_no_sliders() {
+    let mut rig = page("headset-steps");
+    rig.resize(1140.0, 2100.0, 1.0);
+    assert!(!painted(&rig).iter().any(|t| t.contains("bands")));
 }
 
 /// Every scene against `tests/snapshots/<scene>_<theme>.png`, and Home with headsets.
@@ -1166,7 +1222,7 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
             "Equalizer for Bluetooth",
             "+6 dB",
             "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
-            CONFIRMED_ELSE,
+            "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery and the balance, because asking often can make it crackle.",
         ],
     );
     let s = nova_five();
@@ -1277,6 +1333,8 @@ fn the_later_arctis_match_their_snapshots() {
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, shown, height) in [
             ("nova_omni", nova_omni(), 2600.0),
+            // design/mock/try-it.js, `send-bands`.
+            ("nova_4", nova_four(), 2100.0),
             ("gamebuds", game_buds(), 1500.0),
         ] {
             let mut rig = tall(shown, mode);
@@ -1745,4 +1803,174 @@ fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
     off.extras[0].reading = read(WriteState::Confirmed(0));
     let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");
     assert!(shown.contains("Only while noise control is on."), "{shown}");
+}
+
+/// The same with a trial at this stage (design/mock/try-it.js, `try-headset*`), on the page of the trial.
+fn trying(view: Option<TrialStage>, failed: Option<&str>, theme: ThemeMode) -> Rig {
+    let mut s = nova_five();
+    s.trial = HeadsetTrial::Can;
+    let id = s.peripheral.id;
+    let report = "TRY IT\nResult: made up".to_owned();
+    let view = view.map(|stage| HeadsetTrialView {
+        device: id,
+        model: "SteelSeries Arctis Nova 5".to_owned(),
+        old: "all ten bands at 0 dB".to_owned(),
+        value: "-6, -6, -6, 0, 0, 0, 0, 0, 0, 0 dB".to_owned(),
+        stage,
+        report: matches!(stage, TrialStage::Kept | TrialStage::Back(_)).then_some(report),
+    });
+    let mut hub = HeadsetHub::showing(vec![s]);
+    hub.trials = HeadsetTrials::showing(view, failed.map(str::to_owned));
+    let mut rig = page_of(scene("headset"), theme);
+    rig.resize(1140.0, 900.0, 1.0);
+    rig.use_headsets(hub);
+    rig.go(Route::Sub(id, SubPage::TryIt));
+    rig
+}
+
+fn words_of(rig: &Rig) -> String {
+    painted(rig).join("\n")
+}
+
+#[test]
+fn the_page_of_a_trial_says_what_the_mock_says() {
+    let mock = include_str!("../../../design/mock/try-it.js");
+    let rig = trying(None, None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    for text in [
+        "You can find out on your own headset whether Device Center can set this. No harm from it is known on this headset or one like it.",
+        "What this equalizer has can be read. How to change it is not confirmed by a second source, and nobody is known to have seen it work.",
+        "All ten bands are kept on this computer.",
+        "The lowest three bands go down by 6 dB, so there is less bass. Nothing gets louder. Play music from your phone over Bluetooth first: this equalizer is not used for the sound of the computer.",
+        "The headset is asked whether it has it",
+        "If the headset goes off or the computer fails in the middle, Device Center offers to put the old value back the next time it finds the headset.",
+        "Cancel",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+        assert!(mock.contains(text), "{text}");
+    }
+    // The way back, at the top left.
+    let first = painted(&rig)
+        .iter()
+        .filter(|t| t.contains("Arctis Nova 5"))
+        .count();
+    assert!(first > 1, "the sidebar and the way back: {shown}");
+    let low = "the lowest three bands are at -10 dB already, and a trial never makes anything louder. Nothing was sent";
+    let rig = trying(None, Some(low), ThemeMode::Dark);
+    let shown = words_of(&rig);
+    assert!(shown.contains("It can't be tried now."), "{shown}");
+    let button = |label: &str| painted(&rig).iter().any(|t| t == label);
+    assert!(button("Back to the device") && !button("Cancel") && !button("Try it"));
+
+    let until = Instant::now().checked_add(Duration::from_secs(21)).unwrap();
+    let rig = trying(Some(TrialStage::Asking { until }), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    for text in [
+        "Does the music from your phone have less bass now?",
+        "The headset says that it has the new value. Only you can hear whether it does what it should.",
+        "Yes, keep it",
+        "No, put it back",
+    ] {
+        assert!(
+            shown.contains(text) && mock.contains(text),
+            "{text}: {shown}"
+        );
+    }
+    let rig = trying(Some(TrialStage::Back(Because::No)), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    assert!(
+        shown.contains("The headset says: all ten bands at 0 dB."),
+        "{shown}"
+    );
+    let rig = trying(Some(TrialStage::Kept), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    let kept = "You can now set each band on the page of this headset. This counts for all headsets of this model with this firmware on this computer. After an update of the firmware it is closed again.";
+    assert!(shown.contains(kept) && mock.contains(kept), "{shown}");
+}
+
+#[test]
+fn an_opened_equalizer_has_a_slider_for_each_band_and_can_be_closed() {
+    let now = dc_app::view::time::Now {
+        at: now(),
+        tz: jiff::tz::TimeZone::UTC,
+    };
+    let mut s = opened_five();
+    let Page::Groups { groups, .. } = page_of_settings(&s, Ask::Nothing, &now) else {
+        panic!("no groups");
+    };
+    let bands = groups.iter().find(|g| g.title == "Equalizer for Bluetooth");
+    let rows = &bands.unwrap().rows;
+    assert!(rows.iter().all(|r| matches!(r, Row::Slider(_))), "{rows:?}");
+    let mut rig = tall(s.clone(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    shows(
+        "open",
+        &rig,
+        &[
+            "Opened by you",
+            "For all headsets of this model with firmware 1.7.",
+            "Close it again",
+        ],
+    );
+    assert!(!words_of(&rig).contains("Not certain on this model"));
+
+    s.trial = HeadsetTrial::Can;
+    let mut rig = tall(s, ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    assert!(words_of(&rig).contains("Not certain on this model"));
+}
+
+/// Its bands are open, as the service says it then.
+fn opened_five() -> HeadsetSnapshot {
+    let mut s = nova_five();
+    s.trial = HeadsetTrial::Opened(HeadsetOpened::made_up());
+    for extra in &mut s.extras {
+        extra.opened = extra.only_shown.is_some();
+        extra.only_shown = None;
+    }
+    s
+}
+
+#[test]
+fn after_a_crash_home_and_the_page_offer_the_old_value() {
+    for on_home in [true, false] {
+        let mut rig = trying(Some(TrialStage::Unfinished), None, ThemeMode::Dark);
+        let id = nova_five().peripheral.id;
+        if on_home {
+            rig.show(Screen::Home);
+        } else {
+            rig.go(Route::Device(id));
+        }
+        let shown = words_of(&rig);
+        assert!(shown.contains("was not finished."), "{shown}");
+        assert!(shown.contains("Put it back") && shown.contains("Leave it as it is"));
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_of_a_trial_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let mut can = nova_five();
+    can.trial = HeadsetTrial::Can;
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let rigs = [
+            ("start", trying(None, None, mode)),
+            (
+                "no",
+                trying(Some(TrialStage::Back(Because::No)), None, mode),
+            ),
+            ("yes", trying(Some(TrialStage::Kept), None, mode)),
+        ];
+        for (name, mut rig) in rigs {
+            rig.snapshot(&format!("headset_trial_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+        for (name, s) in [("row", can.clone()), ("open", opened_five())] {
+            let mut rig = tall(s, mode);
+            rig.resize(1140.0, 3000.0, 1.0);
+            rig.snapshot(&format!("headset_trial_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }

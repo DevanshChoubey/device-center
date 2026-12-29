@@ -8,7 +8,7 @@
 use dc_api::jbl::{
     BALANCE, Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, POWER_OFF_MINUTES, PowerOff,
     SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, VOICE_AWARE, VoiceAware, balance_words,
-    not_tried, settable_modes,
+    not_tried, settable_modes, takes_changes,
 };
 use dc_api::{DeviceSnapshot, Setting};
 
@@ -95,6 +95,12 @@ fn more(k: &mut Kit<'_>, j: &JblReadings) {
         )
         .sub("How much of your own voice you hear in a call");
     }
+    if has(&j.auto_play) {
+        k.switch("Pause when taken off", &j.auto_play, |on| {
+            Setting::Jbl(JblSetting::AutoPlay(on))
+        })
+        .sub("Playback goes on when you put them on again");
+    }
     if has(&j.voice_prompts) {
         k.switch("Voice prompts", &j.voice_prompts, |on| {
             Setting::Jbl(JblSetting::VoicePrompts(on))
@@ -138,10 +144,14 @@ fn time(v: PowerOff) -> String {
 fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, j: &JblReadings) {
     let modes = settable_modes(s);
     if modes.is_empty() {
-        k.value(NOISE, &j.noise_control, |m| words(*m).to_owned());
-        if has(&j.noise_control) {
-            k.values_only(ONLY_SHOWN);
+        // Without the control link the row has the reason; a model without noise control has no row.
+        if has(&j.noise_control) || j.link_refused.is_some() {
+            k.value(NOISE, &j.noise_control, |m| words(*m).to_owned());
+            if !takes_changes(s) {
+                k.values_only(ONLY_SHOWN);
+            }
         }
+        cancelling(k, j);
         return;
     }
     let segments: Vec<Segment<NoiseMode>> = modes.iter().map(|m| segment(*m)).collect();
@@ -165,6 +175,24 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, j: &JblReadings) {
                 Setting::Jbl(JblSetting::NoiseCancellingLevel(level))
             },
         );
+    }
+    cancelling(k, j);
+}
+
+/// What noise cancelling does by itself.
+fn cancelling(k: &mut Kit<'_>, j: &JblReadings) {
+    if has(&j.adaptive_noise_cancelling) {
+        k.switch(
+            "Adaptive noise cancelling",
+            &j.adaptive_noise_cancelling,
+            |on| Setting::Jbl(JblSetting::AdaptiveNoiseCancelling(on)),
+        );
+    }
+    if has(&j.auto_compensation) {
+        k.switch("Automatic compensation", &j.auto_compensation, |on| {
+            Setting::Jbl(JblSetting::AutoCompensation(on))
+        })
+        .sub("Makes up for how they sit");
     }
 }
 

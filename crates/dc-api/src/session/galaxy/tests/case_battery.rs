@@ -27,10 +27,12 @@ fn buds4_pro() -> &'static GalaxyModel {
 
 fn script(tail: &str) -> String {
     format!(
-        "# provenance: observed\n0 out {}\n40 in {}\n41 out {}\n{tail}",
+        "# provenance: observed\n0 out {}\n40 in {}\n41 out {}\n41 out {}\n{tail}",
         frame_hex(0x61, &[]),
         frame_hex(0x61, &payload(STATUS_AT_CONNECT)),
         frame_hex(0x88, &[0x01, 0x01, 0x22]),
+        // the own equalizer curve, which this model has
+        frame_hex(0x69, &[]),
     )
 }
 

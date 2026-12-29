@@ -12,6 +12,7 @@ use crate::route::SubPage;
 use crate::theme::tokens::Palette;
 use crate::view::device::{LinkView, Scope, fresh_line, link_view_for, model_label};
 use crate::view::galaxy::find::find_banner;
+use crate::view::galaxy::more::Place;
 use crate::view::galaxy::page::gs_banner;
 use crate::view::galaxy::{GalaxyStatus, WriteLine, about_firmware_sub, status};
 use crate::view::headphones::{hero_tone, link_banner};
@@ -85,6 +86,20 @@ pub fn show(
         | SubPage::TryIt => None,
     };
     open.or(intent)
+}
+
+/// The groups of the newer models' settings under `place`'s own; nothing on a model without them.
+fn more(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    place: Place,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let page = crate::view::galaxy::more::page(device, place, &core.writes, &Now { at, tz })?;
+    super::kit::draw_below(ui, core, device, &page, svgs, pal)
 }
 
 /// The banner of find my earbuds (mock `gxBanner`, G129), first on every page of the device, so Stop

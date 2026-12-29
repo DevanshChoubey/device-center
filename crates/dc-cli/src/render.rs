@@ -193,6 +193,10 @@ pub(crate) fn touch_function(f: TouchFunction) -> String {
         TouchFunction::NoiseControlQuickAccess => "Noise control and Quick Access".to_owned(),
         TouchFunction::Volume => "Volume".to_owned(),
         TouchFunction::Playback => "Playback".to_owned(),
+        TouchFunction::Tracks => "Next and previous track".to_owned(),
+        TouchFunction::QuickAccess => "Quick Access".to_owned(),
+        TouchFunction::ListeningModeQuickAccess => "Listening mode and Quick Access".to_owned(),
+        TouchFunction::NoiseControlListeningMode => "Noise control and listening mode".to_owned(),
         TouchFunction::Nothing => "Nothing".to_owned(),
         TouchFunction::Unknown(raw) => unrecognised(raw),
     }
@@ -353,11 +357,14 @@ pub(crate) fn write_state<T>(w: &WriteState<T>, show: impl Fn(&T) -> String) -> 
 }
 
 /// The lines of the settings read after the battery, noise control, equalizer and firmware.
-/// The Sony touch control lines, only for a model that has them (dc-api's model table).
+/// The Sony touch control lines, only for a device that has them (its own list, or dc-api's model table).
 fn touch_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
     let mut lines = Vec::new();
-    let touch = s.model.and_then(dc_api::touch_controls);
-    if touch.is_some_and(|t| !t.functions.is_empty()) {
+    let touch = dc_api::touch_controls_of(s);
+    if touch
+        .as_ref()
+        .is_some_and(|t| !t.left.is_empty() || !t.right.is_empty())
+    {
         lines.push((
             "Touch sensor".to_owned(),
             reading(&s.touch_functions, |w| {
@@ -441,10 +448,7 @@ fn settings_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         return lines;
     }
     if let Some(jabra) = &s.jabra {
-        let mut lines = crate::render_jabra::lines(jabra);
-        let untried = dc_api::jabra::model_of(s).and_then(dc_api::jabra::not_tried);
-        lines.extend(untried.map(|text| ("Note".to_owned(), text)));
-        return lines;
+        return crate::render_jabra::lines(s, jabra);
     }
     if let Some(vivo) = &s.vivo {
         return crate::render_vivo::lines(s, vivo);
@@ -512,6 +516,7 @@ fn sony_lines(s: &DeviceSnapshot) -> Vec<(String, String)> {
         reading(&s.paired_hosts, |h| paired_hosts(h)),
     ));
     lines.extend(touch_lines(s));
+    lines.extend(crate::listed::lines(s));
     lines
 }
 
@@ -929,7 +934,7 @@ mod tests {
         wf.touch_functions = Reading::Value {
             value: WriteState::Confirmed(TouchFunctions {
                 left: TouchFunction::NoiseControlQuickAccess,
-                right: TouchFunction::Unknown(0x47),
+                right: TouchFunction::Unknown(0x45),
             }),
             freshness: Freshness::Snapshot {
                 read_at: Timestamp::from_millis(0),
@@ -938,7 +943,7 @@ mod tests {
         let lines = status_lines(&wf);
         let text = label(&lines, "Touch sensor").unwrap_or_default();
         assert!(
-            text.starts_with("Left Noise control and Quick Access, right unrecognised value 0x47"),
+            text.starts_with("Left Noise control and Quick Access, right unrecognised value 0x45"),
             "{text}"
         );
         assert_eq!(label(&lines, "Noise control cycle"), None);

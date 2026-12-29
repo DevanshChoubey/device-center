@@ -24,7 +24,7 @@ One trial runs at a time. Meanwhile nothing else is written to that device, also
 
 `TRIED` in `crates/dc-protocol/src/input/trial.rs` is a list of its own, each entry with its source and why it is uncertain. `Frame::trial` takes a report only with a
 `Permit` for exactly these bytes, which only the conversation of a trial makes from what the device has just said. Every command must also be on the family's list of sent
-commands and on none of `NEVER_SENT`.
+commands, or on the list of what is only tried (`ONLY_HERE` in `razer/trial/values.rs`, `SET_SIDES` for RongYuan), and on none of `NEVER_SENT`.
 
 ## What can be tried
 
@@ -36,6 +36,15 @@ commands and on none of `NEVER_SENT`.
 | Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners by cable: two passed (0.12.1 and 0.14.0); in the second report the logo got dark, but the red was not seen, though the mouse had acknowledged it. The one test by receiver (00D7) sent the red to another light. OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
 | Colour of the logo, `0F:02`, light 4 | the same | the same | the same | the logo in blue; red if it is blue already |
 | Profile in use, `05:04` | Naga V2 Pro, 00A7 and 00A8 | whether the mouse takes another profile this way | Bmwascher/razer-naga-companion 7e7f69d8 `RazerProtocol.cs` L319-L325, on a real one: its light followed | the light of the profile changes, and the buttons can do something else. Only when the mouse has a second profile |
+| Profile in use, `05:04` | 38 ids of Razer keyboards (`MODELS` in `razer/trial/values.rs`): every one that rztray's list gives several places for a profile, but those where it is open | whether this model takes it | Couiz/rztray 6518c4db `docs/protocol.md` L397-L412 with a real BlackWidow V3 Pro, and its generated list `catalog/gen/keyboards.rs` | another light, or keys that do something else. Only when the keyboard has a second profile |
+| How the wheel turns, with fine steps, `02:30` | Basilisk V4 Pro, 00E2 and 00E3 | rztray alone has it for this mouse, "from data" (L486-L498) | the command works on a real Naga V3 Pro (uncoil) | the wheel feels different |
+| Lamp of the receiver, `07:10` | receivers of the Viper Mini Signature Edition (009F) and the Viper V3 Pro (00C1) | openrazer d2ef6275 `razerchromacommon.c` L1642-L1668 and freenapse 29577169 `FEATURES.md` L275 have one lamp, rztray's list has three; nobody wrote that it changed | the same | the lamp shows something else |
+| When the light gets darker on the battery, `07:0B` | 18 ids of wireless Razer keyboards | rztray alone (L271-L301), with a real BlackWidow V3 Pro | the same | nothing within half a minute, and the page says so |
+| How two presses are told apart, `02:02` | Huntsman V2 and its Tenkeyless, 026C and 026B | openrazer alone (`razerchromacommon.c` L917-L978); what the numbers mean is not said. The form that is stored (`02:15`) is left alone | the same | typing works as before |
+| What the dial does, `17:00` | BlackWidow V4 Pro 75%, 02B3 | uncoil 46055f5e `docs/PROTOCOL.md` L341-L371, from the log of the maker's app: it does not know whether the dial does it without that app | the same | the dial changes the track |
+
+The last five are one kind of trial (`Trial::Value`, `razer/trial/values.rs`): each command holds that one value and nothing else, and the old value goes back byte for byte. Their commands are on a list of their own there, not on the list of what is
+sent to every Razer device: they go out for a trial, and after a yes for that model with that firmware, never else.
 
 **The keys of a trial of last key wins or tap and hold go back also after a yes**, because nobody wants A and D or F to stay so. The yes opens the setting (`trial::always_goes_back`). It has several reports: what belongs to it is stored and read back first, then the mode. A keyboard whose
 tables are not in the known form (modes, 255 or the place of a key, times up to 1000 ms) is not written to, and neither are keys that do something else already. **"Stays on" is in no trial:** that the next press lets the key go again is known of the firmware of one model (sharkfin, the 2268).
@@ -57,7 +66,6 @@ with the plain row. What is on a list of commands that are never sent stays ther
 | Setting | Model | Source | What the person notices |
 |---|---|---|---|
 | The two weaker strengths of noise cancelling, `F00F` 02 and 03 | CMF Buds (B168) | YTArmen/cmf-buds-linux 1e4dc03, made with a real pair. The maker's list has one strength | noise cancelling on, and weaker |
-| Noise cancelling on and off, `13 BE 01` | Jabra Elite 7 Active | SeiyaFunaokaJP/BlueCaster 9907ae8: it reads the maker's app and names no place in it | noise cancelling on |
 | Noise control mode, `06 81` | Soundcore P31i, P40i | OpenSCQ30 b9d2bab. The rest of the block goes back byte for byte | noise cancelling on |
 | Equalizer presets, `2B 49` | HUAWEI FreeBuds SE 2, FreeLace Pro 2 | OpenFreebuds eeac9cd, ticked as working by its author | music sounds different |
 | Equalizer presets, `C4` | Edifier W200BT Plus | mEDIFIER 10056b5, `basedevice.cpp` | the same |
@@ -73,7 +81,7 @@ page is a no, and a trial that was cut off stays on Home until the old value is 
 | Setting | Why |
 |---|---|
 | Equalizer of the HUAWEI FreeClip | OpenFreebuds uses the numbers of its FreeBuds Pro 3 for it, which a recording showed to be wrong there: what is read would be guessed |
-| Sidetone of the HyperX Cloud Alpha Wireless | On and off have two sources, its level has a scale that its own author marks as uncertain. "The lowest step only" could not be kept |
+| Sidetone of the HyperX Cloud Alpha Wireless | The change has two sources, but they do not agree on what reads it: `05` is the sidetone for HyperHeadset and the muted microphone for Ungenuity, which had a real one. Its level has a scale that its own author marks as uncertain |
 | Sound modes and equalizers of the Edifier FitBuds Turbo and FitClip Ultra; everything on the Soundcore Liberty 2 Pro | They do not say their firmware, so a yes could not end with an update |
 | Equalizer off on the JBL Live 770NC and Tune Flex 2 | Can be louder than the preset before it |
 | HearThrough of the Jabra Evolve2 55 | Lets sound in, so louder than before |
@@ -128,7 +136,31 @@ have another scale for the level (18 and 100): only levels up to 18 are sent. Th
 
 Since 2026-12-28 these are sent, too: the microphone level (`37`; not 0, which is silence) and the light of the muted microphone (`AE`) on the Nova 7, 7X, 7P and Nova 4; Bluetooth when switched on (`B2`) and what the game does
 during a call (`B3`) on the Nova 7, 7X and 7P; the microphone level and the line-out (`43`) on the Nova Elite and Omni; the noise filter (`3C`) on the Omni; the microphone level on the GameBuds. What a headset does say stays on the page above.
-An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The equalizer and the volume limiter are not offered.
+An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The volume limiter is not offered.
+
+Since 2026-12-29 the ten bands of the equalizer (`33`, one byte for each band: 24 and two for each decibel) on the Arctis 7+, 7P+, 7X+ and on the Nova 4 and 4X, from -12 to 12 dB, as the sources have it. One button sends all ten; nothing goes out while a slider
+moves, and nothing again by itself when the dongle comes back. For the 7+ family: HeadsetControl 580e62d, whose settings were added by owners, and Linux-Arctis-Manager 1ccd4e4. For the Nova 4: two projects that name SteelSeries' own description, `base_arctis_nova_4_tx`.
+**Closed:** the first Nova 7, 7X and 7P, because HeadsetControl has one step for each decibel there and Linux-Arctis-Manager and Arctis-Sound-Manager cf5ece8 two; the HyperX Cloud III S, because only one of its two sources puts `01` into the last band to apply
+
+### Tried by a person: the Bluetooth equalizer of the Arctis Nova 5 and 5X (1038:2232, 2253, 2264)
+
+Approved 2026-12-29 by the coordinator, under the owner's delegation. The Nova 5 has a second equalizer for sound over Bluetooth. What it has is read with `22`; the
+change `34` and ten bands has one source: Linux-Arctis-Manager 1ccd4e4, `base_arctis_nova_5.yaml` L162-L169. Arctis-Sound-Manager cf5ece8, `nova_5.yaml` L162-L167, names it
+too, but its file began as a copy of that one. Linux-Arctis-Manager sends a name (`A5`) first, Arctis-Sound-Manager does not; we send none. Nobody is known to have
+seen it work.
+
+- **What is sent:** the lowest three bands go down by 6 dB, never below -10 dB, and nothing else changes. When none of the three can go down, nothing is sent.
+- **Order:** the headset is asked for its firmware (`10`: Arctis-Sound-Manager 86ab0ef, measured on a real 2232) and for all ten bands. They are on the disk
+  (`headset-trials.json`) before the change goes out. It is read back. Without a yes within 30 seconds, when the page is left and when Device Center closes, the old bands go back
+  byte for byte, and count as back only when the headset says so. If the headset is off then, Home and its page offer it later.
+- **A yes** counts for this model with this firmware of the headset and of the dongle. The bands can then be set on the page and with `dcx headset set`, from -10 to
+  +10 dB: the number of a gain goes from 0 to 40 (Arctis-Sound-Manager `nova_5.yaml` L135-L140). "Close it again" ends that. No scene has these bands.
+- **How often it is asked:** the firmware only for a trial, and once each time the headset is switched on where something was opened on this model.
+- `dcx headset try <headset>`, and with `start`, `put-back`, `leave` or `close`.
+
+**Left out:** the Astro A50 X, because no known question tells its firmware, and a yes counts for one firmware only; the own bands of the Razer Barracuda X
+Chroma, because nobody names the range that Razer's app offers for them.
+the curve, and whether they are separate is not settled (coordinator, 2026-12-29).
 
 # Keep in the mouse
 
@@ -173,3 +205,5 @@ it is gone, and Device Center shows it as off. No scene and no action can do thi
 | RongYuan colour of each key (`0C`, read with `8C`) | The sources do not agree whether the old colours can be read: two say that it works, one got old data, one only an echo (`docs/research/input/rongyuan-settings.md`). Then nothing certain could be saved or put back, and a trial proves nothing where reading is disputed. Each change also writes the memory of the keyboard seven times |
 | Newer lights of Logitech G devices (`8071`) | They show only while the device's own profiles are switched off (`8100` or `8101`), which is known to do harm, and the device then never dims or sleeps (mevdschee/logirgb 210216ec, `research/8071-rgb-effects.md` L526-L545, on a G515 TKL). A G915 and G915 TKL can keep their profiles, but nobody is on record who tried the lights there that way. The effect cannot be read back |
 | Knobs and layout options of a keyboard with VIA alone | See above |
+| Depth, rapid trigger and feel of the clicks of a Logitech PRO X 2 Superstrike (`1B0C`); rapid trigger and last key wins of the Logitech PRO X TKL RAPID and G515 RAPID (`1B08`) | A yes counts for one model and one firmware, and only feature `0003` tells both. It is on the list of what is never asked, because it also has the serial number |
+| Game mode of Razer keyboards (`03:00`, light 8) | On the one keyboard it was seen on (BlackWidow V3 Pro) it is only a lamp: the maker's app locks the keys (rztray `cap/gamemode.rs`). A lamp that says "game mode" while nothing is locked would be wrong |

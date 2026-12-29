@@ -151,6 +151,14 @@ impl Item {
                 | InputField::KeySystem
                 | InputField::PerformanceMode
                 | InputField::ThumbWheelReversed
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::More(_)
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
                 | InputField::FnKeysFirst
@@ -209,6 +217,14 @@ impl Item {
                 | InputField::ScrollReversed
                 | InputField::KeysLit
                 | InputField::ThumbWheelReversed
+                | InputField::Rotation
+                | InputField::DynamicSensitivity
+                | InputField::SensitivityCurve
+                | InputField::ReceiverLamp
+                | InputField::ReceiverLamps
+                | InputField::ScreenBrightness
+                | InputField::More(_)
+                | InputField::CrownSmooth
                 | InputField::PointerSpeed
                 | InputField::RapidAllTheWay
                 | InputField::KeyOff(_)
@@ -271,6 +287,7 @@ fn noise_control(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Cambridge(_) => false,
     }
 }
@@ -309,6 +326,7 @@ fn equalizer(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Gfps(_)
         | Setting::Cambridge(_)
         | Setting::Airpods(_) => false,
@@ -334,7 +352,8 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
-        | Setting::NcCycle(_) => false,
+        | Setting::NcCycle(_)
+        | Setting::Listed(..) => false,
         Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
         Setting::Nothing(s) => nothing(*s),
@@ -413,6 +432,8 @@ fn galaxy(setting: GalaxySetting) -> bool {
         | GalaxySetting::OneEarbud(_)
         | GalaxySetting::OutsideDoubleTap(_)
         | GalaxySetting::AmbientCustom(_)
+        | GalaxySetting::Switch(..)
+        | GalaxySetting::Curve(_)
         | GalaxySetting::Find(_) => false,
     }
 }
@@ -487,7 +508,9 @@ fn bose(setting: BoseSetting) -> bool {
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => false,
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => false,
     }
 }
 
@@ -526,10 +549,17 @@ fn sennheiser(setting: SennheiserSetting) -> bool {
             | Switch::OnHead
             | Switch::SmartPause
             | Switch::AutoAnswer
-            | Switch::ComfortCall => false,
+            | Switch::ComfortCall
+            | Switch::Touch
+            | Switch::BatteryProtection
+            | Switch::LowLatency
+            | Switch::Immersive
+            | Switch::HeadTracking => false,
         },
         SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::SoundMode(_) => false,
     }
 }

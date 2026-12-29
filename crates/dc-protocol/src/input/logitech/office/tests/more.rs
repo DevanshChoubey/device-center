@@ -1,12 +1,12 @@
 //! The keys that are switched off, the system the keys are for, how long the light stays on, and how strongly a mouse shakes. Synthetic,
-//! laid out as Logitech's papers on 4521 (version 0), 4531 (version 1) and 1982 (version 3) say (derived-doc: mevdschee/logirgb 210216ec,
+//! laid out as Logitech's papers on 4521 (version 0), 4531 (version 1), 4600 (version 0) and 1982 (version 3) say (derived-doc: mevdschee/logirgb 210216ec,
 //! `research/drive-download.zip`, read 2026-12-28), and for 19B0 as `OpenMouse` recorded it from Options+ and a real MX Master 4
 //! (derived-upstream: `mouse-protocol` ef29e64d, `src/logitech/haptics.ts` L1-L48).
 
 use dc_core::input::{KeySystems, LitWhile, LockKey};
 
 use super::*;
-use crate::input::logitech::wire::{DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
+use crate::input::logitech::wire::{CROWN, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
 
 fn number(settings: &Settings, field: InputField) -> Option<&Limits> {
     let offer = settings.offers.iter().find(|o| o.field == field);
@@ -232,4 +232,30 @@ fn only_these_bytes_of_the_new_ones_are_reports_of_ours() {
         assert!(!brief(HAPTICS, 2, p), "{p:?}");
     }
     assert!(!brief(HAPTICS, 4, [0; 3]));
+}
+
+#[test]
+fn the_crown_turns_smoothly_or_in_steps_and_never_for_a_program() {
+    for product in [KEYS, BOLT] {
+        // To the system, in steps; then three times.
+        let mut craft = fake(&[(CROWN, &[1, 2, 25, 30, 20])]);
+        let settings = read_of(product, &mut craft);
+        let steps = InputSetting::CrownSmooth(false);
+        assert_eq!(value(&settings, InputField::CrownSmooth), Some(steps));
+        assert_eq!(settings.not_tried, [InputField::CrownSmooth]);
+        let smooth = InputSetting::CrownSmooth(true);
+        let after = set(product, &mut craft, &smooth).unwrap();
+        assert_eq!(value(&after, InputField::CrownSmooth), Some(smooth));
+        // 0 leaves the rest as it is.
+        assert_eq!(craft.written, [(CROWN, vec![0, 1, 0])]);
+        assert_eq!(*craft.held(CROWN), [1, 1, 25, 30, 20]);
+    }
+}
+
+#[test]
+fn a_crown_whose_mode_has_no_name_is_not_changed() {
+    let mut craft = fake(&[(CROWN, &[1, 3, 0, 0, 0])]);
+    let smooth = InputSetting::CrownSmooth(true);
+    let _ = set(KEYS, &mut craft, &smooth);
+    assert_eq!(craft.written, []);
 }

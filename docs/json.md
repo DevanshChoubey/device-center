@@ -301,7 +301,7 @@ Each of the `settings` has:
 | `brightness` | Percent | the same |
 | `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
-| `wheel` | `steps` or `free` | `one_of` |
+| `wheel` | `steps`, `free`, or on some wheels `fine-steps` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
 | `wheel-force` | How strongly the wheel holds between its steps, in percent of the most it can | `min`, `max` and `step` |
@@ -317,8 +317,18 @@ Each of the `settings` has:
 | `lit-for` | Seconds until the light of an office keyboard goes off by itself, for one `while` | `one_of` |
 | `haptics` | How strongly the mouse shakes, in percent of the most it can; 0 is not at all | `one_of` |
 | `rapid-all-the-way` | `true`: a key with rapid trigger goes on with it until it is let go all the way | `one_of` |
+| `rotation` | How far the sensor is turned, in degrees; 0 is not turned | `min`, `max` and `step` |
+| `dynamic-sensitivity` | `true`: the pointer goes further when the mouse is moved faster | `one_of` |
+| `sensitivity-curve` | How it does that: `classic`, `natural` or `jump` | `one_of` |
+| `receiver-lamp` | What the lamp of the receiver shows: `nothing`, `battery`, `low-battery`, `connection`, `polling-rate` or `dpi-stage` | `one_of` |
+| `receiver-lamps` | The same of a receiver with three lamps: a list of three, from left to right | `one_of`, for each lamp |
+| `screen-brightness` | How bright the small screen of a keyboard is, in percent | `min`, `max` and `step` |
+| `dial` | What the dial of a keyboard does: `volume`, `tracks`, `screen`, `light`, `programs`, `zoom`, `within-track`, `scroll`, `scroll-sideways` | `one_of` |
+| `typing-presses` | Whether a keyboard tells two presses apart as is best for typing | `one_of` |
+| `dim-on-battery` | After how many seconds without a key the light gets darker while the keyboard runs on its battery, or `never` | `one_of` |
+| `crown-smooth` | `true`: the crown of a keyboard turns smoothly. `false`: in steps | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
-| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `breathing-two`, `breathing-random`, `wave-back`, `starlight`, `ripple`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`), `second_colour` for `breathing-two`, and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), `with_speed`, the effects that have one, where it is not all, and `colours`, whether a colour can be chosen |
 
 ```json
 {
@@ -333,9 +343,9 @@ Each of the `settings` has:
 - `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
   `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
   back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
-  run. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
+  run. Each device has `id`, `name`, `plan` (`changes`, `tells`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
   `changed_elsewhere` (only for `put-back`), `outcome` (`null` when nothing was tried, else `confirmed`, `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`,
-  `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was sent something did not confirm it, or when
+  `unplugged`, `sent` or `left-out`) and `text`, a sentence for people. A keyboard that never says which colours it has is `tells`, and then `sent`: that is not confirmed, and does not change the exit code. The exit code is 3 when a device that was sent something did not confirm it, or when
   `put-back --yes` left one as it is, and 1 when all is well but `error` is set.
   `put-back` leaves out a device whose lights something else changed since, also with `--yes`, until `--changed-elsewhere <device>` names it. A light that shows
   something that cannot be set again is only changed when `--no-way-back <device>` names its device. What was kept at another port or by another connection can be of
@@ -349,6 +359,7 @@ Each of the `settings` has:
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
 - `dcx input job <device> <key> last-wins <other> --json`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
+- `dcx input second-press <device> <key> <mm|bottom> --json` sets where a second press of a magnetic key starts, and `dcx input guard <device> <key> on`, `off`, `deeper <mm>` or `lasts <ms>` its guard against slips; the time is for every key. A device that has them has `deeper` in `keys`: for each key `position`, `second_press` (hundredths of a millimetre, `"bottom"` or `"other"`), `guarded` and `guard_deeper` (hundredths of a millimetre, or `null`), and beside it `guard_ms`. What a second press does is in `map` and `places` with "Layer 2" in the name. `deeper_not_tried`: `true`, or the names of what nobody is known to have changed on this model.
 - In place of `<key>`, `depth`, `rapid-trigger` and `rapid-distances` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
@@ -506,8 +517,10 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `speak_to_chat_config` | `sensitivity` (`auto`, `high`, `low`), `duration` (`short`, `standard`, `long`, `off`) |
 | `auto_power_off` | `off`, `when-taken-off`, or `after` (`5-min`, `30-min`, `1-h`, `3-h`) |
 | `paired_devices` | List of `name`, `connected`, `playing` |
-| `touch_functions` | `left`, `right`, each `noise-control`, `noise-control-quick-access`, `volume`, `playback` or `nothing` (protocol v2 earbuds) |
+| `touch_functions` | `left`, `right`, each `noise-control`, `noise-control-quick-access`, `volume`, `playback` or `nothing` (protocol v2 earbuds); since 2026-12-29 also `tracks`, `quick-access`, `listening-mode-quick-access` and `noise-control-listening-mode` |
 | `noise_control_cycle` | `noise-cancelling-ambient-off`, `noise-cancelling-ambient`, `noise-cancelling-off` or `ambient-off` (protocol v2) |
+| `touch_controls`, `voice_in_calls`, `head_gestures`, `adaptive_volume`, `vibration`, `battery_care`, `power_saving`, `background_music`, `cinema`, `voice_boost`, `less_leakage` | On or off. Only what the device lists itself (protocol v2). Added 2026-12-28 |
+| `codec_in_use`, `room`, `tap_sensitivity` | A word: the codec, `small`, `medium` or `large`, `low` or `high`; `{"unknown": n}` for a value we do not know. Only what the device lists itself. Added 2026-12-28 |
 
 ### Samsung Galaxy Buds
 
@@ -518,12 +531,14 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `ambient_level`, `noise_cancelling_level` | Number |
 | `noise_control_cycle` | `left` and `right`, each with `off`, `ambient`, `noise_cancelling` on or off |
 | `conversation_timeout` | `5-s`, `10-s`, `15-s` |
-| `equalizer` | `off`, `bass-boost`, `soft`, `dynamic`, `clear`, `treble-boost` |
+| `equalizer` | `off`, `bass-boost`, `soft`, `dynamic`, `clear`, `treble-boost`, and `own-curve` since 2026-12-29 |
+| `equalizer_curve` | List of nine steps, -10 to 10, for 63 Hz to 16 kHz. Only on a model with an own curve. Added 2026-12-29 |
 | `stereo_balance` | 0 to 32 |
 | `touch_and_hold` | `left` and `right`: `voice-assistant`, `noise-control`, `volume`, `spotify`, `other` |
 | `ambient_customization` | `enabled`, `left`, `right`, `tone` |
 | `detect_conversations`, `touch_lock`, `sidetone`, `noise_control_with_one_earbud`, `double_tap_volume` | On or off |
 | `low_latency` | On or off: the switch the earbuds keep (Samsung's "Gaming mode"), not a measured delay. Added 2026-12-21. Not on the first Galaxy Buds |
+| `pause_when_taken_out`, `calls_when_worn`, `clearer_calls`, `siren_detection`, `adaptive_volume`, `fit_sound_to_ear`, `voice_boost`, `even_volume`, `conversation_boost`, `single_tap`, `double_tap`, `triple_tap`, `touch_and_hold_gesture`, `double_tap_in_calls`, `touch_and_hold_in_calls`, `swipe` | On or off. Only the ones the model has. Added 2026-12-29 |
 
 ### Google Pixel Buds
 
@@ -574,14 +589,20 @@ object, its fields are listed. A setting the model does not have is `unsupported
 
 | Name | Value |
 | --- | --- |
-| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (Momentum True Wireless 4 and Accentum Wireless only, left out on the others) |
+| `noise_mode` | `noise-cancelling`, `transparency`, `off`: what is heard (the True Wireless models, the Momentum Sport and the Accentum Wireless; left out on the others) |
 | `noise_cancelling`, `adaptive` | On or off. Where there is a `noise_mode`, noise cancelling can be on while only transparency is heard |
 | `anti_wind` | `off`, `max`, `auto` |
 | `transparency`, `pause_in_transparency` | On or off |
 | `transparency_level` | 0 to 100 |
 | `on_head_detection`, `smart_pause`, `auto_answer`, `comfort_call`, `bass_boost` | On or off |
 | `auto_power_off` | `off`, or `{"after_minutes": n}` |
-| `equalizer` | The gain of each of the five bands, lowest first, in tenths of a decibel (Momentum 4 Wireless only) |
+| `sidetone` | 0 (off) to 4 |
+| `sound_mode` | `off`, `equalizer`, `speech-clarity`, `personal` (a mode of the maker's app) |
+| `equalizer` | The gain of each of the five bands (eight on the Momentum 5), lowest first, in tenths of a decibel |
+| `touch_controls`, `battery_protection`, `low_latency`, `immersive_audio`, `head_tracking` | On or off |
+| `voice_prompts` | `off`, `tones`, `voice` |
+| `tap_sensitivity` | `high`, `medium`, `low` |
+| `codec_in_use` | The name of the codec when it was asked, such as `aptX HD`; `None` while no sound is sent |
 
 What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
 
@@ -637,16 +658,18 @@ Only the settings that the model has are there, each under its own name. A value
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `ambient-aware`, `talkthru`, `off` |
-| `noise_cancelling_level` | 1 to 7 (Tune Flex 2 only) |
-| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
-| `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
-| `low_volume_equalizer` | On or off (Live 770NC only) |
-| `voice_prompts` | On or off: spoken, or tones (Live 770NC only) |
-| `voice_aware` | `off`, `low`, `medium`, `high` (Live 770NC only) |
-| `balance` | -15 (left) to 15 (right), 0 is the middle (Live 770NC only) |
-| `auto_power_off` | `off`, or `after_minutes` (Live 770NC only) |
+| `noise_cancelling_level` | 1 to 7 |
+| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` |
+| `spatial_sound` | `off`, `music`, `movie`, `game` |
+| `low_volume_equalizer` | On or off |
+| `voice_prompts` | On or off: spoken, or tones |
+| `voice_aware` | `off`, `low`, `medium`, `high` |
+| `balance` | -15 (left) to 15 (right), 0 is the middle |
+| `auto_power_off` | `off`, or `after_minutes` |
+| `adaptive_noise_cancelling`, `auto_compensation` | On or off |
+| `auto_play_pause` | On or off: pause when taken off, play again when put on |
 
-What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
+Which model has which is in [jbl-id-audit.md](jbl-id-audit.md). What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
 
 ### Huawei and Honor
@@ -671,11 +694,24 @@ A reading the model lacks is `unsupported` with the reason.
 | Name | Value |
 | --- | --- |
 | `noise_control` | `off`, `hear-through`, `noise-cancelling` |
-| `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most); Elite 8 Active and Elite 10 |
+| `hear_through_level` | Number from 0 (lets in the least sound) to 4 (the most) |
 | `equalizer` | `preset`: `neutral`, `bass-boost`, `smooth`, `speech`, `treble-boost`, `energize` or `custom`; `gains` with `custom` only, five numbers from the lowest band to the highest, in sixtieths of a decibel. The earbuds do not say whether the equalizer is on |
-| `in_ear_detection` | On or off (Elite 8 Active only) |
-| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection (Elite 8 Active and Elite 10) |
-| `reduce_wind` | On or off (Elite 8 Active only) |
+| `in_ear_detection` | On or off |
+| `auto_pause` | On or off: pauses when an earbud is taken out; needs in-ear detection |
+| `reduce_wind` | On or off |
+| `one_earbud_hear_through`, `call_volume`, `answer_by_wearing`, `mute_by_taking_out`, `mute_reminder` | On or off. These and all below are there only on a model that has them. Added 2026-12-28 |
+| `hear_through_music` | `plays on` or `muted` |
+| `button_modes` | `all three`, `hearthrough and off` or `hearthrough and noise cancelling` |
+| `sidetone` | `off`, or `1` to `6` |
+| `call_sound` | `neutral`, `bass` or `treble` |
+| `sleep_timer` | `never`, `15 minutes`, `30 minutes`, `1 hour` or `2 hours`, on some also `4 hours`, `6 hours` or `8 hours` |
+| `announcements` | `voice`, `tones` or `none` |
+| `older_noise_control` | `off`, `noise cancelling`, `hearthrough` or `hearthrough with music`, on a model without `noise_control`. This and all below added 2026-12-29 |
+| `noise_cancelling` | On or off, on a model without HearThrough |
+| `noise_cancelling_level` | `1` to `5`, 5 the strongest |
+| `older_hear_through` | `off`, `with music` or `without music` |
+| `older_hear_through_level` | `1` to `6` or `7` |
+| `pause_when_apart`, `voice_prompts`, `caller_name`, `vibration`, `button_sounds`, `busy_light`, `ringtone` | On or off |
 
 ### Nothing and CMF
 
@@ -722,6 +758,8 @@ A reading the model lacks is `unsupported` with the reason.
 | `voice_prompts` | `enabled`, `language` (a code such as `en-US`), and `battery_announce` where the device says |
 | `auto_power_off` | `off`, or `after_minutes` |
 | `multipoint`, `auto_answer`, `auto_pause`, `auto_transparency` | On or off |
+| `adaptive_volume`, `keep_level`, `touch_controls`, `ring_for_calls`, `vibrate_for_calls`, `notice_when_worn`, `pause_when_taken_off`, `answer_by_wearing`, `let_sound_in`, `off_when_upside_down`, `off_when_still` | On or off. Only what the device answers for. Added 2026-12-28 |
+| `shortcut`, `shortcut_left`, `shortcut_right` | What the button does, such as `voice assistant`, `battery level` or `nothing`; `{"unknown": n}` for one we do not know. Only what the device answers for. Added 2026-12-28 |
 
 ### Other Google Fast Pair devices
 

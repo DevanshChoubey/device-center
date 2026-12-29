@@ -128,6 +128,11 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             to: Route::Settings,
             name: super::settings::HEAD.to_owned(),
         },
+        // A headset with a dongle has one such page.
+        Route::Sub(id, _) if let Some(headset) = core.headsets.get(id) => Bar::Both {
+            to: Route::Device(id),
+            name: crate::view::headset::name(headset),
+        },
         Route::Sub(id, page) => device(core, id).map_or(Bar::Empty, |d| Bar::Back {
             to: Route::Device(id),
             name: display_name(d),

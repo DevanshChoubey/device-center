@@ -1,7 +1,7 @@
 // The names and product ids are facts from Omega-Destroyer/PairFree `docs/jabra/MODELS.md` L11-L61
 // (commit 0ebba78, GPL-3.0-or-later): what the vendor's app knows. The product ids of the Elite 8
 // Active, Elite Active 75t and Elite 7 Active are also in answers of real earbuds
-// (`docs/jabra-id-audit.md`). Read 2026-12-21. The code is ours.
+// (`docs/jabra-id-audit.md`). Read 2026-12-21, and the settings of each model 2026-12-29. The code is ours.
 
 //! Recognising Jabra devices, and what this app may ask each model.
 //!
@@ -9,6 +9,7 @@
 //! Bluetooth name decides, and the session then checks the product id before anything else. A
 //! device the owner renamed is not recognised.
 
+use super::extra::Extra;
 use super::messages::{NoiseMode, Switch};
 use crate::model::{DeviceFacts, SPP_UUID};
 use crate::wire::{Basis, Source};
@@ -24,45 +25,45 @@ pub enum Body {
     Neckband,
 }
 
-/// Why nothing is sent to a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NameOnly {
-    /// No source shows a frame of a real one over Bluetooth.
-    NoFrames,
-    /// It speaks another protocol (Qualcomm's GAIA with Jabra's vendor id), which only the vendor's
-    /// app shows.
-    OtherProtocol,
-}
-
 /// What this app may send a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// Nothing at all.
-    None(NameOnly),
-    /// Questions only: answers of a real one are known, changes are not.
-    Reads,
-    /// Questions, the noise mode, and on some the equalizer: only what [`BASES`] has a source for on the model. It is not asked for
-    /// events, as the sources do not agree on which ones it takes.
-    Mode {
-        /// The modes the sources have.
-        modes: &'static [NoiseMode],
-        /// Whether the question for the equalizer curve is known on the model.
-        equalizer_read: bool,
-        /// Whether the change of the equalizer is known on it too.
-        equalizer: bool,
-        /// Whether no source shows a real one taking the change.
-        not_tried: bool,
-    },
-    /// Questions, the event subscription, the noise mode and the equalizer.
-    Settings {
-        /// Whether the `HearThrough` level can be read and changed too.
-        hear_through_level: bool,
-        /// Whether a real one was seen to take an equalizer curve that did not follow the request
-        /// that turns the equalizer on. Then a refusal of that request does not end the change.
-        curve_alone: bool,
-        /// The on/off settings that are read. Which of them can be changed is dc-api's answer.
-        switches: &'static [Switch],
-    },
+    /// Nothing at all: it speaks another protocol (Qualcomm's GAIA with Jabra's vendor id).
+    None,
+    /// Questions, and the changes it takes.
+    Settings(Settings),
+}
+
+/// The settings of a model. Every one of them has a basis: [`BASES`], the guard's list, or the model's form (`super::forms`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settings {
+    /// Whether it is asked for events. A real Elite 8 Active and Elite 10 take the mask this app sends, and a real Elite 85t
+    /// refused it, so the others are not asked. Without it a level has no side.
+    pub events: bool,
+    /// The noise modes, by the noise command. Empty for a model without it.
+    pub modes: &'static [NoiseMode],
+    /// Whether the `HearThrough` level can be read and changed, 0 to 4.
+    pub level: bool,
+    /// Whether a real one was seen to take an equalizer curve that did not follow the request that turns the equalizer on. Then a
+    /// refusal of that request does not end the change.
+    pub curve_alone: bool,
+    /// The on/off settings.
+    pub switches: &'static [Switch],
+    /// The settings with a few fixed values.
+    pub extras: &'static [Extra],
+    /// Who tried the changes.
+    pub tried: Tried,
+}
+
+/// What people are known to have changed on a model with a program other than the vendor's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tried {
+    /// Everything this app offers.
+    All,
+    /// Only this, in our words.
+    Only(&'static str),
+    /// Nothing.
+    Nothing,
 }
 
 /// A Jabra device we know.
@@ -72,117 +73,196 @@ pub struct JabraModel {
     pub name: &'static str,
     /// Its shape.
     pub body: Body,
-    /// The product id it answers; `None` for a model that is never asked.
-    pub product: Option<u16>,
+    /// The product ids it answers (one per variant for offices); empty for a model that is never asked.
+    pub products: &'static [u16],
     /// What may be sent to it.
     pub access: Access,
 }
 
 impl JabraModel {
+    /// Its settings; `None` when nothing may be sent to it.
+    #[must_use]
+    pub const fn settings(&self) -> Option<&Settings> {
+        match &self.access {
+            Access::None => None,
+            Access::Settings(settings) => Some(settings),
+        }
+    }
+
     /// Whether anything may be sent to it.
     #[must_use]
     pub const fn readable(&self) -> bool {
-        match self.access {
-            Access::None(_) => false,
-            Access::Reads | Access::Mode { .. } | Access::Settings { .. } => true,
-        }
+        self.settings().is_some()
     }
 
     /// The noise modes that can be set.
     #[must_use]
     pub const fn modes(&self) -> &'static [NoiseMode] {
-        match self.access {
-            Access::None(_) | Access::Reads => &[],
-            Access::Mode { modes, .. } => modes,
-            Access::Settings { .. } => ALL_MODES,
+        match self.settings() {
+            Some(settings) => settings.modes,
+            None => &[],
         }
     }
 
-    /// Whether the equalizer curve is asked for.
+    /// Whether the event subscription is sent, which also says whose level is reported.
     #[must_use]
-    pub const fn reads_equalizer(&self) -> bool {
-        match self.access {
-            Access::None(_) => false,
-            Access::Mode { equalizer_read, .. } => equalizer_read,
-            Access::Reads | Access::Settings { .. } => true,
-        }
-    }
-
-    /// Whether the equalizer can be changed.
-    #[must_use]
-    pub const fn sets_equalizer(&self) -> bool {
-        match self.access {
-            Access::None(_) | Access::Reads => false,
-            Access::Mode { equalizer, .. } => equalizer,
-            Access::Settings { .. } => true,
-        }
-    }
-
-    /// Whether no source shows a real one taking the change that is offered.
-    #[must_use]
-    pub const fn not_tried(&self) -> bool {
-        match self.access {
-            Access::Mode { not_tried, .. } => not_tried,
-            Access::None(_) | Access::Reads | Access::Settings { .. } => false,
-        }
-    }
-
-    /// Whether the event subscription is sent, and with it the noise mode and the equalizer can be changed.
-    #[must_use]
-    pub const fn has_settings(&self) -> bool {
-        match self.access {
-            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
-            Access::Settings { .. } => true,
-        }
+    pub const fn has_events(&self) -> bool {
+        matches!(self.settings(), Some(settings) if settings.events)
     }
 
     /// Whether the `HearThrough` level can be read and changed.
     #[must_use]
     pub const fn has_hear_through_level(&self) -> bool {
-        match self.access {
-            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
-            Access::Settings {
-                hear_through_level, ..
-            } => hear_through_level,
+        matches!(self.settings(), Some(settings) if settings.level)
+    }
+
+    /// The on/off settings.
+    #[must_use]
+    pub const fn switches(&self) -> &'static [Switch] {
+        match self.settings() {
+            Some(settings) => settings.switches,
+            None => &[],
         }
     }
 
-    /// The on/off settings that are read.
+    /// The settings with a few fixed values.
     #[must_use]
-    pub const fn switches(&self) -> &'static [Switch] {
-        match self.access {
-            Access::None(_) | Access::Reads | Access::Mode { .. } => &[],
-            Access::Settings { switches, .. } => switches,
+    pub const fn extras(&self) -> &'static [Extra] {
+        match self.settings() {
+            Some(settings) => settings.extras,
+            None => &[],
         }
     }
 
     /// Whether the curve of a preset is sent although the device refused to turn the equalizer on.
     #[must_use]
     pub const fn takes_curve_alone(&self) -> bool {
-        match self.access {
-            Access::None(_) | Access::Reads | Access::Mode { .. } => false,
-            Access::Settings { curve_alone, .. } => curve_alone,
-        }
+        matches!(self.settings(), Some(settings) if settings.curve_alone)
     }
 }
 
 const ALL_MODES: &[NoiseMode] = &[NoiseMode::Off, NoiseMode::HearThrough, NoiseMode::Anc];
+const WORN: &[Switch] = &[Switch::InEarDetection, Switch::AutoPause];
 
-const fn known(name: &'static str, product: u16, access: Access) -> JabraModel {
-    JabraModel {
-        name,
-        body: Body::Earbuds,
-        product: Some(product),
-        access,
-    }
-}
+/// The settings of a model before anything is said about it.
+const PLAIN: Settings = Settings {
+    events: false,
+    modes: &[],
+    level: false,
+    curve_alone: false,
+    switches: &[],
+    extras: &[],
+    tried: Tried::Nothing,
+};
 
-const fn named(name: &'static str, body: Body) -> JabraModel {
+/// The Elite 10 and the Elite 7 family.
+const EARBUDS: &[Extra] = &[
+    Extra::ButtonModes,
+    Extra::Announcements,
+    Extra::Sidetone,
+    Extra::CallSound,
+    Extra::AnswerByWearing,
+    Extra::MuteByTakingOut,
+    Extra::MuteReminder,
+    Extra::SleepTimer,
+];
+
+/// The second generation of the Elite 10 and the Elite 8 Active: what the first has, without the music during `HearThrough`, whose
+/// form has other values than a real Elite 8 Active took.
+const SECOND: Settings = Settings {
+    modes: ALL_MODES,
+    switches: &Switch::ALL,
+    extras: &[
+        Extra::ButtonModes,
+        Extra::OneEarbudHearThrough,
+        Extra::Announcements,
+        Extra::Sidetone,
+        Extra::CallSound,
+        Extra::CallVolume,
+        Extra::AnswerByWearing,
+        Extra::MuteByTakingOut,
+        Extra::MuteReminder,
+        Extra::SleepTimer,
+    ],
+    ..PLAIN
+};
+
+const ELITE_7: Settings = Settings {
+    modes: ALL_MODES,
+    switches: WORN,
+    extras: EARBUDS,
+    ..PLAIN
+};
+
+const ELITE_75T: Settings = Settings {
+    modes: ALL_MODES,
+    extras: &[
+        Extra::ButtonModes,
+        Extra::PauseWhenApart,
+        Extra::VoicePrompts,
+        Extra::SmallSidetone,
+        Extra::CallSound,
+        Extra::MuteReminder,
+        Extra::SleepTimer,
+    ],
+    ..PLAIN
+};
+
+const ELITE_65T: Settings = Settings {
+    extras: &[
+        Extra::OlderHearThrough,
+        Extra::SixHearThroughLevels,
+        Extra::PauseWhenApart,
+        Extra::SmallSidetone,
+        Extra::CallSound,
+        Extra::CallerName,
+    ],
+    ..PLAIN
+};
+
+/// What the headsets for offices have beside noise control.
+const OFFICE: &[Extra] = &[
+    Extra::Announcements,
+    Extra::ButtonSounds,
+    Extra::Sidetone,
+    Extra::CallSound,
+    Extra::MuteReminder,
+    Extra::Ringtone,
+    Extra::BusyLight,
+    Extra::LongSleepTimer,
+];
+
+/// The Evolve2 65 Flex, and the Elite Flex, which is the same headset for everybody.
+const FLEX: Settings = Settings {
+    modes: ALL_MODES,
+    level: true,
+    switches: &[Switch::AutoPause],
+    extras: &[
+        Extra::NoiseCancellingLevel,
+        Extra::ButtonModes,
+        Extra::Announcements,
+        Extra::ButtonSounds,
+        Extra::Sidetone,
+        Extra::CallSound,
+        Extra::MuteReminder,
+        Extra::Ringtone,
+        Extra::BusyLight,
+        Extra::LongSleepTimer,
+    ],
+    ..PLAIN
+};
+
+const fn known(
+    name: &'static str,
+    body: Body,
+    products: &'static [u16],
+    settings: Settings,
+) -> JabraModel {
     JabraModel {
         name,
         body,
-        product: None,
-        access: Access::None(NameOnly::NoFrames),
+        products,
+        access: Access::Settings(settings),
     }
 }
 
@@ -190,81 +270,167 @@ const fn gaia(name: &'static str) -> JabraModel {
     JabraModel {
         name,
         body: Body::Earbuds,
-        product: None,
-        access: Access::None(NameOnly::OtherProtocol),
+        products: &[],
+        access: Access::None,
     }
 }
 
-/// Every Jabra device we know, those we can read first.
+/// Every Jabra device we know, those we can read first. What each has is the form of the vendor's app for its product
+/// (`super::forms`); the values that differ between models are typed from the same rows.
 pub static JABRA_MODELS: &[JabraModel] = &[
     known(
         "Jabra Elite 8 Active",
-        11847,
-        Access::Settings {
-            hear_through_level: true,
-            curve_alone: false,
-            switches: &Switch::ALL,
+        Body::Earbuds,
+        &[11847],
+        Settings {
+            events: true,
+            level: true,
+            // recorded on a real one, with the music during `HearThrough`
+            extras: &[
+                Extra::HearThroughMusic,
+                Extra::OneEarbudHearThrough,
+                Extra::ButtonModes,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::CallVolume,
+                Extra::AnswerByWearing,
+                Extra::MuteByTakingOut,
+                Extra::MuteReminder,
+                Extra::SleepTimer,
+                Extra::Announcements,
+            ],
+            tried: Tried::All,
+            ..SECOND
         },
     ),
     // undone37/EarCtl src/jabra.rs (8ea6751) changes the curve of a real one without that request.
     known(
         "Jabra Elite 10",
-        11846,
-        Access::Settings {
-            hear_through_level: true,
+        Body::Earbuds,
+        &[11846],
+        Settings {
+            events: true,
+            level: true,
             curve_alone: true,
-            switches: &[Switch::AutoPause],
+            tried: Tried::Only(
+                "noise control, the HearThrough level, the equalizer presets and the pause when taken out",
+            ),
+            ..ELITE_7
         },
     ),
-    // The question for the curve was seen answered by a real one (docs/jabra-id-audit.md).
-    known(
-        "Jabra Elite Active 75t",
-        9420,
-        Access::Mode {
-            modes: ALL_MODES,
-            equalizer_read: true,
-            equalizer: false,
-            not_tried: true,
-        },
-    ),
+    known("Jabra Elite Active 75t", Body::Earbuds, &[9420], ELITE_75T),
     known(
         "Jabra Elite 85t",
-        9421,
-        Access::Mode {
+        Body::Earbuds,
+        &[9421],
+        Settings {
             modes: ALL_MODES,
-            equalizer_read: true,
-            equalizer: true,
-            not_tried: false,
+            extras: &[
+                Extra::ButtonModes,
+                Extra::PauseWhenApart,
+                Extra::Announcements,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::MuteReminder,
+                Extra::SleepTimer,
+            ],
+            tried: Tried::Only("noise control, the equalizer presets and the pause when apart"),
+            ..PLAIN
         },
     ),
-    // Gadgetbridge switches between two modes, so the third is not offered.
-    JabraModel {
-        body: Body::Headband,
-        ..known(
-            "Jabra Evolve2 55",
-            9461,
-            Access::Mode {
-                modes: &[NoiseMode::Off, NoiseMode::Anc],
-                equalizer_read: false,
-                equalizer: false,
-                not_tried: false,
-            },
-        )
-    },
-    known("Jabra Elite 7 Active", 9447, Access::Reads),
-    named("Jabra Elite 10 Gen 2", Body::Earbuds),
-    named("Jabra Elite 8 Active Gen 2", Body::Earbuds),
-    named("Jabra Elite 7 Pro", Body::Earbuds),
-    named("Jabra Elite 7 Sport", Body::Earbuds),
-    named("Jabra Elite 75t", Body::Earbuds),
-    named("Jabra Elite 65t", Body::Earbuds),
-    named("Jabra Elite Active 65t", Body::Earbuds),
-    named("Jabra Elite 85h", Body::Headband),
-    named("Jabra Elite 45h", Body::Headband),
-    named("Jabra Elite Flex", Body::Headband),
-    named("Jabra Elite 65e", Body::Neckband),
-    named("Jabra Elite 45e", Body::Neckband),
-    named("Jabra Elite Active 45e", Body::Neckband),
+    // Its form has two modes: Gadgetbridge switches between the same two on a real one.
+    known(
+        "Jabra Evolve2 55",
+        Body::Headband,
+        &[9459, 9461, 9462, 9464, 9490, 9492],
+        Settings {
+            modes: &[NoiseMode::Off, NoiseMode::Anc],
+            extras: OFFICE,
+            tried: Tried::Only("noise control"),
+            ..PLAIN
+        },
+    ),
+    known("Jabra Elite 7 Active", Body::Earbuds, &[9447], ELITE_7),
+    known("Jabra Elite 7 Pro", Body::Earbuds, &[9439], ELITE_7),
+    known("Jabra Elite 7 Sport", Body::Earbuds, &[9494], ELITE_7),
+    known("Jabra Elite 10 Gen 2", Body::Earbuds, &[11865], SECOND),
+    known(
+        "Jabra Elite 8 Active Gen 2",
+        Body::Earbuds,
+        &[11866],
+        SECOND,
+    ),
+    known("Jabra Elite 75t", Body::Earbuds, &[9383], ELITE_75T),
+    known("Jabra Elite 65t", Body::Earbuds, &[9342], ELITE_65T),
+    known("Jabra Elite Active 65t", Body::Earbuds, &[9353], ELITE_65T),
+    known(
+        "Jabra Elite 85h",
+        Body::Headband,
+        &[9355],
+        Settings {
+            switches: WORN,
+            extras: &[
+                Extra::OlderNoiseControl,
+                Extra::SevenHearThroughLevels,
+                Extra::VoicePrompts,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::AnswerByWearing,
+                Extra::MuteReminder,
+                Extra::LongSleepTimer,
+            ],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Elite 45h",
+        Body::Headband,
+        &[9381],
+        Settings {
+            extras: &[
+                Extra::Announcements,
+                Extra::ButtonSounds,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::MuteReminder,
+                Extra::SleepTimer,
+            ],
+            ..PLAIN
+        },
+    ),
+    known("Jabra Elite Flex", Body::Headband, &[9520], FLEX),
+    known(
+        "Jabra Elite 65e",
+        Body::Neckband,
+        &[13655],
+        Settings {
+            extras: &[
+                Extra::NoiseCancelling,
+                Extra::VoicePrompts,
+                Extra::Vibration,
+                Extra::Sidetone,
+            ],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Elite 45e",
+        Body::Neckband,
+        &[9347],
+        Settings {
+            extras: &[Extra::Sidetone, Extra::CallSound, Extra::CallerName],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Elite Active 45e",
+        Body::Neckband,
+        &[9362],
+        Settings {
+            extras: &[Extra::VoicePrompts, Extra::Sidetone, Extra::CallSound],
+            ..PLAIN
+        },
+    ),
     gaia("Jabra Elite 2"),
     gaia("Jabra Elite 3"),
     gaia("Jabra Elite 3 Active"),
@@ -272,36 +438,122 @@ pub static JABRA_MODELS: &[JabraModel] = &[
     gaia("Jabra Elite 4 Active"),
     gaia("Jabra Elite 5"),
     gaia("Jabra Connect 5t"),
-    named("Jabra Evolve2 Buds", Body::Earbuds),
-    named("Jabra Evolve 65t", Body::Earbuds),
-    named("Jabra Evolve 65e", Body::Neckband),
-    named("Jabra Evolve2 65", Body::Headband),
-    named("Jabra Evolve2 65 Flex", Body::Headband),
-    named("Jabra Evolve2 75", Body::Headband),
-    named("Jabra Evolve2 85", Body::Headband),
+    known(
+        "Jabra Evolve2 Buds",
+        Body::Earbuds,
+        &[9483, 9484],
+        Settings {
+            modes: ALL_MODES,
+            level: true,
+            switches: WORN,
+            extras: &[
+                Extra::NoiseCancellingLevel,
+                Extra::ButtonModes,
+                Extra::Announcements,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::AnswerByWearing,
+                Extra::MuteByTakingOut,
+                Extra::MuteReminder,
+                Extra::LongSleepTimer,
+            ],
+            ..PLAIN
+        },
+    ),
+    // Its pause and the names of its callers have the values the other way round, so neither is offered.
+    known(
+        "Jabra Evolve 65t",
+        Body::Earbuds,
+        &[9367],
+        Settings {
+            extras: &[
+                Extra::OlderHearThrough,
+                Extra::SixHearThroughLevels,
+                Extra::VoicePrompts,
+                Extra::SmallSidetone,
+                Extra::CallSound,
+            ],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Evolve 65e",
+        Body::Neckband,
+        &[9358],
+        Settings {
+            extras: &[
+                Extra::OlderHearThrough,
+                Extra::SevenHearThroughLevels,
+                Extra::ButtonSounds,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::MuteReminder,
+                Extra::BusyLight,
+            ],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Evolve2 65",
+        Body::Headband,
+        &[9379, 9395, 9397, 9399],
+        Settings {
+            extras: OFFICE,
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Evolve2 65 Flex",
+        Body::Headband,
+        &[9495, 9497, 9507, 9509],
+        FLEX,
+    ),
+    known(
+        "Jabra Evolve2 75",
+        Body::Headband,
+        &[9433, 9435],
+        Settings {
+            modes: ALL_MODES,
+            level: true,
+            switches: WORN,
+            extras: &[
+                Extra::ButtonModes,
+                Extra::Announcements,
+                Extra::ButtonSounds,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::MuteByTakingOut,
+                Extra::MuteReminder,
+                Extra::Ringtone,
+                Extra::BusyLight,
+                Extra::LongSleepTimer,
+            ],
+            ..PLAIN
+        },
+    ),
+    known(
+        "Jabra Evolve2 85",
+        Body::Headband,
+        &[9401, 9403],
+        Settings {
+            switches: WORN,
+            extras: &[
+                Extra::OlderNoiseControl,
+                Extra::SevenHearThroughLevels,
+                Extra::Announcements,
+                Extra::ButtonSounds,
+                Extra::Sidetone,
+                Extra::CallSound,
+                Extra::MuteByTakingOut,
+                Extra::MuteReminder,
+                Extra::Ringtone,
+                Extra::BusyLight,
+                Extra::LongSleepTimer,
+            ],
+            ..PLAIN
+        },
+    ),
 ];
-
-/// The Elite 7 Active while a person tries its noise mode (`crate::buds_trial`). `HearThrough` lets sound in, so it is not
-/// among the modes.
-static TRIED: JabraModel = known(
-    "Jabra Elite 7 Active",
-    9447,
-    Access::Mode {
-        modes: &[NoiseMode::Off, NoiseMode::Anc],
-        equalizer_read: true,
-        equalizer: false,
-        not_tried: true,
-    },
-);
-
-/// The row of the model with this name: the one everybody has, or the one a trial uses.
-#[must_use]
-pub fn row(name: &str, tried: bool) -> Option<&'static JabraModel> {
-    if tried {
-        return Some(&TRIED).filter(|m| m.name == name);
-    }
-    JABRA_MODELS.iter().find(|m| m.name == name)
-}
 
 /// What a change of a model rests on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,128 +706,15 @@ pub fn match_readable(facts: &DeviceFacts<'_>) -> Option<&'static JabraModel> {
     (model.readable() && facts.uuids.contains(&SPP_UUID)).then_some(model)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // provenance: derived-doc, PairFree `docs/jabra/MODELS.md` L11-L61 (0ebba78): 34 names, of
-    // which `Jabra Speak2 75` is a speakerphone and left out. Counts typed out here.
-    #[test]
-    fn the_table_holds_every_name_once() {
-        assert_eq!(JABRA_MODELS.len(), 33);
-        for (i, m) in JABRA_MODELS.iter().enumerate() {
-            assert!(m.name.starts_with("Jabra "));
-            assert_eq!(m.product.is_some(), m.readable(), "{}", m.name);
-            assert!(
-                !JABRA_MODELS[..i].iter().any(|o| o.name == m.name),
-                "{} is there twice",
-                m.name
-            );
-        }
-        let gaia = Access::None(NameOnly::OtherProtocol);
-        assert_eq!(JABRA_MODELS.iter().filter(|m| m.access == gaia).count(), 7);
-    }
-
-    // provenance: the evidence for each is in docs/jabra-id-audit.md, "Models". A model may join
-    // only with two separate sources for it.
-    #[test]
-    fn only_six_models_are_asked_and_five_changed() {
-        let readable: Vec<_> = JABRA_MODELS
-            .iter()
-            .filter(|m| m.readable())
-            .map(|m| {
-                (
-                    m.name,
-                    m.product,
-                    m.has_settings(),
-                    m.has_hear_through_level(),
-                    m.modes().len(),
-                    m.sets_equalizer(),
-                    m.switches().len(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            readable,
-            [
-                ("Jabra Elite 8 Active", Some(0x2E47), true, true, 3, true, 3),
-                ("Jabra Elite 10", Some(0x2E46), true, true, 3, true, 1),
-                (
-                    "Jabra Elite Active 75t",
-                    Some(0x24CC),
-                    false,
-                    false,
-                    3,
-                    false,
-                    0
-                ),
-                ("Jabra Elite 85t", Some(0x24CD), false, false, 3, true, 0),
-                ("Jabra Evolve2 55", Some(0x24F5), false, false, 2, false, 0),
-                (
-                    "Jabra Elite 7 Active",
-                    Some(0x24E7),
-                    false,
-                    false,
-                    0,
-                    false,
-                    0
-                ),
-            ]
-        );
-    }
-
-    // Rule H2, per model and setting: each change has something official, or two separate sources. The mode of the Elite 10 and the rest of the
-    // Elite 8 Active are in the guard's own list.
-    #[test]
-    fn every_change_of_a_model_has_a_basis() {
-        for m in JABRA_MODELS {
-            let mut want = Vec::new();
-            match m.access {
-                Access::None(_) | Access::Reads => {}
-                Access::Mode { equalizer, .. } => {
-                    want.push(0xBE);
-                    want.extend(equalizer.then_some(0x7D));
-                }
-                Access::Settings { .. } if m.name == "Jabra Elite 10" => want.extend([0xBE, 0x8E]),
-                Access::Settings { .. } => {
-                    assert_eq!(m.name, "Jabra Elite 8 Active");
-                    want.extend([0x92, 0xEF]);
-                }
-            }
-            let listed: Vec<_> = BASES
-                .iter()
-                .filter(|b| Some(b.product) == m.product)
-                .collect();
-            let settings: Vec<_> = listed.iter().map(|b| b.setting).collect();
-            assert_eq!(settings, want, "{}", m.name);
-            for b in listed {
-                let id = u16::from_be_bytes([0x13, b.setting]);
-                assert_eq!(b.basis.lacks(id), None, "{} {id:04X}", m.name);
-            }
-        }
-    }
-
-    #[test]
-    fn a_session_needs_the_whole_name_and_the_serial_port() {
-        let found = |name, uuids: &[_]| {
-            match_readable(&DeviceFacts {
-                name,
-                modalias: None,
-                uuids,
-            })
-            .map(|m| m.name)
-        };
-        let spp = [SPP_UUID];
-        assert_eq!(
-            found(Some("Jabra Elite 8 Active"), &spp),
-            Some("Jabra Elite 8 Active")
-        );
-        assert_eq!(found(Some("Jabra Elite 8 Active"), &[]), None);
-        // The second generation is another product (11866), and nobody showed its frames.
-        assert_eq!(found(Some("Jabra Elite 8 Active Gen 2"), &spp), None);
-        assert_eq!(found(Some("My Jabra Elite 8 Active"), &spp), None);
-        assert_eq!(found(Some("Jabra Elite 5"), &spp), None);
-        assert_eq!(found(Some("Jabra"), &spp), None);
-        assert_eq!(found(None, &spp), None);
-    }
+/// What a change of the setting with this byte rests on, for one product: a real device first, then the form of the vendor's app.
+#[must_use]
+pub fn basis(product: u16, setting: u8) -> Option<Basis> {
+    let own = BASES
+        .iter()
+        .find(|b| b.product == product && b.setting == setting);
+    own.map(|b| b.basis)
+        .or_else(|| super::forms::form(product)?.basis(setting))
 }
+
+#[cfg(test)]
+mod tests;

@@ -26,7 +26,7 @@ const PICK_BOTTOM: f32 = 14.0;
 /// What the button takes of the line of the values: its width, and the gap before it.
 const SEND_ROOM: f32 = 54.0 + CHECK_ACTIONS_GAP;
 
-fn status(ui: &mut Ui, line: &UnreadLine, pal: &Palette) {
+pub(crate) fn status(ui: &mut Ui, line: &UnreadLine, pal: &Palette) {
     let (text, error, spinning) = match line {
         UnreadLine::None => return,
         UnreadLine::Waits(text) => (text, false, true),

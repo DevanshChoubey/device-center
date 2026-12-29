@@ -103,6 +103,11 @@ fn encode(light: Light, now: Block) -> Option<Block> {
         }
         LightEffect::Wave
         | LightEffect::Reactive
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
         | LightEffect::Other
         | LightEffect::Unknown(_) => return None,
     };
@@ -132,6 +137,7 @@ fn decode(block: Block) -> Light {
     Light {
         effect,
         colour: coloured.then_some(Colour { r, g, b }),
+        second: None,
         speed: None,
     }
 }
@@ -145,6 +151,7 @@ pub(super) fn light(sector: &[u8], lamp: Lamp) -> Option<Light> {
         Light {
             effect: LightEffect::Other,
             colour: None,
+            second: None,
             speed: None,
         }
     } else {
@@ -209,6 +216,7 @@ mod tests {
         Light {
             effect,
             colour,
+            second: None,
             speed: None,
         }
     }

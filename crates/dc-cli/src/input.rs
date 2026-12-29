@@ -7,7 +7,7 @@ use std::time::Instant;
 use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
-    self, Access, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
+    self, Access, DeeperChange, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
     InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
     RapidDistances, field_word, lit_word, lock_word, timer_word, zone_word,
 };
@@ -19,7 +19,7 @@ use crate::args::Cli;
 use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
-use crate::input_keys::{self, Asked, JobCommand, KeysCommand};
+use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
 use crate::input_send;
@@ -137,6 +137,27 @@ pub(crate) enum InputCommand {
         #[command(subcommand)]
         command: JobCommand,
     },
+    /// Where a second press of a magnetic key starts, further down than the first: millimetres, or `bottom` for the very bottom. Only where `dcx
+    /// input keys <device>` lists "Second press"; waits for the device to confirm it. What it does is set with `dcx input key <device> "Layer 2, W"`.
+    SecondPress {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// `bottom`, or millimetres such as 3.0.
+        #[arg(value_parser = input_keys::second_of)]
+        depth: DeeperChange,
+    },
+    /// Guard a magnetic key against slips: for a moment after a key next to it was pressed, it must go deeper to count. Only where `dcx input
+    /// keys <device>` lists "Second press"; waits for the device to confirm it.
+    Guard {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        #[command(subcommand)]
+        command: GuardCommand,
+    },
     /// The macros in a mouse, which it plays by itself: how many, and those that were stored from here. With `store`, `give`,
     /// `show` or `delete`, does that.
     Macros {
@@ -205,47 +226,37 @@ pub(crate) enum InputCommand {
     },
 }
 
-/// Runs the command.
-pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+/// The service, once it has its first list.
+fn listed(cli: &Cli) -> Result<InputDevices, Failure> {
     let devices = start(cli)?;
     // Where the app keeps them too: the first copy is of both.
     devices.keep_backups_in(&app::data_dir()?);
     devices.listed().wait().map_err(|e| failed(&e))?;
+    Ok(devices)
+}
+
+/// Runs the command.
+pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+    let devices = listed(cli)?;
     match command {
         InputCommand::List => list(cli, &devices),
         InputCommand::Status { device } => status(cli, &devices, device),
         InputCommand::Keys { device, command } => {
             input_keys::keys(&devices, device, command.as_ref(), cli.json)
         }
-        InputCommand::Key {
-            device,
-            key,
-            action,
-        } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
-        InputCommand::Depth { device, key, depth } => {
-            input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
-        }
+        InputCommand::Key { .. }
+        | InputCommand::Depth { .. }
+        | InputCommand::RapidTrigger { .. }
+        | InputCommand::RapidDistances { .. }
+        | InputCommand::SecondPress { .. }
+        | InputCommand::Guard { .. } => change_of_a_key(&devices, command, cli.json),
         InputCommand::Job {
             device,
             key,
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
-        InputCommand::RapidTrigger { device, key, state } => {
-            let rapid = Asked::Depth(DepthChange::Rapid(matches!(state, OnOff::On)));
-            input_keys::change(&devices, device, key, rapid, cli.json)
-        }
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)
-        }
-        InputCommand::RapidDistances {
-            device,
-            key,
-            press,
-            release,
-        } => {
-            let (press, release) = (Some(*press), Some(*release));
-            let distances = DepthChange::Distances(RapidDistances { press, release });
-            input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
         }
         InputCommand::LightsAll {
             light,
@@ -286,6 +297,59 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             value,
             keep,
         } => input_send::run(&devices, device, what.zip(*value), *keep),
+    }
+}
+
+/// The commands that change one thing of a key, or of several.
+fn change_of_a_key(
+    devices: &InputDevices,
+    command: &InputCommand,
+    json: bool,
+) -> Result<u8, Failure> {
+    let change = |device: &str, key: &str, asked: Asked| {
+        input_keys::change(devices, device, key, asked, json)
+    };
+    match command {
+        InputCommand::Key {
+            device,
+            key,
+            action,
+        } => change(device, key, Asked::Does(*action)),
+        InputCommand::Depth { device, key, depth } => change(device, key, Asked::Depth(*depth)),
+        InputCommand::SecondPress { device, key, depth } => {
+            change(device, key, Asked::Deeper(*depth))
+        }
+        InputCommand::Guard {
+            device,
+            key,
+            command,
+        } => change(device, key, Asked::Deeper(command.change())),
+        InputCommand::RapidTrigger { device, key, state } => {
+            let rapid = DepthChange::Rapid(matches!(state, OnOff::On));
+            change(device, key, Asked::Depth(rapid))
+        }
+        InputCommand::RapidDistances {
+            device,
+            key,
+            press,
+            release,
+        } => {
+            let (press, release) = (Some(*press), Some(*release));
+            let both = RapidDistances { press, release };
+            change(device, key, Asked::Depth(DepthChange::Distances(both)))
+        }
+        InputCommand::List
+        | InputCommand::Status { .. }
+        | InputCommand::Keys { .. }
+        | InputCommand::Job { .. }
+        | InputCommand::Macros { .. }
+        | InputCommand::LightsAll { .. }
+        | InputCommand::Try { .. }
+        | InputCommand::Set { .. }
+        | InputCommand::More { .. }
+        | InputCommand::Leave { .. }
+        | InputCommand::Access { .. }
+        | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),
     }
 }
 
@@ -650,6 +714,14 @@ fn word(offer: &Offer) -> String {
         | InputField::KeysLit
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::More(_)
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst

@@ -65,9 +65,9 @@ fn brand_wins_over_fast_pair() {
 }
 
 // provenance: observed, the LinkBuds Clip speaks protocol v2 and reports this name (mos9527
-// docs/device-support/WF-LC900.md, 6d6296ad); only one source knows it, so it is only read (ours).
+// docs/device-support/WF-LC900.md, 6d6296ad). It was only read until 2026-12-28.
 #[test]
-fn linkbuds_clip_gets_a_sony_session_and_is_only_read() {
+fn linkbuds_clip_gets_a_sony_session() {
     let clip = device(
         vec![SONY_V2_UUID, GFPS_UUID],
         Some("LinkBuds Clip"),
@@ -77,7 +77,7 @@ fn linkbuds_clip_gets_a_sony_session_and_is_only_read() {
     assert!(matches!(kind, Kind::SonyV2 { .. }), "{kind:?}");
     let s = kind.snapshot(dc_core::DeviceId::from_bytes([1; 16]), None, None);
     assert_eq!(s.model, Some("LinkBuds Clip"));
-    assert_eq!(s.settings, SettingsSupport::ReadingsOnly);
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
 }
 
 // derived-upstream: galaxyBudsDetector.js (MEP + SPP + colour id 0x0116 is a Buds Live), c7d169b:

@@ -424,8 +424,10 @@ impl Told<'_> {
                 Some(
                     KeyRequest::One(..)
                     | KeyRequest::Depth(..)
+                    | KeyRequest::Deeper(..)
                     | KeyRequest::Depths(..)
-                    | KeyRequest::Macro(_),
+                    | KeyRequest::Macro(_)
+                    | KeyRequest::Keep,
                 )
                 | None => false,
             },

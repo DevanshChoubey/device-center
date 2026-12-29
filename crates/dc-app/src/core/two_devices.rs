@@ -1,9 +1,9 @@
 //! "Connect to two devices" of a Bose device, turned off: a sensitive action (rule A4), because it disconnects the other
-//! device and that can be this computer. The change waits here for the person's yes, whoever asked for it: a page, a
+//! device and that can be this computer. And siren detection of Galaxy Buds, turned off: a safety feature. The change waits here for the person's yes, whoever asked for it: a page, a
 //! shortcut or the tray.
 
 use dc_api::bose::bose_asks_first;
-use dc_api::{DeviceSnapshot, Setting};
+use dc_api::{DeviceSnapshot, Setting, galaxy_asks_first};
 use dc_core::{DeviceId, LinkState};
 
 use super::AppCore;
@@ -19,11 +19,17 @@ pub(super) struct Asked {
 impl AppCore {
     /// Opens the question when `setting` needs one. Returns whether it does; nothing is sent then.
     pub(super) fn asks_before(&mut self, id: DeviceId, setting: Setting) -> bool {
-        let Setting::Bose(change) = setting else {
-            return false;
-        };
         let device = self.devices.iter().find(|d| d.id == id);
-        let Some(effect) = device.and_then(|d| bose_asks_first(d, change)) else {
+        let effect = device.and_then(|d| {
+            if let Setting::Bose(change) = setting {
+                bose_asks_first(d, change)
+            } else if let Setting::Galaxy(change) = &setting {
+                galaxy_asks_first(d, change)
+            } else {
+                None
+            }
+        });
+        let Some(effect) = effect else {
             return false;
         };
         if !self.dialog_open() {
@@ -36,11 +42,15 @@ impl AppCore {
         true
     }
 
-    /// The device the open question is about, and what the change does; `None` when it is not connected any more.
-    pub fn two_devices_dialog(&self) -> Option<(&DeviceSnapshot, &'static str)> {
+    /// The device the open question is about, the change, and what it does; `None` when it is not connected any more.
+    pub fn two_devices_dialog(&self) -> Option<(&DeviceSnapshot, Setting, &'static str)> {
         let asked = self.two_devices?;
         let device = self.devices.iter().find(|d| d.id == asked.device)?;
-        matches!(device.link, LinkState::Connected { .. }).then_some((device, asked.effect))
+        matches!(device.link, LinkState::Connected { .. }).then_some((
+            device,
+            asked.setting,
+            asked.effect,
+        ))
     }
 
     /// The person said yes: the change is sent, once.

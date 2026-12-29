@@ -26,7 +26,9 @@ use tokio::sync::oneshot;
 use tokio::time::{advance, sleep};
 
 use super::*;
-use crate::sennheiser::{AntiWind, NoiseMode, SennheiserSetting, SoundMode};
+use crate::sennheiser::{
+    AntiWind, NoiseMode, Prompts, SennheiserSetting, SoundMode, TapSensitivity,
+};
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -88,6 +90,29 @@ const SOUND_ASK: &str = "out ff 03 00 00 04 95 08 04";
 const SOUND_EQ: &str = "in ff 03 00 02 04 95 09 04 00 01";
 const GAINS_ASK: &str = "out ff 03 00 01 04 95 10 03 00";
 const GAINS: &str = "in ff 03 00 05 04 95 11 03 3c 3c 16 16 00";
+// observed: Ariazonaa/momentum-control d838ebb, the files named at `dc_protocol::sennheiser::messages`'s tests; the other two
+// questions are of the maker's app and their answers are synthetic.
+const PROMPTS_ASK: &str = "out ff 03 00 00 04 95 08 02";
+const PROMPTS_VOICE: &str = "in ff 03 00 01 04 95 09 02 02";
+const TOUCH_ASK: &str = "out ff 03 00 00 04 95 16 07";
+/// Not locked.
+const TOUCH_ON: &str = "in ff 03 00 01 04 95 17 07 00";
+const CODEC_ASK: &str = "out ff 03 00 00 04 95 08 00";
+const CODEC_HD: &str = "in ff 03 00 01 04 95 09 00 05";
+const PROTECTION_ASK: &str = "out ff 03 00 00 04 95 06 0b";
+const PROTECTION_ON: &str = "in ff 03 00 01 04 95 07 0b 01";
+const IMMERSIVE_ASK: &str = "out ff 03 00 00 04 95 36 05";
+const IMMERSIVE_ON: &str = "in ff 03 00 01 04 95 37 05 01";
+const TRACKING_ASK: &str = "out ff 03 00 00 04 95 36 03";
+const TRACKING_OFF: &str = "in ff 03 00 01 04 95 37 03 00";
+const EQ_CONFIG_ASK: &str = "out ff 03 00 00 04 95 10 00";
+const EQ_CONFIG: &str = "in ff 03 00 05 04 95 11 00 05 c4 3c 00 00";
+const LATENCY_ASK: &str = "out ff 03 00 00 04 95 08 18";
+const LATENCY_OFF: &str = "in ff 03 00 01 04 95 09 18 00";
+const TAP_ASK: &str = "out ff 03 00 00 04 95 26 01";
+const TAP_MEDIUM: &str = "in ff 03 00 01 04 95 27 01 01";
+const LEVEL_ASK: &str = "out ff 03 00 00 04 95 18 03";
+const LEVEL_50: &str = "in ff 03 00 01 04 95 19 03 32";
 const PAIRED_ASK: &str = "out ff 03 00 00 04 95 14 00";
 const PAIRED_ONE: &str = "in ff 03 00 02 04 95 15 00 00 01";
 const PAIRED_0_ASK: &str = "out ff 03 00 01 04 95 14 01 00";
@@ -105,9 +130,17 @@ type Outcome = Result<WriteOutcome, ApiError>;
 const CONFIRMED: Outcome = Ok(WriteOutcome::Confirmed);
 const NOT_CONFIRMED: Outcome = Ok(WriteOutcome::NotConfirmed);
 
-/// The other values of a Momentum 4, asked for one after the other from `at`; 26 ms in all.
+/// These questions with their answers, one after the other from `at`, a millisecond each.
+fn steps(at: u32, asked: &[(&'static str, &'static str)]) -> Vec<(u32, &'static str)> {
+    (at..)
+        .zip(asked)
+        .flat_map(|(at, (ask, answer))| [(at, *ask), (at.saturating_add(1), *answer)])
+        .collect()
+}
+
+/// The other values of a Momentum 4, asked for one after the other from `at`; 17 ms in all.
 fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
-    [
+    let asked = [
         (DIAL_ASK, DIAL_100),
         (TRANSPARENCY_ASK, TRANSPARENCY_ON),
         (PAUSE_ASK, PAUSE_OFF),
@@ -120,15 +153,16 @@ fn m4_settings(at: u32) -> Vec<(u32, &'static str)> {
         (SIDETONE_ASK, SIDETONE_OFF),
         (GAINS_ASK, GAINS),
         (PAIRED_ASK, PAIRED_ONE),
+        (SOUND_ASK, SOUND_EQ),
+        (PROMPTS_ASK, PROMPTS_VOICE),
+        (TOUCH_ASK, TOUCH_ON),
+        (CODEC_ASK, CODEC_HD),
         (PAIRED_0_ASK, PAIRED_0),
-    ]
-    .into_iter()
-    .zip((at..).step_by(2).zip((at..).step_by(2).skip(1)))
-    .flat_map(|((ask, answer), (asked, answered))| [(asked, ask), (answered, answer)])
-    .collect()
+    ];
+    steps(at, &asked)
 }
 
-/// The first 92 ms of a Momentum 4 link: model, subscriptions and every value.
+/// The first 81 ms of a Momentum 4 link: model, subscriptions and every value.
 fn m4_start() -> Vec<(u32, &'static str)> {
     let mut lines = vec![
         (0, MODEL_ASK),
@@ -307,9 +341,9 @@ async fn a_momentum_4_is_named_and_read() {
 // sent when its reports were asked for), read 2026-12-25; the version byte is this model's.
 const CURVE_TW4: &str = "in ff 04 00 05 04 95 10 82 00 14 19 0f ec";
 
-/// The start of a Momentum True Wireless 4 link, which takes 79 ms.
+/// The start of a Momentum True Wireless 4 link, which takes 85 ms.
 fn tw4_start() -> Vec<(u32, &'static str)> {
-    vec![
+    let mut lines = vec![
         (0, MODEL_ASK),
         (10, MODEL_TW4),
         (10, SUB_BATTERY),
@@ -348,7 +382,17 @@ fn tw4_start() -> Vec<(u32, &'static str)> {
         (78, SMART_PAUSE_OFF),
         (78, AUTO_ANSWER_ASK),
         (79, AUTO_ANSWER_OFF),
-    ]
+    ];
+    let asked = [
+        (SOUND_ASK, SOUND_EQ),
+        (PROMPTS_ASK, PROMPTS_VOICE),
+        (TOUCH_ASK, TOUCH_ON),
+        (LATENCY_ASK, LATENCY_OFF),
+        (PROTECTION_ASK, PROTECTION_ON),
+        (CODEC_ASK, CODEC_HD),
+    ];
+    lines.extend(steps(79, &asked));
+    lines
 }
 
 #[tokio::test(start_paused = true)]
@@ -861,7 +905,7 @@ async fn on_true_wireless_4_a_change_of_transparency_reads_noise_cancelling_agai
 
 /// "ACAEBT SE", an Accentum Wireless, with this answer about transparency; noise cancelling is on.
 fn accentum_start(transparency: &'static str) -> Vec<(u32, &'static str)> {
-    vec![
+    let mut lines = vec![
         (0, MODEL_ASK),
         (
             10,
@@ -891,7 +935,24 @@ fn accentum_start(transparency: &'static str) -> Vec<(u32, &'static str)> {
         (88, TIMER_15),
         (88, SIDETONE_ASK),
         (90, SIDETONE_OFF),
-    ]
+    ];
+    // The curve comes with the reports, which are asked for once the equalizer is known.
+    lines.extend(steps(
+        90,
+        &[
+            (SOUND_ASK, SOUND_EQ),
+            (EQ_CONFIG_ASK, EQ_CONFIG),
+            (PROMPTS_ASK, PROMPTS_VOICE),
+            (TOUCH_ASK, TOUCH_ON),
+            (LATENCY_ASK, LATENCY_OFF),
+            (CODEC_ASK, CODEC_HD),
+            (SUB_EQ, SUBSCRIBED),
+            (BASS_ASK, BASS_ON),
+        ],
+    ));
+    let bass = lines.iter().position(|(_, f)| *f == BASS_ASK).unwrap();
+    lines.insert(bass, (97, CURVE_TW4));
+    lines
 }
 
 // derived-doc: onlyilkr/sennsei docs/PROTOCOL.md L139-L147 at d1f4165 (a real Accentum Wireless SE):
@@ -1105,19 +1166,35 @@ fn m5_start(curve: &'static str) -> Vec<(u32, &'static str)> {
             *frame = "in ff 03 00 0d 04 95 13 06 4d 35 41 45 42 54 20 42 6c 61 63 6b 00";
         }
     }
-    // It asks for the sound mode, and not for the curve.
-    for (_, frame) in &mut lines {
-        match *frame {
-            GAINS_ASK => *frame = SOUND_ASK,
-            GAINS => *frame = SOUND_EQ,
-            _ => {}
-        }
-    }
     let after = lines.iter().take_while(|(_, f)| *f != SUB_EQ).count();
-    let mut rest = lines.split_off(after);
-    lines.push(rest.remove(0));
-    lines.push((63, curve));
-    lines.extend(rest);
+    // It asks for the sound mode, and not for the curve.
+    lines.truncate(after);
+    lines.push((62, SUB_EQ));
+    lines.extend([(63, curve), (64, SUBSCRIBED)]);
+    lines.extend(steps(
+        64,
+        &[
+            (DIAL_ASK, DIAL_100),
+            (TRANSPARENCY_ASK, TRANSPARENCY_ON),
+            (PAUSE_ASK, PAUSE_OFF),
+            (ON_HEAD_ASK, ON_HEAD_ON),
+            (SMART_PAUSE_ASK, SMART_PAUSE_OFF),
+            (AUTO_ANSWER_ASK, AUTO_ANSWER_OFF),
+            (COMFORT_ASK, COMFORT_ON),
+            (BASS_ASK, BASS_ON),
+            (TIMER_ASK, TIMER_15),
+            (SIDETONE_ASK, SIDETONE_OFF),
+            (SOUND_ASK, SOUND_EQ),
+            (PAIRED_ASK, PAIRED_ONE),
+            (PROMPTS_ASK, PROMPTS_VOICE),
+            (TOUCH_ASK, TOUCH_ON),
+            (PROTECTION_ASK, PROTECTION_ON),
+            (IMMERSIVE_ASK, IMMERSIVE_ON),
+            (TRACKING_ASK, TRACKING_OFF),
+            (CODEC_ASK, "in ff 04 00 01 04 95 09 00 ff"),
+            (PAIRED_0_ASK, PAIRED_0),
+        ],
+    ));
     lines
 }
 
@@ -1167,10 +1244,8 @@ async fn an_accentum_takes_the_pause_in_transparency() {
     e.check();
 }
 
-// provenance: derived-doc, fagostini/Budkeeper 11046fc docs/SPEC.md L138-L161 (a real Momentum Sport on 3.18.51: the answers, and
-// the changes read back and listened to), read 2026-12-25.
-#[tokio::test(start_paused = true)]
-async fn a_momentum_sport_takes_its_noise_control() {
+/// The start of a Momentum Sport link, which takes 98 ms.
+fn sport_start() -> Vec<(u32, &'static str)> {
     let mut lines = vec![
         (0, MODEL_ASK),
         (
@@ -1206,6 +1281,27 @@ async fn a_momentum_sport_takes_its_noise_control() {
         (86, SIDETONE_ASK),
         (90, SIDETONE_OFF),
     ];
+    lines.extend(steps(
+        90,
+        &[
+            (SOUND_ASK, SOUND_EQ),
+            (EQ_CONFIG_ASK, EQ_CONFIG),
+            (PROMPTS_ASK, PROMPTS_VOICE),
+            (PROTECTION_ASK, PROTECTION_ON),
+            (TAP_ASK, TAP_MEDIUM),
+            (CODEC_ASK, CODEC_HD),
+            (SUB_EQ, SUBSCRIBED),
+            (BASS_ASK, BASS_ON),
+        ],
+    ));
+    lines
+}
+
+// provenance: derived-doc, fagostini/Budkeeper 11046fc docs/SPEC.md L138-L161 (a real Momentum Sport on 3.18.51: the answers, and
+// the changes read back and listened to), read 2026-12-25.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_sport_takes_its_noise_control() {
+    let mut lines = sport_start();
     lines.extend([
         (100, "out ff 03 00 02 04 95 1a 00 01 01"),
         (105, ADAPTIVE_ACK),
@@ -1220,6 +1316,14 @@ async fn a_momentum_sport_takes_its_noise_control() {
         (1130, TRANSPARENCY_ON),
         (1130, NOISE_ASK),
         (1140, NOISE_ON),
+        (1200, "out ff 03 00 01 04 95 18 02 64"),
+        (1205, "in ff 03 00 00 04 95 19 02"),
+        (1205, LEVEL_ASK),
+        (1210, "in ff 03 00 01 04 95 19 03 64"),
+        (1210, "out ff 03 00 01 04 95 26 00 02"),
+        (1215, "in ff 03 00 00 04 95 27 00"),
+        (1215, TAP_ASK),
+        (1220, "in ff 03 00 01 04 95 27 01 02"),
     ]);
     let e = connect(&lines).await;
     assert_eq!(e.state.borrow().model, Some("Momentum Sport"));
@@ -1227,12 +1331,19 @@ async fn a_momentum_sport_takes_its_noise_control() {
     let wind = |w| Setting::Sennheiser(SennheiserSetting::AntiWind(w));
     assert_eq!(e.set(wind(AntiWind::Max)).await, CONFIRMED);
     assert!(e.set(wind(AntiWind::Auto)).await.is_err());
-    // Its level has three steps and is only shown.
-    let level = Setting::Sennheiser(SennheiserSetting::TransparencyLevel(50));
-    assert!(e.set(level).await.is_err());
+    // Its level has three steps, by the maker's app (earshot 2da98aa `sennheiser.md` L377).
+    let level = |l| Setting::Sennheiser(SennheiserSetting::TransparencyLevel(l));
+    let none = ApiError::InvalidValue {
+        what: "transparency level",
+    };
+    assert_eq!(e.set(level(30)).await, Err(none));
     assert_eq!(e.set(switch(Switch::Transparency, true)).await, CONFIRMED);
     sleep(Duration::from_millis(50)).await;
     assert_eq!(e.mode().value(), Some(&NoiseMode::Transparency));
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(e.set(level(100)).await, CONFIRMED);
+    let tap = Setting::Sennheiser(SennheiserSetting::TapSensitivity(TapSensitivity::Low));
+    assert_eq!(e.set(tap).await, CONFIRMED);
     e.check();
 }
 
@@ -1336,6 +1447,18 @@ async fn a_true_wireless_3_takes_what_it_answers() {
         (60, AUTO_ANSWER_OFF),
         (60, TIMER_ASK),
         (65, TIMER_15),
+        (65, LEVEL_ASK),
+        (66, LEVEL_50),
+        (66, SOUND_ASK),
+        (67, SOUND_EQ),
+        (67, PROMPTS_ASK),
+        (68, PROMPTS_VOICE),
+        (68, TOUCH_ASK),
+        (69, TOUCH_ON),
+        (69, LATENCY_ASK),
+        (70, LATENCY_OFF),
+        (70, CODEC_ASK),
+        (71, CODEC_HD),
         (100, TO_NOISE_OFF),
         (105, NOISE_ACK),
         (105, NOISE_ASK),
@@ -1354,4 +1477,135 @@ async fn a_true_wireless_3_takes_what_it_answers() {
     assert_eq!(e.set(SET_NOISE_OFF).await, CONFIRMED);
     sleep(Duration::from_millis(50)).await;
     e.check();
+}
+
+// ---- opened on 2026-12-29 -----------------------------------------------------------------------
+
+// provenance: observed by others, a real Momentum 4: Ariazonaa/momentum-control d838ebb tests/CapturedPackets
+// 2026-09-19_fw3.37.3_prompts-set.json L13-L27 and _touch-wear-podcast.json L29-L42, L61-L75, read 2026-12-29.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_4_takes_prompts_touch_controls_and_the_sound_mode() {
+    let mut lines = m4_start();
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 08 01 01"),
+        (105, "in ff 03 00 00 04 95 09 01"),
+        (105, PROMPTS_ASK),
+        (110, "in ff 03 00 01 04 95 09 02 01"),
+        // Off is a lock.
+        (110, "out ff 03 00 01 04 95 16 06 01"),
+        (115, "in ff 03 00 00 04 95 17 06"),
+        (115, TOUCH_ASK),
+        (120, "in ff 03 00 01 04 95 17 07 01"),
+        (120, "out ff 03 00 02 04 95 08 03 00 02"),
+        (125, "in ff 03 00 00 04 95 09 03"),
+        (125, SOUND_ASK),
+        (130, "in ff 03 00 02 04 95 09 04 00 02"),
+    ]);
+    let e = connect(&lines).await;
+    let r = e.readings();
+    assert_eq!(r.touch_controls.value(), Some(&WriteState::Confirmed(true)));
+    assert_eq!(r.codec.value(), Some(&Codec::AptXHd));
+    let prompts = Setting::Sennheiser(SennheiserSetting::Prompts(Prompts::Tones));
+    assert_eq!(e.set(prompts).await, CONFIRMED);
+    assert_eq!(e.set(switch(Switch::Touch, false)).await, CONFIRMED);
+    assert_eq!(e.set(sound(SoundMode::SpeechClarity)).await, CONFIRMED);
+    assert_eq!(
+        e.readings().touch_controls.value(),
+        Some(&WriteState::Confirmed(false))
+    );
+    // The maker's app hides low latency on it.
+    assert!(e.set(switch(Switch::LowLatency, true)).await.is_err());
+    e.check();
+}
+
+// provenance: observed by others, a real Momentum 5: the same, M5/m5-6.21.5-immersive.json L41-L49, L101-L114 and
+// m5-6.21.5-battery-protection.json L21-L29; the codec `ff`, Scharkenberg/momentum5 212e009 frames.json L999.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_5_takes_immersive_audio_and_spares_its_battery() {
+    let mut lines = m5_start(M5_CURVE);
+    lines.extend([
+        (100, "out ff 03 00 01 04 95 36 04 00"),
+        (105, "in ff 03 00 00 04 95 37 04"),
+        (105, IMMERSIVE_ASK),
+        (110, "in ff 03 00 01 04 95 37 05 00"),
+        (110, "out ff 03 00 01 04 95 36 02 01"),
+        (115, "in ff 03 00 00 04 95 37 02"),
+        (115, TRACKING_ASK),
+        (120, "in ff 03 00 01 04 95 37 03 01"),
+        (120, "out ff 03 00 01 04 95 06 0a 00"),
+        (125, "in ff 03 00 00 04 95 07 0a"),
+        (125, PROTECTION_ASK),
+        (130, "in ff 03 00 01 04 95 07 0b 00"),
+    ]);
+    let e = connect(&lines).await;
+    assert_eq!(e.readings().codec.value(), Some(&Codec::None));
+    for (which, on) in [
+        (Switch::Immersive, false),
+        (Switch::HeadTracking, true),
+        (Switch::BatteryProtection, false),
+    ] {
+        assert_eq!(e.set(switch(which, on)).await, CONFIRMED, "{which:?}");
+    }
+    e.check();
+}
+
+// provenance: derived-doc, earshot 2da98aa `sennheiser.md` L451-L460 (the maker's app: `1000` first, then `1001` with the curve in
+// `1082`); the answer to `1000` is a real Momentum 4's (stage4-state.json L62), the curve a real HDB 630's.
+#[tokio::test(start_paused = true)]
+async fn an_accentum_that_knows_the_newer_equalizer_takes_a_band() {
+    let mut lines = accentum_start(TRANSPARENCY_ON);
+    lines.extend([
+        (100, "out ff 03 00 02 04 95 10 01 04 0a"),
+        (105, "in ff 03 00 00 04 95 11 01"),
+        (110, "in ff 04 00 05 04 95 10 82 00 14 19 0f 0a"),
+    ]);
+    let e = connect(&lines).await;
+    let read = Some(WriteState::Confirmed(vec![0, 20, 25, 15, -20]));
+    assert_eq!(curve(&e), read);
+    assert_eq!(
+        e.readings().bass_boost.value(),
+        Some(&WriteState::Confirmed(true))
+    );
+    assert_eq!(e.set(band(4, 10)).await, CONFIRMED);
+    e.check();
+}
+
+// Older firmware has another equalizer on the same numbers: refused, or another range, or no answer. Nothing of it is asked for,
+// a curve that comes anyway is not shown, and nothing is changed.
+#[tokio::test(start_paused = true)]
+async fn an_older_equalizer_is_neither_read_nor_changed() {
+    for answer in [
+        Some("in ff 03 00 01 04 95 11 80 05"),
+        Some("in ff 03 00 05 04 95 11 00 03 c4 3c 00 00"),
+        Some("in ff 03 00 05 04 95 11 00 05 9c 64 00 00"),
+        None,
+    ] {
+        let mut lines = accentum_start(TRANSPARENCY_ON);
+        lines.truncate(lines.len() - 5);
+        lines.retain(|(_, frame)| *frame != EQ_CONFIG);
+        let at = lines.iter().position(|(_, f)| *f == EQ_CONFIG_ASK).unwrap();
+        if let Some(answer) = answer {
+            lines.insert(at + 1, (92, answer));
+        } else {
+            for (time, _) in lines.iter_mut().skip(at + 1) {
+                *time += 4999;
+            }
+        }
+        lines.push((6000, CURVE_TW4));
+        let e = connect(&lines).await;
+        sleep(Duration::from_secs(7)).await;
+        let r = e.readings();
+        for (what, value) in [
+            ("equalizer", r.equalizer.value().is_some()),
+            ("bass boost", r.bass_boost.value().is_some()),
+        ] {
+            assert!(!value, "{what} after {answer:?}");
+        }
+        assert!(matches!(
+            e.set(band(0, 10)).await,
+            Err(ApiError::StateUnknown { .. })
+        ));
+        assert!(e.set(switch(Switch::BassBoost, false)).await.is_err());
+        e.check();
+    }
 }

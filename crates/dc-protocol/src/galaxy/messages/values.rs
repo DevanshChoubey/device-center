@@ -116,6 +116,8 @@ pub enum GalaxyEq {
     Clear,
     /// Treble boost (wire 5).
     TrebleBoost,
+    /// The own curve (wire 6), on the models that have one: `messages/more.rs`, `has_curve`.
+    Custom,
     /// A wire value we do not know.
     Unknown(u8),
 }
@@ -133,6 +135,7 @@ impl GalaxyEq {
             GalaxyEq::Dynamic => Ok(3),
             GalaxyEq::Clear => Ok(4),
             GalaxyEq::TrebleBoost => Ok(5),
+            GalaxyEq::Custom => Ok(6),
             GalaxyEq::Unknown(raw) => Err(MessageError::Unknown {
                 what: "equalizer",
                 raw,
@@ -140,7 +143,8 @@ impl GalaxyEq {
         }
     }
 
-    /// Maps a wire value; unrecognised values become [`GalaxyEq::Unknown`].
+    /// Maps a wire value; unrecognised values become [`GalaxyEq::Unknown`]. 6 is one of them here: only some models have an
+    /// own curve, and the status of those reads it as [`GalaxyEq::Custom`].
     pub fn from_wire(raw: u8) -> Self {
         match raw {
             0 => GalaxyEq::Off,

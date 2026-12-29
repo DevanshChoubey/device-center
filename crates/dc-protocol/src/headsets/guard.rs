@@ -254,6 +254,16 @@ macro_rules! hyper {
     };
 }
 
+/// `omarafifi-1/Ungenuity`, 6004b73, MIT: a real Cloud Alpha Wireless, firmware 41.8.
+macro_rules! ungenuity {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/omarafifi-1/Ungenuity/blob/6004b736602303d88b7e2bdd06ceff3538e9633d/",
+            $at
+        )
+    };
+}
+
 /// `Sapd/HeadsetControl` again, 17fc34f: its tests, with answers of real later Logitech headsets.
 macro_rules! hc_test {
     ($at:literal) => {
@@ -1203,6 +1213,30 @@ pub static SENT: &[Sent] = &[
             real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L169-L180")),
         ],
     ),
+    // The answer of a real one is in the first project's tests.
+    read(
+        CLOUD_ALPHA,
+        0x09,
+        "voice prompts",
+        [
+            real(ungenuity!(
+                "tests/Ungenuity.Tests/CloudAlphaWirelessDriverTests.cs#L20-L20"
+            )),
+            told(hyper!("cloud_alpha_wireless.rs#L150-L154")),
+        ],
+    ),
+    change(
+        CLOUD_ALPHA,
+        0x13,
+        "voice prompts",
+        (0, 1),
+        [
+            real(ungenuity!(
+                "src/Ungenuity.Hardware.Hid/Protocols/CloudAlphaWirelessProtocol.cs#L94-L95"
+            )),
+            real(hc_later!("hyperx_cloud_alpha_wireless.hpp#L188-L201")),
+        ],
+    ),
 ];
 
 /// The power-off timer of the Cloud III S, the one change whose value is two bytes.
@@ -1561,6 +1595,22 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
     }
     .ok_or(Refusal::NotOnModel(NO_QUESTION))?;
     check(model.family, &bytes, feature)?;
+    Ok(Frame { bytes })
+}
+
+/// Asks a Cloud Alpha Wireless whether its voice prompts are on, or switches them.
+///
+/// # Errors
+/// [`Refusal`] for every other model.
+pub fn voice_prompts(model: &Model, on: Option<bool>) -> Result<Frame, Refusal> {
+    if model.family != Family::CloudAlpha {
+        return Err(Refusal::NotOnModel(NO_QUESTION));
+    }
+    let bytes = match on {
+        None => vec![0x21, 0xBB, 0x09],
+        Some(on) => vec![0x21, 0xBB, 0x13, u8::from(on)],
+    };
+    check(model.family, &bytes, None)?;
     Ok(Frame { bytes })
 }
 

@@ -18,12 +18,14 @@
 //! | `2D 1 0` and five times `s`: the maker's description has all five in every report; `11 0` | Rival 5. It tells its rate |
 //! | `04 0 r`; `0B 0 1 1 s`; `09 0` | Rival 3 |
 //!
-//! No source is official: steelmc says that it checked every command of a model against its firmware (`firmware_checked` names the
+//! An Apex Pro Gen 3, Apex Pro and Apex Pro TKL never say which colours their keys have: [`analog::lights`].
+//!
+//! For the mice no source is official: steelmc says that it checked every command of a model against its firmware (`firmware_checked` names the
 //! version), but not where in it. So each product has two places of its own ([`MODELS`], [`KEEPS`]). steelmc names its models and fields
 //! as rivalcfg does; what counts from it is that check. The receiver of the Dragon Lore Edition (1878) has none, so nothing is sent to it.
 
 use super::settings::{core_value, sensor_value};
-use super::{Proof, Purpose, Sent, packet};
+use super::{Proof, Purpose, Sent, analog, packet};
 use crate::input::Model;
 use crate::input::unread::{Unread, UnreadOffer};
 use dc_core::input::Dpi;
@@ -88,6 +90,19 @@ macro_rules! steelmc_wired {
         )
     };
 }
+
+macro_rules! apex_pro {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/milescoviello/steelmc/blob/c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/src/commands.rs",
+            $at
+        )
+    };
+}
+/// The colours on a real Apex Pro Gen 3; L26 has an Apex Pro TKL and L21 an Apex Pro.
+const EXPERIMENTS: &str = "https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/.claude/rules/experimental-protocol.md?plain=1#L28";
+/// The commands that the author saw work on a real Apex Pro Gen 3.
+const SEEN_WORKING: &str = "https://github.com/milescoviello/steelmc/blob/c3555bcfa24f039136770b75db4152e506a8bef7/apex-analog/src/keyboard.rs#L48";
 
 /// How a mouse takes its settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,6 +316,18 @@ pub(in crate::input) static SENT: &[Sent] = &[
         steelmc!("mice.json#L6398"),
         code(rivalcfg!("rival3_wireless.py#L78-L81")),
     ),
+    Sent {
+        command: analog::lights::LIGHTS[0],
+        name: "light every key in one colour, Apex Pro Gen 3, Apex Pro and Apex Pro TKL",
+        purpose: Purpose::Unread,
+        proofs: [seen(apex_pro!("#L31")), seen(EXPERIMENTS)],
+    },
+    Sent {
+        command: analog::lights::LIGHTS[1],
+        name: "show its own lights again, Apex Pro Gen 3, Apex Pro and Apex Pro TKL",
+        purpose: Purpose::Unread,
+        proofs: [seen(apex_pro!("#L32")), seen(SEEN_WORKING)],
+    },
 ];
 
 /// What can be sent to the mouse with this product id.
@@ -369,14 +396,18 @@ fn mouse_report(way: Way, what: Unread, value: u16) -> Option<Vec<u8>> {
 }
 
 /// The command of `bytes`, when it is exactly one of the reports for `model`.
-pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u8> {
+pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u16> {
     let of_offer = |o: &UnreadOffer| {
         let mut all = o.values.iter().filter_map(|v| report(model, o.what, *v));
         all.any(|r| r == bytes)
     };
     let known = offers(model.product).iter().any(of_offer)
         || keeps(model.product) && keep(model.product) == bytes;
-    known.then(|| bytes.get(1).copied())?
+    if known {
+        return bytes.get(1).copied().map(u16::from);
+    }
+    // The same bytes mean something else to a mouse, so these have numbers of their own.
+    analog::of(model.product).and_then(|_| analog::lights::command_of(bytes))
 }
 
 /// The products and their places, for the test that none is without.

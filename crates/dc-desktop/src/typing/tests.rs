@@ -1,5 +1,7 @@
 use std::cell::{Cell, RefCell};
 
+use dc_core::pointer::{ClickButton, MOST_TIMES};
+
 use super::*;
 
 /// Hands that write down what they do.
@@ -22,6 +24,10 @@ impl Hands for Fake {
 
     fn key(&mut self, key: KeyStroke) -> Result<String, TypeError> {
         Ok(format!("{}/{}", key.modifiers(), key.usage()))
+    }
+
+    fn pointer(&mut self, step: PointerStep) -> Result<String, TypeError> {
+        Ok(format!("{step:?}"))
     }
 
     fn held(&mut self) -> Result<bool, TypeError> {
@@ -246,4 +252,103 @@ fn what_cannot_be_played_in_time_is_not_begun() {
     assert_eq!(played, Err(TypeError::TooLong));
     assert_eq!(hands.log, [""; 0]);
     assert!(play(&mut hands, &waits(3), &Stop::default(), &quiet).is_ok());
+}
+
+fn clicks(times: u8) -> Job {
+    Job::Pointer(PointerWork::Click(ClickButton::Left, times))
+}
+
+#[test]
+fn a_click_is_done_as_often_as_asked_and_let_go_each_time() {
+    let mut hands = Fake::default();
+    let played = play(&mut hands, &clicks(2), &Stop::default(), &quiet);
+    assert_eq!(played, Ok(Played { done: 2, of: 2 }));
+    let one = ["+Click(Left)", "-Click(Left)"];
+    assert_eq!(hands.log, [one, one].concat());
+    // One that is too much, or nothing, does nothing.
+    for job in [
+        clicks(0),
+        clicks(21),
+        Job::Pointer(PointerWork::Move { right: 0, down: 0 }),
+    ] {
+        let mut hands = Fake::default();
+        let played = play(&mut hands, &job, &Stop::default(), &quiet);
+        assert!(played.is_err() && hands.log.is_empty());
+    }
+}
+
+#[test]
+fn the_pointer_keeps_the_same_rules_as_the_keys() {
+    let stop = Stop::default();
+    let mut hands = Fake {
+        stop_after: Some((3, stop.clone())),
+        ..Fake::default()
+    };
+    let played = play(&mut hands, &clicks(20), &stop, &quiet);
+    assert_eq!(played, Ok(Played { done: 3, of: 20 }));
+    assert_eq!(hands.log.last().unwrap(), "-Click(Left)");
+    // A click with Ctrl held would be another one: it waits, and gives up.
+    let mut hands = Fake {
+        held: usize::MAX,
+        ..Fake::default()
+    };
+    let played = play(&mut hands, &clicks(1), &Stop::default(), &quiet);
+    assert_eq!((played, hands.log), (Err(TypeError::Held), Vec::new()));
+    // A button that did not go down for certain is let go all the same.
+    let mut hands = Fake {
+        fail_down: true,
+        ..Fake::default()
+    };
+    assert!(play(&mut hands, &clicks(5), &Stop::default(), &quiet).is_err());
+    assert_eq!(hands.log, ["+Click(Left)", "-Click(Left)"]);
+}
+
+#[test]
+fn the_pointer_has_a_leave_of_its_own() {
+    assert_eq!(clicks(1).uses(), Use::Pointer);
+    assert_eq!(text("a").uses(), Use::Keys);
+    // The most of it is far from the longest that an action may take.
+    assert!(AFTER_CLICK.saturating_mul(MOST_TIMES.into()) < LONGEST);
+}
+
+/// A clock that breaks at its first rest, which is while a key or button is down.
+struct Breaks;
+
+impl Clock for Breaks {
+    fn now(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    fn sleep(&self, _: Duration) {
+        panic!("made up");
+    }
+}
+
+#[test]
+fn a_crash_in_the_middle_lets_the_button_and_the_key_go() {
+    for (job, last) in [(clicks(2), "-Click(Left)"), (text("ab"), "-a")] {
+        let mut hands = Fake::default();
+        let plays = std::panic::AssertUnwindSafe(|| {
+            play_by(&Breaks, &mut hands, &job, &Stop::default(), &quiet)
+        });
+        assert!(std::panic::catch_unwind(plays).is_err());
+        assert_eq!(hands.log.len(), 2);
+        assert_eq!(hands.log[1], last);
+    }
+}
+
+#[test]
+fn a_stop_in_the_middle_of_a_click_lets_the_button_go() {
+    for n in 1..=3 {
+        let stop = Stop::default();
+        // Asked while the button is down.
+        let mut hands = Fake {
+            stop_after: Some((n, stop.clone())),
+            ..Fake::default()
+        };
+        let played = play(&mut hands, &clicks(20), &stop, &quiet);
+        assert_eq!(played, Ok(Played { done: n, of: 20 }));
+        let count = |sign| hands.log.iter().filter(|l| l.starts_with(sign)).count();
+        assert_eq!((count('+'), count('-')), (n, n));
+    }
 }
