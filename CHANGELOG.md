@@ -38,8 +38,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
   On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
 
+### Changed
+
+- Wooting keyboards: for "Last pressed" (before: "Last key wins") the app no longer says what happens when one of the two keys is let go. No source tells that for these keyboards.
+
 ### Fixed
 
+- Linux: the rule for a magnetic Keychron or Lemokey keyboard now says its whole price: every program you run can then see how deep each key is pressed, and so what you type. Until now it said only that such a program can change what the keys do. If you installed
+  such a rule and don't want that, delete its file. `dcx input access` says the same.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
 

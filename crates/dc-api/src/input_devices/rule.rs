@@ -86,7 +86,9 @@ impl AccessRule {
     /// Whether every program that may open the keyboard can see what is typed on it: it says how deep each key is.
     #[must_use]
     pub fn shows_what_is_typed(&self) -> bool {
-        dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
+        let ids = (self.vendor, self.product);
+        dc_protocol::input::via::tells_how_deep(ids)
+            || dc_protocol::input::find(self.vendor, self.product).is_some_and(tells_how_deep)
     }
 
     /// What the rule costs: the first sentence, and the rest.
@@ -344,6 +346,21 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             false,
         ));
         assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
+    }
+
+    // `A9 30` asks a magnetic keyboard of Keychron or Lemokey how deep a key is: any program with the rule can. One of each kind: with a key list, and
+    // built with a time until it sleeps; and two with ordinary switches.
+    #[test]
+    fn a_magnetic_keyboard_with_via_has_that_price_too() {
+        let of = |ids| rule(of(&keyboard(ids, Some(with(1, &[RAW]))), false, false));
+        for ids in [(0x3434, 0x0B10), (0x3434, 0x0E20), (0x362D, 0x0610)] {
+            let magnetic = of(ids);
+            assert!(magnetic.shows_what_is_typed(), "{ids:04X?}");
+            assert!(magnetic.price().0.ends_with("so what you type."));
+        }
+        for ids in [LISTED, (0x3434, 0x0106)] {
+            assert!(!of(ids).shows_what_is_typed(), "{ids:04X?}");
+        }
     }
 
     #[test]

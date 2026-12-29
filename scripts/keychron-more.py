@@ -16,8 +16,8 @@ import sys
 HEAD = """\
 # Made by scripts/keychron-more.py. Do not edit. Facts from https://github.com/Keychron/qmk_firmware, commit
 # {commit}, branch 2025q3: the keyboards that are built with keyboards/keychron/common/keychron_raw_hid.c.
-# USB vendor and product id, what they are built with (d: common/debounce, s: common/wireless, r: common/usb_report_rate.c), and the
-# folder below keyboards/ that says so."""
+# USB vendor and product id, what they are built with (d: common/debounce, s: common/wireless, r: common/usb_report_rate.c), h where
+# the keys are magnetic (common/analog_matrix), and the folder below keyboards/ that says so."""
 COMMON = "keyboards/keychron/common/"
 
 
@@ -71,6 +71,9 @@ def main():
         }
         has = "".join(letter for letter, there in parts.items() if there)
         ids = int(about["vid"], 16), int(about["pid"], 16)
+        # Magnetic keys are a fact about the keyboard, and no setting of these.
+        if has and f"included {COMMON}analog_matrix/analog_matrix.mk" in text:
+            has += "h"
         if has:
             place = str(board.relative_to(root / "keyboards"))
             old = lines.setdefault(ids, (has, place))

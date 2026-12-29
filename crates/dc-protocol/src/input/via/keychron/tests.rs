@@ -218,7 +218,9 @@ fn the_list_has_each_keyboard_once_with_the_folder_that_says_so() {
         last = ids;
         let id = |text| u16::from_str_radix(text, 16).unwrap();
         let has = super::built_with((id(vendor), id(product)));
-        assert_eq!(has.len(), letters.len(), "{line}");
+        // An h at the end is no setting: the keys are magnetic.
+        let settings = letters.strip_suffix('h').unwrap_or(letters);
+        assert_eq!(has.len(), settings.len(), "{line}");
         let maker = if id(vendor) == 0x362D {
             "lemokey/"
         } else {
@@ -393,4 +395,22 @@ fn each_change_is_known_as_one() {
         let sent = all.clone().find(|s| s.command == command).unwrap();
         assert_eq!(sent.purpose, Purpose::Change { read_back });
     }
+}
+
+// The folder of each magnetic keyboard ends in "_he", and only of those. An ordinary one has no command that says how deep a key is.
+#[test]
+fn it_is_known_of_every_one_whether_its_keys_are_magnetic() {
+    let mut magnetic = 0;
+    for line in super::BUILT.lines().filter(|l| !l.starts_with('#')) {
+        let mut words = line.split(' ');
+        let mut number = || u16::from_str_radix(words.next().unwrap(), 16).unwrap();
+        let ids = (number(), number());
+        let folder = words.nth(1).unwrap().split('/').nth(1).unwrap();
+        assert_eq!(super::is_magnetic(ids), folder.ends_with("_he"), "{line}");
+        magnetic += usize::from(super::is_magnetic(ids));
+        if super::is_magnetic(ids) {
+            assert!(crate::input::via::tells_how_deep(ids), "{line}");
+        }
+    }
+    assert_eq!(magnetic, 35);
 }

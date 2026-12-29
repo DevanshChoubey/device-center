@@ -49,6 +49,14 @@ pub(super) fn is(ids: (u16, u16)) -> bool {
     !built_with(ids).is_empty()
 }
 
+/// Whether the keyboard with these ids is built with magnetic keys, by the same list.
+pub(super) fn is_magnetic((vendor, product): (u16, u16)) -> bool {
+    let ids = format!("{vendor:04x} {product:04x} ");
+    let line = BUILT.lines().find_map(|line| line.strip_prefix(&ids));
+    let letters = line.and_then(|l| l.split(' ').next());
+    letters.is_some_and(|l| l.contains('h'))
+}
+
 /// What is sent after `A7`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum More {

@@ -534,6 +534,37 @@ fn every_way_of_a_pair_is_the_message_of_the_makers_app() {
     assert_eq!(keyboard.read().raw_depths, backup.depths());
 }
 
+// observed: `docs/captures/README.md` L122 there, what Wootility 5.4.2 wrote for "Rappy Snappy" of A and D. "Both" is the number 0 too, but of a pair in
+// another field, which is not of ours.
+#[test]
+fn the_deeper_one_and_both_are_never_taken_for_each_other() {
+    let rappy = [
+        0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
+        0x01,
+    ];
+    let both = [
+        0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x00, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10,
+        0x00, 0x18, 0x01,
+    ];
+    let deeper = |with: u8| KeyJob::OneOf {
+        with: with.into(),
+        counts: Counts::Deeper,
+    };
+    let reading = Keyboard::with(&[], &rappy).read();
+    assert_eq!(depth(&reading, A).job, Some(deeper(D)));
+    assert_eq!(depth(&reading, D).job, Some(deeper(A)));
+    let mut keyboard = Keyboard::with(&[], &both);
+    let reading = keyboard.read();
+    for key in [A, D] {
+        assert_eq!(depth(&reading, key).job, Some(KeyJob::Other));
+    }
+    // Neither is it written over, nor confirmed as the other.
+    let mut backup = back_up(&reading).unwrap();
+    let change = JobChange::Use(deeper(D));
+    assert!(is_refused(&keyboard.job(&mut backup, A, change)));
+    assert_eq!(keyboard.profile.jobs, both);
+}
+
 // observed: 60HE+, firmware 2.13.0: "Toggle Key" of the Menu key, with its own code (`docs/wooting-support.md` there, L145).
 #[test]
 fn a_key_that_stays_holds_itself() {
