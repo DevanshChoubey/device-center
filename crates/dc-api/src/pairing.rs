@@ -1363,7 +1363,7 @@ mod sennheiser_tests {
     fn listed(model: Option<&'static str>, readings: SennheiserReadings) -> DeviceSnapshot {
         let id = dc_core::DeviceId::from_bytes([7; 16]);
         let mut s = DeviceSnapshot::not_connected(id, None, model, None);
-        s.sennheiser = Some(readings);
+        s.sennheiser = Some(Box::new(readings));
         s
     }
 

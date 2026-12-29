@@ -32,7 +32,7 @@ fn device(model: &'static str) -> DeviceSnapshot {
         since: dc_core::Timestamp::from_millis(0),
     };
     s.settings = SettingsSupport::CliOnly;
-    s.huawei = Some(HuaweiReadings {
+    s.huawei = Some(Box::new(HuaweiReadings {
         noise_control: live(NoiseMode::NoiseCancelling),
         cancelling_level: live(CancellingLevel::Cozy),
         in_ear: [Part::Left, Part::Right]
@@ -55,7 +55,7 @@ fn device(model: &'static str) -> DeviceSnapshot {
             hold_modes: live(HoldModes::All),
         },
         gestures: Vec::new(),
-    });
+    }));
     s
 }
 

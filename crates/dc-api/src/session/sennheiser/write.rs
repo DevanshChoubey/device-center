@@ -298,7 +298,7 @@ impl Session {
                 self.state
                     .borrow()
                     .sennheiser
-                    .as_ref()
+                    .as_deref()
                     .and_then(sound_mode_kept)
             })
             .flatten();

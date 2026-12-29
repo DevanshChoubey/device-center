@@ -435,7 +435,7 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &SoundcoreModel, why: &ReadEr
         Some(reason) => gap_of(reason),
         None => blank(model, why),
     };
-    s.soundcore = Some(SoundcoreReadings::for_model(model, why));
+    s.soundcore = Some(Box::new(SoundcoreReadings::for_model(model, why)));
 }
 
 /// Every reading of a Soundcore device becomes `why`, except those the model lacks. Used while

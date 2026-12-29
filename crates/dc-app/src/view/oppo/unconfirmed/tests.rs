@@ -98,7 +98,7 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    s.oppo = Some(OppoReadings {
+    s.oppo = Some(Box::new(OppoReadings {
         noise_control: m
             .noise
             .first()
@@ -143,7 +143,7 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
         noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
-    });
+    }));
     s
 }
 
@@ -511,7 +511,7 @@ fn not_connected_has_only_the_models_rows() {
     let rows_of = |id: u32| {
         let mut s = of(id);
         s.link = LinkState::NotConnected { last_seen: None };
-        s.oppo = Some(not_connected(model(id)));
+        s.oppo = Some(Box::new(not_connected(model(id))));
         match page_of(&s) {
             OppoPage::Lines { rows, note } => {
                 assert_eq!(note, Some(OFF_NOTE));

@@ -360,7 +360,7 @@ pub(crate) fn jbl_unreadable(s: &mut DeviceSnapshot, model: &'static JblModel, w
         &Reading::Error(why.clone()),
         &Reading::Error(why.clone()),
     );
-    s.jbl = Some(JblReadings::unread(model, why));
+    s.jbl = Some(Box::new(JblReadings::unread(model, why)));
 }
 
 /// Every reading is `Unsupported` for `reason`: the control link is not used, and the device
@@ -373,7 +373,7 @@ pub(crate) fn jbl_unsupported(s: &mut DeviceSnapshot, model: &'static JblModel, 
         &Reading::Unsupported { reason: no() },
         &Reading::Unsupported { reason: no() },
     );
-    s.jbl = Some(JblReadings::refused(reason));
+    s.jbl = Some(Box::new(JblReadings::refused(reason)));
 }
 
 /// The control link is not used, for `reason`, and the device is read over Fast Pair from here:
@@ -381,7 +381,7 @@ pub(crate) fn jbl_unsupported(s: &mut DeviceSnapshot, model: &'static JblModel, 
 pub(crate) fn read_over_fast_pair(s: &mut DeviceSnapshot, reason: &str) {
     crate::gfps_snapshot::gfps_unreadable(s, &ReadError::NotReadYet);
     s.settings = SettingsSupport::ReadingsOnly;
-    s.jbl = Some(JblReadings::refused(reason));
+    s.jbl = Some(Box::new(JblReadings::refused(reason)));
 }
 
 /// The control link is tried again: what an earlier connection said about it no longer counts.

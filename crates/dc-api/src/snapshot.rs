@@ -211,23 +211,23 @@ pub struct DeviceSnapshot {
     /// The readings only Galaxy Buds have; `None` on every other device. On a Galaxy device the
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
-    pub galaxy: Option<GalaxyReadings>,
+    pub galaxy: Option<Box<GalaxyReadings>>,
     /// The readings only Pixel Buds have; `None` on every other device. On a Pixel device the
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
-    pub pixel: Option<PixelReadings>,
+    pub pixel: Option<Box<PixelReadings>>,
     /// The readings only Nothing and CMF devices have; `None` on every other device. On such a
     /// device the battery, parts and firmware are in the generic fields above and every Sony-only
     /// field is `Unsupported`.
-    pub nothing: Option<crate::nothing::NothingReadings>,
+    pub nothing: Option<Box<crate::nothing::NothingReadings>>,
     /// The readings only Soundcore earbuds have; `None` on every other device. On a Soundcore
     /// device the battery, parts and firmware are in the generic fields above and every
     /// Sony-only field is `Unsupported`.
-    pub soundcore: Option<crate::soundcore::SoundcoreReadings>,
+    pub soundcore: Option<Box<crate::soundcore::SoundcoreReadings>>,
     /// The readings only Bose devices have; `None` on every other device. On a Bose device the
     /// battery, parts and firmware are in the generic fields above and every Sony-only field is
     /// `Unsupported`.
-    pub bose: Option<BoseReadings>,
+    pub bose: Option<Box<BoseReadings>>,
     /// The readings only Google Fast Pair devices have; `None` on every other device. On a Fast
     /// Pair device the battery, parts, class and firmware are in the generic fields above and
     /// every Sony-only field is `Unsupported`.
@@ -235,7 +235,7 @@ pub struct DeviceSnapshot {
     /// The readings only OPPO-family earbuds have (`OnePlus`, Realme); `None` on every other
     /// device. On such a device the battery, parts and firmware are in the generic fields above
     /// and every Sony-only field is `Unsupported`.
-    pub oppo: Option<crate::oppo::OppoReadings>,
+    pub oppo: Option<Box<crate::oppo::OppoReadings>>,
     /// The readings only Cambridge Audio earbuds have; `None` on every other device. On such a
     /// device the battery and parts are in the generic fields above, and the firmware and every
     /// Sony-only field are `Unsupported`.
@@ -247,7 +247,7 @@ pub struct DeviceSnapshot {
     /// The readings only Sennheiser devices have; `None` on every other device. On such a device
     /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
     /// field are `Unsupported`.
-    pub sennheiser: Option<crate::sennheiser::SennheiserReadings>,
+    pub sennheiser: Option<Box<crate::sennheiser::SennheiserReadings>>,
     /// The readings only AirPods and Beats have; `None` on every other device. On such a device
     /// the battery and parts are in the generic fields above, and the firmware and every Sony-only
     /// field are `Unsupported`.
@@ -267,11 +267,11 @@ pub struct DeviceSnapshot {
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
     /// [`DeviceSnapshot::gfps`] is there too, and `link_refused` in here says why.
-    pub jbl: Option<crate::jbl::JblReadings>,
+    pub jbl: Option<Box<crate::jbl::JblReadings>>,
     /// The readings only Huawei and Honor earbuds have; `None` on every other device. On such a
     /// device the batteries and firmware are in the generic fields above, and every Sony-only field
     /// is `Unsupported`.
-    pub huawei: Option<crate::huawei::HuaweiReadings>,
+    pub huawei: Option<Box<crate::huawei::HuaweiReadings>>,
     /// The readings only Jabra devices have; `None` on every other device. On such a device the
     /// batteries, parts and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
@@ -595,6 +595,17 @@ mod tests {
     use dc_protocol::sony::models::SONY_MODELS;
 
     use super::*;
+
+    // Every session holds a snapshot, most of them several: the readings of the brands with many settings stand on the heap, so that a new
+    // brand does not make every session bigger. It was 7624 bytes with all of them inside.
+    #[test]
+    fn a_snapshot_stays_small() {
+        let size = size_of::<DeviceSnapshot>();
+        assert!(
+            size <= 3072,
+            "{size} bytes: put the new readings in a `Box`"
+        );
+    }
 
     fn t(ms: i64) -> Timestamp {
         Timestamp::from_millis(ms)

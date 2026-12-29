@@ -123,7 +123,7 @@ fn device(
         since: Timestamp::from_millis(0),
     };
     s.firmware = reading("1.2.3".to_owned());
-    s.bose = Some(readings);
+    s.bose = Some(Box::new(readings));
     s
 }
 
@@ -432,7 +432,7 @@ fn a_model_with_nothing_to_change_shows_what_it_reports() {
     let sentence = "Settings for this model aren't supported yet; what it reports is shown.";
     buds.model = Some("Sport Open Earbuds");
     buds.settings = SettingsSupport::ReadingsOnly;
-    buds.bose = Some(nothing());
+    buds.bose = Some(Box::new(nothing()));
     assert_eq!(layout(&buds), owned(&[("Readings", &["Firmware"])]));
     assert_eq!(groups(&buds).1.as_deref(), Some(sentence));
 }

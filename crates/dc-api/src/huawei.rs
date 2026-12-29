@@ -630,7 +630,7 @@ pub(crate) fn huawei_unreadable(s: &mut DeviceSnapshot, model: &HuaweiModel, why
         })
         .collect();
     s.firmware = unread(model, why);
-    s.huawei = Some(HuaweiReadings::unread(model, why));
+    s.huawei = Some(Box::new(HuaweiReadings::unread(model, why)));
 }
 
 /// A reading every model has, unless nothing is sent to it.

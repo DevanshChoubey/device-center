@@ -260,7 +260,7 @@ pub(crate) fn pixel_unreadable(s: &mut DeviceSnapshot, model: &PixelModel, error
     s.firmware = fill(error);
     let mut pixel = PixelReadings::all(error);
     pixel.mark_not_read(model);
-    s.pixel = Some(pixel);
+    s.pixel = Some(Box::new(pixel));
 }
 
 /// A pass over every Pixel-specific reading.

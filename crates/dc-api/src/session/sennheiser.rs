@@ -348,7 +348,10 @@ impl Session {
             Request::ModelId if self.model.is_some() => {}
             Request::ModelId => self.state.send_modify(|s| {
                 s.battery = batteries(s.parts, &ReadError::NoReply);
-                s.sennheiser = Some(SennheiserReadings::for_model(None, &ReadError::NoReply));
+                s.sennheiser = Some(Box::new(SennheiserReadings::for_model(
+                    None,
+                    &ReadError::NoReply,
+                )));
             }),
             Request::Battery => self.state.send_modify(|s| {
                 for part in &mut s.battery {
@@ -547,10 +550,10 @@ impl Session {
             fill_sony_fields(s);
             s.parts = parts(Some(model));
             s.battery = batteries(s.parts, &ReadError::NotReadYet);
-            s.sennheiser = Some(SennheiserReadings::for_model(
+            s.sennheiser = Some(Box::new(SennheiserReadings::for_model(
                 Some(model),
                 &ReadError::NotReadYet,
-            ));
+            )));
         });
         self.queue.push_back(Request::Subscribe(Reports::Battery));
         if model.noise_control {
@@ -578,7 +581,7 @@ impl Session {
                     },
                 })
                 .collect();
-            s.sennheiser = Some(SennheiserReadings::unsupported(reason));
+            s.sennheiser = Some(Box::new(SennheiserReadings::unsupported(reason)));
         });
     }
 

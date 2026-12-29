@@ -207,7 +207,7 @@ impl Device {
     }
 
     fn readings(&self) -> HuaweiReadings {
-        self.state.borrow().huawei.clone().unwrap()
+        *self.state.borrow().huawei.clone().unwrap()
     }
 
     /// Everything sent was expected, in this order.

@@ -591,12 +591,12 @@ mod tests {
         s.brand = Some(Brand::Realme);
         s.settings = dc_api::SettingsSupport::NotSupported;
         // Every reading of a speaker has this reason; one line stands for them all.
-        s.oppo = Some(OppoReadings {
+        s.oppo = Some(Box::new(OppoReadings {
             noise_control: Reading::Unsupported {
                 reason: why.to_owned(),
             },
             ..all_not_connected()
-        });
+        }));
         assert_eq!(
             crate::render::device(&s),
             "Studio Cans (Realme Cobble Speaker)"
@@ -627,7 +627,7 @@ mod tests {
             None,
         );
         s.brand = Some(Brand::Realme);
-        s.oppo = Some(all_not_connected());
+        s.oppo = Some(Box::new(all_not_connected()));
         assert_eq!(crate::render::device(&s), "Studio Cans (Realme Buds Air 7)");
         assert!(crate::render::busy(&s).starts_with("Another app is using the earbuds"));
     }
@@ -643,7 +643,7 @@ mod tests {
             None,
         );
         s.brand = Some(Brand::Oppo);
-        s.oppo = Some(all_not_connected());
+        s.oppo = Some(Box::new(all_not_connected()));
         assert_eq!(crate::render::device(&s), "Studio Cans (OPPO Enco X)");
     }
 
@@ -658,7 +658,7 @@ mod tests {
             None,
         );
         s.brand = Some(Brand::Dizo);
-        s.oppo = Some(all_not_connected());
+        s.oppo = Some(Box::new(all_not_connected()));
         assert_eq!(crate::render::device(&s), "Studio Cans (DIZO GoPods)");
     }
 
@@ -682,7 +682,7 @@ mod tests {
             (unsupported(), ReadError::ModelNotRecognised),
         ] {
             o.noise_control = reading;
-            s.oppo = Some(o.clone());
+            s.oppo = Some(Box::new(o.clone()));
             let lines = crate::render::status_lines(&s);
             assert_eq!(lines[0], ("Battery".to_owned(), format!("—  {text}")));
         }
@@ -706,7 +706,7 @@ mod tests {
         s.listening = unsupported();
         s.equalizer = unsupported();
         s.firmware = Reading::Error(dc_core::ReadError::NoReply);
-        s.oppo = Some(OppoReadings {
+        s.oppo = Some(Box::new(OppoReadings {
             noise_control: unsupported(),
             eq_preset: unsupported(),
             bass_level: unsupported(),
@@ -731,7 +731,7 @@ mod tests {
             noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
-        });
+        }));
         assert!(crate::select::settled(&s));
         let lines = crate::render::status_lines(&s);
         assert_eq!(
@@ -754,7 +754,7 @@ mod tests {
             None,
         );
         let mut o = all_not_connected();
-        s.oppo = Some(o.clone());
+        s.oppo = Some(Box::new(o.clone()));
         let label = "Recognised by name";
         let line = |s: &dc_api::DeviceSnapshot| {
             crate::render::status_lines(s)
@@ -764,7 +764,7 @@ mod tests {
         };
         assert_eq!(line(&s), None);
         o.by_name = Some(0x06_7014);
-        s.oppo = Some(o);
+        s.oppo = Some(Box::new(o));
         assert_eq!(
             line(&s).as_deref(),
             Some("OnePlus Nord Buds 4; only settings the earbuds have reported can be changed")
@@ -821,7 +821,7 @@ mod tests {
                 None,
             );
             s.brand = Some(brand);
-            s.oppo = Some(all_not_connected());
+            s.oppo = Some(Box::new(all_not_connected()));
             s
         };
         let said = not_tried(&of(dc_core::Brand::Oppo, "Enco Air"));
