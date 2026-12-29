@@ -356,7 +356,7 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Battery | high | yes, on Linux only; `protocol/airpods/messages.rs` | device | no such link (L2CAP) on Windows; not built on macOS |
+| Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
 | Conversation Awareness, Personalized Volume [AP2] | medium | no; `api/airpods.rs` gives the reason | device | the earbuds do not report the change |
@@ -365,7 +365,8 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 | Spatial Audio, head tracking [AP4] | medium | no | phone or Mac | the sound is made there |
 | Equalizer on newer models [AP7] | low | no; on Linux our sound correction | device `?` | not built |
 | Hearing test, Hearing Aid [AP3] | low, but vital for some | no; `protocol/airpods/guard.rs` | phone, then device | left out: health |
-| Rename, noise cancelling with one earbud, case sounds [AP1, AP7] | low | no; `protocol/airpods/guard.rs` | device | no report of the change |
+| Noise cancelling with one earbud, case sounds [AP1, AP7] | low | on four Beats, on Windows and macOS only; `protocol/earbuds/models/beats.rs` | device | over the AirPods' link: no report of the change |
+| Rename [AP1] | low | no; `protocol/airpods/guard.rs` | device | left out |
 | Find My: sound and map [AP6] | low | no | cloud | Apple account |
 | Changes over between Apple devices (not verified) | high | no | cloud | Apple account |
 
@@ -480,6 +481,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Fit test, Hearing Wellness [PB1] | low | no; `protocol/pixel/guard/lists.rs` | device and app | hearing data |
 | Choosing the assistant, Gemini [PB1] | low | no | phone and cloud | left out |
 | Firmware updates [PB2] | low | no | cloud | left out |
+| Older ones (A-Series, 2020): Adaptive Sound, bass, in-ear detection, touch, sharing detection, attention alerts | medium | yes; `protocol/earbuds/models/pixel.rs` | device | nobody is known to have tried them |
 
 Google has a web app for Windows, macOS and ChromeOS that also updates the firmware [PB2]. So these owners need no phone, and our gap here is small.
 

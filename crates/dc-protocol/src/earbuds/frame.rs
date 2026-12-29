@@ -17,9 +17,12 @@
 //! - QCY's other models: `FF`, length, then items (number, length, value); beside them the messages of the three characteristics
 //!   of their own ([`crate::address::Aside`]): number, length, value.
 //! - TOZO: command (2), length, payload, the sum of the payload.
+//! - The older Pixel Buds: group, code, length (2), a protobuf. A command here is the code and the number of the setting
+//!   ([`pixel`]).
+//! - Beats: `FF B2`, length of the whole (2), sequence (1 to 255), command (2), payload, CRC-32 (4), each with the lowest byte first.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
-use super::{Protocol, baseus, guard, haylou, moondrop, motorola, qcy, tozo};
+use super::{Protocol, baseus, guard, haylou, moondrop, motorola, pixel, qcy, tozo};
 use crate::gaia;
 use crate::pixel::hdlc::crc32;
 
@@ -99,7 +102,84 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Qcy | Protocol::QcyNew => rcsp(pending),
         Protocol::QcyItems | Protocol::QcyItemsOld => qcy_items(pending),
         Protocol::Tozo => tozo_frame(pending),
+        Protocol::Pixel2020 => pixel_frame(pixel::Slot::First, pending),
+        Protocol::PixelA => pixel_frame(pixel::Slot::Second, pending),
+        Protocol::Beats => beats_frame(pending),
     }
+}
+
+/// Nothing marks where one starts, so after a length that cannot be right all that has come is given up.
+fn pixel_frame(slot: pixel::Slot, pending: &mut Vec<u8>) -> Option<Piece> {
+    let [group, code, high, low, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let len = usize::from(u16::from_be_bytes([high, low]));
+    if len > pixel::MOST {
+        return Some(Piece::Other(std::mem::take(pending)));
+    }
+    let total = len.saturating_add(4);
+    let body = pending.get(4..total)?;
+    let read = (group == pixel::GROUP)
+        .then(|| pixel::read(slot, code, body))
+        .flatten();
+    let raw = pending.drain(..total).collect();
+    Some(match read {
+        Some((command, payload)) => Piece::Frame {
+            frame: Frame { command, payload },
+            raw,
+            payload_at: 4,
+        },
+        None => Piece::Other(raw),
+    })
+}
+
+const BEATS_START: [u8; 2] = [0xFF, 0xB2];
+/// What a frame has beside its payload.
+const BEATS_AROUND: usize = 11;
+const BEATS_MOST: usize = 1024;
+
+/// CRC-32 with the highest bit first, from 0, turned round at the end.
+pub(super) fn beats_crc(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(0_u32, |crc, byte| {
+        (0..8).fold(crc ^ (u32::from(*byte) << 24), |c, _| {
+            let over = c & 0x8000_0000 != 0;
+            let next = c << 1;
+            if over { next ^ 0x04C1_1DB7 } else { next }
+        })
+    })
+}
+
+fn beats_frame(pending: &mut Vec<u8>) -> Option<Piece> {
+    if let Some(other) = before(pending, &BEATS_START) {
+        return Some(other);
+    }
+    let [_, _, short, long, _, low, high, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let total = usize::from(u16::from_le_bytes([short, long]));
+    let fits = (BEATS_AROUND..=BEATS_MOST).contains(&total);
+    if fits && pending.len() < total {
+        return None;
+    }
+    let whole = pending.get(..total).filter(|_| fits);
+    let payload = whole.and_then(|w| {
+        let (checked, crc) = w.split_at_checked(total.saturating_sub(4))?;
+        (beats_crc(checked).to_le_bytes() == crc).then(|| checked.get(7..))?
+    });
+    let Some(payload) = payload.map(<[u8]>::to_vec) else {
+        // Not a frame after all: only its first byte is given up, a real one may follow inside.
+        return Some(Piece::Other(pending.drain(..1).collect()));
+    };
+    let frame = Frame {
+        // An answer has the odd number after its question's.
+        command: u16::from_le_bytes([low, high]) & !1,
+        payload,
+    };
+    Some(Piece::Frame {
+        frame,
+        raw: pending.drain(..total).collect(),
+        payload_at: 7,
+    })
 }
 
 fn moondrop(pending: &mut Vec<u8>) -> Option<Piece> {
@@ -661,6 +741,19 @@ pub(super) fn assemble(
             out.push(sum(payload));
             Some(out)
         }
+        Protocol::Pixel2020 => pixel::assemble(pixel::Slot::First, command, payload),
+        Protocol::PixelA => pixel::assemble(pixel::Slot::Second, command, payload),
+        Protocol::Beats => {
+            let len = u16::try_from(payload.len().checked_add(BEATS_AROUND)?).ok()?;
+            let mut out = BEATS_START.to_vec();
+            out.extend(len.to_le_bytes());
+            // 1 to 255, never 0.
+            out.push(u8::try_from(sequence % 255).ok()?.checked_add(1)?);
+            out.extend(command.to_le_bytes());
+            out.extend(payload);
+            out.extend(beats_crc(&out).to_le_bytes());
+            Some(out)
+        }
     }
 }
 
@@ -701,7 +794,10 @@ impl Decoder {
                     | Protocol::Baseus
                     | Protocol::Technics
                     | Protocol::Haylou
-                    | Protocol::Tozo => out.push(frame),
+                    | Protocol::Tozo
+                    | Protocol::Pixel2020
+                    | Protocol::PixelA
+                    | Protocol::Beats => out.push(frame),
                 }
             }
         }

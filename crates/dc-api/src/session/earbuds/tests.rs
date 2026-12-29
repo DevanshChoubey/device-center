@@ -873,3 +873,122 @@ async fn a_qcy_gesture_that_is_refused_is_not_confirmed() {
         e.check();
     }
 }
+
+const A_SERIES: &str = "Pixel Buds A-Series";
+
+/// An A-Series' link: it tells its firmware, its type and its batteries, then the value of each setting.
+fn a_series(kind: &str) -> Vec<(u32, String)> {
+    let line = |at, text: &str| (at, text.to_owned());
+    vec![
+        line(0, "out 87 04 00 00"),
+        line(5, "in 87 02 00 09 22 07 12 05 35 2e 36 2e 37"),
+        line(6, &format!("in 87 05 00 02 08 {kind}")),
+        line(
+            10,
+            "in 87 06 00 0e 32 0c 0a 04 08 5a 10 01 12 04 08 50 10 02",
+        ),
+    ]
+}
+
+// provenance: derived-doc, PairFree 67877f47 docs/pixel/PROTOCOL.md sections 2.2 to 5.3; the values and times are ours, and nobody has
+// recorded a real pair.
+#[tokio::test(start_paused = true)]
+async fn an_a_series_opens_tells_who_it_is_and_takes_a_change() {
+    let mut lines = a_series("02");
+    for (at, number, value) in [
+        (10, "05", "28 01"),
+        (20, "0c", "60 00"),
+        (30, "0e", "70 03"),
+        (40, "0d", "68 01"),
+        (50, "01", "08 01"),
+    ] {
+        lines.push((at, format!("out 87 08 00 02 18 {number}")));
+        lines.push((at + 10, format!("in 87 0a 00 04 1a 02 {value}")));
+    }
+    // Nothing comes to a setting that this pair does not have.
+    lines.push((60, "out 87 08 00 02 18 0b".to_owned()));
+    lines.push((2300, "out 87 09 00 04 1a 02 70 05".to_owned()));
+    lines.push((3300, "out 87 08 00 02 18 0e".to_owned()));
+    lines.push((3310, "in 87 0a 00 04 1a 02 70 05".to_owned()));
+    let e = connect(A_SERIES, &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(80)),
+            (Part::Right, None),
+            (Part::Case, Some(90))
+        ]
+    );
+    let firmware = e.state.borrow().firmware.value().cloned();
+    assert_eq!(firmware.as_deref(), Some("5.6.7"));
+    sleep(Duration::from_millis(2100)).await;
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(What::BassLevel), is(Choice::Step(2)));
+    assert_eq!(e.value(What::Bass), is(Choice::Off));
+    assert_eq!(e.reading(What::Touch), Reading::Error(ReadError::NoReply));
+    assert!(e.set(What::Touch, Choice::Off).await.is_err());
+    assert_eq!(e.set(What::BassLevel, Choice::Step(4)).await, CONFIRMED);
+    e.check();
+}
+
+/// The name of the one and the type of another: no setting is asked for.
+#[tokio::test(start_paused = true)]
+async fn another_pixel_than_the_name_says_is_left_alone() {
+    let e = connect(A_SERIES, &a_series("01")).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(80)));
+    assert!(matches!(e.reading(What::Bass), Reading::Unsupported { .. }));
+    assert!(e.set(What::Bass, Choice::On).await.is_err());
+    e.check();
+}
+
+/// A Beats frame. Its CRC is worked out bit by bit from the document's words, not by our code.
+fn beats(way: &str, sequence: u8, command: u16, payload: &[u8]) -> String {
+    let len = u8::try_from(payload.len().strict_add(11)).unwrap();
+    let mut out = vec![0xFF, 0xB2, len, 0, sequence];
+    out.extend(command.to_le_bytes());
+    out.extend(payload);
+    let mut crc = 0_u32;
+    for bit in out
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| b >> i & 1))
+    {
+        let over = (crc >> 31) ^ u32::from(bit);
+        crc = (crc << 1) ^ if over == 1 { 0x04C1_1DB7 } else { 0 };
+    }
+    out.extend((!crc).to_le_bytes());
+    format!("{way}{}", line(&out))
+}
+
+// provenance: derived-doc, PairFree 67877f47 docs/apple/B2P.md; the values and times are ours, and nobody has tried it on a real pair.
+#[tokio::test(start_paused = true)]
+async fn beats_tell_their_number_first_and_take_one_earbud_noise_cancelling() {
+    let e = connect(
+        "Beats Fit Pro",
+        &[
+            (0, beats("out", 1, 0x013A, &[])),
+            (10, beats("in", 1, 0x013B, &[0x12, 0x20])),
+            (10, beats("out", 2, 0x0152, &[])),
+            (20, beats("in", 2, 0x0153, &[0, 0, 77, 0, 0])),
+            (20, beats("out", 3, 0x047C, &[])),
+            (30, beats("in", 3, 0x047D, &[0])),
+            (30, beats("out", 4, 0x014C, &[])),
+            (40, beats("in", 4, 0x014D, &[2])),
+            (200, beats("out", 5, 0x047E, &[1])),
+            (205, beats("in", 5, 0x047F, &[0])),
+            (1200, beats("out", 6, 0x047C, &[])),
+            (1210, beats("in", 6, 0x047D, &[1])),
+        ],
+    )
+    .await;
+    assert_eq!(e.levels(), [(Part::Single, Some(77))]);
+    assert_eq!(
+        e.value(What::InEar),
+        Some(WriteState::Confirmed(Choice::On))
+    );
+    assert!(matches!(
+        e.set(What::InEar, Choice::Off).await,
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(e.set(What::OneEarbud, Choice::On).await, CONFIRMED);
+    e.check();
+}

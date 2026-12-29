@@ -468,6 +468,10 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         })
         .or_else(|| edifier_uuids(model))
         .or_else(|| {
+            // One name for two families: the later Pixel Buds are known by their service and are no model of the shared module.
+            if model == PIXEL_MODEL {
+                return Some(vec![GOOGLE_MAESTRO_UUID]);
+            }
             crate::earbuds::model_by_name(model).map(|m| match dc_protocol::earbuds::models::reach(
                 m.protocol,
             ) {

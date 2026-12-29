@@ -1128,6 +1128,9 @@ Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a st
 coordinator, under the owner's delegation.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
+**Older Pixel Buds and Beats** (2026-12-29). Scenes `pixel-a`, `pixel-a-wait`, `pixel-2020`, `beats-serial`: the same page and rows. New are the group "Sounds around you" with a switch for each kind of alert, and the bass level
+as a row of choices from -1 to 4, because Google's app has only these six steps.
+
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),

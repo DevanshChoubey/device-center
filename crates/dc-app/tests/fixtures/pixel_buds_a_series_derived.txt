@@ -1,0 +1,22 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f47ebce79ce2893799384f36ee48eb0e36e, docs/pixel/PROTOCOL.md sections 2.2, 4 and 5.3 (read from Google's Pixel Buds app 1.0.990706425), read 2026-12-29
+# model: Pixel Buds A-Series
+# address: 02:00:00:00:00:01
+# name: Pixel Buds A-Series
+# note: synthetic: every value is made up (the mock's Meadow Buds); nobody has recorded a real pair
+0 out 87 04 00 00
+5 in 87 02 00 09 22 07 12 05 35 2e 36 2e 37
+6 in 87 05 00 02 08 02
+10 in 87 06 00 14 32 12 0a 04 08 5a 10 01 12 04 08 50 10 01 1a 04 08 4b 10 01
+10 out 87 08 00 02 18 05
+20 in 87 0a 00 04 1a 02 28 01
+20 out 87 08 00 02 18 0c
+30 in 87 0a 00 04 1a 02 60 00
+30 out 87 08 00 02 18 0e
+40 in 87 0a 00 04 1a 02 70 03
+40 out 87 08 00 02 18 0d
+50 in 87 0a 00 04 1a 02 68 01
+50 out 87 08 00 02 18 01
+60 in 87 0a 00 04 1a 02 08 01
+60 out 87 08 00 02 18 0b
+70 in 87 0a 00 04 1a 02 58 01

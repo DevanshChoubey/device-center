@@ -37,6 +37,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Sennheiser Momentum 3 Wireless, PXC 550 and PXC 550-II as new models: battery, noise cancelling, smart pause, voice prompts and their language; on the PXC 550s also the five sounds, the settings of the director's sound and
   clearer calls. They are recognised by their Bluetooth name. Transparency and the equalizer of the Momentum 3 stay in the Sennheiser app. Also as `dcx set <device> sennheiser other`. Nobody is known to have tried a change
   on one. Not checked on a real device.
+- Pixel Buds A-Series and Pixel Buds (2020) with a page of their own: battery, Adaptive Sound, bass boost, in-ear detection and touch controls; on the A-Series also the bass level and loudness compensation, on the ones of 2020 sharing
+  detection and the alerts for a crying baby, a barking dog and sirens. Nobody is known to have tried a change on one. Not checked on a real device.
+- Beats on Windows and macOS: the battery of 11 models, noise cancelling with one earbud (Fit Pro, Powerbeats Fit, Powerbeats Pro 2) and the sounds of the case (Solo Buds, Powerbeats Pro 2). Noise control there stays closed: no public source shows how
+  the headphones answer. Nobody is known to have tried it. Not checked on a real device.
 - Sennheiser Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: what each tap does on each earbud, with the choices that the maker's app has for it. Also as `dcx set <device> sennheiser tap`.
   Nobody is known to have tried it. Not checked on a real device.
 - 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and

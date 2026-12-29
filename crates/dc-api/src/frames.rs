@@ -926,6 +926,9 @@ pub(crate) fn readers(
         EarbudsProtocol::QcyItems,
         EarbudsProtocol::QcyItemsOld,
         EarbudsProtocol::Tozo,
+        EarbudsProtocol::Pixel2020,
+        EarbudsProtocol::PixelA,
+        EarbudsProtocol::Beats,
     ]
     .map(|p| TapScrubber::Earbuds(EarbudsScrubber::new(p), p));
     let reader = |scrubber: TapScrubber| {

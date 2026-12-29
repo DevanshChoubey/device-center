@@ -288,6 +288,7 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         | Choice::PauseAndPlay
         | Choice::Attention
         | Choice::Slot(_)
+        | Choice::Step(_)
         | Choice::Music
         | Choice::Video
         | Choice::Preset(_)

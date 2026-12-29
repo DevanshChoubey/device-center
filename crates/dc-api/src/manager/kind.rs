@@ -178,10 +178,8 @@ impl Kind {
             modalias: device.modalias.as_deref(),
             uuids: &device.uuids,
         };
-        match match_airpods(&facts) {
-            Some(AirpodsMatch::Model(model)) => return Self::Airpods(model),
-            Some(AirpodsMatch::NeedsModalias) => return Self::NeedsModalias,
-            None => {}
+        if let Some(kind) = Self::apple(device, &facts) {
+            return kind;
         }
         // The Nothing vendor service decides before the Sony table and so before Fast Pair
         // (owner ruling 5).
@@ -393,6 +391,24 @@ impl Kind {
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
         })
+    }
+
+    /// AirPods and Beats with Apple's accessory service. Where that service cannot be opened, Beats are talked to over the
+    /// serial port.
+    fn apple(device: &PairedDevice, facts: &DeviceFacts<'_>) -> Option<Self> {
+        if let Some(kind) = Self::beats(device).filter(|_| !APPLES_LINK) {
+            return Some(kind);
+        }
+        Some(match match_airpods(facts)? {
+            AirpodsMatch::Model(model) => Self::Airpods(model),
+            AirpodsMatch::NeedsModalias => Self::NeedsModalias,
+        })
+    }
+
+    /// Beats that list the serial port.
+    pub(super) fn beats(device: &PairedDevice) -> Option<Self> {
+        let model = earbuds_of(device)?;
+        (model.maker == earbuds::Maker::Beats).then_some(Self::Earbuds(model, None))
     }
 
     /// A model of [`crate::earbuds`].
@@ -627,6 +643,9 @@ fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s.settings = SettingsSupport::CliOnly;
     s
 }
+
+/// Whether this system can open the L2CAP link of Apple's accessory service.
+const APPLES_LINK: bool = cfg!(target_os = "linux");
 
 /// One of the Sennheiser headphones known by a service of their own and the whole name: the older ones, or the Momentum 3 and PXC 550s.
 fn older_sennheiser_of(device: &PairedDevice) -> Option<&'static SennheiserModel> {

@@ -256,6 +256,18 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Tozo, 0x102D, "fit test: plays a sound in the ear"),
     never(Protocol::Tozo, 0x102E, "fit test"),
     never(Protocol::Tozo, 0x102C, "posture monitoring"),
+    never(Protocol::Pixel2020, 0x0904, "the touch actions, which Google's app writes only as they are"),
+    never(Protocol::Pixel2020, 0x0908, "says that the setup is finished"),
+    never(Protocol::Pixel2020, 0x090A, "diagnostics"),
+    never(Protocol::PixelA, 0x0908, "says that the setup is finished"),
+    never(Protocol::PixelA, 0x090A, "diagnostics"),
+    never(Protocol::Beats, 0x0008, "restart"),
+    never(Protocol::Beats, 0x0154, "factory reset"),
+    never(Protocol::Beats, 0x012C, "the name"),
+    never(Protocol::Beats, 0x0134, "renames them"),
+    never(Protocol::Beats, 0x014E, "the microphone: nobody names its values"),
+    never(Protocol::Beats, 0x015A, "noise control: what the headphones then answer is not known"),
+    never(Protocol::Beats, 0x0430, "a block with the serial numbers"),
 ];
 
 /// What the command is for, in our words, if it is one that is sent.
@@ -295,7 +307,10 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Haylou
         | Protocol::Qcy
         | Protocol::QcyNew
-        | Protocol::Tozo => protocol,
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA
+        | Protocol::Beats => protocol,
     }
 }
 

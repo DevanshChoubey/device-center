@@ -200,9 +200,10 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Xiaomi | Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; firmware only: no source shows what their battery reports |
 | Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC; 5th Gen without the Wireless Charging Case: no owner has reported trying it); where the earbuds are; Windows and macOS: L2CAP link, not available there |
 | Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (Max 2: no owner has reported trying it); Windows and macOS: L2CAP link, not available there |
-| Earbuds | Beats | Fit Pro, Studio Buds Plus, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: L2CAP link, not available there |
-| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); Windows and macOS: L2CAP link, not available there |
-| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there |
+| Earbuds | Beats | Fit Pro, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; Linux: noise control in the app (G135) and `dcx`, and where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: another link, the serial port ([earbuds-id-audit.md](earbuds-id-audit.md)): battery, noise cancelling with one earbud and, on the Powerbeats Pro 2, the sounds of the case, but no noise control (no owner has reported trying any) |
+| Earbuds | Beats | Studio Buds Plus | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); Windows and macOS: L2CAP link, not available there: battery only, over the serial port |
+| Headphones | Beats | Studio Pro | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); Windows and macOS: L2CAP link, not available there: battery only, over the serial port |
+| Headphones/Earbuds | Apple and Beats | the other 16 models ([brands.md](brands.md)) | 🟡 | — | — | | | not tested on hardware; batteries and charging; where the earbuds are, in `dcx` (AirPods 1st to 4th Gen, Powerbeats Pro); Windows and macOS: L2CAP link, not available there: battery only, over the serial port, of the Solo 4, Solo Buds (and the sounds of their case), Solo Pro, Studio Buds, Powerbeats 4 and Powerbeats Pro ([earbuds-id-audit.md](earbuds-id-audit.md)) |
 | Earbuds | Edifier | X5 Pro (listed as "Edifier headphones or earbuds") | 🟡 | — | — | | | not tested on hardware; noise control in the app (G138) and `dcx`; GATT link; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Headphones | Edifier | W820NB, W820NB Double Gold | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and game mode, and the equalizer preset of the Double Gold in the app (G138) and `dcx` |
 | Headphones | Edifier | W820NB Plus, W830NB, W860NB PRO | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` (W820NB Plus: not the mode the sources disagree on; W830NB: not ambient); sound mode of the first two and equalizer preset of the W820NB Plus in both |
@@ -427,13 +428,14 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
 | Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both, from Google's app (no owner has reported trying any) |
 | Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them) |
+| Earbuds | Google | Pixel Buds A-Series, Pixel Buds (2020) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; the battery, and Adaptive Sound, bass boost, in-ear detection, touch controls and what else Google's app has for the model, changed in both the app and `dcx` (from the maker's own app; nobody that we know of has tried a change), [earbuds-id-audit.md](earbuds-id-audit.md) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not
 available on that system (the row says why)
 
 On Windows and macOS a 🟡 means the Bluetooth transport there (WinRT on Windows, IOBluetooth on
 macOS) opens the model's RFCOMM link, and nothing has been tried on real hardware yet. Those
-transports open RFCOMM links only: models on an L2CAP link (AirPods and Beats) or a Bluetooth LE
+transports open RFCOMM links only: models on an L2CAP link (AirPods, and Beats beyond what their serial port gives) or a Bluetooth LE
 link (Edifier's X5 Pro, unknown models and Atom Max; JBL, which falls back to Fast Pair) show why instead. The owner's checks are in
 [Hardware checklist: Windows and macOS transports](#hardware-checklist-windows-and-macos-transports).
 The "Reported by" column is for Linux unless it names another system.
@@ -450,7 +452,8 @@ change that worked can show as "not confirmed" ([airpods-id-audit.md](airpods-id
 Notes on the Pixel Buds rows ([pixel-id-audit.md](pixel-id-audit.md)): the model comes from the product id the system
 reports. A Pro and a Pro 2 change in-ear detection, touch controls, press and hold, two devices at a time, balance,
 mono and conversation detection; a Pro 2 also the two case sounds, head gestures and the modes press
-and hold goes through (G147; at least two stay on). The volume notice protects your hearing: it is shown and never changed. The A-Series has no such service and is listed as a Fast Pair device.
+and hold goes through (G147; at least two stay on). The volume notice protects your hearing: it is shown and never changed. The A-Series and the ones of 2020 have an older service of their own
+and another page ([earbuds-id-audit.md](earbuds-id-audit.md), "Older Pixel Buds").
 
 Notes on the Sony rows (only the WH-1000XM4 has been checked on hardware, on Linux; the last three
 columns of the others are empty, apart from a note on three models):

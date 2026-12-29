@@ -84,7 +84,7 @@ public list that says where it comes from, and none was found:
 | DiamondRoPlayz/FastPair-Models | Stopped by its author "due to legal reasons" |
 | Google's Fast Pair pages | Describe the id, and publish no list of devices |
 
-A Pixel Buds A-Series is one of the devices handled here: it has no Maestro service.
+The Pixel Buds A-Series and the ones of 2020 have no Maestro service, but an older one, which comes first ([earbuds-id-audit.md](earbuds-id-audit.md), "Older Pixel Buds"). Without that one they are handled here.
 
 ## No silence check
 

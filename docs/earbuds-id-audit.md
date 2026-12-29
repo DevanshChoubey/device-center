@@ -1,10 +1,10 @@
-# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO
+# Earbuds audit: SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY, TOZO, older Pixel Buds, Beats
 
 Every frame that the shared earbuds module sends or reads, with its sources. Written 2026-12-28. The lists are in
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY and 63 of TOZO. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's and 11 Beats. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
 Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
@@ -590,6 +590,53 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | TOZO Z6 | left, right | batteries and firmware only |
 | TOZO-A1 | left, right | batteries and firmware only |
 | TOZO-T12 | left, right | batteries and firmware only |
+
+## Older Pixel Buds
+
+- **Source:** PairFree `67877f47`, [`docs/pixel/PROTOCOL.md`](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/pixel/PROTOCOL.md#L172), sections 2.2, 3, 4, 5.2, 5.3 and 7: a
+  reading of Google's Pixel Buds app 1.0.990706425 that names its classes (**official**). shu-vro/openbuds `db6d2ca` reads the same app the same way. No recording of a real pair is known to anyone.
+- **Link:** a serial channel of their own, service `3a046f6d-24d2-7655-6534-0d7ecb759709`; the later Pixel Buds have another one ([pixel-id-audit.md](pixel-id-audit.md)). The earbuds say their device type (1 or 2), and
+  nothing more is asked when it is not the one that goes with the name.
+- **Frames:** `group code length(2) protobuf`. Group 135 has the settings: code 8 asks, 9 changes, 10 is the value.
+- **Sent:** the opening 4; the questions and changes of settings 1 in-ear detection, 5 Adaptive Sound, 11 touch controls and 12 bass boost on both, 6 sharing detection and 9 attention alerts on the 2020 model, 13 loudness compensation and
+  14 bass level (-1 to 4, sent as one more, as Google's slider does) on the A-Series. A kind of alert is sent together with the alerts on, as Google's app does.
+- **Closed:** the touch actions of the 2020 model (Google's app writes back only what is there), settings 2, 3 and 7 (read there, never written), "setup finished", diagnostics, and the groups for updates, crash reports and statistics.
+- **Weak points:** device type 1 is the 2020 model only by elimination. Without this channel the earbuds stay a Fast Pair device with their battery.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Pixel Buds (2020) | left, right, case | Adaptive Sound, bass boost, in-ear detection, touch controls, sharing detection, attention alerts (crying baby, barking dog, sirens) |
+| Pixel Buds A-Series | left, right, case | Adaptive Sound, bass boost, bass level, loudness compensation, in-ear detection, touch controls |
+
+## Beats
+
+- **Source:** PairFree `67877f47`, [`docs/apple/B2P.md`](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/apple/B2P.md#L30) and `data/apple/devices.json`: a reading of the Beats app 2.12 that names
+  the functions of `libB2pAdapter.so`, and what each model has from the app's `products_descriptor.json` (**official**). Nobody is known to have tried it on a real one.
+- **Link:** the serial port (`1101`). On Linux the link of the AirPods comes first ([airpods-id-audit.md](airpods-id-audit.md)): it has more, and real devices were seen on it. Windows and macOS have no such link here, so Beats are read over the
+  serial port there. They are recognised by their whole name or by Apple's product id, and the product id that they answer must be the model's.
+- **Frames:** `FF B2 length 00 sequence command(2) payload CRC-32`, the low byte first. An answer has the command's number and one more.
+- **Sent:** product id 013A; battery 0152; noise cancelling with one earbud 047C, changed with 047E; the sounds of the case 050C, changed with 050A; the question for in-ear detection 014C.
+- **Closed:**
+  - *Noise control* (015A): the document guesses how the headphones' two answers to the question 0158 are to be read, so no change could be confirmed. It needs a recording.
+  - *Changing in-ear detection* (014A): the document gives off as 0 in one place and as 1 in another; 2 is on in both. It is shown and not changed. A wrong value here does little harm, so "Try it" is possible later; a recording is better.
+  - *The microphone* (014E): three values that nobody names.
+  - Restart, factory reset, the name, the block with the serial numbers; the press-and-hold modes and the end of a call, whose layouts are not known.
+- **Not built:** Powerbeats 3, Solo 3, Studio 3, Beats X and Flex, which have another frame, and Beats 360.
+- **Weak points:** the battery is one level for both earbuds; what the other bytes say is not known.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Beats Fit Pro | one | noise cancelling with one earbud |
+| Beats Solo 4 | one | battery only |
+| Beats Solo Buds | one | sounds of the case |
+| Beats Solo Pro | one | battery only |
+| Beats Studio Buds | one | battery only |
+| Beats Studio Buds Plus | one | battery only |
+| Beats Studio Pro | one | battery only |
+| Powerbeats 4 | one | battery only |
+| Powerbeats Fit | one | noise cancelling with one earbud |
+| Powerbeats Pro | one | battery only |
+| Powerbeats Pro 2 | one | noise cancelling with one earbud, sounds of the case |
 
 ## Looked at and not built
 

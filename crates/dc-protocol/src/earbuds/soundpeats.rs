@@ -15,7 +15,7 @@ pub(super) fn opening(model: &Model) -> Vec<Ask> {
     let batteries: &[u16] = match model.body {
         Body::Earbuds => &[0x0306, 0x0307, 0x0323],
         Body::EarbudsOnly => &[0x0306, 0x0307],
-        Body::Headphones => &[0x0306],
+        Body::Headphones | Body::OneLevel => &[0x0306],
     };
     std::iter::once(&0x0309)
         .chain(batteries)
@@ -81,7 +81,7 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
         0x0309 => firmware(payload).into_iter().collect(),
         0x0306 => battery(match model.body {
             Body::Earbuds | Body::EarbudsOnly => Part::Left,
-            Body::Headphones => Part::Single,
+            Body::Headphones | Body::OneLevel => Part::Single,
         }),
         0x0307 => battery(Part::Right),
         0x0323 => battery(Part::Case),

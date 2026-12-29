@@ -215,6 +215,13 @@ const fn feature(what: What) -> &'static str {
         What::AdaptiveCancelling => "adaptive noise cancelling",
         What::Delay => "audio delay",
         What::WindNoise => "wind noise reduction",
+        What::AdaptiveSound => "Adaptive Sound",
+        What::Loudness => "loudness compensation",
+        What::BassLevel => "bass",
+        What::Sharing => "sharing detection",
+        What::Alerts | What::AlertBaby | What::AlertDog | What::AlertSiren => "attention alerts",
+        What::OneEarbud => "noise cancelling with one earbud",
+        What::CaseTones => "case sounds",
         What::Key(_) => "gesture",
     }
 }

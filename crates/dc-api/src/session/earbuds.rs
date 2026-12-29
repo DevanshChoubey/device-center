@@ -369,6 +369,12 @@ impl Session {
                     });
                     self.known(code.as_deref());
                 }
+                Heard::Version(version) => self.state.send_modify(|s| {
+                    s.firmware = Reading::Value {
+                        value: version.clone(),
+                        freshness,
+                    };
+                }),
                 Heard::Model(code) => self.known(Some(code)),
                 Heard::Leader(side) => {
                     self.leader = Some(*side);

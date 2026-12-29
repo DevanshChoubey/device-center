@@ -41,6 +41,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         Group::Noise,
         Group::Sound,
         Group::Controls,
+        Group::Alerts,
         Group::Left,
         Group::Right,
         Group::Device,
@@ -50,11 +51,51 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     Some(k.finish())
 }
 
+/// The line under a switch.
+const fn line(what: What) -> Option<&'static str> {
+    match what {
+        What::GameMode => Some(GAME_LINE),
+        What::AdaptiveSound => Some("The volume follows the noise around you"),
+        What::Sharing => {
+            Some("Each earbud keeps its own volume while two people listen. Needs in-ear detection")
+        }
+        What::Alerts => Some("The earbuds listen for the sounds below"),
+        // Google's app sends the two together.
+        What::AlertBaby | What::AlertDog | What::AlertSiren => {
+            Some("Changing it also turns attention alerts on")
+        }
+        What::Noise
+        | What::Cancelling
+        | What::Ambient
+        | What::MovieMode
+        | What::SpatialAudio
+        | What::DynamicEq
+        | What::Bass
+        | What::TwoDevices
+        | What::InEar
+        | What::Touch
+        | What::Microphone
+        | What::AutoOff
+        | What::Equalizer
+        | What::Connection
+        | What::TakenOut
+        | What::AdaptiveCancelling
+        | What::Delay
+        | What::WindNoise
+        | What::Loudness
+        | What::BassLevel
+        | What::OneEarbud
+        | What::CaseTones
+        | What::Key(_) => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Group {
     Noise,
     Sound,
     Controls,
+    Alerts,
     Left,
     Right,
     Device,
@@ -67,7 +108,8 @@ impl Group {
             | What::AdaptiveCancelling
             | What::Cancelling
             | What::Ambient
-            | What::WindNoise => Self::Noise,
+            | What::WindNoise
+            | What::OneEarbud => Self::Noise,
             What::GameMode
             | What::MovieMode
             | What::SpatialAudio
@@ -76,13 +118,17 @@ impl Group {
             | What::Equalizer
             | What::Connection
             | What::Delay
-            | What::Microphone => Self::Sound,
-            What::Touch | What::InEar | What::TakenOut => Self::Controls,
+            | What::Microphone
+            | What::AdaptiveSound
+            | What::Loudness
+            | What::BassLevel => Self::Sound,
+            What::Touch | What::InEar | What::TakenOut | What::Sharing => Self::Controls,
+            What::Alerts | What::AlertBaby | What::AlertDog | What::AlertSiren => Self::Alerts,
             What::Key(key) => match key.side {
                 Side::Left => Self::Left,
                 Side::Right => Self::Right,
             },
-            What::TwoDevices | What::AutoOff => Self::Device,
+            What::TwoDevices | What::AutoOff | What::CaseTones => Self::Device,
         }
     }
 
@@ -91,6 +137,7 @@ impl Group {
             Self::Noise => "Noise control",
             Self::Sound => "Sound",
             Self::Controls => "Controls",
+            Self::Alerts => "Sounds around you",
             Self::Left => "Left earbud",
             Self::Right => "Right earbud",
             Self::Device => "Device",
@@ -140,8 +187,8 @@ fn row(k: &mut Kit<'_>, offer: &'static Offer, field: Field<Choice>) {
         let row = k.switch(&title, field.map(|c| c == Choice::On), |on| {
             to(if on { Choice::On } else { Choice::Off })
         });
-        if what == What::GameMode {
-            row.sub(GAME_LINE);
+        if let Some(line) = line(what) {
+            row.sub(line);
         }
         row.read_only(lock);
         return;
