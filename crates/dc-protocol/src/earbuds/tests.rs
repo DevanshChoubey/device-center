@@ -535,9 +535,10 @@ fn the_audit_says_of_each_model_what_its_list_has() {
         let mut has: Vec<(String, bool)> = m
             .offers()
             .map(|o| {
-                let key = match o.what {
-                    What::Key(_) => "gestures".to_owned(),
-                    what => what.key(),
+                let key = if matches!(o.what, What::Key(_)) {
+                    "gestures".to_owned()
+                } else {
+                    o.what.key()
                 };
                 (key, o.only_shown.is_some())
             })

@@ -77,9 +77,8 @@ fn state_bytes(byte: u8, last: Option<&[u8]>) -> Option<[u8; 3]> {
 pub(super) fn same_mode(one: &[u8], other: &[u8]) -> bool {
     // Adaptive and against wind have no strength; they do not take the place of one that has.
     let mode = |state: &[u8]| match *state {
-        [1, 4 | 5, _] => 0,
+        [] | [1, 4 | 5, _] => 0,
         [mode, ..] => mode,
-        [] => 0,
     };
     mode(one) == mode(other)
 }
