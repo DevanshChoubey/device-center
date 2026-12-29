@@ -255,9 +255,10 @@ real Buds4 Pro (R640XXU0AZD2, status revision 4) and Buds2 (revision 11).
   `re/vendors/samsung/PROTOCOL.md` L183-184) and a real one (linziyou0601/galaxy-buds-mac-control f1ec18f, `README.md` L71).
   GalaxyBudsClient's table has 2 steps and none; the two with evidence of their own count.
 
-**0x82 (custom ambient sound) was only shown since 2026-12-25,** but on the Buds Pro; since 2026-12-29 four more models take it in six bytes ("Settings of the newer models"). We send four bytes: on, left, right, tone.
+**0x82 (custom ambient sound) was only shown since 2026-12-25,** but on the Buds Pro; since 2026-12-29 three more models take it in six bytes ("Settings of the newer models"). We send four bytes: on, left, right, tone.
 
-- Buds2 Pro: a real one takes six, the last two kept as they were (BudsSwitch 4e6f679, `docs/PROTOCOL.md` L128, L144-146).
+- Buds2 Pro: a real one takes six, the last two kept as they were (BudsSwitch 4e6f679, `docs/PROTOCOL.md` L128, L144-146). GalaxyBudsClient and Gadgetbridge send four, and with four that pair filled in the
+  other two by itself. One real pair alone is not enough for a change, so it is only shown.
 - Buds3 Pro: six in Samsung's plugin, and the fourth is the conversation boost, not the tone (openbuds 80cc97a, `PROTOCOL.md` L185).
 - Buds Core: six (buds-studio a0ef0a2, `docs/PROTOCOLO.md`, 12.2), and no answer to them was seen.
 - Buds2: a real one did not answer (MacBuds f0df28a, 4.0). Buds FE: nobody shows a real one.
@@ -440,19 +441,21 @@ One official source is enough now (`docs/engineering-rules.md`, H2).
 | Message | Setting | State byte | Models | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | `6C` 1 or 0 | the earbuds pause when one is taken out | 46 | Buds3 *, Buds3 Pro *, Buds4 Pro * | PF L342, L462; OB L209 |
-| `6E` 0 on, 1 off | calls in the earbuds when worn | 34, 0 is on | Buds FE *, Buds Core, Buds2 Pro, Buds3 Pro *, Buds3 FE *, Buds4 *, Buds4 Pro * | PF L448 and the lists; OB L208; buds-studio L485; BudsSwitch L134 |
-| `48` 1 or 0 | clearer calls | 44 | Buds2 Pro | BudsSwitch L135 |
+| `6E` 0 on, 1 off | calls in the earbuds when worn | 34, 0 is on | Buds FE *, Buds Core, Buds2 Pro, Buds3 Pro *, Buds3 FE *, Buds4 *, Buds4 Pro * | PF L448 and the lists; OB L208; buds-studio L485; Buds2 Pro: GBC `Buds2ProDeviceSpec.cs` L38 and BudsSwitch L134 |
+| `48` 1 or 0 | clearer calls | 44 | Buds2 Pro | GBC `Buds2ProDeviceSpec.cs` L27 and BudsSwitch L135 |
 | `DE` 1 or 0 | siren detection; turning it off asks first | 53 on the Buds3 Pro, else 52 | Buds3 Pro *, Buds4 Pro *, T1 * | OB L192; PF L343, L463 |
 | `D9` 1 or 0 | adaptive volume | 50 | Buds3 Pro *, T1 * | OB L196; PF L343 |
-| `DA` 1 or 0 | sound fitted to the ear | 49, any value but 0 is on | Buds4 *, Buds4 Pro * | PF L352 |
+| `DA` 1 or 0 | sound fitted to the ear | 49, any value but 0 is on | Buds4 *, Buds4 Pro * | PF L352: "218: 1 on, 0 off", for these two models by name (`ADJUST_SOUND_FIT` of the app). The 2 and 4 that play a sound on the Buds3 Pro (OB) are never built |
 | `6A`, two bytes | voice boost, even volume | 57, 58; on the Buds3 Pro 58, 59 from revision 3 | Buds3 Pro *, Buds4 *, Buds4 Pro * | OB L154, L197; PF L353 |
-| `82`, six bytes | custom ambient sound | 29 to 31, 36, 37, 40 | Buds3 Pro *, Buds4 Pro * (the fourth byte is the conversation boost); Buds2 Pro, Buds Core (it is the tone, and bytes 36 and 37 go back as they are) | OB L185; PF L313; BudsSwitch L128, L142-145; buds-studio L488 |
-| `90` | touch at all, single, double, triple, hold, double and hold in calls; then swipe and two bytes more on the newest | 10, a bit for each | seven bytes: Buds2, Buds2 Pro, Buds Core, Buds FE *; ten: Buds3 Pro, Buds4 *, Buds4 Pro *, T1 * | MacBuds L411, L526; BudsSwitch L129; buds-studio L492; OB L203; PF L315 |
+| `82`, six bytes | custom ambient sound | 29 to 31, 36, 37, 40 | Buds3 Pro *, Buds4 Pro * (the fourth byte is the conversation boost); Buds Core (it is the tone, and bytes 36 and 37 go back as they are) | OB L185; PF L313; buds-studio L488 |
+| `90` | touch at all, single, double, triple, hold, double and hold in calls; then swipe and two bytes more on the newest | 10, a bit for each | seven bytes: Buds2, Buds2 Pro, Buds Core, Buds FE *; ten: Buds3 Pro, Buds4 *, Buds4 Pro *, T1 * | Buds2: GBC `Buds2DeviceSpec.cs` L26 and MacBuds L411, L526; Buds2 Pro: GBC `Buds2ProDeviceSpec.cs` L35 and BudsSwitch L129; buds-studio L492; OB L203; PF L315 |
 | `92`, four bytes | touch and hold, then the assistant of each side | 11; the assistant in 57 (Buds3), 59, or 60 (Buds3 Pro from revision 4) | Buds3 *, Buds3 Pro *, Buds3 FE *, Buds4 *, Buds4 Pro *, T1 * | OB L204; PF L317, L450 |
 | `89` nine gains, `86 06`, `69` to read | own equalizer curve | the preset in 9 (6) | Buds3 Pro *, Buds4 *, Buds4 Pro *, T1 * | OB L174, L193-194; PF L330, L339 |
 
 \* nobody is known to have tried it on a real one of the model, and the app and `dcx` say so.
 
+- **GBC** is timschneeb/GalaxyBudsClient `b5906c4` (GPL-3.0), which lists the settings of each model. BudsSwitch and MacBuds took the numbers and places from it and then changed them on a real pair and read them back; GBC
+  takes nothing from either. So the two are not two readings of Samsung's app: one says what the model has and how it is sent, the other that a real pair does it. No change rests on a real pair alone (a test).
 - **What travels together goes back as it was.** `6A`, `82`, `90` and `92` carry several settings. The bytes beside the change are what the earbuds last reported on this link; if one was not
   reported, nothing is sent.
 - **The Buds3 Pro's touch lock is only shown.** A real one ignored `90` with a 0 in front (Pinna `docs/PROTOCOL.md` L75-81, over Bluetooth LE). The gestures are turned off one by one.
@@ -460,6 +463,9 @@ One official source is enough now (`docs/engineering-rules.md`, H2).
   decibels. The curve is asked for after the first status; one that was never reported is not written. The earbuds forget it when they turn off, and nothing is sent again by itself.
 - **Charging** is byte 43 on the Buds3, Buds3 Pro, Buds3 FE, Buds Core and Buds4 as well (PF L295, L412, L441, L443, L456; OB L142). BudsLink reads 42, which is head tracking.
 - **Samsung T1** (SM-R545) is a new model from PF alone: `devices.json` L1001-L1048 and the Buds4 family's state. Its noise cycle is closed: the list does not say whether each side has one.
+  **Only shown:** noise control (the app shows no card for it on this model, L1047; PF offers it by its own reasoning) and the noise cancelling level (the list names it, L1028, and nobody gives the number of levels).
+  Open, each named by the model's own list: the ambient level (highest 4, L1044 of its own entry), the equalizer, balance and sidetone (one form for every model of the app, PF L284-285 and section 8), siren, adaptive volume,
+  touch and the own curve.
 - **Closed:** `6E` on the Buds2 (a real one takes it and never says so, so a change would always read "not confirmed"); `82` on the Buds2 and Buds FE and `90` on the Buds3 and Buds3 FE (no
   source of the app, and the programs that have them follow GalaxyBudsClient); the own curve on the Buds3 and Buds3 FE (6 or 7 for the choice; no trial, because these earbuds do not say their
   firmware to us, and a yes would outlive an update); the pause on the Buds3 FE (its app has no such switch, PF L445-449).

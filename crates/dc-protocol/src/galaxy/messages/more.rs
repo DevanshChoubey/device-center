@@ -613,7 +613,7 @@ const CUSTOM_NOT_READ: MessageError = MessageError::NotRead {
     what: "custom ambient sound",
 };
 
-/// Whether the fourth byte of the custom ambient sound is its tone (Buds2 Pro, Buds Core) and not the conversation boost.
+/// Whether the fourth byte of the custom ambient sound is its tone (Buds Core) and not the conversation boost.
 #[must_use]
 pub fn ambient_has_tone(model: GalaxyModelId) -> bool {
     match model {
@@ -633,7 +633,7 @@ pub fn ambient_has_tone(model: GalaxyModelId) -> bool {
     }
 }
 
-/// `[on, left, right, tone, conversation boost, noise reduction level]` on the Buds2 Pro and Buds Core, else `[on, left, right,
+/// `[on, left, right, tone, conversation boost, noise reduction level]` on the Buds Core, else `[on, left, right,
 /// conversation boost, noise reduction, its level]`. What is not the change goes back as the earbuds reported it: a real Buds2
 /// Pro that got four bytes filled in the other two by itself (`BudsSwitch`, L142-L145).
 fn ambient(
@@ -766,10 +766,10 @@ pub fn more_not_tried(model: GalaxyModelId) -> Vec<&'static str> {
         .collect()
 }
 
-/// A real one of the model was seen to take it: by the entry itself, on the Buds Core all three (buds-studio, `docs/PROTOCOLO.md`
+/// A real one of the model was seen to take it: by the entry itself (the second of two sources is a run on a real pair), on the Buds Core all three (buds-studio, `docs/PROTOCOLO.md`
 /// table 12.2), on the Buds3 Pro the gestures (Pinna 9c74af4, `docs/PROTOCOL.md` L75-L81).
 fn tried(model: GalaxyModelId, message: u8, basis: &Basis) -> bool {
-    matches!(basis, Basis::Seen(_))
+    matches!(basis, Basis::Separate(_))
         || model == GalaxyModelId::BudsCore
         || (model == GalaxyModelId::Buds3Pro && message == id::TOUCH_LOCK)
 }
@@ -794,14 +794,28 @@ const fn unit(at: &'static str, message: u8, url: &'static str) -> Basis {
     )
 }
 
-/// Changed on a real pair and read back by another project.
-const fn seen(name: &'static str, message: u8, url: &'static str) -> Basis {
-    Basis::Seen(Source::Command {
-        name,
-        id: message as u16,
-        url,
-        date: "2026-12-29",
-    })
+/// `GalaxyBudsClient`'s own list of the model with the message it sends there, and another project that changed it on a real pair and
+/// read it back. The second took the numbers from the first and checked them on its pair; the first takes nothing from the second.
+const fn with_a_real_pair(
+    name: &'static str,
+    message: u8,
+    client: &'static str,
+    run: &'static str,
+) -> Basis {
+    Basis::Separate([
+        Source::Command {
+            name,
+            id: message as u16,
+            url: client,
+            date: "2026-12-29",
+        },
+        Source::Command {
+            name: "the change on a real pair",
+            id: message as u16,
+            url: run,
+            date: "2026-12-29",
+        },
+    ])
 }
 
 const fn official(app: &'static str, place: &'static str, message: u8, url: &'static str) -> Basis {
@@ -832,6 +846,17 @@ macro_rules! buds_studio {
     ($line:literal) => {
         concat!(
             "https://github.com/Mr-L3gne/buds-studio/blob/a0ef0a265663c2ecdeba3f529a808fc1dc22f0b5/docs/PROTOCOLO.md#L",
+            $line
+        )
+    };
+}
+
+/// A line of `GalaxyBudsClient`. The bytes of these messages: `AdvancedPageViewModel.cs` L99 (`6E`, the other way round) and L102
+/// (`48`), `LockTouchpadEncoder.cs` L46-L61 (`90`).
+macro_rules! client {
+    ($line:literal) => {
+        concat!(
+            "https://github.com/timschneeb/GalaxyBudsClient/blob/b5906c4f0346f74a0c8ba65056c89c5225ae1d62/",
             $line
         )
     };
@@ -869,7 +894,8 @@ macro_rules! openbuds {
 
 /// A model, a message and what sending it to that model rests on. No model is here for a message its own app does not have:
 /// the Buds2, which change the calls (`6E`) without a word (`MacBuds`, L416), so that no change could be confirmed, have only the
-/// gestures; the Buds3 FE, whose app holds the code for the pause but shows no switch, has only the calls (`PairFree`, L445-L449).
+/// gestures; the Buds2 Pro have no custom ambient sound (`82`), because six bytes are known from one real pair alone (`BudsSwitch`, L128,
+/// L144) and `GalaxyBudsClient` and Gadgetbridge send four; the Buds3 FE, whose app holds the code for the pause but shows no switch, has only the calls (`PairFree`, L445-L449).
 pub const BASES: &[(GalaxyModelId, u8, Basis)] = &[
     (
         GalaxyModelId::Buds3Pro,
@@ -1201,41 +1227,40 @@ pub const BASES: &[(GalaxyModelId, u8, Basis)] = &[
     (
         GalaxyModelId::Buds2Pro,
         id::CALLS_IN_EAR,
-        seen(
-            "In-ear detection for calls",
+        with_a_real_pair(
+            "CallPathControl",
             id::CALLS_IN_EAR,
+            client!("GalaxyBudsClient/Model/Specifications/Buds2ProDeviceSpec.cs#L38"),
             buds_switch!("134"),
         ),
     ),
     (
         GalaxyModelId::Buds2Pro,
         id::CLEAR_CALLS,
-        seen("Sharpen call sound", id::CLEAR_CALLS, buds_switch!("135")),
-    ),
-    (
-        GalaxyModelId::Buds2Pro,
-        id::TOUCH_LOCK,
-        seen(
-            "Block touches, six gestures",
-            id::TOUCH_LOCK,
-            buds_switch!("129"),
+        with_a_real_pair(
+            "ExtraClearCallSound",
+            id::CLEAR_CALLS,
+            client!("GalaxyBudsClient/Model/Specifications/Buds2ProDeviceSpec.cs#L27"),
+            buds_switch!("135"),
         ),
     ),
     (
         GalaxyModelId::Buds2Pro,
-        id::AMBIENT_CUSTOM,
-        seen(
-            "Customize ambient sound",
-            id::AMBIENT_CUSTOM,
-            buds_switch!("128"),
+        id::TOUCH_LOCK,
+        with_a_real_pair(
+            "AdvancedTouchLock, AdvancedTouchLockForCalls",
+            id::TOUCH_LOCK,
+            client!("GalaxyBudsClient/Model/Specifications/Buds2ProDeviceSpec.cs#L35"),
+            buds_switch!("129"),
         ),
     ),
     (
         GalaxyModelId::Buds2,
         id::TOUCH_LOCK,
-        seen(
-            "Touch lock + gesture flags",
+        with_a_real_pair(
+            "AdvancedTouchLock, AdvancedTouchLockForCalls",
             id::TOUCH_LOCK,
+            client!("GalaxyBudsClient/Model/Specifications/Buds2DeviceSpec.cs#L26"),
             mac_buds!("411"),
         ),
     ),

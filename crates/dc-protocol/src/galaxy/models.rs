@@ -660,8 +660,9 @@ pub static GALAXY_MODELS: [GalaxyModel; GALAXY_MODEL_COUNT] = [
     },
     // derived-doc: Omega-Destroyer/PairFree 67877f47ebce79ce2893799384f36ee48eb0e36e, `data/samsung/devices.json` L1001-L1048 (the
     // feature list of Samsung's app, `budsunitemgr` 9.0.10, for the T1) and `docs/samsung/PROTOCOL.md` L271-L308 (the state of the
-    // Buds4 family, which it has too). The app shows no noise control card for it, but both levels; the levels are 0 to 4 as on
-    // the Buds4 Pro, whose app it is. No recording of one is known.
+    // Buds4 family, which it has too). The highest ambient level is in the
+    // model's own entry (L1044). The app shows no noise control card for it (L1047), and the number of noise cancelling levels is given
+    // nowhere: 4 is only the highest value read as a level here, and neither is changed (`send_gate.rs`).
     GalaxyModel {
         id: GalaxyModelId::T1,
         name: "Samsung T1",

@@ -27,9 +27,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   app says that nobody is known to have tried these. Not checked on a real device.
 - Newer Samsung Galaxy Buds: what until now only Samsung's own app could change. The earbuds' own pause, calls that move to the earbuds, clearer calls, siren detection, adaptive volume, sound fitted to the ear, voice
   boost, even volume and conversation boost, each on the models whose app has it; every touch gesture on or off on all models from the Buds2 on but the Buds3 and Buds3 FE; what touch and hold does on the Buds3, Buds3
-  FE, Buds4 and Buds4 Pro; the custom ambient sound on the Buds2 Pro, Buds Core, Buds3 Pro and Buds4 Pro; and an own equalizer curve of nine bands on the Buds3 Pro, Buds4 and Buds4 Pro. Turning siren detection off asks first.
+  FE, Buds4 and Buds4 Pro; the custom ambient sound on the Buds Core, Buds3 Pro and Buds4 Pro; and an own equalizer curve of nine bands on the Buds3 Pro, Buds4 and Buds4 Pro. Turning siren detection off asks first.
   Also as `dcx set <device> galaxy-setting` and `galaxy-curve`. The app says what nobody is known to have tried. Not checked on a real device.
-- Samsung T1 as a new model. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
+- Samsung T1 as a new model. Its noise control and noise cancelling level are only shown, because Samsung's app does not offer them. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
 - Google Pixel Buds 2a: everything that a Pixel Buds Pro 2 can change, such as multipoint, balance, mono, touch controls, press and hold, head gestures and the case sounds. The app says that nobody is known to have tried
   it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
 - 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and

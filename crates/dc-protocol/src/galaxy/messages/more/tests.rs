@@ -78,6 +78,21 @@ fn every_message_of_every_model_names_its_source() {
     }
 }
 
+// The owner's rule H2: what one real pair took is evidence, but not enough for a change by itself.
+#[test]
+fn no_change_rests_on_one_real_pair_alone() {
+    for (model, message, basis) in BASES {
+        assert!(!matches!(basis, Basis::Seen(_)), "{model:?} {message:02X}");
+    }
+    // the six bytes of the Buds2 Pro are known from one project, and the others have four
+    assert_eq!(basis(GalaxyModelId::Buds2Pro, id::AMBIENT_CUSTOM), None);
+    for message in [id::CALLS_IN_EAR, id::CLEAR_CALLS, id::TOUCH_LOCK] {
+        assert!(basis(GalaxyModelId::Buds2Pro, message).is_some());
+    }
+    assert_eq!(more_not_tried(GalaxyModelId::Buds2Pro), [""; 0]);
+    assert_eq!(more_not_tried(GalaxyModelId::Buds2), [""; 0]);
+}
+
 #[test]
 fn a_model_without_an_entry_takes_none_of_it() {
     for m in &GALAXY_MODELS {
@@ -399,19 +414,18 @@ fn the_custom_ambient_sound_with_a_tone_keeps_its_last_two_bytes() {
         right: 0,
         tone: 4,
     };
-    for id in [GalaxyModelId::Buds2Pro, GalaxyModelId::BudsCore] {
-        let s = state(id, &p);
-        assert_eq!(
-            sent(id, &s, Request::SetAmbientCustom(custom)),
-            (0x82, vec![1, 2, 0, 4, 0x54, 0xB7]),
-            "{id:?}"
-        );
-    }
+    let core = GalaxyModelId::BudsCore;
+    let s = state(core, &p);
+    assert_eq!(
+        sent(core, &s, Request::SetAmbientCustom(custom)),
+        (0x82, vec![1, 2, 0, 4, 0x54, 0xB7])
+    );
     // the form the models without a second source would take is not sent
-    let fe = model(GalaxyModelId::BudsFe);
-    let s = state(GalaxyModelId::BudsFe, &p);
-    let request = Request::SetAmbientCustom(custom).beside(fe, beside(&s));
-    assert!(request.frame(fe).is_err());
+    for id in [GalaxyModelId::BudsFe, GalaxyModelId::Buds2Pro] {
+        let m = model(id);
+        let request = Request::SetAmbientCustom(custom).beside(m, beside(&state(id, &p)));
+        assert!(request.frame(m).is_err(), "{id:?}");
+    }
 }
 
 // observed: Pinna 9c74af4, `docs/PROTOCOL.md` L75-L81: a real Buds3 Pro ignored the lock and took the single gestures.
@@ -449,8 +463,21 @@ fn the_t1_has_what_the_app_lists_for_it() {
     assert_eq!(s.switches.get(S::Siren), Field::Present(true));
     assert_eq!(s.noise_cycle, Field::NotInLayout);
     let m = model(id);
-    let mode = Request::SetNoiseControl(super::super::NoiseControl::Adaptive);
-    assert!(mode.frame(m).is_err(), "the app does not list it");
+    // The app shows no noise control card for it, and nobody gives the number of its noise cancelling levels.
+    for mode in [
+        super::super::NoiseControl::Off,
+        super::super::NoiseControl::NoiseReduction,
+        super::super::NoiseControl::Ambient,
+        super::super::NoiseControl::Adaptive,
+    ] {
+        let request = Request::SetNoiseControl(mode);
+        assert!(request.frame(m).is_err(), "{mode:?}");
+    }
+    for level in 0..=4 {
+        assert!(Request::SetAncLevel(level).frame(m).is_err(), "{level}");
+        assert!(Request::SetAmbientLevel(level).frame(m).is_ok(), "{level}");
+    }
+    assert!(Request::SetAmbientLevel(5).frame(m).is_err());
     let touch = Request::SetTouch(TouchAndHold { left: 2, right: 2 });
     assert!(touch.frame(m).is_err(), "two bytes are not its form");
     assert_eq!(sent(id, &s, touch), (0x92, vec![2, 2, 0, 0]));

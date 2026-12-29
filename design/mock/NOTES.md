@@ -482,7 +482,7 @@ The page (`stouch`) has two groups, and a model shows only the groups it has.
   - footnote on earbuds: "What a touch sensor set to Noise control steps through.";
   - footnote on headphones: "What the noise control button steps through."
 
-Since 2026-12-29 the chips are the functions the device itself lists for each side, as in Sony's app (`stouch-own`); the model's list is
+Since 2026-12-29 the chips are the functions the device itself lists for each side, as in Sony's app (`stouch-own`, approved 2026-12-29 by the coordinator, under the owner's delegation); the model's list is
 only for a device that does not answer. New names: "Next and previous track", "Quick Access", "Listening mode and Quick Access" and
 "Noise control and listening mode". Voice assistants are not offered. A device with the limited form shows chips too once it has listed
 its functions; `stouch-limited` stays for one that has not.
@@ -837,7 +837,7 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
-**Pause when an earbud comes out (2026-12-28).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
+**Pause when an earbud comes out (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
 Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
 left: "One earbud is out.", and the notification "One earbud of {name} came out.". Everything else is the approved page.
 
@@ -906,11 +906,11 @@ Changed 2026-12-28: the LinkBuds Clip takes changes (`sonyv2-clip`), so no model
 **Not drawn by the kit.** Its More group shows About only. In the app it is Touch Controls (as `stouch-page`, on models that have it),
 Connection (the WH-1000XM4's row) and About. `stouch-page` keeps its old footnote about `dcx`; the app has the settings there instead.
 
-**What the device lists itself** (2026-12-28). Scenes `sonyv2-own`, `sonyv2-own-wait`, `sonyv2-own-refused`, with the kit's rows only. New groups: "Music" (the codec as a value, "Adaptive volume"),
+**What the device lists itself** (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation; so is `sonyv2-clip`). Scenes `sonyv2-own`, `sonyv2-own-wait`, `sonyv2-own-refused`, with the kit's rows only. New groups: "Music" (the codec as a value, "Adaptive volume"),
 "Ways of listening" (background music and its room, cinema, voice boost, less leakage; at most one is on, and the note under the card says so), "Touch and gestures" and "Calls"; "Battery" also has
 "Battery care" and "Power saving". A group is there only when the device lists something of it. A setting that nobody is known to have tried on the model is named in the line under the page.
 
-**Bose, what the device answers for** (2026-12-28). Scenes `bose-own`, `bose-own-wait`, and new rows in `bose-nc700`, `bose` and `bose-qc2`; kit rows only. A new group "Controls" has "Touch controls" and one choice for each button
+**Bose, what the device answers for** (2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `bose-own`, `bose-own-wait`, and new rows in `bose-nc700`, `bose` and `bose-qc2`; kit rows only. A new group "Controls" has "Touch controls" and one choice for each button
 ("Shortcut", "Left shortcut", "Right shortcut", "Action button") with the way it is pressed under it and only what the device lists as options. The other switches join the groups that were there. No model is left with the scene
 `bose-reads`; the app still has the state.
 
@@ -999,7 +999,7 @@ available right now; the buds may have to be worn".
 
 **More settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).** The settings dc-api
 reads on a Pixel Buds Pro, Pro 2 and 2a:
-- **Equalizer:** the bands move in steps of 0.5 dB, as in Google's app (2026-12-29).
+- **Equalizer:** the bands move in steps of 0.5 dB, as in Google's app (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation, as is `pixel-2a`).
 - **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
   which is only shown on every model.
 - **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures.
@@ -1092,7 +1092,7 @@ drawn by the page kit. What each model has is in `docs/sennheiser-id-audit.md`, 
 
 The list of phones and computers uses the words of the approved Connection page.
 
-Added 2026-12-29, on the same kinds of rows (scenes `senn-sport` and `senn-5`): "Sound mode" (as on the Momentum 5 since 2026-12-26), "Immersive audio" ("Sound comes
+Added 2026-12-29, on the same kinds of rows (scenes `senn-sport` and `senn-5`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Sound mode" (as on the Momentum 5 since 2026-12-26), "Immersive audio" ("Sound comes
 from around you"), "Head tracking" ("Immersive audio stays in its place when you turn your head"), "Low latency" ("Less delay between picture and sound"),
 "Codec" (shown), "Voice prompts" (Off, Tones, Voice and tones; "What you hear when something changes"), "Touch controls" ("Off, taps do nothing"), "Tap sensitivity"
 (High, Medium, Low; "High takes a light tap"), "Battery protection" ("The battery charges more slowly and not to the full, so that it lasts longer"), and
@@ -1169,7 +1169,7 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
   only read.
 - **Read over Fast Pair:** the Fast Pair page, with one more group, "JBL controls", that says why the device's own control link is not used.
 - **No control link and no Fast Pair:** one row with the reason.
-- **2026-12-29**, 60 more models on the same rows (scenes `jbl-three`, `jbl-new`, `jbl-plain`): "Adaptive noise cancelling", "Automatic compensation" ("Makes up for how they sit"), "Pause when taken off" ("Playback
+- **2026-12-29**, 60 more models on the same rows (scenes `jbl-three`, `jbl-new`, `jbl-plain`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Adaptive noise cancelling", "Automatic compensation" ("Makes up for how they sit"), "Pause when taken off" ("Playback
   goes on when you put them on again"). A strip has only the modes of the model. A mode that can only be read is a line above settings that can be changed, without the footnote of a model that only shows.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
@@ -1203,18 +1203,18 @@ page now, so both are gone and the mock's own lines for a model with controls st
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
 
-**The other models** (2026-12-29). Scenes `jabra-7`, `jabra-old`, `jabra-old-wait`, `jabra-curve`, `jabra-headset`, `jabra-headset-failed`, with the kit's choices and switches: each model has the rows that the maker's
+**The other models** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra-7`, `jabra-old`, `jabra-old-wait`, `jabra-curve`, `jabra-headset`, `jabra-headset-failed`, with the kit's choices and switches: each model has the rows that the maker's
 app has for it. Older models have "HearThrough" or "Noise control" as a choice under "Noise control", as they do not have the newer modes. Headphones have their own words ("Wear detection", "Pause when taken off", "Mute by
 taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone, and `jabra-name` is an Elite 5.
 
-**Own equalizer of the Elite 8 Active** (2026-12-29). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
+**Own equalizer of the Elite 8 Active** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
 the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a
 centre above what people hear.
 
-**More settings of the Elite 8 Active** (2026-12-28). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
+**More settings of the Elite 8 Active** (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
 "Calls" (own voice, sound, adaptive volume, answer, mute, reminder) and, in "Controls", when the earbuds turn off and what they say.
 
-## Newer Galaxy settings (2026-12-29)
+## Newer Galaxy settings (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 `brands/galaxy-more.js`, scenes `galaxy-more-sound`, `-band-wait`, `-siren`, `-ear`, `-ambient`, `-gestures`, `-gesture-failed`, with switches and sliders of the kit. One demo device stands for one Galaxy page; the
 groups come under the approved groups of that page, and a model has only the rows its own app has. "Your own curve" comes right under the presets, and only while "Custom", the seventh button of the preset strip, is
