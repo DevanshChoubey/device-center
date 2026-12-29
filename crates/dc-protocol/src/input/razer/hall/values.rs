@@ -178,7 +178,27 @@ impl Values {
         copy
     }
 
+    /// What the keyboard did when the copy was made.
     pub(super) fn stored(form: Form, copy: &[u8]) -> Option<Self> {
+        let (live, rest) = halves(form, copy)?;
+        let live = Self::one(form, live)?;
+        // What is behind it has to be whole, too.
+        let sound = rest.is_empty() || Self::one(form, rest).is_some_and(|r| r.is_like(&live));
+        sound.then_some(live)
+    }
+
+    /// What the stored profile had then; `None` when the copy does not say it.
+    pub(super) fn at_rest(form: Form, copy: &[u8]) -> Option<Self> {
+        Self::stored(form, copy)?;
+        Self::one(form, halves(form, copy)?.1)
+    }
+
+    fn is_like(&self, other: &Self) -> bool {
+        let numbers = |v: &Self| v.keys.iter().map(|k| k.number).collect::<Vec<_>>();
+        self.profile == other.profile && numbers(self) == numbers(other)
+    }
+
+    fn one(form: Form, copy: &[u8]) -> Option<Self> {
         let (&[profile, pair @ ..], keys) = copy.split_first_chunk::<HEAD>()?;
         let (keys, rest) = keys.as_chunks::<COPIED>();
         let key = |bytes: &[u8; COPIED]| {
@@ -272,6 +292,21 @@ fn shown(depth: &RawDepth) -> Option<KeyDepth> {
         rapid: keymap::is_rapid(depth.mode.unwrap_or(0)),
         moves: keymap::moves(depth),
         job: keymap::jobs::job(depth),
+    })
+}
+
+/// The two parts of a copy: what the keyboard did, and what its stored profile had, which older copies lack. Both are equally long. In the second the first
+/// byte has the profile, too, so where it begins is known from the number of keys: a copy has the same key in the middle again.
+fn halves(form: Form, copy: &[u8]) -> Option<(&[u8], &[u8])> {
+    let half = copy.len() / 2;
+    let first = copy.get(HEAD);
+    let again = half.checked_add(HEAD).and_then(|at| copy.get(at));
+    let whole = half.checked_sub(HEAD)?.is_multiple_of(COPIED) && copy.len().is_multiple_of(2);
+    let two = form == Form::Words && whole && half > HEAD && first == again;
+    Some(if two {
+        copy.split_at(half)
+    } else {
+        copy.split_at(copy.len())
     })
 }
 

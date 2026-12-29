@@ -20,39 +20,48 @@ use crate::input::keys::{
 };
 use crate::input::{find, guard};
 
-const MINI: u16 = 0x02B0;
-const A: u8 = 31;
-const S: u8 = 32;
-const D: u8 = 33;
-const W: u8 = 18;
+pub(super) const MINI: u16 = 0x02B0;
+pub(super) const A: u8 = 31;
+pub(super) const S: u8 = 32;
+pub(super) const D: u8 = 33;
+pub(super) const W: u8 = 18;
 
 /// 1.2 mm, which the maker's app has at first, and let go a little above; 0.5 mm for rapid trigger, which is off.
 const FIRST: ([u16; 2], bool, [u16; 2]) = ([18_018, 19_656], false, [8_190, 8_190]);
 
+/// What a profile has of a key: release and press, whether rapid trigger is on, up and down.
+type OfKey = ([u16; 2], bool, [u16; 2]);
+
 #[derive(Clone)]
-struct Keyboard {
-    product: u16,
-    profile: u8,
+pub(super) struct Keyboard {
+    pub(super) product: u16,
+    pub(super) profile: u8,
     /// Release and press, whether rapid trigger is on, up and down; by the number of the key.
-    keys: Vec<([u16; 2], bool, [u16; 2])>,
-    pair: [u8; 3],
+    pub(super) keys: Vec<OfKey>,
+    pub(super) pair: [u8; 3],
+    /// The same in the stored profile in use.
+    pub(super) rest: (Vec<OfKey>, [u8; 3]),
     /// It does not know these commands.
     unknown: Vec<u16>,
+    /// It does not say what its stored profile has.
+    pub(super) stored_unknown: bool,
     /// It says yes to a change and does nothing.
-    deaf: bool,
+    pub(super) deaf: bool,
     /// It says nothing any more from this message on.
-    mute_from: usize,
-    sent: Vec<Vec<u8>>,
+    pub(super) mute_from: usize,
+    pub(super) sent: Vec<Vec<u8>>,
 }
 
 impl Keyboard {
-    fn new(product: u16) -> Self {
+    pub(super) fn new(product: u16) -> Self {
         Self {
             product,
             profile: 2,
             keys: vec![FIRST; 256],
             pair: [0; 3],
+            rest: (vec![FIRST; 256], [0; 3]),
             unknown: Vec::new(),
+            stored_unknown: false,
             deaf: false,
             mute_from: usize::MAX,
             sent: Vec::new(),
@@ -66,7 +75,7 @@ impl Keyboard {
             .collect()
     }
 
-    fn model(&self) -> &'static Model {
+    pub(super) fn model(&self) -> &'static Model {
         find(VENDOR, self.product).unwrap()
     }
 
@@ -78,8 +87,20 @@ impl Keyboard {
         head[STATUS] = 2;
         let count = |each: usize| (usize::from(sent[LENGTH]) - 2) / each;
         let word = |b: &[u8]| u16::from_be_bytes([b[0], b[1]]);
+        let of = if matches!(id, 0x02A1 | 0x0221) { 0 } else { 1 };
+        let is_live = args[of] == 0;
+        if matches!(id, 0x0299 | 0x029A | 0x02A1 | 0x0219 | 0x021A | 0x0221) {
+            assert!(is_live || args[of] == self.profile, "another profile");
+            assert!(of == 0 || args[0] == 0, "words");
+        }
+        let (keys, pair) = if is_live {
+            (&mut self.keys, &mut self.pair)
+        } else {
+            (&mut self.rest.0, &mut self.rest.1)
+        };
         match id {
             _ if self.unknown.contains(&id) => head[STATUS] = 5,
+            0x0299 | 0x029A | 0x02A1 if !is_live && self.stored_unknown => head[STATUS] = 5,
             0x0584 => said[0] = self.profile,
             0x028D => {
                 assert_eq!(args[0], 0, "what it does now");
@@ -89,7 +110,7 @@ impl Keyboard {
             0x0299 => {
                 for i in 0..count(5) {
                     let key = args[2 + i];
-                    let ([up, down], ..) = self.keys[usize::from(key)];
+                    let ([up, down], ..) = keys[usize::from(key)];
                     let at = 2 + i * 5;
                     said[at] = key;
                     said[at + 1..at + 3].copy_from_slice(&up.to_be_bytes());
@@ -99,40 +120,41 @@ impl Keyboard {
             0x029A => {
                 for i in 0..count(6) {
                     let key = args[2 + i];
-                    let (_, on, [up, down]) = self.keys[usize::from(key)];
+                    let (_, on, [up, down]) = keys[usize::from(key)];
                     let at = 2 + i * 6;
                     (said[at], said[at + 1]) = (key, on.into());
                     said[at + 2..at + 4].copy_from_slice(&up.to_be_bytes());
                     said[at + 4..at + 6].copy_from_slice(&down.to_be_bytes());
                 }
             }
-            0x02A1 => said[1..4].copy_from_slice(&self.pair),
+            0x02A1 => said[1..4].copy_from_slice(&*pair),
             0x0219 | 0x021A | 0x0221 if self.deaf => {}
             0x0219 => {
-                assert_eq!(args[..2], [0, 0], "words, and only what it does now");
                 for key in args[2..].chunks(5).take(count(5)) {
-                    self.keys[usize::from(key[0])].0 = [word(&key[1..]), word(&key[3..])];
+                    keys[usize::from(key[0])].0 = [word(&key[1..]), word(&key[3..])];
                 }
             }
             0x021A => {
-                assert_eq!(args[..2], [0, 0], "words, and only what it does now");
                 for key in args[2..].chunks(6).take(count(6)) {
-                    let to = &mut self.keys[usize::from(key[0])];
+                    let to = &mut keys[usize::from(key[0])];
                     to.1 = key[1] == 1;
                     to.2 = [word(&key[2..]), word(&key[4..])];
                 }
             }
             0x0221 => {
-                assert_eq!(args[0], 0, "only what it does now");
-                self.pair = [args[1], args[2], args[3]];
+                *pair = [args[1], args[2], args[3]];
             }
             other => panic!("{other:04X}"),
         }
         answer[CHECKSUM] = checksum(&answer);
+        // What the profile in use gets counts at once.
+        if !is_live && id & 0x80 == 0 {
+            (self.keys, self.pair) = self.rest.clone();
+        }
         answer
     }
 
-    fn talk(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
+    pub(super) fn talk(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
         self.sent.clear();
         let mut answer = Vec::new();
         let mut turns = 0;
@@ -141,7 +163,8 @@ impl Keyboard {
             assert!(turns < 2000, "it never ends");
             if let Some(frame) = next.frame {
                 let sent = frame.bytes().to_vec();
-                assert!(guard::allowed(Family::Razer, &sent));
+                let kept = next_is_kept(&sent);
+                assert_eq!(guard::allowed(Family::Razer, &sent), !kept);
                 self.sent.push(sent.clone());
                 answer = if self.sent.len() <= self.mute_from {
                     self.respond(&sent)
@@ -154,7 +177,7 @@ impl Keyboard {
         dialog.outcome()
     }
 
-    fn read(&mut self) -> KeyReading {
+    pub(super) fn read(&mut self) -> KeyReading {
         let dialog = read(self.model(), 0, (VENDOR, self.product)).unwrap();
         let outcome = self.talk(dialog);
         let KeyOutcome::Read(reading) = outcome else {
@@ -171,16 +194,27 @@ impl Keyboard {
             .collect()
     }
 
-    fn depths(&mut self, backup: &mut KeyBackup, keys: &[u8], to: DepthChange) -> KeyOutcome {
+    pub(super) fn depths(
+        &mut self,
+        backup: &mut KeyBackup,
+        keys: &[u8],
+        to: DepthChange,
+    ) -> KeyOutcome {
         let keys: Vec<KeyPosition> = keys.iter().map(|k| (*k).into()).collect();
         let dialog = change_depths(self.model(), backup, &keys, to, later()).unwrap();
         self.talk(dialog)
     }
 
-    fn job(&mut self, backup: &mut KeyBackup, key: u8, to: JobChange) -> KeyOutcome {
+    pub(super) fn job(&mut self, backup: &mut KeyBackup, key: u8, to: JobChange) -> KeyOutcome {
         let dialog = change_job(self.model(), backup, key.into(), to, later()).unwrap();
         self.talk(dialog)
     }
+}
+
+/// Whether it changes a stored profile, which the guard takes only from that one job.
+fn next_is_kept(sent: &[u8]) -> bool {
+    let of = if sent[ID] == 0x21 { 8 } else { 9 };
+    matches!(sent[ID], 0x19 | 0x1A | 0x21) && sent[of] != 0
 }
 
 /// What is printed on the key with this number.
@@ -189,7 +223,7 @@ fn name(number: u8) -> &'static str {
 }
 
 /// Every change at another time, far enough apart.
-fn later() -> Timestamp {
+pub(super) fn later() -> Timestamp {
     use std::sync::atomic::{AtomicI64, Ordering};
     static NOW: AtomicI64 = AtomicI64::new(1_000_000);
     Timestamp::from_millis(NOW.fetch_add(2_000, Ordering::Relaxed))
@@ -523,7 +557,15 @@ fn only_these_messages_may_be_sent() {
     assert!(!allowed(0x21, 4, &[0, 1, A, A]) && !allowed(0x21, 4, &[0, 1, A, 0]));
     assert!(!allowed(0x21, 4, &[1, 1, A, D]) && !allowed(0x21, 4, &[0, 2, A, D]));
     assert!(allowed(0x99, 7, &[0, 0, A]) && !allowed(0x99, 7, &[0, 0, 0]));
-    assert!(!allowed(0x99, 7, &[0, 1, A]) && !allowed(0x99, 72, &[0, 0, A]));
+    assert!(!allowed(0x99, 72, &[0, 0, A]));
+    // What the stored profiles have is asked before it is kept (approved 2026-12-28 by the coordinator, under the owner's delegation); there are six.
+    for profile in 1..=6 {
+        assert!(allowed(0x99, 7, &[0, profile, A]) && allowed(0x9A, 8, &[0, profile, A]));
+        assert!(allowed(0xA1, 4, &[profile]) && !allowed(0x21, 4, &[profile, 1, A, D]));
+        assert!(!allowed(0x1A, 8, &[0, profile, A, 1, 8, 0, 8, 0]));
+        assert!(!allowed(0x92, 80, &[profile, A, 0]) && !allowed(0xA0, 2, &[profile]));
+    }
+    assert!(!allowed(0x99, 7, &[0, 7, A]) && !allowed(0xA1, 4, &[7]));
 }
 
 proptest! {

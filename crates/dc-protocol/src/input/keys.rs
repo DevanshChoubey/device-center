@@ -539,7 +539,8 @@ impl KeyBackup {
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
-        (razer && !layer().is_empty())
+        let rest = || hall::completed(self.layout, &self.stored, &reading.stored).is_some();
+        (razer && (!layer().is_empty() || rest()))
             || self.depths.iter().any(lacks)
             || (none && family(self.layout) == Family::Via)
     }
@@ -559,6 +560,13 @@ impl KeyBackup {
             let new = buttons::second_layer(self.layout, &self.keys, &reading.raw, &others);
             if !new.is_empty() {
                 self.keys.extend(&new);
+                return true;
+            }
+            // Whether an app of ours wrote the stored profile of this keyboard under another name, such a copy knows: then nobody can say what it had.
+            let written = others.is_empty();
+            let whole = hall::completed(self.layout, &self.stored, &reading.stored);
+            if let Some(whole) = whole.filter(|_| written) {
+                self.stored = whole;
                 return true;
             }
         }
@@ -1095,6 +1103,39 @@ fn magnetic(backup: &KeyBackup, change: he::Change) -> Result<Box<dyn KeyDialog>
     let ids = via::ids(backup.layout).filter(|ids| he::is(*ids));
     let dialog = he::Magnetic::change(ids.ok_or(NotChanged::Model)?, backup, change)?;
     Ok(Box::new(dialog))
+}
+
+/// Writes how the keys of `model` react now into the stored profile in use, which must be that of `backup`. Only a Razer keyboard of the Huntsman V3 Pro
+/// family does not keep a change by itself.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn keep(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    if model.family != Family::Razer {
+        return Err(NotChanged::NotPossible);
+    }
+    let dialog = hall::Magnetic::keep(model, backup)?;
+    backup.count(now)?;
+    Ok(Box::new(dialog))
+}
+
+/// The keys that react otherwise now than what is stored in the keyboard, where that is not the same and can be kept ([`keep`]); `None` elsewhere.
+#[must_use]
+pub fn not_kept(reading: &KeyReading) -> Option<Vec<KeyPosition>> {
+    hall::not_kept(reading.layout?, &reading.stored)
+}
+
+/// Whether the stored profile was changed since the copy was made.
+#[must_use]
+pub fn stored_changed(backup: &KeyBackup, reading: &KeyReading) -> bool {
+    hall::other_at_rest(backup.layout, &backup.stored, &reading.stored)
 }
 
 /// What [`restore`] would write to a device that holds `current`.

@@ -188,6 +188,17 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a change of how the keys of a Razer keyboard react in a stored profile, which a person asked to keep, or which goes back.
+    /// [`Self::new`] refuses these: every other change is of what the keyboard does now.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` was not made for exactly these bytes.
+    pub(super) fn razer_kept(bytes: Vec<u8>, by: &razer::hall::Permit) -> Result<Self, Refused> {
+        let command = by.allows(&bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a write about a macro of a Razer mouse against what allows it: a new macro under a free number, a button that
     /// plays a macro of ours, or deleting one of ours that nothing plays. The owner allowed these on 2026-12-25, and only
     /// these. [`Self::new`] refuses all of them.

@@ -1,0 +1,180 @@
+//! "Keep it in the keyboard" for the Huntsman V3 Pro family, with the synthetic keyboard of [`super::tests`]. No such keyboard was written to.
+
+use super::tests::{A, D, Keyboard, MINI, S, W, later};
+use super::*;
+use crate::input::guard::Refused;
+use crate::input::keys::{back_up, keep, not_kept, plan, restore, stored_changed};
+use dc_core::input_keys::{DepthChange, JobChange, KeyJob, PressDepth};
+
+/// One whose A, S and D react otherwise than what is stored, with a pair of A and D, and its copy.
+fn changed() -> (Keyboard, KeyBackup) {
+    let mut keyboard = Keyboard::new(MINI);
+    keyboard.keys[usize::from(W)].1 = true;
+    keyboard.rest.0[usize::from(W)].1 = true;
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    keyboard.depths(&mut backup, &[A, S], DepthChange::To(PressDepth(80)));
+    keyboard.depths(&mut backup, &[D], DepthChange::Rapid(true));
+    let pair = JobChange::Use(KeyJob::LastWins { with: D.into() });
+    keyboard.job(&mut backup, A, pair);
+    (keyboard, backup)
+}
+
+fn kept(keyboard: &mut Keyboard, backup: &mut KeyBackup) -> KeyOutcome {
+    let dialog = keep(keyboard.model(), backup, later()).unwrap();
+    keyboard.talk(dialog)
+}
+
+/// The changes that went out, each with its profile.
+fn sent(keyboard: &Keyboard) -> Vec<(u8, u8)> {
+    let changes = keyboard.sent.iter().filter(|s| s[ID] & 0x80 == 0);
+    let of = |s: &Vec<u8>| s[8 + profile_at(u16::from_be_bytes([s[CLASS], s[ID]]))];
+    changes.map(|s| (s[ID], of(s))).collect()
+}
+
+#[test]
+fn what_differs_is_told_and_kept_with_as_few_messages_as_can_be() {
+    let (mut keyboard, mut backup) = changed();
+    let reading = keyboard.read();
+    let expected: Vec<KeyPosition> = [A, S, D].map(KeyPosition::from).to_vec();
+    assert_eq!(not_kept(&reading), Some(expected));
+    assert!(!stored_changed(&backup, &reading));
+    let live = keyboard.keys.clone();
+    let KeyOutcome::Confirmed(reading) = kept(&mut keyboard, &mut backup) else {
+        panic!("not kept");
+    };
+    assert_eq!(sent(&keyboard), [(0x19, 2), (0x1A, 2), (0x21, 2)]);
+    assert_eq!((&keyboard.rest.0, &keyboard.keys), (&live, &live));
+    assert_eq!(keyboard.rest.1, [1, A, D]);
+    assert_eq!(not_kept(&reading), Some(Vec::new()));
+    assert!(stored_changed(&backup, &reading));
+    // Each message was read back before the next one.
+    let ids: Vec<u8> = keyboard.sent.iter().map(|s| s[ID]).collect();
+    for (at, id) in ids.iter().enumerate() {
+        assert!(id & 0x80 != 0 || ids.get(at + 1) == Some(&0x99), "{at}");
+    }
+    // Once more there is nothing to write.
+    assert!(matches!(
+        kept(&mut keyboard, &mut backup),
+        KeyOutcome::Read(_)
+    ));
+    assert_eq!(sent(&keyboard), []);
+}
+
+#[test]
+fn the_originals_go_back_to_the_stored_profile_too() {
+    let (mut keyboard, mut backup) = changed();
+    let was = Keyboard::new(MINI).rest;
+    kept(&mut keyboard, &mut backup);
+    let reading = keyboard.read();
+    assert!(!plan(&backup, &reading).unwrap().depths.is_empty());
+    let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+    let outcome = keyboard.talk(dialog);
+    assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
+    let mut first = was.0;
+    first[usize::from(W)].1 = true;
+    assert_eq!(keyboard.rest, (first.clone(), was.1));
+    assert_eq!((keyboard.keys.clone(), keyboard.pair), (first, was.1));
+}
+
+// The coordinator's condition of 2026-12-28.
+#[test]
+fn it_can_be_broken_off_after_each_message_and_all_goes_back() {
+    let (keyboard, backup) = changed();
+    let mut whole = keyboard.clone();
+    kept(&mut whole, &mut backup.clone());
+    let changes: Vec<usize> = whole
+        .sent
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s[ID] & 0x80 == 0)
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(changes.len(), 3);
+    for last in changes {
+        let (mut keyboard, mut backup) = (keyboard.clone(), backup.clone());
+        // This message arrives, and nothing is heard after it.
+        keyboard.mute_from = last + 1;
+        let outcome = kept(&mut keyboard, &mut backup);
+        assert!(
+            matches!(outcome, KeyOutcome::NotConfirmed(_)),
+            "{outcome:?}"
+        );
+        keyboard.mute_from = usize::MAX;
+        let reading = keyboard.read();
+        let left = not_kept(&reading).unwrap();
+        assert!(stored_changed(&backup, &reading));
+        let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+        let outcome = keyboard.talk(dialog);
+        assert!(matches!(outcome, KeyOutcome::Confirmed(_)), "{outcome:?}");
+        let mut first = Keyboard::new(MINI).rest;
+        first.0[usize::from(W)].1 = true;
+        assert_eq!(keyboard.rest, first, "{left:?}");
+        assert_eq!(keyboard.keys, first.0);
+    }
+}
+
+#[test]
+fn a_message_that_does_not_arrive_ends_it_and_the_keys_are_named() {
+    let (mut keyboard, mut backup) = changed();
+    keyboard.deaf = true;
+    let outcome = kept(&mut keyboard, &mut backup);
+    let all: Vec<KeyPosition> = [A, S, D].map(KeyPosition::from).to_vec();
+    assert!(matches!(outcome, KeyOutcome::Differs(_, keys) if keys == all));
+    assert_eq!(sent(&keyboard).len(), 1, "nothing more, and nothing twice");
+}
+
+#[test]
+fn nothing_is_written_without_a_copy_of_the_profile_or_in_another_one() {
+    let (mut keyboard, backup) = changed();
+    // The person changed the profile at the keyboard.
+    keyboard.profile = 3;
+    let outcome = kept(&mut keyboard, &mut backup.clone());
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::OtherProfile));
+    assert_eq!(sent(&keyboard), []);
+    keyboard.profile = 2;
+    // A copy from before the stored profile was read gets it from the next reading.
+    let half = backup.stored().len() / 2;
+    let mut json = serde_json::to_value(&backup).unwrap();
+    let bytes = json["profile_bytes"].as_array_mut().unwrap();
+    bytes.truncate(half);
+    let mut older: KeyBackup = serde_json::from_value(json).unwrap();
+    let refused = keep(keyboard.model(), &mut older, later()).map(|_| ());
+    assert_eq!(refused, Err(NotChanged::NoWayBack));
+    let reading = keyboard.read();
+    assert!(older.lacks(&reading) && older.complete(&reading, &[]));
+    assert_eq!(older.stored(), backup.stored());
+    // One that does not say what is stored is not written to, and is read all the same.
+    let mut silent = Keyboard::new(MINI);
+    silent.stored_unknown = true;
+    let reading = silent.read();
+    assert!(!reading.depths.is_empty() && not_kept(&reading).is_none());
+    let mut backup = back_up(&reading).unwrap();
+    assert!(keep(silent.model(), &mut backup, later()).is_err());
+}
+
+#[test]
+fn the_guard_takes_a_stored_profile_only_from_this_job() {
+    let live = Ask::SetPair([1, A, D]);
+    let ask = Ask::Of(2, Box::new(live.clone()));
+    let bytes = report(OURS, &ask.command());
+    assert!(Frame::new(Family::Razer, bytes.clone()).is_err());
+    let permit = Permit::new(bytes.clone());
+    assert!(Frame::razer_kept(bytes.clone(), &permit).is_ok());
+    let other = report(OURS, &Ask::Of(3, Box::new(live.clone())).command());
+    assert_eq!(Frame::razer_kept(other, &permit), Err(Refused));
+    // A permit helps nothing else: no other profile number, no question, not what a key does, and not the switch for all keys.
+    for wrong in [
+        report(OURS, &live.command()),
+        report(OURS, &Ask::Of(7, Box::new(live)).command()),
+        report(OURS, &Ask::Of(2, Box::new(Ask::Pair)).command()),
+        report(OURS, &Command::new(0x0220, 2, vec![2, 1])),
+        report(OURS, &Command::new(0x020D, 80, vec![2, A, 0, 2, 2, 0, 5])),
+        report(
+            OURS,
+            &Command::new(0x021A, 8, vec![0, 2, 0xFF, 1, 8, 0, 8, 0]),
+        ),
+    ] {
+        let permit = Permit::new(wrong.clone());
+        assert_eq!(Frame::razer_kept(wrong, &permit), Err(Refused));
+    }
+}
