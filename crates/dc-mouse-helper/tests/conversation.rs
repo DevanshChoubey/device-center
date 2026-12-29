@@ -61,6 +61,8 @@ struct State {
     set: Vec<Vec<u8>>,
     gives: VecDeque<Vec<u8>>,
     fetched: usize,
+    /// The input reports it gives when one is asked for by its number.
+    holds: VecDeque<Vec<u8>>,
     /// How long each call for a feature report takes.
     slow: Duration,
     /// It says nothing before this.
@@ -127,6 +129,18 @@ impl Node for Open {
         let length = gives.len().min(report.len());
         report[..length].copy_from_slice(&gives[..length]);
         Ok(gives.len())
+    }
+
+    fn get_input(&mut self, report: &mut [u8]) -> Result<usize, Refusal> {
+        self.0.with(|m| {
+            m.fetched += 1;
+            m.left |= report.iter().skip(1).any(|b| *b != 0);
+            let last = m.sent.last().cloned().unwrap_or_default();
+            assert_eq!((report.len(), report[0]), (last.len(), last[0]));
+            let gives = m.holds.pop_front().unwrap_or_else(|| vec![2]);
+            report[..gives.len()].copy_from_slice(&gives);
+            Ok(gives.len())
+        })
     }
 
     fn send(&mut self, report: &[u8]) -> Result<(), Refusal> {
@@ -270,6 +284,123 @@ fn framed(command: u16, data: &[u8]) -> Vec<u8> {
 const K7: [u8; 16] = [
     0x37, 0x38, 0x26, 0x40, 4, 0, 0, 0, 0, 0x10, 2, 0, 0x53, 0, 8, 0xE4,
 ];
+
+/// The receiver of a VT7 MAX of Rapoo, and one of its reports.
+const VT7: (u16, u16) = (0x24AE, 0x1416);
+
+fn numbered(start: &[u8]) -> Vec<u8> {
+    let mut report = vec![6];
+    report.extend(start);
+    report.resize(33, 0);
+    report
+}
+
+// The answers are those of `matheusgomes062/rvt` `e0454e07`, `docs/PROTOCOL.md` 48-107: nothing yet, busy, and the id of the mouse.
+#[test]
+fn the_answer_of_a_rapoo_mouse_is_fetched_and_its_keys_are_never_asked_for() {
+    let mouse = Mouse::default();
+    let says = [1, 0x91, 0, 0, 0, 0x16, 0x46, 0x0F, 2, 1];
+    mouse.with(|m| {
+        m.says.extend(TYPED.map(<[u8]>::to_vec));
+        m.holds = [vec![0; 33], vec![2], says.to_vec()].into();
+    });
+    let mut talk = start(&mouse, QUICK);
+    assert_eq!(talk.hello_to(VT7), Some(Ok(Vec::new())));
+    let mut right = vec![6];
+    right.extend(says);
+    assert_eq!(talk.ask(&numbered(&[0xA5, 0xA3])), Some(Ok(right)));
+    assert_eq!(
+        mouse.with(|m| (m.fetched, m.reads, m.says.len())),
+        (3, 0, 8)
+    );
+    assert!(!mouse.with(|m| m.left), "each report is overwritten");
+    // What the receiver refuses for a mouse that sleeps is an answer; a mouse that stays busy is not waited for longer.
+    mouse.with(|m| m.holds = [vec![0, 0xA5, 0xAA]].into());
+    let refused = Some(Ok(vec![6, 0, 0xA5, 0xAA]));
+    assert_eq!(talk.ask(&numbered(&[0xA5, 0xAA])), refused);
+    let began = Instant::now();
+    assert_eq!(talk.ask(&numbered(&[0xA5, 0xAA])), Some(Ok(Vec::new())));
+    assert!(began.elapsed() < Duration::from_millis(400));
+    // After a change nothing is fetched.
+    let fetched = mouse.with(|m| m.fetched);
+    let rate = numbered(&[0xA5, 0xA5, 4, 0x80, 8, 0, 0, 1, 3, 0xFF, 0xFF]);
+    assert_eq!(talk.ask(&rate), Some(Ok(Vec::new())));
+    assert_eq!(mouse.with(|m| (m.fetched, m.open)), (fetched, 0));
+    // Its left button, pairing, new firmware and the factory reset never go out.
+    let sent = mouse.with(|m| m.sent.len());
+    for never in [
+        &[0xA5, 0xA5, 4, 0, 6, 0, 0, 3, 0, 2, 0][..],
+        &[0xA5, 0xA1, 0x82],
+        &[0xA5, 0xA8],
+        &[0xA5, 0xAD, 0x52, 0x3D],
+    ] {
+        assert_eq!(talk.ask(&numbered(never)), Some(Err(Refusal::NotAllowed)));
+    }
+    assert_eq!(mouse.with(|m| m.sent.len()), sent);
+}
+
+/// The ROG Omni receiver of ASUS, and one of its reports.
+const OMNI: (u16, u16) = (0x0B05, 0x1ACE);
+
+fn asus(start: &[u8]) -> Vec<u8> {
+    let mut report = start.to_vec();
+    report.resize(64, 0);
+    report
+}
+
+// The answers are those of `phifogg/squire-gear` `b1062ce2`, `protocol.json` 37 and 1674; the keys are made up. A keyboard behind this
+// receiver has the reports with number 2.
+#[test]
+fn what_a_keyboard_behind_the_omni_receiver_sends_never_comes_out() {
+    let mouse = Mouse::default();
+    let key = asus(&[2, 0x12, 7, 0, 0, 0x16]);
+    let right = asus(&[3, 0x12, 7, 0, 0, 0x50, 2, 0x14, 0xA8, 0x0F, 0, 0, 1]);
+    mouse.with(|m| {
+        m.says
+            .extend(TYPED.map(<[u8]>::to_vec).into_iter().filter(|r| r[0] != 3));
+        m.says.push_back(key.clone());
+        m.says.push_back(asus(&[0x70, 0, 0, 0x16]));
+        // Its profile changed, an older answer, and one that was cut off.
+        m.says.push_back(asus(&[3, 0x12, 0, 9]));
+        m.says.push_back(asus(&[3, 0x12, 1, 1]));
+        m.says.push_back(right[..40].to_vec());
+        m.says.push_back(right.clone());
+        m.says.push_back(key.clone());
+    });
+    let mut talk = start(&mouse, QUICK);
+    assert_eq!(talk.hello_to(OMNI), Some(Ok(Vec::new())));
+    assert_eq!(talk.ask(&asus(&[3, 0x12, 7])), Some(Ok(right)));
+    assert!(!mouse.with(|m| m.left), "each report is overwritten");
+    assert_eq!(mouse.with(|m| (m.opened, m.open, m.says.len())), (1, 0, 1));
+    // What the receiver carries, and a mouse that sleeps.
+    let paired = asus(&[1, 0xA0, 0, 2, 0, 6, 0x1B, 2, 4, 0x0E, 0x1C, 3, 5]);
+    let asleep = asus(&[3, 0xFF, 0xAA]);
+    for (asked, said) in [(asus(&[1, 0xA0]), paired), (asus(&[3, 0x12, 7]), asleep)] {
+        mouse.with(|m| m.says = [key.clone(), said.clone()].into());
+        assert_eq!(talk.ask(&asked), Some(Ok(said)));
+    }
+    // Only keys: nothing.
+    mouse.with(|m| m.says = [key.clone(), key.clone()].into());
+    assert_eq!(talk.ask(&asus(&[3, 0x12, 7])), Some(Ok(Vec::new())));
+    // After a change nothing is read.
+    let reads = mouse.with(|m| m.reads);
+    let rate = asus(&[3, 0x51, 0x31, 4, 0, 3]);
+    assert_eq!(talk.ask(&rate), Some(Ok(Vec::new())));
+    assert_eq!(mouse.with(|m| (m.reads, m.open)), (reads, 0));
+    // Nothing goes to the keyboard, and no serial number, calibration, factory reset or pairing goes out.
+    let sent = mouse.with(|m| m.sent.len());
+    for never in [
+        &[2, 0x12, 7][..],
+        &[3, 0x12, 0x12],
+        &[3, 0x12, 6],
+        &[3, 0x51, 0x35, 0xFF, 0, 0xFF],
+        &[3, 0x50, 4],
+        &[1, 0xA2],
+    ] {
+        assert_eq!(talk.ask(&asus(never)), Some(Err(Refusal::NotAllowed)));
+    }
+    assert_eq!(mouse.with(|m| m.sent.len()), sent);
+}
 
 // The same for the mice of the other maker. What such a mouse says by itself has the command 0600.
 #[test]

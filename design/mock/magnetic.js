@@ -10,6 +10,12 @@ const MAG = (() => {
     const chip = (id, l, to) => `<button class="chip" aria-pressed="${now === id}" ${now === id ? "" : `data-fx="${ui("sel", to || id)}"`}>${l}</button>`;
     return `<div class="in-cats"><span class="chips" role="group" aria-label="Which keys">${chip("one", "One key")}${chip(WASD, "W A S D")}${chip("own", "Several", fv("in.key", "w"))}${chip("all", "All keys")}</span></div>`; };
 
+  /* A keyboard that forgets a change without power, and that can keep it when asked to (Razer Huntsman V3 Pro). in.keep: lost, wait, kept, failed. */
+  const keep = (d, n, locked) => { const k = fv("in.keep", ""); if (!k) return "";
+    const waits = k === "wait", kept = k === "kept", keys = n === 1 ? "1 key reacts" : `${n} keys react`;
+    return `<div class="group-title">When it is unplugged</div><div class="group">${fr(kept ? "The keyboard has kept it" : "Keep it in the keyboard", kept ? "Its keys react like this also after it was unplugged, and on another computer." : n ? `${keys} differently from what the keyboard has stored. Without this, that is gone when it is unplugged.` : "There is nothing to keep: the keys react as the keyboard has stored it.",
+      kept ? "" : `<button class="btn small" ${locked || waits || !n ? "disabled" : ""} data-fx="in.keep:wait">Keep it</button>`)}${waits ? fwait(`Waiting for ${d.name} to keep how ${n} keys react…`) : k === "failed" ? ferr(`${d.name} did not confirm that it keeps this. How its keys react now has not changed.`, "in.keep:wait") : ""}</div>`; };
+
   const page = (d, h) => {
     const { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
     const c = ctx(d), v = val(d, "depth"), r = val(d, "rapid"), P = partsOf(d), ids = rowsOf(d).flat().filter(Boolean).map(q => q.id), can = ids.filter(i => !P[i].why), k = `${d.id}.depth`;
@@ -51,8 +57,8 @@ const MAG = (() => {
     return `${banner(d)}<div class="group-title">How deep each key must go</div><div class="group">${which(ui)}<div class="in-draw">${draw}</div>
         <div class="in-legend">${changed.length ? "<i></i>" : ""}${changed.length ? `${changed.length} changed` : "Nothing is changed here"}<span>Click a key to add it or to take it out.</span></div></div>
       <div class="group-title">${title}</div><div class="group"><div class="in-depth">${side}<div>${depth}</div></div>${line}${rapid}</div>
-      <div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: n ? `${n} key${n > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "Every key but Fn, which stays as it is. " : ""}The keyboard keeps this itself, in the profile in use, also on another computer.`}</p>`;
+      ${keep(d, changed.length, locked)}<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: n ? `${n} key${n > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "Every key but Fn, which stays as it is. " : ""}${fv("in.keep", "") && fv("in.keep", "") !== "kept" ? "The keyboard keeps this itself until it is unplugged. Then it does again what its profile has." : "The keyboard keeps this itself, in the profile in use, also on another computer."}${fv("in.keep", "") ? " As far as we know, nobody has tried to keep it in this model yet. A change counts only when the keyboard confirms it." : ""}`}</p>`;
   };
 
   /* ---------- What else a key can do: a page of its own, for models on which a source says what these jobs do. The second key is chosen in the drawing.
@@ -130,5 +136,12 @@ const MAG = (() => {
       "in-depth-several-mixed": ["Rapid trigger: different distances", s(WASD, { "in.down": "0.2 to 0.5" })],
       "in-depth-several-unplugged": ["Unplugged", s(WASD, { "in.state": "unplugged" })] } };
   };
-  return { page, more, which, chosen, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6) }) };
+  const keepScenes = sc => { const HV = "inhunts60", D = HV + ".depth", now = "w=0.4,a=0.4,s=0.4,d=0.4", s = (keep, f) => sc(HV, { "in.sel": WASD, [D]: now, "in.keep": keep, ...f }, { sub: "in-depth" });
+    return { "Mice and keyboards: a change stays in the keyboard": {
+      "in-keep": ["Changed, and gone when it is unplugged", s("lost")],
+      "in-keep-none": ["Nothing to keep", s("none", { [D]: "-" })],
+      "in-keep-wait": ["Waiting", s("wait")],
+      "in-keep-done": ["Kept", s("kept")],
+      "in-keep-failed": ["Not confirmed", s("failed")] } }; };
+  return { page, more, which, chosen, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc) }) };
 })();

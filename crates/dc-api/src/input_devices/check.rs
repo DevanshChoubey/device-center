@@ -17,8 +17,8 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, timer_word,
-    wheel_word, zone_word,
+    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, lit_word,
+    lock_word, systems_words, timer_word, wheel_word, zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -97,7 +97,10 @@ fn value(setting: &InputSetting) -> String {
             format!("{}, number {} in use", stages.join(" "), s.active)
         }
         InputSetting::PollingRate(hertz) => format!("{hertz} Hz"),
-        InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => format!("{s} s"),
+        InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) | InputSetting::LitFor(_, s) => {
+            format!("{s} s")
+        }
+        InputSetting::KeySystem(systems) => systems_words(*systems),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "never".to_owned(),
         InputSetting::PointerSpeed(percent) => format!("{percent}%"),
@@ -109,8 +112,10 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::RippleControl(v)
         | InputSetting::ScrollReversed(v)
         | InputSetting::KeysLit(v)
+        | InputSetting::KeyOff(_, v)
         | InputSetting::PerformanceMode(v)
         | InputSetting::ThumbWheelReversed(v)
+        | InputSetting::RapidAllTheWay(v)
         | InputSetting::FnKeysFirst(v)
         | InputSetting::ArrowSwap(v)
         | InputSetting::OnboardProfiles(v) => on(v),
@@ -127,7 +132,9 @@ fn value(setting: &InputSetting) -> String {
         }
         InputSetting::Light(_, light) => light_words(*light),
         InputSetting::KeyLight(light) => key_light_words(*light),
-        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+        InputSetting::Brightness(_, percent)
+        | InputSetting::WheelForce(percent)
+        | InputSetting::Haptics(percent) => {
             format!("{percent}%")
         }
         InputSetting::LayoutOptions(n) => format!("{n:#x}"),
@@ -150,6 +157,8 @@ fn name(field: InputField) -> String {
     let word = field_word(field).replace('-', " ");
     match field {
         InputField::Sleep(timer) => format!("{word} {}", timer_word(timer).replace('-', " ")),
+        InputField::KeyOff(key) => format!("{word} {}", lock_word(key).replace('-', " ")),
+        InputField::LitFor(state) => format!("{word} {}", lit_word(state).replace('-', " ")),
         InputField::Light(zone) | InputField::Brightness(zone) => {
             format!("{word} {}", zone_word(zone))
         }
@@ -165,6 +174,7 @@ fn name(field: InputField) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
@@ -174,6 +184,7 @@ fn name(field: InputField) -> String {
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::Profile
         | InputField::StraightLines
@@ -182,6 +193,7 @@ fn name(field: InputField) -> String {
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions => word,
     }
 }

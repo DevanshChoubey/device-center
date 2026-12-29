@@ -5,11 +5,11 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState,
-    KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeyWrite,
-    LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer,
-    colour_word, effect_word, field_word, function_word, key_action_word, lift_word, timer_word,
-    wheel_word, zone_word,
+    Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
+    InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
+    KeySystems, KeyWrite, LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere,
+    NEVER_FREED, Offer, colour_word, effect_word, field_word, function_word, key_action_word,
+    lift_word, lit_word, lock_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -63,45 +63,49 @@ fn entry(s: &InputSnapshot) -> Map<String, Value> {
     o
 }
 
+/// One setting, when it was read or tried to.
+fn setting(settings: &InputSettings, offer: &Offer) -> Option<Value> {
+    let r = settings.values.get(&offer.field)?;
+    let mut one = Map::new();
+    one.insert("setting".to_owned(), json!(field_word(offer.field)));
+    if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
+        one.insert("zone".to_owned(), json!(zone_word(zone)));
+    }
+    if let InputField::Sleep(timer) = offer.field {
+        one.insert("timer".to_owned(), json!(timer_word(timer)));
+    }
+    if let InputField::KeyOff(key) = offer.field {
+        one.insert("key".to_owned(), json!(lock_word(key)));
+    }
+    if let InputField::LitFor(state) = offer.field {
+        one.insert("while".to_owned(), json!(lit_word(state)));
+    }
+    one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
+    one.insert("takes".to_owned(), takes(offer));
+    if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
+        let lights = settings.profile_lights.iter();
+        let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
+        one.insert("lights".to_owned(), Value::Object(lights.collect()));
+    }
+    if let Some(why) = &offer.read_only {
+        one.insert("read_only".to_owned(), json!(why));
+    } else if settings.not_tried.contains(&offer.field) {
+        one.insert("not_tried".to_owned(), json!(true));
+    } else if matches!(offer.field, InputField::Light(_)) && !settings.new_effects.is_empty() {
+        let words = settings.new_effects.iter().map(|e| effect_word(*e));
+        one.insert("effects_not_tried".to_owned(), words.collect());
+    }
+    if offer.read_only.is_none() && !offer.kept {
+        one.insert("kept".to_owned(), json!(false));
+    }
+    Some(Value::Object(one))
+}
+
 fn whole(s: &InputSnapshot) -> Value {
     let mut o = entry(s);
     if let Some(settings) = &s.settings {
-        let list: Vec<Value> = settings
-            .offers
-            .iter()
-            .filter_map(|offer| {
-                let r = settings.values.get(&offer.field)?;
-                let mut one = Map::new();
-                one.insert("setting".to_owned(), json!(field_word(offer.field)));
-                if let InputField::Light(zone) | InputField::Brightness(zone) = offer.field {
-                    one.insert("zone".to_owned(), json!(zone_word(zone)));
-                }
-                if let InputField::Sleep(timer) = offer.field {
-                    one.insert("timer".to_owned(), json!(timer_word(timer)));
-                }
-                one.insert("reading".to_owned(), reading(r, |w| written(w, value)));
-                one.insert("takes".to_owned(), takes(offer));
-                if offer.field == InputField::Profile && !settings.profile_lights.is_empty() {
-                    let lights = settings.profile_lights.iter();
-                    let lights = lights.map(|(n, colour)| (counted(*n).to_string(), json!(colour)));
-                    one.insert("lights".to_owned(), Value::Object(lights.collect()));
-                }
-                if let Some(why) = &offer.read_only {
-                    one.insert("read_only".to_owned(), json!(why));
-                } else if settings.not_tried.contains(&offer.field) {
-                    one.insert("not_tried".to_owned(), json!(true));
-                } else if matches!(offer.field, InputField::Light(_))
-                    && !settings.new_effects.is_empty()
-                {
-                    let words = settings.new_effects.iter().map(|e| effect_word(*e));
-                    one.insert("effects_not_tried".to_owned(), words.collect());
-                }
-                if offer.read_only.is_none() && !offer.kept {
-                    one.insert("kept".to_owned(), json!(false));
-                }
-                Some(Value::Object(one))
-            })
-            .collect();
+        let list = settings.offers.iter().filter_map(|o| setting(settings, o));
+        let list: Vec<Value> = list.collect();
         o.insert("settings".to_owned(), Value::Array(list));
         if let Some(why) = settings.left_out {
             o.insert("left_out".to_owned(), json!(why));
@@ -252,9 +256,11 @@ fn value(setting: &InputSetting) -> Value {
         }
         InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
         InputSetting::WheelRelease(v)
+        | InputSetting::Haptics(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelStage(v) => json!(v),
-        InputSetting::PointerSpeed(v) => json!(v),
+        InputSetting::PointerSpeed(v) | InputSetting::LitFor(_, v) => json!(v),
+        InputSetting::KeySystem(systems) => json!(systems.names().collect::<Vec<_>>()),
         InputSetting::Debounce(v) | InputSetting::Brightness(_, v) | InputSetting::Layers(v) => {
             json!(v)
         }
@@ -267,8 +273,10 @@ fn value(setting: &InputSetting) -> Value {
         | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
+        | InputSetting::KeyOff(_, on)
         | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::RapidAllTheWay(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => json!(on),
@@ -492,6 +500,10 @@ fn takes(offer: &Offer) -> Value {
             let all = all.map(|v| value(&InputSetting::KeyLight(v)));
             json!({ "one_of": all.collect::<Vec<_>>() })
         }
+        Limits::Choices(all) if offer.field == InputField::KeySystem => {
+            let all = all.iter().map(|v| InputSetting::KeySystem(KeySystems(*v)));
+            json!({ "one_of": all.map(|s| value(&s)).collect::<Vec<_>>() })
+        }
         Limits::Choices(all) => {
             json!({ "one_of": all.iter().map(|v| shown(*v)).collect::<Vec<_>>() })
         }
@@ -538,6 +550,13 @@ mod tests {
             Limits::Choices(vec![2, 49, never]),
         );
         assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
+        let systems = offer(InputField::KeySystem, Limits::Choices(vec![0x0500, 0x2000]));
+        assert_eq!(
+            takes(&systems),
+            json!({ "one_of": [["Windows", "Linux"], ["macOS"]] })
+        );
+        let now = InputSetting::KeySystem(KeySystems(0x0500));
+        assert_eq!(value(&now), json!(["Windows", "Linux"]));
         for (setting, shown) in [
             (InputSetting::LiftOff(LiftOff::High), json!("high")),
             (InputSetting::LiftOff(LiftOff::Height(12)), json!(1.2)),

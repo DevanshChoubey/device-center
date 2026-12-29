@@ -1193,6 +1193,35 @@ pub fn other_places() -> InputSnapshot {
     s
 }
 
+/// A Razer keyboard with what its keys do while Fn is held: there D turns the volume down, and was changed here to do so.
+pub fn with_fn_layer() -> InputSnapshot {
+    let mut s = other_places();
+    let keys = s.keys.as_mut().unwrap();
+    let mut second = keys.offers.clone();
+    let map = map_of(&mut keys.map);
+    let mut does = map.keys.clone();
+    for binding in &mut does {
+        binding.position.0 += 0x100;
+    }
+    for offer in &mut second {
+        offer.position.0 += 0x100;
+        if offer.name == "D" {
+            let key = does.iter_mut().find(|k| k.position == offer.position);
+            key.unwrap().action = KeyAction::Media(MediaKey::VolumeDown);
+            let action = KeyAction::Off;
+            let position = offer.position;
+            keys.changed = vec![KeyBinding { position, action }];
+        }
+        offer.name = format!("Layer 2, {}", offer.name);
+    }
+    map.keys.extend(does);
+    keys.offers.extend(second);
+    // What was changed is only known from the copy.
+    keys.has_backup = true;
+    keys.layer_not_tried = true;
+    s
+}
+
 /// The same distance for rapid trigger down and up, in hundredths of a millimetre.
 pub fn moves(count: u16) -> RapidMoves {
     let one = RapidMove { count, per_mm: 100 };

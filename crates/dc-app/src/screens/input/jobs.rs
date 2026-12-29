@@ -197,7 +197,7 @@ impl Page<'_> {
         let spec = plain(PairWay::TITLE, Some(&way.sub), None);
         row_with(ui, svgs, &spec, self.pal, |_| {});
         let labels: Vec<&str> = way.chips.iter().map(|(label, _)| label.as_str()).collect();
-        if let Some(clicked) = self.chips_if(ui, &labels, Some(way.at), way.enabled)
+        if let Some(clicked) = self.chips_below(ui, &labels, way.at, way.enabled)
             && let Some((_, draft)) = way.chips.get(clicked)
         {
             self.keep_draft(ui, *draft);

@@ -196,7 +196,11 @@ fn which_of_two_keys_counts_is_shown_and_changed() {
     let was = Keyboard::new().paired([TWO[0], TWO[1], 5]);
     let (code, out, err) = dcx(dir.path(), &was.read(), &["keys", NAME]);
     assert_eq!(code, 0, "{err}");
-    let of = |key: &str| out.lines().find(|l| l.contains(key)).unwrap();
+    let of = |key: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with(key))
+            .unwrap()
+    };
     let (w, a) = (
         of("Layer 1, row 2, column 2"),
         of("Layer 1, row 3, column 1"),

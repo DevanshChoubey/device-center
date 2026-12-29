@@ -231,6 +231,8 @@ pub(super) fn encode_second(change: KeyChange) -> Option<Block> {
             MouseFunction::DpiShift
             | MouseFunction::DpiHeld(_)
             | MouseFunction::ProfileNext
+            | MouseFunction::ProfilePrevious
+            | MouseFunction::Computer(_)
             | MouseFunction::LayerHeld => None,
         },
         // Which numbers mean media keys only one source says.
@@ -254,6 +256,8 @@ pub(super) fn encode_first(change: KeyChange) -> Option<(Block, Option<Vec<u8>>)
             MouseFunction::DpiShift
             | MouseFunction::DpiHeld(_)
             | MouseFunction::ProfileNext
+            | MouseFunction::ProfilePrevious
+            | MouseFunction::Computer(_)
             | MouseFunction::LayerHeld => return None,
         },
         KeyChange::Key(_) | KeyChange::Media(_) => {

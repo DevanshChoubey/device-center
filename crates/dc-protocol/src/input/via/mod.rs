@@ -26,12 +26,14 @@ pub(in crate::input) mod keychron;
 pub(in crate::input) mod keycode;
 pub(in crate::input) mod keymap;
 pub(in crate::input) mod light;
+mod lookalikes;
 mod never;
 pub(in crate::input) mod read;
 mod sent;
 mod size;
 mod vial;
 
+pub use lookalikes::only_looks_like_it;
 pub use never::NEVER_SENT;
 pub use read::Read;
 pub use sent::SENT;
@@ -65,10 +67,13 @@ pub static MODEL: Model = Model {
     wait: Duration::ZERO,
 };
 
-/// Whether an interface with this descriptor may speak VIA: the one collection and the one output report, and
-/// nothing beside them.
+/// Whether an interface of the keyboard with these USB ids and with this descriptor may speak VIA: the one collection and
+/// the one output report, nothing beside them, and it is not known to speak something else.
 #[must_use]
-pub fn recognise(descriptor: &Descriptor) -> bool {
+pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> bool {
+    if only_looks_like_it(ids) {
+        return false;
+    }
     let reports: Vec<_> = descriptor.outputs.iter().map(|o| (o.id, o.len())).collect();
     descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
 }

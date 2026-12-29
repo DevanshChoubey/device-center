@@ -196,10 +196,12 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         InputSetting::Sleep(SleepTimer::LightsReceiver | SleepTimer::LightsBluetooth, _)
         | InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::LitFor(..)
         | InputSetting::SleepAfter(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::SmartReel(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelStage(_)
@@ -207,9 +209,11 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::Profile(_)
         | InputSetting::ArrowSwap(_)
@@ -221,6 +225,7 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::OnboardProfiles(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_) => return None,
     }
     Some(new)
@@ -557,6 +562,17 @@ impl Talk {
         offers
     }
 
+    fn stages(&self) -> Result<InputSetting, ReadError> {
+        let block = self.dpi.as_ref().ok_or(ReadError::NoReply)?;
+        let on = stages(block);
+        let used = on.iter().position(|(n, _)| *n == byte(block, ACTIVE));
+        let active = used.and_then(|u| u8::try_from(u).ok());
+        Ok(InputSetting::DpiStages(DpiStages {
+            stages: on.into_iter().map(|(_, dpi)| dpi).collect(),
+            active: active.ok_or(ReadError::NotReported)?,
+        }))
+    }
+
     fn value(&self, field: InputField) -> Result<InputSetting, ReadError> {
         if self.open {
             return Err(ReadError::NoReply);
@@ -596,21 +612,14 @@ impl Talk {
             InputField::StraightLines => {
                 Ok(InputSetting::StraightLines(byte(options?, STRAIGHT) == 1))
             }
-            InputField::DpiStages => {
-                let block = self.dpi.as_ref().ok_or(ReadError::NoReply)?;
-                let on = stages(block);
-                let used = on.iter().position(|(n, _)| *n == byte(block, ACTIVE));
-                let active = used.and_then(|u| u8::try_from(u).ok());
-                Ok(InputSetting::DpiStages(DpiStages {
-                    stages: on.into_iter().map(|(_, dpi)| dpi).collect(),
-                    active: active.ok_or(ReadError::NotReported)?,
-                }))
-            }
+            InputField::DpiStages => self.stages(),
             InputField::Dpi
+            | InputField::LitFor(_)
             | InputField::SleepAfter
             | InputField::Wheel
             | InputField::WheelAcceleration
             | InputField::SmartReel
+            | InputField::Haptics
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::WheelStage
@@ -618,9 +627,11 @@ impl Talk {
             | InputField::KeyLight
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst
             | InputField::Profile
             | InputField::ArrowSwap
@@ -632,6 +643,7 @@ impl Talk {
             | InputField::OnboardProfiles
             | InputField::MotionSync
             | InputField::RippleControl
+            | InputField::KeySystem
             | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
         }
     }
@@ -709,6 +721,7 @@ impl Dialog for Talk {
             offers,
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

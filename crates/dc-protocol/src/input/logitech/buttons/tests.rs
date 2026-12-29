@@ -892,6 +892,7 @@ proptest! {
     }
 }
 
+mod captured;
 mod more;
 
 #[test]

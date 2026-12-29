@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::atk::buttons as atk;
+use super::atk::has_buttons as has_atk_buttons;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
 use super::mchose_he;
@@ -385,6 +386,29 @@ fn is_after(layout: Layout, keys: &[RawKey], left: &[RawKey], tried: &[RawKey]) 
     whole && tried.len() <= MOST && tried.iter().all(known) && (none || is_silent(layout))
 }
 
+/// How the keys of a copy react. Older versions had fewer words for the second jobs; where the bytes say them all, they count.
+fn by_the_bytes(layout: Layout, bytes: &[u8], depths: Vec<RawDepth>) -> Vec<RawDepth> {
+    match family(layout) {
+        Family::Via => he::depths_of(bytes).unwrap_or(depths),
+        Family::Wooting => wooting::depths_of(bytes).unwrap_or(depths),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose
+        | Family::MchoseHe
+        | Family::Asus
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Aula
+        | Family::Lamzu
+        | Family::Glorious => depths,
+    }
+}
+
 impl TryFrom<Stored> for KeyBackup {
     type Error = NotChanged;
 
@@ -427,22 +451,16 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
-            Family::Corsair | Family::CorsairNxp => false,
-        };
-        // Older versions had fewer words for the second jobs. The bytes say them all.
-        let depths = match family(layout) {
-            Family::Via => he::depths_of(&bytes).unwrap_or(depths),
-            Family::Wooting => wooting::depths_of(&bytes).unwrap_or(depths),
-            Family::Razer
-            | Family::RongYuan
-            | Family::Logitech
-            | Family::SteelSeries
-            | Family::Corsair
+            Family::Corsair
             | Family::CorsairNxp
-            | Family::Atk
-            | Family::Mchose
-            | Family::MchoseHe => depths,
+            | Family::Asus
+            | Family::Lamzu
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula => false,
         };
+        let depths = by_the_bytes(layout, &bytes, depths);
         let has_bytes = matches!(
             family(layout),
             Family::Logitech
@@ -513,6 +531,12 @@ impl KeyBackup {
             | Family::SteelSeries
             | Family::Corsair
             | Family::CorsairNxp
+            | Family::Asus
+            | Family::Lamzu
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
             | Family::Atk
             | Family::Mchose
             | Family::Wooting
@@ -550,14 +574,18 @@ impl KeyBackup {
     }
 
     /// Whether it is from before something was kept that `reading` has: how each key reacts, how far it moves for rapid trigger, or
-    /// what belongs to its second job.
+    /// what belongs to its second job. Of a Razer keyboard: what its keys do while Fn is held.
     #[must_use]
     pub fn lacks(&self, reading: &KeyReading) -> bool {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let lacks =
             |d: &RawDepth| d.mode.is_none() || d.steps.is_none() || (jobs && d.job.is_none());
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
-        self.depths.iter().any(lacks) || (none && family(self.layout) == Family::Via)
+        let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
+        let razer = family(self.layout) == Family::Razer;
+        (razer && !layer().is_empty())
+            || self.depths.iter().any(lacks)
+            || (none && family(self.layout) == Family::Via)
     }
 
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
@@ -567,6 +595,16 @@ impl KeyBackup {
     pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
+        }
+        if family(self.layout) == Family::Razer {
+            let same = |o: &&&Self| o.layout == self.layout && o.profile == self.profile;
+            let others = others.iter().filter(same);
+            let others: Vec<&[RawKey]> = others.map(|o| &*o.keys).collect();
+            let new = buttons::second_layer(self.layout, &self.keys, &reading.raw, &others);
+            if !new.is_empty() {
+                self.keys.extend(&new);
+                return true;
+            }
         }
         if family(self.layout) == Family::Via && self.depths.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
@@ -882,11 +920,19 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Via => Some(Box::new(via::Keys::read(ids))),
         Family::SteelSeries if apex::is(model) => Some(Box::new(apex::Keys::read())),
         Family::SteelSeries => Some(Box::new(steelseries::Buttons::read(model)?)),
+        Family::Atk if !has_atk_buttons(model) => None,
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
-        Family::Corsair | Family::CorsairNxp => None,
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => None,
     }
 }
 
@@ -933,7 +979,16 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         Family::SteelSeries => {
             steelseries::layout(model).ok_or(NotChanged::Model)? == backup.layout
         }
-        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
+            return Err(NotChanged::Model);
+        }
     };
     if fits {
         Ok(())
@@ -981,7 +1036,16 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
-        Family::Wooting | Family::MchoseHe | Family::Corsair | Family::CorsairNxp => {
+        Family::Wooting
+        | Family::MchoseHe
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
             return Err(NotChanged::Model);
         }
     };
@@ -1048,6 +1112,12 @@ pub fn change_depths(
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Atk
         | Family::Mchose => return Err(NotChanged::Model),
     };
@@ -1088,6 +1158,12 @@ pub fn change_job(
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Atk
         | Family::Mchose => return Err(NotChanged::Model),
     };
@@ -1151,7 +1227,16 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
             }
             plan
         }
-        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
+            return Err(NotChanged::Model);
+        }
     })
 }
 
@@ -1204,7 +1289,14 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Mchose => Meaning::Of(mchose::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
         Family::MchoseHe => Meaning::Of(mchose_he::decode),
-        Family::Corsair | Family::CorsairNxp => Meaning::Unknown,
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => Meaning::Unknown,
     }
 }
 
@@ -1278,6 +1370,12 @@ pub fn is_back(backup: &KeyBackup, current: &KeyReading) -> bool {
         | Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula
         | Family::Via
         | Family::Atk
         | Family::Mchose
@@ -1414,7 +1512,16 @@ pub fn restore(
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
-        Family::Corsair | Family::CorsairNxp => return Err(NotChanged::Model),
+        Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
+            return Err(NotChanged::Model);
+        }
     };
     backup.note(now);
     // Depths are stored in rounds, also when they go back.

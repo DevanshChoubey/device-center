@@ -494,9 +494,16 @@ fn allowed(id: u8, length: u8, args: &[u8]) -> bool {
 
 #[test]
 fn only_these_messages_may_be_sent() {
-    // How deep a key is now, the switch of the whole profile, and the mode of a key's own.
-    for id in [0x1F, 0x20, 0x27, 0x9C, 0x9F, 0xA0] {
+    // How deep a key is now, and the mode of a key's own.
+    for id in [0x1F, 0x27, 0x9C, 0x9F] {
         assert!(!allowed(id, 7, &[0, 0, A]) && !allowed(id, 2, &[0, 1]));
+    }
+    // Rapid trigger all the way: of what the keyboard does now alone, on or off, and nothing after it.
+    assert!(allowed(0xA0, 2, &[0]) && allowed(0x20, 2, &[0, 0]) && allowed(0x20, 2, &[0, 1]));
+    for id in [0x20, 0xA0] {
+        assert!((1..=6).all(|p| !allowed(id, 2, &[p]) && !allowed(id, 2, &[p, 1])));
+        assert!(!allowed(id, 7, &[0, 0, A]) && !allowed(id, 2, &[0, 2]));
+        assert!(!allowed(id, 3, &[0, 1]) && !allowed(id, 2, &[0, 1, 1]));
     }
     let depth = [0x46, 0x62, 0x4C, 0xC8];
     let set = |head: [u8; 3], values: &[u8]| allowed(0x19, 7, &[&head[..], values].concat());

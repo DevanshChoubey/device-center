@@ -10,6 +10,37 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
+- Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
+  has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.
+- Logitech MX Master 4: how strongly it shakes, or not at all. Not checked on a real device by us.
+- Razer Huntsman V3 Pro family: rapid trigger all the way, until the keyboard is unplugged. Not checked on a real device.
+- Keys and buttons of Razer devices and of Logitech mice can do more: screen brighter and darker, browser, mail and calculator. On Razer mice and keyboards with several profiles also the next and the previous profile, on Razer keyboards also
+  that the computer sleeps or wakes up. More steps for "DPI while held". Not checked on a real device.
+- Razer BlackWidow V4 Pro 75% and Huntsman V2: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
+- The same in `dcx input`.
+- ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
+  straight lines, sleep, lights and the profile in use. The colour of a stage and the low battery warning stay as they are. The lift-off distance is left out: the command that sets it also calibrates the sensor. Where the sources disagree a setting is left out; which mouse has what is in
+  [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. The Omni receiver has no rule there, because it can carry a
+  keyboard, too: the helper program of the `.deb` asks it, and what the keyboard sends is overwritten, unread. Not checked on a real device.
+- Rapoo mice, by cable and by their own receiver, on Windows and Linux: 89 models with their battery and whether it charges. On 87 of them DPI stages, polling rate up to 8000 Hz, motion sync and sleep can be changed, and on 64 the lift-off distance.
+  Everything is read twice before it counts, because the answers of these mice do not say what they answer. Debounce and straight lines are left out: the sources disagree on them. On Linux the helper program of the `.deb` asks them. On macOS they are not opened,
+  because their settings come together with the keys of their buttons. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Lamzu and WLmouse mice, by cable and by receiver, on Linux, Windows and macOS: 27 Lamzu mice from the Maya X on and 13 of WLmouse, with battery, profile in use, DPI stages, polling rate up to 8000 Hz, lift-off, straight lines, motion sync, ripple control, sleep and
+  debounce. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. On Linux the rule file must be installed again. Not checked on a real device.
+- The first Lamzu mice (Atlantis, Thorn, Maya, Paro) and the first wireless Pulsar mice (Xlite, X2, X2A, X2H and their variants), by cable and by receiver, on Windows and Linux: battery, DPI stages, polling rate up to 4000 Hz, lift-off, debounce, straight lines, motion sync,
+  ripple control and sleep. On a Pulsar the DPI stage in use changes only with the button on the mouse. On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- Ninjutso TEN, TEN AIR and Sora V3, by cable and by receiver, on Windows and Linux: battery on all three. On the TEN DPI stages, polling rate up to 8000 Hz, lift-off and motion sync can be changed, on the Sora V3 DPI stages, polling rate and sleep. The settings of the TEN AIR are only shown: just one source has it. On Linux the helper program of the `.deb` asks them; on macOS they are not opened.
+  The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Glorious mice, by cable and by receiver, on Linux, Windows and macOS: Model O 3 and Model D 3 Wireless with battery, DPI stages, polling rate up to 8000 Hz, lift-off, motion sync and sleep, and 11 older wireless models with their battery. On Linux the rule file must be installed again. Not
+  checked on a real device.
+- The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
+  On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+
+### Fixed
+
+- Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
+  their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
 
 ## 0.1.31
 

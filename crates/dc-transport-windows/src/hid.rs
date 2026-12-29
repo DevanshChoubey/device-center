@@ -24,6 +24,8 @@ pub const SET_FEATURE: u32 = control_code(100, 1);
 pub const GET_FEATURE: u32 = control_code(100, 2);
 /// `IOCTL_HID_GET_INPUT_REPORT`: function 104, `METHOD_OUT_DIRECT`, `FILE_ANY_ACCESS`.
 pub const GET_INPUT: u32 = control_code(104, 2);
+/// `IOCTL_HID_SET_OUTPUT_REPORT`: function 101, `METHOD_IN_DIRECT`, `FILE_ANY_ACCESS`.
+pub const SET_OUTPUT: u32 = control_code(101, 1);
 
 /// `CTL_CODE(FILE_DEVICE_KEYBOARD, function, method, FILE_ANY_ACCESS)`; the access bits, 14 and 15, stay 0.
 const fn control_code(function: u32, method: u32) -> u32 {
@@ -443,7 +445,9 @@ mod tests {
         assert_eq!((SET_FEATURE, GET_FEATURE), (0x000B_0191, 0x000B_0192));
         // IOCTL_HID_GET_INPUT_REPORT is HID_OUT_CTL_CODE(104) there (lines 45 to 51 of the same header).
         assert_eq!(GET_INPUT, 0x000B_01A2);
-        for code in [SET_FEATURE, GET_FEATURE] {
+        // IOCTL_HID_SET_OUTPUT_REPORT is HID_IN_CTL_CODE(101).
+        assert_eq!(SET_OUTPUT, 0x000B_0195);
+        for code in [SET_FEATURE, GET_FEATURE, SET_OUTPUT] {
             assert_eq!((code >> 14) & 3, 0);
         }
     }

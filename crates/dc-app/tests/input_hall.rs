@@ -361,7 +361,9 @@ fn another_way_for_the_same_two_keys_needs_no_taking_off() {
 #[test]
 fn what_the_source_does_not_tell_is_not_said() {
     let (mut rig, _) = open_with(&wooting(), InputSub::Jobs, ThemeMode::Dark);
-    TWO.iter().for_each(|what| rig.click(what));
+    for what in TWO {
+        rig.click(what);
+    }
     let ways = [
         "Last pressed",
         "Always A",
