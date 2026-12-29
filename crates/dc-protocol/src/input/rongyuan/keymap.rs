@@ -957,6 +957,8 @@ pub struct Keys {
     trying: Option<Trial>,
     /// The dead zones at the top; empty when they are not read.
     tops: Vec<u8>,
+    /// They have two bytes each, which only a trial can find out: then what it gave goes back from there.
+    wide_tops: bool,
     /// The keys whose number for letting go was set from here, and those whose dead zone at the top was.
     ours: [Vec<u8>; 2],
     /// What it did not answer a question about: nothing more is asked about that.
@@ -1102,6 +1104,7 @@ impl Keys {
             opened: Vec::new(),
             trying: None,
             tops: Vec::new(),
+            wide_tops: false,
             ours: backup.map_or_default(|b| [b.let_go().to_vec(), b.tops().to_vec()]),
             ends: [Vec::new(), Vec::new()],
             silent: Silent::default(),
@@ -1885,7 +1888,8 @@ impl Keys {
                     &self.ends,
                 )?;
                 raw.job = self.raw_job(place);
-                raw.top = self.tops.get(usize::from(place)).copied();
+                let at = usize::from(place).saturating_mul(if self.wide_tops { 2 } else { 1 });
+                raw.top = self.tops.get(at).copied();
                 depths.extend(magnetic::depth(&raw, self.firmware)?);
                 raw_depths.push(raw);
             }

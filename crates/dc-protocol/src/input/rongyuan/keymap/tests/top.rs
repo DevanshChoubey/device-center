@@ -174,6 +174,62 @@ fn a_keyboard_that_does_not_make_sense_is_not_written_to() {
     assert_eq!((seen.before, seen.refused), (None, Some(NotSent::KeyInUse)));
 }
 
+/// A keyboard with two bytes for each dead zone at the top, all of them `zones` over and over.
+fn wide(zones: &[u8]) -> Board {
+    let all = zones.iter().flat_map(|z| [*z, 0]).cycle().take(256);
+    Board {
+        tops: Some(all.collect()),
+        wide_tops: true,
+        ..board()
+    }
+}
+
+// monsgeek-akko-linux, `docs/PROTOCOL.md` L370, has two bytes a key there, three other readings one.
+#[test]
+fn a_table_that_can_have_two_bytes_a_key_is_not_written_to() {
+    for zones in [&[20_u8][..], &[0, 20, 0, 0, 35], &[100]] {
+        let mut board = wide(zones);
+        let seen = look(&mut board, Trial::Top);
+        let refused = Some(NotSent::AnotherForm);
+        assert_eq!((seen.before, seen.refused), (None, refused), "{zones:?}");
+        assert_eq!(board.sets, [0_u8; 0]);
+    }
+    // One byte a key, the same everywhere.
+    let mut board = board();
+    board.tops = Some(vec![20; 128]);
+    let before = look(&mut board, Trial::Top).before.unwrap();
+    assert!(send(&mut board, &before, Send::Try(1)).has_it);
+    assert!(send(&mut board, &before, Send::Back).has_it);
+    assert_eq!(board.tops, Some(vec![20; 128]));
+}
+
+#[test]
+fn two_bytes_a_key_that_show_only_after_the_change_are_not_taken_and_go_back() {
+    // Also when the depth was not taken: then only the dead zone has changed.
+    for deaf in [None, Some(F)] {
+        let mut board = wide(&[0]);
+        let start = board.tops.clone();
+        let before = look(&mut board, Trial::Top).before.unwrap();
+        board.deaf_key = deaf;
+        let tried = send(&mut board, &before, Send::Try(1));
+        assert!(!tried.has_it, "{tried:?}");
+        assert_eq!(board.tops.as_ref().unwrap()[usize::from(F) * 2], 100);
+        assert_ne!(
+            tried.after.unwrap(),
+            before.old,
+            "something is not as before"
+        );
+
+        board.deaf_tops = true;
+        assert!(!send(&mut board, &before, Send::Back).has_it);
+        board.deaf_tops = false;
+        let back = send(&mut board, &before, Send::Back);
+        assert!(back.has_it, "{back:?}");
+        assert_eq!(board.tops, start);
+        assert_eq!(depth_of(&board, F.into()), 200);
+    }
+}
+
 #[test]
 fn a_yes_opens_it_for_one_key_and_what_was_set_goes_back() {
     let mut board = board();

@@ -183,8 +183,9 @@ fn top_now(reading: &KeyReading) -> Option<Vec<u8>> {
     Some(vec![depth.position, low, high, depth.top?, per_mm])
 }
 
-/// Why F gets no dead zone at the top now. A keyboard without the table can answer with anything: every key must have a value that a dead zone can be.
-fn why_no_top(reading: &KeyReading) -> Option<NotSent> {
+/// Why F gets no dead zone at the top now. A keyboard without the table can answer with anything: every key must have a value that a dead zone can
+/// be, and `tops`, the whole table as it came, must not look like one with two bytes a key.
+fn why_no_top(reading: &KeyReading, tops: &[u8]) -> Option<NotSent> {
     let depth = key_of(reading)?;
     if !is_ordinary(reading, depth) {
         return Some(NotSent::KeyInUse);
@@ -194,13 +195,28 @@ fn why_no_top(reading: &KeyReading) -> Option<NotSent> {
         .raw_depths
         .iter()
         .all(|d| of(d).is_some_and(|t| t <= 1000));
-    if !known {
+    if !known || can_be_wide(tops) {
         return Some(NotSent::AnotherForm);
     }
     // With such a one already nobody could tell whether it was taken.
     of(depth)
         .is_some_and(|t| t > 500)
         .then_some(NotSent::NothingToNotice)
+}
+
+/// Whether the table can have two bytes a key, as one of the readings of the maker's app says: every second byte is 0, and some other is not. The
+/// whole table counts, and not only the places that have keys. With zeros alone nobody can tell.
+fn can_be_wide(tops: &[u8]) -> bool {
+    let (pairs, _) = tops.as_chunks::<2>();
+    pairs.iter().all(|[_, high]| *high == 0) && pairs.iter().any(|[low, _]| *low != 0)
+}
+
+/// Whether what F was given stands where it is with two bytes a key, and not where it was looked for.
+fn went_elsewhere(tops: &[u8], place: u8, given: Option<u8>) -> Option<u8> {
+    let at = |index: usize| tops.get(index).copied();
+    let there = at(usize::from(place).saturating_mul(2));
+    let missing = at(place.into()) == Some(0) && can_be_wide(tops);
+    there.filter(|_| missing && there == given)
 }
 
 /// Whether the key types what is printed on it and does nothing besides.
@@ -302,13 +318,31 @@ fn change_of(trial: Trial, old: &[(u8, u8, RawJob)]) -> Option<(u8, JobChange)> 
 }
 
 impl JobTrial {
+    /// What F was given for the dead zone at the top, when it turned out to stand elsewhere.
+    fn elsewhere(&self, reading: &KeyReading) -> Option<u8> {
+        let depth = key_of(reading).filter(|_| self.trial == Trial::Top)?;
+        let PressDepth(hundredths) = TOP;
+        let given = hundredths.checked_mul(depth.per_mm)? / 100;
+        let given = u8::try_from(given).ok();
+        went_elsewhere(&self.talk.tops, depth.position, given)
+    }
+
+    /// [`now`], also when the dead zone stands elsewhere: then it is not as before.
+    fn now(&self, reading: &KeyReading) -> Option<Vec<u8>> {
+        let mut now = now(reading, self.trial)?;
+        if let Some((given, top)) = self.elsewhere(reading).zip(now.get_mut(3)) {
+            *top = given;
+        }
+        Some(now)
+    }
+
     /// The keyboard was read: what is written now, if anything.
     fn decide(&mut self, reading: &KeyReading) -> Option<Keys> {
         let (Some(Layout::Keyboard(id)), Some(firmware)) = (reading.layout, reading.firmware)
         else {
             return None;
         };
-        let old = now(reading, self.trial)?;
+        let old = self.now(reading)?;
         let jobs = old_jobs(&old);
         let now = Before {
             trial: self.trial,
@@ -320,7 +354,7 @@ impl JobTrial {
         let back = matches!(self.wanted, Some((_, Send::Back)));
         let plain = |(_, mode, _): &(u8, u8, RawJob)| magnetic::is_plain(*mode);
         self.heard.refused = if self.trial == Trial::Top {
-            why_no_top(reading).filter(|_| !back)
+            why_no_top(reading, &self.talk.tops).filter(|_| !back)
         } else if self.trial == Trial::LetGo {
             why_not(reading).filter(|_| !back)
         } else if !back && !is_known_form(reading) {
@@ -375,6 +409,7 @@ impl JobTrial {
             talk
         };
         talk.trying = Some(self.trial);
+        talk.wide_tops = back && self.elsewhere(reading).is_some();
         Some(talk)
     }
 
@@ -395,7 +430,7 @@ impl JobTrial {
             | KeyOutcome::OtherChanged(reading, _)
                 if writing =>
             {
-                let after = now(&reading, self.trial);
+                let after = self.now(&reading);
                 self.heard.has_it = match &self.wanted {
                     Some((before, Send::Back)) => after.as_ref() == Some(&before.old),
                     Some((_, Send::Try(_))) => matches!(

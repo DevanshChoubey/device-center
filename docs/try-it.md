@@ -48,7 +48,7 @@ difference. After a yes the number can be changed for one key at a time, never f
 such a report: it always takes a permit. A copy notes which keys got another number from here, and only those get the old one back.
 
 **The dead zone at the top** is asked for only in its trial, after a yes, and where one was set from here: a keyboard that does not have the table may not answer. Both old values, the depth and the dead zone, are on the disk before anything is sent, and "is back" is said
-only when the keyboard names both. It starts only when every key has a value that a dead zone can be (at most 1.00 mm), and F has at most 0.50 mm. No model is known on which trying it did harm. After a yes it can be changed for one key at a time.
+only when the keyboard names both. It starts only when every key has a value that a dead zone can be (at most 1.00 mm), the table does not look like one with two bytes a key, and F has at most 0.50 mm. No model is known on which trying it did harm. After a yes it can be changed for one key at a time.
 
 **Not** on 1151 (known harm: each write makes its light darker) and 2299 (no light), and not through a receiver.
 

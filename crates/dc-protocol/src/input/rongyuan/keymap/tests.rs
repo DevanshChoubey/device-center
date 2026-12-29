@@ -78,6 +78,8 @@ struct Board {
     tops: Option<Vec<u8>>,
     /// It takes one, or a depth, and does not keep it.
     deaf_tops: bool,
+    /// Its dead zones at the top have two bytes each, as one reading says.
+    wide_tops: bool,
     deaf_ends: bool,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
@@ -147,6 +149,7 @@ impl Board {
             may_let_go: false,
             tops: None,
             deaf_tops: false,
+            wide_tops: false,
             deaf_ends: false,
             stubborn: None,
             leaves: None,
@@ -330,7 +333,11 @@ impl Board {
         let deaf = self.deaf_tops;
         let tops = self.tops.as_mut().expect("it has none");
         if !deaf {
-            tops[usize::from(frame[3])] = frame[8];
+            if self.wide_tops {
+                tops[usize::from(frame[3]) * 2..][..2].copy_from_slice(&frame[8..10]);
+            } else {
+                tops[usize::from(frame[3])] = frame[8];
+            }
         }
     }
 
