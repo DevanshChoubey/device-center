@@ -218,7 +218,7 @@ async fn a_row_shape_stays_when_the_reply_carries_fewer_parts() {
 
 // The realme Buds Wireless 3 `050812` (reply `00 12 08 05`; derived-private: PN-OPPO-147, a neckband
 // without `oneButton`) takes its parts from the reply too: one entry, one battery, no case. Its
-// switches `06 11 1B` are off and the flat tree reports noise cancelling (bit 3).
+// switches `06 11 1B 1D` are off and the flat tree reports noise cancelling (bit 3).
 #[tokio::test(start_paused = true)]
 async fn the_wireless3_050812_shows_the_one_battery_its_reply_carries() {
     let script = Script::head("Realme Buds Wireless 3", [0x12, 0x08, 0x05])
@@ -226,8 +226,8 @@ async fn the_wireless3_050812_shows_the_one_battery_its_reply_carries() {
         .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
         .push_step(step(
             0x010D,
-            &feature_request(&[0x06, 0x11, 0x1B]),
-            &feature_reply(&[(0x06, 0), (0x11, 0), (0x1B, 0)]),
+            &feature_request(&[0x06, 0x11, 0x1B, 0x1D]),
+            &feature_reply(&[(0x06, 0), (0x11, 0), (0x1B, 0), (0x1D, 0)]),
         ))
         .push_step(step(0x010F, &[], &[0x00, 0x00]))
         .with_gestures();

@@ -15,6 +15,7 @@
 
 use dc_core::Part;
 
+use super::evidence::{Change, opened};
 use super::messages::GestureKind;
 use crate::model::{DeviceFacts, Uuid128};
 
@@ -499,6 +500,20 @@ pub static XIAOMI_MODELS: [XiaomiModel; 38] = [
     headphones("Xiaomi Bone Conduction Headphones 2", &[0x50B5]),
 ];
 
+impl XiaomiModel {
+    /// Whether it has automatic noise cancelling, by the maker's list: read and changed.
+    #[must_use]
+    pub fn auto_noise(&self) -> bool {
+        opened(self.name, Change::AutoNoise).is_some()
+    }
+
+    /// Whether it has auto answer, by the maker's list: read and changed.
+    #[must_use]
+    pub fn auto_answer(&self) -> bool {
+        opened(self.name, Change::AutoAnswer).is_some()
+    }
+}
+
 /// The first model in list order whose vendor and product id lists both hold the pair
 /// (`redmiBudsSocket.js` `_parseVidPID` :419-420).
 #[must_use]
@@ -516,7 +531,8 @@ pub fn is_xiaomi(facts: &DeviceFacts<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::evidence::{Change, OPENED, opened};
+    use super::super::evidence::OPENED;
+    use super::super::levels::levels;
     use super::*;
     use crate::wire::Basis;
 
@@ -778,12 +794,15 @@ mod tests {
         }
     }
 
-    const ALL_CHANGES: [Change; 5] = [
+    const ALL_CHANGES: [Change; 8] = [
         Change::NoiseControl,
         Change::EqPreset,
         Change::Taps,
         Change::Hold,
         Change::LowLatency,
+        Change::Strength,
+        Change::AutoNoise,
+        Change::AutoAnswer,
     ];
 
     fn offers(model: &str, change: Change) -> bool {
@@ -796,6 +815,9 @@ mod tests {
             Change::NothingOnDouble => g.double.contains(&8),
             Change::Hold => !g.hold.is_empty(),
             Change::LowLatency => c.low_latency,
+            Change::Strength => levels(model).is_some_and(|l| l.cancelling.is_some()),
+            Change::AutoNoise => by_name(model).unwrap().auto_noise(),
+            Change::AutoAnswer => by_name(model).unwrap().auto_answer(),
         }
     }
 
@@ -836,6 +858,59 @@ mod tests {
                 assert_eq!(offered, argued || new, "{} {change:?}", m.name);
             }
         }
+    }
+
+    // The owner opened noise strength without the Redmi Buds 6 Lite, by name (2026-12-29): a real one stored it and the sound stayed.
+    #[test]
+    fn the_strength_of_the_6_lite_stays_closed() {
+        for name in [
+            "Redmi Buds 6 Lite",
+            "Redmi Buds 8 Lite",
+            "Xiaomi Buds 5 Pro",
+        ] {
+            assert!(!offers(name, Change::Strength), "{name}");
+            assert!(opened(name, Change::Strength).is_none(), "{name}");
+        }
+    }
+
+    // Typed out from the vendor's list, functions 1001 and 3008 (629c134, read 2026-12-29).
+    #[test]
+    fn the_models_with_the_two_switches() {
+        let of = |has: fn(&XiaomiModel) -> bool| {
+            let models = XIAOMI_MODELS.iter().filter(|m| has(m));
+            models.map(|m| m.name).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            of(XiaomiModel::auto_noise),
+            [
+                "Redmi Buds 4",
+                "Redmi Buds 4 Pro",
+                "Redmi Buds 5",
+                "Redmi Buds 5 Pro",
+                "Redmi Buds 6",
+                "Redmi Buds 6 Pro",
+                "Xiaomi Buds 3",
+                "Xiaomi Buds 3T Pro",
+                "Xiaomi Buds 4 Pro",
+                "Xiaomi Buds 5",
+                "Xiaomi Buds 6",
+            ]
+        );
+        assert_eq!(
+            of(XiaomiModel::auto_answer),
+            [
+                "Redmi Buds 4",
+                "Redmi Buds 4 Pro",
+                "Redmi Buds 5",
+                "Redmi Buds 5 Pro",
+                "Redmi Buds 6",
+                "Redmi Buds 6 Pro",
+                "Redmi Buds 8",
+                "Redmi Buds 8 Pro",
+                "Xiaomi Buds 5",
+                "Xiaomi Buds 6",
+            ]
+        );
     }
 
     // Real earbuds beat the vendor's list: one Buds 5 Pro closed the link on these frames, one Clip

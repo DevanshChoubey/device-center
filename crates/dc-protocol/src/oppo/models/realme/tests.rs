@@ -93,7 +93,7 @@ fn realme_rows_are_the_confirmed_models_not_in_the_table_before() {
         assert_eq!(all_models().filter(|o| o.product_id == id).count(), 1);
         // No entry has `oneButton` (PN-OPPO-106 to PN-OPPO-123, PN-OPPO-147, PN-OPPO-100); no owner
         // line names the bass level (PN-OPPO-124 to PN-OPPO-141, PN-OPPO-148).
-        assert!(m.left_right_case && !m.bass_level, "{name}");
+        assert!(m.left_right_case, "{name}");
         assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     }
 }
@@ -183,13 +183,16 @@ fn air3s_row() {
     assert_eq!(ids(m), vec![0x06]);
 }
 
+// In this row and in the Air 5 Pro's, Air6's, Air6 Pro's, Air8 Pro's and T500 Pro's, auto answer `08` is from the
+// maker's data (`Omega-Destroyer/PairFree` 629c134, `data/oneplus/realme.json` L1561, L1843, L2421, L2706, L3926 and
+// L5304), and a real Buds Air 5 lists it in its answer: rorcoder999/budtune 3c1c12f, `docs/protocol.md` section 2.3.
 // derived-private: PN-OPPO-108 (`statusQuery` "05 04 06 09"; `windMode`, `voiceBoost`).
 #[test]
 fn air5_row() {
     let m = model(AIR5);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x1a]);
+    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x1a, 0x08, 0x1d]);
 }
 
 // derived-private: PN-OPPO-109 (`statusQuery` "05 06 09 0B 11 18 1B 04"; `windMode`).
@@ -198,7 +201,10 @@ fn air5_pro_row() {
     let m = model(AIR5_PRO);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x06, 0x09, 0x11, 0x18, 0x1b, 0x04, 0x1a]);
+    assert_eq!(
+        ids(m),
+        vec![0x06, 0x09, 0x11, 0x18, 0x1b, 0x04, 0x1a, 0x08, 0x1d]
+    );
 }
 
 // derived-private: PN-OPPO-110 (`statusQuery` "05 04 06 09 18"; `windMode`; no `hiRes`, so `18` is a
@@ -208,7 +214,7 @@ fn air6_row() {
     let m = model(AIR6);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x18, 0x1a]);
+    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x18, 0x1a, 0x08, 0x1d]);
 }
 
 // derived-private: PN-OPPO-111 (`statusQuery` "05 06 09 0B 11 18 1B 04"; `windMode`).
@@ -217,7 +223,10 @@ fn air6_pro_row() {
     let m = model(AIR6_PRO);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x06, 0x09, 0x11, 0x18, 0x1b, 0x04, 0x1a]);
+    assert_eq!(
+        ids(m),
+        vec![0x06, 0x09, 0x11, 0x18, 0x1b, 0x04, 0x1a, 0x08, 0x1d]
+    );
 }
 
 // derived-private: PN-OPPO-112 (`statusQuery` "05 04 06 09 0B 11 18 1B"; `windMode`, `bassBands` 3).
@@ -226,7 +235,10 @@ fn air8_pro_row() {
     let m = model(AIR8_PRO);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x11, 0x18, 0x1b, 0x1a, 0x1d]);
+    assert_eq!(
+        ids(m),
+        vec![0x04, 0x06, 0x09, 0x11, 0x18, 0x1b, 0x1a, 0x1d, 0x08]
+    );
 }
 
 // derived-private: PN-OPPO-113 (`statusQuery` "05 06 11 1B"; `bassBands` 3; `virtualBass` `36` is
@@ -337,7 +349,10 @@ fn t500_pro_row() {
     let m = model(T500_PRO);
     assert_realme_levels(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x04, 0x06, 0x09, 0x11, 0x18, 0x1b, 0x1a, 0x1d]);
+    assert_eq!(
+        ids(m),
+        vec![0x04, 0x06, 0x09, 0x11, 0x18, 0x1b, 0x1a, 0x1d, 0x08]
+    );
 }
 
 // derived-private: PN-OPPO-142: on the four realme rows BudsLink also has, the source's slots for
@@ -368,7 +383,7 @@ fn wireless3_row() {
     let m = model(WIRELESS3);
     assert_realme_flat(m);
     assert_realme_presets(m);
-    assert_eq!(ids(m), vec![0x06, 0x11, 0x1b]);
+    assert_eq!(ids(m), vec![0x06, 0x11, 0x1b, 0x1d]);
 }
 
 // The two Buds Wireless 3 rows: BudsLink's `200005` (one battery, `06 1B 1D`, the bass level;
@@ -385,7 +400,6 @@ fn the_two_wireless3_ids_are_two_rows_and_the_name_finds_neither() {
         (WIRELESS3, WIRELESS3_BUDSLINK)
     );
     assert!(ours.left_right_case && !budslink.left_right_case);
-    assert!(!ours.bass_level && budslink.bass_level);
     assert_eq!(ids(budslink), vec![0x06, 0x1b, 0x1d]);
     assert!(model_by_label(Brand::Realme, "Buds Wireless 3").is_none());
     assert_eq!(

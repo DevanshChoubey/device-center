@@ -79,14 +79,31 @@ however many projects list it.
 Switches: `04`, `06`, `1B` and `1D` from both apps (SSS L1350, frames L191, SSS L1128, L1353; hakimifr L47, L49-50);
 `08`, `09`, `0B`, `11` and `1A` from realme Link (hakimifr L47-49, L226).
 
-**The bass level.** realme-buds-control gives the number `041B` but not our payload: it always adds a fourth byte, the
-band (`buds/protocol.py` L301-303). That is the form for three bands (`012C`); the Buds 4, the only model whose
-bass level is written, have one level: their bitmap has bit 38 and not bit 54 (PairFree
-`data/oneplus/reports/OnePlusBuds4_065414_0.11.1.txt`). The three bytes are now given by both apps. But the apps send the
-**range the earbuds reported**, and Sony-Sound-Studio warns that no range is fixed (`docs/research/bass-controls.md` L36),
-while BudsLink and this app always send `FB 05`. So since 2026-12-21 a bass write is refused, before any byte, where the
-earbuds report a range other than -5 to 5 on the link. The bytes themselves did not change. No Buds 4 is known to report
-another range; no captured `0124` answer of theirs is cited here.
+**The bass level.** Since 2026-12-29 every model whose maker lists a bass has it, 47 of them (`oppo/models/bass.rs`, a row per model with its
+line): 24 by HeyMelody's `bassEngineSupport` and 7 by realme Link's screen with one level (`ITEM_DYNAMIC_LOW_SOUND`), read with `0124` (`status, lowest,
+highest, level`), and 16 by its screen with three (`ITEM_DYNAMIC_SOUND_EFFECT`), read with `012C` (`status, 3`, then `lowest, highest, level, tone`
+for the low (1), middle (2) and high (3) tones). `041B` changes one: `lowest, highest, level`, and the tone on the models with three (PairFree
+`629c134` `docs/oneplus/PROTOCOL.md` L255; realme-buds-control `buds/protocol.py` L301-303). A change on the phone comes as `0508` with the same bytes
+(BudsLink issue 85 shows one of a real realme Buds Air 7, right after a change of its equalizer).
+
+- **The range is the earbuds' own.** Both apps send the range that the earbuds reported, and Sony-Sound-Studio warns that none is fixed
+  (`docs/research/bass-controls.md` L36); BudsLink always sends `FB 05`, as this app did before. Now the write carries what was read on the link. A range that makes
+  no sense (the lowest above 0, the highest below 0, or wider than -10 to 10, the widest that a source has seen) leaves the level shown and not changed.
+- **The switch.** Where the model has dynamic bass (`1D`), the level is changed only while it is on, as BudsLink does. realme-buds-control
+  switches `1D` with the three levels too (`buds/device.py` L283). The realme Buds Air 8 is listed with three levels and no source gives it the switch: there none is asked for.
+- **Tried by others on a real pair**, by their own word: the OnePlus Buds 4, Buds Pro 2, Buds Pro 4 and Nord Buds 3 Pro, and the realme Buds Air 5, T310, Air 7 Pro and T500 Pro
+  (`TRIED` in the same file has each place). On the other 39 the app and `dcx` say that nobody is known to have tried it.
+- Shown only on the realme Buds Wireless 3 `200005`, which is not in the maker's list.
+
+**The bass belongs to the equalizer in use** (2026-12-29). A recording of realme Link with a real realme Buds Air 5 (rorcoder999/budtune
+`3c1c12f` `docs/protocol-vectors/air5-realmelink-capture1.jsonl`) has the level after every change of the equalizer: +4 with the owner's own
+equalizer 4 (lines 37, 131, 737), 0 with a new own one, 5 (lines 124, 746), -1 with each of the four ready-made presets (lines 716 to 733), and +4 again
+back on the first. All five writes of `041B` in it went out while the own equalizer 4 was in use (lines 853 to 862). Its curve, read with `0122`, does not
+hold the level and was the same before and after; it was not read between the writes. TheMridul/LeyMelody `4f88c54` `reference/docs/OPPO-PROTOCOL.md`
+section 17 says the same of the three bands of a realme Buds T310: the preset Bass Boost set them to +3, -2 and +2. That is a document that calls it a recording; the
+frames are not published. So a write of `041B` while a person's own equalizer is in use changes what the earbuds keep with it, which is the ground of `0418`, never sent.
+The app asks `010F` right before the write and refuses where the answer is not a preset of the model's table; it asks again after the write, and another answer
+means "not confirmed". After a change of the preset the level is read again and never carried over. No harm is known: this is care.
 
 **The models.** The set bytes of every noise mode, the preset ids and the switches of our rows were compared, by a script
 on 2026-12-21, with `oneplus_models.json` (18 OnePlus rows) and PairFree's `devices.json` and `realme.json` (all confirmed rows
@@ -123,13 +140,14 @@ source of every row was the private protocol notes (PN-OPPO-42), which also give
 | `0112` | Read the dual connection device list | PairFree `data/oneplus/commands.json` L36 `MULTI_CONNECT` (274); its layout PairFree `docs/oneplus/CATALOG_MAPPING.md` L49; rbc L113 (bit 29). BudsLink `GET_MULTI_CONNECT_INFO` (opoBudsConfig.js L81), first source with PN-OPPO-415. Off the denylist since 2026-12-17: the scrubber masks every name and address in it, and no address is kept (section "Dual connection") | none |
 | `0122` | Read the custom equalizer presets | rbc L41 `CMD_GET_EQ_LIST`; PairFree `data/oneplus/commands.json` L30 `CUSTOM_EQ` (290). BudsLink `GET_ALL_EQ_INFO` (opoBudsConfig.js L44), first source with PN-OPPO-368 | none (section "Custom equalizer") |
 | `0124` | Read the bass level | rbc L42 `CMD_BASS_ENGINE` | none |
+| `012C` | Read the three bass levels | rbc L43 `CMD_MULTI_BASS`; PairFree `docs/oneplus/PROTOCOL.md` L255 | none |
 | `0400` | Find my earbuds: start or stop | PairFree `data/oneplus/commands.json` L35 `FIND` (1024) and `docs/oneplus/PROTOCOL.md` L122 ("one boolean byte"); rbc L108 (bit 5). BudsLink `FIND_BUDS` (opoBudsConfig.js L55, `setFindBuds` opoBudsSocket.js L987-994), first source with PN-OPPO-420. Off the denylist since 2026-12-17: a start is sent only after a confirmation (rule A4), a stop needs none (section "Find my earbuds") | `01` start or `00` stop, both buds; no side byte exists |
 | `0205` | Subscribe | PairFree `data/oneplus/commands.json` L46 `SET_EVENTS` (517) | `03 01 02 03` |
 | `0401` | Change a gesture | PairFree `data/oneplus/commands.json` L29 `SET_KEYS` (1025) | a count, then that many entries `<bud> <button> <gesture> <function>` that set one gesture of one bud (section "Gestures") |
 | `0403` | Change a switch | rbc L45 `CMD_SET_FEATURE` | the switch, then 0 or 1 |
 | `0404` | Change noise control | rbc L46 `CMD_SET_ANC` | `01 01`, then the bytes of a mode in the model table |
 | `0406` | Select an equalizer preset | rbc L47 `CMD_SET_EQ_PRESET` | 0 to 3 |
-| `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` (the number; its payload has a fourth byte, section "Extra sources") | `FB 05`, then -5 to 5; refused where the earbuds report another range |
+| `041B` | Change the bass level | rbc L49 `CMD_SET_BASS_ENGINE` (its payload is that of three levels, section "Extra sources") | the lowest and highest level the earbuds reported, the new one between them, and on models with three the tone, 1 to 3 |
 
 Switches changed (rbc `FEATURES`, decimal ids there): in-ear detection `04` (L74), game mode `06` (L76), auto answer
 `08` (L77), vocal enhancement `09` (L78), dual connection `11` (17, L80, "Dual device connect"; also PairFree
@@ -184,13 +202,14 @@ source assumes every command until the answer comes; only the Nord rows' reads d
 
 | Bit | Commands | Sources |
 | :--- | :--- | :--- |
-| 0, 8, 10, 22, 56 | `0105`; `010C`, `0404`; `010F`, `0406`; `0205`; `012F`. They pick the Nord rows' reads | PN-OPPO-410; PairFree `docs/oneplus/CAPABILITIES.md` |
+| 0, 8, 10, 22, 56 | `0105`; `010C`, `0404`; `010F`, `0406`; `0205`; `012F`. They pick the Nord rows' reads | PN-OPPO-410; PairFree `docs/oneplus/CAPABILITIES.md` L61 |
 | 3 | `0108`, `0401` (gestures) | PN-OPPO-248; PairFree `docs/oneplus/CAPABILITIES.md` L10 |
 | 29 | `0112` (the dual connection device list; `040B` is never sent) | PN-OPPO-418; rbc L113; PairFree `docs/oneplus/CAPABILITIES.md` L36 |
 | 5 | `0400` (find my earbuds) | PN-OPPO-421; rbc L108 `5: [0x0400]`; PairFree `docs/oneplus/CAPABILITIES.md` L12 |
 | 7 | `0403` (switch changes) | PN-OPPO-247; Sony-Sound-Studio `oneplus.rs` L424, its notes L110; rbc L109 |
 | 34 | `0122`, `0418` (custom equalizer) | PN-OPPO-369; rbc L115; PairFree `docs/oneplus/PROTOCOL.md` L117 |
 | 38 | `0124`, `041B` (bass level) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L259 |
+| 54 | `012C`, `041B` (three bass levels) | rbc L117 and the bit in the captured answer of a realme Buds Air 7 Pro; PairFree `docs/oneplus/CAPABILITIES.md` |
 | 43 | `EF03`, `041E` (the earbuds make the 3D effect) | PN-OPPO-245 only |
 | 47 | `0422`, `012A` (3D audio by type) | PN-OPPO-245; Sony-Sound-Studio `oneplus.rs` L422 |
 | 41 | `EF01` in the private notes (PN-OPPO-247); `0423` in Sony-Sound-Studio's notes (L116). Disputed | PairFree `docs/oneplus/CAPABILITIES.md` L48 (`0ebba78`, read 2026-12-21) also gives `EF01`, and `0423` at bit 49 (L56) |
@@ -249,9 +268,7 @@ and the next link's switch read says what holds.
   has the switch on the named rows since 2026-12-22.
 - **Left as before.** Rows whose owner line does not name the switch or says it fails (table above). The rows with
   game sound or the byte-3 push keep game mode "not supported yet" (`oppo/models/not_ported.rs`).
-- **Bass level.** No confirmed owner line names the bass level, BassWave or bass boost, so no row's bass level is
-  changed; it stays "not supported yet" where the entry lists it. The command and its payload have their sources (section
-  "Extra sources").
+- **Bass level.** Since 2026-12-29 by the makers' lists, not by an owner line: section "Extra sources", "The bass level".
 
 ## The shared service
 
@@ -310,7 +327,7 @@ target, a noise control change to these earbuds is refused like every other chan
 | A frame's length can take two bytes, and a long message comes in pieces | Reads the length as it is, and skips pieces |
 | The sources disagree about `041E`, which BudsLink sends with spatial audio | Changes the switch only |
 | Earbuds took up to 3.6 s to answer | Waits 5 s |
-| BudsLink writes the bass range as -5 to 5 whatever the earbuds report; the makers' apps send the reported range (section "Extra sources") | Refuses the bass level where the reported range is another |
+| BudsLink writes the bass range as -5 to 5 whatever the earbuds report; the makers' apps send the reported range (section "Extra sources") | Sends the reported range |
 | BudsLink takes reports `0F` and `10` for spatial and high-res audio, the private protocol notes for something else (PN-OPPO-36) | Does not read them |
 | `09` is vocal enhancement, not a volume enhancer | Uses that name |
 | BudsLink's gesture configs (Buds 4, Air 7, Air 7 Pro, Air 8, Wireless 5 ANC) write voice assistant as `04` and switch device as `0A`, the switch-track byte. The private notes measured `03` for voice assistant on Buds 4 and say `04` is not an alias (PN-OPPO-249); the maker's table gives 3 and 13 (PairFree `docs/oneplus/CATALOG_MAPPING.md` L27, L29) | Writes neither: both are read only (section "Gestures", "Disputed bytes"); a reported `0D` shows as an unnamed byte. BudsLink's gesture code is not ported: the menus come from the private notes (section "Gestures") |
@@ -657,8 +674,7 @@ Left out on both models, as follow-ups:
 - Game mode. The source writes `28` instead of `06` when the bitmap has `0x0423`. Both models list `27 28` and game
   sound (PN-OPPO-39). Which switch push `05` reports there is
   not in the source.
-- The bass level (`0x0124`, `0x041B`). Only `bassEngine` `[VENDOR]` lists it; no confirmation or firmware note covers
-  it.
+- The bass level (`0x0124`, `0x041B`) was left out here until 2026-12-29 (section "Extra sources").
 - Game sound `27`, Swift Pair `37`, log collection `1E`, the ANC hold cycle, the level Smart chose, codecs. Our family
   code has none of them.
 
@@ -984,8 +1000,8 @@ This table predates the writes that depend on the link (Tasks 5 to 8). Where it 
   BudsLink's, so the two switches are not read on it: the sources conflict, and the shipped row stays as it was; a model may have switches its row
   leaves out.
 - **Left out on all 19:** the hearing profile (`0B`), personalised noise control (`0C`), gestures, custom EQ, the
-  bass bands, virtual bass (`36`), codecs, and auto answer and volume enhancer, which the buds do not report
-  (PN-OPPO-145). The dual connection device list and find my earbuds came on 2026-12-17 (sections "Dual connection"
+  bass bands, virtual bass (`36`), codecs, and volume enhancer, which the buds do not report
+  (PN-OPPO-145); auto answer came on 2026-12-29 ("Opened by the maker's own list"). The dual connection device list and find my earbuds came on 2026-12-17 (sections "Dual connection"
   and "Find my earbuds"), and so did the hearing profile, gestures and the custom equalizer list, read only (their sections).
 
 ## Unconfirmed rows (derived-private)
@@ -1003,7 +1019,7 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   moving its row to a confirmed table, with an owner line. No command, switch or payload rule is added: every SET
   byte string of these rows is already a confirmed row's, but for `00 01` of the Enco X3.
 - **Reads.** Battery, noise control, switches and equalizer, as far as the entry's data goes; only reads already on
-  `SENT`. The bass level is not read on any row.
+  `SENT`. The bass level is read since 2026-12-29 (section "Extra sources").
 - **Switches.** The entry's switch list, then `1A`, `09`, `1D` from its flags (PN-OPPO-143), only the ids we handle.
   `06` is left out where the entry has game sound (PN-OPPO-18) or the product id puts the game-mode state in byte 3
   (PN-OPPO-102); `18` is left out where the entry has `hiRes`, whose row picks a codec (PN-OPPO-101). An entry with no
@@ -1049,18 +1065,13 @@ repo). Read 2026-12-17. Rows in `crates/dc-protocol/src/oppo/models/unconfirmed/
   (`OnePlus` Buds, Buds Z, Enco Free, W31, Air, Air Lite, M31).
 - **Not ported yet.** A setting the entry lists and the row leaves out on purpose reads "not supported yet" (in the
   readings and in `dcx`), never "not on" the model: the entry lists it (`OppoModel::switch_not_ported`,
-  `bass_level_not_ported`): game mode `06` with game sound or the byte-3 push (Buds 3V, Buds Ace 3, Flow Buds, Enco
-  X3, Air4i, R4, Air5s, Air5s（星光版）, Air Lite, R, Air2), high-res `18` with `hiRes` (Enco X2), auto answer with
-  `autoAnswer` (realme Buds Wireless 3 Neo, 6 Neo, 6, 6 ANC, N1 Pro, T500 Pro Harry Potter Edition, TechLife Buds
-  T500 Pro; write-only, PN-OPPO-145) and the bass level with `bassEngine` (Buds Pro 2（轻享版）, Buds Ace 2, Buds Ace
-  3, Flow Buds, Enco M33, X3i, Air5s, Air5s（星光版）, Buds Wireless 3 Neo, N1 Pro; PN-OPPO-244). A setting the entry
+  until 2026-12-29 also `bass_level_not_ported`): game mode `06` with game sound or the byte-3 push (Buds 3V, Buds Ace 3, Flow Buds, Enco
+  X3, Air4i, R4, Air5s, Air5s（星光版）, Air Lite, R, Air2), high-res `18` with `hiRes` (Enco X2). The bass level was on the list until 2026-12-29 and is read now. A setting the entry
   does not list keeps "not on"; a row with no data keeps "no data for this model yet" for the rest (the Enco Air
   Lite's game mode reads "not supported yet"). The table test derives both lists from the typed entries.
 - **Not ported yet, confirmed rows** (`oppo/models/not_ported.rs`, the same rule): game mode `06` with game sound
   (`OnePlus` Buds 3, Buds Pro 3, Nord Buds 4 Pro, Nord Buds 4, Buds Pro 4; OPPO Enco Buds3 Pro, Air5 Pro, Air5, X4) or
-  the byte-3 push (Enco Buds); auto answer with `autoAnswer` (realme Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro,
-  Air8 Pro); wind noise reduction on the Buds Wireless 3 `050812` (firmware-gated, PN-OPPO-149); the bass level with
-  `bassEngine` (22 rows, listed in the file with their keys). Their readings say "not
+  the byte-3 push (Enco Buds); wind noise reduction on the Buds Wireless 3 `050812` (firmware-gated, PN-OPPO-149). The bass level was a third until 2026-12-29 (22 rows). Their readings say "not
   ported yet" and a change is refused with that reason before any byte, in place of "not on" the model. The Enco Air3
   Pro and Free3 still read `18` as a switch (`hiRes`; parked), so they are not on this list.
 - **Known wording gap (app), closed 2026-12-17** (`view/oppo/unconfirmed.rs` now says the settings are not confirmed on
@@ -1349,6 +1360,7 @@ Game mode, dual connection, the hearing profile and gestures also wait for what 
 | OPPO Enco Air4 | `069010` | noise control: noise cancelling `01`, off `02`, transparency `04` | PairFree `devices.json` L10369 to L10385 | owner's record: realme_buds_watch_controller `docs/RELEASE_NOTES_v1.2.2.md` L29 |
 | realme Buds Air 5 | `062012` | `1A` wind noise reduction | PairFree `realme.json` L1561 to L1567 | owner's record: budtune `docs/protocol.md` L80 |
 | realme Buds Air 5 | `062012` | `09` vocal enhancement | PairFree `realme.json` L1561 to L1567 | owner's record: budtune `docs/protocol.md` L79 |
+| realme Buds Air 5 | `062012` | `08` auto answer | PairFree `realme.json` L1561 to L1567 | owner's record: budtune `docs/protocol.md` L78 |
 | realme Buds Air 5 Pro | `061C12` | `06` game mode | PairFree `realme.json` L1856 to L1859 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L13 |
 | realme Buds Air 5 Pro | `061C12` | `0B` hearing profile | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L14 |
 | realme Buds Air 5 Pro | `061C12` | `1B` 3D audio | PairFree `realme.json` L1843 to L1853 | owner's record: Realme-Web-Control `src/components/SystemFeaturesCard.tsx` L15 |
@@ -1399,6 +1411,8 @@ Projects, commits and licences (facts only, no code was copied):
 - herenickname/HeadBridge `8b38a1d`: MIT
 - Omega-Destroyer/PairFree `629c134`: GPL-3.0
 - pnagasaisamith/sammy-buds-ai `8d16c0d`: MIT
+- swift-lee/heymelody-windows `47e6274`: Apache-2.0
+- TheMridul/LeyMelody `4f88c54`: GPL-3.0
 - rorcoder999/budtune `3c1c12f`: no licence file
 - Vignesh150606/Mybuds `b3ee419`: no licence file
 - Xocks/Enco-Free4-Control-for-macOS `0a665dc`: GPL-3.0
@@ -1411,7 +1425,10 @@ Notes on single rows:
   that had them. Every other preset has the maker's name.
 - **OPPO Enco Air4.** The second project took its table from another project; what counts is that its user tried the three modes again on a real pair. The bytes
   are in its `DeviceProfile.kt` L47 to L51.
-- **realme Buds Air 5.** The record is the maker's app talking to a real pair, which answered each change with `00`.
+- **realme Buds Air 5.** The record is the maker's app talking to a real pair, which answered each change with `00`. Auto answer was on for some
+  seconds only, so no read in the record shows it on; every read lists the switch, as off (`docs/protocol-vectors/air5-realmelink-capture1.jsonl`).
+  The private notes say that the earbuds never report it (PN-OPPO-145): this pair does. In the record realme Link also turns auto answer off when
+  in-ear detection is turned off; this app does not.
 - **realme Buds Air 5 Pro.** The project was made on a real pair and marks the equalizer, dynamic bass, feature switches and touch controls as working
   (`README.md` L1509 to L1516). It gives `0B`, `0C` and `11` other meanings than the maker's data does, so those gesture functions stay out. Its author also read the maker's app, so the numbers may have one origin; that they work on the real pair
   is the author's own record.
@@ -1435,7 +1452,9 @@ Notes on single rows:
 | OPPO Enco Free4, Free4 Dynaudio | 3D audio | it dropped the link of a real Free4 Dynaudio (oppo-enco-controller `docs/VERIFIED.md` L83) |
 | OPPO Enco Air5s, Clip2 | 3D audio, game mode of the Air5s | they switch it with `0422` and `0423`, which are not sent |
 | realme Buds Air6 `063412` | dual connection | an owner's test and Gadgetbridge name it, but the maker's data does not list it |
-| realme Buds Air 5 | auto answer, dynamic bass | the earbuds do not report the first; the maker's data does not list switch `1D` for the model |
+| realme Buds Air 5 | dynamic bass | the maker's data does not list switch `1D` for the model |
+| OPPO, OnePlus: the 16 models with `controlAutoVolumeSupport` in HeyMelody's list | automatic volume (switch `1C`) | no real pair is known that has it: a real Enco X4 (firmware 116) answers a read of `1C` with an empty list and does not set bit 45 of its command bitmap, without which HeyMelody hides the row (swift-lee/heymelody-windows `47e6274` `docs/research/auto-volume.md`, Apache-2.0, a reading of HeyMelody 17.6.5); its users say the same of the Enco Free4 and X3; a real Buds 4 leaves it out of its answer, and it is not in the firmware of the Buds 4, Buds 3 and Buds Pro 3 (TheMridul/LeyMelody `4f88c54` `reference/docs/OPPO-PROTOCOL.md` L913 to L916 and L1118, GPL-3.0) |
+| OPPO, OnePlus: the 26 models with `promptVolume` in HeyMelody's list | voice prompt volume (`0427`, read `0130`) | each write plays a prompt in the ear (LeyMelody `4f88c54`, the same file, L978, marked as a recording): sounds in the ear are never sent without the owner's yes |
 | realme Buds T500 Pro `066452` | dynamic bass | an owner's program offers `1D` (codeRisshi25/realme-t500-control `01be41e` `app.js` L49), but no record shows a real pair taking the change |
 | OPPO Enco Free2; OnePlus Buds Pro 2, Pro 2R | game mode | their owners say that it does not work, which beats the maker's list |
 | OPPO Enco X4 | gestures | its owner says that they do not work yet, which beats the maker's list |
@@ -1529,6 +1548,7 @@ writes; an entry without an app, a place or a pinned reading fails. **As far as 
 
 ### Switches
 
+Auto answer since 2026-12-29: it reads "not reported", and no change goes out, where a pair leaves it out of its answer.
 Since 2026-12-26. Rows: `guard/official/switches.rs`. `0403 <id> <0|1>`, each read back. HeyMelody's flags and their ids: PairFree
 `docs/oneplus/CATALOG_MAPPING.md` L15 and L36 to L43 (`PollCommandManager`, `setSwitchFeature`); the flags of every raw copy that has them agree.
 realme Link's ids: `PROTOCOL.md` L253. Game mode, dual connection and the hearing profile go out only on a link that lists switch changes (bit 7), game
@@ -1552,13 +1572,13 @@ earbuds may disconnect for a moment (`dc_api::oppo::settings_not_tried`).
 | OPPO Enco Free3 | `066010` | `11` dual connection | PairFree `devices.json` L6836 to L6854 |
 | OPPO Enco X4 | `06EC10` | `1D` dynamic bass | PairFree `devices.json` L14555 to L14585 |
 | realme Buds Air 3S | `061012` | `06` game mode | PairFree `realme.json` L2089 to L2095 |
-| realme Buds Air 5 Pro | `061C12` | `11` dual connection | PairFree `realme.json` L1843 to L1859 |
-| realme Buds Air6 | `063412` | `09` vocal enhancement | PairFree `realme.json` L2421 to L2432 |
-| realme Buds Air6 Pro | `063012` | `09` vocal enhancement | PairFree `realme.json` L2706 to L2722 |
-| realme Buds Air8 Pro | `066C12` | `1A` wind noise reduction, `09` vocal enhancement | PairFree `realme.json` L3926 to L3942 |
+| realme Buds Air 5 Pro | `061C12` | `11` dual connection, `08` auto answer | PairFree `realme.json` L1843 to L1859 |
+| realme Buds Air6 | `063412` | `09` vocal enhancement, `08` auto answer | PairFree `realme.json` L2421 to L2432 |
+| realme Buds Air6 Pro | `063012` | `09` vocal enhancement, `08` auto answer | PairFree `realme.json` L2706 to L2722 |
+| realme Buds Air8 Pro | `066C12` | `1A` wind noise reduction, `09` vocal enhancement, `08` auto answer | PairFree `realme.json` L3926 to L3942 |
 | realme Buds Clip | `065C12` | `06` game mode, `11` dual connection | PairFree `realme.json` L4205 to L4213 |
 | realme Buds T500 | `067052` | `11` dual connection, `1B` 3D audio | PairFree `realme.json` L966 to L974 |
-| realme Buds T500 Pro | `066452` | `09` vocal enhancement | PairFree `realme.json` L5304 to L5317 |
+| realme Buds T500 Pro | `066452` | `09` vocal enhancement, `08` auto answer | PairFree `realme.json` L5304 to L5317 |
 | OnePlus Buds Pro | `060C14` | `04` in-ear detection, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L671 to L682 |
 | OnePlus Nord Buds CE | `061C14` | `06` game mode | PairFree `devices.json` L1588 to L1590 |
 | OnePlus Buds Pro 2（轻享版） | `063014` | `04` in-ear detection, `06` game mode, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L3065 to L3083 |
@@ -1599,16 +1619,16 @@ earbuds may disconnect for a moment (`dc_api::oppo::settings_not_tried`).
 | OPPO Enco Air5s（星光版） | `06E810` | `04` in-ear detection, `11` dual connection, `1D` dynamic bass, `0B` hearing profile | PairFree `devices.json` L14231 to L14252 |
 | OPPO Enco Air4s | `06F010` | `06` game mode, `11` dual connection, `0B` hearing profile | PairFree `devices.json` L14771 to L14784 |
 | OPPO Enco Buds3s | `06F450` | `06` game mode, `11` dual connection | PairFree `devices.json` L14964 to L14975 |
-| realme Buds Wireless 3 Neo | `050C12` | `06` game mode, `11` dual connection | PairFree `realme.json` L7586 to L7593 |
-| realme Buds Wireless 6 Neo | `051812` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L8085 to L8094 |
-| realme Buds Wireless 6 | `051C52` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L46 to L55 |
-| realme Buds Wireless 6 ANC | `052052` | `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L275 to L285 |
-| realme Buds Air 3 | `060812` | `1A` wind noise reduction | PairFree `realme.json` L10879 to L10889 |
-| realme Buds N1 Pro | `063812` | `04` in-ear detection, `06` game mode, `1A` wind noise reduction, `09` vocal enhancement | PairFree `realme.json` L8586 to L8597 |
+| realme Buds Wireless 3 Neo | `050C12` | `06` game mode, `11` dual connection, `08` auto answer | PairFree `realme.json` L7586 to L7593 |
+| realme Buds Wireless 6 Neo | `051812` | `06` game mode, `11` dual connection, `1B` 3D audio, `08` auto answer | PairFree `realme.json` L8085 to L8094 |
+| realme Buds Wireless 6 | `051C52` | `06` game mode, `11` dual connection, `1B` 3D audio, `08` auto answer | PairFree `realme.json` L46 to L55 |
+| realme Buds Wireless 6 ANC | `052052` | `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio, `08` auto answer | PairFree `realme.json` L275 to L285 |
+| realme Buds Air 3 | `060812` | `1A` wind noise reduction, `08` auto answer | PairFree `realme.json` L10879 to L10889 |
+| realme Buds N1 Pro | `063812` | `04` in-ear detection, `06` game mode, `1A` wind noise reduction, `09` vocal enhancement, `08` auto answer | PairFree `realme.json` L8586 to L8597 |
 | realme Buds N1 | `064012` | `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L8310 to L8320 |
 | realme TechLife Buds | `066012` | `06` game mode, `11` dual connection, `1B` 3D audio | PairFree `realme.json` L471 to L479 |
-| realme Buds T500 Pro Harry Potter Edition | `067452` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L5613 to L5626 |
-| realme TechLife Buds T500 Pro | `067852` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio | PairFree `realme.json` L1252 to L1265 |
+| realme Buds T500 Pro Harry Potter Edition | `067452` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio, `08` auto answer | PairFree `realme.json` L5613 to L5626 |
+| realme TechLife Buds T500 Pro | `067852` | `04` in-ear detection, `06` game mode, `11` dual connection, `1A` wind noise reduction, `09` vocal enhancement, `1B` 3D audio, `08` auto answer | PairFree `realme.json` L1252 to L1265 |
 
 ### Gestures
 

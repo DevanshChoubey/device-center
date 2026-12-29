@@ -14,7 +14,8 @@
 use std::collections::BTreeSet;
 
 use dc_api::oppo::{
-    Gesture, OppoSetting, Side, changes, changes_gesture, gestures_not_tried, not_tried,
+    Bass, Gesture, OppoSetting, Side, changes, changes_bass, changes_gesture, gestures_not_tried,
+    not_tried,
 };
 use dc_core::Brand;
 use dc_protocol::oppo::bitmap::Capabilities;
@@ -90,6 +91,11 @@ fn changed_words(m: &OppoModel) -> String {
     {
         what.push("the EQ preset");
     }
+    match m.bass().filter(|_| changes_bass(m)) {
+        Some(Bass::Level) => what.push("the bass level"),
+        Some(Bass::Tones) => what.push("the dynamic bass levels"),
+        None => {}
+    }
     for f in [
         Feature::SpatialAudio,
         Feature::DynamicBass,
@@ -133,7 +139,7 @@ fn changes_something(m: &OppoModel) -> bool {
         .eq_presets
         .iter()
         .any(|(p, _)| changes(m, OppoSetting::EqPreset(*p)));
-    let bass = changes(m, OppoSetting::BassLevel(0));
+    let bass = changes_bass(m);
     let switch = Feature::ALL.into_iter().any(|f| {
         m.has(f) && write_off_on_link(m, &Request::SetFeatureSwitch(f, true), Some(&link)).is_none()
     });

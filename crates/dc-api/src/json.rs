@@ -300,6 +300,21 @@ words! {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
     crate::sennheiser::Prompts { Off: "off", Tones: "tones", Voice: "voice" };
+    crate::sennheiser::TapAction {
+        None: "none",
+        PlayPause: "play-pause",
+        Next: "next-track",
+        Previous: "previous-track",
+        VolumeUp: "volume-up",
+        VolumeDown: "volume-down",
+        Transparency: "transparency",
+        Assistant: "voice-assistant",
+        NoiseCancelling: "noise-cancelling",
+        Lock: "lock",
+        SoundMode: "sound-mode",
+        NoiseMode: "noise-mode",
+        BassBoost: "bass-boost"
+    };
     crate::sennheiser::TapSensitivity { High: "high", Medium: "medium", Low: "low" };
     crate::sennheiser::NoiseMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
@@ -970,6 +985,7 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("noise_control", &o.noise_control);
     r.setting("equalizer", &o.eq_preset);
     r.setting("bass_level", &o.bass_level);
+    r.setting("dynamic_bass_levels", &o.bass_tones);
     r.setting("dynamic_bass", &o.dynamic_bass);
     r.setting("vocal_enhancement", &o.vocal_enhancement);
     r.setting("wind_noise_reduction", &o.wind_noise);
@@ -1005,6 +1021,9 @@ fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
 fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
     r.setting("noise_control", &x.noise_control);
     r.setting("equalizer", &x.eq_preset);
+    r.setting("noise_level", &x.noise_level);
+    r.setting("automatic_noise_cancelling", &x.auto_noise);
+    r.setting("auto_answer", &x.auto_answer);
     r.setting("low_latency", &x.low_latency);
     r.setting("gestures", &x.gestures);
 }
@@ -1047,6 +1066,9 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     r.setting("head_tracking", &h.head_tracking);
     r.setting("voice_prompts", &h.voice_prompts);
     r.setting("tap_sensitivity", &h.tap_sensitivity);
+    for (press, action) in &h.taps {
+        r.setting(crate::sennheiser::tap_key(*press), action);
+    }
     r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(
@@ -1095,9 +1117,30 @@ impl Json for crate::earbuds::Choice {
     }
 }
 
+impl Json for crate::xiaomi::NoiseLevel {
+    fn json(&self) -> Value {
+        match self {
+            Self::Light => json!("light"),
+            Self::Balanced => json!("balanced"),
+            Self::Deep => json!("deep"),
+            Self::Step { step, of } => json!({ "step": step, "of": of }),
+            Self::Regular => json!("regular"),
+            Self::Voices => json!("voices"),
+            Self::Surroundings => json!("surroundings"),
+            Self::Unknown(raw) => json!({ "unknown": raw }),
+        }
+    }
+}
+
 impl Json for crate::vivo::Places {
     fn json(&self) -> Value {
         json!({ "left": self.left.json(), "right": self.right.json() })
+    }
+}
+
+impl Json for dc_protocol::oppo::bass::Tones {
+    fn json(&self) -> Value {
+        json!({ "low": self.low, "middle": self.middle, "high": self.high })
     }
 }
 

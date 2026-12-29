@@ -4,6 +4,7 @@ use dc_core::ReadError;
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
 use tokio::sync::oneshot;
 
+use super::nord3::BUDS4_BITMAP;
 use super::*;
 use crate::oppo::OppoSetting;
 
@@ -94,12 +95,12 @@ async fn air7_transparency_confirms_on_read_back() {
     let script = Script::air7()
         .push_step(set_step(0x0404, &[1, 1, 2], &[0], Some(1000)))
         .push_step(noise_get(Some(&[0, 1, 1, 2])));
-    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 10
-    // (the init's ninth request is our gesture table read, derived-private: PN-OPPO-248)
+    // derived-upstream: opoBudsSocket.js noise setter :761-856; SET payload [01 01 02] with seq 11
+    // (the init's ninth request is our bass read, the tenth our gesture table read, derived-private: PN-OPPO-248)
     assert!(
         script
             .text()
-            .contains("out aa 0a 00 00 04 04 0a 03 00 01 01 02")
+            .contains("out aa 0a 00 00 04 04 0b 03 00 01 01 02")
     );
     let (h, outcome, s) = write(&script, OppoSetting::NoiseControl(transparency())).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
@@ -486,7 +487,9 @@ async fn a_refused_spatial_write_leaves_high_res_as_read() {
 async fn eq_preset_write_confirms() {
     let script = Script::air7()
         .push_step(set_step(0x0406, &[2], &[0], Some(1000)))
-        .push_step(step(0x010F, &[], &[0, 2]));
+        .push_step(step(0x010F, &[], &[0, 2]))
+        // The new preset has levels of its own.
+        .push_step(step(0x012C, &[], &BASS_THREE));
     let (_h, outcome, s) = write(&script, OppoSetting::EqPreset(OppoEqPreset::Vocal)).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
     assert_eq!(
@@ -499,11 +502,106 @@ async fn eq_preset_write_confirms() {
 async fn bass_level_write_confirms() {
     // derived-upstream: opoBudsSocket.js `setBassLevel` :625-640: [fb 05 level]
     let script = Script::buds4()
-        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(1000)))
-        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
-    let (_h, outcome, s) = write(&script, OppoSetting::BassLevel(3)).await;
+        .push_step(preset_read(2, Some(1000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(2, None));
+    let (h, outcome, s) = write(&script, OppoSetting::BassLevel(3)).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
-    assert_eq!(oppo(&s).bass_level, confirmed(3i8, snapshot_at(1030)));
+    assert_eq!(oppo(&s).bass_level, confirmed(3i8, snapshot_at(1050)));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The read of the equalizer preset in use (`010F`), answered with `id`.
+fn preset_read(id: u8, at: Option<u64>) -> Step {
+    set_step(0x010F, &[], &[0, id], at)
+}
+
+// The earbuds keep the bass with the equalizer in use, a person's own one too. provenance: observed by others on a realme Buds
+// Air 5 (rorcoder999/budtune 3c1c12f, `docs/protocol-vectors/air5-realmelink-capture1.jsonl` lines 124, 131 and 716): with the own
+// equalizer 5 they report `FB 05 00`, with 4 `FB 05 04`, with a ready-made preset `FB 05 FF`. The Buds 4's own ones are 4 to 6
+// (TheMridul/LeyMelody 4f88c54, `reference/docs/OPPO-PROTOCOL.md` L1183).
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_not_changed_while_an_own_equalizer_is_in_use() {
+    // Known as the person's own by the earbuds' list, or a number nothing names: no change goes out.
+    for (list, why) in [
+        (true, crate::oppo::BASS_OWN_EQUALIZER),
+        (false, crate::oppo::BASS_PRESET_NOT_KNOWN),
+    ] {
+        let mut script = Script::buds4();
+        if list {
+            script.reply(0x0100, &BUDS4_BITMAP);
+        }
+        // The one preset of `CUSTOM_LIST` has the number 4.
+        // Its bass is read then: the page shows it, and does not change it.
+        let script = script.push_step(preset_read(4, Some(1000))).push_step(step(
+            0x0124,
+            &[],
+            &[0, 0xfb, 5, 4],
+        ));
+        let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+        assert_eq!(outcome, Err(ApiError::NotSupported { reason: why }));
+        h.at(3000).await;
+        let s = h.state.borrow().clone();
+        assert_eq!(oppo(&s).bass_level.value(), Some(&WriteState::Confirmed(4)));
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// No answer to the question which preset is in use: no change goes out.
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_not_changed_while_the_preset_is_not_read() {
+    let mut asked = preset_read(2, Some(1000));
+    asked.reply = None;
+    let script = Script::buds4().push_step(asked);
+    let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+    assert_eq!(
+        outcome,
+        Err(ApiError::StateUnknown {
+            feature: "equalizer"
+        })
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The preset is another one right after the change: nobody knows which of them the level went to.
+#[tokio::test(start_paused = true)]
+async fn a_bass_change_during_which_the_preset_changed_is_not_confirmed() {
+    let script = Script::buds4()
+        .push_step(preset_read(2, Some(1000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(1, None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 0xff]));
+    let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    h.at(3000).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).bass_level.value(),
+        Some(&WriteState::Confirmed(-1))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Another preset has a bass of its own: the old one's is not shown for it, and the earbuds are asked.
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_read_again_when_the_preset_changed() {
+    let script = Script::buds4()
+        .push_step(set_step(0x0406, &[1], &[0], Some(1000)))
+        .push_step(preset_read(1, None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 0xff]));
+    let (h, outcome, s) = write(&script, OppoSetting::EqPreset(OppoEqPreset::Vocal)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).bass_level, Reading::Error(ReadError::NotReadYet));
+    h.at(3000).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).bass_level.value(),
+        Some(&WriteState::Confirmed(-1))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
@@ -548,8 +646,10 @@ async fn bass_refused_while_dynamic_bass_is_unknown() {
 async fn bass_follows_the_last_reported_dynamic_bass_after_a_failed_change() {
     let script = Script::buds4()
         .push_step(set_step(0x0403, &[0x1d, 0], &[1], Some(1000)))
-        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(2000)))
-        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
+        .push_step(preset_read(2, Some(2000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(2, None));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(1000).await;
@@ -582,18 +682,43 @@ async fn bass_refused_on_a_model_without_it() {
 }
 
 // provenance: derived-doc, Sony-Sound-Studio docs/research/bass-controls.md L34-36 (c089ec8): the write
-// carries the minimum and maximum, which are what the earbuds reported. Ours are always -5 and 5
-// (opoBudsSocket.js `setBassLevel`), so earbuds with another range get no write.
+// carries the minimum and maximum that the earbuds reported, whatever they are. Synthetic ranges.
 #[tokio::test(start_paused = true)]
-async fn bass_refused_where_the_earbuds_report_another_range() {
-    for (min, max) in [(0xfa, 6), (0xfb, 6), (0xfa, 5), (0, 5)] {
+async fn the_bass_range_is_the_one_the_earbuds_report() {
+    for (min, max) in [(0xf6, 10), (0xfb, 6), (0xfa, 5), (0, 5)] {
         let mut script = Script::buds4();
         script.reply(0x0124, &[0, min, max, 2]);
+        let script = script
+            .push_step(preset_read(2, Some(1000)))
+            .push_step(set_step(0x041B, &[min, max, max], &[0], None))
+            .push_step(step(0x0124, &[], &[0, min, max, max]))
+            .push_step(preset_read(2, None));
+        let level = max.cast_signed();
+        let (h, outcome, _) = write(&script, OppoSetting::BassLevel(level)).await;
+        assert_eq!(outcome, Ok(WriteOutcome::Confirmed), "{min:02x} {max}");
+        h.at(3000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// A range that makes no sense (all above 0, all below, or wider than any source has seen): the level is shown and
+// nothing goes out.
+#[tokio::test(start_paused = true)]
+async fn a_bass_range_that_makes_no_sense_leaves_the_bass_alone() {
+    for (min, max, level) in [
+        (1, 5, 2),
+        (0xfb, 0xff, 0xfe),
+        (0xf5, 11, 2),
+        (0x80, 0x7f, 2),
+    ] {
+        let mut script = Script::buds4();
+        script.reply(0x0124, &[0, min, max, level]);
         assert_eq!(
             refused(&script, OppoSetting::BassLevel(2)).await,
             ApiError::NotSupported {
-                reason: "these earbuds report another bass range, so Device Center only shows the bass level"
-            }
+                reason: "these earbuds do not say how far their bass goes, so Device Center only shows it"
+            },
+            "{min:02x} {max:02x}"
         );
     }
 }
@@ -743,7 +868,7 @@ async fn late_reply_does_not_confirm_a_later_write() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x012C, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {
@@ -903,7 +1028,7 @@ async fn a_refresh_asked_during_a_write_runs_after_it() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0108].contains(&s.command))
+        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x012C, 0x0108].contains(&s.command))
         .cloned()
         .collect();
     for mut s in again {

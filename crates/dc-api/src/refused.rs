@@ -402,6 +402,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         noise_control,
         eq_preset,
         bass_level,
+        bass_tones,
+        bass_range,
         in_ear_detection,
         game_mode,
         dual_connection,
@@ -431,6 +433,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
     one(noise_control, reason);
     one(eq_preset, reason);
     one(bass_level, reason);
+    one(bass_tones, reason);
+    *bass_range = None;
     one(in_ear_detection, reason);
     one(game_mode, reason);
     one(dual_connection, reason);
@@ -455,10 +459,16 @@ fn cambridge_readings(r: &mut CambridgeReadings, reason: &str) {
 fn xiaomi_readings(r: &mut XiaomiReadings, reason: &str) {
     let XiaomiReadings {
         noise_control,
+        noise_level,
+        auto_noise,
+        auto_answer,
         eq_preset,
         low_latency,
         gestures,
     } = r;
+    one(noise_level, reason);
+    one(auto_noise, reason);
+    one(auto_answer, reason);
     one(noise_control, reason);
     one(eq_preset, reason);
     one(low_latency, reason);
@@ -491,7 +501,11 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         voice_prompts,
         tap_sensitivity,
         codec,
+        taps,
     } = r;
+    for tap in taps.values_mut() {
+        one(tap, reason);
+    }
     one(touch_controls, reason);
     one(battery_protection, reason);
     one(low_latency, reason);

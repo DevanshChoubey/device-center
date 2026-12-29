@@ -722,6 +722,7 @@ impl DeviceManager {
                 | Kind::Cambridge
                 | Kind::Xiaomi
                 | Kind::Sennheiser
+                | Kind::SennheiserOlder(_)
                 | Kind::Airpods(_)
                 | Kind::Edifier
                 | Kind::EdifierModel(_)
@@ -938,6 +939,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Cambridge
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::SennheiserOlder(_)
         | Kind::Airpods(_)
         | Kind::Edifier
         | Kind::EdifierModel(_)

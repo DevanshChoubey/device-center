@@ -9,6 +9,7 @@ use dc_api::oppo::{
     AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, model_by_product_id,
     unconfirmed_models,
 };
+use dc_api::oppo::{Bass, BassRange, Tones};
 use dc_api::{DeviceSnapshot, SettingsSupport};
 use dc_core::{DeviceClass, DeviceId, Freshness, LinkState, ReadError, Reading, WriteState};
 
@@ -106,7 +107,21 @@ fn of_row(m: &'static OppoModel) -> DeviceSnapshot {
             .eq_presets
             .first()
             .map_or_else(|| not_on(&why), |(p, _)| live(*p)),
-        bass_level: if m.bass_level { live(2) } else { not_on(&why) },
+        bass_level: if m.bass() == Some(Bass::Level) {
+            live(2)
+        } else {
+            not_on(&why)
+        },
+        bass_tones: if m.bass() == Some(Bass::Tones) {
+            live(Tones {
+                low: 1,
+                middle: 0,
+                high: -2,
+            })
+        } else {
+            not_on(&why)
+        },
+        bass_range: BassRange::new(-5, 5),
         in_ear_detection: switch(Feature::InEarDetection),
         game_mode: switch(Feature::GameMode),
         dual_connection: switch(Feature::DualConnection),
@@ -235,7 +250,7 @@ fn what_only_the_makers_list_opens_has_its_control_and_says_nobody_tried_it() {
         );
     }
     let new = untried(
-        "noise control, the EQ preset, in-ear detection, dual connection, dynamic bass and the hearing profile",
+        "noise control, the EQ preset, the bass level, in-ear detection, dual connection, dynamic bass and the hearing profile",
     );
     let rest = "Device Center shows the other settings and does not change them. Change them in the OnePlus app.";
     assert_eq!(g.note, format!("{new} {rest}"));
@@ -393,7 +408,10 @@ fn a_model_whose_noise_control_was_read_back_has_its_strip() {
                         let line = line.as_deref().unwrap_or_default();
                         assert!(waits && line.starts_with("The earbuds have not said yet"));
                     }
-                    Control::Eq(_) | Control::Bass(_) | Control::Dash { .. } => panic!("{c:?}"),
+                    Control::Eq(_)
+                    | Control::Bass(_)
+                    | Control::Heading { .. }
+                    | Control::Dash { .. } => panic!("{c:?}"),
                 }
             } else {
                 assert!(matches!(c, Control::ReadOnly { line: None, .. }), "{c:?}");
@@ -454,7 +472,9 @@ fn an_opened_setting_has_the_row_of_a_confirmed_model() {
                 switches.push(row.title);
             }
             Control::ReadOnly { line, .. } => assert_eq!(*line, None, "{c:?}"),
-            Control::Eq(_) | Control::Bass(_) | Control::Dash { .. } => panic!("{c:?}"),
+            Control::Eq(_) | Control::Bass(_) | Control::Heading { .. } | Control::Dash { .. } => {
+                panic!("{c:?}")
+            }
         }
     }
     assert_eq!(switches, ["In-ear detection", "Game mode"]);
@@ -534,6 +554,8 @@ fn not_connected(m: &OppoModel) -> OppoReadings {
             Reading::Error(ReadError::NotConnected)
         },
         bass_level: not_on(&why),
+        bass_tones: not_on(&why),
+        bass_range: None,
         in_ear_detection: gate(m.has(Feature::InEarDetection)),
         game_mode: gate(m.has(Feature::GameMode)),
         dual_connection: gate(m.has(Feature::DualConnection)),
@@ -650,7 +672,7 @@ fn has_values_only(m: &OppoModel) -> bool {
     let realme = m.brand == dc_core::Brand::Realme;
     m.has(Feature::HighRes)
         || (m.has(Feature::SpatialAudio) && !realme)
-        || (m.has(Feature::DynamicBass) && realme)
+        || (m.has(Feature::DynamicBass) && realme && m.bass() != Some(Bass::Level))
         || [0x06_1414, 0x06_1814, 0x06_3C10, 0x20_0006].contains(&m.product_id)
 }
 

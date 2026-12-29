@@ -8,8 +8,8 @@
 //! is built. A row reads only what the source's entry says, with the mapping of the confirmed rows
 //! ([`super::ONEPLUS_MODELS`], [`super::REALME_MODELS`]):
 //!
-//! - Switches: the entry's `statusQuery`, then `1A` for `windMode`, `09` for `voiceBoost` and `1D`
-//!   for `bassBands` 3 (PN-OPPO-143), once each, only the ids this family's code handles. Game mode
+//! - Switches: the entry's `statusQuery`, then `1A` for `windMode`, `09` for `voiceBoost`, `1D`
+//!   for `bassBands` 3 (PN-OPPO-143) and `08` for `autoAnswer` ([`super::REALME_MODELS`]), once each, only the ids this family's code handles. Game mode
 //!   `06` is left out where the entry has game sound (PN-OPPO-18) or the product id puts the
 //!   game-mode state in byte 3 (PN-OPPO-102); high-res `18` is left out where the entry has `hiRes`,
 //!   whose row picks a codec, not a switch (PN-OPPO-101). No `statusQuery`, no switch.
@@ -166,7 +166,6 @@ const fn row(
         noise_report: NoiseReport::Value,
         eq_presets,
         features,
-        bass_level: false,
         session: SessionRules::Lockstep,
     }
 }
@@ -198,12 +197,7 @@ const EQ_NOT_PORTED: [u32; 2] = [0x06_3C10, 0x06_0812];
 ///   has its state in byte 3 (PN-OPPO-102): Enco Air Lite, R, Air2 (PN-OPPO-183, PN-OPPO-185,
 ///   PN-OPPO-186).
 /// - High-res `18` with `hiRes`, whose row picks a codec (PN-OPPO-101): Enco X2 (PN-OPPO-187).
-/// - Auto answer with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145): realme
-///   Buds Wireless 3 Neo, Wireless 6 Neo, Wireless 6, Wireless 6 ANC, N1 Pro, T500 Pro Harry Potter
-///   Edition, `TechLife` Buds T500 Pro (PN-OPPO-218 to PN-OPPO-221, PN-OPPO-224, PN-OPPO-227,
-///   PN-OPPO-228); and the realme Buds Air 3 (`Omega-Destroyer/PairFree` 629c134,
-///   `data/oneplus/realme.json` L10881).
-const SWITCHES_NOT_PORTED: [(u32, Feature); 20] = [
+const SWITCHES_NOT_PORTED: [(u32, Feature); 12] = [
     (0x06_6054, Feature::GameMode),
     (0x06_6414, Feature::GameMode),
     (0x06_7414, Feature::GameMode),
@@ -216,34 +210,11 @@ const SWITCHES_NOT_PORTED: [(u32, Feature); 20] = [
     (0x06_3010, Feature::GameMode),
     (0x06_3410, Feature::GameMode),
     (0x06_3C10, Feature::HighRes),
-    (0x05_0C12, Feature::AutoAnswer),
-    (0x05_1812, Feature::AutoAnswer),
-    (0x05_1C52, Feature::AutoAnswer),
-    (0x05_2052, Feature::AutoAnswer),
-    (0x06_3812, Feature::AutoAnswer),
-    (0x06_7452, Feature::AutoAnswer),
-    (0x06_7852, Feature::AutoAnswer),
-    (0x06_0812, Feature::AutoAnswer),
-];
-
-/// The unconfirmed rows whose entry has `bassEngine`, the bass level's only source (`0x041B`,
-/// PN-OPPO-244), which no row reads: it reads "not supported yet". `OnePlus` Buds Pro 2（轻享版）, Buds
-/// Ace 2, Buds Ace 3, Flow Buds; OPPO Enco M33, X3i, Air5s, Air5s（星光版）; realme Buds Wireless 3
-/// Neo, N1 Pro (PN-OPPO-163, PN-OPPO-165, PN-OPPO-168, PN-OPPO-169, PN-OPPO-175, PN-OPPO-193,
-/// PN-OPPO-212, PN-OPPO-214, PN-OPPO-218, PN-OPPO-224).
-const BASS_LEVEL_NOT_PORTED: [u32; 10] = [
-    0x06_3014, 0x06_4C14, 0x06_6414, 0x06_7414, 0x05_0C10, 0x06_6810, 0x06_C810, 0x06_E810,
-    0x05_0C12, 0x06_3812,
 ];
 
 /// Whether the unconfirmed row with this id lists `feature` and leaves it out on purpose.
 pub(super) fn switch_not_ported(id: u32, feature: Feature) -> bool {
     SWITCHES_NOT_PORTED.contains(&(id, feature))
-}
-
-/// Whether the unconfirmed row with this id lists the bass level and leaves it out on purpose.
-pub(super) fn bass_level_not_ported(id: u32) -> bool {
-    BASS_LEVEL_NOT_PORTED.contains(&id)
 }
 
 /// Whether the unconfirmed row with this id has an equalizer that is not ported yet.
@@ -261,7 +232,7 @@ impl OppoModel {
             && self.noise.is_empty()
             && self.eq_presets.is_empty()
             && self.features.is_empty()
-            && !self.bass_level
+            && self.bass().is_none()
             && !eq_not_ported(self.product_id)
     }
 

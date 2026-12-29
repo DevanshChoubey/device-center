@@ -46,7 +46,8 @@ async fn takes(
         let mut set = step(command, payload, &[0]);
         set.at = Some(1000);
         let script = script().push_step(set).push_step(read);
-        let (_h, outcome) = write(&script, setting).await;
+        // On the heap: a snapshot holds the readings of every brand, and this future several of them.
+        let (_h, outcome) = Box::pin(write(&script, setting)).await;
         assert_eq!(outcome, Ok(want), "{setting:?}");
     }
 }
@@ -290,7 +291,7 @@ async fn an_enco_free4_is_read_and_changes_only_what_two_sources_open() {
 
 /// The switch ids of the realme Buds Wireless 6 ANC: `statusQuery`, then `1A` (`windMode`) and `1D`
 /// (`bassBands` 3); `09` is already in the list.
-const W6_ANC_IDS: [u8; 6] = [0x06, 0x09, 0x11, 0x1B, 0x1A, 0x1D];
+const W6_ANC_IDS: [u8; 7] = [0x06, 0x09, 0x11, 0x1B, 0x1A, 0x1D, 0x08];
 
 impl Script {
     /// A realme Buds Wireless 6 ANC (`052052`, reply `00 52 20 05`; PN-OPPO-221): a neckband with
@@ -411,7 +412,7 @@ async fn an_unconfirmed_realme_model_with_no_data_reads_no_data() {
 }
 
 /// The switch ids of the realme Buds Air 3, in the order of its row.
-const AIR3_IDS: [u8; 4] = [0x04, 0x11, 0x06, 0x1A];
+const AIR3_IDS: [u8; 5] = [0x04, 0x11, 0x06, 0x1A, 0x08];
 
 // A realme Buds Air 3 (`060812`, reply `00 12 08 06`): its settings are the maker's data (Omega-Destroyer/PairFree
 // 629c134, `data/oneplus/realme.json` L10825-L10889). In-ear detection is changed (an owner's test,
@@ -423,7 +424,7 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
         step(
             0x010D,
             &feature_request(&AIR3_IDS),
-            &feature_reply(&[(0x04, wear), (0x11, 0), (0x06, 0), (0x1A, 1)]),
+            &feature_reply(&[(0x04, wear), (0x11, 0), (0x06, 0), (0x1A, 1), (0x08, 0)]),
         )
     };
     let air3 = || {
@@ -451,7 +452,7 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
     let read = step(
         0x010D,
         &feature_request(&AIR3_IDS),
-        &feature_reply(&[(0x04, 1), (0x11, 0), (0x06, 0), (0x1A, 0)]),
+        &feature_reply(&[(0x04, 1), (0x11, 0), (0x06, 0), (0x1A, 0), (0x08, 0)]),
     );
     let script = air3().push_step(wind_off).push_step(read);
     let wind = OppoSetting::Switch(Feature::WindNoise, false);
@@ -479,7 +480,7 @@ impl Script {
 }
 
 // A neckband without `oneButton` is a row again: it shows the one battery its reply carries, no
-// buds and no case, and reads its settings; the bass level is refused as not confirmed.
+// buds and no case, and reads its settings; the bass level is refused while its dynamic bass is off.
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     let mut h = start(&Script::enco_m33().text(), None).await;
@@ -506,14 +507,15 @@ async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
 
     let level = OppoSetting::BassLevel(1);
     let (h, outcome) = write(&Script::enco_m33(), level).await;
-    assert!(not_confirmed(&outcome), "{outcome:?}");
+    let off = "the bass level can only be changed while dynamic bass is on";
+    assert_eq!(outcome, Err(ApiError::NotSupported { reason: off }));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-private: the Buds Ace 3 entry lists game mode `06` with game sound and `bassEngine`
-// (PN-OPPO-168); its row leaves both out on purpose (PN-OPPO-18, PN-OPPO-244), so after a read they
-// say "not supported yet", never "not on" the model; nothing is asked for them.
+// derived-private: the Buds Ace 3 entry lists game mode `06` with game sound (PN-OPPO-168); its row leaves it out on
+// purpose (PN-OPPO-18), so after a read it says "not supported yet", never "not on" the model; nothing is asked for it.
+// Its bass level was the same until 2026-12-29 and is read now.
 #[tokio::test(start_paused = true)]
 async fn a_setting_left_out_on_purpose_reads_not_ported_yet() {
     let mut h = start(&Script::buds_ace3().text(), None).await;
@@ -524,11 +526,7 @@ async fn a_setting_left_out_on_purpose_reads_not_ported_yet() {
         "{:?}",
         o.game_mode
     );
-    assert!(
-        matches!(&o.bass_level, Reading::Unsupported { reason } if reason == "not supported yet"),
-        "{:?}",
-        o.bass_level
-    );
+    assert_eq!(o.bass_level, confirmed(2i8, snapshot_at(170)));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

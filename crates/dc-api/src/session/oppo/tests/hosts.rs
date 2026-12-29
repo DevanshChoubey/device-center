@@ -43,16 +43,16 @@ fn bit29_clear() -> [u8; 9] {
 async fn the_list_is_read_last_where_the_bitmap_lists_it() {
     let script = nord3_with(&AIR7_PRO_BITMAP);
     let text = script.text();
-    // After the custom list (180) and the hearing profile (200): `0112`, no payload, at 220.
-    assert!(text.contains("220 out aa 07 00 00 12 01 "), "{text}");
-    assert!(text.contains(" 00 00\n230 in aa "), "{text}");
+    // After the custom list (200) and the hearing profile (220): `0112`, no payload, at 240.
+    assert!(text.contains("240 out aa 07 00 00 12 01 "), "{text}");
+    assert!(text.contains(" 00 00\n250 in aa "), "{text}");
     let mut h = start(&text, None).await;
     let s = h.init_done().await;
     assert_eq!(
         oppo(&s).hosts,
         Reading::Value {
             value: desk_laptop(),
-            freshness: snapshot_at(230)
+            freshness: snapshot_at(250)
         }
     );
     h.at(3000).await;
@@ -95,7 +95,7 @@ async fn the_list_is_read_only_where_the_bitmap_lists_it() {
         oppo(&s).hosts,
         Reading::Value {
             value: desk_laptop(),
-            freshness: snapshot_at(230)
+            freshness: snapshot_at(250)
         }
     );
 }
@@ -164,7 +164,7 @@ async fn a_pushed_list_is_shown_live() {
         oppo(&h.state.borrow()).hosts,
         Reading::Value {
             value: desk_laptop(),
-            freshness: snapshot_at(230)
+            freshness: snapshot_at(250)
         }
     );
     let s = h

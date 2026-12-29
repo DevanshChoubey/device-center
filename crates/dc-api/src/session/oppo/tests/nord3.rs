@@ -123,7 +123,9 @@ async fn nord3_noise_cancelling_sends_bit_0_and_confirms_on_it() {
 async fn nord3_equalizer_sends_its_own_number_and_confirms_on_it() {
     let script = Script::nord3()
         .push_step(set_at(0x0406, &[0x05], &[0], 1000))
-        .push_step(step(0x010F, &[], &[0x00, 0x05]));
+        .push_step(step(0x010F, &[], &[0x00, 0x05]))
+        // The new preset has a bass of its own.
+        .push_step(step(0x0124, &[], &BASS_ONE));
     let bass = OppoSetting::EqPreset(OppoEqPreset::Bass);
     let (h, outcome, s) = write(&script, bass).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));

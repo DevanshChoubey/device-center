@@ -95,17 +95,22 @@ pub const RESTS_ON: &[Rests] = &[
     official!(0xB189, kind::LISTENING_MODE_SET, DIRAC_OPTEO, "L4286"),
     official!(0xB192, kind::EQ_SET, EQ_PRESETS, "L4140"),
     official!(0xB192, kind::ANC_SET, ANC_LEVEL, "L4140"),
-    // Changed on a real Ear (3) and read back as `01 06` for level 3: oneydef/EarA-linux issue 29. Twice the level in the app, too: shu-vro/openbuds
-    // 80cc97a `re/vendors/nothing/PROTOCOL.md`, "Bass enhance"; the maker's list has it for the model (`bassEnhance`).
+    // On, then twice the level: the app's class as openbuds read it (80cc97a, `re/vendors/nothing/PROTOCOL.md` L143; it did not read the
+    // part of the app that is the Ear (3)'s own, L204). PairFree has the level itself (`docs/nothing/PROTOCOL.md` L183), and a real Ear (3)
+    // decides: it read back `01 06` for level 3 (oneydef/EarA-linux ac52783, `LINEUP.md` L36).
     Rests {
         model: 0xB173,
         id: kind::BASS_SET,
-        on: Basis::Seen(Source::Command {
-            name: "Nothing Ear (3): preset, custom EQ and bass protocol confirmed",
-            id: 0xF051,
-            url: "https://github.com/oneydef/EarA-linux/blob/ac52783bc7a3e67b403b84560e470f7798da6ed2/LINEUP.md#L36",
-            date: "2026-12-25",
-        }),
+        on: Basis::Official {
+            app: APP,
+            place: "ear_white_list.json, the model's row, bass boost; UltraBassComponents",
+            read_in: Source::Command {
+                name: "the model's row",
+                id: kind::BASS_SET,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/nothing/devices.json#L1021",
+                date: "2026-12-29",
+            },
+        },
     },
     // One byte: a real one answers with one, and takes two bytes without acting on them.
     Rests {

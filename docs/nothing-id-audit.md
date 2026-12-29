@@ -91,7 +91,7 @@ The table above is about the id. The payload was compared separately.
 | `0xF040` | `01` or `02`, then `00` | noctalia-plugins (a real B155, L242), nothing-ear-linux (B171): the same. nothing-toolbox (a real B170), Gadgetbridge, the vendor app: one byte. ncr/omarchy-headphones `docs/captures` (`a342576`): one byte set and read back on a real B173, B175 and B179. lucaciuc/NothingX `PROTOCOL.md` L106-108 (`95fddec`): the same on a B184. An owner of a B175 reports that two bytes work too (noctalia-plugins L377); the capture wins | Two bytes on B155, B162, B168, B171, B181, B185 and B193; one elsewhere (`ONE_BYTE`), as the app itself sent it |
 | `0xF00F` | `01 mode 00` | the same everywhere | Sent; a mode the model's table does not have is refused |
 | `0xF01D` | `preset 00` | arslanovngc/nada (captured), Gadgetbridge: the same | Sent |
-| `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
+| `0xF051` | `on`, twice the level | nothing-toolbox, Gadgetbridge: the same. Ear (3), B173: the maker's list has bass boost for it (PairFree `67877f4`, `data/nothing/devices.json` L1021); the app's class sends twice the level (openbuds `80cc97a`, `PROTOCOL.md` L143), and a real one read back `01 06` for level 3 (oneydef `ac52783`, `LINEUP.md` L36), against PairFree, which has the level itself (`PROTOCOL.md` L183) | Sent, except where listed below |
 | `0xF004` | `01 01 on` | nothing-toolbox, Gadgetbridge: the same | Sent, except where listed below |
 | `0xF01A`, `0xF011` | `on` | nothing-toolbox, noctalia-plugins: the same | Sent, except where listed below |
 | `0xF052` | `on 00`; `on` alone on B184 and B187 | see "Opened on 2026-12-25" | Sent on B173, B179, B184, B187 and B190 |

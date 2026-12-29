@@ -32,8 +32,11 @@ pub const DUAL_HOSTS: u16 = 29;
 /// PN-OPPO-369). Also Omega-Destroyer/PairFree `docs/oneplus/PROTOCOL.md:117` (46e760b) and
 /// utkarshhxd/realme-buds-control `buds/protocol.py:115` (e095201).
 pub const CUSTOM_EQ: u16 = 34;
-/// Bit 38: the bass level (`0x0124`, `0x041B`).
+/// Bit 38: the one bass level, and a change of it or of one of three (`0x0124`, `0x041B`).
 pub const BASS_LEVEL: u16 = 38;
+/// Bit 54: the three bass levels (`0x012C`). utkarshhxd/realme-buds-control `buds/protocol.py:117` (e095201) and
+/// TheMridul/LeyMelody `core/tests/bitmap_table.json:59` (4f88c54).
+pub const BASS_TONES: u16 = 54;
 /// Bit 43: the earbuds make the 3D effect themselves (`0xEF03`, `0x041E`).
 pub const BUDS_RENDER_3D: u16 = 43;
 /// Bit 47: 3D audio by type (`0x0422`, `0x012A`) in place of switch `1B`.
@@ -53,7 +56,7 @@ const ALWAYS: [u16; 11] = [
 /// The bits that enable the commands this app sends, and which of them each enables. The other
 /// bits enable nothing this app sends (derived-private: PN-OPPO-410; Omega-Destroyer/PairFree
 /// `docs/oneplus/CAPABILITIES.md`, 46e760b).
-const BITS: [(u16, &[u16]); 11] = [
+const BITS: [(u16, &[u16]); 12] = [
     (0, &[0x0105]),
     (GESTURES, &[0x0108, 0x0401]),
     (FIND, &[0x0400]),
@@ -64,6 +67,7 @@ const BITS: [(u16, &[u16]); 11] = [
     (DUAL_HOSTS, &[0x0112]),
     (CUSTOM_EQ, &[0x0122]),
     (BASS_LEVEL, &[0x0124, 0x041B]),
+    (BASS_TONES, &[0x012C]),
     (56, &[0x012F]),
 ];
 

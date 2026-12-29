@@ -10,8 +10,8 @@
 use dc_core::Brand::Realme;
 
 use super::super::Feature::{
-    DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio, VocalEnhancement,
-    WindNoise,
+    AutoAnswer, DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
+    VocalEnhancement, WindNoise,
 };
 use super::super::oneplus::NOISE_LIGHT_DEEP;
 use super::super::realme::NOISE_LEVELS_NO_AUTO;
@@ -32,7 +32,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
         false,
         &[],
         &PRESETS_REALME,
-        &[GameMode, DualConnection],
+        &[GameMode, DualConnection, AutoAnswer, DynamicBass],
     ),
     // PN-OPPO-219.
     row(
@@ -42,7 +42,13 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
         false,
         &[],
         &PRESETS_REALME,
-        &[GameMode, DualConnection, SpatialAudio, DynamicBass],
+        &[
+            GameMode,
+            DualConnection,
+            SpatialAudio,
+            DynamicBass,
+            AutoAnswer,
+        ],
     ),
     // PN-OPPO-220.
     row(
@@ -52,7 +58,13 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
         false,
         &[],
         &PRESETS_REALME,
-        &[GameMode, DualConnection, SpatialAudio, DynamicBass],
+        &[
+            GameMode,
+            DualConnection,
+            SpatialAudio,
+            DynamicBass,
+            AutoAnswer,
+        ],
     ),
     // PN-OPPO-221.
     row(
@@ -69,6 +81,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             SpatialAudio,
             WindNoise,
             DynamicBass,
+            AutoAnswer,
         ],
     ),
     // PN-OPPO-222. Its settings, derived-upstream: `Omega-Destroyer/PairFree` 629c134
@@ -81,7 +94,13 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
         true,
         &NOISE_LIGHT_DEEP,
         &[],
-        &[InEarDetection, DualConnection, GameMode, WindNoise],
+        &[
+            InEarDetection,
+            DualConnection,
+            GameMode,
+            WindNoise,
+            AutoAnswer,
+        ],
     ),
     // PN-OPPO-223.
     row(0x06_0C12, Realme, "Buds Q2s", true, &[], &[], &[]),
@@ -99,6 +118,8 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             VocalEnhancement,
             HighRes,
             WindNoise,
+            AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-225.
@@ -145,6 +166,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             SpatialAudio,
             WindNoise,
             DynamicBass,
+            AutoAnswer,
         ],
     ),
     // PN-OPPO-228.
@@ -164,6 +186,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             SpatialAudio,
             WindNoise,
             DynamicBass,
+            AutoAnswer,
         ],
     ),
     // PN-OPPO-229.

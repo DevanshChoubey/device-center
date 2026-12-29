@@ -569,6 +569,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
 | `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass`, `bold`, `ultimate-sound`, `hd-clarity`, `thundering-bass`, `dynaudio`, `bass-boost`, `natural-inspiration`, `classic`, `dynamic-bass`, `clear`, `vibrant`, `crisp-highs`, `dynaudio-original`, `dynaudio-high-res`, `default`, `dynaudio-simple-clear`, `dynaudio-warm-soft`, `gentle`, `reno-dawn`, `reno-sunrise-glow`, `reno-purple-galaxy`, `galactic-monologue` |
 | `bass_level` | Number, below zero for less bass |
+| `dynamic_bass_levels` | The three levels of the realme models that have them: `{"low": n, "middle": n, "high": n}`, below zero for less. Added 2026-12-29 |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer`, `hearing_profile` | On or off (`hearing_profile`: whether the earbuds apply the hearing record they hold; added 2026-12-17) |
 | `custom_equalizer` | Read only (added 2026-12-17). The custom presets the earbuds keep, in their order: a list of `{"id": n, "name": "…", "selected": true or false, "min": n, "max": n, "bands": [{"hz": n, "gain": n}, …]}`. Gains are the earbuds' own steps between `min` and `max`, not dB. `unsupported` with a reason where the link's capabilities do not list it or were not read |
 | `dual_connection_devices` | Read only (added 2026-12-17). The devices the earbuds list for dual connection, in their order: a list of `{"name": "…", "state": "connected" or "not-connected" or {"unknown": n}, "this_device": true or false, "main_audio": true or false, "playing": true or false}`. No address. `this_device` is the device asking (this computer). State `01` is `{"unknown": 1}`: the sources disagree on it. `unsupported` with a reason where the link's capabilities do not list it or were not read |
@@ -588,6 +589,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, or `{"unknown": n}`; read only |
 | `equalizer` | `standard`, `voice`, `bass`, `treble`, `boost-volume`, `custom`, or `{"unknown": n}` |
 | `low_latency` | On or off |
+| `noise_level` | Of the mode in use: `light`, `balanced`, `deep` or `{"step": n, "of": n}`; in transparency `regular`, `voices`, `surroundings`; or `{"unknown": n}`. Added 2026-12-29 |
+| `automatic_noise_cancelling`, `auto_answer` | On or off. Added 2026-12-29 |
 | `gestures` | A list of `gesture` (`single-tap`, `double-tap`, `triple-tap`, `touch-and-hold`), `left` and `right` (`play-pause`, `previous-track`, `next-track`, `volume-up`, `volume-down`, `none`, or `{"unknown": n}`) |
 
 ### Sennheiser
@@ -607,6 +610,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `touch_controls`, `battery_protection`, `low_latency`, `immersive_audio`, `head_tracking` | On or off |
 | `voice_prompts` | `off`, `tones`, `voice` |
 | `tap_sensitivity` | `high`, `medium`, `low` |
+| `left_single_tap`, `left_double_tap`, `left_triple_tap`, `left_hold`, and the same with `right` | `play-pause`, `next-track`, `previous-track`, `volume-up`, `volume-down`, `noise-cancelling`, `transparency`, `noise-mode`, `voice-assistant`, `lock`, `sound-mode`, `bass-boost` or `none`; only the taps the model has. Added 2026-12-29 |
 | `codec_in_use` | The name of the codec when it was asked, such as `aptX HD`; `None` while no sound is sent |
 
 What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.

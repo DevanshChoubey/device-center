@@ -436,11 +436,11 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
-| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 has an older form |
+| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
-| Touch controls on and off | medium | yes, but the HDB 630 and the Momentum Sport; `protocol/sennheiser/rests_on.rs` | device | choosing what a tap does: which taps a model takes is not in a source we could read |
+| Touch controls on and off; what each tap does | medium | on and off: yes, but the HDB 630 and the Momentum Sport; each tap: the Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport, as in the maker's app; `protocol/sennheiser/taps.rs` | device | nobody is known to have tried it |
 | Voice prompts, sound mode, low latency, battery protection, tap sensitivity, codec | low | yes, by model; `protocol/sennheiser/rests_on.rs` | device | |
 | Immersive audio, head tracking | medium | yes, Momentum 5; `protocol/sennheiser/models.rs` | device | room effect not built |
 | Auto answer, smart pause, power-off time, comfort call, sidetone [SE1: auto answer] | low | yes, by model; `api/sennheiser.rs` | device | |
@@ -698,7 +698,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
 | Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
-| Bass, voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
+| Voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
 | Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
 | Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |
 | Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |
@@ -710,6 +710,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Low latency; gestures | Redmi Buds 5 Pro, 6 Pro; Redmi Buds 3 Pro | (a) not in the maker's list | the usual recording | the same |
 | Settings | the other 14 Xiaomi and Redmi models (battery and firmware; the two headphones firmware only) | (a) the maker's list has no entry that we can use | the usual recording | the same |
 | Own equalizer curve | Xiaomi and Redmi | (b) what `37` is | the app saving one curve | `xiaomi/guard.rs` |
+| Type of transparency | 11 Xiaomi and Redmi models that have it | (d) the change is on the never-sent list; shown only | the owner's yes ([xiaomi-id-audit.md](xiaomi-id-audit.md)) | `xiaomi/levels.rs` |
+| Adaptive sound | Xiaomi and Redmi | (b) whether the earbuds measure with a sound in the ear | what one hears when it is turned on | the same |
 | Noise control stored by `000B` | Redmi Buds 6 Lite | (e) stored, and the sound stays | nothing: another command does it | the same |
 | Noise cancelling level | Huawei FreeBuds Pro 3; Honor X5 Pro, X5s Pro | (b); of the X5s Pro one real pair says something else than Honor's app and another real pair | each level once (`2B 04`) | `huawei/models.rs` |
 | Level | Huawei FreeBuds 5i | (e) tried and failed | nothing | the same |

@@ -236,15 +236,42 @@ headset protocols/sennheiser.md`, notes of Smart Control 4.9.3 that name the fil
 Wireless. So nothing of the equalizer is asked for or changed there before the device has answered `1000` with five bands of 6 dB either way (a Momentum 4: `05 C4 3C 00 00`). Refused, another
 answer or none: no equalizer. The curve is known from `1082` alone, and only the report of the whole wanted curve confirms a change.
 
-**Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; what a tap does (`1600`): the source
-lists the functions of every model together, two of them power the device off or disconnect it, and not which taps a model takes; the language of the prompts, which the app does not
+**What a tap does (2026-12-29).** `1601 [button, tap]` asks and answers `[button, tap, function]`; `1600` with the same three bytes changes. Button 0 is the right earbud, 1 the left; taps are 1, 2, 3 and 4 for touch and hold. The form was
+recorded on a real Momentum 4, which has no taps to choose and took it all the same (Ariazonaa/momentum-control `d838ebb`, `2026-09-19_fw3.38.3_gesture-write.json` L12-L34). Which function a model offers for which tap is in the maker's app,
+Smart Control 4.9.4, the class of each product (Omega-Destroyer/PairFree `67877f4`, `docs/sennheiser/PROTOCOL.md` section 4.3, `data/sennheiser/devices.json` L205, L846, L982, L1110; `touch.json` has the numbers): Accentum True Wireless,
+Momentum True Wireless 3 and 4, Momentum Sport. The headphones have none. `sennheiser/taps.rs` has the lists. Functions 8 (power off) and 19 (disconnect) have no name in the code and cannot be sent. Bass boost and
+the sound mode on the Sport need firmware 3.17.3, which this app does not read: they are shown, never chosen, and a tap that has one is not changed. momentum-control's own list gives 6, 9 and 10 other meanings,
+from the app of the newer headphones; no earbuds here use it. Nobody is known to have tried a change on these four.
+
+**Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; the language of the prompts, which the app does not
 set; the room effect of the Momentum 5; health sensors of the Sport; the fit test and the hearing profile, which play sounds in the ear.
+
+### The older headphones (2026-12-29)
+
+CX 350BT, HD 250BT, HD 350BT, HD 450BT, HD 450SE, HD 458BT and IE 80S BT have a service of their own, `a2129ff3-081b-4c45-8afe-469d9c4842eb` (the newer ones end in `ec`), the same frame with version 1, the vendors `0494` and `000A`, and
+other numbers. An answer is the number of the question with the top bit set, and begins with a status, 0 for success. The source is the maker's app, Smart Control 4.9.4, whose product file for each model
+Omega-Destroyer/PairFree `67877f4` publishes as data: `data/sennheiser/gaia2.json` (L10, L165, L320, L506, L692, L878, L1064) and `docs/sennheiser/PROTOCOL.md` section 4.9. Official, and alone: nobody is known to have tried a
+change on one, and no recording of one was found. The commands are in `sennheiser/older.rs`, what each change rests on in `rests_on.rs`.
+
+| Setting | Question, change | Values | Models |
+| :--- | :--- | :--- | :--- |
+| Battery | `0182` | percent | all but the IE 80S BT, whose file has none |
+| Sound mode | `0786`, `0706 00 mode` | 1 equalizer, 2 speech clarity | all but the IE 80S BT |
+| Sidetone | `0787`, `0707` | 0 off, 1, 2 | HD 350BT, 450BT, 450SE, 458BT |
+| Smart pause, auto answer | `0682`/`0602`, `0684`/`0604` | 0, 1 | IE 80S BT |
+| Voice prompts | `0781`, `0701` | 0 off, 1 tones, 2 voice and tones | IE 80S BT |
+| Auto power off | `000A:0189 00`, `000A:0109 00` | seconds: 0, 900, 1800, 3600 | IE 80S BT |
+| Codec | `0184` | as on the newer ones | IE 80S BT, only read |
+
+They never say which model they are, so the whole Bluetooth name has to be the model's; with another name nothing is opened. **Left closed:** their equalizer (bass, middle, treble: the app computes a set of filters, `000A:021B`,
+which cannot be read back; only two numbers that the app stores beside it can), power off (`000A:0204`), the language of the prompts and the button of the IE 80S BT. CX 400BT, Momentum True Wireless 1 and 2 speak the
+same over Bluetooth Low Energy alone, after a step of pairing that no source saw working.
 
 Not supported, and not recognised:
 
 | Models | Why |
 | :--- | :--- |
-| CX 400BT, Momentum True Wireless 1 and 2, HD 350BT, 450BT, 458BT | An older protocol, GAIA vendor `0494` (isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
+| CX 400BT, Momentum True Wireless 1 and 2 | The older protocol over Bluetooth Low Energy (see above; isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
 | CX True Wireless, CX Plus True Wireless, Sport True Wireless | Bluetooth Low Energy only (xndbogdan `PROTOCOL.md` L590); no public capture |
 | Momentum 3 Wireless, PXC 550-II | An older protocol (xndbogdan `PROTOCOL.md`); no public capture |
 
