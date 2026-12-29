@@ -333,12 +333,17 @@ fn their_buttons_are_left_alone_and_the_interface_is_not_opened_beside_keys() {
     assert!(has_buttons(listed(CABLE)));
 }
 
+// A setting that a mouse does not have is `FF FF` in its memory (`atk-control` and `OpenMouse`, of other rows).
 #[test]
-fn the_other_mice_do_not_show_what_only_these_have() {
-    let known = First::r1().read((0x3554, 0xF58A));
+fn an_atk_mouse_without_them_does_not_show_them() {
+    let mut mouse = First::r1();
+    mouse.memory[0xAB..0xAD].fill(0xFF);
+    mouse.memory[0xB1..0xB3].fill(0xFF);
+    let known = mouse.read((0x3554, 0xF58A));
     let fields: Vec<_> = known.offers.iter().map(|o| o.field).collect();
     assert!(!fields.contains(&InputField::MotionSync));
     assert!(!fields.contains(&InputField::RippleControl));
+    assert!(fields.contains(&InputField::StraightLines));
 }
 
 #[test]

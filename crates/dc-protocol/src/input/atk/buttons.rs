@@ -493,6 +493,8 @@ impl Buttons {
             | Ask::SetStage { .. }
             | Ask::SetLift { .. }
             | Ask::SetStraight { .. }
+            | Ask::SetMotion { .. }
+            | Ask::SetRipple { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
             | Ask::Handshake

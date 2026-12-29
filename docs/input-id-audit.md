@@ -1716,7 +1716,7 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `10` | `4A` | CID and MID |
 | `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
 | `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
-| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `15`, `16` **change** | see below |
+| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
 `83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
@@ -1736,6 +1736,8 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | Debounce | `A9` | `16` | as the rate |
 | Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) only `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
 | Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
+| Motion sync | `AB` | `0D`, read at 6 | recording of ATK HUB, OM (`receiver-atk-hub.txt` 169-176); ATK Hub, AT, and RE on a real R1 NK |
+| Ripple control | `B1` | `0C`, read at 8 | the same recording, 189-196; the same |
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
 | Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
@@ -1754,9 +1756,9 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 | Mouse | CID, MID | Changed by its owner | Source |
 | --- | --- | --- | --- |
-| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, light, buttons | AC, OM |
-| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
-| A9 Ultimate+ | 1,53 | everything it offers, keys on buttons too | GR |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
+| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, motion sync, ripple control, buttons | AC |
+| A9 Ultimate+ | 1,53 | everything but motion sync and ripple control; keys on buttons too | GR |
 | VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
 | VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
 | VXE R1 SE+ | 2,31 | rate, stages | AC |
@@ -1778,7 +1780,7 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+- **Rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
 
 ### Not certain
 

@@ -209,7 +209,9 @@ impl Second {
                 self.config[3] = data[0];
                 self.config[5] = data[1];
             }
+            SET_MOTION => self.config[6] = data[0],
             SET_STRAIGHT => self.config[7] = data[0],
+            SET_RIPPLE => self.config[8] = data[0],
             SET_SLEEP => self.config[9..11].copy_from_slice(&data[..2]),
             SET_DEBOUNCE => self.config[11] = data[0],
             SET_STAGE => {

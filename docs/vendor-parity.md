@@ -192,7 +192,8 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 | Lift-off | medium | yes, two or three heights or 0.7 to 1.7 mm; `protocol/input/atk/settings/view.rs` | device | the sources disagree on the PAW3395 Ultra |
 | Buttons and keys on them | high | yes, not left and right; `protocol/input/atk/buttons.rs` | device | media keys of the second protocol have one source |
 | Light that shows the DPI stage, and its colours | medium | yes in the first protocol; `protocol/input/atk/settings/view.rs` | device | the second protocol's is not certain |
-| Motion Sync, ripple control, rotation, sensor mode | medium | no | device | no row in the app |
+| Motion Sync, ripple control | medium | yes; `protocol/input/atk/settings/view.rs` | device | not tried by us |
+| Rotation, sensor mode | medium | no | device | no row in the app |
 | Profiles, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 

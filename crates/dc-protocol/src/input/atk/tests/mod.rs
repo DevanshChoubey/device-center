@@ -193,6 +193,8 @@ fn a_real_r1_pro_is_read_as_its_app_showed_it() {
         InputField::SleepAfter,
         InputField::Debounce,
         InputField::StraightLines,
+        InputField::MotionSync,
+        InputField::RippleControl,
         InputField::Light(LightZone::Stages),
         InputField::Brightness(LightZone::Stages),
     ];
@@ -204,6 +206,8 @@ fn a_real_r1_pro_is_read_as_its_app_showed_it() {
         InputSetting::SleepAfter(60),
         InputSetting::Debounce(4),
         InputSetting::StraightLines(false),
+        InputSetting::MotionSync(false),
+        InputSetting::RippleControl(false),
         light(LightEffect::Off, None),
         InputSetting::Brightness(LightZone::Stages, 50),
     ] {
@@ -240,6 +244,9 @@ fn a_change_writes_the_bytes_of_its_setting_and_is_read_back() {
         // "changing sleep timer to 30min"
         (InputSetting::SleepAfter(1800), vec![(0xAD, "b4 a1")]),
         (InputSetting::StraightLines(true), vec![(0xAF, "01 54")]),
+        // "enablign movement sync", "enabling ripple contrl"
+        (InputSetting::MotionSync(true), vec![(0xAB, "01 54")]),
+        (InputSetting::RippleControl(true), vec![(0xB1, "01 54")]),
         // How many stages there are goes together with the one in use.
         (stages(&[400, 800], 0), vec![(0x02, "02 53 00 55")]),
         (
@@ -484,6 +491,8 @@ fn a_setting_whose_check_byte_is_wrong_is_not_there() {
         (0xAA, InputField::Debounce),
         (0xAE, InputField::SleepAfter),
         (0xB0, InputField::StraightLines),
+        (0xAC, InputField::MotionSync),
+        (0xB2, InputField::RippleControl),
     ] {
         let mut mouse = First::r1();
         mouse.memory[at] ^= 1;
@@ -572,6 +581,8 @@ fn a_real_r1_nk_is_read_as_its_owner_had_it() {
             InputSetting::SleepAfter(300),
             InputSetting::Debounce(4),
             InputSetting::StraightLines(false),
+            InputSetting::MotionSync(true),
+            InputSetting::RippleControl(false),
         ];
         let expected = expected.map(|s| (s.field(), Ok(s)));
         assert_eq!(known.values, expected);
@@ -594,6 +605,8 @@ fn the_second_protocol_has_a_command_for_each_setting() {
         (InputSetting::SleepAfter(1800), vec!["15 02 08 07"]),
         (InputSetting::Debounce(8), vec!["16 01 08"]),
         (InputSetting::StraightLines(true), vec!["0b 01 01"]),
+        (InputSetting::MotionSync(false), vec!["0d 01 00"]),
+        (InputSetting::RippleControl(true), vec!["0c 01 01"]),
         // Each stage with its colour, the one in use last.
         (
             stages(&[now[0], 850, now[2], now[3]], 0),
