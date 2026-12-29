@@ -1996,6 +1996,7 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
 | Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Jabra Elite 7 Active) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
+| Try it on a gaming headset (**to be approved**): the equalizer that an Arctis Nova 5 uses over Bluetooth. The same pages with its words. The trial takes the lowest three bands down by 6 dB, never below -10, and nothing up; when none of them can go down, it says so and sends nothing. The person listens to a phone, because this equalizer is not used for the computer. After a yes the value rows are sliders, and "Close it again" is below them | `try-headset*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 
