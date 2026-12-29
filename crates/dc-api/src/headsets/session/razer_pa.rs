@@ -363,9 +363,11 @@ mod tests {
             model: find(0x1532, 0x053C).unwrap(),
             stop: &stop,
             sent: false,
+            kept: false,
             tid: 0,
             noise: None,
             left_on: false,
+            said: super::super::Said::default(),
         };
         let ended = talk.in_its_mode(&mut Features::default(), |talk, _| {
             if stops {

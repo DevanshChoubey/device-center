@@ -1226,8 +1226,9 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
 - **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
 - **INZONE Buds** are "Earbuds with a USB dongle" and have three batteries. In the sidebar, on Home and for the warning of a low battery the lower earbud counts, never the case. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
-- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key"; and a footnote that says why it is asked only once.
-- **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power".
+- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key" as a value row with the reason why it is only shown (since 2026-12-29, as the coordinator asked); and a footnote that says why it is asked only once.
+- **More than is offered:** a sidetone that another program set above the maker's limit (11 to 15 on a BlackShark V2 HyperSpeed, whose slider ends at 10) is shown as its number alone, "13", with the slider at its end. Nothing is changed by itself.
+- **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power". Since 2026-12-28 also the ten bands of its equalizer, as on the other headsets that have one; on an INZONE H9 II and the Buds the choice "Language" under "Voice prompts", and on an Audeze Maxwell a slider in place of that switch (**approved 2026-12-29 by the coordinator, under the owner's delegation**).
 - **Razer Barracuda X (2022)** (`headset-razer-remote`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): the footnote says "It is read every five minutes and when you open this page.", because its receiver has to be put in another mode for each reading.
 - **Razer BlackShark V2 Pro for PlayStation** (`headset-razer-ps`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): battery only, "Not reported yet" until it tells one, and the footnote "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known."
 - **Astro A50** (`headset-astro-a50`, `headset-astro-a50-gen5`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Microphone level" and "Noise gate" with the microphone; a group "What the stream port carries" with four sliders.
@@ -1236,6 +1237,25 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
   can only open its dongle while the headset is on.", never how to mend the access; "Seems off" in the short line.
 - The footnote says "Others have changed these settings on this model, but nobody has yet with Device Center." where a source shows a real one, and the known "As far as we know, nobody has tried these changes on this
   model yet." where none does (the PlayStation dongle of the Maxwell 2).
+
+### Further settings of 2026-12-28 (no new kind of row; described to the coordinator with the report of the part)
+
+Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custom") and `headset-g933`, **approved 2026-12-28 by the coordinator, under the owner's delegation**; the scenes of the Nova 7 Gen 2 and the G733 have the new rows, too. Choice, slider, switch and value rows only. New on the page:
+
+- **Groups:** "Line-out", "Screen of the base", "Lights", and "Set on the headset" for what is only read (noise control, ambient level, muted microphone). "Battery in the base" is a value row under "Power".
+- **Equalizer in the headset**, "Equalizer for Bluetooth", "Equalizer of the microphone": last on the page, a slider for each band with its frequency as the title and its gain in dB. An equalizer that was not read is one dash row, not ten.
+  On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
+- **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
+  Where a group says so, the last line of the page is "Every setting shows what the headset last confirmed. Everything else is read once a minute."
+- **Bluetooth equalizer of a Nova 5** (`headset-nova5`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
+  only shown on this headset, because one source alone says how it is changed."
+- **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
+  equalizer. No new kind of row; the line is the one of a refused change.
+- **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
+- **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
+- **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
+  rows; rows of one group share its title.
+- Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
 
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)
 
@@ -2137,6 +2157,12 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
+
+## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
+
+"Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so
+"Presses again after" and "Lets go after" are one slider, "Reacts again after" (**approved 2026-12-28 by the coordinator, under the owner's delegation**), with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
+than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
 
 ## Magnetic keys of Wooting (no page of its own)
 

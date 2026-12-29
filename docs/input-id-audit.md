@@ -1280,7 +1280,7 @@ Short names, with where each comes from.
 
 ### Models
 
-All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1. R and W give every mouse of a row the same command and
+All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1, the Rival 5 on 0. R and W give every mouse of a row the same command and
 layout, so what was seen on one holds for the row. The ids are in W 313-337.
 
 | USB ids (receiver, cable) | Model | Battery | Settings | Seen on the device |
@@ -1296,10 +1296,18 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 1872 | Rival 3 Wireless Gen 2 | yes | report rate and sleep, **changed; nobody was seen to do it** | the row above only |
 | 1870 (cable only) | Rival 3 Gen 2 | has none | report rate and DPI stages, **changed**; brightness and buttons, **changed; nobody was seen to do it** | V; DPI steelseriesgg-rs 7805ec17 `experimental-protocol.md` 85-86. The wireless one is 1872 and takes none of these |
 | 184D (cable only) | Prime Mini | has none | report rate, **changed; nobody was seen to do it** | none |
+| 1824, 184C (cable only) | Rival 3 | has none | none | "Send", see "Older mice with a cable" below |
+| 1836 (cable only) | Aerox 3 | has none | none | the same |
+| 1850 (cable only) | Aerox 5 | has none | none | the same |
+| 183C, 183E (cable only) | Rival 5 | has none | report rate, **changed; nobody was seen to do it**; DPI: "Send" | the same |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
 | 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
+| 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it** | as the 1628: see below |
+| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
+| 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same, **changed; on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
+| 1626; 1630, 1632 | Apex Pro Mini Wireless by cable; Apex Pro TKL Wireless | yes | none | nobody named for the battery. The command: the maker's description of its wireless keyboards (Ven0m0/steelseriesgg-rs `15572915` `docs/development/gg-keyboard-apis.md` L140-L142); the answer: steelmc `c3555bcf` `devices/families/keyboards.json` |
 | 1644, 1646 | Apex Pro TKL Wireless Gen 3 | yes | none | O 3-25, 60-61 |
 
 **Why a model belongs to a family.** WoW Edition (1874, 1876): R gives it the profile of the Aerox 9 Wireless, W and M list it in the
@@ -1412,10 +1420,27 @@ chosen on it; or, on a real one with its firmware, the answer to `AA` (`EA` by r
 | Rival 3 Wireless | buttons `19`, `1A`; debounce `1E` | the buttons cannot be read; the debounce is two values, and ours is one |
 | Rival 3 Wireless Gen 2 | DPI `2C` | **known harm:** a wrong write made the mouse unusable (R `README.rst`, 4.16.1). Its reading is in W only |
 | Rival 3 Gen 2 | debounce; colours | no setting here that fits, or they cannot be read back |
-| Rival 5 (183C, 183E) | everything | the page of its interface 0 is not known. A record of its descriptors opens it |
+| Rival 5 (183C, 183E) | Linux and macOS | its settings are on interface 0, where the mouse itself is. No source shows whether the keys that its buttons press come there, too, so it is opened on Windows alone, where the system keeps the two apart. A record of its descriptors opens it |
+| the same, Rival 3 (1824, 184C), Aerox 3 (1836), Aerox 5 (1850) | buttons, colours | cannot be read back; the report of the buttons holds all of them, left and right click, too |
+| Rival 100, 105, 106, 110, 300, 300S, 310, 500, 600, 650, 700, 710, Sensei RAW, 310 and TEN, Prime, Prime+ | everything | all settings are on interface 0, and no source names the usage there, so the system cannot tell the settings from the mouse itself. The commands of the Rival 100, 110, 300, 600 and the Sensei RAW are known from SteelSeries' own files (OpenMouse mouse-protocol ef29e64d `src/steelseries/`). A record of the descriptors of one opens its family |
 | Rival Pro | scroll jump, motion sync, LAN mode, low power rate, light of the base | no setting here that fits them |
 | Apex 3 TKL | keys `2A`, `AA`; colours `21` | the keys have one origin (T) and are kept only by the command that saves; the colours cannot be read |
 | Apex Pro Mini Wireless, Apex Pro TKL Wireless Gen 3 | how deep a key goes, rapid trigger, keys | the changes have no question that reads them back; the keys are stored with whole profiles in the memory |
+
+#### Older mice with a cable
+
+Read 2026-12-28, facts only. Nobody is on record by name who saw each of these work, and none of it was tried by us.
+
+| Sent | Mouse | Sources |
+| :--- | :--- | :--- |
+| `AB`, answer `AB r`; `2B r`: report rate, 1 to 4 are 1000, 500, 250 and 125 Hz | Rival 5 | official: SteelSeries GG 121.0.0 `rival-5.lisp`, as OpenMouse mouse-protocol ef29e64d has it (MIT, `src/steelseries/rival-5.ts` L31, L67-L82) |
+| `2D 1 0` and five sensor values; `11` keeps | Rival 5 | the same L73-L74, L105-L129. The table of the sensor is that of the Aerox 9; OpenMouse compared four of its values with GG's file |
+| `2B r`; `2D 1 1 s`; `11 0` keeps | Aerox 3 | R 189ff05f `aerox3.py` L16-L43, L155-L158; steelmc c3555bcf `devices/families/mice.json` L8-L320, which says that it checked the commands in firmware 1.0.22 |
+| `2B r`; `2D 1 0 s`; `11 0` keeps | Aerox 5 | R `aerox5.py` L16-L43, L158-L161; steelmc L1198-L1620, firmware 1.0.1 |
+| `04 0 r`; `0B 0 1 1 s`; `09 0` keeps | Rival 3 | R `rival3.py` L22-L49, L144-L147; steelmc L5156-L5286, firmware 0.81 |
+
+steelmc has the names of R for models and fields, so only its look into the firmware counts as a second word. The usage of 1836, 1850 and 183C: OpenRGB 04aeccb4 `SteelSeriesControllerDetect.cpp` L479, L486, L514.
+For the Rival 3 it names only the interface, 3 (L511-L512); that its usage is that of its sisters is **our conclusion**. Were it another one, the mouse would not be found, and nothing sent.
 
 #### Apex Pro TKL (2023), 1628
 
@@ -1431,9 +1456,39 @@ never changed. Without a pause after the question an answer can miss its end (Op
 refuses it. The change is in the working memory; the keyboard stores that when its own menu is used, so the page says that it *can* forget it. The keys only a tall Enter has (`32`, `64`) and the Japanese ones are left
 out, because it was not asked which it is.
 
+**The Apex Pro TKL Gen 3 (1642)** is asked and changed the same way. The maker's description of it includes that of the 1628 (Ven0m0/steelseriesgg-rs `15572915` `.claude/rules/experimental-protocol.md` L39), its firmware 1.19.7 has the same commands
+(`docs/development/firmware-notes.md` L299, L305; HallJoy above, from the same firmware), and its interface is 1 (steelmc `c3555bcf` `devices/udev/70-steelmc-devices.rules` L126-L127). Nobody is known to have read or changed a key of a real one.
+
 **Five profiles.** The keyboard stores five, each with its own keys (mdapex `DESIGN.md` L15-L18), and one can be chosen on it (L380). mdapex switches with `B2 n` and hears of a switch as an event; neither it nor steelseriesgg-rs has a question for the
 profile in use. So the app keeps with the copy what it changed. A key that does neither what it did in the copy nor what it was changed to here makes the whole map one of another profile, or of another program: nothing is changed or put back then, and the page says why.
 Not covered: a profile whose keys are the same as those of the changed one, key for key.
+
+#### Apex Pro: 1640, 1610 and 1614
+
+Read 2026-12-28, facts only: milescoviello/steelmc `c3555bcf` (MIT), `apex-analog/README.md` L414-L488, `src/commands.rs`, `src/keyboard.rs` and the recorded bytes in `tests/keyboard.json`. Its author read the handler of each command in the
+firmware 4.16.8 (**official**), and changed, read back and felt these on a real Apex Pro Gen 3; an owner of an Apex Pro (1610) says that depth and rapid trigger work there (its issue 130). It says that the TKL (1614) runs the same code, and that nobody has
+tried it. Ven0m0/steelseriesgg-rs `15572915` has the same numbers from the maker's app (`docs/development/gg-keyboard-apis.md` L202-L218).
+
+Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a number. An answer does not name its question, only the keys that were asked about.
+
+| Bytes | Meaning |
+| :--- | :--- |
+| `E3 00 n`, then `key 0 0 0 0 0` for each, 10 at most | what these keys do in the normal layer: `key does a b c d`, as on the Apex Pro TKL (2023) |
+| `63 00 n`, then `key does a b c d` | sets them |
+| `B1 n`, then `key 0 0` | where a key counts as pressed and as let go, in 255ths of its way: `key press release` |
+| `31 n`, then `key press release` | sets them; it does nothing to the left Windows key |
+| `B2 n`, `32 n`, then `key mode` | 2 is rapid trigger, 0 none; another mode is shown as none and stays as it is |
+| `B4 n`, `34 n`, then `key tenths` | how far a key moves for rapid trigger, down and up, 1 to 40 tenths of a millimetre; from here 2.0 mm at most |
+
+- **Depth.** The 255ths are no even steps. For each tenth of a millimetre from 0.1 to 4.0 we send the pair that the maker's app sends (captured from it by OpenGG, in steelseriesgg-rs `src/devices/keyboards/apex_pro_2024_profile.rs` L89-L130). The
+  curve in the firmware (steelmc `src/curve.rs` L8-L29) has the same places up to 3.0 mm. **They disagree by one step on what a depth is called:** steelmc sends 34 for 1.4 mm, the maker's app 31. We follow the app. A depth that is no pair of the app is
+  not shown, and goes back as it was.
+- **Only the firmware 4.16.8.** Asking for the version (`90`) is on our never-sent list, so the version of the USB device decides, as in the source: `0416`. With another one, or where the system does not tell, nothing is sent and the page says why.
+  **Weak:** `0416` says 4.16, not the last 8.
+- **Gone without power.** Nothing here is stored. `09` would write over one of the five stored sets of settings, whose number the keyboard does not check: it is never sent.
+- **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
+- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner. Protection Mode (`35` to `37`) and
+  the second press (`33`) have no page yet.
 
 ### Never sent
 
@@ -1459,6 +1514,7 @@ All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
 | --- | --- | --- |
 | 1B7F | Dark Core RGB Pro SE | K (`src/daemon/usb.h` 171-172), O (`src/devices/devices.go` 913), H (`docs/protocols.md` 610; real) |
 | 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
+| 2B00 | Scimitar Elite Wireless SE | O 4bf0a06 (`devices.go`, 11008), H ee15d11b (`protocols.md` 612; an owner saw 65 percent, issue 764) |
 | 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
 
 A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
@@ -1522,10 +1578,10 @@ reads above.
 
 - **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
   (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
-- **Places 2 to 7** of a receiver: no record of a real device in one on these three.
+- **Places 2 to 7** of a receiver: no record of a real device in one on these four.
 - **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
   cables have one origin or no record from a real device.
-- **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+- **Other receivers** (1BDC, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
 
@@ -1582,7 +1638,7 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
 | Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
-| Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
+| Battery of other receivers (1B65, 1B66, 1B81, 1BDC) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
 ## ATK, VXE and VGN
 
@@ -2559,6 +2615,13 @@ them the lights, keys and depths that work today would stop; the owner decides. 
 | Razer 0266 (Huntsman V2 Analog), 0282 (Huntsman Mini Analog) | not `02/9C`, which their firmware does not have; in the mode of the factory `FE/A7`, the raw value of the sensor of each key | [protocol.md L336-L346, L364-L369](https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md?plain=1#L336-L346), on a real 0266; the 0282 only by reading |
 | RongYuan keyboards with magnetic keys (MonsGeek, Akko and others) | `E5` with table FE: how deep each key is now, answered on the interface that the rule opens | [sharkfin L667](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L667); older firmware (yc500) does not have it |
 | the same | `1B` turns on reports of each key that moves. The switch is on the interface that the rule opens; the reports come on another one (FFFF:0001), which it does not open | the same source, L759-L806, on real keyboards |
+
+| SteelSeries 1624 (Apex Pro Mini Wireless, receiver) | on its cable, as 1626, `A2` gives the value of each sensor; whether the receiver passes that on is not known | [HallJoy, Mini Wireless](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/STEELSERIES_APEX_PRO_MINI_WIRELESS_ISSUE13_2026-11-25.md?plain=1#L7-L13), for the 1626; not seen working on a real one |
+| SteelSeries 1628 (Apex Pro TKL 2023) | a reader of its firmware 1.19.7 found no such question, and says that this is no proof | [HallJoy, TKL 2023](https://github.com/PashOK7/HallJoy/blob/753f88f8b764c473a428102492383f0e0447c295/docs/current/STEELSERIES_APEX_PRO_TKL2023_LOG_2026-10-27.md?plain=1#L102-L112) |
+| SteelSeries 1644, 1646 (Apex Pro TKL Wireless Gen 3) | not known; nobody has looked | none |
+
+**New Apex Pro keyboards get no rule from us** (coordinator, 2026-12-28): 1642, where `F3 50` gives the value of each sensor (HallJoy, `steelseries_apex_gen3_protocol.h`), 1626 (`A2`, above), 1630 and 1632, of which nobody knows, and 1610, 1614 and 1640 (`D7`). The app shows one to copy, with
+its price. A test fails when a keyboard named Apex Pro is in the file and not one of the four above.
 
 A RongYuan keyboard without magnetic keys cannot tell a depth. Many models share one id, so a rule cannot tell them apart.
 

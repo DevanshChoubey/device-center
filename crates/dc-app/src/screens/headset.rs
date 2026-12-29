@@ -61,7 +61,12 @@ pub fn show(
         banner(ui, kind, &note.title, &note.text, svgs, pal);
     }
     let state = core.headsets.send_state(id);
+    let mut write = None;
     if let Some(page) = headset::unread_page(headset, state, &now) {
+        if page.beside {
+            let says = headset::page(headset, core.headsets.ask(id), &now);
+            write = draw_page(ui, id, (name.clone(), tone), &says, svgs, pal);
+        }
         let draw = Sends {
             id: Id::new(("headset", id)),
             tone,
@@ -75,7 +80,8 @@ pub fn show(
             .is_some_and(|(can, line)| draw.keep(ui, KEEP_TITLE, KEEP_SUB, (can, &line), svgs));
         footnote_of(ui, &page.footnote, pal);
         let sent = sent.or(keeps.then_some(SendIntent::AskKeep));
-        return sent.map(|step| Intent::SendHeadset(id, step));
+        let write = write.map(|setting| Intent::WriteHeadset(id, setting));
+        return write.or(sent.map(|step| Intent::SendHeadset(id, step)));
     }
     let page = headset::page(headset, core.headsets.ask(id), &now);
     draw_page(ui, id, (name, tone), &page, svgs, pal)

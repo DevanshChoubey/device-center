@@ -415,6 +415,12 @@ mod bus {
     }
 
     impl InputLink for Link {
+        fn firmware(&self) -> Option<u16> {
+            let usb = !self.collections.iter().any(|c| c.ids.bluetooth);
+            let first = self.collections.first().filter(|_| usb);
+            first.and_then(|c| c.caps.version)
+        }
+
         fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
             self.write(frame.bytes())?.map_err(|e| self.failed(e))
         }

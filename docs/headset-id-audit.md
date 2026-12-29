@@ -45,6 +45,70 @@ Linux-Arctis-Manager `1ccd4e4` for the Nova Pro Wireless (`base_arctis_nova_pro_
   (steelseriesgg-rs 7805ec17 `nova7.rs` L105-L107); three others have `C1`, and the answer decides.
 - **Nova 3P and 3X:** as the Nova 5; the change of the timer (`A3`) is in HeadsetControl alone, the rest in the maker's file, too.
 
+### The further settings of 2026-12-28
+
+Read for the settings below: Linux-Arctis-Manager `1ccd4e4` (whose `docs/v3-backlog.md` names the maker's files of the Nova Pro Wireless, L303, Nova 7 Gen 2, L389, and Nova 3 Wireless, L416; it names none for the
+Nova 5), HeadsetControl `17fc34f` and `580e62d`, Arctis-Sound-Manager `cf5ece8` (real Nova Pro Wireless `12E0` and Nova 5 `2232`), steelmc `7f97b20b`, g-lite `c73c221` and logirgb `210216e` (which carries Logitech's
+own papers for `8310` and `8070`). Each command has its file and lines beside it in `guard/nova.rs`, `guard/nine.rs`, `guard/logitech.rs` and `guard/pro_x_2.rs`; a test fails for an entry without a source.
+
+| Model | Settings | Source | Read back | Heard or tried on a real one |
+| :--- | :--- | :--- | :--- | :--- |
+| Nova Pro Wireless | microphone level `37`, preset `2E`, ten bands `33`, line-out `43` and its mix `47`, screen `83` `85` `89`, Bluetooth when switched on `B2`, sound during a call `B3`, light of the muted microphone `BF` | official (LAM) | `20`, `B0`, `80` | read by ASM; no change by anybody named |
+| Nova 7 Gen 2 and the newer Nova 7 | microphone level `37`, light `AE`, `B2`, `B3`, three equalizers `33` | official (LAM) | `20`, `A0`, `B0`, `32` | nobody named |
+| Nova 5 | microphone level `37`, light `AE`, equalizer `33`: two sources (HC, LAM). Equalizer for Bluetooth: read with `22` and only shown. Its change `34` has one source, ASM, which is neither the maker's nor a second one, so it is not sent | see left | `20`, `A0`, `32`, `22` | ASM: the equalizers |
+| Nova 3 Wireless | microphone level `37`, equalizer | official (LAM) | `20`, `32` | nobody named |
+| Arctis 9 | equalizer `0B`, own equalizer `03`, microphone level `05`, surround sound `07` | official (steelmc) | `1B`, `13`, `15`, `17` | steelmc: each, with the headset off |
+| G933, G935 | equalizer `8310`, lights `8070` | official (Logitech's papers) | the same feature | equalizer: g-lite |
+| G733 | lights `8070` | official (Logitech's paper) | the same feature | not said |
+| PRO X 2 | equalizer `0636`, five bands | HC and Solaar, the same bytes | the same feature | g-lite: written and heard |
+| G522, G325, PRO X 3 | see [their section](#logitech-g522-g325-and-pro-x-3) | HC and Solaar | the same features | HC: with real ones |
+
+- **Equalizer of a Nova 7, 5 or 3:** `32` and the number of the curve answers ten bands of six bytes: frequency (low byte first), kind of filter, gain, width (low byte first). A real one has the low byte first, LAM's text says the other way round.
+  The gain is signed tenths of a decibel on the Nova 7 and 3, and half decibels from -10 (20 is 0 dB) on the Nova 5. Only one gain is changed; the other 59 bytes go back as they were read. On a Nova 7 `A7` names the curve and
+  `27` applies it. **On a Nova 5 `27` is the volume limiter**: it is on its never-sent list.
+- **Own preset of a Nova Pro Wireless:** heard only while preset 4, "Custom", is chosen, so the bands are locked on every other one.
+- **Mix of the line-out (`47`):** four bytes; the maker's app repeats the first as the second (ASM's recording), LAM has 0 there. We repeat it.
+- **`B3`, what the game does during a call: 0 nothing, 1 12 dB lower, 2 muted**, in the app "Mixed", "Lower", "Muted". The first project's older files call the three values off, on and auto, which contradicts its own backlog. The backlog counts: LAM `1ccd4e4`
+  `docs/v3-backlog.md` L319 ("do nothing / −12 dB attenuation / mute all other audio") is part of its reading of SteelSeries' description of the device, the file `base_arctis_nova_pro_wireless.device` that it names at L303; `docs/ARCHITECTURE.md` L157 says the same, and
+  so does the file made from the maker's one for the Nova 7 Gen 2 (`base_arctis_nova_7_gen2.yaml` L67-L73: none, attenuate_12db, mute). Two other projects have the same three: ASM `cf5ece8` `nova_pro_wireless.yaml` L352-L360 (none, -12_db, mute) and HeadsetControl `17fc34f`
+  `steelseries_arctis_nova_7.hpp` L413-L428. Nobody is known to have heard the three on a real one with their numbers beside it.
+- **Logitech equalizer:** offered only on the G933 and G935, the models for which G HUB's own list has it (g-lite). A PRO X Wireless answers and stores it but nobody heard it; the G733 and G535 are not in the list.
+- **How often it is asked.** Asking a real Nova 5 made it crackle (ASM: 9 times in 3.5 minutes when asked every 2 s, twice in 9 minutes at every 30 s). So the equalizers, lights and the screen are asked for once when the headset is switched on,
+  and after a change. The old questions stay at once a minute.
+- **After a change of one band** the whole equalizer is read again and compared, on every headset that has one here: Nova 7, 5, 3 and Pro Wireless, Arctis 9, G933 and G935, PRO X 2, G522, G325 and PRO X 3, BlackShark V3 X. When more moved than was asked for, the old one is sent
+  once and read again, and the app says whether it is back. `dc-api`, `headsets/session/equalizer.rs`.
+- **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band may then be lost when the headset is switched off, unless another change is confirmed after it, and the app and `dcx` say so. Sidetone and timer
+  of a Nova 7 are stored only after they were read back; before, `09` came first.
+- **One project that saw it on a real headset is enough for a question, not for a change** (`Basis::Seen`). A test refuses it, except for what 0.1.31 and older already had: the settings of the BlackShark V2 HyperSpeed (bbesli) and the Barracuda X Chroma (tochtlani),
+  each written and read back on a real one, and the function key of the BlackShark V3 (openrazer pull request 2794). Those are for the owner; what the projects say of their origin is under "Razer".
+- **What the headset stores.** The equalizer of a Nova 7 and Nova Pro Wireless is stored (`09`) once, 10 seconds after the last change or when the app closes. The Nova 5 and 3 get no `09`: only one source has it. The Arctis 9 forgets its settings when
+  its transmitter loses power. A slider sends one value, when it is let go.
+- **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.
+
+### The later Arctis, and the Arctis Pro Wireless, of 2026-12-28
+
+Sources: Linux-Arctis-Manager `1ccd4e4` (LAM), which names the maker's file for each: `base_arctis_nova_elite_tx` (`docs/v3-backlog.md` L404; `arctis_nova_pro_omni_tx` includes it), `base_arctis_gamebuds_dongle` (L470),
+`base_arctis_nova_4_tx` (L421), `arctis-pro-wireless.device` (L10-L12 of its file): **official**. Real ones: HeadsetControl `17fc34f` (an Omni and `GameBuds`, battery), Arctis-Sound-Manager `cf5ece8` (ASM: an Omni with captures of the maker's app; an
+Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBuds X` in LAM.
+
+| Model | Read and changed | Read back | Sent without a check | Tried on a real one |
+| :--- | :--- | :--- | :--- | :--- |
+| Nova Elite (2244, 2270), Nova Pro Omni (2290) | noise control `BD`, its level `B8`, ambient level `B9`, timer `C1`, light of the muted microphone `BF`, `B2`, `B3`, screen `83` `85` `89` | `B0`, `80` | sidetone `38`, microphone level `37`, line-out `43`; Omni also noise filter `3C` | Omni: ASM says that writes were read back, without a list |
+| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
+| Arctis Pro Wireless (1290) | sidetone `39`, timer `3C`, light of the muted microphone `3E`, screen `85` `60`, Bluetooth when switched on `62`, sound during a call `63` | `12` | nothing any more | HC: sidetone and timer; the answer `12` of a real one: `06 01 0c 00 02 01 0a ...` |
+| Nova 7P, newer firmware (22A7, 2298) | as the Nova 7 Gen 2 without sidetone and balance | the same | – | ASM: the equalizer on a 2298 |
+| Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, keep | nobody; no source shows its USB interface |
+
+- **What a Nova Elite and an Omni say to `20`** is sidetone, microphone level, line-out and mix. The readings of real ones disagree: LAM's program waited for it for ever on an Elite and got only an echo on an Omni; ASM had an answer from both. So these are only sent.
+- **An Omni** answers only while the switch of its base is on USB-1 (ASM `devices/nova_pro_omni.yaml` L10-L19). On USB-2 it is another USB device (2292), which is not listed here.
+- **An Arctis Pro Wireless does not name its question** in its answers. The settings are taken only when every byte is one that the setting there can have; the answers about battery and connection never are. Between two reports there are 0.3 s.
+- **Keeping:** `09` for the Nova Elite, Omni and `GameBuds`, once after a confirmed change (half a second later on the first two, as the maker's file says). Not for an Arctis Pro Wireless: the maker's file has `09 AA`, HC and ASM have `90 AA`. The app says that a change
+  lasts until the base loses power.
+- **The Arctis 1 Wireless** is known by two more numbers (12D0 and 12D2, the Cyberpunk 2077 edition, official), and the first Arctis 7P and 7X (12D5, 12D7; HC and ASM) have their battery.
+- **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
+  Elite), the second sidetone of an Elite (`39`, its own microphones), the buttons of the `GameBuds` (`C9`): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
+  Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
+
 ## Logitech PRO X 2
 
 It speaks HID++ 2.0 in shape, in frames of its own, and the headset sits behind a feature of the dongle, the bridge. Sources: **GL** csmarvz/g-lite 584433cc (MIT), `docs/research/prox2.md`
@@ -54,7 +118,31 @@ what counts from it is the real headset. K's driver (torvalds/linux 204d9a62 `hi
 
 - The indexes are asked for. On both real ones the bridge is at 3 and the battery, timer and sidetone at 4, 6 and 7.
 - The sidetone from version 2 on and the timer from version 3 on have another layout: then the setting is said to be missing.
-- Not here: the equalizer (`0636`; GL and HC write it with coefficients worked out for it) and `010A`, firmware update, which is on `NEVER_SENT`.
+- The equalizer (`0636`) has five bands and the coefficients of its filters, worked out for the headset. HC and S have the same bytes, GL wrote and heard it. First the one in use (slot 0), then the stored one (`80`).
+- Not here: `010A`, firmware update, which is on `NEVER_SENT`.
+
+## Logitech G522, G325 and PRO X 3
+
+Added on 2026-12-28. They speak as the PRO X 2, but a frame starts with `50 23` instead of `51`, and the settings have later layouts. Sources: **HC** 17fc34ff `lib/devices/logitech_{g522,g325,gpro_x3}_lightspeed.hpp`,
+`protocols/logitech_centurion_headset.hpp`, and `tests/test_protocols.cpp` L1794-L2660 with answers of real ones and what G HUB sent; **Solaar** e7304c4c `settings_templates.py` L1679-L2021, `advanced_para_eq.py`, from a real G522 and
+G HUB's traffic with it. Two projects with headsets of their own. No code was copied.
+
+| What | Feature | Models | Read | Change |
+| :--- | :--- | :--- | :--- | :--- |
+| battery, `% % state` | `0104` | all, and the Astro A20 X | function 0 | – |
+| sidetone, 0 to 9 | `0604`, from version 2 | all three | 0: `01 microphone x level` | 1: `microphone FF level`. The number of the microphone is taken from the answer: 1, but 0 on a G325, which refuses 1 |
+| power-off timer | `0108` | all three | 0: one byte on a G325; three where there are lights | 1: the same, with the two times of the lights as they were read. Two bytes (Solaar, version 3): not changed |
+| equalizer, ten bands, -6 to 6 dB | `020D`, from version 2 | all three | 0 range, 3 which one is in use, 1 `direction`, then `frequency width gain` in five bytes | 2: `00 00 00` and all bands. Only one gain is changed, the other 49 bytes go back. Only where the first equalizer is in use and the range is the known one |
+| microphone level in dB | `0611` | G522 (-12 to 12), PRO X 3 (-12 to 15) | 0 range, 1 | 2. The headset must have at least this range |
+| noise reduction of the microphone | `0602` | G325 | 0 | 1: `00` or `01` |
+
+- **Two sources for each change; the reads of the equalizer and of the microphone level are Solaar's alone**, from a real G522. On a PRO X 3 and a G325 nobody is known to have read them. A wrong answer closes the setting.
+- The headset refuses a change to what it already has (Solaar L1641), so such a change is not sent.
+- Whether the equalizer is still there after the headset was switched off, no source says.
+- **Closed.** Feature `0601`: HC calls it the light of the muted microphone, Solaar the mute itself. Voice prompts (`060B`): cannot be read. Lights (`0621`): HC alone, not read. The noise gate of the PRO X 3 (`0900`, `0902`): HC alone, and switching it
+  on switches on whatever else G HUB had left there. The volume limiter (`060D`) and firmware (`010A`): never. The equalizers beside the first, and that of the microphone.
+- **Astro A20 X** (`046D:0B35`): the same frames on interface 5. HC shows the battery of a real one, so that is all that is here.
+- **Linux:** no source lists what else passes their interfaces, so there is no rule file for them, and the app says so.
 
 ## Audeze Maxwell
 
@@ -88,7 +176,8 @@ The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:
   typed; the media keys (volume wheel) **are on the same interface**.
 - **There is no udev rule for the Xbox dongle.** Nobody shows its descriptor, nor that its interface is 0. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of a `4B18`.
 - **Other programs:** answers have no number, so another program that asks the same dongle at the same time can take ours (AC L102-L107). Then a change ends as not confirmed.
-- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20; which end is game is disputed), the level of the voice prompts (`20`), and whether the microphone is muted (`22`, only read).
+- **Voice prompts** (2026-12-28): key `20`, 0 to 15, 0 is off (AC L201, from Audeze's Android app; its author changed it on a real one and read it back, L28). Only on the first Maxwell: nobody was seen to change it on a Maxwell 2.
+- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20; which end is game is disputed), and whether the microphone is muted (`22`, only read).
 - **Not here:** switching the limiter (it can raise the volume limit), the balance and gain of the earcups, loading equalizer coefficients, stored data, key injection, firmware: all on `NEVER_SENT`.
   The timer of 6 hours: it does not fit the byte we keep minutes in, and a headset set to it in the maker's app is shown as "invalid value", with no choice of times.
 ### Maxwell 2
@@ -124,6 +213,7 @@ The H9 II (`054C:0FA8`), the Buds (`054C:0EC2`) and the H5 (`054C:0EBF`, battery
 | Bluetooth when switched on (H9 II) | `63` | 0 off, 1 on, 2 as it was |
 | power-off timer | `81` | H9 II: 0, 5, 10, 15, 30, 60 or 180 minutes, twice; Buds: 0 or 15, once |
 | voice prompts | `84` | 0 or 1 |
+| language of the voice prompts (2026-12-28) | `83` | 0 English, 1 Japanese, 2 Chinese (OI L374-L386, heard on real Buds; IS L173, changed on a real H9 II) |
 
 - **Frame:** report 2, `02 n 01 00 FC L 96 C3 address number kind tid tid values sum`; the answer `04 FF L 00 96 C3 ...`. Every question has a number of its own (`tid`), because INZONE Hub shares the channel.
 - **What confirms a change:** never the answer to it, which only repeats it. After 0.3 s the value is read again (IS L164-L175: a quarter of a second, or the old one comes back).
@@ -133,7 +223,7 @@ The H9 II (`054C:0FA8`), the Buds (`054C:0EC2`) and the H5 (`054C:0EBF`, battery
 - **Linux** opens interface 5 of the H9 II and the Buds. On it are also media keys, telephone buttons (H9 II) and the chip maker's service channel (page FF13, which can erase the firmware); no keyboard (IS L38-L47, OI L26-L34). Our guard sends nothing
   to that channel, but the rule opens the whole interface. Nobody lists what is on the interface of an **H5**, so it has no rule.
 - **Never sent:** `A0` firmware update, `02` serial numbers, `05` and `8B` (not understood), `21` the volume of the headset.
-- **Left out:** microphone mute, the language of the voice, the cycle of the noise button, the settings of an H5 (one source, guessed ranges). The equalizer and surround sound are made on the computer, not in the headset.
+- **Left out:** microphone mute, the cycle of the noise button, the settings of an H5 (one source, guessed ranges). The equalizer and surround sound are made on the computer, not in the headset.
 - **The first H9 and the H7** (`054C:0E53`) are controlled over a serial port, not HID, and are not recognised.
 
 ## Razer
@@ -154,14 +244,14 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 | battery | `21` | all; a V3 Pro is asked with one `00` | percent; `FF` no headset (0568) or not known yet |
 | charging | `2A` | all | 0 no |
 | equalizer preset | `13` | 0565, 0574, 0568 | 7 game, 8 music, 9 movie, `FF` custom; 0 flat on the 0565 |
-| sidetone on, level | `18`, `19` | 0565, 0574; only `19` on a V3 and V3 Pro | 0 or 1; 0 to 15 |
+| sidetone on, level | `18`, `19` | 0565, 0574; only `19` on a V3 and V3 Pro | 0 or 1; 0 to 15, on the 0565 offered to 10 |
 | block Bluetooth calls | `27` | 0565, 0574 | 0 or 1 |
 | power-off timer | `2C` | all but 0568 | 0, 15, 30, 45, 60 minutes |
 | light of the receiver | `66`, asked of the receiver | 0565 | 0 nothing, 1 connection, 2 battery, 3 warnings |
 | noise control | `12` | 0577 | mode 0, 1 or `50` (ambient), level 1 to 4; one block |
 | balance of game and chat | `5C` | 0577 | 0 game, 10 even, 20 chat |
 | game sound during a call | `5D` | 0577, 057A | 0 mixed, 1 lower, 2 muted |
-| function key | `6A` | 0577, 057A | 0 game and chat, 1 sidetone, 2 footsteps, 3 Bluetooth volume |
+| function key | `6A` | 057A; on a 0577 only read | 0 game and chat, 1 sidetone, 2 footsteps, 3 Bluetooth volume |
 
 - **One number does different things on different models** (`66` is the voice prompts of a V3), so each has a list of its own (`guard/razer.rs`, `LISTS`).
 - **A V3 and a V3 Pro are asked once,** and for the battery at most once a minute, also when the link comes and goes or the dongle is opened again. A setting that says `FF` was read before the link was up and is not known (OR `razer_blackshark_v3_prime_caches`, which reads each setting without a value). Asking for the battery every two seconds broke the radio link of a real one and restarted the headset (OR L1749-L1752, L1857-L1870). So the dongle stays open and is only listened to; it is asked at the start, when the headset
@@ -169,6 +259,15 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 - **A change** counts when it is read again. Sidetone gets its level before it is switched on.
 - **Linux** opens interface 3 of the HyperSpeed and the Barracuda X Chroma (HaloBattery `ee15d11`, `docs/protocols.md`, "Razer Barracuda X Chroma", two owners; what is on it: SY L5-L12) and interface 5 of a V3 and V3 Pro. Media keys, telephone buttons and the chip maker's service channel (page FF13, which writes the firmware) are on the same interface; no keyboard. Our guard sends nothing to that channel.
   Of the Kraken V4 Pro no source says what else is on its interface: no rule.
+- **Where the settings of the HyperSpeed, the Barracuda X Chroma and the function key come from** (read again on 2026-12-29, to see whether they rest on Razer's own app). No project says it in plain words, so they stay "seen on a real one":
+  - HyperSpeed: SL L3-L7 takes its list of numbers from [justik13/razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid) and checked them on a real one, so the two are one source. That project (`aeb0d90`, `README.md` L119-L146, L179-L180) speaks of
+    "live reverse-engineering of the firmware" and of trying the registers of a real one, and thanks others for "initial captures" without saying which command they show.
+  - Barracuda X Chroma: SY `PROTOCOL.md` L3 says only that everything was checked on a real one. What it says it took from the code of Synapse 4 (`README.md` L49, `PROTOCOL.md` L104) are the mice, keyboards and laptops, not this headset.
+  - Function key: OR `driver/razerkraken_driver.h` L65 puts it under "SET commands (verified from pcap captures)", but its own line (L90) says that the four values were found by trying them on a real V3, and `docs/v3_pro_protocol.md` lists no recording of it. For the V3 Pro nobody says that
+    it was tried, and a command that works on a sister model says nothing about this one: since 2026-12-29 it is only shown there (coordinator).
+  - The same README of justik13 (L144) says that Synapse offers sidetone up to 10 on the HyperSpeed and the headset takes 15. Since 2026-12-29 we offer 10 there, too, and the guard refuses more: we go no further than
+    the maker for something that sounds in the ear (coordinator). A headset that has 11 to 15 is shown with that number and not changed by itself. **For the Barracuda X Chroma no source names Synapse's limit**: SY (`PROTOCOL.md` L45, `README.md` L27) has 0 to 15 and does not say
+    whether that is Synapse's; the maker's limit is not known, and 15 stays as released.
 - **Never sent:** `9E` (it asks and writes) and `DF` (low latency: it restarts the radio link).
 - **Left out:** the bands of the equalizer; the coloured light of a Barracuda X Chroma and a Kraken V4 Pro; sidetone and balance of a Kraken V4 Pro and the balance of a V3 (nothing reads them, or the change is not proven); microphone presets (the names
   differ); the presets of a V3 (five frames for one change); voice prompts of a V3.
@@ -194,7 +293,9 @@ asked again. It has the same counter, class and number. A headset that is off an
 
 - **The answer to a change proves nothing** (its values are zeros), and for a quarter of a second the old value is read (OX L73-L78). So it is read again after 0.3 seconds.
 - **Linux** opens interface 0 only. On it are also media keys, telephone buttons and a second page of the maker's (FF90), where we send nothing; no keyboard (EV L6-L11).
-- **Left out:** the presets, because the sources name them differently, and the bands of the equalizer.
+- **Equalizer** (2026-12-28): `18 81` reads all ten bands, `18 01` with `00 01` and ten bytes sets them: dB from 0 to 6, with bit 7 for weaker. Write EV L68-L93, read OX L627-L654. All bands go together, so they are read just before a change.
+  Whether a band is heard while one of the presets is chosen, no source says.
+- **Left out:** the presets, because the sources name them differently.
 
 ## Astro
 
@@ -277,24 +378,37 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries Arctis Nova 7 Gen 2 | 1038:227E | read, % | **change**, 4 levels | **change** | read | HC: an owner read the sidetone back |
 | SteelSeries Arctis Nova 7, 7X, newer firmware | 1038:22A1, 22A5, 22A9, 22AB, 22AD, 229E | read, % | **change**, not tried on these | **change**, not tried on these | read | L: capture of a `22A1`; the maker's description gives them the protocol of the `227E`, where a change was read back |
-| SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
+| SteelSeries Arctis Nova 5, 5X | 1038:2232, 2253, 2264 | read, % | **change**, 0 to 10 | **change** | read | HC and A: real ones read back. No save command is sent: one source has it |
 | SteelSeries Arctis Nova 7, 7X, first firmware | 1038:2202, 2206, 223A, 227A | read, 5 steps | sent without a check | the same | read | HC and K |
 | SteelSeries Arctis 7+ | 1038:220E, 2236 | read, 5 steps | sent without a check | the same | read | HC; L: capture of the sibling `2212` |
-| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6 | read, % | sent without a check | the same | – | HC: made with an owner's headset; L |
+| SteelSeries Arctis Nova Elite | 1038:2244, 2270 | read, % | sent without a check | **change**, 7 choices, not tried | – | ASM: read |
+| SteelSeries Arctis Nova Pro Omni | 1038:2290 | read, % | sent without a check | the same | – | HC: battery; ASM: captures of the maker's app |
+| SteelSeries Arctis GameBuds, GameBuds X | 1038:230A, 2317 | read, %, left and right | sent without a check | **change**, not tried | – | HC and L: battery |
+| SteelSeries Arctis Nova 7P, newer firmware | 1038:22A7, 2298 | read, % | it has none | **change**, not tried | not shown | ASM: equalizer |
+| SteelSeries Arctis Nova 4, 4X | 1038:12F2, 12F6 | read, 5 steps | sent without a check | the same | read | none |
+| SteelSeries Arctis 7P, 7X Wireless (first ones) | 1038:12D5, 12D7 | read, % | not offered: one source on these | the same | – | HC |
+| SteelSeries Arctis 1 Wireless | 1038:12B3, 12B6, 12D0, 12D2 | read, % | sent without a check | the same | – | HC: made with an owner's headset; L |
 | SteelSeries Arctis 7 (2018, 2019) | 1038:1260, 12AD | read, % | sent without a check | the same | not read yet | HC and K; L: an owner's log of a `12AD` |
-| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | sent without a check | the same | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
+| SteelSeries Arctis Pro Wireless | 1038:1290 | read, 5 steps | **change**, 0 to 9 | **change**, to 120 minutes | – | L: an owner's answer to `40`; K: its author found what tells the two answers apart |
 | SteelSeries Arctis 9 | 1038:12C2 | connected or off; no level | **change**, 4 levels, nobody heard it | **change**, to 90 minutes, nobody tried it with the headset on | – | steelmc 7f97b20b: every setting changed, read back and put back on a real transmitter, with the headset off |
 | SteelSeries Arctis Nova Pro Wireless | 1038:12E0, 12E5, 225D | read, 9 steps | **change**, 4 levels, not tried | **change**, 7 choices, not tried | – | none for the changes |
 | SteelSeries Arctis Nova 3P, 3X Wireless | 1038:2269, 226D | read, % | **change**, 0 to 10, not tried | **change**, not tried | – | none |
 | SteelSeries Arctis 7P+, 7X+ | 1038:2212, 2216 | read, 5 steps | sent without a check (7X+ alone) | the same | – | L: an owner's capture of a `2212` |
 | SteelSeries Arctis Nova 7P | 1038:220A | read, 5 steps | it has none | sent without a check | not shown: a real one always says 64 (HC `steelseries_arctis_nova_7p.hpp` L11-L12) | HC issue 450 |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
+| Logitech G733 (third id) | 046D:0B1F | read, words | **change**, 0 to 100 | **change** | – | HC 17fc34f `logitech_g633_g933_935.hpp` L38 and OpenRGB 04aeccb4 name it a G733; g-lite c73c2212 (MIT) `app/FoundDevice.cs` L145-L153: its timer is set by another program. Its battery words are from G HUB's own model (battery-hub b4062f7d). Nobody is on record who tried the sidetone |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
 | Logitech G535 | 046D:0AC4 | read, words | **change** | **change** | – | S: dump with both; HC checks the echo |
 | Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | **change** | – | S: dump with sidetone; famulus: recording of the timer set and read back |
 | Logitech PRO X 2 LIGHTSPEED | 046D:0AF7 | read, % | **change**, 0 to 100 | **change** | – | GL: a report of a real one, and both changes taken, heard and read again on it; S: dump |
+| Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
+| Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
+| Corsair Virtuoso RGB Wireless XT, SE | 1B1C:0A64; 0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real XT and a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
+| Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
+| Corsair Void Wireless v2 | 1B1C:2A08 | read, % | not offered, same | not offered, same | – | HC; battery-hub: a real one on Windows |
+| Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | not offered, same | not offered, same | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
@@ -305,7 +419,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Sony INZONE H9 II | 054C:0FA8 | read, % | **change**, 0 to 10 | **change**, never or 5 to 180 minutes | **change** | IS: every change |
 | Sony INZONE Buds | 054C:0EC2 | read, %, left, right and case | **change**, 0 to 10 | **change**, never or 15 minutes | **change** | OI: every change |
 | Sony INZONE H5 | 054C:0EBF | read, % | not offered: one source | not offered: no source | – | HaloBattery: its battery |
-| Razer BlackShark V2 HyperSpeed | 1532:0565 | read, % | **change**, 0 to 15 | **change**, never or 15 to 60 minutes | – | SL: every change |
+| Razer BlackShark V2 HyperSpeed | 1532:0565 | read, % | **change**, 0 to 10 | **change**, never or 15 to 60 minutes | – | SL: every change |
 | Razer Barracuda X Chroma | 1532:0574 | read, % | **change**, 0 to 15 | **change**, the same | – | SY: every change |
 | Razer Kraken V4 Pro | 1532:0568 | read, % | not offered: cannot be read back | not offered: no source | – | KD: battery and presets |
 | Razer BlackShark V3 Pro, V3 | 1532:0577, 057A | read once, then told, % | **change**, 0 to 15 | **change**, the same | **change** (V3 Pro) | OR: both; 30 minutes written and read on a V3 |
@@ -342,13 +456,17 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Family | Interface | Usage page:usage | Output report | Source |
 | :--- | :--- | :--- | :--- | :--- |
 | SteelSeries | 3 | FFC0:0001 | none numbered (0) | HC, K, L |
+| SteelSeries Nova Elite, Nova Pro Omni | 3 | FFC0:0001 | 01 | HC and ASM on real ones |
+| SteelSeries Nova 4 | any: nobody has seen it | FFC0:0001 | none numbered (0) | L |
 | SteelSeries Arctis 1 | 3 | FF43:0202 | 06 | HC, L |
 | SteelSeries Arctis 7 | 5 | FF43:0202 | 06 | HC, L |
 | SteelSeries Arctis Pro Wireless | 0 | FF00:0001 | none numbered (0) | L, K |
 | Logitech PRO X 2 | 3 | FFA0:0001 | 51 | GL's report, HC |
+| Logitech G522, G325, PRO X 3; Astro A20 X | 3; 5 | FFA0:0001 | 50 | HC, on real ones |
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
+| Corsair Virtuoso, HS80 RGB; Void Wireless v2, Virtuoso MAX, HS80 MAX | 3; 4 | FF42:0001 | 02 | HC; battery-hub `src/main/hid/drivers/table.js` L1077-L1093 for the second group. That the MAX ones have the usage of the Void v2 is its reading, not a scan of each |
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
@@ -395,6 +513,8 @@ beside it in `SENT`.
 | | sidetone (`0604`, versions 0 and 1) | `0D`; `1D 01 0..100` | `01 01 level`; then the question again |
 | | timer (`0108`, versions 0 to 2) | `0D`; `1D minutes` | `minutes`; then the question again |
 | Corsair | status | `-> C9 64` | `<- 64 buttons level connection state`: connection 177 on; the level's top bit is the microphone arm |
+| Corsair, newer | battery, charging, which headset | `-> 02 09 02 0F`, `10`, `12`; 9 is the headset, 8 its receiver | `<- 01 f 02 s value`, low byte first: `f` 1 from the headset, 0 from the receiver; `s` 5 is "no such number", so no headset. Battery in tenths of a percent, charging 1 yes, 2 no. The answer does not name the number, so a level below 1 % is not taken |
+| | before that, on interface 4 | `-> 02 08 02 13`, `02 08 02 12` | what HC asks to wake the receiver without the software mode; the answers are not used |
 | Cloud II | battery, charging, timer | `-> 06 FF BB 02`, `03`, `07` | `<- 06 FF BB 02 . . . level`; `<- 06 FF BB 03 state`; `<- 06 FF BB 07 minutes` |
 | | set timer | `-> 06 FF BB 22 minutes` | an echo; then the read above |
 | | sidetone | `-> 06 FF BB 06`, `-> 06 FF BB 21 0..1` | the same command back; then the question |
@@ -417,7 +537,7 @@ Rule A5. Only a value the headset gives after the change:
 - SteelSeries and Cloud II: the value read back. The SteelSeries dongle repeats settings for a headset that is off (HC,
   `steelseries_arctis_nova_5.hpp`), so the headset must be on before and after, or nothing is sent and nothing confirmed.
 - Logitech: the echo, and then the value read back.
-- PRO X 2: it is connected, the headset answers the change, and the value is read back.
+- PRO X 2, G522, G325, PRO X 3: it is connected, the headset answers the change, and the value is read back.
 - Cloud III S, Cloud III and Cloud Alpha: the value read back. Until 2026-12-24 the two questions of the Cloud III S (`16`, `4B`) had
   one source; Hyperx-LINUX is the second.
 
@@ -469,8 +589,13 @@ headsets. That level is used and the headset is not asked for it again. Six trap
 | Logitech G533 | HC and G send different sidetone commands |
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
 | SteelSeries Arctis 9: battery level | The transmitter gives a voltage, and the two that make a percentage of it do not say how |
-| SteelSeries Arctis 7X, 7P (first ones); Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
-| Corsair Virtuoso, HS80, HS70 | One source each for what we would send |
+| SteelSeries Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
+| Logitech G533 `0A66`, G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
+| HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
+| HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
+| Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent |
+| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
+| Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | The same source or a sister model only; the computer charges them then |
 
 ## Never sent
 
@@ -480,7 +605,7 @@ and device reset features, the Corsair alert sound, software mode and light chip
 ## Access on Linux
 
 `packaging/linux/60-device-center-headsets.rules` gives the person at the computer (`uaccess`) access to the listed
-dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, and of a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
+dongles, but not to the Xbox dongle of the Audeze Maxwell ([why](#audeze-maxwell)), not to the Sony INZONE H5, the Razer Kraken V4 Pro and the Razer receivers with remote mode but the `0552`, the Astro A50 of generation 5 and the A50 X, not to the Logitech G522, G325 and PRO X 3, the Astro A20 X and the SteelSeries Arctis Nova 4, and of a SteelSeries Arctis Nova Elite, Nova Pro Omni and GameBuds, a Maxwell 2, an INZONE H9 II, the INZONE Buds the other Razer headsets and the other Astro A50 only to the one listed interface; a test compares it with `MODELS`. The .deb installs it, and the Linux archive carries it for a manual install. A
 dongle that was plugged in before must be plugged in again. Without access the app says so and what to do
 (`dc_api::headsets::NO_ACCESS`); a level Linux itself reports is still shown. A Flatpak cannot install the rule.
 

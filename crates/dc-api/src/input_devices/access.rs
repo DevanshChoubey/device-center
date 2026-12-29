@@ -69,7 +69,7 @@ pub const VIA_NO_ACCESS: &str = "This keyboard may speak VIA, and Linux does not
                                  program you run could then change the keys of the keyboard. Its \
                                  documentation says how to allow it";
 
-/// What to say when the system does not let this user open a keyboard that can tell every program how deep each key is: the magnetic ones of Wooting, MCHOSE and Razer. No rule comes
+/// What to say when the system does not let this user open a keyboard that can tell every program how deep each key is: the magnetic ones of Wooting, MCHOSE, Razer and `SteelSeries`. No rule comes
 /// with Device Center for these: "Magnetic keys of Wooting" in `docs/input-id-audit.md`.
 pub const TELLS_NO_ACCESS: &str = if cfg!(target_os = "linux") {
     "Linux does not let Device Center open this keyboard. Device Center does not change that by itself: every program you run could then see how deep each \

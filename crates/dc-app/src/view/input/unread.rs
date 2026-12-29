@@ -84,6 +84,8 @@ pub struct UnreadPage<T = Sending> {
     pub rows: Vec<UnreadRow<T>>,
     /// The last line.
     pub footnote: String,
+    /// The device says the rest of how it is set, and its page is above these. Only a headset does that.
+    pub beside: bool,
 }
 
 fn group_of(what: Unread) -> &'static str {
@@ -156,10 +158,17 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
         return None;
     }
     let (it, on) = (word(s), s.state == InputState::On);
+    // One that never says anything has its report rate here, too.
+    let beside = !offers.iter().any(|o| o.what == Unread::PollingRate);
     Some(UnreadPage {
+        beside,
         banner: Banner {
             warn: false,
-            title: format!("This {it} never says how it is set."),
+            title: if beside {
+                format!("This {it} does not say everything it is set to.")
+            } else {
+                format!("This {it} never says how it is set.")
+            },
             text: format!(
                 "Choose a value and send it. Device Center can't check whether the {it} took it, and shows no value as the one it \
                  has."

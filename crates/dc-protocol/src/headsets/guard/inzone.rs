@@ -26,6 +26,7 @@ pub(crate) const NOISE: u8 = 0x41;
 pub(crate) const START_NOISE: u8 = 0x43;
 pub(crate) const START_BLUETOOTH: u8 = 0x63;
 pub(crate) const SLEEP: u8 = 0x81;
+pub(crate) const LANGUAGE: u8 = 0x83;
 pub(crate) const PROMPTS: u8 = 0x84;
 
 /// The loudest sidetone.
@@ -67,6 +68,8 @@ pub enum Ask {
     Sleep,
     /// Voice prompts.
     Prompts,
+    /// The language of the spoken messages.
+    Language,
     /// Sets the balance, 0 (all game) to 100 (all chat).
     SetBalance(u8),
     /// Sets the sidetone level, 0 to [`SIDETONE_MAX`].
@@ -81,6 +84,8 @@ pub enum Ask {
     SetSleep(u8),
     /// Switches the voice prompts.
     SetPrompts(bool),
+    /// Sets their language: 0 English, 1 Japanese, 2 Chinese.
+    SetLanguage(u8),
 }
 
 impl Ask {
@@ -97,6 +102,7 @@ impl Ask {
             Self::StartBluetooth => (START_BLUETOOTH, false),
             Self::Sleep => (SLEEP, false),
             Self::Prompts => (PROMPTS, false),
+            Self::Language => (LANGUAGE, false),
             Self::SetBalance(_) => (BALANCE, true),
             Self::SetSidetone(_) => (SIDETONE, true),
             Self::SetNoise(_) => (NOISE, true),
@@ -104,6 +110,7 @@ impl Ask {
             Self::SetStartBluetooth(_) => (START_BLUETOOTH, true),
             Self::SetSleep(_) => (SLEEP, true),
             Self::SetPrompts(_) => (PROMPTS, true),
+            Self::SetLanguage(_) => (LANGUAGE, true),
         }
     }
 }
@@ -242,6 +249,13 @@ pub static SENT: &[Sent] = &[
         true,
         openinzone!("L314-L430"),
     ),
+    sent(
+        LANGUAGE,
+        "language of the voice prompts",
+        Values::UpTo(2, 1, false),
+        true,
+        openinzone!("L374-L386"),
+    ),
 ];
 
 /// A number that must never be sent.
@@ -275,7 +289,10 @@ fn build(model: &Model, ask: Ask, tid: u16) -> Option<Vec<u8>> {
     let (id, change) = ask.id();
     let address = if ask == Ask::Link { RECEIVER } else { HEADSET };
     let values: Vec<u8> = match ask {
-        Ask::SetBalance(v) | Ask::SetStartNoise(v) | Ask::SetStartBluetooth(v) => vec![v],
+        Ask::SetBalance(v)
+        | Ask::SetStartNoise(v)
+        | Ask::SetStartBluetooth(v)
+        | Ask::SetLanguage(v) => vec![v],
         Ask::SetPrompts(on) => vec![u8::from(on)],
         Ask::SetSidetone(v) => vec![v, 0xFF],
         Ask::SetNoise(Noise {
@@ -294,6 +311,7 @@ fn build(model: &Model, ask: Ask, tid: u16) -> Option<Vec<u8>> {
         | Ask::StartNoise
         | Ask::StartBluetooth
         | Ask::Sleep
+        | Ask::Language
         | Ask::Prompts => vec![],
     };
     let [low, high] = tid.to_le_bytes();

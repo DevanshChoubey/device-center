@@ -87,6 +87,9 @@ in b7 50          # an event in between
 in 20 07 01 00
 out 00 a0
 in a0 1e 03 00
+out 00 32 00      # its equalizers, which say nothing here
+out 00 32 01
+out 00 32 02
 ";
 
 #[test]
@@ -236,6 +239,30 @@ fn the_systems_placeholder_is_not_used_and_the_dongle_is_asked() {
     assert_eq!(rig.one().state, HeadsetState::Off);
 }
 
+// derived-upstream: Sapd/HeadsetControl 17fc34f, `corsair_virtuoso_xt.hpp` L27-L58 and `corsair_void_v2w.hpp` L309-L344; battery-hub/battery-hub b4062f7d,
+// `src/main/hid/drivers/table.js` L1077-L1093.
+#[test]
+fn the_newer_corsair_headsets_tell_their_battery() {
+    let one = |script: &str| Rig::new(script).one();
+    let xt = "dongle 1b1c 0a64\nout 02 09 02 0f\n";
+    // The volume wheel, and an answer to another program, come first.
+    let s = one(&format!(
+        "{xt}in 0e 01 02 00\nin 01 01 02 00 01 00\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 01 00\n"
+    ));
+    assert_eq!(s.battery(), Some(&battery(percent(65), Some(true), 0)));
+    let s = one(&format!("{xt}in 01 00 02 05 00 00\n"));
+    assert_eq!(s.state, HeadsetState::Off);
+    let s = one(xt);
+    assert_eq!(s.state, HeadsetState::NoAnswer);
+    let v2 = "dongle 1b1c 2a08\nout 02 08 02 13\nin 01 00 02 00 05 04\nout 02 08 02 12\nin 01 00 02 00 08 2a\nout 02 09 02 12\n";
+    let s = one(&format!(
+        "{v2}in 01 01 02 00 07 2a\nout 02 09 02 0f\nin 01 01 02 00 e8 03\nout 02 09 02 10\nin 01 01 02 00 02 00\n"
+    ));
+    assert_eq!(s.battery(), Some(&battery(percent(100), Some(false), 0)));
+    let s = one(&format!("{v2}in 01 00 02 05 00 00\n"));
+    assert_eq!(s.state, HeadsetState::Off);
+}
+
 #[test]
 fn a_headset_that_does_not_answer_says_so() {
     let rig = Rig::new("dongle 03f0 018b\nout 06 ff bb 02\n");
@@ -264,9 +291,14 @@ fn an_older_arctis_has_a_battery_and_no_word_about_charging() {
 }
 
 // derived-upstream: the layouts of docs/headset-id-audit.md, "Frames".
+/// An Arctis Pro Wireless that is on, and all its settings: observed as `06 01 0c 00 02 01 0a ...` (Linux-Arctis-Manager 1ccd4e4,
+/// `arctis_pro_wireless.yaml` L21-L24); the rest is made up in the layout of `base_arctis_pro_wireless.yaml` L139-L160.
+const PRO_ON: &str = "dongle 1038 1290\nout 00 41 aa\nin 04 02 00\nout 00 40 aa\nin 01 00 00\n";
+const PRO_SAYS: &str = "in 06 01 0c 00 02 01 0a 00 00 00 00 1e 00 01 00 06 06 06 06 06 00\n";
+
 #[test]
 fn an_arctis_pro_is_asked_for_its_battery_only_while_it_is_connected() {
-    let rig = Rig::new("dongle 1038 1290\nout 00 41 aa\nin 04 02 00\nout 00 40 aa\nin 01 00 00\n");
+    let rig = Rig::new(&format!("{PRO_ON}out 00 12 aa\n{PRO_SAYS}"));
     let low = Charge::Level(Level::Low);
     assert_eq!(rig.one().battery(), Some(&battery(low, None, 0)));
     assert!(rig.recorded.finished());
@@ -301,6 +333,8 @@ fn a_pro_x_2_has_a_battery_a_sidetone_and_a_timer() {
 in 51 0b 00 03 10 00 06 00 07 0d 01 01 00
 out 51 08 00 03 1d 00 03 00 06 0d
 in 51 09 00 03 10 00 04 00 06 0d 0a
+out 51 0a 00 03 1d 00 05 00 00 0d 06 36
+in 51 0b 00 03 10 00 06 00 00 0d 00 00 00
 "
     ));
     let s = rig.one();
@@ -378,11 +412,11 @@ fn an_arctis_7_that_is_not_connected_is_not_asked_for_its_level() {
 
 // ---- changes: only the headset's own answer counts (rule A5)
 
-/// The question whether a Nova 7 is on, around a change.
+/// The question whether a Nova 7 is on, around a change. `09` has it keep the change: only once it said that it has it.
 const NOVA_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00\n";
 
 fn nova_sidetone(after: &str) -> String {
-    format!("{NOVA}{NOVA_ON}out 00 39 02\nout 00 09\n{NOVA_ON}out 00 20\n{after}")
+    format!("{NOVA}{NOVA_ON}out 00 39 02\n{NOVA_ON}out 00 20\n{after}")
 }
 
 #[test]
@@ -390,14 +424,14 @@ fn a_change_is_confirmed_by_reading_it_back() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
     let setting = HeadsetSetting::Sidetone(2);
     assert_eq!(
-        rig.set(&nova_sidetone("in 20 07 02 00\n"), setting),
+        rig.set(&nova_sidetone("in 20 07 02 00\nout 00 09\n"), setting),
         Ok(WriteOutcome::Confirmed)
     );
     assert_eq!(rig.one().sidetone, read(WriteState::Confirmed(2), 0));
     assert!(rig.recorded.finished());
 
     let timer =
-        format!("{NOVA}{NOVA_ON}out 00 a3 0f\nout 00 09\n{NOVA_ON}out 00 a0\nin a0 0f 03 00\n");
+        format!("{NOVA}{NOVA_ON}out 00 a3 0f\n{NOVA_ON}out 00 a0\nin a0 0f 03 00\nout 00 09\n");
     assert_eq!(
         rig.set(&timer, HeadsetSetting::PowerOff(15)),
         Ok(WriteOutcome::Confirmed)
@@ -439,7 +473,7 @@ fn a_change_that_is_not_there_afterwards_is_not_confirmed() {
 #[test]
 fn a_timer_whose_read_back_stays_silent_is_not_confirmed() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
-    let silent = format!("{NOVA}{NOVA_ON}out 00 a3 0f\nout 00 09\n{NOVA_ON}out 00 a0\n");
+    let silent = format!("{NOVA}{NOVA_ON}out 00 a3 0f\n{NOVA_ON}out 00 a0\n");
     assert_eq!(
         rig.set(&silent, HeadsetSetting::PowerOff(15)),
         Ok(WriteOutcome::NotConfirmed)
@@ -477,7 +511,7 @@ fn nothing_is_sent_to_a_headset_that_is_off() {
 // The headset may have taken it, so this is no "not connected; try again".
 #[test]
 fn a_link_lost_after_a_change_was_sent_is_not_confirmed() {
-    for lost in ["unplug\n", "out 00 09\nout 00 b0\nin b0 02 50 03 64 3c\n"] {
+    for lost in ["unplug\n", "out 00 b0\nin b0 02 50 03 64 3c\n"] {
         let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
         let change = format!("{NOVA}{NOVA_ON}out 00 39 02\n{lost}");
         assert_eq!(
@@ -502,7 +536,7 @@ fn a_link_lost_after_a_change_was_sent_is_not_confirmed() {
 #[test]
 fn a_battery_out_of_range_does_not_make_the_headset_off() {
     let rig = Rig::new(&format!("{NOVA}{NOVA_READ}"));
-    let odd = nova_sidetone("in 20 07 02 00\n").replace("b0 03 50", "b0 03 7f");
+    let odd = nova_sidetone("in 20 07 02 00\nout 00 09\n").replace("b0 03 50", "b0 03 7f");
     assert_eq!(
         rig.set(&odd, HeadsetSetting::Sidetone(2)),
         Ok(WriteOutcome::Confirmed)
@@ -561,9 +595,17 @@ out 11 ff 08 1d
 in 11 ff 08 1d 05 00 00 00
 ";
 
+/// It has neither the equalizer nor the lights: asked for once.
+const G933_NO_MORE: &str = "
+out 11 ff 00 0d 83 10
+in 11 ff 00 0d 00 00 00 00
+out 11 ff 00 0d 80 70
+in 11 ff 00 0d 00 00 00 00
+";
+
 #[test]
 fn a_g933_is_read_in_words_and_its_features_are_looked_up_once() {
-    let rig = Rig::new(&format!("{G933}{G933_FEATURES}{G933_READ}"));
+    let rig = Rig::new(&format!("{G933}{G933_FEATURES}{G933_READ}{G933_NO_MORE}"));
     let s = rig.one();
     assert_eq!(
         s.battery(),
@@ -579,7 +621,7 @@ fn a_g933_is_read_in_words_and_its_features_are_looked_up_once() {
 
 #[test]
 fn a_g933_change_needs_the_answer_and_the_read_back() {
-    let rig = Rig::new(&format!("{G933}{G933_FEATURES}{G933_READ}"));
+    let rig = Rig::new(&format!("{G933}{G933_FEATURES}{G933_READ}{G933_NO_MORE}"));
     // observed: notes/logitechgaming_sidetone_up_down.pcapng: the headset repeats the level.
     let change =
         "out 11 ff 07 1d 02\nin 11 ff 07 1d 02 00\nout 11 ff 07 0d\nin 11 ff 07 0d 02 00\n";
@@ -618,7 +660,7 @@ fn a_g933_that_is_off_or_charging() {
     assert_eq!(rig.one().state, HeadsetState::Off);
     // observed: notes/interrupt_plugged_in.pcapng, 3882 mV while charging.
     let charging = G933_READ.replace("0e 72 01", "0f 2a 03");
-    let s = rig.again(&format!("{G933}{charging}"));
+    let s = rig.again(&format!("{G933}{charging}{G933_NO_MORE}"));
     assert_eq!(
         s.battery(),
         Some(&Reading::Unsupported {
@@ -647,7 +689,7 @@ fn with_the_systems_level_a_g935_is_asked_for_its_settings_only() {
     let g935 = "dongle 046d 0a87\nsystem Discharging 43\n";
     let rig = Rig::new(&format!(
         "{g935}{G933_FEATURES}out 11 ff 07 0d\nin 11 ff 07 0d 00 00\n\
-         out 11 ff 08 1d\nin 11 ff 08 1d 0f 00\n"
+         out 11 ff 08 1d\nin 11 ff 08 1d 0f 00\n{G933_NO_MORE}"
     ));
     let s = rig.one();
     assert_eq!(
@@ -804,7 +846,7 @@ fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
     let on = "out 00 b0\nin b0 03 00 4c 03 64 64 00\n";
     let timer = "out 00 a0\nin a0 1e 0a 00 00\n";
     let rig = Rig::new(&format!(
-        "{five}{on}out 00 20\n{}{timer}",
+        "{five}{on}out 00 20\n{}{timer}out 00 22\n",
         nova_five_audio(0)
     ));
     let s = rig.one();
@@ -827,6 +869,18 @@ fn a_nova_5_is_changed_without_a_save_and_only_while_it_is_on() {
     );
 }
 
+/// The gain of its microphone (-6 dB), surround sound, "Smiley", and ten gains: 0 dB but for +3 dB in the first.
+const NINE_MORE: &str = "
+out 00 15
+in fa 00 00 00
+out 00 17
+in 01 00 00 00
+out 00 1b
+in 03 00 00 00
+out 00 13
+in 00 00 80 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+";
+
 // Made up, in the layouts of steelmc 7f97b20b, `arctis/src/protocol.rs` L105-L182.
 #[test]
 fn an_arctis_9_is_changed_only_with_the_firmware_that_is_known() {
@@ -835,7 +889,10 @@ fn an_arctis_9_is_changed_only_with_the_firmware_that_is_known() {
     let known = "out 00 10\nin 01 01 02 00\n";
     let level = |db: &str| format!("out 00 16\nin {db} 00 00 00\n");
     let timer = "out 00 14\nin 07 08 00 00\n";
-    let rig = Rig::new(&format!("{nine}{on}{known}{}{known}{timer}", level("ee")));
+    let rig = Rig::new(&format!(
+        "{nine}{on}{known}{}{known}{timer}{NINE_MORE}",
+        level("ee")
+    ));
     let s = rig.one();
     assert_eq!(s.sidetone, read(WriteState::Confirmed(1), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(30), 0));
@@ -881,7 +938,7 @@ fn a_nova_pro_wireless_is_read_and_changed() {
         format!("out 06 20\nin 06 20 00 1e 02 00 04 {bands}0a {level:02x} 01 64 64\n")
     };
     let rig = Rig::new(&format!(
-        "{pro}{}{}{}",
+        "{pro}{}{}{}out 06 80\n",
         wireless(5, 8),
         audio(1),
         wireless(5, 8)
@@ -929,7 +986,7 @@ fn a_nova_3_wireless_answers_as_a_nova_5() {
     let on = "out 00 b0\nin b0 03 00 4c 03 64 64 00\n";
     let timer = "out 00 a0\nin a0 1e 00 00 00\n";
     let rig = Rig::new(&format!(
-        "{three}{on}out 00 20\n{}{timer}",
+        "{three}{on}out 00 20\n{}{timer}out 00 22\n",
         nova_five_audio(4)
     ));
     let s = rig.one();
@@ -1178,7 +1235,10 @@ fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
 
 mod astro;
 mod inzone;
+mod later;
+mod latest;
 mod maxwell;
+mod more;
 mod razer;
 mod razer_pa;
 mod razer_x;

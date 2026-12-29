@@ -290,6 +290,7 @@ fn inspect(handle: &OwnedHandle, named: HidIds) -> Result<HidCaps, HidFailure> {
         output_numbers,
         feature_numbers,
         usages,
+        version: Some(attributes.VersionNumber),
     })
 }
 

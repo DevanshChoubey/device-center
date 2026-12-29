@@ -738,14 +738,20 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
             tried_for_now: live == ForNow::Any,
         })
     };
+    // One above the maker's limit, which another program set, would be refused when the scene is used.
+    let is_offered = s
+        .sidetone
+        .value()
+        .is_none_or(|v| *v.shown() <= s.sidetone_max);
     let all = [
-        take(&s.sidetone, &HeadsetSetting::Sidetone),
+        take(&s.sidetone, &HeadsetSetting::Sidetone).filter(|_| is_offered),
         take(&s.power_off, &HeadsetSetting::PowerOff),
         take(&s.equalizer, &HeadsetSetting::Equalizer),
     ];
     let extras = s
         .extras
         .iter()
+        .filter(|e| e.only_shown.is_none())
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }
