@@ -317,7 +317,9 @@ words! {
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
     crate::TouchFunction {
         NoiseControl: "noise-control", NoiseControlQuickAccess: "noise-control-quick-access",
-        Volume: "volume", Playback: "playback", Nothing: "nothing",
+        Volume: "volume", Playback: "playback", Nothing: "nothing", Tracks: "tracks",
+        QuickAccess: "quick-access", ListeningModeQuickAccess: "listening-mode-quick-access",
+        NoiseControlListeningMode: "noise-control-listening-mode",
     } Unknown;
     crate::NcCycle {
         NcAmbientOff: "noise-cancelling-ambient-off", NcAmbient: "noise-cancelling-ambient",

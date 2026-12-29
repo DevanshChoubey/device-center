@@ -482,10 +482,15 @@ The page (`stouch`) has two groups, and a model shows only the groups it has.
   - footnote on earbuds: "What a touch sensor set to Noise control steps through.";
   - footnote on headphones: "What the noise control button steps through."
 
+Since 2026-12-29 the chips are the functions the device itself lists for each side, as in Sony's app (`stouch-own`); the model's list is
+only for a device that does not answer. New names: "Next and previous track", "Quick Access", "Listening mode and Quick Access" and
+"Noise control and listening mode". Voice assistants are not offered. A device with the limited form shows chips too once it has listed
+its functions; `stouch-limited` stays for one that has not.
+
 The earbuds confirm each change (rule A5): `stouch-wait` reads "Waiting for {name} to confirm…" and the other chips are off while it waits. `stouch-failed` reads "{name} did not confirm the change. The left earbud is still on Noise control." with "Try again", and the same with "Still {modes}." for the cycle.
 
 One message sets both earbuds, so `stouch-unrec` covers a function byte the table does not list:
-- under the unrecognised side, "Right earbud: unrecognised value (0x47). No option is selected." (Galaxy's words);
+- under the unrecognised side, "Right earbud: unrecognised value (0x45). No option is selected." (Galaxy's words);
 - the other side's chips are off, with "Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.";
 - picking a function for the unrecognised side still works.
 
@@ -502,7 +507,7 @@ Linux, Windows and macOS are the same: the device confirms, and the operating sy
 
 **Sony touch controls: what the mock leaves open (ruled 2026-12-06 while building the screens, G124).** The mock has one state for both groups; the app has two readings, so each group is built from its own and the cases below follow the approved copy:
 - The More row's line follows the Touch sensor reading; on a model without it (the WH-1000XM5) it names the cycle as its chip reads ("Noise cancelling, Ambient sound"), or that group's line.
-- A left earbud with an unrecognised function mirrors `stouch-unrec`: "Left earbud: unrecognised value (0x47). No option is selected." under it, and the right earbud's chips are off with the lock line naming the right earbud. With both unrecognised, both are off and each has both lines.
+- A left earbud with an unrecognised function mirrors `stouch-unrec`: "Left earbud: unrecognised value (0x45). No option is selected." under it, and the right earbud's chips are off with the lock line naming the right earbud. With both unrecognised, both are off and each has both lines.
 - A function the earbud reports that its model's list does not have is still what it reported: its chip is added after the model's, on, so nothing is guessed away.
 - A cycle byte the table does not name: no chip on, and "Modes in the cycle: unrecognised value (0x07). No option is selected."
 - On a link that is up over values from an earlier one (`stouch-earlier`) the chips show those values under the banner and are off: one message sets both earbuds, so a change needs both current.
@@ -1184,6 +1189,10 @@ page now, so both are gone and the mock's own lines for a model with controls st
 `brands/jabra.js`, scenes `jabra`…`jabra-other`, with the kit's rows only: a model that can be changed (noise control with HearThrough and its
 level, equalizer presets), one that is only read, and one known by its name alone. A side the earbuds did not name is "not reported". Four are in
 `review/`.
+
+**Own equalizer of the Elite 8 Active** (2026-12-29). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
+the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a
+centre above what people hear.
 
 **More settings of the Elite 8 Active** (2026-12-28). Scenes `jabra` and `jabra-extras-wait`, with choices and switches of the kit: under "Noise control" what the music does, one earbud and the button; the groups
 "Calls" (own voice, sound, adaptive volume, answer, mute, reminder) and, in "Controls", when the earbuds turn off and what they say.

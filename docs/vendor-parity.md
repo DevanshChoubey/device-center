@@ -234,13 +234,13 @@ app for computers [SO3]. And a person with a phone keeps the maker's app there a
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, Ambient Sound and its level | high | yes; `api/noise.rs` | device | 25 of 26 models never tried |
+| Noise cancelling, Ambient Sound and its level | high | yes; `api/noise.rs` | device | 26 of 27 models never tried by us |
 | Equalizer presets, own bands [SO1] | high | yes; ten bands on the WH-1000XM6, WF-1000XM6, WH-1000XM4C and LinkBuds Clip, their presets on all but the WH-1000XM4C; `api/sony.rs`, `protocol/sony/v2/ten_band.rs` | device | XM4 presets in work |
 | Speak-to-Chat [SO1] | medium | yes; `api/sony.rs` | device | hardly tried on newer models |
 | DSEE [SO1] | low, set once | yes; `api/sony.rs` | device | the same |
 | Two devices at once: on and off, choose, forget [SO1] | high | read only: the list; `protocol/sony/guard/lists.rs` | device | on the never-sent list, as the change can cut our own link |
 | Adaptive Sound Control: by what you do and where you are [SO1] | medium | no | app | needs a phone's sensors and place; noise control by program would be our form |
-| Quick Access and touch functions [SO1] | medium | partly: function per side and the noise control cycle; `api/touch.rs` | device; the music service on the phone | no service can be chosen |
+| Quick Access and touch functions [SO1] | medium | partly: the functions that the earbuds themselves list for each side, and the noise control cycle; `api/touch.rs` | device; the music service on the phone | no service can be chosen |
 | Pause when taken off, power-off time, voice messages | medium | yes; the timer is read only on two models, voice messages on eleven of the newer ones; `api/sony.rs` | device | one source for that timer |
 | 360 Reality Audio, head tracking, listening mode [SO1] | low | no | device and cloud | not built; needs an ear photo for its best form (not verified) |
 | Head gestures, touch panel on and off, own voice in calls, battery care, background music, cinema, voice boost, adaptive volume | medium | yes, on newer models that list them; `protocol/sony/listed.rs` | device | not tried by us |
@@ -318,7 +318,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, HearThrough [JA2] | high | partly: five models; `protocol/jabra/models.rs` | device | 27 models have a name and nothing else: no recording |
-| Equalizer: five bands and presets [JA2] | high | partly: presets on the Elite 8 Active, Elite 10 and Elite 85t; `protocol/jabra/messages.rs` | device | own bands not built |
+| Equalizer: five bands and presets [JA2] | high | partly: presets on the Elite 8 Active, Elite 10 and Elite 85t, own bands on the Elite 8 Active; `protocol/jabra/messages.rs` | device | own bands: nobody has shown them on another model |
 | Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through, on the Elite 8 Active; `protocol/jabra/extra.rs` | device | the rest is not built |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
@@ -547,7 +547,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Voice messages, newer models | Sony WH-1000XM6, WH-XB910N | (b) three bytes or four | the usual recording, in the log as `48 01`, and the list `07` of the device | `sony/models.rs` |
 | Power-off timer | Sony WF-C700N, WH-CH720N | (b) the last byte, on the first; (a) mos9527 on the second | Sony's app changing the timer: `28 04` | [sony-id-audit.md](sony-id-audit.md) |
 | Choosing a preset of the ten-band equalizer | Sony WH-1000XM4C | (a) PawDD | the usual recording: `58 04` | `sony/models.rs` |
-| Noise control | Sony WH-XB910N | (a) sonyctl | one change of each mode: `68 16`, and the reading after it | `sony/models.rs` |
 | Wind noise reduction | Sony WH-1000XM4C | (a), and its author has still to try it | one change to it and back: `68 16` | the same |
 | Speak-to-Chat, pause when taken off, voice messages | Sony WH-1000XM4C | (a) | the usual recording, or a second program | the same |
 | Noise control | Sony WF-C700N, firmware 2.0.5 | (e) confirmed and not done | update to 2.0.7 in Sony's app | `sony/firmware.rs` |

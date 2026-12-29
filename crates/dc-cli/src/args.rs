@@ -527,6 +527,14 @@ pub(crate) enum TouchArg {
     Volume,
     /// Playback.
     Playback,
+    /// The next and the previous track.
+    Tracks,
+    /// Quick Access.
+    QuickAccess,
+    /// The listening mode and Quick Access.
+    ListeningModeQuickAccess,
+    /// Noise control and the listening mode.
+    NoiseControlListeningMode,
     /// Nothing.
     Nothing,
 }
@@ -538,6 +546,10 @@ impl TouchArg {
             Self::NoiseControlQuickAccess => TouchFunction::NoiseControlQuickAccess,
             Self::Volume => TouchFunction::Volume,
             Self::Playback => TouchFunction::Playback,
+            Self::Tracks => TouchFunction::Tracks,
+            Self::QuickAccess => TouchFunction::QuickAccess,
+            Self::ListeningModeQuickAccess => TouchFunction::ListeningModeQuickAccess,
+            Self::NoiseControlListeningMode => TouchFunction::NoiseControlListeningMode,
             Self::Nothing => TouchFunction::Nothing,
         }
     }

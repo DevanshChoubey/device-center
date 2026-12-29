@@ -10,6 +10,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Sony | LinkBuds | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | LinkBuds Clip | 🟡 | 🟡 | 🟡 | | | the app and `dcx` change the ten bands, their presets, DSEE, voice messages and what it lists itself; it has no noise control ([sony-id-audit.md](sony-id-audit.md)) |
 | Earbuds | Sony | LinkBuds Fit | 🟡 | 🟡 | 🟡 | | | |
+| Earbuds | Sony | LinkBuds Open | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | LinkBuds S | 🟡 | 🟡 | 🟡 | | | |
 | Headphones | Sony | Sony ULT | 🟡 | 🟡 | 🟡 | | | |
 | Earbuds | Sony | WF-1000XM3 | 🟡 | 🟡 | 🟡 | | | |
@@ -315,7 +316,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
 | Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
-| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx`; there too the smaller ones: own voice in calls, sound and volume of calls, answer and mute by wearing, noise control button, sleep timer, announcements and others |
+| Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer presets and own bands, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx`; there too the smaller ones: own voice in calls, sound and volume of calls, answer and mute by wearing, noise control button, sleep timer, announcements and others |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx`; case battery and firmware shown |
 | Earbuds | Jabra | Elite Active 75t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G146) and `dcx`; case battery, firmware and equalizer shown only |
@@ -425,7 +426,7 @@ columns of the others are empty, apart from a note on three models):
   if it offers the v2 service, even alongside v1; v1 only when v1 alone is offered. Both v1 and
   v2 are routed (battery, noise control, equalizer, firmware, as far as each model's capabilities
   go) and have their settings in the app and `dcx` (v2: G141); the v2 models run on derived fixtures and are not verified on hardware.
-- 🟡 on Linux, protocol v2: LinkBuds Clip, LinkBuds Fit, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5,
+- 🟡 on Linux, protocol v2: LinkBuds Clip, LinkBuds Fit, LinkBuds Open, LinkBuds S, WF-1000XM3, WF-1000XM4, WF-1000XM5,
   WF-1000XM6, WF-C700N, WH-1000XM4C, WH-1000XM5, WH-1000XM6, WH-CH520, WH-CH720N. Ported from BudsLink
   `sonySocketV2.js` at `c7d169b` and run against derived fixtures; **derived, not verified on
   hardware**. They stay Untested until an observed fixture exists.
@@ -433,7 +434,7 @@ columns of the others are empty, apart from a note on three models):
   Clear, Hard and Soft can be chosen on all but the WH-1000XM4C (`dcx set <device> eq-ten-preset`); it shows its own by name.
 - **Noise control of the noise-adaptation type (`0x19`):** changed on the WH-1000XM6, WF-1000XM6 and LinkBuds Fit, once the device has
   reported its adaptive ambient setting. Every other device that lists this type shows it.
-- **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N, WI-C100 and LinkBuds Clip, when the
+- **Voice notifications on protocol v2:** changed on the LinkBuds, LinkBuds S, Sony ULT, WF-1000XM5, WF-1000XM6, WF-C500, WF-C510, WF-C700N, WH-1000XM5, WH-CH720N, WI-C100, LinkBuds Clip and LinkBuds Open, when the
   device's own list names them. The other v2 models do not show them.
 - **What the device lists itself** (protocol v2, since 2026-12-28): the codec in use, touch controls, own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration,
   battery care, power saving, and the ways of listening (background music with its room, cinema, voice boost, less leakage). Each is there only when the device names it, on any model. Not tried by us; the app and `dcx` name those that nobody is known to have tried on the model ([sony-id-audit.md](sony-id-audit.md)).

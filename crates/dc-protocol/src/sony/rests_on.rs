@@ -92,15 +92,35 @@ const fn official(model: &'static str, setting: Opened) -> Rests {
     }
 }
 
-/// Seen on a real `LinkBuds` Clip (firmware 2.0.3): its page of tests, with the recording it names.
-const fn seen(setting: Opened, line: &'static str) -> Rests {
+/// Noise control of type `16` on a real `WH-XB910N`, each mode set and reported back (sonyctl); the bytes are those of the message
+/// class of Sony's app, `NcAsmSetParamModeNcDualSingleModeSwitchAsmSeamless` (mos9527 04fedec `ProtocolV2T1.hpp` L6066).
+const XB910N_NOISE: Rests = Rests {
+    model: "WH-XB910N",
+    setting: Opened::Noise,
+    command: 0x6816,
+    on: Basis::Seen(Source::Command {
+        name: "the change on a real one",
+        id: 0x6816,
+        url: "https://github.com/DaanHessen/sonyctl/blob/2c24bf362a3539465c112f18ef5e7e2698af4dde/docs/protocol.md#L72",
+        date: "2026-12-29",
+    }),
+};
+
+/// Seen on a real one: its page of tests in mos9527's repository (`LinkBuds` Clip, firmware 2.0.3; `LinkBuds` Open, 1.4.1).
+const fn seen(model: &'static str, setting: Opened, line: &'static str) -> Rests {
+    let command = match setting {
+        Opened::Voice => 0x4801,
+        Opened::Noise => 0x6819,
+        Opened::Bands | Opened::Presets => 0x5800,
+        Opened::Dsee => 0xE801,
+    };
     Rests {
-        model: "LinkBuds Clip",
+        model,
         setting,
-        command: 0x5800,
+        command,
         on: Basis::Seen(Source::Command {
-            name: "EQEBB_SET_PARAM, PRESET_EQ",
-            id: 0x5800,
+            name: "the change on a real one",
+            id: command,
             url: line,
             date: "2026-12-28",
         }),
@@ -131,10 +151,13 @@ pub const RESTS_ON: &[Rests] = &[
     separate("WH-1000XM6", Opened::Presets, 0x5804, "https://github.com/ThomasBonnefoy/XmRip/blob/0d1d30509a5918bfa3d07b7e2146ec4d1f47b17e/README.md#L95", "https://github.com/ruimartins23/xm6-control/blob/3c5afa7ebc32d0c808b846bb2fc779c5de030eff/README.md#L135"),
     separate("WH-CH520", Opened::Dsee, 0xE801, "https://github.com/ridhomujizat/halo-sony-mac/blob/620d3bf7efadef85f5abcbff3029ff1f4f124164/docs/PROTOCOL.md#L47", "https://github.com/water-chika/sony-wh-ch520-controller/blob/168116b54141ed2e8a5a4a43173f16a6967785a9/README.md#L35"),
     official("WH-CH720N", Opened::Voice),
+    XB910N_NOISE,
     official("WI-C100", Opened::Voice),
     official("LinkBuds Clip", Opened::Voice),
-    seen(Opened::Bands, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L78"),
-    seen(Opened::Presets, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L72"),
+    seen("LinkBuds Clip", Opened::Bands, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L78"),
+    seen("LinkBuds Clip", Opened::Presets, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L72"),
+    seen("LinkBuds Open", Opened::Voice, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-L910.md#L33"),
+    seen("LinkBuds Open", Opened::Dsee, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-L910.md#L21"),
 ];
 
 /// The settings that can be changed on a model though no real one was seen to take the change. Words for a sentence.
@@ -188,6 +211,8 @@ mod tests {
         assert_eq!(not_tried("WF-C510"), ["voice notifications"]);
         assert_eq!(not_tried("LinkBuds Fit"), ["noise control"]);
         assert_eq!(not_tried("LinkBuds Clip"), ["voice notifications"]);
+        assert_eq!(not_tried("LinkBuds Open"), [""; 0]);
+        assert_eq!(not_tried("WH-XB910N"), [""; 0]);
         assert_eq!(not_tried("WH-1000XM5"), [""; 0]);
     }
 }

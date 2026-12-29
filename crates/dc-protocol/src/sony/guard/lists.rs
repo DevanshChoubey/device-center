@@ -1049,6 +1049,27 @@ pub const SENT_COMMANDS: &[SentCommand] = &[
         "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9813",
         [0xF8, 0x0F],
     ),
+    // Which functions the touch sensors can have, and the form with a limitation (`v2::touch_choices`).
+    own(
+        "SystemGetCapability / ASSIGNABLE_SETTINGS",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8761",
+        [0xF0, 0x03],
+    ),
+    own(
+        "SystemGetCapability / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8761",
+        [0xF0, 0x0E],
+    ),
+    own(
+        "SystemGetParam / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L8787",
+        [0xF6, 0x0E],
+    ),
+    own(
+        "SystemSetParamAssignableSettingsWithLimit / ASSIGNABLE_SETTINGS_WITH_LIMITATION",
+        "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L9783",
+        [0xF8, 0x0E],
+    ),
 ];
 
 /// Commands the code can build but that are turned off, each with the reason shown to the user.

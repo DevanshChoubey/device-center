@@ -5,7 +5,7 @@
 # address: 02:00:00:00:00:01
 # name: Walk Buds
 # derived-from: crates/dc-api/tests/fixtures/wf_xm5_init_derived.txt, by gen_sony_touch.py
-# note: T1 list 29 22 51 68 F3 69 25; left 00 (noise control), right 47 (not in ButtonModes), cycle 02; values are synthetic inputs, not observed
+# note: T1 list 29 22 51 68 F3 69 25; left 00 (noise control), right 45 (not in ButtonModes), cycle 02; values are synthetic inputs, not observed
 0 out 3e 0c 00 00 00 00 02 00 00 0e 3c
 10 in 3e 01 01 00 00 00 00 02 3c
 20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c
@@ -61,8 +61,12 @@
 300 out 3e 01 01 00 00 00 00 02 3c
 310 in 3e 01 00 00 00 00 00 01 3c
 310 out 3e 0c 00 00 00 00 02 66 30 a4 3c
-320 in 3e 0c 01 00 00 00 05 f7 03 02 00 47 55 3c
+320 in 3e 0c 01 00 00 00 05 f7 03 02 00 45 53 3c
 320 out 3e 01 00 00 00 00 00 01 3c
 330 in 3e 01 01 00 00 00 00 02 3c
 340 in 3e 0c 00 00 00 00 03 67 30 02 a8 3c
 340 out 3e 01 01 00 00 00 00 02 3c
+340 out 3e 0c 01 00 00 00 02 f0 03 02 3c
+350 in 3e 01 00 00 00 00 00 01 3c
+360 in 3e 0c 01 00 00 00 33 f1 03 02 00 00 00 04 00 01 00 00 00 10 01 00 00 00 20 01 00 00 00 ff 01 00 00 00 01 00 00 04 00 01 00 00 00 10 01 00 00 00 20 01 00 00 00 ff 01 00 00 00 a5 3c
+360 out 3e 01 00 00 00 00 00 01 3c

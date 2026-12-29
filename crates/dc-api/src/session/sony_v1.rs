@@ -135,6 +135,7 @@ mod listed;
 mod probe;
 mod protocol;
 mod reads;
+mod touch;
 mod values;
 mod write;
 
@@ -458,6 +459,7 @@ fn has_setting(model: &ModelEntry, want: Want) -> bool {
         | Want::Equalizer
         // The device's list says which it has (`listed`).
         | Want::Listed(_)
+        | Want::TouchChoices
         | Want::GeneralName(_)
         | Want::ListedAvailable(_) => false,
     }
@@ -474,6 +476,7 @@ fn setting_request(want: Want) -> Option<Request> {
         Want::VoiceNotifications => Some(Request::VoiceNotifications),
         Want::PairedHosts => Some(Request::PairedHosts),
         Want::TouchFunctions => Some(Request::TouchFunctions),
+        Want::TouchChoices => Some(Request::TouchChoices),
         Want::NcCycle => Some(Request::NcCycle),
         Want::Listed(setting) => Some(Request::Listed(setting)),
         Want::GeneralName(slot) => Some(Request::GeneralName(slot)),
@@ -700,6 +703,7 @@ impl Session {
                 s.equalizer = equalizer_unsupported;
             }
             start_ten_bands(s, model, v1);
+            s.touch_choices = None;
             let caps = &model.caps;
             gate(
                 &mut s.speak_to_chat,
@@ -834,7 +838,8 @@ impl Session {
         }
         self.read_state(wanted).await?;
         self.read_settings().await?;
-        self.read_listed().await
+        self.read_listed().await?;
+        self.read_touch_choices().await
     }
 
     /// Sends `request` and waits 5 s for its reply, up to three times.
@@ -950,6 +955,7 @@ impl Session {
             Want::Protocol
             | Want::Support
             | Want::Support2
+            | Want::TouchChoices
             | Want::GeneralName(_)
             | Want::ListedAvailable(_) => {}
             Want::Firmware => self.state.send_modify(|s| off(&mut s.firmware, reason)),
@@ -1295,6 +1301,7 @@ impl Session {
                     &mut s.touch_functions
                 });
             }
+            Message::TouchChoices(choices) => self.learn_touch_choices(choices),
             Message::NcCycle { cycle, pushed } => {
                 self.apply_setting(Want::NcCycle, cycle, pushed, now, |s| &mut s.nc_cycle);
             }
@@ -1388,6 +1395,7 @@ impl Session {
             | Message::Equalizer { .. }
             | Message::TenBandEqualizer { .. }
             | Message::TouchFunctions { .. }
+            | Message::TouchChoices(_)
             | Message::NcCycle { .. }
             | Message::Listed { .. }
             | Message::GeneralNamed { .. }
@@ -1519,6 +1527,7 @@ impl Session {
             Want::NcCycle => s.nc_cycle = Reading::Error(error.clone()),
             Want::Listed(setting) => listed::unread(s, setting, error),
             Want::GeneralName(_)
+            | Want::TouchChoices
             | Want::ListedAvailable(_)
             | Want::Protocol
             | Want::Support
@@ -1559,6 +1568,8 @@ impl Session {
             }
             Want::NcCycle => self.fail_setting(want, pushed, reading_error, |s| &mut s.nc_cycle),
             Want::Listed(setting) => self.listed_undecodable(setting, &reading_error, pushed),
+            // An answer that cannot be read is no list: the model table stays.
+            Want::TouchChoices => self.replies.bump(want),
             Want::GeneralName(_)
             | Want::ListedAvailable(_)
             | Want::Protocol
@@ -1745,6 +1756,7 @@ impl Session {
             | Want::TouchFunctions
             | Want::NcCycle
             | Want::Listed(_)
+            | Want::TouchChoices
             | Want::GeneralName(_)
             | Want::ListedAvailable(_) => setting_request(want),
         };
@@ -1778,6 +1790,7 @@ impl Session {
             | Want::TouchFunctions
             | Want::NcCycle
             | Want::Listed(_)
+            | Want::TouchChoices
             | Want::GeneralName(_)
             | Want::ListedAvailable(_) => self.setting_unread(want, error),
         }

@@ -43,6 +43,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         model: _,
         identified: _,
         listed_unnamed: _,
+        touch_choices: _,
         class: _,
         brand: _,
         listening_modes: _,

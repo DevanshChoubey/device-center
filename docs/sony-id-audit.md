@@ -273,7 +273,6 @@ another program's code for that model that nobody says was tried. Two readings o
 - **Voice notifications** of the WH-1000XM6 (rivermoon-03/sonus `5cbccc8` sends four bytes, mos9527 three) and the
   WH-XB910N (a real one got four, DaanHessen/sonyctl; Sony's app has three).
 - **The timer (`28 04`).** On a WF-C700N the last byte differs: mos9527 `28 04 t 00`, overheard `28 04 t t`.
-- **Noise control of the WH-XB910N.** A real one lists `6A` (DaanHessen/sonyctl); its bytes are that one project's.
 - **Pause when taken off and power off when taken off of the WH-XB910N: closed on 2026-12-26.** BudsLink gives it both. A real one lists
   neither wearing detection (`F1`) nor that form of power off (`25`), only the timer (`24`), and does not answer `F6 01` (sonyctl `2c24bf3`,
   `docs/protocol.md`). The device beats the table.
@@ -319,6 +318,35 @@ was made from). `sony/listed.rs` has the commands and `Listed::rests_on` the pla
 - Who used which of them on a real one is in `Listed::seen_on`. For the rest the app and `dcx` say that nobody is known to have tried it.
 - Only on protocol v2. The touch panel of the older protocol (recorded on a WH-1000XM3) is not built.
 
+### Touch functions by the device's own list, 2026-12-29
+
+Sony's app has no table of touch functions either. It asks the device which functions each side can have (`F0 03`, answered `F1 03`), and offers those. So does this app now, on earbuds
+that list `F3` (type `03`) or `FE` (type `0E`, "with limitation": the messages are the same but for that byte). The source is **official**: mos9527/SonyHeadphonesClient `04fedec`,
+`ProtocolV2T1.hpp` L8761 (the question), L10943 and L11089 (the answer), L1359 (`Preset`, the names), L9771 and L9783 (the change), and `ProtocolV2T1CustomSerialization.cpp` L37 for one part
+of the answer. No recording of a real answer is public: our tests have it built by hand from that layout. An answer that is not exactly that is no list, and the model table stays.
+
+- Named and offered when the device lists them: `00` noise control, `35` with Quick Access, `10` volume, `20` playback, `21` next and previous track, `36` Quick Access, `46` listening mode and
+  Quick Access (a real LinkBuds Clip has it on its left side), `47` noise control and listening mode, `FF` nothing.
+- The voice assistants (`30` to `34`, `37`, `39`, `40`, `41`, `44`) are neither named nor offered: the app has a warning that a change of a key can end the connection
+  (`AlertMessageType::DISCONNECT_CAUSED_BY_CHANGING_KEY_ASSIGN`). An earbud that has one keeps the other from being changed, as before.
+- Only what is in the list of that side is sent. A model without a table (WF-1000XM6, WF-C500) goes by the list alone.
+- Somebody changed touch functions with a client that goes by the list on a real LinkBuds Clip, WF-1000XM5, WF-1000XM6, WF-C510 and WF-C700N (mos9527 `docs/device-support`). On others the app and
+  `dcx` say that nobody is known to have tried it when the list goes beyond the table.
+- Headphones have other keys in this answer (the noise control button). They are not asked: a real WH-XB910N reads them and refuses every change (sonyctl).
+
+### WH-XB910N, noise control, 2026-12-29
+
+A real one lists `6A` and took `68 16 01 on mode 02 voice level` for noise cancelling, ambient sound and off, and reported each back (DaanHessen/sonyctl `2c24bf3`, `docs/protocol.md` L63-L112). The
+same bytes are the message class of Sony's app (mos9527 `04fedec` `ProtocolV2T1.hpp` L6066). Open since then. sonyctl also reads `46 01` there; its answer has four bytes, so the voice messages stay closed.
+
+### Looked at and left closed, 2026-12-29
+
+- **Bass level (`51`, EBB):** Sony's app has `56 01`, `58 01 level` and the range in `51 01 min max`. No headphones or earbuds are known that list it, so nobody could use it and no reading of a real one exists.
+- **ULT button:** two forms, `53` (`57 03 preset ult bands`: a change would carry the preset and the bands as well, and nobody shows what the app puts there) and `54` (`58 30 effect`). Which one a WH-ULT900N lists is
+  not known. Its list `07` would settle it.
+- **Left and right balance:** not in the messages of Sony's app that mos9527 has.
+- **Volume of the voice messages:** the known change plays a sample in the ear.
+
 ## Disabled: no second source, or the sources disagree
 
 These are built by BudsLink but their bytes have no agreeing second source. They are refused before
@@ -346,19 +374,19 @@ device is known that lists `45` or answers `46 03`, the form BudsLink sends to e
 ## Models
 
 Read 2026-12-21. The table in `crates/dc-protocol/src/sony/models.rs` has the 23 models of BudsLink
-and three more: the LinkBuds Clip, the WH-1000XM4C and, since 2026-12-25, the WH-CH520 (modalias `v054Cp0EAD`).
+and four more: the LinkBuds Clip, the WH-1000XM4C, since 2026-12-25 the WH-CH520 (modalias `v054Cp0EAD`), and since 2026-12-29 the LinkBuds Open.
 
 **LinkBuds Clip (WF-LC900), added; changed since 2026-12-28.** A real one took the presets Heavy, Clear, Hard and Soft and a change of its bands (mos9527 `04fedec`, `docs/device-support/WF-LC900.md` L72-L83, with its
 recording), so both are open with type `00`. DSEE goes by its list, and so do its voice notifications (official, not seen on it). Until then it was read only. Observed: mos9527 `tests/WF-LC900-2.0.3`,
 `-equalizer` and `-listening` (firmware 2.0.3, protocol v2, received frames). The capture shows the
 batteries (left, right, case), firmware, ten-band equalizer, DSEE, paired hosts and touch functions
-in layouts this app already reads. A touch function code `46` is shown as unknown, so its touch functions are only read: a change sets both earbuds and would replace it. Voice
+in layouts this app already reads. Its left side has the touch function `46`, listening mode and Quick Access. Voice
 notifications have the command of the other models when it lists them. Its listening modes (background music, voice boost,
 sound leakage reduction) are read since 2026-12-28, as the device lists them.
 
-**Known, not added.** LinkBuds Open (WF-L910): mos9527 `docs/device-support` reports it working on
-firmware 1.4.1 but publishes no capture, and does not say how many bands its equalizer has. It keeps
-the Fast Pair readings where it offers that service.
+**LinkBuds Open (WF-L910), added 2026-12-29.** mos9527 `04fedec`, `docs/device-support/WF-L910.md`: a real one, firmware 1.4.1, compared with Sony's app. Its owner used the battery, Speak-to-Chat, the equalizer, DSEE,
+adaptive volume, pausing when taken off, voice messages and the playback function of the touch controls. The page has no recording and does not say how many bands the equalizer has. This app reads six (as the
+LinkBuds Fit have); an answer with another number is an error and then nothing of the equalizer can be changed. The equalizer and DSEE go by its list.
 
 **A name to watch.** The LinkBuds S rule is "contains LinkBuds S" (upstream's), which a
 LinkBuds Speaker's name also matches. No source says which services the speaker offers, so the rule

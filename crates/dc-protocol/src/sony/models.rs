@@ -13,7 +13,7 @@ use dc_core::{DeviceClass, Part};
 use crate::model::{DualConnection, ModelEntry, NameRule, SonyCaps, TouchFunction};
 
 /// Number of Sony models in [`SONY_MODELS`].
-pub const SONY_MODEL_COUNT: usize = 26;
+pub const SONY_MODEL_COUNT: usize = 27;
 
 /// All supported Sony models, in upstream `SonyConfiguration` order.
 pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
@@ -572,6 +572,8 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
                 routing_control: false,
                 active_fix: false,
             }),
+            // ours: a real one (sonyctl) and Sony's app, docs/sony-id-audit.md
+            dual_single_writes: true,
             ..SonyCaps::NONE
         },
     },
@@ -630,6 +632,32 @@ pub static SONY_MODELS: [ModelEntry; SONY_MODEL_COUNT] = [
             // observed: Heavy, Clear, Hard and Soft were applied to it (its -equalizer recording).
             ten_band_preset_types: &[0x00],
             voice_guidance: true,
+            ..SonyCaps::NONE
+        },
+    },
+    // derived-doc: mos9527/SonyHeadphonesClient docs/device-support/WF-L910.md, 04fedec (a real one, firmware 1.4.1, compared
+    // with Sony's app); not in upstream. The page has no recording and does not say how many bands the equalizer has: six, as its
+    // sister of the same season (LinkBuds Fit). A reply with another number is not read, and then nothing of it can be changed.
+    ModelEntry {
+        name: "LinkBuds Open",
+        class: DeviceClass::Earbuds,
+        modalias_prefix: None,
+        name_rule: NameRule::Contains("LinkBuds Open"),
+        parts: &[Part::Left, Part::Right, Part::Case],
+        caps: SonyCaps {
+            equalizer_six_bands: true,
+            speak_to_chat: true,
+            audio_upsampling: true,
+            pause_when_taken_off: true,
+            voice_notifications: true,
+            speak_to_chat_config: true,
+            dual_connection: Some(DualConnection {
+                routing_indicator: true,
+                routing_control: false,
+                active_fix: false,
+            }),
+            voice_guidance: true,
+            by_list: true,
             ..SonyCaps::NONE
         },
     },

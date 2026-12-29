@@ -701,7 +701,10 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Vivo { change } => Ok(change.setting()),
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
-        Change::Jabra { change } => change.setting(),
+        Change::Jabra { change } => {
+            let curve = s.jabra.as_ref().and_then(|j| confirmed_now(&j.equalizer));
+            change.setting(curve)
+        }
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),

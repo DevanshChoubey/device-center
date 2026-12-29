@@ -14,6 +14,9 @@ use crate::input_devices::NOT_TRIED_START;
 fn settings(s: &DeviceSnapshot) -> Vec<String> {
     let mut all: Vec<_> = of_the_model(s).iter().map(|n| (*n).to_owned()).collect();
     all.extend(crate::sony::listed_not_tried(s));
+    if crate::touch::touch_not_tried(s) {
+        all.push("touch controls".to_owned());
+    }
     all.extend(bose_not_tried(s).map(ToOwned::to_owned));
     all.extend(crate::bose_own::not_tried(s));
     all

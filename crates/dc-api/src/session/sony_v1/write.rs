@@ -20,7 +20,7 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NC_CYCLE,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_TOUCH, FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
+    FEATURE_TOUCH, FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate,
 };
 use crate::session::reading::{time_out, update};
 use crate::{
@@ -221,6 +221,7 @@ impl Session {
             Want::VoiceNotifications => Request::VoiceNotifications,
             Want::PairedHosts => Request::PairedHosts,
             Want::TouchFunctions => Request::TouchFunctions,
+            Want::TouchChoices => Request::TouchChoices,
             Want::NcCycle => Request::NcCycle,
             // Only a value is ever written; the other two are questions.
             Want::Listed(setting) | Want::ListedAvailable(setting) => Request::Listed(setting),
@@ -552,7 +553,7 @@ impl Session {
         request: &Request,
         target: Target,
     ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
-        if !has_setting(self.model, want) {
+        if !self.has_setting(want) {
             return Err(self.not_on_model(feature));
         }
         let payload = self

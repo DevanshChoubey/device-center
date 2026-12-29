@@ -27,6 +27,7 @@ pub use dc_protocol::sony::v1::{
     Speak2ChatTimeout, SpeakToChatConfig,
 };
 pub use dc_protocol::sony::v2::TenBandPreset;
+pub use dc_protocol::sony::v2::TouchChoices;
 
 /// Equalizer state: the preset and its six band gains (each -10 to 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -195,6 +196,9 @@ pub struct DeviceSnapshot {
     /// What each earbud's touch sensor does (Sony protocol v2). The functions a model offers are
     /// [`crate::touch_controls`].
     pub touch_functions: Reading<WriteState<TouchFunctions>>,
+    /// Which functions each earbud can have, once a Sony protocol v2 device has listed them; else the model table decides.
+    #[serde(default)]
+    pub touch_choices: Option<TouchChoices>,
     /// The modes the noise control steps through (Sony protocol v2).
     pub nc_cycle: Reading<WriteState<NcCycle>>,
     /// The settings a Sony protocol v2 device lists itself, with their values as [`crate::sony::listed_choices`] names them.
@@ -436,6 +440,7 @@ impl DeviceSnapshot {
             voice_notifications: Reading::Error(ReadError::NotConnected),
             paired_hosts: Reading::Error(ReadError::NotConnected),
             touch_functions: Reading::Error(ReadError::NotConnected),
+            touch_choices: None,
             nc_cycle: Reading::Error(ReadError::NotConnected),
             listed: BTreeMap::new(),
             listed_unnamed: false,

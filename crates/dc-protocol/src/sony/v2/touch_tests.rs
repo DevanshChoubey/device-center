@@ -50,7 +50,170 @@ fn touch_function_bytes() {
         assert_eq!(function.code(), Some(code));
     }
     assert_eq!(TouchFunction::from_code(0x22), TouchFunction::Unknown(0x22));
-    assert_eq!(TouchFunction::Unknown(0x47).code(), None);
+    assert_eq!(TouchFunction::Unknown(0x45).code(), None);
+}
+
+// provenance: derived-doc, mos9527 `Preset` ProtocolV2T1.hpp L1359-1387 (04fedec, read 2026-12-29), from Sony's app. The voice
+// assistants (30 to 34, 37, 39 to 41, 44) stay without a name: the app's own list of messages has one that says that a change of
+// a key ends the connection (`AlertMessageType::DISCONNECT_CAUSED_BY_CHANGING_KEY_ASSIGN`).
+#[test]
+fn the_functions_only_the_app_names() {
+    for (code, function) in [
+        (0x21, TouchFunction::Tracks),
+        (0x36, TouchFunction::QuickAccess),
+        (0x46, TouchFunction::ListeningModeQuickAccess),
+        (0x47, TouchFunction::NoiseControlListeningMode),
+    ] {
+        assert_eq!(TouchFunction::from_code(code), function);
+        assert_eq!(function.code(), Some(code));
+    }
+    for assistant in [
+        0x30, 0x31, 0x32, 0x33, 0x34, 0x37, 0x39, 0x40, 0x41, 0x44, 0x45,
+    ] {
+        assert_eq!(TouchFunction::from_code(assistant).code(), None);
+    }
+}
+
+/// Two keys, left then right, laid out by hand from `AssignableSettingsKey` (L10943) and the reading of
+/// `AssignableSettingsPresetCapability` (`ProtocolV2T1CustomSerialization.cpp` L37), 04fedec; synthetic, not observed: the
+/// recordings of real devices do not have this answer.
+const CHOICES: &[u8] = &[
+    0xF1, 0x03, 0x02, // two keys
+    0x00, 0x00, 0x00, 0x03, // left, touch sensor, first noise control, three functions
+    0x00, 0x01, 0x00, 0x00, 0x02, // noise control: one tap does "noise cancelling, ambient"
+    0x21, 0x02, 0x00, 0x00, 0x21, 0x01, 0x22, // tracks: next and previous
+    0x31, 0x01, 0x00, 0x10, 0x32, // an assistant
+    0x01, 0x00, 0x20, 0x02, // right, two functions
+    0x20, 0x01, 0x01, 0x00, 0x20, 0x01, 0x21, 0x02, 0x21,
+    0x22, // playback, with one tap of its own choice
+    0xFF, 0x01, 0x00, 0x00, 0x00, // nothing
+];
+
+fn told(first: u8, payload: &[u8]) -> Context {
+    let mut ctx = Context::from_support(&[0x21, first]);
+    let Ok(Message::TouchChoices(choices)) = decode(MessageType::Command1, payload, &ctx) else {
+        panic!("not the choices");
+    };
+    ctx.touch_choices = Some(choices);
+    ctx
+}
+
+#[test]
+fn a_device_says_which_functions_each_side_can_have() {
+    let ctx = told(0xF3, CHOICES);
+    let choices = ctx.touch_choices.clone().unwrap();
+    assert_eq!(
+        choices.left,
+        [TouchFunction::NoiseControl, TouchFunction::Tracks]
+    );
+    assert_eq!(
+        choices.right,
+        [TouchFunction::Playback, TouchFunction::Nothing]
+    );
+    assert_eq!(
+        payload(&Request::TouchChoices, &SonyCaps::NONE, &ctx),
+        Ok(vec![0xF0, 0x03])
+    );
+}
+
+// The device's list goes before the table, on a model with a table and on one without.
+#[test]
+fn only_what_the_device_lists_for_a_side_is_sent() {
+    let ctx = told(0xF3, CHOICES);
+    let set = |left, right| Request::SetTouchFunctions { left, right };
+    for caps in [SonyCaps::NONE, caps_both()] {
+        assert_eq!(
+            payload(&Request::TouchFunctions, &caps, &ctx),
+            Ok(vec![0xF6, 0x03])
+        );
+        assert_eq!(
+            payload(
+                &set(TouchFunction::Tracks, TouchFunction::Playback),
+                &caps,
+                &ctx
+            ),
+            Ok(vec![0xF8, 0x03, 0x02, 0x21, 0x20])
+        );
+        for (left, right) in [
+            (TouchFunction::Volume, TouchFunction::Playback),
+            (TouchFunction::Tracks, TouchFunction::Tracks),
+        ] {
+            assert!(matches!(
+                payload(&set(left, right), &caps, &ctx),
+                Err(MessageError::NotOnModel { .. })
+            ));
+        }
+        assert!(
+            payload(
+                &set(TouchFunction::Unknown(0x31), TouchFunction::Playback),
+                &caps,
+                &ctx
+            )
+            .is_err()
+        );
+    }
+}
+
+// The form with a limitation has the same messages with 0E, and nothing goes out before the device said what it offers.
+#[test]
+fn the_limited_form_is_used_once_the_device_has_said_its_choices() {
+    let mut limited = CHOICES.to_vec();
+    limited[1] = 0x0E;
+    let before = Context::from_support(&[0x21, 0xFE]);
+    assert_eq!(
+        payload(&Request::TouchChoices, &caps_both(), &before),
+        Ok(vec![0xF0, 0x0E])
+    );
+    let ctx = told(0xFE, &limited);
+    assert_eq!(
+        payload(&Request::TouchFunctions, &SonyCaps::NONE, &ctx),
+        Ok(vec![0xF6, 0x0E])
+    );
+    let set = Request::SetTouchFunctions {
+        left: TouchFunction::NoiseControl,
+        right: TouchFunction::Nothing,
+    };
+    assert_eq!(
+        payload(&set, &SonyCaps::NONE, &ctx),
+        Ok(vec![0xF8, 0x0E, 0x02, 0x00, 0xFF])
+    );
+    assert!(
+        payload(
+            &Request::TouchChoices,
+            &caps_both(),
+            &Context::from_support(&[0x21])
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_list_that_is_cut_or_not_about_two_sides_says_nothing() {
+    for len in 2..CHOICES.len() {
+        assert!(cmd1(&CHOICES[..len]).is_err(), "{len}");
+    }
+    let mut longer = CHOICES.to_vec();
+    longer.push(0);
+    assert!(cmd1(&longer).is_err());
+    // the noise control key of headphones, and the two sides the other way round
+    assert!(
+        cmd1(&[
+            0xF1, 0x03, 0x01, 0x04, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x01
+        ])
+        .is_err()
+    );
+    let mut other = CHOICES.to_vec();
+    other[3] = 0x01;
+    assert!(cmd1(&other).is_err());
+}
+
+// The owner's rule of 2026-12-25 (H2).
+#[test]
+fn the_choice_from_the_devices_list_has_its_source() {
+    let (id, basis) = super::touch_rests_on();
+    assert_eq!(id, 0xF803);
+    assert_eq!(basis.lacks(id), None);
+    assert!(super::touch_seen_on("WF-1000XM5") && !super::touch_seen_on("LinkBuds"));
 }
 
 // derived-upstream: `AmbientButtonMode` sonyConfig.js :184-189; mos9527 `Function`
@@ -150,13 +313,13 @@ fn a_model_without_them_or_an_unknown_value_sends_nothing() {
     assert!(matches!(
         build_unguarded(
             &Request::SetTouchFunctions {
-                left: TouchFunction::Unknown(0x47),
+                left: TouchFunction::Unknown(0x45),
                 right: TouchFunction::Playback,
             },
             &caps,
             &ctx
         ),
-        Err(MessageError::OutOfRange { raw: 0x47, .. })
+        Err(MessageError::OutOfRange { raw: 0x45, .. })
     ));
     assert!(matches!(
         build_unguarded(&Request::SetNcCycle(NcCycle::Unknown(9)), &caps, &ctx),
@@ -206,10 +369,10 @@ fn touch_functions_are_read_and_pushed() {
 #[test]
 fn an_unknown_function_is_kept_and_a_bad_shape_is_an_error() {
     assert_eq!(
-        cmd1(&[0xF7, 0x03, 0x02, 0x00, 0x47]),
+        cmd1(&[0xF7, 0x03, 0x02, 0x00, 0x45]),
         Ok(Message::TouchFunctions {
             left: TouchFunction::NoiseControl,
-            right: TouchFunction::Unknown(0x47),
+            right: TouchFunction::Unknown(0x45),
             pushed: false,
         })
     );
@@ -322,8 +485,8 @@ fn a_device_that_does_not_list_them_gets_nothing() {
     }
 }
 
-// provenance: observed, a real LinkBuds Clip has a function on the left earbud that no source names (`f7 03 02 46 20`,
-// mos9527 04fedec tests/WF-LC900-2.0.3), so a change of both sides would replace it. It has no other function to choose.
+// provenance: observed, a real LinkBuds Clip has the listening mode on the left earbud and playback on the right one (`f7 03 02 46 20`,
+// mos9527 04fedec tests/WF-LC900-2.0.3). Until it has said which other functions it offers, there is nothing to choose.
 #[test]
 fn a_model_with_one_known_function_is_not_changed() {
     let clip = crate::sony::models::SONY_MODELS

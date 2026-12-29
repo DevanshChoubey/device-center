@@ -542,6 +542,8 @@ pub enum Request {
     PairedHosts,
     /// Ask what each earbud's touch sensor does (protocol v2).
     TouchFunctions,
+    /// Ask which functions each earbud can have (protocol v2).
+    TouchChoices,
     /// Set both earbuds' touch sensor functions in one message (protocol v2).
     SetTouchFunctions {
         /// The left earbud's function.
@@ -611,6 +613,7 @@ impl Request {
             | Request::SetVoiceNotifications(_)
             | Request::PairedHosts
             | Request::TouchFunctions
+            | Request::TouchChoices
             | Request::NcCycle
             | Request::Listed(_)
             | Request::SetListed(_, _)
@@ -689,6 +692,7 @@ impl Request {
             | Request::VoiceNotifications
             | Request::PairedHosts
             | Request::TouchFunctions
+            | Request::TouchChoices
             | Request::NcCycle
             | Request::Listed(_)
             | Request::GeneralName(_)
@@ -787,6 +791,7 @@ impl Request {
                 });
             }
             Request::TouchFunctions
+            | Request::TouchChoices
             | Request::SetTouchFunctions { .. }
             | Request::NcCycle
             | Request::SetNcCycle(_)
@@ -831,6 +836,7 @@ impl Request {
             | Request::Dsee
             | Request::SetDsee(_)
             | Request::TouchFunctions
+            | Request::TouchChoices
             | Request::SetTouchFunctions { .. }
             | Request::NcCycle
             | Request::SetNcCycle(_)
@@ -1130,6 +1136,8 @@ pub enum Message {
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
+    /// Which functions each earbud can have (protocol v2).
+    TouchChoices(super::v2::TouchChoices),
     /// The modes the noise control steps through (protocol v2).
     NcCycle {
         /// The cycle.

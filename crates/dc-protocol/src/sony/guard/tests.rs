@@ -221,6 +221,7 @@ kinds!(
     SetVoiceNotifications,
     PairedHosts,
     TouchFunctions,
+    TouchChoices,
     SetTouchFunctions,
     NcCycle,
     SetNcCycle,
@@ -258,6 +259,7 @@ fn kind_of(request: &Request) -> Kind {
         Request::SetVoiceNotifications(_) => Kind::SetVoiceNotifications,
         Request::PairedHosts => Kind::PairedHosts,
         Request::TouchFunctions => Kind::TouchFunctions,
+        Request::TouchChoices => Kind::TouchChoices,
         Request::SetTouchFunctions { .. } => Kind::SetTouchFunctions,
         Request::NcCycle => Kind::NcCycle,
         Request::SetNcCycle(_) => Kind::SetNcCycle,
@@ -284,13 +286,17 @@ const PRESETS: [EqPreset; 13] = [
     EqPreset::Unknown(0x77),
 ];
 
-const TOUCH: [TouchFunction; 6] = [
+const TOUCH: [TouchFunction; 10] = [
     TouchFunction::NoiseControl,
     TouchFunction::NoiseControlQuickAccess,
     TouchFunction::Volume,
     TouchFunction::Playback,
     TouchFunction::Nothing,
-    TouchFunction::Unknown(0x47),
+    TouchFunction::Tracks,
+    TouchFunction::QuickAccess,
+    TouchFunction::ListeningModeQuickAccess,
+    TouchFunction::NoiseControlListeningMode,
+    TouchFunction::Unknown(0x45),
 ];
 
 fn bools(make: fn(bool) -> Request) -> Vec<Request> {
@@ -410,6 +416,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::SetVoiceNotifications => bools(Request::SetVoiceNotifications),
         Kind::PairedHosts => vec![Request::PairedHosts],
         Kind::TouchFunctions => vec![Request::TouchFunctions],
+        Kind::TouchChoices => vec![Request::TouchChoices],
         Kind::SetTouchFunctions => {
             let mut all = Vec::new();
             for left in TOUCH {
@@ -610,6 +617,7 @@ fn context_variants() -> Vec<Context> {
         asm_type: Some(0x15),
         connection_type: 0x02,
         touch: TouchListing::Listed,
+        touch_choices: None,
         power_off: PowerOffListing::Wearing,
         equalizer: v2::Listing::Listed,
         dsee: v2::Listing::Listed,
@@ -623,6 +631,16 @@ fn context_variants() -> Vec<Context> {
     for own in own_listings() {
         all.push(Context {
             own,
+            ..base.clone()
+        });
+    }
+    for touch in [TouchListing::Listed, TouchListing::LimitedOnly] {
+        all.push(Context {
+            touch,
+            touch_choices: Some(v2::TouchChoices {
+                left: TOUCH.to_vec(),
+                right: TOUCH.to_vec(),
+            }),
             ..base.clone()
         });
     }

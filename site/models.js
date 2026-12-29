@@ -912,6 +912,7 @@ window.siteModels = [
 ["Sony","LinkBuds","change"],
 ["Sony","LinkBuds Clip","change"],
 ["Sony","LinkBuds Fit","change"],
+["Sony","LinkBuds Open","change"],
 ["Sony","LinkBuds S","change"],
 ["Sony","ULT","change"],
 ["Sony","WF-1000XM3","change"],

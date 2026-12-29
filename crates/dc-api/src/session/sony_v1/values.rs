@@ -30,6 +30,8 @@ pub(super) enum Want {
     PairedHosts,
     /// The touch sensor function of each earbud (v2 only).
     TouchFunctions,
+    /// Which functions each earbud can have (v2 only).
+    TouchChoices,
     /// The noise control cycle (v2 only).
     NcCycle,
     /// A setting the device lists itself (v2 only); the one its answer is read with.
@@ -117,7 +119,10 @@ impl Replies {
             Want::PairedHosts => &mut self.paired_hosts,
             Want::TouchFunctions => &mut self.touch_functions,
             Want::NcCycle => &mut self.nc_cycle,
-            Want::Listed(_) | Want::GeneralName(_) | Want::ListedAvailable(_) => {
+            Want::TouchChoices
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => {
                 let at = self.listed.iter().position(|(w, _)| *w == want);
                 let at = at.unwrap_or_else(|| {
                     self.listed.push((want, 0));
@@ -152,7 +157,10 @@ impl Replies {
             Want::PairedHosts => self.paired_hosts,
             Want::TouchFunctions => self.touch_functions,
             Want::NcCycle => self.nc_cycle,
-            Want::Listed(_) | Want::GeneralName(_) | Want::ListedAvailable(_) => self
+            Want::TouchChoices
+            | Want::Listed(_)
+            | Want::GeneralName(_)
+            | Want::ListedAvailable(_) => self
                 .listed
                 .iter()
                 .find(|(w, _)| *w == want)

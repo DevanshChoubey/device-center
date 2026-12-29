@@ -177,8 +177,10 @@ pub use snapshot::{
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, Listed,
     ListeningMode, NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime,
     Setting, SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
-    WearState, WriteOutcome,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchChoices, TouchFunction, TouchFunctions,
+    TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
-pub use touch::{TouchControls, not_reported_by_device, touch_controls};
+pub use touch::{
+    DeviceTouchControls, TouchControls, not_reported_by_device, touch_controls, touch_controls_of,
+};

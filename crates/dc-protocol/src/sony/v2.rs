@@ -20,9 +20,11 @@ use super::v1::{
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
 mod ten_band;
+mod touch_choices;
 
 pub use ten_band::{TEN_BAND_PRESETS, TEN_BANDS_READ_ONLY, TenBandPreset};
 pub(super) use ten_band::{check_bands as check_ten_bands, check_preset as check_ten_band_preset};
+pub use touch_choices::{TouchChoices, rests_on as touch_rests_on, seen_on as touch_seen_on};
 
 // Opcodes (`sonyConfig.js` `PayloadTypeV2T1` :318-357).
 const OP_GET_NC_ASM: u8 = 0x66;
@@ -126,6 +128,9 @@ const ASM_SEAMLESS: u8 = 0x22;
 const NC_BUTTON: u8 = 0x30;
 /// The system sub-type of the touch sensor functions (`ASSIGNABLE_SETTINGS`, mos9527 L1591).
 const SUB_TOUCH_FUNCTIONS: u8 = 0x03;
+/// The same setting on a device that lists it with a limitation (`ASSIGNABLE_SETTINGS_WITH_LIMITATION`, mos9527 04fedec
+/// `ProtocolV2T1.hpp` L9783, L9430: the messages are the same but for this byte).
+const SUB_TOUCH_LIMITED: u8 = 0x0E;
 /// The count byte before the two functions, left then right (`setButtonModesLeftRight` :719).
 const TOUCH_SIDES: u8 = 0x02;
 
@@ -226,8 +231,8 @@ pub enum TouchListing {
     /// `ASSIGNABLE_SETTING` (0xF3): read and set with inquiry type 03, as upstream does.
     Listed,
     /// Only `ASSIGNABLE_SETTING_WITH_LIMITATION` (0xFE): the device has touch controls in a
-    /// limited form, which mos9527 asks with inquiry type 0x0E (`HeadphonesV2.cpp` L842) and
-    /// BudsLink never asks. Not ported: nothing is read or set.
+    /// limited form, which Sony's app asks with inquiry type 0x0E and BudsLink never asks. It is read and set only once the
+    /// device has said which functions it offers ([`Context::touch_choices`]).
     LimitedOnly,
     /// Neither id.
     NotListed,
@@ -255,6 +260,8 @@ pub struct Context {
     pub connection_type: u8,
     /// Whether, and how, the device lists the touch sensor functions.
     pub touch: TouchListing,
+    /// Which functions each earbud can have, once the device has said it on this link.
+    pub touch_choices: Option<TouchChoices>,
     /// Whether, and how, the device lists automatic power off.
     pub power_off: PowerOffListing,
     /// Whether the device lists an equalizer; [`Context::eq_inquiry`] is a default when not.
@@ -319,6 +326,7 @@ impl Default for Context {
             asm_type: None,
             connection_type: HOSTS_CLASS_OF_DEVICE,
             touch: TouchListing::NotListed,
+            touch_choices: None,
             power_off: PowerOffListing::NotListed,
             equalizer: Listing::NotListed,
             dsee: Listing::NotListed,
@@ -432,6 +440,7 @@ impl Context {
                 ],
             ),
             connection_type: HOSTS_CLASS_OF_DEVICE,
+            touch_choices: None,
             touch: if t1.contains(&FN_ASSIGNABLE_SETTING) {
                 TouchListing::Listed
             } else if t1.contains(&FN_ASSIGNABLE_SETTING_WITH_LIMITATION) {
@@ -624,10 +633,8 @@ pub(super) fn build_unguarded(
         // `_getDeviceList` :1011.
         Request::PairedHosts => Ok(vec![OP_GET_PERI_PARAM, context.connection_type]),
         // `_getButtonModesLeftRight` :689; `setButtonModesLeftRight` :715 sets both earbuds.
-        Request::TouchFunctions => {
-            touch_listed(caps, context)?;
-            Ok(vec![OP_GET_SYSTEM_PARAM, SUB_TOUCH_FUNCTIONS])
-        }
+        Request::TouchFunctions => get_touch_functions(caps, context),
+        Request::TouchChoices => Ok(vec![touch_choices::OP_GET_CAPABILITY, touch_sub(context)?]),
         Request::SetTouchFunctions { left, right } => {
             set_touch_functions(*left, *right, caps, context)
         }
@@ -695,6 +702,11 @@ fn set_eq_bands(
     Ok(out)
 }
 
+fn get_touch_functions(caps: &SonyCaps, context: &Context) -> Result<Vec<u8>, MessageError> {
+    touch_listed(caps, context)?;
+    Ok(vec![OP_GET_SYSTEM_PARAM, touch_sub(context)?])
+}
+
 /// `F8 03 02 left right`. `payload` ran `request.validate()` first, which refuses an unknown
 /// function; one the model does not list is refused here.
 fn set_touch_functions(
@@ -704,15 +716,20 @@ fn set_touch_functions(
     context: &Context,
 ) -> Result<Vec<u8>, MessageError> {
     touch_listed(caps, context)?;
+    let choices = context.touch_choices.as_ref();
     // With one function known there is nothing to choose, and the earbuds may have one that would be lost.
-    if caps.touch_functions.len() == 1 {
+    if choices.is_none() && caps.touch_functions.len() == 1 {
         return not_ported(READ_ONLY_MODEL);
     }
-    let mut out = vec![OP_SET_SYSTEM_PARAM, SUB_TOUCH_FUNCTIONS, TOUCH_SIDES];
-    for function in [left, right] {
+    let mut out = vec![OP_SET_SYSTEM_PARAM, touch_sub(context)?, TOUCH_SIDES];
+    // What the device lists for a side goes before the table of models.
+    let (of_left, of_right) = choices.map_or((caps.touch_functions, caps.touch_functions), |c| {
+        (c.left.as_slice(), c.right.as_slice())
+    });
+    for (function, offered) in [(left, of_left), (right, of_right)] {
         let code = function
             .code()
-            .filter(|_| caps.touch_functions.contains(&function))
+            .filter(|_| offered.contains(&function))
             .ok_or(MessageError::NotOnModel {
                 what: "this touch sensor function",
             })?;
@@ -735,8 +752,11 @@ fn set_nc_cycle(
 }
 
 /// Refuses touch-sensor requests on a model without them (`buttonModesLeftRight`), and on a
-/// device that does not list `ASSIGNABLE_SETTING`.
+/// device that does not list `ASSIGNABLE_SETTING`. A device that said which functions it offers needs no table.
 fn touch_listed(caps: &SonyCaps, context: &Context) -> Result<(), MessageError> {
+    if context.touch_choices.is_some() {
+        return touch_sub(context).map(|_| ());
+    }
     if caps.touch_functions.is_empty() {
         return Err(MessageError::NotOnModel {
             what: "touch sensor functions",
@@ -747,6 +767,15 @@ fn touch_listed(caps: &SonyCaps, context: &Context) -> Result<(), MessageError> 
         TouchListing::LimitedOnly => Err(MessageError::NotListed {
             what: LIMITED_TOUCH,
         }),
+        TouchListing::NotListed => Err(MessageError::NotListed { what: NO_TOUCH }),
+    }
+}
+
+/// The byte that names the touch sensor setting on this device.
+fn touch_sub(context: &Context) -> Result<u8, MessageError> {
+    match context.touch {
+        TouchListing::Listed => Ok(SUB_TOUCH_FUNCTIONS),
+        TouchListing::LimitedOnly => Ok(SUB_TOUCH_LIMITED),
         TouchListing::NotListed => Err(MessageError::NotListed { what: NO_TOUCH }),
     }
 }
@@ -974,6 +1003,7 @@ pub fn message_type(request: &Request) -> MessageType {
         | Request::Dsee
         | Request::SetDsee(_)
         | Request::TouchFunctions
+        | Request::TouchChoices
         | Request::SetTouchFunctions { .. }
         | Request::NcCycle
         | Request::SetNcCycle(_)
@@ -1023,6 +1053,7 @@ pub fn decode(
             OP_NTFY_POWER_PARAM => decode_auto_power_off(payload, context, true),
             OP_RET_AUDIO_PARAM => decode_audio_param(payload, false),
             OP_NTFY_AUDIO_PARAM => decode_audio_param(payload, true),
+            _ if touch_choices::is_choices(payload) => touch_choices::decode(payload),
             other => Ok(unknown(other, payload)),
         },
         MessageType::Command2 => match opcode {
@@ -1151,7 +1182,7 @@ fn decode_system_param(payload: &[u8], pushed: bool) -> Result<Message, MessageE
         // `_parseButtonModesLeftRight` :699: `F7 03 02 left right`. Upstream drops a reply whose
         // count is not 2 or whose bytes are outside `ButtonModes`; we return an error for the
         // shape (rule A8) and keep an unnamed byte (rule A9).
-        Some(SUB_TOUCH_FUNCTIONS) => match payload {
+        Some(SUB_TOUCH_FUNCTIONS | SUB_TOUCH_LIMITED) => match payload {
             [_, _, TOUCH_SIDES, left, right] => Ok(Message::TouchFunctions {
                 left: TouchFunction::from_code(*left),
                 right: TouchFunction::from_code(*right),
