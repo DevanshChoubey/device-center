@@ -87,6 +87,7 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="05", 
 # Razer BlackShark V2 HyperSpeed and Barracuda X Chroma: only interface 3. Not here: the Kraken V4 Pro, 0568. No source lists
 # what else passes its interface.
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="03", ENV{DEVICE_CENTER_USB_INTERFACE}="03"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="04", ENV{DEVICE_CENTER_USB_INTERFACE}="04"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0565", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="0574", TAG+="uaccess"
 # Razer Barracuda X of 2022 with the receiver 0552. Not here: its other receiver, 0550, and those of the other Barracudas and
@@ -115,3 +116,11 @@ SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="00", 
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{bInterfaceNumber}=="06", ENV{DEVICE_CENTER_USB_INTERFACE}="06"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="002c", TAG+="uaccess"
 SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="06", ATTRS{idVendor}=="9886", ATTRS{idProduct}=="0015", TAG+="uaccess"
+
+# Corsair Virtuoso RGB Wireless XT and SE, HS80 RGB Wireless and Void Wireless v2: only the interface with the battery; keys are on another one. Not here: the
+# Virtuoso MAX and the HS80 MAX, for which no source shows what else is on it.
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0a64", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0a3e", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0a40", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="03", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="0a6b", TAG+="uaccess"
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{DEVICE_CENTER_USB_INTERFACE}=="04", ATTRS{idVendor}=="1b1c", ATTRS{idProduct}=="2a08", TAG+="uaccess"

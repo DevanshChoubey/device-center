@@ -573,6 +573,7 @@ fn report(model: &Model, what: Unread) -> Option<(u32, Vec<u8>)> {
             | Family::Centurion
             | Family::CenturionLater
             | Family::CorsairVoid
+            | Family::CorsairNew
             | Family::CloudTwo
             | Family::CloudThreeS
             | Family::CloudThree

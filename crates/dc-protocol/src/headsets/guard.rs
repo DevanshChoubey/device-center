@@ -47,6 +47,8 @@ pub enum Request {
     Charging,
     /// Whether the headset is connected, where that is a question of its own.
     Connection,
+    /// What a receiver is asked first, so that it passes questions on: 0 and 1 (Corsair).
+    Wake(u8),
     /// The current sidetone level.
     Sidetone,
     /// Change the sidetone level.
@@ -173,6 +175,7 @@ const CENTURION: &[Family] = &[Family::Centurion];
 const CENTURION_LATER: &[Family] = &[Family::CenturionLater];
 const BOTH_CENTURIONS: &[Family] = &[Family::Centurion, Family::CenturionLater];
 const VOID: &[Family] = &[Family::CorsairVoid];
+const CORSAIR_NEW: &[Family] = &[Family::CorsairNew];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
 const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
 const CLOUD_THREE_WIRELESS: &[Family] = &[Family::CloudThree];
@@ -357,6 +360,19 @@ macro_rules! monitor {
 }
 /// `FedeltaMedia/hyperx-cloud-alpha-battery`, 4ceafb2, MIT.
 const FEDELTA: &str = "https://github.com/FedeltaMedia/hyperx-cloud-alpha-battery/blob/4ceafb2ea2aa6a6d7335ff07f3636e2e9011abca/index.js#L65-L69";
+
+macro_rules! hs80 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/ST1CKEL/HS80_Control/blob/7164ead8fee4175f911589d83920daec78eb1254/src/hs80_control/protocol.py#",
+            $at
+        )
+    };
+}
+const HS80_LEVEL: &str = hs80!("L40-L40");
+const HS80_CHARGING: &str = hs80!("L131-L141");
+const HS80_ID: &str = hs80!("L45-L45");
+const HS80_VERSION: &str = hs80!("L39-L39");
 
 const fn real(url: &'static str) -> Proof {
     Proof { url, real: true }
@@ -875,6 +891,51 @@ pub static SENT: &[Sent] = &[
         ],
     ),
     read(
+        CORSAIR_NEW,
+        0x0009_020F,
+        "battery of a newer Corsair",
+        [
+            real(hc_new!("corsair_virtuoso_xt.hpp#L401-L408")),
+            real(HS80_LEVEL),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0009_0210,
+        "whether a newer Corsair charges",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L434-L436")),
+            real(HS80_CHARGING),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0009_0212,
+        "which Corsair headset is there",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L324-L343")),
+            real(HS80_ID),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0008_0212,
+        "which Corsair receiver it is",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L324-L329")),
+            real(HS80_ID),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0008_0213,
+        "the version of a Corsair receiver",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L316-L321")),
+            real(HS80_VERSION),
+        ],
+    ),
+    read(
         CLOUD_TWO,
         0x02,
         "battery",
@@ -1306,6 +1367,18 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it opens the maker's test commands",
     },
     NeverSent {
+        families: CORSAIR_NEW,
+        command: 0x0009_0103,
+        name: "software mode",
+        why: "its own buttons stop working, and it makes a sound in the ear",
+    },
+    NeverSent {
+        families: CORSAIR_NEW,
+        command: 0x0008_0103,
+        name: "software mode of the receiver",
+        why: "the headset's own buttons stop working",
+    },
+    NeverSent {
         families: VOID,
         command: 0xCA02,
         name: "alert sound",
@@ -1411,6 +1484,7 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         | Request::Status
         | Request::Charging
         | Request::Connection
+        | Request::Wake(_)
         | Request::FindFeature(_) => Offer::Change,
     };
     if let Offer::No(why) = offered {
@@ -1453,9 +1527,11 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         | Family::AstroFive
         | Family::RazerRemote
         | Family::RazerTells => None,
+        Family::CorsairNew => newer_corsair(request),
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging
+            | Request::Wake(_)
             | Request::Connection
             | Request::Sidetone
             | Request::SetSidetone(_)
@@ -1482,7 +1558,9 @@ fn nova(request: Request) -> Option<Vec<u8>> {
         Request::PowerOff => vec![0, 0xA0],
         Request::SetPowerOff(minutes) => vec![0, 0xA3, minutes],
         Request::Save => vec![0, 0x09],
-        Request::Charging | Request::Connection | Request::FindFeature(_) => return None,
+        Request::Charging | Request::Connection | Request::Wake(_) | Request::FindFeature(_) => {
+            return None;
+        }
     })
 }
 
@@ -1496,6 +1574,7 @@ fn arctis_one(request: Request) -> Option<Vec<u8>> {
         | Request::PowerOff
         | Request::SetPowerOff(_)
         | Request::Save
+        | Request::Wake(_)
         | Request::FindFeature(_) => None,
     }
 }
@@ -1510,6 +1589,7 @@ fn arctis_seven(request: Request) -> Option<Vec<u8>> {
         | Request::PowerOff
         | Request::SetPowerOff(_)
         | Request::Save
+        | Request::Wake(_)
         | Request::FindFeature(_) => None,
     }
 }
@@ -1524,7 +1604,7 @@ fn arctis_pro(request: Request) -> Option<Vec<u8>> {
         // In tens of minutes; every time that is offered is a full number of them.
         Request::SetPowerOff(minutes) => Some(vec![0, 0x3C, 0xAA, minutes.checked_div(10)?]),
         // The sources disagree on the command (`09` and `90`).
-        Request::Charging | Request::Save | Request::FindFeature(_) => None,
+        Request::Charging | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1544,7 +1624,7 @@ fn arctis_nine(request: Request) -> Option<Vec<u8>> {
             let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
             Some(vec![0, 0x04, 0, high, low])
         }
-        Request::Charging | Request::Save | Request::FindFeature(_) => None,
+        Request::Charging | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1561,6 +1641,7 @@ fn game_buds(request: Request) -> Option<Vec<u8>> {
         | Request::Connection
         | Request::Sidetone
         | Request::SetSidetone(_)
+        | Request::Wake(_)
         | Request::FindFeature(_) => None,
     }
 }
@@ -1574,7 +1655,9 @@ fn nova_pro(id: u8, request: Request) -> Option<Vec<u8>> {
         Request::SetSidetone(level) => Some(vec![id, 0x39, level]),
         Request::SetPowerOff(minutes) => Some(vec![id, 0xC1, super::nova_pro::number(minutes)?]),
         Request::Save => Some(vec![id, 0x09]),
-        Request::Charging | Request::Connection | Request::FindFeature(_) => None,
+        Request::Charging | Request::Connection | Request::Wake(_) | Request::FindFeature(_) => {
+            None
+        }
     }
 }
 
@@ -1609,7 +1692,7 @@ fn centurion(start: &[u8], request: Request, feature: Option<Feature>) -> Option
             frame(&[0, SOFTWARE_ID, high, low])
         }
         Request::FindFeature(id) => behind(0, 0, &id.to_be_bytes()),
-        Request::Charging | Request::Save => None,
+        Request::Charging | Request::Save | Request::Wake(_) => None,
     }
 }
 
@@ -1630,7 +1713,7 @@ fn hidpp(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
             let [high, low] = id.to_be_bytes();
             Some(vec![0x11, 0xFF, 0, SOFTWARE_ID, high, low])
         }
-        Request::Charging | Request::Connection | Request::Save => None,
+        Request::Charging | Request::Connection | Request::Save | Request::Wake(_) => None,
     }
 }
 
@@ -1644,7 +1727,7 @@ fn cloud_two(request: Request) -> Option<Vec<u8>> {
         Request::Sidetone => ask(0x06),
         Request::SetSidetone(on) => Some(vec![0x06, 0xFF, 0xBB, 0x21, on]),
         // Asking whether it is connected has a side effect ([`NEVER_SENT`]).
-        Request::Connection | Request::Save | Request::FindFeature(_) => None,
+        Request::Connection | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1661,7 +1744,25 @@ fn cloud_three(request: Request) -> Option<Vec<u8>> {
             let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
             Some(vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x4A, high, low])
         }
-        Request::Save | Request::FindFeature(_) => None,
+        Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
+    }
+}
+
+fn newer_corsair(request: Request) -> Option<Vec<u8>> {
+    let ask = |whom, number| Some(vec![0x02, whom, 0x02, number]);
+    match request {
+        Request::Status => ask(9, 0x0F),
+        Request::Charging => ask(9, 0x10),
+        Request::Connection => ask(9, 0x12),
+        Request::Wake(0) => ask(8, 0x13),
+        Request::Wake(1) => ask(8, 0x12),
+        Request::Wake(_)
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
     }
 }
 
@@ -1674,7 +1775,7 @@ fn cloud_three_wireless(request: Request) -> Option<Vec<u8>> {
         Request::SetSidetone(on) => Some(vec![0x66, 0x01, on]),
         Request::PowerOff => Some(vec![0x66, 0x85]),
         Request::SetPowerOff(minutes) => Some(vec![0x66, 0x02, minutes]),
-        Request::Save | Request::FindFeature(_) => None,
+        Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1685,14 +1786,16 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
         Request::Connection => Some(vec![0x21, 0xBB, 0x03]),
         Request::PowerOff => Some(vec![0x21, 0xBB, 0x07]),
         Request::SetPowerOff(minutes) => Some(vec![0x21, 0xBB, 0x12, minutes]),
-        Request::Sidetone | Request::SetSidetone(_) | Request::Save | Request::FindFeature(_) => {
-            None
-        }
+        Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::Save
+        | Request::Wake(_)
+        | Request::FindFeature(_) => None,
     }
 }
 
 /// The command in finished bytes, and the bytes after it. `SteelSeries` and `HyperX`: the command byte.
-/// Corsair: the first two bytes. HID++: the feature id and, in the last two hex digits, the function.
+/// Corsair: the first two bytes, or who is asked, what is done and the number. HID++: the feature id and, in the last two hex digits, the function.
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (
@@ -1716,6 +1819,9 @@ fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<
         | (Family::CenturionLater, [0x50, 0x23, length, 0, message @ ..]) => {
             let whole = usize::from(*length) == message.len().saturating_add(1);
             centurion_command(message, feature).filter(|_| whole)
+        }
+        (Family::CorsairNew, [0x02, whom, what, number, rest @ ..]) => {
+            Some((u32::from_be_bytes([0, *whom, *what, *number]), rest))
         }
         (Family::CorsairVoid, [first, second, rest @ ..]) => {
             Some((u32::from(u16::from_be_bytes([*first, *second])), rest))

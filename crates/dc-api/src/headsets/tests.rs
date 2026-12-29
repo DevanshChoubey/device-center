@@ -239,6 +239,30 @@ fn the_systems_placeholder_is_not_used_and_the_dongle_is_asked() {
     assert_eq!(rig.one().state, HeadsetState::Off);
 }
 
+// derived-upstream: Sapd/HeadsetControl 17fc34f, `corsair_virtuoso_xt.hpp` L27-L58 and `corsair_void_v2w.hpp` L309-L344; battery-hub/battery-hub b4062f7d,
+// `src/main/hid/drivers/table.js` L1077-L1093.
+#[test]
+fn the_newer_corsair_headsets_tell_their_battery() {
+    let one = |script: &str| Rig::new(script).one();
+    let xt = "dongle 1b1c 0a64\nout 02 09 02 0f\n";
+    // The volume wheel, and an answer to another program, come first.
+    let s = one(&format!(
+        "{xt}in 0e 01 02 00\nin 01 01 02 00 01 00\nin 01 01 02 00 8f 02\nout 02 09 02 10\nin 01 01 02 00 01 00\n"
+    ));
+    assert_eq!(s.battery(), Some(&battery(percent(65), Some(true), 0)));
+    let s = one(&format!("{xt}in 01 00 02 05 00 00\n"));
+    assert_eq!(s.state, HeadsetState::Off);
+    let s = one(xt);
+    assert_eq!(s.state, HeadsetState::NoAnswer);
+    let v2 = "dongle 1b1c 2a08\nout 02 08 02 13\nin 01 00 02 00 05 04\nout 02 08 02 12\nin 01 00 02 00 08 2a\nout 02 09 02 12\n";
+    let s = one(&format!(
+        "{v2}in 01 01 02 00 07 2a\nout 02 09 02 0f\nin 01 01 02 00 e8 03\nout 02 09 02 10\nin 01 01 02 00 02 00\n"
+    ));
+    assert_eq!(s.battery(), Some(&battery(percent(100), Some(false), 0)));
+    let s = one(&format!("{v2}in 01 00 02 05 00 00\n"));
+    assert_eq!(s.state, HeadsetState::Off);
+}
+
 #[test]
 fn a_headset_that_does_not_answer_says_so() {
     let rig = Rig::new("dongle 03f0 018b\nout 06 ff bb 02\n");

@@ -228,6 +228,7 @@ impl Talk<'_> {
             Request::FindFeature(_) | Request::Status => Fault::Off,
             Request::Charging
             | Request::Connection
+            | Request::Wake(_)
             | Request::Sidetone
             | Request::SetSidetone(_)
             | Request::PowerOff
@@ -282,6 +283,7 @@ impl Talk<'_> {
                 | Request::SetSidetone(_)
                 | Request::PowerOff
                 | Request::SetPowerOff(_)
+                | Request::Wake(_)
                 | Request::Save => centurion::headset(index, function, report),
             };
             match reply {
@@ -422,6 +424,7 @@ impl Talk<'_> {
                 | Family::NovaElite
                 | Family::GameBuds
                 | Family::CorsairVoid
+                | Family::CorsairNew
                 | Family::CloudAlpha
                 | Family::AudezeMaxwell
                 | Family::Inzone
@@ -540,6 +543,7 @@ impl Talk<'_> {
             | Family::NovaFive
             | Family::ArctisOne
             | Family::ArctisSeven
+            | Family::CorsairNew
             | Family::CorsairVoid => {
                 self.ask(Request::PowerOff, None, |r| nova::power_off(r).map(Ok))
             }
@@ -638,6 +642,7 @@ impl Talk<'_> {
             Family::CorsairVoid => self
                 .ask(Request::Status, None, |r| corsair::status(r).map(Ok))
                 .map(|b| (Some(b), None)),
+            Family::CorsairNew => self.newer_corsair(),
             Family::CloudTwo => {
                 let level = self.ask(Request::Status, None, |r| cloud_two::battery(r).map(Ok))?;
                 let charging =
@@ -723,6 +728,27 @@ impl Talk<'_> {
 
     /// Whether the headset is connected, then its level and whether it is charging, on a dongle where these
     /// are three questions.
+    /// A newer Corsair headset. One on interface 4 is asked the way that `HeadsetControl` wakes it, without its software mode; whether something answers
+    /// the receiver's part does not matter.
+    fn newer_corsair(&mut self) -> Result<(Option<Battery>, Option<Balance>), Fault> {
+        if self.model.interface != Some(3) {
+            for step in 0..2 {
+                match self.ask(Request::Wake(step), None, |r| {
+                    matches!(r, [1, 0, 2, ..]).then_some(Ok(()))
+                }) {
+                    Ok(()) | Err(Fault::NoReply) => {}
+                    Err(fault) => return Err(fault),
+                }
+            }
+            return self.connected_level(corsair::connected, corsair::battery, corsair::charging);
+        }
+        let level = self.ask(Request::Status, None, |r| {
+            corsair::battery(r).map(|b| b.ok_or(Fault::Off))
+        })?;
+        let charging = self.ask(Request::Charging, None, |r| corsair::charging(r).map(Ok));
+        Ok((Some(with_charging(level, charging)?), None))
+    }
+
     fn connected_level(
         &mut self,
         connected: impl Fn(&[u8]) -> Option<Option<bool>>,
@@ -766,6 +792,7 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
         | Family::ArctisSeven
         | Family::ArctisPro
         | Family::CorsairVoid
+        | Family::CorsairNew
         | Family::CloudTwo
         | Family::CloudThreeS
         | Family::CloudThree
@@ -1287,6 +1314,7 @@ impl Talk<'_> {
             | Family::Centurion
             | Family::CenturionLater
             | Family::CorsairVoid
+            | Family::CorsairNew
             | Family::CloudTwo
             | Family::CloudThreeS
             | Family::CloudThree
@@ -1414,6 +1442,7 @@ impl Talk<'_> {
             }
             Family::CloudTwo
             | Family::CorsairVoid
+            | Family::CorsairNew
             | Family::ArctisOne
             | Family::ArctisSeven
             // Dealt with above.

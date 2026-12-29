@@ -22,6 +22,9 @@ fn requests() -> Vec<Request> {
         Request::Status,
         Request::Charging,
         Request::Connection,
+        Request::Wake(0),
+        Request::Wake(1),
+        Request::Wake(2),
         Request::Sidetone,
         Request::PowerOff,
         Request::Save,
@@ -199,10 +202,6 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x22A1), nova_settings),
         ((0x1038, 0x2232), nova_five.clone()),
         ((0x1038, 0x2269), nova_five),
-        ((0x1038, 0x2212), nova.clone()),
-        ((0x1038, 0x220A), nova.clone()),
-        ((0x1038, 0x2202), nova.clone()),
-        ((0x1038, 0x220E), nova),
         ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
         ((0x1038, 0x12AD), vec![vec![6, 0x14], vec![6, 0x18]]),
         ((0x1038, 0x1290), arctis_pro_frames()),
@@ -212,11 +211,16 @@ fn each_model_takes_exactly_these_frames() {
         ((0x046D, 0x0A87), logitech_timer.clone()),
         ((0x046D, 0x0AC4), logitech_timer.clone()),
         ((0x046D, 0x0ABA), logitech_timer),
-        ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
     ];
     let expected: Vec<_> = expected
         .into_iter()
+        .chain(
+            [0x0A64, 0x0A3E, 0x0A6B, 0x2A08, 0x2A02, 0x0A97]
+                .map(|p| ((0x1B1C, p), newer_corsair_frames())),
+        )
         .chain(hyperx_frames())
+        .chain([0x2212, 0x220A, 0x2202, 0x220E].map(|p| ((0x1038, p), nova.clone())))
+        .chain([((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]])])
         .chain(latest_arctis_frames())
         .chain([0x0B18, 0x0B21, 0x0B45, 0x0B35].map(|p| ((0x046D, p), later_logitech_frames())))
         // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
@@ -228,6 +232,13 @@ fn each_model_takes_exactly_these_frames() {
         let m = model(vendor, product);
         assert_eq!(sorted(accepted(m)), sorted(frames), "{}", m.name);
     }
+}
+
+/// Sapd/HeadsetControl 17fc34f, `corsair_virtuoso_xt.hpp` L401-L444, `corsair_void_v2w.hpp` L309-L344, L434-L436. Nothing changes anything.
+fn newer_corsair_frames() -> Vec<Vec<u8>> {
+    [[9, 0x0F], [9, 0x10], [9, 0x12], [8, 0x12], [8, 0x13]]
+        .map(|[whom, number]| vec![2, whom, 2, number])
+        .to_vec()
 }
 
 /// Linux-Arctis-Manager 1ccd4e4, `base_arctis_pro_wireless.yaml` L17-L39 and L139-L143: a check byte `AA`, the timer in tens of minutes.
@@ -354,6 +365,17 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::CorsairVoid, &[0xCA, 0x02, 0]),
         Refusal::NeverSent("alert sound")
     );
+    for whom in [8, 9] {
+        assert!(matches!(
+            never(Family::CorsairNew, &[2, whom, 1, 3, 0, 2]),
+            Refusal::NeverSent(_)
+        ));
+        // The sidetone, which needs that mode.
+        assert!(matches!(
+            never(Family::CorsairNew, &[2, whom, 1, 0x47, 0, 1]),
+            Refusal::NotListed(_)
+        ));
+    }
     assert_eq!(
         never(Family::CloudTwo, &[6, 0xFF, 0xBB, 1]),
         Refusal::NeverSent("connection")
@@ -526,10 +548,10 @@ fn linux_opens_only_what_a_source_lists() {
     for m in MODELS {
         let expected = match m.products {
             // Nor does one list all of the interface of an INZONE H5, a Kraken V4 Pro, an A50 of generation 5 or an A50 X.
-            // Nor of the Razer receivers with remote mode, but for the 0552.
+            // Nor of the Razer receivers with remote mode, but for the 0552. Nor of a Virtuoso MAX or an HS80 MAX.
             [
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
-                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35,
+                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35 | 0x2A02 | 0x0A97,
             ]
             // Nor of a Nova 4.
             | [0x0583, 0x0A49]
@@ -543,7 +565,9 @@ fn linux_opens_only_what_a_source_lists() {
             // The other: `leag/razer-barracuda` ba3c537, `docs/FIRMWARE_ANALYSIS.md` L100-L116.
             // `loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_pro_omni.yaml` L21-L25, `devices/nova_elite.yaml` L255-L275 and
             // `devices/gamebuds.yaml` L23-L32.
-            [0x0565 | 0x0574 | 0x0552 | 0x2290]
+            // `ST1CKEL/HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25; `Sapd/HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp` L20-L58.
+            [0x0565 | 0x0574 | 0x0552 | 0x2290 | 0x0A64 | 0x0A6B]
+            | [0x0A3E, 0x0A40]
             | [0x2244, 0x2270]
             | [0x230A, 0x2317] => LinuxRule::Interface(3),
             // `evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L11.
@@ -551,6 +575,8 @@ fn linux_opens_only_what_a_source_lists() {
             // `demoriaan/astro-a50-control` 97312e5, `docs/PROTOCOL.md` L9-L11; `BenStein1/OpenAstroCC` 0d5857f,
             // `evidence/hid-report-descriptor.hex`.
             [0x002C | 0x0015] => LinuxRule::Interface(6),
+            // `battery-hub/battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1077-L1081.
+            [0x2A08] => LinuxRule::Interface(4),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);

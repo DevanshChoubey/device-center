@@ -40,6 +40,8 @@ pub enum Family {
     CenturionLater,
     /// Corsair Void.
     CorsairVoid,
+    /// The newer Corsair headsets, which are asked for one number at a time.
+    CorsairNew,
     /// `HyperX` Cloud II Wireless sold under HP's vendor id.
     CloudTwo,
     /// `HyperX` Cloud III S Wireless.
@@ -381,6 +383,37 @@ const fn untried(mut model: Model) -> Model {
 /// Logitech's HID++ collection for long reports.
 const HIDPP_LONG: (u16, u16) = (0xFF43, 0x0202);
 
+/// Its settings are taken only in "software mode", which switches off what the headset does by itself.
+const SOFTWARE_MODE: &str = "it takes changes only in a mode in which its own buttons stop working, so Device Center does not try";
+
+/// A newer Corsair headset: its battery alone. Only the interface with the settings gets a rule, and only where a source says what is on it.
+const fn newer_corsair(products: &'static [u16], name: &'static str, interface: u8) -> Model {
+    Model {
+        vendor: CORSAIR,
+        products,
+        maker: "Corsair",
+        name,
+        family: Family::CorsairNew,
+        interface: Some(interface),
+        usage: (0xFF42, 1),
+        report: 0x02,
+        sidetone: Offer::No(SOFTWARE_MODE),
+        sidetone_max: 0,
+        power_off: Offer::No(SOFTWARE_MODE),
+        power_off_choices: &[],
+        balance: false,
+        curves: None,
+        tried: Tried::Seen,
+        linux_rule: if matches!(products, [0x2A02 | 0x0A97]) {
+            LinuxRule::Without
+        } else {
+            LinuxRule::Interface(interface)
+        },
+        limiter: false,
+        extras: &[],
+    }
+}
+
 /// Every headset this app opens.
 pub static MODELS: &[Model] = &[
     Model {
@@ -659,6 +692,15 @@ pub static MODELS: &[Model] = &[
         limiter: false,
         extras: &[],
     },
+    // Which interface, and what is on it: `HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp`; `HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25, where the keys
+    // are on another one. 0A40: `battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1141-L1148 (a scan of a real one), and `OpenLinkHub` 4bf0a06, `devices.go` L938.
+    newer_corsair(&[0x0A64], "Virtuoso RGB Wireless XT", 3),
+    newer_corsair(&[0x0A3E, 0x0A40], "Virtuoso RGB Wireless SE", 3),
+    newer_corsair(&[0x0A6B], "HS80 RGB Wireless", 3),
+    // `corsair_void_v2w.hpp`; the usage: `table.js` L1077-L1093 (a real Void Wireless v2 on Windows).
+    newer_corsair(&[0x2A08], "Void Wireless v2", 4),
+    newer_corsair(&[0x2A02], "Virtuoso MAX Wireless", 4),
+    newer_corsair(&[0x0A97], "HS80 MAX Wireless", 4),
     hyperx(
         &[0x018B, 0x0696],
         "Cloud II Wireless",

@@ -138,6 +138,7 @@ impl Talk<'_> {
             Request::PowerOff => 0xA0,
             Request::Charging
             | Request::Connection
+            | Request::Wake(_)
             | Request::SetSidetone(_)
             | Request::SetPowerOff(_)
             | Request::Save

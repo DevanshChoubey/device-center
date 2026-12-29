@@ -83,6 +83,7 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::RazerTells => return None,
         Family::NovaPercent
         | Family::CorsairVoid
+        | Family::CorsairNew
         | Family::ArctisOne
         | Family::ArctisSeven
         | Family::CloudTwo
