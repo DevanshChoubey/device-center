@@ -70,6 +70,28 @@ fn a_row_leads_to_the_rule_which_is_only_copied() {
     assert_eq!(fake.key_sets(), []);
 }
 
+// `A9 30` tells every program with the rule how deep a key is.
+#[test]
+fn of_a_magnetic_keychron_keyboard_that_price_is_said_too() {
+    let rule = dc_api::input_devices::testing_rule((0x3434, 0x0B10), 1);
+    let mut s = closed(Some(Access::Rule(rule)));
+    (s.ids, s.peripheral.name) = ((0x3434, 0x0B10), Some("Keychron Q1 HE".to_owned()));
+    let (mut rig, _) = open(&s, None, ThemeMode::Dark);
+    assert!(
+        says(
+            &rig,
+            "see how deep each key is pressed, and so what you type."
+        ) && !says(&rig, PRICE)
+    );
+    rig.click("Allow it for this keyboard");
+    for text in [
+        "Every program you run can then see how deep each key is pressed, and so what you type.",
+        "which also says how deep each key is.",
+    ] {
+        assert!(says(&rig, text), "{text}");
+    }
+}
+
 fn wooting_closed() -> InputSnapshot {
     let rule = dc_api::input_devices::testing_rule((0x31E3, 0x1340), 2);
     let mut s = closed(Some(Access::Rule(rule)));
