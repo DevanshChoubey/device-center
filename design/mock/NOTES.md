@@ -2044,6 +2044,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 |---|---|
 | The row of choices above the keyboard, "One key" chosen: the page is as before | `in-depth` |
 | W A S D; keys of one's own choice; all keys; none | `in-depth-several`, `-own`, `-all`, `-none` |
+| A second press further down, and a guard against slips, on the page of one key of an Apex Pro with firmware 4.16.8 (**to be approved**): two groups below the key. What the second press does is chosen on the page about keys, where a choice of the press is above the keyboard. The maker calls the guard "Protection Mode". The time is one for the whole keyboard. Fn and the left Windows key have neither | `in-deeper*` |
 | Waiting; the originals on their way back | `-wait`, `-back` |
 | Some keys did not take it; none did; no answer; cut off in the middle | `-some`, `-failed`, `-silent`, `-cut` |
 | Rapid trigger: waiting; one key did not take it; no distances yet; a distance nobody knows; different distances | `-rapid-wait`, `-rapid-some`, `-zero`, `-odd`, `-mixed` |
