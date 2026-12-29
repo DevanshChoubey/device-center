@@ -38,7 +38,7 @@ pub enum Sending {
 pub struct SentNote {
     /// What it was.
     pub what: Sending,
-    /// When the device said that the report came, or when it went out to one that never says so.
+    /// When the device said that the report came.
     pub at: Timestamp,
 }
 
@@ -74,14 +74,6 @@ pub fn unread_title(what: Unread) -> (&'static str, &'static str) {
             "Dims its lights",
             "Seconds without use until they get dark. The same command sets full brightness and turns the smart mode of the lights off",
         ),
-        Unread::PressDepth => (
-            "How deep all keys must go",
-            "In millimetres. Every key gets the same, also those you had set to another depth. When it is unplugged, the keyboard goes back to what it has stored",
-        ),
-        Unread::RapidTrigger => (
-            "Rapid trigger for all keys",
-            "Each key reacts as soon as it changes direction. When the keyboard is unplugged, it goes back to what it has stored",
-        ),
     }
 }
 
@@ -90,9 +82,6 @@ pub fn unread_title(what: Unread) -> (&'static str, &'static str) {
 pub fn unread_value(what: Unread, value: u16) -> String {
     match (what, value) {
         (Unread::SleepAfter | Unread::DimAfter, 0) => "Never".to_owned(),
-        (Unread::PressDepth, _) => millimetres(value),
-        (Unread::RapidTrigger, 0) => "Off".to_owned(),
-        (Unread::RapidTrigger, _) => "On".to_owned(),
         (Unread::SleepAfter | Unread::DimAfter | Unread::PollingRate | Unread::Dpi, _) => {
             value.to_string()
         }
@@ -110,15 +99,7 @@ pub fn unread_line(what: Unread, value: u16) -> String {
         (Unread::SleepAfter, _) => format!("sleep after {value} minutes"),
         (Unread::DimAfter, 0) => "never dim".to_owned(),
         (Unread::DimAfter, _) => format!("dim after {value} seconds"),
-        (Unread::PressDepth, _) => format!("{} mm for all keys", millimetres(value)),
-        (Unread::RapidTrigger, 0) => "rapid trigger off for all keys".to_owned(),
-        (Unread::RapidTrigger, _) => "rapid trigger on for all keys".to_owned(),
     }
-}
-
-/// Hundredths of a millimetre, as a number of millimetres.
-fn millimetres(hundredths: u16) -> String {
-    format!("{}.{}", hundredths / 100, hundredths % 100 / 10)
 }
 
 /// Whether anybody is known to have sent these to this model.
@@ -127,10 +108,6 @@ pub fn not_tried_to_send(snapshot: &InputSnapshot) -> &'static str {
     // gort818's captures and alloyctl are of an Aerox 3 Wireless by its receiver.
     if snapshot.ids == (0x1038, 0x1838) {
         "The maker's app was seen to send the same to this model."
-    } else if snapshot.ids == (0x1038, 0x1628) {
-        "Others have sent both to this model, but nobody has yet with Device Center."
-    } else if snapshot.ids == (0x1038, 0x1642) {
-        "Others have sent the depth to this model. As far as we know, nobody has tried rapid trigger this way yet."
     } else {
         "As far as we know, nobody has tried these changes on this model yet."
     }
@@ -216,10 +193,7 @@ impl Worker {
             what,
             at: desk.clock.now(),
         };
-        let gone_out = matches!(
-            end,
-            unread::Delivered::Received | unread::Delivered::Silent | unread::Delivered::Sent
-        );
+        let gone_out = matches!(end, unread::Delivered::Received | unread::Delivered::Silent);
         if gone_out {
             let mut notes = shared.unread();
             let notes = notes.entry(id).or_default();
@@ -228,7 +202,7 @@ impl Worker {
             notes.last = Some(note);
         }
         match end {
-            unread::Delivered::Received | unread::Delivered::Sent => Ok(note),
+            unread::Delivered::Received => Ok(note),
             unread::Delivered::Silent => Err(refused(SILENT)),
             unread::Delivered::Asleep => Err(refused(ASLEEP)),
             unread::Delivered::NotSent => Err(refused(super::settings::NOT_SENT)),

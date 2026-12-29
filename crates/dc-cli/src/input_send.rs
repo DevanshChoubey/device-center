@@ -20,10 +20,6 @@ pub(crate) enum What {
     Sleep,
     /// Seconds until its lights get dark, or `never`. Also sets full brightness and turns their smart mode off.
     Dim,
-    /// How deep all magnetic keys must go, in millimetres: 1.8.
-    Depth,
-    /// Rapid trigger for all magnetic keys: on or off.
-    RapidTrigger,
 }
 
 impl What {
@@ -33,8 +29,6 @@ impl What {
             Unread::Dpi => Self::Dpi,
             Unread::SleepAfter => Self::Sleep,
             Unread::DimAfter => Self::Dim,
-            Unread::PressDepth => Self::Depth,
-            Unread::RapidTrigger => Self::RapidTrigger,
         }
     }
 
@@ -44,8 +38,6 @@ impl What {
             Self::Dpi => Unread::Dpi,
             Self::Sleep => Unread::SleepAfter,
             Self::Dim => Unread::DimAfter,
-            Self::Depth => Unread::PressDepth,
-            Self::RapidTrigger => Unread::RapidTrigger,
         }
     }
 
@@ -55,27 +47,16 @@ impl What {
     }
 }
 
-/// A number, `never` or `off`, which are 0, or `on`, which is 1. One with a decimal place is in millimetres: hundredths of one.
+/// A number, or `never`, which is 0.
 pub(crate) fn value_of(text: &str) -> Result<u16, String> {
-    if ["never", "off"]
-        .iter()
-        .any(|w| text.eq_ignore_ascii_case(w))
-    {
+    if text.eq_ignore_ascii_case("never") {
         return Ok(0);
     }
-    if text.eq_ignore_ascii_case("on") {
-        return Ok(1);
-    }
-    let number = match text.split_once('.') {
-        Some((whole, tenths)) if tenths.len() == 1 => format!("{whole}{tenths}0").parse().ok(),
-        Some(_) => None,
-        None => text.parse().ok(),
-    };
-    let number = number.filter(|n| *n != 0);
-    number.ok_or_else(|| "give a number, never, on or off".to_owned())
+    let number = text.parse().ok().filter(|n| *n != 0);
+    number.ok_or_else(|| "give a number, or never".to_owned())
 }
 
-const NEVER_SAYS: &str = "This device never says how these are set, so nobody can check what is sent, and there is no old value to put back.";
+const NEVER_SAYS: &str = "This mouse never says how it is set, so nobody can check what is sent, and there is no old value to put back.";
 
 pub(crate) fn run(
     devices: &InputDevices,
@@ -121,7 +102,7 @@ pub(crate) fn run(
 
 fn sent(what: Unread, value: u16) -> String {
     let line = unread_line(what, value);
-    format!("Sent: {line}. The device does not say whether it took it.")
+    format!("Sent: {line}. The mouse does not say whether it took it.")
 }
 
 /// After a change: the mouse keeps everything it has now.
@@ -146,9 +127,7 @@ mod tests {
     fn a_value_is_a_number_or_never() {
         assert_eq!(value_of("never"), Ok(0));
         assert_eq!(value_of("500"), Ok(500));
-        assert_eq!((value_of("on"), value_of("Off")), (Ok(1), Ok(0)));
-        assert_eq!((value_of("1.8"), value_of("0.2")), (Ok(180), Ok(20)));
-        for text in ["", "0", "-1", "fast", "70000", "1.85", "1.", "0.0"] {
+        for text in ["", "0", "-1", "fast", "70000"] {
             assert!(value_of(text).is_err(), "{text}");
         }
     }

@@ -84,7 +84,7 @@ pub struct UnreadPage<T = Sending> {
     pub rows: Vec<UnreadRow<T>>,
     /// The last line.
     pub footnote: String,
-    /// The device says the rest of how it is set, and its page is above these.
+    /// The device says the rest of how it is set, and its page is above these. Only a headset does that.
     pub beside: bool,
 }
 
@@ -94,8 +94,6 @@ fn group_of(what: Unread) -> &'static str {
         Unread::Dpi => "Pointer",
         Unread::SleepAfter => "Power",
         Unread::DimAfter => "Lighting",
-        Unread::PressDepth => "Depth",
-        Unread::RapidTrigger => "Rapid trigger",
     }
 }
 
@@ -160,17 +158,13 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
         return None;
     }
     let (it, on) = (word(s), s.state == InputState::On);
-    let has = |wanted: &[Unread]| offers.iter().any(|o| wanted.contains(&o.what));
-    let keys = has(&[Unread::PressDepth, Unread::RapidTrigger]);
     // One that never says anything has its report rate here, too.
-    let beside = keys || !has(&[Unread::PollingRate]);
+    let beside = !offers.iter().any(|o| o.what == Unread::PollingRate);
     Some(UnreadPage {
         beside,
         banner: Banner {
             warn: false,
-            title: if keys {
-                format!("This {it} does not say how its keys react.")
-            } else if beside {
+            title: if beside {
                 format!("This {it} does not say everything it is set to.")
             } else {
                 format!("This {it} never says how it is set.")

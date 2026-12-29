@@ -116,8 +116,7 @@ fn every_product_has_two_places_of_its_own() {
 #[test]
 fn nothing_goes_to_another_model_and_no_other_value() {
     let names = ["Aerox 3 Wireless", "Aerox 5 Wireless", "Prime Wireless"];
-    let keyboards = [0x1628, 0x1642];
-    for m in models().filter(|m| m.vendor != VENDOR || !keyboards.contains(&m.product)) {
+    for m in models() {
         let older = [0x1836, 0x1850, 0x1824, 0x184C, 0x183C, 0x183E].contains(&m.product);
         let ours = m.vendor == VENDOR && (older || names.iter().any(|n| m.name.starts_with(n)));
         let may = ours && !m.name.contains("Gen 2") && m.product != 0x1878;
@@ -154,64 +153,6 @@ fn only_exactly_these_reports_pass_and_saving_never_as_an_ordinary_one() {
         bytes[1] = save;
         assert_eq!(Frame::new(Family::SteelSeries, bytes), Err(Refused));
     }
-}
-
-// observed: Ven0m0/steelseriesgg-rs 15572915, `docs/development/apex-pro-tkl-2023-gg-capture.md` L411-L414, L445, what the maker's app sends an Apex Pro TKL (2023):
-// all keys at 0.1 mm, at 4.0 mm, and rapid trigger on and off. `.claude/rules/experimental-protocol.md` L41 for the other one, felt on it.
-#[test]
-fn a_magnetic_keyboard_gets_one_report_with_all_its_keys_and_answers_nothing() {
-    let sent = |product, what, value| {
-        let mut delivery = send(model(product), what, value).unwrap();
-        let first = delivery.step().unwrap();
-        assert!(!first.read, "an old report would be taken for an answer");
-        assert_eq!(delivery.step(), None);
-        assert_eq!(delivery.end(), Delivered::Sent);
-        let frame = first.frame.unwrap();
-        assert_eq!(frame.bytes().len(), 644);
-        assert_eq!(
-            Frame::unread(model(product), frame.bytes().to_vec()),
-            Ok(frame.clone())
-        );
-        assert_eq!(
-            Frame::new(Family::SteelSeries, frame.bytes().to_vec()),
-            Err(Refused)
-        );
-        frame.bytes().to_vec()
-    };
-    for product in [0x1628, 0x1642] {
-        let steps = if product == 0x1628 {
-            [(100, 21, 18), (180, 47, 42), (400, 224, 219)]
-        } else {
-            [(100, 17, 15), (180, 40, 37), (400, 219, 213)]
-        };
-        for (depth, press, release) in steps {
-            let bytes = sent(product, Unread::PressDepth, depth);
-            assert_eq!(bytes[..7], [0x38, 0x61, 0x44, 0, 4, press, release]);
-            let keys: Vec<&[u8]> = bytes[4..].chunks(3).take(68).collect();
-            assert!(keys.iter().all(|k| k[1..] == [press, release]));
-            assert!(keys.is_sorted_by_key(|k| k[0]));
-            assert_eq!(keys[67][0], 0xF0);
-            assert!(bytes[4 + 68 * 3..].iter().all(|b| *b == 0));
-        }
-        let on = sent(product, Unread::RapidTrigger, 1);
-        assert_eq!(on[..7], [0x38, 0x62, 0x44, 4, 2, 5, 2]);
-        assert!(on[3 + 68 * 2..].iter().all(|b| *b == 0));
-        let off = sent(product, Unread::RapidTrigger, 0);
-        assert_eq!(off[..7], [0x38, 0x62, 0x44, 4, 0, 5, 0]);
-        for (what, value) in [
-            (Unread::PressDepth, 0),
-            (Unread::PressDepth, 410),
-            (Unread::PressDepth, 185),
-            (Unread::RapidTrigger, 2),
-            (Unread::PollingRate, 500),
-        ] {
-            assert!(send(model(product), what, value).is_none());
-        }
-        assert!(keep(model(product)).is_none(), "nothing stores it");
-    }
-    // The steps of one are not those of the other.
-    let other = sent(0x1628, Unread::PressDepth, 180);
-    assert_eq!(Frame::unread(model(0x1642), other), Err(Refused));
 }
 
 #[test]

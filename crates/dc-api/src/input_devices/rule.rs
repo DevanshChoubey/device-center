@@ -135,8 +135,7 @@ fn is_for(interface: &Interface) -> bool {
         Family::Via => dc_protocol::input::via::is_listed(interface.ids),
         Family::Wooting | Family::MchoseHe => true,
         // Those that a release did not open already.
-        Family::Razer => !rule_comes_along(interface.model),
-        Family::SteelSeries => tells_how_deep(interface.model),
+        Family::Razer | Family::SteelSeries => !rule_comes_along(interface.model),
         Family::RongYuan
         | Family::Logitech
         | Family::Corsair
@@ -318,13 +317,15 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             model: dc_protocol::input::find(0x1038, product).unwrap(),
             ..self::keyboard((0x1038, product), Some(with(1, collections)))
         };
-        for product in [0x1640, 0x1610, 0x1614] {
+        for product in [0x1640, 0x1610, 0x1614, 0x1642, 0x1626, 0x1630, 0x1632] {
             let alone = rule(of(&apex(product, &[(0xFFC0, 1)]), false, false));
             assert_eq!(alone.price(), wooting.price());
             let typed = of(&apex(product, &[(0xFFC0, 1), (1, 6)]), false, false);
             assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
         }
-        assert_eq!(of(&apex(0x1628, &[(0xFFC0, 1)]), false, false), None);
+        for product in [0x1624, 0x1628, 0x1644, 0x1646] {
+            assert_eq!(of(&apex(product, &[(0xFFC0, 1)]), false, false), None);
+        }
         let via = rule(of(
             &self::keyboard(LISTED, Some(with(1, &[RAW]))),
             false,

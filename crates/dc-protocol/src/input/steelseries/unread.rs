@@ -1,4 +1,4 @@
-//! Changes of the first Aerox 3 Wireless, Aerox 5 Wireless, Prime Wireless and two Apex Pro keyboards, which no question reads back, and the command that keeps
+//! Changes of the first Aerox 3 Wireless, Aerox 5 Wireless and Prime Wireless, which no question reads back, and the command that keeps
 //! what a mouse has ([`crate::input::unread`]).
 //!
 //! | Bytes by cable; by receiver with the bit `40` | What |
@@ -18,14 +18,12 @@
 //! | `2D 1 0` and five times `s`: the maker's description has all five in every report; `11 0` | Rival 5. It tells its rate |
 //! | `04 0 r`; `0B 0 1 1 s`; `09 0` | Rival 3 |
 //!
-//! Two magnetic keyboards take their depth and rapid trigger this way, too ([`KEYBOARDS`]): the maker's own description of them, as steelseriesgg-rs tells it.
-//!
-//! For the mice no source is official: steelmc says that it checked every command of a model against its firmware (`firmware_checked` names the
+//! No source is official: steelmc says that it checked every command of a model against its firmware (`firmware_checked` names the
 //! version), but not where in it. So each product has two places of its own ([`MODELS`], [`KEEPS`]). steelmc names its models and fields
 //! as rivalcfg does; what counts from it is that check. The receiver of the Dragon Lore Edition (1878) has none, so nothing is sent to it.
 
 use super::settings::{core_value, sensor_value};
-use super::{Proof, Purpose, Sent, apex, packet};
+use super::{Proof, Purpose, Sent, packet};
 use crate::input::Model;
 use crate::input::unread::{Unread, UnreadOffer};
 use dc_core::input::Dpi;
@@ -61,14 +59,6 @@ macro_rules! openmouse {
     ($at:literal) => {
         concat!(
             "https://github.com/OpenMouse-Project/mouse-protocol/blob/a83006e23eaefc21c0abdbcbaaff031ecf49bd90/src/steelseries/",
-            $at
-        )
-    };
-}
-macro_rules! ssgg {
-    ($at:literal) => {
-        concat!(
-            "https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/",
             $at
         )
     };
@@ -311,35 +301,10 @@ pub(in crate::input) static SENT: &[Sent] = &[
         steelmc!("mice.json#L6398"),
         code(rivalcfg!("rival3_wireless.py#L78-L81")),
     ),
-    Sent {
-        command: u16::from_be_bytes([HALL, ACTUATION]),
-        name: "send how deep all keys must go, Apex Pro TKL (2023) and Gen 3",
-        purpose: Purpose::Unread,
-        proofs: [
-            seen(ssgg!(
-                "docs/development/apex-pro-tkl-2023-gg-capture.md?plain=1#L411-L422"
-            )),
-            code(ssgg!("docs/development/gg-keyboard-apis.md?plain=1#L105")),
-        ],
-    },
-    Sent {
-        command: u16::from_be_bytes([HALL, RELEASE_MODE]),
-        name: "send rapid trigger for all keys, Apex Pro TKL (2023) and Gen 3",
-        purpose: Purpose::Unread,
-        proofs: [
-            seen(ssgg!(
-                "docs/development/apex-pro-tkl-2023-gg-capture.md?plain=1#L414-L414"
-            )),
-            code(ssgg!("docs/development/gg-keyboard-apis.md?plain=1#L107")),
-        ],
-    },
 ];
 
 /// What can be sent to the mouse with this product id.
 pub(in crate::input) fn offers(product: u16) -> &'static [UnreadOffer] {
-    if keyboard(product).is_some() {
-        return KEYBOARD_OFFERS;
-    }
     settings(product).map_or(&[], |m| match m.1 {
         Way::Receiver | Way::Cable => OFFERS,
         Way::Core | Way::Air | Way::Old => &[RATE_OFFER, DPI_OFFER],
@@ -363,117 +328,10 @@ pub(in crate::input) fn keep(product: u16) -> Vec<u8> {
     keep_command(product).map_or_else(Vec::new, |command| packet(&[command, 0]))
 }
 
-/// A keyboard, its steps and its sources.
-type Keyboard = (u16, &'static [(u8, u8); 40], [Proof; 2]);
-
-/// The magnetic keys of an Apex Pro TKL (2023) and an Apex Pro TKL Gen 3. All 68 go in every report, in the order of their numbers, as the maker's app
-/// sends them: what each one had is not known, so all get the same. `38 65`, the distance for rapid trigger, is left out: no source names its unit.
-/// Nothing answers these, and nothing stores them.
-static KEYBOARDS: &[Keyboard] = &[
-    (
-        0x1628,
-        &TKL_2023,
-        [
-            seen(ssgg!(
-                "docs/development/apex-pro-tkl-2023-gg-capture.md?plain=1#L411-L422"
-            )),
-            code(ssgg!(
-                "docs/development/gg-keyboard-apis.md?plain=1#L105-L107"
-            )),
-        ],
-    ),
-    (
-        0x1642,
-        &TKL_GEN_3,
-        [
-            seen(ssgg!(".claude/rules/experimental-protocol.md?plain=1#L41")),
-            code(ssgg!(
-                "docs/development/gg-keyboard-apis.md?plain=1#L105-L107"
-            )),
-        ],
-    ),
-];
-
-/// Where a key counts as pressed and where as let go, for each tenth of a millimetre from 0.1 to 4.0: the maker's own table, from its description of the
-/// keyboard and the same in its app. `Ven0m0/steelseriesgg-rs` 15572915, `src/devices/keyboards/apex_pro_tkl_2023_profile.rs` L19-L64.
-#[rustfmt::skip]
-const TKL_2023: [(u8, u8); 40] = [
-    (5, 5), (5, 4), (6, 5), (8, 6), (10, 8), (12, 10), (14, 12), (16, 14), (18, 16), (21, 18),
-    (24, 21), (27, 24), (30, 27), (33, 29), (36, 33), (39, 36), (43, 40), (47, 42), (52, 47), (57, 52),
-    (62, 57), (68, 62), (74, 68), (81, 74), (88, 81), (95, 87), (104, 95), (114, 104), (124, 114), (134, 123),
-    (147, 134), (161, 147), (175, 161), (189, 174), (197, 189), (206, 197), (215, 206), (224, 215), (224, 217), (224, 219),
-];
-/// The same of the other keyboard, from what the maker's app sent to a real one on 2026-12-12 (the same file, L66-L111).
-#[rustfmt::skip]
-const TKL_GEN_3: [(u8, u8); 40] = [
-    (4, 4), (4, 3), (5, 4), (7, 5), (8, 7), (10, 8), (11, 10), (13, 11), (15, 13), (17, 15),
-    (19, 17), (22, 19), (24, 22), (27, 24), (30, 27), (34, 30), (37, 34), (40, 37), (44, 40), (49, 44),
-    (54, 49), (59, 54), (65, 59), (72, 65), (79, 72), (86, 79), (94, 86), (103, 94), (113, 103), (124, 113),
-    (136, 124), (148, 136), (164, 148), (180, 164), (189, 180), (199, 189), (209, 199), (219, 209), (219, 211), (219, 213),
-];
-const HALL: u8 = 0x38;
-const ACTUATION: u8 = 0x61;
-const RELEASE_MODE: u8 = 0x62;
-const RAPID: u8 = 2;
-
-const KEYBOARD_OFFERS: &[UnreadOffer] = &[
-    UnreadOffer {
-        what: Unread::PressDepth,
-        values: &[20, 50, 80, 100, 120, 150, 180, 200, 250, 300, 350, 400],
-    },
-    UnreadOffer {
-        what: Unread::RapidTrigger,
-        values: &[0, 1],
-    },
-];
-
-fn keyboard(product: u16) -> Option<&'static [(u8, u8); 40]> {
-    KEYBOARDS.iter().find(|k| k.0 == product).map(|k| k.1)
-}
-
-/// Its keys with a magnet, by their numbers.
-fn analog_keys() -> impl Iterator<Item = u8> {
-    (0x04..=0x28)
-        .chain(0x2A..=0x39)
-        .chain([0x64])
-        .chain(0x87..=0x8B)
-        .chain(0xE0..=0xE7)
-        .chain([0xF0])
-}
-
-fn keyboard_report(steps: &[(u8, u8); 40], what: Unread, value: u16) -> Option<Vec<u8>> {
-    let count = u8::try_from(analog_keys().count()).ok()?;
-    let mut bytes = match what {
-        Unread::PressDepth => {
-            let at = usize::from(value.checked_div(10)?).checked_sub(1)?;
-            let (press, release) = *steps.get(at)?;
-            let keys = analog_keys().flat_map(|k| [k, press, release]);
-            [HALL, ACTUATION, count, 0]
-                .into_iter()
-                .chain(keys)
-                .collect::<Vec<u8>>()
-        }
-        Unread::RapidTrigger => {
-            let mode = if value == 1 { RAPID } else { 0 };
-            let keys = analog_keys().flat_map(|k| [k, mode]);
-            [HALL, RELEASE_MODE, count]
-                .into_iter()
-                .chain(keys)
-                .collect()
-        }
-        Unread::PollingRate | Unread::Dpi | Unread::SleepAfter | Unread::DimAfter => return None,
-    };
-    bytes.resize(apex::LENGTH, 0);
-    Some(bytes)
-}
-
 /// The report that sends `value`; `None` when it is not offered.
 pub(in crate::input) fn report(model: &Model, what: Unread, value: u16) -> Option<Vec<u8>> {
     let offered = |o: &UnreadOffer| o.what == what && o.values.contains(&value);
     offers(model.product).iter().find(|o| offered(o))?;
-    if let Some(steps) = keyboard(model.product) {
-        return keyboard_report(steps, what, value);
-    }
     let way = settings(model.product)?.1;
     mouse_report(way, what, value).map(|bytes| packet(&bytes))
 }
@@ -498,8 +356,9 @@ fn mouse_report(way: Way, what: Unread, value: u16) -> Option<Vec<u8>> {
             [&[LIGHT, 0x0F, 1, 0, 0][..], &time(1000)?].concat()
         }
         (Unread::PollingRate, Way::Five)
-        | (Unread::SleepAfter | Unread::DimAfter, Way::Core | Way::Air | Way::Five | Way::Old)
-        | (Unread::PressDepth | Unread::RapidTrigger, _) => return None,
+        | (Unread::SleepAfter | Unread::DimAfter, Way::Core | Way::Air | Way::Five | Way::Old) => {
+            return None;
+        }
     };
     if way == Way::Receiver
         && let Some(command) = bytes.first_mut()
@@ -510,30 +369,19 @@ fn mouse_report(way: Way, what: Unread, value: u16) -> Option<Vec<u8>> {
 }
 
 /// The command of `bytes`, when it is exactly one of the reports for `model`.
-pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u16> {
+pub(in crate::input) fn command_of(model: &Model, bytes: &[u8]) -> Option<u8> {
     let of_offer = |o: &UnreadOffer| {
         let mut all = o.values.iter().filter_map(|v| report(model, o.what, *v));
         all.any(|r| r == bytes)
     };
     let known = offers(model.product).iter().any(of_offer)
         || keeps(model.product) && keep(model.product) == bytes;
-    let of_mouse = || bytes.get(1).copied().map(u16::from);
-    let of_keyboard = || Some(u16::from_be_bytes(*bytes.first_chunk()?));
-    let command = if keyboard(model.product).is_some() {
-        of_keyboard()
-    } else {
-        of_mouse()
-    };
-    command.filter(|_| known)
+    known.then(|| bytes.get(1).copied())?
 }
 
 /// The products and their places, for the test that none is without.
 #[cfg(test)]
 pub(in crate::input) fn places() -> Vec<(u16, [Proof; 2])> {
     let settings = MODELS.iter().map(|m| (m.0, m.2));
-    let keyboards = KEYBOARDS.iter().map(|k| (k.0, k.2));
-    settings
-        .chain(KEEPS.iter().map(|k| (k.0, k.2)))
-        .chain(keyboards)
-        .collect()
+    settings.chain(KEEPS.iter().map(|k| (k.0, k.2))).collect()
 }

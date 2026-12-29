@@ -647,6 +647,24 @@ pub(super) fn keys_not_known(model: &Model) -> bool {
     model.interface == 0
 }
 
+/// The keyboards with magnetic keys. One question gives the depth of every key now: `D7` on 1610, 1614 and 1640, `F3 50` on 1642, and `A2` on the
+/// 1626 (`PashOK7/HallJoy` 753f88f8). A reader of the firmware 1.19.7 of the 1628 found none. Of the others nobody has looked, so it is taken as possible.
+const MAGNETIC: &[u16] = &[
+    0x1610, 0x1614, 0x1624, 0x1626, 0x1628, 0x1630, 0x1632, 0x1640, 0x1642, 0x1644, 0x1646,
+];
+/// Those of them that a rule of version 0.1.31 or older opened.
+const RELEASED: &[u16] = &[0x1624, 0x1628, 0x1644, 0x1646];
+
+/// Whether `model` has magnetic keys.
+pub(super) fn is_magnetic(model: &Model) -> bool {
+    MAGNETIC.contains(&model.product)
+}
+
+/// Whether a release came with a rule for this keyboard before it was known what can be asked there.
+pub(super) fn rule_was_released(model: &Model) -> bool {
+    RELEASED.contains(&model.product)
+}
+
 /// Whether `model` has a battery.
 #[must_use]
 pub fn has_battery(model: &Model) -> bool {
