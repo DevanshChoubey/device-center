@@ -30,6 +30,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   FE, Buds4 and Buds4 Pro; the custom ambient sound on the Buds2 Pro, Buds Core, Buds3 Pro and Buds4 Pro; and an own equalizer curve of nine bands on the Buds3 Pro, Buds4 and Buds4 Pro. Turning siren detection off asks first.
   Also as `dcx set <device> galaxy-setting` and `galaxy-curve`. The app says what nobody is known to have tried. Not checked on a real device.
 - Samsung T1 as a new model. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
+- Google Pixel Buds 2a: everything that a Pixel Buds Pro 2 can change, such as multipoint, balance, mono, touch controls, press and hold, head gestures and the case sounds. The app says that nobody is known to have tried
+  it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
 - 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
   has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
   earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.

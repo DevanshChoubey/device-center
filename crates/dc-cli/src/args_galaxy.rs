@@ -317,7 +317,10 @@ fn curve(text: &str) -> Result<GalaxyCurve, String> {
         .map(|gain| gain.trim().parse())
         .collect::<Result<_, _>>()
         .map_err(|_| "give whole numbers, separated by commas".to_owned())?;
-    if gains.iter().any(|gain| !(-limit..=limit).contains(gain)) {
+    if gains
+        .iter()
+        .any(|gain| gain.unsigned_abs() > limit.unsigned_abs())
+    {
         return Err(format!("each gain is from -{limit} to {limit}"));
     }
     <[i8; GALAXY_CURVE_BANDS]>::try_from(gains)

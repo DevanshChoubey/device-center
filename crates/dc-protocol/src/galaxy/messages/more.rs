@@ -514,7 +514,27 @@ impl Request {
                 Change::Touch(touch)
             }
             Request::SetBeside(change, _) => change,
-            other => return other,
+            Request::ExtendedStatus
+            | Request::ManagerInfo
+            | Request::AllData
+            | Request::SetNoiseControl(_)
+            | Request::SetAmbientLevel(_)
+            | Request::SetAncLevel(_)
+            | Request::SetEq(_)
+            | Request::SetTouchLock(_)
+            | Request::SetTouch(_)
+            | Request::SetNoiseCycle(_)
+            | Request::SetDetectConversations(_)
+            | Request::SetConversationTimeout(_)
+            | Request::SetStereoBalance(_)
+            | Request::SetSidetone(_)
+            | Request::SetOneEarbud(_)
+            | Request::SetOutsideDoubleTap(_)
+            | Request::SetAmbientCustom(_)
+            | Request::SetLowLatency(_)
+            | Request::Find(_)
+            | Request::SetCurve(_)
+            | Request::Curves => return self,
         };
         Request::SetBeside(change, beside)
     }

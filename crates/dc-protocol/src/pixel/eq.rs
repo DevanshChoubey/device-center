@@ -45,6 +45,16 @@ impl EqBands {
         Some(Self(bits))
     }
 
+    /// Bands of half decibels (3 is 1.5 dB), the step of Google's own app, or `None` when any gain is outside -6 to 6 dB.
+    #[must_use]
+    pub fn halves(gains: [i8; 5]) -> Option<Self> {
+        let mut bits = [0; 5];
+        for (slot, gain) in bits.iter_mut().zip(gains) {
+            *slot = bits_of_half(gain)?;
+        }
+        Some(Self(bits))
+    }
+
     /// Bands as the buds send them.
     ///
     /// # Errors
@@ -165,6 +175,32 @@ pub fn bits_of_gain(gain: i8) -> Option<u32> {
     })
 }
 
+/// The binary32 bits of `halves` half decibels, or `None` outside -12 to 12.
+// derived-doc: Omega-Destroyer/PairFree 67877f47ebce79ce2893799384f36ee48eb0e36e, `docs/pixel/PROTOCOL.md` L207-L208: the sliders of
+// Google's app move in 0.5 dB steps (`user_eq_increment`). Read 2026-12-29.
+#[must_use]
+pub fn bits_of_half(halves: i8) -> Option<u32> {
+    let size = halves.unsigned_abs();
+    if size > 12 {
+        return None;
+    }
+    // An even number is a whole gain; the half between two is the sum of both over two: 1.5 is 3 with one less in the exponent.
+    let magnitude = match size {
+        1 => 0x3f00_0000,
+        3 => 0x3fc0_0000,
+        5 => 0x4020_0000,
+        7 => 0x4060_0000,
+        9 => 0x4090_0000,
+        11 => 0x40b0_0000,
+        even => *GAIN_BITS.get(usize::from(even / 2))?,
+    };
+    Some(if halves < 0 && magnitude != 0 {
+        magnitude | SIGN
+    } else {
+        magnitude
+    })
+}
+
 /// Reads a binary32 gain as tenths of a decibel, to the nearest tenth (a half away from zero).
 ///
 /// # Errors
@@ -200,4 +236,29 @@ pub fn tenths_from_bits(bits: u32) -> Result<i8, MessageError> {
     } else {
         value.saturating_neg()
     })
+}
+
+#[cfg(test)]
+mod half_tests {
+    use super::*;
+
+    // IEEE-754 binary32 by hand: 0.5 is 3f000000, 1.5 is 3fc00000, 5.5 is 40b00000. Google's own curves have 0.5, -1.5, 2.5 and
+    // -3.5 (`EqPreset::bands`).
+    #[test]
+    fn half_decibels_have_their_exact_bits() {
+        for halves in -12..=12_i8 {
+            let bits = bits_of_half(halves).unwrap();
+            let tenths = tenths_from_bits(bits).unwrap();
+            assert_eq!(tenths, halves.saturating_mul(5), "{halves}");
+        }
+        assert_eq!(bits_of_half(1), Some(0x3f00_0000));
+        assert_eq!(bits_of_half(-3), Some(0xbfc0_0000));
+        assert_eq!(bits_of_half(0), Some(0));
+        assert_eq!(bits_of_half(13), None);
+        assert_eq!(bits_of_half(i8::MIN), None);
+        assert_eq!(
+            EqBands::halves([-7, 1, 2, -2, 5]),
+            Some(EqPreset::Balanced.bands())
+        );
+    }
 }

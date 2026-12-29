@@ -537,6 +537,25 @@ pub enum Request {
     SetBeside(Change, Beside),
 }
 
+/// The equalizer frame: the preset's number.
+fn equalizer_payload(model: &GalaxyModel, eq: GalaxyEq) -> Result<(u8, Vec<u8>), MessageError> {
+    send_gate::equalizer(model.id)?;
+    if eq == GalaxyEq::Custom {
+        needs(has_curve(model.id), "own equalizer curve")?;
+    }
+    Ok((id::EQUALIZER, vec![eq.wire()?]))
+}
+
+/// The plain touch lock's frame: one byte.
+fn lock_payload(model: &GalaxyModel, locked: bool) -> Result<(u8, Vec<u8>), MessageError> {
+    if uses_advanced_touch(&model.caps) {
+        return Err(MessageError::NotPorted {
+            what: "advanced touch lock",
+        });
+    }
+    Ok((id::TOUCH_LOCK, vec![u8::from(locked)]))
+}
+
 /// The touch-and-hold frame: both earbuds' option codes, each through the model's table.
 fn touch_payload(
     model: &GalaxyModel,
@@ -638,21 +657,8 @@ impl Request {
                 )?;
                 (id::ANC_LEVEL, vec![level])
             }
-            Request::SetEq(eq) => {
-                send_gate::equalizer(model.id)?;
-                if *eq == GalaxyEq::Custom {
-                    needs(has_curve(model.id), "own equalizer curve")?;
-                }
-                (id::EQUALIZER, vec![eq.wire()?])
-            }
-            Request::SetTouchLock(lock) => {
-                if uses_advanced_touch(caps) {
-                    return Err(MessageError::NotPorted {
-                        what: "advanced touch lock",
-                    });
-                }
-                (id::TOUCH_LOCK, vec![u8::from(*lock)])
-            }
+            Request::SetEq(eq) => equalizer_payload(model, *eq)?,
+            Request::SetTouchLock(lock) => lock_payload(model, *lock)?,
             Request::SetTouch(touch) => touch_payload(model, disputes, *touch)?,
             Request::SetNoiseCycle(cycle) => {
                 (id::NOISE_CYCLE, noise::cycle_payload(model, *cycle)?)

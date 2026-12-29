@@ -999,10 +999,11 @@ available right now; the buds may have to be worn".
 
 **More settings (approved 2026-12-21 by the coordinator, under the owner's delegation of mock approval).** The settings dc-api
 reads on a Pixel Buds Pro, Pro 2 and 2a:
+- **Equalizer:** the bands move in steps of 0.5 dB, as in Google's app (2026-12-29).
 - **Sound:** Balance (steps of 5), Mono audio, Conversation detection, Case alerts, Case return sound, and Volume notifications,
   which is only shown on every model.
 - **Controls:** In-ear detection, Touch controls, Press and hold for each bud, Head gestures.
-- **Press-and-hold modes** (G147, approved 2026-12-22 by the coordinator, under the owner's delegation): on a Pro 2 a group of its own with a switch for each
+- **Press-and-hold modes** (G147, approved 2026-12-22 by the coordinator, under the owner's delegation): on a Pro 2 and a 2a a group of its own with a switch for each
   mode, as the buds take the change there. The buds need two modes: the last two that are on cannot be turned off, and say why. On the
   other models, and without a value, it stays one row under Controls that only shows them. Scenes: `pixel`, `pixel-modes-two`,
   `-wait`, `-failed`. New copy: "Noise control off" (a switch named "Off" that is on would say two things); "At least two modes must
@@ -1010,11 +1011,11 @@ reads on a Pixel Buds Pro, Pro 2 and 2a:
   offers Adaptive only while it is in use." (the buds do not report their modes, so the app knows Adaptive from this list or from the
   mode in use).
 - **Connection:** Multipoint, with the Nothing page's lines.
-- A setting that is never changed on a model is a value with dc-api's reason. Where most settings are only shown for lack of proof (a
-  2a), the page's footnote says it once and those rows have no line; with old values or no link the rows keep it. On a model the app cannot tell, one line under "Other
+- A setting that is never changed on a model is a value with dc-api's reason. A 2a has every control of a Pro 2
+  since 2026-12-29, with the usual footnote about changes that nobody is known to have tried. On a model the app cannot tell, one line under "Other
   settings" says why the rest is not read.
 
-Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-shown` (a 2a), `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
+Scenes: `pixel` (a Pro 2), `-quiet` (a Pro), `-2a`, `-unknown`, `-multi-off`, `-multi-failed`, `-hold-wait`,
 `-balance-wait`. New copy: the row titles above; "Press and hold, left"; "Press and hold, right"; "Middle"; "30 to the left";
 "Voice assistant"; "The same sound in both earbuds"; "Pauses and lets sound in when you speak"; "When an earbud goes back in the
 case"; "Nod or shake your head to answer"; "This

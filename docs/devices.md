@@ -393,7 +393,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | JBL | Wave Flex 3, Wave Buds 3, Wave Beam 3, Vibe Flex 3, Vibe Buds 3, Vibe Beam 3 | 🟡 | — | — | | | not tested on hardware by us; VoiceAware settings in the app (G143) and `dcx`; the noise control mode is shown only; nobody is known to have tried a change; Windows and macOS: read over Fast Pair only |
 | Earbuds | Google | Pixel Buds Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both |
 | Earbuds | Google | Pixel Buds Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; seven more settings in both |
-| Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them); the others shown in both and not changed |
+| Earbuds | Google | Pixel Buds 2a | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx`; eleven more settings in both, from Google's app (no owner has reported trying any) |
 | Earbuds | Google | any other with the Maestro service (listed as "Pixel Buds") | 🟡 | 🟡 | 🟡 | | | not tested on hardware; noise control, Volume EQ and equalizer in the app (G134) and `dcx` (no owner has reported trying them) |
 
 Status values: ✅ Verified · ⚠️ Partly working · ❌ Known broken · 🟡 Untested · — Not ported, or not

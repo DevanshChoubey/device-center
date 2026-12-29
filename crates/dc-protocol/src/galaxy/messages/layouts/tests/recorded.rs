@@ -318,6 +318,8 @@ fn recorded_galaxy_buds2_pro() {
 // file's detect_conversations and outside_double_tap are not read.
 #[test]
 fn recorded_galaxy_buds_fe() {
+    use GalaxySwitch as S;
+
     let s = recorded(
         GalaxyModelId::BudsFe,
         "fd31106102063a590100110000008f3300004a014a01030004650001001000000101110300000000e80300009d0e1d005000c2cfdd",
@@ -356,7 +358,6 @@ fn recorded_galaxy_buds_fe() {
         }
     );
     // byte 34 is 0: calls go to the earbuds when they are worn. Byte 10 is 0x8f: the four gestures work, not those in calls.
-    use GalaxySwitch as S;
     for switch in S::ALL {
         let expected = match switch {
             S::CallsInEar | S::SingleTap | S::DoubleTap | S::TripleTap | S::TouchHold => {

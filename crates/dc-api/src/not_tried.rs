@@ -55,6 +55,12 @@ fn of_the_model(s: &DeviceSnapshot) -> &'static [&'static str] {
     if let Some(model) = crate::sennheiser::model_of(s) {
         return model.not_tried();
     }
+    if s.pixel.is_some() {
+        let pixel = dc_protocol::pixel::models::PIXEL_MODELS
+            .iter()
+            .find(|m| Some(m.name) == s.model);
+        return pixel.map_or(&[], |m| m.not_tried());
+    }
     if s.edifier.is_some() {
         return s.model.map_or(&[][..], edifier::catalog::not_tried);
     }

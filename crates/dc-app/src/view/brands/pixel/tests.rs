@@ -378,11 +378,10 @@ fn a_press_and_hold_mode_waits_for_the_buds() {
     assert!(!row.on);
 }
 
-// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": setting 12 is written on a Pro 2
-// only. Without a value there is no switch either.
+// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": setting 12 is written on a Pro 2 and, since 2026-12-29, a 2a. Without a value there is no switch either.
 #[test]
 fn press_and_hold_modes_have_switches_only_where_they_change() {
-    for name in ["Pixel Buds Pro", "Pixel Buds 2a", "Pixel Buds"] {
+    for name in ["Pixel Buds Pro", "Pixel Buds"] {
         let (groups, _) = groups_with(&model(name, readings()), &Writes::new());
         let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
         assert_eq!(
@@ -552,11 +551,11 @@ fn tenths_are_shown_and_only_the_moved_band_changes() {
     assert_eq!(choice.notes, ["EQ preset: Custom. No option is selected."]);
     let sliders = sliders(&rows);
     assert_eq!(sliders[2].words, "+0.3 dB");
-    // the slider's second stop is -5 dB
+    // the slider's second stop is -5.5 dB: Google's app moves in half decibels (PairFree 67877f4, docs/pixel/PROTOCOL.md L208)
     let Some(Setting::Pixel(PixelSetting::EqBands(moved))) = sliders[2].write(1) else {
         panic!("no write");
     };
-    assert_eq!(moved.tenths(), [1, 0, -50, 2, 2]);
+    assert_eq!(moved.tenths(), [1, 0, -55, 2, 2]);
     assert_eq!(moved.bits()[0], phone.bits()[0]);
 }
 
@@ -621,63 +620,54 @@ fn buds_that_report_less_say_so_once_per_reading() {
     assert_eq!(sliders(&rows), [] as [&Slider; 0]);
 }
 
-// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": nothing beyond the first three
-// settings is written on a 2a, and the press-and-hold modes are not written on a Pro
+// provenance: docs/pixel-id-audit.md, "Settings beyond BudsLink": the press-and-hold modes are not written on a Pro, the notice
+// about loud sound on none.
 #[test]
 fn a_setting_never_changed_on_a_model_is_a_value_with_the_reason() {
     const WHY: &str = "Not confirmed on this model yet, so Device Center only shows it.";
-    let rows_of = |name| -> Vec<Row> {
-        groups_with(&model(name, readings()), &Writes::new())
-            .0
-            .into_iter()
-            .flat_map(|g| g.rows)
-            .collect()
+    let rows_of = |s: &DeviceSnapshot| -> Vec<Row> {
+        let groups = groups_with(s, &Writes::new()).0;
+        groups.into_iter().flat_map(|g| g.rows).collect()
     };
-    // most settings of a 2a have that reason, so the footnote says it and the rows do not
-    let (_, footnote) = groups_with(&model("Pixel Buds 2a", readings()), &Writes::new());
-    assert_eq!(
-        footnote.as_deref(),
-        Some(
-            "Device Center only shows the settings without a control on this model. Change them in the Pixel Buds app."
-        )
-    );
-    let shown = rows_of("Pixel Buds 2a");
-    for (title, value) in [
-        ("Balance", "Middle"),
-        ("Mono audio", "Off"),
-        ("In-ear detection", "On"),
-        ("Press and hold, left", "Noise control"),
-        ("Press and hold, right", "Voice assistant"),
-        (
-            "Press-and-hold modes",
-            "Transparency, Noise cancelling, Adaptive",
-        ),
-        ("Multipoint", "On"),
-    ] {
-        assert_eq!(named(&shown, title), Some((title, None, Some(value))));
-    }
-    assert_eq!(
-        named(&shown, "Volume notifications").and_then(|v| v.1),
-        Some("This notice protects your hearing, so Device Center only shows it.")
-    );
-    assert!(switch(&shown, "Volume EQ").enabled);
-
-    // off the link the footnote is another one, so the rows keep the reason
-    let mut off = model("Pixel Buds 2a", readings());
-    off.link = LinkState::Lost {
-        at: at("2026-11-25T14:32:00Z"),
-    };
-    let (groups, footnote) = groups_with(&off, &Writes::new());
-    assert!(!footnote.unwrap().contains("Pixel Buds app"));
-    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
-    assert_eq!(named(&rows, "Mono audio").and_then(|v| v.1), Some(WHY));
-
-    let pro = rows_of("Pixel Buds Pro");
+    let pro = rows_of(&model("Pixel Buds Pro", readings()));
     assert!(switch(&pro, "Multipoint").enabled);
     assert_eq!(
         named(&pro, "Press-and-hold modes").and_then(|v| v.1),
         Some(WHY)
     );
+    assert_eq!(
+        named(&pro, "Volume notifications").and_then(|v| v.1),
+        Some("This notice protects your hearing, so Device Center only shows it.")
+    );
+    // off the link the row keeps the reason
+    let mut off = model("Pixel Buds Pro", readings());
+    off.link = LinkState::Lost {
+        at: at("2026-11-25T14:32:00Z"),
+    };
+    assert_eq!(
+        named(&rows_of(&off), "Press-and-hold modes").and_then(|v| v.1),
+        Some(WHY)
+    );
+}
+
+// derived-doc: PairFree 67877f4, docs/pixel/PROTOCOL.md L131-L161: Google's app has one table for the Pro, Pro 2 and 2a. Nobody is
+// known to have changed anything on a 2a, which the footnote says.
+#[test]
+fn a_2a_has_the_controls_of_googles_app() {
+    let (groups, footnote) = groups_with(&model("Pixel Buds 2a", readings()), &Writes::new());
+    let rows: Vec<Row> = groups.into_iter().flat_map(|g| g.rows).collect();
+    for title in [
+        "Volume EQ",
+        "Mono audio",
+        "In-ear detection",
+        "Multipoint",
+        "Case alerts",
+        "Adaptive",
+    ] {
+        assert!(switch(&rows, title).enabled, "{title}");
+    }
+    let note = footnote.unwrap();
+    assert!(note.contains("nobody has tried these changes"), "{note}");
 }
 
 // A model that is not known: none of the settings that differ was read, and that is said once.

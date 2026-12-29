@@ -466,8 +466,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise control, Adaptive [PB1, PB2] | high | yes; `api/pixel.rs` | device | not tried by us; recordings for the Pro and Pro 2 only |
-| Equalizer: five bands, presets, balance [PB1] | medium | yes; balance on Pro and Pro 2; `protocol/pixel/eq.rs` | device | nobody has shown writes on the 2a |
-| Conversation Detection, multipoint, touch [PB2] | medium | yes on Pro and Pro 2; `api/pixel_snapshot.rs` | device | the same |
+| Equalizer: five bands, presets, balance [PB1] | medium | yes, in steps of 0.5 dB as in Google's app; balance on Pro, Pro 2 and 2a; `protocol/pixel/eq.rs` | device | nobody is known to have tried the 2a |
+| Conversation Detection, multipoint, touch [PB2] | medium | yes on Pro, Pro 2 and 2a; `api/pixel_snapshot.rs` | device | the same |
 | Spatial Audio [PB3] | low | no; `api/pixel_snapshot.rs` | phone | the sound is made there |
 | Fit test, Hearing Wellness [PB1] | low | no; `protocol/pixel/guard/lists.rs` | device and app | hearing data |
 | Choosing the assistant, Gemini [PB1] | low | no | phone and cloud | left out |
@@ -670,7 +670,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Gestures | Nothing Ear (2), Ear, Ear (3a) | (b) on the right earbud; the answer of an Ear; (e) an Ear (3a) keeps the change and does not act on it | the app changing one press, and the table before and after (`C0 18`) | the same |
 | Own equalizer | Nothing Headphone (1), Ear, Ear (a), Ear (open), CMF Buds, CMF Buds 2; CMF Buds 2 Plus | (b) on the middle frequencies; on the last, 44 bytes or 53 and the overall gain | one curve saved in the app, and read again (`C0 44`) | the same |
 | Ringing the earbuds | Nothing | (b), never sent | the app ringing one side, and what `C0 0A` says when it is worn | the same |
-| Most settings | Google Pixel Buds 2a | (a) | the usual recording, or the web app's traffic | `pixel/models.rs` |
 | Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
 | Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |

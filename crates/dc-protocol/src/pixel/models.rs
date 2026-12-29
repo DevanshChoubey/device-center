@@ -19,6 +19,7 @@ use dc_core::{DeviceClass, Part};
 
 use super::messages::{PixelSwitch, SettingId};
 use crate::model::{DeviceFacts, GOOGLE_MAESTRO_UUID};
+use crate::wire::{Basis, Source};
 
 /// A Pixel Buds model entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +53,21 @@ const MORE_READS: &[SettingId] = &[
     SettingId::Balance,
     SettingId::Switch(PixelSwitch::Mono),
     SettingId::Switch(PixelSwitch::VolumeNotifications),
+    SettingId::Switch(PixelSwitch::ConversationDetection),
+    SettingId::Switch(PixelSwitch::CaseAlerts),
+    SettingId::Switch(PixelSwitch::CaseReturnSound),
+    SettingId::Switch(PixelSwitch::HeadGestures),
+];
+
+/// Every setting beyond `BudsLink`'s three that a Pixel Buds Pro 2 was seen to take.
+const PRO_2_WRITES: &[SettingId] = &[
+    SettingId::AncGestureLoop,
+    SettingId::Switch(PixelSwitch::InEarDetection),
+    SettingId::Switch(PixelSwitch::TouchControls),
+    SettingId::HoldActions,
+    SettingId::Switch(PixelSwitch::Multipoint),
+    SettingId::Balance,
+    SettingId::Switch(PixelSwitch::Mono),
     SettingId::Switch(PixelSwitch::ConversationDetection),
     SettingId::Switch(PixelSwitch::CaseAlerts),
     SettingId::Switch(PixelSwitch::CaseReturnSound),
@@ -96,32 +112,68 @@ pub static PIXEL_MODELS: &[PixelModel] = &[
         parts: PARTS,
         product_id: Some(0x3005),
         more_reads: MORE_READS,
-        more_writes: &[
-            SettingId::AncGestureLoop,
-            SettingId::Switch(PixelSwitch::InEarDetection),
-            SettingId::Switch(PixelSwitch::TouchControls),
-            SettingId::HoldActions,
-            SettingId::Switch(PixelSwitch::Multipoint),
-            SettingId::Balance,
-            SettingId::Switch(PixelSwitch::Mono),
-            SettingId::Switch(PixelSwitch::ConversationDetection),
-            SettingId::Switch(PixelSwitch::CaseAlerts),
-            SettingId::Switch(PixelSwitch::CaseReturnSound),
-            SettingId::Switch(PixelSwitch::HeadGestures),
-        ],
+        more_writes: PRO_2_WRITES,
         hold_names_both: false,
     },
-    // Nobody has published a write to one, so nothing beyond upstream's three is written.
+    // What Google's app writes on all three models ([`BUDS_2A_BASIS`]). Nobody is known to have tried it on one. One side of the
+    // press and hold at a time, as that app does.
     PixelModel {
         name: "Pixel Buds 2a",
         class: DeviceClass::Earbuds,
         parts: PARTS,
         product_id: Some(0x3006),
         more_reads: MORE_READS,
-        more_writes: &[],
+        more_writes: PRO_2_WRITES,
         hold_names_both: false,
     },
 ];
+
+/// What the changes on a Pixel Buds 2a rest on, by setting number: Google's own app, whose table is one for the Pro, Pro 2 and 2a.
+/// The earbuds answer a read of a setting they lack with an error, and one without a value is never written.
+pub const BUDS_2A_BASIS: [(u32, Basis); 11] = [
+    googles_app(2, "in-ear detection"),
+    googles_app(4, "gestures"),
+    googles_app(7, "press and hold"),
+    googles_app(11, "multipoint"),
+    googles_app(12, "the modes press and hold steps through"),
+    googles_app(17, "balance"),
+    googles_app(19, "mono audio"),
+    googles_app(22, "conversation detection"),
+    googles_app(27, "case sounds: other alerts"),
+    googles_app(28, "case sounds: earbud returned"),
+    googles_app(29, "head gestures"),
+];
+
+// derived-doc: Omega-Destroyer/PairFree (GPL-3.0, facts only) 67877f47ebce79ce2893799384f36ee48eb0e36e, `docs/pixel/PROTOCOL.md`
+// L131-L161, read from Google's Pixel Buds app 1.0.990706425; shu-vro/openbuds db6d2ca3c7af44f338b02e59b01de439dbe02b14,
+// `re/vendors/pixel/PROTOCOL.md` L194-L239 reads the same app the same way. Both read 2026-12-29.
+const fn googles_app(id: u16, name: &'static str) -> (u32, Basis) {
+    (
+        id as u32,
+        Basis::Official {
+            app: "Google's Pixel Buds app 1.0.990706425",
+            place: "the Allegro settings (`sff`), one table for the Pro, Pro 2 and 2a",
+            read_in: Source::Command {
+                name,
+                id,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/pixel/PROTOCOL.md#L131",
+                date: "2026-12-29",
+            },
+        },
+    )
+}
+
+impl PixelModel {
+    /// The settings that can be changed on this model though nobody is known to have tried it on one.
+    #[must_use]
+    pub fn not_tried(&self) -> &'static [&'static str] {
+        if self.product_id == Some(0x3006) {
+            &["every setting"]
+        } else {
+            &[]
+        }
+    }
+}
 
 const VENDOR: &str = "v00E0p";
 
@@ -228,6 +280,26 @@ mod tests {
         let other = [SPP_UUID];
         let modalias = Some("bluetooth:v00E0p3004d0001");
         assert_eq!(match_pixel(&facts(&other, None, modalias)), None);
+    }
+
+    // docs/engineering-rules.md, H2: an entry without a source fails, and so does a change on a 2a without an entry.
+    #[test]
+    fn every_change_on_a_2a_names_its_source() {
+        for (id, basis) in &BUDS_2A_BASIS {
+            let id = u16::try_from(*id).unwrap();
+            assert_eq!(basis.lacks(id), None, "{id}");
+        }
+        let two_a = PIXEL_MODELS
+            .iter()
+            .find(|m| m.name == "Pixel Buds 2a")
+            .unwrap();
+        let written: Vec<u32> = two_a.more_writes.iter().map(|s| s.id()).collect();
+        for id in &written {
+            assert!(BUDS_2A_BASIS.iter().any(|(b, _)| b == id), "{id}");
+        }
+        assert_eq!(written.len(), BUDS_2A_BASIS.len());
+        assert_eq!(two_a.not_tried(), ["every setting"]);
+        assert!(!two_a.hold_names_both);
     }
 
     #[test]

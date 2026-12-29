@@ -151,7 +151,7 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
         Request::SetLowLatency(_) => now.low_latency = before.low_latency.clone(),
-        Request::SetCurve(_) => now.more.curve = before.more.curve.clone(),
+        Request::SetCurve(_) => now.more.curve.clone_from(&before.more.curve),
         Request::SetBeside(change, _) => match change {
             Change::Switch(switch, _) => {
                 if let (Some(now), Some(before)) = (
@@ -200,10 +200,6 @@ pub(super) fn same_reading(a: &Request, b: &Request) -> bool {
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value, and a touch side is
 ///   to be kept or the write is to be built on it.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "the signature the plan fixes for callers"
-)]
 pub(crate) fn request_for(
     setting: &GalaxySetting,
     current: &GalaxyReadings,
