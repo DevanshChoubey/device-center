@@ -43,6 +43,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
   the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
   connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- HONOR Earbuds 3 Pro: batteries, noise control with its four levels, AI awareness and how long it lasts, double tap on each earbud, what press and hold does and which modes it steps through, and
+  wearing detection, in the app and `dcx set <device> huawei …`. They tell their level only while noise cancelling is on; if they have not told it since connecting, a change of the mode sets it to Intelligent, and the app says so
+  before. Two other people used these settings on real pairs with other programs. Not checked on a real device by us.
+- Edifier NeoBuds Pro 3: noise control (adaptive, deep, comfort, wind, ambient and off), in the app and `dcx`. The modes are from Edifier's own app; nobody that we know of has changed them another way, and the page
+  says so. Not checked on a real device.
 - Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
   firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
   itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full

@@ -19,7 +19,7 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
-use crate::huawei::HuaweiReadings;
+use crate::huawei::{HonorReadings, HuaweiReadings};
 use crate::jabra::JabraReadings;
 use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
@@ -560,6 +560,16 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
         low_latency,
         eq_preset,
         eq_offered: _,
+        honor:
+            HonorReadings {
+                ai_awareness,
+                awareness_time,
+                double_tap_left,
+                double_tap_right,
+                taps_offered: _,
+                hold,
+                hold_modes,
+            },
     } = r;
     one(noise_control, reason);
     one(cancelling_level, reason);
@@ -567,6 +577,12 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
     one(wear_detection, reason);
     one(low_latency, reason);
     one(eq_preset, reason);
+    one(ai_awareness, reason);
+    one(awareness_time, reason);
+    one(double_tap_left, reason);
+    one(double_tap_right, reason);
+    one(hold, reason);
+    one(hold_modes, reason);
 }
 
 fn jabra_readings(r: &mut JabraReadings, reason: &str) {

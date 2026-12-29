@@ -903,6 +903,8 @@ Approved 2026-12-21 by the coordinator, under the owner's delegation. Data: `bra
 - **Edifier** (`edifier`…): one group, noise control. The model is not known, so a line under the strip says so. dc-api's reasons
   ("No Edifier control channel found; reconnect the device to try again.", "These earbuds use noise control modes Device Center does
   not know.") stand in the row, with a dash and no strip.
+- **Edifier NeoBuds Pro 3** (`edifier-adaptive`; 2026-12-29): the six chips of `edifier-six` with "Adaptive" in place of "Light" ("Adaptive noise cancelling" in a sentence), and the usual line that nobody is known to have
+  tried it. Nothing else is new. Shown to the coordinator with the next push.
 - **Edifier, named models** (`edifier-hp`…, `edifier-six`; added 2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation): existing kit rows only. The strip has
   the modes the model takes; six modes are chips. "Sound" has the sound mode, the equalizer and LDAC where the model has them, as a
   value without a control where it is only read. A model with nothing but batteries has the approved notice "Settings for this model
@@ -1088,7 +1090,7 @@ left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode"
 "Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
 For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
 switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
-Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (not in the approval yet), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
+Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (approved 2026-12-29 by the coordinator, under the owner's delegation), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
 coordinator, under the owner's delegation.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
 
@@ -1163,6 +1165,14 @@ New copy: "Awareness"; the levels "Dynamic", "Cozy", "General", "Ultra"; "Availa
 detection" with "The earbuds pause the music when you take one out"; "Left earbud in your ear" and "Right earbud in your ear",
 which have a row only once the earbuds have said it; "The earbuds answer this change and do not make it." (Honor's wearing
 detection, read only). The names of modes, levels and presets are Huawei's own.
+
+**HONOR Earbuds 3 Pro** (approved 2026-12-29 by the coordinator, under the owner's delegation, on a description; the pictures are to be looked at before the merge). Scenes `huawei-honor-3` (and `-off`, `-wait`,
+`-failed`, `-unrec`). New on the page, all of kinds that other pages have: "AI awareness" with "The earbuds go to awareness while you speak"; "Goes back after" with "5 seconds", "10 seconds" and "30 seconds", greyed with
+"Available while AI awareness is on." while it is off; the group "Gestures" with "Double tap, left", "Double tap, right" ("Play or pause", "Next track", "Previous track", "Voice assistant", "Nothing"; only what the earbuds
+list), "Press and hold" ("Noise control", "Nothing") and "Noise modes to step through" ("Noise cancelling, awareness and off", "Noise cancelling and awareness", "Noise cancelling and off", "Awareness and off": always at
+least two). The levels are Honor's words, "Intelligent", "Cozy", "Moderate", "Ultra", on this model alone. While noise cancelling is off and the earbuds have not said their level since connecting, the level says "Available
+while noise cancelling is on. These earbuds have not said their level since they connected, so a change of the mode sets it to Intelligent." A value this app does not know is shown as that and is not replaced; the other
+earbud can still be changed. The strengths of the CHOICE X5 Pro and X5s Pro stay closed: the sources disagree.
 
 ## Add device: no line about dcx (2026-12-21)
 

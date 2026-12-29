@@ -618,19 +618,28 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::PowerOff(_) => true,
                 }
         }
-        Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {
-            let mode = match x {
-                HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(mode),
-                HuaweiSetting::CancellingLevel(_)
-                | HuaweiSetting::WearDetection(_)
-                | HuaweiSetting::LowLatency(_)
-                | HuaweiSetting::Equalizer(_) => true,
-            };
-            mode && crate::huawei::refuses(m, x.feature()).is_none()
-        }),
+        Setting::Huawei(x) => huawei_changes(s, *x),
         Setting::Jabra(x) => crate::jabra::model_of(s)
             .is_some_and(|m| crate::jabra::change_refused(m, x.feature()).is_none()),
     }
+}
+
+fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
+    crate::huawei::model_of(s).is_some_and(|m| {
+        let mode = match setting {
+            HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(&mode),
+            HuaweiSetting::CancellingLevel(_)
+            | HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::Equalizer(_)
+            | HuaweiSetting::AiAwareness(_)
+            | HuaweiSetting::AwarenessTime(_)
+            | HuaweiSetting::DoubleTap(..)
+            | HuaweiSetting::Hold(_)
+            | HuaweiSetting::HoldModes(_) => true,
+        };
+        mode && crate::huawei::refuses(m, setting.feature()).is_none()
+    })
 }
 
 fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {

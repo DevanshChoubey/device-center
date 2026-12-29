@@ -208,7 +208,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones | Edifier | Fit900NB | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, sound mode and equalizer preset in the app (G138) and `dcx` |
 | Headphones | Edifier | Atom Max | 🟡 | — | — | | | not tested on hardware by us; deep noise cancelling and off in the app (G138) and `dcx`; Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Earbuds | Edifier | 花再 Evo Pro, FitBuds Turbo, NeoBuds Evo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` |
-| Headphones/Earbuds | Edifier | W200BT Plus, FitClip Ultra, NeoBuds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; readings only: batteries, and the equalizer of the W200BT Plus and the game mode of the FitClip Ultra |
+| Earbuds | Edifier | NeoBuds Pro 3 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G138) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
+| Headphones/Earbuds | Edifier | W200BT Plus, FitClip Ultra | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; readings only: batteries, and the equalizer of the W200BT Plus and the game mode of the FitClip Ultra |
 | Headphones/Earbuds | Edifier | WH950NB, WH700NB, WH500, Stax Spirit S3, Stax Spirit S5, Stax Spirit S10, NeoBuds Pro, NeoBuds Pro 2, NeoBuds Planar, NeoDots, LolliClip, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN, W320TN | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only (link and frames from the maker's list, not seen) |
 | Headphones | Edifier | W800BT Plus | 🟡 | — | — | | | not tested on hardware by us; batteries and firmware only (from the maker's list, not seen); Windows and macOS: Bluetooth LE (GATT) link, not built there yet |
 | Headphones/Earbuds | Edifier | 9 other models ([edifier-id-audit.md](edifier-id-audit.md)) | 🟡 | — | — | | | not tested on hardware by us; named, and otherwise treated like the X5 Pro: no public source says how they talk |
@@ -330,8 +331,9 @@ Ported but not yet tried on hardware is **Untested**.
 | Headphones/Earbuds | Huawei | FreeBuds 3, 3i, Pro, Studio, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
 | Earbuds | Huawei | FreeLace | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to it ([huawei-id-audit.md](huawei-id-audit.md)) |
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |
+| Earbuds | Honor | Earbuds 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, AI awareness, gestures and wearing detection in the app (G144) and `dcx` |
 | Earbuds | Honor | Earbuds 4, FlyPods 3, Magic Earbuds | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
-| Earbuds | Honor | the other 8 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
+| Earbuds | Honor | the other 7 models ([huawei-id-audit.md](huawei-id-audit.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to them |
 | Earbuds | Jabra | Elite 8 Active | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset, in-ear detection, pause when taken out and wind noise in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 10 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control, HearThrough level, equalizer preset and pause when taken out in the app (G146) and `dcx` |
 | Earbuds | Jabra | Elite 85t | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and equalizer preset in the app (G146) and `dcx`; case battery and firmware shown |

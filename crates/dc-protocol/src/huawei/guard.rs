@@ -13,7 +13,9 @@ use thiserror::Error;
 
 use super::frame::assemble;
 use super::messages::{
-    BATTERY, EQ, EQ_SET, INFO, LATENCY, NOISE, NOISE_SET, NoiseMode, Request, WEAR, WEAR_SET,
+    AI_AWARENESS, AI_AWARENESS_SET, AWARENESS_TIME, AWARENESS_TIME_SET, BATTERY, CancellingLevel,
+    DOUBLE_TAP, DOUBLE_TAP_SET, EQ, EQ_SET, HOLD, HOLD_MODES, HOLD_MODES_SET, HOLD_SET, INFO,
+    LATENCY, NOISE, NOISE_SET, NoiseMode, Request, Side, WEAR, WEAR_SET,
 };
 use super::models::{Feature, HuaweiModel, Maker, NAME_ONLY, Second};
 use crate::wire::Source;
@@ -27,7 +29,8 @@ pub struct Sent {
     pub what: &'static str,
     /// Whether it changes something on the earbuds.
     pub changes: bool,
-    /// Two sources that do not take it from each other.
+    /// Two sources that do not take it from each other; for the time of AI awareness, Honor's app
+    /// and its use on a real pair.
     pub sources: [Source; 2],
 }
 
@@ -89,6 +92,37 @@ macro_rules! mfbuds {
             $name,
             $id
         )
+    };
+}
+
+/// Frames of Honor's own app with real HONOR Earbuds 3 Pro.
+macro_rules! openfreebuds {
+    ($line:literal, $name:literal, $id:expr) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/melianmiko/OpenFreebuds/blob/d362277b14e5be3cebcf654e2d97cd1855717f55/",
+                "openfreebuds/driver/huawei/test/test_honor_3_pro.py#",
+                $line
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+/// Honor's own app (AI Space 10.63.11.300), read by `PairFree`.
+macro_rules! ai_space {
+    ($line:literal, $name:literal, $id:expr) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+                "docs/honor/PROTOCOL.md#",
+                $line
+            ),
+            date: "2026-12-29",
+        }
     };
 }
 
@@ -290,6 +324,120 @@ pub static SENT_HONOR: &[Sent] = &[
             ),
         ],
     },
+    Sent {
+        command: WEAR_SET,
+        what: "change wearing detection",
+        changes: true,
+        sources: [
+            Source::Command {
+                name: "CMD_AUTO_PAUSE_WRITE, for the Earbuds 3 Pro",
+                id: 0x2B10,
+                url: "https://github.com/melianmiko/OpenFreebuds/blob/d362277b14e5be3cebcf654e2d97cd1855717f55/openfreebuds/driver/huawei/driver/per_model/honor_earbuds_3_pro.py#L130",
+                date: "2026-12-29",
+            },
+            ai_space!("L40", "Wear detection", 0x2B10),
+        ],
+    },
+    Sent {
+        command: AI_AWARENESS,
+        what: "ask for AI awareness",
+        changes: false,
+        sources: [
+            openfreebuds!("L141", "conversation awareness, read", 0x2B68),
+            ai_space!("L41", "AI awareness", 0x2B68),
+        ],
+    },
+    Sent {
+        command: AI_AWARENESS_SET,
+        what: "change AI awareness",
+        changes: true,
+        sources: [
+            openfreebuds!("L142", "conversation awareness, on", 0x2B69),
+            ai_space!("L41", "AI awareness", 0x2B69),
+        ],
+    },
+    Sent {
+        command: AWARENESS_TIME,
+        what: "ask how long AI awareness lasts",
+        changes: false,
+        sources: [
+            Source::Command {
+                name: "AI awareness and its time, used by the owner of the earbuds",
+                id: 0x2B63,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/honor/reports/IRO-T10_6.0.0.178_issue513.txt#L18",
+                date: "2026-12-29",
+            },
+            ai_space!("L41", "AI awareness, its time", 0x2B63),
+        ],
+    },
+    Sent {
+        command: AWARENESS_TIME_SET,
+        what: "change how long AI awareness lasts",
+        changes: true,
+        sources: [
+            Source::Command {
+                name: "AI awareness and its time, used by the owner of the earbuds",
+                id: 0x2B64,
+                url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/honor/reports/IRO-T10_6.0.0.178_issue513.txt#L18",
+                date: "2026-12-29",
+            },
+            ai_space!("L41", "AI awareness, its time", 0x2B64),
+        ],
+    },
+    Sent {
+        command: DOUBLE_TAP,
+        what: "ask for the double taps",
+        changes: false,
+        sources: [
+            openfreebuds!("L161", "double tap, read", 0x0120),
+            ai_space!("L36", "Tap twice", 0x0120),
+        ],
+    },
+    Sent {
+        command: DOUBLE_TAP_SET,
+        what: "change the double tap of one earbud",
+        changes: true,
+        sources: [
+            openfreebuds!("L162", "double tap, right to next", 0x011F),
+            ai_space!("L36", "Tap twice", 0x011F),
+        ],
+    },
+    Sent {
+        command: HOLD,
+        what: "ask what press and hold does",
+        changes: false,
+        sources: [
+            openfreebuds!("L173", "long tap, read", 0x2B17),
+            ai_space!("L37", "Press and hold", 0x2B17),
+        ],
+    },
+    Sent {
+        command: HOLD_SET,
+        what: "change what press and hold does",
+        changes: true,
+        sources: [
+            openfreebuds!("L175", "long tap, to noise control", 0x2B16),
+            ai_space!("L37", "Press and hold", 0x2B16),
+        ],
+    },
+    Sent {
+        command: HOLD_MODES,
+        what: "ask for the modes press and hold steps through",
+        changes: false,
+        sources: [
+            openfreebuds!("L174", "noise control cycle, read", 0x2B19),
+            ai_space!("L38", "Noise modes a hold goes through", 0x2B19),
+        ],
+    },
+    Sent {
+        command: HOLD_MODES_SET,
+        what: "change the modes press and hold steps through",
+        changes: true,
+        sources: [
+            openfreebuds!("L176", "noise control cycle, change", 0x2B18),
+            ai_space!("L38", "Noise modes a hold goes through", 0x2B18),
+        ],
+    },
 ];
 
 const PAIRFREE_NEVER: &str = "PairFree 0ebba78 docs/huawei/PROTOCOL.md L284";
@@ -426,7 +574,7 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
     let (command, fields) = match request {
         // HONOR Earbuds 4, whose model number nobody published, were asked for the firmware alone
         // (EarLink d5102c2 android/HonorInfo.java L26).
-        Request::Info if model.ids.is_empty() => (INFO, vec![7, 0]),
+        Request::Info if !model.can_be_checked() => (INFO, vec![7, 0]),
         Request::Info => (INFO, (0..=INFO_TAGS).flat_map(|tag| [tag, 0]).collect()),
         Request::Battery if model.old_battery_question => (BATTERY, vec![1, 0]),
         Request::Battery => (BATTERY, vec![1, 0, 2, 0, 3, 0]),
@@ -441,11 +589,11 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
         }
         Request::SetLevel(level) => {
             changes(model, Feature::CancellingLevel)?;
-            if !model.levels.contains(&level) {
-                return Err(Refusal::Value("noise cancelling level"));
-            }
+            let level = model
+                .level_byte(level)
+                .ok_or(Refusal::Value("noise cancelling level"))?;
             let cancelling = NoiseMode::NoiseCancelling.byte();
-            (NOISE_SET, vec![1, 2, cancelling, level.byte()])
+            (NOISE_SET, vec![1, 2, cancelling, level])
         }
         Request::SetWearDetection(on) => {
             changes(model, Feature::WearDetection)?;
@@ -462,12 +610,89 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
                 .ok_or(Refusal::Value("equalizer preset"))?;
             (EQ_SET, vec![1, 1, number])
         }
+        Request::AiAwareness
+        | Request::AwarenessTime
+        | Request::DoubleTap
+        | Request::Hold
+        | Request::HoldModes
+        | Request::SetAiAwareness(_)
+        | Request::SetAwarenessTime(_)
+        | Request::SetDoubleTap(..)
+        | Request::SetHold(_)
+        | Request::SetHoldModes(_) => gestures(model, request)?,
     };
     let listed = sent(model.maker).iter().any(|s| s.command == command);
     if !listed || never_sent(command) {
         return Err(Refusal::NotListed);
     }
     assemble(command, &fields).ok_or(Refusal::NotListed)
+}
+
+/// AI awareness, the double taps and press and hold, as Honor's app writes them.
+fn gestures(model: &HuaweiModel, request: Request) -> Result<(u16, Vec<u8>), Refusal> {
+    let ask = |command, feature, fields: &[u8]| {
+        read(model, feature, 1)?;
+        Ok((command, fields.to_vec()))
+    };
+    let change = |command, feature, what, fields: Option<Vec<u8>>| {
+        changes(model, feature)?;
+        Ok((command, fields.ok_or(Refusal::Value(what))?))
+    };
+    match request {
+        Request::AiAwareness => ask(AI_AWARENESS, Feature::AiAwareness, &[1, 0]),
+        Request::AwarenessTime => ask(AWARENESS_TIME, Feature::AwarenessTime, &[1, 0]),
+        Request::DoubleTap => ask(DOUBLE_TAP, Feature::DoubleTap, &[1, 0, 2, 0]),
+        Request::Hold => ask(HOLD, Feature::Hold, &[1, 0, 2, 0]),
+        Request::HoldModes => ask(HOLD_MODES, Feature::HoldModes, &[1, 0, 2, 0]),
+        Request::SetAiAwareness(on) => change(
+            AI_AWARENESS_SET,
+            Feature::AiAwareness,
+            "AI awareness",
+            Some(vec![1, 1, u8::from(on)]),
+        ),
+        Request::SetAwarenessTime(time) => change(
+            AWARENESS_TIME_SET,
+            Feature::AwarenessTime,
+            "time of AI awareness",
+            time.byte().map(|t| vec![1, 1, t]),
+        ),
+        Request::SetDoubleTap(side, action) => {
+            let tag = match side {
+                Side::Left => 1,
+                Side::Right => 2,
+            };
+            change(
+                DOUBLE_TAP_SET,
+                Feature::DoubleTap,
+                "double tap",
+                action.byte().map(|a| vec![tag, 1, a]),
+            )
+        }
+        // The first field is for both earbuds; the app sends `FF` in the second.
+        Request::SetHold(action) => change(
+            HOLD_SET,
+            Feature::Hold,
+            "press and hold",
+            action.byte().map(|a| vec![1, 1, a, 2, 1, 0xFF]),
+        ),
+        Request::SetHoldModes(steps) => change(
+            HOLD_MODES_SET,
+            Feature::HoldModes,
+            "choice of modes",
+            steps.byte().map(|m| vec![1, 1, m, 2, 1, m]),
+        ),
+        Request::Info
+        | Request::Battery
+        | Request::Noise
+        | Request::WearDetection
+        | Request::LowLatency
+        | Request::Equalizer
+        | Request::SetNoise { .. }
+        | Request::SetLevel(_)
+        | Request::SetWearDetection(_)
+        | Request::SetLowLatency(_)
+        | Request::SetEqualizer(_) => Err(Refusal::NotListed),
+    }
 }
 
 /// The fields of a read: one empty tag.
@@ -489,7 +714,14 @@ fn changes(model: &HuaweiModel, feature: Feature) -> Result<(), Refusal> {
 fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Result<u8, Refusal> {
     let no_mode = Refusal::Value("noise control mode");
     let noise = model.noise.ok_or(no_mode)?;
+    let kept = || {
+        level
+            .filter(|l| model.level(*l) != CancellingLevel::Unknown(*l))
+            .or_else(|| model.level_byte(CancellingLevel::Intelligent))
+            .ok_or(no_mode)
+    };
     let second = match mode {
+        NoiseMode::Off if noise.cancelling == Second::Kept => Second::Kept,
         NoiseMode::Off => return Ok(0),
         NoiseMode::NoiseCancelling => noise.cancelling,
         NoiseMode::Awareness => noise.awareness.ok_or(no_mode)?,
@@ -498,12 +730,13 @@ fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Resul
         Second::Resume => Ok(0xFF),
         Second::Normal => Ok(2),
         Second::Reported => level.filter(|l| *l <= 3).ok_or(Refusal::LevelUnknown),
+        Second::Kept => kept(),
         Second::Level => model
             .levels
             .iter()
-            .map(|l| l.byte())
+            .filter_map(|l| model.level_byte(*l))
             .find(|l| Some(*l) == level)
-            .or_else(|| model.levels.first().map(|l| l.byte()))
+            .or_else(|| model.levels.first().and_then(|l| model.level_byte(*l)))
             .ok_or(no_mode),
     }
 }
