@@ -1099,8 +1099,61 @@ pub fn change_depths(
     change: DepthChange,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    let (dialog, stored_at_the_end) = react(model, backup, positions, change)?;
+    backup.count(now)?;
+    backup.cut_off |= stored_at_the_end;
+    Ok(dialog)
+}
+
+/// Has these keys react byte for byte as in `before`, a copy that was made after `backup`, the first one. What they do stays as it is.
+///
+/// It counts once against the limit of `backup`, which is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn depths_as_before(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    before: &KeyBackup,
+    positions: &[KeyPosition],
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
     check(model, backup)?;
-    let (dialog, stored_at_the_end): (Box<dyn KeyDialog>, bool) = match model.family {
+    if before.layout != backup.layout {
+        return Err(NotChanged::OtherDevice);
+    }
+    if before.profile != backup.profile {
+        return Err(NotChanged::OtherProfile);
+    }
+    let mut before = before.clone();
+    before.cut_off = backup.cut_off;
+    let (dialog, stored_at_the_end) = react(model, &before, positions, DepthChange::Original)?;
+    backup.count(now)?;
+    backup.cut_off |= stored_at_the_end;
+    Ok(dialog)
+}
+
+/// Whether these keys could react as in `before` again ([`depths_as_before`]), by what is known before anything is sent.
+///
+/// # Errors
+/// Why not.
+pub fn can_go_back(
+    model: &'static Model,
+    before: &KeyBackup,
+    positions: &[KeyPosition],
+) -> Result<(), NotChanged> {
+    react(model, before, positions, DepthChange::Original).map(|_| ())
+}
+
+/// The conversation that changes how these keys react, with `backup` as the way back, and whether the keyboard stores all of it only at its end.
+fn react(
+    model: &'static Model,
+    backup: &KeyBackup,
+    positions: &[KeyPosition],
+    change: DepthChange,
+) -> Result<(Box<dyn KeyDialog>, bool), NotChanged> {
+    check(model, backup)?;
+    Ok(match model.family {
         Family::RongYuan => {
             let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
             (Box::new(dialog), positions.len() > 1)
@@ -1142,10 +1195,7 @@ pub fn change_depths(
         | Family::Aula
         | Family::Atk
         | Family::Mchose => return Err(NotChanged::Model),
-    };
-    backup.count(now)?;
-    backup.cut_off |= stored_at_the_end;
-    Ok(dialog)
+    })
 }
 
 /// The second press and the guard against slips of the keys in `reading`; `None` for a keyboard that has none, or did not answer about them.

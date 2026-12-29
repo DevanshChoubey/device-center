@@ -1089,7 +1089,7 @@ impl Desk<'_> {
 
     /// Waits until the memory rested from the write before this one, which was the macro of this button. When that does not
     /// end, the count refuses the next one.
-    fn let_rest(&self, backup: &KeyBackup) {
+    pub(super) fn let_rest(&self, backup: &KeyBackup) {
         const STEP: Duration = Duration::from_millis(50);
         // A little more than it rests.
         const STEPS: u8 = 25;

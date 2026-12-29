@@ -293,3 +293,18 @@ fn a_change_after_the_profile_was_switched_is_not_made() {
     ));
     r.with(|k| assert_eq!(k.ram, before));
 }
+
+#[test]
+fn a_ready_set_goes_on_and_every_byte_goes_back() {
+    let r = Rig::new();
+    // Two keys type W and A.
+    r.with(|k| (k.codes[6], k.codes[7]) = (0x1A, 0x04));
+    let before = r.with(|k| k.ram.clone());
+    let _time = super::tests_ready::Ticking::with(&r.clock);
+    for set in ReadySet::ALL {
+        assert_eq!(r.service.use_ready_set(r.id, set).wait(), DONE, "{set:?}");
+        assert!(r.keys().ready.unwrap().whole);
+        assert_eq!(r.service.leave_ready_set(r.id).wait(), DONE, "{set:?}");
+        r.with(|k| assert_eq!((&k.ram, &k.flash), (&before, &before)));
+    }
+}

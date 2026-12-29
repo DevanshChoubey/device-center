@@ -394,3 +394,23 @@ fn a_report_is_overwritten_after_the_conversation_had_it() {
     talk::overwrite(&mut report);
     assert_eq!(report, [0; 40]);
 }
+
+#[test]
+fn a_ready_set_goes_on_and_every_byte_goes_back() {
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    assert_eq!(
+        r.service.set_depth(r.id, A, TO).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let bytes = || r.keyboard.with(|k| (k.depths.clone(), k.rapids.clone()));
+    let before = bytes();
+    let _time = super::tests_ready::Ticking::with(&r.clock);
+    let done = Ok(WriteOutcome::Confirmed);
+    for set in ReadySet::ALL {
+        assert_eq!(r.service.use_ready_set(r.id, set).wait(), done, "{set:?}");
+        assert!(r.keys().ready.unwrap().whole);
+        assert_eq!(r.service.leave_ready_set(r.id).wait(), done, "{set:?}");
+        assert_eq!(bytes(), before, "{set:?}");
+    }
+}

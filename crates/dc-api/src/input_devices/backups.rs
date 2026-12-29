@@ -70,6 +70,11 @@ impl Backups {
         Self(dir.join(FOLDER))
     }
 
+    /// Another folder of the app's data.
+    pub(super) fn beside(&self, folder: &str) -> PathBuf {
+        self.0.with_file_name(folder)
+    }
+
     fn path(&self, id: DeviceId, profile: u8) -> PathBuf {
         self.0.join(format!("{id}-{profile}.json"))
     }
