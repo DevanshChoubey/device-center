@@ -138,7 +138,7 @@ pub static OFFICIAL: &[Official] = &[
         app: "SteelSeries' own description of the device (nova_pro_omni.yaml L3-L5 and docs/v3-backlog.md L404 there)",
         place: "base_arctis_nova_elite_tx.device",
     },
-    // Its commands stood in the file above until the Omni came, which has no such microphone.
+    // The command came out of the project's copy of SteelSeries' file: it stood in the one above until the Omni came, which has no such microphone.
     Official {
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/nova_elite.yaml",
         app: "SteelSeries' own description of the device (docs/v3-backlog.md L405-L406 there)",

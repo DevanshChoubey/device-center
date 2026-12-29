@@ -286,8 +286,19 @@ fn what_is_owed_is_sent_first_and_only_that() {
     let mut visit = Visit::way_back(Device::Ironclaw);
     assert!(visit.owes());
     assert_eq!(fake.run(&mut visit), End::Back);
-    assert_eq!(fake.log, ["set 03 1", "ask 03", "ask 03"]);
+    let asked = ["ask 03", "ask 03"];
+    assert_eq!(fake.log, [&asked[..], &["set 03 1"], &asked].concat());
     assert!(!fake.noted);
+    // Another one of the same model, or one that went back by itself: nothing is changed on it.
+    let mut fake = Fake::new(Device::Ironclaw, Wrong::Nothing);
+    assert_eq!(fake.run(&mut Visit::way_back(Device::Ironclaw)), End::Back);
+    assert_eq!(fake.log, asked);
+    // One that says nothing is sent it all the same, and the note stays.
+    let mut fake = Fake::new(Device::Ironclaw, Wrong::SilentFrom(0));
+    fake.noted = true;
+    assert_eq!(fake.run(&mut Visit::way_back(Device::Ironclaw)), End::Owed);
+    assert_eq!(fake.log.iter().filter(|l| *l == "set 03 1").count(), 3);
+    assert!(fake.noted);
 }
 
 #[test]

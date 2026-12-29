@@ -16,6 +16,8 @@
 //! **Not on the mouse:** the polling rate, because a change makes it leave USB in the middle of the visit, and lift-off, whose numbers nobody
 //! has explained on this model (the same README).
 
+use std::time::Duration;
+
 use crate::wire::{Basis, Source};
 
 /// Corsair's vendor id.
@@ -342,6 +344,10 @@ enum At {
 
 /// How often the way back is sent within a visit.
 const TRIES: u8 = 3;
+/// The longest wait for one answer. Those of the mouse came within 10 ms (`OpenMouse` mouse-protocol ef29e64, `bragi-hid.ts` L28).
+pub const ANSWER: Duration = Duration::from_millis(500);
+/// How long a visit may take before [`Visit::hurry`] sends it on the way back. That one takes at most [`TRIES`] times two waits more.
+pub const LIMIT: Duration = Duration::from_secs(3);
 
 /// One change, from the first question to the last.
 #[derive(Debug)]
@@ -370,14 +376,15 @@ impl Visit {
         })
     }
 
-    /// Only the way back, for a device that is still owed it. It ends with [`End::Back`] or [`End::Owed`].
+    /// Only the way back, for a device that is still owed it. The mode is asked first: another device of the same model may be there, and one that is
+    /// in its own mode is sent nothing. After silence the way back is sent all the same. It ends with [`End::Back`] or [`End::Owed`].
     #[must_use]
     pub const fn way_back(device: Device) -> Self {
         Self {
             device,
             parts: Vec::new(),
             old: Vec::new(),
-            at: At::Back,
+            at: At::IsBack,
             last: None,
             tries: 0,
         }
@@ -504,7 +511,7 @@ impl Visit {
                     At::Back
                 });
             }
-            At::Back => self.go(At::IsBack),
+            At::Back => self.look(),
             At::Mode
             | At::Old(_)
             | At::Note
@@ -515,9 +522,14 @@ impl Visit {
         }
     }
 
-    /// The way back was not seen to work.
-    fn again(&mut self) {
+    /// The way back was sent: is it back?
+    fn look(&mut self) {
         self.tries = self.tries.saturating_add(1);
+        self.go(At::IsBack);
+    }
+
+    /// It is not known to be back.
+    fn again(&mut self) {
         self.go(if self.tries < TRIES {
             At::Back
         } else {
@@ -532,7 +544,7 @@ impl Visit {
             // It may have reached the device all the same.
             At::Take | At::Set(_) => self.go(At::Back),
             // Whether it is back is asked in any case.
-            At::Back => self.go(At::IsBack),
+            At::Back => self.look(),
             At::IsBack => self.again(),
             At::Now(_) => self.go(At::Over(End::NotConfirmed)),
             At::Note | At::Forget | At::Over(_) => {}
