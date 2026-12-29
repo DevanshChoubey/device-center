@@ -1969,6 +1969,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
 | Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
+| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **to be approved**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. | `one-mute*` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.
