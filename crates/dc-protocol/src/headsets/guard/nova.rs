@@ -292,7 +292,7 @@ pub static SENT: &[Sent] = &[
     sent(SEVEN, 0x27, "equalizer is complete", seven!(0x27, "equalizer is complete", "nova_7_gen2.yaml#L201-L229")),
     // `20` with the equalizer of a real one: `super::SENT`. The change also in `HeadsetControl` for both headsets.
     sent(FIVE_FAMILY, 0x33, "equalizer", separate!(0x33, "equalizer", hc!("nova_5.hpp#L438-L489"), lam!("nova_5.yaml#L153-L160"))),
-    // Only asked: the change (`34`) has this one source for a Nova 5, so it is only shown there ([`is_only_shown`]).
+    // Only asked: the change (`34`) has no two separate sources for a Nova 5, and nobody says that a real one took it ([`is_only_shown`]).
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer", Basis::Seen(read_in!(0x22, "Bluetooth equalizer", asm!("src/arctis_sound_manager/devices/nova_5.yaml#L164-L167")))),
     sent(FIVE_FAMILY, 0x33, "equalizer of a Nova 3", three!(0x33, "equalizer", "nova_3_wireless.yaml#L185-L192")),
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer of a Nova 3", three!(0x22, "Bluetooth equalizer", "nova_3_wireless.yaml#L260-L305")),
@@ -307,8 +307,8 @@ fn is_three(model: &Model) -> bool {
     model.products.contains(&NOVA_THREE)
 }
 
-/// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. One project alone says how to change it, and a
-/// change needs an official source or two that are separate (H2).
+/// Whether `what` is read on `model` and not changed: the Bluetooth equalizer of a Nova 5. Two projects name the change, but
+/// one began as a copy of the other and neither names the maker's file, so they count as one source (H2).
 pub(super) fn is_only_shown(model: &Model, what: Extra) -> bool {
     matches!(what, Extra::BluetoothBand(_)) && in_halves(model)
 }
