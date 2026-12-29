@@ -501,16 +501,7 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
             Ok(0)
         }
         Ok(WriteOutcome::NotConfirmed) => {
-            let now = find(headsets, query).unwrap_or(s);
-            let (label, text) = match setting {
-                HeadsetSetting::Extra(what, _) => (what.title(), extra(&now, what)),
-                HeadsetSetting::Sidetone(_) => ("sidetone", sidetone(&now)),
-                HeadsetSetting::PowerOff(_) => ("power-off timer", power_off(&now)),
-                HeadsetSetting::Equalizer(_) => ("equalizer preset", equalizer(&now)),
-            };
-            say(&format!(
-                "Not confirmed by the headset. Its {label}: {text}"
-            ))?;
+            say(&not_confirmed(&find(headsets, query).unwrap_or(s), setting))?;
             Ok(NOT_CONFIRMED)
         }
         Err(ApiError::InvalidValue { what }) => Err(Failure::new(
@@ -520,7 +511,31 @@ fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, F
                 choices(&s, setting)
             ),
         )),
-        Err(e) => Err(Failure::new(1, sentence(&e.to_string()))),
+        Err(e) => {
+            let text = sentence(&e.to_string());
+            let now = find(headsets, query).unwrap_or(s);
+            Err(Failure::new(1, and_an_earlier_one(&now, text, " ")))
+        }
+    }
+}
+
+/// What the headset has after a change that it did not confirm.
+fn not_confirmed(now: &HeadsetSnapshot, setting: HeadsetSetting) -> String {
+    let (label, text) = match setting {
+        HeadsetSetting::Extra(what, _) => (what.title(), extra(now, what)),
+        HeadsetSetting::Sidetone(_) => ("sidetone", sidetone(now)),
+        HeadsetSetting::PowerOff(_) => ("power-off timer", power_off(now)),
+        HeadsetSetting::Equalizer(_) => ("equalizer preset", equalizer(now)),
+    };
+    let text = format!("Not confirmed by the headset. Its {label}: {text}");
+    and_an_earlier_one(now, text, "\n")
+}
+
+/// `text` about a change that failed, and that an earlier one may be lost with it, where that is so.
+fn and_an_earlier_one(now: &HeadsetSnapshot, text: String, between: &str) -> String {
+    match now.about_an_earlier_change() {
+        Some(more) => format!("{text}{between}{more}"),
+        None => text,
     }
 }
 
@@ -908,3 +923,6 @@ fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<Headset
 fn balance(b: Balance) -> String {
     format!("game {}%, chat {}%", b.game, b.chat)
 }
+
+#[cfg(test)]
+mod tests;

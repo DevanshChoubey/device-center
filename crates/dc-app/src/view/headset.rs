@@ -904,7 +904,7 @@ impl Rows<'_> {
         {
             return Row::Value(Value {
                 title: title.to_owned(),
-                sub: Some(sentence(&error.to_string())),
+                sub: Some(self.and_an_earlier_one(sentence(&error.to_string()))),
                 value: None,
             });
         }
@@ -1296,6 +1296,14 @@ impl Rows<'_> {
         })
     }
 
+    /// `text` about a change that failed, and that an earlier one may be lost with it, where that is so.
+    fn and_an_earlier_one(&self, text: String) -> String {
+        match self.s.about_an_earlier_change() {
+            Some(more) => format!("{text} {more}"),
+            None => text,
+        }
+    }
+
     /// How a setting stands. What was asked for here fills in what the reading cannot say yet: a
     /// request on its way, and the end of one on a headset that does not say what it is set to.
     fn stand(
@@ -1336,7 +1344,10 @@ impl Rows<'_> {
             Ask::Nothing | Ask::Waiting(_) => None,
         };
         if let Some((_, Err(error))) = ended {
-            return stand(WriteLine::Refused(sentence(&error.to_string())), None);
+            return stand(
+                WriteLine::Refused(self.and_an_earlier_one(sentence(&error.to_string()))),
+                None,
+            );
         }
         let failed = match (state, ended) {
             (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(*requested),
@@ -1347,6 +1358,7 @@ impl Rows<'_> {
             Some(value) => {
                 let still = shown.map_or_else(String::new, |now| format!(" Still {}.", words(now)));
                 let text = format!("{name} did not confirm the change.{still}");
+                let text = self.and_an_earlier_one(text);
                 stand(WriteLine::NotConfirmed { text }, Some(value))
             }
             None => stand(WriteLine::None, None),

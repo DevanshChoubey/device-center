@@ -77,10 +77,10 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
   and after a change. The old questions stay at once a minute.
 - **After a change of one band** the whole equalizer is read again and compared, on every headset that has one here: Nova 7, 5, 3 and Pro Wireless, Arctis 9, G933 and G935, PRO X 2, G522, G325 and PRO X 3, BlackShark V3 X. When more moved than was asked for, the old one is sent
   once and read again, and the app says whether it is back. `dc-api`, `headsets/session/equalizer.rs`.
-- **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band is then forgotten when the headset is switched off, unless another change is confirmed after it. Sidetone and timer
+- **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band may then be lost when the headset is switched off, unless another change is confirmed after it, and the app and `dcx` say so. Sidetone and timer
   of a Nova 7 are stored only after they were read back; before, `09` came first.
 - **One project that saw it on a real headset is enough for a question, not for a change** (`Basis::Seen`). A test refuses it, except for what 0.1.31 and older already had: the settings of the BlackShark V2 HyperSpeed (bbesli) and the Barracuda X Chroma (tochtlani),
-  each written and read back on a real one, and the function key of the BlackShark V3 Pro and V3 (openrazer pull request 2794). Those are for the owner.
+  each written and read back on a real one, and the function key of the BlackShark V3 Pro and V3 (openrazer pull request 2794). Those are for the owner; what the projects say of their origin is under "Razer".
 - **What the headset stores.** The equalizer of a Nova 7 and Nova Pro Wireless is stored (`09`) once, 10 seconds after the last change or when the app closes. The Nova 5 and 3 get no `09`: only one source has it. The Arctis 9 forgets its settings when
   its transmitter loses power. A slider sends one value, when it is let go.
 - **Never offered:** microphone level 0, which is silence; high gain (`27` of the Nova Pro Wireless); its radio mode (`C3`); noise control and ambient level of the Nova Pro Wireless are only read, because one project alone has a change.
@@ -259,6 +259,13 @@ An answer has the number, the counter (five bits) and `01` at byte 11; `02` ther
 - **A change** counts when it is read again. Sidetone gets its level before it is switched on.
 - **Linux** opens interface 3 of the HyperSpeed and the Barracuda X Chroma (HaloBattery `ee15d11`, `docs/protocols.md`, "Razer Barracuda X Chroma", two owners; what is on it: SY L5-L12) and interface 5 of a V3 and V3 Pro. Media keys, telephone buttons and the chip maker's service channel (page FF13, which writes the firmware) are on the same interface; no keyboard. Our guard sends nothing to that channel.
   Of the Kraken V4 Pro no source says what else is on its interface: no rule.
+- **Where the settings of the HyperSpeed, the Barracuda X Chroma and the function key come from** (read again on 2026-12-29, to see whether they rest on Razer's own app). No project says it in plain words, so they stay "seen on a real one":
+  - HyperSpeed: SL L3-L7 takes its list of numbers from [justik13/razer-blackshark-v2-hyperspeed-webhid](https://github.com/justik13/razer-blackshark-v2-hyperspeed-webhid) and checked them on a real one, so the two are one source. That project (`aeb0d90`, `README.md` L119-L146, L179-L180) speaks of
+    "live reverse-engineering of the firmware" and of trying the registers of a real one, and thanks others for "initial captures" without saying which command they show.
+  - Barracuda X Chroma: SY `PROTOCOL.md` L3 says only that everything was checked on a real one. What it says it took from the code of Synapse 4 (`README.md` L49, `PROTOCOL.md` L104) are the mice, keyboards and laptops, not this headset.
+  - Function key: OR `driver/razerkraken_driver.h` L65 puts it under "SET commands (verified from pcap captures)", but its own line (L90) says that the four values were found by trying them on a real V3, and `docs/v3_pro_protocol.md` lists no recording of it. For the V3 Pro nobody says that
+    it was tried.
+  - The same README of justik13 (L144) says that Synapse offers sidetone up to 10 on the HyperSpeed and the headset takes 15. We offer 15, as SL does. Left as it was released; for the owner.
 - **Never sent:** `9E` (it asks and writes) and `DF` (low latency: it restarts the radio link).
 - **Left out:** the bands of the equalizer; the coloured light of a Barracuda X Chroma and a Kraken V4 Pro; sidetone and balance of a Kraken V4 Pro and the balance of a V3 (nothing reads them, or the change is not proven); microphone presets (the names
   differ); the presets of a V3 (five frames for one change); voice prompts of a V3.

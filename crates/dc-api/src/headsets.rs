@@ -191,6 +191,9 @@ pub struct HeadsetSnapshot {
     pub last_sent: Option<HeadsetSent>,
     /// Whether it can be told to keep what it has now: only after something was sent.
     pub can_keep: bool,
+    /// A confirmed change waited to be stored in the headset, and then another change failed: the headset is not told to store it, so it
+    /// may be gone when the headset is switched off.
+    pub may_lose: bool,
 }
 
 /// What must be said of the base of a headset.
@@ -438,6 +441,7 @@ impl HeadsetSnapshot {
             sends: unread::offers(product),
             last_sent: None,
             can_keep: false,
+            may_lose: false,
         }
     }
 
@@ -504,6 +508,13 @@ impl HeadsetSnapshot {
         })
     }
 
+    /// That an earlier change may not last, where that is so. It is said where a change failed.
+    #[must_use]
+    pub fn about_an_earlier_change(&self) -> Option<&'static str> {
+        self.may_lose
+            .then_some("An earlier change may be lost when the headset is switched off.")
+    }
+
     /// That nobody has tried some of its settings, where that is so.
     #[must_use]
     pub fn some_not_tried(&self) -> Option<String> {
@@ -555,6 +566,10 @@ impl HeadsetSnapshot {
 
     /// The headset answered at `now`.
     fn is_on(&mut self, now: Timestamp) {
+        if matches!(self.state, HeadsetState::Off | HeadsetState::SeemsOff) {
+            // It was switched off, so what it has now is what it kept.
+            self.may_lose = false;
+        }
         self.state = HeadsetState::On;
         if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral.link = LinkState::Connected { since: now };

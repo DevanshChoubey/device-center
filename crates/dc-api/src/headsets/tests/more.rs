@@ -184,8 +184,47 @@ fn a_band_that_waits_is_not_kept_after_a_change_that_failed() {
             "{setting:?}"
         );
         assert!(rig.recorded.finished(), "{setting:?}");
+        assert!(rig.one().about_an_earlier_change().is_some(), "{setting:?}");
         assert!(!is_told_to_keep(rig), "{setting:?}");
     }
+}
+
+#[test]
+fn an_earlier_change_is_spoken_of_only_while_it_may_be_lost() {
+    let read = "out 00 20\nin 20 05 01 00\n";
+    let failed = format!("{NOVA}{NOVA_ON}out 00 37 02\n{NOVA_ON}{read}");
+    let level = |rig: &Rig, recording: &str| change(rig, recording, Extra::MicrophoneLevel, 2);
+    // Nothing waited.
+    let rig = nova_seven();
+    assert_eq!(level(&rig, &failed), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rig.one().about_an_earlier_change(), None);
+    let waited = || {
+        let rig = nova_seven();
+        let done = change(&rig, &first_band(&seven("0f")), Extra::Band(0), 135);
+        assert_eq!(done, Ok(WriteOutcome::Confirmed));
+        assert_eq!(rig.one().about_an_earlier_change(), None);
+        assert_eq!(level(&rig, &failed), Ok(WriteOutcome::NotConfirmed));
+        assert!(rig.one().may_lose);
+        rig
+    };
+    // A later change that is confirmed has everything stored.
+    let rig = waited();
+    let stored = failed.replace("in 20 05", "in 20 02") + "out 00 09\n";
+    assert_eq!(level(&rig, &stored), Ok(WriteOutcome::Confirmed));
+    assert!(!rig.one().may_lose);
+    // Once it was off, it has what it kept.
+    let rig = waited();
+    let off = rig.again(&format!("{NOVA}out 00 b0\nin b0 02 50 03 64 3c\n"));
+    assert_eq!(off.state, HeadsetState::Off);
+    assert!(off.may_lose);
+    let flat = seven("00");
+    let s = rig.again(&format!(
+        "{NOVA}{NOVA_ON}{read}out 00 a0\nin a0 1e 03 00\nout 00 32 00\nin 32 00 {flat} 00 00\n\
+         out 00 32 01\nin 32 01 {flat} 00 00\nout 00 32 02\nin 32 02 {flat} 00 00\n"
+    ));
+    assert_eq!(s.state, HeadsetState::On);
+    assert!(!s.may_lose);
+    assert_eq!(words(&s, Extra::Band(0)), "0 dB");
 }
 
 #[test]

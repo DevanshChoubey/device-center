@@ -432,7 +432,8 @@ impl Worker {
                     clock: &self.clock,
                     stop: &self.shared.stop,
                 }
-                .keep(&mut known.features);
+                .keep(&mut known.snapshot, &mut known.features);
+                self.shared.publish(&known.snapshot);
             }
         }
     }

@@ -1224,10 +1224,11 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
   On a Nova Pro Wireless the bands are locked with "Only while the equalizer is on Custom."
 - **"Read when the headset is switched on, and after a change."** under each group that is not asked for once a minute.
   Where a group says so, the last line of the page is "Every setting shows what the headset last confirmed. Everything else is read once a minute."
-- **Bluetooth equalizer of a Nova 5** (`headset-nova5`, asked for by the coordinator on 2026-12-28 as "shown only"; the picture is **to be approved**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
+- **Bluetooth equalizer of a Nova 5** (`headset-nova5`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
   only shown on this headset, because one source alone says how it is changed."
 - **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
   equalizer. No new kind of row; the line is the one of a refused change.
+- **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
 - **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
 - **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
   rows; rows of one group share its title.

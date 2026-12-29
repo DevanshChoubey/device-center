@@ -34,7 +34,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Changed
 
-- Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once.
+- Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
+- Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 
 ## 0.1.31
 

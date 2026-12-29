@@ -1201,6 +1201,20 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
     );
 }
 
+// An earlier band waited to be stored when this change failed.
+#[test]
+fn a_failed_change_says_that_an_earlier_one_may_be_lost_only_when_one_waited() {
+    let failed = "SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still Low.";
+    let earlier = "An earlier change may be lost when the headset is switched off.";
+    let mut s = scene("headset-side-failed");
+    s.may_lose = true;
+    let rig = tall(s, ThemeMode::Dark);
+    shows("waited", &rig, &[&format!("{failed} {earlier}")]);
+    let rig = tall(scene("headset-side-failed"), ThemeMode::Dark);
+    shows("nothing waited", &rig, &[failed]);
+    assert!(!painted(&rig).iter().any(|t| t.contains("earlier")));
+}
+
 // design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.
 #[test]
 fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {

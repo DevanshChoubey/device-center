@@ -363,6 +363,7 @@ mod tests {
             model: find(0x1532, 0x053C).unwrap(),
             stop: &stop,
             sent: false,
+            kept: false,
             tid: 0,
             noise: None,
             left_on: false,

@@ -133,6 +133,8 @@ struct Talk<'a> {
     stop: &'a AtomicBool,
     /// A change was sent: from here on the headset may have taken it.
     sent: bool,
+    /// It was told to keep what it has.
+    kept: bool,
     /// The number of the last question, for a headset that gives its answers the same.
     tid: u16,
     /// Noise control as it was read, until something is changed.
@@ -167,6 +169,7 @@ impl Talk<'_> {
         let frame = encode(self.model, request, feature)?;
         self.sent |= matches!(request, Request::SetSidetone(_) | Request::SetPowerOff(_));
         self.link.write(&frame)?;
+        self.kept |= request == Request::Save;
         Ok(())
     }
 
@@ -883,6 +886,7 @@ impl Session<'_> {
             model: self.dongle.model,
             stop: self.stop,
             sent: false,
+            kept: false,
             // Not the same ones each time: an answer that came too late must not fit a later question.
             tid: u16::try_from(self.now().as_millis().rem_euclid(0x1_0000)).unwrap_or(0),
             noise: None,
@@ -1039,10 +1043,11 @@ impl Session<'_> {
 
     /// Has a headset keep what was changed in its equalizer. Without an answer: it has none for this. While the app closes, nothing is
     /// waited for.
-    pub(super) fn keep(&self, features: &mut Features) {
+    pub(super) fn keep(&self, s: &mut HeadsetSnapshot, features: &mut Features) {
         features.unsaved = false;
         let kept = self.open().and_then(|mut talk| {
             talk.send(Request::Save, None)?;
+            s.may_lose = false;
             talk.pause(SAVE_SLICES)
         });
         if let Err(fault) = kept
@@ -1212,7 +1217,7 @@ impl Session<'_> {
         features: &mut Features,
         setting: HeadsetSetting,
     ) -> Result<WriteOutcome, ApiError> {
-        let mut sent = false;
+        let (mut sent, mut kept) = (false, false);
         let mut moved = Vec::new();
         let answer = self.open().and_then(|mut talk| {
             let answer = talk.in_its_mode(features, |talk, features| {
@@ -1222,13 +1227,15 @@ impl Session<'_> {
                 }
                 answer
             });
-            sent = talk.sent;
+            (sent, kept) = (talk.sent, talk.kept);
             answer
         });
         let requested = setting.value();
         if sent && answer != Ok(requested) {
             // Never told to keep what may not be what was asked for, nor an earlier band that waits for it.
-            features.unsaved = false;
+            s.may_lose |= std::mem::take(&mut features.unsaved);
+        } else if kept {
+            s.may_lose = false;
         }
         if let Err(Fault::ChangedMore { put_back }) = answer {
             self.show_again(s, &moved);
