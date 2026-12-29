@@ -167,7 +167,8 @@ The first generation, by its dongle: `3329:4B19` (PlayStation and PC) and `3329:
   typed; the media keys (volume wheel) **are on the same interface**.
 - **There is no udev rule for the Xbox dongle.** Nobody shows its descriptor, nor that its interface is 0. Without a rule the app says so and shows nothing. What opens it: the `report_descriptor` of a `4B18`.
 - **Other programs:** answers have no number, so another program that asks the same dongle at the same time can take ours (AC L102-L107). Then a change ends as not confirmed.
-- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20; which end is game is disputed), the level of the voice prompts (`20`), and whether the microphone is muted (`22`, only read).
+- **Voice prompts** (2026-12-28): key `20`, 0 to 15, 0 is off (AC L201, from Audeze's Android app; its author changed it on a real one and read it back, L28). Only on the first Maxwell: nobody was seen to change it on a Maxwell 2.
+- **Also in AC, not built yet:** the balance of game and chat (`0B`, 0 to 20; which end is game is disputed), and whether the microphone is muted (`22`, only read).
 - **Not here:** switching the limiter (it can raise the volume limit), the balance and gain of the earcups, loading equalizer coefficients, stored data, key injection, firmware: all on `NEVER_SENT`.
   The timer of 6 hours: it does not fit the byte we keep minutes in, and a headset set to it in the maker's app is shown as "invalid value", with no choice of times.
 ### Maxwell 2
@@ -203,6 +204,7 @@ The H9 II (`054C:0FA8`), the Buds (`054C:0EC2`) and the H5 (`054C:0EBF`, battery
 | Bluetooth when switched on (H9 II) | `63` | 0 off, 1 on, 2 as it was |
 | power-off timer | `81` | H9 II: 0, 5, 10, 15, 30, 60 or 180 minutes, twice; Buds: 0 or 15, once |
 | voice prompts | `84` | 0 or 1 |
+| language of the voice prompts (2026-12-28) | `83` | 0 English, 1 Japanese, 2 Chinese (OI L374-L386, heard on real Buds; IS L173, changed on a real H9 II) |
 
 - **Frame:** report 2, `02 n 01 00 FC L 96 C3 address number kind tid tid values sum`; the answer `04 FF L 00 96 C3 ...`. Every question has a number of its own (`tid`), because INZONE Hub shares the channel.
 - **What confirms a change:** never the answer to it, which only repeats it. After 0.3 s the value is read again (IS L164-L175: a quarter of a second, or the old one comes back).
@@ -212,7 +214,7 @@ The H9 II (`054C:0FA8`), the Buds (`054C:0EC2`) and the H5 (`054C:0EBF`, battery
 - **Linux** opens interface 5 of the H9 II and the Buds. On it are also media keys, telephone buttons (H9 II) and the chip maker's service channel (page FF13, which can erase the firmware); no keyboard (IS L38-L47, OI L26-L34). Our guard sends nothing
   to that channel, but the rule opens the whole interface. Nobody lists what is on the interface of an **H5**, so it has no rule.
 - **Never sent:** `A0` firmware update, `02` serial numbers, `05` and `8B` (not understood), `21` the volume of the headset.
-- **Left out:** microphone mute, the language of the voice, the cycle of the noise button, the settings of an H5 (one source, guessed ranges). The equalizer and surround sound are made on the computer, not in the headset.
+- **Left out:** microphone mute, the cycle of the noise button, the settings of an H5 (one source, guessed ranges). The equalizer and surround sound are made on the computer, not in the headset.
 - **The first H9 and the H7** (`054C:0E53`) are controlled over a serial port, not HID, and are not recognised.
 
 ## Razer
@@ -273,7 +275,9 @@ asked again. It has the same counter, class and number. A headset that is off an
 
 - **The answer to a change proves nothing** (its values are zeros), and for a quarter of a second the old value is read (OX L73-L78). So it is read again after 0.3 seconds.
 - **Linux** opens interface 0 only. On it are also media keys, telephone buttons and a second page of the maker's (FF90), where we send nothing; no keyboard (EV L6-L11).
-- **Left out:** the presets, because the sources name them differently, and the bands of the equalizer.
+- **Equalizer** (2026-12-28): `18 81` reads all ten bands, `18 01` with `00 01` and ten bytes sets them: dB from 0 to 6, with bit 7 for weaker. Write EV L68-L93, read OX L627-L654. All bands go together, so they are read just before a change.
+  Whether a band is heard while one of the presets is chosen, no source says.
+- **Left out:** the presets, because the sources name them differently.
 
 ## Astro
 
@@ -374,6 +378,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | SteelSeries Arctis 7P+, 7X+ | 1038:2212, 2216 | read, 5 steps | sent without a check (7X+ alone) | the same | – | L: an owner's capture of a `2212` |
 | SteelSeries Arctis Nova 7P | 1038:220A | read, 5 steps | it has none | sent without a check | not shown: a real one always says 64 (HC `steelseries_arctis_nova_7p.hpp` L11-L12) | HC issue 450 |
 | Logitech G733 | 046D:0AB5, 0AFE | read, words | **change**, 0 to 100 | **change** | – | S: two dumps with sidetone and timer |
+| Logitech G733 (third id) | 046D:0B1F | read, words | **change**, 0 to 100 | **change** | – | HC 17fc34f `logitech_g633_g933_935.hpp` L38 and OpenRGB 04aeccb4 name it a G733; g-lite c73c2212 (MIT) `app/FoundDevice.cs` L145-L153: its timer is set by another program. Its battery words are from G HUB's own model (battery-hub b4062f7d). Nobody is on record who tried the sidetone |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
 | Logitech G535 | 046D:0AC4 | read, words | **change** | **change** | – | S: dump with both; HC checks the echo |
@@ -567,6 +572,9 @@ headsets. That level is used and the headset is not asked for it again. Six trap
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
 | SteelSeries Arctis 9: battery level | The transmitter gives a voltage, and the two that make a percentage of it do not say how |
 | SteelSeries Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
+| Logitech G533 `0A66`, G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
+| HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
+| HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
 | Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent |
 | Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
 | Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | The same source or a sister model only; the computer charges them then |

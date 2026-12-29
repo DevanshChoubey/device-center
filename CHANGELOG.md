@@ -25,6 +25,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
 - SteelSeries Apex Pro TKL (2023) and Apex Pro TKL Gen 3: "Send" how deep all keys must go, and rapid trigger for all keys. The keyboard does not say whether it took it, and has its stored values again when it is unplugged. Also as `dcx input send`.
   The Apex Pro TKL Gen 3 is new in Device Center: what its keys do is read and changed. Not checked on a real device.
+- Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
+  G733 is recognised. Not checked on a real device by us.
+- Battery of the Corsair Scimitar Elite Wireless SE by its receiver. Not checked on a real device by us.
 - Battery of more Corsair headsets: Virtuoso RGB Wireless XT and SE, Virtuoso MAX, HS80 RGB, HS80 MAX and Void Wireless v2. Their settings stay in iCUE: they take changes only in a mode in which their own buttons stop working. On Linux the
   two MAX ones need access that you give yourself. Not checked on a real device by us.
 - New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on

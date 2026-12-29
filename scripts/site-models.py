@@ -147,7 +147,7 @@ HEADSET_READS = [
     "the volume limiter only read",
 ]
 HEADSET_CHANGES = [
-    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "noise filter of the microphone",
+    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
     "function key",

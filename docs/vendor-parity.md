@@ -86,7 +86,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent) | device | not built; no second source looked for |
 | Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
-| Headset sound: THX Spatial, equalizer [RZ9] | medium | partly: the stored presets of some models, no own curve; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
+| Headset sound: THX Spatial, equalizer [RZ9] | medium | partly: the stored presets of some models, and the ten bands of the BlackShark V3 X; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
 Synapse for Mac needs an Apple Silicon Mac and knows few devices; Synapse Web is for Windows 11 [RZ10, RZ11]. No version for Linux turned up in the
@@ -119,7 +119,7 @@ search. So on Linux and Macs we compete with little.
 | Lights: Murals from a picture, a film, sound or the screen [CO1] | high | no; `protocol/input/corsair/never.rs` | app; simple ones in the device | needs software mode |
 | Settings stored in the device [CO1] | medium | no; `protocol/input/corsair/never.rs` | device | opened only in software mode |
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
-| FlashTap, Rapid Trigger (not verified) | medium | no | device `?` | no source |
+| FlashTap, Rapid Trigger, press depth | medium | no | device `?` | OpenLinkHub alone has them for the K70 PRO TKL, K70 MAX and Vanguard Pro 96, and only in software mode, which is never sent |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
 | Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode |
 
@@ -679,7 +679,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 
 | Access on Linux | Audeze Maxwell, Xbox dongle | (g) whether typed keys pass its interface is not known | the report descriptor of its interface 0 | `packaging/linux/60-device-center-headsets.rules` |
 | Volume limiter, balance of the earcups | Audeze Maxwell | (d) it can raise the volume limit | nothing | `headsets/guard/maxwell.rs` |
-| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts are not built yet | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
+| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts: nobody was seen to change them on a Maxwell 2 (on the first they are built) | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
 | Access on Linux | Sony INZONE H5 | (g) what else passes its interface is not known | the report descriptor of its interface 5 | `headsets/inzone.rs` |
 | Settings | Sony INZONE H5 | (a), with guessed ranges | INZONE Hub changing each once, recorded | the same |
 | Everything | Sony INZONE H9 and H7 of the first generation | (g) their control channel is a serial port | a way to a serial port | [headset-id-audit.md](headset-id-audit.md) |

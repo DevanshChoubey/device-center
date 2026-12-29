@@ -1488,6 +1488,7 @@ All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
 | --- | --- | --- |
 | 1B7F | Dark Core RGB Pro SE | K (`src/daemon/usb.h` 171-172), O (`src/devices/devices.go` 913), H (`docs/protocols.md` 610; real) |
 | 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
+| 2B00 | Scimitar Elite Wireless SE | O 4bf0a06 (`devices.go`, 11008), H ee15d11b (`protocols.md` 612; an owner saw 65 percent, issue 764) |
 | 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
 
 A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
@@ -1551,10 +1552,10 @@ reads above.
 
 - **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
   (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
-- **Places 2 to 7** of a receiver: no record of a real device in one on these three.
+- **Places 2 to 7** of a receiver: no record of a real device in one on these four.
 - **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
   cables have one origin or no record from a real device.
-- **Other receivers** (1BDC, 2B00, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+- **Other receivers** (1BDC, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
 
@@ -1611,7 +1612,7 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 | Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
 | Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
-| Battery of other receivers (1B65, 1B66, 1B81, 1BDC, 2B00) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
+| Battery of other receivers (1B65, 1B66, 1B81, 1BDC) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
 
 ## ATK, VXE and VGN
 
