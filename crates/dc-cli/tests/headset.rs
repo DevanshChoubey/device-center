@@ -490,3 +490,106 @@ fn virtuoso_status_reports_missing_settings_without_a_default() {
     }
     assert!(out.contains("HeadsetControl"), "{out}");
 }
+
+// derived-doc: Windows GG 123, packets 84 and 527. The source and synthetic readback are in the fixture.
+const BUTTONS: &str =
+    include_str!("../../dc-api/src/headsets/tests/fixtures/gamebuds_buttons_derived.txt");
+const BUDS: &str = "SteelSeries Arctis GameBuds";
+
+#[test]
+fn gamebuds_buttons_use_the_named_actions_and_confirm_the_full_table() {
+    let (code, out, err) = dcx(BUTTONS, &["status", BUDS]);
+    assert_eq!(code, 0, "{err}");
+    for (title, value) in [
+        ("Left single press", "noise control"),
+        ("Left double press", "previous track"),
+        ("Right single press", "play / pause"),
+        ("Right double press", "next track"),
+    ] {
+        assert!(
+            out.lines().any(|l| l.contains(title) && l.contains(value)),
+            "{out}"
+        );
+    }
+    let actions = "unassigned, noise-control, voice-assistant, quick-switch, next-track, previous-track, play-pause, mute-microphone, volume-up, volume-down";
+    assert_eq!(out.matches(actions).count(), 4, "{out}");
+    let note = "Each change applies to both 2.4 GHz and Bluetooth. Call controls, holds and triple presses stay the same. Device Center has not tested button changes on this model.";
+    assert!(out.contains(note), "{out}");
+    let set = ["set", BUDS, "button", "left", "single", "voice-assistant"];
+    let (code, out, err) = dcx(BUTTONS, &set);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(out, format!("{note}\nConfirmed\n"));
+    // A missing readback can never claim the pre-write assignment as the current one.
+    let (first, rest) = BUTTONS.split_once("out 00 c9").unwrap();
+    let (write, _) = rest.split_once("out 00 b0").unwrap();
+    let (code, out, err) = dcx(&format!("{first}out 00 c9{write}out 00 b0\n"), &set);
+    assert_eq!(code, 3, "{err}");
+    assert!(
+        out.contains("did not confirm the full button table"),
+        "{out}"
+    );
+    assert!(!out.contains("noise control") && !out.contains("Confirmed"));
+}
+
+#[test]
+fn gamebuds_each_press_accepts_its_own_assignment_without_a_write() {
+    let reads = BUTTONS.split_once("out 00 c9").unwrap().0;
+    for (ear, gesture, action) in [
+        ("left", "single", "noise-control"),
+        ("left", "double", "previous-track"),
+        ("right", "single", "play-pause"),
+        ("right", "double", "next-track"),
+    ] {
+        let (code, out, err) = dcx(reads, &["set", BUDS, "button", ear, gesture, action]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.ends_with("Confirmed\n"), "{out}");
+    }
+}
+
+#[test]
+fn gamebuds_buttons_reject_unsafe_gestures_and_unrestorable_actions() {
+    for (ear, gesture, action) in [
+        ("left", "triple", "play-pause"),
+        ("right", "hold", "play-pause"),
+        ("case", "single", "voice-assistant"),
+        ("right", "double", "205"),
+        ("left", "single", "answer-call"),
+    ] {
+        let (code, out, err) = dcx(BUTTONS, &["set", BUDS, "button", ear, gesture, action]);
+        assert_eq!(code, 2, "{out} {err}");
+        assert!(!out.contains("Confirmed"));
+    }
+    for pair in ["49 51", "fe fe"] {
+        let split = BUTTONS.replace("49 49", pair);
+        let (_, status, _) = dcx(&split, &["status", BUDS]);
+        let lock = "This button’s current action cannot be restored here.";
+        assert!(status.contains(lock), "{status}");
+        let (code, _, err) = dcx(
+            &split,
+            &["set", BUDS, "button", "left", "single", "next-track"],
+        );
+        assert_eq!(code, 1);
+        assert!(err.contains(lock), "{err}");
+    }
+}
+
+// GG marks an all-zero first six bytes as unavailable. Only one action remains here.
+#[test]
+fn gamebuds_buttons_never_offer_an_action_that_makes_the_table_unreadable() {
+    let last = BUTTONS.replace("cd cd 50 b5 b5 52", "cd cd 00 00 00 00");
+    let (code, out, err) = dcx(
+        &last,
+        &["set", BUDS, "button", "right", "single", "unassigned"],
+    );
+    assert_eq!(code, 2, "{out} {err}");
+    assert!(
+        err.contains("play-pause") && !err.contains("unassigned"),
+        "{err}"
+    );
+    let (code, out, _) = dcx(
+        NOVA,
+        &["set", NAME, "button", "left", "single", "play-pause"],
+    );
+    assert_eq!(code, 1);
+    assert!(!out.contains("Confirmed"));
+}

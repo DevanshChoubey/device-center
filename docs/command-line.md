@@ -31,6 +31,8 @@ dcx input more <id-or-name>       # knobs, layout options and tapping times of a
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
 dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
 dcx headset set <id-or-name> band 1 -3            # equalizer in the headset: band 1, 3 dB lower; dcx headset set --help lists the rest
+dcx headset status <id-or-name>   # GameBuds and GameBuds X list the actions for each press
+dcx headset set <id-or-name> button left single voice-assistant
 dcx headset send <id-or-name>     # what can be sent to an Arctis headset that does not say what it is set to
 dcx headset send <id-or-name> sidetone low --keep # it cannot be checked; --keep: also after it was switched off
 dcx check <id-or-name>            # "Check my device": which step fails, as a report without names or addresses
@@ -46,6 +48,12 @@ A device is named by at least 4 characters of the id `dcx list` prints, or by it
 long, off) or both; a part not given is kept from the value the device reported on this link, and
 refused if there is none. `auto-power-off on` means "when taken off" (the XM4); the times work only
 on models with timed power off.
+
+On Arctis GameBuds and GameBuds X, connect both earbuds through the USB dongle. Choose
+`left` or `right`, then `single` or `double` and one action listed by `dcx headset status`.
+The change applies to both 2.4 GHz and Bluetooth. To undo it, choose the previous action.
+Call controls, holds and triple presses stay unchanged. If the table changes during the
+operation, check status again before choosing a new action. The command never retries a write.
 
 ## Recording and replaying
 
