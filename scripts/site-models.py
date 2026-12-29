@@ -151,11 +151,12 @@ HEADSET_CHANGES = [
     "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
-    "function key",
+    "function key", "brightness of the lights",
 ]
 # What else is said about one of these, and adds or takes nothing.
 HEADSET_ASIDES = [
     r"no battery level", r"both read", r"which the headset tells by itself when it is switched on and when the level changes",
+    r"changed in a short visit in Corsair's special mode",
 ]
 # Whole clauses that say nothing of what it has.
 HEADSET_NOTES = [

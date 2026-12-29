@@ -92,6 +92,8 @@ class Models(Copy):
             ("Astro", "A50 (generation 4)", "change", 'Linux and Windows, with the switch of the base on "PC"'),
             ("Astro", "A50 X", "shown", linux_by_hand),
             ("HyperX", "Cloud III S Wireless", "change", "Linux only"),
+            ("Corsair", "Virtuoso RGB Wireless XT", "change", "Linux and Windows"),
+            ("Corsair", "Virtuoso RGB Wireless SE", "shown", "Linux and Windows"),
             ("SteelSeries", "Arctis 9", "change", "Linux and Windows"),
             ("SteelSeries", "Arctis 7+", "shown", "Linux and Windows"),
         ]:
