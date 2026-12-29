@@ -10,12 +10,15 @@
 //!
 //! Front ends may not name `dc_protocol` (rule C1), so the types they need are here.
 
-use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold, not_tried};
+use dc_protocol::galaxy::messages::{
+    Beside, Change, MessageError, Request, TouchAndHold, ambient_has_tone, not_tried,
+};
 use dc_protocol::galaxy::models::{GALAXY_MODELS, GalaxyModel};
 
 use crate::GALAXY_EQ_OFF;
 use crate::galaxy_snapshot::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxySetting, NoiseControl, NoiseCycle,
+    AmbientCustom, ConversationTimeout, CycleSet, GALAXY_CURVE_BANDS, GalaxyCurve, GalaxySetting,
+    GalaxySwitch, NoiseControl, NoiseCycle,
 };
 use crate::oppo::FindAction;
 use crate::{DeviceSnapshot, GalaxyEq, TouchAction};
@@ -65,6 +68,10 @@ pub enum GalaxyFeature {
     AmbientCustom,
     /// Low latency.
     LowLatency,
+    /// A setting of the newer models.
+    Switch(GalaxySwitch),
+    /// The own equalizer curve.
+    Curve,
     /// Find my earbuds, asked as a start (a stop goes to every model).
     Find,
 }
@@ -89,6 +96,8 @@ impl GalaxyFeature {
             GalaxySetting::OutsideDoubleTap(_) => Self::OutsideDoubleTap,
             GalaxySetting::AmbientCustom(_) => Self::AmbientCustom,
             GalaxySetting::LowLatency(_) => Self::LowLatency,
+            GalaxySetting::Switch(switch, _) => Self::Switch(*switch),
+            GalaxySetting::Curve(_) => Self::Curve,
             GalaxySetting::Find(_) => Self::Find,
         }
     }
@@ -132,6 +141,8 @@ impl GalaxyFeature {
                 tone: 0,
             }),
             Self::LowLatency => GalaxySetting::LowLatency(false),
+            Self::Switch(switch) => GalaxySetting::Switch(switch, false),
+            Self::Curve => GalaxySetting::Curve(GalaxyCurve([0; GALAXY_CURVE_BANDS])),
             Self::Find => GalaxySetting::Find(FindAction::Start),
         }
     }
@@ -256,8 +267,14 @@ fn request_of(
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
         GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
+        GalaxySetting::Switch(switch, on) => {
+            Request::SetBeside(Change::Switch(switch, on), Beside::all_known())
+        }
+        GalaxySetting::Curve(curve) => Request::SetCurve(curve),
         GalaxySetting::Find(action) => Request::Find(action == FindAction::Start),
-    })
+    }
+    // What the earbuds reported beside it is the session's to ask: here everything counts as reported.
+    .beside(model, Beside::all_known()))
 }
 
 /// The protocol's refusal as the module's.
@@ -277,6 +294,7 @@ fn refusal(error: &MessageError, model: &'static str) -> GalaxyRefusal {
         MessageError::NotPorted { .. }
         | MessageError::Disabled { .. }
         | MessageError::NotSent { .. }
+        | MessageError::NotRead { .. }
         | MessageError::TooShort { .. }
         | MessageError::NotAscii
         | MessageError::Frame(_) => GalaxyRefusal::NotSupportedYet { model },
@@ -324,6 +342,30 @@ impl DeviceSnapshot {
     pub fn galaxy_equalizer_not_tried(&self) -> bool {
         model_of(self).is_some_and(|model| not_tried(model.id).contains(&"equalizer"))
     }
+}
+
+/// Whether the custom ambient sound of the device's model has a tone. On the Buds3 Pro and Buds4 Pro Samsung's own app has a
+/// conversation boost in its place ([`GalaxySwitch::ConversationBoost`]).
+#[must_use]
+pub fn galaxy_ambient_tone(s: &DeviceSnapshot) -> bool {
+    model_of(s).is_none_or(|model| ambient_has_tone(model.id))
+}
+
+/// Whether the touch control of the device's model is a pinch of the stem and not a tap.
+#[must_use]
+pub fn galaxy_pinches(s: &DeviceSnapshot) -> bool {
+    model_of(s).is_some_and(|model| model.caps.advanced_touch_is_pinch)
+}
+
+/// What to tell and ask the person before `setting` is sent: siren detection turned off, a safety feature (rule A4). `None` for
+/// every other change, and where the model does not take this one.
+#[must_use]
+pub fn galaxy_asks_first(s: &DeviceSnapshot, setting: &GalaxySetting) -> Option<&'static str> {
+    (*setting == GalaxySetting::Switch(GalaxySwitch::Siren, false)
+        && galaxy_can_set(s, setting).is_ok())
+    .then_some(
+        "The earbuds will no longer switch to ambient sound when they hear a siren, so you may not hear one.",
+    )
 }
 
 /// The noise control modes the device's model takes, in the order Off, Noise Cancelling, Ambient

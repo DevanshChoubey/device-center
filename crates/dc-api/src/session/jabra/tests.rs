@@ -128,8 +128,8 @@ impl Script {
         self
     }
 
-    /// The first 90 ms of an Elite 8 Active link: 11 requests, the noise mode off, the level 3, no
-    /// equalizer gains and the on/off settings.
+    /// The first 94 ms of an Elite 8 Active link: 22 requests, the noise mode off, the level 3, no
+    /// equalizer gains, the on/off settings and those with a few values.
     fn elite_8() -> Self {
         Self::default()
             .ask(0, PRODUCT)
@@ -151,17 +151,82 @@ impl Script {
             .ask(70, CURVE)
             .answer(80, NEUTRAL)
             .switches(80)
+            .extras(83)
     }
 
-    /// The three on/off settings, asked in 9 ms: in-ear detection on, no pause, wind noise reduced.
+    /// The settings with a few values, 1 ms each, as a scan of a real one found them.
+    // provenance: observed, Kindleshard jabra-protocol-notes.md L407 (cb19218), firmware 4.6.0, read 2026-12-28.
+    fn extras(self, at: u32) -> Self {
+        (at..)
+            .zip([
+                ("13 76", "13 76 01"),
+                ("13 f0", "13 f0 00"),
+                ("13 bf", "13 bf 03 00 01 02"),
+                ("13 7c", "13 7c 00 00"),
+                ("13 15", "13 15 00"),
+                ("13 f1", "13 f1 01"),
+                ("13 91", "13 91 01 00"),
+                ("13 8f", "13 8f 00 00"),
+                ("13 1e", "13 1e 00"),
+                ("13 90", "13 90 06"),
+                ("13 3a", "13 3a 01"),
+            ])
+            .fold(self, |script, (at, (question, answer))| {
+                script
+                    .ask(at, question)
+                    .answer(at.checked_add(1).unwrap(), answer)
+            })
+    }
+
+    /// The settings that `name` has beside the noise mode and the equalizer, 1 ms each, in the order the session asks. The answers are
+    /// made up from the values in PairFree docs/jabra/SETTINGS.md (67877f4).
+    fn rest_of(self, name: &str, at: u32) -> Self {
+        let model = model_by_name(name).unwrap();
+        let switches = model.switches().iter().map(|switch| match switch {
+            Switch::InEarDetection => ("13 92", "13 92 01"),
+            Switch::AutoPause => ("13 8e", "13 8e 00 00"),
+            Switch::ReduceWind => ("13 ef 00", "13 ef 00 01"),
+        });
+        let answers = [
+            ("13 bf", "13 bf 03 00 01 02"),
+            ("13 83", "13 83 01"),
+            ("13 3a", "13 3a 01"),
+            ("13 7c", "13 7c 00 00"),
+            ("13 15", "13 15 00"),
+            ("13 1e", "13 1e 00"),
+            ("13 90", "13 90 06"),
+            ("13 91", "13 91 01 00"),
+            ("13 8f", "13 8f 00 00"),
+            ("13 3f", "13 3f ff"),
+            ("13 39", "13 39 01"),
+            ("13 13", "13 13 00 01"),
+            ("13 76", "13 76 01 01"),
+            ("13 81", "13 81 02"),
+            ("13 77", "13 77 00"),
+        ];
+        let extras = model.extras().iter().map(|extra| {
+            let asked = extra.question();
+            let asked: Vec<_> = asked.iter().map(|b| format!("13 {b:02x}")).collect();
+            *answers.iter().find(|(q, _)| *q == asked[0]).unwrap()
+        });
+        (at..)
+            .zip(switches.chain(extras))
+            .fold(self, |script, (at, (question, answer))| {
+                script
+                    .ask(at, question)
+                    .answer(at.checked_add(1).unwrap(), answer)
+            })
+    }
+
+    /// The three on/off settings, asked in 3 ms: in-ear detection on, no pause, wind noise reduced.
     fn switches(self, at: u32) -> Self {
         let after = |ms: u32| at.checked_add(ms).unwrap();
         self.ask(at, "13 92")
-            .answer(after(3), "13 92 01")
-            .ask(after(3), "13 8e")
-            .answer(after(6), "13 8e 00 00")
-            .ask(after(6), "13 ef 00")
-            .answer(after(9), "13 ef 00 01")
+            .answer(after(1), "13 92 01")
+            .ask(after(1), "13 8e")
+            .answer(after(2), "13 8e 00 00")
+            .ask(after(2), "13 ef 00")
+            .answer(after(3), "13 ef 00 01")
     }
 }
 
@@ -298,12 +363,54 @@ async fn the_on_off_settings_of_an_elite_8_active_are_read_and_changed() {
     e.check();
 }
 
+// provenance: observed, the vendor's app wrote each of these to a real one and it was read back: Kindleshard
+// jabra-protocol-notes.md L274 and L347-L355 (cb19218). The order is ours.
+#[tokio::test(start_paused = true)]
+async fn the_settings_with_a_few_values_are_read_and_changed() {
+    let script = Script::elite_8()
+        .change(100, "13 7c 00 fd")
+        .taken(110)
+        .ask(110, "13 7c")
+        .answer(120, "13 7c 00 fd")
+        // Off keeps the level that was just reported.
+        .change(120, "13 7c 01 fd")
+        .taken(130)
+        .ask(130, "13 7c")
+        .answer(140, "13 7c 01 fd")
+        .change(140, "13 90 0c")
+        .taken(150)
+        .ask(150, "13 90")
+        .answer(160, "13 90 0c");
+    let e = connect(ELITE_8, script).await;
+    let shown = |extra| e.readings().extras[&extra].value().cloned();
+    let known = |place| Some(WriteState::Confirmed(place));
+    assert_eq!(
+        model_by_name(ELITE_8)
+            .unwrap()
+            .extras()
+            .iter()
+            .map(|e| shown(*e))
+            .collect::<Vec<_>>(),
+        [0, 0, 0, 4, 0, 1, 0, 0, 0, 2, 0].map(known)
+    );
+    let set = |extra, place| e.set(Setting::Jabra(JabraSetting::Extra(extra, place)));
+    assert_eq!(set(Extra::Sidetone, 3).await, CONFIRMED);
+    assert_eq!(set(Extra::Sidetone, 0).await, CONFIRMED);
+    assert_eq!(set(Extra::SleepTimer, 3).await, CONFIRMED);
+    assert_eq!(shown(Extra::Sidetone), known(0));
+    assert_eq!(
+        set(Extra::SleepTimer, 5).await,
+        Err(ApiError::InvalidValue { what: "setting" })
+    );
+    e.check();
+}
+
 const ELITE_85T: &str = "Jabra Elite 85t";
 const EVOLVE2_55: &str = "Jabra Evolve2 55";
 
-/// The questions to a model that takes the noise mode alone, and its answers: no subscription, as the sources do not agree on one.
-fn mode_alone(product: &str, levels: &str, curve: bool) -> Script {
-    let script = Script::default()
+/// The questions to a model that is not asked for events, and its answers: no subscription, as the sources do not agree on one.
+fn without_events(name: &str, product: &str, levels: &str) -> Script {
+    Script::default()
         .ask(0, PRODUCT)
         .answer(10, product)
         .ask(10, BATTERY)
@@ -311,12 +418,10 @@ fn mode_alone(product: &str, levels: &str, curve: bool) -> Script {
         .ask(20, FIRMWARE)
         .answer(30, "02 03 05 32 2e 30 2e 30")
         .ask(30, MODE)
-        .answer(40, MODE_OFF);
-    if curve {
-        script.ask(40, CURVE).answer(50, NEUTRAL)
-    } else {
-        script
-    }
+        .answer(40, MODE_OFF)
+        .ask(40, CURVE)
+        .answer(50, NEUTRAL)
+        .rest_of(name, 50)
 }
 
 // provenance: derived-doc, read 2026-12-25. The mode bytes: JabraLibre README.md L93-L99 (0abedd6, a recording with a real Elite Active 75t) and hush
@@ -325,7 +430,7 @@ fn mode_alone(product: &str, levels: &str, curve: bool) -> Script {
 #[tokio::test(start_paused = true)]
 async fn a_75t_and_an_85t_take_the_noise_mode() {
     for (name, product) in [(ELITE_75T, "02 11 cc 24"), (ELITE_85T, "02 11 cd 24")] {
-        let script = mode_alone(product, "12 02 94 29 0e bf 01 15 00 64", true)
+        let script = without_events(name, product, "12 02 94 29 0e bf 01 15 00 64")
             .change(100, TO_ANC)
             .taken(110)
             .ask(110, MODE)
@@ -342,19 +447,15 @@ async fn a_75t_and_an_85t_take_the_noise_mode() {
         assert!(r.equalizer.value().is_some());
         assert_eq!(e.set(SET_ANC).await, CONFIRMED, "{name}");
         assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Anc)));
-        if name == ELITE_75T {
-            let refused = e.set(SET_BASS).await;
-            assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
-        }
         e.check();
     }
 }
 
 // provenance: derived-doc, hush docs/JABRA.md L35-L36 and L48 (6c6eadd), read 2026-12-25: Jabra Sound+ 5.21.0, and a real Elite 85t, firmware 2.0.0, that
-// took `7E` and its curve and gave them back. The answers are synthetic; a curve with other bands than ours is not read, so no preset is offered on it.
+// took `7E` and its curve and gave them back. The answers are synthetic.
 #[tokio::test(start_paused = true)]
 async fn an_elite_85t_takes_a_preset() {
-    let read = || mode_alone("02 11 cd 24", "12 02 94 29 0e bf 01 15 00 64", true);
+    let read = || without_events(ELITE_85T, "02 11 cd 24", "12 02 94 29 0e bf 01 15 00 64");
     let script = read()
         .change(100, EQ_ON)
         .taken(110)
@@ -374,19 +475,16 @@ async fn an_elite_85t_takes_a_preset() {
 // and 01 is off), a96c488, from recordings of the vendor's app with a real one. The answers are synthetic.
 #[tokio::test(start_paused = true)]
 async fn an_evolve2_55_switches_noise_cancelling_on_and_off() {
-    let script = mode_alone("02 11 f5 24", "12 02 04 4b 0e bf", false)
+    let script = without_events(EVOLVE2_55, "02 11 f5 24", "12 02 04 4b 0e bf")
         .change(100, TO_ANC)
         .taken(110)
         .ask(110, MODE)
         .answer(120, MODE_ANC);
     let e = connect(EVOLVE2_55, script).await;
     assert_eq!(e.levels(), [Some(75)]);
-    assert!(matches!(
-        e.readings().equalizer,
-        Reading::Unsupported { .. }
-    ));
+    assert!(e.readings().equalizer.value().is_some());
     assert_eq!(e.set(SET_ANC).await, CONFIRMED);
-    // the third mode is in one source alone
+    // its form has two modes
     let hear = Setting::Jabra(JabraSetting::NoiseMode(NoiseMode::HearThrough));
     assert!(matches!(
         e.set(hear).await,
@@ -396,7 +494,7 @@ async fn an_evolve2_55_switches_noise_cancelling_on_and_off() {
 }
 
 // provenance: derived-doc, hush docs/JABRA.md L33-L46 (6c6eadd), read 2026-12-25: a real Elite 10, firmware 4.6.0, whose level (0 to 4, 0 is the most) and
-// pause (`8E`, a byte of 0, then the value) were set and read back. The answers are synthetic. The other two settings are in no source with their values.
+// pause (`8E`, a byte of 0, then the value) were set and read back. The answers are synthetic. Wind noise is in no form of this model.
 #[tokio::test(start_paused = true)]
 async fn an_elite_10_takes_the_level_and_the_pause() {
     let script = elite_10()
@@ -420,16 +518,14 @@ async fn an_elite_10_takes_the_level_and_the_pause() {
         Some(&WriteState::Confirmed(level(3)))
     );
     let set = |switch, on| e.set(Setting::Jabra(JabraSetting::Switch(switch, on)));
-    for switch in [Switch::InEarDetection, Switch::ReduceWind] {
-        assert!(matches!(
-            e.readings().switch(switch),
-            Reading::Unsupported { .. }
-        ));
-        assert!(matches!(
-            set(switch, true).await,
-            Err(ApiError::NotSupported { .. })
-        ));
-    }
+    assert!(matches!(
+        e.readings().reduce_wind,
+        Reading::Unsupported { .. }
+    ));
+    assert!(matches!(
+        set(Switch::ReduceWind, true).await,
+        Err(ApiError::NotSupported { .. })
+    ));
     let to_4 = Setting::Jabra(JabraSetting::HearThroughLevel(level(4)));
     assert_eq!(e.set(to_4).await, CONFIRMED);
     assert_eq!(set(Switch::AutoPause, true).await, CONFIRMED);
@@ -562,6 +658,104 @@ async fn a_preset_turns_the_equalizer_on_first() {
     e.check();
 }
 
+// synthetic: the captured write and answer of "Bass boost" with one more decibel in the last band
+#[tokio::test(start_paused = true)]
+async fn an_own_curve_is_written_whole_and_read_back() {
+    let (to_own, own) = (
+        TO_BASS.replace("59 10 00 00", "59 10 00 3c"),
+        BASS.replace("59 10 00 00", "59 10 00 3c"),
+    );
+    let script = Script::elite_8()
+        .change(100, EQ_ON)
+        .taken(110)
+        .change(110, &to_own)
+        .taken(120)
+        .ask(120, CURVE)
+        .answer(130, &own);
+    let e = connect(ELITE_8, script).await;
+    let gains = [270, -118, 0, 0, 60];
+    let curve = |gains| Setting::Jabra(JabraSetting::Curve(gains));
+    assert_eq!(
+        e.set(curve([0, 361, 0, 0, 0])).await,
+        Err(ApiError::InvalidValue { what: "gain" })
+    );
+    assert_eq!(e.set(curve(gains)).await, CONFIRMED);
+    assert_eq!(
+        e.readings().equalizer.value(),
+        Some(&WriteState::Confirmed(Equalizer::Custom(gains)))
+    );
+    e.check();
+}
+
+// derived-doc: PairFree 67877f4, docs/jabra/MODELS.md L63 (every product has the maker's own equalizer) and PROTOCOL.md L88-L97 (its setter
+// keeps the bands and stays inside their highest gains, which this app compares before it shows a curve).
+#[test]
+fn every_model_with_a_session_takes_an_own_curve() {
+    use crate::jabra::{JABRA_MODELS, JabraFeature, change_refused};
+    for model in JABRA_MODELS {
+        let takes = change_refused(model, JabraFeature::Curve).is_none();
+        assert_eq!(takes, model.readable(), "{}", model.name);
+    }
+}
+
+// derived-doc: PairFree 67877f4, docs/jabra/SETTINGS.md L241-L256 (the form of the Elite 65t) and PROTOCOL.md L197-L199 (the codes it
+// leaves blank). The answers are synthetic; nobody is known to have tried a change on one.
+#[tokio::test(start_paused = true)]
+async fn an_elite_65t_has_no_noise_mode_and_keeps_what_hear_through_does_with_the_music() {
+    const NAME: &str = "Jabra Elite 65t";
+    let script = Script::default()
+        .ask(0, PRODUCT)
+        .answer(10, "02 11 7e 24")
+        .ask(10, BATTERY)
+        .answer(20, "12 02 94 29 0e bf 01 15 00 64")
+        .ask(20, FIRMWARE)
+        .answer(30, "02 03 05 32 2e 30 2e 30")
+        .ask(30, CURVE)
+        // ours: other centres than the five bands we know
+        .answer(
+            40,
+            "13 7d 05 00 00 1e 00 b5 00 00 06 c2 18 02 ee 00 00 06 76 18 0b b8 00 00 06 29 18 2e e0 00 00 06 3d 28 59 10 00 00 08 28",
+        )
+        .rest_of(NAME, 40)
+        .change(100, "13 76 00 01")
+        .taken(110)
+        .ask(110, "13 76")
+        .answer(120, "13 76 00 01")
+        .change(120, "13 83 00")
+        .taken(130)
+        .ask(130, "13 83")
+        .answer(140, "13 83 00");
+    let e = connect(NAME, script).await;
+    let r = e.readings();
+    for unsupported in [
+        matches!(r.noise_mode, Reading::Unsupported { .. }),
+        matches!(r.equalizer, Reading::Unsupported { .. }),
+    ] {
+        assert!(unsupported);
+    }
+    for refused in [SET_ANC, SET_BASS] {
+        assert!(e.set(refused).await.is_err());
+    }
+    let place = |extra| e.readings().extras[&extra].value().cloned();
+    assert_eq!(
+        place(Extra::OlderHearThrough),
+        Some(WriteState::Confirmed(2))
+    );
+    assert_eq!(
+        place(Extra::SixHearThroughLevels),
+        Some(WriteState::Confirmed(4))
+    );
+    let set = |extra, place| e.set(Setting::Jabra(JabraSetting::Extra(extra, place)));
+    assert_eq!(set(Extra::OlderHearThrough, 0).await, CONFIRMED);
+    assert_eq!(set(Extra::PauseWhenApart, 1).await, CONFIRMED);
+    // another list for the same byte is not this model's
+    assert!(matches!(
+        set(Extra::Sidetone, 1).await,
+        Err(ApiError::NotSupported { .. })
+    ));
+    e.check();
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_refused_first_step_stops_the_preset() {
     let script = Script::elite_8().change(100, EQ_ON).refused(110);
@@ -590,8 +784,7 @@ fn elite_10() -> Script {
         .answer(65, LEVEL_3)
         .ask(65, CURVE)
         .answer(70, NEUTRAL)
-        .ask(70, "13 8e")
-        .answer(75, "13 8e 00 00")
+        .rest_of(ELITE_10, 70)
 }
 
 // provenance: derived-doc, undone37/EarCtl src/jabra.rs (8ea6751), read 2026-12-22: a real Elite 10
@@ -694,7 +887,8 @@ async fn an_old_value_asks_again_and_an_event_confirms_nothing() {
         .answer(1330, LEVEL_3)
         .ask(1330, CURVE)
         .answer(1340, NEUTRAL)
-        .switches(1340);
+        .switches(1340)
+        .extras(1343);
     let e = connect(ELITE_8, script).await;
     let (outcome, ()) = tokio::join!(e.set(SET_ANC), async {
         sleep(Duration::from_millis(500)).await;
@@ -772,7 +966,8 @@ async fn a_mode_changed_on_the_earbuds_is_read_a_moment_later() {
         .answer(820, LEVEL_3)
         .ask(820, CURVE)
         .answer(830, NEUTRAL)
-        .switches(830);
+        .switches(830)
+        .extras(833);
     let e = connect(ELITE_8, script).await;
     sleep(Duration::from_millis(650)).await;
     assert_eq!(e.mode(), Some(WriteState::Confirmed(NoiseMode::Off)));

@@ -804,6 +804,7 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="brands/jbl.js"></script>
 <script src="brands/huawei.js"></script>
 <script src="brands/jabra.js"></script>
+<script src="brands/galaxy-more.js"></script>
 <script src="brands/headsets.js"></script>
 <!-- Batteries (gap G151): the page and tray list of every wireless device. -->
 <script src="batteries.js"></script>
@@ -2021,8 +2022,12 @@ function pageTaps(d) {
 /* ---------- 5b. Sony touch controls (protocol v2), proposed 2026-12-06: the earbuds confirm ----------
    Read and written as BudsLink sonySocketV2.js does (c7d169b): F6/F8 sub 03 sets both earbuds' functions in one message, and
    66/68 sub 0x30 the modes the noise control steps through; mos9527 ProtocolV2T1.hpp names both (ASSIGNABLE_SETTINGS, NC_AMB_TOGGLE).
+   Since 2026-12-29 the chips of each side are what the device lists for it (F0/F1 sub 03, as Sony's app), scene `stouch-own`; the
+   model's list is only for a device that does not answer.
    The protocol v1 models (WH-1000XM4, WH-1000XM3) have neither: their page keeps the approved "taps-model" row. */
 const ST_FN = { amb: "Noise control", vol: "Volume", pb: "Playback", na: "Nothing" };       /* the model's list, in its order */
+/* `stouch-own`: the device lists more for one side than for the other */
+const ST_OWN = { l: ["Noise control", "Volume", "Playback", "Next and previous track", "Nothing"], r: ["Playback", "Nothing"] };
 const ST_CYCLE = ["Noise cancelling, Ambient sound, Off", "Noise cancelling, Ambient sound", "Noise cancelling, Off", "Ambient sound, Off"];
 const ST_LINE = {
   noanswer: d => `${d.name} did not answer.`,                          /* NoReply, LinkDropped, or not read past the reply wait */
@@ -2039,7 +2044,7 @@ function stChips(d, k, list, def, o) {
   return `<span class="chips">${list.map(x => `<button class="chip ${v.wait === x ? "pending" : ""}" aria-pressed="${x === cur}" ${x === cur ? "" : `data-fx="${fto(k, v.now, x)}"`} ${busy ? "disabled" : ""}>${x}</button>`).join("")}</span>`;
 }
 function pageSonyTouch(d) {
-  const st = fv("st"), live = isLiveish(d), why = ST_LINE[st], fns = Object.values(ST_FN);
+  const st = fv("st"), live = isLiveish(d), why = ST_LINE[st], fns = Object.values(ST_FN), own = st === "own" ? ST_OWN : { l: fns, r: fns };
   const l = fval("st.l", "Noise control"), r = fval("st.r", "Playback"), cy = fval("st.cycle", ST_CYCLE[1]), unrecR = st === "unrec";
   const top = st === "earlier" ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
   const sideRow = (label, ctl) => `<div class="row noicon side"><span class="row-main"><span class="row-title">${label}</span></span></div><div class="f-pick">${ctl}</div>`;
@@ -2055,11 +2060,11 @@ function pageSonyTouch(d) {
     cyRows = [fr("Modes in the cycle", why(d), fdash)];
   } else {
     const waitL = `Waiting for ${d.name} to confirm…`, bad = (n, side) => `${d.name} did not confirm the change. The ${side} earbud is still on ${n}.`;
-    fnRows = st === "limited" ? [fr("Left earbud", ST_LIMITED, fdash), fr("Right earbud", ST_LIMITED, fdash)] : [sideRow("Left earbud", stChips(d, "st.l", fns, "Noise control", { locked: unrecR || !!r.wait || !!cy.wait })),
+    fnRows = st === "limited" ? [fr("Left earbud", ST_LIMITED, fdash), fr("Right earbud", ST_LIMITED, fdash)] : [sideRow("Left earbud", stChips(d, "st.l", own.l, "Noise control", { locked: unrecR || !!r.wait || !!cy.wait })),
       unrecR && `<div class="status-line">Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows.</div>`,
       fmsg("st.l", "Noise control", waitL, n => bad(n, "left")),
-      sideRow("Right earbud", stChips(d, "st.r", fns, "Playback", { unrec: unrecR, locked: !!l.wait || !!cy.wait })),
-      unrecR && `<div class="status-line">Right earbud: unrecognised value (0x47). No option is selected.</div>`,
+      sideRow("Right earbud", stChips(d, "st.r", own.r, "Playback", { unrec: unrecR, locked: !!l.wait || !!cy.wait })),
+      unrecR && `<div class="status-line">Right earbud: unrecognised value (0x45). No option is selected.</div>`,
       fmsg("st.r", "Playback", waitL, n => bad(n, "right"))];
     cyRows = [sideRow("Modes in the cycle", stChips(d, "st.cycle", ST_CYCLE, ST_CYCLE[1], { locked: !!l.wait || !!r.wait })),
       fmsg("st.cycle", ST_CYCLE[1], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
@@ -2382,7 +2387,9 @@ function pageKit(d) {
   /* A page without settings, such as while the model is not known: the line that says why. */
   if (KIT.pages[d.id](d, f).notice) return `${hero(d)}${linkBanner(d)}<div class="banner info">${I.info}<span class="grow">${KIT.pages[d.id](d, f).notice}</span></div><div class="group-title"> </div><div class="group">${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const p = KIT.pages[d.id](d, f), rows = find(p), live = isLiveish(d), st = fv("kit.state", ""), unread = d.unread;
-  const tail = `<div class="group-title">More</div><div class="group">${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
+  /* ear: the device says where its earbuds are, so this computer can pause (pageFEar). */
+  const ear = d.ear ? row({ icon: I.ear, color: "#14a3b8", title: "Ear Detection", sub: "Pause when an earbud comes out", link: true, go: "sub:f-ear" }) : "";
+  const tail = `<div class="group-title">More</div><div class="group">${ear}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const banner = d.dongle ? dongleBanner(d) : linkBanner(d);
   const out = body => `${hero(d)}${banner}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
@@ -2511,7 +2518,7 @@ function pageFEar(d) {
   if (e === "os") return fgrp("On this computer", [fr("Pause when an earbud comes out", "This system does not let apps pause other players.", fdash)]);
   if (e === "nowear") return fgrp("On this computer", [fr("Pause when an earbud comes out", `Device Center does not read when ${d.model} is worn.`, fdash)]);
   /* Left, both, and an earbud out with nothing playing: copy approved by the coordinator 2026-12-05 (owner may revise). */
-  const side = fv("ear.side", "right"), outLine = side === "both" ? "Both earbuds are out." : side === "left" ? "Left earbud is out." : "Right earbud is out.";
+  const side = fv("ear.side", "right"), outLine = side === "one" ? "One earbud is out." : side === "both" ? "Both earbuds are out." : side === "left" ? "Left earbud is out." : "Right earbud is out.";
   const now = !live ? "Not connected" : e === "out" ? `${outLine} Music was paused at 14:32.` : e === "noplayer" || e === "idle" ? outLine : e === "unknown" ? "The earbuds have not said whether they are worn. Nothing is paused until they do." : "Both earbuds are in your ears.";
   return fgrp("On this computer", [
       fr("Pause when an earbud comes out", now, fsw(on, `ear.pause::${on ? "off" : "on"}:`, "Pause when an earbud comes out")),
@@ -2741,6 +2748,7 @@ const TOASTS = {
   lowread: [I.battery, "var(--red)", "Studio Cans battery is low", "10% left, read at 14:32."],
   paused: [I.ear, "#14a3b8", "Music paused", "The right earbud of Galaxy Buds Pro came out."],
   pausedleft: [I.ear, "#14a3b8", "Music paused", "The left earbud of Galaxy Buds Pro came out."],
+  pausedone: [I.ear, "#14a3b8", "Music paused", "One earbud of Studio Pods came out."],
   pausedboth: [I.ear, "#14a3b8", "Music paused", "Both earbuds of Galaxy Buds Pro came out."],
   mode: [I.sound, "var(--accent)", "Studio Cans: Ambient Sound", "Confirmed by the headphones."],
   modefail: [I.warn, "var(--orange)", "Studio Cans did not confirm the change", "Still on Noise Cancelling."],
@@ -2805,6 +2813,7 @@ const SCENES = {
   "Sony touch controls (proposed)": { "stouch": ["Functions and noise control", { ...SG }], "stouch-wait": ["Change waiting", { ...SG, f: { "st.l": "Noise control>Volume" } }],
     "stouch-failed": ["Change not confirmed", { ...SG, f: { "st.l": "Noise control!Volume" } }], "stouch-cycle-wait": ["Noise control change waiting", { ...SG, f: { "st.cycle": "Noise cancelling, Ambient sound>Noise cancelling, Off" } }],
     "stouch-unrec": ["Unrecognised function", { ...SG, f: { st: "unrec" } }], "stouch-reading": ["Not read yet", { ...SG, f: { st: "reading" } }], "stouch-noanswer": ["No answer", { ...SG, f: { st: "noanswer" } }],
+    "stouch-own": ["The device's own list", { ...SG, f: { st: "own" } }],
     "stouch-busy": ["Another app holds the channel", { ...SG, f: { st: "busy" } }], "stouch-bad": ["Value not readable", { ...SG, f: { st: "bad" } }], "stouch-notlisted": ["Not reported", { ...SG, f: { st: "notlisted" } }], "stouch-limited": ["Only a limited touch setting reported", { ...SG, f: { st: "limited" } }],
     "stouch-earlier": ["Values from an earlier link", { ...SG, f: { st: "earlier" } }], "stouch-nc": ["Not connected", { ...SG, f: { "conn.walk": "down" } }], "stouch-page": ["The v2 earbuds' page", { view: "device", dev: "walk" }] },
   "OnePlus and Realme settings (approved, G105)": { "oppo": ["Settings, confirmed", OP], "oppo-nc-wait": ["Noise control change waiting", { ...OP, f: { "op.nc": "nc-auto>transparency" } }],
@@ -2888,7 +2897,7 @@ for (const b of KIT.brands) {
     D[d.id].kitDefs = Object.fromEntries(page(D[d.id], () => "").groups.flatMap(g => g.rows).filter(r => r && r.key).map(r => [r.key, String(r.value)]));
   }
   const own = (dev, f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [/^(kit|conn)\./.test(k) ? k : `${dev}.${k}`, v]));
-  if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: own(o.dev, o.f) }]]));
+  if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: o.sub === "f-ear" ? o.f : own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
 INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, KNO.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());

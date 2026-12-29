@@ -15,6 +15,7 @@ use crate::theme::tokens::Palette;
 use crate::view::galaxy::ear::{
     EarPage, GROUP, NOT_ON_THIS_SYSTEM, PAUSE_TITLE, RESUME_SUB, RESUME_TITLE,
 };
+use crate::view::galaxy::more::Place;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::row::{RowSpec, row};
 use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
@@ -46,11 +47,11 @@ pub fn show(
     let rows = match core.ear_page(device) {
         EarPage::NotOnThisSystem => {
             dash(ui, svgs, NOT_ON_THIS_SYSTEM);
-            return None;
+            return super::more(ui, core, device, Place::Ear, svgs, pal);
         }
         EarPage::NotRead(sub) => {
             dash(ui, svgs, &sub);
-            return None;
+            return super::more(ui, core, device, Place::Ear, svgs, pal);
         }
         EarPage::Rows(rows) => rows,
     };
@@ -92,5 +93,5 @@ pub fn show(
         }
     });
     footnote_of(ui, rows.note, pal);
-    intent
+    intent.or(super::more(ui, core, device, Place::Ear, svgs, pal))
 }

@@ -5,9 +5,10 @@
 
 use dc_api::bose::{
     AnrMode, AudioMode, BoseEqPreset, BoseFeature, BoseReadings, BoseSetting, BoseSupport, Cnc,
-    EqBand, Language, NOT_CONFIRMED, Sidetone, SpatialMode, VoicePrompts,
-    bose_auto_power_off_minutes, bose_eq_preset_gains, bose_eq_read_at,
-    bose_highest_noise_cancelling_level, bose_languages, bose_offered_modes, bose_reports_in_ear,
+    EqBand, Language, NOT_CONFIRMED, Own, Sidetone, SpatialMode, VoicePrompts, bose_action,
+    bose_auto_power_off_minutes, bose_button, bose_eq_preset_gains, bose_eq_read_at,
+    bose_highest_noise_cancelling_level, bose_languages, bose_offered_modes, bose_own_shown,
+    bose_own_title, bose_press, bose_prompt_switch_off, bose_reports_in_ear, bose_shortcut_changes,
     bose_support,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
@@ -61,6 +62,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     noise(&mut k, s, r);
     sound(&mut k, s, r);
+    own(&mut k, r, &[Own::AutoVolume]);
     if let Some(at) = bose_eq_read_at(s) {
         k.group_note(format!(
             "Equalizer read at {}. A change made in another app shows here only after the next read.",
@@ -69,6 +71,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     }
     calls(&mut k, s, r);
     wearing(&mut k, s, r);
+    controls(&mut k, r);
     prompts(&mut k, s, r);
     device(&mut k, s, r);
     let mut page = k.finish();
@@ -175,6 +178,7 @@ fn noise(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         row.read_only(never(s, BoseFeature::AudioMode));
     }
     level(k, s, &r.noise_cancelling);
+    own(k, r, &[Own::KeepLevel]);
 }
 
 /// The noise cancelling level: a slider where the model takes one, with the switch over it, which
@@ -358,6 +362,7 @@ fn calls(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         .sub(format!("Answers calls while you wear the {}", word(s)))
         .read_only(never(s, BoseFeature::AutoAnswer));
     }
+    own(k, r, &[Own::Ringtone, Own::Vibration]);
 }
 
 fn wearing(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
@@ -380,6 +385,73 @@ fn wearing(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         })
         .sub("The earbuds switch to transparency when one comes out")
         .read_only(never(s, BoseFeature::AutoTransparency));
+    }
+    let wearing = [
+        Own::Wearing,
+        Own::WearPause,
+        Own::WearAnswer,
+        Own::WearTransparency,
+    ];
+    own(k, r, &wearing);
+}
+
+/// The switches of `these` that the device answered for (design/mock/brands/bose.js, `bose-own`).
+fn own(k: &mut Kit<'_>, r: &BoseReadings, these: &[Own]) {
+    for one in bose_own_shown(r) {
+        let Some(reading) = r.own.get(&one).filter(|_| these.contains(&one)) else {
+            continue;
+        };
+        let row = k.switch(bose_own_title(one), reading, |on| {
+            Setting::Bose(BoseSetting::Own(one, on))
+        });
+        if let Some(sub) = own_sub(one) {
+            row.sub(sub);
+        }
+    }
+}
+
+/// The line under a switch whose name does not say it all.
+const fn own_sub(own: Own) -> Option<&'static str> {
+    match own {
+        Own::AutoVolume => {
+            Some("The volume follows the noise around you, so it can get louder by itself.")
+        }
+        Own::TouchControls => Some("When this is off, touching does nothing."),
+        Own::Wearing => Some("The next settings need this."),
+        Own::KeepLevel
+        | Own::Ringtone
+        | Own::Vibration
+        | Own::WearPause
+        | Own::WearAnswer
+        | Own::WearTransparency
+        | Own::FlipToOff
+        | Own::OffWhenStill => None,
+    }
+}
+
+/// The touch surface, and what the buttons do: only what the device itself lists can be chosen.
+fn controls(k: &mut Kit<'_>, r: &BoseReadings) {
+    k.group("Controls");
+    own(k, r, &[Own::TouchControls]);
+    for shortcut in &r.shortcuts {
+        let title = bose_button(shortcut.button);
+        let words =
+            |a: &u8| bose_action(*a).map_or_else(|| unrecognised(u32::from(*a)), ToOwned::to_owned);
+        let row = if bose_shortcut_changes(shortcut) {
+            let options: Vec<_> = shortcut
+                .offered
+                .iter()
+                .filter_map(|a| Some((bose_action(*a)?, *a)))
+                .collect();
+            k.choice(title, &shortcut.action, &options, words, |a| {
+                Setting::Bose(BoseSetting::Shortcut(shortcut.button, a))
+            })
+        } else {
+            k.value(title, &shortcut.action, words)
+        };
+        if let Some(press) = bose_press(shortcut.press) {
+            row.sub(press);
+        }
     }
 }
 
@@ -429,7 +501,11 @@ fn prompts(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
             })
         },
     )
-    .read_only(refusal.clone());
+    .read_only(
+        refusal
+            .clone()
+            .or_else(|| bose_prompt_switch_off(s).map(sentence)),
+    );
     if refusal.is_some() {
         // The row above says why.
         k.value(
@@ -509,6 +585,7 @@ fn device(k: &mut Kit<'_>, s: &DeviceSnapshot, r: &BoseReadings) {
         )
         .read_only(never(s, BoseFeature::AutoPowerOff));
     }
+    own(k, r, &[Own::FlipToOff, Own::OffWhenStill]);
 }
 
 fn mode_words(m: AudioMode) -> String {

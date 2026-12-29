@@ -487,12 +487,15 @@ async fn sennheiser_readings() {
         &r,
         "battery firmware noise_cancelling adaptive anti_wind transparency pause_in_transparency \
          transparency_level on_head_detection smart_pause auto_answer comfort_call bass_boost \
-         auto_power_off sidetone sound_mode equalizer",
+         auto_power_off sidetone sound_mode equalizer touch_controls battery_protection low_latency \
+         immersive_audio head_tracking voice_prompts tap_sensitivity codec_in_use",
     );
     assert_values(
         &r,
         "read",
         &json!({
+            "touch_controls": true, "voice_prompts": "voice", "codec_in_use": "aptX HD",
+            "sound_mode": "equalizer",
             "battery": { "percent": 90 }, "sidetone": 0,
             "noise_cancelling": true, "adaptive": true, "anti_wind": "auto",
             "transparency": true, "pause_in_transparency": false, "transparency_level": 100,
@@ -502,7 +505,7 @@ async fn sennheiser_readings() {
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");
-    assert_eq!(r["sound_mode"]["state"], "unsupported");
+    assert_eq!(r["immersive_audio"]["state"], "unsupported");
 }
 
 // provenance: derived-doc: the values are those of the fixture (a real vivo TWS 4's reports).
@@ -661,7 +664,9 @@ async fn jabra_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control hear_through_level \
-         equalizer in_ear_detection auto_pause reduce_wind",
+         equalizer in_ear_detection auto_pause reduce_wind hear_through_music one_earbud_hear_through \
+         button_modes sidetone call_sound call_volume answer_by_wearing mute_by_taking_out mute_reminder \
+         sleep_timer announcements",
     );
     assert_values(
         &r,
@@ -677,6 +682,17 @@ async fn jabra_readings() {
             "in_ear_detection": true,
             "auto_pause": false,
             "reduce_wind": true,
+            "hear_through_music": "plays on",
+            "one_earbud_hear_through": false,
+            "button_modes": "all three",
+            "sidetone": "4",
+            "call_sound": "neutral",
+            "call_volume": true,
+            "answer_by_wearing": false,
+            "mute_by_taking_out": false,
+            "mute_reminder": false,
+            "sleep_timer": "30 minutes",
+            "announcements": "voice",
         }),
     );
 }

@@ -3,7 +3,8 @@
 //! (`design/mock/index.html:1082-1083`, commit ad7aa27; `gxEq` and `gxLatency`, G130 and G128).
 
 use dc_api::{
-    DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxyRefusal, GalaxySetting, galaxy_can_set_feature,
+    DeviceSnapshot, GalaxyEq, GalaxyReadings, GalaxyRefusal, GalaxySetting, galaxy_can_set,
+    galaxy_can_set_feature,
 };
 use dc_core::{Freshness, LinkState, Reading, Timestamp, WriteState};
 
@@ -20,7 +21,7 @@ use crate::view::labels::{EarlierWhy, earlier};
 use crate::view::time::{Now, day_time};
 use crate::writes::Writes;
 
-/// The presets in the mock's order (`EQL`, mock :932).
+/// The presets in the mock's order (`EQL`, mock :932). On a model with an own curve "Custom" follows them.
 pub const PRESETS: [GalaxyEq; 6] = [
     GalaxyEq::Off,
     GalaxyEq::BassBoost,
@@ -34,7 +35,11 @@ pub const PRESETS: [GalaxyEq; 6] = [
 /// tried the presets on it, where that is so.
 pub fn eq_note(s: &DeviceSnapshot) -> String {
     let model = s.model.unwrap_or("This model");
-    let note = format!("{model} has presets only. There are no band sliders.");
+    let note = if has_own_curve(s) {
+        "Custom is your own curve. Its sliders are here while it is chosen.".to_owned()
+    } else {
+        format!("{model} has presets only. There are no band sliders.")
+    };
     if s.galaxy_equalizer_not_tried() {
         format!(
             "{note} As far as we know, nobody has tried the equalizer on this model yet. A change counts only when the earbuds \
@@ -43,6 +48,11 @@ pub fn eq_note(s: &DeviceSnapshot) -> String {
     } else {
         note
     }
+}
+
+/// Whether the model has an own curve beside the presets.
+fn has_own_curve(s: &DeviceSnapshot) -> bool {
+    galaxy_can_set(s, &GalaxySetting::Eq(GalaxyEq::Custom)).is_ok()
 }
 
 /// The line that says why the presets take no click: the reason the API gives on a model whose
@@ -201,7 +211,8 @@ pub fn equalizer(
         | GalaxyEq::Soft
         | GalaxyEq::Dynamic
         | GalaxyEq::Clear
-        | GalaxyEq::TrebleBoost => None,
+        | GalaxyEq::TrebleBoost
+        | GalaxyEq::Custom => None,
     });
     let status = match &cell {
         Cell::Value(_) => None,
@@ -228,8 +239,10 @@ pub fn equalizer(
         | Cell::Error(_) => None,
     };
     let target = pending_target(g);
+    let own = has_own_curve(device).then_some(GalaxyEq::Custom);
     let presets = PRESETS
         .iter()
+        .chain(&own)
         .map(|e| Preset {
             eq: *e,
             label: value_label(&GalaxySetting::Eq(*e)),

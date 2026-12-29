@@ -58,17 +58,6 @@ pub static TRIED: &[Tried] = &[
             "https://github.com/YTArmen/cmf-buds-linux/blob/1e4dc0382073a6a2a940f550d68732a4142441d0/README.md#L134",
         ),
     },
-    // It reads the maker's app and names no place in it. Reading the mode was seen on a real pair.
-    Tried {
-        model: "Jabra Elite 7 Active",
-        trial: BudsTrial::NoiseMode,
-        sends: &["13 BE: 01 04"],
-        source: source(
-            "AMBIENCE_PRODUCTS, 13 BE 01",
-            0x13BE,
-            "https://github.com/SeiyaFunaokaJP/BlueCaster/blob/9907ae8ee1ffd4c64a00c500e5a65a06c71907c0/crates/profiles/vendor-control/src/jabra.rs#L199-L209",
-        ),
-    },
     // The rest of the block goes back byte for byte.
     Tried {
         model: "P31i",

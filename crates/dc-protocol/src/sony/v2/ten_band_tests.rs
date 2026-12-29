@@ -148,8 +148,8 @@ fn ten_bands_are_written_as_the_custom_preset() {
     }
 }
 
-// provenance: ours (rule H2): only one source knows the LinkBuds Clip (docs/sony-id-audit.md). The
-// WF-1000XM6 stood here until a second source was found on 2026-12-25 (`super::opened_tests`).
+// provenance: ours (rule H2). The WF-1000XM6 stood here until a second source was found on 2026-12-25, and the LinkBuds
+// Clip until 2026-12-28 (`super::opened_tests`). No model is only read now, so the flag is set by hand.
 #[test]
 fn ten_band_writes_without_a_second_source_are_refused() {
     let request = Request::SetTenBands([0; 10]);
@@ -164,7 +164,7 @@ fn ten_band_writes_without_a_second_source_are_refused() {
         })
     );
     assert_eq!(
-        payload(&request, &caps("LinkBuds Clip"), &ten(0x00)),
+        payload(&request, &only_read(), &ten(0x00)),
         Err(MessageError::NotPorted {
             what: READ_ONLY_MODEL
         })
@@ -203,10 +203,17 @@ fn ten_band_writes_without_a_second_source_are_refused() {
     }
 }
 
+fn only_read() -> SonyCaps {
+    SonyCaps {
+        read_only: true,
+        ..caps("LinkBuds Clip")
+    }
+}
+
 // provenance: ours: nothing is changed on a model that is only read, whatever the setting.
 #[test]
 fn a_read_only_model_refuses_every_change_and_is_still_read() {
-    let caps = caps("LinkBuds Clip");
+    let caps = only_read();
     for request in [Request::SetDsee(true), Request::SetVoiceNotifications(true)] {
         let refused = Err(MessageError::NotPorted {
             what: READ_ONLY_MODEL,

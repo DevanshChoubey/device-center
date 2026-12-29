@@ -201,9 +201,9 @@ impl<'a> Kit<'a> {
         }
     }
 
-    /// The page's footnote while its values are current, in place of [`CONFIRMED_NOTE`].
+    /// The page's footnote while its values are current, in place of [`CONFIRMED_NOTE`]. Headphones are named as such.
     pub fn footnote(&mut self, text: impl Into<String>) {
-        self.footnote = Some(text.into());
+        self.footnote = Some(worded(self.s, &text.into()));
     }
 
     /// Nothing can be changed on this model: every row shows its value, and `reason` is the

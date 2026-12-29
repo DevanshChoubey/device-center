@@ -7,6 +7,40 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- AirPods, and Beats that say where their earbuds are: pause the music on this computer when an earbud comes out, and play it again when it is back, as with Galaxy Buds. The page is "Ear Detection" on the
+  page of the device. These earbuds do not say which one is left, and they say where they are only after one was moved: until then nothing is paused. Linux only, like everything of AirPods. Not checked on a real device.
+- Newer Sony headphones and earbuds (protocol v2): the codec in use, touch controls on and off, your own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration, battery care, power
+  saving, and the ways of listening: background music, cinema, voice boost, less leakage. Each is there only when the device itself lists it, and the app names those that nobody is known to have tried on the model.
+  Also as `dcx set <device> listed`. Not checked on a real device.
+- Sony LinkBuds Clip: the ten bands and the presets of its equalizer, DSEE and voice messages can be changed; until now they were only shown. Not checked on a real device.
+- Newer Sony earbuds (protocol v2): the touch controls offer what the earbuds themselves list for each side, among them the next and previous track, and also on models where they could not be changed until now, such as
+  the WF-1000XM6. Not checked on a real device.
+- Sony LinkBuds Open as a new model, and noise control of the WH-XB910N can be changed. Others did both on real ones; not checked by us.
+- Bose: what the shortcut or action button does, and the small switches the headphones or earbuds answer for, such as adaptive volume, touch controls, noticing when they are worn, ringing or vibrating for calls, turning off when upside
+  down or lying still, and keeping the noise cancelling level. Only what the device itself lists is offered. Also as `dcx set <device> bose shortcut` and `bose other`. Not checked on a real device.
+- Bose QuietComfort Earbuds II, QuietComfort Ultra Earbuds (both generations), QuietComfort Earbuds (2020), Sport Earbuds, Ultra Open Earbuds and QuietComfort Headphones (2nd Gen): more can be changed, such as the equalizer, sidetone, auto pause, auto
+  answer and voice prompts, once the device has answered for it. The app says what nobody is known to have tried. Not checked on a real device.
+- Sennheiser Momentum 4 and 5: sound mode, voice prompts, touch controls on and off, and the codec in use; on the Momentum 5 also immersive audio, head tracking and battery protection. Others
+  changed these on real ones; not checked by us.
+- Sennheiser Accentum, Accentum Plus, Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: sound mode, voice prompts, touch controls (not the Sport), low latency, battery protection, tap sensitivity
+  and the steps of the transparency level, each where the maker's app has it. The equalizer and bass boost of the Accentum, the Accentum True Wireless and the Momentum Sport, when their firmware answers for it. The
+  app says that nobody is known to have tried these. Not checked on a real device.
+- Newer Samsung Galaxy Buds: what until now only Samsung's own app could change. The earbuds' own pause, calls that move to the earbuds, clearer calls, siren detection, adaptive volume, sound fitted to the ear, voice
+  boost, even volume and conversation boost, each on the models whose app has it; every touch gesture on or off on all models from the Buds2 on but the Buds3 and Buds3 FE; what touch and hold does on the Buds3, Buds3
+  FE, Buds4 and Buds4 Pro; the custom ambient sound on the Buds Core, Buds3 Pro and Buds4 Pro; and an own equalizer curve of nine bands on the Buds3 Pro, Buds4 and Buds4 Pro. Turning siren detection off asks first.
+  Also as `dcx set <device> galaxy-setting` and `galaxy-curve`. The app says what nobody is known to have tried. Not checked on a real device.
+- Samsung T1 as a new model. Its noise control and noise cancelling level are only shown, because Samsung's app does not offer them. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
+- Google Pixel Buds 2a: everything that a Pixel Buds Pro 2 can change, such as multipoint, balance, mono, touch controls, press and hold, head gestures and the case sounds. The app says that nobody is known to have tried
+  it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
+- 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and
+  the settings that Jabra's own app has for each. The Elite 10, 85t, Active 75t and Evolve2 55 have theirs too, such as your own voice in calls, the noise control button and the sleep timer. The app says what nobody is
+  known to have tried. "Try it" of the Elite 7 Active is gone, as the model needs no trial any more. Not checked on a real device.
+- 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
+  has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
+  earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
+  HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
+- Jabra Elite 8 Active: the five bands of the equalizer, beside its presets. Also as `dcx set <device> jabra eq-band`. Others changed the curve on real ones; not checked by us.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
 - Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
   has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.

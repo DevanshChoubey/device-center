@@ -64,7 +64,9 @@ pub(crate) fn settings_settled(s: &DeviceSnapshot) -> bool {
                 || waiting(&s.voice_notifications)
                 || waiting(&s.paired_hosts)
                 || waiting(&s.touch_functions)
-                || waiting(&s.nc_cycle))
+                || waiting(&s.nc_cycle)
+                || s.listed.values().any(waiting)
+                || s.listed_unnamed)
         }
         LinkState::Connecting
         | LinkState::Reconnecting { .. }
@@ -174,7 +176,10 @@ fn jbl_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&j.voice_prompts)
         || waiting(&j.voice_aware)
         || waiting(&j.balance)
-        || waiting(&j.power_off))
+        || waiting(&j.power_off)
+        || waiting(&j.adaptive_noise_cancelling)
+        || waiting(&j.auto_compensation)
+        || waiting(&j.auto_play))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -198,7 +203,8 @@ fn galaxy_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&g.one_earbud)
         || waiting(&g.outside_double_tap)
         || waiting(&g.ambient_custom)
-        || waiting(&g.low_latency))
+        || waiting(&g.low_latency)
+        || g.more.switches.values().any(waiting))
 }
 
 /// Whether every Pixel Buds reading has this link's answer (a device without them has none to
@@ -237,7 +243,9 @@ fn bose_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&b.auto_transparency)
         || waiting(&b.sidetone)
         || waiting(&b.voice_prompts)
-        || waiting(&b.auto_power_off))
+        || waiting(&b.auto_power_off)
+        // What else it has is known once every question was asked.
+        || s.awaiting_first_read)
 }
 
 /// Whether a write to a Bose setting waits for the device.
@@ -255,6 +263,8 @@ fn bose_pending(s: &DeviceSnapshot) -> bool {
             || pending(&b.sidetone)
             || pending(&b.voice_prompts)
             || pending(&b.auto_power_off)
+            || b.own.values().any(pending)
+            || b.shortcuts.iter().any(|s| pending(&s.action))
     })
 }
 
@@ -347,7 +357,10 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&h.sidetone)
         || waiting(&h.sound_mode)
         || waiting(&h.equalizer)
-        || waiting(&h.paired_devices))
+        || waiting(&h.paired_devices)
+        || waiting(&h.voice_prompts)
+        || waiting(&h.tap_sensitivity)
+        || waiting(&h.codec))
 }
 
 /// Whether a connected Jabra device has reported every setting its model has on this link (a
@@ -361,7 +374,8 @@ fn jabra_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&j.equalizer)
         || waiting(&j.in_ear_detection)
         || waiting(&j.auto_pause)
-        || waiting(&j.reduce_wind))
+        || waiting(&j.reduce_wind)
+        || j.extras.values().any(waiting))
 }
 
 /// Whether a connected AirPods or Beats device has reported every setting its model has on this
@@ -454,6 +468,7 @@ pub(crate) fn write_pending(s: &DeviceSnapshot) -> bool {
         || pending(&s.voice_notifications)
         || pending(&s.touch_functions)
         || pending(&s.nc_cycle)
+        || s.listed.values().any(pending)
         || soundcore_pending(s)
         || bose_pending(s)
         || oppo_pending(s)
@@ -491,6 +506,8 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.auto_power_off)
             || pending(&h.sidetone)
             || pending(&h.sound_mode)
+            || pending(&h.voice_prompts)
+            || pending(&h.tap_sensitivity)
             || pending(&h.equalizer)
     })
 }
@@ -507,6 +524,9 @@ fn jbl_pending(s: &DeviceSnapshot) -> bool {
             || pending(&j.voice_aware)
             || pending(&j.balance)
             || pending(&j.power_off)
+            || pending(&j.adaptive_noise_cancelling)
+            || pending(&j.auto_compensation)
+            || pending(&j.auto_play)
     })
 }
 
@@ -548,6 +568,7 @@ fn jabra_pending(s: &DeviceSnapshot) -> bool {
             || pending(&j.in_ear_detection)
             || pending(&j.auto_pause)
             || pending(&j.reduce_wind)
+            || j.extras.values().any(pending)
     })
 }
 
@@ -589,6 +610,8 @@ fn galaxy_pending(s: &DeviceSnapshot) -> bool {
             || pending(&g.outside_double_tap)
             || pending(&g.ambient_custom)
             || pending(&g.low_latency)
+            || g.more.switches.values().any(pending)
+            || g.more.curve.as_ref().is_some_and(pending)
     })
 }
 
@@ -813,6 +836,14 @@ mod tests {
             sound_mode: no(),
             equalizer: no(),
             paired_devices: no(),
+            touch_controls: no(),
+            battery_protection: no(),
+            low_latency: no(),
+            immersive_audio: no(),
+            head_tracking: no(),
+            voice_prompts: no(),
+            tap_sensitivity: no(),
+            codec: Reading::Error(ReadError::NotConnected),
         };
         s.sennheiser = Some(readings.clone());
         assert!(!write_pending(&s));

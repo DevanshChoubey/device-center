@@ -10,6 +10,8 @@
 //! classic device (`docs/jbl-id-audit.md`). Only the models in [`models`] are spoken to; each
 //! setting is offered only on a model where two sources agree on its bytes.
 
+pub mod bases;
+pub mod four;
 pub mod frame;
 pub mod guard;
 pub mod messages;

@@ -13,9 +13,12 @@ use dc_core::{
 };
 
 pub use dc_protocol::sennheiser::messages::{
-    AntiWind, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, SIDETONE_MAX, SoundMode, Switch,
+    AntiWind, Codec, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Prompts, SIDETONE_MAX, SoundMode, Switch,
+    TapSensitivity,
 };
-pub use dc_protocol::sennheiser::models::{Body, Feature, SENNHEISER_MODELS, SennheiserModel};
+pub use dc_protocol::sennheiser::models::{
+    Body, Feature, LEVEL_STEPS, SENNHEISER_MODELS, SennheiserModel,
+};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -66,6 +69,22 @@ pub struct SennheiserReadings {
     pub equalizer: Reading<WriteState<Gains>>,
     /// The phones and computers the device is paired with, as it lists them.
     pub paired_devices: Reading<Vec<SennheiserHost>>,
+    /// Whether the touch controls take taps.
+    pub touch_controls: Reading<WriteState<bool>>,
+    /// Whether the battery is spared: charged more slowly, and not to the full.
+    pub battery_protection: Reading<WriteState<bool>>,
+    /// Whether low latency is on.
+    pub low_latency: Reading<WriteState<bool>>,
+    /// Whether immersive audio is on.
+    pub immersive_audio: Reading<WriteState<bool>>,
+    /// Whether immersive audio stays in its place when the head turns.
+    pub head_tracking: Reading<WriteState<bool>>,
+    /// What the device says and plays by itself.
+    pub voice_prompts: Reading<WriteState<Prompts>>,
+    /// How light a tap may be.
+    pub tap_sensitivity: Reading<WriteState<TapSensitivity>>,
+    /// The codec that was in use when it was asked.
+    pub codec: Reading<Codec>,
 }
 
 /// A phone or computer the device is paired with. Its name is personal, so [`std::fmt::Debug`]
@@ -109,7 +128,8 @@ pub enum SennheiserSetting {
     AntiWind(AntiWind),
     /// Turn a switch on or off.
     Switch(Switch, bool),
-    /// Change how much outside sound comes through, 0 to 100.
+    /// Change how much outside sound comes through, 0 to 100; one of [`LEVEL_STEPS`] on a model with
+    /// [`SennheiserModel::level_steps`].
     TransparencyLevel(u8),
     /// Change when the device turns itself off.
     AutoPowerOff(PowerOff),
@@ -117,6 +137,10 @@ pub enum SennheiserSetting {
     Sidetone(u8),
     /// Change the sound mode, to one that [`SoundMode::is_offered`].
     SoundMode(SoundMode),
+    /// Change what the device says and plays by itself.
+    Prompts(Prompts),
+    /// Change how light a tap may be.
+    TapSensitivity(TapSensitivity),
     /// Change the gain of one equalizer band. The others keep theirs.
     EqualizerBand {
         /// The band, 0 the lowest, less than the model has ([`SennheiserModel::eq_bands`]).
@@ -193,6 +217,8 @@ pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Op
         SennheiserSetting::AutoPowerOff(_) => Some(Feature::PowerOff),
         SennheiserSetting::Sidetone(_) => Some(Feature::Sidetone),
         SennheiserSetting::SoundMode(_) => Some(Feature::SoundMode),
+        SennheiserSetting::Prompts(_) => Some(Feature::Prompts),
+        SennheiserSetting::TapSensitivity(_) => Some(Feature::TapSensitivity),
         SennheiserSetting::EqualizerBand { .. } => Some(Feature::Equalizer),
     }
 }
@@ -276,6 +302,14 @@ impl SennheiserReadings {
             sound_mode: from.reading(|m| m.reads(Feature::SoundMode)),
             equalizer: from.reading(|m| m.reads(Feature::Equalizer)),
             paired_devices: from.reading(|m| m.reads(Feature::PairedDevices)),
+            touch_controls: from.switch(Switch::Touch),
+            battery_protection: from.switch(Switch::BatteryProtection),
+            low_latency: from.switch(Switch::LowLatency),
+            immersive_audio: from.switch(Switch::Immersive),
+            head_tracking: from.switch(Switch::HeadTracking),
+            voice_prompts: from.reading(|m| m.reads(Feature::Prompts)),
+            tap_sensitivity: from.reading(|m| m.reads(Feature::TapSensitivity)),
+            codec: from.reading(|m| m.reads(Feature::Codec)),
         }
     }
 
@@ -349,6 +383,11 @@ impl SennheiserReadings {
             Switch::AutoAnswer => &self.auto_answer,
             Switch::ComfortCall => &self.comfort_call,
             Switch::BassBoost => &self.bass_boost,
+            Switch::Touch => &self.touch_controls,
+            Switch::BatteryProtection => &self.battery_protection,
+            Switch::LowLatency => &self.low_latency,
+            Switch::Immersive => &self.immersive_audio,
+            Switch::HeadTracking => &self.head_tracking,
         }
     }
 
@@ -361,6 +400,11 @@ impl SennheiserReadings {
             Switch::AutoAnswer => &mut self.auto_answer,
             Switch::ComfortCall => &mut self.comfort_call,
             Switch::BassBoost => &mut self.bass_boost,
+            Switch::Touch => &mut self.touch_controls,
+            Switch::BatteryProtection => &mut self.battery_protection,
+            Switch::LowLatency => &mut self.low_latency,
+            Switch::Immersive => &mut self.immersive_audio,
+            Switch::HeadTracking => &mut self.head_tracking,
         }
     }
 
@@ -377,7 +421,10 @@ impl SennheiserReadings {
         stale_write(&mut self.sidetone, since, end_writes);
         stale_write(&mut self.sound_mode, since, end_writes);
         stale_write(&mut self.equalizer, since, end_writes);
+        stale_write(&mut self.voice_prompts, since, end_writes);
+        stale_write(&mut self.tap_sensitivity, since, end_writes);
         update(&mut self.paired_devices, |old| old.make_stale(since));
+        update(&mut self.codec, |old| old.make_stale(since));
     }
 }
 

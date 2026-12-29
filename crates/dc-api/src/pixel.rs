@@ -68,12 +68,12 @@ pub fn preset_of(
     }
 }
 
-/// `bands` with band `index` (0 is low bass, 4 is upper treble) set to `gain` whole decibels. The
+/// `bands` with band `index` (0 is low bass, 4 is upper treble) set to `halves` half decibels. The
 /// other bands keep the exact gains the buds reported. `None` for a sixth band or a gain outside
 /// -6 to 6.
 #[must_use]
-pub fn with_gain(bands: EqBands, index: usize, gain: i8) -> Option<EqBands> {
-    let [bits, ..] = EqBands::new([gain, 0, 0, 0, 0])?.bits();
+pub fn with_gain(bands: EqBands, index: usize, halves: i8) -> Option<EqBands> {
+    let [bits, ..] = EqBands::halves([halves, 0, 0, 0, 0])?.bits();
     let mut all = bands.bits();
     *all.get_mut(index)? = bits;
     EqBands::from_bits(all).ok()
@@ -137,7 +137,7 @@ mod tests {
     }
 
     // provenance: our rule H3 and the table (`PIXEL_MODELS`, docs/pixel-id-audit.md): the balance is
-    // written on a Pro, and on no model that is not known or on which nobody has shown it
+    // written on the models of Google's own table, and on none that is not known
     #[test]
     fn a_refusal_depends_on_the_model() {
         let mut p = readings();
@@ -148,16 +148,17 @@ mod tests {
             refusal(&s, PixelSetting::Balance(10))
         };
         assert_eq!(refused(Some("Pixel Buds Pro")), None);
-        for model in [None, Some("Pixel Buds"), Some("Pixel Buds 2a")] {
+        assert_eq!(refused(Some("Pixel Buds 2a")), None);
+        for model in [None, Some("Pixel Buds")] {
             assert!(
                 matches!(refused(model), Some(ApiError::NotSupported { .. })),
                 "{model:?}"
             );
         }
         assert_eq!(
-            refused(Some("Pixel Buds 2a")),
+            refused(Some("Pixel Buds")),
             Some(ApiError::NotSupported {
-                reason: NOT_CONFIRMED
+                reason: "this app could not tell which Pixel Buds model this is, and models differ here"
             })
         );
     }
@@ -187,7 +188,7 @@ mod tests {
             ("Pixel Buds", false, false),
             ("Pixel Buds Pro", true, false),
             ("Pixel Buds Pro 2", true, true),
-            ("Pixel Buds 2a", false, false),
+            ("Pixel Buds 2a", true, true),
         ] {
             let s = buds(name, p.clone());
             assert_eq!(refusal(&s, off).is_none(), multipoint, "{name}");
@@ -221,10 +222,13 @@ mod tests {
     #[test]
     fn one_gain_changes_and_the_others_keep_their_tenths() {
         let held = EqBands::from_bits([0.1_f32, 0.0, 0.3, 0.2, 0.2].map(f32::to_bits)).unwrap();
-        let moved = with_gain(held, 1, -4).unwrap();
+        let moved = with_gain(held, 1, -8).unwrap();
         assert_eq!(moved.tenths(), [1, -40, 3, 2, 2]);
         assert_eq!(moved.bits()[0], held.bits()[0]);
         assert_eq!(with_gain(held, 5, 0), None);
-        assert_eq!(with_gain(held, 0, 7), None);
+        assert_eq!(with_gain(held, 0, 13), None);
+        // the half decibels of Google's own app
+        let half = with_gain(held, 1, 3).unwrap();
+        assert_eq!(half.tenths(), [1, 15, 3, 2, 2]);
     }
 }

@@ -7,14 +7,14 @@
 //! and one that is never changed is a value with the reason.
 
 use dc_api::pixel::{
-    AncState, EqBands, GestureLoop, HoldAction, NOT_CONFIRMED, NoiseMode, PixelEqPreset,
-    PixelReadings, PixelSetting, PixelSide, PixelSwitch, preset_of, refusal, with_gain,
+    AncState, EqBands, GestureLoop, HoldAction, NoiseMode, PixelEqPreset, PixelReadings,
+    PixelSetting, PixelSide, PixelSwitch, preset_of, refusal, with_gain,
 };
 use dc_api::{ApiError, DeviceSnapshot, Setting};
 use dc_core::{Reading, WriteState};
 
 use crate::view::device::link_is_connected;
-use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, on_off, sentence};
+use crate::view::kit::{Face, Field, Kit, Page, Range, Segment, sentence};
 use crate::view::skeleton::reading_in_flight;
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -30,9 +30,9 @@ const PRESET_ROW: &str = "EQ preset";
 const SAVED_ROW: &str = "Last saved equalizer";
 /// The bands, lowest first.
 const BANDS: [&str; 5] = ["Low bass", "Bass", "Mid", "Treble", "Upper treble"];
-/// A band's range in tenths of a decibel, one whole decibel a step: the buds report tenths that
-/// the phone's app set, and this app sets whole decibels.
-const GAINS: Range = Range::new(-60, 60).step(10);
+/// A band's range in tenths of a decibel, half a decibel a step, as in Google's own app. The buds can report other tenths.
+const GAINS: Range = Range::new(-60, 60).step(GAIN_STEP);
+const GAIN_STEP: i32 = 5;
 
 /// The presets with bands of their own.
 const PRESETS: [PixelEqPreset; 6] = [
@@ -63,41 +63,19 @@ const TWO_MODES: &str = "At least two modes must stay on.";
 const ADAPTIVE_HOLD: &str =
     "When this is off, Noise control offers Adaptive only while it is in use.";
 
-/// The page's footnote where most settings are only shown for lack of proof, in place of the reason
-/// on every row.
-const ONLY_SHOWN: &str = "Device Center only shows the settings without a control on this model. \
-    Change them in the Pixel Buds app.";
-
 /// The settings of `s`, or `None` for a device that is not a Pixel Buds.
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let buds = Buds {
         s,
         p: s.pixel.as_ref()?,
         now,
-        said_once: false,
     };
-    if buds.mostly_not_confirmed() {
-        let page = settings(
-            &Buds {
-                said_once: true,
-                ..buds
-            },
-            writes,
-        );
-        // Old values and a lost link have a footnote of their own: the rows keep the reason then.
-        if matches!(&page, Page::Groups { footnote: Some(note), .. } if note == ONLY_SHOWN) {
-            return Some(page);
-        }
-    }
     Some(settings(&buds, writes))
 }
 
 fn settings(buds: &Buds<'_>, writes: &Writes) -> Page {
     let p = buds.p;
     let mut k = Kit::new(buds.s, writes, buds.now);
-    if buds.said_once {
-        k.footnote(ONLY_SHOWN);
-    }
     buds.noise(&mut k);
     k.group("Sound");
     k.switch("Volume EQ", row(&p.volume_eq), |on| {
@@ -143,8 +121,6 @@ struct Buds<'a> {
     s: &'a DeviceSnapshot,
     p: &'a PixelReadings,
     now: &'a Now,
-    /// The footnote says [`NOT_CONFIRMED`] for the rows.
-    said_once: bool,
 }
 
 /// The reading as a row shows it. dc-api's raw number of a reply that did not decode is the length
@@ -162,33 +138,6 @@ impl Buds<'_> {
         } else {
             None
         }
-    }
-
-    /// Whether the row of `setting` is a bare value, since the footnote has its reason.
-    fn bare(&self, setting: PixelSetting) -> bool {
-        self.said_once && self.never(setting) == Some(NOT_CONFIRMED)
-    }
-
-    /// Whether [`NOT_CONFIRMED`] is why most of the settings that differ between models are only
-    /// shown.
-    fn mostly_not_confirmed(&self) -> bool {
-        let every_mode = GestureLoop {
-            active: true,
-            off: true,
-            aware: true,
-            adaptive: true,
-        };
-        let (not_confirmed, other): (Vec<_>, Vec<_>) = PixelSwitch::ALL
-            .iter()
-            .map(|switch| PixelSetting::Switch(*switch, true))
-            .chain([
-                PixelSetting::Balance(0),
-                PixelSetting::HoldAction(PixelSide::Left, HoldAction::NoiseControl),
-                PixelSetting::HoldAction(PixelSide::Right, HoldAction::NoiseControl),
-                PixelSetting::HoldModes(every_mode),
-            ])
-            .partition(|setting| self.never(*setting) == Some(NOT_CONFIRMED));
-        not_confirmed.len() > other.len()
     }
 
     /// The one reason none of the settings that differ between models was read, if there is one.
@@ -209,10 +158,6 @@ impl Buds<'_> {
 
     fn switch(&self, k: &mut Kit<'_>, switch: PixelSwitch, sub: Option<&str>) {
         let (title, reading) = (switch_label(switch), self.p.switch(switch));
-        if self.bare(PixelSetting::Switch(switch, true)) {
-            k.value(title, row(reading), |on| on_off(*on));
-            return;
-        }
         let row = k.switch(title, row(reading), |on| {
             Setting::Pixel(PixelSetting::Switch(switch, on))
         });
@@ -224,21 +169,15 @@ impl Buds<'_> {
 
     fn sound(&self, k: &mut Kit<'_>) {
         let balance = &self.p.balance;
-        if self.bare(PixelSetting::Balance(0)) {
-            k.value("Balance", row(balance), |side| {
-                balance_words(i32::from(*side))
-            });
-        } else {
-            k.slider(
-                "Balance",
-                row(balance),
-                BALANCE,
-                |side| balance_words(*side),
-                // Every stop is -100 to 100; dc-api refuses anything else.
-                |side| Setting::Pixel(PixelSetting::Balance(i8::try_from(side).unwrap_or(i8::MAX))),
-            )
-            .read_only(self.never(PixelSetting::Balance(0)));
-        }
+        k.slider(
+            "Balance",
+            row(balance),
+            BALANCE,
+            |side| balance_words(*side),
+            // Every stop is -100 to 100; dc-api refuses anything else.
+            |side| Setting::Pixel(PixelSetting::Balance(i8::try_from(side).unwrap_or(i8::MAX))),
+        )
+        .read_only(self.never(PixelSetting::Balance(0)));
         for (switch, sub) in [
             (PixelSwitch::Mono, Some("The same sound in both earbuds")),
             (
@@ -287,10 +226,6 @@ impl Buds<'_> {
                 PixelSide::Left => both.left,
                 PixelSide::Right => both.right,
             });
-            if self.bare(set(HoldAction::NoiseControl)) {
-                k.value(title, bud, |action| action_words(*action));
-                continue;
-            }
             k.choice(
                 title,
                 bud,
@@ -319,7 +254,7 @@ impl Buds<'_> {
         let modes = &self.p.hold_modes;
         let why = modes.value().and_then(|state| {
             let same = PixelSetting::HoldModes(*state.shown());
-            self.never(same).filter(|_| !self.bare(same))
+            self.never(same)
         });
         k.value(HOLD_MODES, row(modes), |modes| modes_words(*modes))
             .read_only(why);
@@ -614,8 +549,8 @@ fn moved_band(want: EqBands, held: EqBands) -> Option<usize> {
         .enumerate()
         .filter(|(_, (want, held))| want != held);
     let (index, _) = differ.next()?;
-    let whole = tenths(want, index) % 10 == 0;
-    (differ.next().is_none() && whole).then_some(index)
+    let on_a_stop = tenths(want, index) % GAIN_STEP == 0;
+    (differ.next().is_none() && on_a_stop).then_some(index)
 }
 
 fn is_preset(name: Option<PixelEqPreset>) -> bool {
@@ -626,11 +561,11 @@ fn tenths(bands: EqBands, index: usize) -> i32 {
     bands.tenths().get(index).copied().map_or(0, i32::from)
 }
 
-/// Band `index` at `gain` tenths, which every stop of [`GAINS`] has as whole decibels; the others
+/// Band `index` at `gain` tenths, which every stop of [`GAINS`] has as half decibels; the others
 /// as the buds hold them. Without held bands no slider is drawn, and dc-api refuses Custom.
 fn band_setting(held: Option<EqBands>, index: usize, gain: i32) -> PixelSetting {
-    held.zip(i8::try_from(gain / 10).ok())
-        .and_then(|(held, whole)| with_gain(held, index, whole))
+    held.zip(i8::try_from(gain / GAIN_STEP).ok())
+        .and_then(|(held, halves)| with_gain(held, index, halves))
         .map_or(
             PixelSetting::EqPreset(PixelEqPreset::Custom),
             PixelSetting::EqBands,

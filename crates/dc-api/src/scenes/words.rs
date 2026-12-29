@@ -145,6 +145,17 @@ fn gains(all: impl IntoIterator<Item = i8>) -> String {
     all.into_iter().map(one).collect::<Vec<_>>().join(" ")
 }
 
+/// Decibels, from a gain in tenths.
+fn tenths(gain: i8) -> String {
+    let sign = match gain {
+        ..0 => "-",
+        0 => "",
+        1.. => "+",
+    };
+    let all = gain.unsigned_abs();
+    format!("{sign}{}.{}", all / 10, all % 10)
+}
+
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
@@ -193,6 +204,11 @@ fn bluetooth(setting: &Setting) -> Words {
         Setting::SpeakToChatConfig(v) => of("Speak-to-chat details", said(v)),
         Setting::TouchFunctions(v) => of("Touch controls", said(v)),
         Setting::NcCycle(v) => of("Noise control button", said(v)),
+        Setting::Listed(setting, value) => of(
+            crate::sony::listed_title(*setting),
+            crate::sony::listed_word(*setting, *value)
+                .map_or_else(|| value.to_string(), ToOwned::to_owned),
+        ),
         Setting::Galaxy(s) => galaxy(*s),
         Setting::Pixel(s) => pixel(s),
         Setting::Nothing(s) => nothing(*s),
@@ -265,6 +281,9 @@ fn jbl(setting: JblSetting) -> Words {
         JblSetting::PowerOff(PowerOff::After(m)) => {
             of("Automatic power off", minutes_words(m.into()))
         }
+        JblSetting::AdaptiveNoiseCancelling(on) => of("Adaptive noise cancelling", on_off(on)),
+        JblSetting::AutoCompensation(on) => of("Automatic compensation", on_off(on)),
+        JblSetting::AutoPlay(on) => of("Pause when taken off", on_off(on)),
     }
 }
 
@@ -273,9 +292,19 @@ fn jabra(setting: JabraSetting) -> Words {
         JabraSetting::NoiseMode(m) => of(NOISE, said(&m)),
         JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
         JabraSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        JabraSetting::Curve(gains) => {
+            let words = gains.map(|g| crate::jabra::gain_words(g.into()));
+            of(EQUALIZER, words.join(", "))
+        }
         JabraSetting::Switch(JabraSwitch::InEarDetection, on) => of("In-ear detection", on_off(on)),
         JabraSetting::Switch(JabraSwitch::AutoPause, on) => of("Pause when taken out", on_off(on)),
         JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(on)),
+        JabraSetting::Extra(extra, place) => of(
+            crate::jabra::extra_title(extra),
+            crate::jabra::extra_choices(extra)
+                .get(usize::from(place))
+                .map_or_else(|| place.to_string(), |word| (*word).to_owned()),
+        ),
     }
 }
 
@@ -299,6 +328,8 @@ fn galaxy(setting: GalaxySetting) -> Words {
         | GalaxySetting::Sidetone(_)
         | GalaxySetting::OneEarbud(_)
         | GalaxySetting::AmbientCustom(_)
+        | GalaxySetting::Switch(..)
+        | GalaxySetting::Curve(_)
         | GalaxySetting::Find(_) => other(),
     }
 }
@@ -402,7 +433,9 @@ fn bose(setting: BoseSetting) -> Words {
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => other(),
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => other(),
     }
 }
 
@@ -468,17 +501,24 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         SennheiserSetting::Switch(Switch::Transparency, on) => of(TRANSPARENCY, on_off(on)),
         SennheiserSetting::Switch(Switch::BassBoost, on) => of("Bass boost", on_off(on)),
         SennheiserSetting::TransparencyLevel(l) => of("Transparency level", l.to_string()),
-        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), gains([gain])),
+        SennheiserSetting::EqualizerBand { band, gain } => (sennheiser_band(band), tenths(gain)),
         SennheiserSetting::Switch(
             Switch::PauseInTransparency
             | Switch::OnHead
             | Switch::SmartPause
             | Switch::AutoAnswer
-            | Switch::ComfortCall,
+            | Switch::ComfortCall
+            | Switch::Touch
+            | Switch::BatteryProtection
+            | Switch::LowLatency
+            | Switch::Immersive
+            | Switch::HeadTracking,
             _,
         )
         | SennheiserSetting::AutoPowerOff(_)
         | SennheiserSetting::Sidetone(_)
+        | SennheiserSetting::Prompts(_)
+        | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }

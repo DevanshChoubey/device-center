@@ -34,6 +34,15 @@ pub(crate) fn lines(j: &JblReadings) -> Vec<(String, String)> {
         line("Voice prompts", &j.voice_prompts, |v| switch(*v)),
         line("VoiceAware", &j.voice_aware, |v| voice(*v).to_owned()),
         line("Automatic power off", &j.power_off, |v| power_off(*v)),
+        line(
+            "Adaptive noise cancelling",
+            &j.adaptive_noise_cancelling,
+            |v| switch(*v),
+        ),
+        line("Automatic compensation", &j.auto_compensation, |v| {
+            switch(*v)
+        }),
+        line("Pause when taken off", &j.auto_play, |v| switch(*v)),
     ]
 }
 
@@ -66,6 +75,11 @@ pub(crate) fn confirmed_value(
         JblSetting::VoiceAware(_) => crate::confirmed(&j.voice_aware, |v| voice(*v).to_owned()),
         JblSetting::Balance(_) => crate::confirmed(&j.balance, |v| balance_words(*v)),
         JblSetting::PowerOff(_) => crate::confirmed(&j.power_off, |v| power_off(*v)),
+        JblSetting::AdaptiveNoiseCancelling(_) => {
+            crate::confirmed(&j.adaptive_noise_cancelling, |v| switch(*v))
+        }
+        JblSetting::AutoCompensation(_) => crate::confirmed(&j.auto_compensation, |v| switch(*v)),
+        JblSetting::AutoPlay(_) => crate::confirmed(&j.auto_play, |v| switch(*v)),
     }
 }
 

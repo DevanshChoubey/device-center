@@ -11,8 +11,8 @@
 
 use dc_api::{
     AmbientCustom, ApiError, ConversationTimeout, DeviceSnapshot, GalaxyEq, GalaxyFeature,
-    GalaxyReadings, GalaxyRefusal, GalaxySetting, NoiseControl, NoiseCycle, TouchAction, WearState,
-    galaxy_can_set, galaxy_can_set_feature, oppo::FindAction,
+    GalaxyReadings, GalaxyRefusal, GalaxySetting, GalaxySwitch, NoiseControl, NoiseCycle,
+    TouchAction, WearState, galaxy_can_set, galaxy_can_set_feature, oppo::FindAction,
 };
 use dc_core::{LinkState, ReadError, Reading, WriteState};
 
@@ -27,6 +27,7 @@ pub mod controls;
 pub mod ear;
 pub mod find;
 pub mod home;
+pub mod more;
 pub mod noise;
 pub mod page;
 pub mod sound;
@@ -112,6 +113,9 @@ fn tally(s: &DeviceSnapshot, g: &GalaxyReadings) -> Tally {
     t.add(&g.outside_double_tap);
     t.add(&g.ambient_custom);
     t.add(&g.low_latency);
+    for reading in g.more.switches.values() {
+        t.add(reading);
+    }
     t
 }
 
@@ -227,6 +231,10 @@ pub enum Field {
     Custom,
     /// Low latency (the mock's `gxLatency`, G128), on the Sound page.
     LowLatency,
+    /// A setting of the newer models ([`more`]).
+    Switch(GalaxySwitch),
+    /// The own equalizer curve.
+    Curve,
     /// Find my earbuds. It has no reading; its row and banner are [`find`]'s.
     Find,
 }
@@ -249,6 +257,8 @@ pub fn field_name(f: Field) -> &'static str {
         Field::Cycle => "noise control cycle",
         Field::Custom => "custom ambient sound",
         Field::LowLatency => "low latency",
+        Field::Switch(switch) => switch.name(),
+        Field::Curve => "own equalizer curve",
         Field::Find => "find my earbuds",
     }
 }
@@ -271,6 +281,8 @@ pub fn field_of(setting: &GalaxySetting) -> Field {
         GalaxySetting::OutsideDoubleTap(_) => Field::Dtap,
         GalaxySetting::AmbientCustom(_) => Field::Custom,
         GalaxySetting::LowLatency(_) => Field::LowLatency,
+        GalaxySetting::Switch(switch, _) => Field::Switch(*switch),
+        GalaxySetting::Curve(_) => Field::Curve,
         GalaxySetting::Find(_) => Field::Find,
     }
 }
@@ -301,6 +313,7 @@ fn eq_label(e: GalaxyEq) -> String {
         GalaxyEq::Dynamic => "Dynamic".to_owned(),
         GalaxyEq::Clear => "Clear".to_owned(),
         GalaxyEq::TrebleBoost => "Treble boost".to_owned(),
+        GalaxyEq::Custom => "Custom".to_owned(),
         GalaxyEq::Unknown(n) => unrecognised_lower(n),
     }
 }
@@ -382,7 +395,14 @@ pub fn value_label(setting: &GalaxySetting) -> String {
         | GalaxySetting::Sidetone(on)
         | GalaxySetting::OneEarbud(on)
         | GalaxySetting::OutsideDoubleTap(on)
+        | GalaxySetting::Switch(_, on)
         | GalaxySetting::LowLatency(on) => on_off(*on),
+        GalaxySetting::Curve(curve) => curve
+            .0
+            .iter()
+            .map(|gain| crate::view::kit::signed(&i32::from(*gain)))
+            .collect::<Vec<_>>()
+            .join(", "),
         GalaxySetting::Find(FindAction::Start) => "start".to_owned(),
         GalaxySetting::Find(FindAction::Stop) => "stop".to_owned(),
     }
@@ -432,8 +452,20 @@ fn phase(g: &GalaxyReadings, f: Field) -> Option<(Phase, GalaxySetting)> {
         Field::Cycle => phase_of(&g.noise_cycle, GalaxySetting::NoiseCycle),
         Field::Custom => phase_of(&g.ambient_custom, GalaxySetting::AmbientCustom),
         Field::LowLatency => phase_of(&g.low_latency, GalaxySetting::LowLatency),
+        Field::Switch(switch) => phase_of(g.more.switches.get(&switch)?, |on| {
+            GalaxySetting::Switch(switch, on)
+        }),
+        Field::Curve => phase_of(g.more.curve.as_ref()?, GalaxySetting::Curve),
         Field::Find => None,
     }
+}
+
+/// Every field with a reading: those of [`FIELDS`], then the settings of the newer models.
+pub fn fields() -> impl Iterator<Item = Field> {
+    FIELDS
+        .into_iter()
+        .chain(GalaxySwitch::ALL.into_iter().map(Field::Switch))
+        .chain([Field::Curve])
 }
 
 /// Every field the mock has with a reading, in the order of its `GN`, then low latency (`gxLatency`).
@@ -463,9 +495,7 @@ pub fn shown_setting(g: &GalaxyReadings, f: Field) -> Option<GalaxySetting> {
 
 /// Whether any setting waits for the device to confirm it (a write in flight).
 pub fn write_waiting(g: &GalaxyReadings) -> bool {
-    FIELDS
-        .iter()
-        .any(|f| matches!(phase(g, *f), Some((Phase::Pending, _))))
+    fields().any(|f| matches!(phase(g, f), Some((Phase::Pending, _))))
 }
 
 /// What a control draws for a reading (rule A1: a reading with no value says why).
@@ -722,6 +752,8 @@ pub fn top_level(s: &DeviceSnapshot, f: Field) -> Option<u8> {
         | Field::Cycle
         | Field::Custom
         | Field::LowLatency
+        | Field::Switch(_)
+        | Field::Curve
         | Field::Find => return None,
     };
     let top = (0..LEVEL_SEARCH_END)
@@ -752,6 +784,8 @@ pub fn feature_of(f: Field) -> GalaxyFeature {
         Field::Cycle => GalaxyFeature::NoiseCycle,
         Field::Custom => GalaxyFeature::AmbientCustom,
         Field::LowLatency => GalaxyFeature::LowLatency,
+        Field::Switch(switch) => GalaxyFeature::Switch(switch),
+        Field::Curve => GalaxyFeature::Curve,
         Field::Find => GalaxyFeature::Find,
     }
 }

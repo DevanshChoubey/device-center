@@ -92,6 +92,53 @@ const fn official(model: &'static str, setting: Opened) -> Rests {
     }
 }
 
+/// The app's message class for the change, on a model whose own list names the function.
+const fn class(model: &'static str, setting: Opened) -> Rests {
+    let (command, place, url) = match setting {
+        Opened::Voice => (
+            0x4801,
+            "table set 2, table 2, VoiceGuidanceSetParamSettingOnOff",
+            "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T2.hpp#L4650",
+        ),
+        Opened::Noise => (
+            0x6816,
+            "table set 2, table 1, function 6A, NcAsmSetParamModeNcDualSingleModeSwitchAsmSeamless",
+            "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L6066",
+        ),
+        Opened::Bands | Opened::Presets => (
+            0x5800,
+            "table set 2, table 1, function 50, EqEbbSetParamEq",
+            "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L10691",
+        ),
+        Opened::Dsee => (
+            0xE801,
+            "table set 2, table 1, AudioSetParamUpscaling",
+            "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/libmdr/include/mdr/Generated/ProtocolV2T1.hpp#L3276",
+        ),
+    };
+    Rests {
+        model,
+        setting,
+        command,
+        on: Basis::Official {
+            app: "Sony | Sound Connect for iOS (binary d615ff29..., tooling/ida/generated/inventory.json)",
+            place,
+            read_in: source(command, "the app's message class", url),
+        },
+    }
+}
+
+/// Where a real one of the model took the change and said so: mos9527's pages of tests (`LinkBuds` Clip, firmware 2.0.3;
+/// `LinkBuds` Open, 1.4.1), and for the `WH-XB910N` sonyctl, which set each mode and read it back.
+#[rustfmt::skip]
+const TRIED: &[(&str, Opened, &str)] = &[
+    ("WH-XB910N", Opened::Noise, "https://github.com/DaanHessen/sonyctl/blob/2c24bf362a3539465c112f18ef5e7e2698af4dde/docs/protocol.md#L72"),
+    ("LinkBuds Clip", Opened::Bands, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L78"),
+    ("LinkBuds Clip", Opened::Presets, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-LC900.md#L72"),
+    ("LinkBuds Open", Opened::Voice, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-L910.md#L33"),
+    ("LinkBuds Open", Opened::Dsee, "https://github.com/mos9527/SonyHeadphonesClient/blob/04fedecb36ba26f57b0523962da947a1fa80ceb4/docs/device-support/WF-L910.md#L21"),
+];
+
 /// The rows.
 #[rustfmt::skip]
 pub const RESTS_ON: &[Rests] = &[
@@ -116,13 +163,23 @@ pub const RESTS_ON: &[Rests] = &[
     separate("WH-1000XM6", Opened::Presets, 0x5804, "https://github.com/ThomasBonnefoy/XmRip/blob/0d1d30509a5918bfa3d07b7e2146ec4d1f47b17e/README.md#L95", "https://github.com/ruimartins23/xm6-control/blob/3c5afa7ebc32d0c808b846bb2fc779c5de030eff/README.md#L135"),
     separate("WH-CH520", Opened::Dsee, 0xE801, "https://github.com/ridhomujizat/halo-sony-mac/blob/620d3bf7efadef85f5abcbff3029ff1f4f124164/docs/PROTOCOL.md#L47", "https://github.com/water-chika/sony-wh-ch520-controller/blob/168116b54141ed2e8a5a4a43173f16a6967785a9/README.md#L35"),
     official("WH-CH720N", Opened::Voice),
+    class("WH-XB910N", Opened::Noise),
     official("WI-C100", Opened::Voice),
+    official("LinkBuds Clip", Opened::Voice),
+    class("LinkBuds Clip", Opened::Bands),
+    class("LinkBuds Clip", Opened::Presets),
+    class("LinkBuds Open", Opened::Voice),
+    class("LinkBuds Open", Opened::Dsee),
 ];
 
 /// The settings that can be changed on a model though no real one was seen to take the change. Words for a sentence.
 #[must_use]
 pub fn not_tried(model: &str) -> &'static [&'static str] {
-    let official = |r: &&Rests| r.model == model && matches!(r.on, Basis::Official { .. });
+    let official = |r: &&Rests| {
+        r.model == model
+            && matches!(r.on, Basis::Official { .. })
+            && !TRIED.iter().any(|(m, s, _)| (*m, *s) == (model, r.setting))
+    };
     match RESTS_ON.iter().find(official).map(|r| r.setting) {
         Some(Opened::Voice) => &["voice notifications"],
         Some(Opened::Noise) => &["noise control"],
@@ -165,10 +222,37 @@ mod tests {
         }
     }
 
+    // H2: what one real one took is evidence, but not enough for a change by itself.
+    #[test]
+    fn no_change_rests_on_one_real_one_alone() {
+        for r in RESTS_ON {
+            assert!(
+                !matches!(r.on, Basis::Seen(_)),
+                "{} {:?}",
+                r.model,
+                r.setting
+            );
+        }
+        for (model, setting, run) in TRIED {
+            let row = |r: &&Rests| r.model == *model && r.setting == *setting;
+            let row = RESTS_ON.iter().find(row).unwrap();
+            let run = Source::Command {
+                name: "a real one",
+                id: row.command,
+                url: run,
+                date: "2026-12-29",
+            };
+            assert_eq!(Basis::Seen(run).lacks(row.command), None, "{model}");
+        }
+    }
+
     #[test]
     fn what_rests_on_the_app_alone_is_said_to_be_untried() {
         assert_eq!(not_tried("WF-C510"), ["voice notifications"]);
         assert_eq!(not_tried("LinkBuds Fit"), ["noise control"]);
+        assert_eq!(not_tried("LinkBuds Clip"), ["voice notifications"]);
+        assert_eq!(not_tried("LinkBuds Open"), [""; 0]);
+        assert_eq!(not_tried("WH-XB910N"), [""; 0]);
         assert_eq!(not_tried("WH-1000XM5"), [""; 0]);
     }
 }

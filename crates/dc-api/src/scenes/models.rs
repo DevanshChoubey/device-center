@@ -28,7 +28,7 @@ use crate::input_devices::{
 };
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
-use crate::sennheiser::SennheiserSetting;
+use crate::sennheiser::{EQ_LIMIT, SennheiserSetting};
 use crate::soundcore::{EQ_RANGE_DB, SoundcoreSetting};
 use crate::{GalaxySetting, Setting};
 use dc_core::more::MoreForm;
@@ -48,7 +48,8 @@ pub(super) fn fits(model: &str, setting: &Setting) -> bool {
         | Setting::AutoPowerOff(_)
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
-        | Setting::NcCycle(_) => SONY_MODELS.iter().any(|m| m.name == model),
+        | Setting::NcCycle(_)
+        | Setting::Listed(..) => SONY_MODELS.iter().any(|m| m.name == model),
         Setting::Galaxy(_) => GALAXY_MODELS.iter().any(|m| m.name == model),
         Setting::Pixel(_) => PIXEL_MODELS.iter().any(|m| m.name == model),
         Setting::Nothing(_) => {
@@ -151,7 +152,9 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Oppo(OppoSetting::BassLevel(l)) => within(&[*l], 10),
         Setting::Sennheiser(SennheiserSetting::TransparencyLevel(l)) => *l <= 100,
         Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain }) => {
-            *band < 5 && within(&[*gain], 6)
+            let bands = SENNHEISER_MODELS.iter().map(|m| m.eq_bands).max();
+            bands.is_some_and(|n| usize::from(*band) < n)
+                && within(&[*gain], EQ_LIMIT.unsigned_abs())
         }
         // The others are named values; a type refuses a name it does not have.
         Setting::EqPreset(_)
@@ -163,6 +166,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Galaxy(_)
         | Setting::Pixel(_)
         | Setting::Nothing(_)

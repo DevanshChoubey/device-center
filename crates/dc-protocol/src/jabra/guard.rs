@@ -11,10 +11,11 @@
 
 use thiserror::Error;
 
+use super::extra::Extra;
 use super::frame::{Kind, assemble};
 use super::messages::{
-    AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, EqPreset, FIRMWARE,
-    IDENT, LEVEL, MODE, NOISE, PRODUCT, STATUS, WEAR, WIND, curve,
+    AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, FIRMWARE, IDENT,
+    LEVEL, MODE, NOISE, PRODUCT, STATUS, WEAR, WIND, curve, gains_fit,
 };
 use crate::wire::Source;
 
@@ -434,16 +435,50 @@ pub fn encode(sequence: u8, kind: Kind, command: u8, payload: &[u8]) -> Result<V
         return Err(Refusal::NeverSent(never.name));
     }
     let shown = setting.unwrap_or_default();
-    if !SENT
+    // Compared before the list is walked, as every request but those of the settings ends here.
+    let extra = command == CONFIG
+        && matches!(kind, Kind::Read | Kind::Write)
+        && Extra::ALL.iter().any(|e| Some(e.byte()) == setting);
+    let listed = SENT
         .iter()
-        .any(|s| s.kind == kind && s.command == command && Some(s.setting) == setting)
-    {
+        .any(|s| s.kind == kind && s.command == command && Some(s.setting) == setting);
+    if !listed && !extra {
         return Err(Refusal::NotListed(command, shown));
     }
-    if !may_carry(kind, command, payload) {
+    let of_an_extra = || {
+        extra
+            && Extra::ALL
+                .into_iter()
+                .any(|e| extra_may_carry(e, kind, payload))
+    };
+    if !may_carry(kind, command, payload) && !of_an_extra() {
         return Err(Refusal::Payload(command, shown));
     }
     assemble(sequence, kind, command, payload).ok_or(Refusal::Payload(command, shown))
+}
+
+/// Whether this asks for `extra`, or sets it to one of its values. What each rests on is beside it
+/// ([`Extra::rests_on`]).
+fn extra_may_carry(extra: Extra, kind: Kind, payload: &[u8]) -> bool {
+    match kind {
+        Kind::Read => payload == extra.question(),
+        Kind::Write => {
+            let kept = payload.get(extra.question().len()..).unwrap_or_default();
+            (0..extra.places()).any(|place| extra.change(place, kept).as_deref() == Some(payload))
+        }
+        Kind::Event | Kind::Reply => false,
+    }
+}
+
+/// The gains in the bands of a curve that is written: each band is its centre, gain and width.
+fn gains_of(bands: &[u8]) -> Option<[i16; 5]> {
+    let (bands, []) = bands.as_chunks::<6>() else {
+        return None;
+    };
+    let gains = bands
+        .iter()
+        .map(|[_, _, high, low, _, _]| i16::from_be_bytes([*high, *low]));
+    gains.collect::<Vec<_>>().try_into().ok()
 }
 
 /// Whether this is a payload this app builds.
@@ -462,9 +497,10 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
             | [WEAR, 0 | 1],
         ) => true,
         (Kind::Write, DEVICE, [EVENTS, mask @ ..]) => mask == EVENT_MASK,
-        // Only the curves of the presets: another gain was never checked on real earbuds here.
-        (Kind::Write, CONFIG, [CURVE, ..]) => {
-            EqPreset::ALL.into_iter().any(|p| curve(p) == payload)
+        // The bands of these earbuds, with gains inside the limits.
+        (Kind::Write, CONFIG, [CURVE, _, _, _, _, bands @ ..]) => {
+            let gains = gains_of(bands);
+            gains.is_some_and(|g| gains_fit(g) && curve(g) == payload)
         }
         _ => false,
     }
@@ -472,6 +508,7 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::messages::EqPreset;
     use super::*;
 
     const KINDS: [Kind; 4] = [Kind::Event, Kind::Read, Kind::Write, Kind::Reply];
@@ -499,6 +536,56 @@ mod tests {
         }
     }
 
+    /// Every question about a setting, after `13`.
+    const QUESTIONS: [&[u8]; 26] = [
+        &[0x13],
+        &[0x15],
+        &[0x1E],
+        &[0x39],
+        &[0x3A],
+        &[0x3F],
+        &[0x58],
+        &[0x76],
+        &[0x77],
+        &[0x7C],
+        &[0x7D, 0x00],
+        &[0x81],
+        &[0x83],
+        &[0x87],
+        &[0x8E],
+        &[0x8F],
+        &[0x90],
+        &[0x91],
+        &[0x92],
+        &[0xBE, 0x01],
+        &[0xBE, 0x02],
+        &[0xBE, 0x03],
+        &[0xBF],
+        &[0xEF, 0x00],
+        &[0xF0],
+        &[0xF1],
+    ];
+
+    /// Every change of two bytes, after `13`.
+    const SHORT_CHANGES: [(u8, &[u8]); 16] = [
+        (0x15, &[0, 1, 2]),
+        (0x1E, &[0, 0x14]),
+        (0x39, &[0, 1]),
+        (0x3A, &[0, 1, 2]),
+        (0x3F, &[0, 0xFF]),
+        (0x58, &[0, 1]),
+        (0x76, &[1, 2]),
+        (0x77, &[0, 1]),
+        (0x7E, &[1]),
+        (0x81, &[0, 2, 4, 0xF4, 0xF6, 0xF8, 0xFA, 0xFC, 0xFE]),
+        (0x83, &[0, 1]),
+        (0x87, &[0, 1, 2, 3]),
+        (0x90, &[0, 3, 6, 0x0C, 0x18, 0x30, 0x48, 0x60]),
+        (0x92, &[0, 1]),
+        (0xF0, &[0, 1]),
+        (0xF1, &[0, 1]),
+    ];
+
     // Typed out, so a change to the lists cannot move with the test. What each one was seen to do:
     // docs/jabra-id-audit.md.
     #[test]
@@ -519,23 +606,20 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            passed,
-            [
-                (Kind::Read, 0x02, vec![0x03]),
-                (Kind::Read, 0x02, vec![0x11]),
-                (Kind::Read, 0x12, vec![0x02]),
-                (Kind::Read, 0x13, vec![0x7D, 0x00]),
-                (Kind::Read, 0x13, vec![0x8E]),
-                (Kind::Read, 0x13, vec![0x92]),
-                (Kind::Read, 0x13, vec![0xBE, 0x01]),
-                (Kind::Read, 0x13, vec![0xBE, 0x02]),
-                (Kind::Read, 0x13, vec![0xEF, 0x00]),
-                (Kind::Write, 0x13, vec![0x7E, 0x01]),
-                (Kind::Write, 0x13, vec![0x92, 0x00]),
-                (Kind::Write, 0x13, vec![0x92, 0x01]),
-            ]
-        );
+        let mut want = vec![
+            (Kind::Read, 0x02, vec![0x03]),
+            (Kind::Read, 0x02, vec![0x11]),
+            (Kind::Read, 0x12, vec![0x02]),
+        ];
+        want.extend(QUESTIONS.map(|q| (Kind::Read, 0x13, q.to_vec())));
+        for (setting, values) in SHORT_CHANGES {
+            want.extend(
+                values
+                    .iter()
+                    .map(|v| (Kind::Write, 0x13, vec![setting, *v])),
+            );
+        }
+        assert_eq!(passed, want);
     }
 
     #[test]
@@ -559,7 +643,13 @@ mod tests {
                 (2, 1),
                 (2, 2),
                 (2, 3),
-                (2, 4)
+                (2, 4),
+                // how strong noise cancelling is: 0 to 4, as the forms have it
+                (3, 0),
+                (3, 1),
+                (3, 2),
+                (3, 3),
+                (3, 4)
             ]
         );
         // the pause has a byte of 0 before the value
@@ -582,14 +672,20 @@ mod tests {
         ] {
             assert!(write(CONFIG, payload).is_err(), "{payload:02x?}");
         }
-        // auto-answer, auto-mute, sidetone and the sleep timer are on no list
-        for setting in [0x91, 0x8F, 0x7C, 0x90] {
+        // Auto-answer, sidetone and the sleep timer were on no list until 2026-12-28. The vendor's app was recorded writing them
+        // to a real pair (`Extra`), in another form than this, which stays refused.
+        for setting in [0x91, 0x90] {
             assert!(write(CONFIG, &[setting, 0, 1]).is_err());
         }
+        assert!(write(CONFIG, &[0x8F, 1, 1]).is_err());
+        assert!(
+            write(CONFIG, &[0x7C, 0, 1]).is_err(),
+            "a level the app has not"
+        );
         assert!(write(DEVICE, &[EVENTS, 0, 0, 2, 0x96]).is_ok());
         assert!(write(DEVICE, &[EVENTS, 0xFF, 0xFF, 0xFF, 0xFF]).is_err());
         for preset in EqPreset::ALL {
-            let mut payload = curve(preset);
+            let mut payload = curve(preset.gains());
             assert!(write(CONFIG, &payload).is_ok());
             // Another gain in the first band.
             payload[7] = 0x7F;
@@ -597,6 +693,24 @@ mod tests {
                 write(CONFIG, &payload),
                 Err(Refusal::Payload(CONFIG, CURVE))
             );
+        }
+    }
+
+    // `GAIN_LIMITS`: nothing beyond the limit of a band.
+    #[test]
+    fn own_gains_pass_only_inside_the_limits() {
+        let write = |payload: &[u8]| encode(1, Kind::Write, CONFIG, payload);
+        for (band, limit) in (0..).zip(super::super::messages::GAIN_LIMITS) {
+            let mut gains = [0_i16; 5];
+            for (gain, fits) in [
+                (limit, true),
+                (-limit, true),
+                (limit + 1, false),
+                (-limit - 1, false),
+            ] {
+                gains[band] = gain;
+                assert_eq!(write(&curve(gains)).is_ok(), fits, "{band} {gain}");
+            }
         }
     }
 

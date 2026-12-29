@@ -8,12 +8,15 @@
 //! - once every earbud that came out is back in, only the players this paused, and that nobody
 //!   touched since, are resumed.
 //!
-//! Only Galaxy Buds report wear today; every other device leads to nothing.
+//! Galaxy Buds say where each earbud is. `AirPods` say where two earbuds are, not which is which, so
+//! there the earbuds are counted: fewer in the ears and more out of them is one that came out, and
+//! they are back once as many are in the ears as before. Every other device leads to nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use dc_core::{DeviceId, Freshness, LinkState, Part, PartReading, Reading, Timestamp};
 
+use crate::airpods::Placement;
 use crate::{DeviceSnapshot, Silence, WearState};
 
 /// A media player, as the player backend names it. Never logged: it can name what is playing.
@@ -49,13 +52,26 @@ struct Ears {
     link: Option<Timestamp>,
     /// Each earbud's last known wear, out of the ear or not, on this link.
     out: BTreeMap<Part, bool>,
+    /// The last known count, for earbuds that do not say which is which.
+    count: Option<Count>,
     paused: Option<Paused>,
+}
+
+/// How many of two earbuds are where. One that is not connected is in neither.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Count {
+    worn: u8,
+    out: u8,
 }
 
 #[derive(Debug, Default)]
 struct Paused {
     /// The earbuds that came out since the pause.
     out: BTreeSet<Part>,
+    /// Earbuds that do not say which is which: how many were in the ears before the pause, and how
+    /// many of those are out now.
+    worn_before: u8,
+    unnamed: u8,
     /// The players paused, less those touched since.
     players: Vec<PlayerId>,
 }
@@ -67,13 +83,18 @@ impl EarPause {
             .retain(|id, _| devices.iter().any(|d| d.id == *id));
         let mut actions = Vec::new();
         for device in devices {
-            let Some(galaxy) = &device.galaxy else {
-                continue;
-            };
             let ears = self.devices.entry(device.id).or_default();
-            if let Some(action) = ears.read(device, &galaxy.wear) {
-                actions.push(action);
+            if !ears.is_current(device) {
+                continue;
             }
+            let action = if let Some(galaxy) = &device.galaxy {
+                ears.read(device.id, &galaxy.wear)
+            } else if let Some(airpods) = &device.airpods {
+                ears.read_count(device.id, &airpods.ear_detection)
+            } else {
+                None
+            };
+            actions.extend(action);
         }
         actions
     }
@@ -91,12 +112,29 @@ impl EarPause {
 
     /// The earbuds of `device` that came out since its pause, in part order; empty when it has no
     /// pause. Right after a [`PauseAction::Pause`], the ones that caused it: an earbud that was
-    /// already out when the link opened did not come out.
+    /// already out when the link opened did not come out. Empty too for earbuds that do not say
+    /// which is which ([`EarPause::unnamed_out`]).
     pub fn came_out(&self, device: DeviceId) -> Vec<Part> {
         self.devices
             .get(&device)
             .and_then(|e| e.paused.as_ref())
             .map_or_default(|p| p.out.iter().copied().collect())
+    }
+
+    /// How many earbuds of `device` came out since its pause, when it does not say which is which;
+    /// 0 for every other device.
+    pub fn unnamed_out(&self, device: DeviceId) -> u8 {
+        self.devices
+            .get(&device)
+            .and_then(|e| e.paused.as_ref())
+            .map_or_default(|p| p.unnamed)
+    }
+
+    /// Whether `device` has a pause whose earbuds are not all back.
+    pub fn is_out(&self, device: DeviceId) -> bool {
+        self.devices
+            .get(&device)
+            .is_some_and(|e| e.paused.is_some())
     }
 
     /// Someone played, paused or otherwise used `player`: it is not resumed.
@@ -108,15 +146,13 @@ impl EarPause {
 }
 
 impl Ears {
-    fn read(
-        &mut self,
-        device: &DeviceSnapshot,
-        wear: &[PartReading<WearState>],
-    ) -> Option<PauseAction> {
+    /// Whether what `device` shows can be compared with what is kept. A link that is down or new
+    /// starts again.
+    fn is_current(&mut self, device: &DeviceSnapshot) -> bool {
         // A link that is down is nothing taken out, and nothing put back: start again.
         let LinkState::Connected { since } = device.link else {
             *self = Ears::default();
-            return None;
+            return false;
         };
         if self.link != Some(since) {
             *self = Ears {
@@ -125,9 +161,10 @@ impl Ears {
             };
         }
         // Nothing it shows is known to be current; wait for it.
-        if matches!(device.silence, Silence::Silent { .. }) {
-            return None;
-        }
+        !matches!(device.silence, Silence::Silent { .. })
+    }
+
+    fn read(&mut self, id: DeviceId, wear: &[PartReading<WearState>]) -> Option<PauseAction> {
         let mut came_out = BTreeSet::new();
         for part in wear {
             match current_out(&part.reading) {
@@ -143,29 +180,77 @@ impl Ears {
                 }
             }
         }
-        let id = device.id;
         let Some(paused) = &mut self.paused else {
             if came_out.is_empty() {
                 return None;
             }
             self.paused = Some(Paused {
                 out: came_out,
-                players: Vec::new(),
+                ..Paused::default()
             });
             return Some(PauseAction::Pause { device: id });
         };
         paused.out.extend(came_out);
         let back = paused.out.iter().all(|p| self.out.get(p) == Some(&false));
-        if !back {
-            return None;
-        }
-        let players = std::mem::take(&mut paused.players);
-        self.paused = None;
-        (!players.is_empty()).then_some(PauseAction::Resume {
-            device: id,
-            players,
-        })
+        back.then(|| self.resume(id)).flatten()
     }
+
+    /// As [`Ears::read`], for two earbuds that do not say which is which.
+    fn read_count(
+        &mut self,
+        id: DeviceId,
+        places: &Reading<[Placement; 2]>,
+    ) -> Option<PauseAction> {
+        let Some(now) = current_count(places) else {
+            // Nobody knows where they are, so no change from or to it counts.
+            self.count = None;
+            return None;
+        };
+        let before = self.count.replace(now);
+        let Some(paused) = &mut self.paused else {
+            let before = before?;
+            let gone = before.worn.saturating_sub(now.worn);
+            let came_out = gone.min(now.out.saturating_sub(before.out));
+            if came_out == 0 {
+                return None;
+            }
+            self.paused = Some(Paused {
+                worn_before: before.worn,
+                unnamed: came_out,
+                ..Paused::default()
+            });
+            return Some(PauseAction::Pause { device: id });
+        };
+        paused.unnamed = paused.worn_before.saturating_sub(now.worn);
+        (paused.unnamed == 0).then(|| self.resume(id)).flatten()
+    }
+
+    /// Ends the pause: what it paused plays again, if anything is left of it.
+    fn resume(&mut self, device: DeviceId) -> Option<PauseAction> {
+        let players = self.paused.take()?.players;
+        (!players.is_empty()).then_some(PauseAction::Resume { device, players })
+    }
+}
+
+/// How many earbuds a current reading has in the ears and out of them; `None` when it is not
+/// current.
+fn current_count(reading: &Reading<[Placement; 2]>) -> Option<Count> {
+    let Reading::Value { value, freshness } = reading else {
+        return None;
+    };
+    match freshness {
+        Freshness::Live { .. } | Freshness::Snapshot { .. } => {}
+        Freshness::Stale { .. } => return None,
+    }
+    let mut count = Count { worn: 0, out: 0 };
+    for place in value {
+        match place {
+            Placement::InEar => count.worn = count.worn.saturating_add(1),
+            Placement::OutOfEar | Placement::InCase => count.out = count.out.saturating_add(1),
+            Placement::NotConnected => {}
+        }
+    }
+    Some(count)
 }
 
 /// Whether a current reading says the earbud is out of the ear; `None` when it says nothing sure.
@@ -189,3 +274,5 @@ fn current_out(reading: &Reading<WearState>) -> Option<bool> {
 mod recorded;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unnamed_tests;

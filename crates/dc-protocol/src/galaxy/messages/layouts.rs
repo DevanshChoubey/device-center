@@ -73,11 +73,23 @@ fn blank(revision: Field<u8>) -> ExtendedStatus {
         sidetone: Field::NotInLayout,
         low_latency: Field::NotInLayout,
         charging: Field::NotInLayout,
+        switches: super::more::Switches::NONE,
+        kept: super::more::Kept::default(),
     }
 }
 
 /// The 0x61 payload `p` of `model`.
 pub(super) fn extended_status(p: &[u8], model: &GalaxyModel) -> ExtendedStatus {
+    let mut status = shared(p, model);
+    if super::has_curve(model.id) && status.eq == Field::Present(GalaxyEq::Unknown(6)) {
+        status.eq = Field::Present(GalaxyEq::Custom);
+    }
+    super::more::fill(&mut status, p, model);
+    status
+}
+
+/// The fields `BudsLink` has, by layout.
+fn shared(p: &[u8], model: &GalaxyModel) -> ExtendedStatus {
     let revision = byte(p, 0);
     let caps = &model.caps;
     // Every layout: revision, left and right battery (bytes 0, 2, 3).
@@ -110,18 +122,14 @@ pub(super) fn extended_status(p: &[u8], model: &GalaxyModel) -> ExtendedStatus {
             let charging = has(caps.charging_state, charging_at(p, 43));
             modern(p, model, base, &LATER_TAIL, charging, true)
         }
-        // The charging byte of the Buds3 and later: BudsLink reads byte 42, PairFree 43 (its
-        // Buds Core and Buds3 FE notes: "the charging byte at 43"). They disagree, so it is not read,
-        // except on the Buds4 Pro. observed: hmarquez-solutions/omarchy-buds 74fde21,
-        // tests/fixtures/buds4pro-capture-1.log and -3.log: byte 43 is 0x04 with the right earbud in
-        // the case and the next 0x60 says the same, 0 with both worn. matthewbpt/headphone-bridge
+        // The charging byte of the Buds3 and later is 43 in Samsung's own apps: Buds3, Buds3 Pro and Buds Core (Omega-Destroyer/
+        // PairFree 67877f4, `docs/samsung/PROTOCOL.md` L412, L441, L456), Buds3 FE and Buds4 family (L443, L295); the Buds3 Pro
+        // also in shu-vro/openbuds db6d2ca, `re/vendors/samsung/PROTOCOL.md` L142. BudsLink reads 42, which is head tracking.
+        // observed: hmarquez-solutions/omarchy-buds 74fde21, tests/fixtures/buds4pro-capture-1.log and -3.log: byte 43 is 0x04
+        // with the right earbud in the case and the next 0x60 says the same, 0 with both worn. matthewbpt/headphone-bridge
         // e0af0c8, real-nc-level-set.frames: byte 42 is 1 with both worn, which is not charging.
         Layout::Later => {
-            let charging = if model.id == GalaxyModelId::Buds4Pro {
-                has(caps.charging_state, charging_at(p, 43))
-            } else {
-                Field::NotInLayout
-            };
+            let charging = has(caps.charging_state, charging_at(p, 43));
             modern(p, model, base, &LATER_TAIL, charging, true)
         }
     }
@@ -446,7 +454,9 @@ fn new_cycle_order_settled(id: GalaxyModelId) -> bool {
         | GalaxyModelId::BudsFe
         | GalaxyModelId::Buds3
         | GalaxyModelId::Buds3Fe
-        | GalaxyModelId::BudsCore => false,
+        | GalaxyModelId::BudsCore
+        // Samsung's app does not say whether the T1 has a cycle for each side.
+        | GalaxyModelId::T1 => false,
     }
 }
 
@@ -476,7 +486,8 @@ fn old_cycle_order_agreed(model: &GalaxyModel) -> bool {
         | GalaxyModelId::Buds3Pro
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => false,
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::T1 => false,
     };
     budslink_old && pairfree_old && caps.noise_control_dual_side
 }

@@ -189,13 +189,13 @@ fn set_not_confirmed_exits_3() {
     assert_eq!(out.status.code(), Some(3));
 }
 
-// derived-doc: docs/bose-id-audit.md, "Off": no source shows a pair of the Ultra Earbuds accepting
-// these changes. Refused with the reason, nothing sent.
+// derived-doc: docs/bose-id-audit.md, "Off": the sources have two forms of this change on earbuds of this kind.
+// Refused with the reason, nothing sent.
 #[test]
 fn a_setting_not_confirmed_on_the_model_is_not_sent() {
     let env = Env::new();
     let f = env.fixture(QCUE);
-    for change in [["sidetone", "high"], ["multipoint", "off"]] {
+    for change in [["multipoint", "on"], ["multipoint", "off"]] {
         let args = [&["set", "Pocket Buds", "bose"], change.as_slice()].concat();
         let out = env.run(&f, &args);
         assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));

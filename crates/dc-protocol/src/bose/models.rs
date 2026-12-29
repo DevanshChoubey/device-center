@@ -538,8 +538,11 @@ pub static BOSE_MODELS: [BoseModel; 21] = [
         parts: SINGLE,
         // Read 2026-12-25: airvzxf/audiovek e8ec809 `docs/protocol.md` L1860-1870 (firmware 10.12.14) and
         // aaronsb/bosectl pull request 37 (another owner's, firmware 8.3.0; `catalog.py` L52, 67386bf). Its
-        // multipoint and voice prompt changes are ignored; its equalizer and self voice have one source.
+        // multipoint and voice prompt changes are ignored. audiovek changed its equalizer and self voice, and since
+        // 2026-12-28 the vendor's app is their source (`guard::RESTS_ON`).
         caps: BoseCaps {
+            eq: Some(EQ_10),
+            sidetone: Some(SIDETONE),
             audio_modes: Some(MODES_QC_2),
             ..NONE
         },

@@ -252,14 +252,14 @@ fn out_functions(text: &str) -> Vec<u16> {
 
 // derived-upstream: boseBudsSocket.js _getConfiguration :370-431 asks for the serial (0007), the
 // audio-mode lists (1F01..), buttons (0109), routing and pairing mode (0404, 040C, 0408), c7d169b;
-// our deviation (plan call 5) is that the init never does.
+// our deviation (plan call 5) is that the init never does, but for the buttons, which are asked since 2026-12-28.
 #[test]
 fn init_never_asks_serial_or_lists() {
     for text in [QCUE, QC35II, QCH2] {
         for function in out_functions(text) {
             assert!(
                 ![
-                    0x0007, 0x0102, 0x0109, 0x0404, 0x040C, 0x0408, 0x1F01, 0x1F02, 0x1F05, 0x1F08
+                    0x0007, 0x0102, 0x0404, 0x040C, 0x0408, 0x1F01, 0x1F02, 0x1F05, 0x1F08
                 ]
                 .contains(&function),
                 "{function:04x}"
@@ -270,7 +270,8 @@ fn init_never_asks_serial_or_lists() {
 
 #[test]
 fn reply_times_follow_the_fixture_rule() {
-    // request n at 21 n, reply at 21 n + 20; the QCUE fixture's last reply is step 14, 21 * 14 + 20 = 314
+    // request n at 21 n, reply at 21 n + 20; the last of these in the QCUE fixture is step 14, 21 * 14 + 20 = 314. The eight
+    // questions of 2026-12-28 follow, 1 ms each: 314 + 1 + 8 = 323.
     // (step 3, the charging request, is no longer sent; the others kept their times)
     let fixture = parse(QCUE).unwrap();
     let last = fixture
@@ -279,7 +280,7 @@ fn reply_times_follow_the_fixture_rule() {
         .rev()
         .find(|l| l.dir == Dir::In)
         .unwrap();
-    assert_eq!(last.at_ms, 314);
+    assert_eq!(last.at_ms, 323);
 }
 
 /// A session that has not been started: the QCUE seed (nothing read yet) and a link over the QCUE

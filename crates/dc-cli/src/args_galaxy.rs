@@ -2,8 +2,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::{
-    AmbientCustom, ConversationTimeout, CycleSet, DeviceSnapshot, GalaxyEq, GalaxySetting,
-    NoiseControl, NoiseCycle, Setting, TouchAction,
+    AmbientCustom, ConversationTimeout, CycleSet, DeviceSnapshot, GALAXY_CURVE_BANDS,
+    GALAXY_CURVE_LIMIT, GalaxyCurve, GalaxyEq, GalaxySetting, GalaxySwitch, NoiseControl,
+    NoiseCycle, Setting, TouchAction, galaxy_switch_key,
 };
 
 use crate::Failure;
@@ -116,6 +117,24 @@ pub(crate) enum GalaxyChange {
         #[arg(long)]
         tone: Option<u8>,
     },
+    /// A setting of the newer models, on or off, such as siren-detection or double-tap. `dcx status` lists the ones the earbuds
+    /// have. Turning siren detection off asks first.
+    GalaxySetting {
+        /// The setting.
+        #[arg(value_parser = switch)]
+        setting: GalaxySwitch,
+        /// On or off.
+        state: OnOff,
+    },
+    /// The own equalizer curve of the Buds3 Pro, Buds4 and Buds4 Pro, and with it the preset "own-curve".
+    ///
+    /// Nine whole numbers from -10 to 10, lowest band first: 63, 125, 250, 500 Hz, 1, 2, 4, 8 and 16 kHz. They are the steps of
+    /// Samsung's app, not decibels. The earbuds forget the curve when they turn off.
+    GalaxyCurve {
+        /// The nine gains, separated by commas.
+        #[arg(value_name = "GAINS", allow_hyphen_values = true, value_parser = curve)]
+        gains: GalaxyCurve,
+    },
     /// Low latency (Samsung's Gaming mode) on or off.
     ///
     /// Sets the switch the earbuds keep. How much delay it removes is not known, and the sound may
@@ -221,6 +240,8 @@ pub(crate) enum GalaxyEqArg {
     Clear,
     /// Treble boost.
     TrebleBoost,
+    /// Your own curve (Buds3 Pro, Buds4 and Buds4 Pro).
+    OwnCurve,
 }
 
 impl GalaxyEqArg {
@@ -232,6 +253,7 @@ impl GalaxyEqArg {
             Self::Dynamic => GalaxyEq::Dynamic,
             Self::Clear => GalaxyEq::Clear,
             Self::TrebleBoost => GalaxyEq::TrebleBoost,
+            Self::OwnCurve => GalaxyEq::Custom,
         }
     }
 }
@@ -271,6 +293,39 @@ impl TouchArg {
             },
         }
     }
+}
+
+/// The word of a switch on the command line.
+fn switch_word(which: GalaxySwitch) -> String {
+    galaxy_switch_key(which).replace('_', "-")
+}
+
+fn switch(text: &str) -> Result<GalaxySwitch, String> {
+    GalaxySwitch::ALL
+        .into_iter()
+        .find(|which| switch_word(*which) == text)
+        .ok_or_else(|| {
+            let all: Vec<_> = GalaxySwitch::ALL.into_iter().map(switch_word).collect();
+            format!("possible values: {}", all.join(", "))
+        })
+}
+
+fn curve(text: &str) -> Result<GalaxyCurve, String> {
+    let limit = GALAXY_CURVE_LIMIT;
+    let gains: Vec<i8> = text
+        .split(',')
+        .map(|gain| gain.trim().parse())
+        .collect::<Result<_, _>>()
+        .map_err(|_| "give whole numbers, separated by commas".to_owned())?;
+    if gains
+        .iter()
+        .any(|gain| gain.unsigned_abs() > limit.unsigned_abs())
+    {
+        return Err(format!("each gain is from -{limit} to {limit}"));
+    }
+    <[i8; GALAXY_CURVE_BANDS]>::try_from(gains)
+        .map(GalaxyCurve)
+        .map_err(|_| format!("give {GALAXY_CURVE_BANDS} gains"))
 }
 
 impl GalaxyChange {
@@ -315,6 +370,10 @@ impl GalaxyChange {
                 *tone,
             )?),
             Self::LowLatency { state } => GalaxySetting::LowLatency(state.is_on()),
+            Self::GalaxySetting { setting, state } => {
+                GalaxySetting::Switch(*setting, state.is_on())
+            }
+            Self::GalaxyCurve { gains } => GalaxySetting::Curve(*gains),
             Self::Find { action } => GalaxySetting::Find(action.action()),
         };
         Ok(Setting::Galaxy(galaxy))
@@ -397,6 +456,27 @@ mod tests {
             Ok(Setting::Galaxy(setting)) => setting,
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_settings_of_the_newer_models() {
+        for which in GalaxySwitch::ALL {
+            assert_eq!(
+                built(&["galaxy-setting", &switch_word(which), "off"]),
+                GalaxySetting::Switch(which, false)
+            );
+        }
+        assert!(rejected(&["galaxy-setting", "neck-stretch", "on"]));
+        assert_eq!(
+            built(&["galaxy-curve", "-10,0,1,2,3,4,5,6,10"]),
+            GalaxySetting::Curve(GalaxyCurve([-10, 0, 1, 2, 3, 4, 5, 6, 10]))
+        );
+        assert!(rejected(&["galaxy-curve", "0,0,0,0,0,0,0,0,11"]));
+        assert!(rejected(&["galaxy-curve", "0,0,0"]));
+        assert_eq!(
+            built(&["eq-preset", "own-curve"]),
+            GalaxySetting::Eq(GalaxyEq::Custom)
+        );
     }
 
     #[test]

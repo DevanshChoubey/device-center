@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use super::frame::MessageType;
 use super::guard::{Dialect, Refusal, check};
+use super::listed::Listed;
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
 
 /// Highest ambient-sound level the device accepts.
@@ -448,6 +449,14 @@ pub const READ_ONLY_MODEL: &str =
     "Not confirmed on this model yet, so Device Center only shows it.";
 
 /// Refuses a touch sensor function this table does not name: it is never sent.
+fn check_level(raw: u8) -> Result<(), MessageError> {
+    if raw > MAX_AMBIENT_LEVEL {
+        let what = "ambient level";
+        return Err(MessageError::OutOfRange { what, raw });
+    }
+    Ok(())
+}
+
 fn check_touch(left: TouchFunction, right: TouchFunction) -> Result<(), MessageError> {
     for function in [left, right] {
         if let TouchFunction::Unknown(raw) = function {
@@ -533,6 +542,8 @@ pub enum Request {
     PairedHosts,
     /// Ask what each earbud's touch sensor does (protocol v2).
     TouchFunctions,
+    /// Ask which functions each earbud can have (protocol v2).
+    TouchChoices,
     /// Set both earbuds' touch sensor functions in one message (protocol v2).
     SetTouchFunctions {
         /// The left earbud's function.
@@ -544,6 +555,14 @@ pub enum Request {
     NcCycle,
     /// Set the modes the noise control steps through (protocol v2).
     SetNcCycle(NcCycle),
+    /// Ask for a setting the device lists itself (protocol v2).
+    Listed(Listed),
+    /// Set one of them to one of its values (protocol v2).
+    SetListed(Listed, u8),
+    /// Ask what one of the four general settings is (protocol v2).
+    GeneralName(u8),
+    /// Ask whether a way of listening could be turned on now (protocol v2).
+    ListedAvailable(Listed),
 }
 
 impl Request {
@@ -554,15 +573,7 @@ impl Request {
     /// [`MessageError::OutOfRange`] for an ambient level above 20 or a band outside -10 to 10.
     pub fn validate(&self) -> Result<(), MessageError> {
         match self {
-            Request::SetNcAsm(setting) => {
-                if setting.ambient_level > MAX_AMBIENT_LEVEL {
-                    return Err(MessageError::OutOfRange {
-                        what: "ambient level",
-                        raw: setting.ambient_level,
-                    });
-                }
-                Ok(())
-            }
+            Request::SetNcAsm(setting) => check_level(setting.ambient_level),
             Request::SetEqBands { preset, bands } => {
                 check_preset(*preset)?;
                 for band in bands {
@@ -602,7 +613,12 @@ impl Request {
             | Request::SetVoiceNotifications(_)
             | Request::PairedHosts
             | Request::TouchFunctions
+            | Request::TouchChoices
             | Request::NcCycle
+            | Request::Listed(_)
+            | Request::SetListed(_, _)
+            | Request::GeneralName(_)
+            | Request::ListedAvailable(_)
             | Request::SetNcCycle(
                 NcCycle::NcAmbientOff | NcCycle::NcAmbient | NcCycle::NcOff | NcCycle::AmbientOff,
             )
@@ -659,7 +675,8 @@ impl Request {
             | Request::SetDsee(_)
             | Request::SetVoiceNotifications(_)
             | Request::SetTouchFunctions { .. }
-            | Request::SetNcCycle(_) => true,
+            | Request::SetNcCycle(_)
+            | Request::SetListed(_, _) => true,
             Request::ProtocolInfo
             | Request::Firmware
             | Request::SupportFunctions
@@ -675,7 +692,11 @@ impl Request {
             | Request::VoiceNotifications
             | Request::PairedHosts
             | Request::TouchFunctions
-            | Request::NcCycle => false,
+            | Request::TouchChoices
+            | Request::NcCycle
+            | Request::Listed(_)
+            | Request::GeneralName(_)
+            | Request::ListedAvailable(_) => false,
         }
     }
 
@@ -770,9 +791,14 @@ impl Request {
                 });
             }
             Request::TouchFunctions
+            | Request::TouchChoices
             | Request::SetTouchFunctions { .. }
             | Request::NcCycle
-            | Request::SetNcCycle(_) => {
+            | Request::SetNcCycle(_)
+            | Request::Listed(_)
+            | Request::SetListed(_, _)
+            | Request::GeneralName(_)
+            | Request::ListedAvailable(_) => {
                 return Err(MessageError::NotPorted {
                     what: "touch controls are read and set on protocol v2 only",
                 });
@@ -810,9 +836,14 @@ impl Request {
             | Request::Dsee
             | Request::SetDsee(_)
             | Request::TouchFunctions
+            | Request::TouchChoices
             | Request::SetTouchFunctions { .. }
             | Request::NcCycle
-            | Request::SetNcCycle(_) => MessageType::Command1,
+            | Request::SetNcCycle(_)
+            | Request::Listed(_)
+            | Request::SetListed(_, _)
+            | Request::GeneralName(_)
+            | Request::ListedAvailable(_) => MessageType::Command1,
         }
     }
 }
@@ -1105,10 +1136,39 @@ pub enum Message {
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },
+    /// Which functions each earbud can have (protocol v2).
+    TouchChoices(super::v2::TouchChoices),
     /// The modes the noise control steps through (protocol v2).
     NcCycle {
         /// The cycle.
         cycle: NcCycle,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// A setting the device lists itself (protocol v2).
+    Listed {
+        /// Which one.
+        setting: Listed,
+        /// Its value, as [`Listed::values`] has them.
+        value: u8,
+        /// The room, which comes with [`Listed::BackgroundMusic`] only.
+        room: Option<u8>,
+        /// `true` for a notification, `false` for a reply.
+        pushed: bool,
+    },
+    /// What one of the general settings is (protocol v2).
+    GeneralNamed {
+        /// The byte that names it in a message.
+        slot: u8,
+        /// The setting, or `None` for one this app does not use.
+        setting: Option<Listed>,
+    },
+    /// Whether a way of listening could be turned on now (protocol v2).
+    ListedAvailable {
+        /// Which one.
+        setting: Listed,
+        /// Whether the device says yes.
+        available: bool,
         /// `true` for a notification, `false` for a reply.
         pushed: bool,
     },

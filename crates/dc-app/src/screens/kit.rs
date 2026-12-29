@@ -79,6 +79,25 @@ pub(super) fn draw(
     draw_page(ui, device.id, who, page, svgs, pal).map(|setting| Intent::Write(device.id, setting))
 }
 
+/// [`draw`] for groups under those another page has drawn: what the tests noted of that page stays.
+pub(super) fn draw_below(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    page: &Page,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let draw = Draw {
+        name: display_name(device),
+        tone: hero_tone(core.devices(), device),
+        pal,
+    };
+    ui.push_id(("kit", device.id), |ui| draw.page(ui, page, svgs))
+        .inner
+        .map(|setting| Intent::Write(device.id, setting))
+}
+
 /// Draws one page of the kit for the device `id`, called `who.0` and in the tone `who.1`. Returns
 /// what a click sets.
 pub(super) fn draw_page<S: Clone>(
@@ -89,6 +108,12 @@ pub(super) fn draw_page<S: Clone>(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<S> {
+    // A line drawn in an earlier frame is not this frame's (test seam).
+    #[cfg(feature = "test-seams")]
+    {
+        crate::testing::clear_mode_status(ui.ctx());
+        crate::testing::clear_drawn_switches(ui.ctx());
+    }
     let draw = Draw { name, tone, pal };
     ui.push_id(("kit", id), |ui| draw.page(ui, page, svgs))
         .inner
@@ -109,12 +134,6 @@ pub(super) fn draw_row<S: Clone>(
 
 impl Draw<'_> {
     fn page<S: Clone>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
-        // A line drawn in an earlier frame is not this frame's (test seam).
-        #[cfg(feature = "test-seams")]
-        {
-            crate::testing::clear_mode_status(ui.ctx());
-            crate::testing::clear_drawn_switches(ui.ctx());
-        }
         let pal = self.pal;
         match page {
             Page::Notice(text) => {

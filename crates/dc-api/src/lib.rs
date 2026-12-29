@@ -14,6 +14,7 @@ mod address;
 pub mod airpods;
 pub mod alerts;
 mod bose_offer;
+mod bose_own;
 mod bose_snapshot;
 pub mod buds_trials;
 
@@ -22,11 +23,16 @@ pub mod bose {
     pub use crate::bose_offer::{
         BoseFeature, BoseSupport, bose_asks_first, bose_auto_power_off_minutes, bose_change_off,
         bose_eq_read_at, bose_highest_noise_cancelling_level, bose_languages, bose_named_modes,
-        bose_offered_modes, bose_reports_in_ear, bose_support,
+        bose_offered_modes, bose_prompt_switch_off, bose_reports_in_ear, bose_support,
+    };
+    pub use crate::bose_own::{
+        bose_action, bose_button, bose_own_key, bose_own_shown, bose_own_title, bose_press,
+        bose_shortcut_changes,
     };
     pub use crate::bose_snapshot::{
-        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, Cnc, EqBand, Language,
-        Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains, bose_highest_mode,
+        AnrMode, AudioMode, BoseEqPreset, BoseReadings, BoseSetting, BoseShortcut, Cnc, EqBand,
+        Language, Own, Sidetone, SpatialMode, VoicePrompts, bose_eq_preset_gains,
+        bose_highest_mode,
     };
     /// Why a setting is only shown on a model: no real device was shown taking the change there. The
     /// reason of [`BoseSupport::ReadOnly`] for it, so a page where most settings have it can say it
@@ -151,10 +157,13 @@ pub use error::{ApiError, GALAXY_EQ_OFF, SERVICE_GONE};
 pub use events::DeviceEvent;
 pub use find_sound::{FindAnswers, FindSound};
 pub use galaxy_gate::{
-    GalaxyFeature, GalaxyRefusal, galaxy_can_set, galaxy_can_set_feature, galaxy_noise_modes,
-    galaxy_reports_charging,
+    GalaxyFeature, GalaxyRefusal, galaxy_ambient_tone, galaxy_asks_first, galaxy_can_set,
+    galaxy_can_set_feature, galaxy_noise_modes, galaxy_pinches, galaxy_reports_charging,
 };
-pub use galaxy_snapshot::{FindWear, GALAXY_FIND_WEAR_NOT_KNOWN, GALAXY_FIND_WORN};
+pub use galaxy_snapshot::{
+    FindWear, GALAXY_CURVE_BANDS, GALAXY_CURVE_HZ, GALAXY_CURVE_LIMIT, GALAXY_FIND_WEAR_NOT_KNOWN,
+    GALAXY_FIND_WORN, GalaxyCurve, GalaxyMore, GalaxySwitch, galaxy_switch_key,
+};
 pub use gfps_gate::gfps_can_set;
 pub use headphones::{is_audio, last_headphones};
 pub use hosts::lists_paired_hosts;
@@ -169,11 +178,13 @@ pub use pairing::{
 pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_model_by_name};
 pub use snapshot::{
     AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
-    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, ListeningMode,
-    NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime, Setting,
-    SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TenBandEqualizer, TenBandPreset, TouchAction, TouchFunction, TouchFunctions, TouchHold,
-    WearState, WriteOutcome,
+    Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, Listed,
+    ListeningMode, NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime,
+    Setting, SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
+    TenBandEqualizer, TenBandPreset, TouchAction, TouchChoices, TouchFunction, TouchFunctions,
+    TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
-pub use touch::{TouchControls, not_reported_by_device, touch_controls};
+pub use touch::{
+    DeviceTouchControls, TouchControls, not_reported_by_device, touch_controls, touch_controls_of,
+};

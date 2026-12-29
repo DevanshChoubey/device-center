@@ -21,6 +21,7 @@ use crate::view::galaxy::controls::{
     CYCLE_ROW, Chip, ControlsPage, CycleBody, DASH, NOISE_CYCLE, SwitchRow, TOUCH_AND_HOLD,
     TOUCH_PANEL, TouchBody, TouchSide, page, why,
 };
+use crate::view::galaxy::more::Place;
 use crate::view::galaxy::{Cell, Side};
 use crate::view::time::{Now, clock_time};
 use crate::widgets::chips::{ChipSpec, chips};
@@ -77,7 +78,11 @@ pub fn show(
     let click = panel_group(ui, svgs, &model, &now, pal)
         .or_else(|| touch_group(ui, svgs, &model, &now, tone, pal))
         .or_else(|| cycle_group(ui, svgs, &model, &now, tone, pal));
-    match click? {
+    let more = super::more(ui, core, device, Place::Controls, svgs, pal);
+    let Some(click) = click else {
+        return more;
+    };
+    match click {
         Click::Write(write) => {
             ui.data_mut(|d| d.remove_temp::<bool>(key));
             Some(Intent::Write(device.id, Setting::Galaxy(write)))

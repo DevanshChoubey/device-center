@@ -6,6 +6,7 @@
 use dc_core::{Freshness, Reading, Timestamp, WriteError, WriteState};
 use dc_protocol::model::NcCycle;
 use dc_protocol::sony::frame::MessageType;
+use dc_protocol::sony::listed::Listed;
 use dc_protocol::sony::v1::{
     AutoPowerOff, ListeningMode, MessageError, NcAsmSetting, Request, SpeakToChatConfig,
 };
@@ -19,7 +20,7 @@ use super::values::Want;
 use super::{
     FEATURE_AUTO_POWER_OFF, FEATURE_DSEE, FEATURE_EQUALIZER, FEATURE_LISTENING, FEATURE_NC_CYCLE,
     FEATURE_NOISE_CANCELLING, FEATURE_PAUSE, FEATURE_SPEAK_TO_CHAT, FEATURE_SPEAK_TO_CHAT_CONFIG,
-    FEATURE_TOUCH, FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate, has_setting,
+    FEATURE_TOUCH, FEATURE_VOICE_NOTIFICATIONS, Session, Stage, Stop, WriteGate,
 };
 use crate::session::reading::{time_out, update};
 use crate::{
@@ -68,6 +69,7 @@ const STATE_AUTO_POWER_OFF: &str = "auto power off";
 const STATE_VOICE_NOTIFICATIONS: &str = "voice notifications";
 const STATE_TOUCH: &str = "touch sensor functions";
 const STATE_NC_CYCLE: &str = "noise control cycle";
+const STATE_LISTED: &str = "this setting";
 
 /// The feature `setting` writes, as [`ApiError::StateUnknown`] names it.
 fn state_name(setting: Setting) -> &'static str {
@@ -85,6 +87,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::VoiceNotifications(_) => STATE_VOICE_NOTIFICATIONS,
         Setting::TouchFunctions(_) => STATE_TOUCH,
         Setting::NcCycle(_) => STATE_NC_CYCLE,
+        Setting::Listed(..) => STATE_LISTED,
         Setting::Galaxy(_) => FEATURE_GALAXY,
         Setting::Pixel(_) => FEATURE_PIXEL,
         Setting::Nothing(_) => FEATURE_NOTHING,
@@ -134,6 +137,8 @@ pub(super) enum Target {
     TouchFunctions(TouchFunctions),
     /// This noise control cycle.
     NcCycle(NcCycle),
+    /// This value of a setting the device lists itself.
+    Listed(Listed, u8),
 }
 
 /// The write in flight.
@@ -165,6 +170,12 @@ impl Session {
                 Stop::Closed => ApiError::Shutdown,
             }));
             return Err(stop);
+        }
+        if let Setting::Listed(listed, value) = setting
+            && let Err(error) = self.check_available(listed, value).await?
+        {
+            let _ = reply.send(Err(error));
+            return Ok(());
         }
         // Built from the readings as they are now; nothing is awaited from here to the send.
         let (target, payload, kind, want) = match self.prepare(setting) {
@@ -212,7 +223,11 @@ impl Session {
             Want::VoiceNotifications => Request::VoiceNotifications,
             Want::PairedHosts => Request::PairedHosts,
             Want::TouchFunctions => Request::TouchFunctions,
+            Want::TouchChoices => Request::TouchChoices,
             Want::NcCycle => Request::NcCycle,
+            // Only a value is ever written; the other two are questions.
+            Want::Listed(setting) | Want::ListedAvailable(setting) => Request::Listed(setting),
+            Want::GeneralName(slot) => Request::GeneralName(slot),
         };
         // The read-back GET goes out after the SET's ACK window. Only the reply to it decides.
         self.replies.expect(want);
@@ -227,6 +242,16 @@ impl Session {
             .await?;
         self.conclude(decided);
         Ok(())
+    }
+
+    fn prepare_ten_preset(
+        &self,
+        preset: TenBandPreset,
+    ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
+        self.prepare_ten(
+            &Request::SetTenBandPreset(preset),
+            Target::TenBandPreset(preset),
+        )
     }
 
     /// Checks a write against the model and the protocol and builds its SET payload.
@@ -251,10 +276,7 @@ impl Session {
             Setting::TenBandEqBands(bands) => {
                 self.prepare_ten(&Request::SetTenBands(bands), Target::TenBands(bands))
             }
-            Setting::TenBandEqPreset(preset) => self.prepare_ten(
-                &Request::SetTenBandPreset(preset),
-                Target::TenBandPreset(preset),
-            ),
+            Setting::TenBandEqPreset(preset) => self.prepare_ten_preset(preset),
             Setting::SpeakToChat(on) => self.prepare_setting(
                 Want::SpeakToChat,
                 FEATURE_SPEAK_TO_CHAT,
@@ -301,6 +323,7 @@ impl Session {
                 &Request::SetNcCycle(cycle),
                 Target::NcCycle(cycle),
             ),
+            Setting::Listed(listed, value) => self.prepare_listed(listed, value),
             // Another brand's settings belong to that brand's session; a Sony device has none.
             // `state_name` names each brand's settings.
             Setting::Galaxy(_)
@@ -540,7 +563,7 @@ impl Session {
         request: &Request,
         target: Target,
     ) -> Result<(Target, Vec<u8>, MessageType, Want), ApiError> {
-        if !has_setting(self.model, want) {
+        if !self.has_setting(want) {
             return Err(self.not_on_model(feature));
         }
         let payload = self
@@ -550,14 +573,14 @@ impl Session {
         Ok((target, payload, self.protocol.message_type(request), want))
     }
 
-    fn not_on_model(&self, feature: &'static str) -> ApiError {
+    pub(super) fn not_on_model(&self, feature: &'static str) -> ApiError {
         ApiError::FeatureNotOnModel {
             feature,
             model: self.model.name,
         }
     }
 
-    fn current_unknown(feature: &'static str) -> ApiError {
+    pub(super) fn current_unknown(feature: &'static str) -> ApiError {
         ApiError::StateUnknown { feature }
     }
 
@@ -613,6 +636,10 @@ impl Session {
                     request(&mut s.touch_functions, |_| functions, now)
                 }
                 Target::NcCycle(cycle) => request(&mut s.nc_cycle, |_| cycle, now),
+                Target::Listed(listed, value) => match s.listed.get_mut(&listed) {
+                    Some(reading) => request(reading, |_| value, now),
+                    None => Err(Refused::NoValue),
+                },
             }
             .map_err(|missing| match missing {
                 Refused::Pending => ApiError::WritePending,
@@ -669,6 +696,11 @@ impl Session {
                 Target::VoiceNotifications(_) => update(&mut s.voice_notifications, time_out),
                 Target::TouchFunctions(_) => update(&mut s.touch_functions, time_out),
                 Target::NcCycle(_) => update(&mut s.nc_cycle, time_out),
+                Target::Listed(listed, _) => {
+                    if let Some(reading) = s.listed.get_mut(&listed) {
+                        update(reading, time_out);
+                    }
+                }
             });
             WriteOutcome::NotConfirmed
         };
@@ -693,6 +725,7 @@ fn names(target: Target) -> (&'static str, &'static str) {
         Target::VoiceNotifications(_) => (FEATURE_VOICE_NOTIFICATIONS, STATE_VOICE_NOTIFICATIONS),
         Target::TouchFunctions(_) => (FEATURE_TOUCH, STATE_TOUCH),
         Target::NcCycle(_) => (FEATURE_NC_CYCLE, STATE_NC_CYCLE),
+        Target::Listed(..) => (super::listed::FEATURE_LISTED, STATE_LISTED),
     }
 }
 
@@ -714,7 +747,8 @@ pub(super) fn equalizer_met(target: Target, v1: bool, reported: Equalizer) -> bo
         | Target::AutoPowerOff(_)
         | Target::VoiceNotifications(_)
         | Target::TouchFunctions(_)
-        | Target::NcCycle(_) => false,
+        | Target::NcCycle(_)
+        | Target::Listed(..) => false,
     }
 }
 
@@ -743,7 +777,7 @@ fn request<T: Clone>(
     }
 }
 
-fn confirmed_value<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
+pub(super) fn confirmed_value<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
     match reading {
         Reading::Value {
             value: WriteState::Confirmed(value),
@@ -754,7 +788,7 @@ fn confirmed_value<T>(reading: &Reading<WriteState<T>>) -> Option<&T> {
 }
 
 /// A write the protocol refuses to encode.
-fn refusal(error: &MessageError, model: &'static str) -> ApiError {
+pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
     match error {
         MessageError::NotOnModel { what } => ApiError::FeatureNotOnModel {
             feature: what,
@@ -818,5 +852,8 @@ fn reports(snapshot: &crate::DeviceSnapshot, target: &Target, v1: bool) -> bool 
             confirmed_value(&snapshot.touch_functions) == Some(&functions)
         }
         Target::NcCycle(cycle) => confirmed_value(&snapshot.nc_cycle) == Some(&cycle),
+        Target::Listed(listed, value) => {
+            snapshot.listed.get(&listed).and_then(confirmed_value) == Some(&value)
+        }
     }
 }

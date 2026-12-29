@@ -2,7 +2,9 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::sennheiser::{AntiWind, PowerOff, SennheiserSetting, SoundMode, Switch};
+use dc_api::sennheiser::{
+    AntiWind, PowerOff, Prompts, SennheiserSetting, SoundMode, Switch, TapSensitivity,
+};
 
 use crate::args::OnOff;
 
@@ -25,7 +27,8 @@ pub(crate) enum SennheiserChange {
         mode: AntiWindArg,
     },
     /// How much outside sound comes through. On headphones 0 is full noise cancelling and 100 full
-    /// transparency, and it changes only while adaptive is off.
+    /// transparency, and it changes only while adaptive is off. The Momentum Sport and the True Wireless
+    /// models but the Momentum 4 take 1, 50 and 100.
     TransparencyLevel {
         /// The level, 0 to 100.
         #[arg(value_parser = clap::value_parser!(u8).range(0..=100))]
@@ -42,7 +45,7 @@ pub(crate) enum SennheiserChange {
         #[arg(value_parser = clap::value_parser!(u8).range(0..=4))]
         level: u8,
     },
-    /// The sound mode (Momentum 5): the equalizer, or clearer voices without it.
+    /// The sound mode: the equalizer, or clearer voices without it.
     SoundMode {
         /// Equalizer or speech-clarity.
         mode: SoundModeArg,
@@ -92,6 +95,63 @@ pub(crate) enum SennheiserChange {
         /// On or off.
         state: OnOff,
     },
+    /// The touch controls: whether the device takes taps.
+    TouchControls {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Spare the battery: it charges more slowly and not to the full.
+    BatteryProtection {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Low latency, for games and video.
+    LowLatency {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Immersive audio (Momentum 5).
+    ImmersiveAudio {
+        /// On or off.
+        state: OnOff,
+    },
+    /// Keep immersive audio in its place when you turn your head (Momentum 5).
+    HeadTracking {
+        /// On or off.
+        state: OnOff,
+    },
+    /// What the device says and plays by itself.
+    VoicePrompts {
+        /// Off, tones, or a voice and tones.
+        prompts: PromptsArg,
+    },
+    /// How light a tap may be (Momentum Sport).
+    TapSensitivity {
+        /// High takes a light tap, low only a firm one.
+        level: TapArg,
+    },
+}
+
+/// What the device says, on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum PromptsArg {
+    /// Nothing.
+    Off,
+    /// Tones only.
+    Tones,
+    /// A voice and tones.
+    Voice,
+}
+
+/// A tap sensitivity on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TapArg {
+    /// A light tap is enough.
+    High,
+    /// In between.
+    Medium,
+    /// Only a firm tap.
+    Low,
 }
 
 /// An anti-wind setting on the command line.
@@ -178,6 +238,31 @@ impl SennheiserChange {
             Self::BassBoost { state } => {
                 SennheiserSetting::Switch(Switch::BassBoost, state.is_on())
             }
+            Self::TouchControls { state } => {
+                SennheiserSetting::Switch(Switch::Touch, state.is_on())
+            }
+            Self::BatteryProtection { state } => {
+                SennheiserSetting::Switch(Switch::BatteryProtection, state.is_on())
+            }
+            Self::LowLatency { state } => {
+                SennheiserSetting::Switch(Switch::LowLatency, state.is_on())
+            }
+            Self::ImmersiveAudio { state } => {
+                SennheiserSetting::Switch(Switch::Immersive, state.is_on())
+            }
+            Self::HeadTracking { state } => {
+                SennheiserSetting::Switch(Switch::HeadTracking, state.is_on())
+            }
+            Self::VoicePrompts { prompts } => SennheiserSetting::Prompts(match prompts {
+                PromptsArg::Off => Prompts::Off,
+                PromptsArg::Tones => Prompts::Tones,
+                PromptsArg::Voice => Prompts::Voice,
+            }),
+            Self::TapSensitivity { level } => SennheiserSetting::TapSensitivity(match level {
+                TapArg::High => TapSensitivity::High,
+                TapArg::Medium => TapSensitivity::Medium,
+                TapArg::Low => TapSensitivity::Low,
+            }),
         })
     }
 }

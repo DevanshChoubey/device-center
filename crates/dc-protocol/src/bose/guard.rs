@@ -23,7 +23,7 @@ mod lists;
 mod rests_on;
 
 pub use lists::{CNC_SWITCHED, NEVER_SENT, NOT_CONFIRMED, NOT_READ, OFF, SENT};
-pub use rests_on::RESTS_ON;
+pub use rests_on::{RESTS_ON, not_tried, prompts_go_by_the_device};
 
 /// One function we deliberately send, with the operators we use on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -226,6 +226,7 @@ fn own(setting: Setting, model: &'static str) -> Result<EarbudsSetting, ApiError
         Setting::Listening(_)
         | Setting::EqPreset(_)
         | Setting::EqBands(_)
+        | Setting::Listed(..)
         | Setting::TenBandEqBands(_)
         | Setting::TenBandEqPreset(_)
         | Setting::SpeakToChat(_)

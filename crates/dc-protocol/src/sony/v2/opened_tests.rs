@@ -171,12 +171,14 @@ const PRESETS: [(TenBandPreset, u8); 5] = [
 //   ruimartins23/xm6-control 3c5afa7 Commands.swift L189, README.md L135 (real).
 // WF-1000XM6, type 04 only: Resonance 9298538 docs/PROTOCOL.md L171, Headphones.cs L740-742 (its own
 //   pair); tthayer/sony-wf-control-app 6c4d825 SonySettings.kt L117 with the list a real one gave.
+// LinkBuds Clip, type 00: mos9527 04fedec docs/device-support/WF-LC900.md L72-L83 (a real one, firmware 2.0.3) with its recording.
 #[test]
 fn presets_of_the_ten_band_equalizer() {
     for (model, eq_function, kind) in [
         ("WH-1000XM6", 0x50, 0x00),
         ("WH-1000XM6", 0x57, 0x04),
         ("WF-1000XM6", 0x57, 0x04),
+        ("LinkBuds Clip", 0x50, 0x00),
     ] {
         let caps = caps(model);
         let context = context(&caps, &[eq_function], &[]);
@@ -200,7 +202,7 @@ fn presets_of_the_ten_band_equalizer() {
         ("WF-1000XM6", 0x50),
         ("WH-1000XM6", 0x55),
         ("WH-1000XM4C", 0x57),
-        ("LinkBuds Clip", 0x50),
+        ("LinkBuds Clip", 0x57),
         ("WH-1000XM5", 0x50),
     ] {
         let caps = caps(model);

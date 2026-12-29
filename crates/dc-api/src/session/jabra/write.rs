@@ -10,20 +10,26 @@
 //! asked after the acknowledgement, and again a second after an answer with another value. A
 //! refused or unanswered change ends as not confirmed, and nothing more of it is sent.
 //!
-//! An equalizer preset is two changes, the equalizer turned on and then the curve. Only the curve
+//! An equalizer preset or own curve is two changes, the equalizer turned on and then the curve. Only the curve
 //! can be read back. An Elite 10 that refuses the first is sent the curve all the same, because a real
 //! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
-use dc_protocol::jabra::messages::{Equalizer, HearThroughLevel, NoiseMode, Request, Switch};
+use dc_protocol::jabra::extra::{Extra, Unknown};
+use dc_protocol::jabra::messages::{
+    Equalizer, HearThroughLevel, NoiseMode, Request, Switch, gains_fit,
+};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Failure, Identity, Session};
-use crate::jabra::{JabraFeature, JabraReadings, JabraSetting, MODE_NOT_SEEN, change_refused};
+use crate::jabra::{
+    JabraFeature, JabraReadings, JabraSetting, MODE_NOT_SEEN, OTHER_CURVE, change_refused,
+};
 use crate::session::reading::{observe, time_out, update};
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -64,19 +70,25 @@ impl Write {
         match self.setting {
             JabraSetting::NoiseMode(_) => Request::Mode,
             JabraSetting::HearThroughLevel(_) => Request::Level,
-            JabraSetting::Equalizer(_) => Request::Equalizer,
+            JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => Request::Equalizer,
             JabraSetting::Switch(switch, _) => Request::Switch(switch),
+            JabraSetting::Extra(extra, _) => Request::Extra(extra),
         }
     }
 }
 
 /// The first request of a change.
-const fn first(setting: JabraSetting) -> Request {
+fn first(setting: JabraSetting, kept: &BTreeMap<Extra, u8>) -> Request {
     match setting {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
-        JabraSetting::Equalizer(_) => Request::EqualizerOn,
+        JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => Request::EqualizerOn,
         JabraSetting::Switch(switch, on) => Request::SetSwitch(switch, on),
+        JabraSetting::Extra(extra, place) => Request::SetExtra {
+            extra,
+            place,
+            kept: kept.get(&extra).copied(),
+        },
     }
 }
 
@@ -86,11 +98,14 @@ const fn after(setting: JabraSetting, done: Request) -> Option<Request> {
         (JabraSetting::Equalizer(preset), Request::EqualizerOn) => {
             Some(Request::SetEqualizer(preset))
         }
+        (JabraSetting::Curve(gains), Request::EqualizerOn) => Some(Request::SetCurve(gains)),
         (
             JabraSetting::NoiseMode(_)
             | JabraSetting::HearThroughLevel(_)
             | JabraSetting::Equalizer(_)
-            | JabraSetting::Switch(..),
+            | JabraSetting::Curve(_)
+            | JabraSetting::Switch(..)
+            | JabraSetting::Extra(..),
             _,
         ) => None,
     }
@@ -120,7 +135,7 @@ impl Session {
         }
         match self.begin(setting) {
             Ok(setting) => {
-                let request = first(setting);
+                let request = first(setting, &self.kept);
                 self.queue.push_front(request);
                 self.write = Some(Write {
                     setting,
@@ -151,6 +166,16 @@ impl Session {
                 reason: MODE_NOT_SEEN,
             });
         }
+        if let JabraSetting::Extra(extra, place) = setting
+            && place >= extra.places()
+        {
+            return Err(ApiError::InvalidValue { what: "setting" });
+        }
+        if let JabraSetting::Curve(gains) = setting
+            && !gains_fit(gains)
+        {
+            return Err(ApiError::InvalidValue { what: "gain" });
+        }
         let now = self.clock.now();
         let mut begun = false;
         if self.identity == Identity::Confirmed {
@@ -161,7 +186,14 @@ impl Session {
                     JabraSetting::Equalizer(preset) => {
                         start(&mut j.equalizer, Equalizer::Preset(preset), now)
                     }
+                    JabraSetting::Curve(gains) => {
+                        start(&mut j.equalizer, Equalizer::of(gains), now)
+                    }
                     JabraSetting::Switch(switch, on) => start(j.switch_mut(switch), on, now),
+                    JabraSetting::Extra(extra, place) => j
+                        .extras
+                        .get_mut(&extra)
+                        .is_some_and(|reading| start(reading, place, now)),
                 };
             });
         }
@@ -261,15 +293,20 @@ impl Session {
             Request::Level => j.hear_through_level = Reading::Error(why),
             Request::Equalizer => j.equalizer = Reading::Error(why),
             Request::Switch(switch) => *j.switch_mut(switch) = Reading::Error(why),
+            Request::Extra(extra) => {
+                j.extras.insert(extra, Reading::Error(why));
+            }
             Request::ProductId
             | Request::Firmware
             | Request::Subscribe
             | Request::Battery
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_) => {}
         });
     }
 
@@ -306,10 +343,24 @@ impl Session {
         let wanted = matches!(
             self.write.as_ref().map(|w| w.setting),
             Some(JabraSetting::Equalizer(want)) if curve == Equalizer::Preset(want)
+        ) || matches!(
+            self.write.as_ref().map(|w| w.setting),
+            Some(JabraSetting::Curve(want)) if curve == Equalizer::of(want)
         );
         self.known(Request::Equalizer, wanted, curve, freshness, |j| {
             &mut j.equalizer
         });
+    }
+
+    /// The device has an equalizer this app does not know.
+    pub(super) fn other_curve(&mut self) {
+        if self.verdict(Request::Equalizer, false) == Verdict::NotOurs {
+            self.readings(|j| {
+                j.equalizer = Reading::Unsupported {
+                    reason: OTHER_CURVE.to_owned(),
+                };
+            });
+        }
     }
 
     /// The device said an on/off setting.
@@ -322,6 +373,41 @@ impl Session {
         match on {
             Ok(value) => self.known(request, wanted, value, freshness, |j| j.switch_mut(switch)),
             Err(raw) => self.unread(request, invalid(JabraFeature::Switch(switch).name(), raw)),
+        }
+    }
+
+    /// The device said a setting with a few fixed values. `last` is what a setting that keeps a byte needs when it is
+    /// turned off.
+    pub(super) fn extra(
+        &mut self,
+        extra: Extra,
+        place: Result<u8, Unknown>,
+        last: Option<u8>,
+        freshness: Freshness,
+    ) {
+        self.kept.remove(&extra);
+        if let Some(byte) = last.filter(|_| place.is_ok() && extra.keeps_a_byte()) {
+            self.kept.insert(extra, byte);
+        }
+        let wanted = matches!(
+            self.write.as_ref().map(|w| w.setting),
+            Some(JabraSetting::Extra(which, want)) if which == extra && place == Ok(want)
+        );
+        let request = Request::Extra(extra);
+        match place {
+            Ok(value) => self.known(request, wanted, value, freshness, |j| {
+                j.extras
+                    .entry(extra)
+                    .or_insert(Reading::Error(ReadError::NotReadYet))
+            }),
+            Err(Unknown::Value(raw)) => self.unread(request, invalid("setting", raw)),
+            Err(Unknown::Length(len)) => self.unread(
+                request,
+                ReadError::InvalidValue {
+                    what: "setting length",
+                    raw: u32::try_from(len).unwrap_or(u32::MAX),
+                },
+            ),
         }
     }
 
@@ -394,8 +480,13 @@ impl Session {
         self.readings(|j| match setting {
             JabraSetting::NoiseMode(_) => give_up(&mut j.noise_mode),
             JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level),
-            JabraSetting::Equalizer(_) => give_up(&mut j.equalizer),
+            JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => give_up(&mut j.equalizer),
             JabraSetting::Switch(switch, _) => give_up(j.switch_mut(switch)),
+            JabraSetting::Extra(extra, _) => {
+                if let Some(reading) = j.extras.get_mut(&extra) {
+                    give_up(reading);
+                }
+            }
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -434,6 +525,7 @@ fn own(setting: Setting, model: &'static str) -> Result<JabraSetting, ApiError> 
         | Setting::SpeakToChatConfig(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
+        | Setting::Listed(..)
         | Setting::Dsee(_)
         | Setting::PauseWhenTakenOff(_)
         | Setting::AutoPowerOff(_)

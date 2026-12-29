@@ -65,7 +65,7 @@ pub(crate) fn sony_support(family: Family) -> Support {
 
 /// What the app can do with a Jabra model: settings, or nothing beyond plain audio.
 pub(crate) fn jabra_support(model: &JabraModel) -> Support {
-    if model.has_settings() {
+    if model.readable() {
         Support::CliOnly
     } else {
         Support::NotPorted

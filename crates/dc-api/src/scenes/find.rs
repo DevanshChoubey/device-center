@@ -323,6 +323,17 @@ fn jbl(f: &mut Finder<'_>, j: &crate::jbl::JblReadings) {
     f.take("Automatic power off", &j.power_off, |v| {
         to(JblSetting::PowerOff(*v))
     });
+    f.take(
+        "Adaptive noise cancelling",
+        &j.adaptive_noise_cancelling,
+        |on| to(JblSetting::AdaptiveNoiseCancelling(*on)),
+    );
+    f.take("Automatic compensation", &j.auto_compensation, |on| {
+        to(JblSetting::AutoCompensation(*on))
+    });
+    f.take("Pause when taken off", &j.auto_play, |on| {
+        to(JblSetting::AutoPlay(*on))
+    });
 }
 
 fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
@@ -333,7 +344,7 @@ fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
     });
     f.take(EQUALIZER, &j.equalizer, |e| match e {
         JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
-        // Only a preset can be set.
+        // Own gains can be set on one model only.
         JabraEqualizer::Custom(_) => None,
     });
     for (title, switch) in [
@@ -570,6 +581,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_) => !sony_reads_only(s),
+        Setting::Listed(setting, _) => s.listed.contains_key(setting) && !sony_reads_only(s),
         Setting::Galaxy(x) => galaxy_can_set(s, x).is_ok(),
         Setting::Pixel(x) => crate::pixel::refusal(s, *x).is_none(),
         Setting::Gfps(x) => gfps_can_set(s, *x).is_ok(),
@@ -595,11 +607,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             crate::airpods::model_of(s)
                 .is_some_and(|a| crate::airpods::settable_modes(a).contains(m))
         }
-        Setting::Edifier(x) => s.edifier.as_ref().is_some_and(|e| match x {
-            EdifierSetting::NoiseControl(m) => e.noise_modes.contains(m),
-            EdifierSetting::SoundMode(m) => e.sound_modes.contains(m),
-            EdifierSetting::Equalizer(p) => e.eq_presets.contains(p),
-        }),
+        Setting::Edifier(x) => edifier_changes(s, *x),
         Setting::Vivo(x) => vivo_changes(s, *x),
         Setting::Earbuds(x) => crate::earbuds::model_of(s)
             .and_then(|m| m.offer(x.what))
@@ -615,13 +623,24 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::VoicePrompts(_)
                     | JblSetting::VoiceAware(_)
                     | JblSetting::Balance(_)
-                    | JblSetting::PowerOff(_) => true,
+                    | JblSetting::PowerOff(_)
+                    | JblSetting::AdaptiveNoiseCancelling(_)
+                    | JblSetting::AutoCompensation(_)
+                    | JblSetting::AutoPlay(_) => true,
                 }
         }
         Setting::Huawei(x) => huawei_changes(s, *x),
         Setting::Jabra(x) => crate::jabra::model_of(s)
             .is_some_and(|m| crate::jabra::change_refused(m, x.feature()).is_none()),
     }
+}
+
+fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
+    s.edifier.as_ref().is_some_and(|e| match setting {
+        EdifierSetting::NoiseControl(m) => e.noise_modes.contains(&m),
+        EdifierSetting::SoundMode(m) => e.sound_modes.contains(&m),
+        EdifierSetting::Equalizer(p) => e.eq_presets.contains(&p),
+    })
 }
 
 fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
@@ -673,7 +692,7 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
 }
 
 fn sony_reads_only(s: &DeviceSnapshot) -> bool {
-    s.model.is_none_or(crate::sony::reads_only)
+    s.model.is_none() || s.settings == crate::SettingsSupport::ReadingsOnly
 }
 
 fn nothing_feature(setting: NothingSetting) -> Option<NothingFeature> {

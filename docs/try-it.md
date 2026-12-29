@@ -66,7 +66,6 @@ with the plain row. What is on a list of commands that are never sent stays ther
 | Setting | Model | Source | What the person notices |
 |---|---|---|---|
 | The two weaker strengths of noise cancelling, `F00F` 02 and 03 | CMF Buds (B168) | YTArmen/cmf-buds-linux 1e4dc03, made with a real pair. The maker's list has one strength | noise cancelling on, and weaker |
-| Noise cancelling on and off, `13 BE 01` | Jabra Elite 7 Active | SeiyaFunaokaJP/BlueCaster 9907ae8: it reads the maker's app and names no place in it | noise cancelling on |
 | Noise control mode, `06 81` | Soundcore P31i, P40i | OpenSCQ30 b9d2bab. The rest of the block goes back byte for byte | noise cancelling on |
 | Equalizer presets, `2B 49` | HUAWEI FreeBuds SE 2, FreeLace Pro 2 | OpenFreebuds eeac9cd, ticked as working by its author | music sounds different |
 | Equalizer presets, `C4` | Edifier W200BT Plus | mEDIFIER 10056b5, `basedevice.cpp` | the same |

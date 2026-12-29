@@ -3,7 +3,7 @@
 //!
 //! Provenance. The order and timing of the repeated report and of PROCESSING are observed (see
 //! each test). The 60 s and 5 s of the silence probe are the owner's approved behaviour. The last
-//! frame of the QCUE fixture is at 314 ms, so its probe is due at 60 314 ms.
+//! frame of the QCUE fixture is at 323 ms, so its probe is due at 60 323 ms.
 
 use dc_core::LinkState;
 use dc_protocol::bose::frame::{Frame, Operator};
@@ -86,7 +86,7 @@ async fn processing_releases_and_pays_nothing() {
 
 fn silent() -> Silence {
     Silence::Silent {
-        last_frame: ms(314),
+        last_frame: ms(323),
     }
 }
 
@@ -106,7 +106,7 @@ impl Harness {
 
 #[tokio::test(start_paused = true)]
 async fn one_probe_at_60_seconds_and_a_reply_keeps_it_answering() {
-    let text = format!("{QCUE}60314 {OUT_BATTERY}\n60330 {BATTERY}\n");
+    let text = format!("{QCUE}60323 {OUT_BATTERY}\n60330 {BATTERY}\n");
     let (h, _) = qcue_init(&text).await;
     assert_eq!(h.silence_at(61_000).await, Silence::Answering);
     let s = h.state.borrow().clone();
@@ -120,12 +120,12 @@ async fn one_probe_at_60_seconds_and_a_reply_keeps_it_answering() {
 
 #[tokio::test(start_paused = true)]
 async fn no_reply_shows_silent_and_nothing_is_asked_again() {
-    let text = format!("{QCUE}60314 {OUT_BATTERY}\n");
+    let text = format!("{QCUE}60323 {OUT_BATTERY}\n");
     let (h, _) = qcue_init(&text).await;
     assert_eq!(h.silence_at(65_200).await, Silence::Answering);
     assert_eq!(h.silence_at(65_400).await, silent());
     let shown = h.state.borrow().shown();
-    let stale = Freshness::Stale { since: ms(314) };
+    let stale = Freshness::Stale { since: ms(323) };
     assert_eq!(
         part_battery(&shown, Part::Left),
         Some(&Reading::Value {
@@ -139,7 +139,7 @@ async fn no_reply_shows_silent_and_nothing_is_asked_again() {
 
 #[tokio::test(start_paused = true)]
 async fn any_frame_lifts_the_silence() {
-    let text = format!("{QCUE}60314 {OUT_BATTERY}\n70000 in 01 18 03 01 00\n");
+    let text = format!("{QCUE}60323 {OUT_BATTERY}\n70000 in 01 18 03 01 00\n");
     let (h, _) = qcue_init(&text).await;
     assert_eq!(h.silence_at(69_000).await, silent());
     assert_eq!(h.silence_at(70_100).await, Silence::Answering);
@@ -147,7 +147,7 @@ async fn any_frame_lifts_the_silence() {
 
 #[tokio::test(start_paused = true)]
 async fn a_link_that_drops_while_silent_clears_the_verdict() {
-    let text = format!("{QCUE}60314 {OUT_BATTERY}\n");
+    let text = format!("{QCUE}60323 {OUT_BATTERY}\n");
     let mut h = start(&text, BoseModelId::QcUltraEarbuds, Some(100_000)).await;
     h.until("silent", |s| s.silence != Silence::Answering).await;
     let (s, _, _) = h.ended().await;
@@ -175,14 +175,14 @@ async fn a_pending_write_stays_pending_while_silent() {
         s.shown().bose.unwrap().multipoint,
         Reading::Value {
             value: pending,
-            freshness: Freshness::Stale { since: ms(314) }
+            freshness: Freshness::Stale { since: ms(323) }
         }
     );
 }
 
 // observed: every reply payload but the noise cancelling one is a QuietComfort Headphones' (4075),
 // firmware 1.0.6, Linux, 2026-11-23 (captures/qc_headphones_1.0.6.txt). The noise cancelling reply and
-// the times are synthetic. That a change made in the vendor's app is not pushed: BudsLink issue 163.
+// the times are synthetic, and so is that it has none of the settings asked from 231 on. That a change made in the vendor's app is not pushed: BudsLink issue 163.
 const QCH: &str = "# provenance: derived-doc\n\
 # model: QuietComfort Headphones\n\
 # address: 02:00:00:00:00:01\n\
@@ -207,7 +207,23 @@ const QCH: &str = "# provenance: derived-doc\n\
 189 out 01 03 01 00\n\
 209 in 01 03 03 07 e1 00 01 81 5e 00 00\n\
 210 out 01 04 01 00\n\
-230 in 01 04 03 01 3c\n";
+230 in 01 04 03 01 3c\n\
+231 out 01 08 01 00\n\
+232 in 01 08 04 01 04\n\
+232 out 01 0e 01 00\n\
+233 in 01 0e 04 01 04\n\
+233 out 01 10 01 00\n\
+234 in 01 10 04 01 04\n\
+234 out 01 14 01 00\n\
+235 in 01 14 04 01 04\n\
+235 out 01 16 01 00\n\
+236 in 01 16 04 01 04\n\
+236 out 01 20 01 00\n\
+237 in 01 20 04 01 04\n\
+237 out 01 22 01 00\n\
+238 in 01 22 04 01 04\n\
+238 out 01 09 01 00\n\
+239 in 01 09 04 01 04\n";
 
 fn bass(s: &DeviceSnapshot) -> (i8, Freshness) {
     let Reading::Value { value, freshness } = &s.bose.as_ref().unwrap().eq else {

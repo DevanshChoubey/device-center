@@ -25,9 +25,9 @@ pub struct Sent {
     pub command: u16,
     /// What it does, in our words.
     pub what: &'static str,
-    /// Where the first source has the number, as file and line: BudsLink, except for `1003`.
+    /// Where the first source has the number: BudsLink as file and line, or the source named there.
     pub upstream: &'static str,
-    /// A note of a real device that gives the same number.
+    /// A note of a real device that gives the same number, or a published reading of the maker's app.
     pub second: Source,
 }
 
@@ -106,6 +106,43 @@ macro_rules! tw4_tried {
         }
     };
 }
+
+/// A capture as `capture!`, of the project as it was read on 2026-12-29: a real Momentum 4, or under `M5` a real Momentum 5.
+macro_rules! newer {
+    ($name:literal, $id:literal, $at:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Ariazonaa/momentum-control/blob/",
+                "d838ebb66ebb1d065144b4d1fb346e27906653a8/tests/CapturedPackets/",
+                $at
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
+/// A line of `hellzyeahh/earshot`'s notes (MIT) of the maker's app, Smart Control 4.9.3.
+macro_rules! notes {
+    ($name:literal, $id:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/hellzyeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/",
+                "docs/research/research_notes/Top%20brand%20headset%20protocols/sennheiser.md#L",
+                $line
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
+/// The maker's app, as the notes in `notes!` have it (the table at L371-L410).
+const APP: &str = "Sennheiser Smart Control 4.9.3";
+/// Scharkenberg/momentum5 at 212e009, a program for a real Momentum 5.
+const MOMENTUM5: &str = "Momentum5.Protocol/Bindings/ToggleBindings.cs:17";
 
 /// Every command we send.
 pub static SENT: &[Sent] = &[
@@ -447,6 +484,146 @@ pub static SENT: &[Sent] = &[
             "2026-09-18_fw3.37.3_stage4-state.json#L160"
         ),
     },
+    Sent {
+        command: 0x0802,
+        what: "ask what the device says and plays by itself",
+        upstream: APP,
+        second: newer!(
+            "GetAudioPromptMode",
+            0x0802,
+            "2026-09-19_fw3.37.3_prompts-set.json#L21"
+        ),
+    },
+    Sent {
+        command: 0x0801,
+        what: "change what the device says and plays by itself",
+        upstream: APP,
+        second: newer!(
+            "SetAudioPromptMode",
+            0x0801,
+            "2026-09-19_fw3.37.3_prompts-set.json#L13"
+        ),
+    },
+    Sent {
+        command: 0x1607,
+        what: "ask whether the touch controls are locked",
+        upstream: APP,
+        second: newer!(
+            "GetTouchLock",
+            0x1607,
+            "2026-09-19_fw3.37.3_touch-wear-podcast.json#L37"
+        ),
+    },
+    Sent {
+        command: 0x1606,
+        what: "lock or unlock the touch controls",
+        upstream: APP,
+        second: newer!(
+            "SetTouchLock",
+            0x1606,
+            "2026-09-19_fw3.37.3_touch-wear-podcast.json#L29"
+        ),
+    },
+    Sent {
+        command: 0x0800,
+        what: "ask which codec is in use",
+        upstream: APP,
+        second: newer!("GetCodec", 0x0800, "2026-09-19_fw3.38.3_codec.json#L13"),
+    },
+    Sent {
+        command: 0x060B,
+        what: "ask whether the battery is protected",
+        upstream: APP,
+        second: newer!(
+            "GetBatteryProtection",
+            0x060B,
+            "M5/m5-6.21.5-battery-protection.json#L16"
+        ),
+    },
+    Sent {
+        command: 0x060A,
+        what: "change whether the battery is protected",
+        upstream: APP,
+        second: newer!(
+            "SetBatteryProtection",
+            0x060A,
+            "M5/m5-6.21.5-battery-protection.json#L21"
+        ),
+    },
+    Sent {
+        command: 0x3605,
+        what: "ask whether immersive audio is on",
+        upstream: MOMENTUM5,
+        second: newer!(
+            "immersive audio, 3605",
+            0x3605,
+            "M5/m5-6.21.5-immersive.json#L16"
+        ),
+    },
+    Sent {
+        command: 0x3604,
+        what: "turn immersive audio on or off",
+        upstream: MOMENTUM5,
+        second: newer!(
+            "immersive audio, 3604",
+            0x3604,
+            "M5/m5-6.21.5-immersive.json#L41"
+        ),
+    },
+    Sent {
+        command: 0x3603,
+        what: "ask whether head tracking is on",
+        upstream: MOMENTUM5,
+        second: newer!(
+            "head tracking, 3603",
+            0x3603,
+            "M5/m5-6.21.5-immersive.json#L21"
+        ),
+    },
+    Sent {
+        command: 0x3602,
+        what: "turn head tracking on or off",
+        upstream: MOMENTUM5,
+        second: newer!(
+            "head tracking, 3602",
+            0x3602,
+            "M5/m5-6.21.5-immersive.json#L101"
+        ),
+    },
+    Sent {
+        command: 0x1000,
+        what: "ask how the equalizer is built",
+        upstream: APP,
+        second: newer!(
+            "GetEqConfig",
+            0x1000,
+            "2026-09-18_fw3.37.3_stage4-state.json#L62"
+        ),
+    },
+    Sent {
+        command: 0x0818,
+        what: "ask whether low latency is on",
+        upstream: APP,
+        second: notes!("Low-latency mode, get", 0x0818, "393"),
+    },
+    Sent {
+        command: 0x0817,
+        what: "turn low latency on or off",
+        upstream: APP,
+        second: notes!("Low-latency mode, set", 0x0817, "393"),
+    },
+    Sent {
+        command: 0x2601,
+        what: "ask how light a tap may be",
+        upstream: APP,
+        second: notes!("Tap sensitivity, get", 0x2601, "400"),
+    },
+    Sent {
+        command: 0x2600,
+        what: "change how light a tap may be",
+        upstream: APP,
+        second: notes!("Tap sensitivity, set", 0x2600, "400"),
+    },
 ];
 
 /// Every command we know and must never send.
@@ -538,15 +715,18 @@ const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
         (command, payload),
         (
             0x1A03 | 0x1805 | 0x1803 | 0x1801 | 0x0401 | 0x080D | 0x080B | 0x0815 | 0x1009 | 0x1400
-            | 0x0806 | 0x0804,
+            | 0x0806 | 0x0804 | 0x0802 | 0x0800 | 0x1607 | 0x060B | 0x3605 | 0x3603 | 0x1000
+            | 0x0818 | 0x2601,
             []
         ) | (0x1A02 | 0x1802, [0..=100])
             | (
-                0x1804 | 0x1800 | 0x0400 | 0x080C | 0x080A | 0x0814 | 0x1008,
+                0x1804 | 0x1800 | 0x0400 | 0x080C | 0x080A | 0x0814 | 0x1008 | 0x1606 | 0x060A
+                | 0x3604 | 0x3602 | 0x0817,
                 [0 | 1]
             )
             | (0x0601 | 0x1003, [0])
             | (0x0805, [0..=4])
+            | (0x0801 | 0x2600, [0..=2])
             | (0x0803, [0, 1 | 2])
             | (
                 0x0600,
@@ -587,12 +767,16 @@ mod tests {
             assert!(
                 s.upstream.starts_with("senhBudsConfig.js:")
                     || (s.command == 0x1003 && s.upstream == "omarchy-momentum4 PROTOCOL.md:157")
+                    || [APP, MOMENTUM5].contains(&s.upstream)
             );
             let Source::Command { url, date, .. } = s.second else {
                 panic!("{:#x} has no pinned source", s.command);
             };
             assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
-            assert!(matches!(date, "2026-12-05" | "2026-12-21" | "2026-12-26"));
+            assert!(matches!(
+                date,
+                "2026-12-05" | "2026-12-21" | "2026-12-26" | "2026-12-29"
+            ));
         }
     }
 
@@ -616,11 +800,14 @@ mod tests {
         ];
         for ask in [
             0x0401, 0x0804, 0x0806, 0x080B, 0x080D, 0x0815, 0x1009, 0x1400, 0x1801, 0x1803, 0x1805,
-            0x1A03,
+            0x1A03, 0x0800, 0x0802, 0x1000, 0x1607, 0x060B, 0x0818, 0x2601, 0x3603, 0x3605,
         ] {
             out.push((ask, vec![]));
         }
-        for switch in [0x0400, 0x080A, 0x080C, 0x0814, 0x1008, 0x1800, 0x1804] {
+        for switch in [
+            0x0400, 0x080A, 0x080C, 0x0814, 0x1008, 0x1800, 0x1804, 0x1606, 0x060A, 0x0817, 0x3602,
+            0x3604,
+        ] {
             out.extend([(switch, vec![0]), (switch, vec![1])]);
         }
         for level in 0..=100 {
@@ -633,6 +820,9 @@ mod tests {
         }
         out.extend((0..16).map(|i| (0x1401, vec![i])));
         out.extend((0..=4).map(|level| (0x0805, vec![level])));
+        for choice in 0..=2 {
+            out.extend([(0x0801, vec![choice]), (0x2600, vec![choice])]);
+        }
         out.extend([(0x0803, vec![0, 1]), (0x0803, vec![0, 2])]);
         out
     }

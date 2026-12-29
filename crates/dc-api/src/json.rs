@@ -299,6 +299,8 @@ words! {
     Level {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
+    crate::sennheiser::Prompts { Off: "off", Tones: "tones", Voice: "voice" };
+    crate::sennheiser::TapSensitivity { High: "high", Medium: "medium", Low: "low" };
     crate::sennheiser::NoiseMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
     };
@@ -318,7 +320,9 @@ words! {
     Speak2ChatTimeout { Short: "short", Standard: "standard", Long: "long", Off: "off" } Unknown;
     crate::TouchFunction {
         NoiseControl: "noise-control", NoiseControlQuickAccess: "noise-control-quick-access",
-        Volume: "volume", Playback: "playback", Nothing: "nothing",
+        Volume: "volume", Playback: "playback", Nothing: "nothing", Tracks: "tracks",
+        QuickAccess: "quick-access", ListeningModeQuickAccess: "listening-mode-quick-access",
+        NoiseControlListeningMode: "noise-control-listening-mode",
     } Unknown;
     crate::NcCycle {
         NcAmbientOff: "noise-cancelling-ambient-off", NcAmbient: "noise-cancelling-ambient",
@@ -335,7 +339,7 @@ words! {
     ConversationTimeout { Seconds5: "5-s", Seconds10: "10-s", Seconds15: "15-s" } Unknown;
     GalaxyEq {
         Off: "off", BassBoost: "bass-boost", Soft: "soft", Dynamic: "dynamic", Clear: "clear",
-        TrebleBoost: "treble-boost",
+        TrebleBoost: "treble-boost", Custom: "own-curve",
     } Unknown;
     TouchAction {
         VoiceAssistant: "voice-assistant", NoiseControl: "noise-control", Volume: "volume",
@@ -879,6 +883,22 @@ fn sony(r: &mut Readings, s: &DeviceSnapshot) {
     r.value("paired_devices", &s.paired_hosts);
     r.setting("touch_functions", &s.touch_functions);
     r.setting("noise_control_cycle", &s.nc_cycle);
+    for (setting, reading) in &s.listed {
+        listed(r, *setting, reading);
+    }
+}
+
+/// A setting the device lists itself: `true` or `false` for a switch, else a word.
+fn listed(r: &mut Readings, setting: crate::Listed, reading: &Reading<WriteState<u8>>) {
+    let key = crate::sony::listed_key(setting);
+    let known = crate::sony::listed_choices(setting);
+    let is_switch = matches!(known, [("Off", _), ..]);
+    let value = |v: &u8| match crate::sony::listed_word(setting, *v) {
+        Some(_) if is_switch => json!(*v == 1),
+        Some(word) => json!(word.to_lowercase()),
+        None => json!({ "unknown": v }),
+    };
+    r.put(key, self::reading(reading, |w| written(w, value)));
 }
 
 fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
@@ -917,6 +937,12 @@ fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
     r.setting("double_tap_volume", &g.outside_double_tap);
     r.setting("ambient_customization", &g.ambient_custom);
     r.setting("low_latency", &g.low_latency);
+    for (switch, reading) in &g.more.switches {
+        r.setting(crate::galaxy_snapshot::galaxy_switch_key(*switch), reading);
+    }
+    if let Some(curve) = &g.more.curve {
+        r.setting("equalizer_curve", curve);
+    }
 }
 
 fn pixel(r: &mut Readings, p: &PixelReadings) {
@@ -1014,6 +1040,14 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
         reading(&h.sidetone, |w| written(w, |v| json!(v))),
     );
     r.setting("sound_mode", &h.sound_mode);
+    r.setting("touch_controls", &h.touch_controls);
+    r.setting("battery_protection", &h.battery_protection);
+    r.setting("low_latency", &h.low_latency);
+    r.setting("immersive_audio", &h.immersive_audio);
+    r.setting("head_tracking", &h.head_tracking);
+    r.setting("voice_prompts", &h.voice_prompts);
+    r.setting("tap_sensitivity", &h.tap_sensitivity);
+    r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(
         "equalizer",
@@ -1043,6 +1077,12 @@ fn vivo(r: &mut Readings, v: &VivoReadings) {
     r.setting("game_mode", &v.game_mode);
     r.setting("wear_detection", &v.wear_detection);
     r.value("wear", &v.places);
+}
+
+impl Json for crate::sennheiser::Codec {
+    fn json(&self) -> Value {
+        json!(self.name())
+    }
 }
 
 impl Json for crate::earbuds::Choice {
@@ -1086,6 +1126,9 @@ fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
     r.setting("voice_aware", &j.voice_aware);
     r.setting("balance", &j.balance);
     r.setting("auto_power_off", &j.power_off);
+    r.setting("adaptive_noise_cancelling", &j.adaptive_noise_cancelling);
+    r.setting("auto_compensation", &j.auto_compensation);
+    r.setting("auto_play_pause", &j.auto_play);
 }
 
 fn jabra(r: &mut Readings, j: &JabraReadings) {
@@ -1095,6 +1138,18 @@ fn jabra(r: &mut Readings, j: &JabraReadings) {
     r.setting("in_ear_detection", &j.in_ear_detection);
     r.setting("auto_pause", &j.auto_pause);
     r.setting("reduce_wind", &j.reduce_wind);
+    for (extra, reading) in &j.extras {
+        let choices = crate::jabra::extra_choices(*extra);
+        let value = |place: &u8| match choices.get(usize::from(*place)) {
+            Some(_) if choices == ["Off", "On"] => json!(*place == 1),
+            Some(word) => json!(word.to_lowercase()),
+            None => json!({ "unknown": place }),
+        };
+        r.put(
+            crate::jabra::extra_key(*extra),
+            self::reading(reading, |w| written(w, value)),
+        );
+    }
 }
 
 fn gfps(r: &mut Readings, g: &GfpsReadings) {
@@ -1126,6 +1181,23 @@ fn bose(r: &mut Readings, b: &BoseReadings) {
         "auto_power_off",
         reading(&b.auto_power_off, |w| written(w, power_off)),
     );
+    for own in crate::bose::bose_own_shown(b) {
+        if let Some(on) = b.own.get(&own) {
+            r.setting(crate::bose::bose_own_key(own), on);
+        }
+    }
+    let action = |action: &u8| match crate::bose::bose_action(*action) {
+        Some(word) => json!(word.to_lowercase()),
+        None => json!({ "unknown": action }),
+    };
+    for shortcut in &b.shortcuts {
+        let key = match shortcut.button {
+            3 => "shortcut_right",
+            4 => "shortcut_left",
+            _ => "shortcut",
+        };
+        r.put(key, reading(&shortcut.action, |w| written(w, action)));
+    }
 }
 
 fn nothing(r: &mut Readings, n: &NothingReadings) {
@@ -1158,6 +1230,12 @@ fn nothing(r: &mut Readings, n: &NothingReadings) {
     }
     if !matches!(n.paired_devices, Reading::Unsupported { .. }) {
         r.value("paired_devices", &n.paired_devices);
+    }
+}
+
+impl Json for crate::GalaxyCurve {
+    fn json(&self) -> Value {
+        json!(self.0)
     }
 }
 

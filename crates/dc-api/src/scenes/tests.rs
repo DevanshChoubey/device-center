@@ -967,6 +967,26 @@ fn the_newer_settings_are_set_after_the_stages_they_count() {
     }
 }
 
+// A gain of these is in tenths of a decibel, 6 dB either way, and the Momentum 5 has eight bands.
+#[test]
+fn a_band_of_a_sennheiser_equalizer_goes_as_far_as_the_device() {
+    use crate::sennheiser::SennheiserSetting;
+    let band = |band, gain| {
+        Item::Bluetooth(Setting::Sennheiser(SennheiserSetting::EqualizerBand {
+            band,
+            gain,
+        }))
+    };
+    for item in [band(0, 60), band(4, -60), band(7, 20)] {
+        assert!(super::models::in_range(&item), "{item:?}");
+    }
+    for item in [band(0, 61), band(8, 0)] {
+        assert!(!super::models::in_range(&item), "{item:?}");
+    }
+    assert_eq!(super::value(&band(0, 20)), "+2.0");
+    assert_eq!(super::value(&band(0, -5)), "-0.5");
+}
+
 #[test]
 fn a_button_that_does_something_to_the_mouse_travels_too() {
     use crate::input_devices::MouseFunction;
