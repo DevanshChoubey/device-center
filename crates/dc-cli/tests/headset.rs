@@ -184,6 +184,19 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_shown_and_not_set() {
         assert_eq!(code, 1);
         assert_eq!(err, format!("It {why}.\n"));
     }
+    // It can be tried, by a person at a terminal only.
+    let (code, out, _) = dcx(&five, &["try", name]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("not confirmed by a second source") && out.contains("start` tries it"),
+        "{out}"
+    );
+    let (code, _, err) = dcx(&five, &["try", name, "start"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("nothing was sent"), "{err}");
+    for step in ["put-back", "leave", "close"] {
+        assert_eq!(dcx(&five, &["try", name, step]).0, 1, "{step}");
+    }
 }
 
 #[test]

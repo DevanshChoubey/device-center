@@ -1195,7 +1195,7 @@ fn a_new_snapshot_offers_what_the_model_has() {
             (HeadsetSetting::PowerOff(time), m.power_off),
         ] {
             assert_eq!(
-                session::Session::allowed(m, setting).is_ok(),
+                session::Session::allowed(m, setting, false).is_ok(),
                 offered.is_change(),
                 "{}",
                 m.name

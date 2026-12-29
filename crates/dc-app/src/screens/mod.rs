@@ -223,6 +223,8 @@ pub enum Intent {
     Trial(crate::view::input::trial::TrialIntent),
     /// A step of "Try it" on earbuds or headphones.
     BudsTrial(crate::view::input::trial::TrialIntent),
+    /// The same on a gaming headset.
+    HeadsetTrial(crate::view::input::trial::TrialIntent),
     /// Changes a setting that a trial opened on earbuds or headphones.
     SetOpened(DeviceId, dc_api::buds_trials::BudsValue),
     /// Something on a page of the scenes, or their line on Home.

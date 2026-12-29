@@ -16,15 +16,18 @@
 mod rig;
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use dc_api::ApiError;
 use dc_api::headsets::{
-    Balance, Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
+    Balance, Extra, HeadsetOpened, HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetTrial,
+    HeadsetTrialView, Headsets, LEVEL_WHILE_CHARGING,
 };
+use dc_api::input_devices::{Because, TrialStage};
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
-use dc_app::headsets::HeadsetHub;
-use dc_app::route::Route;
+use dc_app::headsets::{HeadsetHub, HeadsetTrials};
+use dc_app::route::{Route, SubPage};
 use dc_app::view::headset::{Ask, page as page_of_settings};
 use dc_app::view::kit::{Page, Row};
 use dc_core::{
@@ -1800,4 +1803,174 @@ fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
     off.extras[0].reading = read(WriteState::Confirmed(0));
     let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");
     assert!(shown.contains("Only while noise control is on."), "{shown}");
+}
+
+/// The same with a trial at this stage (design/mock/try-it.js, `try-headset*`), on the page of the trial.
+fn trying(view: Option<TrialStage>, failed: Option<&str>, theme: ThemeMode) -> Rig {
+    let mut s = nova_five();
+    s.trial = HeadsetTrial::Can;
+    let id = s.peripheral.id;
+    let report = "TRY IT\nResult: made up".to_owned();
+    let view = view.map(|stage| HeadsetTrialView {
+        device: id,
+        model: "SteelSeries Arctis Nova 5".to_owned(),
+        old: "all ten bands at 0 dB".to_owned(),
+        value: "-6, -6, -6, 0, 0, 0, 0, 0, 0, 0 dB".to_owned(),
+        stage,
+        report: matches!(stage, TrialStage::Kept | TrialStage::Back(_)).then_some(report),
+    });
+    let mut hub = HeadsetHub::showing(vec![s]);
+    hub.trials = HeadsetTrials::showing(view, failed.map(str::to_owned));
+    let mut rig = page_of(scene("headset"), theme);
+    rig.resize(1140.0, 900.0, 1.0);
+    rig.use_headsets(hub);
+    rig.go(Route::Sub(id, SubPage::TryIt));
+    rig
+}
+
+fn words_of(rig: &Rig) -> String {
+    painted(rig).join("\n")
+}
+
+#[test]
+fn the_page_of_a_trial_says_what_the_mock_says() {
+    let mock = include_str!("../../../design/mock/try-it.js");
+    let rig = trying(None, None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    for text in [
+        "You can find out on your own headset whether Device Center can set this. No harm from it is known on this headset or one like it.",
+        "What this equalizer has can be read. How to change it is not confirmed by a second source, and nobody is known to have seen it work.",
+        "All ten bands are kept on this computer.",
+        "The lowest three bands go down by 6 dB, so there is less bass. Nothing gets louder. Play music from your phone over Bluetooth first: this equalizer is not used for the sound of the computer.",
+        "The headset is asked whether it has it",
+        "If the headset goes off or the computer fails in the middle, Device Center offers to put the old value back the next time it finds the headset.",
+        "Cancel",
+    ] {
+        assert!(shown.contains(text), "{text}: {shown}");
+        assert!(mock.contains(text), "{text}");
+    }
+    // The way back, at the top left.
+    let first = painted(&rig)
+        .iter()
+        .filter(|t| t.contains("Arctis Nova 5"))
+        .count();
+    assert!(first > 1, "the sidebar and the way back: {shown}");
+    let low = "the lowest three bands are at -10 dB already, and a trial never makes anything louder. Nothing was sent";
+    let rig = trying(None, Some(low), ThemeMode::Dark);
+    let shown = words_of(&rig);
+    assert!(shown.contains("It can't be tried now."), "{shown}");
+    let button = |label: &str| painted(&rig).iter().any(|t| t == label);
+    assert!(button("Back to the device") && !button("Cancel") && !button("Try it"));
+
+    let until = Instant::now().checked_add(Duration::from_secs(21)).unwrap();
+    let rig = trying(Some(TrialStage::Asking { until }), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    for text in [
+        "Does the music from your phone have less bass now?",
+        "The headset says that it has the new value. Only you can hear whether it does what it should.",
+        "Yes, keep it",
+        "No, put it back",
+    ] {
+        assert!(
+            shown.contains(text) && mock.contains(text),
+            "{text}: {shown}"
+        );
+    }
+    let rig = trying(Some(TrialStage::Back(Because::No)), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    assert!(
+        shown.contains("The headset says: all ten bands at 0 dB."),
+        "{shown}"
+    );
+    let rig = trying(Some(TrialStage::Kept), None, ThemeMode::Dark);
+    let shown = words_of(&rig);
+    let kept = "You can now set each band on the page of this headset. This counts for all headsets of this model with this firmware on this computer. After an update of the firmware it is closed again.";
+    assert!(shown.contains(kept) && mock.contains(kept), "{shown}");
+}
+
+#[test]
+fn an_opened_equalizer_has_a_slider_for_each_band_and_can_be_closed() {
+    let now = dc_app::view::time::Now {
+        at: now(),
+        tz: jiff::tz::TimeZone::UTC,
+    };
+    let mut s = opened_five();
+    let Page::Groups { groups, .. } = page_of_settings(&s, Ask::Nothing, &now) else {
+        panic!("no groups");
+    };
+    let bands = groups.iter().find(|g| g.title == "Equalizer for Bluetooth");
+    let rows = &bands.unwrap().rows;
+    assert!(rows.iter().all(|r| matches!(r, Row::Slider(_))), "{rows:?}");
+    let mut rig = tall(s.clone(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    shows(
+        "open",
+        &rig,
+        &[
+            "Opened by you",
+            "For all headsets of this model with firmware 1.7.",
+            "Close it again",
+        ],
+    );
+    assert!(!words_of(&rig).contains("Not certain on this model"));
+
+    s.trial = HeadsetTrial::Can;
+    let mut rig = tall(s, ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    assert!(words_of(&rig).contains("Not certain on this model"));
+}
+
+/// Its bands are open, as the service says it then.
+fn opened_five() -> HeadsetSnapshot {
+    let mut s = nova_five();
+    s.trial = HeadsetTrial::Opened(HeadsetOpened::made_up());
+    for extra in &mut s.extras {
+        extra.opened = extra.only_shown.is_some();
+        extra.only_shown = None;
+    }
+    s
+}
+
+#[test]
+fn after_a_crash_home_and_the_page_offer_the_old_value() {
+    for on_home in [true, false] {
+        let mut rig = trying(Some(TrialStage::Unfinished), None, ThemeMode::Dark);
+        let id = nova_five().peripheral.id;
+        if on_home {
+            rig.show(Screen::Home);
+        } else {
+            rig.go(Route::Device(id));
+        }
+        let shown = words_of(&rig);
+        assert!(shown.contains("was not finished."), "{shown}");
+        assert!(shown.contains("Put it back") && shown.contains("Leave it as it is"));
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_pages_of_a_trial_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let mut can = nova_five();
+    can.trial = HeadsetTrial::Can;
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let rigs = [
+            ("start", trying(None, None, mode)),
+            (
+                "no",
+                trying(Some(TrialStage::Back(Because::No)), None, mode),
+            ),
+            ("yes", trying(Some(TrialStage::Kept), None, mode)),
+        ];
+        for (name, mut rig) in rigs {
+            rig.snapshot(&format!("headset_trial_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+        for (name, s) in [("row", can.clone()), ("open", opened_five())] {
+            let mut rig = tall(s, mode);
+            rig.resize(1140.0, 3000.0, 1.0);
+            rig.snapshot(&format!("headset_trial_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }

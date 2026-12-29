@@ -7,6 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
 - "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
 - SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.

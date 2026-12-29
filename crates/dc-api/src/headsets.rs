@@ -32,9 +32,14 @@ use crate::session::reading::update;
 
 mod service;
 mod session;
+mod trials;
 mod unread;
 
 pub use service::Headsets;
+pub use trials::{
+    HEADSET_TRIAL, HEADSET_TRIAL_CHANGE, HEADSET_TRIAL_QUESTION, HEADSET_TRIAL_THEN,
+    HEADSET_TRIAL_UNSURE, HeadsetOpened, HeadsetTrial, HeadsetTrialView, HeadsetTry,
+};
 pub use unread::{
     HEADSET_BAND_LIMIT, HeadsetOffers, HeadsetSent, HeadsetUnread, headset_gain, headset_levels,
     headset_unread_line,
@@ -198,6 +203,8 @@ pub struct HeadsetSnapshot {
     /// A confirmed change waited to be stored in the headset, and then another change failed: the headset is not told to store it, so it
     /// may be gone when the headset is switched off.
     pub may_lose: bool,
+    /// Whether its equalizer for Bluetooth can be tried, or was opened by a person.
+    pub trial: HeadsetTrial,
 }
 
 /// What must be said of the base of a headset.
@@ -241,6 +248,8 @@ pub struct ExtraReading {
     pub once: bool,
     /// Why it is only shown, where it cannot be changed here.
     pub only_shown: Option<&'static str>,
+    /// A person opened it with a trial, on this model with this firmware. No scene has it.
+    pub opened: bool,
 }
 
 /// Something a headset only tells ([`Told::words`]).
@@ -363,6 +372,7 @@ fn extras_of(model: &Model) -> Vec<ExtraReading> {
         hertz: None,
         once: session::asked_once(model, offer.what),
         only_shown: only_shown(model, offer.what),
+        opened: false,
     };
     model.extras.iter().map(one).collect()
 }
@@ -447,6 +457,17 @@ impl HeadsetSnapshot {
             last_sent: None,
             can_keep: false,
             may_lose: false,
+            trial: HeadsetTrial::No,
+        }
+    }
+
+    /// Its bands for Bluetooth are open, or only shown.
+    fn is_opened(&mut self, model: &Model, opened: bool) {
+        for extra in &mut self.extras {
+            if trials::is_tried(extra.offer.what) {
+                extra.opened = opened;
+                extra.only_shown = only_shown(model, extra.offer.what).filter(|_| !opened);
+            }
         }
     }
 

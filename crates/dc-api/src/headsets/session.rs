@@ -6,7 +6,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::logitech::Zone;
-use dc_protocol::headsets::guard::nova::is_five;
+use dc_protocol::headsets::guard::nova::{Versions, is_five};
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
@@ -40,6 +40,7 @@ mod razer_listening;
 mod razer_pa;
 mod razer_tells;
 mod razer_x;
+mod trial;
 
 /// The longest single wait, so that stopping is prompt (rule D4).
 const SLICE: Duration = Duration::from_millis(100);
@@ -57,7 +58,7 @@ const DECLINED: &str = "the headset refused the change; it may be switched off";
 pub(super) const NOT_THERE: &str = "this headset's firmware does not have it";
 
 /// The features of HID++ headsets, once found; they do not change while the dongle is plugged in.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Features {
     adc: Option<Feature>,
     sidetone: Option<Feature>,
@@ -80,6 +81,17 @@ pub(super) struct Features {
     noise: Option<Feature>,
     /// An equalizer was changed, and the headset was not yet told to keep it ([`Session::keep`]).
     pub(super) unsaved: bool,
+    /// Of a Nova 5.
+    pub(super) five: Five,
+}
+
+/// What a trial is about on a Nova 5.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Five {
+    /// Its firmware, once it was asked for.
+    pub(super) versions: Option<Versions>,
+    /// A person opened its equalizer for Bluetooth.
+    pub(super) opened: bool,
 }
 
 /// What a session works with.
@@ -1167,11 +1179,17 @@ impl Session<'_> {
         }
     }
 
-    /// Whether `setting` can be asked for on this model.
-    pub(super) fn allowed(model: &Model, setting: HeadsetSetting) -> Result<(), ApiError> {
+    /// Whether `setting` can be asked for on this model. `opened`: a person opened what a trial can open.
+    pub(super) fn allowed(
+        model: &Model,
+        setting: HeadsetSetting,
+        opened: bool,
+    ) -> Result<(), ApiError> {
         let (offer, valid, what) = match setting {
             HeadsetSetting::Extra(what, value) => match model.extra(what) {
-                Some(offer) => match only_shown(model, what) {
+                Some(offer) => match only_shown(model, what)
+                    .filter(|_| !(opened && super::trials::is_tried(what)))
+                {
                     Some(why) => (Offer::No(why), false, what.title()),
                     None => (Offer::Change, offer.takes(value), what.title()),
                 },

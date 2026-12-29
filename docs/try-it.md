@@ -132,6 +132,25 @@ An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The v
 Since 2026-12-29 the ten bands of the equalizer (`33`, one byte for each band: 24 and two for each decibel) on the Arctis 7+, 7P+, 7X+ and on the Nova 4 and 4X, from -12 to 12 dB, as the sources have it. One button sends all ten; nothing goes out while a slider
 moves, and nothing again by itself when the dongle comes back. For the 7+ family: HeadsetControl 580e62d, whose settings were added by owners, and Linux-Arctis-Manager 1ccd4e4. For the Nova 4: two projects that name SteelSeries' own description, `base_arctis_nova_4_tx`.
 **Closed:** the first Nova 7, 7X and 7P, because HeadsetControl has one step for each decibel there and Linux-Arctis-Manager and Arctis-Sound-Manager cf5ece8 two; the HyperX Cloud III S, because only one of its two sources puts `01` into the last band to apply
+
+### Tried by a person: the Bluetooth equalizer of the Arctis Nova 5 and 5X (1038:2232, 2253, 2264)
+
+Approved 2026-12-29 by the coordinator, under the owner's delegation. The Nova 5 has a second equalizer for sound over Bluetooth. What it has is read with `22`; the
+change `34` and ten bands has one source: Linux-Arctis-Manager 1ccd4e4, `base_arctis_nova_5.yaml` L162-L169. Arctis-Sound-Manager cf5ece8, `nova_5.yaml` L162-L167, names it
+too, but its file began as a copy of that one. Linux-Arctis-Manager sends a name (`A5`) first, Arctis-Sound-Manager does not; we send none. Nobody is known to have
+seen it work.
+
+- **What is sent:** the lowest three bands go down by 6 dB, never below -10 dB, and nothing else changes. When none of the three can go down, nothing is sent.
+- **Order:** the headset is asked for its firmware (`10`: Arctis-Sound-Manager 86ab0ef, measured on a real 2232) and for all ten bands. They are on the disk
+  (`headset-trials.json`) before the change goes out. It is read back. Without a yes within 30 seconds, when the page is left and when Device Center closes, the old bands go back
+  byte for byte, and count as back only when the headset says so. If the headset is off then, Home and its page offer it later.
+- **A yes** counts for this model with this firmware of the headset and of the dongle. The bands can then be set on the page and with `dcx headset set`, from -10 to
+  +10 dB: the number of a gain goes from 0 to 40 (Arctis-Sound-Manager `nova_5.yaml` L135-L140). "Close it again" ends that. No scene has these bands.
+- **How often it is asked:** the firmware only for a trial, and once each time the headset is switched on where something was opened on this model.
+- `dcx headset try <headset>`, and with `start`, `put-back`, `leave` or `close`.
+
+**Left out:** the Astro A50 X, because no known question tells its firmware, and a yes counts for one firmware only; the own bands of the Razer Barracuda X
+Chroma, because nobody names the range that Razer's app offers for them.
 the curve, and whether they are separate is not settled (coordinator, 2026-12-29).
 
 # Keep in the mouse

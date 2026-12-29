@@ -3,8 +3,9 @@
 //! Disconnect, Forget or About.
 
 mod bands;
+pub(super) mod trial;
 
-use dc_api::headsets::HeadsetSnapshot;
+use dc_api::headsets::{HeadsetSnapshot, HeadsetTrial};
 use egui::{Id, Ui};
 
 use super::Intent;
@@ -18,6 +19,7 @@ use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::view::headset::{self, KEEP_SUB, KEEP_TITLE};
 use crate::view::home::recognised;
+use crate::view::kit::Page;
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 
@@ -54,6 +56,7 @@ pub fn show(
         off: !headset::is_live(headset),
     };
     hero_card(ui, &hero, svgs, pal);
+    let put_right = trial::banner(ui, core, Some(headset), svgs, pal);
     if let Some(note) = headset::banner(headset, &now) {
         let kind = if note.warn {
             BannerKind::Warn
@@ -86,9 +89,25 @@ pub fn show(
         footnote_of(ui, &page.footnote, pal);
         let sent = sent.or(bands).or(keeps.then_some(SendIntent::AskKeep));
         let write = write.map(|setting| Intent::WriteHeadset(id, setting));
-        return write.or(sent.map(|step| Intent::SendHeadset(id, step)));
+        let sent = sent.map(|step| Intent::SendHeadset(id, step));
+        return write.or(sent).or(put_right);
     }
-    let page = headset::page(headset, core.headsets.ask(id), &now);
-    draw_page(ui, id, (name, tone), &page, svgs, pal)
+    let mut page = headset::page(headset, core.headsets.ask(id), &now);
+    // What can be tried stands above the last line.
+    let last = if let Page::Groups { footnote, .. } = &mut page
+        && headset.trial != HeadsetTrial::No
+    {
+        footnote.take()
+    } else {
+        None
+    };
+    let write = draw_page(ui, id, (name, tone), &page, svgs, pal);
+    let tries = trial::on_page(ui, core, headset, svgs, pal);
+    if let Some(last) = &last {
+        footnote_of(ui, last, pal);
+    }
+    write
         .map(|setting| Intent::WriteHeadset(id, setting))
+        .or(tries)
+        .or(put_right)
 }

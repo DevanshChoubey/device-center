@@ -74,7 +74,7 @@ pub(super) fn on_page(
     asked.then_some(Intent::Go(Route::Sub(device.id, SubPage::TryIt)))
 }
 
-fn button_row(
+pub(super) fn button_row(
     ui: &mut Ui,
     (title, sub): (&str, &str),
     label: &str,

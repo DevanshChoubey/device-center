@@ -14,6 +14,7 @@ use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Clock, Part, Reading};
 
 use crate::args::Cli;
+use crate::headset_try::{self, HeadsetTrying};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, app, render, say};
 
@@ -48,6 +49,14 @@ pub(crate) enum HeadsetCommand {
         /// Then have it keep everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+    },
+    /// What one source alone shows for a headset, tried by you on your own one: the equalizer that an Arctis Nova 5 uses over Bluetooth. The
+    /// old value goes back unless you say that it worked. Without a step: what can be tried.
+    Try {
+        /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
+        headset: String,
+        #[command(subcommand)]
+        step: Option<HeadsetTrying>,
     },
 }
 
@@ -304,6 +313,8 @@ fn never_or_number(text: &str) -> Result<u8, String> {
 /// Runs the command.
 pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
     let headsets = start(cli)?;
+    // What a person opened with a trial can be changed, and an old value that is not back can go back.
+    headsets.keep_trials_in(&app::data_dir()?);
     headsets
         .listed()
         .wait()
@@ -350,6 +361,10 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
             value,
             keep,
         } => send(&headsets, headset, what.zip(value.as_deref()), *keep),
+        HeadsetCommand::Try { headset, step } => {
+            let s = find(&headsets, headset)?;
+            headset_try::run(&headsets, &s, headset, step.as_ref())
+        }
     }
 }
 

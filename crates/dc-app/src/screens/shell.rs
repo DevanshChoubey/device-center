@@ -6,6 +6,7 @@
 //! Nothing here knows what a screen draws; the screens get a column and the page's route.
 
 use dc_api::DeviceSnapshot;
+use dc_api::headsets::HeadsetTrial;
 use dc_core::DeviceId;
 use egui::{
     Align, Color32, Layout, Margin, Rect, ScrollArea, Stroke, Ui, UiBuilder, pos2, scroll_area,
@@ -382,6 +383,14 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             }
             route
         }
+        Some(Intent::HeadsetTrial(step)) => {
+            ui.ctx().request_repaint();
+            let (route, copied) = core.apply_headset_trial(step);
+            if let Some(text) = copied {
+                ui.ctx().copy_text(text);
+            }
+            route
+        }
         Some(Intent::SetOpened(id, value)) => {
             ui.ctx().request_repaint();
             core.set_opened(id, value);
@@ -456,6 +465,14 @@ pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
 fn leave_a_device_that_is_gone(core: &mut AppCore) {
     let id = match *core.route() {
         Route::Device(id) if core.headsets.get(id).is_some() => return,
+        Route::Sub(id, SubPage::TryIt) if let Some(headset) = core.headsets.get(id) => {
+            // How it ended is shown also when there is nothing to try any more.
+            let over = core.headsets.trials.view_of(id).is_none();
+            if over && headset.trial != HeadsetTrial::Can {
+                core.go(Route::Device(id));
+            }
+            return;
+        }
         // Its cable was put in or pulled out: the page follows the device to its other way.
         Route::Device(id) if let Some(now) = core.input_devices.stand_in(id) => {
             if now != id {
@@ -832,6 +849,9 @@ fn screen(
                 headphones::show(ui, core, d, svgs, pal)
             }
         }),
+        Route::Sub(id, SubPage::TryIt) if let Some(headset) = core.headsets.get(id) => {
+            headset::trial::show(ui, core, headset, svgs, pal)
+        }
         Route::Sub(id, page) => {
             device(core, id).and_then(|d| sub_screen(ui, core, d, page, svgs, pal))
         }
