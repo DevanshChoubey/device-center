@@ -231,6 +231,17 @@ fn message(family: Family, to_device: bool, bytes: &[u8]) -> Option<Told> {
         Family::Jabra => jabra_message(to_device, bytes),
         Family::Edifier => edifier_message(to_device, bytes),
         Family::Jbl => {
+            if let Some((command, tag)) = jbl::four::about(to_device, bytes) {
+                // The answer about who the device is has its address in it.
+                let left_out = (tag == 0x0004 && !to_device).then_some(NAMES);
+                let key = 0x1_0000 | u32::from(tag);
+                let role = if to_device && command <= 2 {
+                    Role::Asks
+                } else {
+                    Role::Tells
+                };
+                return Some(Told::new(role, key, hex4(tag)).without(left_out));
+            }
             let frame = one(jbl::frame::frames(bytes))?;
             // The device information has the device's name in it.
             let left_out = (frame.command == 0x12).then_some(NAMES);
@@ -560,10 +571,17 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
                 .what
         }
         Family::Jbl => {
-            jbl::guard::SENT
-                .iter()
-                .find(|s| u32::from(s.id >> 8) == key)?
-                .what
+            if let Some(tag) = key.checked_sub(0x1_0000) {
+                jbl::guard::TAGS
+                    .iter()
+                    .find(|t| u32::from(t.id) == tag)?
+                    .what
+            } else {
+                jbl::guard::SENT
+                    .iter()
+                    .find(|s| u32::from(s.id >> 8) == key)?
+                    .what
+            }
         }
         Family::Airpods => {
             airpods::guard::SENT

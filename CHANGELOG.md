@@ -22,6 +22,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Sennheiser Accentum, Accentum Plus, Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: sound mode, voice prompts, touch controls (not the Sport), low latency, battery protection, tap sensitivity
   and the steps of the transparency level, each where the maker's app has it. The equalizer and bass boost of the Accentum, the Accentum True Wireless and the Momentum Sport, when their firmware answers for it. The
   app says that nobody is known to have tried these. Not checked on a real device.
+- 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
+  has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
+  earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 

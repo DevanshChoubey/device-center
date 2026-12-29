@@ -165,7 +165,10 @@ fn jbl_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&j.voice_prompts)
         || waiting(&j.voice_aware)
         || waiting(&j.balance)
-        || waiting(&j.power_off))
+        || waiting(&j.power_off)
+        || waiting(&j.adaptive_noise_cancelling)
+        || waiting(&j.auto_compensation)
+        || waiting(&j.auto_play))
 }
 
 /// Whether every Galaxy Buds reading has this link's answer (a device without them has none to
@@ -505,6 +508,9 @@ fn jbl_pending(s: &DeviceSnapshot) -> bool {
             || pending(&j.voice_aware)
             || pending(&j.balance)
             || pending(&j.power_off)
+            || pending(&j.adaptive_noise_cancelling)
+            || pending(&j.auto_compensation)
+            || pending(&j.auto_play)
     })
 }
 

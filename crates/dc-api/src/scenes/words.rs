@@ -261,6 +261,9 @@ fn jbl(setting: JblSetting) -> Words {
         JblSetting::PowerOff(PowerOff::After(m)) => {
             of("Automatic power off", minutes_words(m.into()))
         }
+        JblSetting::AdaptiveNoiseCancelling(on) => of("Adaptive noise cancelling", on_off(on)),
+        JblSetting::AutoCompensation(on) => of("Automatic compensation", on_off(on)),
+        JblSetting::AutoPlay(on) => of("Pause when taken off", on_off(on)),
     }
 }
 

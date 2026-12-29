@@ -608,16 +608,18 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | Name | Value |
 | --- | --- |
 | `noise_control` | `noise-cancelling`, `ambient-aware`, `talkthru`, `off` |
-| `noise_cancelling_level` | 1 to 7 (Tune Flex 2 only) |
-| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` (Live 770NC and Tune Flex 2 only) |
-| `spatial_sound` | `off`, `music`, `movie`, `game` (Live 770NC only) |
-| `low_volume_equalizer` | On or off (Live 770NC only) |
-| `voice_prompts` | On or off: spoken, or tones (Live 770NC only) |
-| `voice_aware` | `off`, `low`, `medium`, `high` (Live 770NC only) |
-| `balance` | -15 (left) to 15 (right), 0 is the middle (Live 770NC only) |
-| `auto_power_off` | `off`, or `after_minutes` (Live 770NC only) |
+| `noise_cancelling_level` | 1 to 7 |
+| `equalizer` | `off`, `jazz`, `vocal`, `bass`, `club`, `studio`, `extreme-bass`, `custom` |
+| `spatial_sound` | `off`, `music`, `movie`, `game` |
+| `low_volume_equalizer` | On or off |
+| `voice_prompts` | On or off: spoken, or tones |
+| `voice_aware` | `off`, `low`, `medium`, `high` |
+| `balance` | -15 (left) to 15 (right), 0 is the middle |
+| `auto_power_off` | `off`, or `after_minutes` |
+| `adaptive_noise_cancelling`, `auto_compensation` | On or off |
+| `auto_play_pause` | On or off: pause when taken off, play again when put on |
 
-What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
+Which model has which is in [jbl-id-audit.md](jbl-id-audit.md). What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
 
 ### Huawei and Honor

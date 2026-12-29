@@ -31,13 +31,16 @@ fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    // one model alone has these four
+    // of the models here one alone has these
     let live = model == "JBL Live 770NC";
     s.jbl = Some(JblReadings {
         voice_prompts: if live { read(true) } else { no("x") },
         voice_aware: if live { read(VoiceAware::Off) } else { no("x") },
         balance: if live { read(0) } else { no("x") },
         power_off: if live { read(PowerOff::Never) } else { no("x") },
+        adaptive_noise_cancelling: no("x"),
+        auto_compensation: no("x"),
+        auto_play: if live { read(true) } else { no("x") },
         noise_control: read(NoiseMode::NoiseCancelling),
         noise_cancelling_level: read(6),
         equalizer: read(Equalizer::Bass),
@@ -111,13 +114,19 @@ fn the_live_770nc_has_its_modes_and_sounds() {
             ),
             (
                 "More settings",
-                vec!["VoiceAware", "Voice prompts", "Automatic power off"]
+                vec![
+                    "VoiceAware",
+                    "Pause when taken off",
+                    "Voice prompts",
+                    "Automatic power off"
+                ]
             )
         ]
     );
     assert_eq!(
         note,
-        "Every setting shows what the headphones last confirmed."
+        "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried to change the automatic play and \
+         pause on this model yet. A change counts only when the headphones confirm it."
     );
     let Row::ModeStrip(strip) = &groups[0].rows[0] else {
         panic!("no strip");
@@ -178,6 +187,7 @@ fn the_live_770nc_has_its_balance_voice_and_power_off() {
     );
     let [
         Row::Choice(voice),
+        Row::Switch(worn),
         Row::Switch(prompts),
         Row::Choice(power_off),
     ] = groups[2].rows.as_slice()
@@ -192,6 +202,7 @@ fn the_live_770nc_has_its_balance_voice_and_power_off() {
     };
     assert_eq!(labels(voice), ["Off", "Low", "Medium", "High"]);
     assert_eq!(voice.write(2), set(JblSetting::VoiceAware(VoiceAware::Mid)));
+    assert_eq!(worn.write(), set(JblSetting::AutoPlay(false)));
     assert_eq!(prompts.write(), set(JblSetting::VoicePrompts(false)));
     assert_eq!(
         labels(power_off),
@@ -269,7 +280,7 @@ fn the_wave_buds_2_have_the_four_modes_and_nothing_else() {
 #[test]
 fn a_model_that_is_only_read_has_no_control() {
     // no model of the table is only read since 2026-12-25; a name that is not in it takes nothing either
-    let mut s = device("JBL Tune Beam", DeviceClass::Earbuds);
+    let mut s = device("JBL Tune Nothing", DeviceClass::Earbuds);
     let j = s.jbl.as_mut().unwrap();
     j.noise_cancelling_level = no("x");
     j.equalizer = no("x");
@@ -291,16 +302,23 @@ fn a_model_that_is_only_read_has_no_control() {
 #[test]
 fn a_change_nobody_tried_is_named_under_the_page() {
     for (model, words) in [
-        ("JBL Live 770NC", None),
+        ("JBL Tune 780NC", None),
+        (
+            "JBL Live 770NC",
+            Some("tried to change the automatic play and pause on"),
+        ),
         ("JBL TUNE BUDS", Some("tried a change on this model")),
-        ("JBL Wave Buds 2", Some("tried to change the balance on")),
+        (
+            "JBL Wave Buds 2",
+            Some("tried to change the balance and the automatic power off on"),
+        ),
         (
             "JBL Tune Flex 2",
-            Some("tried to change the voice prompts and the balance on"),
+            Some("tried to change the voice prompts, the balance, spatial sound,"),
         ),
         (
             "JBL Tune Buds 2",
-            Some("tried to change the noise cancelling level and the voice prompts on"),
+            Some("tried to change the noise cancelling level, the voice prompts,"),
         ),
     ] {
         let (_, note) = drawn(&device(model, DeviceClass::Earbuds));
@@ -308,6 +326,68 @@ fn a_change_nobody_tried_is_named_under_the_page() {
         assert_eq!(note.contains("nobody has"), words.is_some(), "{note}");
         assert!(words.is_none_or(|w| note.contains(w)), "{model}: {note}");
     }
+}
+
+// Scenes `jbl-three`, `jbl-new` and `jbl-plain`. provenance: derived-doc, the maker's files (`dc_protocol::jbl::bases`).
+#[test]
+fn a_page_has_what_the_model_has() {
+    let mut s = device("JBL WAVE FLEX", DeviceClass::Earbuds);
+    let bare = |s: &mut DeviceSnapshot| {
+        let j = s.jbl.as_mut().unwrap();
+        j.noise_cancelling_level = no("x");
+        j.equalizer = no("x");
+        j.spatial_sound = no("x");
+        j.low_volume_equalizer = no("x");
+    };
+    bare(&mut s);
+    let (groups, _) = drawn(&s);
+    let Row::ModeStrip(strip) = &groups[0].rows[0] else {
+        panic!("no strip");
+    };
+    let labels: Vec<_> = strip.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(labels, ["Ambient Aware", "TalkThru", "Off"]);
+
+    // The mode can only be read, and the rest is changed: not called a model that is only shown.
+    let mut s = device("JBL Live 780NC", DeviceClass::Headphones);
+    bare(&mut s);
+    let j = s.jbl.as_mut().unwrap();
+    j.adaptive_noise_cancelling = read(true);
+    j.auto_compensation = read(false);
+    let (groups, note) = drawn(&s);
+    assert_eq!(
+        titles(&groups),
+        [(
+            "Noise control",
+            vec![
+                "Noise control",
+                "Adaptive noise cancelling",
+                "Automatic compensation"
+            ]
+        )]
+    );
+    assert!(
+        note.contains("nobody has tried a change on this model"),
+        "{note}"
+    );
+    let [_, Row::Switch(adaptive), Row::Switch(compensation)] = groups[0].rows.as_slice() else {
+        panic!("{:?}", groups[0].rows);
+    };
+    assert_eq!(
+        adaptive.write(),
+        set(JblSetting::AdaptiveNoiseCancelling(false))
+    );
+    assert_eq!(
+        compensation.write(),
+        set(JblSetting::AutoCompensation(true))
+    );
+
+    let mut s = device("JBL Tune 520BT", DeviceClass::Headphones);
+    bare(&mut s);
+    let j = s.jbl.as_mut().unwrap();
+    j.noise_control = no("x");
+    j.balance = read(0);
+    let (groups, _) = drawn(&s);
+    assert_eq!(titles(&groups), [("Sound", vec!["Balance"])]);
 }
 
 const NO_LINK: &str = "no JBL control link was found; close the JBL app on your phone, then \
@@ -326,6 +406,9 @@ fn without_link(s: &mut DeviceSnapshot) {
         voice_aware: no(NO_LINK),
         balance: no(NO_LINK),
         power_off: no(NO_LINK),
+        adaptive_noise_cancelling: no(NO_LINK),
+        auto_compensation: no(NO_LINK),
+        auto_play: no(NO_LINK),
         link_refused: Some(NO_LINK.to_owned()),
     });
 }

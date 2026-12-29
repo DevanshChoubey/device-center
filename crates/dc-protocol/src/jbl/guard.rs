@@ -9,13 +9,15 @@
 
 use thiserror::Error;
 
+use super::four;
 use super::frame::{assemble, frames};
 use super::messages::{
-    ANC_LEVELS, BALANCE, BALANCE_STEPS, BATTERY, EQUALIZER, INFO_REQUEST, LOW_VOLUME_EQ, NOISE,
-    NoiseMode, POWER_OFF, POWER_OFF_MINUTES, PowerOff, Request, SPATIAL, STATUS_REQUEST,
-    SpatialSound, VOICE_AWARE, VOICE_PROMPTS, preset_payload,
+    ADAPTIVE, ANC_LEVELS, AUTO_PLAY, BALANCE, BALANCE_STEPS, BATTERY, COMPENSATION, EQUALIZER,
+    FEATURE, FEATURE_POWER_OFF, FEATURE_SPATIAL, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, NoiseMode,
+    POWER_OFF, POWER_OFF_MINUTES, PowerOff, Request, SPATIAL, STATUS_REQUEST, SpatialSound,
+    VOICE_AWARE, VOICE_PROMPTS, preset_payload,
 };
-use super::models::JblModel;
+use super::models::{Dialect, JblModel};
 use crate::wire::Source;
 
 /// A request we send.
@@ -26,7 +28,7 @@ pub struct Sent {
     pub id: u16,
     /// What it does, in our words.
     pub what: &'static str,
-    /// The sources that agree on the command and its payload, two for each model it is sent to.
+    /// The sources that agree on the command and its payload.
     pub sources: &'static [Source],
 }
 
@@ -189,6 +191,21 @@ macro_rules! gijogadds {
                 $line
             ),
             date: "2026-12-25",
+        }
+    };
+}
+
+/// A line of NeoHBz/JBLProtocol4 `notes/protocol.md`: a capture of a real Tune 780NC, and what its owner changed from a computer.
+macro_rules! neohbz {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/NeoHBz/JBLProtocol4/blob/e7a5a503630a3cb727ece2dbba92cf802d2e8337/notes/protocol.md#L",
+                $line
+            ),
+            date: "2026-12-29",
         }
     };
 }
@@ -414,6 +431,45 @@ pub static SENT: &[Sent] = &[
             pairfree!(0x3300, "197-198", "generateSetAutoOffCmdV2"),
         ],
     },
+    // Features by number, on the newer earbuds: `000B` the automatic power off, `000C` spatial sound.
+    Sent {
+        id: 0x0601,
+        what: "ask for a feature by its number",
+        sources: &[
+            earshot!(0x0601, "326", "Device info TLV, get"),
+            gijogadds!(0x0601, "141-143", "GenDeviceInfoCmd, 0x000B, query"),
+        ],
+    },
+    Sent {
+        id: 0x0600,
+        what: "set a feature by its number",
+        sources: &[
+            earshot!(0x0600, "326", "Device info TLV, set"),
+            gijogadds!(0x0600, "141-143", "GenDeviceInfoCmd, 0x000B, set"),
+        ],
+    },
+    Sent {
+        id: 0x2138,
+        what: "ask whether wearing plays and pauses",
+        sources: &[earshot!(0x2138, "327", "Status, auto play/pause")],
+    },
+    // The first byte is on or off, not a sub-command.
+    Sent {
+        id: 0x3501,
+        what: "let wearing play and pause",
+        sources: &[
+            earshot!(0x3501, "341", "Auto play/pause"),
+            gijogadds!(0x3501, "118", "Auto Play / Pause"),
+        ],
+    },
+    Sent {
+        id: 0x3500,
+        what: "stop wearing from playing and pausing",
+        sources: &[
+            earshot!(0x3500, "341", "Auto play/pause"),
+            gijogadds!(0x3500, "118", "Auto Play / Pause"),
+        ],
+    },
 ];
 
 /// `PairFree` `docs/jbl/PROTOCOL.md` section 8, and the refusals of jblcli and jbl-tune-flex-ctrl.
@@ -480,6 +536,113 @@ pub static NEVER_SENT: &[NeverSent] = &[
     },
 ];
 
+/// Every tag that a model of [`Dialect::Four`] is asked for or told. Which model takes which: its table entry.
+#[rustfmt::skip]
+pub static TAGS: &[Sent] = &[
+    Sent {
+        id: 0x0004,
+        what: "ask for the product id",
+        sources: &[neohbz!(0x0004, "64", "ProductID"), earshot!(0x0004, "385", "ProductID")],
+    },
+    Sent {
+        id: 0x000A,
+        what: "ask for its own address",
+        sources: &[neohbz!(0x000A, "67", "MACAddress"), earshot!(0x000A, "385", "MACAddress")],
+    },
+    Sent {
+        id: 0x000C,
+        what: "ask for the firmware version",
+        sources: &[neohbz!(0x000C, "68", "FirmwareVersion"), earshot!(0x000C, "385", "FirmwareVersion")],
+    },
+    Sent {
+        id: 0x000D,
+        what: "ask for the left battery",
+        sources: &[neohbz!(0x000D, "69", "LeftDeviceBatteryStatus"), earshot!(0x000D, "386", "LeftDeviceBatteryStatus")],
+    },
+    Sent { id: 0x000E, what: "ask for the right battery", sources: &[earshot!(0x000E, "386", "RightDeviceBatteryStatus")] },
+    Sent { id: 0x1F03, what: "ask for the battery of the case", sources: &[earshot!(0x1F03, "386", "CaseBatteryStatus")] },
+    Sent {
+        id: 0x002F,
+        what: "say what kind of host this is",
+        sources: &[neohbz!(0x002F, "71", "HostType"), earshot!(0x002F, "385", "HostType")],
+    },
+    Sent {
+        id: 0x0018,
+        what: "noise cancelling, and off",
+        sources: &[neohbz!(0x0018, "77", "ANC"), earshot!(0x0018, "387", "ANC")],
+    },
+    Sent {
+        id: 0x0019,
+        what: "Ambient Aware",
+        sources: &[neohbz!(0x0019, "79", "AmbientAware"), earshot!(0x0019, "387", "AmbientAware")],
+    },
+    Sent {
+        id: 0x001A,
+        what: "TalkThru",
+        sources: &[neohbz!(0x001A, "80", "TalkThru"), earshot!(0x001A, "387", "TalkThru")],
+    },
+    Sent {
+        id: 0x0023,
+        what: "VoiceAware",
+        sources: &[neohbz!(0x0023, "86", "Sidetone"), earshot!(0x0023, "388", "Sidetone")],
+    },
+    Sent {
+        id: 0x0015,
+        what: "the balance",
+        sources: &[neohbz!(0x0015, "87", "LRBalance"), earshot!(0x0015, "388", "LRBalance")],
+    },
+    Sent {
+        id: 0x0022,
+        what: "spatial sound",
+        sources: &[neohbz!(0x0022, "88", "SpatialSoundScene"), earshot!(0x0022, "388", "SpatialSoundScene")],
+    },
+    Sent {
+        id: 0x0012,
+        what: "the automatic power off",
+        sources: &[neohbz!(0x0012, "89", "AutoPowerOff"), earshot!(0x0012, "391", "AutoPowerOff")],
+    },
+    Sent {
+        id: 0x0C40,
+        what: "spoken prompts",
+        sources: &[neohbz!(0x0C40, "90", "VoicePrompts"), earshot!(0x0C40, "391", "VoicePrompts")],
+    },
+    Sent { id: 0x001B, what: "adaptive noise cancelling", sources: &[earshot!(0x001B, "380", "Adaptive ANC")] },
+    Sent { id: 0x0020, what: "automatic compensation of noise cancelling", sources: &[earshot!(0x0020, "380-381", "Auto compensation")] },
+];
+
+/// A tag that must never be sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NeverTag {
+    /// The tag.
+    pub tag: u16,
+    /// What it does.
+    pub name: &'static str,
+}
+
+/// Every tag we know and must never send (NeoHBz/JBLProtocol4 `notes/protocol.md`, "Off limits", e7a5a50; earshot `jbl.md` L513-L525, 2da98aa).
+#[rustfmt::skip]
+pub static NEVER_TAGS: &[NeverTag] = &[
+    NeverTag { tag: 0x000F, name: "factory reset" },
+    NeverTag { tag: 0x0011, name: "power off" },
+    NeverTag { tag: 0x1F00, name: "firmware update" },
+    NeverTag { tag: 0x0BA0, name: "LE Audio (restarts the device, which has to be paired again)" },
+    NeverTag { tag: 0x0BA4, name: "connect, disconnect or forget a paired device" },
+    NeverTag { tag: 0x0BA5, name: "pairing mode" },
+    NeverTag { tag: 0x100F, name: "change the audio and video mode (drops the link)" },
+    NeverTag { tag: 0x100A, name: "make the earbuds ring" },
+    NeverTag { tag: 0x0025, name: "the highest volume" },
+    NeverTag { tag: 0x0027, name: "the volume limiter" },
+    NeverTag { tag: 0x1E84, name: "the code of a child's limits" },
+    NeverTag { tag: 0x0032, name: "remove the notifications" },
+    NeverTag { tag: 0x1F13, name: "remove the picture of the case" },
+    NeverTag { tag: 0x0007, name: "who the phone is" },
+    NeverTag { tag: 0x003E, name: "authentication" },
+    NeverTag { tag: 0x004A, name: "authentication" },
+    NeverTag { tag: 0x004B, name: "authentication" },
+    NeverTag { tag: 0x0053, name: "authentication" },
+    NeverTag { tag: 0x0054, name: "authentication" },
+];
+
 /// Why the guard refused a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum Refusal {
@@ -501,7 +664,12 @@ pub enum Refusal {
 #[must_use]
 pub fn allowed(model: &JblModel, request: Request) -> bool {
     match request {
-        Request::Info | Request::Battery | Request::NoiseMode => true,
+        Request::Info | Request::Battery => true,
+        Request::Hello => model.dialect == Dialect::Four,
+        Request::NoiseMode => model.noise_control,
+        Request::Adaptive | Request::SetAdaptive(_) => model.adaptive,
+        Request::Compensation | Request::SetCompensation(_) => model.compensation,
+        Request::AutoPlay | Request::SetAutoPlay(_) => model.auto_play,
         Request::AncLevel | Request::SetAncLevel(_) => model.anc_level,
         Request::Equalizer | Request::SetEqualizer(_) => model.equalizer,
         Request::Spatial | Request::SetSpatial(_) => model.spatial,
@@ -523,12 +691,64 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
     if !allowed(model, request) {
         return Err(Refusal::NotOnModel);
     }
-    let built = match request {
+    if !in_range(request) {
+        return Err(Refusal::InvalidValue);
+    }
+    let built = match model.dialect {
+        Dialect::Four => four::encode(model, request),
+        Dialect::Direct | Dialect::Feature => older(model, request),
+    };
+    let bytes = built.ok_or(Refusal::TooLong)?;
+    if listed(&bytes) || tags_listed(&bytes) {
+        Ok(bytes)
+    } else {
+        Err(Refusal::NotListed)
+    }
+}
+
+/// Whether the value in `request` is one that some device takes.
+fn in_range(request: Request) -> bool {
+    match request {
+        Request::SetAncLevel(level) => ANC_LEVELS.contains(&level),
+        Request::SetEqualizer(preset) => preset_payload(preset).is_some(),
+        Request::SetBalance(steps) => BALANCE_STEPS.contains(&steps),
+        Request::SetPowerOff(PowerOff::After(minutes)) => POWER_OFF_MINUTES.contains(&minutes),
+        Request::SetPowerOff(PowerOff::Never)
+        | Request::Info
+        | Request::Battery
+        | Request::NoiseMode
+        | Request::AncLevel
+        | Request::Equalizer
+        | Request::Spatial
+        | Request::LowVolumeEq
+        | Request::VoicePrompts
+        | Request::VoiceAware
+        | Request::Balance
+        | Request::Status
+        | Request::Hello
+        | Request::Adaptive
+        | Request::Compensation
+        | Request::AutoPlay
+        | Request::SetNoiseMode(_)
+        | Request::SetSpatial(_)
+        | Request::SetLowVolumeEq(_)
+        | Request::SetVoicePrompts(_)
+        | Request::SetVoiceAware(..)
+        | Request::SetAdaptive(_)
+        | Request::SetCompensation(_)
+        | Request::SetAutoPlay(_) => true,
+    }
+}
+
+/// The bytes of a request in the frames that start with `AA`.
+fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
+    let feature = model.dialect == Dialect::Feature;
+    match request {
         Request::Info => assemble(INFO_REQUEST, &[]),
         Request::Battery => assemble(BATTERY, &[0x00]),
         Request::NoiseMode => assemble(NOISE, &[0x11]),
-        Request::AncLevel => assemble(NOISE, &[0x21]),
         Request::Equalizer => assemble(EQUALIZER, &[0x01, 0xFF]),
+        Request::Spatial if feature => assemble(FEATURE, &[0x01, 0, FEATURE_SPATIAL]),
         Request::Spatial => assemble(SPATIAL, &[0x01]),
         Request::LowVolumeEq => assemble(LOW_VOLUME_EQ, &[0x01]),
         Request::SetNoiseMode(mode) => {
@@ -548,13 +768,17 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
                 assemble(NOISE, &pairs)
             }
         }
-        Request::SetAncLevel(level) if ANC_LEVELS.contains(&level) => {
-            assemble(NOISE, &[0x20, 0x04, level])
-        }
-        Request::SetAncLevel(_) => return Err(Refusal::InvalidValue),
-        Request::SetEqualizer(preset) => {
-            let payload = preset_payload(preset).ok_or(Refusal::InvalidValue)?;
-            assemble(EQUALIZER, &payload)
+        Request::SetAncLevel(level) => assemble(NOISE, &[0x20, 0x04, level]),
+        Request::SetEqualizer(preset) => assemble(EQUALIZER, &preset_payload(preset)?),
+        Request::SetSpatial(sound) if feature => {
+            // The kinds have other numbers here.
+            let (on, kind) = match sound {
+                SpatialSound::Off => (0, 1),
+                SpatialSound::Movie => (1, 1),
+                SpatialSound::Music => (1, 2),
+                SpatialSound::Game => (1, 3),
+            };
+            assemble(FEATURE, &[0x00, 0, FEATURE_SPATIAL, 2, on, kind])
         }
         Request::SetSpatial(sound) => {
             // Off keeps the kind the maker's app sent with it (`00 01`).
@@ -570,35 +794,48 @@ pub fn encode(model: &JblModel, request: Request) -> Result<Vec<u8>, Refusal> {
         Request::VoicePrompts => assemble(VOICE_PROMPTS, &[0x04]),
         Request::VoiceAware => assemble(VOICE_AWARE, &[0x01]),
         Request::Balance => assemble(BALANCE, &[0x01]),
+        Request::Status if feature => assemble(FEATURE, &[0x01, 0, FEATURE_POWER_OFF]),
         Request::Status => assemble(STATUS_REQUEST, &[0x30]),
+        // One answer has all three.
+        Request::AncLevel | Request::Adaptive | Request::Compensation => assemble(NOISE, &[0x21]),
+        Request::AutoPlay => assemble(STATUS_REQUEST, &[0x38]),
+        Request::SetAdaptive(on) => assemble(NOISE, &[0x20, ADAPTIVE, u8::from(on)]),
+        Request::SetCompensation(on) => assemble(NOISE, &[0x20, COMPENSATION, u8::from(on)]),
+        Request::SetAutoPlay(on) => assemble(AUTO_PLAY, &[u8::from(on)]),
+        // Only the newest frames have it.
+        Request::Hello => None,
         Request::SetVoicePrompts(on) => assemble(VOICE_PROMPTS, &[0x03, u8::from(on)]),
         Request::SetVoiceAware(on, level) => {
             assemble(VOICE_AWARE, &[0x00, level.wire(), u8::from(on)])
         }
         Request::SetBalance(steps) => {
-            let value = u8::try_from(i16::from(steps).saturating_add(100))
-                .ok()
-                .filter(|_| BALANCE_STEPS.contains(&steps))
-                .ok_or(Refusal::InvalidValue)?;
+            let value = u8::try_from(i16::from(steps).saturating_add(100)).ok()?;
             assemble(BALANCE, &[0x00, 1, 1, 2, value])
         }
         Request::SetPowerOff(when) => {
             let (on, minutes) = match when {
                 // the minutes jbl-ctl sends with off
                 PowerOff::Never => (0, 120),
-                PowerOff::After(m) if POWER_OFF_MINUTES.contains(&m) => (1, m),
-                PowerOff::After(_) => return Err(Refusal::InvalidValue),
+                PowerOff::After(minutes) => (1, minutes),
             };
             let [low, high] = u16::to_le_bytes(minutes);
-            assemble(POWER_OFF, &[on, low, high])
+            if feature {
+                assemble(FEATURE, &[0x00, 0, FEATURE_POWER_OFF, 3, on, low, high])
+            } else {
+                assemble(POWER_OFF, &[on, low, high])
+            }
         }
-    };
-    let bytes = built.ok_or(Refusal::TooLong)?;
-    if listed(&bytes) {
-        Ok(bytes)
-    } else {
-        Err(Refusal::NotListed)
     }
+}
+
+/// Whether every tag of the built frame is on [`TAGS`], and none on [`NEVER_TAGS`].
+fn tags_listed(bytes: &[u8]) -> bool {
+    four::asked(bytes).is_some_and(|(_, tags)| {
+        !tags.is_empty()
+            && tags.iter().all(|tag| {
+                TAGS.iter().any(|t| t.id == *tag) && !NEVER_TAGS.iter().any(|n| n.tag == *tag)
+            })
+    })
 }
 
 /// Whether the command and sub-command of the built frame are on [`SENT`], and the command is not
@@ -616,9 +853,10 @@ fn listed(bytes: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::bases::MORE;
     use super::super::frame::tests::hex;
     use super::super::messages::{Equalizer, VoiceLevel};
-    use super::super::models::{BASES, JBL_MODELS};
+    use super::super::models::{BASES, JBL_MODELS, SettingBasis};
     use super::*;
 
     fn model(name: &str) -> &'static JblModel {
@@ -641,6 +879,16 @@ mod tests {
             Request::VoiceAware,
             Request::Balance,
             Request::Status,
+            Request::Hello,
+            Request::Adaptive,
+            Request::Compensation,
+            Request::AutoPlay,
+            Request::SetAdaptive(true),
+            Request::SetAdaptive(false),
+            Request::SetCompensation(true),
+            Request::SetCompensation(false),
+            Request::SetAutoPlay(true),
+            Request::SetAutoPlay(false),
             Request::SetVoicePrompts(true),
             Request::SetVoicePrompts(false),
             Request::SetPowerOff(PowerOff::Never),
@@ -695,12 +943,17 @@ mod tests {
 
     // Rule H2
     #[test]
-    fn every_sent_request_has_two_sources_that_agree() {
-        for s in SENT {
-            assert!(s.sources.len() >= 2, "{:04X}", s.id);
+    fn every_sent_request_has_two_sources_that_agree_or_the_makers_app() {
+        for s in SENT.iter().chain(TAGS) {
+            let official = s.sources.iter().any(
+                |source| matches!(source, Source::Command { url, .. } if url.contains("earshot")),
+            );
+            assert!(s.sources.len() >= 2 || official, "{:04X}", s.id);
             for source in s.sources {
                 assert!(source.agrees_id(s.id), "{:04X}", s.id);
             }
+        }
+        for s in SENT {
             assert!(
                 !NEVER_SENT
                     .iter()
@@ -709,49 +962,192 @@ mod tests {
         }
     }
 
-    // Rule H2: a change of these models that no owner's program or capture shows rests on the maker's app, with the place in it, and nothing on that
-    // list is missing on the model.
+    /// The ids a frame is about: a command with its sub-command, or the tags.
+    fn ids(bytes: &[u8]) -> Vec<u16> {
+        four::asked(bytes).map_or_else(|| vec![id(bytes)], |(_, tags)| tags)
+    }
+
+    fn bases(model: &JblModel) -> impl Iterator<Item = &'static SettingBasis> {
+        let id = model.product_id;
+        BASES.iter().chain(MORE).filter(move |b| b.product_id == id)
+    }
+
+    // Rule H2: a change that no owner's program or capture shows rests on the maker's app, with the place in it, and nothing on that list
+    // is missing on the model.
     #[test]
     fn every_change_taken_from_the_makers_app_names_the_place_in_it() {
-        for b in BASES {
+        for b in BASES.iter().chain(MORE) {
             let id = b.id;
             assert_eq!(b.basis.lacks(id), None, "{:04X} {id:04X}", b.product_id);
-            assert!(SENT.iter().any(|s| s.id == id), "{id:04X}");
+            assert!(SENT.iter().chain(TAGS).any(|s| s.id == id), "{id:04X}");
         }
-        for (name, others) in [
-            ("JBL Live 770NC", None),
-            (
-                "JBL Tune Flex 2",
-                Some(&[0x9110, 0x9113, 0x9120, 0xA203][..]),
-            ),
-            ("JBL Wave Buds 2", Some(&[0x9110][..])),
-            ("JBL TUNE BUDS", Some(&[][..])),
-            ("JBL Tune Buds 2", Some(&[][..])),
-        ] {
-            let model = model(name);
-            let mut based: Vec<u16> = BASES
-                .iter()
-                .filter(|b| b.product_id == model.product_id)
-                .map(|b| b.id)
-                .collect();
-            // the owners' programs have every change of this one (`SENT`)
-            let Some(others) = others else {
-                assert_eq!(based, [0u16; 0]);
-                continue;
-            };
-            based.extend(others);
+        // Two owners' programs or captures have these (`SENT`); on the Tune 780NC an owner's captures have all.
+        let tried = |model: &JblModel| -> &'static [u16] {
+            match model.name {
+                "JBL Live 770NC" => &[
+                    0x9110, 0x9113, 0xA203, 0x9D00, 0x9E00, 0x9303, 0x9800, 0xA800, 0x3301, 0x3300,
+                ],
+                "JBL Tune Flex 2" => &[0x9110, 0x9113, 0x9120, 0xA203],
+                "JBL Wave Buds 2" => &[0x9110],
+                _ => &[],
+            }
+        };
+        for model in JBL_MODELS {
+            let mut based: Vec<u16> = bases(model).map(|b| b.id).collect();
+            based.extend(tried(model));
             based.sort_unstable();
+            based.dedup();
             let mut sent: Vec<u16> = every_request()
                 .into_iter()
                 .filter(|r| format!("{r:?}").starts_with("Set"))
                 .filter_map(|r| encode(model, r).ok())
-                .map(|bytes| id(&bytes))
+                .flat_map(|bytes| ids(&bytes))
                 .collect();
             sent.sort_unstable();
             sent.dedup();
-            assert_eq!(sent, based, "{name}");
+            assert_eq!(sent, based, "{}", model.name);
         }
-        assert_eq!(JBL_MODELS.len(), 5);
+        assert_eq!(JBL_MODELS.len(), 65);
+    }
+
+    // Rule H2: everything but what an owner is known to have tried says so.
+    #[test]
+    fn only_what_an_owner_tried_goes_without_a_word() {
+        let silent: Vec<_> = JBL_MODELS
+            .iter()
+            .filter(|m| m.untried.is_none())
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(silent, ["JBL Tune 780NC"]);
+    }
+
+    // provenance: observed, NeoHBz/JBLProtocol4 `notes/protocol.md` L161-L191 (e7a5a50): what the maker's app wrote to a real Tune 780NC, and
+    // its owner from a computer. The question about the three modes is the owner's, `mac/probe6.py`; adaptive noise cancelling is composed from the
+    // layout (earshot L359-L391).
+    #[test]
+    fn the_newest_frames_byte_for_byte() {
+        let tune = model("JBL Tune 780NC");
+        for (request, bytes) in [
+            (Request::Hello, "00dd0200010005002f00010001"),
+            (
+                Request::SetNoiseMode(NoiseMode::NoiseCancelling),
+                "00dd02000100050018000100ff",
+            ),
+            (
+                Request::SetNoiseMode(NoiseMode::Off),
+                "00dd020001000500180001007f",
+            ),
+            (
+                Request::SetNoiseMode(NoiseMode::AmbientAware),
+                "00dd02000100050019000100ff",
+            ),
+            (
+                Request::SetNoiseMode(NoiseMode::TalkThru),
+                "00dd0200010005001a000100ff",
+            ),
+            (
+                Request::SetVoiceAware(true, VoiceLevel::High),
+                "00dd0200010005002300010083",
+            ),
+            (
+                Request::SetVoiceAware(false, VoiceLevel::High),
+                "00dd0200010005002300010003",
+            ),
+            (Request::SetBalance(0), "00dd02000100050015000100b2"),
+            (
+                Request::SetSpatial(SpatialSound::Music),
+                "00dd0200010005002200010082",
+            ),
+            (
+                Request::SetSpatial(SpatialSound::Movie),
+                "00dd0200010005002200010081",
+            ),
+            (
+                Request::SetPowerOff(PowerOff::After(30)),
+                "00dd020001000600120002000887",
+            ),
+            (
+                Request::SetPowerOff(PowerOff::After(60)),
+                "00dd02000100060012000200108e",
+            ),
+            (
+                Request::SetPowerOff(PowerOff::Never),
+                "00dd02000100060012000200201c",
+            ),
+            (Request::SetVoicePrompts(true), "00dd020001000500400c0100ff"),
+            (Request::Balance, "00dd0100010002001500"),
+            (Request::Battery, "00dd0100010002000d00"),
+            (Request::NoiseMode, "00dd01000100060018001900 1a00"),
+        ] {
+            assert_eq!(encode(tune, request), Ok(hex(bytes)), "{request:?}");
+        }
+        assert_eq!(
+            encode(model("JBL Tour One M3"), Request::SetAdaptive(true)),
+            Ok(hex("00dd0200010005001b000100ff"))
+        );
+        // Earbuds have three batteries.
+        assert_eq!(
+            encode(model("JBL Tune Flex 3"), Request::Battery),
+            Ok(hex("00dd0100010006000d000e00031f"))
+        );
+        // Not in this protocol, or in a form no source has whole.
+        assert_eq!(
+            encode(
+                model("JBL Live 780NC"),
+                Request::SetNoiseMode(NoiseMode::Off)
+            ),
+            Err(Refusal::NotOnModel)
+        );
+    }
+
+    // provenance: derived-doc, earshot `jbl.md` L326, L332, L341 (2da98aa) and gijogadds `REA.md` L141-L145, L118 (797cb5a), the maker's app
+    #[test]
+    fn features_adaptive_and_wearing_as_the_makers_app_sends_them() {
+        let (buds, live) = (model("JBL Tune Buds 2"), model("JBL Live 670NC"));
+        for (model, request, bytes) in [
+            (buds, Request::Status, "aa 06 03 00 01 00 0b"),
+            (
+                buds,
+                Request::SetPowerOff(PowerOff::After(30)),
+                "aa 06 07 00 00 00 0b 03 01 1e 00",
+            ),
+            (buds, Request::Spatial, "aa 06 03 00 01 00 0c"),
+            (
+                buds,
+                Request::SetSpatial(SpatialSound::Music),
+                "aa 06 06 00 00 00 0c 02 01 02",
+            ),
+            (buds, Request::SetAdaptive(true), "aa 91 03 20 01 01"),
+            (buds, Request::SetCompensation(false), "aa 91 03 20 08 00"),
+            (
+                buds,
+                Request::SetVoiceAware(true, VoiceLevel::Low),
+                "aa 98 03 00 01 01",
+            ),
+            (live, Request::AutoPlay, "aa 21 01 38"),
+            (live, Request::SetAutoPlay(true), "aa 35 01 01"),
+            (live, Request::SetAutoPlay(false), "aa 35 01 00"),
+        ] {
+            assert_eq!(encode(model, request), Ok(hex(bytes)), "{request:?}");
+        }
+    }
+
+    #[test]
+    fn no_tag_is_on_both_lists() {
+        for never in NEVER_TAGS {
+            assert!(!TAGS.iter().any(|t| t.id == never.tag), "{}", never.name);
+            let set = [
+                &[0x00, 0xDD, 2, 0, 1, 0, 5, 0][..],
+                &never.tag.to_le_bytes(),
+                &[1, 0, 0],
+            ]
+            .concat();
+            assert!(!tags_listed(&set) && !listed(&set), "{}", never.name);
+        }
+        for tag in four::Tag::ALL {
+            assert!(TAGS.iter().any(|t| t.id == tag.id()), "{tag:?}");
+        }
+        assert_eq!(TAGS.len(), four::Tag::ALL.len());
     }
 
     // provenance: derived-doc, read 2026-12-25: earshot's jbl.md L330-L347 (2da98aa, JBL Headphones 5.37.10), gijogadds' REA.md L290-L296 (797cb5a,
@@ -825,7 +1221,9 @@ mod tests {
         for model in JBL_MODELS {
             for request in every_request() {
                 if let Ok(bytes) = encode(model, request) {
-                    assert!(SENT.iter().any(|s| s.id == id(&bytes)), "{request:?}");
+                    for id in ids(&bytes) {
+                        assert!(SENT.iter().chain(TAGS).any(|s| s.id == id), "{request:?}");
+                    }
                 }
             }
         }
@@ -983,14 +1381,15 @@ mod tests {
             model("JBL TUNE BUDS"),
         );
         for (model, request) in [
-            (flex, Request::SetSpatial(SpatialSound::Music)),
+            (wave, Request::SetSpatial(SpatialSound::Music)),
             (flex, Request::LowVolumeEq),
+            (flex, Request::Hello),
+            (wave, Request::SetAdaptive(true)),
             (tune, Request::AncLevel),
             (wave, Request::SetEqualizer(Equalizer::Bass)),
             (wave, Request::SetAncLevel(3)),
             (tune, Request::VoiceAware),
             (tune, Request::Equalizer),
-            (flex, Request::SetPowerOff(PowerOff::Never)),
             (flex, Request::VoiceAware),
             (wave, Request::VoiceAware),
             (tune, Request::SetPowerOff(PowerOff::Never)),

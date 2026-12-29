@@ -1078,6 +1078,9 @@ fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
     r.setting("voice_aware", &j.voice_aware);
     r.setting("balance", &j.balance);
     r.setting("auto_power_off", &j.power_off);
+    r.setting("adaptive_noise_cancelling", &j.adaptive_noise_cancelling);
+    r.setting("auto_compensation", &j.auto_compensation);
+    r.setting("auto_play_pause", &j.auto_play);
 }
 
 fn jabra(r: &mut Readings, j: &JabraReadings) {

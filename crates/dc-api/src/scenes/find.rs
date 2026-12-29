@@ -313,6 +313,17 @@ fn jbl(f: &mut Finder<'_>, j: &crate::jbl::JblReadings) {
     f.take("Automatic power off", &j.power_off, |v| {
         to(JblSetting::PowerOff(*v))
     });
+    f.take(
+        "Adaptive noise cancelling",
+        &j.adaptive_noise_cancelling,
+        |on| to(JblSetting::AdaptiveNoiseCancelling(*on)),
+    );
+    f.take("Automatic compensation", &j.auto_compensation, |on| {
+        to(JblSetting::AutoCompensation(*on))
+    });
+    f.take("Pause when taken off", &j.auto_play, |on| {
+        to(JblSetting::AutoPlay(*on))
+    });
 }
 
 fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
@@ -603,7 +614,10 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::VoicePrompts(_)
                     | JblSetting::VoiceAware(_)
                     | JblSetting::Balance(_)
-                    | JblSetting::PowerOff(_) => true,
+                    | JblSetting::PowerOff(_)
+                    | JblSetting::AdaptiveNoiseCancelling(_)
+                    | JblSetting::AutoCompensation(_)
+                    | JblSetting::AutoPlay(_) => true,
                 }
         }
         Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {

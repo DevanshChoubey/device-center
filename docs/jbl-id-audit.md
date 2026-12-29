@@ -3,8 +3,8 @@
 Every frame the JBL port sends or reads, checked against independent sources. Written 2026-12-21. The lists are in
 `crates/dc-protocol/src/jbl/guard.rs` (`SENT`, `NEVER_SENT`); that file is the authority and its tests check it.
 
-**Result.** Five models are supported over their own control link: the Live 770NC, the Tune Flex 2, the Wave Buds 2, the TUNE BUDS and the Tune Buds 2, all with
-settings. Seven reads and six kinds of change are sent. Each change of a model has two owners' programs or captures, or the maker's app with the place in it (`BASES` in `jbl/models.rs`; a test
+**Result.** 65 models are supported (60 of them since 2026-12-29, see "More models"), all over their own control link. The first five: the Live 770NC, the Tune Flex 2, the Wave Buds 2, the TUNE BUDS and the Tune Buds 2, all with
+settings. Each change of a model has two owners' programs or captures, or the maker's app with the place in it (`BASES` in `jbl/models.rs`; a test
 fails without either). Every other JBL model keeps the generic Google Fast Pair support. Nothing here has been tried on a real device by us.
 
 ## Sources
@@ -20,7 +20,7 @@ copied from any of them. All were read on 2026-12-20, the last two rows on 2026-
 | edsuuu/OpenHeadphones | `dfb48e8` | MIT | A Tune Flex 2: notifications of the earbuds in its tests |
 | AhmadRun/jbl-control | `a276b85` | MIT | A Wave Buds 2, firmware 2.7.0: a log of the link (`tests/fixtures/wave-buds-2.txt`) and its owner's program |
 | Omega-Destroyer/PairFree | `0ebba78` | GPL-3.0-or-later | A reading of JBL's app (`docs/jbl/PROTOCOL.md`) and users' device reports (`data/jbl/reports`) |
-| NeoHBz/JBLProtocol4 | `e7a5a50` | MIT | Another protocol, of the Tune 780NC; it only shows that the model is not one of these |
+| NeoHBz/JBLProtocol4 | `e7a5a50` | MIT | The newest frames ("Protocol 4"): a capture of the maker's app with a real Tune 780NC, and what its owner changed from a computer and read back (`notes/protocol.md`, `notes/stage5-findings.md`, `proto/fixtures/gatt.public.tsv`). Read again 2026-12-29 |
 | ncr/omarchy-headphones | `a342576` | MIT | Another owner's Wave Buds 2: a capture of 2026-09-17 (`docs/captures/jbl-wave-buds-2.txt`), used here for the four modes |
 | gijogadds/JBL-Headphones | `797cb5a` | MIT | **Official** for what a model has: files of JBL Headphones 5.38.2, one per model (`data/models/*.json`, `data/product_feature.json`, `data/product_list.json`), and a reading of the app that names its classes (`REA.md`). Owners report the Tune Buds 2: modes, equalizer, balance (`docs/model-compatibility.md:118`). Read 2026-12-25 |
 | HellzYeahh/earshot | `2da98aa` | MIT | **Official** for the commands: a reading of JBL Headphones 5.37.10 that names the class of each command and the control class of each product id (`docs/research/research_notes/Top brand headset protocols/jbl.md` L88-L135, L322-L360). Its driver derives from jbl-control and is not used. Read 2026-12-25 |
@@ -40,13 +40,145 @@ second source is OpenHeadphones.
 | JBL TUNE BUDS | `20B9` | batteries, firmware, noise control (one user's report, `20B9_6.1.0.txt`), voice prompts, balance | the four modes, voice prompts, balance (official: `jbl_tune_buds.json`, class `u3.bes.TuneBudsControl`). **Nobody is known to have tried a change** | equalizer: the app has other curves for this model (`jbl_tune_buds_tws.json`), which nobody published. VoiceAware and automatic power off: the readings give two forms |
 | JBL Tune Buds 2 | `210C` | batteries, firmware, noise control, its level, equalizer, voice prompts, balance | the four modes, the level, the six presets, voice prompts, balance (official: `jbl_tune_buds_2.json` and `product_feature.json:57-61`, class `u3.protocol3.TuneBuds2Control`) | as the Tune Flex 2 |
 
-Not supported, and never sent anything of this protocol: the models on Airoha chips (Live Buds 3, Tour Pro 3, Wave Beam 2), those of
-"protocol 4" (Tune 780NC, Endurance Peak 4), other models of this protocol without a report of their own (Tune 720BT), and the Chinese
-Live 770NC (`20CF`).
+Since 2026-12-29 also, from the same files (`jbl/bases.rs`): adaptive noise cancelling and automatic compensation on the Tune Flex 2 and Tune Buds 2, spatial sound and the automatic power
+off as features (`06`) on them, the automatic power off on the Wave Buds 2, VoiceAware on the Tune Buds 2 (`REA.md` L144-L145 names its form), pause when taken off on the Live 770NC,
+and the Chinese versions of the Live 770NC (`20CF`) and the TUNE BUDS (`20BA`), which have the same class and cards. A real Tune Flex 2 reports adaptive noise
+cancelling next to its level (`22 01 01 04 06 05 01 A1 06`, OpenHeadphones) and says nothing of automatic compensation, so there it is "not reported" and cannot be changed.
+
+## More models, 2026-12-29
+
+The coordinator decided on 2026-12-28, under the owner's delegation: several models at once from the maker's list, each by its own product id, its own frames and its own form, and with the
+word that nobody is known to have tried it. Two things say what a model takes:
+
+- **The maker's list**: `data/product_list.json` of JBL Headphones 5.38.2 (gijogadds) has the Bluetooth name, the product ids and the control class of each model; its file in `data/models`
+  has the settings it shows. `jbl/bases.rs` names the line of each.
+- **The commands of the class**: earshot (L88-L135, L322-L391) and `REA.md`.
+
+A setting is left out where the file names another card than the one whose command we know, where the readings give two forms, or where the command is not in them.
+
+### Dialects
+
+| Dialect | Classes of the app | What differs |
+| :--- | :--- | :--- |
+| Direct | `u3.bes` | A command for each setting |
+| Feature | `u3.protocol3` | The same, but spatial sound (`000C`: 1 film, 2 music, 3 game) and the automatic power off (`000B`: on, minutes) are features: `AA 06`, length, `01` get or `00` set, the number (high byte first), its length, the value; the answer has `02`. Spatial sound has other numbers than `9D` |
+| Four | `u3.protocol4` | Other frames, below |
+
+New commands: `91 20 01 on` adaptive noise cancelling, `91 20 08 on` automatic compensation (both in the answer to `91 21`), `35 on` pause when taken off (asked with `21 38`, answered by `22 38 on`).
+
+| Model | Product ids | Modes changed | Other settings |
+| :--- | :--- | :--- | :--- |
+| JBL TUNE130NC TWS (also JBL TUNE ANC) | `2049`, `204A` | all four | none |
+| JBL TUNE230NC TWS | `204B`, `204C` | all four | none |
+| JBL TUNE235NC TWS | `20E5` | all four | none |
+| JBL RFL FLOW PRO (also JBL REFLECT FLOW PRO) | `202D`, `202E` | all four | pause when taken off |
+| JBL ENDURANCE RACE TWS | `204D`, `204E` | Ambient Aware, TalkThru, off | balance |
+| JBL LIVE PRO 2 TWS | `2058`, `2059` | all four | balance, pause when taken off, voice prompts |
+| JBL Endurance Peak 3 (also JBL Endurance Peak 3 TWS) | `2083`, `2084`, `212A`, `212B` | Ambient Aware, TalkThru, off | balance, voice prompts |
+| JBL TUNE FLEX (also JBL TUNE330NC TWS) | `207F`, `2080` | all four | balance, voice prompts |
+| JBL WAVE FLEX (also JBL VIBE FLEX) | `2092` | Ambient Aware, TalkThru, off | none |
+| JBL WAVE BUDS (also JBL VIBE BUDS) | `2090` | Ambient Aware, TalkThru, off | none |
+| JBL WAVE BEAM (also JBL VIBE BEAM) | `2091` | Ambient Aware, TalkThru, off | none |
+| JBL LIVE FLEX | `2099`, `209A` | noise cancelling, off | spatial sound, balance, pause when taken off, voice prompts |
+| JBL TOUR PRO 2 | `2093`, `2094`, `20E8` | all four | balance, pause when taken off, voice prompts |
+| JBL Tune 245NC TWS | `211E` | all four | balance, voice prompts |
+| JBL TUNE BEAM | `20BB`, `20BC` | all four | balance, voice prompts |
+| JBL Soundgear Sense | `20C4` | none | equalizer preset, balance, automatic power off, voice prompts |
+| JBL Live Beam 3 | `20EF` | all four | adaptive noise cancelling, automatic compensation, equalizer preset, balance, voice prompts |
+| JBL Live Flex 3 | `20F0` | noise cancelling, off | adaptive noise cancelling, automatic compensation, equalizer preset, balance, voice prompts |
+| JBL Wave Flex 2 | `20FF` | Ambient Aware, TalkThru, off | balance, automatic power off, voice prompts |
+| JBL Vibe Flex 2 | `2103` | Ambient Aware, TalkThru, off | balance, automatic power off, voice prompts |
+| JBL Vibe Buds 2 | `2104` | all four | balance, automatic power off, voice prompts |
+| JBL Tune Beam 2 | `210D` | all four | its level, adaptive noise cancelling, automatic compensation, equalizer preset, spatial sound, balance, automatic power off, voice prompts |
+| JBL Tune 255NC | `2164` | all four | its level, adaptive noise cancelling, automatic compensation, equalizer preset, spatial sound, balance, automatic power off, voice prompts |
+| JBL TOUR ONE M2 (also JBL TOUR ONE 2, JBL TOUR ONE MKII) | `2085`, `2086` | all four | spatial sound, low-volume equalizer, balance, automatic power off, pause when taken off, voice prompts |
+| JBL Tune 520BT | `20B3`, `20F7` | none | balance, automatic power off, voice prompts |
+| JBL Tune 525BT | `20E7` | none | balance, automatic power off, voice prompts |
+| JBL Tune 527BT | `2122` | none | balance, automatic power off, voice prompts |
+| JBL Tune 720BT | `20B4` | none | balance, automatic power off, voice prompts |
+| JBL Live 670NC | `20CC` | all four | equalizer preset, spatial sound, low-volume equalizer, balance, automatic power off, pause when taken off, voice prompts |
+| JBL Live 675NC | `20CD` | all four | equalizer preset, spatial sound, low-volume equalizer, balance, automatic power off, pause when taken off, voice prompts |
+| JBL Live 775NC | `2124` | all four | equalizer preset, spatial sound, low-volume equalizer, balance, VoiceAware, automatic power off, pause when taken off, voice prompts |
+
+- **Off** is `13` on all of them, as the app sends it. The Wave Buds 2 keep their pairs.
+- **Battery of headphones.** The app reads it from the device information. A real Live 770NC has `FF` there and answers `25`, so both are asked, and a level from either is shown.
+- **Automatic power off** of the headphones: only where the status has the minutes in two bytes (`FFFF` or a shorter status: not reported). The older form with one byte is never sent.
+- **Equalizer presets**: only on models whose file has the six presets of the Live 770NC (`product_feature.json`). The others have curves of their own that nobody published. The Wave Flex 2 and Vibe
+  models are closer to the Wave Buds 2, whose stored curve has a calibration of -1, and stay closed as those do.
+- **VoiceAware**: the Live 775NC has the class of the Live 770NC. On the others the two readings give different last bytes.
+
+### The newest frames
+
+`00 DD`, the command (`0001` get, `0002` set, `0003` report), the number of packets and which one, the length, the payload; all numbers low byte first. A value is its tag, its length, its bytes; an answer
+starts with a status. One byte holds on or off in its highest bit and a level in the others, and `7F` keeps the level. Confirmed on a real Tune 780NC, frame by frame (`notes/protocol.md` section 7).
+The other reading of the app (`REA.md` section 4) has `F0 DC` as the first bytes; the real headphones decide.
+
+| Tag | What | Value |
+| :--- | :--- | :--- |
+| `0004`, `000A`, `000C` | Product id, address, firmware | No source says which way round the address comes: either way counts as this device's |
+| `000D`, `000E`, `1F03` | Battery left (or of the headphones), right, case | Charging in the highest bit, percent |
+| `002F` | What kind of host this is | Set to `01` when the first question goes unanswered; the app does it first, and so did its owner from a computer |
+| `0018`, `0019`, `001A` | Noise cancelling, Ambient Aware, TalkThru | `FF` turns one on and the others off; `7F` to the first turns all off |
+| `0015` | Balance | On, 50 is the middle |
+| `0022` | Spatial sound | 1 film, 2 music, 3 game |
+| `0023` | VoiceAware | 1 to 3 |
+| `0012` | Automatic power off | On, **seconds** in two bytes (earshot says minutes; `0887` on the real one is 30 minutes) |
+| `0C40` | Voice prompts | On or off. Read back without the level. The app sends the language with it; this app does not, so that it stays |
+| `001B`, `0020` | Adaptive noise cancelling, automatic compensation | On or off (earshot L380-L381) |
+
+| Model | Product ids | Modes changed | Other settings |
+| :--- | :--- | :--- | :--- |
+| JBL Tune 780NC | `215F` | all four | spatial sound, balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 680NC | `215E` | all four | spatial sound, balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 785NC | `21A4` | all four | spatial sound, balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tour One M3 | `2101` | all four | adaptive noise cancelling, automatic compensation, balance, VoiceAware, automatic power off, voice prompts |
+| JBL Live 680NC | `2160` | none, only shown | adaptive noise cancelling, automatic compensation, spatial sound, VoiceAware, automatic power off, voice prompts |
+| JBL Live 780NC | `2161` | none, only shown | adaptive noise cancelling, automatic compensation, spatial sound, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 530BT | `2162`, `2189` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 730BT | `2163` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 535BT | `2194` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 735BT | `2195` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 520BT2 | `2188` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Tune 135BT | `2135` | none | balance, VoiceAware, voice prompts |
+| JBL Tune 235BT | `2136` | none | balance, VoiceAware, voice prompts |
+| JBL Endurance Run 3 Wireless | `214F` | none | balance, VoiceAware, automatic power off, voice prompts |
+| JBL Endurance Pace | `2150` | none | balance, automatic power off, voice prompts |
+| JBL Endurance Peak 4 | `2151` | none | spatial sound, balance, VoiceAware, voice prompts |
+| JBL Endurance Zone | `2134` | none | balance, automatic power off, voice prompts |
+| JBL Sense Lite | `2133` | none | balance, automatic power off, voice prompts |
+| JBL Sense Pro | `2153` | none | spatial sound, balance, automatic power off, voice prompts |
+| JBL Soundgear Clips | `2152` | none | balance, automatic power off, voice prompts |
+| JBL Tune Flex 3 | `21B6` | none, only shown | spatial sound, VoiceAware |
+| JBL Tune Buds 3 | `21B7` | none, only shown | spatial sound, VoiceAware |
+| JBL Tune Beam 3 | `21B8`, `21B9` | none, only shown | spatial sound, VoiceAware |
+| JBL Wave Flex 3 | `21AD` | none, only shown | VoiceAware |
+| JBL Wave Buds 3 | `21AB` | none, only shown | VoiceAware |
+| JBL Wave Beam 3 | `21AC` | none, only shown | VoiceAware |
+| JBL Vibe Flex 3 | `21B2` | none, only shown | VoiceAware |
+| JBL Vibe Buds 3 | `21B3` | none, only shown | VoiceAware |
+| JBL Vibe Beam 3 | `21B4` | none, only shown | VoiceAware |
+
+- **The Tune 780NC** was changed from a computer by its owner, every setting here. Nobody is known to have tried the others.
+- **The link.** The Tune 780NC advertises its own name without `-LE`, so that is what is looked for. It answered a computer only after it had been paired anew with it; why is not known. Without an answer the device is read
+  over Fast Pair, as the others are.
+- **Modes only shown.** The Live 680NC and 780NC and the third generation of the Tune, Wave and Vibe earbuds are also sent `0049` with a mode, and no source has the whole of it.
+- **Balance** of the Live 680NC, 780NC and those earbuds has another card (`LeftRightBalance2Card`): left out.
+- **Left out:** Live Beam 4, Live Buds 4 and Live Flex 4 (they want to know the phone first, on a third characteristic), Tour Pro 4 and Tour One M4 (not switched on in the app), the Junior models (limits for children), Smart Tx.
+
+### Left out of the older ones
+
+Live 460NC and 660NC (an older form of noise control), Tour One (another one), Club One, Live Pro+, Tour Pro+, UA Project Rock and older: other classes. Junior 320BT and 470NC: limits for children. Soundgear Frames: glasses.
+
+### Not built
+
+- **Models on Airoha chips** (Club Pro+, Live Free 2, Reflect Aero, Tune 670NC, 770NC, 775NC, 777NC, Endurance Race 2, Live Buds 3, Tour Pro 3, Wave Beam 2, Vibe Beam 2): the only source we could read names the commands but not
+  every answer, and the same link takes commands that write to the flash. It needs a recording first.
+- **Touch controls** (`77`): the gestures differ per model, and the list of the app is in no source we could read.
+- **An own equalizer**: the readings differ on its number (103, 230) and on the calibration that goes with it.
 
 ## Not supported
 
-A name that is not one of the five in the table is not recognised as JBL here (one `-LE` at its end is left out, see "Recognition"). JBL sells several protocols under similar
+A name that is not one of these is not recognised as JBL here (one `-LE` at its end is left out, see "Recognition"). JBL sells several protocols under similar
 names, so nothing is guessed from "JBL" alone. Such a device is read over Fast Pair if it lists that service, as before.
 
 ## Recognition
@@ -140,7 +272,8 @@ Every value is a `Snapshot`: it is not shown for every model that the device rep
 The guard has these on its denylist: `95` factory reset, `97` power off, `F0` firmware update, `AA` preserve settings, `13` and `15` the
 usage statistics (PairFree section 8; jblcli blocks the first two as well, jbl-control the first), `23` and `36` make the earbuds ring (a hearing risk,
 and one user reported that it does not work on the TUNE BUDS), `34` voice assistant (restarts the device), `80` and `81` audio and
-video mode (drops the link). It builds nothing that is not on its allowlist.
+video mode (drops the link). It builds nothing that is not on its allowlist. Of the newest frames, the tags on `NEVER_TAGS`: `000F` factory reset, `0011` power off, `1F00` firmware, `0BA0` LE Audio, `0BA4` and `0BA5` paired
+devices and pairing, `100F` audio and video mode, `100A` ringing, `0025` and `0027` volume limits, `1E84` the code of a child's limits, `0007` and the five of authentication.
 
 ## Opened under the rule of 2026-12-25
 
@@ -151,13 +284,12 @@ One official source is enough (H2 in `engineering-rules.md`). The files of the m
 - **What nobody is known to have tried** is said under the page and in `dcx`: every change of the TUNE BUDS, the balance of the Wave Buds 2, the voice prompts and the balance of the Tune Flex 2, and the
   level and the voice prompts of the Tune Buds 2.
 - **Off for the equalizer** of the Live 770NC and the Tune Flex 2 stays closed: one source, or two that differ.
-- **Other models of this protocol** are in the same files (Tune Beam 2, Vibe Buds 2, Vibe Flex 2, Wave Flex 2, Tune Beam, Tune Flex, Live Pro 2, Live 670NC and more). None is added here: each needs its own check
-  and the coordinator's word.
+- **Other models of this protocol**: see "More models".
 
 ## Left out
 
-Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77`, the serial
-number `94` and the "feature" command `06` are not read.
+Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77` and the serial
+number `94` are not read.
 
 ## Captures
 

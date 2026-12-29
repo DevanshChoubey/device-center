@@ -303,14 +303,14 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | partly: five models, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | three protocols, few recordings; Bluetooth LE is not built on Windows and macOS |
-| Equalizer presets | high | partly: two models; `protocol/jbl/messages.rs` | device | the same |
+| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | on 35 models, only shown on 11, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | the models on Airoha chips; Bluetooth LE is not built on Windows and macOS |
+| Equalizer presets | high | partly: 11 models; `protocol/jbl/messages.rs` | device | the same |
 | Own equalizer (not verified for the ordinary app) | medium | no; `protocol/jbl/guard.rs` | device | not built |
 | Personi-Fi, with a hearing test [JB1, JB2] | low | no | app, then device | left out: hearing |
 | Gestures [JB1] | medium | no; `protocol/jbl/guard.rs` | device | not read yet |
 | Audio or video mode [JB1] | low | no; `protocol/jbl/guard.rs` | device | drops the link |
 | Find My Buds, fit test [JB3] | low | no; `protocol/jbl/guard.rs` | device | never sent: a loud sound |
-| Voice messages, power-off time, balance | low | voice messages and balance on five models, power-off time on the Live 770NC; `protocol/jbl/models.rs` | device | the power-off time of the others has another command |
+| Voice messages, power-off time, balance | low | yes, by model, on most of the 65; `protocol/jbl/models.rs` | device | |
 | Relax sounds, alarm [JB1, JB3] | low | no | app | left out |
 
 ### Jabra Sound+
@@ -564,7 +564,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Noise cancelling level | Bose QC Ultra models, QC45, QC Headphones | (e) no effect, or refused without the maker's key | nothing: the mode sets it | the same |
 | Power-off time | Bose QC Headphones | (e) two owners changed it; one pair went away 38 seconds later and nobody knows why | the owner, or a second report that nothing happens | the same |
 | Making and changing modes | Bose | (g) on the never-sent list with deleting modes; BudsLink changed its way since | a new look at the sources, then the owner | the same |
-| VoiceAware, automatic power off; the equalizer | JBL TUNE BUDS | (b) two forms in the readings of the app; its own curves are not published | the usual recording | `jbl/models.rs` |
+| VoiceAware; the equalizer | JBL TUNE BUDS and others of its class | (b) two forms in the readings of the app; its own curves are not published | the usual recording | `jbl/models.rs` |
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
