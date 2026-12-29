@@ -47,8 +47,8 @@ pub mod desktop {
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{
-        DesktopError, codec, front, games, login, mic, notify, output, player, programs, running,
-        sandbox, service, shortcuts, soundfix, tray,
+        DesktopError, caps, codec, front, games, login, mic, notify, output, player, polled,
+        programs, running, sandbox, screen, service, shortcuts, soundfix, tray,
     };
 
     pub mod press;

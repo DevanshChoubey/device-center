@@ -184,6 +184,7 @@ fn red() -> InputSetting {
     let light = Light {
         effect: LightEffect::Static,
         colour: Some(Colour { r: 255, g: 0, b: 0 }),
+        second: None,
         speed: None,
     };
     InputSetting::Light(LightZone::Keys, light)

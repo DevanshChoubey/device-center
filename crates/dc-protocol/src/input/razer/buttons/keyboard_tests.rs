@@ -454,7 +454,7 @@ fn above(position: u8) -> KeyPosition {
     KeyPosition::in_layer(1, position)
 }
 
-// derived-upstream: evansekai/uncoil 46055f5e, docs/PROTOCOL.md lines 275 and 322 to 328, and tools/reference/obm_set_fnp.py: Fn+P of a real
+// derived-upstream: justinthevoid/uncoil 46055f5e, docs/PROTOCOL.md lines 275 and 322 to 328, and tools/reference/obm_set_fnp.py: Fn+P of a real
 // BlackWidow V4 Pro 75% was 02 02 00 00, became Print Screen with exactly these bytes, and went back.
 #[test]
 fn what_a_key_does_while_fn_is_held_is_changed_and_put_back() {

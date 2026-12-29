@@ -210,7 +210,7 @@ pub(super) fn decode_key(block: Block) -> KeyAction {
 }
 
 /// Whether these bytes may be written to a keyboard: what a person can choose there.
-pub(super) fn can_write_key(block: Block) -> bool {
+pub(in crate::input::razer) fn can_write_key(block: Block) -> bool {
     match decode_key(block) {
         KeyAction::Off
         | KeyAction::Key(_)

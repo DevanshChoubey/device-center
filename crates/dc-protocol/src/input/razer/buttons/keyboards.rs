@@ -96,7 +96,7 @@ const V3_TENKEYLESS: &[Button] = keys![
 #[rustfmt::skip]
 const V3_MINI: &[Button] = small![(127, "Left Win", YES), (129, "Menu", YES), (59, "Fn", FN)];
 
-/// A keyboard of which only is asked what its keys do now: `super::super::hall` changes how they react.
+/// A keyboard with analog keys, of which only is asked what its keys do now: `super::super::hall` changes how they react.
 const fn v3(products: &'static [u16], keys: &'static [Button]) -> Mouse {
     keyboard(products, 80, NOT_TRIED, keys).only_read(Profile::Now)
 }
@@ -131,7 +131,7 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
         kind: Kind::Keyboard(80),
         id: None,
         tried: true,
-        // evansekai/uncoil 46055f5e, docs/PROTOCOL.md lines 322 to 328: Fn and P changed on a real one.
+        // justinthevoid/uncoil 46055f5e, docs/PROTOCOL.md lines 322 to 328: Fn and P changed on a real one.
         second: Second::Tried,
         buttons: keys![],
     },
@@ -153,4 +153,7 @@ pub(super) static KEYBOARDS: &[Mouse] = &[
     v3(&[0x02A7, 0x02D0, 0x02D8, 0x02E6], V3_NO_NUMBERS),
     v3(&[0x02B0], V3_MINI),
     v3(&[0x02E5], V3_TENKEYLESS),
+    // Huntsman V2 Analog; Huntsman Mini Analog, whose keys are those of the V3 Pro Mini (easyrazer 695830eb, `huntsman-v2-analog/protocol.md` L417).
+    v3(&[0x0266], HUNTSMAN),
+    v3(&[0x0282], V3_MINI),
 ];

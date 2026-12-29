@@ -17,6 +17,7 @@ mod matching;
 pub mod output;
 pub mod pipe;
 pub mod running;
+pub mod screen;
 pub mod typing;
 
 #[cfg(windows)]

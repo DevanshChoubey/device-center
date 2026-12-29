@@ -225,6 +225,7 @@ fn green() -> InputSetting {
     let light = Light {
         effect: LightEffect::Static,
         colour: Some(NOT_YET),
+        second: None,
         speed: None,
     };
     InputSetting::Light(LightZone::Keys, light)

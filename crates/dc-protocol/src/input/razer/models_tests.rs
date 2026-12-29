@@ -245,19 +245,21 @@ fn what_nobody_was_seen_to_change_here_is_marked() {
     assert_eq!(known(0x00B8).not_tried, [DpiStages]);
     assert_eq!(known(0x00A5).not_tried, [Dpi, SleepAfter]);
     assert_eq!(known(V3_PRO).not_tried, []);
-    // One colour was seen on many keyboards, but a wave or the light when pressed on few.
+    // One colour was seen on many keyboards, but a wave or the light when pressed on few, and the other way or two colours on one.
+    let late = [LightEffect::BreathingTwo, LightEffect::WaveBack];
+    let and = |first: &[LightEffect]| [first, &late].concat();
     assert_eq!(
         known(0x0244).new_effects,
-        [LightEffect::Wave, LightEffect::Reactive]
+        and(&[LightEffect::Wave, LightEffect::Reactive])
     );
-    assert_eq!(known(0x022A).new_effects, [LightEffect::Reactive]);
-    assert_eq!(known(0x0257).new_effects, []);
+    assert_eq!(known(0x022A).new_effects, and(&[LightEffect::Reactive]));
+    assert_eq!(known(0x0257).new_effects, late);
+    assert_eq!(known(0x026C).new_effects, []);
     // Their direction and speed are not read, so what goes back can differ, which "One colour" says before.
     let traits = crate::input::settings::light_traits(model(0x0257), &known(0x0257));
-    assert_eq!(
-        traits.partly_read,
-        [LightEffect::Wave, LightEffect::Reactive]
-    );
+    for effect in [LightEffect::Wave, LightEffect::Reactive] {
+        assert!(traits.partly_read.contains(&effect), "{effect:?}");
+    }
     assert_eq!(known(V3_PRO).new_effects, []);
     // Also after a change.
     let rate = InputSetting::PollingRate(500);
@@ -336,9 +338,10 @@ fn the_models_have_what_their_evidence_shows() {
     let light = |z| [InputField::Light(z), InputField::Brightness(z)];
     let keys = light(LightZone::Keys);
     assert_eq!(changeable(0x0257), keys);
-    // Two sources dim the light of a BlackWidow V4 Pro 75% now, and nobody was seen to.
-    assert_eq!(changeable(0x02B3), keys);
-    assert_eq!(known(0x02B3).not_tried, [keys[1]]);
+    // Two sources dim the light of a BlackWidow V4 Pro 75% now, and nobody was seen to. Its small screen the maker's app was seen to dim.
+    let screen = InputField::ScreenBrightness;
+    assert_eq!(changeable(0x02B3), [screen, keys[0], keys[1]]);
+    assert_eq!(known(0x02B3).not_tried, [screen, keys[1]]);
     // The sources dim a Tartarus V2 by two different numbers.
     assert_eq!(changeable(0x022B), keys[..1]);
     let v3 = changeable(0x0099);
@@ -351,4 +354,14 @@ fn the_models_have_what_their_evidence_shows() {
     // A light that stays dark after 0.
     let zero = InputSetting::Brightness(LightZone::Logo, 0);
     assert!(change(model(0x00D4), 0, &known(0x00D4), &zero).is_none());
+}
+
+// derived-doc: Couiz/rztray 6518c4d, crates/rzproto/src/catalog/gen/keyboards.rs (02F0), the one source that has it.
+#[test]
+fn a_model_of_one_source_is_only_read() {
+    let said = known(0x02F0);
+    assert_eq!(said.offers.len(), 3);
+    assert!(said.offers.iter().all(|o| o.read_only.is_some()));
+    let bright = InputSetting::Brightness(LightZone::Keys, 50);
+    assert!(change(model(0x02F0), 0, &said, &bright).is_none());
 }

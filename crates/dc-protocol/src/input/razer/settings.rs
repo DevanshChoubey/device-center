@@ -9,7 +9,8 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, WheelMode};
 
 use super::lighting;
-use super::offers::Polling;
+use super::offers::{Polling, Ways};
+use super::plain::{self, Plain};
 use super::{ARGUMENTS, CLASS, ID, LENGTH, TRANSACTION, report};
 
 pub(super) const FIRMWARE: u16 = 0x0081;
@@ -103,6 +104,7 @@ impl Command {
             BRIGHTNESS => same(0) && same(1),
             // Its first byte is 0 whatever profile was asked.
             LIGHT => same(1),
+            id if plain::repeats_profile(id) => same(0),
             // An open list: the other commands of the wire.
             _ => true,
         }
@@ -138,18 +140,28 @@ pub(super) fn use_profile(profile: u8) -> Command {
 }
 
 /// The question for `field` of `profile`. `None` when Razer's devices have no such setting.
-pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Command> {
+pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Option<Command> {
+    let ways = ways.into();
+    let plain = |what| Some(plain::ask(what, profile));
     let of = |id, length| Some(Command::new(id, length, vec![profile]));
     match field {
         InputField::Dpi => of(DPI, 7),
         InputField::DpiStages => of(STAGES, 0x26),
-        InputField::PollingRate => match polling {
+        InputField::PollingRate => match ways.polling {
             Polling::Classic => Some(Command::new(POLLING, 1, Vec::new())),
             Polling::High => Some(Command::new(HIGH_POLLING, 1, Vec::new())),
             Polling::PerProfile => of(PROFILE_POLLING, 2),
         },
         InputField::SleepAfter => Some(Command::new(SLEEP, 2, Vec::new())),
+        InputField::Wheel if ways.wheel_of_three => plain(Plain::Wheel),
         InputField::Wheel => of(WHEEL, 2),
+        InputField::Rotation => plain(Plain::Rotation),
+        InputField::DynamicSensitivity => plain(Plain::Dynamic),
+        InputField::SensitivityCurve => plain(Plain::Curve),
+        InputField::ReceiverLamp => plain(Plain::Lamp),
+        InputField::ReceiverLamps => plain(Plain::Lamps),
+        InputField::ScreenBrightness => plain(Plain::Screen),
+        InputField::More(more) => plain(plain::of_more(more)),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
         InputField::SmartReel => of(SMART_REEL, 2),
         InputField::WheelStage => of(WHEEL_STAGE, 2),
@@ -186,6 +198,7 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
         | InputField::KeySystem
@@ -196,13 +209,17 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
 /// The commands that set `setting` of `profile`, in order. `first` is the number the mouse gives its first stage. `None` when the
 /// value cannot be sent.
 pub(super) fn set(
-    polling: Polling,
+    ways: impl Into<Ways>,
     setting: &InputSetting,
     profile: u8,
     first: u8,
 ) -> Option<Vec<Command>> {
+    let ways = ways.into();
     let commands = match setting {
-        InputSetting::PollingRate(rate) => set_polling(polling, *rate, profile)?,
+        InputSetting::PollingRate(rate) => set_polling(ways.polling, *rate, profile)?,
+        InputSetting::Wheel(mode) if ways.wheel_of_three => {
+            vec![plain::set_wheel(*mode, profile)?]
+        }
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
         | InputSetting::LitFor(..)
@@ -228,6 +245,14 @@ pub(super) fn set(
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
@@ -239,7 +264,7 @@ pub(super) fn set(
         | InputSetting::SmartReel(_)
         | InputSetting::Profile(_)
         | InputSetting::Light(..)
-        | InputSetting::Brightness(..) => vec![set_one(setting, profile, first)?],
+        | InputSetting::Brightness(..) => vec![set_one(ways, setting, profile, first)?],
     };
     commands.iter().all(within).then_some(commands)
 }
@@ -257,7 +282,7 @@ fn set_polling(polling: Polling, rate: u16, profile: u8) -> Option<Vec<Command>>
 }
 
 /// The command of a setting that takes only one.
-fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
+fn set_one(ways: Ways, setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
     let on = |id, value: u8| Some(Command::new(id, 2, vec![profile, value]));
     match setting {
         InputSetting::Dpi(dpi) => {
@@ -274,8 +299,16 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
             match mode {
                 WheelMode::Steps => 0,
                 WheelMode::Free => 1,
+                WheelMode::FineSteps => return None,
             },
         ),
+        InputSetting::Rotation(degrees) => Some(plain::set_rotation(*degrees)),
+        InputSetting::DynamicSensitivity(value) => Some(plain::set_dynamic(*value)),
+        InputSetting::SensitivityCurve(curve) => plain::set_curve(*curve),
+        InputSetting::ReceiverLamp(shows) => plain::set_lamp(*shows),
+        InputSetting::ReceiverLamps(all) => plain::set_lamps(*all),
+        InputSetting::More(more, value) => plain::set_more(*more, *value),
+        InputSetting::ScreenBrightness(percent) => Some(plain::set_screen(*percent)),
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
         InputSetting::WheelStage(stage) => on(SET_WHEEL_STAGE, *stage),
@@ -285,7 +318,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         InputSetting::Brightness(zone, percent) => {
             lighting::set_brightness(profile, *zone, *percent)
         }
-        InputSetting::Light(zone, light) => lighting::set_light(profile, *zone, *light),
+        InputSetting::Light(zone, light) => lighting::set_light(ways.glow, profile, *zone, *light),
         InputSetting::Profile(number) => number.checked_add(FIRST).map(use_profile),
         InputSetting::PollingRate(_)
         | InputSetting::Debounce(_)
@@ -310,6 +343,7 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::KeySystem(_)
@@ -349,6 +383,9 @@ pub(super) fn sleeps(answer: &[u8]) -> Result<bool, ReadError> {
 
 /// Whether `command` is one of ours with every value inside its limits. The guard asks this of every report.
 pub(super) fn within(command: &Command) -> bool {
+    if let Some(fits) = plain::within(command) {
+        return fits;
+    }
     let a = command.arguments.as_slice();
     let at = |i: usize| a.get(i).copied().unwrap_or(0);
     let end = |n: usize| a.iter().skip(n).all(|b| *b == 0);
@@ -358,7 +395,7 @@ pub(super) fn within(command: &Command) -> bool {
     match (command.id, command.length) {
         (PROFILE | POLLING | HIGH_POLLING, 1)
         | (SLEEP | SLEEPS | FIRMWARE, 2)
-        | (PROFILES, 6 | 0x10) => end(0),
+        | (PROFILES, 6 | 0x10 | 0x50) => end(0),
         (DPI, 7) | (STAGES, 0x26) => any && end(1),
         (SET_PROFILE, 1)
         | (WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING, 2) => {
@@ -527,7 +564,13 @@ pub(super) fn profiles(answer: &[u8]) -> Result<Vec<u8>, ReadError> {
     all.sort_unstable();
     all.dedup();
     match all.last() {
-        Some(last) if all.len() == said && *last <= most => Ok(all),
+        // Of a keyboard the first number is how many there are, and not how many there can be: they can be 1 and 3.
+        Some(last)
+            if all.len() == said
+                && (*last <= most || (said == usize::from(most) && *last <= LAST_PROFILE)) =>
+        {
+            Ok(all)
+        }
         Some(last) => Err(invalid("list of profiles", *last)),
         None => Err(invalid("list of profiles", 0_u8)),
     }
@@ -572,26 +615,30 @@ fn switch(what: &'static str, answer: &[u8]) -> Result<bool, ReadError> {
     }
 }
 
+fn rate(polling: Polling, answer: &[u8]) -> Result<u16, ReadError> {
+    let at = match polling {
+        Polling::Classic => 0,
+        Polling::High | Polling::PerProfile => 1,
+    };
+    let code = byte(answer, at)?;
+    let known = polling.rates().iter().find(|r| r.1 == code);
+    known
+        .map(|r| r.0)
+        .ok_or_else(|| invalid("polling rate", code))
+}
+
 /// What `answer` (its arguments) says of `field`.
 pub(super) fn value(
-    polling: Polling,
+    ways: impl Into<Ways>,
     field: InputField,
     answer: &[u8],
 ) -> Result<InputSetting, ReadError> {
+    let ways = ways.into();
+    let plain = |what| plain::value(what, answer);
     match field {
         InputField::Dpi => dpi(answer, 1).map(InputSetting::Dpi),
         InputField::DpiStages => stages(answer).map(|s| InputSetting::DpiStages(s.0)),
-        InputField::PollingRate => {
-            let at = match polling {
-                Polling::Classic => 0,
-                Polling::High | Polling::PerProfile => 1,
-            };
-            let code = byte(answer, at)?;
-            let known = polling.rates().iter().find(|r| r.1 == code);
-            known
-                .map(|r| InputSetting::PollingRate(r.0))
-                .ok_or_else(|| invalid("polling rate", code))
-        }
+        InputField::PollingRate => rate(ways.polling, answer).map(InputSetting::PollingRate),
         InputField::SleepAfter => {
             match u16::from_be_bytes([byte(answer, 0)?, byte(answer, 1)?]) {
                 // No source says what 0 does, so it is not shown as "never".
@@ -599,6 +646,14 @@ pub(super) fn value(
                 seconds => Ok(InputSetting::SleepAfter(seconds)),
             }
         }
+        InputField::Rotation => plain(Plain::Rotation),
+        InputField::DynamicSensitivity => plain(Plain::Dynamic),
+        InputField::SensitivityCurve => plain(Plain::Curve),
+        InputField::ReceiverLamp => plain(Plain::Lamp),
+        InputField::ReceiverLamps => plain(Plain::Lamps),
+        InputField::ScreenBrightness => plain(Plain::Screen),
+        InputField::More(more) => plain(plain::of_more(more)),
+        InputField::Wheel if ways.wheel_of_three => plain(Plain::Wheel),
         InputField::Wheel => switch("scroll wheel mode", answer).map(|free| {
             InputSetting::Wheel(if free {
                 WheelMode::Free
@@ -622,7 +677,7 @@ pub(super) fn value(
             Ok(InputSetting::Brightness(zone, percent))
         }
         InputField::Light(zone) => {
-            lighting::light(answer).map(|light| InputSetting::Light(zone, light))
+            lighting::light(ways.glow, answer).map(|light| InputSetting::Light(zone, light))
         }
         InputField::Profile => {
             profile(answer).map(|p| InputSetting::Profile(p.saturating_sub(FIRST)))
@@ -649,6 +704,7 @@ pub(super) fn value(
         | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
         | InputField::KeySystem

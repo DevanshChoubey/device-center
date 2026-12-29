@@ -54,7 +54,7 @@ const LINE: usize = 1_000;
 /// One click on "less" or "more" of a wait.
 const WAIT_STEP: u32 = 50;
 
-fn change(change: DraftChange) -> Intent {
+pub(super) fn change(change: DraftChange) -> Intent {
     ask(ActionIntent::Draft(change))
 }
 
@@ -70,6 +70,7 @@ pub(super) fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) 
         Kind::Text => text(ui, draft, pal),
         Kind::Keys => keys(ui, draft, svgs, pal),
         Kind::Scene => scene(ui, core, draft, svgs, pal),
+        Kind::Click | Kind::Wheel | Kind::Move => super::pointer::show(ui, draft, svgs, pal),
     }
     .or(intent);
     let limit = draft.limit(core.actions.library());
@@ -118,6 +119,9 @@ fn missing(draft: &Draft, library: &Library, can_choose: bool) -> Option<&'stati
             Kind::Text => "To save it, write the text.",
             Kind::Keys => "To save it, record the keys.",
             Kind::Scene => "To save it, choose a scene.",
+            Kind::Move => "To save it, say how far the pointer goes.",
+            // Neither is ever without a button or a way.
+            Kind::Click | Kind::Wheel => return None,
         }),
         Limit::Name if draft.name.trim().is_empty() => Some("To save it, give it a name."),
         Limit::Name => {
@@ -144,6 +148,7 @@ fn missing(draft: &Draft, library: &Library, can_choose: bool) -> Option<&'stati
         | Limit::Keys
         | Limit::Wait
         | Limit::Times
+        | Limit::Far
         | Limit::Lasts => None,
     }
 }
@@ -212,7 +217,13 @@ fn name_and_kind(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
-    const KINDS: [&str; 4] = ["Open", "Type a text", "Press keys", "Put a scene on"];
+    const KINDS: [&str; 5] = [
+        "Open",
+        "Type a text",
+        "Press keys",
+        "Put a scene on",
+        "Use the mouse",
+    ];
     let mut intent = None;
     group(ui, pal, |ui| {
         row_with(ui, svgs, &spec(NAME, None), pal, |ui| {
@@ -230,12 +241,14 @@ fn name_and_kind(
                 Kind::Text => 1,
                 Kind::Keys => 2,
                 Kind::Scene => 3,
+                Kind::Click | Kind::Wheel | Kind::Move => 4,
             };
             let kind = match seg_of(ui, KIND, &KINDS, Some(on), pal) {
                 Some(0) => Kind::Installed,
                 Some(1) => Kind::Text,
                 Some(2) => Kind::Keys,
-                Some(_) => Kind::Scene,
+                Some(3) => Kind::Scene,
+                Some(_) => Kind::Click,
                 None => return,
             };
             intent = Some(change(DraftChange::Kind(kind)));
@@ -259,7 +272,14 @@ fn opens(
             let on = match draft.kind {
                 Kind::File => 1,
                 Kind::Web => 2,
-                Kind::Installed | Kind::Program | Kind::Text | Kind::Keys | Kind::Scene => 0,
+                Kind::Installed
+                | Kind::Program
+                | Kind::Text
+                | Kind::Keys
+                | Kind::Scene
+                | Kind::Click
+                | Kind::Wheel
+                | Kind::Move => 0,
             };
             let kind = match seg_of(ui, WHAT, &WHATS, Some(on), pal) {
                 Some(0) => Kind::Installed,
@@ -273,7 +293,7 @@ fn opens(
             Kind::Installed | Kind::Program => programs::show(ui, core, draft, svgs, pal),
             Kind::File => file(ui, core, draft, svgs, pal),
             Kind::Web => web(ui, draft, svgs, pal),
-            Kind::Text | Kind::Keys | Kind::Scene => None,
+            Kind::Text | Kind::Keys | Kind::Scene | Kind::Click | Kind::Wheel | Kind::Move => None,
         }
         .or(intent.take());
     });
@@ -281,7 +301,13 @@ fn opens(
         Kind::Program => Some(programs::NOTE),
         Kind::File => Some("It opens in the program your system uses for such files."),
         Kind::Web => Some("It opens in your browser."),
-        Kind::Installed | Kind::Text | Kind::Keys | Kind::Scene => None,
+        Kind::Installed
+        | Kind::Text
+        | Kind::Keys
+        | Kind::Scene
+        | Kind::Click
+        | Kind::Wheel
+        | Kind::Move => None,
     };
     if let Some(note) = note {
         footnote_of(ui, note, pal);
@@ -389,7 +415,7 @@ fn text(ui: &mut Ui, draft: &Draft, pal: &Palette) -> Option<Intent> {
 }
 
 /// `−`, a value and `+`; which way it was clicked.
-fn stepper(
+pub(super) fn stepper(
     ui: &mut Ui,
     name: &str,
     value: &str,

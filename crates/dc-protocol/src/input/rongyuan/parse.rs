@@ -172,6 +172,7 @@ fn light(board: Board, raw: Option<RawLight>) -> Vec<Read> {
         let light = Light {
             effect,
             colour: colour(board.may.lights, raw).filter(|_| effect != LightEffect::Off),
+            second: None,
             // A speed that cannot be chosen is not part of what a change asks for, nor of what confirms it.
             speed: speed_of(board, raw.speed).filter(|_| !still && speed_counts),
         };
@@ -212,7 +213,14 @@ pub(super) fn with_light(board: Board, now: RawLight, light: Light) -> Option<Ra
         LightEffect::Spectrum => 3,
         LightEffect::Wave => 4,
         LightEffect::Reactive => 8,
-        LightEffect::Off | LightEffect::Other | LightEffect::Unknown(_) => return None,
+        LightEffect::Off
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
+        | LightEffect::Other
+        | LightEffect::Unknown(_) => return None,
     };
     let speed = match light.speed {
         Some(speed) => speed_byte(board, speed)?,

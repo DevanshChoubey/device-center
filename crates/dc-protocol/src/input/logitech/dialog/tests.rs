@@ -204,6 +204,7 @@ fn light(effect: LightEffect, colour: Option<Colour>) -> InputSetting {
     let light = Light {
         effect,
         colour,
+        second: None,
         speed: None,
     };
     InputSetting::Light(LightZone::Logo, light)
@@ -234,6 +235,7 @@ fn the_offers_are_what_the_device_says_it_has() {
             // Every effect of the fake sits at its own id but breathing (10, at index 2).
             effects: vec![LightEffect::Off, LightEffect::Static, LightEffect::Spectrum],
             speeds: 0,
+            timed: Vec::new(),
             colours: true,
         }
     );

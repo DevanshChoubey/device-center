@@ -266,6 +266,14 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::ScrollReversed
         | InputField::KeysLit
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::More(_)
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
@@ -304,6 +312,14 @@ fn name_of(field: InputField) -> Text {
         InputField::LitFor(_) => "time the light stays on",
         InputField::Haptics => "vibration",
         InputField::RapidAllTheWay => "rapid trigger all the way",
+        InputField::Rotation => "rotation of the sensor",
+        InputField::DynamicSensitivity => "dynamic sensitivity",
+        InputField::SensitivityCurve => "curve of dynamic sensitivity",
+        InputField::ReceiverLamp => "lamp of the receiver",
+        InputField::ReceiverLamps => "lamps of the receiver",
+        InputField::ScreenBrightness => "brightness of the screen",
+        InputField::More(more) => more.within(),
+        InputField::CrownSmooth => "crown mode",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::ArrowSwap => "arrow swap",
@@ -388,6 +404,14 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)

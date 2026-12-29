@@ -274,6 +274,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::SetCapsNote(on)) => {
+            core.set_caps_note(on);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::SetDarkWithScreen(on)) => {
+            core.set_dark_with_screen(on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SetTrayMark(on)) => {
             core.set_tray_mark(on);
             ui.ctx().request_repaint();

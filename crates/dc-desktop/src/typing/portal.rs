@@ -6,21 +6,26 @@
 //! The keys go over the socket the portal hands out, in the EI protocol (`reis`): it tells the keyboard layout, which of the
 //! layouts is in use and which keys are held, and the plain calls of the portal do not. GNOME leaves out a letter that the
 //! layout lacks and gives no error, so the layout is read first.
+//!
+//! The pointer has a leave of its own, with a token of its own, so that a person who only wants to type gives no more than that. It is asked
+//! together with the keyboard: only that says whether Ctrl or Shift is held, which would make another click of it.
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use dc_core::input_keys::KeyStroke;
+use dc_core::pointer::{ClickButton, PointerStep, WheelWay};
 use reis::PendingRequestResult;
-use reis::ei::{self, keyboard::KeyState};
+use reis::ei::{self, button::ButtonState, keyboard::KeyState};
+use reis::enumflags2::BitFlags;
 use reis::event::{DeviceCapability, EiEvent, EiEventConverter};
 use reis::handshake::EiHandshaker;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use zbus::{OwnedFd, OwnedObjectPath, Variant};
 
 use super::layout::{Codes, Layout, MAX_LAYOUT, Now, codes_of};
-use super::{Hands, Leave, TypeError};
+use super::{Hands, Leave, TypeError, Use};
 use crate::DesktopError;
 use crate::xdp::{Fault, Options, Patience, Portals, fault_of};
 
@@ -29,10 +34,24 @@ const REMOTE: &str = "org.freedesktop.portal.RemoteDesktop";
 const VERSION: u32 = 2;
 /// Of the kinds of devices, the keyboard.
 const KEYBOARD: u32 = 1;
+/// And the pointer.
+///
+/// derived-doc: <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html>, `AvailableDeviceTypes`, read
+/// 2026-12-29.
+const POINTER: u32 = 2;
+/// The buttons, as Linux numbers them.
+///
+/// derived-upstream: torvalds/linux v6.12, include/uapi/linux/input-event-codes.h: `BTN_LEFT`, `BTN_RIGHT`, `BTN_MIDDLE`.
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
+const MIDDLE: u32 = 0x112;
+/// One step of the wheel (`ei_scroll.scroll_discrete`), to the right or down.
+const NOTCH: i32 = 120;
 /// The leave stays until the person takes it back.
 const UNTIL_REVOKED: u32 = 2;
-/// Its file in the app's data folder.
+/// The files of the two leaves in the app's data folder.
 const FILE: &str = "typing-leave";
+const POINTER_FILE: &str = "pointer-leave";
 /// The most a token has.
 const MAX_TOKEN: usize = 4096;
 /// How long the desktop may take to hand over a keyboard, and for one answer.
@@ -41,6 +60,20 @@ const READY: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(30);
 /// Shift, Control, Alt (Mod1), the logo key (Mod4) and `AltGr` (Mod5) in the masks of a layout.
 const HELD: u32 = 1 | 1 << 2 | 1 << 3 | 1 << 6 | 1 << 7;
+
+const fn file(of: Use) -> &'static str {
+    match of {
+        Use::Keys => FILE,
+        Use::Pointer => POINTER_FILE,
+    }
+}
+
+const fn devices(of: Use) -> u32 {
+    match of {
+        Use::Keys => KEYBOARD,
+        Use::Pointer => KEYBOARD | POINTER,
+    }
+}
 
 impl From<Fault> for TypeError {
     fn from(fault: Fault) -> Self {
@@ -52,15 +85,15 @@ impl From<Fault> for TypeError {
     }
 }
 
-fn token(dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(dir.join(FILE)).ok()?;
+fn token(dir: &Path, of: Use) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(file(of))).ok()?;
     let token = text.trim();
     (!token.is_empty() && token.len() <= MAX_TOKEN).then(|| token.to_owned())
 }
 
 /// Keeps the token, or forgets the one that was used up.
-fn keep(dir: &Path, token: Option<&str>) {
-    let path = dir.join(FILE);
+fn keep(dir: &Path, of: Use, token: Option<&str>) {
+    let path = dir.join(file(of));
     let kept = match token {
         None => std::fs::remove_file(&path),
         Some(token) => write(&path, token),
@@ -84,27 +117,28 @@ fn write(path: &Path, token: &str) -> std::io::Result<()> {
 }
 
 /// Whether the desktop lets apps type, and whether the person has allowed it before.
-pub(super) fn leave(dir: &Path) -> Leave {
+pub(super) fn leave(dir: &Path, of: Use) -> Leave {
     let offered = Portals::connect().and_then(|p| p.version(REMOTE));
     match offered {
-        Ok(version) if version >= VERSION && token(dir).is_some() => Leave::Given,
+        Ok(version) if version >= VERSION && token(dir, of).is_some() => Leave::Given,
         Ok(version) if version >= VERSION => Leave::ToAsk,
         Ok(_) | Err(_) => Leave::NotOffered,
     }
 }
 
-/// Forgets the token, and with it the leave.
+/// Forgets the tokens, and with them the leaves.
 pub(super) fn forget(dir: &Path) {
-    keep(dir, None);
+    keep(dir, Use::Keys, None);
+    keep(dir, Use::Pointer, None);
 }
 
 /// Asks the person, in the desktop's window. It takes as long as they do.
-pub(super) fn ask(dir: &Path) -> Result<(), TypeError> {
-    keep(dir, None);
-    let session = Session::open(dir, &Patience::Endless)?;
+pub(super) fn ask(dir: &Path, of: Use) -> Result<(), TypeError> {
+    keep(dir, of, None);
+    let session = Session::open(dir, of, &Patience::Endless)?;
     drop(session);
     // Without a token the person did not let the desktop remember it, and it would ask at every press.
-    token(dir).map(|_| ()).ok_or(TypeError::NotAllowed)
+    token(dir, of).map(|_| ()).ok_or(TypeError::NotAllowed)
 }
 
 /// A session in which this app may type.
@@ -115,7 +149,7 @@ struct Session {
 
 impl Session {
     /// The session, and how long the desktop took to start it.
-    fn open(dir: &Path, patience: &Patience) -> Result<(Self, Duration), TypeError> {
+    fn open(dir: &Path, of: Use, patience: &Patience) -> Result<(Self, Duration), TypeError> {
         let portals = Portals::connect()?;
         if portals.version(REMOTE)? < VERSION {
             return Err(TypeError::NotOffered);
@@ -123,11 +157,11 @@ impl Session {
         let handle = portals.session(REMOTE, patience)?;
         let session = Self { portals, handle };
         let remote = session.portals.portal(REMOTE)?;
-        let used = token(dir);
+        let used = token(dir, of);
         session
             .portals
             .request_for(patience, "SelectDevices", |mut options| {
-                options.insert("types", Variant::from(KEYBOARD));
+                options.insert("types", Variant::from(devices(of)));
                 options.insert("persist_mode", Variant::from(UNTIL_REVOKED));
                 if let Some(token) = &used {
                     options.insert("restore_token", Variant::from(token.clone()));
@@ -142,14 +176,14 @@ impl Session {
             remote.call_method("Start", &args).map(drop)
         });
         let took = began.elapsed();
-        let results = started.inspect_err(|_| keep(dir, None))?;
+        let results = started.inspect_err(|_| keep(dir, of, None))?;
         let new = results.get("restore_token");
         let new = new.and_then(|v| String::try_from(v.try_clone().ok()?).ok());
-        keep(dir, new.as_deref());
-        let devices = results.get("devices");
-        let devices = devices.and_then(|v| u32::try_from(v.try_clone().ok()?).ok());
-        if devices.unwrap_or(0) & KEYBOARD == 0 {
-            keep(dir, None);
+        keep(dir, of, new.as_deref());
+        let given = results.get("devices");
+        let given = given.and_then(|v| u32::try_from(v.try_clone().ok()?).ok());
+        if given.unwrap_or(0) & devices(of) != devices(of) {
+            keep(dir, of, None);
             return Err(TypeError::NotAllowed);
         }
         Ok((session, took))
@@ -193,16 +227,16 @@ pub(super) struct Lent {
 impl Lent {
     /// Opens a session with the leave the person gave before.
     /// A window of the desktop, which can come up now, is waited for as long as `patience` says.
-    pub(super) fn take(dir: &Path, patience: &Patience) -> Result<Self, TypeError> {
-        if token(dir).is_none() {
+    pub(super) fn take(dir: &Path, of: Use, patience: &Patience) -> Result<Self, TypeError> {
+        if token(dir, of).is_none() {
             return Err(TypeError::NotAllowed);
         }
-        let (session, took) = Session::open(dir, patience)?;
+        let (session, took) = Session::open(dir, of, patience)?;
         if was_asked(took) {
             return Err(TypeError::Asked);
         }
         Ok(Self {
-            keyboard: Keyboard::connect(session.socket()?)?,
+            keyboard: Keyboard::connect(session.socket()?, of)?,
             _session: session,
         })
     }
@@ -215,6 +249,8 @@ struct Keyboard {
     device: reis::event::Device,
     keys: ei::Keyboard,
     layout: Layout,
+    /// What moves and clicks the pointer; empty for typing.
+    mouse: Vec<reis::event::Device>,
     now: Now,
     held: u32,
     began: Instant,
@@ -224,20 +260,27 @@ struct Keyboard {
 /// What has been seen of the keyboard while it is set up.
 #[derive(Default)]
 struct Seen {
+    pointer: bool,
     device: Option<reis::event::Device>,
     resumed: bool,
+    /// Those with something of a mouse, and the ones among them that can be used.
+    others: Vec<reis::event::Device>,
+    ready: Vec<reis::event::Device>,
     now: Now,
     held: u32,
 }
 
 impl Keyboard {
-    fn connect(socket: UnixStream) -> Result<Self, TypeError> {
+    fn connect(socket: UnixStream, of: Use) -> Result<Self, TypeError> {
         let until = Instant::now().checked_add(READY);
         let until = until.unwrap_or_else(Instant::now);
         let context = ei::Context::new(socket).map_err(|e| broken(&e))?;
         let mut events = greet(&context, until)?;
-        let mut seen = Seen::default();
-        while !(seen.resumed && seen.device.is_some()) {
+        let mut seen = Seen {
+            pointer: of == Use::Pointer,
+            ..Seen::default()
+        };
+        while !seen.is_enough() {
             pump(&context, &mut events, until)?;
             while let Some(event) = events.next_event() {
                 seen.take(event)?;
@@ -253,6 +296,7 @@ impl Keyboard {
             context,
             events,
             device,
+            mouse: seen.ready,
             now: seen.now,
             held: seen.held,
             began: Instant::now(),
@@ -260,7 +304,9 @@ impl Keyboard {
         };
         keyboard.look(SETTLE)?;
         let serial = keyboard.events.connection().serial();
-        keyboard.device.device().start_emulating(serial, 0);
+        for device in std::iter::once(&keyboard.device).chain(&keyboard.mouse) {
+            device.device().start_emulating(serial, 0);
+        }
         keyboard.flush()?;
         Ok(keyboard)
     }
@@ -295,8 +341,8 @@ impl Keyboard {
                 self.held = m.depressed;
                 self.now = now_of(&m);
             }
-            EiEvent::DevicePaused(d) if d.device == self.device => self.gone = true,
-            EiEvent::DeviceRemoved(d) if d.device == self.device => self.gone = true,
+            EiEvent::DevicePaused(d) if self.uses(&d.device) => self.gone = true,
+            EiEvent::DeviceRemoved(d) if self.uses(&d.device) => self.gone = true,
             EiEvent::Disconnected(_) => return Err(broken(&"it was taken back")),
             // Other devices, and what only a listener gets.
             _ => {}
@@ -304,12 +350,49 @@ impl Keyboard {
         Ok(())
     }
 
+    fn uses(&self, device: &reis::event::Device) -> bool {
+        *device == self.device || self.mouse.contains(device)
+    }
+
     fn send(&self, code: u16, state: KeyState) -> Result<(), TypeError> {
         self.keys.key(code.into(), state);
+        self.frame(&self.device)
+    }
+
+    /// Says that what was sent to `device` belongs together.
+    fn frame(&self, device: &reis::event::Device) -> Result<(), TypeError> {
         let time = u64::try_from(self.began.elapsed().as_micros()).unwrap_or(u64::MAX);
         let serial = self.events.connection().serial();
-        self.device.device().frame(serial, time);
+        device.device().frame(serial, time);
         self.flush()
+    }
+
+    /// Has the first part of the mouse that can do it do something.
+    fn with<T: ei::Interface>(&self, does: impl FnOnce(&T)) -> Result<(), TypeError> {
+        let mut parts = self.mouse.iter();
+        let part = parts.find_map(|d| Some((d, d.interface::<T>()?)));
+        let (device, interface) = part.ok_or(TypeError::NotOffered)?;
+        does(&interface);
+        self.frame(device)
+    }
+
+    fn click(&self, button: ClickButton, state: ButtonState) -> Result<(), TypeError> {
+        let code = match button {
+            ClickButton::Left => LEFT,
+            ClickButton::Middle => MIDDLE,
+            ClickButton::Right => RIGHT,
+        };
+        self.with::<ei::Button>(|b| b.button(code, state))
+    }
+
+    fn turn(&self, way: WheelWay) -> Result<(), TypeError> {
+        let (x, y) = match way {
+            WheelWay::Up => (0, -NOTCH),
+            WheelWay::Down => (0, NOTCH),
+            WheelWay::Left => (-NOTCH, 0),
+            WheelWay::Right => (NOTCH, 0),
+        };
+        self.with::<ei::Scroll>(|s| s.scroll_discrete(x, y))
     }
 
     /// Waits until the desktop has taken all that was sent.
@@ -317,7 +400,9 @@ impl Keyboard {
         let done = std::rc::Rc::new(std::cell::Cell::new(false));
         let set = std::rc::Rc::clone(&done);
         let serial = self.events.connection().serial();
-        self.device.device().stop_emulating(serial);
+        for device in std::iter::once(&self.device).chain(&self.mouse) {
+            device.device().stop_emulating(serial);
+        }
         let asked = self.events.connection().connection().sync(1);
         self.events
             .add_callback_handler(asked, move |_| set.set(true));
@@ -340,7 +425,21 @@ impl Drop for Keyboard {
     }
 }
 
+/// What a mouse has: it moves the pointer from where it is, has buttons and a wheel. A desktop can give it in parts.
+const MOUSE: [DeviceCapability; 3] = [
+    DeviceCapability::Pointer,
+    DeviceCapability::Button,
+    DeviceCapability::Scroll,
+];
+
 impl Seen {
+    /// Whether all that is needed is there.
+    fn is_enough(&self) -> bool {
+        let has = |c: DeviceCapability| self.ready.iter().any(|d| d.has_capability(c));
+        let mouse = !self.pointer || MOUSE.into_iter().all(has);
+        self.resumed && self.device.is_some() && mouse
+    }
+
     #[expect(
         clippy::wildcard_enum_match_arm,
         reason = "the many events of the protocol, an enum of another crate"
@@ -348,18 +447,25 @@ impl Seen {
     fn take(&mut self, event: EiEvent) -> Result<(), TypeError> {
         match event {
             EiEvent::SeatAdded(added) => {
-                added
-                    .seat
-                    .bind_capabilities(DeviceCapability::Keyboard.into());
+                let mut wanted = DeviceCapability::Keyboard.into();
+                if self.pointer {
+                    wanted |= MOUSE.into_iter().collect::<BitFlags<_>>();
+                }
+                added.seat.bind_capabilities(wanted);
             }
             EiEvent::DeviceAdded(added) => {
                 if added.device.has_capability(DeviceCapability::Keyboard) {
                     self.device = Some(added.device);
                     self.resumed = false;
+                } else if self.pointer && MOUSE.iter().any(|c| added.device.has_capability(*c)) {
+                    self.others.push(added.device);
                 }
             }
             EiEvent::DeviceResumed(resumed) => {
                 self.resumed |= self.device.as_ref() == Some(&resumed.device);
+                if self.others.contains(&resumed.device) && !self.ready.contains(&resumed.device) {
+                    self.ready.push(resumed.device);
+                }
             }
             EiEvent::KeyboardModifiers(m) => {
                 self.held = m.depressed;
@@ -475,22 +581,30 @@ fn read_layout(keymap: &reis::event::Keymap) -> Option<Layout> {
     Layout::read(text.get(..at)?)
 }
 
-impl Hands for Lent {
-    type Stroke = Codes;
+/// Keys, or something of the mouse.
+pub(super) enum Stroke {
+    Keys(Codes),
+    Pointer(PointerStep),
+}
 
-    fn letters(&mut self, text: &str) -> Result<Vec<Codes>, TypeError> {
+impl Hands for Lent {
+    type Stroke = Stroke;
+
+    fn letters(&mut self, text: &str) -> Result<Vec<Stroke>, TypeError> {
         let keyboard = &self.keyboard;
         let codes = text.chars().map(|c| {
-            keyboard
-                .layout
-                .letter(c, keyboard.now)
-                .ok_or(TypeError::Layout)
+            let codes = keyboard.layout.letter(c, keyboard.now);
+            codes.map(Stroke::Keys).ok_or(TypeError::Layout)
         });
         codes.collect()
     }
 
-    fn key(&mut self, key: KeyStroke) -> Result<Codes, TypeError> {
-        codes_of(key)
+    fn key(&mut self, key: KeyStroke) -> Result<Stroke, TypeError> {
+        codes_of(key).map(Stroke::Keys)
+    }
+
+    fn pointer(&mut self, step: PointerStep) -> Result<Stroke, TypeError> {
+        Ok(Stroke::Pointer(step))
     }
 
     fn held(&mut self) -> Result<bool, TypeError> {
@@ -498,20 +612,37 @@ impl Hands for Lent {
         Ok(self.keyboard.held & HELD != 0)
     }
 
-    fn down(&mut self, stroke: &Codes) -> Result<(), TypeError> {
+    fn down(&mut self, stroke: &Stroke) -> Result<(), TypeError> {
         // What the desktop said meanwhile is taken in, so that its socket never fills up.
         self.keyboard.look(Duration::ZERO)?;
-        for code in stroke.held.iter().chain(&stroke.key) {
-            self.keyboard.send(*code, KeyState::Press)?;
+        match stroke {
+            Stroke::Keys(codes) => {
+                let mut all = codes.held.iter().chain(&codes.key);
+                all.try_for_each(|code| self.keyboard.send(*code, KeyState::Press))
+            }
+            Stroke::Pointer(PointerStep::Click(button)) => {
+                self.keyboard.click(*button, ButtonState::Press)
+            }
+            Stroke::Pointer(PointerStep::Wheel(way)) => self.keyboard.turn(*way),
+            Stroke::Pointer(PointerStep::Move(right, down)) => {
+                let (x, y) = (f32::from(*right), f32::from(*down));
+                self.keyboard
+                    .with::<ei::Pointer>(|p| p.motion_relative(x, y))
+            }
         }
-        Ok(())
     }
 
-    fn up(&mut self, stroke: &Codes) -> Result<(), TypeError> {
-        for code in stroke.key.iter().chain(stroke.held.iter().rev()) {
-            self.keyboard.send(*code, KeyState::Released)?;
+    fn up(&mut self, stroke: &Stroke) -> Result<(), TypeError> {
+        match stroke {
+            Stroke::Keys(codes) => {
+                let mut all = codes.key.iter().chain(codes.held.iter().rev());
+                all.try_for_each(|code| self.keyboard.send(*code, KeyState::Released))
+            }
+            Stroke::Pointer(PointerStep::Click(button)) => {
+                self.keyboard.click(*button, ButtonState::Released)
+            }
+            Stroke::Pointer(PointerStep::Wheel(_) | PointerStep::Move(..)) => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -522,20 +653,24 @@ mod tests {
     #[test]
     fn a_token_is_kept_for_this_user_only_and_forgotten_again() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("data");
-        assert_eq!(token(&data), None);
-        keep(&data, Some("7a6c"));
-        assert_eq!(token(&data).as_deref(), Some("7a6c"));
-        let mode = std::fs::metadata(data.join(FILE)).unwrap().permissions();
-        assert_eq!(mode.mode() & 0o777, 0o600);
-        keep(&data, None);
-        assert_eq!(token(&data), None);
-        // Nothing is asked of a desktop without one.
-        assert_eq!(
-            Lent::take(&data, &Patience::Endless).err(),
-            Some(TypeError::NotAllowed)
-        );
+        for of in [Use::Keys, Use::Pointer] {
+            let dir = tempfile::tempdir().unwrap();
+            let data = dir.path().join("data");
+            assert_eq!(token(&data, of), None);
+            keep(&data, of, Some("7a6c"));
+            assert_eq!(token(&data, of).as_deref(), Some("7a6c"));
+            let mode = std::fs::metadata(data.join(file(of)))
+                .unwrap()
+                .permissions();
+            assert_eq!(mode.mode() & 0o777, 0o600);
+            keep(&data, of, None);
+            assert_eq!(token(&data, of), None);
+            // Nothing is asked of a desktop without one.
+            assert_eq!(
+                Lent::take(&data, of, &Patience::Endless).err(),
+                Some(TypeError::NotAllowed)
+            );
+        }
     }
 
     #[test]
