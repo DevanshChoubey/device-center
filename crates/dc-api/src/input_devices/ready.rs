@@ -16,8 +16,8 @@ use super::check::ChangeNote;
 use super::keys::{not_changed, not_kept, refused};
 use super::settings::Desk;
 use super::{
-    DepthChange, InputDevices, InputKeys, KeyDepth, KeyOffer, KeyPosition, KeyRequest, KeySet,
-    Known, PressDepth, RapidDistances, RapidMove, RapidMoves, whole,
+    DepthChange, InputDevices, InputKeys, KeyDepth, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
+    KeySet, Known, PressDepth, RapidDistances, RapidMove, RapidMoves, whole,
 };
 use crate::{ApiError, Ticket, WriteOutcome};
 
@@ -354,6 +354,10 @@ impl Note {
         }
         let of = KeySet::of(self.keys.iter().copied())?;
         let has = |k: KeyPosition| keys.depth_of(k).is_some_and(|d| self.goal.has(d));
+        // It forgets a set without power. Then none of the keys has it, whatever was changed since.
+        if self.whole && keys.memory == KeyMemory::Working && !of.iter().any(has) {
+            return None;
+        }
         Some(ReadyState {
             set: self.set,
             at: self.at,
@@ -551,7 +555,9 @@ impl Desk<'_> {
     ) -> Result<WriteOutcome, ApiError> {
         let profile = reading.map.profile;
         let saved = notes.load(place.id, profile).map_err(not_kept)?;
-        let saved = saved.ok_or(refused(NOTHING_SAVED))?.saved;
+        // One that is over is not put back: the keys may have got something else since.
+        let in_use = |n: &Note| (known.keys(place.slot)).is_some_and(|k| n.state(k).is_some());
+        let saved = saved.filter(in_use).ok_or(refused(NOTHING_SAVED))?.saved;
         for part in saved.iter().rev() {
             let back = known
                 .keys(place.slot)
