@@ -7,9 +7,9 @@ use super::{
     AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP,
     AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, HANDSHAKE,
     IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE, PROFILE_V1, READ, REPORT, SET_BUTTON,
-    SET_DEBOUNCE, SET_LIFT, SET_MOTION, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE, SET_STRAIGHT,
-    STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE,
-    V2_TABLE_LENGTH, WRITE, number,
+    SET_DEBOUNCE, SET_LIFT, SET_MOTION, SET_PROFILE_V1, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE,
+    SET_STRAIGHT, STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE,
+    V2_TABLE, V2_TABLE_LENGTH, WRITE, number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -119,6 +119,7 @@ pub(super) enum Ask {
     Battery,
     /// Which of its stored profiles the mouse uses.
     Profile,
+    SetProfile(u8),
     Read {
         address: u16,
         length: u8,
@@ -197,7 +198,8 @@ impl Ask {
             | Self::SetRipple { .. }
             | Self::SetSleep { .. }
             | Self::SetDebounce { .. }
-            | Self::SetButton { .. } => true,
+            | Self::SetButton { .. }
+            | Self::SetProfile(_) => true,
             Self::Online
             | Self::Handshake
             | Self::Identity
@@ -221,6 +223,7 @@ impl Ask {
             Self::Identity => first(IDENTITY_V1, 0, 0, &[]),
             Self::Battery => first(BATTERY_V1, 0, 0, &[]),
             Self::Profile => first(PROFILE_V1, 0, 0, &[]),
+            Self::SetProfile(profile) => first(SET_PROFILE_V1, 0, 1, &[*profile]),
             Self::Read { address, length } => first(READ, *address, *length, &[]),
             Self::Write { address, data } => {
                 let length = u8::try_from(data.len()).unwrap_or(0);
@@ -381,6 +384,10 @@ fn of_first(bytes: &[u8]) -> Option<Ask> {
         IDENTITY_V1 => Ask::Identity,
         BATTERY_V1 => Ask::Battery,
         PROFILE_V1 => Ask::Profile,
+        SET_PROFILE_V1 => {
+            let profile = *bytes.get(6)?;
+            (profile < 4).then_some(Ask::SetProfile(profile))?
+        }
         READ => {
             let known = readable(address, length);
             known.then_some(Ask::Read { address, length })?

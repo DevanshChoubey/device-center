@@ -557,6 +557,9 @@ pub(in crate::input) fn is_whole(
     if copy.is_empty() {
         return profile == 0 && depths.is_empty();
     }
+    if super::fine::is_copy(copy, profile) {
+        return depths.is_empty();
+    }
     Profile::stored(copy).is_some_and(|p| {
         let of = p.all_depths();
         (p.head.rows, p.head.cols) == size

@@ -45,7 +45,7 @@ static MAKERS: [Maker; 6] = [
         answers: &[(8, 16), (8, 63)],
         longer: Duration::ZERO,
         // Their two protocols have reports of different lengths.
-        speaks: |_, _| true,
+        speaks: atk::keep::report_fits,
         is_answer: atk::is_answer,
     },
     // MCHOSE, of its four protocols three: `docs/input-id-audit.md`, "MCHOSE". One is in output and input reports, two are in

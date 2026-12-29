@@ -687,6 +687,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         map: read(map),
         depths: Vec::new(),
         limits: None,
+        profile_depth: None,
+        original_profile_depth: None,
         memory: KeyMemory::Stored,
         not_tried: false,
         layer_not_tried: false,

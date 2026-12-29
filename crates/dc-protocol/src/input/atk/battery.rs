@@ -104,6 +104,7 @@ impl Battery {
             }
             Ask::Profile
             | Ask::Read { .. }
+            | Ask::SetProfile(_)
             | Ask::Write { .. }
             | Ask::Memory { .. }
             | Ask::SetRate { .. }

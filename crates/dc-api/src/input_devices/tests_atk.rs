@@ -56,6 +56,14 @@ enum Way {
     Ends,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProfileFailure {
+    None,
+    IgnoreReturn,
+    MissTemporaryRead,
+    FailTemporarySend,
+}
+
 struct State {
     memory: Vec<u8>,
     /// What it says it is: CID and MID.
@@ -64,6 +72,9 @@ struct State {
     unplugged: bool,
     way: Way,
     writes: usize,
+    profile: u8,
+    switches: Vec<u8>,
+    profile_failure: ProfileFailure,
 }
 
 #[derive(Clone)]
@@ -82,6 +93,9 @@ impl Mouse {
             unplugged: false,
             way: Way::Open,
             writes: 0,
+            profile: 0,
+            switches: Vec::new(),
+            profile_failure: ProfileFailure::None,
         })))
     }
 
@@ -109,7 +123,20 @@ impl State {
             3 => sealed(3, [0; 2], &[self.awake.into(), 0, 0, 0]),
             _ if !self.awake => Vec::new(),
             4 => sealed(4, [0; 2], &[80, 0, 0x0F, 0xA0]),
-            0x0E => sealed(0x0E, [0; 2], &[0]),
+            0x0E if self.profile_failure == ProfileFailure::MissTemporaryRead
+                && self.switches.len() == 1 =>
+            {
+                Vec::new()
+            }
+            0x0E => sealed(0x0E, [0; 2], &[self.profile]),
+            0x0F => {
+                self.switches.push(frame[6]);
+                if self.profile_failure != ProfileFailure::IgnoreReturn || self.switches.len() == 1
+                {
+                    self.profile = frame[6];
+                }
+                Vec::new()
+            }
             0x10 => sealed(0x10, [0; 2], &[self.numbers[0], self.numbers[1], 0]),
             8 => sealed(8, place, &self.memory[at..][..length]),
             7 => {
@@ -157,6 +184,13 @@ impl InputLink for Link {
             return Err(HidError::Unplugged);
         }
         self.1 = self.0.with(|m| m.respond(frame.bytes()));
+        if frame.bytes()[1] == 0x0F
+            && self.0.with(|m| {
+                m.profile_failure == ProfileFailure::FailTemporarySend && m.switches.len() == 1
+            })
+        {
+            return Err(HidError::Os("the helper ended after the switch".to_owned()));
+        }
         if self.0.with(|m| m.way == Way::Ends && m.writes > 0) {
             return Err(HidError::Os("the helper program ended".to_owned()));
         }
@@ -341,4 +375,79 @@ fn a_mouse_that_is_left_alone_says_why_and_what_is_on_its_interface() {
     assert!(report.first_line.starts_with(SENDS_KEYS_TOO));
     // No rule file would help, so none is named.
     assert!(!report.text.contains("rule"));
+}
+
+fn change_for_keep(rig: &Rig) -> DeviceId {
+    let id = rig.one().peripheral.id;
+    rig.service.read_settings(id).wait().unwrap();
+    assert!(!rig.service.can_keep(id));
+    assert_eq!(
+        rig.service.set(id, InputSetting::PollingRate(500)).wait(),
+        Ok(WriteOutcome::Confirmed),
+    );
+    id
+}
+
+#[test]
+fn keep_switches_once_in_each_direction_without_an_ack() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = change_for_keep(&rig);
+    assert!(rig.service.can_keep(id));
+    assert!(rig.service.send_unread(id, Sending::Keep).wait().is_ok());
+    assert_eq!(
+        rig.mouse.with(|m| (m.profile, m.switches.clone())),
+        (0, vec![1, 0])
+    );
+    assert!(!rig.service.can_keep(id));
+}
+
+#[test]
+fn keep_reads_the_actual_identity_before_either_switch() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = change_for_keep(&rig);
+    rig.mouse.with(|m| m.numbers = [2, 27]);
+    assert!(rig.service.send_unread(id, Sending::Keep).wait().is_err());
+    assert!(rig.mouse.with(|m| m.switches.is_empty()));
+}
+
+#[test]
+fn keep_restores_even_when_it_cannot_verify_the_temporary_profile() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = change_for_keep(&rig);
+    rig.mouse
+        .with(|m| m.profile_failure = ProfileFailure::MissTemporaryRead);
+    assert!(rig.service.send_unread(id, Sending::Keep).wait().is_err());
+    assert_eq!(
+        rig.mouse.with(|m| (m.profile, m.switches.clone())),
+        (0, vec![1, 0])
+    );
+    assert!(rig.service.last_sent(id).is_none());
+}
+
+#[test]
+fn keep_reopens_to_restore_after_the_first_switch_may_have_reached_the_mouse() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = change_for_keep(&rig);
+    rig.mouse
+        .with(|m| m.profile_failure = ProfileFailure::FailTemporarySend);
+    assert!(rig.service.send_unread(id, Sending::Keep).wait().is_err());
+    assert_eq!(
+        rig.mouse.with(|m| (m.profile, m.switches.clone())),
+        (0, vec![1, 0])
+    );
+}
+
+#[test]
+fn keep_does_not_report_success_or_repeat_the_write_if_the_original_profile_stays_inactive() {
+    let rig = rig(Mouse::new([2, 8]));
+    let id = change_for_keep(&rig);
+    rig.mouse
+        .with(|m| m.profile_failure = ProfileFailure::IgnoreReturn);
+    assert!(rig.service.send_unread(id, Sending::Keep).wait().is_err());
+    assert_eq!(
+        rig.mouse.with(|m| (m.profile, m.switches.clone())),
+        (1, vec![1, 0])
+    );
+    assert!(!rig.service.can_keep(id));
+    assert!(rig.service.last_sent(id).is_none());
 }

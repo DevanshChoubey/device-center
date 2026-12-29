@@ -95,6 +95,7 @@ impl Page<'_> {
         if view.only_read {
             notice(ui, &only_read(), svgs, pal);
         }
+        let mut write = self.profile_depth(ui, view, svgs);
         group_title(ui, DEPTH_TITLE, pal);
         group(ui, pal, |ui| {
             let opens = view.choice.and_then(|c| self.choose(ui, &c));
@@ -108,19 +109,18 @@ impl Page<'_> {
             self.remember(ui, picked.filter(|_| one));
             self.legend(ui, view.count.as_ref(), view.hint);
         });
-        let mut write = None;
         let mut check = false;
         if let Some(chosen) = &view.chosen {
             group_title(ui, &chosen.name, pal);
             group(ui, pal, |ui| {
-                write = self.chosen_depth(ui, chosen, svgs);
+                write = self.chosen_depth(ui, chosen, svgs).or(write.take());
                 // A group that is not there any more has no line.
                 let there = match view.line_at {
                     LineAt::Key => true,
                     LineAt::Top => chosen.top.is_none(),
                     LineAt::Bottom => chosen.bottom.is_none(),
                 };
-                if there {
+                if there && view.profile.is_none() {
                     let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
                     write = again.or(write.take());
                 }
@@ -156,6 +156,69 @@ impl Page<'_> {
             .or(deeper)
             .or(back)
             .or(asked)
+    }
+
+    /// Shows a stored profile default and edits it with hundredth-millimetre precision.
+    fn profile_depth(&self, ui: &mut Ui, view: &DepthView, svgs: &mut Svgs) -> Option<KeyRequest> {
+        let pal = self.pal;
+        let profile = view.profile.as_ref()?;
+        let mut write = None;
+        group_title(ui, "Profile default actuation", pal);
+        group(ui, pal, |ui| {
+            let words = format!("{} mm", depth_mark(profile.depth));
+            let spec = plain(
+                &words,
+                Some(
+                    "Read from the profile. You may need to reselect the profile for the change to take effect.",
+                ),
+                None,
+            );
+            let draft_id = self.id.with("profile-depth");
+            let mut depth = ui
+                .data(|d| d.get_temp::<(u8, u16, u16)>(draft_id))
+                .filter(|(number, stored, _)| {
+                    *number == profile.profile && *stored == profile.depth.0
+                })
+                .map_or(profile.depth.0, |(_, _, draft)| draft);
+            row_with(ui, svgs, &spec, pal, |ui| {
+                if profile.back && btn(ui, BACK, BtnKind::Plain, true, true, pal).clicked() {
+                    write = Some(KeyRequest::Depths(profile.keys, DepthChange::Original));
+                }
+            });
+            ui.horizontal(|ui| {
+                let slider =
+                    egui::Slider::new(&mut depth, profile.limits.min.0..=profile.limits.max.0)
+                        .suffix(" mm")
+                        .custom_formatter(|value, _| format!("{:.2}", value / 100.0))
+                        .custom_parser(|text| {
+                            text.parse::<f64>().ok().map(|mm| (mm * 100.0).round())
+                        });
+                ui.add_enabled(profile.enabled, slider)
+                    .on_hover_text("Profile default actuation");
+                if btn(
+                    ui,
+                    "Apply",
+                    BtnKind::Plain,
+                    true,
+                    profile.enabled && depth != profile.depth.0,
+                    pal,
+                )
+                .clicked()
+                {
+                    write = Some(KeyRequest::Depths(
+                        profile.keys,
+                        DepthChange::To(PressDepth(depth)),
+                    ));
+                }
+            });
+            ui.data_mut(|d| {
+                d.insert_temp(draft_id, (profile.profile, profile.depth.0, depth));
+            });
+            not_a_row(ui);
+            let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
+            write = again.or(write.take());
+        });
+        write
     }
 
     /// "When it is unplugged"; whether "Keep it" was clicked.

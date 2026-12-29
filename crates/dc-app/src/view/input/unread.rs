@@ -5,8 +5,9 @@
 //! was sent.
 
 use dc_api::input_devices::{
-    InputState, Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line,
-    unread_offers, unread_title, unread_value,
+    InputState, KEEP_PROFILE_WARNING, Sending, SentNote, Unread, UnreadOffer,
+    keeps_by_switching_profiles, not_tried_to_send, unread_line, unread_offers, unread_title,
+    unread_value,
 };
 
 use super::{Banner, Shown, sentence, word};
@@ -186,15 +187,24 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
 #[must_use]
 pub fn keep_row(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<(bool, UnreadLine)> {
     let can = state.can_keep && s.state == InputState::On;
-    let line = line_of(state, |w| w == Sending::Keep, now, word(s));
+    let mut line = line_of(state, |w| w == Sending::Keep, now, word(s));
+    if matches!(line, UnreadLine::Sent(_)) && keeps_by_switching_profiles(s) {
+        line = UnreadLine::Sent(
+            "The mouse returned to its original profile. Switch it off and on to check that the settings stayed.".to_owned(),
+        );
+    }
     (can || line != UnreadLine::None).then_some((can && state.waits.is_none(), line))
 }
 
 /// What the row that keeps says under its title.
 #[must_use]
 pub fn keep_sub(s: &Shown) -> String {
-    let it = word(s);
-    format!(
-        "This {it} forgets them when it is unplugged or switched off. Everything it has now is kept, also what another program set."
-    )
+    if keeps_by_switching_profiles(s) {
+        format!("Keep the current profile's settings after power-off. {KEEP_PROFILE_WARNING}")
+    } else {
+        let it = word(s);
+        format!(
+            "This {it} forgets them when it is unplugged or switched off. Everything it has now is kept, also what another program set."
+        )
+    }
 }

@@ -9,7 +9,7 @@ fn sealed(start: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn nothing_that_pairs_resets_updates_or_changes_the_profile_can_be_built() {
+fn bare_commands_do_not_change_anything() {
     for command in 0..=u8::MAX {
         let known = [ONLINE, BATTERY_V1, IDENTITY_V1, PROFILE_V1].contains(&command);
         let report = sealed(&[8, command]);
@@ -26,6 +26,32 @@ fn nothing_that_pairs_resets_updates_or_changes_the_profile_can_be_built() {
     for never in NEVER_SENT {
         assert!(SENT.iter().all(|s| s.command != never.command));
     }
+}
+
+#[test]
+fn profile_write_has_the_exact_derived_atk_hub_shape() {
+    // Derived from atk-control protocol.py, build_frame and set_profile: command 0f,
+    // address 0, literal length 1, slot 0-3, zero fill and report checksum.
+    let frame = Frame::new(Family::Atk, talk::Ask::SetProfile(1).bytes()).unwrap();
+    assert_eq!(
+        frame.bytes(),
+        &[8, 15, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x3C]
+    );
+    for bad in [
+        [8, 15, 0, 0, 0, 1, 4],
+        [8, 15, 0, 0, 1, 1, 1],
+        [8, 15, 0, 0, 0, 2, 1],
+    ] {
+        assert!(Frame::new(Family::Atk, sealed(&bad)).is_err());
+    }
+    assert!(keep::report_fits(
+        find(0x373B, 0x11B6).unwrap(),
+        frame.bytes()
+    ));
+    assert!(!keep::report_fits(
+        find(0x373B, 0x124C).unwrap(),
+        frame.bytes()
+    ));
 }
 
 #[test]

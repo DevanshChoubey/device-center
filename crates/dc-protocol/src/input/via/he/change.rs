@@ -98,6 +98,52 @@ impl Change {
         (0..u8::MAX).filter(has)
     }
 
+    pub(super) fn check_global(
+        self,
+        ids: (u16, u16),
+        backup: &KeyBackup,
+    ) -> Result<super::fine::Global, NotChanged> {
+        let board = boards::find(ids).ok_or(NotChanged::Model)?;
+        let limits = super::fine::write_limits(ids).ok_or(NotChanged::Model)?;
+        if !self
+            .places()
+            .map(usize::from)
+            .eq(board.used.iter().copied())
+        {
+            return Err(NotChanged::ReadOnly(
+                "this keyboard allows changing only its profile default",
+            ));
+        }
+        let (_, original) = super::fine::copied(backup.stored()).ok_or(NotChanged::NoWayBack)?;
+        if !original.fits(limits.max) {
+            return Err(NotChanged::NoWayBack);
+        }
+        if let To::Depth(DepthChange::To(depth)) = self.to
+            && !limits.contains(depth)
+        {
+            return Err(NotChanged::Depth);
+        }
+        self.global_actuation(original)?;
+        Ok(original)
+    }
+
+    pub(super) fn global_actuation(self, original: super::fine::Global) -> Result<u16, NotChanged> {
+        match self.to {
+            To::Depth(DepthChange::To(PressDepth(depth))) => {
+                depth.checked_mul(10).ok_or(NotChanged::Depth)
+            }
+            To::Depth(DepthChange::Original) => Ok(original.actuation()),
+            To::Depth(
+                DepthChange::Rapid(_)
+                | DepthChange::Distances(_)
+                | DepthChange::Bottom(_)
+                | DepthChange::LetGo(_)
+                | DepthChange::Top(_),
+            )
+            | To::Job(_) => Err(NotChanged::NotPossible),
+        }
+    }
+
     /// What can be said before the keyboard is asked anything.
     pub(super) fn check(self, ids: (u16, u16), backup: &KeyBackup) -> Result<(), NotChanged> {
         let Some(old) = Profile::stored(backup.stored()) else {
