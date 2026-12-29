@@ -1319,6 +1319,7 @@ pub fn q2he() -> InputSnapshot {
     });
     keys.jobs = KeyJobs {
         last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::Known),
         stays: true,
         not_tried: true,
         ..KeyJobs::default()
@@ -1335,7 +1336,14 @@ pub fn wooting() -> InputSnapshot {
     (s.ids, s.settings) = ((0x31E3, 0x1340), None);
     let keys = s.keys.as_mut().unwrap();
     (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
-    keys.jobs.not_tried = true;
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::WhileHeld),
+        stays: true,
+        lets_go: true,
+        not_tried: true,
+        ..KeyJobs::default()
+    };
     keys.fixed = Some(
         "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does",
     );

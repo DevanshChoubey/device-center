@@ -2037,11 +2037,11 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
 | `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
-| `A9 16` profile, two keys, place, kind | a pair; from here only kind 3, the last one pressed | `A9 12` |
+| `A9 16` profile, two keys, place, kind | a pair, by which of the two counts while both are held: 2 the deeper one, 3 the last one pressed, 4 the first key, 5 the second, 6 none (`action_socd.h` L17-L26). When one is let go the other one counts (`action_socd.c`). Kind 1, the deeper one until both are all the way down and then both, is only shown | `A9 12` |
 | `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
 
 - **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
-- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, other kinds of pairs, the name of the
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, pairs of kind 1, the name of the
   profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
@@ -2072,8 +2072,19 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | `27`, `30` | what all keys have, what the keys type; only read | |
 | output `15`, flags profile × 2 + 1 | the depths of single keys | `31` |
 | output `1D`, the same flags | rapid trigger of groups of keys | `3D` |
-| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here only the pair "last input priority" | `34` |
+| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here pairs and keys that stay on, below | `34` |
 | `26` | the keyboard takes the profile from its memory, once everything read back is right | its answer |
+
+**The jobs of single keys** (`18`, `34`). The numbers are those of Wootility 5.4.2 (`docs/wooting-support.md` L102-L112 and L358-L376 of the second project); the messages of "Rappy Snappy" and "Toggle Key" were captured too (`docs/captures/README.md` L118-L130 of the first).
+
+| Job | Message | Here |
+|---|---|---|
+| SOCD, field 5 | the other key, which one counts, 0 | 1 "Neither", 2 "Primary Priority" (the key that has the job), 3 "Secondary Priority", 4 "Last Input Priority". 0 "Both", and any with "both on bottom out", are only shown |
+| Rappy Snappy, field 4 | the other key, 0 | the one that is further down. The 0 is as captured; it is also the number of "Both", so the app says that it is not known what happens when both are all the way down. Any other number is only shown |
+| Toggle Key, field 3 | the code of a key | the key that has the job holds itself. One that holds another key is only shown |
+
+The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
+No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) and dynamic keystroke (field 1) are only shown.
 
 - **What stays as it is.** Each list is read whole, changed for the keys that were chosen, and written once. What is in it of other keys stays byte for byte. A list with a field that is not known is neither shown nor changed. What all
   keys have, what they do, the lights, the game controller and the other profiles are never written.

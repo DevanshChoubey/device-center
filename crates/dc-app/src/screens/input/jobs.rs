@@ -14,7 +14,8 @@ use crate::theme::size::ROW_PAD_X;
 use crate::theme::text::ROW_SUB;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    ChosenJob, Drawing, JOBS_TITLE, JobClick, JobDraft, JobsView, KeysPage, SecondKey, TapTime,
+    ChosenJob, Drawing, JOBS_TITLE, JobClick, JobDraft, JobsView, KeysPage, PairWay, SecondKey,
+    TapTime,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::galley;
@@ -122,9 +123,7 @@ impl Page<'_> {
             .kinds
             .iter()
             .position(|(kind, _)| *kind == chosen.kind);
-        // A key that has a job keeps it until that is taken off.
-        let can = chosen.off.is_none();
-        if let Some(clicked) = self.chips_if(ui, &labels, now, can)
+        if let Some(clicked) = self.chips_if(ui, &labels, now, chosen.is_free)
             && let Some((_, draft)) = chosen.kinds.get(clicked)
             && Some(clicked) != now
         {
@@ -135,6 +134,9 @@ impl Page<'_> {
         }
         if let Some(second) = &chosen.second {
             self.second_key(ui, second, svgs);
+        }
+        if let Some(way) = &chosen.way {
+            self.which_counts(ui, way, svgs);
         }
         if let Some(time) = chosen.time {
             self.tap_time(ui, &chosen.name, time, svgs);
@@ -188,6 +190,17 @@ impl Page<'_> {
         });
         if let Some(draft) = next {
             self.keep_draft(ui, draft);
+        }
+    }
+
+    fn which_counts(&self, ui: &mut Ui, way: &PairWay, svgs: &mut Svgs) {
+        let spec = plain(PairWay::TITLE, Some(&way.sub), None);
+        row_with(ui, svgs, &spec, self.pal, |_| {});
+        let labels: Vec<&str> = way.chips.iter().map(|(label, _)| label.as_str()).collect();
+        if let Some(clicked) = self.chips_if(ui, &labels, Some(way.at), way.enabled)
+            && let Some((_, draft)) = way.chips.get(clicked)
+        {
+            self.keep_draft(ui, *draft);
         }
     }
 

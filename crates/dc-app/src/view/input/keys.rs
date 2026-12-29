@@ -69,8 +69,8 @@ mod several;
 
 pub(in crate::view::input) use jobs::jobs_sub;
 pub use jobs::{
-    ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, SecondKey,
-    TapTime, has_jobs, jobs_page,
+    ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, PairWay,
+    SecondKey, TapTime, has_jobs, jobs_page,
 };
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};

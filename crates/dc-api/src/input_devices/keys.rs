@@ -249,8 +249,8 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Depths(keys, change))
     }
 
-    /// Gives one magnetic key a second job, or takes it off ([`InputKeys::can_get`]). For [`KeyJob::LastWins`] both keys get it, and both lose
-    /// it.
+    /// Gives one magnetic key a second job, or takes it off ([`InputKeys::can_get`]). For [`KeyJob::LastWins`] and [`KeyJob::OneOf`]
+    /// both keys get it, and both lose it.
     ///
     /// As [`Self::set_depth`]. What belongs to a job is read back before the key has it.
     #[must_use]
@@ -717,6 +717,7 @@ impl InputKeys {
         };
         let known = match job {
             KeyJob::LastWins { .. } => self.jobs.last_wins,
+            KeyJob::OneOf { .. } => self.jobs.one_of.is_some(),
             KeyJob::TapHold { .. } => self.jobs.tap_hold,
             KeyJob::Stays { repeats: false } => self.jobs.stays,
             KeyJob::Stays { repeats: true } => self.jobs.repeats,
@@ -725,16 +726,24 @@ impl InputKeys {
         if !known {
             return Err(refused(NO_JOBS));
         }
-        if key.job != Some(KeyJob::None) {
+        // The same two keys in another way.
+        let partner = |key: &KeyDepth| key.job.and_then(KeyJob::partner);
+        let same = job.partner().is_some_and(|with| {
+            let back = self.depths.iter().find(|d| d.position == with);
+            self.jobs.one_of.is_some()
+                && partner(key) == Some(with)
+                && back.and_then(partner) == Some(position)
+        });
+        if !same && key.job != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
         }
-        if let KeyJob::LastWins { with } = job {
+        if let Some(with) = job.partner() {
             if with == position {
                 return Err(refused(SAME_KEY));
             }
             let other = self.magnetic(with);
             let other = other.map_err(|error| self.naming(with, error))?;
-            if other.job != Some(KeyJob::None) {
+            if !same && other.job != Some(KeyJob::None) {
                 return Err(self.naming(with, refused(HAS_JOB)));
             }
         }

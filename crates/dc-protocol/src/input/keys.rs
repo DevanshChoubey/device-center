@@ -203,6 +203,13 @@ pub struct RawJob {
 }
 
 impl RawDepth {
+    /// Whether both say the same but for the second job.
+    pub(super) fn is_but_for_the_job(&self, other: &Self) -> bool {
+        let mode = |d: &Self| d.mode.map(keymap::is_rapid);
+        let all = |d: &Self| (d.position, d.count, d.per_mm, mode(d), d.steps);
+        all(self) == all(other) && self.job.is_some() == other.job.is_some()
+    }
+
     /// Whether both say the same, as far as both say it.
     #[must_use]
     pub fn agrees(&self, other: &Self) -> bool {
@@ -421,6 +428,20 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
             Family::Corsair | Family::CorsairNxp => false,
+        };
+        // Older versions had fewer words for the second jobs. The bytes say them all.
+        let depths = match family(layout) {
+            Family::Via => he::depths_of(&bytes).unwrap_or(depths),
+            Family::Wooting => wooting::depths_of(&bytes).unwrap_or(depths),
+            Family::Razer
+            | Family::RongYuan
+            | Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Atk
+            | Family::Mchose
+            | Family::MchoseHe => depths,
         };
         let has_bytes = matches!(
             family(layout),
@@ -1346,7 +1367,7 @@ pub fn changed_jobs(
     let was = |then: &RawDepth| {
         let mut now = current.raw_depths.iter();
         let now = now.find(|now| now.position == then.position)?;
-        let (then_job, now_job) = (keymap::jobs::job(then)?, keymap::jobs::job(now)?);
+        let (then_job, now_job) = (keymap::jobs::any(then)?, keymap::jobs::any(now)?);
         (then_job != now_job).then_some((KeyPosition(then.position.into()), then_job))
     };
     Ok(backup.depths.iter().filter_map(was).collect())

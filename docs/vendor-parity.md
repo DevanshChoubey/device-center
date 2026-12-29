@@ -131,8 +131,8 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
-| Snap Tap (last key wins) | medium | yes; `protocol/input/wooting/change.rs` | device | never tried by us |
-| Other kinds of pairs, DKS, mod-tap, toggle | medium | no: shown as "other" and left alone | device | not built |
+| Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
+| DKS, mod-tap | medium | no: shown as "other" and left alone | device | not built |
 | What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
@@ -156,8 +156,8 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
-| Snap Tap (last key wins) and toggle | medium | yes; `protocol/input/via/he/change.rs` | device | never tried by us |
-| Other kinds of pairs, DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
+| DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
 | Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
 
 ### MonsGeek and Akko driver

@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice,
-    KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
+    self, Counts, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange,
+    KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -47,6 +47,15 @@ pub(crate) enum JobCommand {
         /// The other key, as for `dcx input key`.
         other: String,
     },
+    /// Of this key and another one, while both are held, only one counts, or none: where `dcx input keys <device>` lists "one-of". Some games
+    /// forbid it: check the rules of your game. For the same two keys the way can be changed without taking it off first.
+    OneOf {
+        /// The other key, as for `dcx input key`.
+        other: String,
+        /// Which one counts: `this` key, the `other` one, the one that is further down, or `neither`.
+        #[arg(value_enum)]
+        counts: Wins,
+    },
     /// Held, the key does what it does now; let go sooner, it types another key.
     TapHold {
         /// The key it types then, as for `dcx input key`.
@@ -64,6 +73,30 @@ pub(crate) enum JobCommand {
     },
     /// Take its second job off. Of two keys of which the last wins, both lose it.
     Off,
+}
+
+/// Which key of a pair counts.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum Wins {
+    /// This key.
+    This,
+    /// The other key.
+    Other,
+    /// The one that is further down.
+    Deeper,
+    /// None of them.
+    Neither,
+}
+
+impl From<Wins> for Counts {
+    fn from(wins: Wins) -> Self {
+        match wins {
+            Wins::This => Self::This,
+            Wins::Other => Self::Other,
+            Wins::Deeper => Self::Deeper,
+            Wins::Neither => Self::Neither,
+        }
+    }
 }
 
 fn tap_of(text: &str) -> Result<KeyStroke, String> {
@@ -95,6 +128,10 @@ pub(crate) fn job(
         JobCommand::LastWins { other } => JobChange::Use(KeyJob::LastWins {
             with: key_of(&has, other)?,
         }),
+        JobCommand::OneOf { other, counts } => JobChange::Use(KeyJob::OneOf {
+            with: key_of(&has, other)?,
+            counts: (*counts).into(),
+        }),
         JobCommand::TapHold { tap, within } => {
             if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
                 let text = "A tap is 10 to 1000 ms long, in steps of 10.";
@@ -110,7 +147,10 @@ pub(crate) fn job(
     };
     let outcome = devices.set_job(device.peripheral.id, key, change).wait();
     let outcome = outcome.map_err(|e| failed(&e))?;
-    let warns = matches!(command, JobCommand::LastWins { .. });
+    let warns = matches!(
+        command,
+        JobCommand::LastWins { .. } | JobCommand::OneOf { .. }
+    );
     let code = tell(devices, device, outcome, json)?;
     if warns && !json && outcome == WriteOutcome::Confirmed {
         say("Some games forbid this. Check the rules of your game before you use it there.")?;

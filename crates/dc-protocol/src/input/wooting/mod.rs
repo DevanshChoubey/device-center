@@ -1,4 +1,4 @@
-//! Wooting keyboards with the ARM firmware: how deep keys must go, rapid trigger, and pairs of which the last key counts.
+//! Wooting keyboards with the ARM firmware: how deep keys must go, rapid trigger, pairs of which not both keys count, and keys that stay on.
 //!
 //! A question is a feature report of eight bytes, `01 D1 DA command`, then the profile and three zeros. The answer is an input report, `D1 DA command 88`,
 //! a length and a message. A change is an output report, `D1 DA kind flags`, a length and a message; it has no answer. The flags say where it goes:
@@ -29,7 +29,7 @@ mod values;
 use change::back;
 pub(in crate::input) use change::{Change, add_to};
 use values::{Values, codes, reading};
-pub(in crate::input) use values::{decode, is_whole};
+pub(in crate::input) use values::{decode, depths_of, is_whole};
 
 /// Wooting's USB vendor id.
 const VENDOR: u16 = 0x31E3;
@@ -360,7 +360,7 @@ pub static SENT: &[Sent] = &[
         Purpose::Change { read_back: 0x0034 },
         [
             eng1n88r!("captures/README.md#L120-L131"),
-            openmouse!("docs/wooting-support.md#L210-L222"),
+            openmouse!("docs/wooting-support.md#L358-L380"),
         ],
     ),
 ];

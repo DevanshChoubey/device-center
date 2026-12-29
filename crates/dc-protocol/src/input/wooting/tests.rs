@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use dc_core::Timestamp;
 use dc_core::input_keys::{
-    DepthChange, JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction,
+    Counts, DepthChange, JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction,
     PressDepth, RapidDistances,
 };
 use proptest::prelude::*;
@@ -483,26 +483,109 @@ fn a_pair_is_the_captured_message_and_is_stored_by_a_report_of_its_own() {
         change_job(model, &mut backup, A.into(), JobChange::Use(to), later()).err()
     };
     let not = Some(NotChanged::NotPossible);
-    assert_eq!(refused(KeyJob::Stays { repeats: false }), not);
+    assert_eq!(refused(KeyJob::Stays { repeats: true }), not);
     let tap = KeyStroke::new(0, 4).unwrap();
     assert_eq!(refused(KeyJob::TapHold { tap, within: 200 }), not);
     assert!(refused(KeyJob::LastWins { with: A.into() }).is_some());
 }
 
+// derived-upstream: `OpenMouse-Project/keyboard-protocol` dc94eed9, `docs/wooting-support.md` L358-L376 (Wootility 5.4.2): 1 neither, 2 the key that has
+// the job, 3 the other. "Rappy Snappy" is observed: `eng1n88r/wooting` 7d4c6ad0, `docs/captures/README.md` L122.
+#[test]
+fn every_way_of_a_pair_is_the_message_of_the_makers_app() {
+    let pair = |mode: u8| {
+        vec![
+            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, mode, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00,
+            0x10, 0x00, 0x18, 0x01,
+        ]
+    };
+    let rappy = vec![
+        0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
+        0x01,
+    ];
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    for (from, with, counts, message) in [
+        (A, D, Counts::This, pair(2)),
+        // The same two keys in another way, without taking it off first, and from the other key.
+        (A, D, Counts::Other, pair(3)),
+        (D, A, Counts::Other, pair(2)),
+        (D, A, Counts::This, pair(3)),
+        (D, A, Counts::Deeper, rappy),
+        (A, D, Counts::Neither, pair(1)),
+    ] {
+        let one_of = |with: u8, counts| KeyJob::OneOf {
+            with: with.into(),
+            counts,
+        };
+        let job = one_of(with, counts);
+        let reading = confirmed(keyboard.job(&mut backup, from, JobChange::Use(job)));
+        assert_eq!(keyboard.profile.jobs, message, "{counts:?}");
+        assert_eq!(depth(&reading, from).job, Some(job));
+        let turned = one_of(from, counts.turned());
+        assert_eq!(depth(&reading, with).job, Some(turned));
+        assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 2);
+    }
+    let with = W.into();
+    let counts = Counts::This;
+    let third = JobChange::Use(KeyJob::OneOf { with, counts });
+    assert!(is_refused(&keyboard.job(&mut backup, A, third)));
+    confirmed(keyboard.job(&mut backup, D, JobChange::Off));
+    assert_eq!(keyboard.read().raw_depths, backup.depths());
+}
+
+// observed: 60HE+, firmware 2.13.0: "Toggle Key" of the Menu key, with its own code (`docs/wooting-support.md` there, L145).
+#[test]
+fn a_key_that_stays_holds_itself() {
+    let mut keyboard = Keyboard::with(&[], &PAIR);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let stays = KeyJob::Stays { repeats: false };
+    let reading = confirmed(keyboard.job(&mut backup, S, JobChange::Use(stays)));
+    assert_eq!(depth(&reading, S).job, Some(stays));
+    let code = codes_of()[usize::from(S)];
+    let toggle = [
+        0x0A, 0x08, 0x1A, 0x02, 0x08, code, 0x40, 0x62, 0x48, 0x00, 0x10, 0x00, 0x18, 0x02,
+    ];
+    assert_eq!(keyboard.profile.jobs, [&PAIR[..14], &toggle].concat());
+    confirmed(keyboard.job(&mut backup, S, JobChange::Off));
+    assert_eq!(keyboard.profile.jobs, PAIR);
+}
+
+// The keyboard is asked for one way and has another afterwards.
+#[test]
+fn another_way_than_asked_for_is_not_confirmed() {
+    let mut keyboard = Keyboard::with(&[], &PAIR);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    keyboard.deaf = true;
+    let with = D.into();
+    let counts = Counts::Neither;
+    let change = JobChange::Use(KeyJob::OneOf { with, counts });
+    let outcome = keyboard.job(&mut backup, A, change);
+    assert!(
+        matches!(&outcome, KeyOutcome::Differs(_, places) if *places == [A.into(), D.into()]),
+        "{outcome:?}"
+    );
+}
+
 #[test]
 fn a_job_that_is_not_ours_is_shown_as_another_and_stays() {
-    // observed: 60HE+, firmware 2.14.1: a toggle on Caps Lock, "Rappy Snappy" of A and D, and a pair of another mode.
+    // observed: 60HE+, firmware 2.14.1: a toggle of a layer key; a pair of which both count, and one that does so all the way down. The number in
+    // the third was seen as 0 only.
     for jobs in [
         &[
             0x0A, 0x09, 0x1A, 0x03, 0x08, 0xEA, 0x01, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
             0x01,
         ][..],
         &[
-            0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00,
+            0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x01, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00,
             0x18, 0x01,
         ],
         &[
-            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x01, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00,
+            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x00, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00,
+            0x10, 0x00, 0x18, 0x01,
+        ],
+        &[
+            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x04, 0x18, 0x01, 0x40, 0x61, 0x48, 0x00,
             0x10, 0x00, 0x18, 0x01,
         ],
     ] {

@@ -378,6 +378,13 @@ pub enum KeyJob {
         /// The other key, which has the same job with this one.
         with: KeyPosition,
     },
+    /// While it and `with` are both held, not both of them count, in another way than [`Self::LastWins`].
+    OneOf {
+        /// The other key, which has the same job with this one.
+        with: KeyPosition,
+        /// Which of them counts.
+        counts: Counts,
+    },
     /// Held, it is the key it always was; only tapped, it is `tap`. Also called mod-tap.
     TapHold {
         /// What a tap types.
@@ -397,6 +404,50 @@ pub enum KeyJob {
 impl KeyJob {
     /// How long a tap can be, in milliseconds: in steps of 10.
     pub const TAP_MS: std::ops::RangeInclusive<u16> = 10..=1000;
+
+    /// The other key, when it is a pair of which not both count.
+    #[must_use]
+    pub fn partner(self) -> Option<KeyPosition> {
+        match self {
+            Self::LastWins { with } | Self::OneOf { with, .. } => Some(with),
+            Self::None | Self::TapHold { .. } | Self::Stays { .. } | Self::Other => None,
+        }
+    }
+}
+
+/// Which of two held keys counts, seen from the key that has the job. That the last one can is [`KeyJob::LastWins`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Counts {
+    /// This key.
+    This,
+    /// The other key.
+    Other,
+    /// The one that is further down.
+    Deeper,
+    /// None of them.
+    Neither,
+}
+
+impl Counts {
+    /// The same, seen from the other key.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        match self {
+            Self::This => Self::Other,
+            Self::Other => Self::This,
+            Self::Deeper => Self::Deeper,
+            Self::Neither => Self::Neither,
+        }
+    }
+}
+
+/// What is known of the ways of [`KeyJob::OneOf`] on a keyboard that has all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairWays {
+    /// When one of two held keys is let go the other one counts; and of two that are all the way down never both do.
+    Known,
+    /// The source tells only which one counts while both are held, and nothing of two that are all the way down.
+    WhileHeld,
 }
 
 /// Which second jobs a keyboard is known to have, or the person found that it has.
@@ -408,12 +459,15 @@ impl KeyJob {
 pub struct KeyJobs {
     /// Of two keys the last one that is pressed wins.
     pub last_wins: bool,
+    /// Another of two keys can win, too; `None` where that is not known.
+    pub one_of: Option<PairWays>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
     /// A press stays until the next one.
     pub stays: bool,
-    /// A press can also come again and again until the next one. Such keyboards let go of a key that stays, too, when it was held longer;
-    /// the others keep it down however long it was held. Only these others let a key with a second job be changed otherwise.
+    /// A key that stays is let go, too, when it was held longer. The others keep it down however long it was held.
+    pub lets_go: bool,
+    /// A press can also come again and again until the next one. Only keyboards without this let a key with a second job be changed otherwise.
     pub repeats: bool,
     /// Nobody is known to have said how they work on this model.
     pub not_tried: bool,
@@ -430,9 +484,9 @@ impl KeyJobs {
 /// What a person asks for the second job of a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JobChange {
-    /// It gets this one. It must have none now.
+    /// It gets this one. It must have none now, or be a pair with the same other key.
     Use(KeyJob),
-    /// It has none any more; of two keys of [`KeyJob::LastWins`] both.
+    /// It has none any more; of two keys of [`KeyJob::LastWins`] or [`KeyJob::OneOf`] both.
     Off,
 }
 

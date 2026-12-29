@@ -2,14 +2,15 @@
 
 use dc_core::input_keys::{DepthChange, JobChange, KeyAction, KeyJob, KeyPosition, RapidDistances};
 
-use super::values::{LIMITS, Own, Rapid, Values, code, distance, places};
+use super::values::{Job, Kind, LIMITS, Own, Rapid, Values, code, distance, places};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
 const TAKEN: &str = "this key has a second job already; take that off first";
 const OTHER_TAKEN: &str = "the other key has a second job already; take that off first";
 const SAME: &str = "a key cannot be a pair with itself";
 const NO_ROOM: &str = "this keyboard has no room for another key of that kind; take one off first";
-const NO_KEY: &str = "this key does not type a key now, and it is not known how it works in a pair";
+const NO_KEY: &str =
+    "this key does not type a key now, and it is not known how it works with a second job";
 const NOT_THIS: &str = "this key is not changed from here";
 const OTHER_JOB: &str = "this key has a job that is only shown here; change that in Wootility";
 
@@ -62,12 +63,20 @@ impl Change {
     ) -> Result<Self, NotChanged> {
         let key = place(position)?;
         match change {
-            JobChange::Use(KeyJob::LastWins { with }) if place(with)? == key => {
+            JobChange::Use(KeyJob::LastWins { with } | KeyJob::OneOf { with, .. })
+                if place(with)? == key =>
+            {
                 return Err(NotChanged::ReadOnly(SAME));
             }
-            JobChange::Off | JobChange::Use(KeyJob::LastWins { .. }) => {}
+            JobChange::Off
+            | JobChange::Use(
+                KeyJob::LastWins { .. } | KeyJob::OneOf { .. } | KeyJob::Stays { repeats: false },
+            ) => {}
             JobChange::Use(
-                KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
+                KeyJob::None
+                | KeyJob::Other
+                | KeyJob::TapHold { .. }
+                | KeyJob::Stays { repeats: true },
             ) => return Err(NotChanged::NotPossible),
         }
         Ok(Self {
@@ -182,34 +191,50 @@ impl Change {
             jobs.iter()
                 .filter(move |j| j.key == key || j.other == Some(key))
         };
-        match change {
-            JobChange::Off => match (mine(key).next(), mine(key).nth(1)) {
-                (None, _) => Ok(now.clone()),
-                (Some(one), None) if one.last_wins_with.is_some() && one.first_layer => {
-                    now.without_pair(key).ok_or(NotChanged::NoWayBack)
-                }
-                (Some(_), _) => Err(NotChanged::ReadOnly(OTHER_JOB)),
-            },
-            JobChange::Use(KeyJob::LastWins { with }) => {
-                let with = place(with)?;
-                let types = |key: u8| {
-                    let action = reading.map.action(key.into());
-                    matches!(action, Some(KeyAction::Key(_)))
-                };
-                if mine(key).next().is_some() {
-                    Err(NotChanged::ReadOnly(TAKEN))
-                } else if mine(with).next().is_some() {
-                    Err(NotChanged::ReadOnly(OTHER_TAKEN))
-                } else if !types(key) || !types(with) {
-                    Err(NotChanged::ReadOnly(NO_KEY))
-                } else {
-                    now.with_pair(key, with)
-                        .ok_or(NotChanged::ReadOnly(NO_ROOM))
-                }
-            }
-            JobChange::Use(
-                KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
-            ) => Err(NotChanged::NotPossible),
+        let types = |key: u8| {
+            let action = reading.map.action(key.into());
+            matches!(action, Some(KeyAction::Key(_)))
+        };
+        let shown = |key: u8| {
+            let mut depths = reading.depths.iter();
+            depths
+                .find(|d| d.position == key.into())
+                .and_then(|d| d.job)
+        };
+        let is_ours = !matches!(shown(key), Some(KeyJob::Other));
+        let is = match (mine(key).next(), mine(key).nth(1)) {
+            (Some(one), None) if one.first_layer && one.kind != Kind::Other && is_ours => Some(one),
+            _ => None,
+        };
+        let has = mine(key).next().is_some();
+        let JobChange::Use(job) = change else {
+            return match is {
+                _ if !has => Ok(now.clone()),
+                Some(is) => now.without_job(is).ok_or(NotChanged::NoWayBack),
+                None => Err(NotChanged::ReadOnly(OTHER_JOB)),
+            };
+        };
+        let code = reading.raw.iter().find(|k| k.position == key);
+        let code = code.ok_or(NotChanged::NoSuchKey)?.block[0];
+        let kind = Kind::wanted(job, code).ok_or(NotChanged::NotPossible)?;
+        let with = job.partner().map(place).transpose()?;
+        // The same two keys in another way. Of a third job of the other key nothing is known.
+        let same = |j: &&Job| {
+            [Some(j.key), j.other] == [Some(key), with]
+                || [j.other, Some(j.key)] == [Some(key), with]
+        };
+        let same = is.filter(|j| with.is_some_and(|w| mine(w).count() == 1) && same(j));
+        if same.is_none() && has {
+            Err(NotChanged::ReadOnly(TAKEN))
+        } else if same.is_none() && with.is_some_and(|w| mine(w).next().is_some()) {
+            Err(NotChanged::ReadOnly(OTHER_TAKEN))
+        } else if !types(key) || !with.is_none_or(types) {
+            Err(NotChanged::ReadOnly(NO_KEY))
+        } else if let Some(is) = same {
+            now.with_way(is, key, kind).ok_or(NotChanged::NoWayBack)
+        } else {
+            now.with_job(key, with, kind)
+                .ok_or(NotChanged::ReadOnly(NO_ROOM))
         }
     }
 }

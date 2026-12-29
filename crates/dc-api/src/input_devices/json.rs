@@ -5,11 +5,11 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeyWrite, LiftOff,
-    Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer, colour_word,
-    effect_word, field_word, function_word, key_action_word, lift_word, timer_word, wheel_word,
-    zone_word,
+    Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSnapshot, InputState,
+    KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition, KeyWrite,
+    LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere, NEVER_FREED, Offer,
+    colour_word, effect_word, field_word, function_word, key_action_word, lift_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -299,8 +299,10 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
     }
     let KeyJobs {
         last_wins,
+        one_of,
         tap_hold,
         stays,
+        lets_go: _,
         repeats,
         not_tried,
     } = jobs;
@@ -309,6 +311,7 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         (tap_hold, "tap-hold"),
         (stays, "stays"),
         (repeats, "repeats"),
+        (one_of.is_some(), "one-of"),
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());
@@ -332,12 +335,26 @@ fn second_job(job: KeyJob) -> Value {
     match job {
         KeyJob::None => Value::Null,
         KeyJob::LastWins { with } => json!({ "kind": "last-wins", "with": with.0 }),
+        KeyJob::OneOf { with, counts } => {
+            json!({ "kind": "one-of", "with": with.0, "counts": counts_word(counts) })
+        }
         KeyJob::TapHold { tap, within } => {
             json!({ "kind": "tap-hold", "tap": key_action_word(KeyAction::Key(tap)), "within_ms": within })
         }
         KeyJob::Stays { repeats: false } => json!({ "kind": "stays" }),
         KeyJob::Stays { repeats: true } => json!({ "kind": "repeats" }),
         KeyJob::Other => json!("other"),
+    }
+}
+
+/// Which key of a pair counts, as `dcx input job` takes it.
+#[must_use]
+pub fn counts_word(counts: Counts) -> &'static str {
+    match counts {
+        Counts::This => "this",
+        Counts::Other => "other",
+        Counts::Deeper => "deeper",
+        Counts::Neither => "neither",
     }
 }
 

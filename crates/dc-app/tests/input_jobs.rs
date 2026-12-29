@@ -33,8 +33,10 @@ fn with_jobs(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
         last_wins: true,
         tap_hold: true,
         stays: true,
+        lets_go: true,
         repeats: true,
         not_tried: true,
+        one_of: None,
     };
     for depth in &mut keys.depths {
         let job = jobs.iter().find(|j| j.0 == depth.position);

@@ -3,10 +3,11 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyWrite, LiftOff, Light, LightEffect,
-    Limits, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word, distance_words, effect_word,
-    function_word, key_action_word, key_light_words, lift_word, wheel_word, zone_word,
+    Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
+    KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyWrite,
+    LiftOff, Light, LightEffect, Limits, NEVER_FREED, Offer, PressDepth, SleepTimer, colour_word,
+    distance_words, effect_word, function_word, key_action_word, key_light_words, lift_word,
+    wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -426,15 +427,25 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     does(offer, map) + &at + &job.map_or_else(String::new, |j| format!(", second job: {j}"))
 }
 
+fn name_of(keys: &InputKeys, position: KeyPosition) -> String {
+    let mut offers = keys.offers.iter();
+    let name = offers.find(|o| o.position == position).map(|o| &o.name);
+    name.map_or_else(|| format!("#{}", position.0), Clone::clone)
+}
+
 /// The second job of a key; `None` when it has none.
 fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     Some(match job {
         KeyJob::None => return None,
-        KeyJob::LastWins { with } => {
-            let mut offers = keys.offers.iter();
-            let name = offers.find(|o| o.position == with).map(|o| &o.name);
-            let name = name.map_or_else(|| format!("#{}", with.0), Clone::clone);
-            format!("last key wins, with {name}")
+        KeyJob::LastWins { with } => format!("last key wins, with {}", name_of(keys, with)),
+        KeyJob::OneOf { with, counts } => {
+            let name = name_of(keys, with);
+            match counts {
+                Counts::This => format!("this key wins, with {name}"),
+                Counts::Other => format!("the other key wins, with {name}"),
+                Counts::Deeper => format!("the deeper key wins, with {name}"),
+                Counts::Neither => format!("neither key while both are held, with {name}"),
+            }
         }
         KeyJob::TapHold { tap, within } => {
             let tap = key_action_word(KeyAction::Key(tap));
@@ -501,8 +512,10 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     if keys.jobs.any() {
         let KeyJobs {
             last_wins,
+            one_of,
             tap_hold,
             stays,
+            lets_go: _,
             repeats,
             not_tried: _,
         } = keys.jobs;
@@ -511,6 +524,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
             (tap_hold, "tap-hold"),
             (stays, "stays"),
             (repeats, "stays --repeat"),
+            (one_of.is_some(), "one-of"),
         ];
         let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
         lines.push(render::value_line("Second jobs", &words.join(", ")));

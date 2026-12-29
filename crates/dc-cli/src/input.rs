@@ -127,7 +127,7 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
-    /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), tap and hold, stays on. Only where `dcx input keys
+    /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), one of two, tap and hold, stays on. Only where `dcx input keys
     /// <device>` lists "Second jobs"; waits for the device to confirm it. The copy kept before the first change is the same as for `key`.
     Job {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.

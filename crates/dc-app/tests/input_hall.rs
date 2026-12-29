@@ -10,8 +10,8 @@ mod rig;
 
 use dc_api::ApiError;
 use dc_api::input_devices::{
-    DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet, KeyWrite,
-    PressDepth,
+    Counts, DepthChange, InputSnapshot, JobChange, KeyJob, KeyPosition, KeyRequest, KeySet,
+    KeyWrite, PressDepth,
 };
 use dc_app::route::{InputSub, Route};
 use dc_core::{Freshness, Reading, Timestamp};
@@ -66,12 +66,8 @@ fn the_page_of_depths_has_every_key_once_and_knows_wasd() {
 fn a_key_that_stays_does_so_however_long_it_is_held() {
     let (mut rig, fake) = open(InputSub::Jobs, ThemeMode::Dark);
     rig.click("W");
-    shows(
-        "kinds",
-        &rig,
-        &["Nothing more", "Last key wins", "Stays on"],
-    );
-    hides("kinds", &rig, &["Tap and hold"]);
+    shows("kinds", &rig, &["Nothing more", "One of two", "Stays on"]);
+    hides("kinds", &rig, &["Tap and hold", "Last key wins"]);
     rig.click("Stays on");
     assert!(says(&rig, "However long you hold it"));
     assert!(!says(&rig, "Held a little longer"));
@@ -262,6 +258,129 @@ fn once_the_other_program_is_closed_the_page_does_not_say_it_any_more() {
     assert!(!says(&rig, "Another program"));
 }
 
+/// With this pair of A and D in use, told from A.
+fn paired(mut s: InputSnapshot, counts: Counts) -> InputSnapshot {
+    let keys = s.keys.as_mut().unwrap();
+    let [_, a, _, d] = WASD;
+    for (key, with, counts) in [(a, d, counts), (d, a, counts.turned())] {
+        let depth = keys.depths.iter_mut().find(|k| k.position == key).unwrap();
+        depth.job = Some(KeyJob::OneOf { with, counts });
+        keys.changed_jobs.push((key, KeyJob::None));
+    }
+    s
+}
+
+fn asks_for(counts: Option<Counts>) -> KeyRequest {
+    let [_, a, _, with] = WASD;
+    let job = match counts {
+        Some(counts) => KeyJob::OneOf { with, counts },
+        None => KeyJob::LastWins { with },
+    };
+    KeyRequest::Job(a, JobChange::Use(job))
+}
+
+const TWO: [&str; 4] = ["A", "One of two", "Choose a key\u{2026}", "D"];
+
+#[test]
+fn which_of_two_keys_counts_is_chosen_and_sent_once() {
+    for (chip, counts, does) in [
+        (
+            "Last pressed",
+            None,
+            "While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.",
+        ),
+        (
+            "Always A",
+            Some(Counts::This),
+            "While both are held, only A counts. When it is let go, D counts if it is still held.",
+        ),
+        (
+            "Always D",
+            Some(Counts::Other),
+            "While both are held, only D counts. When it is let go, A counts if it is still held.",
+        ),
+        (
+            "The deeper one",
+            Some(Counts::Deeper),
+            "While both are held, only the one that is further down counts.",
+        ),
+        (
+            "Neither",
+            Some(Counts::Neither),
+            "While both are held, none of them counts. When one is let go, the other one counts.",
+        ),
+    ] {
+        let (mut rig, fake) = open(InputSub::Jobs, ThemeMode::Dark);
+        rig.click("A");
+        rig.click("One of two");
+        shows(
+            "before",
+            &rig,
+            &["Which one counts", "Always the other key"],
+        );
+        rig.click("Choose a key\u{2026}");
+        rig.click("D");
+        rig.click(chip);
+        assert!(painted(&rig).iter().any(|t| t == does), "{chip}");
+        assert!(says(&rig, "While both are held, not both of them count."));
+        assert!(says(&rig, "Some games forbid this."));
+        assert!(says(&rig, "nobody has tried"));
+        assert_eq!(fake.key_sets(), [], "nothing is sent before");
+        rig.click("Use it");
+        assert_eq!(fake.key_sets(), [asks_for(counts)]);
+        assert!(says(
+            &rig,
+            "to confirm \u{201c}One of two\u{201d} for A and D"
+        ));
+    }
+}
+
+#[test]
+fn another_way_for_the_same_two_keys_needs_no_taking_off() {
+    let (mut rig, fake) = open_with(
+        &paired(q2he(), Counts::This),
+        InputSub::Jobs,
+        ThemeMode::Dark,
+    );
+    shows("in use", &rig, &["Always A", "Take it off", "one"]);
+    hides("in use", &rig, &["Use it", "Another key\u{2026}"]);
+    // Not another job.
+    rig.click("Stays on");
+    shows("still", &rig, &["Which one counts"]);
+    rig.click("Neither");
+    shows("changed", &rig, &["Use it"]);
+    hides("changed", &rig, &["Take it off"]);
+    rig.click("Always A");
+    shows("as before", &rig, &["Take it off"]);
+    rig.click("Neither");
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), [asks_for(Some(Counts::Neither))]);
+}
+
+// Its sources tell which key counts while both are held, and no more.
+#[test]
+fn what_the_source_does_not_tell_is_not_said() {
+    let (mut rig, _) = open_with(&wooting(), InputSub::Jobs, ThemeMode::Dark);
+    TWO.iter().for_each(|what| rig.click(what));
+    let ways = [
+        "Last pressed",
+        "Always A",
+        "Always D",
+        "The deeper one",
+        "Neither",
+    ];
+    for way in ways {
+        rig.click(way);
+        assert!(!says(&rig, "let go"), "{way}");
+        let deeper = way == "The deeper one";
+        let bottom = "What happens when both are all the way down is not known.";
+        assert_eq!(says(&rig, bottom), deeper, "{way}");
+    }
+    rig.click("Nothing more");
+    rig.click("Stays on");
+    assert!(says(&rig, "Held a little longer, it works as usual"));
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -270,6 +389,20 @@ fn the_pages_match_their_snapshots() {
         for (name, s, sub, clicks) in [
             ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
             ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
+            ("two", q2he(), InputSub::Jobs, &["A", "One of two"]),
+            (
+                "two_ready",
+                q2he(),
+                InputSub::Jobs,
+                &[TWO[0], TWO[1], TWO[2], TWO[3], "The deeper one"],
+            ),
+            ("two_set", paired(q2he(), Counts::This), InputSub::Jobs, &[]),
+            (
+                "two_unsure",
+                wooting(),
+                InputSub::Jobs,
+                &[TWO[0], TWO[1], TWO[2], TWO[3], "The deeper one"],
+            ),
             ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
             ("stored", wooting(), InputSub::Depth, &["W A S D"]),
             ("another", read_by_another(), InputSub::Depth, &[]),

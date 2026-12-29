@@ -43,16 +43,16 @@ pub use dc_core::input::{
     LightTraits, LightZone, Limits, NEVER_FREED, Offer, Unstored, WheelMode,
 };
 pub use dc_core::input_keys::{
-    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
-    KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
-    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    Counts, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
+    MouseFunction, OtherAction, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
-    device as json_device, devices as json_devices, macro_outcome as json_macro_outcome,
-    outcome as json_outcome,
+    counts_word, device as json_device, devices as json_devices,
+    macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};

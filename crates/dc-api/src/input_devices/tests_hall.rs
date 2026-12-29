@@ -291,6 +291,30 @@ fn a_pair_is_made_and_what_it_cannot_do_is_refused() {
     }
     let stays = JobChange::Use(KeyJob::Stays { repeats: false });
     assert_eq!(keys.can_get(KeyPosition(8), stays), Ok(()));
+    // Another way for the same two keys, but not with a third one, and not a second job beside it.
+    let counts = Counts::This;
+    let other_way = |with| JobChange::Use(KeyJob::OneOf { with, counts });
+    let has = keys.depths.iter().find(|d| d.job == Some(pair)).unwrap();
+    assert_eq!(keys.can_get(has.position, other_way(OTHER)), Ok(()));
+    assert!(
+        keys.can_get(has.position, other_way(KeyPosition(8)))
+            .is_err()
+    );
+    assert!(keys.can_get(has.position, stays).is_err());
+    assert_eq!(r.job(other_way(OTHER)), DONE);
+    let json: serde_json::Value =
+        serde_json::from_str(&json_device(&r.service.snapshots()[0])).unwrap();
+    let told = &json["device"]["keys"];
+    assert_eq!(
+        told["jobs"],
+        serde_json::json!(["last-wins", "stays", "one-of"])
+    );
+    let depths = told["depths"].as_array().unwrap();
+    let back = depths.iter().find(|d| d["position"] == OTHER.0).unwrap();
+    assert_eq!(
+        back["job"],
+        serde_json::json!({ "kind": "one-of", "with": has.position.0, "counts": "other" })
+    );
     assert_eq!(r.job(JobChange::Off), DONE);
     r.with(|k| assert_eq!(k.flash, before));
 }

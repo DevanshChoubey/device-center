@@ -123,7 +123,11 @@ impl Change {
                 old.key(with).map(|_| ()).ok_or(NotChanged::NoSuchKey)
             }
             To::Job(JobChange::Use(
-                KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
+                KeyJob::None
+                | KeyJob::Other
+                | KeyJob::OneOf { .. }
+                | KeyJob::TapHold { .. }
+                | KeyJob::Stays { .. },
             )) => Err(NotChanged::NotPossible),
         }
     }
@@ -239,7 +243,11 @@ fn pair(
             Ok([1, key, with])
         }
         JobChange::Use(
-            KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
+            KeyJob::None
+            | KeyJob::Other
+            | KeyJob::OneOf { .. }
+            | KeyJob::TapHold { .. }
+            | KeyJob::Stays { .. },
         ) => Err(NotChanged::NotPossible),
     }
 }

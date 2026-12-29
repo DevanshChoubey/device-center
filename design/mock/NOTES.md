@@ -2052,7 +2052,7 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 - **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
 - **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
 
-### One of two keys: which one counts (proposed 2026-12-29)
+### One of two keys: which one counts (approved 2026-12-29 by the coordinator, under the owner's delegation)
 
 Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "last pressed" (Keychron and Lemokey with magnetic keys, Wooting) have the chip "One of two" in the place of "Last key wins"; the others keep theirs.
 
@@ -2062,6 +2062,8 @@ Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "las
 - **Below the key** in the drawing stands "last", "one", "deep" or "none".
 - **The warning about games** stays for all of them: they are one kind of thing (SOCD).
 - **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
+- **What a key does when the other one is let go** is said only where the source shows it: for Keychron and Lemokey, not for Wooting. There "The deeper one" has the line "What happens when both are all the way down is not known." instead.
+- **A key that stays on** lets go after a longer press on Wooting, as on the first keyboards with this page, and keeps on Keychron.
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2098,7 +2100,7 @@ A game is a scene with one difference: the values from before go back. So it has
 The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys come from VIA. Where the content differs:
 
 - The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
-- "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
+- "Second jobs" has "Nothing more", "One of two" (above) and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
 - The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.
 
 ## Analog keys of the Razer Huntsman V3 Pro (no page of its own)
