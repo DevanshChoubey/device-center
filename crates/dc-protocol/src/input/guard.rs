@@ -1,7 +1,7 @@
 //! What may be sent to a mouse or keyboard, and what must never be.
 //!
-//! [`Frame::new`] is the only way to make a [`Frame`], and the access code sends nothing else. It takes only
-//! a report that is, byte for byte, one its family lists as [`Sent`]: a wrong builder cannot get past it.
+//! Only this module makes a [`Frame`], and the access code sends nothing else. Each constructor takes only
+//! a report that is, byte for byte, one its family lists as [`Sent`]. Screen reports check the model and any firmware restrictions.
 
 use thiserror::Error;
 
@@ -295,6 +295,27 @@ impl Frame {
         let mut all = super::unread::sent(model.family).iter();
         let listed = command.and_then(|c| all.find(|s| s.command == c && !never(c)));
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// The screen has its own gate. The ordinary unread path does not know the firmware of the open link.
+    pub(super) fn screen(
+        model: &super::Model,
+        firmware: Option<u16>,
+        bytes: Vec<u8>,
+    ) -> Result<Self, Refused> {
+        let (command, opcode) =
+            steelseries::screen::command_of(model, firmware, &bytes).ok_or(Refused)?;
+        if never_sent(Family::SteelSeries)
+            .iter()
+            .any(|s| [opcode, command].contains(&s.command))
+        {
+            return Err(Refused);
+        }
+        let listed = steelseries::unread::SENT
+            .iter()
+            .find(|s| s.command == command && s.purpose == Purpose::Unread)
+            .ok_or(Refused)?;
+        Ok(Self { bytes, listed })
     }
 
     /// The command it is, with what it is for.
