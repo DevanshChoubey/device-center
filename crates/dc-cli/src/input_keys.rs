@@ -125,6 +125,7 @@ pub(crate) enum JobCommand {
     /// key only goes past the first point.
     ByDepth {
         /// Where the first point is and where the second one is, further down, in millimetres, in steps of 0.1: `--at 0.8 3.0`.
+        /// Leave this out on the Wooting 60HE+. Its first point is the depth of the key and the second is all the way down.
         #[arg(long, num_args = 2, value_names = ["FIRST", "SECOND"], value_parser = distance_of)]
         at: Option<Vec<PressDepth>>,
         /// Up to four keys, each with what happens to it at the first point down, the second down, the second up and the first up: `nothing`,
@@ -223,6 +224,9 @@ pub(crate) fn job(
         }
         JobCommand::Off => JobChange::Off,
     };
+    if device.is_wired_60he_plus() {
+        warn_about_jobs(&now(devices, device.clone()))?;
+    }
     if let JobChange::Use(KeyJob::ByDepth(job)) = change
         && let Some(can) = has.jobs.by_depth
         && let Some(note) = input_devices::second_point_note(can, &job)
@@ -241,6 +245,19 @@ pub(crate) fn job(
         say("Some games forbid this. Check the rules of your game before you use it there.")?;
     }
     Ok(code)
+}
+
+/// A job change or restore on this keyboard can replace the entire list, even when taking a job off.
+fn warn_about_jobs(device: &InputSnapshot) -> Result<(), Failure> {
+    if device
+        .keys
+        .as_ref()
+        .is_some_and(|k| k.jobs.by_depth.is_some())
+        && let Some(text) = device.jobs_not_tried()
+    {
+        writeln!(std::io::stderr().lock(), "{text}")?;
+    }
+    Ok(())
 }
 
 pub(crate) fn action_of(text: &str) -> Result<KeyChange, String> {
@@ -303,6 +320,10 @@ pub(crate) fn keys(
                 choose_copy(devices, device, copy)?;
             }
             let device = find(devices, device)?;
+            if device.is_wired_60he_plus() {
+                read(devices, &device)?;
+                warn_about_jobs(&now(devices, device.clone()))?;
+            }
             let outcome = devices.restore_keys(device.peripheral.id).wait();
             tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
         }

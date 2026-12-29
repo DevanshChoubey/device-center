@@ -68,3 +68,24 @@ kpackagetool6 --type Plasma/Applet --install widgets/plasma/package     # KDE Pl
 dcx batteries --watch --passive --json | dcx waybar                                # Waybar
 dcx batteries --watch --passive --json | dcx waybar --plain                        # Polybar and others
 ```
+
+## By depth on a wired Wooting 60HE+
+
+Close Wootility and keep the same profile active until the command finishes.
+On firmware 2.13.0, 2.14.1 and 2.14.2, check that `dcx input keys <device>` lists
+`by-depth`. This example holds W with a light press and adds left Shift at full travel.
+
+```bash
+dcx input job <device> w by-depth w=press,nothing,nothing,let-go shift=let-go,press,let-go,let-go
+```
+
+The four actions run at the start of the press, at full travel, on the way back from
+full travel and on release. Leave out `--at`. A key must come back up even after a
+shallow press. The command backs up the keys and verifies the complete list of jobs
+after saving and reloading. `dcx input job <device> w off` removes the job.
+`dcx input keys <device> restore` puts back **all** saved keys for the profile.
+An interruption after saving may leave an unconfirmed change on the keyboard.
+Read the keys again. If the jobs differ from an old backup and Device Center cannot
+verify its last change, it blocks further job edits and restores that would change the list.
+Put back the original jobs in Wootility, close it and read the keys again.
+Device Center has not been tested on a physical 60HE+.
