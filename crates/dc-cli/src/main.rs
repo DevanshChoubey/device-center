@@ -53,6 +53,7 @@ mod render;
 mod render_airpods;
 mod render_bose;
 mod render_cambridge;
+mod render_earbuds;
 mod render_edifier;
 mod render_galaxy;
 mod render_gfps;
@@ -699,6 +700,9 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
         Change::Vivo { change } => Ok(change.setting()),
+        Change::Earbuds { setting, value } => dc_api::earbuds::named_change(setting, value)
+            .map(Setting::Earbuds)
+            .map_err(|e| Failure::new(USAGE, e)),
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
         Change::Jabra { change } => {
@@ -831,6 +835,17 @@ fn of_brand<R>(
     readings.map_or_else(|| Err(format!("the device has no {brand} readings")), show)
 }
 
+/// The confirmed value of a setting that the device itself lists.
+fn confirmed_listed(
+    s: &DeviceSnapshot,
+    setting: dc_api::Listed,
+) -> Result<(String, Freshness), String> {
+    match s.listed.get(&setting) {
+        Some(reading) => confirmed(reading, |v| listed::word(setting, *v)),
+        None => Err("the device does not list this setting".to_owned()),
+    }
+}
+
 /// "Not confirmed: still on `value` (`freshness`)", the value being the one the device last
 /// confirmed.
 fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
@@ -855,10 +870,7 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
             confirmed(&s.touch_functions, |v| render::touch_functions(*v))
         }
         Setting::NcCycle(_) => confirmed(&s.nc_cycle, |v| render::nc_cycle(*v)),
-        Setting::Listed(setting, _) => match s.listed.get(&setting) {
-            Some(reading) => confirmed(reading, |v| listed::word(setting, *v)),
-            None => Err("the device does not list this setting".to_owned()),
-        },
+        Setting::Listed(setting, _) => confirmed_listed(s, setting),
         Setting::Galaxy(galaxy) => of_brand(s.galaxy.as_ref(), "Galaxy Buds", |r| {
             render_galaxy::confirmed_value(r, galaxy)
         }),
@@ -897,6 +909,9 @@ fn not_confirmed(s: &DeviceSnapshot, setting: Setting) -> String {
         }),
         Setting::Vivo(vivo) => of_brand(s.vivo.as_ref(), "vivo", |r| {
             render_vivo::confirmed_value(r, vivo)
+        }),
+        Setting::Earbuds(earbuds) => of_brand(s.earbuds.as_ref(), "`earbuds`", |r| {
+            render_earbuds::confirmed_value(r, earbuds)
         }),
         Setting::Jbl(jbl) => of_brand(s.jbl.as_ref(), "JBL", |r| {
             render_jbl::confirmed_value(r, jbl)

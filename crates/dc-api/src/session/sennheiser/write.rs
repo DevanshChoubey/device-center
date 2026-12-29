@@ -618,6 +618,7 @@ fn own(setting: Setting, model: &'static str) -> Result<SennheiserSetting, ApiEr
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
         | Setting::Xiaomi(_)
+        | Setting::Earbuds(_)
         | Setting::Vivo(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })

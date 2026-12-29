@@ -117,6 +117,7 @@ SAYS = {
         r"|transparency|bass boost|low latency|detection|out|wind noise|voice prompts|game mode|Double Gold|settings) in the app \(G\d+\)",
         r"if the device reports it, noise control",
         r"what is refused is in the Samsung notes",
+        r"what the model has of noise control\b.* in the app and `dcx`",
     ],
 }
 
@@ -180,6 +181,14 @@ NAMES = {
     "Huawei": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HUAWEI [^"]+)"', ("HUAWEI",)),
     "Honor": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HONOR [^"]+)"', ("HONOR",)),
     "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"(Jabra [^"]+)"', ("Jabra",)),
+    "SOUNDPEATS and TRUEFREE": ("earbuds/models/soundpeats.rs", r'\b(?:peats|tried|truefree)\(&\["([^"]+)"', ("SOUNDPEATS", "TRUEFREE")),
+    "EarFun": ("earbuds/models/earfun.rs", r'\bown\(&\["([^"]+)"', ("EarFun",)),
+    "1MORE": ("earbuds/models/onemore.rs", r'\bonemore\(&\["([^"]+)"', ("1MORE",)),
+    "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
+    "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
+    "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
+    "QCY": ("earbuds/models/qcy.rs", r'\bqcy\("([^"]+)"', ("QCY",)),
+    "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),
@@ -348,7 +357,7 @@ def headphones(root):
         if len(left) != count:
             raise Unreadable(f"{where}: {len(left)} names are left in {NAMES[brand][0]}: {', '.join(left)}")
         out += [(brand, name, state, systems) for name in left]
-        said[NAMES[brand][0]].update(left)
+        said.setdefault(NAMES[brand][0], set()).update(left)
     # Whatever the code names must have a row.
     for brand in NAMES.keys() - NOT_WHOLE:
         missing = set(names_in_code(root, brand)) - said.get(NAMES[brand][0], set())
@@ -369,7 +378,7 @@ def branded(brand, name, state, systems):
         brand = "Beats" if "beats" in name.lower() else "Apple"
     elif brand == "Xiaomi" and name.startswith("Redmi "):
         brand = "Redmi"
-    elif brand in ("vivo", "vivo and iQOO"):
+    elif brand in ("vivo", "vivo and iQOO", "SOUNDPEATS and TRUEFREE"):
         brand = name.split()[0]
     elif brand == "Realme":
         brand = "realme"

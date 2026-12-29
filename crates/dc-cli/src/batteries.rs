@@ -265,7 +265,7 @@ fn something_to_read(seen: &Seen) -> Result<(), Failure> {
         SystemStatus::NotReadYet | SystemStatus::Listed | SystemStatus::WithoutService => true,
     };
     let usb = !seen.headsets.is_empty() || !seen.inputs.is_empty();
-    if system || seen.problem.is_none() || usb {
+    if system || seen.problem.is_none() || usb || !seen.others.is_empty() {
         Ok(())
     } else {
         Err(Failure::new(1, "No battery can be read."))

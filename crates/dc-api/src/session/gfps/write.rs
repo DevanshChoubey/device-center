@@ -241,6 +241,7 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Earbuds(_)
             | Setting::Huawei(_)
             | Setting::Jabra(_) => {
                 return Err(ApiError::FeatureNotOnModel {

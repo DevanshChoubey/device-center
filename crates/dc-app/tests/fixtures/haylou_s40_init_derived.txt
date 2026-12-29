@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# source: https://github.com/santiagorelancio/haylou-s40-windows at a2a335e, docs/PROTOCOLO-S40.md (a real S40; the frame of the answers as its author recorded them, the values of the settings are ours); read 2026-12-28
+# model: Haylou S40
+# address: 02:00:00:00:00:01
+# name: Haylou S40
+# note: the times are ours
+0 out aa bb cc c0 02 00 05 00 00 00 00 04 dd ee ff
+10 in aa bb cc 00 02 00 05 00 00 02 02 64 dd ee ff
+10 out aa bb cc c0 09 00 05 01 00 00 02 00 dd ee ff
+20 in aa bb cc 00 09 00 05 00 01 02 09 01 dd ee ff
+20 out aa bb cc c0 09 00 05 02 00 10 00 00 dd ee ff
+30 in aa bb cc 00 09 00 05 00 02 02 14 00 dd ee ff
+30 out aa bb cc c0 09 00 05 03 00 00 08 00 dd ee ff
+40 in aa bb cc 00 09 00 05 00 03 02 0b 00 dd ee ff
+40 out aa bb cc c0 09 00 05 04 00 02 00 00 dd ee ff
+50 in aa bb cc 00 09 00 05 00 04 02 11 01 dd ee ff

@@ -1,0 +1,26 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/soundpeats/reports/T2_0.5.5.txt (the code and the version of a real one); read 2026-12-28
+# model: TRUEFREE Clip C10
+# address: 02:00:00:00:00:01
+# name: TRUEFREE Clip C10
+# note: the values and times are ours
+0 out ff 04 00 00 00 0a 03 09
+10 in ff 04 00 13 00 0a 83 09 00 54 32 5f 32 30 32 35 30 38 30 31 5f 56 30 2e 35 2e 35
+10 out ff 04 00 00 00 0a 03 06
+20 in ff 04 00 02 00 0a 83 06 00 50
+20 out ff 04 00 00 00 0a 03 07
+30 in ff 04 00 02 00 0a 83 07 00 55
+30 out ff 04 00 00 00 0a 03 23
+40 in ff 04 00 02 00 0a 83 23 00 3c
+40 out ff 04 00 00 00 0a 03 0e
+50 in ff 04 00 02 00 0a 83 0e 00 00
+50 out ff 04 00 00 00 0a 03 27
+60 in ff 04 00 02 00 0a 83 27 00 00
+60 out ff 04 00 00 00 0a 03 31
+70 in ff 04 00 02 00 0a 83 31 00 01
+70 out ff 04 00 00 00 0a 03 14
+80 in ff 04 00 02 00 0a 83 14 00 00
+80 out ff 04 00 00 00 0a 03 12
+90 in ff 04 00 02 00 0a 83 12 00 00
+90 out ff 04 00 00 00 0a 03 aa
+100 in ff 04 00 05 00 0a 83 aa 00 01 03 02 03

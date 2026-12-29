@@ -301,6 +301,11 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Save to a file and load [VI1] | medium | partly: a copy kept by itself, put back on the same keyboard; `api/input_devices/backups.rs` | file | no export |
 | Key tester [VI3] | low | no | app | our promise not to read what is typed |
 
+### Game controllers (Xbox Accessories, PlayStation Accessories, 8BitDo Ultimate Software, GameSir Connect, Flydigi Space Station)
+
+We read the battery and nothing else ([controller-id-audit.md](controller-id-audit.md)). Button assignment, stick and trigger curves, vibration, lights, profiles and
+firmware need the maker's app. Untested.
+
 ## Headphones
 
 Two things hold for all of them. The makers' apps are mostly phone apps, so on a computer we often compete with nothing: Sony says that it has no
@@ -700,7 +705,23 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
-| Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |
+| Noise control, equalizer, sound mode | Edifier, 19 models from the maker's list | (g) which group of modes each has is told by the device (`D8`), which we do not ask yet | building; then one owner | `edifier/catalog.rs` |
+| Everything | Edifier, 9 models by name only | (a) or none | battery and one change of noise control | the same |
+| Noise control | Moondrop Pudding, MIRAGE | (b) two projects give two of the values opposite meanings | an owner who listens to each once | `earbuds/models/moondrop.rs` |
+| Gestures | Technics, Moondrop, Motorola, Baseus; for both earbuds at once: 1MORE | (g) not built | building | the models' files there |
+| Two devices, LDAC, LE Audio | 1MORE, Technics, Moondrop, Motorola, Baseus | (e) a change drops the link, restarts the earbuds or clears pairings | a page that says so first | `earbuds/guard.rs` |
+| Equalizer, spatial audio, LDAC | Haylou S40 | (b) for the equalizer and spatial audio; (e) LDAC restarts the headphones | an owner who reads each preset back and says what "dynamic" and "static" do | `earbuds/models/haylou.rs` |
+| Everything | QCY, 99 models with other chips, and those of whose name some have one | (g) our Bluetooth LE link carries one pair of characteristics, their battery has its own | building | `docs/earbuds-id-audit.md` |
+| Two devices, LDAC, sleep mode, equalizer, gestures of the older models | QCY | (e) the first two restart the earbuds; (b) for sleep mode; (g) the rest is not built | for sleep mode a listener; else building | `earbuds/models/qcy.rs` |
+| Everything | TOZO on Airoha's and JuXin's protocols | (g) not built | building | `earbuds/models/tozo.rs` |
+| Noise control | TOZO NC9 Pro, Open X2 Pro | (g) a mark of theirs is explained nowhere | an owner who says which modes the maker's app shows | the same |
+| Spatial audio, LDAC, equalizer | TOZO | (e) the first two may restart the earbuds; (g) the equalizer is not built | a page that says so first | the same |
+| Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |
+| Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
+| Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
+| Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |
+| Touch controls | Some older SOUNDPEATS models | (a) that the switch is written the other way round is inferred | the app switching it once | the same |
+| Everything | EarFun Air, Air 2, Air Pro 2, Air Pro SV, Free 1S, Free Pro 2, Wave Pro | (a) other chips; nobody has read their protocols | a published reading of them | `earbuds/models/earfun.rs` |
 | Mode in use, equalizer, gaming mode | Cambridge Audio A100 | (a), or one origin | `00 0D` answered in all three modes; the usual recording for the others | `cambridge/guard.rs` |
 | Noise control | any other device with Fast Pair | (g) the device must list its modes; only Pixel Buds were seen answering | a device's answer to `08 11` | `gfps/guard/lists.rs` |
 

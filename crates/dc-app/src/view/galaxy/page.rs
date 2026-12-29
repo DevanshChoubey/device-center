@@ -367,6 +367,7 @@ fn refusal_for<'a>(
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Jbl(_)
         | Setting::Huawei(_)
         | Setting::Jabra(_)

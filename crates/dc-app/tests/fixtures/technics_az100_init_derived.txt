@@ -1,0 +1,28 @@
+# provenance: derived-doc
+# source: https://github.com/benk7557/technics-az100-windows-app at fe4ce85, docs/PROTOCOL.md (the model id, noise control and forms of a real EAH-AZ100E); read 2026-12-28
+# model: Technics EAH-AZ100
+# address: 02:00:00:00:00:01
+# name: Technics EAH-AZ100
+# note: the other values and the times are ours
+0 out 05 5a 02 00 00 00
+10 in 05 5b 09 00 00 00 00 a1 00 00 fa f9 01
+10 out 05 5a 02 00 d4 0c
+20 in 05 5b 04 00 d4 0c 00 00
+20 out 05 5a 03 00 d6 0c 00
+30 in 05 5b 05 00 d6 0c 00 00 50
+30 out 05 5a 03 00 d6 0c 01
+40 in 05 5b 05 00 d6 0c 00 01 5a
+40 out 05 5a 02 00 40 00
+50 in 05 5b 04 00 40 00 00 28
+50 out 05 5a 02 00 0a 00
+60 in 05 5b 06 00 0a 00 00 02 64 4c
+60 out 05 5a 02 00 67 00
+70 in 05 5b 04 00 67 00 00 00
+70 out 05 5a 02 00 21 00
+80 in 05 5b 05 00 21 00 00 00 00
+80 out 05 5a 04 00 01 09 00 00
+90 in 05 5b 06 00 01 09 00 00 00 02
+90 out 05 5a 02 00 3a 00
+100 in 05 5b 04 00 3a 00 00 00
+100 out 05 5a 02 00 06 00
+110 in 05 5b 05 00 06 00 00 01 1e

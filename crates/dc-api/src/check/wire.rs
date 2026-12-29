@@ -15,8 +15,8 @@ use dc_protocol::oppo::messages::{Message as OppoMessage, MessageError as OppoEr
 use dc_protocol::sony::frame::MessageType;
 use dc_protocol::soundcore::frame::Direction as SoundcoreDirection;
 use dc_protocol::{
-    airpods, bose, cambridge, edifier, galaxy, gfps, huawei, jabra, jbl, nothing, oppo, sennheiser,
-    sony, soundcore, vivo, xiaomi,
+    airpods, bose, cambridge, earbuds, edifier, galaxy, gfps, huawei, jabra, jbl, nothing, oppo,
+    sennheiser, sony, soundcore, vivo, xiaomi,
 };
 
 use crate::frames::FrameDirection;
@@ -38,6 +38,7 @@ pub(crate) enum Family {
     Airpods,
     Edifier,
     Vivo,
+    Earbuds(earbuds::Protocol),
     Jbl,
     Huawei,
     Jabra,
@@ -114,6 +115,7 @@ pub(crate) fn pairs(family: Family) -> bool {
         | Family::Xiaomi
         | Family::Sennheiser
         | Family::Vivo
+        | Family::Earbuds(_)
         | Family::Huawei
         | Family::Jabra
         | Family::Edifier => true,
@@ -213,6 +215,14 @@ fn message(family: Family, to_device: bool, bytes: &[u8]) -> Option<Told> {
         Family::Gfps => gfps_message(to_device, bytes),
         // The three share one frame layout (`crate::gaia` of the protocol crate).
         Family::Cambridge | Family::Sennheiser | Family::Vivo => gaia_message(bytes),
+        Family::Earbuds(protocol) => {
+            let frame = one(earbuds::frame::Decoder::new(protocol).push(bytes))?;
+            Some(Told::new(
+                asks_or(to_device),
+                frame.command.into(),
+                hex4(frame.command),
+            ))
+        }
         Family::Xiaomi => {
             let frame = one_good(xiaomi::frame::Decoder::new().push(bytes))?;
             let role = match (to_device, xiaomi::frame::is_request(frame.kind)) {
@@ -546,6 +556,7 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
                 .find(|s| u32::from(s.command) == key)?
                 .what
         }
+        Family::Earbuds(protocol) => earbuds::guard::name_of(protocol, u16::try_from(key).ok()?)?,
         Family::Huawei => {
             let mut sent = huawei::guard::SENT_HUAWEI
                 .iter()

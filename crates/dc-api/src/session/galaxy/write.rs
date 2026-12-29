@@ -68,6 +68,7 @@ const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_EARBUDS: &str = "settings of another brand";
 const FEATURE_JBL: &str = "JBL settings";
 const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
 const FEATURE_JABRA: &str = "Jabra settings";
@@ -592,6 +593,7 @@ impl Session {
             Setting::Airpods(_) => Err(FEATURE_AIRPODS),
             Setting::Edifier(_) => Err(FEATURE_EDIFIER),
             Setting::Vivo(_) => Err(FEATURE_VIVO),
+            Setting::Earbuds(_) => Err(FEATURE_EARBUDS),
             Setting::Jbl(_) => Err(FEATURE_JBL),
             Setting::Huawei(_) => Err(FEATURE_HUAWEI),
             Setting::Jabra(_) => Err(FEATURE_JABRA),

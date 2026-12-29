@@ -443,6 +443,7 @@ fn own(setting: Setting, model: &'static str) -> Result<VivoSetting, ApiError> {
         | Setting::Oppo(_)
         | Setting::Cambridge(_)
         | Setting::Xiaomi(_)
+        | Setting::Earbuds(_)
         | Setting::Sennheiser(_) => "settings of another brand",
     };
     Err(ApiError::FeatureNotOnModel { feature, model })

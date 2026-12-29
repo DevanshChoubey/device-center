@@ -103,7 +103,12 @@ fn supply(dir: &Path, now: Timestamp) -> Option<Supply> {
         } else {
             kind(&input)
         },
-        battery: battery(dir, status.as_deref(), now),
+        battery: if is_flags(dir) {
+            Reading::Error(ReadError::NotReported)
+        } else {
+            battery(dir, status.as_deref(), now)
+        },
+        may_be_off: false,
     })
 }
 
@@ -168,23 +173,41 @@ fn inputs(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The bus, vendor and product of a HID device, from its `uevent`.
+fn ids(hid: &Path) -> Option<(u16, u16, u16)> {
+    let mut uevent = String::new();
+    let file = fs::File::open(hid.join("uevent")).ok()?;
+    file.take(MOST_BYTES).read_to_string(&mut uevent).ok()?;
+    let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
+    let mut parts = id.trim().split(':');
+    let mut number = || u16::try_from(u32::from_str_radix(parts.next()?, 16).ok()?).ok();
+    Some((number()?, number()?, number()?))
+}
+
+/// Whether the percentage at `dir` is made from flags ([`dc_core::peripheral::is_battery_flags`]): only that of the kernel's
+/// general HID driver, whose entries start with `hid-` (`hidinput_setup_battery`). A driver of its own, such as xpadneo,
+/// reads the flags.
+pub(super) fn is_flags(dir: &Path) -> bool {
+    const BLUETOOTH: u16 = 0x0005;
+    let general = dir
+        .file_name()
+        .and_then(OsStr::to_str)
+        .is_some_and(|n| n.starts_with("hid-"));
+    general
+        && ids(&dir.join("device")).is_some_and(|(bus, vendor, product)| {
+            bus == BLUETOOTH && dc_core::peripheral::is_battery_flags(vendor, product)
+        })
+}
+
 /// Whether the battery at `dir` is of a mouse that the kernel also gives a keyboard, for its macros
 /// ([`dc_core::peripheral::is_mouse_with_keys`]).
 pub(super) fn is_mouse_with_keys(dir: &Path) -> bool {
-    let ids = |hid: &Path| {
-        let mut uevent = String::new();
-        let file = fs::File::open(hid.join("uevent")).ok()?;
-        file.take(MOST_BYTES).read_to_string(&mut uevent).ok()?;
-        let id = uevent.lines().find_map(|l| l.strip_prefix("HID_ID="))?;
-        let mut parts = id.trim().split(':').skip(1);
-        let mut number = || u16::try_from(u32::from_str_radix(parts.next()?, 16).ok()?).ok();
-        Some((number()?, number()?))
-    };
     let of_receiver = || {
         let hid = fs::canonicalize(dir.join("device")).ok()?;
-        let (_, product) = ids(&hid)?;
+        let (_, _, product) = ids(&hid)?;
+        let (_, vendor, receiver) = ids(hid.parent()?)?;
         Some(dc_core::peripheral::is_mouse_with_keys(
-            ids(hid.parent()?)?,
+            (vendor, receiver),
             product,
         ))
     };

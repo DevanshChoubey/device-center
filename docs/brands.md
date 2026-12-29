@@ -36,6 +36,9 @@ fact about its interface, and the Sora V1 a second source. **Glorious** (Support
 **Redragon** M933-ULT (Supported, Untested), on Windows and, with the helper program, Linux: battery, DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync and ripple control. **AULA** V9 and X9 series (Supported, Untested), the same way: battery only. What is missing for the other mice of both
 is in [input-id-audit.md](input-id-audit.md#redragon) and [the section after it](input-id-audit.md#aula).
 
+**Game controllers** are not in the table either: only their battery is read. PlayStation, Xbox, Nintendo, 8BitDo and Flydigi, what each system tells and
+what stays closed are in [controller-id-audit.md](controller-id-audit.md) (Supported, Untested).
+
 ## Status values
 
 - **Supported**: ported, at least Untested. For a brand with several models the Models column
@@ -65,10 +68,20 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | DIZO | Supported (Untested) | private protocol notes (owner-held) | RFCOMM (same family as OPPO and OnePlus) | M6 (rest) | 3 models, none confirmed: their entries carry no settings, so the app and `dcx` read the battery only. Per model: [devices.md](devices.md); not tested on hardware |
 | Xiaomi and Redmi | Supported (Untested) | upstream `redmiBuds/` | RFCOMM (service UUID, challenge handshake) | M6 (rest) | 38 models: battery and firmware (two headphones: firmware only); 24 read settings; 22 change some of them; in the app and `dcx`, [xiaomi-id-audit.md](xiaomi-id-audit.md); not tested on hardware |
 | Sennheiser | Supported (Untested) | upstream `senhBuds/` (numbers only) | RFCOMM (vendor service UUID) | M6 (rest) | All 8 models and the Momentum Sport: battery and settings, in the app and `dcx`; what each reads and changes is under "Models" in [sennheiser-id-audit.md](sennheiser-id-audit.md). Not tested on hardware |
-| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group. 13 named models have their own protocol (some over RFCOMM), 28 are named only, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
+| Edifier | Supported (Untested) | upstream `edifierBuds/` (numbers only) | GATT on the earbuds' LE address (see caveats) | M6 (rest) | Listed as "Edifier headphones or earbuds" (the model is not known): batteries and firmware; noise control (read and changed) on the X5 Pro's mode group. 13 named models have their own protocol (some over RFCOMM), 19 more are asked for batteries and firmware as the maker's list says (not seen), 9 are named only, [edifier-id-audit.md](edifier-id-audit.md); not tested on hardware |
 | Cambridge Audio | Supported (Untested) | upstream `cambridgeBuds/` | RFCOMM (serial UUID) | M6 (rest) | Melomania A100: battery, noise control (changed; the earbuds never say which mode is on) and mono; seven other Melomania models are recognised and not opened, [cambridge-id-audit.md](cambridge-id-audit.md); not tested on hardware |
 | vivo and iQOO | Supported (Untested) | public projects, facts only ([vivo-id-audit.md](vivo-id-audit.md)); not in BudsLink | RFCOMM (vendor service UUID) | M6 (rest) | 43 models. **Settings in the app and `dcx`** (5, each tried on real earbuds by a public project, some settings from the maker's app alone): vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi. The other 38, every iQOO model among them, are named and not read: no source that can be followed tells which version of the messages they need. Not tested by us on hardware |
 | Jabra | Supported (Untested) | public projects, facts only (see the audit) | RFCOMM (serial UUID) | M6 (rest) | Elite 8 Active and Elite 10: batteries, firmware, noise control and equalizer presets, with the HearThrough level and the pause when taken out, read and changed in the app and `dcx`, and on the Elite 8 Active in-ear detection and wind noise; Elite Active 75t, Elite 85t and Evolve2 55: the noise control mode is changed, on the Elite 85t the equalizer preset too, the rest read only (no earbud batteries); Elite 7 Active: read only, without the earbuds' batteries; 27 more models by name only, sent nothing, [jabra-id-audit.md](jabra-id-audit.md); not tested on hardware |
+| SOUNDPEATS and TRUEFREE | Supported (Untested) | a public reading of the makers' apps and reports of nine real models, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 69 models: batteries and firmware, and most settings but the equalizer, which cannot be read back; in the app and `dcx`. The H3's and Air5 Pro+'s changes were tried by that project's owner, not by us |
+| EarFun | Supported (Untested) | a public reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 17 models: batteries and firmware, and most settings but the equalizer; in the app and `dcx`. Nobody that we know of has tried a change. 7 more models have chips with other protocols and are not opened |
+| 1MORE | Supported (Untested) | a public reading of the maker's apps, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 46 models: batteries, firmware and most settings, equalizer presets among them, in the app and `dcx`. An owner uses the PistonBuds PRO Q30's with that project; not tried by us |
+| Technics | Supported (Untested) | a public reading of the maker's app and a recording of a real EAH-AZ100E, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the serial service of Airoha's chips, the whole name and the model id) | None | 9 models: batteries and settings, in the app and `dcx`; not tried by us |
+| Moondrop | Supported (Untested) | five public projects with real earbuds and a reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | 7 models over the serial port: batteries, and noise control or equalizer presets on four; not tried by us |
+| Motorola | Supported (Untested) | a public reading of the maker's app and an owner's report, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (Motorola's service UUID and the whole name) | None | 8 models: batteries with charging, and settings, in the app and `dcx`; nobody that we know of has tried a change |
+| Baseus | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | The Bowie MH1 alone: battery, firmware, noise control, game mode and bass boost; the maker's other models are not known well enough |
+| Haylou | Supported (Untested) | two projects of people who have one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the maker's service UUID and the whole name) | None | The S40 alone: battery, noise control, wind noise reduction, game mode and two devices. Not known: which service an S40 lists for its control channel |
+| QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models with other chips | 61 models with JieLi's chips: batteries, firmware and settings. **Missing for the other 99:** their battery is on a characteristic of its own, which our link does not carry |
+| TOZO | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models on other protocols | 63 models: batteries, firmware and settings. Not reached: earbuds that do not advertise while they are connected (a real NC9 Pro) |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** 65 models, listed in [jbl-id-audit.md](jbl-id-audit.md); the first of them: Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
@@ -82,7 +95,8 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Audio-Technica | Research needed | None known | Not known | Later | None |
 | Beyerdynamic | Research needed | None known | Not known | Later | None |
 | Bowers & Wilkins | Research needed | None known | Not known | Later | None |
-| Technics and Panasonic | Research needed | None known | Not known | Later | None |
+| boAt | Research needed | one public reading of the maker's app | five chip families, two of them behind a key | Later | What is missing: [earbuds-id-audit.md](earbuds-id-audit.md), "Looked at and not built" |
+| Panasonic (other than Technics) | Research needed | None known | Not known | Later | None |
 
 A device that matches a brand module and Fast Pair is handled by the brand module (plan `2026-11-30-brand-gfps`, Recognition).
 
@@ -105,6 +119,8 @@ them.
   runs at most once per connection of the device; a dropped link is tried once more on the address it had; without a peer the device shows "no Edifier
   control channel found" until it reconnects. Not tried on a real device yet. The named models with a protocol of their own use
   RFCOMM instead, except the Atom Max.
+- QCY and TOZO use GATT too. Their adverts hold the paired address in a way of their own (`dc_protocol::address`); the rest is
+  as for Edifier. Where no such link is opened, a device that lists Google Fast Pair is read over that.
 - JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
   the session checks the address the device reports before it reads anything. Without that link, on
   Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
@@ -272,6 +288,13 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 
 - Settings: vivo TWS Air3 Pro, TWS 3e, TWS 4, TWS 5, TWS 5 Hi-Fi
 - Named only: the 38 other models of `crates/dc-protocol/src/vivo/models.rs`
+
+</details>
+
+<details>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 282)</summary>
+
+- The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 
 </details>
 
