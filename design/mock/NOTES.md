@@ -2228,3 +2228,13 @@ Two more kinds on the page about keys: "Mouse", with the same choices as for a m
 - **Several keys** has one or two of Ctrl, Shift, Alt and Win, the left ones, and one more key. Nothing is sent before "Use it", and the line beside the button says what the key will type.
 - In the drawing such a key has a plus and its last key, as "+Esc". The whole is in "Does now".
 - Fn is not among them.
+
+## By depth: one key, up to four things (`by-depth.js`, scenes `in-more-deep`)
+
+A choice "By depth" on the page "Second jobs", for magnetic keys whose maker calls it DKS (Keychron and Lemokey, MonsGeek and Akko, Wooting).
+
+- **Two depths** with a slider each, and below them up to four keys. "Add a key…" lets the person click the key in the drawing, as for the other second jobs.
+- **Four points for each key:** on the way down at the first and at the second depth, and on the way up at the same two. At each it does nothing, taps, presses or lets go. A click on a point opens these four below it.
+- **No key stays pressed.** "Use it" is off while a key is pressed and not let go at a later point, and the line says which.
+- Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.
+- A keyboard that cannot do some of these at some point does not offer them there. A job with something we do not know is shown as "another job" and left alone.
