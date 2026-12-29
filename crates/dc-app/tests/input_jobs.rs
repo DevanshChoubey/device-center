@@ -540,10 +540,10 @@ fn wooting_uses_its_own_points_and_never_sends_a_key_that_could_stay_pressed() {
     choose(&mut rig, &WALK[..5]);
     shows("own", &rig, &["Where the points are"]);
     assert!(says(&rig, "with Device Center yet"));
-    assert!(rig.sliders().is_empty());
+    assert_eq!(rig.sliders(), []);
     assert!(says(&rig, "W can stay pressed"));
     rig.click("Use it");
-    assert!(fake.key_sets().is_empty());
+    assert_eq!(fake.key_sets(), []);
     choose(&mut rig, &WALK[5..]);
     choose(&mut rig, &RUN_FASTER);
     rig.click("Use it");
@@ -575,7 +575,7 @@ fn wooting_without_by_depth_or_with_an_unknown_second_point_offers_no_such_edit(
     let (rig, fake) = open(&s);
     assert_eq!(rig.route(), Route::Device(s.peripheral.id));
     hides("locked", &rig, &["Second jobs", "By depth", "Use it"]);
-    assert!(fake.key_sets().is_empty());
+    assert_eq!(fake.key_sets(), []);
 }
 
 #[test]
@@ -601,7 +601,7 @@ fn wooting_drops_an_unsent_job_when_the_profile_or_what_is_offered_changes() {
     shows("other firmware", &rig, &["One of two", "Stays on"]);
     let gone = ["By depth", "Use it", "Add a key\u{2026}"];
     hides("other firmware", &rig, &gone);
-    assert!(fake.key_sets().is_empty());
+    assert_eq!(fake.key_sets(), []);
 }
 
 // design/mock/by-depth.js, in-more-deep-own.

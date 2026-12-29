@@ -39,10 +39,10 @@ fn react(depths: &[u8], jobs: &[u8]) -> String {
 
 /// One whole reading.
 fn read() -> String {
-    read_with(&[2, 14, 1], &[])
+    read_with([2, 14, 1], &[])
 }
 
-fn read_with(firmware: &[u8; 3], jobs: &[u8]) -> String {
+fn read_with(firmware: [u8; 3], jobs: &[u8]) -> String {
     // 1.6 mm, rapid trigger off, 0.4 mm of it.
     let base = [
         0x08, 0x99, 0xB3, 0x01, 0x10, 0x01, 0x18, 0x00, 0x20, 0xE6, 0x8C, 0x01, 0x28, 0x00, 0x30,
@@ -59,7 +59,7 @@ fn read_with(firmware: &[u8; 3], jobs: &[u8]) -> String {
     let w = row([0xFF, 0xFF, 23, 0xFF]);
     let rows = [&none, &none, &w, &row([0x36, 1, 19, 4]), &none, &none];
     let codes: Vec<u8> = rows.into_iter().flatten().copied().collect();
-    let first = asks(0x01, firmware) + &asks(0x0B, &[0]);
+    let first = asks(0x01, &firmware) + &asks(0x0B, &[0]);
     first + &asks(0x27, &base) + &asks(0x30, &codes) + &react(&[], jobs)
 }
 
@@ -167,7 +167,7 @@ fn replace_jobs(was: &[u8], now: &[u8], reads: usize) -> String {
     let mut report = vec![number, 0xD1, 0xDA, 0x18, 0, length, 0];
     report.extend(now);
     report.resize(size, 0);
-    read_with(&[2, 14, 1], was).repeat(reads)
+    read_with([2, 14, 1], was).repeat(reads)
         + "silent\n"
         + &jobs_in_use(was)
         + &line("out", &report)
@@ -226,7 +226,7 @@ fn taking_a_job_off_and_restoring_it_both_warn_before_replacing_the_list() {
 #[test]
 fn by_depth_has_four_actions_per_key_and_no_distances_to_set() {
     let dir = tempfile::tempdir().unwrap();
-    let reading = read_with(&[2, 14, 1], &RUN);
+    let reading = read_with([2, 14, 1], &RUN);
     let (code, out, err) = dcx(dir.path(), &reading, &["keys", NAME]);
     assert_eq!(code, 0, "{out}{err}");
     assert!(
@@ -275,7 +275,7 @@ fn by_depth_is_absent_on_another_model_firmware_or_unknown_second_depth() {
         (0x1320, NAME, [2, 14, 1], &second),
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let recording = read_with(&firmware, jobs);
+        let recording = read_with(firmware, jobs);
         let (code, out, err) = on(dir.path(), product, &recording, &["keys", name]);
         assert_eq!(code, 0, "{out}{err}");
         assert!(!out.contains("by-depth"), "{out}");

@@ -95,7 +95,7 @@ fn the_new_job_goes_beside_the_original_pair_and_taking_it_off_preserves_the_pai
         assert_eq!(r.job(JobChange::Off), Ok(WriteOutcome::Confirmed));
         r.keyboard.with(|k| assert_eq!(k.jobs, PAIR));
         assert_eq!(r.keys().job(W), Some(KeyJob::None));
-        assert!(r.keys().changed_jobs.is_empty());
+        assert_eq!(r.keys().changed_jobs, []);
     }
 }
 
@@ -232,7 +232,7 @@ fn a_failed_save_requires_a_reload_before_the_original_counts_as_restored() {
     r.keyboard.with(|k| k.job_fault = JobFault::Ignore);
     assert_eq!(r.job(change(run())), Ok(WriteOutcome::NotConfirmed));
     r.keyboard.with(|k| {
-        assert!(k.jobs.is_empty());
+        assert_eq!(k.jobs, [] as [u8; 0]);
         assert_eq!(k.pending_jobs, RUN);
         k.job_fault = JobFault::None;
     });
@@ -243,7 +243,7 @@ fn a_failed_save_requires_a_reload_before_the_original_counts_as_restored() {
     assert_eq!(new.restore(), Ok(WriteOutcome::Confirmed));
     new.keyboard.with(|k| {
         assert_eq!((k.writes, k.reloaded), (1, 1));
-        assert!(k.pending_jobs.is_empty());
+        assert_eq!(k.pending_jobs, [] as [u8; 0]);
     });
     assert!(!new.keys().cut_off);
 }
@@ -318,7 +318,7 @@ fn legacy_copies_on_other_models_can_still_restore_an_ordinary_pair() {
     backup.as_object_mut().unwrap().remove("wooting_jobs");
     fs::write(r.file(), serde_json::to_vec(&backup).unwrap()).unwrap();
     assert_eq!(r.restore(), Ok(WriteOutcome::Confirmed));
-    r.keyboard.with(|k| assert!(k.jobs.is_empty()));
+    r.keyboard.with(|k| assert_eq!(k.jobs, [] as [u8; 0]));
 }
 
 #[test]
