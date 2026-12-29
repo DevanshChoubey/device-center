@@ -419,7 +419,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
-| Touch controls on and off | medium | yes, but the HDB 630 and the Momentum Sport; `protocol/sennheiser/rests_on.rs` | device | choosing what a tap does: which taps a model takes is not in a source we could read |
+| Touch controls on and off; what each tap does | medium | on and off: yes, but the HDB 630 and the Momentum Sport; each tap: the Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport, as in the maker's app; `protocol/sennheiser/taps.rs` | device | nobody is known to have tried it |
 | Voice prompts, sound mode, low latency, battery protection, tap sensitivity, codec | low | yes, by model; `protocol/sennheiser/rests_on.rs` | device | |
 | Immersive audio, head tracking | medium | yes, Momentum 5; `protocol/sennheiser/models.rs` | device | room effect not built |
 | Auto answer, smart pause, power-off time, comfort call, sidetone [SE1: auto answer] | low | yes, by model; `api/sennheiser.rs` | device | |

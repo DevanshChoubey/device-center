@@ -9,7 +9,8 @@
 //! Recognising Sennheiser headphones and earbuds. The family is recognised by its control service
 //! alone; the model comes from the model id the device reports after connecting.
 
-use super::messages::{Dial, Switch};
+use super::messages::{Dial, Press, Switch, TapAction};
+use super::taps;
 use crate::model::Uuid128;
 
 /// The control service, an RFCOMM service of its own. The link is opened on this service and
@@ -60,6 +61,8 @@ pub enum Feature {
     TapSensitivity,
     /// The codec in use.
     Codec,
+    /// What a tap does. Which model has it is in [`super::taps`], not in the lists here.
+    Press(Press),
 }
 
 impl Feature {
@@ -80,6 +83,7 @@ impl Feature {
             Self::Prompts => "voice prompts",
             Self::TapSensitivity => "tap sensitivity",
             Self::Codec => "codec",
+            Self::Press(_) => "taps",
         }
     }
 }
@@ -116,13 +120,35 @@ impl SennheiserModel {
     /// Whether this app reads `feature` on it.
     #[must_use]
     pub fn reads(&self, feature: Feature) -> bool {
-        self.readable.contains(&feature)
+        match feature {
+            Feature::Press(press) => self.tap_choices(press).next().is_some(),
+            Feature::NoiseCancelling
+            | Feature::Adaptive
+            | Feature::AntiWind
+            | Feature::Switch(_)
+            | Feature::TransparencyLevel(_)
+            | Feature::PowerOff
+            | Feature::Sidetone
+            | Feature::SoundMode
+            | Feature::Equalizer
+            | Feature::PairedDevices
+            | Feature::Prompts
+            | Feature::TapSensitivity
+            | Feature::Codec => self.readable.contains(&feature),
+        }
     }
 
     /// Whether this app changes `feature` on it.
     #[must_use]
     pub fn changes(&self, feature: Feature) -> bool {
         self.changeable.contains(&feature)
+            || (matches!(feature, Feature::Press(_)) && self.reads(feature))
+    }
+
+    /// What `press` can do on it, in the order to show it; nothing on a model whose taps the maker's app does not change.
+    pub fn tap_choices(&self, press: Press) -> impl Iterator<Item = TapAction> + use<> {
+        let taps = taps::MODELS.iter().find(|t| t.model == self.id);
+        taps.into_iter().flat_map(move |t| t.choices(press.tap()))
     }
 
     /// Whether noise cancelling and transparency are two switches that can both be on, with only
@@ -194,7 +220,8 @@ impl SennheiserModel {
             | Feature::PairedDevices
             | Feature::Prompts
             | Feature::TapSensitivity
-            | Feature::Codec => None,
+            | Feature::Codec
+            | Feature::Press(_) => None,
         })
     }
 }
@@ -243,6 +270,7 @@ const NOT_TRIED_ACCENTUM_TW: &[&str] = &[
     "touch controls",
     "low latency",
     "battery protection",
+    "taps",
 ];
 const NOT_TRIED_TW3: &[&str] = &[
     "noise cancelling",
@@ -256,6 +284,7 @@ const NOT_TRIED_TW3: &[&str] = &[
     "voice prompts",
     "touch controls",
     "low latency",
+    "taps",
 ];
 const NOT_TRIED_TW4: &[&str] = &[
     "pause in transparency",
@@ -267,6 +296,7 @@ const NOT_TRIED_TW4: &[&str] = &[
     "touch controls",
     "low latency",
     "battery protection",
+    "taps",
 ];
 const NOT_TRIED_SPORT: &[&str] = &[
     "pause in transparency",
@@ -281,6 +311,7 @@ const NOT_TRIED_SPORT: &[&str] = &[
     "voice prompts",
     "battery protection",
     "tap sensitivity",
+    "taps",
 ];
 
 const fn switch(switch: Switch) -> Feature {

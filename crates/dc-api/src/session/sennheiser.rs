@@ -22,8 +22,8 @@ use std::time::Duration;
 use dc_core::{Battery, Clock, Freshness, LinkState, PartReading, Percent, ReadError, Reading};
 use dc_protocol::sennheiser::frame::Decoder;
 use dc_protocol::sennheiser::messages::{
-    BadGains, Codec, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Raw,
-    Reports, Request, Switch, decode,
+    BadGains, Codec, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Press,
+    Raw, Reports, Request, Switch, TapAction, decode,
 };
 use dc_protocol::sennheiser::models::{Body, Feature, ModelId, SennheiserModel};
 use dc_transport::Link;
@@ -72,6 +72,7 @@ pub(crate) async fn run_sennheiser(
         model: None,
         queue: VecDeque::new(),
         asked: None,
+        answered: None,
         owed: Vec::new(),
         charging: [None; 2],
         paired: Vec::new(),
@@ -123,6 +124,8 @@ struct Session {
     queue: VecDeque<Request>,
     /// The request in flight.
     asked: Option<Asked>,
+    /// The last request that got its answer. Eight questions about taps share one command.
+    answered: Option<Request>,
     /// The command and time of each question that went unanswered.
     owed: Vec<(u16, Instant)>,
     /// Whether the left and right earbud charge, as last reported.
@@ -203,6 +206,7 @@ impl Session {
                 not_read_yet(&mut h.voice_prompts);
                 not_read_yet(&mut h.tap_sensitivity);
                 not_read_yet(&mut h.codec);
+                h.taps.values_mut().for_each(not_read_yet);
             }
         });
         self.queue.push_back(Request::ModelId);
@@ -264,14 +268,18 @@ impl Session {
             | Feature::PairedDevices
             | Feature::Prompts
             | Feature::TapSensitivity
-            | Feature::Codec => None,
+            | Feature::Codec
+            | Feature::Press(_) => None,
         }));
         out
     }
 
     /// The other values it has, read after those.
     fn more_reads(model: &SennheiserModel) -> impl Iterator<Item = Request> {
-        model.readable.iter().filter_map(|f| match f {
+        let taps = Press::ALL
+            .into_iter()
+            .filter(|p| model.reads(Feature::Press(*p)));
+        let settings = model.readable.iter().filter_map(|f| match f {
             Feature::NoiseCancelling | Feature::Adaptive | Feature::AntiWind => None,
             Feature::Switch(Switch::Transparency) if model.transparency_wins() => None,
             // Asked for once the device says how its equalizer is built.
@@ -288,7 +296,9 @@ impl Session {
             Feature::Prompts => Some(Request::Prompts),
             Feature::TapSensitivity => Some(Request::TapSensitivity),
             Feature::Codec => Some(Request::Codec),
-        })
+            Feature::Press(press) => Some(Request::Press(*press)),
+        });
+        settings.chain(taps.map(Request::Press))
     }
 
     /// The reports it is asked for after the batteries' (and noise control's on a model with
@@ -376,6 +386,11 @@ impl Session {
             Request::Prompts => self.readings(|h| no_reply(&mut h.voice_prompts)),
             Request::TapSensitivity => self.readings(|h| no_reply(&mut h.tap_sensitivity)),
             Request::Codec => self.readings(|h| no_reply(&mut h.codec)),
+            Request::Press(press) => self.readings(|h| {
+                if let Some(reading) = h.taps.get_mut(&press) {
+                    no_reply(reading);
+                }
+            }),
             // Charging is left unknown; a subscription is not a value.
             Request::Charging
             | Request::Subscribe(_)
@@ -389,6 +404,7 @@ impl Session {
             | Request::SetSoundMode(_)
             | Request::SetPrompts(_)
             | Request::SetTapSensitivity(_)
+            | Request::SetPress(..)
             | Request::SetBand { .. } => {}
         }
     }
@@ -400,8 +416,8 @@ impl Session {
             self.owed.remove(i);
             return Fit::Late;
         }
-        if self.asked.is_some_and(|a| a.request.command() == command) {
-            self.asked = None;
+        if let Some(asked) = self.asked.take_if(|a| a.request.command() == command) {
+            self.answered = Some(asked.request);
             return Fit::Current;
         }
         // An answer nobody is waiting for is taken like a late one.
@@ -444,6 +460,7 @@ impl Session {
                 | Message::EqConfig(_)
                 | Message::Prompts(_)
                 | Message::TapSensitivity(_)
+                | Message::Press(..)
                 | Message::PowerOff(_)
                 | Message::PairedCount(_)
                 | Message::Paired(_) => self.fit(question),
@@ -504,6 +521,7 @@ impl Session {
                 fit,
                 freshness,
             ),
+            Message::Press(press, action) => self.press(press, action, fit, freshness),
             Message::Codec(_, codec) => self.codec(codec, freshness),
             Message::PairedCount(count) => self.paired_count(count, freshness),
             Message::Paired(paired) => self.paired(paired, freshness),
@@ -784,6 +802,16 @@ impl Session {
                 reason: OLDER_EQUALIZER.to_owned(),
             };
         });
+    }
+
+    fn press(&mut self, press: Press, action: Raw<TapAction>, fit: Fit, freshness: Freshness) {
+        self.value(
+            Feature::Press(press),
+            |h| h.tap_mut(press),
+            action.map_err(|raw| invalid("tap function", u32::from(raw))),
+            fit,
+            freshness,
+        );
     }
 
     fn codec(&self, codec: Raw<Codec>, freshness: Freshness) {

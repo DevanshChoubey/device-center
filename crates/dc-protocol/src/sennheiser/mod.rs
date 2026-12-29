@@ -13,3 +13,4 @@ pub mod messages;
 pub mod models;
 pub mod rests_on;
 pub mod scrub;
+pub mod taps;

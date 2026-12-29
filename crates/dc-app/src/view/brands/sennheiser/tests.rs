@@ -3,8 +3,10 @@
 //! (`view::kit`), and each test names the scene it checks. What each model reads and changes is
 //! derived-doc: docs/sennheiser-id-audit.md, "Models", which names a source per model.
 
+use std::collections::BTreeMap;
+
 use dc_api::SettingsSupport;
-use dc_api::sennheiser::Codec;
+use dc_api::sennheiser::{Codec, Press, TapAction};
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Timestamp, WriteState};
 
 use super::*;
@@ -68,6 +70,7 @@ fn none(why: &ReadError) -> SennheiserReadings {
         voice_prompts: e(why),
         tap_sensitivity: e(why),
         codec: e(why),
+        taps: BTreeMap::new(),
     }
 }
 
@@ -107,6 +110,7 @@ fn all() -> SennheiserReadings {
         voice_prompts: live(Prompts::Voice),
         tap_sensitivity: no(),
         codec: value(Codec::AptXHd),
+        taps: BTreeMap::new(),
     }
 }
 
@@ -472,7 +476,7 @@ fn a_true_wireless_4_shows_what_it_cannot_change() {
         note,
         "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: \
          pause in transparency, smart pause, auto answer, sidetone, sound mode, voice prompts, touch controls, \
-         low latency, battery protection. A change counts only when the earbuds confirm it."
+         low latency, battery protection, taps. A change counts only when the earbuds confirm it."
     );
     let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
     assert_eq!(
@@ -759,4 +763,30 @@ fn a_lost_link_keeps_dated_values_and_no_control() {
 fn other_brands_have_no_sennheiser_page() {
     let s = crate::view::fixtures::studio_cans(72);
     assert!(page(&s, &Writes::new(), &now()).is_none());
+}
+
+// `senn-taps`, and dc-api's list for the model: a tap has the functions that the maker's app has for it, and one that this app could
+// not put back is locked.
+#[test]
+fn each_tap_has_what_the_model_can_do_with_it() {
+    let model = model_of_name("Momentum Sport").unwrap();
+    let mut h = all();
+    for press in Press::ALL {
+        if model.tap_choices(press).next().is_some() {
+            h.taps.insert(press, live(TapAction::None));
+        }
+    }
+    h.taps
+        .insert(Press::RightTriple, live(TapAction::BassBoost));
+    h.taps.insert(Press::LeftHold, live(TapAction::VolumeDown));
+    let page = rows(&device("Momentum Sport", h));
+    let all: Vec<&str> = titles(&page);
+    assert!(!all.contains(&"Left, one tap"), "the Sport has none");
+    let hold = choice(&page, "Left, touch and hold");
+    assert_eq!(labels(hold), ["Volume up", "Volume down"]);
+    let up = SennheiserSetting::Tap(Press::LeftHold, TapAction::VolumeUp);
+    assert_eq!(hold.write(0), Some(set(up)));
+    let kept = choice(&page, "Right, three taps");
+    assert!(!kept.enabled && kept.options.iter().all(|o| !o.on));
+    assert_eq!(labels(choice(&page, "Left, two taps")).len(), 7);
 }

@@ -236,8 +236,14 @@ headset protocols/sennheiser.md`, notes of Smart Control 4.9.3 that name the fil
 Wireless. So nothing of the equalizer is asked for or changed there before the device has answered `1000` with five bands of 6 dB either way (a Momentum 4: `05 C4 3C 00 00`). Refused, another
 answer or none: no equalizer. The curve is known from `1082` alone, and only the report of the whole wanted curve confirms a change.
 
-**Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; what a tap does (`1600`): the source
-lists the functions of every model together, two of them power the device off or disconnect it, and not which taps a model takes; the language of the prompts, which the app does not
+**What a tap does (2026-12-29).** `1601 [button, tap]` asks and answers `[button, tap, function]`; `1600` with the same three bytes changes. Button 0 is the right earbud, 1 the left; taps are 1, 2, 3 and 4 for touch and hold. The form was
+recorded on a real Momentum 4, which has no taps to choose and took it all the same (Ariazonaa/momentum-control `d838ebb`, `2026-09-19_fw3.38.3_gesture-write.json` L12-L34). Which function a model offers for which tap is in the maker's app,
+Smart Control 4.9.4, the class of each product (Omega-Destroyer/PairFree `67877f4`, `docs/sennheiser/PROTOCOL.md` section 4.3, `data/sennheiser/devices.json` L205, L846, L982, L1110; `touch.json` has the numbers): Accentum True Wireless,
+Momentum True Wireless 3 and 4, Momentum Sport. The headphones have none. `sennheiser/taps.rs` has the lists. Functions 8 (power off) and 19 (disconnect) have no name in the code and cannot be sent. Bass boost and
+the sound mode on the Sport need firmware 3.17.3, which this app does not read: they are shown, never chosen, and a tap that has one is not changed. momentum-control's own list gives 6, 9 and 10 other meanings,
+from the app of the newer headphones; no earbuds here use it. Nobody is known to have tried a change on these four.
+
+**Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; the language of the prompts, which the app does not
 set; the room effect of the Momentum 5; health sensors of the Sport; the fit test and the hearing profile, which play sounds in the ear.
 
 Not supported, and not recognised:

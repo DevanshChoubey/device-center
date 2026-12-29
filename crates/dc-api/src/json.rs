@@ -300,6 +300,21 @@ words! {
         Critical: "critical", Low: "low", Normal: "normal", High: "high", Full: "full",
     };
     crate::sennheiser::Prompts { Off: "off", Tones: "tones", Voice: "voice" };
+    crate::sennheiser::TapAction {
+        None: "none",
+        PlayPause: "play-pause",
+        Next: "next-track",
+        Previous: "previous-track",
+        VolumeUp: "volume-up",
+        VolumeDown: "volume-down",
+        Transparency: "transparency",
+        Assistant: "voice-assistant",
+        NoiseCancelling: "noise-cancelling",
+        Lock: "lock",
+        SoundMode: "sound-mode",
+        NoiseMode: "noise-mode",
+        BassBoost: "bass-boost"
+    };
     crate::sennheiser::TapSensitivity { High: "high", Medium: "medium", Low: "low" };
     crate::sennheiser::NoiseMode {
         NoiseCancelling: "noise-cancelling", Transparency: "transparency", Off: "off",
@@ -1028,6 +1043,9 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     r.setting("head_tracking", &h.head_tracking);
     r.setting("voice_prompts", &h.voice_prompts);
     r.setting("tap_sensitivity", &h.tap_sensitivity);
+    for (press, action) in &h.taps {
+        r.setting(crate::sennheiser::tap_key(*press), action);
+    }
     r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.
     r.put(

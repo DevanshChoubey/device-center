@@ -8,8 +8,8 @@
 use dc_api::sennheiser::{
     AntiWind, Body, EQ_LIMIT, Gains, LEVEL_STEPS, NoiseMode, PowerOff, Prompts, SennheiserHost,
     SennheiserModel, SennheiserReadings, SennheiserSetting, SoundMode, Switch, TapSensitivity,
-    has_settings, model_of, noise_cancelling_covered, refused, sound_mode_kept,
-    transparency_level_ignored,
+    has_settings, model_of, noise_cancelling_covered, refused, sound_mode_kept, tap_kept,
+    tap_title, tap_words, transparency_level_ignored,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::Reading;
@@ -374,6 +374,7 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             SennheiserSetting::AutoPowerOff(PowerOff::Never),
         ));
     }
+    taps(k, model, h);
     let sub = "The battery charges more slowly and not to the full, so that it lasts longer";
     switch(
         k,
@@ -383,6 +384,24 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
         "Battery protection",
         sub,
     );
+}
+
+/// What each tap does, on earbuds that have it.
+fn taps(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
+    for (press, reading) in &h.taps {
+        let options: Vec<_> = model
+            .tap_choices(*press)
+            .map(|a| (tap_words(a), a))
+            .collect();
+        k.choice(
+            tap_title(*press),
+            reading,
+            &options,
+            |a| tap_words(*a).to_owned(),
+            |a| Setting::Sennheiser(SennheiserSetting::Tap(*press, a)),
+        )
+        .locked(tap_kept(model, h, *press));
+    }
 }
 
 /// The phones and computers the device lists, in the words of the approved Connection page.

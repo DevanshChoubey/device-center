@@ -16,6 +16,7 @@ pub use super::extras::{Codec, Prompts, TapSensitivity};
 use super::frame::{Frame, VENDOR};
 use super::guard::{Refusal, encode};
 use super::models::{ModelId, model_id};
+pub use super::taps::{Press, Tap, TapAction};
 
 const ANSWER: u16 = 0x0100;
 const ERROR: u16 = 0x0180;
@@ -346,6 +347,10 @@ pub enum Request {
     TapSensitivity,
     /// Change how light a tap may be.
     SetTapSensitivity(TapSensitivity),
+    /// Ask what a tap does.
+    Press(Press),
+    /// Change what a tap does.
+    SetPress(Press, TapAction),
     /// Ask which codec is in use.
     Codec,
     /// Ask how many devices it is paired with.
@@ -384,6 +389,8 @@ impl Request {
             Self::SetPrompts(_) => 0x0801,
             Self::TapSensitivity => 0x2601,
             Self::SetTapSensitivity(_) => 0x2600,
+            Self::Press(_) => 0x1601,
+            Self::SetPress(..) => 0x1600,
             Self::Codec => 0x0800,
             Self::PairedCount => 0x1400,
             Self::Paired(_) => 0x1401,
@@ -423,6 +430,11 @@ impl Request {
             Self::SetSwitch(switch, on) => encode(command, &[u8::from(on != switch.inverted())]),
             Self::SetPrompts(prompts) => encode(command, &[prompts.raw()]),
             Self::SetTapSensitivity(tap) => encode(command, &[tap.raw()]),
+            Self::Press(press) => encode(command, &press.raw()),
+            Self::SetPress(press, action) => {
+                let [button, tap] = press.raw();
+                encode(command, &[button, tap, action.raw()])
+            }
             Self::SetDial(_, level) | Self::SetSidetone(level) => encode(command, &[level]),
             Self::SetSoundMode(mode) => encode(command, &[0, mode.raw()]),
             Self::SetPowerOff(after) => {
@@ -537,6 +549,8 @@ pub enum Message {
     Prompts(Raw<Prompts>),
     /// How light a tap may be.
     TapSensitivity(Raw<TapSensitivity>),
+    /// What a tap does.
+    Press(Press, Raw<TapAction>),
     /// The codec in use.
     Codec(Origin, Raw<Codec>),
     /// How many devices it is paired with.
@@ -587,6 +601,10 @@ pub fn decode(frame: &Frame) -> Message {
         (Origin::Answer, 0x1000, _) => Message::EqConfig(eq_bands(payload)),
         (Origin::Answer, 0x0802, [raw]) => Message::Prompts(Prompts::read(*raw)),
         (Origin::Answer, 0x2601, [raw]) => Message::TapSensitivity(TapSensitivity::read(*raw)),
+        (Origin::Answer, 0x1601, [button, tap, raw]) => Press::read([*button, *tap])
+            .map_or(Message::Other, |press| {
+                Message::Press(press, TapAction::read(*raw))
+            }),
         (_, 0x0800, [raw]) => Message::Codec(origin, Codec::read(*raw)),
         (Origin::Answer, 0x1400, [high, low]) => {
             Message::PairedCount(u16::from_be_bytes([*high, *low]))
@@ -594,7 +612,8 @@ pub fn decode(frame: &Frame) -> Message {
         (Origin::Answer, 0x1401, _) => Message::Paired(paired(payload)),
         (
             Origin::Answer,
-            0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001 | 0x0805 | 0x0803 | 0x0801 | 0x2600,
+            0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001 | 0x0805 | 0x0803 | 0x0801 | 0x2600
+            | 0x1600,
             [],
         ) => Message::Acknowledged(question),
         (_, _, _) => switch(origin, question, payload),

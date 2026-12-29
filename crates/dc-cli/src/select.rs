@@ -354,6 +354,7 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&h.paired_devices)
         || waiting(&h.voice_prompts)
         || waiting(&h.tap_sensitivity)
+        || h.taps.values().any(waiting)
         || waiting(&h.codec))
 }
 
@@ -502,6 +503,7 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.sound_mode)
             || pending(&h.voice_prompts)
             || pending(&h.tap_sensitivity)
+            || h.taps.values().any(pending)
             || pending(&h.equalizer)
     })
 }
@@ -831,6 +833,7 @@ mod tests {
             head_tracking: no(),
             voice_prompts: no(),
             tap_sensitivity: no(),
+            taps: std::collections::BTreeMap::default(),
             codec: Reading::Error(ReadError::NotConnected),
         };
         s.sennheiser = Some(readings.clone());

@@ -341,7 +341,72 @@ async fn a_momentum_4_is_named_and_read() {
 // sent when its reports were asked for), read 2026-12-25; the version byte is this model's.
 const CURVE_TW4: &str = "in ff 04 00 05 04 95 10 82 00 14 19 0f ec";
 
-/// The start of a Momentum True Wireless 4 link, which takes 85 ms.
+/// What each tap does: play or pause, next, previous, and the volume on a long press. The layout is that of a real Momentum 4
+/// (Ariazonaa/momentum-control d838ebb `2026-09-19_fw3.38.3_gesture-write.json` L20-L26); the taps and numbers are those of the
+/// maker's app (`dc_protocol::sennheiser::taps`), and which tap does what is made up.
+const TAPS: [(&str, &str); 8] = [
+    (
+        "out ff 03 00 02 04 95 16 01 01 01",
+        "in ff 03 00 03 04 95 17 01 01 01 01",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 01 02",
+        "in ff 03 00 03 04 95 17 01 01 02 02",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 01 03",
+        "in ff 03 00 03 04 95 17 01 01 03 03",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 01 04",
+        "in ff 03 00 03 04 95 17 01 01 04 05",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 01",
+        "in ff 03 00 03 04 95 17 01 00 01 01",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 02",
+        "in ff 03 00 03 04 95 17 01 00 02 02",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 03",
+        "in ff 03 00 03 04 95 17 01 00 03 03",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 04",
+        "in ff 03 00 03 04 95 17 01 00 04 04",
+    ),
+];
+/// The same on a Momentum Sport, which has no single tap. Three on the right one switch bass boost.
+const TAPS_SPORT: [(&str, &str); 6] = [
+    (
+        "out ff 03 00 02 04 95 16 01 01 02",
+        "in ff 03 00 03 04 95 17 01 01 02 01",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 01 03",
+        "in ff 03 00 03 04 95 17 01 01 03 12",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 01 04",
+        "in ff 03 00 03 04 95 17 01 01 04 05",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 02",
+        "in ff 03 00 03 04 95 17 01 00 02 02",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 03",
+        "in ff 03 00 03 04 95 17 01 00 03 15",
+    ),
+    (
+        "out ff 03 00 02 04 95 16 01 00 04",
+        "in ff 03 00 03 04 95 17 01 00 04 04",
+    ),
+];
+
+/// The start of a Momentum True Wireless 4 link, which takes 93 ms.
 fn tw4_start() -> Vec<(u32, &'static str)> {
     let mut lines = vec![
         (0, MODEL_ASK),
@@ -392,6 +457,7 @@ fn tw4_start() -> Vec<(u32, &'static str)> {
         (CODEC_ASK, CODEC_HD),
     ];
     lines.extend(steps(79, &asked));
+    lines.extend(steps(85, &TAPS));
     lines
 }
 
@@ -1244,7 +1310,7 @@ async fn an_accentum_takes_the_pause_in_transparency() {
     e.check();
 }
 
-/// The start of a Momentum Sport link, which takes 98 ms.
+/// The start of a Momentum Sport link, which takes 89 ms.
 fn sport_start() -> Vec<(u32, &'static str)> {
     let mut lines = vec![
         (0, MODEL_ASK),
@@ -1270,30 +1336,25 @@ fn sport_start() -> Vec<(u32, &'static str)> {
         (65, SUBSCRIBED),
         (65, "out ff 03 00 00 04 95 18 03"),
         (70, "in ff 03 00 01 04 95 19 03 32"),
-        (70, PAUSE_ASK),
-        (74, PAUSE_OFF),
-        (74, SMART_PAUSE_ASK),
-        (78, SMART_PAUSE_OFF),
-        (78, AUTO_ANSWER_ASK),
-        (82, AUTO_ANSWER_OFF),
-        (82, TIMER_ASK),
-        (86, TIMER_15),
-        (86, SIDETONE_ASK),
-        (90, SIDETONE_OFF),
     ];
     lines.extend(steps(
-        90,
+        70,
         &[
+            (PAUSE_ASK, PAUSE_OFF),
+            (SMART_PAUSE_ASK, SMART_PAUSE_OFF),
+            (AUTO_ANSWER_ASK, AUTO_ANSWER_OFF),
+            (TIMER_ASK, TIMER_15),
+            (SIDETONE_ASK, SIDETONE_OFF),
             (SOUND_ASK, SOUND_EQ),
             (EQ_CONFIG_ASK, EQ_CONFIG),
             (PROMPTS_ASK, PROMPTS_VOICE),
             (PROTECTION_ASK, PROTECTION_ON),
             (TAP_ASK, TAP_MEDIUM),
             (CODEC_ASK, CODEC_HD),
-            (SUB_EQ, SUBSCRIBED),
-            (BASS_ASK, BASS_ON),
         ],
     ));
+    lines.extend(steps(81, &TAPS_SPORT));
+    lines.extend(steps(87, &[(SUB_EQ, SUBSCRIBED), (BASS_ASK, BASS_ON)]));
     lines
 }
 
@@ -1459,13 +1520,17 @@ async fn a_true_wireless_3_takes_what_it_answers() {
         (70, LATENCY_OFF),
         (70, CODEC_ASK),
         (71, CODEC_HD),
+    ];
+    let mut lines = lines.to_vec();
+    lines.extend(steps(71, &TAPS));
+    lines.extend([
         (100, TO_NOISE_OFF),
         (105, NOISE_ACK),
         (105, NOISE_ASK),
         (110, NOISE_OFF),
         (110, TRANSPARENCY_ASK),
         (115, TRANSPARENCY_OFF_TW4),
-    ];
+    ]);
     let e = connect(&lines).await;
     assert_eq!(e.state.borrow().model, Some("Momentum True Wireless 3"));
     let pause = e.set(switch(Switch::SmartPause, true)).await;
@@ -1608,4 +1673,60 @@ async fn an_older_equalizer_is_neither_read_nor_changed() {
         assert!(e.set(switch(Switch::BassBoost, false)).await.is_err());
         e.check();
     }
+}
+
+fn tap(press: Press, action: TapAction) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::Tap(press, action))
+}
+
+// The tap and its function as in [`TAPS`]; a real Momentum 4 took a change of this form and gave it back.
+#[tokio::test(start_paused = true)]
+async fn a_tap_is_changed_and_read_back() {
+    let mut lines = tw4_start();
+    lines.extend([
+        (100, "out ff 03 00 03 04 95 16 00 01 04 07"),
+        (105, "in ff 03 00 00 04 95 17 00"),
+        (105, "out ff 03 00 02 04 95 16 01 01 04"),
+        (110, "in ff 03 00 03 04 95 17 01 01 04 07"),
+    ]);
+    let e = connect(&lines).await;
+    let shown = |press| e.readings().taps[&press].value().cloned();
+    let known = |action| Some(WriteState::Confirmed(action));
+    assert_eq!(e.readings().taps.len(), 8);
+    assert_eq!(shown(Press::LeftHold), known(TapAction::VolumeDown));
+    // The maker's app has volume on a long press alone.
+    let volume = e.set(tap(Press::LeftSingle, TapAction::VolumeUp)).await;
+    assert!(volume.is_err(), "{volume:?}");
+    assert_eq!(
+        e.set(tap(Press::LeftHold, TapAction::Assistant)).await,
+        CONFIRMED
+    );
+    assert_eq!(shown(Press::LeftHold), known(TapAction::Assistant));
+    assert_eq!(shown(Press::RightHold), known(TapAction::VolumeUp));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_question_is_about_its_own_tap() {
+    let mut lines = tw4_start();
+    for (_, frame) in &mut lines {
+        if *frame == TAPS[1].1 {
+            *frame = "in ff 03 00 01 04 95 17 81 05";
+        }
+    }
+    let e = connect(&lines).await;
+    let taps = e.readings().taps;
+    assert_eq!(taps[&Press::LeftDouble], Reading::Error(ReadError::NoReply));
+    assert_eq!(taps.values().filter(|r| r.value().is_some()).count(), 7);
+    e.check();
+}
+
+// What this app could not put back stays: bass boost on a tap needs a firmware that the app does not read.
+#[tokio::test(start_paused = true)]
+async fn a_tap_that_could_not_be_put_back_is_not_changed() {
+    let e = connect(&sport_start()).await;
+    assert_eq!(e.readings().taps.len(), 6, "it has no single tap");
+    let set = e.set(tap(Press::RightTriple, TapAction::Next)).await;
+    assert!(matches!(set, Err(ApiError::Refused { .. })), "{set:?}");
+    e.check();
 }

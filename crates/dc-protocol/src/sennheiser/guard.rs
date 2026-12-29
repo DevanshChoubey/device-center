@@ -16,6 +16,7 @@
 use thiserror::Error;
 
 use super::frame::assemble;
+use super::taps::{Press, TapAction};
 use crate::wire::Source;
 
 /// A command we send.
@@ -525,6 +526,26 @@ pub static SENT: &[Sent] = &[
         ),
     },
     Sent {
+        command: 0x1601,
+        what: "ask what a tap does",
+        upstream: APP,
+        second: newer!(
+            "GetMmiConfig",
+            0x1601,
+            "2026-09-19_fw3.38.3_gesture-write.json#L21"
+        ),
+    },
+    Sent {
+        command: 0x1600,
+        what: "change what a tap does",
+        upstream: APP,
+        second: newer!(
+            "SetMmiConfig",
+            0x1600,
+            "2026-09-19_fw3.38.3_gesture-write.json#L13"
+        ),
+    },
+    Sent {
         command: 0x0800,
         what: "ask which codec is in use",
         upstream: APP,
@@ -737,6 +758,19 @@ const fn setting_allowed(command: u16, payload: &[u8]) -> bool {
     )
 }
 
+/// Four taps on two earbuds, and the functions this app has a name for and chooses: never 8, which powers the device off, or 19,
+/// which disconnects it (`super::taps`).
+fn tap_allowed(command: u16, payload: &[u8]) -> bool {
+    match (command, payload) {
+        (0x1601, [button, tap]) => Press::read([*button, *tap]).is_some(),
+        (0x1600, [button, tap, function]) => {
+            Press::read([*button, *tap]).is_some()
+                && TapAction::read(*function).is_ok_and(TapAction::is_sent)
+        }
+        _ => false,
+    }
+}
+
 /// The frame of a request, if it may be sent.
 ///
 /// # Errors
@@ -748,7 +782,10 @@ pub fn encode(command: u16, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
     if !SENT.iter().any(|s| s.command == command) {
         return Err(Refusal::NotListed(command));
     }
-    if !(allowed(command, payload) || setting_allowed(command, payload)) {
+    if !(allowed(command, payload)
+        || setting_allowed(command, payload)
+        || tap_allowed(command, payload))
+    {
         return Err(Refusal::Payload(command));
     }
     assemble(command, payload).ok_or(Refusal::Payload(command))
@@ -824,6 +861,14 @@ mod tests {
             out.extend([(0x0801, vec![choice]), (0x2600, vec![choice])]);
         }
         out.extend([(0x0803, vec![0, 1]), (0x0803, vec![0, 2])]);
+        for button in 0..=1 {
+            out.extend((1..=4).map(|tap| (0x1601, vec![button, tap])));
+        }
+        // What the right earbud's taps can be set to; the test below has the rest.
+        for tap in 1..=4 {
+            let functions = [0, 1, 2, 3, 4, 5, 6, 7, 9, 13, 18];
+            out.extend(functions.map(|f| (0x1600, vec![0, tap, f])));
+        }
         out
     }
 
@@ -891,6 +936,22 @@ mod tests {
         assert_eq!(encode(0x1A00, &[2, 1]), Err(Refusal::Payload(0x1A00)));
         assert_eq!(encode(0x1A00, &[1, 3]), Err(Refusal::Payload(0x1A00)));
         assert_eq!(encode(0x0003, &[]), Err(Refusal::NotListed(0x0003)));
+    }
+
+    // derived-doc: PairFree 67877f4, data/sennheiser/touch.json; 8 powers the device off and 19 disconnects it (earshot 2da98aa
+    // `sennheiser.md` L618). 15 and 21 need a firmware this app does not read.
+    #[test]
+    fn a_tap_never_powers_off_or_disconnects() {
+        let mut passed = Vec::new();
+        for function in 0..=u8::MAX {
+            if encode(0x1600, &[1, 4, function]).is_ok() {
+                passed.push(function);
+            }
+        }
+        assert_eq!(passed, [0, 1, 2, 3, 4, 5, 6, 7, 9, 13, 18]);
+        for refused in [[2, 1, 1], [0, 0, 1], [0, 5, 1]] {
+            assert!(encode(0x1600, &refused).is_err());
+        }
     }
 
     #[test]
