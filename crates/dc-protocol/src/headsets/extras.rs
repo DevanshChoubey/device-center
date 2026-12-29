@@ -71,12 +71,44 @@ pub enum Extra {
     LogoLight,
     /// The light at the sides or the front.
     SideLight,
+    /// How loud you hear the microphone in the ear cup, of a headset that has another one at an arm.
+    EarSidetone,
+    /// What a tap on an earbud does.
+    Tap(Tap),
     /// One band of the equalizer, counted from 0.
     Band(u8),
     /// The same of the equalizer for sound over Bluetooth.
     BluetoothBand(u8),
     /// The same of the equalizer of the microphone.
     MicrophoneBand(u8),
+}
+
+/// A tap on an earbud.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum Tap {
+    /// One on the left earbud.
+    LeftSingle,
+    /// Two on the left earbud.
+    LeftDouble,
+    /// One on the right earbud.
+    RightSingle,
+    /// Two on the right earbud.
+    RightDouble,
+}
+
+impl Tap {
+    /// What it is called.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::LeftSingle => "Left single tap",
+            Self::LeftDouble => "Left double tap",
+            Self::RightSingle => "Right single tap",
+            Self::RightDouble => "Right double tap",
+        }
+    }
 }
 
 /// The names of ten bands.
@@ -143,6 +175,8 @@ impl Extra {
             Self::Surround => "Surround sound",
             Self::LogoLight => "Logo",
             Self::SideLight => "Strips",
+            Self::EarSidetone => "Hear your own voice, ear cup microphone",
+            Self::Tap(tap) => tap.title(),
             Self::Band(n) => band_title(&BANDS, n, "Equalizer"),
             Self::BluetoothBand(n) => band_title(&BLUETOOTH_BANDS, n, "Bluetooth equalizer"),
             Self::MicrophoneBand(n) => band_title(&MICROPHONE_BANDS, n, "Microphone equalizer"),
@@ -186,7 +220,9 @@ impl Extra {
             | Self::HomeScreen
             | Self::Surround
             | Self::LogoLight
-            | Self::SideLight => None,
+            | Self::SideLight
+            | Self::EarSidetone
+            | Self::Tap(_) => None,
         }
     }
 }
@@ -277,6 +313,12 @@ impl ExtraOffer {
                         && super::razer_pa::ESPORTS.contains(&value)
                     {
                         "Esports preset".to_owned()
+                    } else if matches!(self.what, Extra::Tap(_)) {
+                        if value == super::guard::nova::DIFFERENT {
+                            "Another one over Bluetooth".to_owned()
+                        } else {
+                            "Another action".to_owned()
+                        }
                     } else {
                         format!("Value {value}")
                     }

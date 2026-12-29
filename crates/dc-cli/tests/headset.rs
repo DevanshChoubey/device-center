@@ -443,6 +443,59 @@ fn a_nova_pro_omni_is_read_and_the_rest_is_sent() {
     assert_eq!((code, out.trim(), err.as_str()), (0, "Confirmed", ""));
 }
 
+// The layout of its answer: `dc-protocol`, `headsets/guard/nova/tests.rs`, `TAPS`.
+#[test]
+fn a_tap_of_the_game_buds_is_set_by_name() {
+    let name = "SteelSeries Arctis GameBuds";
+    let table = |left: &str| {
+        format!("cd cd 50 b5 b5 52 31 32 33 {left} 51 b6 b6 53 34 35 36 37 38 39 3a 3b 3c 01 02")
+    };
+    let says = |left: &str| {
+        let table = table(left);
+        format!("out 00 b0\nin b0 01 01 03 03 50 4e 06 03 02 00 1e 01 01 {table} 00 01\n")
+    };
+    let read = format!("dongle 1038 230a\n{}", says("49 49"));
+    let (code, out, _) = dcx(&read, &["status", name]);
+    assert_eq!(code, 0);
+    let words = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(words.contains("Left single tap noise control"), "{out}");
+    let changed = format!(
+        "{read}{}out 00 c9 {}\n{}out 00 09\n",
+        says("49 49"),
+        table("ea ea"),
+        says("ea ea")
+    );
+    let (code, out, err) = dcx(
+        &changed,
+        &["set", name, "tap", "left-single", "volume-down"],
+    );
+    assert_eq!((code, out.trim(), err.as_str()), (0, "Confirmed", ""));
+    let (code, _, err) = dcx(&read, &["set", name, "tap", "left-double", "calls"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("play-or-pause"), "{err}");
+}
+
+#[test]
+fn a_nova_elite_is_sent_the_sidetone_of_its_other_microphone() {
+    let status = "out 01 b0\nin 01 b0 01 02 01 02 57 40 05 01 02 0a 03 00 08 08 02 00\n";
+    let screen = "out 01 80\nin 01 80 05 0a 00 01 00 00 00 00 01 02\n";
+    let name = "SteelSeries Arctis Nova Elite";
+    let sent = format!("dongle 1038 2244\n{status}{screen}{status}out 01 39 01 06\n");
+    let (code, out, err) = dcx(&sent, &["send", name, "ear-cup-sidetone", "medium"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let omni = format!("dongle 1038 2290\n{status}{screen}");
+    let omni = dcx(
+        &omni,
+        &[
+            "send",
+            "SteelSeries Arctis Nova Pro Omni",
+            "ear-cup-sidetone",
+            "medium",
+        ],
+    );
+    assert_eq!(omni.0, 2);
+}
+
 // derived-upstream: `Sapd/HeadsetControl` 580e62d, `logitech_astro_a50.hpp`: 88 %, and the balance even. Its base answers the
 // same while the headset is off.
 #[test]

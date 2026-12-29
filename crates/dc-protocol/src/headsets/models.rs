@@ -2,7 +2,7 @@
 //!
 //! `docs/headset-id-audit.md` has the sources of every row.
 
-pub use super::extras::{Extra, ExtraOffer, Values};
+pub use super::extras::{Extra, ExtraOffer, Tap, Values};
 use super::nova_offers::{
     ARCTIS_NINE, ARCTIS_PRO, G93X, G325, G522, G733, GAME_BUDS, NOVA_ELITE, NOVA_FIVE, NOVA_PRO,
     NOVA_SEVEN, NOVA_THREE, PRO_X_2, PRO_X_3,

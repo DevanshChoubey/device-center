@@ -135,6 +135,57 @@ fn the_game_buds_have_two_batteries_and_noise_control() {
     assert!(away.recorded.finished());
 }
 
+/// The same answer with all gestures; `left` is one tap on the left earbud, over the dongle and over Bluetooth.
+fn buds_with_taps(left: &str) -> String {
+    let on = "in b0 01 01 03 03 50 4e 06 03 02 00 1e 01 01";
+    let right = "cd cd 50 b5 b5 52 31 32 33";
+    let rest = "51 b6 b6 53 34 35 36 37 38 39 3a 3b 3c 01 02";
+    format!("out 00 b0\n{on} {right} {left} {rest} 00 01\n")
+}
+
+#[test]
+fn a_tap_on_the_game_buds_is_read_and_changed_with_all_others_as_they_were() {
+    let tap = Extra::Tap(Tap::LeftSingle);
+    let before = buds_with_taps("49 49");
+    let rig = Rig::new(&format!("dongle 1038 230a\n{before}"));
+    let s = rig.one();
+    assert_eq!(words(&s, tap), "Noise control");
+    assert_eq!(words(&s, Extra::Tap(Tap::RightDouble)), "Next track");
+    let sent =
+        "out 00 c9 cd cd 50 b5 b5 52 31 32 33 e2 e2 51 b6 b6 53 34 35 36 37 38 39 3a 3b 3c 01 02";
+    let change = |after: &str, end: &str| {
+        let after = buds_with_taps(after);
+        format!("dongle 1038 230a\n{before}{sent}\n{after}{end}")
+    };
+    let to_mute = HeadsetSetting::Extra(tap, 0xE2);
+    let done = rig.set(&change("e2 e2", "out 00 09\n"), to_mute);
+    assert_eq!(done, Ok(WriteOutcome::Confirmed));
+    assert!(rig.recorded.finished());
+    // It took it for the dongle alone: that is not what was asked for, and is not stored.
+    let rig = Rig::new(&format!("dongle 1038 230a\n{before}"));
+    let half = rig.set(&change("e2 49", ""), to_mute);
+    assert_eq!(half, Ok(WriteOutcome::NotConfirmed));
+    let s = rig.one();
+    let e = s.extras.iter().find(|e| e.offer.what == tap).unwrap();
+    let shown = *e.reading.value().unwrap().shown();
+    assert_eq!(e.offer.words(shown), "Another one over Bluetooth");
+    assert!(rig.recorded.finished());
+}
+
+#[test]
+fn an_empty_table_of_gestures_is_no_reading_and_is_never_sent_back() {
+    let none = buds_with_taps("00 00").replace("cd cd 50 b5 b5 52", "00 00 00 00 00 00");
+    let rig = Rig::new(&format!("dongle 1038 2317\n{none}"));
+    let tap = Extra::Tap(Tap::LeftSingle);
+    let s = rig.one();
+    let read = s.extras.iter().find(|e| e.offer.what == tap).unwrap();
+    assert_eq!(read.reading, Reading::Error(ReadError::NoReply));
+    let recording = format!("dongle 1038 2317\n{none}");
+    let done = rig.set(&recording, HeadsetSetting::Extra(tap, 0xE2));
+    assert_ne!(done, Ok(WriteOutcome::Confirmed));
+    assert!(rig.recorded.finished());
+}
+
 #[test]
 fn an_arctis_pro_wireless_says_its_settings_and_takes_changes() {
     let rig = Rig::new(&format!("{PRO_ON}out 00 12 aa\n{PRO_SAYS}"));

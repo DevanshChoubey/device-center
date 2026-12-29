@@ -117,6 +117,8 @@ impl Talk<'_> {
             | Extra::Surround
             | Extra::LogoLight
             | Extra::SideLight
+            | Extra::EarSidetone
+            | Extra::Tap(_)
             | Extra::Band(_)
             | Extra::BluetoothBand(_)
             | Extra::MicrophoneBand(_) => Err(Fault::Missing),
@@ -192,6 +194,8 @@ impl Talk<'_> {
             | Extra::Surround
             | Extra::LogoLight
             | Extra::SideLight
+            | Extra::EarSidetone
+            | Extra::Tap(_)
             | Extra::Band(_)
             | Extra::BluetoothBand(_)
             | Extra::MicrophoneBand(_) => {

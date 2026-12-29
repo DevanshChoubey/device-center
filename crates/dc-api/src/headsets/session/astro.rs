@@ -165,6 +165,8 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::Surround
             | Extra::LogoLight
             | Extra::SideLight
+            | Extra::EarSidetone
+            | Extra::Tap(_)
             | Extra::Band(_)
             | Extra::BluetoothBand(_)
             | Extra::MicrophoneBand(_) => None,

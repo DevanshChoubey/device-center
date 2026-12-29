@@ -10,6 +10,7 @@
 use super::{Frame, Refusal, denied};
 use crate::headsets::models::{Extra, Family, Model};
 use crate::wire::{Basis, Source};
+pub use taps::{DIFFERENT, Taps, action, taps, with_action};
 
 /// Which equalizer of a headset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +76,8 @@ pub enum Ask {
     Bands(Curve, Bands),
     /// Nova 7: uses what was sent.
     Apply,
+    /// All gestures of the `GameBuds`.
+    Taps(Taps),
 }
 
 /// A setting of one byte: how it is changed, and where an answer has it.
@@ -302,6 +305,10 @@ pub static SENT: &[Sent] = &[
     sent(FIVE_FAMILY, 0x22, "Bluetooth equalizer of a Nova 3", three!(0x22, "Bluetooth equalizer", "nova_3_wireless.yaml#L260-L305")),
     sent(FIVE_FAMILY, 0x34, "Bluetooth equalizer of a Nova 3", three!(0x34, "Bluetooth equalizer", "nova_3_wireless.yaml#L194-L201")),
 ];
+
+const BUDS: &[Family] = &[Family::GameBuds];
+/// All gestures of the `GameBuds` in one report.
+pub static BUDS_SENT: Sent = sent(BUDS, taps::COMMAND, "buttons", taps::BASIS);
 
 /// The question for the firmware.
 const VERSIONS: u8 = 0x10;
@@ -569,6 +576,7 @@ fn build(model: &Model, ask: &Ask) -> Option<Vec<u8>> {
             (false, Curve::Microphone) => return None,
         },
         Ask::Apply => vec![0x27],
+        Ask::Taps(table) => [&[taps::COMMAND][..], table].concat(),
     };
     Some([&[id][..], &rest].concat())
 }
@@ -596,6 +604,9 @@ fn check(model: &Model, bytes: &[u8]) -> Result<(), Refusal> {
         let offer = model.extra(s.what).ok_or(Refusal::NotListed(id))?;
         let takes = matches!(rest, [value] if offer.takes(*value));
         return takes.then_some(()).ok_or(Refusal::Value(id));
+    }
+    if family == Family::GameBuds && command == taps::COMMAND {
+        return taps::check(model, rest);
     }
     if !SENT
         .iter()
@@ -640,5 +651,6 @@ pub fn encode(model: &Model, ask: &Ask) -> Result<Frame, Refusal> {
     Ok(Frame { bytes })
 }
 
+mod taps;
 #[cfg(test)]
 mod tests;

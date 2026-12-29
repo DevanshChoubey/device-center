@@ -242,6 +242,8 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::Surround
         | Extra::LogoLight
         | Extra::SideLight
+        | Extra::EarSidetone
+        | Extra::Tap(_)
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_) => None,

@@ -93,8 +93,8 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 
 | Model | Read and changed | Read back | Sent without a check | Tried on a real one |
 | :--- | :--- | :--- | :--- | :--- |
-| Nova Elite (2244, 2270), Nova Pro Omni (2290) | noise control `BD`, its level `B8`, ambient level `B9`, timer `C1`, light of the muted microphone `BF`, `B2`, `B3`, screen `83` `85` `89` | `B0`, `80` | sidetone `38`, microphone level `37`, line-out `43`; Omni also noise filter `3C` | Omni: ASM says that writes were read back, without a list |
-| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
+| Nova Elite (2244, 2270), Nova Pro Omni (2290) | noise control `BD`, its level `B8`, ambient level `B9`, timer `C1`, light of the muted microphone `BF`, `B2`, `B3`, screen `83` `85` `89` | `B0`, `80` | sidetone `38`, microphone level `37`, line-out `43`; Omni also noise filter `3C`; Elite also the sidetone of its ear cup microphone `39` | Omni: ASM says that writes were read back, without a list |
+| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`, one and two taps on each earbud `C9`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
 | Arctis Pro Wireless (1290) | sidetone `39`, timer `3C`, light of the muted microphone `3E`, screen `85` `60`, Bluetooth when switched on `62`, sound during a call `63` | `12` | nothing any more | HC: sidetone and timer; the answer `12` of a real one: `06 01 0c 00 02 01 0a ...` |
 | Nova 7P, newer firmware (22A7, 2298) | as the Nova 7 Gen 2 without sidetone and balance | the same | – | ASM: the equalizer on a 2298 |
 | Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, the ten bands `33`, keep | nobody; no source shows its USB interface |
@@ -105,8 +105,12 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 - **Keeping:** `09` for the Nova Elite, Omni and `GameBuds`, once after a confirmed change (half a second later on the first two, as the maker's file says). Not for an Arctis Pro Wireless: the maker's file has `09 AA`, HC and ASM have `90 AA`. The app says that a change
   lasts until the base loses power.
 - **The Arctis 1 Wireless** is known by two more numbers (12D0 and 12D2, the Cyberpunk 2077 edition, official), and the first Arctis 7P and 7X (12D5, 12D7; HC and ASM) have their battery.
+- **The taps of the `GameBuds`** (`C9`) go out with all 26 bytes of the table, which `B0` has from byte 14 on. **Official:** what SteelSeries GG 123 writes and the actions in its window, read in ASM `cf5ece8`, `devices/gamebuds.yaml` L225-L254 and L408-L520; ASM's commit 31d3ec9 says the places were
+  compared with what a real pair answered and with a recording of GG. We change the two bytes GG changes, for the dongle and for Bluetooth; the action during a call, the other gestures and the hold switches go back byte for byte. **Closed:** three taps and the longer press, which GG does not offer: another
+  action there stopped what the earbuds do by themselves until a reset in GG (ASM's commit 666c133, its issue 337). An empty table (no earbud connected) is no reading and is never sent back. Nobody says that a program other than GG was seen to change a tap on a real pair.
+- **The second sidetone of a Nova Elite** (`39`, 2244 and 2270): the same bytes as `38`. Official, LAM `nova_elite.yaml` L11-L20; ASM `nova_elite.yaml` L518-L528 has the same. "Send", because the answer to `20` is in doubt (above). Not the Omni: LAM says the maker's file has no such microphone there (`nova_pro_omni.yaml` L15), ASM sends it.
 - **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
-  Elite), the second sidetone of an Elite (`39`, its own microphones), the buttons of the `GameBuds` (`C9`): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
+  Elite): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
   Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
 
 - **Ten bands by "Send"** (`33`): Arctis 7+, 7P+, 7X+ and Nova 4, 4X. Sources, scale and why the first Nova 7 and the Cloud III S are closed: [try-it.md](try-it.md#headsets).

@@ -6,7 +6,7 @@
 
 use dc_api::headsets::{
     Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
-    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Told, Values,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Tap, Told, Values,
     headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
@@ -99,7 +99,15 @@ const EQUALIZERS: [(&str, Band); 3] = [
 ];
 
 /// The groups before "Power", each with its rows.
-const LATER_GROUPS: [(&str, &[Extra]); 5] = [
+const LATER_GROUPS: [(&str, &[Extra]); 7] = [
+    (
+        "Left earbud",
+        &[Extra::Tap(Tap::LeftSingle), Extra::Tap(Tap::LeftDouble)],
+    ),
+    (
+        "Right earbud",
+        &[Extra::Tap(Tap::RightSingle), Extra::Tap(Tap::RightDouble)],
+    ),
     (
         "When it is switched on",
         &[Extra::StartNoise, Extra::StartBluetooth],
@@ -627,7 +635,8 @@ pub fn unread_page(
 }
 
 /// The further settings that can only be sent, in the order they are drawn, each with its group.
-const SENT_EXTRAS: [(&str, Extra); 6] = [
+const SENT_EXTRAS: [(&str, Extra); 7] = [
+    ("Microphone", Extra::EarSidetone),
     ("Microphone", Extra::MicrophoneLevel),
     ("Microphone", Extra::NoiseFilter),
     ("Microphone", Extra::MuteLight),
@@ -1216,6 +1225,8 @@ impl Rows<'_> {
             | Extra::Surround
             | Extra::LogoLight
             | Extra::SideLight
+            | Extra::EarSidetone
+            | Extra::Tap(_)
             | Extra::BluetoothBand(_)
             | Extra::MicrophoneBand(_) => false,
         }
@@ -1489,6 +1500,8 @@ fn extra_title(what: Extra) -> &'static str {
         | Extra::Surround
         | Extra::LogoLight
         | Extra::SideLight
+        | Extra::EarSidetone
+        | Extra::Tap(_)
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_)
@@ -1551,9 +1564,11 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::Surround
         | Extra::LogoLight
         | Extra::SideLight
+        | Extra::Tap(_)
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_) => None,
+        Extra::EarSidetone => Some("This headset has one at the arm and one in the ear cup"),
         Extra::LineOut => Some("Speakers, or a mix for a stream"),
         Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
         Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),

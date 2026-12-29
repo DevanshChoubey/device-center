@@ -173,6 +173,17 @@ fn nova_four() -> HeadsetSnapshot {
     }
 }
 
+/// A Nova Elite as in the mock, `headset-nova-elite`: the page of an Omni, and one row more that is sent.
+fn nova_elite() -> HeadsetSnapshot {
+    let omni = nova_omni();
+    HeadsetSnapshot {
+        extras: omni.extras.clone(),
+        told: omni.told.clone(),
+        power_off: omni.power_off.clone(),
+        ..charged(model("1038 2244"), percent(87), false)
+    }
+}
+
 /// The `GameBuds` as in the mock, `headset-gamebuds`.
 fn game_buds() -> HeadsetSnapshot {
     let mut s = charged(model("1038 230a"), percent(80), false);
@@ -182,7 +193,8 @@ fn game_buds() -> HeadsetSnapshot {
     };
     s.peripheral.batteries[1].reading = read(right);
     s.power_off = read(WriteState::Confirmed(30));
-    let values = [2, 2, 6, 1];
+    // The taps: left one and two, right one and two.
+    let values = [2, 2, 6, 1, 0x49, 0xB6, 0xCD, 0xB5];
     assert_eq!(s.extras.len(), values.len());
     for (extra, value) in s.extras.iter_mut().zip(values) {
         extra.reading = read(WriteState::Confirmed(value));
@@ -1319,11 +1331,40 @@ fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
         "Right",
         "In-ear detection",
         "Over Bluetooth, what plays is paused when you take an earbud out",
+        "Left earbud",
+        "Left single tap",
+        "Left double tap",
+        "Right earbud",
+        "Right single tap",
+        "Right double tap",
+        "Noise control",
+        "Previous track",
+        "Play or pause",
+        "Next track",
     ];
     shows("headset-gamebuds", &rig, &[&own[..], &below].concat());
     assert_eq!(rig.selected("Ambient sound level: Medium"), Some(true));
     // It has no level of its case.
     assert!(!painted(&rig).iter().any(|t| t.contains("case")));
+}
+
+#[test]
+fn a_nova_elite_has_a_row_for_the_microphone_in_its_ear_cup() {
+    const TITLE: &str = "Hear your own voice, ear cup microphone";
+    let mut rig = tall(nova_elite(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    let sub = "This headset has one at the arm and one in the ear cup";
+    shows(
+        "headset-nova-elite",
+        &rig,
+        &[TITLE, sub, "Hear your own voice"],
+    );
+    for value in ["Off", "Low", "Medium", "High"] {
+        assert_eq!(rig.selected(&format!("{TITLE}: {value}")), Some(false));
+    }
+    let mut omni = tall(nova_omni(), ThemeMode::Dark);
+    omni.resize(1140.0, 3000.0, 1.0);
+    assert!(!painted(&omni).iter().any(|t| t == TITLE));
 }
 
 #[cfg(feature = "snapshots")]
@@ -1335,7 +1376,8 @@ fn the_later_arctis_match_their_snapshots() {
             ("nova_omni", nova_omni(), 2600.0),
             // design/mock/try-it.js, `send-bands`.
             ("nova_4", nova_four(), 2100.0),
-            ("gamebuds", game_buds(), 1500.0),
+            ("nova_elite", nova_elite(), 2800.0),
+            ("gamebuds", game_buds(), 1900.0),
         ] {
             let mut rig = tall(shown, mode);
             rig.resize(1140.0, height, 1.0);

@@ -1303,6 +1303,8 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
 - **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
 - **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
   rows; rows of one group share its title.
+- **Taps on the GameBuds** (`headset-gamebuds`) and **the ear cup microphone of a Nova Elite** (`headset-nova-elite`): no new kind of row. The taps are the lists of the earbud pages, one group for each earbud, between "In the ear" and "Power"; where
+  Bluetooth has another action than the dongle the list says "Another one over Bluetooth". The ear cup row is one more "Send" row under "Microphone".
 - Where nobody is known to have tried them: "As far as we know, nobody has tried … on this model yet." under the last group.
 
 ## Desktop widgets (approved 2026-12-22 by the coordinator, under the owner's delegation)

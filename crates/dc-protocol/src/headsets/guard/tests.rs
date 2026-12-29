@@ -640,7 +640,7 @@ fn rests_on() -> Vec<(&'static str, u16, bool, crate::wire::Basis)> {
     for s in (nova::SETTINGS.iter()).chain(nova::FIVE).chain(nova::THREE) {
         all.push(("nova", u16::from(s.command), true, s.basis));
     }
-    for s in nova::SENT {
+    for s in nova::SENT.iter().chain([&nova::BUDS_SENT]) {
         // `10` of a Nova 5 asks for its firmware (Arctis-Sound-Manager 86ab0ef: "Four read-only queries").
         let firmware = s.command == 0x10 && s.families == [Family::NovaFive];
         let asks = [0x80, 0x32, 0x22].contains(&s.command) || firmware;

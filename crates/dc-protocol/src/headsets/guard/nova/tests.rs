@@ -1,6 +1,7 @@
 use super::super::super::models::{MODELS, find};
 use super::super::{Request, encode as ask_the_old_way};
 use super::*;
+use crate::headsets::extras::Tap;
 
 fn model(product: u16) -> &'static Model {
     find(0x1038, product).unwrap()
@@ -365,4 +366,54 @@ fn the_firmware_is_two_texts_and_none_while_the_headset_is_off() {
     answer[25..].fill(0);
     assert_eq!(versions(&answer), None);
     assert_eq!(versions(&answer[..20]), None);
+}
+
+/// derived-doc: the places of loteran/Arctis-Sound-Manager cf5ece8, `devices/gamebuds.yaml` L225-L254 (its action numbers, L416-L520), with a
+/// number of its own in each byte that must come back unchanged.
+const TAPS: [u8; 26] = [
+    0xCD, 0xCD, 0x50, 0xB5, 0xB5, 0x52, 0x31, 0x32, 0x33, 0x49, 0x49, 0x51, 0xB6, 0xE9, 0x53, 0x34,
+    0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x01, 0x02,
+];
+
+#[test]
+fn a_tap_of_the_buds_is_changed_and_every_other_byte_goes_back() {
+    let buds = model(0x230A);
+    let head = [0xB0, 1, 1, 3, 3, 80, 78, 6, 3, 2, 0, 30, 1, 1];
+    let answer = [&head[..], &TAPS, &[0, 1]].concat();
+    let table = taps(buds, &answer).unwrap();
+    assert_eq!(table, TAPS);
+    for (tap, now, places) in [
+        (Tap::RightSingle, 0xCD, [0, 1]),
+        (Tap::RightDouble, 0xB5, [3, 4]),
+        (Tap::LeftSingle, 0x49, [9, 10]),
+        // Another action over Bluetooth is not called the one over the dongle.
+        (Tap::LeftDouble, DIFFERENT, [12, 13]),
+    ] {
+        assert_eq!(action(&table, tap), Some(now));
+        let changed = with_action(buds, table, tap, 0xEA).unwrap();
+        let mut expected = TAPS;
+        for place in places {
+            expected[place] = 0xEA;
+        }
+        assert_eq!(changed, expected);
+        assert_eq!(
+            bytes(0x2317, Ask::Taps(changed)).unwrap(),
+            [&[0, 0xC9][..], &expected].concat()
+        );
+        // Only the actions of the maker's app.
+        for value in [0x50, DIFFERENT] {
+            assert_eq!(with_action(buds, table, tap, value), None);
+        }
+    }
+    assert_eq!(words(0x230A, Extra::Tap(Tap::LeftSingle), 0), "Nothing");
+    // Without a connection the table is empty: sending that back would clear every gesture.
+    let empty = [&head[..], &[0; 28]].concat();
+    assert_eq!(taps(buds, &empty), None);
+    assert!(bytes(0x230A, Ask::Taps([0; 26])).is_err());
+    assert_eq!(taps(buds, &answer[..39]), None);
+    // Nobody else has it, and no single byte goes out under this number.
+    assert_eq!(taps(model(0x2244), &answer), None);
+    assert!(bytes(0x2244, Ask::Taps(TAPS)).is_err());
+    assert!(bytes(0x227E, Ask::Taps(TAPS)).is_err());
+    assert!(bytes(0x230A, Ask::Set(Extra::Tap(Tap::LeftSingle), 0)).is_err());
 }

@@ -171,6 +171,12 @@ impl Talk<'_> {
         Ok([computer, aux, microphone])
     }
 
+    /// All gestures of the `GameBuds`; no answer while they are not connected, when the table is empty.
+    fn taps(&mut self) -> Result<guard::Taps, Fault> {
+        let answer = self.nova_block(Block::Status)?;
+        guard::taps(self.model, &answer).ok_or(Fault::NoReply)
+    }
+
     /// What it only tells.
     pub(super) fn nova_told(&mut self, what: Told) -> Result<u8, Fault> {
         let answer = self.nova_block(Block::Status)?;
@@ -186,6 +192,10 @@ impl Talk<'_> {
         }
         if let Some(share) = share_of(what) {
             return self.shares()?.get(share).copied().ok_or(Fault::Missing);
+        }
+        if let Extra::Tap(tap) = what {
+            let raw = guard::action(&self.taps()?, tap);
+            return raw.ok_or(Fault::NoReply);
         }
         let band = what.band().ok_or(Fault::Missing)?;
         if self.model.family == Family::NovaPro {
@@ -279,6 +289,10 @@ impl Talk<'_> {
             let mut shares = self.shares()?;
             *shares.get_mut(share).ok_or(Fault::Missing)? = value;
             return Ok(Ask::Stream(shares));
+        }
+        if let Extra::Tap(tap) = what {
+            let table = guard::with_action(self.model, self.taps()?, tap, value);
+            return table.map(Ask::Taps).ok_or(Fault::Missing);
         }
         Ok(Ask::Set(what, value))
     }

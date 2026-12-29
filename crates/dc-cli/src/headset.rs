@@ -6,8 +6,8 @@ use std::sync::Arc;
 use clap::{Subcommand, ValueEnum};
 use dc_api::headsets::{
     Balance, Extra, ExtraOffer, ExtraReading, HEADSET_BAND_LIMIT, HeadsetOffers, HeadsetSetting,
-    HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets, Values, headset_gain, headset_levels,
-    headset_unread_line,
+    HeadsetSnapshot, HeadsetState, HeadsetUnread, Headsets, Tap, Values, headset_gain,
+    headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::{ApiError, WriteOutcome};
@@ -79,8 +79,34 @@ pub(crate) enum SendWhat {
     StartBluetooth,
     /// What the line-out of the base is for.
     LineOut,
+    /// How loud you hear your own voice through the microphone in the ear cup.
+    EarCupSidetone,
     /// The ten bands of the equalizer, all of them at once, in decibels.
     Equalizer,
+}
+
+/// A tap on an earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum WhichTap {
+    /// One tap on the left earbud.
+    LeftSingle,
+    /// Two taps on the left earbud.
+    LeftDouble,
+    /// One tap on the right earbud.
+    RightSingle,
+    /// Two taps on the right earbud.
+    RightDouble,
+}
+
+impl WhichTap {
+    const fn extra(self) -> Extra {
+        Extra::Tap(match self {
+            Self::LeftSingle => Tap::LeftSingle,
+            Self::LeftDouble => Tap::LeftDouble,
+            Self::RightSingle => Tap::RightSingle,
+            Self::RightDouble => Tap::RightDouble,
+        })
+    }
 }
 
 /// A headset setting to change. What a model does not have is refused with the reason.
@@ -213,6 +239,13 @@ pub(crate) enum HeadsetChange {
     DongleLight {
         /// Such as `nothing` or `battery`.
         shows: String,
+    },
+    /// What a tap on an earbud does.
+    Tap {
+        /// Which earbud, and how many taps.
+        which: WhichTap,
+        /// Such as `play-or-pause` or `nothing`; `status` shows what it does now.
+        does: String,
     },
     /// One band of the equalizer in the headset, counted from 1.
     Band {
@@ -488,6 +521,7 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
             extra_setting(s, Extra::VoiceLanguage, language)?
         }
         HeadsetChange::VoicePrompts { state } => extra_setting(s, Extra::VoicePrompts, state)?,
+        HeadsetChange::Tap { which, does } => extra_setting(s, which.extra(), does)?,
         HeadsetChange::Band { band: n, decibels } => {
             extra_setting(s, Extra::Band(band(n)), decibels)?
         }
@@ -580,6 +614,7 @@ fn sent_values(offers: &HeadsetOffers, what: SendWhat) -> Vec<(String, HeadsetUn
         SendWhat::CallSound => sent_extra(offers, Extra::CallSound),
         SendWhat::StartBluetooth => sent_extra(offers, Extra::StartBluetooth),
         SendWhat::LineOut => sent_extra(offers, Extra::LineOut),
+        SendWhat::EarCupSidetone => sent_extra(offers, Extra::EarSidetone),
         // Too many to name them all: `sent_bands`.
         SendWhat::Equalizer => Vec::new(),
     }
@@ -682,6 +717,7 @@ fn send(
             ("call-sound", SendWhat::CallSound),
             ("start-bluetooth", SendWhat::StartBluetooth),
             ("line-out", SendWhat::LineOut),
+            ("ear-cup-sidetone", SendWhat::EarCupSidetone),
         ] {
             let values = sent_values(offers, what);
             if !values.is_empty() {

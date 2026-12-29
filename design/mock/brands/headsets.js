@@ -17,6 +17,10 @@ const HEADSET = {
   once: "Read when the headset is switched on, and after a change.",
   db: v => `${+v > 0 ? "+" : ""}${+v} dB`,
   mic: (value, min, max) => ({ type: "slider", key: "miclevel", title: "Microphone level", value, min, max, words: v => `${v} of ${max}` }),
+  /* The taps of the GameBuds: rows and words as on the pages of the earbuds. */
+  taps: () => { const DOES = ["Nothing", "Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Noise control", "Voice assistant", "Mute the microphone", "Dongle or Bluetooth"].map(w => [w, w]);
+    return [["Left", "Noise control", "Previous track"], ["Right", "Play or pause", "Next track"]].map(([side, one, two]) => ({ title: `${side} earbud`, rows: [[`${side} single tap`, one], [`${side} double tap`, two]]
+      .map(([title, value]) => ({ type: "choice", key: title, title, value, options: DOES })) })); },
   calls: () => ({ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "0", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }),
   /* Noise control of the later Arctis: one level for each of the two. */
   arctisNoise: (f, ambient) => [{ ...HEADSET.inzone.noise(), options: [["off", "off", "Off"], ["ambient", "transparency", "Ambient sound"], ["nc", "nc", "Noise cancelling"]] },
@@ -78,11 +82,15 @@ KIT.brand({
           { type: "choice", key: "homescreen", title: "Shows", value: "1", options: [["0", "Detailed"], ["1", "Simple"]] }] },
         { title: "Power", rows: [HEADSET.timer("10", ["0", "1", "5", "10", "15", "30", "60"]), { type: "value", title: "Battery in the base", value: "64 %" }] },
         { title: "Set on the headset", rows: [{ type: "value", title: "Microphone", value: "On" }] }] }) },
+    /* The same page; below it one row more than on an Omni. */
+    { id: "hselitetwo", name: "SteelSeries Arctis Nova Elite", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
+      parts: HEADSET.one(87), page: (d, f) => KIT.pages.hselite(d, f) },
     { id: "hsgamebuds", name: "SteelSeries Arctis GameBuds", model: "Earbuds with a USB dongle", brand: "SteelSeries", cls: "earbuds", dongle: true, tone: "#e8743b",
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 78 }],
       page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these changes on this model yet. A change counts only when the headset confirms it.`, groups: [
         { title: "Noise control", rows: HEADSET.arctisNoise(f, { type: "choice", key: "ambient", title: "Ambient sound level", value: "6", options: [["3", "Low"], ["6", "Medium"], ["10", "High"]] }) },
         { title: "In the ear", rows: [{ type: "switch", key: "wear", title: "In-ear detection", sub: "Over Bluetooth, what plays is paused when you take an earbud out", value: "on" }] },
+        ...HEADSET.taps(),
         { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] }] }) },
     { id: "hsg933", name: "Logitech G933", model: "Headset with a USB dongle", brand: "Logitech", cls: "headphones", dongle: true, tone: "#2f9bd6",
       parts: HEADSET.one(null, { word: "High" }),
@@ -233,7 +241,8 @@ KIT.brand({
     "headset-nova-pro": ["Nova Pro Wireless: own equalizer, line-out, screen", { dev: "hsnovapro" }],
     "headset-nova-pro-preset": ["Nova Pro Wireless: a preset, so the bands are locked", { dev: "hsnovapro", f: { preset: "1" } }],
     "headset-nova-omni": ["Nova Pro Omni: some settings can only be sent", { dev: "hselite" }],
-    "headset-gamebuds": ["GameBuds: two batteries, noise control", { dev: "hsgamebuds" }],
+    "headset-nova-elite": ["Nova Elite: two microphones", { dev: "hselitetwo" }],
+    "headset-gamebuds": ["GameBuds: two batteries, noise control, taps", { dev: "hsgamebuds" }],
     "headset-g933": ["G933: equalizer in the headset, lights", { dev: "hsg933" }],
     "headset-charging": ["Charging", { dev: "hsnovacharging" }],
     "headset-side-wait": ["Sidetone waiting", { dev: "hsnova", f: { side: "1>3" } }],

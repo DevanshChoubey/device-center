@@ -2,7 +2,7 @@
 //! [`super::guard::nine`], [`super::guard::logitech`], [`super::guard::pro_x_2`] and
 //! [`super::guard::addressed`].
 
-use super::extras::{Extra, ExtraOffer, Values, offer_of};
+use super::extras::{Extra, ExtraOffer, Tap, Values, offer_of};
 
 /// Ten bands of an equalizer, each with the same gains.
 macro_rules! ten_bands {
@@ -295,8 +295,26 @@ pub(super) static NOVA_ELITE: [ExtraOffer; 9] = [
         Values::Named(&[(0, "Detailed"), (1, "Simple")]),
     ),
 ];
+/// What a tap on the `GameBuds` can do: every action of the maker's app ([`super::guard::nova::taps`]).
+const fn tap(which: Tap) -> ExtraOffer {
+    offer_of(
+        Extra::Tap(which),
+        Values::Named(&[
+            (0x00, "Nothing"),
+            (0xCD, "Play or pause"),
+            (0xB5, "Next track"),
+            (0xB6, "Previous track"),
+            (0xE9, "Volume up"),
+            (0xEA, "Volume down"),
+            (0x49, "Noise control"),
+            (0x51, "Voice assistant"),
+            (0xE2, "Mute the microphone"),
+            (0x53, "Dongle or Bluetooth"),
+        ]),
+    )
+}
 /// Of the `GameBuds`: the maker's app sends only three levels of ambient sound.
-pub(super) static GAME_BUDS: [ExtraOffer; 4] = [
+pub(super) static GAME_BUDS: [ExtraOffer; 8] = [
     NOISE_CONTROL,
     CANCELLING,
     offer_of(
@@ -304,6 +322,10 @@ pub(super) static GAME_BUDS: [ExtraOffer; 4] = [
         Values::Named(&[(3, "Low"), (6, "Medium"), (10, "High")]),
     ),
     offer_of(Extra::WearSensor, Values::Switch),
+    tap(Tap::LeftSingle),
+    tap(Tap::LeftDouble),
+    tap(Tap::RightSingle),
+    tap(Tap::RightDouble),
 ];
 /// Of an Arctis Pro Wireless. The time of its screen counts in tens of seconds (Arctis-Sound-Manager cf5ece8,
 /// `devices/arctis_pro_wireless.yaml` L176-L188).

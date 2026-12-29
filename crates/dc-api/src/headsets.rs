@@ -14,7 +14,7 @@ use dc_protocol::headsets::guard::nova::is_five;
 use dc_protocol::headsets::guard::only_shown;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
-pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tried, Values};
+pub use dc_protocol::headsets::models::{Extra, ExtraOffer, Tap, Tried, Values};
 use dc_protocol::headsets::models::{Family, Model, Offer};
 pub use dc_protocol::headsets::told::Told;
 use dc_protocol::headsets::told::told;
