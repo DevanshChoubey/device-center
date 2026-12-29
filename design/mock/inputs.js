@@ -292,6 +292,7 @@ const INP = (() => {
         ${fr("Counts as pressed after", can ? one === ORIG ? "Not changed here." : `The original is ${ORIG} mm.` : "", `<span class="row-value in-big">${one} mm</span>`)}${slide}
         ${can ? "" : fr("Rapid trigger", "Also reacts when the key changes direction further down", `<span class="row-value">${+one < 1 ? "On" : "Off"}</span>`)}</div></div>
         ${can ? `${status(d, "depth", say, c)}${UNB.rapid(d, sel, P, val(d, "rapid"), c, locked || !!v.wait)}` : ""}</div>
+      ${can ? MAG.ends(d, P[sel].full, val(d, "rapid").now.split(",").includes(sel), locked || !!v.wait) : ""}
       ${can ? `<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: both ? `${both} key${both > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!both && !locked, act: both && !locked ? "in-map" : "" })}</div>` : ""}
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${can ? offNote(d) : ""}` : can ? "The keyboard keeps this itself, in the profile in use, also on another computer." : "Each key shows what the keyboard last said, for the profile in use."}</p>`;
   };
@@ -416,6 +417,8 @@ const INP = (() => {
       "in-depth-rapid-failed": ["Rapid trigger not confirmed", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d!w,a,s,d,enter" }, rp)],
       "in-depth-rapid-zero": ["Rapid trigger: the keyboard says 0 for both distances", sc(F6, { "in.key": "enter", "in.moves": "0" }, rp)], "in-depth-rapid-zero-wait": ["Both distances waiting", sc(F6, { "in.key": "enter", "in.moves": "0", "in.moveswait": "1" }, rp)],
       "in-depth-rapid-odd": ["Rapid trigger: a distance nobody knows", sc(F6, { "in.key": "enter", "in.moves": "2.55" }, rp)], "in-depth-rapid-set": ["Rapid trigger on, with distances that were set", sc(F6, { "in.key": "enter", "in.moves": "0.2", [F6 + ".rapid"]: "w,a,s,d,enter" }, rp)],
+      "in-depth-ends": ["Letting go, and the dead zone at the bottom", sc(F6, { "in.key": "e", "in.ends": "1" }, rp)], "in-depth-ends-rapid": ["With rapid trigger: only the dead zone", sc(F6, { "in.ends": "1" }, rp)],
+      "in-depth-ends-wait": ["Letting go: waiting", sc(F6, { "in.key": "e", "in.ends": "1", "in.endwait": "rel:1.5" }, rp)], "in-depth-ends-failed": ["Dead zone: not confirmed", sc(F6, { "in.key": "e", "in.ends": "1", "in.endbad": "bottom:0.5" }, rp)],
       "in-depth-rapid-on": ["Rapid trigger on, the original is off", sc(F6, { "in.key": "enter", [F6 + ".rapid"]: "w,a,s,d,enter" }, rp)],
       "in-depth-failed": ["Not confirmed", sc(F6, { [F6 + ".depth"]: "w=0.4,a=0.4,s=0.4,d=0.4!w=0.8,a=0.4,s=0.4,d=0.4" }, rp)],
       "in-depth-shallow": ["A light touch", sc(F6, { [F6 + ".depth"]: "w=0.2" }, rp)], "in-depth-unplugged": ["Depth: unplugged", sc(F6, { "in.state": "unplugged" }, rp)], "in-depth-reset": ["Put every original back", sc(F6, {}, { ...rp, dialog: "in-map" })],

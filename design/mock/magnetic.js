@@ -16,6 +16,16 @@ const MAG = (() => {
     return `<div class="group-title">When it is unplugged</div><div class="group">${fr(kept ? "The keyboard has kept it" : "Keep it in the keyboard", kept ? "Its keys react like this also after it was unplugged, and on another computer." : n ? `${keys} differently from what the keyboard has stored. Without this, that is gone when it is unplugged.` : "There is nothing to keep: the keys react as the keyboard has stored it.",
       kept ? "" : `<button class="btn small" ${locked || waits || !n ? "disabled" : ""} data-fx="in.keep:wait">Keep it</button>`)}${waits ? fwait(`Waiting for ${d.name} to keep how ${n} keys react…`) : k === "failed" ? ferr(`${d.name} did not confirm that it keeps this. How its keys react now has not changed.`, "in.keep:wait") : ""}</div>`; };
 
+  /* Where a key counts as let go, and the dead zone at the bottom (RongYuan). The first is only used without rapid trigger, so it is not there with it. State: in.ends, in.rel, in.bottom, in.endwait, in.endbad. */
+  const ends = (d, these, fast, off) => { if (fv("in.ends", "") !== "1") return "";
+    const rel = fv("in.rel", "2.8"), bot = fv("in.bottom", "0.3"), w = fv("in.endwait", ""), bad = fv("in.endbad", ""), most = (3.3 - parseFloat(bot.split(" to ").at(-1))).toFixed(1);
+    const slider = (t, sub, v, min, max, caps) => { const mixed = v.includes(" to "); return fr(t, mixed ? `${sub}. The slider gives them all the same.` : sub, `<span class="row-value">${v} mm</span>`)
+      + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" class="${mixed ? "nothumb" : ""}" min="${min * 10}" max="${max * 10}" value="${mixed ? min * 10 : Math.round(v * 10)}" aria-label="${these}, ${t}" ${off || w ? "disabled" : ""}><span class="in-ends"><i>${caps[0]}</i><i>${caps[1]}</i></span></div>`; };
+    const say = x => { const [what, v] = x.split(":"); return what === "rel" ? `that ${these} counts as let go at ${v} mm` : `a dead zone of ${v} mm at the bottom of ${these}`; }, still = x => x.startsWith("rel") ? `${rel} mm` : `${bot} mm`;
+    return `<div class="group-title">Letting go, and the bottom</div><div class="group">${w ? fwait(`Waiting for ${d.name} to confirm ${say(w)}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(bad)}. Still ${still(bad)}. ${fbtn("Try again", `in.endbad:::in.endwait:${bad}`)}</div>` : ""}
+      ${fast ? "" : slider("Counts as let go at", "On its way up, measured from the top", rel, .1, most, ["Near the top, 0.1 mm", `Near the bottom, ${most} mm`])}
+      ${slider("Dead zone at the bottom", "The last bit of the way, in which small movements do not count", bot, 0, 1, ["None", "1.0 mm"])}</div>`; };
+
   const page = (d, h) => {
     const { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
     const c = ctx(d), v = val(d, "depth"), r = val(d, "rapid"), P = partsOf(d), ids = rowsOf(d).flat().filter(Boolean).map(q => q.id), can = ids.filter(i => !P[i].why), k = `${d.id}.depth`;
@@ -57,6 +67,7 @@ const MAG = (() => {
     return `${banner(d)}<div class="group-title">How deep each key must go</div><div class="group">${which(ui)}<div class="in-draw">${draw}</div>
         <div class="in-legend">${changed.length ? "<i></i>" : ""}${changed.length ? `${changed.length} changed` : "Nothing is changed here"}<span>Click a key to add it or to take it out.</span></div></div>
       <div class="group-title">${title}</div><div class="group"><div class="in-depth">${side}<div>${depth}</div></div>${line}${rapid}</div>
+      ${sel.length ? ends(d, these, yes.length === quick.length, locked) : ""}
       ${keep(d, changed.length, locked)}<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: n ? `${n} key${n > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "Every key but Fn, which stays as it is. " : ""}${fv("in.keep", "") && fv("in.keep", "") !== "kept" ? "The keyboard keeps this itself until it is unplugged. Then it does again what its profile has." : "The keyboard keeps this itself, in the profile in use, also on another computer."}${fv("in.keep", "") ? " As far as we know, nobody has tried to keep it in this model yet. A change counts only when the keyboard confirms it." : ""}`}</p>`;
   };
@@ -134,6 +145,7 @@ const MAG = (() => {
       "in-depth-several-zero": ["Rapid trigger: some keys have no distances yet", s("all", { "in.zero": "1" })],
       "in-depth-several-odd": ["Rapid trigger: a key with a distance nobody knows", s("w,a,s,d,enter", { "in.odd": "enter" })],
       "in-depth-several-mixed": ["Rapid trigger: different distances", s(WASD, { "in.down": "0.2 to 0.5" })],
+      "in-depth-several-ends": ["Letting go and the bottom: different values", s("q,w,e", { "in.ends": "1", "in.rel": "1.5 to 2.8", [R]: "a" })],
       "in-depth-several-unplugged": ["Unplugged", s(WASD, { "in.state": "unplugged" })] } };
   };
   const keepScenes = sc => { const HV = "inhunts60", D = HV + ".depth", now = "w=0.4,a=0.4,s=0.4,d=0.4", s = (keep, f) => sc(HV, { "in.sel": WASD, [D]: now, "in.keep": keep, ...f }, { sub: "in-depth" });
@@ -143,5 +155,5 @@ const MAG = (() => {
       "in-keep-wait": ["Waiting", s("wait")],
       "in-keep-done": ["Kept", s("kept")],
       "in-keep-failed": ["Not confirmed", s("failed")] } }; };
-  return { page, more, which, chosen, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc) }) };
+  return { page, more, ends, which, chosen, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc) }) };
 })();

@@ -2031,6 +2031,17 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
+### Letting go, and the dead zone at the bottom (proposed 2026-12-29)
+
+Scenes `in-depth-ends*` and `in-depth-several-ends`: a group below that of the chosen keys, for the magnetic keyboards of MonsGeek, Akko and their relatives.
+
+- **"Counts as let go at"** is measured from the top, as in the maker's app. It is there only while the key has no rapid trigger, because the keyboard uses it only then. It goes down to the dead zone at the bottom and no further.
+- **"Dead zone at the bottom"** is there with rapid trigger and without, from none to 1.0 mm.
+- **Several keys** with different values: the range in words, no thumb, as for the depth.
+- **"Put the original back"** and "Put every original back" include both.
+- **The factory value of the first is 2.8 mm, deeper than the 2.0 mm at which a key counts as pressed.** No source says what the keyboard does in between, so the page does not say it either.
+- **The dead zone at the top** is not here. It is one more row in "Try it", for firmware from 4.00.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
