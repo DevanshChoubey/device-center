@@ -858,7 +858,7 @@ pub fn offered_modes(s: &DeviceSnapshot) -> Vec<NoiseControl> {
 pub fn can_change<T>(s: &DeviceSnapshot, r: &Reading<T>, writes: &Writes) -> bool {
     crate::view::device::can_write(s, r)
         && !writes.pending(s.id)
-        && !s.galaxy.as_ref().is_some_and(write_waiting)
+        && !s.galaxy.as_deref().is_some_and(write_waiting)
 }
 
 /// Where the device's tone comes from: [`ToneFamily::Galaxy`] for a Galaxy device, otherwise its

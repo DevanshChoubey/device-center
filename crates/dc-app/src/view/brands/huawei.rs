@@ -4,6 +4,8 @@
 //! What a model has and takes comes from `dc_api::huawei`. A model with none of these readings
 //! (only its batteries and firmware are read, or it is known by name only) has no page of settings.
 
+mod gestures;
+
 use dc_api::huawei::{
     AWARENESS_TIMES, AwarenessTime, CancellingLevel, EqPreset, Feature, HOLD_ACTIONS, HOLD_MODES,
     HoldAction, HoldModes, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Side, TapAction,
@@ -94,6 +96,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     if has(Feature::DoubleTap) {
         gestures(&mut k, model, r);
     }
+    gestures::rows(&mut k, model, r);
 
     k.group("Wearing");
     if has(Feature::WearDetection) {
@@ -181,7 +184,7 @@ fn plain(reason: &str) -> String {
 }
 
 /// The features with a row of their own on every model that has them.
-const ROWS: [Feature; 7] = [
+const ROWS: [Feature; 8] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::Equalizer,
@@ -189,6 +192,7 @@ const ROWS: [Feature; 7] = [
     Feature::WearDetection,
     Feature::AiAwareness,
     Feature::DoubleTap,
+    Feature::Gestures,
 ];
 
 fn segments(model: &HuaweiModel) -> Vec<Segment<NoiseMode>> {

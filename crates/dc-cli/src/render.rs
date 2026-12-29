@@ -824,7 +824,7 @@ mod tests {
             s.brand = Some(dc_core::Brand::Soundcore);
             s.model = Some(model);
             s.settings = dc_api::SettingsSupport::CliOnly;
-            s.soundcore = Some(unread_soundcore());
+            s.soundcore = Some(Box::new(unread_soundcore()));
             let told = note(&s).map(|(_, text)| text);
             assert_eq!(told.is_some(), untried, "{model}");
             assert!(told.is_none_or(|t| t.contains("nobody has tried")));
@@ -835,7 +835,7 @@ mod tests {
     #[test]
     fn a_busy_soundcore_device_is_called_what_it_is() {
         let mut s = snapshot();
-        s.soundcore = Some(unread_soundcore());
+        s.soundcore = Some(Box::new(unread_soundcore()));
         for (class, what) in [
             (DeviceClass::Headphones, "headphones"),
             (DeviceClass::Earbuds, "earbuds"),

@@ -2,7 +2,7 @@
 
 use dc_api::huawei::{
     AwarenessTime, CancellingLevel, EqPreset, HoldAction, HoldModes, HonorReadings, HuaweiReadings,
-    HuaweiSetting, NoiseMode, Side, TapAction,
+    HuaweiSetting, NoiseMode, Side, TapAction, gesture_said, gesture_title,
 };
 use dc_core::{Freshness, Part};
 
@@ -46,6 +46,12 @@ pub(crate) fn lines(h: &HuaweiReadings) -> Vec<(String, String)> {
         ),
     ]);
     lines.extend(honor(&h.honor));
+    for one in &h.gestures {
+        let does = reading(&one.reading, |w| {
+            write_state(w, |v| gesture_said(one.slot, *v))
+        });
+        lines.push((gesture_title(one.slot).to_owned(), does));
+    }
     lines
 }
 
@@ -109,6 +115,11 @@ pub(crate) fn confirmed_value(
         }
         HuaweiSetting::Hold(_) => crate::confirmed(&h.honor.hold, |v| hold(*v)),
         HuaweiSetting::HoldModes(_) => crate::confirmed(&h.honor.hold_modes, |v| hold_modes(*v)),
+        HuaweiSetting::Gesture(slot, _) => {
+            let one = h.gestures.iter().find(|one| one.slot == slot);
+            let one = one.ok_or_else(|| "this model does not have this gesture".to_owned())?;
+            crate::confirmed(&one.reading, |v| gesture_said(slot, *v))
+        }
     }
 }
 

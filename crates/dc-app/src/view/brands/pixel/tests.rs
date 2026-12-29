@@ -88,7 +88,7 @@ fn model(name: &'static str, p: PixelReadings) -> DeviceSnapshot {
     s.model = Some(name);
     s.brand = Some(Brand::Google);
     s.class = Some(dc_core::DeviceClass::Earbuds);
-    s.pixel = Some(p);
+    s.pixel = Some(Box::new(p));
     s
 }
 

@@ -33,7 +33,7 @@ fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
     };
     // of the models here one alone has these
     let live = model == "JBL Live 770NC";
-    s.jbl = Some(JblReadings {
+    s.jbl = Some(Box::new(JblReadings {
         voice_prompts: if live { read(true) } else { no("x") },
         voice_aware: if live { read(VoiceAware::Off) } else { no("x") },
         balance: if live { read(0) } else { no("x") },
@@ -47,7 +47,7 @@ fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
         spatial_sound: read(SpatialSound::Music),
         low_volume_equalizer: read(false),
         link_refused: None,
-    });
+    }));
     s
 }
 
@@ -396,7 +396,7 @@ const NO_LINK_LINE: &str = "No JBL control link was found; close the JBL app on 
                             reconnect the device to try again.";
 
 fn without_link(s: &mut DeviceSnapshot) {
-    s.jbl = Some(JblReadings {
+    s.jbl = Some(Box::new(JblReadings {
         noise_control: no(NO_LINK),
         noise_cancelling_level: no(NO_LINK),
         equalizer: no(NO_LINK),
@@ -410,7 +410,7 @@ fn without_link(s: &mut DeviceSnapshot) {
         auto_compensation: no(NO_LINK),
         auto_play: no(NO_LINK),
         link_refused: Some(NO_LINK.to_owned()),
-    });
+    }));
 }
 
 #[test]

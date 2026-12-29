@@ -85,7 +85,7 @@ pub(super) fn trail() -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    s.oppo = Some(OppoReadings {
+    s.oppo = Some(Box::new(OppoReadings {
         noise_control: live(AUTO),
         eq_preset: live(OppoEqPreset::Balanced),
         bass_level: live(2),
@@ -113,7 +113,7 @@ pub(super) fn trail() -> DeviceSnapshot {
         noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
-    });
+    }));
     s
 }
 
@@ -170,7 +170,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         .map(|n| n.mode)
         .find(|m| *m == AUTO)
         .unwrap_or(model.noise[0].mode);
-    s.oppo = Some(OppoReadings {
+    s.oppo = Some(Box::new(OppoReadings {
         noise_control: live(noise),
         eq_preset: live(model.eq_presets[0].0),
         bass_level: if model.bass() == Some(Bass::Level) {
@@ -205,7 +205,7 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
         noise_unread: Vec::new(),
         link_switches: Vec::new(),
         find: dc_api::FindSound::Quiet,
-    });
+    }));
     s
 }
 

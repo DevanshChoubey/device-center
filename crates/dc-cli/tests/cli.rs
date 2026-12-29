@@ -3339,11 +3339,19 @@ const FREEBUDS_5: &str = "\
 40 out 5a 00 05 00 2b 11 01 00 77 2a
 40 out 5a 00 05 00 2b 6c 02 00 b8 20
 40 out 5a 00 05 00 2b 4a 02 00 8c 46
+40 out 5a 00 07 00 01 20 01 00 02 00 e8 97
+40 out 5a 00 07 00 01 26 01 00 02 00 25 12
+40 out 5a 00 07 00 2b 17 01 00 02 00 30 a7
+40 out 5a 00 07 00 2b 1f 01 00 02 00 32 8a
 50 in 5a 00 14 00 01 08 01 01 64 02 03 64 64 59 03 03 00 00 00 04 02 14 0a a5 88
 50 in 5a 00 07 00 2b 2a 01 02 03 01 50 43
 60 in 5a 00 06 00 2b 11 01 01 01 df e2
 60 in 5a 00 06 00 2b 6c 02 01 00 ed 60
 60 in 5a 00 14 00 2b 4a 01 01 01 02 01 01 03 04 01 02 03 09 04 01 01 08 00 74 2d
+60 in 5a 00 10 00 01 20 01 01 01 02 01 02 03 05 01 07 02 00 ff d4 05
+60 in 5a 00 0e 00 01 26 01 01 07 02 01 02 03 03 02 07 ff 37 2b
+60 in 5a 00 0e 00 2b 17 01 01 03 02 01 03 03 03 03 0f ff a6 8c
+60 in 5a 00 0a 00 2b 1f 01 01 00 03 02 00 ff 9e 79
 ";
 
 #[test]
@@ -3384,6 +3392,64 @@ fn freebuds_status_and_a_change_confirmed_by_reading_it_back() {
         let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
+    }
+}
+
+const FREEBUDS_6I: &str =
+    include_str!("../../dc-app/tests/fixtures/huawei_freebuds_6i_gestures_derived.txt");
+
+// provenance: the fixture's own header: recorded answers of real earbuds in OpenFreebuds d362277
+#[test]
+fn freebuds_6i_gestures_are_shown_and_one_is_changed() {
+    let env = Env::new();
+    let device = "HUAWEI FreeBuds 6i";
+    // Without the changes that the app's test makes.
+    let start = FREEBUDS_6I.lines().take_while(|l| !l.starts_with("5000"));
+    let start: String = start.flat_map(|l| [l, "\n"]).collect();
+    let fixture = env.fixture("gestures.txt", &start);
+    let out = env.run(&["--replay", path(&fixture), "status", device]);
+    let text = stdout(&out);
+    for (label, value) in [
+        ("Double tap, left", "Play or pause  read "),
+        ("Triple tap, right", "Next track  read "),
+        ("Press and hold, right", "Noise control  read "),
+        ("Swipe", "Volume  read "),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    let out = env.run(&["--replay", path(&fixture), "status", device, "--json"]);
+    let json = stdout(&out);
+    assert!(
+        json.contains("\"gesture_press_and_hold_modes_left\""),
+        "{json}"
+    );
+    assert!(json.contains("\"all-modes\""), "{json}");
+    // The left double tap to the next track: asked for, changed, answered and read back; the second time the earbuds keep the old one.
+    let taps =
+        "in 5a 00 17 00 01 20 01 01 01 02 01 02 03 05 01 07 02 00 ff 04 01 ff 06 02 00 ff cf 60";
+    let ask = "out 5a 00 07 00 01 20 01 00 02 00 e8 97";
+    for (args, code) in [
+        (["double-tap-left", "play-pause"], 0),
+        (["double-tap-left", "next-track"], 3),
+        (["swipe", "track"], 1),
+    ] {
+        let tail = format!(
+            "300 {ask}\n310 {taps}\n310 out 5a 00 06 00 01 1f 01 01 02 03 c1\n\
+             320 in 5a 00 06 00 01 1f 03 01 00 4d e3\n320 {ask}\n330 {taps}\n"
+        );
+        let fixture = env.fixture("tap.txt", &format!("{start}{tail}"));
+        let set = [
+            "--replay",
+            path(&fixture),
+            "set",
+            device,
+            "huawei",
+            "gesture",
+        ];
+        let out = env.run(&[&set[..], &args].concat());
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {text}");
     }
 }
 

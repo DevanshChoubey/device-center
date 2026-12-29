@@ -451,10 +451,10 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &GalaxyModel, why: Why<'_>) {
     s.firmware = fill(why);
     // The earbuds may go on ringing though nothing can be read from them.
     let find = s.galaxy.as_ref().map_or_default(|g| g.find);
-    s.galaxy = Some(GalaxyReadings {
+    s.galaxy = Some(Box::new(GalaxyReadings {
         find,
         ..GalaxyReadings::for_model(model, why)
-    });
+    }));
 }
 
 /// Every reading of a Galaxy device becomes `error`, except those the model lacks (see

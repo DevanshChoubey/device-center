@@ -82,6 +82,7 @@ pub(super) const fn words(feature: Feature) -> &'static str {
         Feature::DoubleTap => "double tap",
         Feature::Hold => "press and hold",
         Feature::HoldModes => "noise modes of press and hold",
+        Feature::Gestures => "gesture",
     }
 }
 
@@ -195,6 +196,9 @@ pub(super) fn other_model(h: &mut HuaweiReadings, model: &HuaweiModel) {
     no(&mut r.double_tap_right, model.lacks(Feature::DoubleTap));
     no(&mut r.hold, model.lacks(Feature::Hold));
     no(&mut r.hold_modes, model.lacks(Feature::HoldModes));
+    for one in &mut h.gestures {
+        no(&mut one.reading, None);
+    }
 }
 
 /// What failed on an earlier link, or was refused there, is not read yet, unless the model lacks it.
@@ -218,6 +222,7 @@ pub(super) fn all_read(s: &DeviceSnapshot) -> bool {
                 && read(&h.low_latency)
                 && read(&h.eq_preset)
                 && super::honor::all_read(&h.honor)
+                && h.gestures.iter().all(|one| read(&one.reading))
         })
 }
 

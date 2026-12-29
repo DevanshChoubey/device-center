@@ -37,7 +37,7 @@ fn buds(model: &'static str, switches: &[GalaxySwitch], eq: GalaxyEq) -> DeviceS
     g.eq = confirmed(eq);
     g.more.switches = switches.iter().map(|s| (*s, confirmed(true))).collect();
     g.more.curve = Some(confirmed(GalaxyCurve([1; GALAXY_CURVE_BANDS])));
-    s.galaxy = Some(g);
+    s.galaxy = Some(Box::new(g));
     s
 }
 

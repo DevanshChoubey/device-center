@@ -280,3 +280,123 @@ fn device_pages_match_their_snapshots() {
         }
     }
 }
+
+const SIX: &str = "huawei_freebuds_6i_gestures_derived.txt";
+const PRO_5: &str = "huawei_freebuds_pro_5_gestures_derived.txt";
+const SEVEN: &str = "huawei_freebuds_7_gestures_derived.txt";
+const LOCKED: &str =
+    "The earbuds use a value Device Center could not set again, so it does not replace it.";
+
+fn painted(rig: &Rig, text: &str) -> bool {
+    rig.painted_texts().iter().any(|(t, ..)| t == text)
+}
+
+// provenance: the fixture's recorded answers, and the words of design/mock/brands/huawei.js "huawei-gestures"
+#[test]
+fn a_freebuds_6i_has_its_gestures_and_changes_one_earbud() {
+    let mut rig = live(SIX);
+    for chip in [
+        "Double tap, left: Play or pause",
+        "Double tap, right: Next track",
+        "Triple tap, left: Previous track",
+        "Triple tap, right: Next track",
+        "Press and hold, left: Noise control",
+        "Press and hold, right: Noise control",
+        "Noise modes to step through, left: Noise cancelling, awareness and off",
+        "Swipe: Volume",
+    ] {
+        assert_eq!(rig.selected(chip), Some(true), "{chip}");
+    }
+    // The change is asked for, sent for the right earbud alone and read back.
+    rig.scroll(TO_HOLD);
+    rig.click("Press and hold, right: Voice assistant");
+    rig.advance_ms(1000);
+    let right = "Press and hold, right: Voice assistant";
+    let left = "Press and hold, left: Noise control";
+    assert_eq!(
+        (rig.selected(right), rig.selected(left)),
+        (Some(true), Some(true))
+    );
+    assert!(painted(
+        &rig,
+        "Available while press and hold is set to noise control."
+    ));
+    // provenance: the change of the left one in OpenFreebuds d362277 test_buds_se4.py L161, with the tag of the right one
+    let sent = rig.written_chunks();
+    let changes = sent.iter().filter(|c| c.get(4..6) == Some(&[0x2B, 0x16]));
+    assert_eq!(
+        changes.map(|c| c[6..9].to_vec()).collect::<Vec<_>>(),
+        [[2, 1, 0]]
+    );
+    // Nothing answers the swipe: it is not done.
+    rig.scroll(400.0);
+    rig.advance_ms(2000);
+    rig.click("Swipe: Nothing");
+    rig.advance_ms(9000);
+    assert_eq!(rig.selected("Swipe: Volume"), Some(true));
+    assert!(rig.has("HUAWEI FreeBuds 6i did not confirm the change. Still Volume."));
+}
+
+#[test]
+fn pinches_are_switches_and_a_value_of_huaweis_app_is_not_replaced() {
+    let mut rig = live(PRO_5);
+    assert_eq!(rig.selected("Double tap: Play or pause"), Some(true));
+    assert_eq!(
+        rig.selected("Press and hold, right: Noise control"),
+        Some(false)
+    );
+    rig.scroll(TO_PINCH);
+    assert!(painted(&rig, LOCKED));
+    assert!(rig.switch_on("Pinch once") && rig.switch_on("Pinch twice"));
+    assert!(!rig.switch_on("Pinch three times"));
+    assert_eq!(
+        rig.selected("Pinch and hold, left: Noise control"),
+        Some(true)
+    );
+    assert_eq!(
+        rig.selected("Pinch and hold, right: Voice assistant"),
+        Some(true)
+    );
+}
+
+#[test]
+fn two_values_for_one_setting_are_shown_and_a_silent_pinch_has_no_switch() {
+    let mut rig = live(SEVEN);
+    rig.advance_ms(6000);
+    let both = "Left: Play or pause. Right: Nothing";
+    assert!(rig.has(both), "both values are said");
+    for chip in ["Double tap: Play or pause", "Double tap: Nothing"] {
+        assert_eq!(rig.selected(chip), Some(false), "{chip}");
+    }
+    rig.scroll(TO_PINCH);
+    assert!(rig.has("Pinch once"));
+    assert!(
+        rig.drawn_switches()
+            .iter()
+            .all(|s| !s.title.starts_with("Pinch"))
+    );
+}
+
+/// From the top of the page to the press and hold of the 6i, and to the pinches.
+const TO_HOLD: f32 = 1_000.0;
+const TO_PINCH: f32 = 1_350.0;
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_gestures_look_as_drawn() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, name) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        for (fixture, model, at) in [
+            (SIX, "6i_taps", 560.0),
+            (SIX, "6i_hold", TO_HOLD),
+            (PRO_5, "pro_5_pinch", TO_PINCH),
+            (SEVEN, "7_no_answer", TO_PINCH),
+        ] {
+            let mut rig = page(fixture, ReplayOptions::default(), theme);
+            rig.advance_ms(1500);
+            rig.scroll(at);
+            rig.snapshot(&format!("huawei_{model}_{name}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}

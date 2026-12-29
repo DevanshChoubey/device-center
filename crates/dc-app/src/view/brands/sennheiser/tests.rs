@@ -129,7 +129,7 @@ fn device(model: &'static str, h: SennheiserReadings) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    s.sennheiser = Some(h);
+    s.sennheiser = Some(Box::new(h));
     s
 }
 

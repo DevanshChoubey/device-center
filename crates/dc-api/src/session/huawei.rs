@@ -10,9 +10,12 @@
 //! - A change is confirmed only by a report of the value asked for, within 5 s. The answer to a
 //!   change carries the same number whether the earbuds made it or not, so it only makes the
 //!   session ask for the value, once. One change is in flight at a time.
+//! - A gesture of a Huawei model is asked for once more right before its change, and nothing is sent when the
+//!   answer has no such gesture or a value this app could not put back (`gestures`).
 //! - Which earbud is worn is only ever sent when it changes, so until then it is `NotReported`.
 //! - There is no silence check (rule H6): nobody showed that idle earbuds answer.
 
+mod gestures;
 mod honor;
 mod values;
 
@@ -21,6 +24,7 @@ use std::future::pending;
 
 use dc_core::{Clock, Freshness, LinkState, Part, ReadError, Reading};
 use dc_protocol::huawei::frame::{Decoder, Frame};
+use dc_protocol::huawei::gestures::Row;
 use dc_protocol::huawei::guard::encode;
 use dc_protocol::huawei::messages::{
     AI_AWARENESS_SET, AWARENESS_TIME_SET, Batteries, DOUBLE_TAP_SET, EQ_SET, HOLD_MODES_SET,
@@ -36,10 +40,11 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::huawei::{
-    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, huawei_unreadable,
-    keeps_level, repeats_level,
+    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, gesture_no_way_back,
+    huawei_unreadable, keeps_level, repeats_level,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
+use gestures::slot_of;
 use values::{
     Heard, NOT_SAID, ONLY_CANCELLING, all_read, battery, expire, invalid, not_read_yet,
     other_model, own, refused, report, silent, start, words,
@@ -106,6 +111,8 @@ struct Write {
     due: Instant,
     /// The value was asked for after the device's answer to the change.
     asked: bool,
+    /// A gesture is asked for once more before its change is sent: the bytes that wait for the answer.
+    before: Option<Vec<u8>>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -164,7 +171,7 @@ impl Session {
                     Some(SessionCommand::Allow(tried)) => self.allow(tried).await?,
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
-                () = wait_for(due.into_iter().flatten().min()) => self.timer(),
+                () = wait_for(due.into_iter().flatten().min()) => self.timer().await?,
             }
         }
     }
@@ -195,6 +202,9 @@ impl Session {
                 not_read_yet(&mut h.wear_detection, lacks(Feature::WearDetection));
                 not_read_yet(&mut h.low_latency, lacks(Feature::LowLatency));
                 not_read_yet(&mut h.eq_preset, lacks(Feature::Equalizer));
+                for one in &mut h.gestures {
+                    not_read_yet(&mut one.reading, None);
+                }
             }
         });
     }
@@ -230,6 +240,9 @@ impl Session {
                 self.send(request).await?;
             }
         }
+        for ask in self.model.gestures().map_or_else(Vec::new, Row::asks) {
+            self.send(Request::Gesture(ask)).await?;
+        }
         Ok(())
     }
 
@@ -254,7 +267,7 @@ impl Session {
         Ok(())
     }
 
-    fn timer(&mut self) {
+    async fn timer(&mut self) -> Result<(), Stop> {
         let now = Instant::now();
         if self.wait_until.is_some_and(|at| at <= now) {
             self.wait_until = None;
@@ -274,12 +287,16 @@ impl Session {
                     silent(&mut h.low_latency, ReadError::NoReply);
                     silent(&mut h.eq_preset, ReadError::NoReply);
                     honor::no_reply(&mut h.honor);
+                    for one in &mut h.gestures {
+                        silent(&mut one.reading, ReadError::NoReply);
+                    }
                 }
             });
         }
-        if self.write.as_ref().is_some_and(|w| w.due <= now) {
+        if self.write.as_ref().is_some_and(|w| w.due <= now) && !self.ask_unanswered().await? {
             self.not_confirmed();
         }
+        Ok(())
     }
 
     async fn receive(&mut self, bytes: &[u8]) -> Result<(), Stop> {
@@ -300,6 +317,12 @@ impl Session {
     }
 
     async fn frame(&mut self, frame: &Frame) -> Result<(), Stop> {
+        if self.identity == Identity::Same
+            && let Some((ask, said)) = self.model.gestures().and_then(|row| row.read(frame))
+        {
+            self.initialised = true;
+            return self.gestures(ask, said).await;
+        }
         // Only the command is logged: the info reply carries serial numbers.
         debug!(command = frame.command, "frame");
         let message = decode(frame);
@@ -383,6 +406,9 @@ impl Session {
                         asked_again(&mut h.low_latency);
                         asked_again(&mut h.eq_preset);
                         honor::asked_again(&mut h.honor);
+                        for one in &mut h.gestures {
+                            asked_again(&mut one.reading);
+                        }
                     }
                 });
                 self.ask_settings().await?;
@@ -445,7 +471,11 @@ impl Session {
 
     /// The device answered a change: ask what it reports now, once.
     async fn answer(&mut self, command: u16) -> Result<(), Stop> {
-        let Some(write) = self.write.as_mut().filter(|w| !w.asked) else {
+        let Some(write) = self
+            .write
+            .as_mut()
+            .filter(|w| !w.asked && w.before.is_none())
+        else {
             return Ok(());
         };
         let (changed, request) = match write.setting {
@@ -460,9 +490,15 @@ impl Session {
             HuaweiSetting::DoubleTap(..) => (DOUBLE_TAP_SET, Request::DoubleTap),
             HuaweiSetting::Hold(_) => (HOLD_SET, Request::Hold),
             HuaweiSetting::HoldModes(_) => (HOLD_MODES_SET, Request::HoldModes),
+            HuaweiSetting::Gesture(slot, _) => {
+                (slot.ask().set_command(), Request::Gesture(slot.ask()))
+            }
         };
         if command == changed {
             write.asked = true;
+            if matches!(write.setting, HuaweiSetting::Gesture(..)) {
+                write.due = after_reply_wait();
+            }
             self.send(request).await?;
         }
         Ok(())
@@ -605,12 +641,19 @@ impl Session {
         }
         match self.begin(setting) {
             Ok(Some((setting, bytes))) => {
-                self.write = Some(Write {
+                let mut write = Write {
                     setting,
                     due: after_reply_wait(),
                     asked: false,
+                    before: None,
                     reply,
-                });
+                };
+                if let HuaweiSetting::Gesture(slot, _) = setting {
+                    write.before = Some(bytes);
+                    self.write = Some(write);
+                    return self.send(Request::Gesture(slot.ask())).await;
+                }
+                self.write = Some(write);
                 self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)
             }
             Ok(None) => {
@@ -624,6 +667,19 @@ impl Session {
         }
     }
 
+    /// Nothing is changed on earbuds that did not say they are the model of their name.
+    fn same_model(&self, feature: Feature) -> Result<(), ApiError> {
+        match self.identity {
+            Identity::Same => Ok(()),
+            Identity::Other => Err(ApiError::Refused {
+                reason: OTHER_MODEL,
+            }),
+            Identity::Unknown => Err(ApiError::StateUnknown {
+                feature: words(feature),
+            }),
+        }
+    }
+
     /// The bytes of the change, or `None` when the device reported the value on this link already.
     fn begin(&mut self, setting: Setting) -> Result<Option<(HuaweiSetting, Vec<u8>)>, ApiError> {
         let setting = own(setting, self.model)?;
@@ -631,19 +687,7 @@ impl Session {
         if let Some(reason) = crate::huawei::refuses(self.model, feature) {
             return Err(ApiError::Refused { reason });
         }
-        match self.identity {
-            Identity::Same => {}
-            Identity::Other => {
-                return Err(ApiError::Refused {
-                    reason: OTHER_MODEL,
-                });
-            }
-            Identity::Unknown => {
-                return Err(ApiError::StateUnknown {
-                    feature: words(feature),
-                });
-            }
-        }
+        self.same_model(feature)?;
         if self.write.is_some() {
             return Err(ApiError::WritePending);
         }
@@ -661,6 +705,9 @@ impl Session {
                 reason: honor::TAP_NOT_OFFERED,
             });
         }
+        if let HuaweiSetting::Gesture(slot, action) = setting {
+            self.offers_gesture(slot, action)?;
+        }
         let held = self
             .state
             .borrow()
@@ -668,6 +715,7 @@ impl Session {
             .as_ref()
             .and_then(|h| match setting {
                 HuaweiSetting::DoubleTap(side, _) => crate::huawei::tap_no_way_back(h, side),
+                HuaweiSetting::Gesture(slot, _) => gesture_no_way_back(self.model, h, slot),
                 HuaweiSetting::NoiseControl(_)
                 | HuaweiSetting::CancellingLevel(_)
                 | HuaweiSetting::WearDetection(_)
@@ -700,6 +748,12 @@ impl Session {
                 | HuaweiSetting::DoubleTap(..)
                 | HuaweiSetting::Hold(_)
                 | HuaweiSetting::HoldModes(_) => honor::begin(&mut h.honor, setting, now, feature),
+                HuaweiSetting::Gesture(slot, v) => match slot_of(h, slot) {
+                    Some(one) => start(&mut one.reading, v, now, feature),
+                    None => Err(ApiError::StateUnknown {
+                        feature: words(feature),
+                    }),
+                },
             }
         });
         Ok(begun?.then_some((setting, bytes)))
@@ -724,6 +778,7 @@ impl Session {
             HuaweiSetting::DoubleTap(side, tap) => Request::SetDoubleTap(side, tap),
             HuaweiSetting::Hold(action) => Request::SetHold(action),
             HuaweiSetting::HoldModes(modes) => Request::SetHoldModes(modes),
+            HuaweiSetting::Gesture(slot, action) => Request::SetGesture(slot, action),
         }
     }
 
@@ -755,6 +810,11 @@ impl Session {
             | Feature::DoubleTap
             | Feature::Hold
             | Feature::HoldModes => honor::not_confirmed(&mut h.honor, feature),
+            Feature::Gestures => {
+                for one in &mut h.gestures {
+                    expire(&mut one.reading);
+                }
+            }
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }

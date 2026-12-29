@@ -588,7 +588,7 @@ pub(crate) fn sennheiser_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     fill_sony_fields(s);
     s.parts = parts(model);
     s.battery = batteries_of(model, why);
-    s.sennheiser = Some(SennheiserReadings::for_model(model, why));
+    s.sennheiser = Some(Box::new(SennheiserReadings::for_model(model, why)));
 }
 
 /// The firmware and every Sony-only field are `Unsupported`.

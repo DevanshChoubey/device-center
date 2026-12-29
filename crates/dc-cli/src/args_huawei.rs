@@ -8,6 +8,7 @@ use dc_api::huawei::{
 };
 
 use crate::args::OnOff;
+use crate::args_huawei_gestures::{Does, Gesture};
 
 /// A Huawei or Honor setting to change. A model that does not take it says so.
 #[derive(Debug, Subcommand)]
@@ -64,6 +65,13 @@ pub(crate) enum HuaweiChange {
     PressAndHoldModes {
         /// The modes.
         modes: Modes,
+    },
+    /// What a tap, press and hold, swipe or pinch does (Huawei). `dcx status` shows those your earbuds have.
+    Gesture {
+        /// The gesture.
+        gesture: Gesture,
+        /// What it does.
+        action: Does,
     },
 }
 
@@ -237,6 +245,9 @@ impl HuaweiChange {
                 Modes::NoiseCancellingOff => HoldModes::CancellingOff,
                 Modes::OffAwareness => HoldModes::OffAwareness,
             }),
+            Self::Gesture { gesture, action } => {
+                HuaweiSetting::Gesture(gesture.slot(), action.action())
+            }
         })
     }
 }

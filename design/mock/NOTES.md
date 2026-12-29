@@ -1217,6 +1217,12 @@ least two). The levels are Honor's words, "Intelligent", "Cozy", "Moderate", "Ul
 while noise cancelling is on. These earbuds have not said their level since they connected, so a change of the mode sets it to Intelligent." A value this app does not know is shown as that and is not replaced; the other
 earbud can still be changed. The strengths of the CHOICE X5 Pro and X5s Pro stay closed: the sources disagree.
 
+**Huawei gestures** (approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `huawei-gestures` (and `-unrec`, `-pinch`, `-clip`). The group "Gestures" of the Honor page
+with more of its rows, only those the model has: "Double tap", "Triple tap", "Press and hold" and "Noise modes to step through", each with ", left" and ", right"; "Swipe", one for both or one for each earbud ("Volume",
+"Next or previous track", "Nothing"). "Double tap" is one row on the FreeBuds 7 and Pro 5. The modes are greyed with "Available while press and hold is set to noise control." The pinches are switches: "Pinch once" ("Plays
+or pauses"), "Pinch twice" ("Next track"), "Pinch three times" ("Previous track"); "Pinch and hold, left" and ", right" are choices. Two values for one setting are both said ("Left: Play or pause. Right: Nothing") and
+no choice is marked. A gesture the earbuds give no answer about has its row with "did not answer" and no control.
+
 ## Add device: no line about dcx (2026-12-21)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line

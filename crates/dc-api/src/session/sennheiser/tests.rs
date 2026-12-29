@@ -253,7 +253,7 @@ impl Device {
     }
 
     fn readings(&self) -> SennheiserReadings {
-        self.state.borrow().sennheiser.clone().unwrap()
+        *self.state.borrow().sennheiser.clone().unwrap()
     }
 
     fn mode(&self) -> Reading<NoiseMode> {

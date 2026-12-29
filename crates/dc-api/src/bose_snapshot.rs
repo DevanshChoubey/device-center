@@ -370,7 +370,7 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: &BoseModel, error: &ReadError
         })
         .collect();
     s.firmware = gated(true, model, f::FIRMWARE, error);
-    s.bose = Some(BoseReadings::for_model(model, error));
+    s.bose = Some(Box::new(BoseReadings::for_model(model, error)));
 }
 
 /// Every reading of a Bose device becomes `error`, except those the model lacks. Used while no

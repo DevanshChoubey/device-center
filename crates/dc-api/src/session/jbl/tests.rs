@@ -134,7 +134,7 @@ impl Device {
     }
 
     fn jbl(&self) -> JblReadings {
-        self.state.borrow().jbl.clone().unwrap()
+        *self.state.borrow().jbl.clone().unwrap()
     }
 
     fn noise(&self) -> Option<WriteState<NoiseMode>> {
