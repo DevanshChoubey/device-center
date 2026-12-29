@@ -135,6 +135,24 @@ pub trait InputBus: Send {
     /// # Errors
     /// [`HidError`].
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError>;
+
+    /// Open only for sending a temporary picture and handing the screen back. The system must
+    /// check both unnumbered reports on the same listed interface, even if ordinary key settings need just one.
+    ///
+    /// # Errors
+    /// [`HidError`] when the model, interface or pair of reports cannot be verified or opened.
+    fn open_screen(&self, _interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Err(HidError::NotTheListedInterface)
+    }
+}
+
+/// Check the listed device's identity before looking for its additional screen reports.
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
+fn for_screen(interface: &Interface) -> Result<&'static Model, HidError> {
+    if interface.ids != (interface.model.vendor, interface.model.product) {
+        return Err(HidError::NotTheListedInterface);
+    }
+    dc_protocol::input::unread::screen_model(interface.model).ok_or(HidError::NotTheListedInterface)
 }
 
 /// An open interface. It closes when dropped.

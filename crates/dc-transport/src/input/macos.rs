@@ -110,6 +110,20 @@ impl InputBus for MacInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Self::open_as(interface, interface.model)
+    }
+
+    fn open_screen(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        Self::open_as(interface, super::for_screen(interface)?)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl MacInput {
+    fn open_as(
+        interface: &Interface,
+        model: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
         let entry: u64 = interface.node.parse().map_err(|_| HidError::Unplugged)?;
         // A registry entry never becomes another device, so nothing can change between this and opening it.
         let device = hid_device(entry);
@@ -118,15 +132,18 @@ impl InputBus for MacInput {
         if keys_come_along(interface) {
             return Err(HidError::PermissionDenied);
         }
-        let channel = interface.model.channel;
+        if model != interface.model {
+            super::listed::check_screen(model, device.as_ref().map(|d| d.descriptor.as_slice()))?;
+        }
+        let channel = model.channel;
         // Every mouse of this kind has keys beside its settings, so none came this far.
         if let Channel::Fetched { .. } = channel {
             return Err(HidError::PermissionDenied);
         }
-        let link = HidLink::open(entry, purpose(interface.model)).map_err(problem)?;
+        let link = HidLink::open(entry, purpose(model)).map_err(problem)?;
         Ok(Box::new(Device {
             link,
-            model: interface.model,
+            model,
             channel,
             firmware: device.and_then(|d| d.version),
             asked: 0,
@@ -153,6 +170,9 @@ impl InputLink for Device {
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
+            return Err(HidError::NotTheListedInterface);
+        }
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
@@ -172,6 +192,9 @@ impl InputLink for Device {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        if dc_protocol::input::unread::is_screen_link(self.model) {
+            return Err(HidError::NotTheListedInterface);
+        }
         match self.channel {
             Channel::Feature(length)
             | Channel::Both {
