@@ -211,10 +211,14 @@ impl Keyboard {
     }
 }
 
-/// Whether it changes a stored profile, which the guard takes only from that one job.
+/// Whether it is about a stored profile, which the guard takes only on ways of its own.
 fn next_is_kept(sent: &[u8]) -> bool {
-    let of = if sent[ID] == 0x21 { 8 } else { 9 };
-    matches!(sent[ID], 0x19 | 0x1A | 0x21) && sent[of] != 0
+    let of = if matches!(sent[ID], 0x21 | 0xA1) {
+        8
+    } else {
+        9
+    };
+    matches!(sent[ID], 0x19 | 0x1A | 0x21 | 0x99 | 0x9A | 0xA1) && sent[of] != 0
 }
 
 /// What is printed on the key with this number.
@@ -557,15 +561,7 @@ fn only_these_messages_may_be_sent() {
     assert!(!allowed(0x21, 4, &[0, 1, A, A]) && !allowed(0x21, 4, &[0, 1, A, 0]));
     assert!(!allowed(0x21, 4, &[1, 1, A, D]) && !allowed(0x21, 4, &[0, 2, A, D]));
     assert!(allowed(0x99, 7, &[0, 0, A]) && !allowed(0x99, 7, &[0, 0, 0]));
-    assert!(!allowed(0x99, 72, &[0, 0, A]));
-    // What the stored profiles have is asked before it is kept (approved 2026-12-28 by the coordinator, under the owner's delegation); there are six.
-    for profile in 1..=6 {
-        assert!(allowed(0x99, 7, &[0, profile, A]) && allowed(0x9A, 8, &[0, profile, A]));
-        assert!(allowed(0xA1, 4, &[profile]) && !allowed(0x21, 4, &[profile, 1, A, D]));
-        assert!(!allowed(0x1A, 8, &[0, profile, A, 1, 8, 0, 8, 0]));
-        assert!(!allowed(0x92, 80, &[profile, A, 0]) && !allowed(0xA0, 2, &[profile]));
-    }
-    assert!(!allowed(0x99, 7, &[0, 7, A]) && !allowed(0xA1, 4, &[7]));
+    assert!(!allowed(0x99, 7, &[0, 1, A]) && !allowed(0x99, 72, &[0, 0, A]));
 }
 
 proptest! {

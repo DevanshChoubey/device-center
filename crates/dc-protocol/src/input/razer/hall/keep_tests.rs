@@ -178,3 +178,35 @@ fn the_guard_takes_a_stored_profile_only_from_this_job() {
         assert_eq!(Frame::razer_kept(wrong, &permit), Err(Refused));
     }
 }
+
+#[test]
+fn only_a_keyboard_that_can_keep_it_is_asked_what_is_stored() {
+    let bytes = |profile, ask| report(OURS, &Ask::Of(profile, Box::new(ask)).command());
+    let asks = || [Ask::Depths(vec![A]), Ask::Rapids(vec![A]), Ask::Pair];
+    for ask in asks() {
+        for profile in 1..=6 {
+            let bytes = bytes(profile, ask.clone());
+            assert!(Frame::new(Family::Razer, bytes.clone()).is_err());
+            // Every product id there is.
+            for product in 0..=u16::MAX {
+                let keeps = of(product).is_some_and(|h| h.form == Form::Words);
+                let taken = Frame::razer_at_rest(product, bytes.clone()).is_ok();
+                assert_eq!(taken, keeps, "{product:04X}");
+            }
+        }
+        for profile in [0, 7] {
+            assert!(Frame::razer_at_rest(MINI, bytes(profile, ask.clone())).is_err());
+        }
+    }
+    // F1 is no key of the Mini. A change, what a key does, and the switch for all keys are no such question.
+    let f1 = bytes(1, Ask::Depths(vec![112]));
+    assert!(Frame::razer_at_rest(0x02A6, f1.clone()).is_ok());
+    for wrong in [
+        f1,
+        bytes(1, Ask::SetPair([1, A, D])),
+        report(OURS, &Command::new(0x028D, 80, vec![1, A, 0])),
+        report(OURS, &Command::new(0x02A0, 2, vec![1])),
+    ] {
+        assert!(Frame::razer_at_rest(MINI, wrong).is_err());
+    }
+}

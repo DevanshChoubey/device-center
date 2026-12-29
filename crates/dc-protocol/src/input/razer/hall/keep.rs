@@ -4,7 +4,7 @@ use dc_core::input_keys::KeyPosition;
 
 use super::change::{Asked, plan};
 use super::values::{Key, Values};
-use super::{Ask, Job, LIVE, Magnetic, Step, profile_at};
+use super::{Ask, Form, Job, LIVE, Magnetic, Step, profile_at};
 use crate::input::keys::{KeyBackup, KeyOutcome, Layout, NotChanged};
 use crate::input::razer::{ARGUMENTS, CLASS, ID, settings::Command};
 use crate::input::razer::{TRANSACTION, report};
@@ -50,6 +50,33 @@ pub(super) fn of(bytes: &[u8]) -> Option<Ask> {
     }
     let ask = Ask::Of(profile, Box::new(ask));
     (report(super::OURS, &ask.command()) == bytes).then_some(ask)
+}
+
+/// The command of `bytes`, when it asks the keyboard with this product id what its stored profile has: only one of those that can keep how its keys
+/// react, and only about keys that it has. The source has the profile in each of the three questions, 1 to 6 for this family (protocol.md, "Actuation", "Snap
+/// Tap" and "Profiles").
+pub(in crate::input) fn stored_question(product: u16, bytes: &[u8]) -> Option<u16> {
+    super::of(product).filter(|h| h.form == Form::Words)?;
+    let ask = of(bytes)?;
+    let Ask::Of(_, inner) = &ask else {
+        return None;
+    };
+    let its = |keys: &[u8]| {
+        let all = crate::input::razer::buttons::numbers_of(product);
+        keys.iter().all(|k| all.contains(k))
+    };
+    let fits = match &**inner {
+        Ask::Depths(keys) | Ask::Rapids(keys) => its(keys),
+        Ask::Pair => true,
+        Ask::Profile
+        | Ask::SetDepths(_)
+        | Ask::SetRapids(_)
+        | Ask::SetPair(_)
+        | Ask::Assigned(_)
+        | Ask::SetAssigned(..)
+        | Ask::Of(..) => false,
+    };
+    fits.then(|| ask.command().id)
 }
 
 fn both(layout: Layout, stored: &[u8]) -> Option<(Values, Values)> {

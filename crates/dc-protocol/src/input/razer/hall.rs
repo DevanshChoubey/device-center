@@ -45,7 +45,7 @@ mod values;
 
 use change::{Asked, plan};
 pub(in crate::input) use change::{Change, add_to};
-pub(in crate::input) use keep::{Permit, completed, not_kept, other_at_rest};
+pub(in crate::input) use keep::{Permit, completed, not_kept, other_at_rest, stored_question};
 pub(in crate::input) use values::is_whole;
 use values::{Key, Values};
 
@@ -324,11 +324,9 @@ const fn profile_at(command: u16) -> usize {
     }
 }
 
-/// The command of `bytes`, when it is exactly a question or a change of this module. A change of a stored profile is none ([`Permit`]).
+/// The command of `bytes`, when it is exactly a question or a change of this module. Nothing about a stored profile is one ([`stored_question`], [`Permit`]).
 pub(super) fn command_of(bytes: &[u8]) -> Option<u16> {
-    let live = Ask::of(bytes);
-    let ask = live.or_else(|| keep::of(bytes).filter(|ask| !ask.changes()));
-    ask.map(|ask| ask.command().id)
+    Ask::of(bytes).map(|ask| ask.command().id)
 }
 
 /// What the conversation is for.
@@ -789,6 +787,8 @@ impl KeyDialog for Magnetic {
         let bytes = report(OURS, &ask.command());
         let frame = if ask.changes() && matches!(ask, Ask::Of(..)) {
             Frame::razer_kept(bytes.clone(), &Permit::new(bytes))
+        } else if matches!(ask, Ask::Of(..)) {
+            Frame::razer_at_rest(self.hall.product, bytes)
         } else {
             Frame::new(Family::Razer, bytes)
         };

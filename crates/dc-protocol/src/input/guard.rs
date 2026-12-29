@@ -188,6 +188,16 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a question about how the keys of a Razer keyboard react in a stored profile. Only one that can keep it there is asked; [`Self::new`] refuses it.
+    ///
+    /// # Errors
+    /// [`Refused`] for another keyboard, or when it is no such question.
+    pub(super) fn razer_at_rest(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = razer::hall::stored_question(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a change of how the keys of a Razer keyboard react in a stored profile, which a person asked to keep, or which goes back.
     /// [`Self::new`] refuses these: every other change is of what the keyboard does now.
     ///
