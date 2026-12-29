@@ -462,6 +462,39 @@ fn a_copy_keeps_the_pairs_and_one_from_before_gets_them() {
     assert_eq!(old, copy);
 }
 
+// As the versions up to 4d15bbbf wrote it, with the keys of the made-up keyboard: what is tested is that such a file on a person's disk still loads.
+#[test]
+fn a_file_from_before_the_pairs_loads_and_gets_them_from_the_next_reading() {
+    let file = include_str!("old/copy_before_pairs.json");
+    let mut old: KeyBackup = serde_json::from_str(file).unwrap();
+    let again = serde_json::to_string(&old).unwrap();
+    assert_eq!(again, file, "nothing is lost");
+    let mut board = Keyboard::new();
+    let now = Timestamp::from_millis(1_797_900_100_000);
+    let ask = |copy: &mut KeyBackup| change_job(&MODEL, copy, key(A), last(D), now);
+    let refused = ask(&mut old.clone()).map(|_| ());
+    assert_eq!(refused, Err(NotChanged::NoWayBack));
+    // What a key does can be changed and put back with it as before.
+    let to = KeyChange::Key(KeyStroke::new(0, W).unwrap());
+    let dialog = keys::change(&MODEL, 0, &mut old, key(A), to, now).unwrap();
+    confirmed(board.talk(dialog));
+    let reading = board.reading();
+    assert!(old.lacks(&reading) && old.complete(&reading, &[]));
+    assert!(!old.lacks(&reading));
+    let later = Timestamp::from_millis(1_797_900_200_000);
+    let dialog = restore(&MODEL, 0, &mut old, later).unwrap();
+    confirmed(board.talk(dialog));
+    assert_eq!(board.codes[0], u16::from(A));
+    let dialog = change_job(
+        &MODEL,
+        &mut old,
+        key(A),
+        last(D),
+        Timestamp::from_millis(1_797_900_300_000),
+    );
+    confirmed(board.talk(dialog.unwrap()));
+}
+
 #[test]
 fn no_keyboard_with_magnetic_keys_has_them() {
     assert!(is(K8));
