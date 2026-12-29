@@ -8,6 +8,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 ### Added
 
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keychron and Lemokey keyboards with a light for each key, by cable: "Colour of each key". Choose colours for one key, several or all; "Save" sends them all at once. What the keyboard had before the first change is kept and can be put back. "Show them" chooses the effect that shows them, and the
+  old effect can be put back. Also as `dcx input colours`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron and Lemokey keyboards that answer with version 5 of their protocol: how deep each key must go and its rapid trigger are shown. They cannot be changed here yet, because no source says completely how. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.

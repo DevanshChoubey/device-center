@@ -40,6 +40,7 @@ mod follow;
 mod headset;
 mod headset_try;
 mod input;
+mod input_colours;
 mod input_keys;
 mod input_macros;
 mod input_more;

@@ -35,7 +35,7 @@ const CHANNEL_HEIGHT: f32 = 28.0;
 /// The last place of a channel's slider.
 const LAST: i8 = 127;
 
-fn ink(c: Colour) -> Color32 {
+pub(super) fn ink(c: Colour) -> Color32 {
     Color32::from_rgb(c.r, c.g, c.b)
 }
 

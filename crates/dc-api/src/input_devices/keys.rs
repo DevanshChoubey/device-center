@@ -229,6 +229,7 @@ impl InputDevices {
         drop(backups);
         self.shared.keep_trials_in(dir);
         self.shared.keep_extras_in(dir);
+        self.shared.keep_key_colours_in(dir);
         self.keep_macros_in(dir);
     }
 

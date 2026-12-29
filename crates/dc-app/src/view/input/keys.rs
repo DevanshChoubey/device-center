@@ -85,6 +85,7 @@ pub use jobs::{
     SecondKey, TapTime, has_jobs, jobs_page,
 };
 pub use layers::LayerPart;
+pub(super) use several::few;
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
 use together::is_several;
@@ -385,6 +386,11 @@ fn settings_in_words(has: impl Fn(InputField) -> bool) -> Vec<&'static str> {
 }
 
 /// "a, b and c".
+pub(super) fn listed_of(all: &[String]) -> String {
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    listed(&all)
+}
+
 fn listed(all: &[&str]) -> String {
     match all {
         [] => String::new(),
@@ -566,7 +572,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     })
 }
 
-fn count(n: usize) -> Count {
+pub(super) fn count(n: usize) -> Count {
     Count {
         text: if n == 0 {
             "Nothing is changed here".to_owned()
@@ -1371,11 +1377,21 @@ fn layer(offers: &[KeyOffer], opened: Opened) -> (Option<(Vec<u16>, u16)>, Vec<&
     }
 }
 
-fn drawing(s: &InputSnapshot, offers: &[&KeyOffer]) -> Drawing {
+pub(super) fn drawing(s: &InputSnapshot, offers: &[&KeyOffer]) -> Drawing {
     if word(s) == "keyboard" {
         Drawing::Board(names::board(offers))
     } else {
         Drawing::List(names::spots(s.peripheral.name.as_deref(), offers))
+    }
+}
+
+/// How to choose a key where a page can also be about several.
+pub(super) fn hint_of(drawing: &Drawing, picked: Picked) -> String {
+    match drawing {
+        Drawing::Board(board) if picked != Picked::One => {
+            hint_of_several(board.as_built).to_owned()
+        }
+        Drawing::Board(_) | Drawing::List(_) => hint(drawing, 0, "key"),
     }
 }
 

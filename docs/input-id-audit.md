@@ -2614,6 +2614,32 @@ After its answer for the version of VIA, the keyboard is asked which of these it
 
 The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`): the firmware refuses the change; see `docs/vendor-parity.md`; the language (`A7 03`, `04`): no row in the app yet.
 
+### The colour of each key of Keychron and Lemokey
+
+Added 2026-12-29. **No keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so. Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/rgb/keychron_rgb.c#L132-L410)
+(GPL-2.0-or-later): `common/rgb/keychron_rgb.c` L132-L209, L283-L291, L331-L410, and `per_key_rgb.c` L28-L40. Facts only. The code is in `crates/dc-protocol/src/input/via/colours.rs` and `key_colours.rs`.
+
+**Which keyboards.** The ones in `crates/dc-protocol/src/input/via/colours.txt` (made by `scripts/keychron-colours.py`) whose keys we know, too. Each line has the ids, the number of lights in the build files (112 at most) and the folder that says so. On all of them the effect that shows the
+colours has the number 23.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A8 01` | the version of these commands; only 1.0 is spoken | |
+| `A8 05` | how many lights it has | |
+| `A8 06` row, `FF FF FF` | which light each key of this row has | |
+| `A8 09` from, count | so many colours, 9 at most: hue, saturation, brightness | |
+| `A8 0A` from, count, colours | sets them, in its working memory only. The brightness is not used by the firmware and goes back as it was read | `A8 09` |
+| `A8 02` | stores everything about its lights | |
+| `07 03 02`, 23 | the effect, only with "Show them" and "Put the old effect back"; then `09 03` once, which stores it | `08 03 02` |
+
+- **Its lasting memory:** the firmware writes to it only with `A8 02`, not with each message. So one press of "Save" is one write: `A8 02` is sent once, after `A8 09` has said that every light is what it should be, and not at all when one differs. Whether it was stored cannot be read; the
+  keyboard only answers that it took the command. Choosing a colour in the app sends nothing.
+- **The firmware does not check the end of the list when colours are set:** beyond the last light it would write over something else. So nothing is changed unless `A8 05` says exactly the number of the build files (never 0, never more), and a message cannot be made beyond that
+  number. The guard refuses everything beyond 112. A keyboard that says another number is only told as "another number of lights".
+- **The way back:** every light and the effect are on the disk (`key-colours.json`) before the first change, and stay there. "Put the original back" and `dcx input colours <device> back` use them. "Show them" is read back, and the old effect stays in the copy.
+- **Not asked:** the bit of `A7 01` that says that a keyboard has these commands. The list and `A8 01` decide it.
+- **Never sent:** which lights belong to which zone and what the zones do (`A8 0D`, `0F`), and the lamps (`A8 04`). **Not built:** the kinds of the effect (`A8 07`, `08`), and zones.
+
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the

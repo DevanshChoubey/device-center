@@ -29,6 +29,8 @@ dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it canno
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
+dcx input colours <id-or-name>    # the colour of each key, on Keychron and Lemokey keyboards that keep one
+dcx input colours <id-or-name> set w=ff0000 a=ff0000   # or back, show, old-effect; the keyboard stores them once
 dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
 dcx headset set <id-or-name> band 1 -3            # equalizer in the headset: band 1, 3 dB lower; dcx headset set --help lists the rest
 dcx headset send <id-or-name>     # what can be sent to an Arctis headset that does not say what it is set to

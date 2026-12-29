@@ -2331,7 +2331,7 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
   goes to the computer only: what the left and right button of a device do is never written.
 - **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.
 
-## Colour of each key, for several keys at once (waits for approval)
+## Colour of each key, for several keys at once (approved 2026-12-29 by the coordinator, under the owner's delegation; built the same day)
 
 `key-colours.js`, group "Mice and keyboards: the colour of each key". The approved page `nine-colours`, with the row of choices of "Key depth" above the keyboard (one key, W A S D, several, all) and one group more.
 For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
@@ -2341,12 +2341,13 @@ For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
 | One key, nothing changed | `in-colours` |
 | Chosen and not sent yet; waiting; not confirmed | `-draft`, `-wait`, `-failed` |
 | Confirmed, while the keyboard has another effect | `-set` |
+| Shown from here: the old effect can be put back | `-shown` |
 | All keys, with different colours | `-mixed` |
 | Unplugged | `-unplugged` |
 
-- **A colour is only chosen by a click.** "Save" sends all of them at once, because each time counts for the memory of the keyboard. "Cancel" sends nothing.
+- **A colour is only chosen by a click.** "Save" sends all of them at once, and the keyboard stores them once: its memory takes only so many saves. "Cancel" sends nothing.
 - **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
-- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect. Saving colours never changes the effect by itself.
+- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect, and then "Put the old effect back" stands in its place. Saving colours never changes the effect by itself.
 - The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.
 
 ## Keep, by another profile and back (built under the coordinator's conditions of 2026-12-29)

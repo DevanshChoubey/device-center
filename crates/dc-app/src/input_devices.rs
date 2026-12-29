@@ -11,6 +11,7 @@
 //! cannot control yet. Those are kept beside the others, so that each device is shown once ([`InputHub::each`]).
 
 mod extras;
+mod key_colours;
 mod macros;
 mod told_lights;
 mod trials;
@@ -24,9 +25,9 @@ use std::time::{Duration, Instant};
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
 use dc_api::input_devices::{
-    self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
-    KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Sending, SentNote,
-    Trial, TrialView, Trials,
+    self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyColours, KeyCopyChoice,
+    KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Painted, Sending,
+    SentNote, Trial, TrialView, Trials,
 };
 use dc_api::peripherals::Peripheral;
 use dc_api::{ApiError, Repaint, WriteOutcome};
@@ -34,6 +35,7 @@ use dc_core::{Clock, DeviceId, Reading, Timestamp, WriteState};
 
 use crate::input_macros::{MacroDesk, MacroState};
 use crate::view::input::extras::ExtraAsk;
+use crate::view::input::key_colours::PaintAsk;
 use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
@@ -105,6 +107,18 @@ pub trait InputService: Send {
     }
     /// Changes one of them, or puts its original back.
     fn ask_extra(&self, _id: DeviceId, _ask: ExtraAsk) -> Answer<WriteOutcome> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// What a keyboard said of the colours of its keys.
+    fn key_colours(&self, _id: DeviceId) -> Option<KeyColours> {
+        None
+    }
+    /// Asks a keyboard for them.
+    fn read_key_colours(&self, _id: DeviceId) -> Answer<()> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// Changes them, or the effect that shows them.
+    fn paint(&self, _id: DeviceId, _ask: PaintAsk) -> Answer<Painted> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
     }
     /// Sends a device to the computer at this place.
@@ -275,6 +289,18 @@ impl InputService for Services {
         InputService::ask_extra(&self.devices, id, ask)
     }
 
+    fn key_colours(&self, id: DeviceId) -> Option<KeyColours> {
+        self.devices.key_colours(id)
+    }
+
+    fn read_key_colours(&self, id: DeviceId) -> Answer<()> {
+        InputService::read_key_colours(&self.devices, id)
+    }
+
+    fn paint(&self, id: DeviceId, ask: PaintAsk) -> Answer<Painted> {
+        InputService::paint(&self.devices, id, ask)
+    }
+
     fn send_to_computer(&self, id: DeviceId, to: u8) -> Answer<()> {
         InputService::send_to_computer(&self.devices, id, to)
     }
@@ -423,6 +449,24 @@ impl InputService for InputDevices {
         Box::new(move || ticket.poll())
     }
 
+    fn key_colours(&self, id: DeviceId) -> Option<KeyColours> {
+        InputDevices::key_colours(self, id)
+    }
+
+    fn read_key_colours(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::read_key_colours(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn paint(&self, id: DeviceId, ask: PaintAsk) -> Answer<Painted> {
+        let ticket = match ask {
+            PaintAsk::Keys(keys) => self.paint_keys(id, keys),
+            PaintAsk::Show => self.show_key_colours(id),
+            PaintAsk::OldEffect => self.put_effect_back(id),
+        };
+        Box::new(move || ticket.poll())
+    }
+
     fn send_to_computer(&self, id: DeviceId, to: u8) -> Answer<()> {
         let ticket = InputDevices::send_to_computer(self, id, to);
         Box::new(move || ticket.poll())
@@ -557,6 +601,7 @@ pub struct InputHub {
     /// Lights that are only told.
     told: told_lights::ToldDesk,
     extra: extras::ExtraDesk,
+    colours: key_colours::ColourDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
     /// The device whose dialog "Put every original back?" is open.
@@ -1117,6 +1162,7 @@ impl InputHub {
         changed |= self.poll_unread();
         changed |= self.poll_told();
         changed |= self.poll_extras() | self.poll_leaving();
+        changed |= self.poll_colours();
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();

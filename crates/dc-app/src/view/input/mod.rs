@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod extras;
+pub mod key_colours;
 mod keys;
 pub mod macros;
 mod names;

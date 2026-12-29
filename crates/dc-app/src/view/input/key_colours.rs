@@ -1,0 +1,524 @@
+//! The page of the colour of each key (design/mock/key-colours.js, approved 2026-12-29 by the coordinator, under the owner's delegation), and its row on
+//! the page of the keyboard. No egui.
+
+use std::collections::BTreeMap;
+
+use dc_api::ApiError;
+use dc_api::input_devices::{
+    Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyOffer, KeyPosition, KeySet, Painted,
+    key_colour_shown,
+};
+
+use super::super::galaxy::WriteLine;
+use super::super::kit::sentence;
+use super::super::time::{Now, day_time};
+use super::keys::{Choice, Count, Drawing, Opened, Picked, Picks, count, drawing, few, hint_of};
+use super::names;
+use super::page::off_note;
+use super::rows::{COLOURS, colour_name};
+use super::{InputState, Shown, name};
+
+/// Over the page.
+pub const COLOURS_HEAD: &str = "Colours";
+/// The title of the row, and of the drawing.
+pub const COLOUR_OF_EACH_KEY: &str = "Colour of each key";
+/// The other parts.
+pub const ON_THE_KEYBOARD: &str = "On the keyboard";
+/// The buttons.
+pub const CANCEL: &str = "Cancel";
+/// The same.
+pub const SAVE: &str = "Save";
+
+/// What is chosen and not saved.
+pub type Draft = BTreeMap<KeyPosition, Colour>;
+
+/// A click on the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColourStep {
+    /// These colours for these keys. Nothing is sent.
+    Pick(Vec<(KeyPosition, Colour)>),
+    /// Forget what is chosen.
+    Cancel,
+    /// Send all that is chosen.
+    Save,
+    /// Choose the effect that shows the colours.
+    Show,
+    /// Choose the effect of before the first change here.
+    OldEffect,
+}
+
+/// What the service is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaintAsk {
+    /// These colours.
+    Keys(Vec<(KeyPosition, Colour)>),
+    /// The effect that shows them.
+    Show,
+    /// The effect of before.
+    OldEffect,
+}
+
+/// The same, for the line about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColourAsk {
+    /// So many keys.
+    Save(usize),
+    /// The effect that shows them.
+    Show,
+    /// The effect of before.
+    OldEffect,
+}
+
+/// How things stand here.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ColourState<'a> {
+    /// What is chosen and not saved.
+    pub draft: Option<&'a Draft>,
+    /// What waits for the keyboard.
+    pub waits: Option<ColourAsk>,
+    /// How the last one ended.
+    pub ended: Option<(ColourAsk, &'a Result<Painted, ApiError>)>,
+    /// Whether something can be asked now.
+    pub free: bool,
+}
+
+/// `old` with these; a key that is to have what it has already is not in it. Black stays out, as no light shows it.
+#[must_use]
+pub fn draft_with(mut old: Draft, keys: &[(KeyPosition, Colour)], now: &KeyColours) -> Draft {
+    for (key, colour) in keys {
+        // One that the key had or has is taken as it is.
+        let is_known = |all: &[_]| all.contains(&(*key, *colour));
+        let shown = if is_known(&now.originals) || is_known(&now.keys) {
+            Some(*colour)
+        } else {
+            key_colour_shown(*colour)
+        };
+        let Some(shown) = shown else { continue };
+        if now.keys.contains(&(*key, shown)) {
+            old.remove(key);
+        } else {
+            old.insert(*key, shown);
+        }
+    }
+    old
+}
+
+/// One key in the drawing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColourCell {
+    /// Which one.
+    pub position: KeyPosition,
+    /// What a screen reader says.
+    pub label: String,
+    /// What is on it.
+    pub cap: String,
+    /// What it has, or what is chosen for it. `None` for a key without a light.
+    pub colour: Option<Colour>,
+    /// It waits for the keyboard.
+    pub pending: bool,
+    /// It is one of those the page is about.
+    pub on: bool,
+}
+
+/// "Not sent yet", with its buttons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotSent {
+    /// The words.
+    pub text: String,
+    /// Whether the buttons can be used.
+    pub enabled: bool,
+}
+
+/// The row "On the keyboard".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownRow {
+    /// Whether these colours are seen.
+    pub title: &'static str,
+    /// Why.
+    pub sub: &'static str,
+    /// Its button, with what it does.
+    pub button: Option<(&'static str, ColourStep)>,
+    /// Whether it can be used.
+    pub enabled: bool,
+    /// How that went.
+    pub line: WriteLine,
+    /// What "Try again" does.
+    pub retry: Option<ColourStep>,
+}
+
+/// The page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColoursView {
+    /// The keyboard.
+    pub drawing: Drawing,
+    /// Its keys.
+    pub keys: Vec<ColourCell>,
+    /// The choices above it.
+    pub choice: Choice,
+    /// How many were changed.
+    pub count: Count,
+    /// How to choose a key.
+    pub hint: String,
+    /// The keys the page is about, in words.
+    pub title: String,
+    /// What they have.
+    pub now: String,
+    /// What they had.
+    pub sub: Option<String>,
+    /// The one colour of all of them.
+    pub colour: Option<Colour>,
+    /// Whether a colour can be chosen now.
+    pub enabled: bool,
+    /// The button that chooses the originals: its words, and what it does while that is something.
+    pub back: (&'static str, Option<ColourStep>),
+    /// Something is chosen.
+    pub not_sent: Option<NotSent>,
+    /// How saving went.
+    pub line: WriteLine,
+    /// What "Try again" does.
+    pub retry: Option<ColourStep>,
+    /// Whether the colours are seen.
+    pub shown: ShownRow,
+    /// Below everything.
+    pub footnote: String,
+}
+
+impl ColoursView {
+    /// What a click on this colour does.
+    #[must_use]
+    pub fn pick(&self, colour: Colour) -> ColourStep {
+        ColourStep::Pick(self.choice.keys.iter().map(|k| (k, colour)).collect())
+    }
+}
+
+/// The line of the row on the page of the keyboard.
+#[must_use]
+pub fn colours_line(now: &KeyColours) -> String {
+    count(now.changed().len()).text
+}
+
+fn of(all: &[(KeyPosition, Colour)], key: KeyPosition) -> Option<Colour> {
+    all.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
+}
+
+/// The colour of the page that a light shows as `c`: a light has a hue and a saturation only, so its red is not quite the red that was chosen.
+fn seen_as(c: Colour) -> Colour {
+    let named = COLOURS.iter().map(|(named, _)| *named);
+    let mut same = named.filter(|named| *named == c || key_colour_shown(*named) == Some(c));
+    same.next().unwrap_or(c)
+}
+
+fn name_of(c: Colour) -> String {
+    colour_name(seen_as(c))
+}
+
+fn keys_in_words(n: usize) -> String {
+    if n == 1 {
+        "1 key".to_owned()
+    } else {
+        format!("{n} keys")
+    }
+}
+
+fn title_of(names: &[String], picked: Picked) -> String {
+    match (names.len(), picked) {
+        (0, _) => "No key is chosen".to_owned(),
+        (n, Picked::All) => format!("All {n} keys"),
+        (1..=4, _) => super::keys::listed_of(names),
+        (n, _) => format!("{n} keys"),
+    }
+}
+
+/// What is known of one page.
+struct Told<'a> {
+    s: &'a Shown,
+    now: &'a KeyColours,
+    state: ColourState<'a>,
+    offers: Vec<&'a KeyOffer>,
+}
+
+/// The page of `s`, with these keys chosen.
+#[must_use]
+pub fn colours_page(
+    s: &Shown,
+    keys: &InputKeys,
+    now: &KeyColours,
+    state: ColourState<'_>,
+    opened: Opened,
+    clock: &Now,
+) -> ColoursView {
+    let offers = keys.physical().collect();
+    Told {
+        s,
+        now,
+        state,
+        offers,
+    }
+    .view(keys, opened, clock)
+}
+
+impl Told<'_> {
+    fn has(&self, key: KeyPosition) -> Option<Colour> {
+        of(&self.now.keys, key)
+    }
+
+    fn chosen(&self, key: KeyPosition) -> Option<Colour> {
+        self.state.draft.and_then(|draft| draft.get(&key)).copied()
+    }
+
+    fn shows(&self, key: KeyPosition) -> Option<Colour> {
+        self.chosen(key).or_else(|| self.has(key))
+    }
+
+    /// What it had before the first change here; what it has when nothing was changed.
+    fn original(&self, key: KeyPosition) -> Option<Colour> {
+        of(&self.now.originals, key).or_else(|| self.has(key))
+    }
+
+    fn choice(&self, picks: Picks, one: Option<KeyPosition>) -> Choice {
+        let lit = self.offers.iter().map(|o| o.position);
+        let lit = lit.filter(|k| self.has(*k).is_some());
+        let can = KeySet::of(lit).unwrap_or_default();
+        let letter = |n: &&str| {
+            let mut offers = self.offers.iter();
+            offers.find(|o| names::is_letter(o, n)).map(|o| o.position)
+        };
+        let wasd: Vec<_> = ["W", "A", "S", "D"].iter().filter_map(letter).collect();
+        let has_wasd = wasd.len() == 4 && wasd.iter().all(|k| can.contains(*k));
+        let only = |keys: Vec<KeyPosition>| KeySet::of(keys).unwrap_or_default();
+        let (now, keys) = match picks {
+            Picks::Wasd if has_wasd => (Picked::Wasd, only(wasd)),
+            Picks::Own(keys) => {
+                let keys = keys.iter().filter(|k| can.contains(*k)).collect();
+                (Picked::Several, only(keys))
+            }
+            Picks::All => (Picked::All, can),
+            Picks::One | Picks::Wasd => {
+                let one = one.filter(|k| can.contains(*k));
+                (Picked::One, only(one.into_iter().collect()))
+            }
+        };
+        Choice {
+            now,
+            keys,
+            can,
+            wasd: has_wasd,
+        }
+    }
+
+    fn names_of(&self, keys: KeySet) -> Vec<String> {
+        let these = self.offers.iter().filter(|o| keys.contains(o.position));
+        these.map(|o| names::plain_name(o)).collect()
+    }
+
+    fn cell(&self, offer: &KeyOffer, keys: &InputKeys, on: KeySet) -> ColourCell {
+        let position = offer.position;
+        let name = names::plain_name(offer);
+        let colour = self.shows(position);
+        let does = keys.map.value().and_then(|map| map.action(position));
+        let words = colour.map_or_else(
+            || "no light of its own".to_owned(),
+            |c| name_of(c).to_lowercase(),
+        );
+        let waits = matches!(self.state.waits, Some(ColourAsk::Save(_)));
+        ColourCell {
+            position,
+            label: format!("{name}, {words}"),
+            cap: names::cap_of(offer, does),
+            colour,
+            pending: waits && self.chosen(position).is_some(),
+            on: on.contains(position),
+        }
+    }
+
+    fn view(&self, keys: &InputKeys, opened: Opened, clock: &Now) -> ColoursView {
+        let is_live = self.now.current && self.s.state == InputState::On;
+        let free = is_live && self.state.free;
+        let first = self.offers.first().map(|o| o.position);
+        let choice = self.choice(opened.picks, opened.key.or(first));
+        let drawing = drawing(self.s, &self.offers);
+        let chosen: Vec<KeyPosition> = choice.keys.iter().collect();
+        let names = self.names_of(choice.keys);
+        let mut shown: Vec<_> = chosen.iter().filter_map(|k| self.shows(*k)).collect();
+        shown.sort_by_key(|c| (c.r, c.g, c.b));
+        shown.dedup();
+        let colour = match shown.as_slice() {
+            [one] => Some(seen_as(*one)),
+            _ => None,
+        };
+        let (line, retry) = self.saving(keys);
+        ColoursView {
+            keys: (self.offers.iter())
+                .map(|o| self.cell(o, keys, choice.keys))
+                .collect(),
+            count: count(self.now.changed().len()),
+            hint: hint_of(&drawing, choice.now),
+            drawing,
+            title: title_of(&names, choice.now),
+            now: self.has_now(&chosen, colour),
+            sub: self.originals(&chosen),
+            colour,
+            enabled: free && !chosen.is_empty(),
+            back: self.back(&chosen, free),
+            not_sent: self.not_sent(free),
+            line,
+            retry: retry.filter(|_| free),
+            shown: self.on_the_keyboard(free),
+            footnote: self.footnote(is_live, clock),
+            choice,
+        }
+    }
+
+    fn has_now(&self, chosen: &[KeyPosition], colour: Option<Colour>) -> String {
+        if chosen.is_empty() {
+            return "Choose keys in the drawing first".to_owned();
+        }
+        let Some(colour) = colour else {
+            return "These keys have different colours".to_owned();
+        };
+        let is_draft = chosen.iter().any(|k| self.chosen(*k).is_some());
+        let which = if is_draft { "Chosen" } else { "Has now" };
+        format!("{which}: {}", name_of(colour).to_lowercase())
+    }
+
+    fn not_sent(&self, free: bool) -> Option<NotSent> {
+        let n = self.state.draft.map(BTreeMap::len).filter(|n| *n > 0)?;
+        let text = if matches!(self.state.waits, Some(ColourAsk::Save(_))) {
+            "Sent, not confirmed yet.".to_owned()
+        } else {
+            let keys = keys_in_words(n);
+            format!("Not sent yet: {keys}. The keyboard stores them all at once when you save.")
+        };
+        Some(NotSent {
+            text,
+            enabled: free,
+        })
+    }
+
+    fn footnote(&self, is_live: bool, clock: &Now) -> String {
+        if is_live {
+            return format!(
+                "The keyboard keeps this itself, also on another computer. How bright the keys are is the brightness on the page before. Its memory \
+                 takes only so many saves, so choose all colours first. {KEY_COLOURS_NOT_TRIED} A change counts only when the keyboard confirms it."
+            );
+        }
+        let from = day_time(self.now.read_at, clock);
+        format!("Values from {from}. {}", off_note(self.s))
+    }
+
+    /// What the chosen keys had before the first change here.
+    fn originals(&self, chosen: &[KeyPosition]) -> Option<String> {
+        if chosen.is_empty() {
+            return None;
+        }
+        let differs = |k: &KeyPosition| self.original(*k) != self.shows(*k);
+        if !chosen.iter().any(differs) {
+            return Some("Not changed here.".to_owned());
+        }
+        let mut all: Vec<_> = chosen.iter().filter_map(|k| self.original(*k)).collect();
+        all.dedup();
+        Some(match (all.as_slice(), chosen) {
+            ([one], [_]) => format!("The original is {}.", name_of(*one).to_lowercase()),
+            ([one], _) => format!("Their originals are {}.", name_of(*one).to_lowercase()),
+            (_, _) => {
+                "Their originals are different colours: each key gets its own back.".to_owned()
+            }
+        })
+    }
+
+    fn back(&self, chosen: &[KeyPosition], free: bool) -> (&'static str, Option<ColourStep>) {
+        let words = if chosen.len() > 1 {
+            "Put the originals back"
+        } else {
+            "Put the original back"
+        };
+        let old = chosen.iter().filter_map(|k| {
+            let old = self.original(*k)?;
+            (self.shows(*k) != Some(old)).then_some((*k, old))
+        });
+        let old: Vec<_> = old.collect();
+        (
+            words,
+            (free && !old.is_empty()).then_some(ColourStep::Pick(old)),
+        )
+    }
+
+    /// The line about saving, and what tries it again.
+    fn saving(&self, keys: &InputKeys) -> (WriteLine, Option<ColourStep>) {
+        let it = name(self.s);
+        if let Some(ColourAsk::Save(n)) = self.state.waits {
+            let text = format!("Waiting for {it} to confirm {}\u{2026}", keys_in_words(n));
+            return (WriteLine::Waiting(text), None);
+        }
+        let Some((ColourAsk::Save(_), end)) = self.state.ended else {
+            return (WriteLine::None, None);
+        };
+        let failed = |text| (WriteLine::NotConfirmed { text }, Some(ColourStep::Save));
+        match end {
+            Ok(Painted::Confirmed) => (WriteLine::None, None),
+            Ok(Painted::NotConfirmed(wrong)) if wrong.is_empty() => failed(format!(
+                "{it} did not confirm the colours. What its keys have now is not known until it is read again."
+            )),
+            Ok(Painted::NotConfirmed(wrong)) => {
+                let wrong = KeySet::of(wrong.iter().copied()).unwrap_or_default();
+                let physical = keys.physical().filter(|o| wrong.contains(o.position));
+                let names: Vec<_> = physical.map(names::plain_name).collect();
+                failed(format!(
+                    "{it} did not take the colour of {}, and none was stored. The drawing has what you chose.",
+                    few(&names)
+                ))
+            }
+            Err(error) => (WriteLine::Refused(sentence(&error.to_string())), None),
+        }
+    }
+
+    fn on_the_keyboard(&self, free: bool) -> ShownRow {
+        let it = name(self.s);
+        let button = match (self.now.shown, self.now.other_effect) {
+            (false, _) => Some(("Show them", ColourStep::Show)),
+            (true, true) => Some(("Put the old effect back", ColourStep::OldEffect)),
+            (true, false) => None,
+        };
+        let (line, retry) = match (self.state.waits, self.state.ended) {
+            (Some(ColourAsk::Show | ColourAsk::OldEffect), _) => {
+                let text = format!("Waiting for {it} to confirm the effect\u{2026}");
+                (WriteLine::Waiting(text), None)
+            }
+            (None, Some((ask @ (ColourAsk::Show | ColourAsk::OldEffect), end))) => {
+                let again = if ask == ColourAsk::Show {
+                    ColourStep::Show
+                } else {
+                    ColourStep::OldEffect
+                };
+                match end {
+                    Ok(Painted::Confirmed) => (WriteLine::None, None),
+                    Ok(Painted::NotConfirmed(_)) => {
+                        let text =
+                            format!("{it} did not confirm the effect. Above is what it said last.");
+                        (WriteLine::NotConfirmed { text }, Some(again))
+                    }
+                    Err(error) => (WriteLine::Refused(sentence(&error.to_string())), None),
+                }
+            }
+            (Some(ColourAsk::Save(_)), _) | (None, Some((ColourAsk::Save(_), _)) | None) => {
+                (WriteLine::None, None)
+            }
+        };
+        ShownRow {
+            title: if self.now.shown {
+                "The keyboard shows these colours"
+            } else {
+                "The keyboard shows something else"
+            },
+            sub: if self.now.shown {
+                "Its effect is \"Colour of each key\"."
+            } else {
+                "Its effect is another one now. These colours are seen while it is \"Colour of each key\"."
+            },
+            button,
+            enabled: free,
+            line,
+            retry: retry.filter(|_| free),
+        }
+    }
+}

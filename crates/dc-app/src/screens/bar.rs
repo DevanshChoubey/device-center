@@ -94,6 +94,7 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
                 InputSub::Jobs => input::JOBS_ROW,
                 InputSub::Try(_) => crate::view::input::trial::TRY,
                 InputSub::Knobs => crate::view::input::extras::KNOBS,
+                InputSub::Colours => crate::view::input::key_colours::COLOURS_HEAD,
                 InputSub::Keys if input::part(s) == "button" => "Buttons",
                 InputSub::Keys | InputSub::OwnKeys => "Keys",
                 InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {

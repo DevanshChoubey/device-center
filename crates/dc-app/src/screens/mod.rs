@@ -140,6 +140,8 @@ pub enum Intent {
     SendHeadset(DeviceId, crate::headsets::SendIntent),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
+    /// Choose colours for the keys of a keyboard, save them, or have it show them.
+    KeyColours(DeviceId, crate::view::input::key_colours::ColourStep),
     /// Change one of the settings of a kind of their own of a keyboard, or put its original back.
     Extra(DeviceId, crate::view::input::extras::ExtraAsk),
     /// Send a mouse or keyboard to another computer, after a dialog.

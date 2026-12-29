@@ -179,7 +179,7 @@ impl Page<'_> {
     }
 
     /// The row of choices above the keyboard; what a click opens.
-    fn choose(&self, ui: &mut Ui, choice: &Choice) -> Option<Picks> {
+    pub(super) fn choose(&self, ui: &mut Ui, choice: &Choice) -> Option<Picks> {
         let shown = choice.shown();
         let labels: Vec<&str> = shown.iter().map(|p| p.label()).collect();
         let now = shown.iter().position(|p| *p == choice.now);
@@ -201,6 +201,7 @@ impl Page<'_> {
                 ),
                 cap: &k.cap,
                 below: Some(&k.depth),
+                under: None,
                 changed: k.changed,
                 pending: k.pending,
                 on: k.on,

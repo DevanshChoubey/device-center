@@ -89,6 +89,13 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "a wrong one makes keys miss",
     ),
     never(
+        0xA804,
+        "set the lamps of Caps Lock and the like",
+        "not built",
+    ),
+    never(0xA80D, "set which light belongs to which zone", "not built"),
+    never(0xA80F, "set the effects of the zones", "not built"),
+    never(
         0xA702,
         "Keychron firmware information",
         "it is for the update of the firmware",

@@ -236,7 +236,8 @@ impl Extras {
             | Ask::SetLight(..)
             | Ask::SaveLight(_)
             | Ask::Hall(_)
-            | Ask::More(_) => None,
+            | Ask::More(_)
+            | Ask::Colours(_) => None,
         }
     }
 
@@ -396,7 +397,8 @@ impl Extras {
             | Ask::SetLayout(_)
             | Ask::SetSetting(..)
             | Ask::Hall(_)
-            | Ask::More(_) => Vec::new(),
+            | Ask::More(_)
+            | Ask::Colours(_) => Vec::new(),
         }
     }
 

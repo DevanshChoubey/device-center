@@ -359,6 +359,7 @@ Each of the `settings` has:
 - `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
+- `dcx input colours <device>` prints text only; there is no JSON for the colours of single keys yet.
 - `dcx input dead-zone <device> <key> <millimetres> --json` changes the dead zone at the bottom of a magnetic key, where `depths` has one: `letting_go` and `dead_zone` as `{"count": .., "per_mm": ..}`, and `dead_zone_most`, the most it
   can be here in hundredths of a millimetre, or `null` when it stays as it is. `dcx input depth <device> <key> original` puts it back, too. It prints the same.
 - `dcx input dead-zone <device> <key> <millimetres> --top --json` changes the one at the top of one key, once `keys` has `"dead_zone_top_open": true`; `depths` then has it as `dead_zone_top`. It prints the same.

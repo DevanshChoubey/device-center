@@ -107,6 +107,7 @@ impl Read {
             | Ask::SetKnob(..)
             | Ask::SetLayout(_)
             | Ask::SetSetting(..)
+            | Ask::Colours(_)
             | Ask::Hall(_) => None,
         }
     }
@@ -303,7 +304,7 @@ pub(in crate::input) fn nearest(wanted: Colour) -> Option<Colour> {
 }
 
 /// The colour of a hue and a saturation, both of 255, at full brightness.
-pub(super) fn colour(hue: u8, saturation: u8) -> Colour {
+pub(in crate::input) fn colour(hue: u8, saturation: u8) -> Colour {
     let six = u16::from(hue).saturating_mul(6);
     let [sector, along] = six.to_be_bytes();
     // 255 without `part` of 255 of the saturation.

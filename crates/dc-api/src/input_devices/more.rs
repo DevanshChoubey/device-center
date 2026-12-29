@@ -4,7 +4,8 @@
 use dc_core::{DeviceId, Timestamp};
 
 use super::extras::Wish;
-use super::{Extra, Lights, Sending, SentNote, Shared, Worker};
+use super::key_colours::Paint;
+use super::{Extra, Lights, Painted, Sending, SentNote, Shared, Worker};
 use crate::ticket::Completer;
 use crate::{ApiError, WriteOutcome};
 
@@ -36,6 +37,16 @@ pub(super) enum More {
         lights: Lights,
         done: Completer<Timestamp>,
     },
+    ReadKeyColours {
+        id: DeviceId,
+        done: Completer<()>,
+    },
+    /// The colours of its keys, or whether it shows them.
+    Paint {
+        id: DeviceId,
+        paint: Paint,
+        done: Completer<Painted>,
+    },
 }
 
 impl More {
@@ -43,7 +54,13 @@ impl More {
     pub(super) fn refuse(self, shared: &Shared) {
         let error = ApiError::TooManyRequests;
         match self {
-            Self::ReadExtras { done, .. } => done.complete(Err(error)),
+            Self::ReadExtras { done, .. } | Self::ReadKeyColours { done, .. } => {
+                done.complete(Err(error));
+            }
+            Self::Paint { id, done, .. } => {
+                shared.changing().remove(&id);
+                done.complete(Err(error));
+            }
             Self::SetExtra { id, done, .. } => {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
@@ -68,6 +85,12 @@ impl Worker {
     pub(super) fn serve_more(&mut self, more: More) {
         match more {
             More::ReadExtras { id, done } => done.complete(self.read_extras(id)),
+            More::ReadKeyColours { id, done } => done.complete(self.read_key_colours(id)),
+            More::Paint { id, paint, done } => {
+                let end = self.paint(id, paint);
+                self.shared.changing().remove(&id);
+                done.complete(end);
+            }
             More::SetExtra {
                 id,
                 which,
