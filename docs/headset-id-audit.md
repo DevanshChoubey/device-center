@@ -94,7 +94,7 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 | Model | Read and changed | Read back | Sent without a check | Tried on a real one |
 | :--- | :--- | :--- | :--- | :--- |
 | Nova Elite (2244, 2270), Nova Pro Omni (2290) | noise control `BD`, its level `B8`, ambient level `B9`, timer `C1`, light of the muted microphone `BF`, `B2`, `B3`, screen `83` `85` `89` | `B0`, `80` | sidetone `38`, microphone level `37`, line-out `43`; Omni also noise filter `3C` | Omni: ASM says that writes were read back, without a list |
-| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`; a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | nobody named |
+| GameBuds, GameBuds X (230A, 2317) | noise control `BD`, `B8`, ambient level `B9` (3, 6 or 10), timer `C1`, in-ear detection `C5`, single and double presses `C9`, a battery for each earbud | `B0` | sidetone `39` (0, 3, 6, 10), microphone level `37` | GameBuds X owner using ASM for buttons |
 | Arctis Pro Wireless (1290) | sidetone `39`, timer `3C`, light of the muted microphone `3E`, screen `85` `60`, Bluetooth when switched on `62`, sound during a call `63` | `12` | nothing any more | HC: sidetone and timer; the answer `12` of a real one: `06 01 0c 00 02 01 0a ...` |
 | Nova 7P, newer firmware (22A7, 2298) | as the Nova 7 Gen 2 without sidetone and balance | the same | – | ASM: the equalizer on a 2298 |
 | Nova 4, 4X (12F2, 12F6) | battery and balance only | – | sidetone, timer, microphone level, light, the ten bands `33`, keep | nobody; no source shows its USB interface |
@@ -102,11 +102,22 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
 - **What a Nova Elite and an Omni say to `20`** is sidetone, microphone level, line-out and mix. The readings of real ones disagree: LAM's program waited for it for ever on an Elite and got only an echo on an Omni; ASM had an answer from both. So these are only sent.
 - **An Omni** answers only while the switch of its base is on USB-1 (ASM `devices/nova_pro_omni.yaml` L10-L19). On USB-2 it is another USB device (2292), which is not listed here.
 - **An Arctis Pro Wireless does not name its question** in its answers. The settings are taken only when every byte is one that the setting there can have; the answers about battery and connection never are. Between two reports there are 0.3 s.
-- **Keeping:** `09` for the Nova Elite, Omni and `GameBuds`, once after a confirmed change (half a second later on the first two, as the maker's file says). Not for an Arctis Pro Wireless: the maker's file has `09 AA`, HC and ASM have `90 AA`. The app says that a change
+- **Keeping:** `09` for the Nova Elite, Omni and `GameBuds` (except for button assignments), once after a confirmed change (half a second later on the first two, as the maker's file says). Not for an Arctis Pro Wireless: the maker's file has `09 AA`, HC and ASM have `90 AA`. The app says that a change
   lasts until the base loses power.
 - **The Arctis 1 Wireless** is known by two more numbers (12D0 and 12D2, the Cyberpunk 2077 edition, official), and the first Arctis 7P and 7X (12D5, 12D7; HC and ASM) have their battery.
 - **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
-  Elite) and the second sidetone of an Elite (`39`, its own microphones): no row for them yet. The `GameBuds` and `GameBuds X` button table (`C9`) stays closed. SteelSeries documents remapping for single and double presses only, and Arctis Sound Manager 1.7.7 reports that replacing the built-in triple press or medium press broke the action until a reset in GG. A writer would need a fresh table and would have to preserve the built-in assignments, in-call actions and hold flags byte for byte. [SteelSeries button mapping](https://support.steelseries.com/hc/en-us/articles/30934084828813-Can-I-reassign-the-buttons-on-the-Arctis-GameBuds), [Arctis Sound Manager 1.7.7 notes](https://github.com/loteran/Arctis-Sound-Manager/blob/8e9c750b46a8b40d82db5fd18818ae48abe1ab75/src/arctis_sound_manager/desktop/com.github.loteran.arctis-sound-manager.metainfo.xml).
+  Elite) and the second sidetone of an Elite (`39`, its own microphones): no row for them yet.
+- **GameBuds and GameBuds X buttons.** The owner approved `C9` on 2026-12-29 only for one reversible left or right single or double press at a time.
+  [SteelSeries lists these four presses](https://support.steelseries.com/hc/en-us/articles/30934084828813-Can-I-reassign-the-buttons-on-the-Arctis-GameBuds).
+  [A GameBuds X owner](https://github.com/loteran/Arctis-Sound-Manager/issues/337#issuecomment-6755291998) tried them with ASM. Replacing built-in triple or medium presses broke those actions until a reset.
+  [ASM's reading of the GG 123 device file](https://github.com/loteran/Arctis-Sound-Manager/blob/4f868baf69db21cd6c1a5001a3113ca1800ae264/src/arctis_sound_manager/devices/gamebuds.yaml#L408-L513)
+  gives the action values and order for both dongles. The [GG 123 Windows capture](https://github.com/loteran/Arctis-Sound-Manager/issues/337#issuecomment-6730712435)
+  on `2317` (2026-11-09, firmware unknown) shows status in packet 84 and the left single press changing from noise control to voice assistant and back in 527 and 535.
+  No Device Center hardware test on either model.
+- **One transaction.** Require both earbuds and two matching fresh 64-byte `B0` replies under the device lock. The 26 bytes at offset 14 must match the table shown.
+  Refuse an empty table, an unknown original action or different radio assignments for the chosen press. At offset 14, 17, 23 or 26, change only the dongle and Bluetooth bytes of that press.
+  Copy every other byte, including calls, triple presses, holds and both flags. Never generate an empty response marker. Send one `C9`, then compare all 26 bytes in two fresh reads.
+  An echo cannot confirm the result. No extra `09`, automatic retry, scene or blind restore. If confirmation fails, lock all four controls until a new status arrives.
   Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
   Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
 

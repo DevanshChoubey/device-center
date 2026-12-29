@@ -3,6 +3,7 @@
 //! [`super::guard::addressed`].
 
 use super::extras::{Extra, ExtraOffer, Values, offer_of};
+use super::guard::game_buds::ACTIONS;
 
 /// Ten bands of an equalizer, each with the same gains.
 macro_rules! ten_bands {
@@ -296,7 +297,7 @@ pub(super) static NOVA_ELITE: [ExtraOffer; 9] = [
     ),
 ];
 /// Of the `GameBuds`: the maker's app sends only three levels of ambient sound.
-pub(super) static GAME_BUDS: [ExtraOffer; 4] = [
+pub(super) static GAME_BUDS: [ExtraOffer; 8] = [
     NOISE_CONTROL,
     CANCELLING,
     offer_of(
@@ -304,6 +305,10 @@ pub(super) static GAME_BUDS: [ExtraOffer; 4] = [
         Values::Named(&[(3, "Low"), (6, "Medium"), (10, "High")]),
     ),
     offer_of(Extra::WearSensor, Values::Switch),
+    offer_of(Extra::GameBudsLeftSingle, ACTIONS),
+    offer_of(Extra::GameBudsLeftDouble, ACTIONS),
+    offer_of(Extra::GameBudsRightSingle, ACTIONS),
+    offer_of(Extra::GameBudsRightDouble, ACTIONS),
 ];
 /// Of an Arctis Pro Wireless. The time of its screen counts in tens of seconds (Arctis-Sound-Manager cf5ece8,
 /// `devices/arctis_pro_wireless.yaml` L176-L188).
