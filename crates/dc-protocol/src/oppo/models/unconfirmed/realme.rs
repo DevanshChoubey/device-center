@@ -32,7 +32,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
         false,
         &[],
         &PRESETS_REALME,
-        &[GameMode, DualConnection, AutoAnswer],
+        &[GameMode, DualConnection, AutoAnswer, DynamicBass],
     ),
     // PN-OPPO-219.
     row(
@@ -119,6 +119,7 @@ pub const REALME_UNCONFIRMED: [OppoModel; 21] = [
             HighRes,
             WindNoise,
             AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-225.

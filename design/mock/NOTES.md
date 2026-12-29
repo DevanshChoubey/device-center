@@ -558,9 +558,15 @@ Drawn and built together in one pull request; the new rows and copy below were a
   filled). Its status words are "Adaptive". No level row while it is on.
 - **Noise cancelling without levels** (Buds Wireless 3): "Noise cancelling", and no level row.
 - **Presets** Deep bass and Clear bass (Realme, `PRESETS_REALME`).
-- **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
+- **Bass level** (Buds 4 and Buds Wireless 3; since 2026-12-29 every model with one level): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
   -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
-  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
+  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other. Since 2026-12-29 the slider goes from the lowest to the highest level the earbuds
+  report, and it moves only while an EQ preset the app knows is in use: the earbuds keep the bass with the equalizer. A person's own equalizer:
+  "Your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it." Another number: "Device Center does not know which EQ preset is in use, so it only
+  shows the bass." (`oppo-buds4-bass-own`, `oppo-buds4-bass-noeq`).
+- **Three bass levels** (the realme models with them, `oppo-t310`; approved 2026-12-29 by the coordinator, under the owner's delegation): at the end of the sound switches a row "Dynamic bass
+  levels" with "Changing the EQ preset sets these three, too." or why they are off, then "Low tones", "Middle tones" and "High tones", each with its value and slider. Where the app only shows
+  Dynamic bass (`oppo-t500`): "Turn on Dynamic bass in the Realme app to change the levels."
 - **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games" (in Sound where it is the only control, since 2026-12-24), Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection

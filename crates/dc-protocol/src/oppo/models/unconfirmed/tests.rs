@@ -81,6 +81,7 @@ impl Entry {
             ("voiceBoost", 0x09),
             ("bassBands3", 0x1D),
             ("autoAnswer", 0x08),
+            ("bassEngine", 0x1D),
         ] {
             if self.has(flag) {
                 asked.push(id);
@@ -321,12 +322,16 @@ fn check_row(m: &OppoModel, e: &Entry) {
     assert_eq!(got, presets.clone(), "{name}");
     assert_eq!(m.eq_not_ported(), not_ported, "{name}");
     assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
-    assert!(!m.bass_level, "{name}");
     // A setting the entry lists and the mapping leaves out reads "not supported yet", never "not on"
-    // the model: the bass level where the entry has `bassEngine` (the bass level's only source,
-    // `0x041B`; PN-OPPO-244), and the switches above.
-    assert_eq!(m.bass_level_not_ported(), e.has("bassEngine"), "{name}");
+    // the model: the switches above.
     let switches_out = e.switches_not_ported();
+    // The bass: one level with `bassEngine`, three with `bassBands` 3 (PN-OPPO-244), as the makers' lists have it.
+    let bass = match (e.has("bassEngine"), e.has("bassBands3")) {
+        (true, _) => Some(super::super::Bass::Level),
+        (false, true) => Some(super::super::Bass::Tones),
+        (false, false) => None,
+    };
+    assert_eq!(m.bass(), bass, "{name}");
     for f in Feature::ALL {
         assert_eq!(
             m.switch_not_ported(f),

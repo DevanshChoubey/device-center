@@ -20,13 +20,14 @@ use dc_protocol::oppo::guard::{
 };
 use dc_protocol::oppo::messages::Request;
 
+pub use dc_protocol::oppo::bass::{BassRange, Tone, Tones};
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
 pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
-    AncLevel, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel, SPEAKER_NOT_SUPPORTED,
-    Speaker, model_by_full_name, model_by_label, model_by_product_id, speaker_by_label,
-    unconfirmed_models,
+    AncLevel, Bass, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel,
+    SPEAKER_NOT_SUPPORTED, Speaker, model_by_full_name, model_by_label, model_by_product_id,
+    speaker_by_label, unconfirmed_models,
 };
 
 use crate::DeviceSnapshot;
@@ -47,6 +48,11 @@ pub struct OppoReadings {
     pub eq_preset: Reading<WriteState<OppoEqPreset>>,
     /// The bass level, in the model's own steps.
     pub bass_level: Reading<WriteState<i8>>,
+    /// The three bass levels, on the models that have three.
+    pub bass_tones: Reading<WriteState<Tones>>,
+    /// The lowest and highest step the earbuds reported for their bass on this link; `None` before they did, and where the
+    /// answer makes no sense: then the bass is not changed.
+    pub bass_range: Option<BassRange>,
     /// In-ear detection on or off.
     pub in_ear_detection: Reading<WriteState<bool>>,
     /// Low-latency game mode on or off.
@@ -135,8 +141,10 @@ pub enum OppoSetting {
     NoiseControl(NoiseMode),
     /// Select an equaliser preset of the model's table.
     EqPreset(OppoEqPreset),
-    /// Set the bass level; refused unless dynamic bass is confirmed on.
+    /// Set the bass level; refused unless dynamic bass is confirmed on and a ready-made EQ preset is in use.
     BassLevel(i8),
+    /// Set one of the three bass levels, under the same conditions.
+    BassTone(Tone, i8),
     /// Turn an on/off feature on or off.
     Switch(Feature, bool),
     /// Make one bud's gesture do an action the model offers for it.
@@ -506,6 +514,24 @@ pub fn speaker_of(s: &DeviceSnapshot) -> Option<&'static Speaker> {
     speaker_by_label(s.brand?, s.model?)
 }
 
+/// A range for the checks that only ask whether the bass of a model is changed at all; a real change takes the earbuds' own.
+const ANY_BASS_RANGE: Option<BassRange> = BassRange::new(-5, 5);
+
+/// The request that sets the bass in the form `tone` says; `None` where the model has another form or none.
+pub(crate) fn bass_request(
+    model: &OppoModel,
+    range: BassRange,
+    level: i8,
+    tone: Option<Tone>,
+) -> Option<Request> {
+    let form = if tone.is_some() {
+        Bass::Tones
+    } else {
+        Bass::Level
+    };
+    (model.bass() == Some(form)).then_some(Request::SetBass { range, level, tone })
+}
+
 /// The request that changes `setting` on `model`; `None` where the model does not have it, does not
 /// list the value, or it is never written (a custom curve, `CUSTOM_EQ_NOT_NAMED`). A gesture's names
 /// one button: the guard's checks do not depend on which.
@@ -515,7 +541,10 @@ fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
             Some(Request::SetNoiseControl(model.noise_of(mode)?.set))
         }
         OppoSetting::EqPreset(preset) => Some(set_eq_preset(model, model.preset_id(preset)?)),
-        OppoSetting::BassLevel(level) => model.bass_level.then_some(Request::SetBassLevel(level)),
+        OppoSetting::BassLevel(level) => bass_request(model, ANY_BASS_RANGE?, level, None),
+        OppoSetting::BassTone(tone, level) => {
+            bass_request(model, ANY_BASS_RANGE?, level, Some(tone))
+        }
         OppoSetting::Switch(feature, on) => model
             .has(feature)
             .then_some(Request::SetFeatureSwitch(feature, on)),
@@ -545,17 +574,30 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
 /// use, so a change would go to theirs (`docs/oppo-id-audit.md`, "The bass level").
 pub const BASS_OWN_EQUALIZER: &str =
     "your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it";
+/// [`BASS_OWN_EQUALIZER`] on a model with three levels.
+pub const LEVELS_OWN_EQUALIZER: &str =
+    "your own equalizer is in use and keeps its own levels. Choose an EQ preset to change them";
 /// Why the bass is not changed while the preset in use has a number this app does not know, or was not read.
 pub const BASS_PRESET_NOT_KNOWN: &str =
     "Device Center does not know which EQ preset is in use, so it only shows the bass";
+
+/// Why the bass is not changed where the earbuds report no range that makes sense: the write carries the one they
+/// reported (Sony-Sound-Studio `docs/research/bass-controls.md` L34-36, c089ec8).
+pub const BASS_NO_RANGE: &str =
+    "these earbuds do not say how far their bass goes, so Device Center only shows it";
 
 /// Why the bass is only shown while the earbuds report these readings; `None` while a ready-made preset of the model is
 /// in use. The session asks the earbuds for the preset right before a change and again after it.
 #[must_use]
 pub fn bass_locked(o: &OppoReadings) -> Option<&'static str> {
     let raw = match &o.eq_preset {
-        // A preset is a value only where the model's table lists it (its own ones are never there).
-        Reading::Value { .. } => return None,
+        // A preset is a value only where the model's table lists it. One it lists by its number alone may still be a person's own.
+        Reading::Value { value, .. } => {
+            let OppoEqPreset::Unknown(id) = value.shown() else {
+                return None;
+            };
+            Some(u32::from(*id))
+        }
         Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(*raw),
         Reading::Error(_) | Reading::Unsupported { .. } => None,
     };
@@ -563,11 +605,21 @@ pub fn bass_locked(o: &OppoReadings) -> Option<&'static str> {
         .custom_eq
         .value()
         .is_some_and(|list| list.iter().any(|preset| raw == Some(u32::from(preset.id))));
-    Some(if own {
-        BASS_OWN_EQUALIZER
-    } else {
-        BASS_PRESET_NOT_KNOWN
+    if !own && o.eq_preset.value().is_some() {
+        return None;
+    }
+    let three = !matches!(o.bass_tones, Reading::Unsupported { .. });
+    Some(match (own, three) {
+        (true, true) => LEVELS_OWN_EQUALIZER,
+        (true, false) => BASS_OWN_EQUALIZER,
+        (false, _) => BASS_PRESET_NOT_KNOWN,
     })
+}
+
+/// Whether this app changes the bass of `model`, in the form it has.
+#[must_use]
+pub fn changes_bass(model: &OppoModel) -> bool {
+    changes(model, OppoSetting::BassLevel(0)) || changes(model, OppoSetting::BassTone(Tone::Low, 0))
 }
 
 /// Whether this app changes `setting` on `model` on some link: at once ([`changes`]), or once the
@@ -600,9 +652,21 @@ pub fn not_tried(model: &OppoModel) -> Vec<&'static str> {
         let switch = OppoSetting::Switch(*f, true);
         new(switch) && may_change(model, switch)
     });
+    let bass = match model.bass() {
+        Some(Bass::Level) => Some((OppoSetting::BassLevel(0), "the bass level")),
+        Some(Bass::Tones) => Some((
+            OppoSetting::BassTone(Tone::Low, 0),
+            "the dynamic bass levels",
+        )),
+        None => None,
+    };
+    let bass = bass
+        .filter(|(setting, _)| changes(model, *setting) && new(*setting))
+        .map(|(_, name)| name);
     split(noise, "noise control", "some noise control modes")
         .into_iter()
         .chain(split(presets, "the EQ preset", "some EQ presets"))
+        .chain(bass)
         .chain(switches.map(|f| match f {
             Feature::HearingProfile => "the hearing profile",
             Feature::InEarDetection
@@ -680,7 +744,7 @@ pub fn has_settings(model: &OppoModel) -> bool {
     !model.noise.is_empty()
         || !model.eq_presets.is_empty()
         || model.eq_not_ported()
-        || model.bass_level
+        || model.bass().is_some()
         || model.has_custom_eq()
         || Feature::ALL.into_iter().any(|f| model.has(f))
         || (model.gestures().is_some() && !model.gestures_not_ported())
@@ -782,7 +846,7 @@ pub fn reads_only(model: &OppoModel) -> bool {
         .eq_presets
         .iter()
         .any(|(p, _)| changes(model, OppoSetting::EqPreset(*p)));
-    let bass = changes(model, OppoSetting::BassLevel(0));
+    let bass = changes_bass(model);
     let switch = model.features.iter().any(|f| changes_switch(model, *f));
     !(noise || eq || bass || switch)
 }
@@ -813,7 +877,7 @@ pub(crate) const GESTURES_NOT_LISTED: &str =
     "the earbuds do not list gestures in their capabilities, so they are not read";
 
 /// Why a setting the source lists for a model, and this app leaves out on purpose, is neither read
-/// nor changed ([`OppoModel::switch_not_ported`], [`OppoModel::bass_level_not_ported`]). It is not
+/// nor changed ([`OppoModel::switch_not_ported`]). It is not
 /// called missing: the source says the model has it (rule A1).
 pub(crate) const NOT_PORTED: &str = "not supported yet";
 
@@ -880,9 +944,9 @@ impl OppoReadings {
         Self {
             noise_control: gate_by(model, why, |m| !m.noise.is_empty()),
             eq_preset: eq_gated(model, why),
-            bass_level: not_ported_or(model, why, OppoModel::bass_level_not_ported, |m| {
-                m.bass_level
-            }),
+            bass_level: gate_by(model, why, |m| m.bass() == Some(Bass::Level)),
+            bass_tones: gate_by(model, why, |m| m.bass() == Some(Bass::Tones)),
+            bass_range: None,
             in_ear_detection: switch(Feature::InEarDetection),
             game_mode: switch(Feature::GameMode),
             dual_connection: switch(Feature::DualConnection),
@@ -922,6 +986,8 @@ impl OppoReadings {
             noise_control: Reading::Unsupported { reason: no() },
             eq_preset: Reading::Unsupported { reason: no() },
             bass_level: Reading::Unsupported { reason: no() },
+            bass_tones: Reading::Unsupported { reason: no() },
+            bass_range: None,
             in_ear_detection: Reading::Unsupported { reason: no() },
             game_mode: Reading::Unsupported { reason: no() },
             dual_connection: Reading::Unsupported { reason: no() },
@@ -983,6 +1049,8 @@ impl OppoReadings {
         stale(&mut self.noise_control, since, end_writes);
         stale(&mut self.eq_preset, since, end_writes);
         stale(&mut self.bass_level, since, end_writes);
+        stale(&mut self.bass_tones, since, end_writes);
+        self.bass_range = None;
         for feature in Feature::ALL {
             stale(self.switch_mut(feature), since, end_writes);
         }

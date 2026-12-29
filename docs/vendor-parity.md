@@ -680,7 +680,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Case sounds, head gestures | Google Pixel Buds Pro | (e) firmware 575 does not know them | nothing | the same |
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
 | Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
-| Bass, voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
+| Voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
 | Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
 | Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |
 | Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |

@@ -4,16 +4,25 @@
 //! The reads of a model, and which of them this link's command bitmap leaves out. Both sessions ask
 //! [`Session::admit`], so a read is gated in one way whichever of them sends it.
 
-use dc_protocol::oppo::bitmap::{CUSTOM_EQ, DUAL_HOSTS, GESTURES};
+use dc_core::ReadError;
+use dc_protocol::oppo::bitmap::{BASS_LEVEL, BASS_TONES, CUSTOM_EQ, DUAL_HOSTS, GESTURES};
 use dc_protocol::oppo::messages::Request;
-use dc_protocol::oppo::models::{Feature, HEARING_PROFILE_QUERY};
+use dc_protocol::oppo::models::{Bass, Feature, HEARING_PROFILE_QUERY, OppoModel};
 
-use super::values::{custom_eq_not_read, gestures_not_listed, hosts_not_read};
+use super::values::{Target, custom_eq_not_read, fail, gestures_not_listed, hosts_not_read};
 use super::{Session, Stop};
 use crate::REPLY_WAIT;
 use crate::oppo::{
     CUSTOM_EQ_CAPS_NOT_READ, CUSTOM_EQ_NOT_LISTED, HOSTS_CAPS_NOT_READ, HOSTS_NOT_LISTED,
 };
+
+/// The question for the bass of `model`, in the form it has.
+pub(super) fn bass_read(model: &OppoModel) -> Option<Request> {
+    model.bass().map(|bass| match bass {
+        Bass::Level => Request::BassLevel,
+        Bass::Tones => Request::BassTones,
+    })
+}
 
 impl Session {
     /// Asks for every reading the model has, one request at a time.
@@ -31,9 +40,7 @@ impl Session {
         if !model.eq_presets.is_empty() {
             reads.push(Request::EqPreset);
         }
-        if model.bass_level {
-            reads.push(Request::BassLevel);
-        }
+        reads.extend(bass_read(model));
         // The paced session leaves out what the earbuds' bitmap does not list.
         reads.retain(|r| self.listed(r));
         if model.gestures().is_some() {
@@ -57,10 +64,11 @@ impl Session {
     }
 
     /// Whether this link's bitmap lets `request` go out; when it does not, the readings it asks
-    /// about say why. Only three reads are gated here:
+    /// about say why. Only these reads are gated here:
     ///
     /// - the gesture table is left out only where the bitmap has bit 3 clear: without a bitmap it is
     ///   read;
+    /// - the bass (bit 38, or 54 for three levels) is left out only where the bitmap has the bit clear;
     /// - the custom equalizer list (bit 34, derived-private: PN-OPPO-369) and the dual connection
     ///   device list (bit 29, PN-OPPO-418) are read only where the bitmap lists them, as the source
     ///   does: no bitmap, or none with a byte for the bit, is no leave. The names and addresses of
@@ -76,6 +84,21 @@ impl Session {
             let admitted = listed(GESTURES).unwrap_or(true);
             if !admitted {
                 self.state.send_modify(gestures_not_listed);
+            }
+            return admitted;
+        }
+        if let Some((_, bit)) = [
+            (Request::BassLevel, BASS_LEVEL),
+            (Request::BassTones, BASS_TONES),
+        ]
+        .into_iter()
+        .find(|(bass, _)| bass == request)
+        {
+            // An answer that ends before the bit says nothing about it (a real realme Buds Air 5's does).
+            let admitted = listed(bit).unwrap_or(true);
+            if !admitted {
+                self.state
+                    .send_modify(|s| fail(s, Target::Bass, &ReadError::NotReported));
             }
             return admitted;
         }

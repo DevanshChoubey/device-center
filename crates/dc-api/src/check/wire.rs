@@ -595,6 +595,7 @@ fn oppo_asked(command: u32) -> Option<&'static str> {
         0x0112 => "connected devices",
         0x0122 => "own sound presets",
         0x0124 => "bass level",
+        0x012C => "three bass levels",
         0x012F => "several of these at once",
         0x0200 => "which reports it offers",
         0x0201 | 0x0205 => "send reports from now on",

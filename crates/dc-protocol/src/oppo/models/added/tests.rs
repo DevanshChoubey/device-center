@@ -109,7 +109,7 @@ fn buds_pro_2_row() {
     assert_eq!(m.preset_of(7), OppoEqPreset::Unknown(7));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1d]);
     assert!(!m.has(Feature::SpatialAudio));
-    assert!(m.left_right_case && !m.bass_level);
+    assert!(m.left_right_case);
 }
 
 // derived-private: PN-OPPO-1 (`eqPresets` 11/0, 14/2, 12/1; `eqPresetsCompat` 13/3 from firmware
@@ -130,7 +130,7 @@ fn buds_3_row() {
     assert_eq!(m.preset_of(3), OppoEqPreset::Unknown(3));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1b, 0x1d]);
     assert!(!m.has(Feature::GameMode));
-    assert!(m.left_right_case && !m.bass_level);
+    assert!(m.left_right_case);
 }
 
 // derived-private: PN-OPPO-2 (`eqPresets` 11/0, 13/1, 14/2, 12/3, 30/7; `statusQuery`
@@ -154,7 +154,7 @@ fn buds_pro_3_row() {
     );
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x1d]);
     assert!(!m.has(Feature::SpatialAudio) && !m.has(Feature::GameMode));
-    assert!(m.left_right_case && !m.bass_level);
+    assert!(m.left_right_case);
 }
 
 // derived-private: PN-OPPO-3 (`eqPresets` 11/3, 14/4, 12/5; `statusQuery`
@@ -176,7 +176,7 @@ fn nord_buds_3_pro_row() {
     );
     assert_eq!(m.preset_of(0), OppoEqPreset::Unknown(0));
     assert_eq!(ids(m), vec![0x04, 0x11, 0x18, 0x06, 0x1b, 0x1d]);
-    assert!(m.left_right_case && !m.bass_level);
+    assert!(m.left_right_case);
 }
 
 // derived-private: PN-OPPO-4: a flat tree, noise reduction slot 0, Off slot 1, Transparency slot 2,
@@ -206,5 +206,5 @@ fn nord_buds_3_row() {
     );
     assert_eq!(ids(m), vec![0x11, 0x06, 0x1b, 0x1d]);
     assert!(!m.has(Feature::InEarDetection));
-    assert!(m.left_right_case && !m.bass_level);
+    assert!(m.left_right_case);
 }

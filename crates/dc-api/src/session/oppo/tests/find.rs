@@ -40,9 +40,9 @@ async fn start_and_stop_are_confirmed_by_the_acknowledgement() {
     for (action, byte) in [(FindAction::Start, 0x01), (FindAction::Stop, 0x00)] {
         let script = nord3_with(&AIR7_PRO_BITMAP).push_step(set_at(0x0400, &[byte], &[0x00], 1000));
         let text = script.text();
-        // `0400`, seq 0d (after the init's twelve requests), one byte.
+        // `0400`, seq 0e (after the init's thirteen requests), one byte.
         assert!(
-            text.contains(&format!("1000 out aa 08 00 00 00 04 0d 01 00 {byte:02x}\n")),
+            text.contains(&format!("1000 out aa 08 00 00 00 04 0e 01 00 {byte:02x}\n")),
             "{text}"
         );
         let (h, outcome) = find(&script, action).await;
@@ -79,7 +79,7 @@ async fn a_refusal_or_no_answer_is_said_and_nothing_is_sent_again() {
 async fn an_acknowledgement_without_a_status_does_not_confirm() {
     let script = nord3_with(&AIR7_PRO_BITMAP).push_step(set_at(0x0400, &[0x01], &[], 1000));
     assert!(
-        script.text().contains(" in aa 07 00 00 00 84 0d 00 00\n"),
+        script.text().contains(" in aa 07 00 00 00 84 0e 00 00\n"),
         "{}",
         script.text()
     );

@@ -27,33 +27,6 @@ const WIND_NOISE: [(u32, &str); 1] = [(
     "PN-OPPO-147, PN-OPPO-149: realme Buds Wireless 3",
 )];
 
-// derived-private: each entry has `bassEngine`, the bass level's only source (`0x041B`,
-// PN-OPPO-244); no owner line or firmware note covers it, so the rows leave it out.
-const BASS_LEVEL: [(u32, &str); 22] = [
-    (0x05_0812, "PN-OPPO-147: realme Buds Wireless 3"),
-    (0x05_0C14, "PN-OPPO-54: OnePlus BulletsWireless Z2 ANC"),
-    (0x05_1014, "PN-OPPO-55: OnePlus Bullets Wireless Z3"),
-    (0x06_1C12, "PN-OPPO-109: realme Buds Air 5 Pro"),
-    (0x06_2012, "PN-OPPO-108: realme Buds Air 5"),
-    (0x06_2014, "PN-OPPO-5: OnePlus Buds Pro 2"),
-    (0x06_2414, "PN-OPPO-56: OnePlus Nord Buds 2"),
-    (0x06_2814, "PN-OPPO-49: OnePlus Buds Ace"),
-    (0x06_3012, "PN-OPPO-111: realme Buds Air6 Pro"),
-    (0x06_3412, "PN-OPPO-110: realme Buds Air6"),
-    (0x06_3414, "PN-OPPO-52: OnePlus Buds Pro 2R"),
-    (0x06_3C12, "PN-OPPO-121: realme Buds T310"),
-    (0x06_3C14, "PN-OPPO-1: OnePlus Buds 3"),
-    (0x06_4014, "PN-OPPO-2: OnePlus Buds Pro 3"),
-    (0x06_4414, "PN-OPPO-3: OnePlus Nord Buds 3 Pro"),
-    (0x06_5014, "PN-OPPO-4: OnePlus Nord Buds 3"),
-    (0x06_5452, "PN-OPPO-117: realme Buds T200"),
-    (0x06_6814, "PN-OPPO-26: OnePlus Nord Buds 4 Pro"),
-    (0x06_7014, "PN-OPPO-27: OnePlus Nord Buds 4"),
-    (0x06_7814, "PN-OPPO-51: OnePlus Buds Pro 4"),
-    (0x06_C410, "PN-OPPO-63: OPPO Enco Air5 Pro"),
-    (0x06_EC10, "PN-OPPO-70: OPPO Enco X4"),
-];
-
 // derived-private: each owner line names the hearing profile, and the entry's `statusQuery` does
 // not ask `0B` (PN-OPPO-373), the only way this app reads it (PN-OPPO-372).
 const HEARING: [(u32, &str); 4] = [
@@ -71,12 +44,7 @@ fn listed(list: &[(u32, &str)], id: u32) -> bool {
 // row keeps "not on" for what it lacks, and no row is both "has" and "not supported yet".
 #[test]
 fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
-    for (id, key) in GAME_MODE
-        .iter()
-        .chain(&WIND_NOISE)
-        .chain(&BASS_LEVEL)
-        .chain(&HEARING)
-    {
+    for (id, key) in GAME_MODE.iter().chain(&WIND_NOISE).chain(&HEARING) {
         assert!(model_by_product_id(*id).is_some(), "{key}");
     }
     for m in all_models().filter(|m| !m.is_unconfirmed()) {
@@ -101,12 +69,6 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
             "{}",
             m.name
         );
-        assert_eq!(
-            m.bass_level_not_ported(),
-            listed(&BASS_LEVEL, id),
-            "{}",
-            m.name
-        );
         for f in Feature::ALL {
             if ![
                 Feature::GameMode,
@@ -120,6 +82,5 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
             }
             assert!(!(m.switch_not_ported(f) && m.has(f)), "{} {f:?}", m.name);
         }
-        assert!(!(m.bass_level_not_ported() && m.bass_level), "{}", m.name);
     }
 }

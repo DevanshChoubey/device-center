@@ -27,12 +27,13 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
+use dc_protocol::oppo::bass::{Tone, Tones};
 use dc_protocol::oppo::bitmap::{Capabilities, DUAL_HOSTS};
 use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureEntry, Hold, Side, buttons_of};
 use dc_protocol::oppo::guard::{NOT_CONFIRMED, set_eq_preset, write_off_on_link};
 use dc_protocol::oppo::messages::Request;
 use dc_protocol::oppo::models::{
-    FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
+    Bass, FAMILY_LABEL, Feature, HEARING_PROFILE_QUERY, OppoModel, SPEAKER_NOT_SUPPORTED,
 };
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -41,8 +42,8 @@ use tracing::debug;
 use super::identity::refuse_change;
 use super::{Identity, Session, Stop};
 use crate::oppo::{
-    CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting,
-    bass_locked, gesture_gap, gesture_request, offered,
+    BASS_NO_RANGE, CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings,
+    OppoSetting, bass_locked, gesture_gap, gesture_request, offered,
 };
 use crate::session::SessionCommand;
 use crate::session::reading::{time_out, update};
@@ -101,14 +102,6 @@ const VOICE_ASSISTANT_DISPUTED: &str =
 /// Why a gesture is not changed while the gesture table has not been read on this link: the write
 /// takes its buttons from it.
 const NO_TABLE: &str = "gestures";
-
-/// The range the bass level is written in (`setBassLevel` always sends -5 and 5, :633-634).
-const BASS_RANGE: std::ops::RangeInclusive<i8> = -5..=5;
-/// Why the bass level is not changed where the earbuds report another range: the write carries the
-/// range, and the makers' apps send the one the earbuds reported (Sony-Sound-Studio
-/// `docs/research/bass-controls.md` L34-36, c089ec8).
-const OTHER_BASS_RANGE: &str =
-    "these earbuds report another bass range, so Device Center only shows the bass level";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -187,7 +180,7 @@ fn allowed(
 ///   every setting the guard does not open there.
 /// - [`ApiError::FeatureNotOnModel`] when the model lacks the feature.
 /// - [`ApiError::InvalidValue`] for a noise mode or EQ preset the model's table does not list,
-///   a bass level outside -5 to 5, or a gesture action the model does not offer for that gesture.
+///   a bass level outside the range the earbuds reported, or a gesture action the model does not offer for that gesture.
 /// - [`ApiError::NotSupported`] when the change is not made on this model, the setting is not
 ///   ported yet, the bass level is asked for while dynamic bass is off, or
 ///   the model does not report the setting.
@@ -244,28 +237,8 @@ pub(crate) fn request_for(
             usable(&current.eq_preset, EQUALIZER)?;
             Ok(request)
         }
-        OppoSetting::BassLevel(level) => {
-            if model.bass_level_not_ported() {
-                return Err(ApiError::NotSupported {
-                    reason: crate::oppo::NOT_PORTED,
-                });
-            }
-            if !model.bass_level {
-                return Err(not_on_model(BASS_LEVEL));
-            }
-            // A value the user typed: this is the one place a range is checked on input.
-            if !BASS_RANGE.contains(&level) {
-                return Err(ApiError::InvalidValue { what: BASS_LEVEL });
-            }
-            let request = Request::SetBassLevel(level);
-            allowed(model, &request, link)?;
-            if let Some(reason) = bass_locked(current) {
-                return Err(ApiError::NotSupported { reason });
-            }
-            usable(&current.bass_level, BASS_LEVEL)?;
-            dynamic_bass_on(current)?;
-            Ok(request)
-        }
+        OppoSetting::BassLevel(level) => bass_for(model, current, link, None, level),
+        OppoSetting::BassTone(tone, level) => bass_for(model, current, link, Some(tone), level),
         OppoSetting::Switch(feature, on) => {
             if model.switch_not_ported(feature) {
                 return Err(ApiError::NotSupported {
@@ -286,6 +259,56 @@ pub(crate) fn request_for(
         OppoSetting::CustomEq(curve) => Err(custom_eq_refusal(model, current, curve)),
         OppoSetting::Find(action) => find_for(model, link, action),
     }
+}
+
+/// [`request_for`] of the bass: one level, or one of three (`tone`). The equalizer in use must be a ready-made preset, dynamic
+/// bass must be on, and the range is the one the earbuds reported.
+fn bass_for(
+    model: &OppoModel,
+    current: &OppoReadings,
+    link: Option<&Capabilities>,
+    tone: Option<Tone>,
+    level: i8,
+) -> Result<Request, ApiError> {
+    let form = if tone.is_some() {
+        Bass::Tones
+    } else {
+        Bass::Level
+    };
+    if model.bass() != Some(form) {
+        return Err(ApiError::FeatureNotOnModel {
+            feature: BASS_LEVEL,
+            model: model.name,
+        });
+    }
+    let Some(range) = current.bass_range else {
+        // No answer yet, or one with a range that makes no sense.
+        let read = match form {
+            Bass::Level => usable(&current.bass_level, BASS_LEVEL).map(|_| ()),
+            Bass::Tones => usable(&current.bass_tones, BASS_LEVEL).map(|_| ()),
+        };
+        return Err(read.err().unwrap_or(ApiError::NotSupported {
+            reason: BASS_NO_RANGE,
+        }));
+    };
+    // A value the user typed: this is the one place a range is checked on input.
+    if !range.contains(level) {
+        return Err(ApiError::InvalidValue { what: BASS_LEVEL });
+    }
+    let request = Request::SetBass { range, level, tone };
+    allowed(model, &request, link)?;
+    if let Some(reason) = bass_locked(current) {
+        return Err(ApiError::NotSupported { reason });
+    }
+    match form {
+        Bass::Level => usable(&current.bass_level, BASS_LEVEL).map(|_| ())?,
+        Bass::Tones => usable(&current.bass_tones, BASS_LEVEL).map(|_| ())?,
+    }
+    // Not every model with levels has the switch (the realme Buds Air 8 has none).
+    if model.has(Feature::DynamicBass) {
+        dynamic_bass_on(current)?;
+    }
+    Ok(request)
 }
 
 /// [`request_for`] of find my earbuds: only the guard on this link decides; it has no reading.
@@ -409,6 +432,7 @@ const fn refusal(setting: OppoSetting, status: u8) -> &'static str {
         OppoSetting::NoiseControl(_)
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
+        | OppoSetting::BassTone(..)
         | OppoSetting::Switch(..)
         | OppoSetting::Gesture(..)
         | OppoSetting::CustomEq(_) => REFUSED,
@@ -422,6 +446,7 @@ fn read_back(setting: OppoSetting, model: &'static OppoModel) -> Option<Request>
         OppoSetting::NoiseControl(_) => Request::NoiseControl,
         OppoSetting::EqPreset(_) => Request::EqPreset,
         OppoSetting::BassLevel(_) => Request::BassLevel,
+        OppoSetting::BassTone(..) => Request::BassTones,
         OppoSetting::Switch(Feature::HearingProfile, _) => {
             Request::FeatureSwitches(&HEARING_PROFILE_QUERY)
         }
@@ -530,6 +555,17 @@ fn slot(o: &mut OppoReadings, setting: OppoSetting) -> Box<dyn Slot + '_> {
         OppoSetting::NoiseControl(mode) => target(&mut o.noise_control, mode, NOISE_CONTROL),
         OppoSetting::EqPreset(preset) => target(&mut o.eq_preset, preset, EQUALIZER),
         OppoSetting::BassLevel(level) => target(&mut o.bass_level, level, BASS_LEVEL),
+        OppoSetting::BassTone(tone, level) => {
+            // The other two stay as the earbuds last reported them.
+            let known = o.bass_tones.value().map(|w| *w.shown());
+            let nothing = Tones {
+                low: 0,
+                middle: 0,
+                high: 0,
+            };
+            let want = known.unwrap_or(nothing).with(tone, level);
+            target(&mut o.bass_tones, want, BASS_LEVEL)
+        }
         OppoSetting::Switch(feature, on) => target(o.switch_mut(feature), on, feature.name()),
         OppoSetting::Gesture(side, gesture, action) => {
             target(o.gestures.get_mut(side, gesture), action, gesture.name())
@@ -652,7 +688,10 @@ impl Session {
         &mut self,
         setting: OppoSetting,
     ) -> Result<Result<Option<u8>, ApiError>, Stop> {
-        if !matches!(setting, OppoSetting::BassLevel(_)) {
+        if !matches!(
+            setting,
+            OppoSetting::BassLevel(_) | OppoSetting::BassTone(..)
+        ) {
             return Ok(Ok(None));
         }
         if let Err(error) = self.checked(setting) {
@@ -808,8 +847,7 @@ impl Session {
                 feature: "settings",
             });
         };
-        let request = request_for(setting, model, o, self.caps.as_ref(), self.table.as_deref())?;
-        self.bass_range_fits(&request)
+        request_for(setting, model, o, self.caps.as_ref(), self.table.as_deref()).map(|_| ())
     }
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
@@ -835,7 +873,6 @@ impl Session {
             }
             result =
                 request_for(setting, model, o, self.caps.as_ref(), table).and_then(|request| {
-                    self.bass_range_fits(&request)?;
                     slot(o, setting).start(now)?;
                     Ok((model, request))
                 });
@@ -843,22 +880,6 @@ impl Session {
         });
         debug!(ok = result.is_ok(), "write requested");
         result
-    }
-
-    /// Refuses a bass write whose range is not the one the earbuds reported on this link.
-    fn bass_range_fits(&self, request: &Request) -> Result<(), ApiError> {
-        if !matches!(request, Request::SetBassLevel(_)) {
-            return Ok(());
-        }
-        match self.bass_range {
-            Some((min, max)) if (min..=max) == BASS_RANGE => Ok(()),
-            Some(_) => Err(ApiError::NotSupported {
-                reason: OTHER_BASS_RANGE,
-            }),
-            None => Err(ApiError::StateUnknown {
-                feature: BASS_LEVEL,
-            }),
-        }
     }
 
     /// Whether the write in flight no longer waits: the device reported its value, or one that

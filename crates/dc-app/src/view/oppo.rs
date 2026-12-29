@@ -22,7 +22,7 @@
 //! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
 
 use dc_api::oppo::{
-    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting, bass_locked,
+    AncLevel, Bass, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -35,6 +35,8 @@ use super::skeleton::reading_in_flight;
 use super::sony_touch::{BUSY, Chip, HELD, NOT_CONNECTED, OFF_NOTE};
 use super::time::Now;
 use crate::writes::Writes;
+
+pub use self::bass::{BASS_ROW, BassRow, bass_words};
 
 /// The noise control group's title and its row's.
 pub const NOISE_GROUP: &str = "Noise control";
@@ -49,15 +51,8 @@ pub const SETTINGS_GROUP: &str = "Settings";
 pub const LEVEL_ROW: &str = "Noise cancelling level";
 /// The EQ preset row.
 pub const EQ_ROW: &str = "EQ preset";
-/// The bass level row.
-pub const BASS_ROW: &str = "Bass level";
 /// The game mode row.
 pub const GAME_ROW: &str = "Game mode";
-/// The bass level's lowest and highest values (dc-api refuses any other).
-pub const BASS_RANGE: (i8, i8) = (-5, 5);
-/// The line under the bass level while dynamic bass is not confirmed on: dc-api refuses a level
-/// then (`BASS_NEEDS_DYNAMIC`).
-pub const BASS_NEEDS_DYNAMIC: &str = "Turn on Dynamic bass to change the level.";
 /// The line under the level row while the earbuds report noise cancelling and not its level
 /// (`oppo-nord3pro-level`): no chip is on.
 pub const LEVEL_NOT_SAID: &str = "The earbuds have not said which level is on, so none is marked.";
@@ -513,8 +508,15 @@ impl Levels {
 pub enum Control {
     /// The EQ preset chips.
     Eq(EqChips),
-    /// The bass level slider.
+    /// A bass level's slider.
     Bass(BassRow),
+    /// The row over the three bass levels.
+    Heading {
+        /// The row's title.
+        title: &'static str,
+        /// What goes for all three.
+        line: Option<String>,
+    },
     /// A switch.
     Switch(SwitchRow),
     /// A setting this app only reads: its value and why (`opRO`). No line on a model this app
@@ -541,9 +543,11 @@ impl Control {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Eq(_) => EQ_ROW,
-            Self::Bass(_) => BASS_ROW,
+            Self::Bass(b) => b.title,
             Self::Switch(s) => s.title,
-            Self::ReadOnly { title, .. } | Self::Dash { title, .. } => title,
+            Self::ReadOnly { title, .. }
+            | Self::Dash { title, .. }
+            | Self::Heading { title, .. } => title,
         }
     }
 }
@@ -571,41 +575,6 @@ impl EqChips {
         }
         let preset = self.chips.get(index).filter(|c| !c.on)?.value;
         Some(Setting::Oppo(OppoSetting::EqPreset(preset)))
-    }
-}
-
-/// The bass level row and its slider.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BassRow {
-    /// What the earbuds confirmed.
-    pub level: i8,
-    /// A change waits for the earbuds.
-    pub pending: bool,
-    /// Whether the slider can be moved: dynamic bass is confirmed on and nothing waits.
-    pub enabled: bool,
-    /// Why it cannot be moved: an own equalizer or an unknown preset is in use, or dynamic bass is not confirmed on.
-    pub note: Option<String>,
-    /// The line about a write.
-    pub line: WriteLine,
-    /// What "Try again" sends, when the line offers it.
-    pub retry: Option<Setting>,
-}
-
-impl BassRow {
-    /// The write a slider let go at `level` makes. `None` while it cannot be used, or at the
-    /// level the earbuds confirmed.
-    pub fn write(&self, level: i8) -> Option<Setting> {
-        (self.enabled && !self.pending && level != self.level)
-            .then_some(Setting::Oppo(OppoSetting::BassLevel(level)))
-    }
-}
-
-/// A bass level's words: "+2", "0", "-3".
-pub fn bass_words(level: i8) -> String {
-    if level > 0 {
-        format!("+{level}")
-    } else {
-        level.to_string()
     }
 }
 
@@ -667,10 +636,9 @@ struct Drawn<'a> {
     noise: Option<&'a Reading<WriteState<NoiseMode>>>,
     /// The EQ preset, likewise.
     eq: Option<&'a Reading<WriteState<OppoEqPreset>>>,
-    /// The bass level, on a model that has one.
-    bass: Option<&'a Reading<WriteState<i8>>>,
-    /// Dynamic bass, which the bass level needs on.
-    dynamic_bass: &'a Reading<WriteState<bool>>,
+    /// The form of the bass, on a model that has one.
+    bass: Option<Bass>,
+    readings: &'a OppoReadings,
     switches: Vec<(Feature, &'a Reading<WriteState<bool>>)>,
 }
 
@@ -686,10 +654,9 @@ impl<'a> Drawn<'a> {
             eq: unconfirmed::kept(unconfirmed, &readings.eq_preset)
                 .filter(|_| !model.eq_presets.is_empty() || model.eq_not_ported()),
             bass: model
-                .bass_level
-                .then(|| unconfirmed::kept(unconfirmed, &readings.bass_level))
-                .flatten(),
-            dynamic_bass: &readings.dynamic_bass,
+                .bass()
+                .filter(|form| !unconfirmed || bass::is_read(readings, *form)),
+            readings,
             switches: SWITCHES
                 .iter()
                 .filter(|(f, ..)| model.has(*f))
@@ -703,14 +670,14 @@ impl<'a> Drawn<'a> {
     fn any(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
         self.noise.is_some_and(|r| f(r))
             || self.eq.is_some_and(|r| f(r))
-            || self.bass.is_some_and(|r| f(r))
+            || self.bass.is_some_and(|b| f(bass::fact(self.readings, b)))
             || self.switches.iter().any(|(_, r)| f(*r))
     }
 
     fn all(&self, f: impl Fn(&dyn Fact) -> bool) -> bool {
         self.noise.is_none_or(|r| f(r))
             && self.eq.is_none_or(|r| f(r))
-            && self.bass.is_none_or(|r| f(r))
+            && self.bass.is_none_or(|b| f(bass::fact(self.readings, b)))
             && self.switches.iter().all(|(_, r)| f(*r))
     }
 }
@@ -849,6 +816,7 @@ fn any_waits(o: &OppoReadings) -> bool {
     waits(&o.noise_control)
         || waits(&o.eq_preset)
         || waits(&o.bass_level)
+        || waits(&o.bass_tones)
         || Feature::ALL.into_iter().any(|f| waits(o.switch(f)))
         || o.gestures.all().any(|(_, _, r)| waits(r))
 }
@@ -894,9 +862,8 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
     }
     let noise = drawn.noise.map(|r| noise_group(&ctx, r));
     let mut sound: Vec<Control> = drawn.eq.map(|r| eq_control(&ctx, r)).into_iter().collect();
-    if let Some(bass) = drawn.bass {
-        sound.push(bass_control(&ctx, bass, drawn.dynamic_bass));
-    }
+    let (level, tones) = bass::placed(drawn.bass, |form| bass::controls(&ctx, readings, form));
+    sound.extend(level);
     let mut controls = Vec::new();
     for (feature, group, title, sub) in SWITCHES {
         let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
@@ -908,6 +875,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<OppoPage> 
             Group::Controls => controls.push(c),
         }
     }
+    sound.extend(tones);
     let note = match dc_api::oppo::settings_not_tried(model) {
         _ if stale => EARLIER_NOTE.to_owned(),
         Some(new) => format!("{CONFIRMED_NOTE} {new}"),
@@ -931,8 +899,12 @@ fn lines(s: &DeviceSnapshot, drawn: &Drawn<'_>) -> OppoPage {
     if let Some(eq) = drawn.eq {
         rows.push((EQ_ROW, no_preset_line(s, drawn.model, eq)));
     }
-    if let Some(bass) = drawn.bass {
-        rows.push((BASS_ROW, no_value_line(s, bass)));
+    if let Some(form) = drawn.bass {
+        let line = match form {
+            Bass::Level => no_value_line(s, &drawn.readings.bass_level),
+            Bass::Tones => no_value_line(s, &drawn.readings.bass_tones),
+        };
+        rows.push((bass::title(form), line));
     }
     for feature in LINES_ORDER {
         let title = SWITCHES.iter().find(|(f, ..)| *f == feature).map(|w| w.2);
@@ -979,13 +951,8 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, note: String) -> Groups {
         })
         .into_iter()
         .collect();
-    if let Some(bass) = drawn.bass {
-        sound.push(value_or_dash(
-            BASS_ROW,
-            bass.value().map(|v| bass_words(*v.shown())),
-            no_value_line(s, bass),
-        ));
-    }
+    let (level, tones) = bass::placed(drawn.bass, |form| bass::shown(ctx, drawn.readings, form));
+    sound.extend(level);
     let mut controls = Vec::new();
     for (feature, group, title, _) in SWITCHES {
         let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
@@ -1001,6 +968,7 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, note: String) -> Groups {
             Group::Controls => controls.push(c),
         }
     }
+    sound.extend(tones);
     Groups {
         noise,
         sound,
@@ -1012,69 +980,6 @@ fn values_only(ctx: &Ctx<'_>, drawn: &Drawn<'_>, note: String) -> Groups {
 /// "On" or "Off", as a row's value.
 fn on_off_title(on: bool) -> &'static str {
     if on { "On" } else { "Off" }
-}
-
-/// The bass level row (`opBass`): its slider is off until dynamic bass is confirmed on.
-fn bass_control(
-    ctx: &Ctx<'_>,
-    r: &Reading<WriteState<i8>>,
-    dynamic_bass: &Reading<WriteState<bool>>,
-) -> Control {
-    let (s, name) = (ctx.s, &ctx.name);
-    let Reading::Value { value, .. } = r else {
-        return Control::Dash {
-            title: BASS_ROW,
-            line: no_value_line(s, r),
-        };
-    };
-    let dynamic_on = matches!(
-        dynamic_bass,
-        Reading::Value {
-            value: WriteState::Confirmed(true)
-                | WriteState::NotConfirmed {
-                    last_confirmed: true,
-                    ..
-                },
-            ..
-        }
-    );
-    // The bass belongs to the equalizer in use: a person's own one keeps its own (dc-api refuses the change too).
-    let note = s
-        .oppo
-        .as_ref()
-        .and_then(bass_locked)
-        .map(sentence)
-        .or_else(|| (!dynamic_on).then(|| BASS_NEEDS_DYNAMIC.to_owned()));
-    let enabled = ctx.free && can_write(s, r) && note.is_none();
-    let level = *value.shown();
-    let refused = refused_write(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)));
-    let (line, retry) = refused.unwrap_or_else(|| match value {
-        WriteState::Pending { requested, .. } => (
-            WriteLine::Waiting(format!(
-                "Waiting for {name} to confirm {}\u{2026}",
-                bass_words(*requested)
-            )),
-            None,
-        ),
-        WriteState::NotConfirmed { requested, .. } => (
-            WriteLine::NotConfirmed {
-                text: format!(
-                    "{name} did not confirm the change. Still {}.",
-                    bass_words(level)
-                ),
-            },
-            enabled.then_some(Setting::Oppo(OppoSetting::BassLevel(*requested))),
-        ),
-        WriteState::Confirmed(_) => (WriteLine::None, None),
-    });
-    Control::Bass(BassRow {
-        level,
-        pending: waits(r),
-        enabled,
-        note,
-        line,
-        retry,
-    })
 }
 
 fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
@@ -1091,9 +996,8 @@ fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
         .map(|_| (EQ_ROW, EQ_SKELETON))
         .into_iter()
         .collect();
-    if drawn.bass.is_some() {
-        sound.push((BASS_ROW, EQ_SKELETON));
-    }
+    let (level, tones) = bass::placed(drawn.bass, |form| vec![(bass::title(form), EQ_SKELETON)]);
+    sound.extend(level);
     let mut controls = Vec::new();
     for (feature, group, title, _) in SWITCHES {
         if drawn.switches.iter().any(|(f, _)| *f == feature) {
@@ -1103,6 +1007,7 @@ fn skeleton(drawn: &Drawn<'_>) -> Skeleton {
             }
         }
     }
+    sound.extend(tones);
     Skeleton {
         segments,
         sound,
@@ -1506,6 +1411,7 @@ fn switch_control(
     })
 }
 
+mod bass;
 pub mod extras;
 pub mod find;
 pub mod sections;

@@ -882,6 +882,7 @@ mod tests {
 
     #[test]
     fn parses_negative_bass_level() {
+        use dc_api::oppo::Tone;
         let cli = Cli::try_parse_from(["dc", "set", "studio", "oppo", "bass-level", "-3"]).unwrap();
         let Command::Set {
             change: Change::Oppo { change },
@@ -894,9 +895,32 @@ mod tests {
             change.setting(),
             Ok(Setting::Oppo(OppoSetting::BassLevel(-3)))
         );
-        // user input outside -5..=5 is refused before anything is sent
-        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "6"]).is_err());
-        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-level", "-6"]).is_err());
+        // A number no earbuds are known to take is refused before anything is sent; the earbuds' own range is checked with
+        // what they report (`dc-api`).
+        for (name, level) in [("bass-level", "11"), ("bass-level", "-11")] {
+            assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", name, level]).is_err());
+        }
+        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-tone", "low", "11"]).is_err());
+        assert!(Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-tone", "deep", "1"]).is_err());
+        for (word, tone) in [
+            ("low", Tone::Low),
+            ("middle", Tone::Middle),
+            ("high", Tone::High),
+        ] {
+            let cli =
+                Cli::try_parse_from(["dc", "set", "x", "oppo", "bass-tone", word, "-2"]).unwrap();
+            let Command::Set {
+                change: Change::Oppo { change },
+                ..
+            } = cli.command
+            else {
+                panic!("{cli:?}");
+            };
+            assert_eq!(
+                change.setting(),
+                Ok(Setting::Oppo(OppoSetting::BassTone(tone, -2)))
+            );
+        }
     }
 
     #[test]

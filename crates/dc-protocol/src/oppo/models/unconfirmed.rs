@@ -166,7 +166,6 @@ const fn row(
         noise_report: NoiseReport::Value,
         eq_presets,
         features,
-        bass_level: false,
         session: SessionRules::Lockstep,
     }
 }
@@ -213,24 +212,9 @@ const SWITCHES_NOT_PORTED: [(u32, Feature); 12] = [
     (0x06_3C10, Feature::HighRes),
 ];
 
-/// The unconfirmed rows whose entry has `bassEngine`, the bass level's only source (`0x041B`,
-/// PN-OPPO-244), which no row reads: it reads "not supported yet". `OnePlus` Buds Pro 2（轻享版）, Buds
-/// Ace 2, Buds Ace 3, Flow Buds; OPPO Enco M33, X3i, Air5s, Air5s（星光版）; realme Buds Wireless 3
-/// Neo, N1 Pro (PN-OPPO-163, PN-OPPO-165, PN-OPPO-168, PN-OPPO-169, PN-OPPO-175, PN-OPPO-193,
-/// PN-OPPO-212, PN-OPPO-214, PN-OPPO-218, PN-OPPO-224).
-const BASS_LEVEL_NOT_PORTED: [u32; 10] = [
-    0x06_3014, 0x06_4C14, 0x06_6414, 0x06_7414, 0x05_0C10, 0x06_6810, 0x06_C810, 0x06_E810,
-    0x05_0C12, 0x06_3812,
-];
-
 /// Whether the unconfirmed row with this id lists `feature` and leaves it out on purpose.
 pub(super) fn switch_not_ported(id: u32, feature: Feature) -> bool {
     SWITCHES_NOT_PORTED.contains(&(id, feature))
-}
-
-/// Whether the unconfirmed row with this id lists the bass level and leaves it out on purpose.
-pub(super) fn bass_level_not_ported(id: u32) -> bool {
-    BASS_LEVEL_NOT_PORTED.contains(&id)
 }
 
 /// Whether the unconfirmed row with this id has an equalizer that is not ported yet.
@@ -248,7 +232,7 @@ impl OppoModel {
             && self.noise.is_empty()
             && self.eq_presets.is_empty()
             && self.features.is_empty()
-            && !self.bass_level
+            && self.bass().is_none()
             && !eq_not_ported(self.product_id)
     }
 

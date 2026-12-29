@@ -2,7 +2,8 @@
 //!
 //! `0403 <id> <0|1>`. `HeyMelody`'s flags and their ids: `PairFree` 629c134
 //! `docs/oneplus/CATALOG_MAPPING.md` L15 and L36 to L43 (`PollCommandManager`, `setSwitchFeature`); realme Link's ids:
-//! `docs/oneplus/PROTOCOL.md` L253. Game mode and dual connection also wait for the link
+//! `docs/oneplus/PROTOCOL.md` L253; dynamic bass of realme is the switch of its screen with one level (`"bass": "single"`,
+//! `ITEM_DYNAMIC_LOW_SOUND`; `OneplusModels.kt` L64). Game mode and dual connection also wait for the link
 //! ([`super::super::BY_LINK`]). Not here: high-res audio, 3D audio of `OnePlus` and OPPO (`HeyMelody` writes `0422`),
 //! and what a real pair contradicts (`docs/oppo-id-audit.md`).
 
@@ -107,20 +108,20 @@ pub(super) static SWITCHES: &[Official] = &[
     // realme Buds Air 5 Pro
     realme_link(
         0x06_1C12,
-        Opened::Switches(&[DualConnection, AutoAnswer]),
-        at!(REALME, "1843-L1859"),
+        Opened::Switches(&[DualConnection, AutoAnswer, DynamicBass]),
+        at!(REALME, "1843-L1861"),
     ),
     // realme Buds Air6
     realme_link(
         0x06_3412,
-        Opened::Switches(&[VocalEnhancement, AutoAnswer]),
-        at!(REALME, "2421-L2432"),
+        Opened::Switches(&[VocalEnhancement, AutoAnswer, DynamicBass]),
+        at!(REALME, "2421-L2434"),
     ),
     // realme Buds Air6 Pro
     realme_link(
         0x06_3012,
-        Opened::Switches(&[VocalEnhancement, AutoAnswer]),
-        at!(REALME, "2706-L2722"),
+        Opened::Switches(&[VocalEnhancement, AutoAnswer, DynamicBass]),
+        at!(REALME, "2706-L2724"),
     ),
     // realme Buds Air8 Pro
     realme_link(
@@ -145,6 +146,12 @@ pub(super) static SWITCHES: &[Official] = &[
         0x06_6452,
         Opened::Switches(&[VocalEnhancement, AutoAnswer]),
         at!(REALME, "5304-L5317"),
+    ),
+    // realme Buds Wireless 3
+    realme_link(
+        0x05_0812,
+        Opened::Switches(&[DynamicBass]),
+        at!(REALME, "7804"),
     ),
     // OnePlus Buds Pro
     heymelody(
@@ -401,8 +408,8 @@ pub(super) static SWITCHES: &[Official] = &[
     // realme Buds Wireless 3 Neo
     realme_link(
         0x05_0C12,
-        Opened::Switches(&[GameMode, DualConnection, AutoAnswer]),
-        at!(REALME, "7586-L7593"),
+        Opened::Switches(&[GameMode, DualConnection, AutoAnswer, DynamicBass]),
+        at!(REALME, "7586-L7594"),
     ),
     // realme Buds Wireless 6 Neo
     realme_link(
@@ -444,8 +451,9 @@ pub(super) static SWITCHES: &[Official] = &[
             WindNoise,
             VocalEnhancement,
             AutoAnswer,
+            DynamicBass,
         ]),
-        at!(REALME, "8586-L8597"),
+        at!(REALME, "8586-L8599"),
     ),
     // realme Buds N1
     realme_link(

@@ -169,7 +169,7 @@ const REALME: &[(u8, OppoEqPreset)] = &[
 
 /// The switches, by their byte.
 const SWITCHED: &[(u32, &[u8])] = &[
-    (0x06_2012, &[0x1A, 0x09, 0x08]),
+    (0x06_2012, &[0x1A, 0x09, 0x08, 0x1D]),
     (0x06_1C12, &[0x06, 0x0B, 0x1B, 0x04, 0x09, 0x1A]),
     (0x06_3C12, &[0x09, 0x1D]),
     (0x06_5014, &[0x1D]),
@@ -270,7 +270,8 @@ pub(in crate::oppo) fn typed(m: &OppoModel, request: &Request) -> bool {
         | Request::CustomEqList
         | Request::Hosts
         | Request::Find(_)
-        | Request::SetBassLevel(_) => false,
+        | Request::BassTones
+        | Request::SetBass { .. } => false,
     }
 }
 

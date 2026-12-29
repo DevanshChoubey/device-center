@@ -7,6 +7,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- OnePlus, OPPO and realme: the bass level on 30 more models, among them the Nord Buds 4, Buds Pro 4, Buds 3, Enco X4 and realme Buds Air6, and three levels for low, middle and high tones on 16 realme models, among them the Buds Air 7, Air 7 Pro,
+  Air 8 and T310. They change while dynamic bass is on and one of the EQ presets is in use: the earbuds keep the bass together with the equalizer, so your own equalizer keeps its own. A change of the preset changes the bass, too, and the page reads it
+  again. In `dcx`: `bass-level` and `bass-tone low|middle|high`. realme Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Wireless 3, Wireless 3 Neo and N1 Pro: dynamic bass can be switched. The app says where nobody is known to have tried a change on your model.
+  Not checked on a real device by us.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
 - Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
   has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.

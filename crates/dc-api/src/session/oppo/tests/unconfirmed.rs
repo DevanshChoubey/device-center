@@ -479,7 +479,7 @@ impl Script {
 }
 
 // A neckband without `oneButton` is a row again: it shows the one battery its reply carries, no
-// buds and no case, and reads its settings; the bass level is refused as not confirmed.
+// buds and no case, and reads its settings; the bass level is refused while its dynamic bass is off.
 #[tokio::test(start_paused = true)]
 async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
     let mut h = start(&Script::enco_m33().text(), None).await;
@@ -506,14 +506,15 @@ async fn an_unconfirmed_neckband_shows_the_parts_its_reply_carries() {
 
     let level = OppoSetting::BassLevel(1);
     let (h, outcome) = write(&Script::enco_m33(), level).await;
-    assert!(not_confirmed(&outcome), "{outcome:?}");
+    let off = "the bass level can only be changed while dynamic bass is on";
+    assert_eq!(outcome, Err(ApiError::NotSupported { reason: off }));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
-// derived-private: the Buds Ace 3 entry lists game mode `06` with game sound and `bassEngine`
-// (PN-OPPO-168); its row leaves both out on purpose (PN-OPPO-18, PN-OPPO-244), so after a read they
-// say "not supported yet", never "not on" the model; nothing is asked for them.
+// derived-private: the Buds Ace 3 entry lists game mode `06` with game sound (PN-OPPO-168); its row leaves it out on
+// purpose (PN-OPPO-18), so after a read it says "not supported yet", never "not on" the model; nothing is asked for it.
+// Its bass level was the same until 2026-12-29 and is read now.
 #[tokio::test(start_paused = true)]
 async fn a_setting_left_out_on_purpose_reads_not_ported_yet() {
     let mut h = start(&Script::buds_ace3().text(), None).await;
@@ -524,11 +525,7 @@ async fn a_setting_left_out_on_purpose_reads_not_ported_yet() {
         "{:?}",
         o.game_mode
     );
-    assert!(
-        matches!(&o.bass_level, Reading::Unsupported { reason } if reason == "not supported yet"),
-        "{:?}",
-        o.bass_level
-    );
+    assert_eq!(o.bass_level, confirmed(2i8, snapshot_at(170)));
     h.at(3000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

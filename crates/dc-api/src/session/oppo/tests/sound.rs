@@ -74,13 +74,13 @@ async fn no_byte_sent(h: Harness) {
 async fn the_hearing_profile_and_the_custom_list_are_read_at_the_end() {
     let script = nord3_with(&AIR7_PRO_BITMAP);
     let text = script.text();
-    // `0122` seq 10 with no payload, then `010D 01 0B` seq 11.
+    // `0122` seq 11 with no payload, then `010D 01 0B` seq 12.
     assert!(
-        text.contains("180 out aa 07 00 00 22 01 0a 00 00\n"),
+        text.contains("200 out aa 07 00 00 22 01 0b 00 00\n"),
         "{text}"
     );
     assert!(
-        text.contains("200 out aa 09 00 00 0d 01 0b 02 00 01 0b\n"),
+        text.contains("220 out aa 09 00 00 0d 01 0c 02 00 01 0b\n"),
         "{text}"
     );
     let mut h = start(&text, None).await;
@@ -90,10 +90,10 @@ async fn the_hearing_profile_and_the_custom_list_are_read_at_the_end() {
         o.custom_eq,
         Reading::Value {
             value: custom_c(),
-            freshness: snapshot_at(190)
+            freshness: snapshot_at(210)
         }
     );
-    assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(210)));
+    assert_eq!(o.hearing_profile, confirmed(false, snapshot_at(230)));
     // The row's own switches are as their read left them.
     assert_eq!(o.game_mode, confirmed(true, snapshot_at(130)));
     h.at(3000).await;
@@ -149,7 +149,7 @@ async fn the_custom_list_is_read_only_where_the_bitmap_lists_it() {
         oppo(&s).custom_eq,
         Reading::Value {
             value: custom_c(),
-            freshness: snapshot_at(190)
+            freshness: snapshot_at(210)
         }
     );
 }

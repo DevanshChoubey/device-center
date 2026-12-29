@@ -485,7 +485,10 @@ fn bose(setting: BoseSetting) -> bool {
 
 fn oppo(setting: &OppoSetting) -> bool {
     match setting {
-        OppoSetting::NoiseControl(_) | OppoSetting::EqPreset(_) | OppoSetting::BassLevel(_) => true,
+        OppoSetting::NoiseControl(_)
+        | OppoSetting::EqPreset(_)
+        | OppoSetting::BassLevel(_)
+        | OppoSetting::BassTone(..) => true,
         OppoSetting::Switch(feature, _) => match feature {
             Feature::GameMode
             | Feature::WindNoise

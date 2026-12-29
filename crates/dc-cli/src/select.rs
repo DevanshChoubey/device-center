@@ -395,6 +395,7 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&o.noise_control)
         || waiting(&o.eq_preset)
         || waiting(&o.bass_level)
+        || waiting(&o.bass_tones)
         || waiting(&o.in_ear_detection)
         || waiting(&o.game_mode)
         || waiting(&o.dual_connection)
@@ -416,6 +417,7 @@ fn oppo_pending(s: &DeviceSnapshot) -> bool {
         pending(&o.noise_control)
             || pending(&o.eq_preset)
             || pending(&o.bass_level)
+            || pending(&o.bass_tones)
             || pending(&o.in_ear_detection)
             || pending(&o.game_mode)
             || pending(&o.dual_connection)
@@ -696,6 +698,8 @@ mod tests {
             noise_control: no(),
             eq_preset: no(),
             bass_level: no(),
+            bass_tones: no(),
+            bass_range: None,
             in_ear_detection: no(),
             game_mode: no(),
             dual_connection: no(),

@@ -944,6 +944,7 @@ fn oppo(r: &mut Readings, o: &OppoReadings) {
     r.setting("noise_control", &o.noise_control);
     r.setting("equalizer", &o.eq_preset);
     r.setting("bass_level", &o.bass_level);
+    r.setting("dynamic_bass_levels", &o.bass_tones);
     r.setting("dynamic_bass", &o.dynamic_bass);
     r.setting("vocal_enhancement", &o.vocal_enhancement);
     r.setting("wind_noise_reduction", &o.wind_noise);
@@ -1058,6 +1059,12 @@ impl Json for crate::earbuds::Choice {
 impl Json for crate::vivo::Places {
     fn json(&self) -> Value {
         json!({ "left": self.left.json(), "right": self.right.json() })
+    }
+}
+
+impl Json for dc_protocol::oppo::bass::Tones {
+    fn json(&self) -> Value {
+        json!({ "low": self.low, "middle": self.middle, "high": self.high })
     }
 }
 

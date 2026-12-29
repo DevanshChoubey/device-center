@@ -406,6 +406,13 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L1561-L1567")),
         record(at!(BUDTUNE, "docs/protocol.md#L78")),
     ),
+    // realme Buds Air 5: `ITEM_DYNAMIC_LOW_SOUND`, the screen with a switch and one level
+    two(
+        0x06_2012,
+        Opened::Switch(Feature::DynamicBass),
+        maker(at!(PAIRFREE, "data/oneplus/realme.json#L1573")),
+        record(at!(BUDTUNE, "docs/protocol.md#L81")),
+    ),
     // realme Buds Air 5 Pro
     two(
         0x06_1C12,

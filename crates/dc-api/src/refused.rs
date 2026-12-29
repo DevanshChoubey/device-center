@@ -381,6 +381,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
         noise_control,
         eq_preset,
         bass_level,
+        bass_tones,
+        bass_range,
         in_ear_detection,
         game_mode,
         dual_connection,
@@ -410,6 +412,8 @@ fn oppo_readings(r: &mut OppoReadings, reason: &str) {
     one(noise_control, reason);
     one(eq_preset, reason);
     one(bass_level, reason);
+    one(bass_tones, reason);
+    *bass_range = None;
     one(in_ear_detection, reason);
     one(game_mode, reason);
     one(dual_connection, reason);

@@ -38,20 +38,6 @@ const SWITCHES: [(u32, Feature); 15] = [
     (0x05_0812, Feature::HearingProfile),
 ];
 
-/// The confirmed rows whose entry has `bassEngine`, the bass level's only source (PN-OPPO-244),
-/// which no owner line or firmware note covers: realme Buds Wireless 3, Air 5 Pro, Air 5, Air6
-/// Pro, Air6, T310, T200; `OnePlus` `BulletsWireless` Z2 ANC, Bullets Wireless Z3, Buds Pro 2, Nord
-/// Buds 2, Buds Ace, Buds Pro 2R, Buds 3, Buds Pro 3, Nord Buds 3 Pro, Nord Buds 3, Nord Buds 4 Pro,
-/// Nord Buds 4, Buds Pro 4; OPPO Enco Air5 Pro, X4 (PN-OPPO-147, PN-OPPO-109, PN-OPPO-108,
-/// PN-OPPO-111, PN-OPPO-110, PN-OPPO-121, PN-OPPO-117, PN-OPPO-54, PN-OPPO-55, PN-OPPO-5,
-/// PN-OPPO-56, PN-OPPO-49, PN-OPPO-52, PN-OPPO-1 to PN-OPPO-4, PN-OPPO-26, PN-OPPO-27, PN-OPPO-51,
-/// PN-OPPO-63, PN-OPPO-70).
-const BASS_LEVEL: [u32; 22] = [
-    0x05_0812, 0x06_1C12, 0x06_2012, 0x06_3012, 0x06_3412, 0x06_3C12, 0x06_5452, 0x05_0C14,
-    0x05_1014, 0x06_2014, 0x06_2414, 0x06_2814, 0x06_3414, 0x06_3C14, 0x06_4014, 0x06_4414,
-    0x06_5014, 0x06_6814, 0x06_7014, 0x06_7814, 0x06_C410, 0x06_EC10,
-];
-
 impl OppoModel {
     /// Whether the source lists `feature` for this model but this app leaves it out on purpose, so
     /// it reads "not supported yet" rather than "not on" the model.
@@ -60,15 +46,6 @@ impl OppoModel {
         !self.has(feature)
             && (SWITCHES.contains(&(self.product_id, feature))
                 || unconfirmed::switch_not_ported(self.product_id, feature))
-    }
-
-    /// Whether the source lists the bass level for this model but this app leaves it out on
-    /// purpose, so it reads "not supported yet" rather than "not on" the model.
-    #[must_use]
-    pub fn bass_level_not_ported(&self) -> bool {
-        !self.bass_level
-            && (BASS_LEVEL.contains(&self.product_id)
-                || unconfirmed::bass_level_not_ported(self.product_id))
     }
 }
 

@@ -109,13 +109,14 @@ async fn nord4_reads() {
     assert_eq!(o.spatial_audio, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dynamic_bass, confirmed(true, snapshot_at(130)));
     assert_eq!(o.dual_connection, confirmed(true, snapshot_at(130)));
-    // Game mode (`06` with game sound) and the bass level (`bassEngine`) are in the entry
-    // (derived-private: PN-OPPO-27, PN-OPPO-39, PN-OPPO-244) and left out on purpose, so they are not
+    // Game mode (`06` with game sound) is in the entry
+    // (derived-private: PN-OPPO-27, PN-OPPO-39) and left out on purpose, so it is not
     // ported yet, not missing (since 2026-12-17; it read "not on Nord Buds 4" before). High-res `18` is not in
     // the entry's `statusQuery`: it stays "not on".
     assert!(unsupported(&o.game_mode, "not supported yet"));
     assert!(unsupported(&o.high_res, "not on Nord Buds 4"));
-    assert!(unsupported(&o.bass_level, "not supported yet"));
+    // The bass level is read since 2026-12-29 (`models::bass`).
+    assert_eq!(o.bass_level, confirmed(2i8, snapshot_at(170)));
     // the push at 900: Smart (bit 7) in two bytes
     let s = h
         .until("the noise push", |s| {

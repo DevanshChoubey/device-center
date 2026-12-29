@@ -8,7 +8,7 @@ use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::oppo::{
     AncLevel, CustomCurve, Feature, FindAction, Gesture, GestureAction, MAX_CUSTOM_BANDS,
-    NoiseMode, OppoEqPreset, OppoSetting, Side,
+    NoiseMode, OppoEqPreset, OppoSetting, Side, Tone,
 };
 
 use crate::args::OnOff;
@@ -35,10 +35,18 @@ pub(crate) enum OppoChange {
         #[arg(value_parser = preset_arg)]
         preset: OppoEqPreset,
     },
-    /// Bass level, -5 to 5 (needs dynamic bass on).
+    /// Bass level, on most models -5 to 5 (needs dynamic bass on and an EQ preset in use).
     BassLevel {
         /// The level.
-        #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i8).range(-5..=5))]
+        #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i8).range(-10..=10))]
+        level: i8,
+    },
+    /// One of the three bass levels, on most models -5 to 5 (needs dynamic bass on and an EQ preset in use).
+    BassTone {
+        /// The tones the level is for.
+        tone: ToneArg,
+        /// The level.
+        #[arg(allow_negative_numbers = true, value_parser = clap::value_parser!(i8).range(-10..=10))]
         level: i8,
     },
     /// In-ear detection on or off.
@@ -137,6 +145,9 @@ impl OppoChange {
             Self::NoiseControl { mode } => Setting::Oppo(OppoSetting::NoiseControl(mode.mode())),
             Self::EqPreset { preset } => Setting::Oppo(OppoSetting::EqPreset(*preset)),
             Self::BassLevel { level } => Setting::Oppo(OppoSetting::BassLevel(*level)),
+            Self::BassTone { tone, level } => {
+                Setting::Oppo(OppoSetting::BassTone(tone.tone(), *level))
+            }
             Self::InEarDetection { state } => switch(Feature::InEarDetection, *state),
             Self::GameMode { state } => switch(Feature::GameMode, *state),
             Self::DualConnection { state } => switch(Feature::DualConnection, *state),
@@ -203,6 +214,27 @@ pub(crate) enum PartArg {
     Left,
     /// The right earbud (refused: says why).
     Right,
+}
+
+/// The tones a bass level is for, on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ToneArg {
+    /// Low tones.
+    Low,
+    /// Middle tones.
+    Middle,
+    /// High tones.
+    High,
+}
+
+impl ToneArg {
+    pub(crate) fn tone(self) -> Tone {
+        match self {
+            Self::Low => Tone::Low,
+            Self::Middle => Tone::Middle,
+            Self::High => Tone::High,
+        }
+    }
 }
 
 /// A noise control mode on the command line.

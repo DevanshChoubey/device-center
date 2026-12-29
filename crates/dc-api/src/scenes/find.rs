@@ -20,7 +20,7 @@ use crate::input_devices::{
 use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting, Switch as JabraSwitch};
 use crate::jbl::JblSetting;
 use crate::nothing::{NothingEq, NothingFeature, NothingReadings, NothingSetting};
-use crate::oppo::{Feature, OppoSetting};
+use crate::oppo::{Feature, OppoSetting, Tone};
 use crate::pixel::{AncState, PixelSetting, PixelSwitch};
 use crate::sennheiser::{SennheiserReadings, SennheiserSetting, Switch};
 use crate::soundcore::{EqState, SoundcoreOffer, SoundcoreReadings, SoundcoreSetting, whole_db};
@@ -509,6 +509,11 @@ fn oppo(f: &mut Finder<'_>, s: &DeviceSnapshot) {
         f.take("Bass level", &o.bass_level, |l| {
             to(OppoSetting::BassLevel(*l))
         });
+        for tone in Tone::ALL {
+            f.take(words::tone(tone), &o.bass_tones, |tones| {
+                to(OppoSetting::BassTone(tone, tones.of(tone)))
+            });
+        }
     }
 }
 
@@ -649,6 +654,7 @@ fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {
         OppoSetting::NoiseControl(_)
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
+        | OppoSetting::BassTone(..)
         | OppoSetting::Gesture(..)
         | OppoSetting::CustomEq(_)
         | OppoSetting::Find(_) => crate::oppo::changes(m, *setting),

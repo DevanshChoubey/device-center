@@ -235,6 +235,7 @@ fn answer(buds: Buds, command: u16, asked: &[u8]) -> Option<Vec<u8>> {
             out
         }
         0x010F => vec![0, 1],
+        0x0124 => vec![0, 0xFB, 5, 2],
         // left and right: tap, play or pause
         0x0108 => vec![0, 2, 1, 1, 1, 1, 2, 1, 1, 1],
         _ => return None,

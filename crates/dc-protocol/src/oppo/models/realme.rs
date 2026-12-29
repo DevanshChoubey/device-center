@@ -107,7 +107,6 @@ const fn realme(
         noise_report: NoiseReport::Value,
         eq_presets,
         features,
-        bass_level: false,
         session: SessionRules::Lockstep,
     }
 }
@@ -131,6 +130,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             VocalEnhancement,
             WindNoise,
             AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-109.
@@ -148,6 +148,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             InEarDetection,
             WindNoise,
             AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-110.
@@ -163,6 +164,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             HighRes,
             WindNoise,
             AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-111.
@@ -180,6 +182,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             InEarDetection,
             WindNoise,
             AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-112.
@@ -302,7 +305,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
         "Buds Wireless 3",
         &NOISE_NO_LEVELS,
         &PRESETS_REALME,
-        &[GameMode, DualConnection, SpatialAudio],
+        &[GameMode, DualConnection, SpatialAudio, DynamicBass],
     ),
 ];
 

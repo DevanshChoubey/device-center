@@ -7,8 +7,8 @@
 //! owner's request on 2026-12-16) are checked against dc-protocol's `oppo::models` the same way.
 
 use dc_api::oppo::{
-    AncLevel, Feature, LinkSwitch, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
-    model_by_label, model_by_product_id,
+    AncLevel, Bass, BassRange, Feature, LinkSwitch, NoiseMode, OppoEqPreset, OppoModel,
+    OppoReadings, OppoSetting, Tone, Tones, model_by_label, model_by_product_id,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting, SettingsSupport};
 use dc_core::{
@@ -88,7 +88,9 @@ pub(super) fn trail() -> DeviceSnapshot {
     s.oppo = Some(OppoReadings {
         noise_control: live(AUTO),
         eq_preset: live(OppoEqPreset::Balanced),
-        bass_level: not_on_model(),
+        bass_level: live(2),
+        bass_tones: not_on_model(),
+        bass_range: BassRange::new(-5, 5),
         in_ear_detection: live(true),
         game_mode: not_on_model(),
         dual_connection: live(true),
@@ -171,11 +173,17 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
     s.oppo = Some(OppoReadings {
         noise_control: live(noise),
         eq_preset: live(model.eq_presets[0].0),
-        bass_level: if model.bass_level {
+        bass_level: if model.bass() == Some(Bass::Level) {
             live(2)
         } else {
             not_on_model()
         },
+        bass_tones: if model.bass() == Some(Bass::Tones) {
+            live(TONES)
+        } else {
+            not_on_model()
+        },
+        bass_range: BassRange::new(-5, 5),
         in_ear_detection: switch(Feature::InEarDetection, true),
         game_mode: switch(Feature::GameMode, false),
         dual_connection: switch(Feature::DualConnection, true),
@@ -201,6 +209,13 @@ pub(super) fn of(brand: Brand, label: &'static str) -> DeviceSnapshot {
     s
 }
 
+/// Three bass levels: low tones +1, middle 0, high -2.
+const TONES: Tones = Tones {
+    low: 1,
+    middle: 0,
+    high: -2,
+};
+
 fn bass(g: &Groups) -> &BassRow {
     g.sound
         .iter()
@@ -209,6 +224,7 @@ fn bass(g: &Groups) -> &BassRow {
             Control::Eq(_)
             | Control::Switch(_)
             | Control::ReadOnly { .. }
+            | Control::Heading { .. }
             | Control::Dash { .. } => None,
         })
         .expect("the bass level row")
@@ -260,6 +276,7 @@ fn eq(g: &Groups) -> &EqChips {
             Control::Switch(_)
             | Control::Bass(_)
             | Control::ReadOnly { .. }
+            | Control::Heading { .. }
             | Control::Dash { .. } => None,
         })
         .expect("the EQ preset row")
@@ -275,6 +292,7 @@ fn switch_row(g: &Groups, title: &str) -> SwitchRow {
             | Control::Eq(_)
             | Control::Bass(_)
             | Control::ReadOnly { .. }
+            | Control::Heading { .. }
             | Control::Dash { .. } => None,
         })
         .unwrap_or_else(|| panic!("the {title} switch"))
@@ -285,9 +303,11 @@ fn titles(controls: &[Control]) -> Vec<&'static str> {
         .iter()
         .map(|c| match c {
             Control::Eq(_) => EQ_ROW,
-            Control::Bass(_) => BASS_ROW,
+            Control::Bass(b) => b.title,
             Control::Switch(s) => s.title,
-            Control::ReadOnly { title, .. } | Control::Dash { title, .. } => title,
+            Control::ReadOnly { title, .. }
+            | Control::Dash { title, .. }
+            | Control::Heading { title, .. } => title,
         })
         .collect()
 }
@@ -367,7 +387,7 @@ fn the_page_has_the_mock_rows() {
     assert_eq!(on(&levels.chips), ["Auto"]);
     assert_eq!(
         titles(&g.sound),
-        ["EQ preset", "Spatial audio", "Dynamic bass"]
+        ["EQ preset", "Bass level", "Spatial audio", "Dynamic bass"]
     );
     assert_eq!(titles(&g.controls), ["In-ear detection", "Dual connection"]);
     assert_eq!(labels(&eq(g).chips), ["Balanced", "Vocal", "Bass"]);
@@ -387,7 +407,7 @@ fn the_page_has_the_mock_rows() {
     }));
     assert_eq!(
         g.note,
-        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: the bass level and dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it."
     );
 }
 
@@ -624,12 +644,14 @@ fn a_read_in_flight_is_a_skeleton() {
     o.dual_connection = not_read();
     o.spatial_audio = not_read();
     o.dynamic_bass = not_read();
+    o.bass_level = not_read();
     assert_eq!(
         page_of(&s),
         OppoPage::Reading(Skeleton {
             segments: 3,
             sound: vec![
                 ("EQ preset", 120.0),
+                ("Bass level", 120.0),
                 ("Spatial audio", 40.0),
                 ("Dynamic bass", 40.0)
             ],
@@ -646,11 +668,13 @@ fn every_reading(s: &mut DeviceSnapshot, why: &ReadError) {
     o.dual_connection = Reading::Error(why.clone());
     o.spatial_audio = Reading::Error(why.clone());
     o.dynamic_bass = Reading::Error(why.clone());
+    o.bass_level = Reading::Error(why.clone());
 }
 
-const ROWS: [&str; 6] = [
+const ROWS: [&str; 7] = [
     "Noise control",
     "EQ preset",
+    "Bass level",
     "Spatial audio",
     "In-ear detection",
     "Dual connection",
@@ -717,6 +741,7 @@ fn values_from_an_earlier_link_turn_the_controls_off() {
     o.dual_connection = live(true).make_stale(since);
     o.spatial_audio = live(false).make_stale(since);
     o.dynamic_bass = live(false).make_stale(since);
+    o.bass_level = live(2).make_stale(since);
     let p = page_of(&s);
     let g = groups(&p);
     assert_eq!(
@@ -947,6 +972,10 @@ fn the_buds_air_7_page_has_the_realme_presets_and_switches() {
             "Dynamic bass",
             "High-res audio",
             "Vocal enhancement",
+            "Dynamic bass levels",
+            "Low tones",
+            "Middle tones",
+            "High tones",
         ]
     );
     assert_eq!(
@@ -1069,11 +1098,17 @@ pub(super) fn row_of(model: &'static OppoModel) -> DeviceSnapshot {
         .eq_presets
         .first()
         .map_or_else(not_on_model, |(p, _)| live(*p));
-    o.bass_level = if model.bass_level {
+    o.bass_level = if model.bass() == Some(Bass::Level) {
         live(0)
     } else {
         not_on_model()
     };
+    o.bass_tones = if model.bass() == Some(Bass::Tones) {
+        live(TONES)
+    } else {
+        not_on_model()
+    };
+    o.bass_range = BassRange::new(-5, 5);
     let switch = |f: Feature| {
         if model.has(f) {
             live(false)
@@ -1118,6 +1153,7 @@ fn read_only<'a>(g: &'a Groups, title: &str) -> (&'a str, &'a str) {
         | Control::Bass(_)
         | Control::Switch(_)
         | Control::ReadOnly { .. }
+        | Control::Heading { .. }
         | Control::Dash { .. }) => panic!("{title} is not a value with its reason: {other:?}"),
     }
 }
@@ -1173,7 +1209,7 @@ fn every_setting_of_a_confirmed_model_has_its_row() {
                 Control::Dash { title, .. } => {
                     assert!(*title == EQ_ROW && model.eq_not_ported(), "{cell}: {title}");
                 }
-                Control::Bass(_) | Control::Switch(_) => {}
+                Control::Bass(_) | Control::Switch(_) | Control::Heading { .. } => {}
             }
         }
     }
@@ -1254,7 +1290,7 @@ fn a_setting_that_is_not_changed_is_its_value_and_why() {
     assert!(matches!(groups(&p).noise, Some(Noise::Strip(_))));
     assert_eq!(
         groups(&p).note,
-        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, dual connection and spatial audio. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. When dual connection is changed, the earbuds may disconnect for a moment."
+        "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, the dynamic bass levels, dual connection and spatial audio. They come from the maker's own list for this model. A change counts only when the earbuds confirm it. When dual connection is changed, the earbuds may disconnect for a moment."
     );
     let mut t01 = by_id(0x06_4412);
     readings(&mut t01).eq_preset = live(OppoEqPreset::Unknown(1));
@@ -1523,6 +1559,7 @@ fn a_model_no_owner_has_confirmed_has_values_and_no_control_by_its_name() {
                 value,
             } => (*title, value.as_str()),
             other @ (Control::ReadOnly { .. }
+            | Control::Heading { .. }
             | Control::Dash { .. }
             | Control::Eq(_)
             | Control::Bass(_)
@@ -1533,6 +1570,7 @@ fn a_model_no_owner_has_confirmed_has_values_and_no_control_by_its_name() {
         rows,
         [
             ("EQ preset", "Balanced"),
+            ("Bass level", "+2"),
             ("Spatial audio", "Off"),
             ("Dynamic bass", "Off"),
             ("In-ear detection", "On"),
@@ -1557,13 +1595,14 @@ fn what_earbuds_known_by_name_did_not_send_is_not_reported() {
     ] {
         *reading = Reading::Error(ReadError::NoReply);
     }
+    o.bass_level = Reading::Error(ReadError::NoReply);
     let drawn = page(&s, &Writes::default(), &now()).unwrap();
     assert_eq!(by_name_banner(&s, &drawn), Some(BY_NAME_NOTE));
     let OppoPage::Lines { rows, note } = drawn else {
         panic!("no lines");
     };
     assert_eq!(note, None);
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
     for (title, line) in rows {
         assert_eq!(line, "Trail Buds did not report this setting.", "{title}");
     }
@@ -1584,4 +1623,135 @@ fn no_other_page_has_the_banner_of_a_name() {
     reading.link = LinkState::Connected { since: now().at };
     reading.oppo.as_mut().unwrap().noise_control = not_read();
     assert_eq!(banner(&reading), None);
+}
+
+// The Buds Air 7: three levels under a row that says what goes for all of them (`oppo-t310`), after the switches.
+#[test]
+fn the_three_bass_levels_have_a_slider_each() {
+    let s = of(Brand::Realme, "Buds Air 7");
+    let p = page_of(&s);
+    let g = groups(&p);
+    assert_eq!(
+        titles(&g.sound)[5..],
+        [
+            "Dynamic bass levels",
+            "Low tones",
+            "Middle tones",
+            "High tones",
+        ]
+    );
+    let Control::Heading { line, .. } = control(g, "Dynamic bass levels") else {
+        panic!("no heading");
+    };
+    assert_eq!(
+        line.as_deref(),
+        Some("Changing the EQ preset sets these three, too.")
+    );
+    let rows = tones(g);
+    let shown: Vec<_> = rows.iter().map(|r| (r.level, r.range, r.enabled)).collect();
+    assert_eq!(
+        shown,
+        [(1, (-5, 5), true), (0, (-5, 5), true), (-2, (-5, 5), true)]
+    );
+    assert_eq!(rows[2].write(4), oppo(OppoSetting::BassTone(Tone::High, 4)));
+    assert_eq!(rows[2].write(-2), None);
+}
+
+fn tones(g: &Groups) -> Vec<&BassRow> {
+    g.sound
+        .iter()
+        .filter_map(|c| match c {
+            Control::Bass(b) => Some(b),
+            Control::Eq(_)
+            | Control::Switch(_)
+            | Control::Heading { .. }
+            | Control::ReadOnly { .. }
+            | Control::Dash { .. } => None,
+        })
+        .collect()
+}
+
+// A change of one tone waits on that tone's row alone, and every slider is off meanwhile.
+#[test]
+fn a_change_of_one_tone_is_said_under_that_tone() {
+    let mut s = of(Brand::Realme, "Buds Air 7");
+    let asked = Tones { middle: 3, ..TONES };
+    readings(&mut s).bass_tones = pending(asked, TONES);
+    let p = page_of(&s);
+    let rows = tones(groups(&p));
+    assert!(rows.iter().all(|r| !r.enabled));
+    let lines: Vec<_> = rows.iter().map(|r| r.line.clone()).collect();
+    let waits = "Waiting for Trail Buds to confirm +3\u{2026}".to_owned();
+    assert_eq!(
+        lines,
+        [WriteLine::None, WriteLine::Waiting(waits), WriteLine::None]
+    );
+    readings(&mut s).bass_tones = not_confirmed(asked, TONES);
+    let p = page_of(&s);
+    let rows = tones(groups(&p));
+    assert_eq!(rows[1].level, 0, "never what was asked");
+    let text = "Trail Buds did not confirm the change. Still 0.".to_owned();
+    assert_eq!(rows[1].line, WriteLine::NotConfirmed { text });
+    assert_eq!(rows[1].retry, oppo(OppoSetting::BassTone(Tone::Middle, 3)));
+    assert_eq!(rows[0].line, WriteLine::None);
+}
+
+// Why the three cannot be moved is said once, over them.
+#[test]
+fn the_row_over_the_three_levels_says_why_they_are_off() {
+    let why = |s: &DeviceSnapshot| {
+        let p = page_of(s);
+        let g = groups(&p);
+        assert!(tones(g).iter().all(|r| !r.enabled && r.note.is_none()));
+        let Control::Heading { line, .. } = control(g, "Dynamic bass levels") else {
+            panic!("no heading");
+        };
+        line.clone().unwrap()
+    };
+    let mut s = of(Brand::Realme, "Buds Air 7");
+    readings(&mut s).dynamic_bass = live(false);
+    assert_eq!(why(&s), "Turn on Dynamic bass to change the levels.");
+    // `oppo-t500`: this app only shows the switch there, so it is turned on in the maker's app.
+    assert_eq!(
+        why(&by_id(0x06_7052)),
+        "Turn on Dynamic bass in the Realme app to change the levels."
+    );
+    readings(&mut s).eq_preset = Reading::Error(ReadError::InvalidValue {
+        what: "equalizer preset",
+        raw: 4,
+    });
+    assert_eq!(
+        why(&s),
+        "Device Center does not know which EQ preset is in use, so it only shows the bass."
+    );
+    readings(&mut s).custom_eq = Reading::Value {
+        value: vec![dc_api::oppo::CustomPreset {
+            id: 4,
+            name: "Mine".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: Vec::new(),
+        }],
+        freshness: live_at("2026-12-29T10:00:00Z"),
+    };
+    assert_eq!(
+        why(&s),
+        "Your own equalizer is in use and keeps its own levels. Choose an EQ preset to change them."
+    );
+}
+
+// Earbuds that name no range that makes sense: the level as a value, and why.
+#[test]
+fn a_bass_without_a_range_is_only_shown() {
+    let mut s = of(Brand::OnePlus, "Buds 4");
+    readings(&mut s).bass_range = None;
+    let p = page_of(&s);
+    assert_eq!(
+        read_only(groups(&p), "Bass level"),
+        (
+            "+2",
+            "These earbuds do not say how far their bass goes, so Device Center only shows it."
+        )
+    );
 }
