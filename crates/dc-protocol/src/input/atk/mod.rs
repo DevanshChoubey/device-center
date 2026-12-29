@@ -67,6 +67,9 @@ const WRITE: u8 = 0x07;
 const READ: u8 = 0x08;
 const PROFILE_V1: u8 = 0x0E;
 const IDENTITY_V1: u8 = 0x10;
+const FIRMWARE_V1: u8 = 0x12;
+const SET_RANGE: u8 = 0x16;
+const RANGE: u8 = 0x17;
 
 const SET_RATE: u8 = 0x01;
 const SET_STAGE: u8 = 0x02;
@@ -107,6 +110,8 @@ const AT_SENSOR_SLEEP: u16 = 0xB5;
 const AT_PULSAR_SLEEP: u16 = 0xB7;
 /// After how many seconds the radio sleeps. ATK HUB names the place (`rfTxTime`, `vxe-ctl`, `ref/PROTOCOL.md`) and does not show it.
 const AT_RADIO_SLEEP: u16 = 0xBB;
+/// How far the sensor is turned, and whether it is.
+const AT_ROTATION: u16 = 0xBD;
 /// The keys that buttons press, 32 bytes for each.
 const AT_SHORTCUTS: u16 = 0x100;
 /// The stages of a PAW3955.
@@ -318,6 +323,23 @@ const HW_RE: Proof = Proof {
     real: true,
 };
 
+/// `NasirA1991/atk-control`: long range on a MAD R+, turned on, read back and turned off by its author.
+const RANGE_CHECK: Proof = Proof {
+    url: at!(
+        "NasirA1991/atk-control",
+        "a976598af2d13d278e64f6c38a1022a527a361e8/docs/audit/ultra-long-range-hardware.md"
+    ),
+    real: true,
+};
+/// `Konzumik/vxe-ctl`, read from ATK HUB 3.2.35: its commands by number.
+const VXE_CTL: Proof = Proof {
+    url: at!(
+        "Konzumik/vxe-ctl",
+        "a3aeeb6de3736f61e420ac7a820b20d277d21a47/ref/PROTOCOL.md"
+    ),
+    real: false,
+};
+
 /// The number of a command in [`Sent::command`]: the second protocol has its own.
 const fn number(protocol: u8, command: u8) -> u16 {
     (protocol as u16) << 8 | command as u16
@@ -374,6 +396,15 @@ pub static SENT: &[Sent] = &[
     asks(V1, PROFILE_V1, "which of its profiles it uses"),
     asks(V1, READ, "a setting in the mouse's memory"),
     changes(V1, WRITE, READ, "set a setting in the mouse's memory"),
+    asks(V1, FIRMWARE_V1, "which firmware it has"),
+    Sent {
+        proofs: [RANGE_CHECK, VXE_CTL],
+        ..asks(V1, RANGE, "whether its radio reaches further")
+    },
+    Sent {
+        proofs: [RANGE_CHECK, VXE_CTL],
+        ..changes(V1, SET_RANGE, RANGE, "turn long range on or off")
+    },
     asks(V2, LINK, "whether the receiver reaches its mouse"),
     asks(V2, IDENTITY_V2, "which mouse it is"),
     asks(V2, BATTERY_V2, "battery"),

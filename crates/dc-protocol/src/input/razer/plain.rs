@@ -194,17 +194,19 @@ pub(super) fn set_more(more: More, value: u16) -> Option<Command> {
                 vec![FIRST, job, place, DIAL_MODES],
             ))
         }
-        More::DimOnBattery | More::TunedPresses => None,
+        More::DimOnBattery | More::TunedPresses | More::LongRange => None,
     }
 }
 
-/// The question about one of these.
-pub(super) const fn of_more(more: More) -> Plain {
-    match more {
+/// The question about one of these; `None` for one that no Razer device has.
+pub(super) const fn of_more(more: More) -> Option<Plain> {
+    Some(match more {
         More::DimOnBattery => Plain::Dim,
         More::TunedPresses => Plain::Presses,
         More::Dial => Plain::Dial,
-    }
+        // A setting of another maker.
+        More::LongRange => return None,
+    })
 }
 
 /// Whether `command` is one of this module with every value inside its limits; `None` for a command of another.

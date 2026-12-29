@@ -11,7 +11,15 @@ fn sealed(start: &[u8]) -> Vec<u8> {
 #[test]
 fn nothing_that_pairs_resets_updates_or_changes_the_profile_can_be_built() {
     for command in 0..=u8::MAX {
-        let known = [ONLINE, BATTERY_V1, IDENTITY_V1, PROFILE_V1].contains(&command);
+        let asked = [
+            ONLINE,
+            BATTERY_V1,
+            IDENTITY_V1,
+            PROFILE_V1,
+            FIRMWARE_V1,
+            RANGE,
+        ];
+        let known = asked.contains(&command);
         let report = sealed(&[8, command]);
         assert_eq!(
             Frame::new(Family::Atk, report).is_ok(),
@@ -39,6 +47,8 @@ fn only_a_setting_in_its_own_form_can_be_written() {
     };
     assert!(write(0x0A, "0b 4a") && write(0xBB, "78 dd"));
     assert!(write(0x2C, "ff 00 00 56 00 ff 00 56"));
+    assert!(write(0xB5, "00 55 00 55 02 53") && write(0xB5, "01 54 0c 49 00 55"));
+    assert!(write(0xBD, "e2 73 01 54") && write(0xBD, "00 55 00 55"));
     assert!(write(0x00, "01 54") && write(0x0C, "0f 0f 00 37") && write(0x68, "01 04 00 50"));
     for (address, data) in [
         // The left and the right button, alone and as the maker's app writes them.
@@ -58,9 +68,16 @@ fn only_a_setting_in_its_own_form_can_be_written() {
         (0x00, "03 52"),
         (0x02, "02 53 02 53"),
         (0xA9, "15 40"),
-        // How the sensor samples, its angle, the wheel guard, one colour alone, a macro, and in the middle of a stage.
+        // How the sensor samples without its sleep before it, a mode that only its number is known of, one with a wrong check byte in front.
         (0xB9, "01 54"),
-        (0xBD, "00 55 00 55"),
+        (0xB5, "00 55 06 4f 03 52"),
+        (0xB5, "00 55 06 4e 01 54"),
+        // Turned by 31 degrees, by 5 and off, by none and on, and one half of it.
+        (0xBD, "1f 36 01 54"),
+        (0xBD, "05 50 00 55"),
+        (0xBD, "00 55 01 54"),
+        (0xBD, "05 50"),
+        // The wheel guard, one colour alone, a macro, and in the middle of a stage.
         (0x06, "0a 4b"),
         (0x2C, "ff 00 00 56"),
         (0x300, "08 02 02 02"),

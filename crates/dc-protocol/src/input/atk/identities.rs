@@ -21,6 +21,10 @@ pub(super) const NO_LIGHT: u8 = 2;
 pub(super) const NO_ZERO: u8 = 4;
 /// It has one resolution for both directions.
 pub(super) const ONE_AXIS: u8 = 8;
+/// Its sensor cannot be turned: `SensorAngle` false.
+pub(super) const NO_TURN: u8 = 16;
+/// It has no long range: `FarDistance` false.
+pub(super) const NO_FAR: u8 = 32;
 
 /// Whether it is the second protocol, CID, MID, name, sensor, and what it does not have.
 pub(super) type Row = (bool, u8, u32, &'static str, Sensor, u8);
@@ -131,33 +135,33 @@ pub(super) static ROWS: &[Row] = &[
     (false, 2, 54, "ATK MAD R+", P3395, NO_BOTTOM),
     (false, 2, 55, "ATK MAD R MAJOR+", P3950, NO_BOTTOM),
     (false, 2, 56, "ATK F1 LEVIATAN", Ultra, NO_BOTTOM),
-    (false, 2, 57, "VXE R1 NK", Se, 0),
+    (false, 2, 57, "VXE R1 NK", Se, NO_FAR),
     (false, 2, 63, "VXE R1S+", P3311, 0),
     (false, 2, 64, "ATK U2 MINI", P3950, 0),
     (false, 2, 65, "ATK U2 Ultimate", Ultra, 0),
     (false, 2, 66, "ATK U2 Ultra", P3950, 0),
-    (false, 2, 67, "VXE R1 NK", Se, 0),
+    (false, 2, 67, "VXE R1 NK", Se, NO_FAR),
     (false, 2, 70, "ATK X1 EXTREME", Ultra, 0),
-    (false, 2, 72, "VXE V3 NK", P3311, 0),
-    (false, 2, 73, "VXE V3 PRO NK", Se, 0),
-    (false, 2, 76, "ATK X1 S NK", P3395, 0),
-    (false, 2, 77, "ATK X1 SE NK", Se, 0),
-    (false, 2, 78, "ATK U2 Plus NK", P3395, 0),
-    (false, 2, 79, "ATK U2 NK", Se, 0),
-    (false, 2, 83, "ATK A9 Plus NK", P3395, NO_LIGHT),
-    (false, 2, 84, "ATK A9 NK", Se, NO_LIGHT),
+    (false, 2, 72, "VXE V3 NK", P3311, NO_FAR),
+    (false, 2, 73, "VXE V3 PRO NK", Se, NO_FAR),
+    (false, 2, 76, "ATK X1 S NK", P3395, NO_FAR),
+    (false, 2, 77, "ATK X1 SE NK", Se, NO_FAR),
+    (false, 2, 78, "ATK U2 Plus NK", P3395, NO_FAR),
+    (false, 2, 79, "ATK U2 NK", Se, NO_FAR),
+    (false, 2, 83, "ATK A9 Plus NK", P3395, NO_LIGHT | NO_FAR),
+    (false, 2, 84, "ATK A9 NK", Se, NO_LIGHT | NO_FAR),
     (false, 2, 85, "ATK A9 Pro Max", P3395Ultra, NO_LIGHT),
     (false, 2, 87, "ATK A9 Ultra", Ultra, NO_LIGHT),
-    (false, 2, 88, "ATK A9 SE NK", P3311, NO_LIGHT),
-    (false, 2, 89, "ATK X1 Lite", P3395, 0),
+    (false, 2, 88, "ATK A9 SE NK", P3311, NO_LIGHT | NO_FAR),
+    (false, 2, 89, "ATK X1 Lite", P3395, NO_FAR),
     (false, 2, 90, "ATK X1E", Se, 0),
-    (false, 2, 92, "ATK U2 SE NK", P3311, 0),
-    (false, 2, 93, "ATK DRAGONFLY F1 V2 Plus NK", P3395, 0),
-    (false, 2, 94, "ATK DRAGONFLY F1 V2 NK", Se, 0),
-    (false, 2, 95, "ATK DRAGONFLY F1 V2 SE NK", P3311, 0),
-    (false, 2, 96, "ATK Y9 Plus NK", P3395, 0),
-    (false, 2, 97, "ATK Y9 NK", Se, 0),
-    (false, 2, 98, "ATK Y9 SE NK", P3311, 0),
+    (false, 2, 92, "ATK U2 SE NK", P3311, NO_FAR),
+    (false, 2, 93, "ATK DRAGONFLY F1 V2 Plus NK", P3395, NO_FAR),
+    (false, 2, 94, "ATK DRAGONFLY F1 V2 NK", Se, NO_FAR),
+    (false, 2, 95, "ATK DRAGONFLY F1 V2 SE NK", P3311, NO_FAR),
+    (false, 2, 96, "ATK Y9 Plus NK", P3395, NO_FAR),
+    (false, 2, 97, "ATK Y9 NK", Se, NO_FAR),
+    (false, 2, 98, "ATK Y9 SE NK", P3311, NO_FAR),
     (false, 2, 99, "ATK A9", Se, NO_LIGHT),
     (false, 2, 100, "ATK U2 Pro Max", P3395Ultra, 0),
     (false, 2, 104, "ATK Dragonfly F1 PRO", P3395, 0),
@@ -170,25 +174,25 @@ pub(super) static ROWS: &[Row] = &[
     (false, 2, 114, "VXE R1 Ultra", P3395, 0),
     (false, 2, 115, "ATK A9 NB ULTRA", Ultra, NO_LIGHT),
     (false, 2, 116, "VXE R1 SE+", Se, 0),
-    (false, 2, 117, "VXE R1 S NK", P3311, 0),
+    (false, 2, 117, "VXE R1 S NK", P3311, NO_FAR),
     (false, 2, 120, "ATK A9 NB", Se, NO_LIGHT),
     (false, 2, 121, "VXE X3", P3315, 0),
     (false, 2, 122, "VXE X3 Pro", Se, 0),
     (false, 2, 123, "VXE X3 Turbo", Se, 0),
-    (false, 2, 124, "ATK U2 Plus NK", Ultra, 0),
+    (false, 2, 124, "ATK U2 Plus NK", Ultra, NO_FAR),
     (false, 2, 125, "VXE R1 PRO", Ultra, 0),
     (false, 2, 126, "VXE R1 PRO MAX", Ultra, 0),
     (false, 2, 127, "VXE R1", Ultra, 0),
-    (false, 2, 128, "ATK U2 Pro Max", Ultra, ONE_AXIS),
+    (false, 2, 128, "ATK U2 Pro Max", Ultra, ONE_AXIS | NO_TURN),
     (false, 2, 129, "ATK A9 NB ULTRA+", P3955, NO_LIGHT),
-    (false, 2, 130, "VXE R1 SE+ Silent", Se, 0),
+    (false, 2, 130, "VXE R1 SE+ Silent", Se, NO_FAR),
     (false, 2, 131, "ATK Flow 7", Ultra, 0),
-    (false, 2, 132, "ATK X1 S NK", Ultra, NO_ZERO),
+    (false, 2, 132, "ATK X1 S NK", Ultra, NO_ZERO | NO_FAR),
     (false, 2, 133, "ATK MAD R+", Ultra, NO_BOTTOM),
     (false, 2, 134, "ATK A9 MAG", P3955, NO_LIGHT),
     (false, 2, 135, "ATK X1 MAG", P3955, NO_LIGHT),
     (false, 2, 136, "VXE R1 SE+", Core26k, 0),
-    (false, 2, 137, "VXE R1 SE+ Silent", Core26k, 0),
+    (false, 2, 137, "VXE R1 SE+ Silent", Core26k, NO_TURN),
     (true, 1, 1, "ATK ZERO", Ultra, NO_BOTTOM | NO_LIGHT),
     (true, 1, 2, "ATK A9 Ultimate 3.0", Ultra, NO_LIGHT),
     (true, 1, 3, "ATK Ghost Ultimate", Ultra, NO_LIGHT),
@@ -260,3 +264,19 @@ pub(super) static ROWS: &[Row] = &[
     (true, 2, 52, "VXE V3 Pro Tact NK", Core26k, NO_LIGHT | NO_ZERO | ONE_AXIS),
     (true, 8, 1, "ATK ZERO+", P3955, NO_BOTTOM | NO_LIGHT),
 ];
+
+/// From which firmware on the maker's app turns the sensor of the mouse with these numbers, where it says so for the first protocol. The same file as above, by
+/// `atk-control` a976598a, `atk_control/hub_data.py` L246-L290, `V1_ANGLE_MINIMUM`.
+pub(super) fn turns_since(cid: u8, mid: u32) -> Option<(u8, u8)> {
+    if cid != 2 {
+        return None;
+    }
+    Some(match mid {
+        114 | 115 | 124 | 125 | 126 | 127 | 128 | 129 | 131 | 133 | 134 | 135 => (1, 0),
+        78 | 83 => (1, 30),
+        85 | 100 | 110 => (1, 77),
+        36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 46 | 47 | 49 | 50 | 53 | 54 | 55 | 56 | 64 | 65
+        | 66 | 74 | 75 | 86 | 87 | 88 | 89 | 108 => (3, 0),
+        _ => return None,
+    })
+}

@@ -87,6 +87,10 @@ pub(super) struct First {
     pub(super) late: usize,
     pub(super) before: Vec<u8>,
     pub(super) written: Vec<(u16, Vec<u8>)>,
+    /// The two bytes of its version; without them it does not answer for that.
+    pub(super) firmware: Option<[u8; 2]>,
+    /// The same for its long range.
+    pub(super) range: Option<u8>,
 }
 
 impl First {
@@ -105,6 +109,8 @@ impl First {
             stubborn: false,
             late: 0,
             written: Vec::new(),
+            firmware: None,
+            range: None,
         }
     }
 
@@ -136,6 +142,18 @@ impl First {
             IDENTITY_V1 => v1(IDENTITY_V1, 0, &[self.numbers[0], self.numbers[1], 0]),
             BATTERY_V1 => v1(BATTERY_V1, 0, &[20, 0, 0x0D, 0xF6]),
             PROFILE_V1 => v1(PROFILE_V1, 0, &[self.profile]),
+            FIRMWARE_V1 => self
+                .firmware
+                .map_or_else(Vec::new, |v| v1(FIRMWARE_V1, 0, &v)),
+            RANGE => self.range.map_or_else(Vec::new, |on| {
+                v1(RANGE, 0, &[on, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            }),
+            SET_RANGE => {
+                assert_eq!(frame[5], 10);
+                self.range = Some(frame[6]);
+                self.written.push((0, frame[6..16].to_vec()));
+                frame.to_vec()
+            }
             READ if self.late > 0 && !self.written.is_empty() => {
                 self.late -= 1;
                 v1(READ, address, &self.before[at..at + length])

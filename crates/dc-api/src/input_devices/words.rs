@@ -166,6 +166,9 @@ pub const fn sensor_word(mode: SensorMode) -> &'static str {
         SensorMode::Performance => "performance",
         SensorMode::Esports => "esports",
         SensorMode::Ultra => "ultra",
+        SensorMode::Basic => "basic",
+        SensorMode::Competitive => "competitive",
+        SensorMode::CompetitiveMax => "competitive-max",
     }
 }
 
@@ -176,6 +179,9 @@ pub const fn sensor_name(mode: SensorMode) -> &'static str {
         SensorMode::Performance => "Performance",
         SensorMode::Esports => "eSports",
         SensorMode::Ultra => "Ultra",
+        SensorMode::Basic => "Basic",
+        SensorMode::Competitive => "Competitive",
+        SensorMode::CompetitiveMax => "Competitive Max",
     }
 }
 

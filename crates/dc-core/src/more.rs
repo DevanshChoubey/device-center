@@ -11,6 +11,8 @@ pub enum More {
     TunedPresses,
     /// What the dial of a keyboard does.
     Dial,
+    /// Whether the radio of a mouse and its receiver reaches further.
+    LongRange,
 }
 
 /// What the values of a setting are.
@@ -39,7 +41,12 @@ const DIAL: &[(&str, &str)] = &[
 
 impl More {
     /// Every one of them.
-    pub const ALL: [Self; 3] = [Self::DimOnBattery, Self::TunedPresses, Self::Dial];
+    pub const ALL: [Self; 4] = [
+        Self::DimOnBattery,
+        Self::TunedPresses,
+        Self::Dial,
+        Self::LongRange,
+    ];
 
     /// What it is called, as a title.
     #[must_use]
@@ -48,6 +55,7 @@ impl More {
             Self::DimOnBattery => "Light gets darker, on the battery",
             Self::TunedPresses => "Key presses made for typing",
             Self::Dial => "What the dial does",
+            Self::LongRange => "Long range",
         }
     }
 
@@ -58,6 +66,7 @@ impl More {
             Self::DimOnBattery => "when the light gets darker on the battery",
             Self::TunedPresses => "key presses made for typing",
             Self::Dial => "what the dial does",
+            Self::LongRange => "long range",
         }
     }
 
@@ -68,6 +77,7 @@ impl More {
             Self::DimOnBattery => "dim-on-battery",
             Self::TunedPresses => "typing-presses",
             Self::Dial => "dial",
+            Self::LongRange => "long-range",
         }
     }
 
@@ -84,6 +94,9 @@ impl More {
             Self::DimOnBattery => "When no key was pressed for this long",
             Self::TunedPresses => "Off: as fast as games need it",
             Self::Dial => "When you turn it or press it",
+            Self::LongRange => {
+                "For playing far away from the receiver. The maker calls it Ultra Long Range Mode"
+            }
         }
     }
 
@@ -92,7 +105,7 @@ impl More {
     pub const fn form(self) -> MoreForm {
         match self {
             Self::DimOnBattery => MoreForm::Seconds,
-            Self::TunedPresses => MoreForm::Switch,
+            Self::TunedPresses | Self::LongRange => MoreForm::Switch,
             Self::Dial => MoreForm::OneOf(DIAL),
         }
     }

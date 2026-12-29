@@ -160,11 +160,19 @@ pub enum SensorMode {
     Esports,
     /// "Ultra".
     Ultra,
+    /// "Basic Mode", of another maker.
+    Basic,
+    /// "Competitive", of the same.
+    Competitive,
+    /// "Competitive Max", of the same.
+    CompetitiveMax,
 }
 
 impl SensorMode {
-    /// All of them, in the maker's order.
-    pub const ALL: [Self; 3] = [Self::Performance, Self::Esports, Self::Ultra];
+    /// The three of MCHOSE, in its order.
+    pub const OF_MCHOSE: [Self; 3] = [Self::Performance, Self::Esports, Self::Ultra];
+    /// The three of ATK, in its order.
+    pub const OF_ATK: [Self; 3] = [Self::Basic, Self::Competitive, Self::CompetitiveMax];
 
     /// Its number in [`Limits::Choices`].
     #[must_use]
@@ -173,13 +181,17 @@ impl SensorMode {
             Self::Performance => 0,
             Self::Esports => 1,
             Self::Ultra => 2,
+            Self::Basic => 3,
+            Self::Competitive => 4,
+            Self::CompetitiveMax => 5,
         }
     }
 
     /// The one with this number.
     #[must_use]
     pub fn of_number(number: u16) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.number() == number)
+        let mut all = Self::OF_MCHOSE.into_iter().chain(Self::OF_ATK);
+        all.find(|m| m.number() == number)
     }
 }
 
@@ -913,10 +925,10 @@ mod tests {
         let turned = offer(InputField::Rotation, Limits::Fixed);
         let takes = |d| turned.takes(&InputSetting::Rotation(d));
         assert!(takes(-44) && takes(44) && !takes(-45) && !takes(45));
-        for mode in SensorMode::ALL {
+        for mode in [SensorMode::OF_MCHOSE, SensorMode::OF_ATK].concat() {
             assert_eq!(SensorMode::of_number(mode.number()), Some(mode));
         }
-        assert_eq!(SensorMode::of_number(3), None);
+        assert_eq!(SensorMode::of_number(6), None);
     }
 
     #[test]

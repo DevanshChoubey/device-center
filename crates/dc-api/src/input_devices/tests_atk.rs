@@ -110,6 +110,9 @@ impl State {
             _ if !self.awake => Vec::new(),
             4 => sealed(4, [0; 2], &[80, 0, 0x0F, 0xA0]),
             0x0E => sealed(0x0E, [0; 2], &[0]),
+            // Not in the captures: a firmware and a long range that is off.
+            0x12 => sealed(0x12, [0; 2], &[1, 0]),
+            0x17 => sealed(0x17, [0; 2], &[0; 10]),
             0x10 => sealed(0x10, [0; 2], &[self.numbers[0], self.numbers[1], 0]),
             8 => sealed(8, place, &self.memory[at..][..length]),
             7 => {

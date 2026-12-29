@@ -14,6 +14,7 @@ use crate::input::{Conversation, Found, Presence, find};
 mod keys;
 mod more;
 mod mouse;
+mod sensor;
 mod sent;
 mod series;
 
@@ -195,6 +196,7 @@ fn a_real_r1_pro_is_read_as_its_app_showed_it() {
         InputField::StraightLines,
         InputField::MotionSync,
         InputField::RippleControl,
+        InputField::SensorMode,
         InputField::Light(LightZone::Stages),
         InputField::Brightness(LightZone::Stages),
     ];

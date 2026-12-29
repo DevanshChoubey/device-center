@@ -371,6 +371,12 @@ pub(crate) enum SensorArg {
     Esports,
     /// "Ultra".
     Ultra,
+    /// "Basic Mode" of ATK.
+    Basic,
+    /// "Competitive" of ATK.
+    Competitive,
+    /// "Competitive Max" of ATK.
+    CompetitiveMax,
 }
 
 /// How the wheel turns.
@@ -766,6 +772,9 @@ impl SensorArg {
             Self::Performance => SensorMode::Performance,
             Self::Esports => SensorMode::Esports,
             Self::Ultra => SensorMode::Ultra,
+            Self::Basic => SensorMode::Basic,
+            Self::Competitive => SensorMode::Competitive,
+            Self::CompetitiveMax => SensorMode::CompetitiveMax,
         }
     }
 }

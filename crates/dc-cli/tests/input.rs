@@ -345,7 +345,7 @@ fn the_angle_and_the_mode_of_a_sensor_are_shown_and_changed() {
     let number = |degrees| rotation_number(degrees);
     let (min, max) = (number(-30), number(30));
     let turns = Limits::Range { min, max, step: 1 };
-    let modes = SensorMode::ALL.map(SensorMode::number).to_vec();
+    let modes = SensorMode::OF_MCHOSE.map(SensorMode::number).to_vec();
     let offers = [
         offer(InputField::Rotation, turns),
         offer(InputField::SensorMode, Limits::Choices(modes)),

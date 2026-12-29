@@ -8,17 +8,19 @@ use std::collections::{BTreeMap, VecDeque};
 use dc_core::ReadError;
 use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone,
-    Limits, Offer,
+    Limits, Offer, SensorMode, rotation_number,
 };
+use dc_core::more::More;
 
 use super::basis::{Part, is_based, is_tried};
 use super::battery::{first_identity, first_question, second_identity, who};
 use super::series::{self, Series};
-use super::talk::{Ask, Heard, Pending, SETTLE, check, pair, sums, unpair};
+use super::talk::{ANGLES, Ask, Heard, Pending, SETTLE, check, pair, sums, unpair};
 use super::{
     AT_ACTIVE, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION, AT_PULSAR_SLEEP,
-    AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT, Identity, STAGES,
-    Sensor, V1, V2, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, ceiling, dpi, identities, protocol,
+    AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_ROTATION, AT_SENSOR_SLEEP, AT_SLEEP, AT_STRAIGHT,
+    Identity, STAGES, Sensor, V1, V2, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, ceiling, dpi,
+    identities, protocol,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Model, Plug};
@@ -111,19 +113,29 @@ impl Talk {
         self.held = Held::default();
         let behind = self.behind();
         self.reads = if protocol(self.model) == V1 {
+            // The other makers' mice have something else in these places, or nobody looked.
+            let ours = self.view().is_some_and(|v| v.series().is_none());
             let rows = [
                 (AT_COUNT_ROW, 6),
                 (AT_LIFT, 2),
                 (AT_DEBOUNCE, 8),
-                (AT_SENSOR_SLEEP, 4),
+                (AT_SENSOR_SLEEP, if ours { 6 } else { 4 }),
                 (AT_LIGHT, 8),
                 (AT_RIPPLE, 2),
             ];
             let radio = self.view().is_some_and(View::has_radio_sleep);
             let radio = radio.then_some((AT_RADIO_SLEEP, 2));
-            let rows = rows.into_iter().chain(radio);
-            rows.map(|(address, length)| Ask::Read { address, length })
-                .collect()
+            let angle = ours.then_some((AT_ROTATION, 4));
+            let rows = rows.into_iter().chain(radio).chain(angle);
+            let rows = rows.map(|(address, length)| Ask::Read { address, length });
+            let view = self.view();
+            let firmware = view.is_some_and(View::turns_by_firmware);
+            let range = view.is_some_and(View::can_reach_further);
+            let more = [
+                firmware.then_some(Ask::Firmware),
+                range.then_some(Ask::Range),
+            ];
+            rows.chain(more.into_iter().flatten()).collect()
         } else {
             let places = (V2_TABLE..=V2_TABLE_LENGTH).step_by(V2_PIECE.into());
             let table = places.map(|address| Ask::Memory { behind, address });
@@ -222,6 +234,14 @@ impl Talk {
                 }
                 self.go_on();
             }
+            Ask::Firmware => {
+                self.held.firmware = firmware(&value);
+                self.go_on();
+            }
+            Ask::Range => {
+                self.held.range = value.first().copied().filter(|on| *on <= 1);
+                self.go_on();
+            }
             Ask::Config { .. } => {
                 self.held.config = value;
                 self.go_on();
@@ -233,6 +253,7 @@ impl Talk {
             Ask::Battery
             | Ask::Profile
             | Ask::Write { .. }
+            | Ask::SetRange { .. }
             | Ask::BatteryAt { .. }
             | Ask::Charging { .. }
             | Ask::SetRate { .. }
@@ -269,6 +290,16 @@ impl Talk {
     }
 }
 
+/// The version in an answer: `01 30` is 1.30.
+fn firmware(value: &[u8]) -> Option<(u8, u8)> {
+    let [major, minor, ..] = value else {
+        return None;
+    };
+    let digits = (minor >> 4, minor & 0x0F);
+    let whole = digits.0 <= 9 && digits.1 <= 9;
+    whole.then(|| (*major, digits.0.saturating_mul(10).saturating_add(digits.1)))
+}
+
 impl Dialog for Talk {
     fn next(&mut self) -> Option<Exchange> {
         if self.rest {
@@ -303,6 +334,8 @@ impl Dialog for Talk {
                 self.identity = series::of(self.model).map(Series::unnamed);
                 self.begin_round();
             }
+            // Older ones can say nothing at all to these two.
+            Heard::Silence if matches!(pending.ask(), Ask::Firmware | Ask::Range) => self.go_on(),
             // It does not have this one: then it is not offered.
             Heard::Refused if self.identity.is_some() => self.go_on(),
             Heard::Refused | Heard::Silence => self.stop(End::Away(ReadError::NoReply)),
