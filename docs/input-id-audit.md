@@ -31,6 +31,9 @@ a source, the only way we need two is when there is nothing official". It replac
 - A model on which nobody was seen to do it says so on its page and in `dcx`.
 - `NEVER_SENT` (firmware, reset, pairing, serial numbers and the like) is not touched by this rule.
 
+**Ready sets for games** (2026-12-29, `api/input_devices/ready.rs`): three sets of depths and rapid trigger for keyboards with magnetic keys. They send nothing of their own: only the changes of depth, rapid trigger and its distances that are listed below for each maker,
+each read back. The numbers (0.8, 1.0 and 2.6 mm; 0.3 and 0.5 mm) are our own reasoning, written down in `design/mock/NOTES.md`; no maker's are used. A key that could not get its old value back is left out.
+
 ## Rules for an entry
 
 - One line per USB id. Both the cable and the receiver id where a device has both.

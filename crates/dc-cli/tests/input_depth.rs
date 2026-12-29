@@ -403,3 +403,37 @@ fn the_number_for_letting_go_is_closed_before_a_trial() {
     assert_eq!(code, 1, "{err}");
     assert!(err.contains("only after a yes in \"Try it\""), "{err}");
 }
+
+#[test]
+fn a_ready_set_is_listed_used_and_put_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut was = Keyboard::new();
+    let beat = [D, 27, 45, 51];
+    // They have rapid trigger with 0.5 mm already: only the depth has to be changed.
+    for key in beat {
+        was.modes[key] = 0x80;
+    }
+    let then = was.clone().with_depths(&beat, 100);
+    let (code, out, err) = dcx(dir.path(), &was.read(), &["ready", NAME]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("on-the-beat\n  4 keys at 1.0 mm; rapid trigger on, 0.5 mm down and up\n"),
+        "{out}"
+    );
+    assert!(out.contains("not from the maker"), "{out}");
+
+    let recording = first(&was) + &sets(0, &beat, &100_u16.to_le_bytes()) + &then.again();
+    let (code, out, err) = dcx(
+        dir.path(),
+        &recording,
+        &["ready", NAME, "use", "on-the-beat"],
+    );
+    let done = "Confirmed: 4 of 4 keys have the set.\n";
+    assert_eq!((code, out.as_str()), (0, done), "{err}");
+
+    rest();
+    let recording = first(&then) + &sets(0, &beat, &200_u16.to_le_bytes()) + &was.again();
+    let (code, out, err) = dcx(dir.path(), &recording, &["ready", NAME, "put-back"]);
+    let done = "Confirmed: every key has what it had before the set.\n";
+    assert_eq!((code, out.as_str()), (0, done), "{err}");
+}

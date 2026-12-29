@@ -2200,6 +2200,8 @@ Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the c
 - **Named as ours, not the maker's,** on the list and under each set. No set uses "Last key wins", which some games forbid.
 - **Shown first:** the drawing has the depth that each key will have, and the rows what it has now. Nothing is sent before "Use it".
 - **"Put back what was there before"** gives every key what it had before the set, not the original of the keyboard, also after single keys were changed since. It is saved on this computer before the first change. A second set on top of the first keeps the first saved values.
+- **A keyboard that stops answering in the middle:** the page says how many keys have the set, and offers to go on or to put back.
+- **After building (2026-12-29):** the button after a cut says "Try again", as everywhere, and goes on where it stopped. While the keyboard does not answer, no number is said, because nobody knows it. "Every key confirmed it." stands in place of a number after everything went back. A set on top of another says so.
 - **Left out by name:** rapid trigger where Device Center cannot change it. A number that a keyboard does not have goes to the next deeper one it has, and the page shows that one. "Not for every key" as on the page of several keys.
 
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)

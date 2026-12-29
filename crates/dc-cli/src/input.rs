@@ -24,6 +24,7 @@ use crate::input_colours::{self, ColoursCommand};
 use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
+use crate::input_ready::{self, ReadyCommand};
 use crate::input_send;
 use crate::input_try::{self, TryCommand};
 use crate::render_input::{allowed, line, setting_line};
@@ -106,6 +107,13 @@ pub(crate) enum InputCommand {
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+    },
+    /// Ready sets for games on a keyboard with magnetic keys: depth and rapid trigger of a few keys in one step, and back.
+    Ready {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ReadyCommand>,
     },
     /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
     /// back; with `use-copy`, says which older copy counts.
@@ -322,6 +330,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             lights_all::run(cli, &devices, *light, &options)
         }
         InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
+        InputCommand::Ready { device, command } => {
+            input_ready::run(&devices, device, command.as_ref())
+        }
         InputCommand::Set {
             device,
             keep,
@@ -404,6 +415,7 @@ fn change_of_a_key(
         | InputCommand::Macros { .. }
         | InputCommand::LightsAll { .. }
         | InputCommand::Try { .. }
+        | InputCommand::Ready { .. }
         | InputCommand::Set { .. }
         | InputCommand::More { .. }
         | InputCommand::Colours { .. }
