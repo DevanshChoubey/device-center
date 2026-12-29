@@ -98,32 +98,87 @@ pub(in super::super) const LIFE_TUNE: SoundcoreModel = SoundcoreModel {
     ..LIFE_Q30
 };
 
+/// Life Q35 and Life Tune Pro share the A3027 state layout. `OpenSCQ30`'s
+/// A3027 parser and the vendor app's A3951-family layout (PairFree
+/// `docs/soundcore/PROTOCOL.md`, section 12) agree on the fields. The last
+/// byte is an optional touch-function switch; its semantics are not shown.
+const fn q35(
+    id: SoundcoreModelId,
+    name: &'static str,
+    upstream_name: &'static str,
+    code: [u8; 2],
+) -> SoundcoreModel {
+    SoundcoreModel {
+        id,
+        name,
+        upstream_name,
+        code,
+        layout: StateLayout {
+            body_len: 61,
+            other_lens: &[62],
+            auto_power_off: None,
+            sound_modes: Some((35, &ModesFormat::A3951_SCENES)),
+            ..LIFE_Q30.layout
+        },
+        auto_power_off_minutes: &[],
+        ..LIFE_Q30
+    }
+}
+
 /// Life Q35.
-pub(in super::super) const LIFE_Q35: SoundcoreModel = headphones(
+pub(in super::super) const LIFE_Q35: SoundcoreModel = q35(
     SoundcoreModelId::LifeQ35,
     "Life Q35",
     "Soundcore Life Q35",
-    Series::A,
     [0x30, 0x27],
 );
 
 /// Life Tune Pro.
-pub(in super::super) const LIFE_TUNE_PRO: SoundcoreModel = headphones(
+pub(in super::super) const LIFE_TUNE_PRO: SoundcoreModel = q35(
     SoundcoreModelId::LifeTunePro,
     "Life Tune Pro",
     "Soundcore Life Tune Pro",
-    Series::A,
     [0x30, 0x30],
 );
 
-/// Life 2 Neo.
-pub(in super::super) const LIFE_2_NEO: SoundcoreModel = headphones(
-    SoundcoreModelId::Life2Neo,
-    "Life 2 Neo",
-    "Soundcore Life 2 Neo",
-    Series::A,
-    [0x30, 0x33],
-);
+/// Life 2 Neo: Soundcore 2.9.9's A3951 manager and `OpenSCQ30`'s A3033 state layout.
+pub(in super::super) const LIFE_2_NEO: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::Life2Neo,
+    name: "Life 2 Neo",
+    upstream_name: "Soundcore Life 2 Neo",
+    series: Series::A,
+    code: [0x30, 0x33],
+    body: Body::Headband,
+    battery_offset: 0,
+    battery_max: 5,
+    case_battery_max: 5,
+    layout: StateLayout {
+        body_len: 34,
+        firmware_left: Some((12, 5)),
+        serial: Some((17, 16)),
+        personal: Personal::At(&[]),
+        flags: &[flag(Flag::AutoPlayPause, 33, [0x01, 0x81])],
+        equalizer: Some(shown(
+            2,
+            &EqFormat {
+                hear_id: None,
+                ..EqFormat::LIFE_Q30
+            },
+        )),
+        ..HEADBAND
+    },
+    auto_power_off_minutes: &[],
+    eq_bands: None,
+    eq_range_db: None,
+    ldac: false,
+    dual_connection: false,
+    button_order: &[],
+    unported: &[],
+    low_battery_firmware: None,
+    silence_check: false,
+    tried: None,
+    timing: TIMING,
+};
 
 /// Vortex. `OpenSCQ30` reads its state as that of two earbuds, with two levels, although these are headphones: a
 /// capture has to show what the second level is.

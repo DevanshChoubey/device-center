@@ -291,10 +291,7 @@ fn decode_gestures(
 
 fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageError> {
     let l = &model.layout;
-    let second = |offset: usize| match model.body {
-        Body::Earbuds => Some(offset.saturating_add(1)),
-        Body::Headband => None,
-    };
+    let second = |offset: usize| (model.body == Body::Earbuds).then(|| offset.saturating_add(1));
     let at = |offset: usize| byte_at(body, offset, cmd::STATE);
     let opt = |offset: Option<usize>| offset.map(at).transpose();
     let too_short = MessageError::TooShort {
@@ -304,6 +301,8 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
     let flags = l
         .flags
         .iter()
+        // An older, shorter state may end before later optional flags.
+        .filter(|slot| body.len() >= l.body_len || slot.offset < body.len())
         .map(|slot| Ok((slot.flag, at(slot.offset)?)))
         .collect::<Result<Vec<_>, MessageError>>()?;
     let sound_modes = l
@@ -353,7 +352,9 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         earbud_link,
         left: at(l.battery)?,
         right: opt(second(l.battery))?,
-        case: opt(l.case_battery)?,
+        case: opt(l
+            .case_battery
+            .filter(|&offset| body.len() >= l.body_len || offset < body.len()))?,
         left_charging: opt(l.charging)?,
         right_charging: opt(l.charging.and_then(second))?,
         firmware_left: text_field(body, l.firmware_left),

@@ -9,10 +9,10 @@
 //! owner's delegation.
 
 use dc_api::xiaomi::{
-    EqPreset, Gesture, GestureAction, GestureKind, LEVEL_ONLY_SHOWN, NoiseControl, NoiseLevel,
-    STRENGTH_IS_AUTOMATIC, Side, XiaomiFeature, XiaomiModel, XiaomiReadings, XiaomiSetting,
-    gesture_actions, model_of, no_way_back, noise_modes, presets, read_only_reason, reads_only,
-    settings_not_tried, strength_note, strengths,
+    EqPreset, Gesture, GestureAction, GestureKind, NoiseControl, NoiseLevel, STRENGTH_IS_AUTOMATIC,
+    Side, XiaomiFeature, XiaomiModel, XiaomiReadings, XiaomiSetting, gesture_actions, model_of,
+    no_way_back, noise_modes, presets, read_only_reason, reads_only, settings_not_tried,
+    strength_note, strengths, transparency_types,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{ReadError, Reading, WriteState};
@@ -140,8 +140,22 @@ fn level(k: &mut Kit<'_>, model: &XiaomiModel, r: &XiaomiReadings) {
         return;
     };
     if mode == Some(&NoiseControl::Transparency) {
-        k.value(TYPE_ROW, answered(&r.noise_level), |l| level_words(*l))
-            .sub(sentence(LEVEL_ONLY_SHOWN));
+        let all = transparency_types(model);
+        let options: Vec<(String, NoiseLevel)> =
+            all.iter().map(|l| (level_words(*l), *l)).collect();
+        let row = k.choice(
+            TYPE_ROW,
+            answered(&r.noise_level),
+            &options,
+            |l| level_words(*l),
+            |l| Setting::Xiaomi(XiaomiSetting::Strength(l)),
+        );
+        if !all.contains(&now) {
+            row.locked(Some(sentence(
+                "The current transparency type cannot be restored",
+            )));
+        }
+        row.sub("Not yet tested on a device with Device Center.");
         return;
     }
     let set = |l| Setting::Xiaomi(XiaomiSetting::Strength(l));

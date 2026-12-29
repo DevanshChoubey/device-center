@@ -35,7 +35,7 @@ use crate::session::reading::{observe, time_out, update};
 use crate::xiaomi::{
     EqPreset, Gesture, GestureAction, NoiseControl, NoiseLevel, STRENGTH_IS_AUTOMATIC,
     STRENGTH_NEEDS_CANCELLING, Side, XiaomiFeature, XiaomiModel, XiaomiReadings, XiaomiSetting,
-    no_way_back, read_only_reason, strengths,
+    no_way_back, read_only_reason, strengths, transparency_types,
 };
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -76,7 +76,17 @@ impl Wanted {
             (Wanted::NoiseControl(want), Parsed::NoiseControl(got, _)) => want == *got,
             // The level counts only with the mode it was sent for.
             (Wanted::Strength(want), Parsed::NoiseControl(mode, got)) => {
-                *mode == NoiseControl::NoiseCancelling && got.is_some() && *got == want.wire()
+                *mode
+                    == if matches!(
+                        want,
+                        NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings
+                    ) {
+                        NoiseControl::Transparency
+                    } else {
+                        NoiseControl::NoiseCancelling
+                    }
+                    && got.is_some()
+                    && *got == want.wire()
             }
             (Wanted::EqPreset(want), Parsed::EqPreset(got)) => want == *got,
             (Wanted::LowLatency(want), Parsed::LowLatency(got))
@@ -144,7 +154,9 @@ impl Session {
                 let stage = if matches!(wanted, Wanted::Strength(_)) {
                     // The change carries the mode, so what the earbuds use now is read first.
                     let mut asked = vec![Config::NoiseControl];
-                    if self.model.is_some_and(XiaomiModel::auto_noise) {
+                    if matches!(change, ConfigSet::Strength(_))
+                        && self.model.is_some_and(XiaomiModel::auto_noise)
+                    {
                         asked.push(Config::AutoNoise);
                     }
                     Stage::Checking(self.send(Request::Get(asked)).await?, change)
@@ -189,11 +201,17 @@ impl Session {
         if let Some(reason) = read_only_reason(model, asked) {
             return Err(ApiError::NotSupported { reason });
         }
-        if let Some(reason) = self.held(model, asked, setting) {
+        let transparency = matches!(
+            setting,
+            XiaomiSetting::Strength(
+                NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings
+            )
+        );
+        if !transparency && let Some(reason) = self.held(model, asked, setting) {
             return Err(ApiError::Refused { reason });
         }
         if matches!(setting, XiaomiSetting::Strength(_)) {
-            self.strength_allowed()?;
+            self.level_allowed(setting)?;
         }
         let (wanted, change) = resolve(model, setting)?;
         // The guard decides before anything is marked pending.
@@ -215,7 +233,7 @@ impl Session {
     }
 
     /// Whether the readings allow a change of the level: noise cancelling is on and the earbuds do not set it themselves.
-    fn strength_allowed(&self) -> Result<(), ApiError> {
+    fn level_allowed(&self, setting: XiaomiSetting) -> Result<(), ApiError> {
         let state = self.state.borrow();
         let Some(x) = state.xiaomi.as_ref() else {
             return Ok(());
@@ -223,6 +241,21 @@ impl Session {
         let mode = current(&x.noise_control).ok_or(ApiError::StateUnknown {
             feature: feature(Config::NoiseControl),
         })?;
+        let transparency = matches!(
+            setting,
+            XiaomiSetting::Strength(
+                NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings
+            )
+        );
+        if transparency {
+            return if *mode.shown() == NoiseControl::Transparency {
+                Ok(())
+            } else {
+                Err(ApiError::NotSupported {
+                    reason: "transparency must be on to change its type",
+                })
+            };
+        }
         if *mode.shown() != NoiseControl::NoiseCancelling {
             return Err(ApiError::NotSupported {
                 reason: STRENGTH_NEEDS_CANCELLING,
@@ -254,7 +287,9 @@ impl Session {
             read_at: self.clock.now(),
         };
         let mut asked = vec![Config::NoiseControl];
-        if self.model.is_some_and(XiaomiModel::auto_noise) {
+        if matches!(change, ConfigSet::Strength(_))
+            && self.model.is_some_and(XiaomiModel::auto_noise)
+        {
             asked.push(Config::AutoNoise);
         }
         let all_there = asked
@@ -273,8 +308,29 @@ impl Session {
         }
         let wanted = self.write.as_ref().map(|w| w.wanted);
         let now = self.clock.now();
-        let allowed = self.strength_allowed().and_then(|()| {
+        let transparency = matches!(change, ConfigSet::TransparencyType(_));
+        let Some(Wanted::Strength(level)) = wanted else {
+            self.not_sent(ApiError::StateUnknown {
+                feature: "noise level",
+            });
+            return Ok(());
+        };
+        let setting = XiaomiSetting::Strength(level);
+        let allowed = self.level_allowed(setting).and_then(|()| {
             let state = self.state.borrow();
+            if transparency {
+                let allowed = self.model.zip(state.xiaomi.as_ref()).is_some_and(|(m, x)| {
+                    current(&x.noise_level)
+                        .is_some_and(|level| transparency_types(m).contains(level.shown()))
+                });
+                return if allowed {
+                    Ok(())
+                } else {
+                    Err(ApiError::Refused {
+                        reason: "the current transparency type cannot be restored",
+                    })
+                };
+            }
             let held = self
                 .model
                 .zip(state.xiaomi.as_ref())
@@ -512,13 +568,21 @@ fn resolve(model: &XiaomiModel, setting: XiaomiSetting) -> Result<(Wanted, Confi
     let changes = model.caps.changes;
     Ok(match setting {
         XiaomiSetting::Strength(level) => {
+            let transparency = transparency_types(model).contains(&level);
             let wire = level
                 .wire()
-                .filter(|_| strengths(model).contains(&level))
+                .filter(|_| transparency || strengths(model).contains(&level))
                 .ok_or(ApiError::InvalidValue {
                     what: "noise cancelling level",
                 })?;
-            (Wanted::Strength(level), ConfigSet::Strength(wire))
+            (
+                Wanted::Strength(level),
+                if transparency {
+                    ConfigSet::TransparencyType(wire)
+                } else {
+                    ConfigSet::Strength(wire)
+                },
+            )
         }
         XiaomiSetting::NoiseControl(mode) => {
             let wire = mode
@@ -730,14 +794,7 @@ mod tests {
             let mut sent = Vec::new();
             let steps = strengths(model).len();
             let of = u8::try_from(steps).unwrap();
-            let mut levels = vec![
-                NoiseLevel::Light,
-                NoiseLevel::Balanced,
-                NoiseLevel::Deep,
-                NoiseLevel::Regular,
-                NoiseLevel::Voices,
-                NoiseLevel::Surroundings,
-            ];
+            let mut levels = vec![NoiseLevel::Light, NoiseLevel::Balanced, NoiseLevel::Deep];
             for raw in 0..=0xFFu8 {
                 levels.push(NoiseLevel::Unknown(raw));
                 levels.push(NoiseLevel::Step { step: raw, of });
@@ -757,6 +814,40 @@ mod tests {
             }
             sent.sort_unstable();
             assert_eq!(sent, listed(model.name), "{}", model.name);
+        }
+    }
+    // The maker's 1.39.0 product list, functions 1004/1005; only the eleven approved models.
+    #[test]
+    fn transparency_values_are_limited_by_model() {
+        for model in &XIAOMI_MODELS {
+            let expected = match model.name {
+                "Redmi Buds 4" | "Redmi Buds 4 Pro" | "Xiaomi Buds 3" | "Xiaomi Buds 3T Pro" => 2,
+                "Redmi Buds 5" | "Redmi Buds 5 Pro" | "Redmi Buds 6" | "Redmi Buds 6 Pro"
+                | "Redmi Buds 8" | "Redmi Buds 8 Pro" | "Xiaomi Buds 4 Pro" => 3,
+                _ => 0,
+            };
+            for (i, level) in [
+                NoiseLevel::Regular,
+                NoiseLevel::Voices,
+                NoiseLevel::Surroundings,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let result = resolve(model, XiaomiSetting::Strength(level));
+                assert_eq!(result.is_ok(), i < expected, "{} {:?}", model.name, level);
+                if let Ok((wanted, change)) = result {
+                    assert!(Request::Set(change).encode(0).is_ok());
+                    assert!(wanted.met_by(&Parsed::NoiseControl(
+                        NoiseControl::Transparency,
+                        level.wire()
+                    )));
+                    assert!(!wanted.met_by(&Parsed::NoiseControl(
+                        NoiseControl::NoiseCancelling,
+                        level.wire()
+                    )));
+                }
+            }
         }
     }
 }

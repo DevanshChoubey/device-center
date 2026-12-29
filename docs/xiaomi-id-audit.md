@@ -245,14 +245,13 @@ Since 2026-12-29, all from the vendor's list (PairFree `629c134`, `data/xiaomi/p
 - **How strong noise cancelling is** (`F2` of `000B`, `01 level`), changed on 12 models: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6 and 8 and Xiaomi Buds 3T Pro (`01` light, `00` balanced, `02` deep), Xiaomi Buds 5 and 6
   (`00`, `02`), Xiaomi Buds 4 Pro (6 steps), Redmi Buds 6 Pro and 8 Pro (20 steps). `000B` was on the never-sent list as a whole. The coordinator told the owner so, and that a real Redmi Buds 6 Lite stored a
   value and sounded the same, that no harm is known and that Xiaomi's app uses this command, and asked on 2026-12-29: "Should I open noise strength for Xiaomi and Redmi earbuds, leaving out the Redmi Buds 6 Lite?" The
-  owner: **"Open noise strength"** (as the coordinator passed it on). It covers this and nothing more: the guard lets `04 00 0B 01` and a level below 20 through and refuses every other value of `000B`; `dc-api` sends a model
+  owner: **"Open noise strength"** (as the coordinator passed it on). The guard accepts `04 00 0B 01` with a level below 20 and, under separate approval, `04 00 0B 02` with a type from 0 to 2; `dc-api` sends a model
   only the levels of its own list, and the Redmi Buds 6 Lite none.
   - The mode in use and automatic noise cancelling are read right before. Another mode, automatic noise cancelling on, a level no list has, or no answer: nothing is sent.
   - It counts when `000B` reads back the mode and the new level. That is no proof of the sound (the 6 Lite), and the page and `dcx` say so.
   - The vendor's app changes the level so while the mode is in force (PairFree `docs/xiaomi/PROTOCOL.md` L56, `629c134`). Tried on a real Redmi Buds 8 Pro, written and read back (xiaomi-buds-watch-control
     `README.md` L20, `9bd4865`). On the other 11 nobody that we know of has.
-- **The type of transparency** (`02 type` of the same setting: `00` regular, `01` voices, `02` surroundings) is read and shown on 11 models, with the line that Device Center can't change it yet. The owner was
-  asked about the strength only. By the vendor's list: `00 01` on the Redmi Buds 4, 4 Pro and Xiaomi Buds 3, 3T Pro; `00 01 02` on the Redmi Buds 5, 5 Pro, 6, 6 Pro, 8, 8 Pro and Xiaomi Buds 4 Pro.
+- **The type of transparency** (`02 type` of the same setting: `00` regular, `01` voices, `02` surroundings) can be changed on 11 models with owner approval. The mode must already be transparency. Readback must confirm the type. By the vendor's list: `00 01` on the Redmi Buds 4, 4 Pro and Xiaomi Buds 3, 3T Pro; `00 01 02` on the Redmi Buds 5, 5 Pro, 6, 6 Pro, 8, 8 Pro and Xiaomi Buds 4 Pro.
 - There is no level while noise control is off.
 - **Closed.** *Adaptive sound* (`0029`): changed on a real 8 Pro, but no source says whether the earbuds measure with a sound in the ear when it goes on. *Adaptive volume* (`0048`): it changes the volume by
   itself, as on the OPPO models. *Two devices* (`0004`): it can end the connection. *Spatial audio, head tracking and scene sound* (`001D` or `001E`, `0036`): the readings disagree on the number.

@@ -720,6 +720,7 @@ impl DeviceManager {
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
+                | Kind::CambridgeConnect(_)
                 | Kind::Xiaomi
                 | Kind::Sennheiser
                 | Kind::SennheiserOlder(_)
@@ -937,6 +938,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Pixel(_)
         | Kind::Oppo { .. }
         | Kind::Cambridge
+        | Kind::CambridgeConnect(_)
         | Kind::Xiaomi
         | Kind::Sennheiser
         | Kind::SennheiserOlder(_)

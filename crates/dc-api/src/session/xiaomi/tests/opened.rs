@@ -438,3 +438,65 @@ async fn the_strength_of_a_redmi_buds_6_lite_is_never_sent() {
     }
     e.check();
 }
+
+// Derived from PairFree's Xiaomi Earbuds 1.39.0 product list (629c134, function 1005) and
+// its documented config 000B layout. The packet sequence and responses are constructed here.
+const SETTINGS_5_TRANSPARENCY: &str = "in fe dc ba 04 f3 00 22 00 03 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 05 \
+    03 00 03 00 03 00 07 00 04 00 0b 02 00 03 00 25 00 ef";
+const ASK_TYPE_FIRST: &str = "out fe dc ba c4 f3 00 03 04 00 0b ef";
+const TYPE_REGULAR: &str = "in fe dc ba 04 f3 00 07 00 04 04 00 0b 02 00 ef";
+const SET_TYPE_VOICES: &str = "out fe dc ba c4 f2 00 06 05 04 00 0b 02 01 ef";
+const TYPE_VOICES: &str = "in fe dc ba 04 f3 00 07 00 06 04 00 0b 02 01 ef";
+const VOICES: Setting = Setting::Xiaomi(XiaomiSetting::Strength(NoiseLevel::Voices));
+
+fn buds_5_transparency(more: &[(u32, &'static str)]) -> Lines {
+    let mut all = lines(&[(10, INFO_5), (10, READ_5), (20, SETTINGS_5_TRANSPARENCY)]);
+    all.extend_from_slice(more);
+    all
+}
+
+#[tokio::test(start_paused = true)]
+async fn transparency_type_is_read_before_and_confirmed_after_the_write() {
+    let e = connect(&buds_5_transparency(&[
+        (60, ASK_TYPE_FIRST),
+        (70, TYPE_REGULAR),
+        (70, SET_TYPE_VOICES),
+        (80, ACK_5),
+        (80, ASK_NOISE_AGAIN),
+        (90, TYPE_VOICES),
+    ]))
+    .await;
+    assert_eq!(e.set(VOICES).await, CONFIRMED);
+    assert_eq!(
+        confirmed(&e.readings().noise_level),
+        Some(&NoiseLevel::Voices)
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn transparency_type_is_not_sent_when_the_fresh_read_is_not_restorable() {
+    for said in [
+        "in fe dc ba 04 f3 00 07 00 04 04 00 0b 02 03 ef",
+        "in fe dc ba 04 f3 00 07 00 04 04 00 0b 01 00 ef",
+    ] {
+        let e = connect(&buds_5_transparency(&[(60, ASK_TYPE_FIRST), (70, said)])).await;
+        assert!(e.set(VOICES).await.is_err());
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn transparency_acknowledgement_alone_does_not_confirm() {
+    let e = connect(&buds_5_transparency(&[
+        (60, ASK_TYPE_FIRST),
+        (70, TYPE_REGULAR),
+        (70, SET_TYPE_VOICES),
+        (80, ACK_5),
+        (80, ASK_NOISE_AGAIN),
+        (90, "in fe dc ba 04 f3 00 07 00 06 04 00 0b 02 00 ef"),
+    ]))
+    .await;
+    assert_ne!(e.set(VOICES).await, CONFIRMED);
+    assert_eq!(level(&e), Some(NoiseLevel::Regular));
+}

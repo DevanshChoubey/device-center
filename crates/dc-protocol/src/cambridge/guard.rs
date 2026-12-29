@@ -172,3 +172,59 @@ mod tests {
         assert!(source.contains("pub(super) fn assemble(") && !source.contains("pub fn assemble("));
     }
 }
+
+/// Encode a request for the five Melomania Connect models. The A100 remains on `encode`.
+///
+/// Commands use the GAIA v3 feature in bits 9 onward, with command type zero. Writes require
+/// a subsequent matching readback in the session; a successful encode is not confirmation.
+///
+/// # Errors
+/// Returns a refusal for unknown models, unsupported controls, commands or payloads.
+pub fn encode_connect(model: &str, command: u16, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let caps = super::models::connect_caps(model).ok_or(Refusal::NotListed(command))?;
+    let allowed = match (command, payload) {
+        // API level, battery, firmware, timeout and ambient reads.
+        (0x0002..=0x0004 | 0x0009 | 0x0010 | 0x0201 | 0x0207, []) |
+        // Off, high/medium/low ANC, and low/high/voice transparency.
+        (0x000F, [0..=6]) |
+        // Never, thirty minutes, or one hour, in hours/minutes/seconds.
+        (0x0008, [0, 0 | 30, 0] | [1, 0, 0]) |
+        (0x0200 | 0x0206, [0 | 1]) => true,
+        (0x0208, [0 | 1]) | (0x0209, []) => caps.mono,
+        (0x020A, [0 | 1]) | (0x020B, []) => caps.sleep,
+        (0x0014, [0 | 1]) | (0x0015, []) => caps.loudness,
+        (0x0019, [0 | 1]) | (0x001A, []) => caps.side_tone,
+        _ => false,
+    };
+    if !allowed {
+        return Err(Refusal::Payload(command));
+    }
+    assemble(command, payload).ok_or(Refusal::Payload(command))
+}
+
+#[cfg(test)]
+mod connect_tests {
+    use super::*;
+
+    #[test]
+    fn model_scope_and_optional_controls_are_enforced() {
+        for name in [
+            "Melomania A100 SE",
+            "Melomania M100",
+            "Melomania P100",
+            "Melomania P100 SE",
+            "Melomania X100",
+        ] {
+            assert!(encode_connect(name, 0x000F, &[5]).is_ok());
+            assert!(encode_connect(name, 0x000F, &[7]).is_err());
+            assert!(encode_connect(name, 0x0008, &[0, 30, 0]).is_ok());
+            assert!(encode_connect(name, 0x0008, &[0, 20, 0]).is_err());
+        }
+        assert!(encode_connect("Melomania A100", 0x000F, &[1]).is_err());
+        assert!(encode(0x000F, &[1]).is_err());
+        assert!(encode_connect("Melomania X100", 0x0208, &[1]).is_err());
+        assert!(encode_connect("Melomania M100", 0x0208, &[1]).is_ok());
+        assert!(encode_connect("Melomania P100", 0x0019, &[1]).is_ok());
+        assert!(encode_connect("Melomania M100", 0x0019, &[1]).is_err());
+    }
+}

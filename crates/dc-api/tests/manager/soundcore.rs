@@ -359,10 +359,9 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
 }
 
 // our rule A1: headphones are listed as headphones with one battery, and have no case or second earbud. The
-// Life Tune and the Q11i are only read, and four with no state of a real one have no settings at all.
+// Life 2 Neo and Q11i are read-only. Vortex has no state reader.
 #[tokio::test(start_paused = true)]
 async fn headphones_are_listed_as_headphones() {
-    let silent = ["Life Q35", "Life Tune Pro", "Life 2 Neo", "Vortex"];
     let all: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.body == Body::Headband)
@@ -379,9 +378,9 @@ async fn headphones_are_listed_as_headphones() {
         assert_eq!(s.parts, [Part::Single], "{}", model.name);
         let shown: Vec<_> = s.battery.iter().map(|b| b.part).collect();
         assert_eq!(shown, [Part::Single], "{}", model.name);
-        let settings = if silent.contains(&model.name) {
+        let settings = if model.name == "Vortex" {
             SettingsSupport::NotSupported
-        } else if ["Life Tune", "Q11i"].contains(&model.name) {
+        } else if ["Life 2 Neo", "Q11i"].contains(&model.name) {
             SettingsSupport::ReadingsOnly
         } else {
             SettingsSupport::CliOnly

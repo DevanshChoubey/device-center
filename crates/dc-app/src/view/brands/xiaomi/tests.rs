@@ -706,12 +706,9 @@ fn the_buds_5_show_their_level_and_have_two_more_switches() {
     let x = readings(&mut s);
     x.noise_control = live(NoiseControl::Transparency);
     x.noise_level = live(NoiseLevel::Voices);
-    let kind = value(&s, "Transparency type");
-    assert_eq!(kind.value.as_deref(), Some("Voices"));
-    assert_eq!(
-        kind.sub.as_deref(),
-        Some("Device Center can't change it yet.")
-    );
+    let kind = choice(&s, "Transparency type");
+    assert_eq!(labels(&kind), ["Regular", "Voices", "Surroundings"]);
+    assert_eq!((on(&kind), kind.enabled), (vec!["Voices"], true));
     let x = readings(&mut s);
     x.noise_control = live(NoiseControl::Off);
     x.noise_level = no();

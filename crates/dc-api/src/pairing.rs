@@ -937,6 +937,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::Huawei(_)
         | Kind::Jabra(..)
         | Kind::Gfps(_)
+        | Kind::CambridgeConnect(_)
         | Kind::Cambridge => recognise(kind),
     }
 }
@@ -1006,6 +1007,9 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             Brand::Edifier,
             support_of(model.protocol.has_settings()),
         )),
+        Kind::CambridgeConnect(model) => {
+            Some(known(model.name, Brand::CambridgeAudio, Support::CliOnly))
+        }
         Kind::CambridgeOther(model) => {
             Some(known(model.name, Brand::CambridgeAudio, Support::NotPorted))
         }
@@ -1036,10 +1040,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Soundcore(model, _) => Some(Recognition::Model {
             name: model.name,
             brand: Brand::Soundcore,
-            support: match read_only(model) {
-                Some(_) => Support::NotPorted,
-                None => Support::CliOnly,
-            },
+            support: support_of(read_only(model).is_none()),
         }),
         Kind::Nothing { by_name, .. } => Some(known(
             by_name.map_or(NOTHING_DEVICE, |model| model.name),
@@ -1239,8 +1240,14 @@ mod recognise_tests {
                 "Liberty 4 NC",
                 "Liberty 4 Pro",
                 "Liberty 5",
+                "Liberty Air 2 Pro",
+                "Life A2 NC",
+                "Life Dot 2 NC",
                 "Life P3",
                 "Life Q30 / Q30",
+                "Life Q35",
+                "Life Tune",
+                "Life Tune Pro",
                 "P30i / R50i NC",
                 "Q20i",
                 "R60i NC",

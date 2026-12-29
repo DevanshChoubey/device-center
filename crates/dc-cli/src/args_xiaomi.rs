@@ -34,6 +34,11 @@ pub(crate) enum XiaomiChange {
         #[arg(value_parser = parse_level)]
         level: LevelArg,
     },
+    /// Type of transparency, while transparency is on.
+    TransparencyType {
+        /// Regular, voices, or surroundings.
+        kind: TransparencyArg,
+    },
     /// Automatic noise cancelling: the earbuds set the level by the noise around you.
     AutoNoise {
         /// On or off.
@@ -74,6 +79,17 @@ fn parse_level(text: &str) -> Result<LevelArg, String> {
             Ok(_) | Err(_) => Err("expected light, balanced, deep or a number from 1".to_owned()),
         },
     }
+}
+
+/// A type of transparency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum TransparencyArg {
+    /// Regular transparency.
+    Regular,
+    /// Enhance voices.
+    Voices,
+    /// Enhance surroundings.
+    Surroundings,
 }
 
 /// A noise control mode on the command line.
@@ -193,6 +209,11 @@ impl XiaomiChange {
                         of: u8::try_from(steps.len()).unwrap_or(u8::MAX),
                     }
                 }
+            }),
+            Self::TransparencyType { kind } => XiaomiSetting::Strength(match kind {
+                TransparencyArg::Regular => NoiseLevel::Regular,
+                TransparencyArg::Voices => NoiseLevel::Voices,
+                TransparencyArg::Surroundings => NoiseLevel::Surroundings,
             }),
             Self::AutoNoise { state } => XiaomiSetting::AutoNoise(state.is_on()),
             Self::AutoAnswer { state } => XiaomiSetting::AutoAnswer(state.is_on()),

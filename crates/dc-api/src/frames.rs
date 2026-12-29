@@ -614,13 +614,16 @@ impl Transport for Tap {
                 }
             }
             drop(bose_addrs);
-            let a100s = devices
-                .iter()
-                .filter(|d| cambridge_of(d) == Some(CambridgeMatch::A100));
+            let melomanias = devices.iter().filter(|d| {
+                matches!(
+                    cambridge_of(d),
+                    Some(CambridgeMatch::A100 | CambridgeMatch::Connect(_))
+                )
+            });
             cambridge
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .extend(a100s.map(|d| d.addr));
+                .extend(melomanias.map(|d| d.addr));
             jabra.lock().unwrap_or_else(PoisonError::into_inner).extend(
                 devices
                     .iter()

@@ -11,6 +11,11 @@ use crate::view::fixtures::{at, live_at, now};
 use crate::view::kit::{Group, ModeStrip, Switch};
 
 fn buds(mono: Reading<WriteState<bool>>) -> DeviceSnapshot {
+    fn no<T>() -> Reading<T> {
+        Reading::Unsupported {
+            reason: "not on A100".to_owned(),
+        }
+    }
     let mut s = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([7; 16]),
         Some("Listening Buds".to_owned()),
@@ -21,10 +26,15 @@ fn buds(mono: Reading<WriteState<bool>>) -> DeviceSnapshot {
         since: at("2026-11-25T14:00:00Z"),
     };
     s.cambridge = Some(CambridgeReadings {
-        noise_control: Reading::Unsupported {
-            reason: "the earbuds do not say which mode is on".to_owned(),
-        },
+        noise_control: no(),
         mono,
+        ambient_mode: no(),
+        game_mode: no(),
+        wear_detect: no(),
+        sleep_mode: no(),
+        loudness: no(),
+        side_tone: no(),
+        auto_power_off: no(),
     });
     s
 }
@@ -239,4 +249,33 @@ fn another_melomania_has_the_notice_and_no_page() {
         crate::view::device::settings_notice(&s),
         Some(crate::view::device::NOT_SUPPORTED_YET)
     );
+}
+
+#[test]
+fn connect_noise_strength_uses_reported_value_and_offers_readback_targets() {
+    let mut s = buds(off());
+    let r = s.cambridge.as_mut().unwrap();
+    r.ambient_mode = Reading::Value {
+        value: WriteState::Confirmed(1),
+        freshness: live_at("2026-11-25T14:32:00Z"),
+    };
+    let (groups, note) = groups(&s, &Writes::default());
+    let choice = groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .find_map(|r| match r {
+            Row::Choice(c) => (c.title == NOISE).then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .expect("noise choice");
+    assert!(choice.options[1].on);
+    assert_eq!(
+        choice.write(5),
+        Some(Setting::Cambridge(CambridgeSetting::AmbientMode(5)))
+    );
+    assert!(note.unwrap().contains("not been tested"));
 }

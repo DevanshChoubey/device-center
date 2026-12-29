@@ -105,6 +105,19 @@ impl EqFormat {
         }),
         ..Self::Q20I
     };
+    /// Two channels of eight bands, followed by gender, age and custom `HearID`: the Liberty Air 2 Pro.
+    /// The model's guard keeps equalizer writes closed.
+    pub const LIBERTY_AIR_2_PRO: Self = Self {
+        bands: EDITABLE,
+        channels: 2,
+        hear_id: Some(HearIdAt {
+            switch: 20,
+            kind_and_genre: Some((41, 42)),
+            ff_is_none: false,
+        }),
+        bass_booster: 2,
+        set: EqSet::Plain,
+    };
     /// One channel of eight bands, the gender, the age, and `HearID` without a type: the Life Q30.
     pub const LIFE_Q30: Self = Self {
         bands: EDITABLE,

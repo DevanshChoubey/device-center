@@ -108,6 +108,8 @@ pub(crate) enum Kind {
     Oppo { profile: Uuid128 },
     /// A Melomania A100, recognised by its UUIDs and name.
     Cambridge,
+    /// A newer Melomania with the Connect protocol and its full service fingerprint.
+    CambridgeConnect(&'static OtherModel),
     /// Xiaomi or Redmi earbuds, recognised by their service UUID alone. The model comes from the
     /// vendor and product id their session reads.
     Xiaomi,
@@ -204,6 +206,7 @@ impl Kind {
         match cambridge_of(device) {
             Some(CambridgeMatch::A100) => return Self::Cambridge,
             Some(CambridgeMatch::NeedsName) => return Self::NeedsModalias,
+            Some(CambridgeMatch::Connect(model)) => return Self::CambridgeConnect(model),
             None => {}
         }
         // The Xiaomi service wins over the Sony table and so over a Fast Pair match.
@@ -297,7 +300,7 @@ impl Kind {
             Self::Bose(_) => "bose",
             Self::Gfps(_) => "fast pair",
             Self::Oppo { .. } => "oppo",
-            Self::Cambridge => "cambridge audio",
+            Self::Cambridge | Self::CambridgeConnect(_) => "cambridge audio",
             Self::Xiaomi => "xiaomi",
             Self::Sennheiser | Self::SennheiserOlder(_) => "sennheiser",
             Self::Airpods(_) => "airpods",
@@ -336,7 +339,7 @@ impl Kind {
             Self::Cambridge => Some(MODEL),
             Self::Jbl { model, .. } => Some(model.name),
             Self::Airpods(model) => Some(model.name),
-            Self::CambridgeOther(model) => Some(model.name),
+            Self::CambridgeOther(model) | Self::CambridgeConnect(model) => Some(model.name),
             Self::EdifierModel(model) => Some(model.name),
             Self::Vivo(model, _) => Some(model.name),
             Self::Earbuds(model, _) => Some(model.name),
@@ -367,7 +370,7 @@ impl Kind {
             Self::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
             Self::MaybeSoundcore(model) => SessionKind::MaybeSoundcore { model },
             Self::Oppo { profile } => SessionKind::Oppo { profile },
-            Self::Cambridge => SessionKind::Cambridge,
+            Self::Cambridge | Self::CambridgeConnect(_) => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
             Self::Sennheiser => SessionKind::Sennheiser { older: None },
             Self::SennheiserOlder(model) => SessionKind::Sennheiser { older: Some(model) },
@@ -492,7 +495,9 @@ impl Kind {
             Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
             Self::Gfps(_) => gfps_unreadable(s, &ReadError::NotConnected),
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
-            Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
+            Self::Cambridge | Self::CambridgeConnect(_) => {
+                cambridge_unreadable(s, &ReadError::NotConnected);
+            }
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
             Self::Sennheiser | Self::SennheiserOlder(_) => {
                 sennheiser_unreadable(s, &ReadError::NotConnected);
@@ -569,7 +574,10 @@ impl Kind {
             }
             Self::Bose(model) => bose_listed(id, name, model, link),
             Self::Oppo { .. } => oppo_listed(id, name),
-            Self::Cambridge => cambridge_listed(id, name),
+            Self::Cambridge => cambridge_listed(id, name, MODEL, false),
+            Self::CambridgeConnect(model) => {
+                cambridge_listed(id, name, model.name, model.headphones)
+            }
             Self::Xiaomi => xiaomi_listed(id, name),
             Self::Sennheiser => sennheiser_listed(id, name, None),
             Self::SennheiserOlder(model) => sennheiser_listed(id, name, Some(model)),
@@ -620,9 +628,19 @@ fn oppo_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s
 }
 
-/// The snapshot of a Melomania A100 when it is first listed.
-fn cambridge_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s = DeviceSnapshot::not_connected(id, name, Some(MODEL), Some(DeviceClass::Earbuds));
+/// The snapshot of a supported Melomania when it is first listed.
+fn cambridge_listed(
+    id: DeviceId,
+    name: Option<String>,
+    model: &'static str,
+    headphones: bool,
+) -> DeviceSnapshot {
+    let class = if headphones {
+        DeviceClass::Headphones
+    } else {
+        DeviceClass::Earbuds
+    };
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(model), Some(class));
     s.brand = Some(Brand::CambridgeAudio);
     cambridge_unreadable(&mut s, &ReadError::NotConnected);
     s.settings = SettingsSupport::CliOnly;

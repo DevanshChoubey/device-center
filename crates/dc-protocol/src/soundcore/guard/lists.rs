@@ -48,6 +48,71 @@ const fn state_request(first: &'static str, capture: &'static str) -> ModelSend 
     }
 }
 
+// PairFree's reading of the maker's app describes the state parser and noise command.
+const A3951_APP_URL: &str = "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L395-L421";
+const A3951_OFFICIAL: SourceKind = SourceKind::Official {
+    app: "Soundcore 2.9.9 and 5.0.35",
+    place: "A3951DeviceManager state parsers and m1 noise control write",
+};
+const fn family_read(first: &'static str) -> ModelSend {
+    official(
+        0x0101,
+        first,
+        "Soundcore state request and family parser",
+        A3951_APP_URL,
+        SourceKind::Official {
+            app: "Soundcore 2.9.9 and 5.0.35",
+            place: "A3933DeviceManager and A3951DeviceManager state parsers",
+        },
+    )
+}
+const fn a3951_noise() -> ModelSend {
+    official(
+        0x0681,
+        "OpenSCQ30 common set_sound_modes.rs, b9d2bab",
+        "A3951DeviceManager.m1 noise control",
+        A3951_APP_URL,
+        A3951_OFFICIAL,
+    )
+}
+const fn a3951_field(field: ModeField) -> FieldSend {
+    FieldSend {
+        field,
+        first: "OpenSCQ30 common/structures/sound_modes.rs, b9d2bab",
+        second: at_line(0x0681, "A3951DeviceManager.m1 noise control", A3951_APP_URL),
+        kind: A3951_OFFICIAL,
+    }
+}
+const SCENES_FIELDS: &[FieldSend] = &[
+    a3951_field(ModeField::Ambient),
+    a3951_field(ModeField::NcMode),
+];
+const EARBUD_FIELDS: &[FieldSend] = &[
+    a3951_field(ModeField::Ambient),
+    a3951_field(ModeField::NcMode),
+    a3951_field(ModeField::Transparency),
+];
+const AIR2_FIELDS: &[FieldSend] = &[
+    a3951_field(ModeField::Ambient),
+    a3951_field(ModeField::NcMode),
+    a3951_field(ModeField::Transparency),
+    a3951_field(ModeField::ManualLevel),
+];
+const A3951_CARRIED: &[Carried] = &[
+    Carried {
+        at: 1,
+        known: &[(0, 3)],
+    },
+    Carried {
+        at: 2,
+        known: &[(0, 1)],
+    },
+    Carried {
+        at: 3,
+        known: &[(0, 10), (0xff, 0xff)],
+    },
+];
+
 /// A set command that a recording of a session with the device has, with the answer. Who sends it first, and the recording.
 const fn recorded(id: u16, first: &'static str, capture: &'static str) -> ModelSend {
     ModelSend {
@@ -287,6 +352,61 @@ pub const OTHER_SENT_IDS: &[SentId] = &[
 /// model. Adding a command is a safety decision, as for [`SENT_IDS`]. The Liberty 4 NC may be sent every
 /// id of that list, so an id for other models goes to [`OTHER_SENT_IDS`].
 pub const MODEL_SENDS: &[ModelSends] = &[
+    ModelSends {
+        model: SoundcoreModelId::LifeNote3s,
+        sends: Sends::Only(&[family_read("OpenSCQ30 a3945.rs RequestState, b9d2bab")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeNote3,
+        sends: Sends::Only(&[family_read("OpenSCQ30 a3933.rs RequestState, b9d2bab")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeDot2s,
+        sends: Sends::Only(&[family_read("OpenSCQ30 a3926.rs RequestState, b9d2bab")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Liberty2ProPlus,
+        sends: Sends::Only(&[family_read("OpenSCQ30 a3930.rs RequestState, b9d2bab")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::Life2Neo,
+        sends: Sends::Only(&[family_read("OpenSCQ30 a3033.rs RequestState, b9d2bab")]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeQ35,
+        sends: Sends::Only(&[
+            family_read("OpenSCQ30 a3027.rs RequestState, b9d2bab"),
+            a3951_noise(),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeTunePro,
+        sends: Sends::Only(&[
+            family_read("OpenSCQ30 a3027.rs RequestState, b9d2bab"),
+            a3951_noise(),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LibertyAir2Pro,
+        sends: Sends::Only(&[
+            family_read("OpenSCQ30 a3951.rs RequestState, b9d2bab"),
+            a3951_noise(),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeDot2Nc,
+        sends: Sends::Only(&[
+            family_read("OpenSCQ30 a3931.rs RequestState, b9d2bab"),
+            a3951_noise(),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::LifeA2Nc,
+        sends: Sends::Only(&[
+            family_read("OpenSCQ30 a3931.rs RequestState, b9d2bab"),
+            a3951_noise(),
+        ]),
+    },
     ModelSends {
         model: SoundcoreModelId::Liberty4Nc,
         sends: Sends::EveryListedId,
@@ -593,10 +713,13 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::LifeTune,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 device_model.rs:98 (the A3029 as the A3028) and a3028.rs:21 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3029_03.50.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 device_model.rs:98 (the A3029 as the A3028) and a3028.rs:21 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3029_03.50.txt",
+            ),
+            a3951_noise(),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::Q20i,
@@ -942,6 +1065,36 @@ const fn field(field: ModeField, first: &'static str, capture: &'static str) -> 
 /// section 6 and A3936State.kt say that they follow `OpenSCQ30`); for the Q20i wind noise, which is `PairFree`'s alone (section 12, from the
 /// vendor's app; `OpenSCQ30`'s a3004 has no such field). Adding one is a safety decision, as for [`SENT_IDS`].
 pub const MODE_FIELDS: &[ModeFields] = &[
+    ModeFields {
+        model: SoundcoreModelId::LifeTune,
+        fields: SCENES_FIELDS,
+        carried: A3951_CARRIED,
+    },
+    ModeFields {
+        model: SoundcoreModelId::LifeQ35,
+        fields: SCENES_FIELDS,
+        carried: A3951_CARRIED,
+    },
+    ModeFields {
+        model: SoundcoreModelId::LifeTunePro,
+        fields: SCENES_FIELDS,
+        carried: A3951_CARRIED,
+    },
+    ModeFields {
+        model: SoundcoreModelId::LibertyAir2Pro,
+        fields: AIR2_FIELDS,
+        carried: A3951_CARRIED,
+    },
+    ModeFields {
+        model: SoundcoreModelId::LifeDot2Nc,
+        fields: EARBUD_FIELDS,
+        carried: A3951_CARRIED,
+    },
+    ModeFields {
+        model: SoundcoreModelId::LifeA2Nc,
+        fields: EARBUD_FIELDS,
+        carried: A3951_CARRIED,
+    },
     ModeFields {
         model: SoundcoreModelId::SpaceA40,
         fields: &[field(
@@ -1574,6 +1727,12 @@ pub const MODE_FIELDS: &[ModeFields] = &[
 
 /// Models whose changes two separate sources have, neither of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::LifeTune,
+    SoundcoreModelId::LifeQ35,
+    SoundcoreModelId::LifeTunePro,
+    SoundcoreModelId::LibertyAir2Pro,
+    SoundcoreModelId::LifeDot2Nc,
+    SoundcoreModelId::LifeA2Nc,
     SoundcoreModelId::Liberty3Pro,
     SoundcoreModelId::SportX20,
     SoundcoreModelId::V20i,
@@ -1634,13 +1793,21 @@ pub const OFF_POWER_OFF: &[OffPowerOff] = &[OffPowerOff {
 }];
 
 /// Kinds of noise cancelling that are not set on a model, of those its format has.
-pub const OFF_NC_MODES: &[OffNcMode] = &[OffNcMode {
-    model: SoundcoreModelId::LifeQ30,
-    mode: NcMode::Manual,
-    others: "the kind with a level of its own (3, and a level of 0 to 10) is in OpenSCQ30 alone (common/structures/sound_modes.rs:77, b9d2bab); \
+pub const OFF_NC_MODES: &[OffNcMode] = &[
+    OffNcMode {
+        model: SoundcoreModelId::LifeTune,
+        mode: NcMode::Manual,
+        others: "PairFree PROTOCOL.md:414-418 (67877f4), Soundcore 2.9.9 and 5.0.35 offer custom only on A3951",
+        reason: "not confirmed on this model yet, so Device Center does not set it",
+    },
+    OffNcMode {
+        model: SoundcoreModelId::LifeQ30,
+        mode: NcMode::Manual,
+        others: "the kind with a level of its own (3, and a level of 0 to 10) is in OpenSCQ30 alone (common/structures/sound_modes.rs:77, b9d2bab); \
              SoundcoreDesktop and Gadgetbridge have the three places",
-    reason: "not confirmed on this model yet, so Device Center does not set it",
-}];
+        reason: "not confirmed on this model yet, so Device Center does not set it",
+    },
+];
 
 /// Touch actions that are not set for one kind of press.
 pub const OFF_ACTIONS: &[OffActions] = &[

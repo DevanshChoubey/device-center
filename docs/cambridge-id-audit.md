@@ -63,14 +63,9 @@ send updates nobody asked for.
 Read 2026-12-21: PairFree, `data/identify.json`, `data/cambridge/devices.json` and `docs/cambridge/PROTOCOL.md` L253
 onwards, commit `0ebba78`. Only names were taken.
 
-The Melomania A100 SE, M100 (also sold as T100), P100, P100 SE, X100, 1+ and Touch are recognised by name and shown as
-"not supported yet". No link is opened to them and nothing is sent. An A100 SE was taken for an A100 before, because
-its name starts the same; it no longer is. What is missing:
-
-- **A100 SE, M100, P100, P100 SE, X100.** PairFree says they share one command set with another vendor number, read in
-  Melomania Connect 2.6.0 and tried on no device. One origin, no capture. Needed: a log of the maker's app with one of
-  them, showing the battery message and a noise control change.
-- **1+ and Touch.** An older protocol, with no public description.
+Only the 1+ and Touch remain name-only models when all Qualcomm services are present. Their older
+protocol has no public description. The five Connect models below require the serial port and all
+four Qualcomm service UUIDs. A name alone never opens a control connection.
 
 **No new A100 setting.** The equalizer, gaming mode and the rest have BudsLink, whose origin is not stated, and
 sources that read the maker's app. Those may be one origin, and no capture shows a payload.
@@ -88,3 +83,9 @@ sources that read the maker's app. Those may be one origin, and no capture shows
 - **Battery updates.** The battery message is known to come after connecting. If it does not come again, the levels stay
   as they were then; `dcx status` shows the time they were received.
 - **One connection.** The earbuds accept one control connection. The maker's phone app must be closed.
+
+### Melomania Connect model scope
+
+The A100 SE, M100 (T100), P100, P100 SE and X100 use the Connect custom API documented from Melomania Connect 2.6.0 in PairFree `data/cambridge/commands.json` and `data/cambridge/devices.json` ([revision 67877f47, section 9](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/cambridge/PROTOCOL.md#9-melomania-connect-260-the-vendor-app-for-a100-m100-and-p100-2026-11-12)). The protocol guard allows only these five names and their per-model controls. Mono and sleep are limited to A100 SE and M100; loudness to A100 SE and P100 SE; side tone to P100 and P100 SE. The X100 has no optional controls in the source config. Noise, gaming, wear and power-off are common controls.
+
+The user approved ambient mode writes including ANC strength on these five; values 0 through 6 are allowed. A change must be confirmed by reading the reported setting back; it is not established by sending a frame. The original A100 remains on its existing guard, where command `000F` is forbidden. These five have no known third-party hardware verification; app-derived protocol facts and local tests are not device evidence.

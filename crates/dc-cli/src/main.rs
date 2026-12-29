@@ -624,9 +624,18 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
 
 /// What is known of the strength of noise cancelling on Xiaomi earbuds: their word is no proof of the sound.
 fn xiaomi_strength_note(s: &DeviceSnapshot, setting: Setting) -> Option<String> {
-    let Setting::Xiaomi(dc_api::xiaomi::XiaomiSetting::Strength(_)) = setting else {
+    use dc_api::xiaomi::NoiseLevel;
+    let Setting::Xiaomi(dc_api::xiaomi::XiaomiSetting::Strength(level)) = setting else {
         return None;
     };
+    if matches!(
+        level,
+        NoiseLevel::Regular | NoiseLevel::Voices | NoiseLevel::Surroundings
+    ) {
+        return Some(
+            "The earbuds reported the transparency type. Check that the sound changed.".to_owned(),
+        );
+    }
     dc_api::xiaomi::model_of(s).and_then(dc_api::xiaomi::strength_note)
 }
 
