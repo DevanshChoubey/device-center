@@ -173,6 +173,37 @@ fn a_tap_on_the_game_buds_is_read_and_changed_with_all_others_as_they_were() {
 }
 
 #[test]
+fn a_tap_that_could_not_be_put_back_is_locked_and_nothing_is_sent() {
+    let tap = Extra::Tap(Tap::LeftSingle);
+    for left in ["49 ea", "77 77"] {
+        let recording = format!("dongle 1038 230a\n{}", buds_with_taps(left));
+        let rig = Rig::new(&recording);
+        let s = rig.one();
+        let e = s.extras.iter().find(|e| e.offer.what == tap).unwrap();
+        assert!(e.why_only_shown().unwrap().contains("SteelSeries GG first"));
+        let Err(ApiError::Refused { reason }) =
+            rig.set("dongle 1038 230a\n", HeadsetSetting::Extra(tap, 0xE2))
+        else {
+            panic!("{left}");
+        };
+        assert!(reason.contains("SteelSeries GG first"), "{reason}");
+        assert!(rig.recorded.finished());
+    }
+    // It was changed on another way since it was read: the look before the change finds that.
+    let before = buds_with_taps("49 49");
+    let now = buds_with_taps("49 ea");
+    let rig = Rig::new(&format!("dongle 1038 230a\n{before}"));
+    let done = rig.set(
+        &format!("dongle 1038 230a\n{now}"),
+        HeadsetSetting::Extra(tap, 0xE2),
+    );
+    let Err(ApiError::Refused { reason }) = done else {
+        panic!("{done:?}");
+    };
+    assert!(reason.contains("SteelSeries GG first"), "{reason}");
+}
+
+#[test]
 fn an_empty_table_of_gestures_is_no_reading_and_is_never_sent_back() {
     let none = buds_with_taps("00 00").replace("cd cd 50 b5 b5 52", "00 00 00 00 00 00");
     let rig = Rig::new(&format!("dongle 1038 2317\n{none}"));

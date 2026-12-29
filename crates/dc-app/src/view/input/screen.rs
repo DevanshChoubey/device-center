@@ -166,7 +166,7 @@ fn told(
     }
     let time = |at: Timestamp| day_time(at, now);
     match screen.stage {
-        ScreenStage::Own | ScreenStage::MayBeLeft => None,
+        ScreenStage::Own | ScreenStage::MayBeLeft | ScreenStage::ShownByAnother => None,
         ScreenStage::Sent { at, until } => Some(ScreenLine::Said(format!(
             "Sent at {}. The keyboard does not say whether it shows it. Its own screen comes back at {}.",
             time(at),
@@ -209,12 +209,22 @@ pub fn screen_page(device: &Shown, state: ScreenState<'_>, now: &Now) -> Option<
                 .to_owned(),
         });
     }
+    let another = on && screen.stage == ScreenStage::ShownByAnother;
+    if another {
+        banners.push(Banner {
+            warn: false,
+            title: "Another program shows a picture on this screen now.".to_owned(),
+            text: "It is dcx, or Device Center once more, and gives the screen back itself."
+                .to_owned(),
+        });
+    }
     if let Some(why) = state.wrong {
         banners.push(Banner {
             warn: true,
             title: "This picture could not be opened.".to_owned(),
             text: match why {
-                PictureError::NoPicture => "Choose a PNG file.".to_owned(),
+                PictureError::NotPng => "This is not a PNG. Save it as PNG first.".to_owned(),
+                PictureError::NoPicture => "The PNG file is damaged.".to_owned(),
                 PictureError::NotRead => "The file could not be read.".to_owned(),
                 PictureError::TooBig => {
                     "It is too big: at most 8192 dots on a side, 24 million in all, and 20 MB."
@@ -254,7 +264,11 @@ pub fn screen_page(device: &Shown, state: ScreenState<'_>, now: &Now) -> Option<
         action: if up {
             ("Give the screen back", ScreenIntent::Back, !busy)
         } else {
-            ("Show it", ScreenIntent::Show, on && has && !busy)
+            (
+                "Show it",
+                ScreenIntent::Show,
+                on && has && !busy && !another,
+            )
         },
         footnote: footnote(screen),
     })

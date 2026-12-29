@@ -473,6 +473,13 @@ fn a_tap_of_the_game_buds_is_set_by_name() {
     let (code, _, err) = dcx(&read, &["set", name, "tap", "left-double", "calls"]);
     assert_eq!(code, 2);
     assert!(err.contains("play-or-pause"), "{err}");
+    // Another action over Bluetooth could not be put back.
+    let locked = format!("dongle 1038 230a\n{}", says("49 ea"));
+    let (code, _, err) = dcx(&locked, &["set", name, "tap", "left-single", "volume-down"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("SteelSeries GG first"), "{err}");
+    let (_, out, _) = dcx(&locked, &["status", name]);
+    assert!(out.contains("SteelSeries GG first"), "{out}");
 }
 
 #[test]

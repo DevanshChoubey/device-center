@@ -6,7 +6,7 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::logitech::Zone;
-use dc_protocol::headsets::guard::nova::{Versions, is_five};
+use dc_protocol::headsets::guard::nova::{NO_WAY_BACK, Versions, is_five};
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
@@ -1324,7 +1324,13 @@ impl Session<'_> {
                     // It may or may not have taken the change.
                     Fault::NoReply | Fault::Invalid(_) => Ok(WriteOutcome::NotConfirmed),
                     Fault::Declined => Err(ApiError::Refused { reason: DECLINED }),
-                    Fault::Missing => Err(ApiError::Refused { reason: NOT_THERE }),
+                    Fault::Missing => Err(ApiError::Refused {
+                        reason: if matches!(setting, HeadsetSetting::Extra(Extra::Tap(_), _)) {
+                            NO_WAY_BACK
+                        } else {
+                            NOT_THERE
+                        },
+                    }),
                     Fault::Refused => Err(ApiError::Shutdown),
                     // Dealt with above.
                     Fault::ChangedMore { put_back } => Err(ApiError::ChangedMore { put_back }),

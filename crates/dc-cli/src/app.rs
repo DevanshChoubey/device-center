@@ -470,12 +470,21 @@ pub(crate) fn on_interrupt(wake: Arc<Wake>) -> Result<Arc<AtomicBool>, Failure> 
     }
 }
 
-/// A future that resolves on Ctrl-C. On Unix the handler is installed before this returns.
+/// A future that resolves on Ctrl-C, and when the terminal is closed or the program is to end. On Unix the handler is installed before this returns.
 #[cfg(unix)]
 fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
-    let mut signal = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    // What a closed terminal and a system that shuts down send: a command that has something to put back does it then, too.
+    let mut hangup = signal(SignalKind::hangup())?;
+    let mut end = signal(SignalKind::terminate())?;
     Ok(async move {
-        let _ = signal.recv().await;
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = hangup.recv() => {}
+            _ = end.recv() => {}
+        }
     })
 }
 
@@ -483,8 +492,13 @@ fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
 #[cfg(windows)]
 fn interrupt_listener() -> std::io::Result<impl Future<Output = ()>> {
     let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    // The window of the console is closed: Windows waits a few seconds for the program.
+    let mut close = tokio::signal::windows::ctrl_close()?;
     Ok(async move {
-        let _ = ctrl_c.recv().await;
+        tokio::select! {
+            _ = ctrl_c.recv() => {}
+            _ = close.recv() => {}
+        }
     })
 }
 

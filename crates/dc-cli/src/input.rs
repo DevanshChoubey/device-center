@@ -636,7 +636,7 @@ fn set(
     };
     let setting = change.setting(&has).map_err(|e| Failure::new(USAGE, e))?;
     let field = setting.field();
-    match devices.set(id, setting).wait() {
+    match crate::waking::wait_out(|| devices.set(id, setting.clone()).wait()) {
         Ok(outcome) => {
             let device = if json {
                 whole(cli, devices, device)

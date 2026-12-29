@@ -557,7 +557,7 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
 fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, Failure> {
     let s = find(headsets, query)?;
     let setting = setting_of(&s, change)?;
-    match headsets.set(&s.peripheral.id, setting).wait() {
+    match crate::waking::wait_out(|| headsets.set(&s.peripheral.id, setting).wait()) {
         Ok(WriteOutcome::Confirmed) => {
             say("Confirmed")?;
             Ok(0)
@@ -870,12 +870,13 @@ fn extra_lines(s: &HeadsetSnapshot, e: &ExtraReading, lines: &mut Vec<(&'static 
             None => text,
         },
     ));
+    let locked = e.only_shown.is_none() && e.why_only_shown().is_some();
     let kind = std::mem::discriminant(&what);
     let mut ours = s.extras.iter().map(|o| o.offer.what);
     let last = ours.rfind(|o| std::mem::discriminant(o) == kind);
-    if e.reading.value().is_none() || last == Some(what) {
+    if e.reading.value().is_none() || last == Some(what) || locked {
         let takes = e
-            .only_shown
+            .why_only_shown()
             .map_or_else(|| extra_values(s, what), str::to_owned);
         lines.push(("", takes));
     }
@@ -1024,7 +1025,7 @@ fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<Headset
         return Ok(HeadsetSetting::Extra(what, 0));
     };
     // It says why, whatever was asked for.
-    if e.only_shown.is_some() {
+    if e.why_only_shown().is_some() {
         return Ok(HeadsetSetting::Extra(what, 0));
     }
     e.offer

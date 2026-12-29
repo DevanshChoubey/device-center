@@ -1,11 +1,14 @@
 //! A picture on the small screen of a keyboard, for a while ([`dc_protocol::input::screen`]).
 //!
 //! Nothing says what the screen shows, so a picture is only ever "sent". It goes back by itself: when its time is over, when Device Center ends, and
-//! when the person asks for it. Before a picture is sent, a note that names the keyboard by its id is on the disk; it goes with the picture. A note that
-//! is there when Device Center starts means that it was not closed as usual, and then the page says that a picture may still be there.
+//! when the person asks for it. Before a picture is sent, a note that names the keyboard by its id is on the disk; it goes with the picture. Whoever shows
+//! one holds a lock file as long, which the system lets go of when the program dies. A note whose lock is free was left by such a program: then the
+//! screen is given back at once, at the start or when the keyboard comes back.
 
+use std::collections::BTreeMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use dc_core::{DeviceId, Timestamp};
@@ -28,6 +31,7 @@ const AGAIN: i64 = 60_000;
 
 const NO_SCREEN: &str = "this device has no screen that Device Center knows";
 const NO_NOTE: &str = "nothing was sent, because Device Center must first save a note on this computer, and that failed";
+const ANOTHER: &str = "another program, Device Center or dcx, shows a picture on this keyboard now";
 const NOT_SENT: &str = "the picture could not be sent. Unplug the keyboard and plug it in again to have its own screen back for certain";
 const NOT_BACK: &str = "the keyboard did not confirm that it has its own screen back. Unplugging it brings it back, too";
 
@@ -55,7 +59,9 @@ pub enum ScreenStage {
         /// When it is tried again by itself.
         again: Timestamp,
     },
-    /// Device Center was not closed as usual while a picture was there.
+    /// Another Device Center, the app or `dcx`, shows a picture there now, and gives the screen back itself.
+    ShownByAnother,
+    /// A picture was there when Device Center was not closed as usual, and whether another one shows it now cannot be told.
     MayBeLeft,
 }
 
@@ -74,7 +80,7 @@ impl ScreenStage {
         match self {
             Self::Sent { until, .. } => Some(until),
             Self::NotBack { again } => Some(again),
-            Self::Own | Self::Back { .. } | Self::MayBeLeft => None,
+            Self::Own | Self::Back { .. } | Self::ShownByAnother | Self::MayBeLeft => None,
         }
     }
 }
@@ -113,13 +119,55 @@ impl InputScreen {
     }
 }
 
-/// The notes on disk: the ids of the keyboards that may show a picture of ours.
+/// The notes on disk: the ids of the keyboards that may show a picture of ours, and a lock for each that this program shows one on.
 #[derive(Debug, Clone, Default)]
-pub(super) struct ScreenNotes(Option<PathBuf>);
+pub(super) struct ScreenNotes(Option<PathBuf>, Arc<Mutex<BTreeMap<DeviceId, File>>>);
+
+/// Whether the lock of a keyboard could be had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lock {
+    Ours,
+    /// Another program shows a picture there.
+    Theirs,
+    /// No file can be locked here.
+    Unknown,
+}
 
 impl ScreenNotes {
     pub(super) fn within(dir: &Path) -> Self {
-        Self(Some(dir.to_owned()))
+        Self(Some(dir.to_owned()), Arc::default())
+    }
+
+    fn locks(&self) -> MutexGuard<'_, BTreeMap<DeviceId, File>> {
+        self.1.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes the lock of this keyboard, and keeps it until [`Self::over`].
+    fn hold(&self, id: DeviceId) -> Lock {
+        let mut locks = self.locks();
+        if locks.contains_key(&id) {
+            return Lock::Ours;
+        }
+        let Some(dir) = self.0.as_deref() else {
+            return Lock::Unknown;
+        };
+        match whole::lock(dir, &format!("input-screen-{id}.lock")) {
+            Ok(Some(lock)) => {
+                locks.insert(id, lock);
+                Lock::Ours
+            }
+            Ok(None) => Lock::Theirs,
+            Err(failure) => {
+                tracing::warn!(?failure, "the lock of a screen could not be had");
+                Lock::Unknown
+            }
+        }
+    }
+
+    /// No picture of ours is there any more: the note goes first, and then the lock.
+    fn over(&self, id: DeviceId) {
+        self.put(id, false);
+        self.locks().remove(&id);
     }
 
     fn load(dir: &Path) -> Vec<DeviceId> {
@@ -191,7 +239,7 @@ impl Shared {
         for snapshot in known.snapshots.values_mut() {
             if let Some(screen) = &mut snapshot.screen {
                 if screen.stage.may_show_ours() {
-                    notes.put(snapshot.peripheral.id, false);
+                    notes.over(snapshot.peripheral.id);
                 }
                 screen.stage = ScreenStage::Own;
             }
@@ -253,16 +301,6 @@ impl Known {
         let id = snapshot.peripheral.id;
         snapshot.screen.as_mut().map(|screen| (id, screen))
     }
-
-    /// Whether a picture may be left there from a time that ended badly.
-    pub(super) fn look_for_picture(&mut self, notes: &ScreenNotes) {
-        if let Some((id, screen)) = self.screen()
-            && screen.stage == ScreenStage::Own
-            && notes.has(id)
-        {
-            screen.stage = ScreenStage::MayBeLeft;
-        }
-    }
 }
 
 impl Worker {
@@ -281,7 +319,13 @@ impl Worker {
         };
         desk.shared.no_other_trial_on(id)?;
         let slot = desk.awake(known, id)?;
+        match notes.hold(id) {
+            Lock::Ours => {}
+            Lock::Theirs => return Err(refused(ANOTHER)),
+            Lock::Unknown => return Err(refused(NO_NOTE)),
+        }
         if !notes.put(id, true) {
+            notes.over(id);
             return Err(refused(NO_NOTE));
         }
         let end = desk.show(known, slot, &picture);
@@ -292,7 +336,7 @@ impl Worker {
             if end.is_ok() {
                 screen.stage = ScreenStage::Sent { at, until };
             } else if !screen.stage.may_show_ours() {
-                notes.put(id, false);
+                notes.over(id);
             }
         }
         desk.shared.publish(known);
@@ -302,6 +346,8 @@ impl Worker {
     /// Gives the screen of a keyboard back now.
     fn screen_goes_back(&mut self, id: DeviceId) -> Result<Timestamp, ApiError> {
         let notes = self.screens.clone();
+        // One that another program shows can be ended, too; its note goes with that program.
+        let theirs = notes.hold(id) == Lock::Theirs;
         let (desk, known) = self.at(id)?;
         let end = desk.give_back(known);
         let at = desk.clock.now();
@@ -310,7 +356,9 @@ impl Worker {
                 let mut end = Ok(at);
                 if let Some((_, screen)) = known.screen() {
                     screen.stage = if confirmed || !screen.confirms {
-                        notes.put(id, false);
+                        if !theirs {
+                            notes.over(id);
+                        }
                         ScreenStage::Back { at, confirmed }
                     } else {
                         end = Err(refused(NOT_BACK));
@@ -329,6 +377,48 @@ impl Worker {
         };
         desk.shared.publish(known);
         end
+    }
+
+    /// Whether another program shows a picture, or died and left one: then its screen is given back at once.
+    pub(super) fn look_for_pictures(&mut self) {
+        if !self.open {
+            return;
+        }
+        let notes = self.screens.clone();
+        let mut left = Vec::new();
+        for known in self.known.iter_mut().filter(|k| k.plugged) {
+            let Some((id, screen)) = known.screen() else {
+                continue;
+            };
+            let stage = match screen.stage {
+                ScreenStage::Own | ScreenStage::ShownByAnother | ScreenStage::Back { .. }
+                    if notes.has(id) =>
+                {
+                    match notes.hold(id) {
+                        Lock::Theirs => ScreenStage::ShownByAnother,
+                        Lock::Unknown => ScreenStage::MayBeLeft,
+                        Lock::Ours => {
+                            left.push(id);
+                            ScreenStage::MayBeLeft
+                        }
+                    }
+                }
+                ScreenStage::ShownByAnother => ScreenStage::Own,
+                other @ (ScreenStage::Own
+                | ScreenStage::Back { .. }
+                | ScreenStage::Sent { .. }
+                | ScreenStage::NotBack { .. }
+                | ScreenStage::MayBeLeft) => other,
+            };
+            if screen.stage != stage {
+                screen.stage = stage;
+                self.shared.publish(known);
+            }
+        }
+        for id in left {
+            // The page says how it ended.
+            let _ = self.screen_goes_back(id);
+        }
     }
 
     fn screens_with(&self, of: impl Fn(ScreenStage) -> bool) -> Vec<DeviceId> {

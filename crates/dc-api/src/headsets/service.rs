@@ -13,7 +13,7 @@ use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
-use super::special::{OWED, SpecialMode, WOKE, Wakes};
+use super::special::{JUST_WOKE, OWED, SpecialMode, Wakes};
 use super::trials::{Desk, HeadsetTrialView, HeadsetTry};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
@@ -110,7 +110,8 @@ impl Headsets {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        Self::on(bus, key, clock, repaint)
+        let wakes = Wakes::told_by(dc_transport::slept_so_far);
+        Self::begin(bus, key, clock, repaint, (true, wakes))
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::hid::RecordedHid` (tests and
@@ -144,7 +145,8 @@ impl Headsets {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        Self::with(bus, key, clock, repaint, false)
+        let wakes = Wakes::told_by(dc_transport::slept_so_far);
+        Self::begin(bus, key, clock, repaint, (false, wakes))
     }
 
     /// Allows opening dongles, or takes it back; every headset is then looked at again. Values read
@@ -169,6 +171,17 @@ impl Headsets {
         repaint: Repaint,
         open: bool,
     ) -> Result<Self, ApiError> {
+        Self::begin(bus, key, clock, repaint, (open, Wakes::default()))
+    }
+
+    /// Whether dongles may be opened, and what tells that the computer slept.
+    fn begin(
+        bus: Box<dyn HidBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        (open, wakes): (bool, Wakes),
+    ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
             trial: Mutex::default(),
@@ -186,7 +199,7 @@ impl Headsets {
             open,
             trials: Desk::default(),
             visits: Notes::default(),
-            wakes: Wakes::default(),
+            wakes,
         };
         let thread = std::thread::Builder::new()
             .name("headsets".to_owned())
@@ -592,11 +605,16 @@ impl Worker {
             let special = &mut known.snapshot.special;
             *special = special.after_waking(woke);
         }
+        let mut all = self.known.values();
+        if all.any(|k| k.snapshot.special != SpecialMode::Never) {
+            self.wakes.remember(at);
+        }
     }
 
     /// The notes about the special mode are in this folder: what is owed is settled before anything else is asked.
     fn keep_visits_in(&mut self, dir: &Path) {
         self.visits = Notes::within(dir);
+        self.wakes.keep_in(dir);
         for known in self.known.values_mut() {
             if known.snapshot.special != SpecialMode::Never {
                 known.next = None;
@@ -632,7 +650,7 @@ impl Worker {
         let special = known.snapshot.special;
         self.shared.publish(&known.snapshot);
         let reason = match special {
-            _ if woke => WOKE,
+            _ if woke => JUST_WOKE,
             SpecialMode::Owed | SpecialMode::StillOwed => OWED,
             SpecialMode::NoNote => super::special::NO_NOTE,
             SpecialMode::Never
@@ -677,6 +695,13 @@ impl Worker {
         Session::allowed(known.dongle.model, setting, known.features.five.opened)?;
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
+        }
+        if let HeadsetSetting::Extra(what, _) = setting
+            && let Some(e) = known.snapshot.extras.iter().find(|e| e.offer.what == what)
+            && e.only_shown.is_none()
+            && let Some(reason) = e.why_only_shown()
+        {
+            return Err(ApiError::Refused { reason });
         }
         let visited = known.snapshot.special != SpecialMode::Never;
         if visited {

@@ -112,7 +112,7 @@ fn it_says_what_a_change_does_and_locks_what_cannot_be_changed_now() {
         (
             "vis-mouse-wake",
             SpecialMode::JustWoke,
-            "This computer just woke up.",
+            "This computer may have just woken up.",
             false,
         ),
     ] {

@@ -33,5 +33,5 @@ mod sys;
 #[cfg(windows)]
 pub use sys::{
     FeatureLink, ReportLink, WinBluetooth, attach_parent_console, hid_collections, next_reports,
-    pads, slots, system_version,
+    pads, slept_so_far, slots, system_version,
 };

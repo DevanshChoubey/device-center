@@ -173,7 +173,10 @@ fn a_file_that_is_no_picture_says_so_and_the_one_before_stays() {
         &mut rig,
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
     );
-    assert!(says(&rig, "This picture could not be opened.") && says(&rig, "Choose a PNG file."));
+    assert!(
+        says(&rig, "This picture could not be opened.")
+            && says(&rig, "This is not a PNG. Save it as PNG first.")
+    );
     shows("scr-unread", &rig, &["holiday.png"]);
     assert_eq!(fake.0.lock().unwrap().screens, []);
 }
@@ -265,4 +268,17 @@ fn it_matches_its_snapshots() {
         rig.snapshot(&format!("input_screen_sent_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
+}
+
+#[test]
+fn while_another_program_shows_one_nothing_can_be_sent() {
+    let (mut rig, _) = open(apex(ScreenStage::ShownByAnother));
+    choose(&mut rig, &holiday());
+    assert!(says(
+        &rig,
+        "Another program shows a picture on this screen now."
+    ));
+    hides("scr-another", &rig, &["Give the screen back"]);
+    rig.click("Show it");
+    assert!(!says(&rig, "Sending the picture"));
 }

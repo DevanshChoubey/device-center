@@ -24,7 +24,7 @@ use dc_transport::input::{InputBus, InputLink, Interface, system_input};
 
 use crate::check::Report;
 use crate::corsair_visits::Notes;
-use crate::headsets::special::Wakes;
+use crate::headsets::special::{Slept, Wakes};
 use crate::headsets::{SpecialMode, SystemEntryIds};
 use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
@@ -311,6 +311,16 @@ struct Begin<'a> {
     data_dir: Option<&'a std::path::Path>,
     /// Where the notes about pictures on screens are: the same folder, but recordings may have only this one.
     screens_dir: Option<&'a std::path::Path>,
+    /// How long the computer slept; `None` for a recording.
+    slept: Option<Slept>,
+}
+
+fn wakes_of(begin: &Begin<'_>) -> Wakes {
+    let mut wakes = begin.slept.map_or_else(Wakes::default, Wakes::told_by);
+    if let Some(dir) = begin.data_dir {
+        wakes.keep_in(dir);
+    }
+    wakes
 }
 
 /// The identities of the devices that have several interfaces that look alike.
@@ -409,6 +419,7 @@ impl InputDevices {
             dialogs: Dialogs::REAL,
             data_dir,
             screens_dir: data_dir,
+            slept: Some(dc_transport::slept_so_far),
         };
         Self::begin(system()?, key, clock, repaint, &begin)
     }
@@ -447,6 +458,7 @@ impl InputDevices {
             dialogs,
             data_dir: None,
             screens_dir: Some(dir),
+            slept: None,
         };
         let bus = recorded(recording)?;
         Self::begin(bus, key, Clock::system(), repaint, &begin)
@@ -492,6 +504,7 @@ impl InputDevices {
             dialogs,
             data_dir: None,
             screens_dir: None,
+            slept: None,
         };
         Self::begin(bus, key, clock, repaint, &begin)
     }
@@ -536,7 +549,7 @@ impl InputDevices {
             trial: None,
             turn: None,
             visits: begin.data_dir.map_or_else(Notes::default, Notes::within),
-            wakes: Wakes::default(),
+            wakes: wakes_of(begin),
             screens: begin
                 .screens_dir
                 .map_or_else(ScreenNotes::default, ScreenNotes::within),
@@ -1052,10 +1065,10 @@ impl Worker {
                 known.settle_visit(&*self.bus, &self.clock, &self.shared.stop, &self.visits);
                 known.ask_battery(&*self.bus, &self.key, &self.clock, &self.shared.stop);
                 known.next = known.look_again_in(known.next);
-                known.look_for_picture(&self.screens);
             }
             self.shared.publish(known);
         }
+        self.look_for_pictures();
     }
 }
 

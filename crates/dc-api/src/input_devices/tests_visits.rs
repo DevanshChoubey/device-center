@@ -154,6 +154,7 @@ fn started(cable: &Cable, dir: Option<&std::path::Path>) -> Rig {
         dialogs: Dialogs::REAL,
         data_dir: dir,
         screens_dir: None,
+        slept: None,
     };
     let clock = Clock::fixed(Timestamp::from_millis(1_797_900_000_000));
     let bus = Box::new(cable.clone());
@@ -365,7 +366,7 @@ fn a_computer_that_just_woke_up_makes_no_visit() {
     rig.service.read_settings(rig.id).wait().unwrap();
     // An hour of the day went by, and no time for this program.
     rig.clock.advance(3_600_000);
-    is_refused(&rig.set(&DIM), "woke up");
+    is_refused(&rig.set(&DIM), "woken up");
     assert_eq!(rig.one().special, SpecialMode::JustWoke);
     assert_eq!(rig.mouse(|m| m.changes()), []);
 }

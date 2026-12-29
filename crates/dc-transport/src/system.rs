@@ -63,6 +63,33 @@ pub fn system_version() -> Option<String> {
     }
 }
 
+/// How long this computer slept since it was started, by two clocks of the system of which one stands still meanwhile; `None` when that is not known.
+///
+/// On Linux `CLOCK_BOOTTIME` is `CLOCK_MONOTONIC` and "also includes any time that the system is suspended" (`clock_gettime(2)`).
+#[must_use]
+pub fn slept_so_far() -> Option<std::time::Duration> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::time::{ClockId, clock_gettime};
+        let of = |clock| std::time::Duration::try_from(clock_gettime(clock)).ok();
+        // The first is read first: a pause between the two counts as sleep and not the other way round.
+        let awake = of(ClockId::Monotonic)?;
+        Some(of(ClockId::Boottime)?.saturating_sub(awake))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dc_transport_windows::slept_so_far()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        dc_transport_macos::slept_so_far()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        None
+    }
+}
+
 /// The stack `work` gets, in bytes: what the main thread has on Linux and macOS.
 const WORK_STACK: usize = 8 * 1024 * 1024;
 

@@ -2160,6 +2160,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **Not confirmed:** the usual red line, and that the device is back in its own mode.
 - **It did not come back:** a warning, "Try now", and every control locked. By cable it says "Unplug it and plug it in again", because this mouse has no other way to be switched off there. Once it is back the page says so.
 - **Plugged in again:** the battery of the mouse can keep it running without the cable. So the mode is asked for again, and the line goes away only when the mouse says 1.
+- **Just after sleep** (2026-12-29): the words are "may have just woken up", because a program that has just started cannot always tell when the computer woke up.
 - **Another program has it, just after sleep, the note cannot be saved:** nothing is sent, and the page says why.
 - **Only shown on the mouse:** the polling rate, because a change makes the mouse leave USB in the middle of the visit. Lift-off is not there: what its numbers mean on this mouse is not known.
 - **Stages:** only those the mouse says are switched on. If it does not say them in its own mode, the stage is only shown.
@@ -2171,7 +2172,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 
 - **Nothing is stored.** The command that stores a picture (`38 83`) is not used. The stored picture stays and comes back.
 - **"Send" page:** the keyboard never says what its screen shows, so the page says "Sent at", never "Shown". Giving the screen back is confirmed on the 1628, whose answer is known; on the others the page says that it is not told.
-- **A time limit, 10 minutes at first:** such a screen can keep a mark of a picture that stays for hours (steelmc, `apex-oled/README.md`). It is also given back when Device Center is closed. After a crash the page says that a picture may still be there.
+- **A time limit, 10 minutes at first:** such a screen can keep a mark of a picture that stays for hours (steelmc, `apex-oled/README.md`). It is also given back when Device Center is closed, and by itself at the next start when it was cut off (2026-12-29, asked for by the coordinator). `scr-another`: while another program shows one, nothing can be sent.
 - **The picture** is read on this computer, made to fit in black and white, and shown as it will look. Its file is not kept.
 
 ## Ready sets for games (approved 2026-12-29 by the coordinator, under the owner's delegation)

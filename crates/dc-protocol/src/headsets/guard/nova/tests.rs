@@ -386,8 +386,6 @@ fn a_tap_of_the_buds_is_changed_and_every_other_byte_goes_back() {
         (Tap::RightSingle, 0xCD, [0, 1]),
         (Tap::RightDouble, 0xB5, [3, 4]),
         (Tap::LeftSingle, 0x49, [9, 10]),
-        // Another action over Bluetooth is not called the one over the dongle.
-        (Tap::LeftDouble, DIFFERENT, [12, 13]),
     ] {
         assert_eq!(action(&table, tap), Some(now));
         let changed = with_action(buds, table, tap, 0xEA).unwrap();
@@ -405,6 +403,8 @@ fn a_tap_of_the_buds_is_changed_and_every_other_byte_goes_back() {
             assert_eq!(with_action(buds, table, tap, value), None);
         }
     }
+    // Another action over Bluetooth is not called the one over the dongle.
+    assert_eq!(action(&table, Tap::LeftDouble), Some(DIFFERENT));
     assert_eq!(words(0x230A, Extra::Tap(Tap::LeftSingle), 0), "Nothing");
     // Without a connection the table is empty: sending that back would clear every gesture.
     let empty = [&head[..], &[0; 28]].concat();
@@ -419,15 +419,45 @@ fn a_tap_of_the_buds_is_changed_and_every_other_byte_goes_back() {
 }
 
 #[test]
+fn a_tap_that_could_not_be_put_back_is_locked() {
+    let buds = model(0x230A);
+    let with = |a: u8, b: u8| {
+        let mut table = TAPS;
+        (table[12], table[13]) = (a, b);
+        table
+    };
+    let changed = |table| with_action(buds, table, Tap::LeftDouble, 0xEA);
+    // Another one over Bluetooth, though both are known; and one that is not on the list.
+    assert_eq!(changed(with(0xB6, 0xE9)), None);
+    assert_eq!(changed(with(0x77, 0x77)), None);
+    assert!(changed(with(0xB6, 0xB6)).is_some());
+    let offer = buds.extra(Extra::Tap(Tap::LeftDouble)).unwrap();
+    for value in [DIFFERENT, 0x77] {
+        assert!(
+            no_way_back(offer, value)
+                .unwrap()
+                .contains("SteelSeries GG first")
+        );
+    }
+    assert_eq!(no_way_back(offer, 0xB6), None);
+    // Every other setting says what it has in the values it takes.
+    let noise = buds.extra(Extra::NoiseControl).unwrap();
+    assert_eq!(no_way_back(noise, 0x77), None);
+}
+
+#[test]
 fn three_taps_and_the_longer_press_are_closed_by_name() {
     let buds = model(0x230A);
+    let mut now = TAPS;
+    // Its second one is another action over Bluetooth, and locked.
+    now[13] = now[12];
     for tap in [
         Tap::LeftSingle,
         Tap::LeftDouble,
         Tap::RightSingle,
         Tap::RightDouble,
     ] {
-        let changed = with_action(buds, TAPS, tap, 0).unwrap();
+        let changed = with_action(buds, now, tap, 0).unwrap();
         for (name, place) in super::taps::CLOSED {
             let three = place..place + 3;
             assert_eq!(

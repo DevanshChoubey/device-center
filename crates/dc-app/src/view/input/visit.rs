@@ -48,7 +48,7 @@ pub fn special_banner(s: &InputSnapshot) -> Option<Banner> {
         ),
         SpecialMode::JustWoke => (
             false,
-            "This computer just woke up.".to_owned(),
+            "This computer may have just woken up.".to_owned(),
             "Changes are on again in half a minute.",
         ),
     };

@@ -125,6 +125,7 @@ fn started(cable: &Cable, dir: Option<&std::path::Path>) -> Rig {
         dialogs: Dialogs::REAL,
         data_dir: dir,
         screens_dir: dir,
+        slept: None,
     };
     let clock = Clock::fixed(Timestamp::from_millis(T0));
     let bus = Box::new(cable.clone());
@@ -225,36 +226,98 @@ fn it_goes_back_when_device_center_ends() {
     assert_eq!(started(&cable, Some(dir.path())).stage(), ScreenStage::Own);
 }
 
+/// What a program leaves that shows a picture and dies: the picture and the note. Its lock goes with it.
+fn left(cable: &Cable, dir: &std::path::Path, id: DeviceId) {
+    let left = serde_json::to_string(&[id]).unwrap();
+    std::fs::write(dir.join(NOTE), left).unwrap();
+    cable.keyboard.lock().unwrap().shows = true;
+}
+
+fn note(dir: &std::path::Path) -> String {
+    std::fs::read_to_string(dir.join(NOTE)).unwrap()
+}
+
 #[test]
-fn a_picture_that_was_left_there_is_said_so_until_it_is_back() {
+fn a_picture_that_was_left_there_goes_back_by_itself_at_the_next_start() {
+    for (product, confirmed) in [(0x1628, true), (0x1640, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let cable = cable(product, dir.path());
+        let id = started(&cable, Some(dir.path())).id;
+        left(&cable, dir.path(), id);
+        let rig = started(&cable, Some(dir.path()));
+        assert!(!rig.shows());
+        let stage = ScreenStage::Back {
+            at: at(0),
+            confirmed,
+        };
+        assert_eq!(rig.stage(), stage);
+        rig.look();
+        assert_eq!(rig.got().len(), 1, "once");
+        assert_eq!(note(dir.path()), "[]");
+        // It was still there when the keyboard comes back to a program that runs.
+        rig.cable.plugged.store(false, Ordering::Relaxed);
+        rig.look();
+        left(&cable, dir.path(), id);
+        rig.cable.plugged.store(true, Ordering::Relaxed);
+        rig.look();
+        assert!(!rig.shows() && matches!(rig.stage(), ScreenStage::Back { .. }));
+    }
+}
+
+#[test]
+fn a_picture_that_another_program_shows_now_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let cable = cable(0x1628, dir.path());
+    let dcx = started(&cable, Some(dir.path()));
+    assert!(dcx.show(10).is_ok());
+    dcx.got();
+    let app = started(&cable, Some(dir.path()));
+    app.look();
+    assert_eq!(app.stage(), ScreenStage::ShownByAnother);
+    says(app.show(1), "another program");
+    assert_eq!(app.got(), [], "nothing is sent");
+    assert!(app.shows());
+    // That one ends as it should, and gives it back itself.
+    drop(dcx);
+    assert_eq!(app.got().len(), 1);
+    app.look();
+    assert_eq!((app.stage(), app.shows()), (ScreenStage::Own, false));
+    assert!(app.show(1).is_ok());
+}
+
+#[test]
+fn a_program_that_dies_while_another_one_runs_leaves_nothing_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let cable = cable(0x1628, dir.path());
+    let app = started(&cable, Some(dir.path()));
+    // Another program shows one: its note and its lock.
+    left(&cable, dir.path(), app.id);
+    let lock = std::fs::File::create(dir.path().join(format!("input-screen-{}.lock", app.id)));
+    let lock = lock.unwrap();
+    lock.lock().unwrap();
+    app.look();
+    assert_eq!(app.stage(), ScreenStage::ShownByAnother);
+    drop(lock);
+    app.look();
+    assert!(!app.shows());
+    assert_eq!(note(dir.path()), "[]");
+}
+
+#[test]
+fn without_a_note_nothing_is_given_back_whoever_has_the_lock() {
     let dir = tempfile::tempdir().unwrap();
     let cable = cable(0x1628, dir.path());
     let id = started(&cable, Some(dir.path())).id;
-    // As a crash leaves it.
-    let left = serde_json::to_string(&[id]).unwrap();
-    std::fs::write(dir.path().join(NOTE), &left).unwrap();
-    cable.keyboard.lock().unwrap().shows = true;
-    let rig = started(&cable, Some(dir.path()));
-    assert_eq!(rig.stage(), ScreenStage::MayBeLeft);
-    assert_eq!(rig.got(), [], "only the person gives it back then");
-    assert!(rig.back().is_ok() && !rig.shows());
-    assert!(matches!(
-        rig.stage(),
-        ScreenStage::Back {
-            confirmed: true,
-            ..
+    let path = dir.path().join(format!("input-screen-{id}.lock"));
+    let lock = std::fs::File::create(path).unwrap();
+    for held in [false, true] {
+        if held {
+            lock.lock().unwrap();
         }
-    ));
-    // Unplugging does the same.
-    std::fs::write(dir.path().join(NOTE), &left).unwrap();
-    drop(rig);
-    let rig = started(&cable, Some(dir.path()));
-    assert_eq!(rig.stage(), ScreenStage::MayBeLeft);
-    for plugged in [false, true] {
-        cable.plugged.store(plugged, Ordering::Relaxed);
+        let rig = started(&cable, Some(dir.path()));
         rig.look();
+        assert_eq!((rig.stage(), rig.got().len()), (ScreenStage::Own, 0));
     }
-    assert_eq!(rig.stage(), ScreenStage::Own);
 }
 
 #[test]

@@ -1285,6 +1285,22 @@ fn a_failed_change_says_that_an_earlier_one_may_be_lost_only_when_one_waited() {
 
 // design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.
 #[test]
+fn a_tap_that_could_not_be_put_back_is_locked_with_the_reason() {
+    let mut s = game_buds();
+    // Another one over Bluetooth, and one that is not on the list.
+    s.extras[4].reading = read(WriteState::Confirmed(0xFF));
+    s.extras[5].reading = read(WriteState::Confirmed(0x77));
+    let mut rig = tall(s, ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    let texts: Vec<String> = rig.painted_texts().into_iter().map(|t| t.0).collect();
+    let why = "Change this tap in SteelSeries GG first: Device Center could not go back to what it does now.";
+    assert_eq!(texts.iter().filter(|t| *t == why).count(), 2, "{texts:#?}");
+    for says in ["Another one over Bluetooth", "Another action"] {
+        assert!(texts.iter().any(|t| t == says), "{says}");
+    }
+}
+
+#[test]
 fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
     let below = [
         "This headset does not say everything it is set to. Choose a value and send it. Device Center can't check whether the \
@@ -1412,7 +1428,7 @@ fn a_headset_with_a_special_mode_says_what_a_change_does() {
         (
             "vis-head-wake",
             SpecialMode::JustWoke,
-            "This computer just woke up.",
+            "This computer may have just woken up.",
             false,
         ),
     ] {

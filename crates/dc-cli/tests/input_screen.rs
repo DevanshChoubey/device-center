@@ -96,51 +96,40 @@ fn what_is_no_picture_is_never_sent() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
     let (code, _, err) = run(&there(), &[NAME, "show", path]);
     assert_eq!(code, 2, "{err}");
-    assert!(err.contains("Choose a PNG file"), "{err}");
+    assert!(err.contains("not a PNG. Save it as PNG first"), "{err}");
     let (code, _, _) = run(&there(), &[NAME, "show", PICTURE, "--for", "2"]);
     assert_eq!(code, 2);
 }
 
-/// Ctrl-C, as a terminal sends it.
+/// Ctrl-C, a terminal that is closed, and a system that shuts down.
 #[cfg(unix)]
 #[test]
-fn a_picture_stays_until_ctrl_c_and_then_the_screen_goes_back() {
+fn a_picture_stays_until_it_is_to_end_and_then_the_screen_goes_back() {
     use std::io::{BufRead as _, BufReader, Read as _};
 
     let picture = dc_api::input_devices::read_picture(Path::new(PICTURE)).unwrap();
     let head = [&[0x1F, 0x81][..], picture.swapped().rows()].concat();
     let recording = there() + &line("out", &head, 644) + &back();
-    let dir = tempfile::tempdir().unwrap();
-    let args = [NAME, "show", PICTURE, "--swap", "--for", "60"];
-    let mut child = dcx(dir.path(), &recording, &args).spawn().unwrap();
-    let mut out = BufReader::new(child.stdout.take().unwrap());
-    let mut said = String::new();
-    out.read_line(&mut said).unwrap();
-    let mut err = String::new();
-    if said.is_empty() {
-        child
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut err)
-            .unwrap();
+    for signal in ["-INT", "-HUP", "-TERM"] {
+        let dir = tempfile::tempdir().unwrap();
+        let args = [NAME, "show", PICTURE, "--swap", "--for", "60"];
+        let mut child = dcx(dir.path(), &recording, &args).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut said = String::new();
+        out.read_line(&mut said).unwrap();
+        assert!(said.contains("does not say whether it shows it"), "{said}");
+        let note =
+            || std::fs::read_to_string(dir.path().join("data/device-center/input-screens.json"));
+        assert_ne!(note().unwrap(), "[]");
+        let pid = child.id().to_string();
+        let sent = Command::new("kill").args([signal, &pid]).status().unwrap();
+        assert!(sent.success());
+        out.read_to_string(&mut said).unwrap();
+        assert_eq!(child.wait().unwrap().code(), Some(0), "{signal}: {said}");
+        assert!(
+            said.contains("confirmed that it has its own screen back"),
+            "{signal}: {said}"
+        );
+        assert_eq!(note().unwrap(), "[]");
     }
-    assert!(
-        said.contains("does not say whether it shows it"),
-        "{said}{err}"
-    );
-    let pid = child.id().to_string();
-    assert!(
-        Command::new("kill")
-            .args(["-INT", &pid])
-            .status()
-            .unwrap()
-            .success()
-    );
-    out.read_to_string(&mut said).unwrap();
-    assert_eq!(child.wait().unwrap().code(), Some(0), "{said}");
-    assert!(
-        said.contains("confirmed that it has its own screen back"),
-        "{said}"
-    );
 }

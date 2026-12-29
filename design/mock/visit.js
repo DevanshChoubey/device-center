@@ -11,7 +11,7 @@ const VIS = (() => {
       replugged: B("warn", `${d.name} is plugged in again and still in Corsair's special mode.`, "Its battery can keep it running without the cable. Device Center is switching the mode off; this line goes away when the mouse says that it is back.", fbtn("Try now", "vis::back:")),
       back: B("info", `${d.name} is back in its own mode.`, "You can change it again."),
       other: B("info", `Another program has this ${w}.`, `It is in Corsair's special mode already, and Device Center did not do that. Close iCUE, OpenLinkHub or ckb-next to change it here.`),
-      wake: B("info", "This computer just woke up.", "Changes are on again in half a minute.") }[at()]
+      wake: B("info", "This computer may have just woken up.", "Changes are on again in half a minute.") }[at()]
       || B("info", "A change takes a moment here.", `This ${w} takes a change only in a special mode of Corsair's. Device Center switches it on, makes the one change, and switches it off again. ${h ? "You hear a short pop, and its lights and buttons" : "Its lights and stored buttons"} may pause for that moment.`); };
   const locked = () => ["stuck", "replugged", "other", "wake"].includes(at());
   const line = d => ({ nonote: `<div class="status-line err" role="status">Nothing was sent. Device Center must first save a note on this computer, and that failed: the disk is full. ${fbtn("Try again", "vis::during:")}</div>`,

@@ -34,7 +34,7 @@ futures-util = "0.3"
 serde.workspace = true
 zbus = { version = "6.9", default-features = false, features = ["default-rt"] }
 # Waiting for a report of a headset dongle (`poll`), without `unsafe` here. Already in the tree.
-rustix = { version = "1", features = ["event", "fs"] }
+rustix = { version = "1", features = ["event", "fs", "time"] }
 tokio = { workspace = true, features = ["io-util", "rt"] }
 
 [dev-dependencies]

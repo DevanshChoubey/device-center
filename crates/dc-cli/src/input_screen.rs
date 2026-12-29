@@ -17,12 +17,13 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 /// How often the time is looked at while a picture is there.
 const TICK: Duration = Duration::from_millis(200);
 const NOT_BACK: &str = "The keyboard did not confirm that it has its own screen back. Unplugging it brings it back, too.";
-const LEFT: &str = "A picture may still be on the screen: Device Center or dcx shows one now, or was not closed as usual while one was shown.";
+const LEFT: &str = "A picture may still be on the screen: Device Center or dcx was not closed as usual while one was shown.";
+const ANOTHER: &str = "Another program, Device Center or dcx, shows a picture on this keyboard now, and gives the screen back itself.";
 
 /// What to do.
 #[derive(Debug, Subcommand)]
 pub(crate) enum ScreenCommand {
-    /// Show a picture, and wait. The keyboard gets its own screen back when the time is over, and before that on Ctrl-C.
+    /// Show a picture, and wait. The keyboard gets its own screen back when the time is over, and before that on Ctrl-C or when the terminal is closed.
     Show {
         /// A PNG file. It is made to fit: black and white, 128 by 40 dots. It is not kept.
         file: PathBuf,
@@ -59,8 +60,15 @@ pub(crate) fn run(
     };
     match command {
         None => {
-            if screen.stage == ScreenStage::MayBeLeft {
-                say(LEFT)?;
+            match screen.stage {
+                ScreenStage::MayBeLeft => say(LEFT)?,
+                ScreenStage::ShownByAnother => say(ANOTHER)?,
+                ScreenStage::Back { .. } => {
+                    say(
+                        "A picture was left there by a program that was cut off. The screen was given back now.",
+                    )?;
+                }
+                ScreenStage::Own | ScreenStage::Sent { .. } | ScreenStage::NotBack { .. } => {}
             }
             say(
                 "Shows a picture of yours for a while. Nothing is stored in the keyboard, and as far as we know the picture is gone after unplugging.",
@@ -150,7 +158,12 @@ fn ended(now: Option<ScreenStage>) -> Result<u8, Failure> {
         Some(ScreenStage::Own) | None => {
             say("The keyboard was unplugged. As far as we know, it has its own screen back then.")?;
         }
-        Some(ScreenStage::NotBack { .. } | ScreenStage::Sent { .. } | ScreenStage::MayBeLeft) => {
+        Some(
+            ScreenStage::NotBack { .. }
+            | ScreenStage::Sent { .. }
+            | ScreenStage::MayBeLeft
+            | ScreenStage::ShownByAnother,
+        ) => {
             return Err(Failure::new(NOT_CONFIRMED, NOT_BACK));
         }
     }

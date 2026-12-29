@@ -43,7 +43,11 @@ impl Wire for Mouse {
         let value = u32::from(u16::from_le_bytes([bytes[5], bytes[6]]));
         self.log.push(format!("{} {number:02x} {value}", bytes[2]));
         if sets && number == 3 && value == 2 {
-            assert!(load(&self.folder).is_ok_and(|n| n.len() == 1), "no note");
+            let its = |n: &Note| n.device == Device::Ironclaw && !n.perhaps;
+            assert!(
+                load(&self.folder).is_ok_and(|n| n.iter().filter(|n| its(n)).count() == 1),
+                "no note"
+            );
         }
         let mut answer = vec![0, 0, bytes[2], 0];
         if sets {
@@ -180,7 +184,7 @@ fn without_a_place_for_the_note_nothing_is_sent() {
     assert_eq!(fails(&notes), Err(NotNow::Busy));
     drop(other);
     // A file nobody can read may hold a note: it is left as it is.
-    std::fs::write(dir.path().join(FILE), "?").unwrap();
+    std::fs::create_dir(dir.path().join(FILE)).unwrap();
     assert_eq!(fails(&notes), Ok(End::NoNote));
     let now = Timestamp::from_millis(NOW);
     assert_eq!(
@@ -192,7 +196,75 @@ fn without_a_place_for_the_note_nothing_is_sent() {
         "{:?}",
         mouse.log
     );
-    assert_eq!(std::fs::read_to_string(dir.path().join(FILE)).unwrap(), "?");
+    assert!(dir.path().join(FILE).is_dir() && !dir.path().join(ASIDE).exists());
+}
+
+/// What `settle` makes of the mouse, which stood `before` there.
+fn settled(mouse: &mut Mouse, notes: &Notes, serial: &str) -> SpecialMode {
+    let with = With {
+        device: Device::Ironclaw,
+        serial: Some(serial),
+        notes,
+        now: Timestamp::from_millis(NOW),
+        stop: &AtomicBool::new(false),
+    };
+    settle(SpecialMode::Before, with, || Some(ByRef(mouse)))
+}
+
+struct ByRef<'a>(&'a mut Mouse);
+
+impl Wire for ByRef<'_> {
+    type Error = &'static str;
+
+    fn send(&mut self, frame: &Frame) -> Result<(), Self::Error> {
+        self.0.send(frame)
+    }
+
+    fn next(&mut self, limit: Duration) -> Result<Option<Vec<u8>>, Self::Error> {
+        self.0.next(limit)
+    }
+}
+
+#[test]
+fn a_broken_note_file_is_put_aside_and_every_such_device_is_asked_for_its_mode() {
+    for mode in [2, 1] {
+        let dir = tempfile::tempdir().unwrap();
+        let notes = Notes::within(dir.path());
+        std::fs::write(dir.path().join(FILE), "[{\"device\":").unwrap();
+        std::fs::write(dir.path().join(ASIDE), "an older one").unwrap();
+        let mut mouse = Mouse::new(dir.path());
+        mouse.values.insert(3, mode);
+        // Whatever its number is: nobody knows whom the file was about.
+        let stands = settled(&mut mouse, &notes, "A");
+        assert_eq!(mouse.values[&3], 1, "it is in its own mode again");
+        if mode == 2 {
+            assert_eq!(stands, SpecialMode::Back);
+        } else {
+            assert_eq!(stands, SpecialMode::Before);
+            assert!(mouse.log.iter().all(|l| l.starts_with('2')), "only asked");
+        }
+        let aside = std::fs::read_to_string(dir.path().join(ASIDE)).unwrap();
+        assert_eq!(aside, "[{\"device\":", "one is kept, the newest");
+        // The headset has not been there yet: it is still to be asked, also by a program that starts later.
+        let now = Timestamp::from_millis(NOW);
+        let of = |device| Notes::within(dir.path()).owes(device, Some("B"), now);
+        assert_eq!(of(Device::VirtuosoXt), Ok(true));
+        assert_eq!(of(Device::Ironclaw), Ok(false));
+        // And a change is possible again.
+        let end = change(&mut mouse, &notes, Some("A"), dimmer());
+        assert_eq!(end, End::Confirmed);
+    }
+}
+
+#[test]
+fn a_device_that_says_nothing_after_a_broken_note_file_stays_to_be_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = Notes::within(dir.path());
+    std::fs::write(dir.path().join(FILE), "?").unwrap();
+    let mut mouse = Mouse::new(dir.path());
+    mouse.pulled_at = 0;
+    assert_eq!(settled(&mut mouse, &notes, "A"), SpecialMode::Owed);
+    assert!(owed(&notes, Some("A"), 0));
 }
 
 #[test]

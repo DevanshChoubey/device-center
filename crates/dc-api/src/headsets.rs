@@ -10,7 +10,7 @@
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::maxwell::PRESETS;
-use dc_protocol::headsets::guard::nova::is_five;
+use dc_protocol::headsets::guard::nova::{is_five, no_way_back};
 use dc_protocol::headsets::guard::only_shown;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
@@ -37,7 +37,7 @@ mod trials;
 mod unread;
 
 pub use service::Headsets;
-pub use special::SpecialMode;
+pub use special::{JUST_WOKE, SpecialMode};
 pub use trials::{
     HEADSET_TRIAL, HEADSET_TRIAL_CHANGE, HEADSET_TRIAL_QUESTION, HEADSET_TRIAL_THEN,
     HEADSET_TRIAL_UNSURE, HeadsetOpened, HeadsetTrial, HeadsetTrialView, HeadsetTry,
@@ -254,6 +254,15 @@ pub struct ExtraReading {
     pub only_shown: Option<&'static str>,
     /// A person opened it with a trial, on this model with this firmware. No scene has it.
     pub opened: bool,
+}
+
+impl ExtraReading {
+    /// Why it cannot be changed here: always, or because what it is set to now could not be put back.
+    #[must_use]
+    pub fn why_only_shown(&self) -> Option<&'static str> {
+        let locked = || no_way_back(&self.offer, *self.reading.value()?.shown());
+        self.only_shown.or_else(locked)
+    }
 }
 
 /// Something a headset only tells ([`Told::words`]).
@@ -550,7 +559,7 @@ impl HeadsetSnapshot {
                 "Another program has it in Corsair's special mode. Close iCUE, OpenLinkHub or ckb-next to change it here.",
             ),
             SpecialMode::JustWoke => {
-                Some("This computer just woke up. Changes are on again in half a minute.")
+                Some("This computer may have just woken up. Changes are on again in half a minute.")
             }
         }
     }

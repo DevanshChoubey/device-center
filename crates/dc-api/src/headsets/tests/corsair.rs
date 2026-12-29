@@ -158,7 +158,7 @@ fn a_computer_that_just_woke_up_makes_no_visit_and_the_page_says_so() {
     rig.clock.advance(3_600_000);
     let end = rig.set(XT, DIM);
     assert!(
-        matches!(end, Err(ApiError::Refused { reason }) if reason.contains("woke up")),
+        matches!(end, Err(ApiError::Refused { reason }) if reason.contains("woken up")),
         "{end:?}"
     );
     assert_eq!(rig.one().special, SpecialMode::JustWoke);

@@ -487,7 +487,7 @@ fn special_banner(s: &HeadsetSnapshot) -> Option<Banner> {
         ),
         SpecialMode::JustWoke => (
             false,
-            "This computer just woke up.".to_owned(),
+            "This computer may have just woken up.".to_owned(),
             "Changes are on again in half a minute.",
         ),
     };
@@ -1055,12 +1055,15 @@ impl Rows<'_> {
     /// The value of a setting that cannot be changed here.
     fn only_shown(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
         let mut all = self.s.extras.iter();
-        let e = all.find(|e| e.offer.what == what && e.only_shown.is_some())?;
+        let e = all.find(|e| e.offer.what == what && e.why_only_shown().is_some())?;
         let value = *e.reading.value()?.shown();
         // The reason is under the equalizer, and in the row of anything else.
         let (title, sub) = match what.band() {
             Some(n) => (band_title(n, e.hertz), None),
-            None => (extra_title(what).to_owned(), e.only_shown.map(sentence)),
+            None => (
+                extra_title(what).to_owned(),
+                e.why_only_shown().map(sentence),
+            ),
         };
         Some(Row::Value(Value {
             title,

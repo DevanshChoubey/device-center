@@ -16,6 +16,8 @@ const MOST_SIDE: u32 = 8192;
 const MOST_DOTS: u64 = 24_000_000;
 /// The most memory the reader of PNG files may take beside the picture itself.
 const MOST_MEMORY: usize = 64 * 1024 * 1024;
+/// The first bytes of every PNG file.
+const FIRST: [u8; 8] = *b"\x89PNG\r\n\x1a\n";
 /// From here on a dot is on.
 const HALF: i32 = 128;
 
@@ -28,8 +30,11 @@ pub enum PictureError {
     /// The file, or the picture in it, is too big.
     #[error("the picture is too big: at most 8192 dots on a side, 24 million in all, and 20 MB")]
     TooBig,
-    /// It is no PNG file, or a damaged one.
-    #[error("this is no picture that Device Center can open. Choose a PNG file")]
+    /// It does not begin as a PNG file does, whatever its name says.
+    #[error("this is not a PNG. Save it as PNG first")]
+    NotPng,
+    /// It begins as one, and is damaged.
+    #[error("this PNG file is damaged")]
     NoPicture,
 }
 
@@ -57,6 +62,9 @@ pub fn read_picture(path: &Path) -> Result<Picture, PictureError> {
 
 /// The same of the bytes of a file.
 fn fitted(bytes: &[u8]) -> Result<Picture, PictureError> {
+    if !bytes.starts_with(&FIRST) {
+        return Err(PictureError::NotPng);
+    }
     let mut decoder = Decoder::new_with_limits(Cursor::new(bytes), Limits { bytes: MOST_MEMORY });
     decoder.set_transformations(Transformations::normalize_to_color8());
     let no = |_| PictureError::NoPicture;
@@ -316,9 +324,10 @@ mod tests {
 
     #[test]
     fn a_file_that_is_no_picture_says_so() {
-        for bytes in [&b""[..], b"\xFF\xD8\xFF\xE0 a JPEG", b"\x89PNG\r\n\x1a\n"] {
-            assert_eq!(fitted(bytes), Err(PictureError::NoPicture));
+        for bytes in [&b""[..], b"\xFF\xD8\xFF\xE0 a JPEG", b"GIF89a", b"\x89PNG"] {
+            assert_eq!(fitted(bytes), Err(PictureError::NotPng));
         }
+        assert_eq!(fitted(b"\x89PNG\r\n\x1a\n"), Err(PictureError::NoPicture));
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read_picture(dir.path()), Err(PictureError::NotRead));
         let path = dir.path().join("picture.png");

@@ -10,7 +10,7 @@
 
 use super::super::Refusal;
 use crate::headsets::extras::Tap;
-use crate::headsets::models::{Extra, Family, Model};
+use crate::headsets::models::{Extra, ExtraOffer, Family, Model};
 use crate::wire::{Basis, Source};
 
 /// The command.
@@ -85,10 +85,23 @@ pub fn action(table: &Taps, tap: Tap) -> Option<u8> {
     }
 }
 
-/// The same table with another action for one gesture, over the dongle and over Bluetooth.
+/// Why such a gesture is locked.
+pub const NO_WAY_BACK: &str =
+    "change this tap in SteelSeries GG first: Device Center could not go back to what it does now";
+
+/// Why the setting of `offer` is not changed while it is `now`: a gesture whose action is not on the list, or another one over Bluetooth, could not be put back.
+#[must_use]
+pub fn no_way_back(offer: &ExtraOffer, now: u8) -> Option<&'static str> {
+    let locked = matches!(offer.what, Extra::Tap(_)) && !offer.takes(now);
+    locked.then_some(NO_WAY_BACK)
+}
+
+/// The same table with another action for one gesture, over the dongle and over Bluetooth. `None` also when what it does now could not be put back.
 #[must_use]
 pub fn with_action(model: &Model, mut table: Taps, tap: Tap, value: u8) -> Option<Taps> {
-    model.extra(Extra::Tap(tap)).filter(|o| o.takes(value))?;
+    let now = action(&table, tap)?;
+    let offer = model.extra(Extra::Tap(tap)).filter(|o| o.takes(value));
+    offer.filter(|o| o.takes(now))?;
     for byte in table.iter_mut().skip(place(tap)).take(2) {
         *byte = value;
     }

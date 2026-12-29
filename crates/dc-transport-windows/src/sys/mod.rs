@@ -20,6 +20,8 @@ mod open;
 // Game controllers: properties of the configuration manager, and XInput.
 #[allow(unsafe_code, reason = "Win32 configuration manager and XInput FFI")]
 mod pads;
+#[allow(unsafe_code, reason = "Win32 clock FFI")]
+mod slept;
 mod watch;
 
 use std::future::Future;
@@ -33,6 +35,7 @@ use windows::core::Error;
 pub use self::console::attach_parent_console;
 pub use self::hid::{FeatureLink, ReportLink, hid_collections, next_reports};
 pub use self::pads::{pads, slots};
+pub use self::slept::slept_so_far;
 use crate::error::{WinError, from_hresult};
 
 /// Maps a WinRT error to a [`WinError`]; no OS string is kept.

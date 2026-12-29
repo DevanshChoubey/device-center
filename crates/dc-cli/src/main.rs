@@ -79,6 +79,7 @@ mod sound_preset;
 mod soundfix;
 mod two_devices;
 mod update;
+mod waking;
 mod widget;
 
 use std::fmt::Write as _;

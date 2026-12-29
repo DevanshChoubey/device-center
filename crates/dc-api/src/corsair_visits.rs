@@ -21,6 +21,10 @@ use crate::input_devices::whole;
 
 const FILE: &str = "corsair-visits.json";
 const LOCK: &str = "corsair-visits.lock";
+/// Where a file goes that cannot be understood. One is kept.
+const ASIDE: &str = "corsair-visits.broken.json";
+/// Every device that a note can be about.
+const DEVICES: [Device; 2] = [Device::Ironclaw, Device::VirtuosoXt];
 /// A note about a device that did not come back for this long goes away.
 const KEEP: Duration = Duration::from_hours(30 * 24);
 /// The most reports that are thrown away before a question.
@@ -35,6 +39,9 @@ struct Note {
     random: [u8; 32],
     /// `None` for a device without a serial number.
     mark: Option<[u8; 32]>,
+    /// Written after a file that could not be understood: any device of this kind may be owed the way back, and is asked for its mode first.
+    #[serde(default)]
+    perhaps: bool,
 }
 
 fn mark(random: &[u8; 32], serial: &str) -> [u8; 32] {
@@ -49,7 +56,7 @@ impl Note {
             (None, None) => true,
             (None, Some(_)) | (Some(_), None) => false,
         };
-        self.device == device && same
+        self.device == device && (self.perhaps || same)
     }
 
     fn is_old(&self, now: Timestamp) -> bool {
@@ -95,6 +102,14 @@ impl Notes {
             .ok_or(NotNow::Busy)
     }
 
+    /// Whether nothing is known but that the notes were lost.
+    fn is_only_perhaps(&self, with: With<'_>) -> bool {
+        let all = self.0.as_deref().and_then(|dir| load(dir).ok());
+        let all = all.unwrap_or_default();
+        let mut its = all.iter().filter(|n| n.is_of(with.device, with.serial));
+        its.all(|n| n.perhaps)
+    }
+
     /// Whether this device is owed the way back. Another one of the same model is not.
     ///
     /// # Errors
@@ -108,22 +123,63 @@ impl Notes {
         let Some(dir) = self.0.as_deref() else {
             return Ok(false);
         };
-        let all = load(dir)?;
+        let all = match load(dir) {
+            Err(Failure::Broken) => self.hold()?.mend(now)?,
+            other => other.map_err(NotNow::from)?,
+        };
         Ok(all
             .iter()
             .any(|n| !n.is_old(now) && n.is_of(device, serial)))
     }
 }
 
-fn load(dir: &Path) -> Result<Vec<Note>, NotNow> {
-    let bytes = whole::read(dir, FILE).map_err(|_| NotNow::NoPlace)?;
+/// Why the notes were not read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Failure {
+    /// The system did not give them.
+    Unread,
+    /// They are no notes.
+    Broken,
+}
+
+impl From<Failure> for NotNow {
+    fn from(_: Failure) -> Self {
+        Self::NoPlace
+    }
+}
+
+fn load(dir: &Path) -> Result<Vec<Note>, Failure> {
+    let bytes = whole::read(dir, FILE).map_err(|_| Failure::Unread)?;
     bytes.map_or_else(
         || Ok(Vec::new()),
-        |bytes| serde_json::from_slice(&bytes).map_err(|_| NotNow::NoPlace),
+        |bytes| serde_json::from_slice(&bytes).map_err(|_| Failure::Broken),
     )
 }
 
 impl Held<'_> {
+    /// The notes. A file that cannot be understood is put aside, and every device it can have been about is then to be asked.
+    fn mend(&self, now: Timestamp) -> Result<Vec<Note>, NotNow> {
+        match load(self.dir) {
+            // Another program was faster.
+            Ok(all) => return Ok(all),
+            Err(Failure::Unread) => return Err(NotNow::NoPlace),
+            Err(Failure::Broken) => {}
+        }
+        tracing::warn!("the notes about Corsair devices cannot be understood and are put aside");
+        std::fs::copy(self.dir.join(FILE), self.dir.join(ASIDE)).map_err(|_| NotNow::NoPlace)?;
+        let perhaps = |device| Note {
+            device,
+            at: now.as_millis(),
+            random: [0; 32],
+            mark: None,
+            perhaps: true,
+        };
+        let all = DEVICES.map(perhaps).to_vec();
+        // Takes the place of the broken one, so there is no moment without either.
+        self.save(&all)?;
+        Ok(all)
+    }
+
     fn save(&self, notes: &[Note]) -> Result<(), NotNow> {
         let bytes = serde_json::to_vec(notes).map_err(|_| NotNow::NoPlace)?;
         whole::write(self.dir, FILE, &bytes).map_err(|_| NotNow::NoPlace)
@@ -136,7 +192,7 @@ impl Held<'_> {
         serial: Option<&str>,
         now: Timestamp,
     ) -> Result<Vec<Note>, NotNow> {
-        let mut all = load(self.dir)?;
+        let mut all = self.mend(now)?;
         all.retain(|n| !n.is_old(now) && !n.is_of(device, serial));
         Ok(all)
     }
@@ -151,6 +207,7 @@ impl Held<'_> {
             at: now.as_millis(),
             random,
             mark: serial.map(|s| mark(&random, s)),
+            perhaps: false,
         });
         self.save(&all)
     }
@@ -308,14 +365,27 @@ pub(crate) fn settle<W: Wire>(
             | SpecialMode::StillOwed
             | SpecialMode::NoNote => SpecialMode::Before,
         },
-        Ok(true) => match open().map(|mut wire| run(Visit::way_back(with.device), &mut wire, with))
-        {
-            Some(Ok(ended)) if ended.end == End::Back => SpecialMode::Back,
+        Ok(true) => match open().map(|mut wire| way_back(&mut wire, with)) {
+            // It never was there, as far as anybody knows.
+            Some(Ok(None)) => SpecialMode::Before,
+            Some(Ok(Some(End::Back))) => SpecialMode::Back,
             // Another Device Center makes its visit now: the note is that one's.
             Some(Err(NotNow::Busy)) => before,
             Some(Ok(_) | Err(NotNow::NoPlace)) | None => owed,
         },
     }
+}
+
+/// Sends the way back. `None`: the note says only that the device may be owed it, and the device says that it is in its own mode.
+fn way_back<W: Wire>(wire: &mut W, with: With<'_>) -> Result<Option<End>, NotNow> {
+    if with.notes.is_only_perhaps(with)
+        && matches!(is_in_its_own_mode(wire, with.device), Ok(Some(true)))
+    {
+        let held = with.notes.hold()?;
+        held.forget(with.device, with.serial, with.now);
+        return Ok(None);
+    }
+    run(Visit::way_back(with.device), wire, with).map(|ended| Some(ended.end))
 }
 
 /// Reads one number, once the device said it twice. It needs no visit. `None` when it does not have it, or did not answer.

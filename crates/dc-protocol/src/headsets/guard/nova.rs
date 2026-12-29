@@ -10,7 +10,7 @@
 use super::{Frame, Refusal, denied};
 use crate::headsets::models::{Extra, Family, Model};
 use crate::wire::{Basis, Source};
-pub use taps::{DIFFERENT, Taps, action, taps, with_action};
+pub use taps::{DIFFERENT, NO_WAY_BACK, Taps, action, no_way_back, taps, with_action};
 
 /// Which equalizer of a headset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

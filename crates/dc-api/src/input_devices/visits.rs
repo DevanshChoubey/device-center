@@ -20,7 +20,7 @@ use super::known::request;
 use super::settings::{Desk, Lasts, NOT_NOW, STORES, allowed};
 use super::{InputSnapshot, Known, POLL_OFF, RESCAN, Worker};
 use crate::corsair_visits::{Ended, NotNow, Notes, Wire, With, run, settle};
-use crate::headsets::special::{BUSY, NO_NOTE, SpecialMode, WOKE};
+use crate::headsets::special::{BUSY, JUST_WOKE, NO_NOTE, SpecialMode};
 use crate::{ApiError, WriteOutcome};
 
 /// How long until the way back is sent again.
@@ -265,6 +265,9 @@ impl Worker {
         for known in &mut self.known {
             known.special = known.special.after_waking(woke);
         }
+        if self.known.iter().any(|k| k.special != SpecialMode::Never) {
+            self.wakes.remember(at);
+        }
     }
 
     /// Once more while Device Center ends.
@@ -303,7 +306,7 @@ impl Worker {
         desk.settle_visit(known, &notes);
         desk.shared.publish(known);
         match known.special {
-            _ if woke => return reason(WOKE),
+            _ if woke => return reason(JUST_WOKE),
             SpecialMode::Owed | SpecialMode::StillOwed => return reason(OWED),
             SpecialMode::NoNote => return reason(NO_NOTE),
             SpecialMode::Never
@@ -346,7 +349,7 @@ impl InputSnapshot {
                 "Another program has it in Corsair's special mode. Close iCUE, OpenLinkHub or ckb-next to change it here.",
             ),
             SpecialMode::JustWoke => {
-                Some("This computer just woke up. Changes are on again in half a minute.")
+                Some("This computer may have just woken up. Changes are on again in half a minute.")
             }
         }
     }

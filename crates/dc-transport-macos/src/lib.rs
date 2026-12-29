@@ -28,7 +28,7 @@ pub mod sys;
 #[cfg(target_os = "macos")]
 pub use sys::{
     HidLink, MacBluetooth, controllers, hid_device, hid_devices, input_access,
-    request_input_access, run_with_main_loop,
+    request_input_access, run_with_main_loop, slept_so_far,
 };
 
 pub use addr::*;
