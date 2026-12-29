@@ -646,7 +646,7 @@ fn a_save_that_did_not_persist_may_still_have_left_a_different_job_in_ram() {
         }
     });
     assert_eq!(board.jobs, RUN);
-    assert_eq!(board.profile.jobs, []);
+    assert!(board.profile.jobs.is_empty());
     assert_eq!(result, KeyOutcome::NotConfirmed(ReadError::NotReported));
     assert_eq!(board.changes(), [(true, 0x18), (false, 0x35)]);
 }

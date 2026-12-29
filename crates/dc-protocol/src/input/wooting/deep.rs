@@ -16,7 +16,7 @@ use super::proto::{Field, Value, message};
 use super::values::{action, code_of};
 
 /// The three gamepad modes of the same wired 60HE+ (eng1n88r 7d4c6ad0,
-/// docs/captures/README.md L181–187). No other model has owner approval.
+/// docs/protocol.md L3–4, L92 and L186–187). No other model has owner approval.
 pub(super) fn supported(model: &super::Model) -> bool {
     matches!(model.product, 0x1320..=0x1322) && super::MODELS.contains(model)
 }
