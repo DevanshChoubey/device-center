@@ -2330,3 +2330,21 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
   The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
   goes to the computer only: what the left and right button of a device do is never written.
 - **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.
+
+## Colour of each key, for several keys at once (waits for approval)
+
+`key-colours.js`, group "Mice and keyboards: the colour of each key". The approved page `nine-colours`, with the row of choices of "Key depth" above the keyboard (one key, W A S D, several, all) and one group more.
+For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
+
+| What | Scenes |
+|---|---|
+| One key, nothing changed | `in-colours` |
+| Chosen and not sent yet; waiting; not confirmed | `-draft`, `-wait`, `-failed` |
+| Confirmed, while the keyboard has another effect | `-set` |
+| All keys, with different colours | `-mixed` |
+| Unplugged | `-unplugged` |
+
+- **A colour is only chosen by a click.** "Save" sends all of them at once, because each time counts for the memory of the keyboard. "Cancel" sends nothing.
+- **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
+- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect. Saving colours never changes the effect by itself.
+- The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.
