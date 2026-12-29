@@ -72,7 +72,7 @@ const TRY = (() => {
     ["You have 30 seconds. Without a yes", "You have 30 seconds, and need no key for it. Without a yes"],
     ["Do all keys shine in one colour, blue or red, without changing?", "Did F go on typing until it was nearly all the way up?"],
     ["The device says that it has the new value. Only you can see whether it does what it should.", "Open a place where you can type. Hold F all the way down until it repeats, then let it up slowly. If F stays pressed, choose No with the mouse, or wait."],
-    ["You can now choose a colour on the page of this keyboard.", "The number counts from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+    ["You can now choose a colour on the page of this keyboard.", "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
   for (const k of ["start", "sending", "ask", "back", "no", "late", "yes", "stuck"]) pages["let" + k] = () => LET.reduce((s, [a, b]) => s.replaceAll(a, b), pages[k]()).replace(/<div class="group-title">Report[\s\S]*$/, "").replace(/<button class="btn[^"]*" data-fx="try:[^"]*">(Try the other number|Save report|Copy report)<\/button>/g, "").replaceAll('data-fx="try:sending:ask:', 'data-fx="try:letsending:letask:').replaceAll('data-fx="try:back:no:', 'data-fx="try:letback:letno:').replaceAll('data-fx="try::', 'data-fx="try::let');
 
   /* A trial that was cut off: on Home and on the page of the device, until it is settled. */

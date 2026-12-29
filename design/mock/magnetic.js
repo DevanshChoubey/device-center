@@ -23,7 +23,7 @@ const MAG = (() => {
       + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" class="${mixed ? "nothumb" : ""}" min="${min * 10}" max="${max * 10}" value="${mixed ? min * 10 : Math.round(v * 10)}" aria-label="${these}, ${t}" ${off || w ? "disabled" : ""}><span class="in-ends"><i>${caps[0]}</i><i>${caps[1]}</i></span></div>`; };
     const say = x => { const [what, v] = x.split(":"); return what === "rel" ? `that ${these} has ${v} mm for letting go` : `a dead zone of ${v} mm at the bottom of ${these}`; }, still = x => x.startsWith("rel") ? `${rel} mm` : `${bot} mm`;
     return `<div class="group-title">${rel && !fast ? "Letting go, and the bottom" : "At the bottom"}</div><div class="group">${w ? fwait(`Waiting for ${d.name} to confirm ${say(w)}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(bad)}. Still ${still(bad)}. ${fbtn("Try again", `in.endbad:::in.endwait:${bad}`)}</div>` : ""}
-      ${fast || !rel ? "" : slider("Number for letting go", "Opened by you with \"Try it\", for this keyboard with this firmware", rel, .1, most, ["0.1 mm", `${most} mm`])}
+      ${fast || !rel ? "" : slider("Number for letting go", "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".", rel, .1, most, ["0.1 mm", `${most} mm`])}
       ${slider("Dead zone at the bottom", "The last bit of the way, in which small movements do not count", bot, 0, 1, ["None", "1.0 mm"])}</div>`; };
 
   const page = (d, h) => {
