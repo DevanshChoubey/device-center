@@ -147,7 +147,7 @@ modes 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awarene
 5 assistant; `FF` nothing everywhere. The earbuds list in tag 3 what they take, and only what is in both lists is offered.
 
 - Right before a change the earbuds are asked again. A value this app has no word for, or an answer without that gesture, stops the change. A change names only the earbud it is
-  about, so the other one stays. After it the value is read back, also when the change had no answer (OpenFreebuds: a FreeBuds 7 does not answer each one).
+  about, so the other one stays. For its noise modes the press and hold is asked first, and nothing is sent when it does something else by then. After it the value is read back, also when the change had no answer (OpenFreebuds: a FreeBuds 7 does not answer each one).
 - One setting for both earbuds with two values shows both, and is made equal only when a person chooses.
 - A recorded answer about the swipe has tag 1 alone, and Huawei's app then writes tags 1 and 2 (OpenFreebuds `test_gestures.py` L16-L17). For the one double tap of the FreeBuds 7
   and Pro 5 both tags must be there.

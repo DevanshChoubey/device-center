@@ -60,6 +60,10 @@ impl Session {
         };
         let wanted = self.gesture_wanted(ask);
         let told = wanted.is_some_and(|(slot, _)| said.iter().any(|one| one.slot == slot));
+        // The press and hold whose noise modes wait to be changed.
+        let hold = self.write.as_ref().and_then(|w| w.hold);
+        let hold = hold.filter(|hold| hold.ask() == ask);
+        let hold_told = hold.map(|hold| said.iter().any(|one| one.slot == hold));
         let mut heard = Heard::Nothing;
         self.readings(|h| {
             for one in said {
@@ -79,14 +83,74 @@ impl Session {
                 }
             }
         });
+        if let Some(told) = hold_told {
+            return self.hold_said(told).await;
+        }
         if let Some((slot, action)) = wanted
             && heard != Heard::Wanted
-            && self.write.as_ref().is_some_and(|w| w.before.is_some())
+            && self
+                .write
+                .as_ref()
+                .is_some_and(|w| w.before.is_some() && w.hold.is_none())
         {
             return self.send_gesture(slot, action, told).await;
         }
         self.heard(heard);
         Ok(())
+    }
+
+    /// Asks what the gesture does now, before its change is sent; for noise modes first what their press and hold does.
+    pub(super) async fn ask_before(&mut self, slot: Slot) -> Result<(), Stop> {
+        let hold = slot.steps_of();
+        if let Some(write) = self.write.as_mut() {
+            write.hold = hold;
+        }
+        self.send(Request::Gesture(hold.unwrap_or(slot).ask()))
+            .await
+    }
+
+    /// The earbuds answered about the press and hold: its noise modes are asked for, if it still steps through them.
+    async fn hold_said(&mut self, told: bool) -> Result<(), Stop> {
+        let Some(write) = self.write.as_mut() else {
+            return Ok(());
+        };
+        write.hold = None;
+        write.due = after_reply_wait();
+        let HuaweiSetting::Gesture(slot, _) = write.setting else {
+            return Ok(());
+        };
+        let stuck = if told {
+            self.held(slot)
+        } else {
+            Some(NOT_SAID)
+        };
+        match stuck {
+            Some(reason) => {
+                self.refuse(slot, ApiError::Refused { reason });
+                Ok(())
+            }
+            None => self.send(Request::Gesture(slot.ask())).await,
+        }
+    }
+
+    /// Why the change that waits must not go out, by what the earbuds have said.
+    fn held(&self, slot: Slot) -> Option<&'static str> {
+        // The change that waits is what is shown: what counts is the value under it.
+        let mut h = self.state.borrow().huawei.clone()?;
+        expire(&mut slot_of(&mut h, slot)?.reading);
+        gesture_no_way_back(self.model, &h, slot)
+    }
+
+    /// Gives up the change that waits: nothing was sent.
+    fn refuse(&mut self, slot: Slot, error: ApiError) {
+        self.readings(|h| {
+            if let Some(one) = slot_of(h, slot) {
+                expire(&mut one.reading);
+            }
+        });
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Err(error));
+        }
     }
 
     /// The earbuds have said what the gesture does now: the change goes out, unless that forbids it.
@@ -97,28 +161,13 @@ impl Session {
         told: bool,
     ) -> Result<(), Stop> {
         let stuck = if told {
-            self.offers_gesture(slot, action).err().or_else(|| {
-                let state = self.state.borrow();
-                let held = state.huawei.as_ref().and_then(|h| {
-                    // The change that waits is what is shown: what counts is the value under it.
-                    let mut h = h.clone();
-                    expire(&mut slot_of(&mut h, slot)?.reading);
-                    gesture_no_way_back(self.model, &h, slot)
-                });
-                held.map(|reason| ApiError::Refused { reason })
-            })
+            let held = || self.held(slot).map(|reason| ApiError::Refused { reason });
+            self.offers_gesture(slot, action).err().or_else(held)
         } else {
             Some(ApiError::Refused { reason: NOT_SAID })
         };
         if let Some(error) = stuck {
-            self.readings(|h| {
-                if let Some(one) = slot_of(h, slot) {
-                    expire(&mut one.reading);
-                }
-            });
-            if let Some(write) = self.write.take() {
-                let _ = write.reply.send(Err(error));
-            }
+            self.refuse(slot, error);
             return Ok(());
         }
         let Some(write) = self.write.as_mut() else {

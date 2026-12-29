@@ -261,6 +261,71 @@ async fn what_the_model_or_the_earbuds_do_not_offer_is_refused() {
     e.check();
 }
 
+/// Connecting to a `FreeLace` Pro 2, whose gestures are press and hold and its noise modes.
+fn freelace(more: Vec<(u32, String)>) -> Vec<(u32, String)> {
+    let hold = |byte| made("in", 0x2B17, &[(1, &[byte])]);
+    let mut lines = vec![
+        (0, ASK_INFO.to_owned()),
+        (0, ASK_BATTERY.to_owned()),
+        (100, info("BTFT0020-00014D")),
+        (100, ASK_NOISE.to_owned()),
+        (100, ASK_LATENCY.to_owned()),
+        (100, question(Ask::Hold)),
+        (100, question(Ask::Steps)),
+        (110, made("in", 0x0108, &[(1, &[77]), (3, &[0])])),
+        (120, NC_DYNAMIC.to_owned()),
+        (130, LATENCY_OFF.to_owned()),
+        (140, hold(10)),
+        (150, made("in", 0x2B19, &[(1, &[2])])),
+    ];
+    lines.extend(more);
+    lines
+}
+
+#[tokio::test(start_paused = true)]
+async fn press_and_hold_is_asked_again_before_its_noise_modes_are_changed() {
+    let name = "HUAWEI FreeLace Pro 2";
+    let change = HuaweiSetting::Gesture(Slot::Steps, A::CancellingOff);
+    let steps = |byte| made("in", 0x2B19, &[(1, &[byte])]);
+    let hold = |fields: &[(u8, &[u8])]| made("in", 0x2B17, fields);
+    // It does nothing by now, or the answer does not say: the modes are not even asked for, and nothing is sent.
+    for (now, why) in [
+        (hold(&[(1, &[0xFF])]), "set to noise control"),
+        (hold(&[(3, &[10])]), "nothing was sent"),
+    ] {
+        let e = device(
+            name,
+            &freelace(vec![(1000, question(Ask::Hold)), (1040, now)]),
+        )
+        .await;
+        e.sleep_until_ms(1000).await;
+        assert!(refused(&e.set(change).await).contains(why));
+        assert_eq!(now_or_last(&e, Slot::Steps), A::AllModes);
+        e.check();
+    }
+    let lines = freelace(vec![
+        (1000, question(Ask::Hold)),
+        (1040, hold(&[(1, &[10])])),
+        (1040, question(Ask::Steps)),
+        (1080, steps(2)),
+        (1080, made("out", 0x2B18, &[(1, &[1])])),
+        (1120, made("in", 0x2B18, &[(3, &[0])])),
+        (1120, question(Ask::Steps)),
+        (1160, steps(1)),
+    ]);
+    let e = device(name, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(change).await, CONFIRMED);
+    e.check();
+}
+
+/// What the gesture does by the last answer, whatever became of a change.
+fn now_or_last(e: &Device, slot: Slot) -> A {
+    let h = e.readings();
+    let one = h.gestures.iter().find(|g| g.slot == slot).unwrap();
+    *one.reading.value().unwrap().shown()
+}
+
 #[test]
 fn the_steps_wait_for_press_and_hold_and_two_values_stay_two() {
     let model = model_by_name(SIX).unwrap();
