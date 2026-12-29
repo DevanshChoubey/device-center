@@ -1,15 +1,54 @@
-//! `SendInput` and `GetAsyncKeyState`, for [`crate::typing`].
+//! `SendInput`, `GetAsyncKeyState` and `GetSystemMetrics`, for [`crate::typing`].
 
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, SendInput,
-    VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE,
+    MOUSE_EVENT_FLAGS, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VK_CONTROL, VK_LWIN, VK_MENU,
+    VK_RWIN, VK_SHIFT,
 };
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
 
-use crate::typing::Input;
+use crate::typing::{Button, Input};
+
+/// `button` as the person has set the mouse.
+#[must_use]
+pub fn as_set(button: Button) -> Button {
+    // SAFETY: a plain number; it reads one setting.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    button.when_swapped(swapped)
+}
+
+fn mouse(flags: MOUSE_EVENT_FLAGS, (dx, dy): (i32, i32), wheel: i32) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                // Signed, in a field without a sign.
+                mouseData: wheel.cast_unsigned(),
+                dwFlags: flags,
+                ..MOUSEINPUT::default()
+            },
+        },
+    }
+}
 
 fn native(input: Input, up: bool) -> INPUT {
     let (scan, mut flags) = match input {
+        Input::Button(button) => {
+            let [down, let_go] = match button {
+                Button::Left => [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP],
+                Button::Middle => [MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP],
+                Button::Right => [MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP],
+            };
+            return mouse(if up { let_go } else { down }, (0, 0), 0);
+        }
+        Input::Wheel(by) => return mouse(MOUSEEVENTF_WHEEL, (0, 0), by),
+        Input::SideWheel(by) => return mouse(MOUSEEVENTF_HWHEEL, (0, 0), by),
+        Input::Move(right, down) => return mouse(MOUSEEVENTF_MOVE, (right, down), 0),
         Input::Key { scan, extended } => {
             let more = if extended {
                 KEYEVENTF_EXTENDEDKEY
@@ -43,7 +82,7 @@ pub fn send(inputs: &[Input], up: bool) -> bool {
     let Ok(size) = i32::try_from(size_of::<INPUT>()) else {
         return false;
     };
-    // SAFETY: a slice of whole INPUTs of the keyboard kind, with the size of one.
+    // SAFETY: a slice of whole INPUTs, each of the kind it says, with the size of one.
     let taken = unsafe { SendInput(&inputs, size) };
     usize::try_from(taken) == Ok(inputs.len())
 }

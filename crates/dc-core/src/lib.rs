@@ -13,6 +13,7 @@ mod link;
 pub mod macros;
 pub mod more;
 pub mod peripheral;
+pub mod pointer;
 mod reading;
 mod risk;
 pub mod sequence;

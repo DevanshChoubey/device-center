@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use dc_api::actions::{Action, Ended, Leave, Now};
+use dc_api::actions::{Action, Ended, Leave, Now, Use};
 use egui::{Align, Layout, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::{ASK_AGAIN, ask, block};
@@ -22,6 +22,9 @@ use crate::widgets::galley;
 pub(super) const STOP: &str = "Stop";
 /// Beside the seconds.
 const GO_THERE: &str = "Go to the window it is meant for, and click where it should type.";
+/// The same for the mouse.
+const POINT_THERE: &str =
+    "Go to the window it is meant for, and put the pointer where it should be.";
 /// `.acn-count b`.
 const SECONDS: TextSpec = TextSpec {
     size: 34.0,
@@ -30,10 +33,10 @@ const SECONDS: TextSpec = TextSpec {
 };
 const PAD: egui::Vec2 = vec2(20.0, 12.0);
 
-/// Whether it needs a leave to type that is not there.
+/// Whether it needs a leave to type, or to use the mouse, that is not there.
 pub(super) fn cannot(core: &AppCore, action: &Action) -> bool {
-    let missing = matches!(core.actions.leave(), Some(Leave::ToAsk | Leave::NotOffered));
-    action.does.types() && missing
+    let leave = action.does.uses().and_then(|of| core.actions.leave_of(of));
+    matches!(leave, Some(Leave::ToAsk | Leave::NotOffered))
 }
 
 /// What stands before the words of a [`strip`].
@@ -46,26 +49,36 @@ pub(super) enum Lead {
     Dot,
 }
 
-fn words(stage: Now, at: Instant) -> (Lead, &'static str) {
+fn words(stage: Now, at: Instant, mouse: bool) -> (Lead, &'static str) {
     match stage {
         Now::Soon(starts) => {
             let left = starts.saturating_duration_since(at);
             let begun = u64::from(left.subsec_nanos() > 0);
             let whole = left.as_secs().saturating_add(begun).max(1);
-            (Lead::Seconds(whole), GO_THERE)
+            (
+                Lead::Seconds(whole),
+                if mouse { POINT_THERE } else { GO_THERE },
+            )
         }
         Now::Starting => (Lead::Spinner, "Starting\u{2026}"),
         Now::LetGo => (
             Lead::Spinner,
             "Waiting: let go of Shift, Ctrl, Alt and Win first.",
         ),
+        Now::Typing if mouse => (Lead::Spinner, "Using the mouse\u{2026}"),
         Now::Typing => (Lead::Spinner, "Typing\u{2026}"),
     }
 }
 
 /// What is being done, with "Stop".
-pub(super) fn now(ui: &mut Ui, stage: Now, at: Instant, pal: &Palette) -> Option<Intent> {
-    let (lead, text) = words(stage, at);
+pub(super) fn now(
+    ui: &mut Ui,
+    stage: Now,
+    at: Instant,
+    mouse: bool,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (lead, text) = words(stage, at, mouse);
     if let Now::Soon(starts) = stage {
         // Drawn again when the number changes.
         let left = starts.saturating_duration_since(at).subsec_nanos();
@@ -166,10 +179,13 @@ pub(super) fn ended(
         }
     }
     if cannot(core, action) {
-        let bold = if core.actions.leave() == Some(Leave::NotOffered) {
-            "This desktop does not let apps type."
-        } else {
-            "Your system has not allowed typing yet."
+        let of = action.does.uses().unwrap_or(Use::Keys);
+        let not_offered = core.actions.leave_of(of) == Some(Leave::NotOffered);
+        let bold = match (of, not_offered) {
+            (Use::Keys, true) => "This desktop does not let apps type.",
+            (Use::Keys, false) => "Your system has not allowed typing yet.",
+            (Use::Pointer, true) => "This desktop does not let apps use the mouse.",
+            (Use::Pointer, false) => "Your system has not allowed using the mouse yet.",
         };
         if act(bold, "More is on the page of the actions.", "Go there") {
             intent = Some(Intent::Go(Route::Actions(ActionsPage::List)));
@@ -202,7 +218,7 @@ mod tests {
             (0, 1),
         ] {
             let at = now.checked_add(Duration::from_millis(ms)).unwrap();
-            let (lead, _) = words(Now::Soon(at), now);
+            let (lead, _) = words(Now::Soon(at), now, false);
             assert!(matches!(lead, Lead::Seconds(n) if n == shown), "{ms} ms");
         }
     }

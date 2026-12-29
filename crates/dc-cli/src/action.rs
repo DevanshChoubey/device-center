@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use clap::Subcommand;
 use dc_api::actions::{
-    self, Action, ActionKey, Does, Ended, Library, Now, Open, Playing, StoreError,
+    self, Action, ActionKey, Does, Ended, Library, Now, Open, Playing, StoreError, Use,
 };
 use serde_json::{Value, json};
 
@@ -44,7 +44,11 @@ pub(crate) enum ActionCommand {
         after: u8,
     },
     /// Have the system ask you whether Device Center may type. It is needed once, for actions that type or press keys.
-    Allow,
+    Allow {
+        /// Ask for the mouse instead: a Linux desktop on Wayland has another answer for it.
+        #[arg(long)]
+        mouse: bool,
+    },
     /// Write them all to a file. It holds your texts, and the programs with what they are started with: read it before you
     /// give it to someone. An existing file is never written over.
     Export {
@@ -70,7 +74,8 @@ pub(crate) fn run(cli: &Cli, command: &ActionCommand) -> Result<u8, Failure> {
         ActionCommand::List => list(&library()?, cli.json),
         ActionCommand::Show { name } => show(find(&library()?, name)?, cli.json),
         ActionCommand::Run { name, after } => do_one(cli, &dir, find(&library()?, name)?, *after),
-        ActionCommand::Allow => allow(&dir),
+        ActionCommand::Allow { mouse: false } => allow(&dir, Use::Keys),
+        ActionCommand::Allow { mouse: true } => allow(&dir, Use::Pointer),
         ActionCommand::Export { file } => export(&library()?, file),
         ActionCommand::Import { file, yes } => import(&dir, file, *yes, &app_is_closed),
     }
@@ -112,6 +117,7 @@ fn in_json(action: &Action) -> Value {
             json!({ "does": "keys", "keys": keys.steps.len(), "times": keys.times })
         }
         Does::Scene(name) => json!({ "does": "scene", "scene": name }),
+        Does::Mouse(_) => json!({ "does": "mouse", "what": action.does.summary() }),
     };
     if let (Some(value), Value::Object(does)) = (value.as_object_mut(), does) {
         value.extend(does);
@@ -216,7 +222,10 @@ fn told(as_json: bool, action: &Action, ended: &Ended) -> (String, Option<&'stat
         text
     };
     let not_allowed = *ended == Ended::NotTyped(actions::TypeError::NotAllowed);
-    let hint = not_allowed.then_some("Allow it with: dcx action allow");
+    let hint = not_allowed.then_some(match action.does.uses() {
+        Some(Use::Pointer) => "Allow it with: dcx action allow --mouse",
+        Some(Use::Keys) | None => "Allow it with: dcx action allow",
+    });
     (answer, hint)
 }
 
@@ -245,9 +254,12 @@ fn play(dir: &Path, does: &Does, after: u8, stop: &AtomicBool) -> Result<Ended, 
     }
 }
 
-fn allow(dir: &Path) -> Result<u8, Failure> {
-    if actions::leave(dir) == actions::Leave::Given {
-        say("Typing is allowed already.")?;
+fn allow(dir: &Path, of: Use) -> Result<u8, Failure> {
+    if actions::leave(dir, of) == actions::Leave::Given {
+        say(match of {
+            Use::Keys => "Typing is allowed already.",
+            Use::Pointer => "Using the mouse is allowed already.",
+        })?;
         return Ok(0);
     }
     if cfg!(target_os = "macos") {
@@ -259,7 +271,7 @@ fn allow(dir: &Path) -> Result<u8, Failure> {
             "Your desktop asks you in a window called Remote Desktop. Turn on Allow Remote Interaction, leave Remember This Selection on, and click Share.",
         )?;
     }
-    match actions::ask(dir) {
+    match actions::ask(dir, of) {
         Ok(()) => {
             say("Allowed.")?;
             Ok(0)

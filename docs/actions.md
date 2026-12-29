@@ -61,6 +61,17 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
 - The window for typing is called "Remote Desktop" and does not name the app. While something is typed, the sharing sign is shown. Letters the layout lacks are dropped
   without an error, so the app looks them up first.
 
+## The mouse
+
+"Use the mouse" (approved 2026-12-29) goes through the same player as keys (`dc-desktop/src/typing.rs`): it waits until Shift, Ctrl, Alt and the logo key are let go, every button is let go also after "Stop"
+or a failure, and only one action is done at a time. At most 20 clicks or steps of the wheel, and 2,000 each way for a move (`dc-core/src/pointer.rs`). It is about this computer only: what the
+buttons of a device do is never written by it. A file with such an action has version 2, so that an older Device Center says that it is too new.
+
+- **Wayland:** its own leave, with its own token (`pointer-leave`), asked only when an action uses the mouse. It is asked together with the keyboard, because only that says whether Ctrl is held. Not tried on a desktop.
+- **X11:** the left button is the one that programs know as such, also when the person has changed left and right. A wheel that cannot turn sideways is told as "not offered".
+  observed: Xvfb of Ubuntu, without a window manager, 2026-12-29: a window got the move (120, -30), two clicks 71 ms apart, the right and middle button, two steps of the wheel each way, and the left button with left and right changed.
+- **Windows and macOS:** `SendInput` and `CGEvent`. Only compiled; not tried.
+
 ## Safety
 
 - No shell: a program and what it is started with are separate values. A batch file of Windows is refused, because a command line would read it.
@@ -70,7 +81,7 @@ a screen and with a second, virtual keyboard, 2026-12-25. No real mouse and no r
   where a text is read. What cannot be seen, turns the direction of a text or is for private use is refused (`dc-api/src/actions/seen.rs`).
 - A path on another computer (`\\server\…`) is never looked at for a page: Windows would sign in there. Only doing the action opens it.
 - When the desktop had to show its window at a press, nothing is typed for that press: another window can be in front by then.
-- "Take back" stops an action that types and deletes `typing-leave` at once, and once more when no action is being done any more: one that starts writes it anew. The desktop's own list is not changed.
+- "Take back" stops an action that types and deletes `typing-leave` and `pointer-leave` at once, and once more when no action is being done any more: one that starts writes it anew. The desktop's own list is not changed.
 - No more is saved than is read again (2 MB).
 - Texts, programs with their arguments, and keys are in no log, no error and no `Debug` output (`dc_core::sequence`). They are plain text in `actions.json` in the data
   folder, which only this user can read, and the pages say so.

@@ -23,6 +23,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - To try on your own device, with the old value put back unless you say that it works: the stored profile of 38 more Razer keyboards; the lamp of the receiver of the Viper V3 Pro and Viper Mini Signature Edition; fine steps of the wheel of the Basilisk V4 Pro; when the light of a wireless keyboard gets darker on its battery; key presses made for typing on the Huntsman V2; what the dial of the BlackWidow V4 Pro 75% does. Not tried by us.
 - Logitech Craft: the crown turns smoothly or in steps. Not checked on a real device.
 - The same in `dcx input`.
+- Actions can use the mouse: click, turn the wheel, or move the pointer. A Linux desktop on Wayland asks you for that by itself (`dcx action allow --mouse`). Tried on X11 only.
 
 ## 0.1.31
 
