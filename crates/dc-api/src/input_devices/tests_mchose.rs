@@ -226,7 +226,7 @@ fn what_nobody_tried_on_this_model_is_said() {
     let one = rig(0x00B0).opened();
     let said = one.settings_not_tried().unwrap();
     assert!(
-        said.contains("on this model yet: turning the sensor, performance mode."),
+        said.contains("on this model yet: rotation of the sensor, performance mode."),
         "{said}"
     );
     // An A7 V2 Ultra+: those, too.
