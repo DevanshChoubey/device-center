@@ -129,7 +129,13 @@ pub fn show(
     let sent = draw.screen(ui, core, device, svgs).or(sent);
     // Below everything, also what is not of the page.
     let footnote = sends.as_ref().map(|s| s.footnote.as_str());
-    if let Some(footnote) = footnote.or_else(|| page.footnote()) {
+    // The screen card supplies its own footnote. Other pages, including
+    // Linux access instructions, keep the spacing of their empty footnote.
+    if let Some(footnote) = footnote.or_else(|| page.footnote())
+        && !(footnote.is_empty()
+            && device.state == dc_api::input_devices::InputState::On
+            && dc_api::input_devices::has_screen(device))
+    {
         footnote_of(ui, footnote, pal);
     }
     let asked = go

@@ -61,7 +61,7 @@ impl InputPage {
     #[must_use]
     pub fn footnote(&self) -> Option<&str> {
         match self {
-            Self::Groups { footnote, .. } => (!footnote.is_empty()).then_some(footnote),
+            Self::Groups { footnote, .. } => Some(footnote),
             Self::Profile { rest, .. } => rest.footnote(),
             Self::Notice(_) | Self::Loading { .. } | Self::Nothing => None,
         }
