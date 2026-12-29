@@ -236,6 +236,7 @@ impl Item {
             | InputField::LiftOff
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::Sleep(_)
             | InputField::Wheel
             | InputField::WheelAcceleration

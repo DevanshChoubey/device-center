@@ -312,7 +312,8 @@ impl Talk {
             | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
-            | InputField::FnKeysFirst => true,
+            | InputField::FnKeysFirst
+            | InputField::DpiActive => true,
             InputField::Dpi if name.is_none() && lacks(ADJUSTABLE_DPI) => true,
             InputField::PollingRate if name.is_none() && lacks(REPORT_RATE) => true,
             InputField::Profile => unseen(Part::Profile),
@@ -1015,7 +1016,8 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::Brightness(..) => true,
-        InputSetting::SleepAfter(_)
+        InputSetting::DpiActive(_)
+        | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::StageColours(_)
         | InputSetting::ArrowSwap(_)

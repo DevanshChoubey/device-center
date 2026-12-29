@@ -14,6 +14,7 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::StageColours => "stage-colours",
         InputField::DpiShift => "dpi-shift",
         InputField::DpiStart => "dpi-start",
+        InputField::DpiActive => "dpi-active",
         InputField::LiftOff => "lift-off",
         InputField::SensorMode => "sensor-mode",
         InputField::PollingRate => "polling-rate",

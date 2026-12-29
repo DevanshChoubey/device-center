@@ -14,5 +14,6 @@ pub(crate) mod output;
 pub(crate) mod running;
 pub(crate) mod screen;
 pub(crate) mod typing;
+pub(crate) mod wake;
 
 pub use audio::{default_input, input_devices, set_default_input, set_mute};

@@ -136,6 +136,8 @@ pub enum Intent {
     Write(DeviceId, Setting),
     /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
+    /// Confirm or perform a Virtuoso XT change, or restore normal operation.
+    Virtuoso(crate::headsets::VirtuosoIntent),
     /// Send something to a headset with a dongle that nothing can confirm, or have it keep what it has.
     SendHeadset(DeviceId, crate::headsets::SendIntent),
     /// Change a setting of a mouse or keyboard on USB. The device confirms it through its reading.

@@ -1,6 +1,8 @@
 //! `dcx headset …`: gaming headsets with a USB dongle. They are not Bluetooth devices, so none of this
 //! starts Bluetooth or asks the running app.
 
+mod virtuoso;
+
 use std::sync::Arc;
 
 use clap::{Subcommand, ValueEnum};
@@ -32,8 +34,16 @@ pub(crate) enum HeadsetCommand {
     Set {
         /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
         headset: String,
+        /// Allow a Virtuoso XT change, which may cause a short pop. Take the headset off first.
+        #[arg(long)]
+        allow_pop: bool,
         #[command(subcommand)]
         change: HeadsetChange,
+    },
+    /// Restore normal operation on a Virtuoso XT if a temporary settings change was interrupted.
+    Restore {
+        /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
+        headset: String,
     },
     /// Send a value to a headset that never says what it is set to. Nobody can check whether it took it, there is no old value to put back,
     /// and `status` does not show it. Without a value: what can be sent.
@@ -98,6 +108,12 @@ pub(crate) enum HeadsetChange {
         /// `never` or minutes.
         #[arg(value_parser = never_or_number)]
         minutes: u8,
+    },
+    /// Corsair Virtuoso XT light brightness.
+    Brightness {
+        /// 0 (off) or 100 (full).
+        #[arg(value_parser = off_or_number)]
+        level: u8,
     },
     /// How much of the sounds around you the microphone leaves out, in the words `status` shows.
     NoiseFilter {
@@ -314,47 +330,24 @@ fn never_or_number(text: &str) -> Result<u8, String> {
 pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
     let headsets = start(cli)?;
     // What a person opened with a trial can be changed, and an old value that is not back can go back.
-    headsets.keep_trials_in(&app::data_dir()?);
+    let dir = app::data_dir()?;
+    headsets.keep_trials_in(&dir);
     headsets
         .listed()
         .wait()
         .map_err(|e| Failure::new(1, e.to_string()))?;
     match command {
         HeadsetCommand::List => list(&headsets),
-        HeadsetCommand::Status { headset } => {
+        HeadsetCommand::Status { headset } => status(&headsets, headset),
+        HeadsetCommand::Set {
+            headset,
+            allow_pop,
+            change,
+        } => set(&headsets, headset, change, *allow_pop),
+        HeadsetCommand::Restore { headset } => {
             let s = find(&headsets, headset)?;
-            say(&line(&s))?;
-            let rows = lines(&s);
-            // The longest title sets the column.
-            let width = rows
-                .iter()
-                .map(|(l, _)| l.len())
-                .max()
-                .map_or(26, |w| w.max(26));
-            for (label, text) in rows {
-                say(&render::value_line(&format!("{label:<width$}"), &text))?;
-            }
-            if let Some(text) = s.about_its_battery() {
-                say(text)?;
-            }
-            if let Some(text) = s.about_its_base() {
-                say(text)?;
-            }
-            if let Some(text) = s.settings_not_tried().or_else(|| s.some_not_tried()) {
-                say(&text)?;
-            }
-            match &s.state {
-                HeadsetState::NoAccess => Err(Failure::new(1, format!("{}.", s.no_access))),
-                HeadsetState::Failed(reason) => Err(Failure::new(1, format!("{reason}."))),
-                HeadsetState::NotReadYet
-                | HeadsetState::On
-                | HeadsetState::Off
-                | HeadsetState::SeemsOff
-                | HeadsetState::NoAnswer
-                | HeadsetState::Unplugged => Ok(0),
-            }
+            virtuoso::restore(&headsets, &s)
         }
-        HeadsetCommand::Set { headset, change } => set(&headsets, headset, change),
         HeadsetCommand::Send {
             headset,
             what,
@@ -368,9 +361,48 @@ pub(crate) fn run(cli: &Cli, command: &HeadsetCommand) -> Result<u8, Failure> {
     }
 }
 
+fn status(headsets: &Headsets, headset: &str) -> Result<u8, Failure> {
+    let s = find(headsets, headset)?;
+    say(&line(&s))?;
+    let xt = headsets.virtuoso(&s.peripheral.id);
+    let rows = xt
+        .as_ref()
+        .map_or_else(|| lines(&s), |xt| virtuoso::lines(&s, xt));
+    // The longest title sets the column.
+    let width = rows
+        .iter()
+        .map(|(l, _)| l.len())
+        .max()
+        .map_or(26, |w| w.max(26));
+    for (label, text) in rows {
+        say(&render::value_line(&format!("{label:<width$}"), &text))?;
+    }
+    if let Some(text) = s.about_its_battery() {
+        say(text)?;
+    }
+    if let Some(text) = s.about_its_base() {
+        say(text)?;
+    }
+    if let Some(xt) = xt {
+        virtuoso::describe(&xt)?;
+    } else if let Some(text) = s.settings_not_tried().or_else(|| s.some_not_tried()) {
+        say(&text)?;
+    }
+    match &s.state {
+        HeadsetState::NoAccess => Err(Failure::new(1, format!("{}.", s.no_access))),
+        HeadsetState::Failed(reason) => Err(Failure::new(1, format!("{reason}."))),
+        HeadsetState::NotReadYet
+        | HeadsetState::On
+        | HeadsetState::Off
+        | HeadsetState::SeemsOff
+        | HeadsetState::NoAnswer
+        | HeadsetState::Unplugged => Ok(0),
+    }
+}
+
 pub(crate) fn start(cli: &Cli) -> Result<Headsets, Failure> {
-    let key = dc_api::load_or_create_id_key(&app::data_dir()?)
-        .map_err(|e| Failure::new(1, e.to_string()))?;
+    let dir = app::data_dir()?;
+    let key = dc_api::load_or_create_id_key(&dir).map_err(|e| Failure::new(1, e.to_string()))?;
     let failed = |e: ApiError| Failure::new(1, format!("{e}."));
     let repaint: dc_api::Repaint = Arc::new(|| {});
     #[cfg(feature = "replay")]
@@ -382,7 +414,7 @@ pub(crate) fn start(cli: &Cli) -> Result<Headsets, Failure> {
     }
     #[cfg(not(feature = "replay"))]
     let _ = cli;
-    Headsets::start(key, Clock::system(), repaint).map_err(failed)
+    Headsets::start_with_virtuoso(key, Clock::system(), repaint, Some(&dir)).map_err(failed)
 }
 
 fn list(headsets: &Headsets) -> Result<u8, Failure> {
@@ -445,6 +477,12 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
     Ok(match change {
         HeadsetChange::Sidetone { level } => HeadsetSetting::Sidetone(*level),
         HeadsetChange::PowerOff { minutes } => HeadsetSetting::PowerOff(*minutes),
+        HeadsetChange::Brightness { .. } => {
+            return Err(Failure::new(
+                USAGE,
+                "This brightness control is for the Corsair Virtuoso XT.",
+            ));
+        }
         HeadsetChange::Equalizer { preset } => match preset.parse() {
             Ok(number) if !s.equalizer_presets.is_empty() => HeadsetSetting::Equalizer(number),
             _ if s.extras.iter().any(|e| e.offer.what == Extra::Preset) => {
@@ -511,8 +549,16 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
     })
 }
 
-fn set(headsets: &Headsets, query: &str, change: &HeadsetChange) -> Result<u8, Failure> {
+fn set(
+    headsets: &Headsets,
+    query: &str,
+    change: &HeadsetChange,
+    allow_pop: bool,
+) -> Result<u8, Failure> {
     let s = find(headsets, query)?;
+    if headsets.virtuoso(&s.peripheral.id).is_some() {
+        return virtuoso::set(headsets, &s, change, allow_pop);
+    }
     let setting = setting_of(&s, change)?;
     match headsets.set(&s.peripheral.id, setting).wait() {
         Ok(WriteOutcome::Confirmed) => {

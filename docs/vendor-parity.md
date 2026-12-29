@@ -126,7 +126,7 @@ search. So on Linux and Macs we compete with little.
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
 | FlashTap, Rapid Trigger, press depth | medium | no | device `?` | OpenLinkHub alone has them for the K70 PRO TKL, K70 MAX and Vanguard Pro 96, and only in software mode, which is never sent |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
-| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode |
+| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX. The Virtuoso XT receiver also offers stored sidetone gain, power-off timer and light brightness | headset | The XT receiver alone uses a temporary settings mode. Void Elite sidetone sources disagree |
 
 ### Wootility (magnetic keys)
 

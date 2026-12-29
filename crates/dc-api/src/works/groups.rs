@@ -112,6 +112,7 @@ impl Group {
             | InputField::DpiStages
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::Rotation
             | InputField::DynamicSensitivity
             | InputField::SensitivityCurve

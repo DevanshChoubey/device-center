@@ -186,6 +186,7 @@ pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Opti
         | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -234,6 +235,7 @@ pub(super) fn set(
         | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -333,6 +335,7 @@ fn set_one(ways: Ways, setting: &InputSetting, profile: u8, first: u8) -> Option
         | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -695,6 +698,7 @@ pub(super) fn value(
         | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers

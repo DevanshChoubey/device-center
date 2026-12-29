@@ -75,6 +75,32 @@ fn the_page_of_a_mouse_has_a_control_for_each_offer() {
     }
 }
 
+// Synthetic readings, with the separate active-stage control from design/mock/inputs.js (in-ironclaw).
+#[test]
+fn the_active_stage_changes_without_a_dpi_edit() {
+    let mut s = device(3, "Corsair Ironclaw RGB Wireless", Kind::Mouse, true);
+    s.ids = (0x1B1C, 0x1B4C);
+    let mut dpi = can(InputField::Dpi, Limits::Fixed);
+    dpi.read_only = Some("The current DPI depends on the profile and stage in use.".to_owned());
+    s.settings = Some(settings(&[
+        (dpi, InputSetting::Dpi(Dpi { x: 800, y: 800 })),
+        (
+            can(InputField::DpiActive, Limits::Choices(vec![0, 1, 2])),
+            InputSetting::DpiActive(0),
+        ),
+    ]));
+    let notice = format!(
+        "Changes use software mode {}",
+        s.settings_change_notice().unwrap()
+    );
+    let (mut rig, fake) = page(s);
+    shows("active stage", &rig, &[&notice]);
+    assert!(rig.selected("Profile 1 DPI stage: stage 1").unwrap());
+    hides("active stage", &rig, &["DPI now, more", "DPI stages"]);
+    rig.click("Profile 1 DPI stage: stage 3");
+    assert_eq!(fake.sets(), [InputSetting::DpiActive(2)]);
+}
+
 // derived-doc: the texts are the mock's (design/mock/unblock.js, scenes unb-move and unb-below, approved
 // 2026-12-24 by the coordinator, under the owner's delegation).
 #[test]

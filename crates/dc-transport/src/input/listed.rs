@@ -73,7 +73,9 @@ pub(super) fn is_the_listed_one(model: &Model, d: &Descriptor) -> bool {
 #[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub(super) fn keys_come_along(interface: &Interface) -> bool {
     let layout = interface.layout.as_ref();
-    let alone = layout.is_some_and(|l| l.collections.iter().all(|c| c.0 >= OWN_PAGES));
+    let alone = layout.is_some_and(|l| {
+        !l.collections.is_empty() && l.collections.iter().all(|c| c.0 >= OWN_PAGES)
+    });
     sends_keys_too(interface.model) && !(keys_not_known(interface.model) && alone)
 }
 

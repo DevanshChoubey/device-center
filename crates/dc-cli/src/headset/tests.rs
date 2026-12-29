@@ -105,12 +105,12 @@ fn a_change_that_moved_more_says_it_too() {
     };
     let said = "The headset changed more than was asked. The old equalizer was put back.";
     let first = headsets(&change("00"));
-    let failure = set(&first, NAME, &band).unwrap_err();
+    let failure = set(&first, NAME, &band, false).unwrap_err();
     assert_eq!(failure.message, said);
     let second = headsets(&(confirmed_band() + &change("0f")));
     let id = find(&second, NAME).unwrap().peripheral.id;
     let earlier = HeadsetSetting::Extra(Extra::Band(0), 135);
     assert_eq!(second.set(&id, earlier).wait(), Ok(WriteOutcome::Confirmed));
-    let failure = set(&second, NAME, &band).unwrap_err();
+    let failure = set(&second, NAME, &band, false).unwrap_err();
     assert_eq!(failure.message, format!("{said} {EARLIER}"));
 }

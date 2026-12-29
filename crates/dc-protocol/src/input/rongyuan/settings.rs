@@ -258,6 +258,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::Layers
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::KeySystem
@@ -326,6 +327,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::WheelAcceleration
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -479,6 +481,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::ArrowSwap(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Dpi(_)

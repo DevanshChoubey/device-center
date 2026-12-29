@@ -9,13 +9,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Timestamp, WriteState};
+use dc_protocol::headsets::guard::virtuoso::PRODUCT as XT_RECEIVER;
 use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
 use super::session::{Features, NOT_THERE, Session};
 use super::trials::{Desk, HeadsetTrialView, HeadsetTry};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
+use super::virtuoso::{Recovery, VirtuosoSetting, VirtuosoState, Xt};
 use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
+use crate::corsair_wake::WakeGuard;
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
 use crate::ticket::Completer;
@@ -56,6 +59,9 @@ enum Order {
     /// Trials are kept in this folder.
     Trials(PathBuf),
     Try(HeadsetTry, Completer<()>),
+    VirtuosoDirectory(PathBuf),
+    VirtuosoSet(DeviceId, VirtuosoSetting, u8, Completer<WriteOutcome>),
+    VirtuosoRestore(DeviceId, Completer<()>),
 }
 
 /// The headsets with a USB dongle on this computer. Dropping it stops the thread and closes every
@@ -74,6 +80,7 @@ impl std::fmt::Debug for Headsets {
 
 pub(super) struct Shared {
     snapshots: Mutex<BTreeMap<DeviceId, HeadsetSnapshot>>,
+    virtuoso: Mutex<BTreeMap<DeviceId, VirtuosoState>>,
     /// The trial that runs, how the last one ended, or one that was cut off.
     pub(super) trial: Mutex<Option<HeadsetTrialView>>,
     /// How long the person has to answer a trial, where a test gives less than usual.
@@ -105,10 +112,24 @@ impl Headsets {
     /// [`ApiError::NotSupported`] on macOS, [`ApiError::Startup`] when the thread cannot
     /// start.
     pub fn start(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
+        Self::start_with_virtuoso(key, clock, repaint, None)
+    }
+
+    /// Starts the headset service with a shared recovery folder before its first device read.
+    ///
+    /// # Errors
+    /// As for [`Self::start`].
+    pub fn start_with_virtuoso(
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        dir: Option<&Path>,
+    ) -> Result<Self, ApiError> {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        Self::on(bus, key, clock, repaint)
+        let dir = dir.map(|dir| dir.join("virtuoso-hardware-mode"));
+        Self::with_wake(bus, key, clock, repaint, true, WakeGuard::system(), dir)
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::hid::RecordedHid` (tests and
@@ -129,7 +150,15 @@ impl Headsets {
                 what: "headset recording",
             }
         })?;
-        Self::on(Box::new(bus), key, clock, repaint)
+        Self::with_wake(
+            Box::new(bus),
+            key,
+            clock,
+            repaint,
+            true,
+            WakeGuard::replay(),
+            None,
+        )
     }
 
     /// As [`Self::start`], but no dongle is opened until [`Self::open_dongles`] allows it: each headset
@@ -142,7 +171,7 @@ impl Headsets {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        Self::with(bus, key, clock, repaint, false)
+        Self::with_wake(bus, key, clock, repaint, false, WakeGuard::system(), None)
     }
 
     /// Allows opening dongles, or takes it back; every headset is then looked at again. Values read
@@ -151,6 +180,7 @@ impl Headsets {
         self.order(Order::Open(allowed));
     }
 
+    #[cfg(test)]
     pub(super) fn on(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
@@ -160,6 +190,7 @@ impl Headsets {
         Self::with(bus, key, clock, repaint, true)
     }
 
+    #[cfg(test)]
     pub(super) fn with(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
@@ -167,8 +198,21 @@ impl Headsets {
         repaint: Repaint,
         open: bool,
     ) -> Result<Self, ApiError> {
+        Self::with_wake(bus, key, clock, repaint, open, WakeGuard::replay(), None)
+    }
+
+    fn with_wake(
+        bus: Box<dyn HidBus>,
+        key: [u8; 32],
+        clock: Clock,
+        repaint: Repaint,
+        open: bool,
+        wake: WakeGuard,
+        virtuoso_dir: Option<PathBuf>,
+    ) -> Result<Self, ApiError> {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
+            virtuoso: Mutex::default(),
             trial: Mutex::default(),
             limit: Mutex::default(),
             stop: AtomicBool::new(false),
@@ -183,6 +227,8 @@ impl Headsets {
             known: BTreeMap::new(),
             open,
             trials: Desk::default(),
+            virtuoso_dir,
+            wake,
         };
         let thread = std::thread::Builder::new()
             .name("headsets".to_owned())
@@ -261,6 +307,43 @@ impl Headsets {
         ticket
     }
 
+    /// Keep crash recovery notes in the same data folder for the app and CLI.
+    pub fn keep_virtuoso_in(&self, dir: &Path) {
+        self.order(Order::VirtuosoDirectory(dir.join("virtuoso-hardware-mode")));
+    }
+
+    /// What the XT has reported, or an empty reading if its settings cannot be read.
+    #[must_use]
+    pub fn virtuoso(&self, id: &DeviceId) -> Option<VirtuosoState> {
+        self.shared
+            .virtuoso
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .copied()
+    }
+
+    /// Change a Virtuoso XT setting and verify its value after restoring hardware mode.
+    #[must_use]
+    pub fn set_virtuoso(
+        &self,
+        id: &DeviceId,
+        setting: VirtuosoSetting,
+        value: u8,
+    ) -> Ticket<WriteOutcome> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::VirtuosoSet(*id, setting, value, done));
+        ticket
+    }
+
+    /// Retry restoring hardware mode after a failed or interrupted transaction.
+    #[must_use]
+    pub fn restore_virtuoso(&self, id: &DeviceId) -> Ticket<()> {
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::VirtuosoRestore(*id, done));
+        ticket
+    }
+
     /// Keeps trials in this folder, reads what an earlier run left, and opens on every headset what a person opened there. Without it
     /// nothing can be tried.
     pub fn keep_trials_in(&self, dir: &Path) {
@@ -293,13 +376,15 @@ impl Headsets {
     fn order(&self, order: Order) {
         let Some(orders) = &self.orders else { return };
         match orders.try_send(order) {
-            Err(TrySendError::Full(Order::Set { done, .. })) => {
+            Err(TrySendError::Full(
+                Order::Set { done, .. } | Order::VirtuosoSet(_, _, _, done),
+            )) => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Err(TrySendError::Full(Order::Send { done, .. })) => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
-            Err(TrySendError::Full(Order::Try(_, done))) => {
+            Err(TrySendError::Full(Order::Try(_, done) | Order::VirtuosoRestore(_, done))) => {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
@@ -343,12 +428,16 @@ pub(super) struct Worker {
     /// Whether dongles may be opened.
     pub(super) open: bool,
     pub(super) trials: Desk,
+    virtuoso_dir: Option<PathBuf>,
+    wake: WakeGuard,
 }
 
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
+            self.wake.observe();
             self.rescan();
+            self.virtuoso_due(false);
             self.keep_due(false);
             self.read_due(false);
             // A program that runs all day beside the app sleeps longer (rule D9).
@@ -366,6 +455,7 @@ impl Worker {
                     Ok(Order::Listed(done)) => done.complete(Ok(())),
                     Ok(Order::Refresh) => {
                         self.rescan();
+                        self.virtuoso_due(true);
                         self.read_due(true);
                     }
                     Ok(Order::Look(id)) => {
@@ -376,6 +466,7 @@ impl Worker {
                         if self.open != open {
                             self.open = open;
                             self.rescan();
+                            self.virtuoso_due(true);
                             self.read_due(true);
                         }
                         // Out to the outer loop: the time to rest is another one now.
@@ -395,6 +486,16 @@ impl Worker {
                         self.try_it(step, done);
                         self.read_due(false);
                     }
+                    Ok(Order::VirtuosoDirectory(dir)) => {
+                        self.virtuoso_dir = Some(dir);
+                        self.virtuoso_due(true);
+                    }
+                    Ok(Order::VirtuosoSet(id, setting, value, done)) => {
+                        done.complete(self.virtuoso_set(id, setting, value));
+                    }
+                    Ok(Order::VirtuosoRestore(id, done)) => {
+                        done.complete(self.virtuoso_restore(id, true));
+                    }
                     Err(RecvTimeoutError::Timeout) => break,
                     Err(RecvTimeoutError::Disconnected) => {
                         self.end();
@@ -403,6 +504,117 @@ impl Worker {
                 }
             }
         }
+    }
+
+    fn virtuoso_due(&mut self, refresh: bool) {
+        let devices: Vec<_> = self
+            .known
+            .iter()
+            .filter(|(_, known)| known.dongle.product == XT_RECEIVER)
+            .filter(|(id, known)| {
+                refresh
+                    || known.next.is_none_or(|next| next <= Instant::now())
+                    || self.virtuoso_state(**id).recovery_pending
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if self.virtuoso_dir.is_some() {
+            for id in devices {
+                let _ = self.virtuoso_restore(id, false);
+            }
+        }
+    }
+
+    fn virtuoso_state(&self, id: DeviceId) -> VirtuosoState {
+        self.shared
+            .virtuoso
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn publish_virtuoso(&self, id: DeviceId, state: VirtuosoState) {
+        let old = self
+            .shared
+            .virtuoso
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, state);
+        if old != Some(state) {
+            (self.shared.repaint)();
+        }
+    }
+
+    fn virtuoso_exchange<'a>(
+        &'a mut self,
+        id: DeviceId,
+        recovery: &'a Recovery,
+    ) -> Result<Xt<'a>, ApiError> {
+        let known = self.known.get(&id).ok_or(ApiError::DeviceUnknown)?;
+        if known.dongle.product != XT_RECEIVER {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: "Virtuoso XT settings",
+                model: known.dongle.model.name,
+            });
+        }
+        if !known.plugged || !self.open {
+            return Err(ApiError::NotConnected);
+        }
+        Ok(Xt {
+            bus: &*self.bus,
+            dongle: &known.dongle,
+            stop: &self.shared.stop,
+            recovery,
+            wake: &mut self.wake,
+        })
+    }
+
+    fn virtuoso_lock(&self, id: DeviceId) -> Result<Recovery, ApiError> {
+        Recovery::lock(
+            self.virtuoso_dir.as_deref().ok_or(ApiError::Refused {
+                reason: "the Virtuoso XT recovery folder is unavailable",
+            })?,
+            id,
+        )
+    }
+
+    fn virtuoso_set(
+        &mut self,
+        id: DeviceId,
+        setting: VirtuosoSetting,
+        value: u8,
+    ) -> Result<WriteOutcome, ApiError> {
+        let recovery = self.virtuoso_lock(id)?;
+        let result = self.virtuoso_exchange(id, &recovery)?.set(setting, value);
+        self.virtuoso_update(id, &recovery);
+        result
+    }
+
+    fn virtuoso_restore(&mut self, id: DeviceId, explicit: bool) -> Result<(), ApiError> {
+        let recovery = self.virtuoso_lock(id)?;
+        let result = self
+            .virtuoso_exchange(id, &recovery)
+            .and_then(|mut link| link.restore(explicit));
+        self.virtuoso_update(id, &recovery);
+        result
+    }
+
+    fn virtuoso_update(&mut self, id: DeviceId, recovery: &Recovery) {
+        let pending = recovery.pending().unwrap_or(true);
+        let at = self.clock.now();
+        let state = if pending {
+            VirtuosoState {
+                recovery_pending: true,
+                ..VirtuosoState::default()
+            }
+        } else {
+            self.virtuoso_exchange(id, recovery)
+                .and_then(|link| link.read(at))
+                .unwrap_or_default()
+        };
+        self.publish_virtuoso(id, state);
     }
 
     /// Device Center ends: nobody says yes to a trial any more, and a changed equalizer is kept now.
@@ -424,6 +636,16 @@ impl Worker {
         let mut here = Vec::new();
         for dongle in dongles {
             let id = peripheral_id(&self.key, Source::HeadsetDongle, &dongle.identity);
+            if dongle.product == XT_RECEIVER
+                && !self
+                    .shared
+                    .virtuoso
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .contains_key(&id)
+            {
+                self.publish_virtuoso(id, VirtuosoState::default());
+            }
             here.push(id);
             let known = self.known.entry(id).or_insert_with(|| Known {
                 snapshot: HeadsetSnapshot::new(id, dongle.model, dongle.product),
@@ -451,15 +673,22 @@ impl Worker {
                 known.next = None;
             }
         }
+        let mut disconnected_xt = Vec::new();
         for (id, known) in &mut self.known {
             if known.plugged && !here.contains(id) {
                 known.plugged = false;
+                if known.dongle.product == XT_RECEIVER {
+                    disconnected_xt.push(*id);
+                }
                 known.held = None;
                 known.snapshot.forget_sent();
                 known.snapshot.is_gone(HeadsetState::Unplugged, now);
                 self.trials.note(known);
                 self.shared.publish(&known.snapshot);
             }
+        }
+        for id in disconnected_xt {
+            self.clear_virtuoso_values(id);
         }
     }
 
@@ -501,7 +730,8 @@ impl Worker {
 
     /// Reads the headsets whose time has come, or every one.
     fn read_due(&mut self, all: bool) {
-        for known in self.known.values_mut().filter(|k| k.plugged) {
+        let mut unread_xt = Vec::new();
+        for (id, known) in self.known.iter_mut().filter(|(_, k)| k.plugged) {
             if self.shared.stop.load(Ordering::Relaxed) {
                 return;
             }
@@ -529,6 +759,13 @@ impl Worker {
                 }
                 .overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if all || known.next.is_none_or(|next| next <= now) {
+                // Keep anonymous battery replies out of a concurrent app or CLI setting transaction.
+                let Ok(_xt_lock) =
+                    Self::virtuoso_battery_lock(self.virtuoso_dir.as_deref(), *id, known)
+                else {
+                    self.shared.publish(&known.snapshot);
+                    continue;
+                };
                 Session {
                     bus: &*self.bus,
                     dongle: &known.dongle,
@@ -566,8 +803,34 @@ impl Worker {
                     .snapshot
                     .set_battery(battery_reading(Ok(battery), self.clock.now()));
             }
+            if known.dongle.product == XT_RECEIVER && known.snapshot.state != HeadsetState::On {
+                unread_xt.push(*id);
+            }
             self.shared.publish(&known.snapshot);
         }
+        for id in unread_xt {
+            self.clear_virtuoso_values(id);
+        }
+    }
+
+    fn virtuoso_battery_lock(
+        dir: Option<&Path>,
+        id: DeviceId,
+        known: &Known,
+    ) -> Result<Option<Recovery>, ApiError> {
+        dir.filter(|_| known.dongle.product == XT_RECEIVER)
+            .map(|dir| Recovery::lock(dir, id))
+            .transpose()
+    }
+
+    fn clear_virtuoso_values(&self, id: DeviceId) {
+        self.publish_virtuoso(
+            id,
+            VirtuosoState {
+                recovery_pending: self.virtuoso_state(id).recovery_pending,
+                ..VirtuosoState::default()
+            },
+        );
     }
 
     fn send(&mut self, id: DeviceId, what: HeadsetUnread) -> Result<HeadsetSent, ApiError> {

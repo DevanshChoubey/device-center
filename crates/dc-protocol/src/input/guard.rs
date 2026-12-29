@@ -84,6 +84,12 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a write from the temporary-mode transaction of the wired Ironclaw.
+    pub(crate) fn ironclaw(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let listed = corsair::ironclaw::write_command(model, &bytes).ok_or(Refused)?;
+        Ok(Self { bytes, listed })
+    }
+
     /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
     ///
     /// # Errors

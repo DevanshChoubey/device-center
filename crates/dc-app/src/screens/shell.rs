@@ -197,6 +197,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Virtuoso(step)) => {
+            core.headsets.apply_virtuoso(step);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::WriteHeadset(id, setting)) => {
             core.changed_by_hand(id, &dc_api::scenes::Item::Headset(setting));
             core.headsets.request(id, setting);

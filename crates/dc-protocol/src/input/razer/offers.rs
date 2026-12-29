@@ -422,6 +422,7 @@ impl Has {
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -478,6 +479,7 @@ impl Has {
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -538,6 +540,7 @@ impl Has {
                 | InputField::SensorMode
                 | InputField::DpiShift
                 | InputField::DpiStart
+                | InputField::DpiActive
                 | InputField::LiftOff
                 | InputField::OnboardProfiles
                 | InputField::Layers
@@ -623,6 +626,7 @@ impl Has {
             | InputField::SensorMode
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers

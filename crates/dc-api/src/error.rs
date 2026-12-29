@@ -37,6 +37,15 @@ pub enum ApiError {
     /// An earlier change is still waiting for the device to confirm it.
     #[error("a change is already waiting for the device to confirm it; wait for it to finish")]
     WritePending,
+    /// The system needs more time after waking before any Corsair setting can change.
+    #[error("Corsair settings are paused for 30 seconds after wake; wait and try again")]
+    CorsairCoolingDown {
+        /// How much longer the Corsair write guard requires.
+        remaining: std::time::Duration,
+    },
+    /// The system's wake timing could not be determined.
+    #[error("Corsair settings are paused because the system wake time is unavailable; try again")]
+    CorsairWakeUnavailable,
     /// The requested value is outside what the device accepts.
     #[error("the {what} is not a value the device accepts")]
     InvalidValue {

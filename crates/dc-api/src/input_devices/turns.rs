@@ -31,7 +31,7 @@ pub(super) const OTHER: &str =
     "another Device Center, the app or dcx, reads or stores macros now; try again when it is done";
 /// The same for a keyboard.
 const TALKS: &str =
-    "another Device Center, the app or dcx, talks with a keyboard now; try again when it is done";
+    "another Device Center, the app or dcx, talks with a device now; try again when it is done";
 const NO_LOCK: &str = "the file input-devices.lock in Device Center's data folder cannot be opened, so nothing is done with macros. \
                        After \"sudo dcx\" it can belong to another user: delete that file, then try again";
 
@@ -51,7 +51,9 @@ impl Drop for Turn {
 /// Whether nobody else may ask it anything meanwhile. Mice of `RongYuan` answer as its
 /// keyboards do. A mouse that stores macros has turns of its own.
 pub(super) fn needs_a_turn(model: &Model) -> bool {
-    model.kind == Kind::Keyboard || model.family == Family::RongYuan
+    model.kind == Kind::Keyboard
+        || model.family == Family::RongYuan
+        || dc_protocol::input::corsair::ironclaw::is_wired(model)
 }
 
 impl Shared {
@@ -125,7 +127,12 @@ impl Shared {
         #[cfg(not(any(test, feature = "testing")))]
         let patience = LONG_PATIENCE;
         match self.turn_within(patience, TALKS) {
-            Err(error) if error == refused(NO_LOCK) => Ok(Some(self.takes(None))),
+            Err(error)
+                if error == refused(NO_LOCK)
+                    && !dc_protocol::input::corsair::ironclaw::is_wired(model) =>
+            {
+                Ok(Some(self.takes(None)))
+            }
             turn => turn.map(Some),
         }
     }

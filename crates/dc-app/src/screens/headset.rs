@@ -4,9 +4,10 @@
 
 mod bands;
 pub(super) mod trial;
+pub(super) mod virtuoso;
 
 use dc_api::headsets::{HeadsetSnapshot, HeadsetTrial};
-use egui::{Id, Ui};
+use egui::{Color32, Id, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
@@ -34,28 +35,7 @@ pub fn show(
     let (at, tz) = core.now();
     let now = Now { at, tz };
     let id = headset.peripheral.id;
-    let name = headset::name(headset);
-    // Its place in the sidebar, which gives it its tone.
-    let place = core
-        .headsets
-        .list()
-        .iter()
-        .position(|s| s.peripheral.id == id)
-        .unwrap_or(0)
-        .saturating_add(recognised(core.devices()).len());
-    let tone = headset::tone_at(headset, place);
-    let hero = Hero {
-        name: &name,
-        model: headset::model_line(headset),
-        fresh: &headset::fresh(headset, &now, false),
-        batteries: &headset::batteries(headset),
-        battery_line: None,
-        loading: &[],
-        art: headset::art(headset),
-        tone,
-        off: !headset::is_live(headset),
-    };
-    hero_card(ui, &hero, svgs, pal);
+    let (name, tone) = hero(ui, core, headset, &now, svgs, pal);
     let put_right = trial::banner(ui, core, Some(headset), svgs, pal);
     if let Some(note) = headset::banner(headset, &now) {
         let kind = if note.warn {
@@ -64,6 +44,17 @@ pub fn show(
             BannerKind::Info
         };
         banner(ui, kind, &note.title, &note.text, svgs, pal);
+    }
+    if let Some(xt) = core.headsets.virtuoso.state(id) {
+        return virtuoso::show(
+            ui,
+            &core.headsets,
+            (name, tone),
+            (headset, xt),
+            &now,
+            svgs,
+            pal,
+        );
     }
     let state = core.headsets.send_state(id);
     let mut write = None;
@@ -110,4 +101,38 @@ pub fn show(
         .map(|setting| Intent::WriteHeadset(id, setting))
         .or(tries)
         .or(put_right)
+}
+
+fn hero(
+    ui: &mut Ui,
+    core: &AppCore,
+    headset: &HeadsetSnapshot,
+    now: &Now,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> (String, Color32) {
+    let id = headset.peripheral.id;
+    let name = headset::name(headset);
+    // Its place in the sidebar, which gives it its tone.
+    let place = core
+        .headsets
+        .list()
+        .iter()
+        .position(|s| s.peripheral.id == id)
+        .unwrap_or(0)
+        .saturating_add(recognised(core.devices()).len());
+    let tone = headset::tone_at(headset, place);
+    let hero = Hero {
+        name: &name,
+        model: headset::model_line(headset),
+        fresh: &headset::fresh(headset, now, false),
+        batteries: &headset::batteries(headset),
+        battery_line: None,
+        loading: &[],
+        art: headset::art(headset),
+        tone,
+        off: !headset::is_live(headset),
+    };
+    hero_card(ui, &hero, svgs, pal);
+    (name, tone)
 }

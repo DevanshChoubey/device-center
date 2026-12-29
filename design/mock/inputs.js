@@ -32,6 +32,8 @@ const INP = (() => {
     inlogi: { name: "Logitech G502 X LIGHTSPEED", kind: "mouse", by: "receiver", tone: "#5b8def", pct: 78, logi: true,
       dpi: { min: 100, max: 25600, step: 50, stages: 5 }, zones: {}, effects: [], speeds: 0, profiles: [1, 2],
       vals: { profile: "1", dpi: "2400", stages: "800,1200,1600,2400,3200@3", poll: "500", onboard: "on", map: "shift=Mute" } },
+    inironclaw: { name: "Corsair Ironclaw RGB Wireless", kind: "mouse", by: "cable", tone: "#5b8def",
+      zones: {}, vals: { active: "1", "bri.whole": "60", poll: "1000" } },
     ...OFFICE.devices,
     inapex: { name: "SteelSeries Apex Pro TKL (2023)", kind: "keyboard", by: "cable", tone: "#3a9fd0", keysOnly: true, zones: {}, effects: [], speeds: 0, vals: { map: "caps=Escape" } },
     inother: { name: "Logitech G502 X", kind: "mouse", by: "cable", tone: "#93a0b8", none: true },
@@ -96,7 +98,7 @@ const INP = (() => {
       case "unplugged": if (by === "bluetooth") return B("info", `<b>The ${w} is not connected.</b>${at} It is asleep, off, out of reach or with another computer. This page fills in when it connects.`); return B("info", `<b>${by === "receiver" ? `The receiver of the ${w}` : `The ${w}`} is unplugged.</b>${at} Plug it in again.`);
       case "noanswer": return B("warn", `<b>The ${w} does not answer.</b> It is plugged in. It is asked again every minute.`);
       case "failed": return B("warn", `<b>Device Center could not read this ${w}.</b> The system reported: input/output error. It is tried again every minute.`);
-      case "noaccess": if (d.id === "invia") return ACC.banner(); if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
+      case "noaccess": if (d.id === "invia") return ACC.banner(); if (d.id === "inironclaw") return B("info", "<b>Device Center does not open this mouse on this computer yet.</b> No source shows whether what its buttons type comes together with its settings, and what is typed is never read. A report from “Check my device” shows what comes there, and can change that."); if (X(d).helper) return B("warn", (X(d).words || ATK).missing); return B("warn", `<b>Linux does not let Device Center open this ${w}.</b> Unplug ${by === "receiver" ? "its receiver" : "it"} and plug it in again. If that does not help, install the rule file that comes with Device Center, 60-device-center-input.rules. The Flatpak version cannot do this.`);
     }
     return "";
   };
@@ -336,6 +338,22 @@ const INP = (() => {
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
     const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
+    if (d.id === "inironclaw") {
+      const stages = ["1", "2", "3"];
+      const stage = v => `stage ${v}`;
+      const dpi = ["800 DPI", "1600 DPI", "3200 DPI"][stages.indexOf(val(d, "active").now)];
+      const recovery = fv("in.ironRecovery", "");
+      if (recovery) c.lock = true;
+      const warn = recovery ? `<div class="banner warn" role="status">${I.warn}<span class="grow"><b>Hardware mode could not be confirmed</b> The mouse may still be in software mode and clicks may stop. Close iCUE, then refresh the mouse in Device Center or reconnect its cable.</span></div>`
+        : c.old ? "" : `<div class="banner warn" role="status">${I.warn}<span class="grow"><b>Changes use software mode</b> The mouse briefly switches to software mode to change brightness or the DPI stage. Clicks may stop until it returns to hardware mode.</span></div>`;
+      const foot = recovery ? "Values from 14:32. Changes are off until the mouse answers."
+        : c.old ? `Values from 14:29. ${offNote(d)}` : "Every setting shows what the mouse last confirmed. These changes have not been tested on this model with Device Center. A change counts only when the mouse confirms it.";
+      return out(`${warn}${fgrp("DPI", [
+        ...kr({ type: "value", title: "DPI now", value: dpi, sub: "The current DPI depends on the profile and stage in use." }),
+        ...kr({ type: "choice", key: "active", title: "Profile 1 DPI stage", sub: "Choose which DPI stage hardware profile 1 uses", value: x.vals.active, options: stages.map(v => [v, stage(v)]), words: stage })
+      ])}${fgrp("Lighting", kr({ type: "slider", key: "bri.whole", title: "Brightness", value: x.vals["bri.whole"], min: 0, max: 100, words: v => `${v}%` }))}
+      ${fgrp("Connection", poll({ readOnly: "Changing the polling rate reconnects this mouse." }))}<p class="footnote">${foot}</p>`);
+    }
     const sleep = d.id === "inhuntsv2" ? [] : kr(w === "mouse" ? { type: "slider", key: "sleep", title: "Sleep when not used", sub: "Saves the battery. A touch wakes it.", value: x.vals.sleep, min: 60, max: 900, step: 60, words: minutes }
       : { type: "choice", key: "sleep", title: "Sleep when not used", sub: "Minutes until it sleeps. A key wakes it.", value: x.vals.sleep, options: ["0", "60", "120", "300", "600", "1800"].map(s => [s, s === "0" ? "Never" : String(s / 60)]), words: minutes });
     /* One timer for each step and way of connecting (InputField::Sleep). */
@@ -388,7 +406,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inapexpro", "inhuntsv2", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, LAY.ID, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inapexpro", "inhuntsv2", "invia", "inlogi", "inironclaw", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, LAY.ID, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -400,6 +418,11 @@ const INP = (() => {
     "Mice and keyboards: mouse": {
       "in-lights-two": ["Two colours in turn", sc("inhuntsv2")], "in-lights-stars": ["Stars, with a speed", sc("inhuntsv2", { "inhuntsv2.light.keys": "stars/ff3b30/1" })],
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
+      "in-ironclaw": ["Ironclaw RGB Wireless by cable", sc("inironclaw")],
+      "in-ironclaw-wait": ["Ironclaw DPI stage waiting", sc("inironclaw", { "inironclaw.active": "1>2" })],
+      "in-ironclaw-unconfirmed": ["Ironclaw brightness not confirmed", sc("inironclaw", { "inironclaw.bri.whole": "60!40" })],
+      "in-ironclaw-recovery": ["Ironclaw hardware mode unconfirmed", sc("inironclaw", { "in.ironRecovery": "1" })],
+      "in-ironclaw-noaccess": ["Ironclaw settings access unavailable", sc("inironclaw", { "in.state": "noaccess" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],
       "in-mouse-profile-reading": ["Another profile, its values not read yet", sc(M, { [M + ".profile"]: "2", "in.profread": "1" })], "in-mouse-profile-one": ["Only one profile is set up", sc(M, { "in.oneprofile": "It has only this profile. The maker's app can add more." })], "in-mouse-profile-unsaid": ["It did not say which profiles it has", sc(M, { "in.oneprofile": "It did not say which profiles it has." })],

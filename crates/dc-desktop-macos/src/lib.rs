@@ -26,3 +26,6 @@ pub use pick::{InputDevice, Transport, fourcc, other_input};
 
 #[cfg(target_os = "macos")]
 pub use sys::{default_input, input_devices, set_default_input, set_mute};
+
+#[cfg(target_os = "macos")]
+pub use sys::wake::wake_clocks;

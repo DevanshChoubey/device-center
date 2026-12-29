@@ -552,6 +552,8 @@ fn refusal(e: &ApiError) -> (&'static str, &'static str) {
         | ApiError::Refused { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
+        | ApiError::CorsairCoolingDown { .. }
+        | ApiError::CorsairWakeUnavailable
         | ApiError::Shutdown => (REFUSED_PAIR, ""),
     }
 }

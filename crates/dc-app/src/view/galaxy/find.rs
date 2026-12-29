@@ -272,6 +272,8 @@ fn refused_line(ask: &FindAsk) -> Option<String> {
             | ApiError::NotSupported { .. }
             | ApiError::IdKey(_)
             | ApiError::Startup(_)
+            | ApiError::CorsairCoolingDown { .. }
+            | ApiError::CorsairWakeUnavailable
             | ApiError::Shutdown) => format!("No sound was played: {other}."),
         }),
         Some(_) | None => None,

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use dc_core::constants::{Constants, Text};
 use dc_core::{Clock, DeviceId, Freshness, ReadError, Reading, Timestamp, WriteState};
+use dc_protocol::input::corsair::ironclaw::is_wired;
 use dc_protocol::input::settings::{self, Dialog, Glance, InUse, LightBytes, Settings};
 use dc_protocol::input::trial::{Opened, Trial};
 use dc_protocol::input::{Family, Model, unstored};
@@ -233,6 +234,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         InputField::PollingRate if family == Family::SteelSeries => true,
         InputField::Dpi
         | InputField::DpiStages
+        | InputField::DpiActive
         | InputField::Profile
         | InputField::OnboardProfiles
         // It can change how often the mouse reports.
@@ -287,6 +289,7 @@ fn name_of(field: InputField) -> Text {
     match field {
         InputField::Dpi => "DPI",
         InputField::DpiStages => "list of DPI stages",
+        InputField::DpiActive => "Profile 1 DPI stage",
         InputField::StageColours => "list of the colours of the stages",
         InputField::DpiShift | InputField::DpiStart => "number of a DPI stage",
         InputField::LiftOff => "lift-off distance",
@@ -378,6 +381,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::LiftOff(_)
         | InputSetting::PollingRate(_)
         | InputSetting::LitFor(..)
@@ -583,6 +587,7 @@ pub(super) struct Desk<'a> {
     pub(super) clock: &'a Clock,
     pub(super) shared: &'a Shared,
     pub(super) dialogs: Dialogs,
+    pub(super) corsair_wake: &'a std::cell::RefCell<crate::corsair_wake::WakeGuard>,
     /// Its page is open.
     pub(super) follows: bool,
     /// An order goes before what is done here.
@@ -620,6 +625,7 @@ impl Worker {
             clock: &self.clock,
             shared: &self.shared,
             dialogs: self.dialogs,
+            corsair_wake: &self.corsair_wake,
             follows: self.follow.as_ref().is_some_and(|f| f.is(id)),
             yields: false,
         };
@@ -660,10 +666,18 @@ impl Worker {
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         // What it cannot take by what is known already is not worth waking it for.
-        if let Some(settings) = known.find(id).and_then(|(_, s)| s.settings.as_ref()) {
+        if !is_wired(model)
+            && let Some(settings) = known.find(id).and_then(|(_, s)| s.settings.as_ref())
+        {
             allowed(&settings.offers, setting, model)?;
         }
         let slot = desk.awake(known, id)?;
+        if is_wired(model)
+            && let Err(error) = desk.recover_ironclaw(&known.interface, id)
+        {
+            desk.ironclaw_recovery_pending(known, slot);
+            return Err(error);
+        }
         // A Logitech mouse stores its settings in one piece with its buttons.
         let has_macros = known.find(id).is_some_and(|(_, s)| s.stores_macros);
         let _turn = has_macros
@@ -749,6 +763,13 @@ impl Desk<'_> {
 
     /// Reads all settings of the device in `slot` and publishes them.
     pub(super) fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
+        if is_wired(known.interface.model)
+            && let Some(snapshot) = known.snapshots.get(&slot)
+            && let Err(error) = self.recover_ironclaw(&known.interface, snapshot.peripheral.id)
+        {
+            self.ironclaw_recovery_pending(known, slot);
+            return Err(error);
+        }
         self.note_profile(known, slot);
         self.look_at_told(known, slot)?;
         let Some(dialog) = (self.dialogs.read)(known.interface.model, slot) else {
@@ -895,6 +916,55 @@ impl Desk<'_> {
         Ok((dialog.ok_or(not_taken(setting))?, false))
     }
 
+    fn change_ironclaw_setting(
+        &self,
+        known: &mut Known,
+        slot: u8,
+        setting: &InputSetting,
+        lasts: Lasts,
+        note: &mut ChangeNote,
+    ) -> Result<WriteOutcome, ApiError> {
+        let field = setting.field();
+        if lasts == Lasts::UntilNoPower {
+            return Err(ApiError::Refused { reason: STORES });
+        }
+        let id = known
+            .snapshots
+            .get(&slot)
+            .ok_or(ApiError::NotConnected)?
+            .peripheral
+            .id;
+        let mut writes = 0;
+        let outcome = self.change_ironclaw(&known.interface, id, setting, &mut writes);
+        note.sent = Some(writes);
+        if writes != 0 {
+            known.read.remove(&slot);
+            if let Some(settings) = known
+                .snapshots
+                .get_mut(&slot)
+                .and_then(|snapshot| snapshot.settings.as_mut())
+            {
+                settings.are_old(self.clock.now());
+            }
+            self.shared.publish(known);
+        }
+        if outcome
+            == Err(ApiError::Refused {
+                reason: super::ironclaw::RESTORE,
+            })
+        {
+            self.ironclaw_recovery_pending(known, slot);
+        }
+        if outcome.is_ok() && self.read(known, slot).is_ok() {
+            let now = known.read.get(&slot).and_then(|read| read.value(field));
+            note.said(now.as_ref());
+            if outcome == Ok(WriteOutcome::Confirmed) && now.as_ref() != Some(setting) {
+                return Ok(WriteOutcome::NotConfirmed);
+            }
+        }
+        outcome
+    }
+
     /// Makes one change, which the device in `slot` offers by what it said a moment ago.
     fn change(
         &self,
@@ -911,6 +981,9 @@ impl Desk<'_> {
             });
         };
         allowed(&read.settings.offers, setting, model)?;
+        if is_wired(model) {
+            return self.change_ironclaw_setting(known, slot, setting, lasts, note);
+        }
         let (dialog, stored) = self.way(known, slot, setting, lasts)?;
         if let Some(reading) = known
             .snapshots
@@ -980,6 +1053,24 @@ impl Desk<'_> {
         } else {
             WriteOutcome::NotConfirmed
         })
+    }
+
+    fn ironclaw_recovery_pending(&self, known: &mut Known, slot: u8) {
+        known.read.remove(&slot);
+        if let Some(settings) = known
+            .snapshots
+            .get_mut(&slot)
+            .and_then(|s| s.settings.as_mut())
+        {
+            settings.are_old(self.clock.now());
+            settings.left_out = Some(super::ironclaw::RESTORE);
+            for offer in &mut settings.offers {
+                if offer.read_only.is_none() {
+                    offer.read_only = Some(super::ironclaw::RESTORE.to_owned());
+                }
+            }
+        }
+        self.shared.publish(known);
     }
 
     /// The change to `setting`, as the device puts it, has ended, and the device said that it has `value`, or did not

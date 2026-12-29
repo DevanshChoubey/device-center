@@ -133,6 +133,7 @@ pub(super) fn value(setting: &InputSetting) -> String {
         | InputSetting::Layers(n)
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
+        InputSetting::DpiActive(n) => u16::from(*n).saturating_add(1).to_string(),
         InputSetting::LiftOff(height) => lift_word(*height),
         InputSetting::SensorMode(mode) => sensor_word(*mode).to_owned(),
         InputSetting::StageColours(all) => {
@@ -180,6 +181,7 @@ fn name(field: InputField) -> String {
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::PollingRate
         | InputField::SleepAfter

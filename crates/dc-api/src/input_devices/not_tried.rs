@@ -4,8 +4,8 @@
 use dc_protocol::input::Family;
 
 use super::{
-    InputField, InputSettings, InputSnapshot, LightEffect, LightZone, LitWhile, SleepTimer,
-    lock_name,
+    InputField, InputSettings, InputSnapshot, InputState, LightEffect, LightZone, LitWhile,
+    SleepTimer, lock_name,
 };
 use crate::ApiError;
 use crate::peripherals::Kind;
@@ -26,6 +26,37 @@ const CUT_OFF: &str = "A change of several keys was cut off, so what the keyboar
                        again, or put the originals back.";
 
 impl InputSnapshot {
+    pub(crate) fn is_wired_ironclaw(&self) -> bool {
+        let (vendor, product) = self.ids;
+        self.by_cable
+            && dc_protocol::input::find(vendor, product)
+                .is_some_and(dc_protocol::input::corsair::ironclaw::is_wired)
+    }
+
+    /// Why the wired Ironclaw is awaiting recovery after a return to hardware mode could not be confirmed.
+    #[must_use]
+    pub fn software_mode_recovery_notice(&self) -> Option<&'static str> {
+        let notice = self.settings.as_ref()?.left_out?;
+        (notice == super::ironclaw::RESTORE).then_some(notice)
+    }
+
+    /// What can happen to the mouse's buttons when a wired Ironclaw change is available.
+    #[must_use]
+    pub fn settings_change_notice(&self) -> Option<&'static str> {
+        let available = self.state == InputState::On
+            && self.is_wired_ironclaw()
+            && self.settings.as_ref().is_some_and(|settings| {
+                settings
+                    .offers
+                    .iter()
+                    .any(|offer| offer.read_only.is_none())
+            });
+        available.then_some(
+            "The mouse briefly switches to software mode to change brightness or the DPI stage. \
+             Clicks may stop until it returns to hardware mode.",
+        )
+    }
+
     /// That a change of several keys did not come to its end.
     #[must_use]
     pub fn cut_off(&self) -> Option<&'static str> {
@@ -60,6 +91,12 @@ impl InputSnapshot {
         let effects: Vec<String> = effects.map(|e| effect(*e)).collect();
         if new.is_empty() && effects.is_empty() {
             return None;
+        }
+        if self.settings_change_notice().is_some() {
+            return Some(
+                "These changes have not been tested on this model with Device Center. A change counts only when the mouse confirms it."
+                    .to_owned(),
+            );
         }
         let which = if seen.is_empty() {
             String::new()
@@ -324,6 +361,7 @@ fn name(field: InputField) -> String {
         InputField::StageColours => "colours of the stages",
         InputField::DpiShift => "shift DPI",
         InputField::DpiStart => "DPI at the start",
+        InputField::DpiActive => "Profile 1 DPI stage",
         InputField::LiftOff => "lift-off distance",
         InputField::PollingRate => "polling rate",
         InputField::SleepAfter => "sleep",

@@ -17,5 +17,6 @@ pub(crate) mod running;
 pub(crate) mod screen;
 pub(crate) mod security;
 pub(crate) mod typing;
+pub(crate) mod wake;
 
 pub use audio::{capture_endpoints, set_mute};

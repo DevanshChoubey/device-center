@@ -463,3 +463,30 @@ fn a_base_that_cannot_tell_is_never_said_to_be_on() {
         assert!(out.contains(text), "{text}: {out}");
     }
 }
+
+// derived-upstream: Sapd/HeadsetControl 17fc34f, corsair_virtuoso_xt.hpp, battery and asleep status.
+#[test]
+fn virtuoso_prints_the_pop_warning_before_it_can_change_a_setting() {
+    let xt = "dongle 1b1c 0a64\nout 02 09 02 0f\nin 01 00 02 05 00 00\n";
+    let name = "Corsair Virtuoso RGB Wireless XT";
+    let (code, out, err) = dcx(xt, &["set", name, "sidetone", "35"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(out.contains("short pop"), "{out}");
+    assert!(err.contains("--allow-pop"), "{err}");
+    assert!(!out.contains("Confirmed"), "{out}");
+}
+
+#[test]
+fn virtuoso_status_reports_missing_settings_without_a_default() {
+    let xt = "dongle 1b1c 0a64\nout 02 09 02 0f\nin 01 00 02 05 00 00\n";
+    let (code, out, err) = dcx(xt, &["status", "Corsair Virtuoso RGB Wireless XT"]);
+    assert_eq!(code, 0, "{err}");
+    for label in ["Sidetone level", "Power-off timer", "Light brightness"] {
+        assert!(
+            out.lines()
+                .any(|line| line.contains(label) && line.contains("not confirmed")),
+            "{out}"
+        );
+    }
+    assert!(out.contains("HeadsetControl"), "{out}");
+}

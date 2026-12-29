@@ -3,6 +3,20 @@
    model has is dc-api's (docs/headset-id-audit.md, "Models"). */
 const HEADSET = {
   one: (pct, more) => [{ key: "one", label: "Headset", pct, ...more }],
+  virtuosoWarning: "Changing these settings on your Corsair Virtuoso RGB Wireless XT can cause a short pop. Take the headset off first and close iCUE or any other headset control app. The settings were tested on an XT by HeadsetControl. Device Center has not tested them on the headset.",
+  virtuosoRecovery: "The headset may still be in settings mode. Device Center will try to restore normal operation.",
+  virtuoso: d => {
+    const recovering = ["yes", "waiting"].includes(fv("xt.recovery"));
+    const row = control => recovering || !isLiveish(d)
+      ? { type: "value", title: control.title, sub: control.sub, value: null }
+      : control;
+    return { noDefaultNote: true, note: recovering || !isLiveish(d) ? "" : "Settings read 14:29.", groups: [
+      { title: "Microphone", rows: [row({ type: "slider", key: "side", title: "Sidetone level", sub: "How loudly you hear your own voice", value: 30, min: 0, max: 100, words: v => `${v}%` })] },
+      { title: "Power", rows: [row({ type: "slider", key: "timer", title: "Turn off when not used", sub: "Minutes until an unused headset switches itself off", value: 30, min: 0, max: 90,
+        words: v => +v === 0 ? "Never" : +v === 1 ? "1 minute" : `${v} minutes` })] },
+      { title: "Lights", rows: [row({ type: "choice", key: "light", title: "Light brightness", sub: "Brightness of the headset lights", value: "100", options: [["0", "Off"], ["100", "Full"]] })] }
+    ] };
+  },
   nova: () => ({ groups: [
     { title: "Microphone", rows: [HEADSET.levels(), HEADSET.mic(7, 1, 7), { type: "choice", key: "mutelight", title: "Light of the muted microphone", value: "3", options: [["0", "Off"], ["1", "Low"], ["2", "Medium"], ["3", "High"]] }] },
     { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 60%", sub: "Turn the dial on the headset to change it" }] },
@@ -134,6 +148,8 @@ KIT.brand({
       page: () => ({ readOnly: "Device Center only reads the battery of this model.", groups: [{ title: "Settings", rows: [
         HEADSET.no("Hear your own voice", "What is known about changing it on this model is contradictory, so Device Center does not try."),
         HEADSET.no("Turn off when not used", "How to change it on this model is not known.")] }] }) },
+    { id: "hsvirtuoso", name: "Corsair Virtuoso RGB Wireless XT", model: "Headset with a USB dongle", brand: "Corsair", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(62), page: HEADSET.virtuoso },
     { id: "hscloud", name: "HyperX Cloud III S Wireless", model: "Headset with a USB dongle", brand: "HyperX", cls: "headphones", dongle: true, tone: "#d64545",
       parts: HEADSET.one(97),
       page: (d, f) => ({ groups: [
@@ -254,6 +270,8 @@ KIT.brand({
     "headset-logitech-charging": ["Logitech G733: charging, no level", { dev: "hslogicharging" }],
     "headset-logitech-wait": ["Logitech G733: level waiting", { dev: "hslogi", f: { side: "30>60" } }],
     "headset-prox": ["PRO X Wireless: sidetone and timer", { dev: "hsprox" }],
+    "headset-virtuoso": ["Virtuoso XT: sidetone level, timer and brightness", { dev: "hsvirtuoso" }],
+    "headset-virtuoso-recovery": ["Virtuoso XT: restore normal operation", { dev: "hsvirtuoso", f: { "xt.recovery": "yes" } }],
     "headset-corsair": ["Corsair Void Elite: battery only", { dev: "hsvoid" }],
     "headset-hyperx": ["Cloud III S: on or off, no Never", { dev: "hscloud" }],
     "headset-alpha": ["Cloud Alpha Wireless: timer and voice prompts", { dev: "hsalpha" }],

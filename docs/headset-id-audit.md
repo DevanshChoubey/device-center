@@ -106,7 +106,8 @@ Elite; `GameBuds`), an owner's answers of an Arctis Pro Wireless and of `GameBud
   lasts until the base loses power.
 - **The Arctis 1 Wireless** is known by two more numbers (12D0 and 12D2, the Cyberpunk 2077 edition, official), and the first Arctis 7P and 7X (12D5, 12D7; HC and ASM) have their battery.
 - **Closed.** The equalizers of the Elite, Omni and `GameBuds`: a whole preset with its name goes into the memory of the base, and nobody has shown one read back. Of the Arctis Pro Wireless: no source names its presets or the unit of its bands. `8A` and `88` (screen of the
-  Elite), the second sidetone of an Elite (`39`, its own microphones), the buttons of the `GameBuds` (`C9`): no row for them yet. Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
+  Elite) and the second sidetone of an Elite (`39`, its own microphones): no row for them yet. The `GameBuds` and `GameBuds X` button table (`C9`) stays closed. SteelSeries documents remapping for single and double presses only, and Arctis Sound Manager 1.7.7 reports that replacing the built-in triple press or medium press broke the action until a reset in GG. A writer would need a fresh table and would have to preserve the built-in assignments, in-call actions and hold flags byte for byte. [SteelSeries button mapping](https://support.steelseries.com/hc/en-us/articles/30934084828813-Can-I-reassign-the-buttons-on-the-Arctis-GameBuds), [Arctis Sound Manager 1.7.7 notes](https://github.com/loteran/Arctis-Sound-Manager/blob/8e9c750b46a8b40d82db5fd18818ae48abe1ab75/src/arctis_sound_manager/desktop/com.github.loteran.arctis-sound-manager.metainfo.xml).
+  Surround of the Arctis Pro Wireless (`55`): the maker's file gives no range. Volume limiter (`27`), factory reset (`FD`), radio mode (`C3`): never.
   Microphone level of the Arctis 7+ and of the Arctis 1 and 7 (`33`): one source, and for the last two the scale is in doubt.
 
 - **Ten bands by "Send"** (`33`): Arctis 7+, 7P+, 7X+ and Nova 4, 4X. Sources, scale and why the first Nova 7 and the Cloud III S are closed: [try-it.md](try-it.md#headsets).
@@ -408,7 +409,8 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
 | Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
-| Corsair Virtuoso RGB Wireless XT, SE | 1B1C:0A64; 0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real XT and a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
+| Corsair Virtuoso RGB Wireless XT | 1B1C:0A64 | read, % | **change**, stored gain 0 to 100% | **change**, never or 1 to 90 minutes | – | HeadsetControl 17fc34f, wireless XT; light brightness 0% or 100% as well |
+| Corsair Virtuoso RGB Wireless SE | 1B1C:0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
 | Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
 | Corsair Void Wireless v2 | 1B1C:2A08 | read, % | not offered, same | not offered, same | – | HC; battery-hub: a real one on Windows |
 | Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | not offered, same | not offered, same | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
@@ -601,14 +603,36 @@ says that nobody of them tried its V3 Pro code (L404-L406). And the question it 
 | Logitech G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
 | HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
 | HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
-| Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent |
+| Corsair Virtuoso SE and MAX, HS80 and Void v2: sidetone, timer, lights | Requires software mode (`01 03 00 02`). The headset exception applies only to the Virtuoso XT receiver 0A64 |
 | Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
-| Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | The same source or a sister model only; the computer charges them then |
+| Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | Wired access is outside the owner-approved XT receiver scope |
+
+## Corsair Virtuoso XT receiver settings
+
+The owner approved temporary software mode only on the wireless Virtuoso XT receiver, USB `1B1C:0A64`.
+On interface 3 (`FF42:0001`), a read sends `02 09 02 PP`, and a write sends
+`02 09 01 PP 00` followed by a little-endian 32-bit value. Replies are 64 bytes and begin with
+`01 01 OP STATUS`. The reply echoes the operation, so it cannot identify the property by itself.
+
+| Property | Allowed setting |
+| --- | --- |
+| `03` | Enter temporary software mode (2), restore hardware mode (1) |
+| `47` | Stored sidetone gain, 0–100% |
+| `0D`, `0E` | Timer off or on, delay in milliseconds from 1 to 90 minutes |
+| `02` | Lighting brightness, 0% or 100% |
+
+HeadsetControl verified changes and read-back on a real XT receiver, including restoration to hardware mode.
+Device Center has yet to test this on hardware. Before a change, the app and `dcx` warn about a short pop
+and wait at least 30 seconds after the computer wakes. A recovery note is written before switching mode.
+The app retries restoration when the receiver is reachable and provides **Try now**. In the CLI,
+`dcx headset restore <headset>` checks and restores hardware mode as needed. The sidetone enable property
+(`46`), microphone mute, wired XT and SE settings are outside this approval.
+[HeadsetControl hardware tests](https://github.com/Sapd/HeadsetControl/pull/570).
 
 ## Never sent
 
 `NEVER_SENT` has each with its reason: factory reset, pairing mode, the volume limiter (hearing protection), firmware update
-and device reset features, the Corsair alert sound, software mode and light chip registers, and microphone mute.
+and device reset features, the Corsair alert sound, light chip registers and microphone mute. Software mode stays closed in the generic headset guard. The owner approved a separate, scoped encoder for the Virtuoso XT receiver 0A64.
 
 ## Access on Linux
 

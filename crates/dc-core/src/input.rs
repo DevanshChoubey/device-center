@@ -409,6 +409,8 @@ pub enum InputField {
     DpiShift,
     /// Which of the stages it begins with, from 0.
     DpiStart,
+    /// Which DPI stage hardware profile 1 uses, from 0.
+    DpiActive,
     /// How far above the pad it still follows, in every stage.
     LiftOff,
     /// How often it reports, in Hz.
@@ -509,6 +511,8 @@ pub enum InputSetting {
     DpiShift(u8),
     /// [`InputField::DpiStart`].
     DpiStart(u8),
+    /// [`InputField::DpiActive`].
+    DpiActive(u8),
     /// [`InputField::LiftOff`].
     LiftOff(LiftOff),
     /// [`InputField::PollingRate`].
@@ -723,6 +727,7 @@ impl InputSetting {
             Self::StageColours(_) => InputField::StageColours,
             Self::DpiShift(_) => InputField::DpiShift,
             Self::DpiStart(_) => InputField::DpiStart,
+            Self::DpiActive(_) => InputField::DpiActive,
             Self::LiftOff(_) => InputField::LiftOff,
             Self::PollingRate(_) => InputField::PollingRate,
             Self::SleepAfter(_) => InputField::SleepAfter,
@@ -833,6 +838,7 @@ impl Offer {
             InputSetting::Debounce(v)
             | InputSetting::DpiShift(v)
             | InputSetting::DpiStart(v)
+            | InputSetting::DpiActive(v)
             | InputSetting::WheelRelease(v)
             | InputSetting::WheelForce(v)
             | InputSetting::WheelStage(v)

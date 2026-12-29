@@ -74,3 +74,36 @@ fn a_program_or_a_game_never_changes_what_a_key_does() {
         assert!(!item.memory(kept).by_program());
     }
 }
+
+// Synthetic scene, covering a device whose writes briefly interrupt mouse input.
+#[test]
+fn an_imported_scene_cannot_change_a_wired_ironclaw() {
+    use crate::scenes::{By, Do, Part, Reach, Run, Scene};
+
+    let r = rig();
+    let mut mouse = r.service.snapshots().remove(0);
+    mouse.ids = (0x1B1C, 0x1B4C);
+    mouse.by_cable = true;
+    mouse.state = InputState::On;
+    let id = mouse.peripheral.id;
+    let here = places(&[], &[], &[mouse]);
+    let mut scene = Scene::new("Pointer".to_owned());
+    scene.parts.push(Part {
+        reach: Reach::Input,
+        model: Some("Corsair Ironclaw RGB Wireless".to_owned()),
+        id: Some(id),
+        items: vec![
+            Item::Input(InputSetting::DpiActive(2)),
+            Item::Input(InputSetting::Brightness(LightZone::Whole, 40)),
+        ],
+    });
+    for by in [By::Hand, By::Program, By::Game] {
+        let mut run = Run::new(&scene, &here, by);
+        for action in run.due(&here, &|_| false) {
+            assert_eq!(action, Do::Read(id));
+            run.was_read(id, &Ok(()));
+        }
+        assert_eq!(run.due(&here, &|_| false), []);
+        assert!(run.done());
+    }
+}

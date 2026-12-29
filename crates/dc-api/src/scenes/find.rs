@@ -789,7 +789,9 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
 /// ([`crate::input_devices::InputDevices::read_settings`]).
 #[must_use]
 pub(super) fn of_input(s: &InputSnapshot) -> Vec<Found> {
-    if s.state != InputState::On {
+    // Switching the Ironclaw to software mode can interrupt clicks. The individual controls
+    // warn before making the change and keep the recovery instructions on the device page.
+    if s.state != InputState::On || s.is_wired_ironclaw() {
         return Vec::new();
     }
     let mut list = s.settings.as_ref().map_or_else(Vec::new, settings);
@@ -863,6 +865,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::StageColours => I::StageColours(Vec::new()),
         F::DpiShift => I::DpiShift(0),
         F::DpiStart => I::DpiStart(0),
+        F::DpiActive => I::DpiActive(0),
         F::LiftOff => I::LiftOff(LiftOff::Low),
         F::StraightLines => I::StraightLines(false),
         F::MotionSync => I::MotionSync(false),

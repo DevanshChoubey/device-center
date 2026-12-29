@@ -21,6 +21,7 @@ pub mod pro_x_2;
 pub mod razer;
 pub mod razer_pa;
 pub mod razer_x;
+pub mod virtuoso;
 
 /// The software id in every HID++ request; the reply carries it back. Linux's own driver uses 1.
 pub(crate) const SOFTWARE_ID: u8 = 0x0D;

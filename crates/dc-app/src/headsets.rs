@@ -6,6 +6,7 @@
 //! says so (rule A5).
 
 mod trials;
+mod virtuoso;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -18,6 +19,8 @@ use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
 use dc_core::{Clock, DeviceId};
 
 pub use trials::HeadsetTrials;
+use virtuoso::VirtuosoHub;
+pub use virtuoso::VirtuosoIntent;
 
 use crate::view::headset::{Ask, SendState};
 use crate::view::input::trial::TrialIntent;
@@ -39,6 +42,7 @@ pub struct HeadsetHub {
     keeping: Option<DeviceId>,
     /// "Try it".
     pub trials: HeadsetTrials,
+    pub(crate) virtuoso: VirtuosoHub,
 }
 
 /// What a click asks of a headset that never says what it is set to.
@@ -67,7 +71,7 @@ impl HeadsetHub {
             .name("dc-headsets".to_owned())
             .spawn(move || {
                 let Some(key) = key() else { return };
-                match Headsets::start(key, clock, repaint.clone()) {
+                match Headsets::start_with_virtuoso(key, clock, repaint.clone(), dir.as_deref()) {
                     Ok(headsets) => {
                         if let Some(dir) = dir {
                             headsets.keep_trials_in(&dir);
@@ -139,6 +143,7 @@ impl HeadsetHub {
     pub fn waiting(&self) -> bool {
         !self.asked.is_empty()
             || !self.sending.is_empty()
+            || self.virtuoso.waiting()
             || self.list.iter().any(HeadsetSnapshot::waits)
     }
 
@@ -186,6 +191,7 @@ impl HeadsetHub {
     /// Closes the dialog. Nothing is sent.
     pub(crate) fn cancel(&mut self) {
         self.keeping = None;
+        self.virtuoso.cancel();
     }
 
     pub(crate) fn send(&mut self, id: DeviceId, step: SendIntent) {
@@ -217,6 +223,13 @@ impl HeadsetHub {
     /// Does a step of "Try it".
     pub(crate) fn apply_trial(&mut self, intent: TrialIntent) {
         self.trials.apply(self.service.as_ref(), intent);
+    }
+
+    /// Applies a Virtuoso XT settings or recovery action on the background service.
+    pub(crate) fn apply_virtuoso(&mut self, intent: VirtuosoIntent) {
+        if let Some(service) = self.service.as_ref() {
+            self.virtuoso.apply(service, intent);
+        }
     }
 
     /// Takes the answers about what was sent; whether there were any.
@@ -267,6 +280,7 @@ impl HeadsetHub {
                 self.list = list;
                 changed = true;
             }
+            changed |= self.virtuoso.poll(service, &self.list);
         }
         // How a change ended belongs to the time the headset was on.
         let list = &self.list;

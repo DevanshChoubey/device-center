@@ -1404,6 +1404,7 @@ function dialogHtml() {
   if (!S.dialog) return "";
   const d = view(S.dialog.dev);
   if (d.input) return TRY.asks(S.dialog.kind) ? TRY.dialog() : INP.dialog(d);
+  if (S.dialog.kind === "xt.change") return xtDialog(d);
   if (S.dialog.kind === "gfind") return gxFindDialog(d);
   if (S.dialog.kind === "ofind") return oxFindDialog(d);
   if (S.dialog.kind === "find") return `<div class="scrim"><div class="dialog">
@@ -2409,7 +2410,14 @@ function pageKit(d) {
   const tail = `<div class="group-title">More</div><div class="group">${ear}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: d.about && d.about.firmware ? `Firmware ${d.about.firmware}` : d.model, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const banner = d.dongle ? dongleBanner(d) : linkBanner(d);
-  const out = body => `${hero(d)}${banner}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
+  const xt = d.id === "hsvirtuoso" ? [
+    fv("xt.recovery") === "yes" ? xtBanner("Restore normal operation", HEADSET.virtuosoRecovery,
+      fbtn("Try now", "xt.recovery:waiting:no:yes", "", "Try restoring normal headset operation now", "Try restoring normal headset operation now")) : "",
+    fv("xt.recovery") === "waiting" ? xtBanner("Restore normal operation", HEADSET.virtuosoRecovery) : "",
+    xtBanner("Before changing settings", HEADSET.virtuosoWarning),
+    fv("xt.recovery") === "waiting" ? '<div class="banner info">' + I.info + '<span class="grow">Waiting for the headset to confirm…</span></div>' : "",
+  ].join("") : "";
+  const out = body => `${hero(d)}${banner}${xt}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
   if (st === "reading") return out(p.groups.map(g => fgrp(g.title, g.rows.filter(Boolean).map(kitSkeleton))).join("") + foot(`Changes are off until the ${word} answer${d.dongle ? "s" : ""}.`));
   if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : d.dongle ? "Not read" : "Not connected", fdash))) + foot(live ? kitSay(p.readOnly) : d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected."));
   const earlier = st === "earlier", old = earlier || !live;
@@ -2419,12 +2427,33 @@ function pageKit(d) {
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : "";
   const note = kitSay(p.readOnly) || (!live ? d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || (d.dongle ? "Every setting shows what the headset last confirmed. It is read once a minute." : `Every setting shows what the ${word} last confirmed.`))
     .replace("It is read once a minute.", s => p.groups.some(g => (g.note || "").startsWith("Read when")) ? "Everything else is read once a minute." : s);
-  return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
+  return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(p.noDefaultNote ? p.note : old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
+}
+function xtBanner(title, text, button = "") {
+  return `<div class="banner warn">${I.warn}<span class="grow"><b>${title}</b> ${text}</span>${button ? `<span class="f-acts">${button}</span>` : ""}</div>`;
+}
+function xtDialog(d) {
+  const { next, fx } = S.dialog;
+  const rows = HEADSET.virtuoso(d).groups.flatMap(g => g.rows);
+  const field = rows.find(row => `hsvirtuoso.${row.key}` === fx?.split(":")[0]) || rows[0];
+  const effect = `${field.title} to ${field.words ? field.words(next) : `${next}%`}`;
+  return `<div class="scrim"><div class="dialog">
+      <div class="dialog-icon" style="color:var(--orange)">${I.warn}</div><h2>Change headset setting?</h2>
+      <p>${HEADSET.virtuosoWarning}</p>
+      <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Model</span><b>Corsair Virtuoso XT</b></div><div><span>Part</span><b>Headset</b></div><div><span>Effect</span><b>${effect}</b></div></div>
+      <div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1" data-fx="${fx}">Apply change</button></div></div></div>`;
+}
+function kitChange(fx) {
+  if (fx.startsWith("hsvirtuoso.")) {
+    S.dialog = { kind: "xt.change", dev: "hsvirtuoso", next: fx.split(":")[2], fx };
+    return render();
+  }
+  return fxRun(fx);
 }
 document.addEventListener("change", e => {
   const t = e.target.closest("[data-kslide]"); if (!t) return;
   const [k, now] = t.dataset.kslide.split(":");
-  if (t.value !== now) fxRun(fto(k, now, t.value));
+  if (t.value !== now) kitChange(fto(k, now, t.value));
 });
 
 /* ---------- 5e. The OPPO family's settings the page left out (G142): approved 2026-12-21 by the coordinator, under the owner's delegation ----------
@@ -2948,7 +2977,13 @@ document.addEventListener("click", e => {
   if (t.dataset.bell) return bellAct(t);
   S.notices = false;
   if (t.dataset.one) S.view = "onecolour";
-  if (t.dataset.fx) { if (t.dataset.close) S.dialog = null; return fxRun(t.dataset.fx); }
+  if (t.dataset.fx) {
+    if (t.dataset.close) {
+      S.dialog = null;
+      return fxRun(t.dataset.fx);
+    }
+    return kitChange(t.dataset.fx);
+  }
   if (t.dataset.bt) return;   // mock: the app opens the OS Bluetooth settings (gnome-control-center bluetooth, ms-settings:bluetooth, ...); nothing changes here
   if (t.dataset.add) return addAction(t.dataset.add);
   if (t.dataset.appear) { S.appearance = t.dataset.appear; return render(); }

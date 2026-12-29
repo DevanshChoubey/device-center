@@ -422,9 +422,10 @@ const RIPPLE_CONTROL: &str =
 /// Under "Shift DPI".
 const DPI_SHIFT: &str = "The DPI while a button with \u{201c}Shift DPI while held\u{201d} is held";
 /// The rows about the resolution, in their order.
-const RESOLUTION: [InputField; 6] = [
+const RESOLUTION: [InputField; 7] = [
     InputField::Dpi,
     InputField::DpiStages,
+    InputField::DpiActive,
     InputField::StageColours,
     InputField::DpiShift,
     InputField::DpiStart,
@@ -466,6 +467,7 @@ fn is_dpi(field: InputField) -> bool {
             | InputField::StageColours
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
     )
 }
@@ -671,6 +673,7 @@ impl Rows<'_> {
             InputField::Debounce => DEBOUNCE_KEYS,
             InputField::DpiShift => DPI_SHIFT,
             InputField::DpiStart => "The stage the mouse begins with when it is switched on",
+            InputField::DpiActive => "Choose which DPI stage hardware profile 1 uses",
             InputField::LiftOff => self.lift_off_sub(),
             InputField::SmartReel => "A fast turn frees the wheel until it stops",
             InputField::WheelAcceleration => "A fast turn scrolls further",
@@ -774,6 +777,7 @@ impl Rows<'_> {
             InputField::StageColours => self.stage_colours(),
             InputField::DpiShift => self.step(offer, title, InputSetting::DpiShift),
             InputField::DpiStart => self.step(offer, title, InputSetting::DpiStart),
+            InputField::DpiActive => self.step(offer, title, InputSetting::DpiActive),
             InputField::LiftOff if offer.limits == Limits::Fixed => {
                 let all = [LiftOff::Low, LiftOff::Medium, LiftOff::High];
                 self.one_of(offer, title, &all.map(InputSetting::LiftOff))
@@ -884,6 +888,7 @@ impl Rows<'_> {
             | InputField::StageColours
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
             | InputField::SmartReel
             | InputField::Haptics
@@ -1650,6 +1655,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::Rotation
@@ -1702,6 +1708,7 @@ fn number_of(setting: &InputSetting) -> Option<u16> {
         | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)
         | InputSetting::Rotation(_)
@@ -1767,6 +1774,7 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::StageColours(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::LiftOff(_)
         | InputSetting::SensorMode(_)
         | InputSetting::Debounce(_)

@@ -105,6 +105,7 @@ fn label(field: InputField) -> String {
         InputField::StageColours => "Colours of the stages".to_owned(),
         InputField::DpiShift => "Shift DPI".to_owned(),
         InputField::DpiStart => "DPI at the start".to_owned(),
+        InputField::DpiActive => "Profile 1 DPI stage".to_owned(),
         InputField::LiftOff => "Lift-off distance".to_owned(),
         InputField::PollingRate => "Polling rate".to_owned(),
         InputField::SleepAfter => "Sleep after".to_owned(),
@@ -192,7 +193,9 @@ fn number(field: InputField, v: u16) -> String {
         InputField::SensorMode => {
             SensorMode::of_number(v).map_or_else(|| v.to_string(), |m| sensor_word(m).to_owned())
         }
-        InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
+        InputField::DpiShift | InputField::DpiStart | InputField::DpiActive => {
+            format!("stage {}", v.saturating_add(1))
+        }
         InputField::Brightness(_)
         | InputField::ScreenBrightness
         | InputField::PointerSpeed
@@ -264,6 +267,7 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::WheelStage(v)
         | InputSetting::DpiShift(v)
         | InputSetting::DpiStart(v)
+        | InputSetting::DpiActive(v)
         | InputSetting::Profile(v)
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
         InputSetting::KeySystem(systems) => systems_words(*systems),
@@ -364,6 +368,7 @@ fn several(field: InputField, fewest: u8, stages: u8) -> String {
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::PollingRate
         | InputField::LitFor(_)

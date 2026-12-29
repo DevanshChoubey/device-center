@@ -407,9 +407,23 @@ pub fn battery_view(s: &InputSnapshot) -> Option<BatteryView> {
     }
 }
 
-/// The banner of a device that cannot be read; `None` while it is on or being read.
+/// The notice for a device with limited access, pending recovery or a temporary interruption during changes.
 #[must_use]
 pub fn banner(s: &Shown, now: &Now) -> Option<Banner> {
+    if let Some(text) = s.software_mode_recovery_notice() {
+        return Some(Banner {
+            warn: true,
+            title: "Hardware mode could not be confirmed".to_owned(),
+            text: text.to_owned(),
+        });
+    }
+    if let Some(text) = s.settings_change_notice() {
+        return Some(Banner {
+            warn: true,
+            title: "Changes use software mode".to_owned(),
+            text: text.to_owned(),
+        });
+    }
     banner_over(s, s.settings.is_some(), last_read(s), now)
 }
 

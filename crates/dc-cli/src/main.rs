@@ -36,6 +36,7 @@ mod batteries;
 mod buds_try;
 mod check;
 mod connect;
+mod corsair_wake;
 mod find;
 mod follow;
 mod headset;
@@ -1022,7 +1023,11 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
                 "disconnected"
             }
         ),
-        ApiError::IdKey(_) | ApiError::Startup(_) | ApiError::Shutdown => e.to_string(),
+        ApiError::IdKey(_)
+        | ApiError::Startup(_)
+        | ApiError::CorsairCoolingDown { .. }
+        | ApiError::CorsairWakeUnavailable
+        | ApiError::Shutdown => e.to_string(),
     }
 }
 

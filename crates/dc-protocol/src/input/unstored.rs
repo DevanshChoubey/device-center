@@ -55,6 +55,7 @@ impl Part {
             InputField::StageColours
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::LiftOff
             | InputField::LitFor(_)
             | InputField::SleepAfter

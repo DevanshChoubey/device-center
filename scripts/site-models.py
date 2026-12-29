@@ -151,7 +151,7 @@ HEADSET_CHANGES = [
     "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
-    "function key",
+    "function key", "stored sidetone gain", "light brightness",
 ]
 # What else is said about one of these, and adds or takes nothing.
 HEADSET_ASIDES = [
@@ -163,6 +163,7 @@ HEADSET_NOTES = [
     r"(?:with|over) the (?:Xbox dongle|PlayStation dongle|receivers 0583 and 0A49) nobody is known to have tried a change",
     r"read every five minutes", r"the same", r"a change lasts until the base loses power", r"the base does not say whether the headset is on",
     r"asked only once, because asking often breaks the radio link",
+    r"changes only with receiver 0A64",
 ]
 # A part that only one headset of the row has: how it starts, whose it is, and what the page adds for that one.
 HEADSET_ONLY = {
@@ -263,6 +264,8 @@ def headsets(names, text, systems, where):
     lists = [c for c in clauses if not any(re.fullmatch(note, c) for note in HEADSET_NOTES)]
     if len(lists) != 1:
         raise Unreadable(f"{where}: {len(lists)} clauses say what it has, expected one: {lists}")
+    if "changes only with receiver 0A64" in clauses:
+        limit += "; changes only with receiver 0A64"
     whole, only = lists[0], {}
     for start, (name, adds) in HEADSET_ONLY.items():
         if f", {start}" in whole:
@@ -495,7 +498,7 @@ def steelseries(root):
 def corsair(root):
     text = read(root, AUDIT)
     wireless = section(text, "## Corsair", AUDIT)
-    section(wireless, "### Settings, all read only", AUDIT)
+    section(wireless, "### Settings, read only over a receiver", AUDIT)
     wired = section(text, '## Corsair wired mice without a battery ("NXP")', AUDIT)
     if "**What can be changed:** the DPI stages" not in wired:
         raise Unreadable(f"{AUDIT}, Corsair wired mice: it does not say any more that the DPI stages can be changed")
@@ -503,7 +506,15 @@ def corsair(root):
     in_code = dict(re.findall(r'0x([0-9A-F]{4}) => \("Corsair ([^"]+)"', read(root, f"{PROTOCOL}/input/corsair/products.rs")))
     if in_code != {row["Id"]: row["Name"] for row in products}:
         raise Unreadable(f"{AUDIT}, Corsair, Product ids: not the same as in input/corsair/products.rs")
-    out = [("Corsair", row["Name"], "shown", "") for row in products]
+    cable = table(section(wireless, "### Cabled settings", AUDIT), ("Id", "Setting access"), AUDIT)
+    limits = {row["Id"]: row["Setting access"] for row in cable}
+    if limits.keys() - in_code.keys() or len(limits) != len(cable):
+        raise Unreadable(f"{AUDIT}, Corsair, Cabled settings: unknown or duplicate product id")
+    out = [
+        ("Corsair", row["Name"], "change", limits[row["Id"]]) if row["Id"] in limits
+        else ("Corsair", row["Name"], "shown", "")
+        for row in products
+    ]
     return out + [("Corsair", row["Model"], "change", "") for row in table(wired, ("USB id", "Model"), AUDIT)]
 
 

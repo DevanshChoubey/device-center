@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::time::Instant;
+use std::{io, io::Write as _};
 
 use clap::Subcommand;
 use dc_api::check::Report;
@@ -576,7 +577,8 @@ pub(crate) fn now(devices: &InputDevices, device: InputSnapshot) -> InputSnapsho
 
 fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure> {
     let device = find(devices, query)?;
-    let read = devices.read_settings(device.peripheral.id).wait();
+    let read =
+        crate::corsair_wake::after_wake(|| devices.read_settings(device.peripheral.id).wait());
     let device = whole(cli, devices, device);
     if cli.json {
         say(&input_devices::json_device(&device))?;
@@ -599,6 +601,9 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
         if let Some(text) = device.settings_not_tried() {
             say(&text)?;
         }
+        if let Some(text) = device.settings_change_notice() {
+            say(text)?;
+        }
         if let Some(why) = device.settings.as_ref().and_then(|s| s.left_out) {
             say(why)?;
         }
@@ -619,7 +624,7 @@ const ONLY_KEYS: &str = "Device Center knows no other settings of this device ye
 
 /// Reads the settings of the device, for what it takes.
 fn settings(devices: &InputDevices, id: DeviceId) -> Result<InputSettings, Failure> {
-    let read = devices.read_settings(id).wait();
+    let read = crate::corsair_wake::after_wake(|| devices.read_settings(id).wait());
     read.map_err(|e| failed(&e))?;
     let all = devices.snapshots();
     let device = all.into_iter().find(|s| s.peripheral.id == id);
@@ -638,6 +643,7 @@ fn set(
     let device = find(devices, query)?;
     let id = device.peripheral.id;
     let has = settings(devices, id)?;
+    let device = now(devices, device);
     let Some(change) = change else {
         return Err(Failure::new(
             USAGE,
@@ -646,7 +652,22 @@ fn set(
     };
     let setting = change.setting(&has).map_err(|e| Failure::new(USAGE, e))?;
     let field = setting.field();
-    match devices.set(id, setting).wait() {
+    if let Some(text) = device.settings_change_notice()
+        && has
+            .offers
+            .iter()
+            .any(|offer| offer.field == field && offer.read_only.is_none() && offer.takes(&setting))
+    {
+        let mut stderr = io::stderr().lock();
+        writeln!(stderr, "{text}")?;
+        if has.not_tried.contains(&field) {
+            writeln!(
+                stderr,
+                "This change has not been tested on this model with Device Center."
+            )?;
+        }
+    }
+    match crate::corsair_wake::after_wake(|| devices.set(id, setting.clone()).wait()) {
         Ok(outcome) => {
             let device = if json {
                 whole(cli, devices, device)
@@ -737,6 +758,7 @@ fn word(offer: &Offer) -> String {
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::PollingRate
         | InputField::SleepAfter
         | InputField::Debounce
@@ -809,6 +831,8 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
         | ApiError::NotSupported { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
+        | ApiError::CorsairCoolingDown { .. }
+        | ApiError::CorsairWakeUnavailable
         | ApiError::Shutdown => error.to_string(),
     };
     Failure::new(1, sentence(&text))

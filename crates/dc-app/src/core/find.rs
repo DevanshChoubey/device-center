@@ -21,6 +21,7 @@ impl AppCore {
             || self.input_devices.keep_dialog().is_some()
             || self.input_devices.leave_dialog().is_some()
             || self.headsets.keep_dialog().is_some()
+            || self.headsets.virtuoso.dialog().is_some()
             || self.keep_dialog().is_some()
             || self.two_devices_dialog().is_some()
     }

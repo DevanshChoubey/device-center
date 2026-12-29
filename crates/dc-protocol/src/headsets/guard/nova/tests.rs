@@ -10,6 +10,21 @@ fn bytes(product: u16, ask: Ask) -> Result<Vec<u8>, Refusal> {
     encode(model(product), &ask).map(|f| f.bytes().to_vec())
 }
 
+#[test]
+fn gamebuds_button_tables_stay_closed() {
+    // See the headset id audit: C9 writes a whole button table, and replacing a fixed
+    // gesture can break it until a reset in SteelSeries GG.
+    let mut frame = [0; 64];
+    frame[1] = 0xC9;
+    assert_eq!(
+        super::super::check(Family::GameBuds, &frame, None),
+        Err(Refusal::NotListed(0xC9))
+    );
+    for product in [0x230A, 0x2317] {
+        assert_eq!(check(model(product), &frame), Err(Refusal::NotListed(0xC9)));
+    }
+}
+
 /// observed: an Arctis Nova 7P Gen 2 (2298), firmware not recorded, Linux, 2026: its answer to `32 00`, with the maker's preset "Flat", in
 /// loteran/Arctis-Sound-Manager cf5ece8 `tests/test_hardware_eq_readback.py` L89-L102.
 const SEVEN_FLAT: [u8; 64] = [
