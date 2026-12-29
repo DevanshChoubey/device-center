@@ -459,6 +459,28 @@ fn an_elite_5_has_its_modes_as_a_choice() {
     assert_eq!(titles, ["Noise control", "Sound"]);
 }
 
+// Listed and never answered: the row says so, and offers no change.
+#[test]
+fn a_listed_setting_without_an_answer_offers_no_change() {
+    let name = "Jabra Elite 5";
+    let mut r = of_the_model(name);
+    r.extras
+        .insert(Extra::NoiseModes, Reading::Error(ReadError::NoReply));
+    // The session never has both.
+    r.extras.remove(&Extra::HearThroughAlone);
+    r.hear_through_level = no("another highest level");
+    let (g, _) = groups(&device(name, r));
+    assert_eq!(g[0].title, "Noise control");
+    let [Row::Value(noise)] = g[0].rows.as_slice() else {
+        panic!("one row without a control: {:?}", g[0].rows);
+    };
+    assert_eq!(
+        (noise.title.as_str(), noise.value.as_deref()),
+        ("Noise control", None)
+    );
+    assert_eq!(noise.sub.as_deref(), Some("Peak Buds did not answer."));
+}
+
 // `jabra-other`
 #[test]
 fn another_product_has_one_reason() {

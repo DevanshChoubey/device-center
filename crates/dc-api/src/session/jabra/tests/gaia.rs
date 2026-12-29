@@ -24,6 +24,9 @@ fn frame(feature: u8, kind: u8, operation: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// In place of an answer: they say nothing.
+const SILENT: &[u8] = b"silent";
+
 struct Buds {
     state: watch::Receiver<DeviceSnapshot>,
     commands: mpsc::Sender<SessionCommand>,
@@ -69,6 +72,10 @@ fn start(answers: &[((u8, u8), &[u8])], stubborn: bool) -> Buds {
                     None
                 }
             };
+            // Earbuds that say nothing at all to a question.
+            if answer.as_deref() == Some(SILENT) {
+                continue;
+            }
             // 2 is an answer, 3 an error.
             let bytes = match answer {
                 Some(payload) => frame(feature, 2, operation, &payload),
@@ -343,5 +350,74 @@ async fn a_device_that_does_not_know_the_first_question_is_asked_nothing_more() 
     assert_eq!(buds.state.borrow().model, Some(FAMILY_LABEL));
     let setting = JabraSetting::Extra(Extra::NoiseModes, 0);
     assert!(buds.set(setting).await.is_err());
+    assert_eq!(buds.took(), []);
+}
+
+/// [`ALL`] with other answers to some questions.
+fn all_but(others: &[((u8, u8), &'static [u8])]) -> Vec<((u8, u8), &'static [u8])> {
+    let other = |key| others.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
+    ALL.iter()
+        .map(|(key, value)| (*key, other(*key).unwrap_or(value)))
+        .collect()
+}
+
+// The steps of the level are known for a highest one of 4 only: with another there is no level, and the mode stays as it is.
+#[tokio::test(start_paused = true)]
+async fn another_highest_level_takes_the_level_away_and_leaves_the_mode() {
+    for highest in [&[0][..], &[3], &[5], &[0xFF]] {
+        let buds = Buds::settled(&all_but(&[((4, 7), highest)]), false).await;
+        assert!(
+            matches!(
+                buds.readings().hear_through_level,
+                Reading::Unsupported { .. }
+            ),
+            "{highest:?}"
+        );
+        assert!(!buds.took().contains(&(4, 3, vec![0])), "{highest:?}");
+        let to_level = JabraSetting::HearThroughLevel(level(2));
+        assert!(buds.set(to_level).await.is_err());
+        assert_eq!(buds.took(), [], "{highest:?}");
+        assert_eq!(buds.extra(Extra::NoiseModes), Some(1));
+        let to_hear_through = JabraSetting::Extra(Extra::NoiseModes, 2);
+        assert_eq!(buds.set(to_hear_through).await, CONFIRMED);
+    }
+}
+
+// They list the feature and then say nothing, or refuse: the reading says which, and no change goes out.
+#[tokio::test(start_paused = true)]
+async fn a_listed_setting_without_an_answer_says_so_and_takes_no_change() {
+    let answers = all_but(&[
+        ((3, 1), SILENT),
+        ((4, 7), SILENT),
+        ((5, 1), SILENT),
+        ((16, 7), SILENT),
+    ]);
+    let buds = start(&answers, false);
+    // 5 s for each of the four, one after the other
+    sleep(Duration::from_secs(30)).await;
+    let readings = buds.readings();
+    let silent = Reading::Error(ReadError::NoReply);
+    assert_eq!(readings.extras[&Extra::OwnVoice], silent);
+    assert_eq!(readings.auto_pause, Reading::Error(ReadError::NoReply));
+    assert_eq!(
+        readings.hear_through_level,
+        Reading::Error(ReadError::NoReply)
+    );
+    for part in &buds.state.borrow().battery {
+        assert_eq!(part.reading, Reading::Error(ReadError::NoReply));
+    }
+    // The others are there.
+    assert_eq!(buds.extra(Extra::NoiseModes), Some(1));
+    buds.took();
+    for setting in [
+        JabraSetting::Extra(Extra::OwnVoice, 0),
+        JabraSetting::Switch(Switch::AutoPause, true),
+        JabraSetting::HearThroughLevel(level(2)),
+    ] {
+        assert!(
+            matches!(buds.set(setting).await, Err(ApiError::StateUnknown { .. })),
+            "{setting:?}"
+        );
+    }
     assert_eq!(buds.took(), []);
 }
