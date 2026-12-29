@@ -834,13 +834,14 @@ fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LiftOff, Light,
-        LightEffect, WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LampShows,
+        LiftOff, Light, LightEffect, SensitivityCurve, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
         effect: LightEffect::Off,
         colour: None,
+        second: None,
         speed: None,
     };
     let example = match field {
@@ -878,6 +879,14 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::Wheel => I::Wheel(WheelMode::Steps),
         F::WheelAcceleration => I::WheelAcceleration(false),
         F::SmartReel => I::SmartReel(false),
+        F::Rotation => I::Rotation(0),
+        F::DynamicSensitivity => I::DynamicSensitivity(false),
+        F::SensitivityCurve => I::SensitivityCurve(SensitivityCurve::Classic),
+        F::ReceiverLamp => I::ReceiverLamp(LampShows::Battery),
+        F::ReceiverLamps => I::ReceiverLamps([LampShows::Nothing; 3]),
+        F::ScreenBrightness => I::ScreenBrightness(0),
+        F::More(more) => I::More(more, 0),
+        F::CrownSmooth => I::CrownSmooth(false),
         F::Profile => I::Profile(0),
         F::OnboardProfiles => I::OnboardProfiles(false),
         F::ArrowSwap => I::ArrowSwap(false),

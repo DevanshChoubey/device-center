@@ -12,8 +12,8 @@ use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
-    SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
-    lock_name, systems_words,
+    SleepTimer, WheelMode, colour_word, curve_word, function_word, key_action_word,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_words, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -552,13 +552,17 @@ fn light(l: Light) -> String {
         LightEffect::Spectrum => "All colours",
         LightEffect::Wave => "Wave",
         LightEffect::Reactive => "When pressed",
+        LightEffect::BreathingTwo => "Breathing, two colours",
+        LightEffect::BreathingRandom => "Breathing, all colours",
+        LightEffect::WaveBack => "Wave, the other way",
+        LightEffect::Starlight => "Stars",
+        LightEffect::Ripple => "Ring when pressed",
         LightEffect::Other | LightEffect::Unknown(_) => "Its own",
     };
-    let colour = l
-        .colour
-        .filter(|_| l.effect != LightEffect::Off)
-        .map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
-    format!("{effect}{}", colour.unwrap_or_default())
+    let colours = [l.colour, l.second].into_iter().flatten();
+    let colours = colours.filter(|_| l.effect != LightEffect::Off);
+    let colours = colours.map(|c| format!(", #{:02X}{:02X}{:02X}", c.r, c.g, c.b));
+    format!("{effect}{}", colours.collect::<String>())
 }
 
 fn seconds(after: u16) -> String {
@@ -571,6 +575,23 @@ fn seconds(after: u16) -> String {
 
 fn stage_words(stage: u8) -> String {
     format!("Stage {}", u32::from(stage).saturating_add(1))
+}
+
+const fn timer_title(timer: SleepTimer) -> &'static str {
+    match timer {
+        SleepTimer::LightsReceiver => "Lights off, by receiver",
+        SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
+        SleepTimer::DeepReceiver => "Sleeps, by receiver",
+        SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
+    }
+}
+
+const fn lit_title(state: LitWhile) -> &'static str {
+    match state {
+        LitWhile::HandsAway => "Light stays on, hands away",
+        LitWhile::HandsNear => "Light stays on, hands near",
+        LitWhile::Charging => "Light stays on, on the cable",
+    }
 }
 
 fn input(setting: &InputSetting) -> Words {
@@ -589,18 +610,26 @@ fn input(setting: &InputSetting) -> Words {
         }
         InputSetting::PollingRate(hz) => of("Polling rate", format!("{hz} Hz")),
         InputSetting::SleepAfter(s) => of("Sleeps", seconds(*s)),
-        InputSetting::Sleep(timer, s) => {
-            let title = match timer {
-                SleepTimer::LightsReceiver => "Lights off, by receiver",
-                SleepTimer::LightsBluetooth => "Lights off, by Bluetooth",
-                SleepTimer::DeepReceiver => "Sleeps, by receiver",
-                SleepTimer::DeepBluetooth => "Sleeps, by Bluetooth",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::Sleep(timer, s) => of(timer_title(*timer), seconds(*s)),
         InputSetting::Debounce(ms) => of("Debounce", format!("{ms} ms")),
         InputSetting::Wheel(WheelMode::Steps) => of("Wheel", "In steps".to_owned()),
         InputSetting::Wheel(WheelMode::Free) => of("Wheel", "Free".to_owned()),
+        InputSetting::Wheel(WheelMode::FineSteps) => of("Wheel", "In fine steps".to_owned()),
+        InputSetting::Rotation(degrees) => of("Rotation of the sensor", rotation_words(*degrees)),
+        InputSetting::DynamicSensitivity(on) => of("Dynamic sensitivity", on_off(*on)),
+        InputSetting::SensitivityCurve(curve) => {
+            of("Curve of dynamic sensitivity", plain(curve_word(*curve)))
+        }
+        InputSetting::ReceiverLamp(shows) => of("Lamp of the receiver", plain(lamp_word(*shows))),
+        InputSetting::ReceiverLamps(all) => of(
+            "Lamps of the receiver",
+            plain(&all.map(lamp_word).join(", ")),
+        ),
+        InputSetting::ScreenBrightness(percent) => {
+            of("Brightness of the screen", format!("{percent}%"))
+        }
+        InputSetting::More(more, v) => (more.title().to_owned(), more.value_name(*v)),
+        InputSetting::CrownSmooth(on) => of("Crown turns smoothly", on_off(*on)),
         InputSetting::WheelAcceleration(on) => of("Wheel acceleration", on_off(*on)),
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
@@ -628,14 +657,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
         InputSetting::KeyOff(key, on) => (format!("Switch off {}", lock_name(*key)), on_off(*on)),
         InputSetting::KeySystem(systems) => of("Keys are for", systems_words(*systems)),
-        InputSetting::LitFor(state, s) => {
-            let title = match state {
-                LitWhile::HandsAway => "Light stays on, hands away",
-                LitWhile::HandsNear => "Light stays on, hands near",
-                LitWhile::Charging => "Light stays on, on the cable",
-            };
-            of(title, seconds(*s))
-        }
+        InputSetting::LitFor(state, s) => of(lit_title(*state), seconds(*s)),
         InputSetting::Haptics(percent) => of("Vibration", format!("{percent}%")),
         InputSetting::RapidAllTheWay(on) => of("Rapid trigger all the way", on_off(*on)),
         InputSetting::Profile(n) => of(

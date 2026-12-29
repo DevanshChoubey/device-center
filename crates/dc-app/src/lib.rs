@@ -12,6 +12,7 @@ pub mod bluetooth_settings;
 pub mod boot;
 pub mod browser;
 pub mod buds_trials;
+pub mod caps_note;
 pub mod checks;
 pub mod core;
 pub mod desktop;
@@ -54,6 +55,7 @@ use eframe::egui;
 
 use crate::args::Args;
 use crate::boot::{Boot, Source};
+use crate::caps_note::CapsNote;
 use crate::core::{AppCore, CloseStep, WindowAsk};
 use crate::desktop::DesktopHub;
 use crate::paint::svg::Svgs;
@@ -145,6 +147,7 @@ pub struct Window<'a> {
     keys_host: Option<&'a mut MainKeys>,
     /// The batteries beside the tray icon (Windows, macOS).
     batteries: TrayWindow,
+    note: CapsNote,
     /// What closing to the tray does.
     close_mode: CloseMode,
     /// Whether the window is on screen or hidden in the tray ([`CloseMode::Hide`]).
@@ -184,6 +187,7 @@ impl<'a> Window<'a> {
             core: CoreSlot::Lent(core),
             tray_host: None,
             batteries: TrayWindow::default(),
+            note: CapsNote::default(),
             keys_host: None,
             close_mode: CloseMode::Close,
             visibility: Visibility::Shown,
@@ -470,6 +474,8 @@ impl eframe::App for Window<'_> {
         let outcome = self.core.tick();
         self.window_asks(ctx);
         self.step_tray_window(ctx, frame);
+        self.note
+            .step(ctx, self.core.caps_says(), || tray_window::screens(frame));
         // A second start: a hidden window takes no focus (Windows, macOS), so it is shown first.
         if !self.closing && self.visibility != Visibility::Shown && self.front.waiting() {
             self.bring_up(ctx);
@@ -510,6 +516,9 @@ impl eframe::App for Window<'_> {
         let pal = palette(mode, Material::native());
         if self.close_mode == CloseMode::Hide && self.core.wants_tray_batteries() {
             self.batteries.keep(ui.ctx());
+        }
+        if self.core.wants_caps_note() {
+            self.note.keep(ui.ctx());
         }
         screens::shell(ui, &mut self.core, &mut self.svgs, &pal, self.chrome);
         // A frame that painted a sweeping skeleton asks for the next one; one that painted none
@@ -645,6 +654,12 @@ fn login_env(sandboxed: bool) -> dc_api::desktop::login::LoginEnv {
     }
 }
 
+/// Whether the app's windows are those of a Wayland desktop.
+fn on_wayland() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
+}
+
 /// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes, which can follow the
 /// program in front once the person wants that.
 fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
@@ -660,6 +675,16 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
             Running::start(signs, std::sync::Arc::clone(&changed))
         }),
         Box::new(move || Started::since_now(std::sync::Arc::clone(&since))),
+    );
+    let (screen, caps) = (waker.repaint(), waker.repaint());
+    // A note needs a window that stands where it is put and takes no focus: Wayland gives an app none.
+    let note = dc_api::desktop::caps::SAID && !on_wayland();
+    core.watch_keys_and_screen_with(
+        Box::new(move || dc_api::desktop::screen::watch(std::sync::Arc::clone(&screen))),
+        note.then(|| {
+            Box::new(move || dc_api::desktop::caps::watch(std::sync::Arc::clone(&caps)))
+                as core::dark::Ask
+        }),
     );
     let Some(dir) = dir else { return core };
     let presets = core::SoundPresets::in_data_dir(&dir, waker.repaint());

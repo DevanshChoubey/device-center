@@ -6,7 +6,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::input::logitech::ROOT;
-use crate::input::logitech::wire::{DEVICE_NAME, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
+use crate::input::logitech::wire::{CROWN, DEVICE_NAME, DISABLE_KEYS, HAPTICS, MULTI_PLATFORM};
 use crate::input::settings::{self, Dialog};
 use crate::input::{Family, Model, find, guard};
 
@@ -85,7 +85,10 @@ impl Fake {
                 | MODE_STATUS | MULTI_PLATFORM,
                 0,
             )
-            | (SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME | HAPTICS, 1) => held,
+            | (
+                SMART_SHIFT_ENHANCED | HIRES_WHEEL | THUMB_WHEEL | DEVICE_NAME | HAPTICS | CROWN,
+                1,
+            ) => held,
             (FN_KEYS_HOSTS, 0) => {
                 assert_eq!(p[0], THIS_HOST);
                 held
@@ -120,6 +123,11 @@ impl Fake {
             FN_KEYS_HOSTS if p[0] == held[0] || p[0] == THIS_HOST => held[1] = p[1],
             FN_KEYS_HOSTS => {}
             DISABLE_KEYS => held[1] = p[0],
+            CROWN => {
+                for (now, new) in held.iter_mut().zip(p).filter(|(_, new)| **new != 0) {
+                    *now = *new;
+                }
+            }
             MULTI_PLATFORM => {
                 assert_eq!(p[0], held[5]);
                 held[6] = p[1];

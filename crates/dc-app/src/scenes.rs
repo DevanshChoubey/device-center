@@ -187,12 +187,16 @@ enum Job {
     TakePath(PathBuf),
     /// The values from before a game.
     Hold(Option<Held>),
+    /// The lights from before the screen went off.
+    HoldDark(Option<Held>),
     Games,
 }
 
 enum Done {
-    Loaded(Result<Library, StoreError>, Option<Held>),
+    /// The scenes, and what is held of a game and of the lights.
+    Loaded(Result<Library, StoreError>, [Option<Held>; 2]),
     Held(bool),
+    HeldDark(bool),
     Games(Result<Vec<InstalledGame>, NoList>),
     Saved(bool),
     Exported(Option<String>),
@@ -233,6 +237,9 @@ pub struct SceneHub {
     held: Option<OnDisk>,
     /// How the writings of what is held ended, in order.
     holds: Vec<bool>,
+    /// The same two for the lights that go off with the screen.
+    dark: Option<OnDisk>,
+    dark_holds: Vec<bool>,
     /// The games that are installed, once they were looked for.
     games: Option<Result<Vec<InstalledGame>, NoList>>,
     /// The scene the tray's lines stand for, by number; a number is never given to another name.
@@ -257,6 +264,8 @@ impl Default for SceneHub {
             ended: None,
             held: Some(OnDisk(None)),
             holds: Vec::new(),
+            dark: Some(OnDisk(None)),
+            dark_holds: Vec::new(),
             games: None,
             names: Vec::new(),
         }
@@ -271,11 +280,20 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Done {
     match job {
         Job::Load => Done::Loaded(
             scenes::load(dir).inspect_err(kind),
-            scenes::load_held(dir).inspect_err(kind).ok().flatten(),
+            [scenes::HELD_FILE, scenes::DARK_FILE].map(|file| {
+                scenes::load_held(dir, file)
+                    .inspect_err(kind)
+                    .ok()
+                    .flatten()
+            }),
         ),
         Job::Hold(held) => {
-            let kept = scenes::save_held(dir, held.as_ref());
+            let kept = scenes::save_held(dir, scenes::HELD_FILE, held.as_ref());
             Done::Held(kept.inspect_err(kind).is_ok())
+        }
+        Job::HoldDark(held) => {
+            let kept = scenes::save_held(dir, scenes::DARK_FILE, held.as_ref());
+            Done::HeldDark(kept.inspect_err(kind).is_ok())
         }
         Job::Games => Done::Games(installed()),
         Job::Save(library) => Done::Saved(scenes::save(dir, &library).inspect_err(kind).is_ok()),
@@ -342,6 +360,7 @@ impl SceneHub {
             }),
             kept: Kept::Reading,
             held: None,
+            dark: None,
             ..Self::default()
         }
     }
@@ -466,6 +485,24 @@ impl SceneHub {
 
     pub(crate) fn take_holds(&mut self) -> Vec<bool> {
         std::mem::take(&mut self.holds)
+    }
+
+    /// What the disk held of the lights when the app started, once.
+    pub(crate) fn take_dark(&mut self) -> Option<OnDisk> {
+        self.dark.take()
+    }
+
+    /// Has the lights from before the screen went off written. How that ended is in [`Self::take_dark_holds`].
+    pub(crate) fn hold_dark(&mut self, held: Option<Held>) {
+        if self.disk.is_none() {
+            self.dark_holds.push(true);
+        } else if !self.ask(Job::HoldDark(held)) {
+            self.dark_holds.push(false);
+        }
+    }
+
+    pub(crate) fn take_dark_holds(&mut self) -> Vec<bool> {
+        std::mem::take(&mut self.dark_holds)
     }
 
     /// Has the installed games looked for.
@@ -593,7 +630,9 @@ impl SceneHub {
     fn done(&mut self, done: Done) {
         match done {
             Done::Loaded(library, held) => {
-                self.held = Some(OnDisk(held));
+                let [game, dark] = held;
+                self.held = Some(OnDisk(game));
+                self.dark = Some(OnDisk(dark));
                 match library {
                     Ok(library) => {
                         self.library = library;
@@ -603,6 +642,7 @@ impl SceneHub {
                 }
             }
             Done::Held(kept) => self.holds.push(kept),
+            Done::HeldDark(kept) => self.dark_holds.push(kept),
             Done::Games(found) => self.games = Some(found),
             Done::Saved(true) => {
                 if self.note == Some(Note::NotSaved) {

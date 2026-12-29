@@ -151,6 +151,7 @@ fn light(effect: LightEffect, colour: Option<Colour>, speed: Option<u8>) -> Inpu
         Light {
             effect,
             colour,
+            second: None,
             speed,
         },
     )
@@ -296,6 +297,7 @@ fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
             effects,
             speeds,
             colours,
+            ..
         } = offer.unwrap().limits.clone()
         else {
             panic!("the limits of a light are of another kind");
@@ -364,6 +366,7 @@ fn the_lights_that_were_opened_later_are_set_read_and_kept_once() {
             Light {
                 effect: LightEffect::Static,
                 colour: Some(RED),
+                second: None,
                 speed: None,
             },
         )
@@ -447,6 +450,7 @@ fn before_version_11_off_cannot_be_chosen_and_there_are_four_speeds() {
             Light {
                 effect,
                 colour: None,
+                second: None,
                 speed,
             },
         )
@@ -547,6 +551,7 @@ fn a_change_that_is_gone_with_the_power_never_sends_what_keeps_it() {
         let one = Light {
             effect: LightEffect::Static,
             colour: Some(RED),
+            second: None,
             speed: None,
         };
         let red = InputSetting::Light(zone, one);

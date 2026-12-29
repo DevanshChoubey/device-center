@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use dc_api::Repaint;
 use dc_api::actions::{
-    self, Action, ActionKey, Does, Ended, FileError, Installed, Leave, Library, Limit, MAX_KEYS,
-    MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Places, Playing, Private, Seen, Sequence, Step,
-    StoreError, TypeError,
+    self, Action, ActionKey, ClickButton, Does, Ended, FARTHEST, FileError, Installed, Leave,
+    Library, Limit, MAX_KEYS, MAX_NAME, MAX_WAIT_MS, NoList, Now, Open, Places, Playing,
+    PointerWork, Private, Seen, Sequence, Step, StoreError, TypeError, Use, WheelWay,
 };
 use dc_api::input_devices::{KeyAction, KeyPosition, KeyStroke};
 use dc_core::DeviceId;
@@ -84,6 +84,12 @@ pub enum Kind {
     Keys,
     /// It puts a scene on.
     Scene,
+    /// It clicks.
+    Click,
+    /// It turns the wheel.
+    Wheel,
+    /// It moves the pointer.
+    Move,
 }
 
 /// Keys are being recorded.
@@ -122,6 +128,12 @@ pub struct Draft {
     pub keys: Sequence,
     /// The scene.
     pub scene: Option<String>,
+    /// The button that is clicked, and how often.
+    pub click: (ClickButton, u8),
+    /// The way the wheel turns, and by how many steps.
+    pub wheel: (WheelWay, u8),
+    /// How far the pointer goes to the right and down.
+    pub way: (i16, i16),
     /// Whether its keys are being recorded.
     pub recording: Option<Recording>,
     /// The program that was looked for, and whether it is there.
@@ -147,6 +159,9 @@ impl Default for Draft {
                 times: 1,
             },
             scene: None,
+            click: (ClickButton::Left, 1),
+            wheel: (WheelWay::Down, 1),
+            way: (0, 0),
             recording: None,
             found: None,
         }
@@ -179,6 +194,15 @@ impl Draft {
             Does::Text(t) => (draft.kind, draft.text) = (Kind::Text, text(t)),
             Does::Keys(keys) => (draft.kind, draft.keys) = (Kind::Keys, keys.clone()),
             Does::Scene(name) => (draft.kind, draft.scene) = (Kind::Scene, Some(name.clone())),
+            Does::Mouse(PointerWork::Click(button, times)) => {
+                (draft.kind, draft.click) = (Kind::Click, (*button, *times));
+            }
+            Does::Mouse(PointerWork::Wheel(way, times)) => {
+                (draft.kind, draft.wheel) = (Kind::Wheel, (*way, *times));
+            }
+            Does::Mouse(PointerWork::Move { right, down }) => {
+                (draft.kind, draft.way) = (Kind::Move, (*right, *down));
+            }
         }
         draft
     }
@@ -204,6 +228,12 @@ impl Draft {
             Kind::Text => Does::Text(private(&self.text.replace("\r\n", "\n"))),
             Kind::Keys => Does::Keys(self.keys.clone()),
             Kind::Scene => Does::Scene(self.scene.clone().unwrap_or_default()),
+            Kind::Click => Does::Mouse(PointerWork::Click(self.click.0, self.click.1)),
+            Kind::Wheel => Does::Mouse(PointerWork::Wheel(self.wheel.0, self.wheel.1)),
+            Kind::Move => Does::Mouse(PointerWork::Move {
+                right: self.way.0,
+                down: self.way.1,
+            }),
         }
     }
 
@@ -295,8 +325,8 @@ pub enum ActionIntent {
     TryHere(String),
     /// Stop the one that is being done.
     Stop,
-    /// Have the system ask the person for leave to type.
-    Leave,
+    /// Have the system ask the person for leave to type, or to use the mouse.
+    Leave(Use),
     /// Forget the leave to type.
     TakeLeaveBack,
     /// Have the person choose the file of the one that is being made.
@@ -398,6 +428,12 @@ pub enum DraftChange {
     Times(u8),
     /// The scene.
     Scene(String),
+    /// The button that is clicked, and how often.
+    Click(ClickButton, u8),
+    /// The way the wheel turns, and by how many steps.
+    Wheel(WheelWay, u8),
+    /// How far the pointer goes to the right and down.
+    Way(i16, i16),
     /// What is looked for among the installed programs.
     Search(String),
 }
@@ -460,6 +496,14 @@ impl DraftChange {
             }
             Self::Times(times) => draft.keys.times = times.clamp(1, actions::MAX_TIMES),
             Self::Scene(name) => draft.scene = Some(name),
+            Self::Click(button, times) => {
+                draft.click = (button, times.clamp(1, actions::MOST_TIMES));
+            }
+            Self::Wheel(way, times) => draft.wheel = (way, times.clamp(1, actions::MOST_TIMES)),
+            Self::Way(right, down) => {
+                let near = |n: i16| n.clamp(-FARTHEST, FARTHEST);
+                draft.way = (near(right), near(down));
+            }
             Self::Search(text) => draft.search = text,
         }
     }
@@ -548,6 +592,12 @@ impl Done {
     pub fn now(&self) -> Now {
         self.playing.now()
     }
+
+    /// Whether it uses the mouse, and types nothing.
+    #[must_use]
+    pub fn uses_mouse(&self) -> bool {
+        self.does.uses() == Some(Use::Pointer)
+    }
 }
 
 /// How the last one ended that was tried on its page.
@@ -595,7 +645,8 @@ enum Answer {
     Found(Vec<String>),
     Taken(Result<Library, StoreError>),
     Program(String, bool),
-    Leave(Leave),
+    /// For typing, and for the mouse.
+    Leave(Leave, Leave),
     Programs(Programs),
     Places(Places),
     PlacesSaved,
@@ -651,10 +702,14 @@ pub struct ActionHub {
     /// The keys the system did not give since the app started.
     pub(crate) taken: BTreeSet<ActionKey>,
     leave: Option<Leave>,
+    /// The same for the mouse.
+    mouse_leave: Option<Leave>,
     /// The person is being asked for leave to type.
     asking: Option<Receiver<Result<(), TypeError>>>,
     /// They did not give it.
     denied: bool,
+    /// What they were asked for last.
+    asked_use: Use,
     /// The leave is being taken back.
     taking_back: Option<TakingBack>,
     pub(crate) programs: Programs,
@@ -708,8 +763,10 @@ impl Default for ActionHub {
             lost: None,
             taken: BTreeSet::new(),
             leave: None,
+            mouse_leave: None,
             asking: None,
             denied: false,
+            asked_use: Use::Keys,
             taking_back: None,
             programs: Programs::Unknown,
             choosing: None,
@@ -756,7 +813,10 @@ fn work(dir: &std::path::Path, downloads: Downloads, job: Job) -> Answer {
             let there = actions::is_there(&program);
             Answer::Program(program, there)
         }
-        Job::Leave => Answer::Leave(actions::leave(dir)),
+        Job::Leave => {
+            let of = |of| actions::leave(dir, of);
+            Answer::Leave(of(Use::Keys), of(Use::Pointer))
+        }
         Job::Programs => {
             Answer::Programs(actions::installed().map_or_else(Programs::None, Programs::There))
         }
@@ -828,6 +888,7 @@ impl ActionHub {
         set(&mut Shown {
             kept: &mut self.kept,
             leave: &mut self.leave,
+            mouse_leave: &mut self.mouse_leave,
             denied: &mut self.denied,
             draft: &mut self.draft,
             import: &mut self.import,
@@ -941,22 +1002,25 @@ impl ActionHub {
         self.giving.as_ref()
     }
 
-    /// How typing stands on this system; `None` before it was looked at.
+    /// How typing, or using the mouse, stands on this system; `None` before it was looked at.
     #[must_use]
-    pub fn leave(&self) -> Option<Leave> {
-        self.leave
+    pub fn leave_of(&self, of: Use) -> Option<Leave> {
+        match of {
+            Use::Keys => self.leave,
+            Use::Pointer => self.mouse_leave,
+        }
     }
 
-    /// Whether the person is being asked for leave to type.
+    /// Whether the person is being asked for this leave.
     #[must_use]
-    pub fn asks_for_leave(&self) -> bool {
-        self.asking.is_some()
+    pub fn asks_for_leave(&self, of: Use) -> bool {
+        self.asking.is_some() && self.asked_use == of
     }
 
-    /// Whether they were asked and did not give it.
+    /// Whether they were asked for it and did not give it.
     #[must_use]
-    pub fn was_denied(&self) -> bool {
-        self.denied
+    pub fn was_denied(&self, of: Use) -> bool {
+        self.denied && self.asked_use == of
     }
 
     /// Changes the library, when it can be kept, and has it written.
@@ -1076,6 +1140,7 @@ impl ActionHub {
             Does::Open(Open::Installed { .. } | Open::Program { .. } | Open::Web(_))
             | Does::Text(_)
             | Does::Keys(_)
+            | Does::Mouse(_)
             | Does::Scene(_) => None,
         };
         let files: Vec<String> = all.filter_map(file).collect();
@@ -1175,17 +1240,18 @@ impl ActionHub {
     }
 
     /// Has the system ask the person for leave to type. That takes as long as they do, so it has a thread of its own.
-    pub(crate) fn ask_leave(&mut self) {
+    pub(crate) fn ask_leave(&mut self, of: Use) {
         let Some(disk) = self.disk.as_ref().filter(|_| self.asking.is_none()) else {
             return;
         };
         let (dir, wake) = (disk.dir.clone(), disk.repaint.clone());
         // The new leave is not to be taken back.
         self.taking_back = None;
+        self.asked_use = of;
         let (tx, answer) = channel();
         let thread = std::thread::Builder::new().name("dc-leave".to_owned());
         let spawned = thread.spawn(move || {
-            let _ = tx.send(actions::ask(&dir));
+            let _ = tx.send(actions::ask(&dir, of));
             wake();
         });
         self.denied = spawned.is_err();
@@ -1201,7 +1267,7 @@ impl ActionHub {
             return false;
         };
         // This window is in front when "Try it" is clicked.
-        let delay = if by_key || !action.does.types() {
+        let delay = if by_key || action.does.uses().is_none() {
             Duration::ZERO
         } else {
             SOON
@@ -1320,11 +1386,11 @@ impl ActionHub {
                 }
             }
             Answer::Programs(programs) => self.programs = programs,
-            Answer::Leave(leave) => {
-                if leave == Leave::Given {
+            Answer::Leave(leave, mouse) => {
+                (self.leave, self.mouse_leave) = (Some(leave), Some(mouse));
+                if self.leave_of(self.asked_use) == Some(Leave::Given) {
                     self.denied = false;
                 }
-                self.leave = Some(leave);
             }
         }
     }
@@ -1336,6 +1402,7 @@ impl ActionHub {
 pub struct Shown<'a> {
     pub kept: &'a mut Kept,
     pub leave: &'a mut Option<Leave>,
+    pub mouse_leave: &'a mut Option<Leave>,
     pub denied: &'a mut bool,
     pub draft: &'a mut Option<Draft>,
     pub import: &'a mut Option<Import>,
@@ -1419,6 +1486,12 @@ mod tests {
             Does::Text(private(" a\n")),
             Does::Keys(keys),
             Does::Scene("Office".to_owned()),
+            Does::Mouse(PointerWork::Click(ClickButton::Right, 2)),
+            Does::Mouse(PointerWork::Wheel(WheelWay::Left, 20)),
+            Does::Mouse(PointerWork::Move {
+                right: -120,
+                down: 7,
+            }),
         ] {
             let mut library = Library::default();
             library.keep(None, "A", does.clone()).unwrap();

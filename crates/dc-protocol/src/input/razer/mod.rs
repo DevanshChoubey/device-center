@@ -22,6 +22,7 @@ mod lighting;
 mod lists;
 pub mod mice;
 mod offers;
+mod plain;
 mod settings;
 pub(super) mod trial;
 pub mod wired;
@@ -90,6 +91,11 @@ fn report(transaction: u8, command: &Command) -> Vec<u8> {
 /// The question `id` about the battery.
 fn question(id: u16) -> Command {
     Command::new(id, 2, Vec::new())
+}
+
+/// Whether no source shows what else the interface of the keyboard with this product id sends.
+pub(super) fn interface_not_shown(product: u16) -> bool {
+    wired::INTERFACE_NOT_SHOWN.contains(&product)
 }
 
 /// Whether a light of the model with this USB product id can be changed.
@@ -209,7 +215,7 @@ impl Battery {
             .filter(|_| !has_battery(model))
             .and_then(|has| {
                 let field = *has.fields().first()?;
-                let command = settings::ask(has.polling, field, settings::FIRST)?;
+                let command = settings::ask(has.ways(), field, settings::FIRST)?;
                 let id = has.id_for(&command);
                 Some((command, id))
             });
@@ -326,7 +332,11 @@ impl Conversation for Battery {
 #[cfg(test)]
 mod for_now_tests;
 #[cfg(test)]
+mod lighting_tests;
+#[cfg(test)]
 mod models_tests;
+#[cfg(test)]
+mod plain_tests;
 #[cfg(test)]
 mod profile_tests;
 #[cfg(test)]

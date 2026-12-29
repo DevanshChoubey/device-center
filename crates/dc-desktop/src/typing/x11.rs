@@ -6,6 +6,7 @@
 //! (<https://www.x.org/releases/X11R7.7/doc/kbproto/xkbproto.html>, 12.4). Read 2026-12-25.
 
 use dc_core::input_keys::KeyStroke;
+use dc_core::pointer::{ClickButton, PointerStep, WheelWay};
 use kbvm::{Keysym, syms};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
@@ -19,6 +20,14 @@ use crate::DesktopError;
 
 const PRESS: u8 = 2;
 const RELEASE: u8 = 3;
+/// A button is pressed and let go, and the pointer moved: with 1 as the detail, from where it is.
+///
+/// derived-doc: `XTestFakeInput`, as above, "`MotionNotify`": "detail ... `TRUE` for relative". The numbers are those of the core events
+/// (<https://www.x.org/releases/X11R7.7/doc/xproto/x11protocol.html>). Read 2026-12-29.
+const BUTTON_PRESS: u8 = 4;
+const BUTTON_RELEASE: u8 = 5;
+const MOTION: u8 = 6;
+const RELATIVE: u8 = 1;
 /// X11 numbers a key 8 higher than Linux.
 const OFFSET: u16 = 8;
 
@@ -37,8 +46,35 @@ struct Mapping {
     syms: Vec<u32>,
 }
 
-/// Keys by their numbers at the server, in the order they are pressed.
-pub(super) struct Pressed(Vec<u8>);
+/// What one stroke is.
+pub(super) enum Pressed {
+    /// Keys by their numbers at the server, in the order they are pressed.
+    Keys(Vec<u8>),
+    /// A button, by the place that has its number. The wheel is buttons, too.
+    Button(u8),
+    /// A move to the right and down.
+    Move(i16, i16),
+}
+
+/// The number that programs know a button or a step of the wheel by.
+const fn number(step: PointerStep) -> Option<u8> {
+    match step {
+        PointerStep::Click(ClickButton::Left) => Some(1),
+        PointerStep::Click(ClickButton::Middle) => Some(2),
+        PointerStep::Click(ClickButton::Right) => Some(3),
+        PointerStep::Wheel(WheelWay::Up) => Some(4),
+        PointerStep::Wheel(WheelWay::Down) => Some(5),
+        PointerStep::Wheel(WheelWay::Left) => Some(6),
+        PointerStep::Wheel(WheelWay::Right) => Some(7),
+        PointerStep::Move(..) => None,
+    }
+}
+
+/// The place whose button has `number`: a person can have the left and right one changed. `map` has the number of each place from 1 on.
+fn place(map: &[u8], number: u8) -> Option<u8> {
+    let at = map.iter().position(|n| *n == number)?;
+    u8::try_from(at).ok()?.checked_add(1)
+}
 
 fn failed(error: impl std::fmt::Display) -> TypeError {
     DesktopError::Refused(format!("X11: {error}")).into()
@@ -79,9 +115,19 @@ impl Server {
     }
 
     fn fake(&self, kind: u8, key: u8) -> Result<(), TypeError> {
+        self.fake_at(kind, key, (0, 0))
+    }
+
+    fn fake_at(&self, kind: u8, key: u8, (x, y): (i16, i16)) -> Result<(), TypeError> {
+        // A relative move is about no window.
+        let root = if kind == MOTION {
+            x11rb::NONE
+        } else {
+            self.root
+        };
         let sent = self
             .connection
-            .xtest_fake_input(kind, key, 0, self.root, 0, 0, 0);
+            .xtest_fake_input(kind, key, 0, root, x, y, 0);
         sent.map_err(failed)?.check().map_err(failed)
     }
 }
@@ -103,7 +149,7 @@ impl Mapping {
         let code = |usage| {
             let codes = codes_of(KeyStroke::new(0, usage).ok_or(TypeError::Layout)?)?;
             let key = codes.key.and_then(at_server).ok_or(TypeError::Layout)?;
-            Ok(Pressed(vec![key]))
+            Ok(Pressed::Keys(vec![key]))
         };
         match letter {
             '\n' => return code(0x28),
@@ -132,7 +178,7 @@ impl Mapping {
             keys.push(find(&|s| s == syms::Shift_L).ok_or(TypeError::Layout)?.0);
         }
         keys.push(key);
-        Ok(Pressed(keys))
+        Ok(Pressed::Keys(keys))
     }
 
     /// Whether the first two levels of `key` are one letter, small and large.
@@ -167,8 +213,18 @@ impl Hands for Server {
         let codes = codes_of(key)?;
         let all = codes.held.into_iter().chain(codes.key).map(at_server);
         all.collect::<Option<_>>()
-            .map(Pressed)
+            .map(Pressed::Keys)
             .ok_or(TypeError::Layout)
+    }
+
+    fn pointer(&mut self, step: PointerStep) -> Result<Pressed, TypeError> {
+        if let PointerStep::Move(right, down) = step {
+            return Ok(Pressed::Move(right, down));
+        }
+        let map = self.connection.get_pointer_mapping().map_err(failed)?;
+        let map = map.reply().map_err(failed)?.map;
+        let place = number(step).and_then(|n| place(&map, n));
+        place.map(Pressed::Button).ok_or(TypeError::NotOffered)
     }
 
     fn held(&mut self) -> Result<bool, TypeError> {
@@ -178,13 +234,23 @@ impl Hands for Server {
     }
 
     fn down(&mut self, stroke: &Pressed) -> Result<(), TypeError> {
-        stroke.0.iter().try_for_each(|k| self.fake(PRESS, *k))
+        match stroke {
+            Pressed::Keys(keys) => keys.iter().try_for_each(|k| self.fake(PRESS, *k)),
+            Pressed::Button(place) => self.fake(BUTTON_PRESS, *place),
+            Pressed::Move(right, down) => self.fake_at(MOTION, RELATIVE, (*right, *down)),
+        }
     }
 
     fn up(&mut self, stroke: &Pressed) -> Result<(), TypeError> {
-        // Every one, also when one of them fails.
-        let all = stroke.0.iter().rev().map(|k| self.fake(RELEASE, *k));
-        all.fold(Ok(()), Result::and)
+        match stroke {
+            Pressed::Keys(keys) => {
+                // Every one, also when one of them fails.
+                let all = keys.iter().rev().map(|k| self.fake(RELEASE, *k));
+                all.fold(Ok(()), Result::and)
+            }
+            Pressed::Button(place) => self.fake(BUTTON_RELEASE, *place),
+            Pressed::Move(..) => Ok(()),
+        }
     }
 }
 
@@ -221,7 +287,29 @@ mod tests {
     }
 
     fn typed(letter: char, caps: bool) -> Result<Vec<u8>, TypeError> {
-        mapping().letter(letter, 0, caps).map(|p| p.0)
+        mapping().letter(letter, 0, caps).map(|p| match p {
+            Pressed::Keys(keys) => keys,
+            Pressed::Button(_) | Pressed::Move(..) => Vec::new(),
+        })
+    }
+
+    #[test]
+    fn a_button_is_the_one_that_programs_know_by_its_number() {
+        let left = number(PointerStep::Click(ClickButton::Left)).unwrap();
+        let right = number(PointerStep::Click(ClickButton::Right)).unwrap();
+        // As it comes, and for a left hand.
+        for (map, places) in [
+            ([1, 2, 3, 4, 5, 6, 7], (1, 3)),
+            ([3, 2, 1, 4, 5, 6, 7], (3, 1)),
+        ] {
+            assert_eq!(place(&map, left), Some(places.0));
+            assert_eq!(place(&map, right), Some(places.1));
+            let down = number(PointerStep::Wheel(WheelWay::Down)).unwrap();
+            assert_eq!(place(&map, down), Some(5));
+        }
+        // A mouse whose wheel does not tilt.
+        let tilt = number(PointerStep::Wheel(WheelWay::Left)).unwrap();
+        assert_eq!(place(&[1, 2, 3, 4, 5], tilt), None);
     }
 
     #[test]

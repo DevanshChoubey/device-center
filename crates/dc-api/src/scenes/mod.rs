@@ -5,6 +5,7 @@
 //! changes, each confirmed by its device ([`Run`]), and carried to another computer in a file without anything
 //! personal in it ([`export`], [`import`]). Nothing here talks to a device.
 
+mod dark;
 mod file;
 mod find;
 mod game;
@@ -18,6 +19,7 @@ mod store;
 mod switch;
 mod words;
 
+pub use dark::{DARK_FILE, Dark, SCREEN_OFF, dark};
 pub use file::{Effect, FileError, Incoming, Kind, MAX_BYTES, VERSION, lines, parse};
 pub use find::{ForNow, Found, Gap, changes, key_title};
 pub use game::Sign;

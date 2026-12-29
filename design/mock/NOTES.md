@@ -1544,6 +1544,10 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
   On a Razer keyboard with a second layer (approved 2026-12-28 by the coordinator, under the owner's delegation) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
+- **Rotation, dynamic sensitivity, lamps of the receiver (2026-12-28).** For the few mice that have them: a slider from -44 to 44 degrees, "Not turned" at 0; a switch and a choice of three; one choice for each lamp, under the
+  polling rate. A wheel with three modes has "In fine steps" as a third choice. A Craft has a switch "Crown turns smoothly", a keyboard with a small screen a slider for it. All are the rows that are there. Scene `pop-viper-page`.
+- **More effects of the keys (2026-12-28).** "Breathing, two colours" has a second row of colours, "Second colour"; the first change to it takes the colour that is on and blue. "Breathing, all colours", "Wave, other way", "Stars" and "Ring when
+  pressed" are chips like the others. A keyboard can have a speed for some of its effects only: the slider is there for those. Scenes `in-lights-two`, `in-lights-stars`.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
 - **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
 - **Put every original back** names what else goes back with the buttons.
@@ -2199,7 +2203,7 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
 
-**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
+**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** (Built 2026-12-29.) A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
 button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
@@ -2220,3 +2224,19 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+`key-notes.js`, states `kn-*`, group "Keys and lights"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
+
+- **Settings, "Keyboards and lights"**, two switches, both off at first (`kn-off`, `kn-on`). "Say when Caps Lock goes on or off": a small note at the bottom of the screen for a moment (`kn-caps`, `kn-nocaps`). Only the state of
+  Caps Lock is looked at, never a key. "Lights go off with the screen": only on devices that are known not to store it, and the line says how many of them there are. The old value is on the disk first, as for a game.
+- Where the desktop does not allow it, the row says so and has no switch (`kn-nonote`, `kn-noscreen`).
+- **A fifth kind of action, "Use the mouse"** (built 2026-12-29): a click, turning the wheel, or a move of the pointer. It is safe in the same way as "Press keys": the same limits, "Stop", off when it comes from a file.
+  Where a Linux desktop has a leave of its own for it, the group "Typing" has a second row, "Allow using the mouse" (`ac-type-mouse`), only while an action uses the mouse.
+- **Built 2026-12-29.** Two lines came with it (`kn-linux`, `kn-windows`). On Linux the app has no window while it is in the tray, so the note is shown only while the window is open, and on Wayland not at all: a window there cannot be put in a place and takes the focus. Windows
+  tells a program whether Caps Lock is on only from the keys it hears itself, so the row says "Not here". A light whose keyboard slept when the screen came on comes back when the keyboard does.
+- **Conditions of the yes.** Caps Lock: only the state of the lamp is read, on Linux that of the LED and never an input device; no udev rule and no new permission in the packages. Where only listening to keys would tell it, the row says "Not here".
+  The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
+  goes to the computer only: what the left and right button of a device do is never written.
+- **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.

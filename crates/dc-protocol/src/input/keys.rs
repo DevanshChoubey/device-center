@@ -250,7 +250,8 @@ pub struct KeyReading {
     /// Whether rapid trigger is changed only while some key has it, and one always keeps it: such a keyboard has a switch for all
     /// keys, too, which it does not tell.
     pub rapid_needs_one: bool,
-    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
+    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows; 0 on a keyboard without
+    /// rapid trigger.
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
@@ -563,7 +564,8 @@ impl KeyBackup {
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
-        (razer && !layer().is_empty())
+        let rest = || hall::completed(self.layout, &self.stored, &reading.stored).is_some();
+        (razer && (!layer().is_empty() || rest()))
             || self.depths.iter().any(lacks)
             || (none && family(self.layout) == Family::Via)
     }
@@ -583,6 +585,13 @@ impl KeyBackup {
             let new = buttons::second_layer(self.layout, &self.keys, &reading.raw, &others);
             if !new.is_empty() {
                 self.keys.extend(&new);
+                return true;
+            }
+            // Whether an app of ours wrote the stored profile of this keyboard under another name, such a copy knows: then nobody can say what it had.
+            let written = others.is_empty();
+            let whole = hall::completed(self.layout, &self.stored, &reading.stored);
+            if let Some(whole) = whole.filter(|_| written) {
+                self.stored = whole;
                 return true;
             }
         }
@@ -1173,6 +1182,39 @@ fn magnetic(backup: &KeyBackup, change: he::Change) -> Result<Box<dyn KeyDialog>
     Ok(Box::new(dialog))
 }
 
+/// Writes how the keys of `model` react now into the stored profile in use, which must be that of `backup`. Only a Razer keyboard of the Huntsman V3 Pro
+/// family does not keep a change by itself.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn keep(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    if model.family != Family::Razer {
+        return Err(NotChanged::NotPossible);
+    }
+    let dialog = hall::Magnetic::keep(model, backup)?;
+    backup.count(now)?;
+    Ok(Box::new(dialog))
+}
+
+/// The keys that react otherwise now than what is stored in the keyboard, where that is not the same and can be kept ([`keep`]); `None` elsewhere.
+#[must_use]
+pub fn not_kept(reading: &KeyReading) -> Option<Vec<KeyPosition>> {
+    hall::not_kept(reading.layout?, &reading.stored)
+}
+
+/// Whether the stored profile was changed since the copy was made.
+#[must_use]
+pub fn stored_changed(backup: &KeyBackup, reading: &KeyReading) -> bool {
+    hall::other_at_rest(backup.layout, &backup.stored, &reading.stored)
+}
+
 /// What [`restore`] would write to a device that holds `current`.
 ///
 /// # Errors
@@ -1190,7 +1232,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     Ok(match family(backup.layout) {
         Family::Razer => {
             let mut plan = buttons::plan(backup.layout, &backup.keys, &current.raw);
-            hall::add_to(&mut plan, &backup.stored, &current.stored);
+            hall::add_to(&mut plan, backup.layout, &backup.stored, &current.stored);
             plan
         }
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),

@@ -12,9 +12,11 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputSetting, InputSnapshot, KeyChange, KeyPosition, KeyRequest, LiftOff, MouseFunction,
+    InputField, InputSetting, InputSnapshot, KeyChange, KeyPosition, KeyRequest, LampShows,
+    LiftOff, Limits, More, MouseFunction, SensitivityCurve, WheelMode,
 };
 use dc_app::route::{InputSub, Route};
+use dc_core::WriteState;
 use rig::inputs::*;
 use rig::{Rig, ThemeMode};
 
@@ -215,6 +217,153 @@ fn the_lift_off_distance_is_one_of_three() {
     assert_eq!(fake.sets(), [InputSetting::LiftOff(LiftOff::Low)]);
 }
 
+/// A Viper V4 Pro (`popviper`, scene `pop-viper-page`), as far as what only few mice have, with the wheel of a Naga V3 Pro.
+fn viper_v4() -> InputSnapshot {
+    let mut s = superlight_2();
+    s.peripheral.name = Some("Razer Viper V4 Pro".to_owned());
+    let lamps = Limits::Choices(vec![0, 1, 3, 4, 5]);
+    let on = [
+        LampShows::Battery,
+        LampShows::Connection,
+        LampShows::Nothing,
+    ];
+    let fixed = |field| can(field, Limits::Fixed);
+    s.settings = Some(settings(&[
+        (
+            can(InputField::Wheel, Limits::Choices(vec![0, 1, 2])),
+            InputSetting::Wheel(WheelMode::Steps),
+        ),
+        (fixed(InputField::Rotation), InputSetting::Rotation(-10)),
+        (
+            fixed(InputField::DynamicSensitivity),
+            InputSetting::DynamicSensitivity(false),
+        ),
+        (
+            fixed(InputField::SensitivityCurve),
+            InputSetting::SensitivityCurve(SensitivityCurve::Classic),
+        ),
+        (
+            can(InputField::ReceiverLamps, lamps),
+            InputSetting::ReceiverLamps(on),
+        ),
+    ]));
+    s
+}
+
+#[test]
+fn a_mouse_can_be_turned_and_goes_further_when_it_is_fast() {
+    let (rig, _) = page(viper_v4());
+    let texts = [
+        "Movement",
+        "Rotation of the sensor",
+        "-10 degrees",
+        "Dynamic sensitivity",
+        "Left lamp of the receiver",
+        "Right lamp of the receiver",
+    ];
+    shows("viper", &rig, &texts);
+    // What is said of the lamps is said once.
+    let told = "What the small light on the receiver tells you";
+    assert_eq!(painted(&rig).iter().filter(|t| *t == told).count(), 1);
+    let off = LampShows::Nothing;
+    let lamps = [LampShows::Battery, LampShows::DpiStage, off];
+    for (name, asks) in [
+        (
+            "How the wheel turns: In fine steps",
+            InputSetting::Wheel(WheelMode::FineSteps),
+        ),
+        (
+            "Dynamic sensitivity",
+            InputSetting::DynamicSensitivity(true),
+        ),
+        (
+            "Curve of dynamic sensitivity: Jump",
+            InputSetting::SensitivityCurve(SensitivityCurve::Jump),
+        ),
+        (
+            "Middle lamp of the receiver: DPI stage",
+            InputSetting::ReceiverLamps(lamps),
+        ),
+    ] {
+        let (mut rig, fake) = page(viper_v4());
+        rig.click(name);
+        assert_eq!(fake.sets(), [asks], "{name}");
+    }
+}
+
+#[test]
+fn the_slider_of_the_rotation_has_a_place_for_each_degree() {
+    let mut s = viper_v4();
+    let all = s.settings.as_mut().unwrap();
+    all.offers.retain(|o| o.field == InputField::Rotation);
+    let (mut rig, fake) = page(s);
+    rig.drag_slider_to_the_end();
+    assert_eq!(fake.sets(), [], "nothing is sent while the thumb is held");
+    rig.release_slider();
+    assert_eq!(fake.sets(), [InputSetting::Rotation(44)]);
+    let (rig, _) = page(failed(viper_v4(), InputSetting::Rotation(5)));
+    let text = "Razer Viper V4 Pro did not confirm the change. Still -10 degrees.";
+    let said = painted(&rig).into_iter().any(|t| t.starts_with(text));
+    assert!(said, "{:#?}", painted(&rig));
+}
+
+/// A keyboard with everything that only a few have, opened by its owner.
+fn rare_keyboard() -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Razer BlackWidow V4 Pro 75%".to_owned());
+    let minutes = vec![0, 60, 120, 180, 300, 600, 900];
+    let more = |more, limits, value| {
+        (
+            can(InputField::More(more), limits),
+            InputSetting::More(more, value),
+        )
+    };
+    s.settings = Some(settings(&[
+        more(More::Dial, Limits::Choices((0..9).collect()), 0),
+        more(More::TunedPresses, Limits::Fixed, 0),
+        more(More::DimOnBattery, Limits::Choices(minutes), 300),
+    ]));
+    s
+}
+
+#[test]
+fn what_only_few_keyboards_have_can_be_chosen() {
+    let texts = ["What the dial does", "Key presses made for typing"];
+    let (rig, _) = page(rare_keyboard());
+    shows("rare", &rig, &texts);
+    shows("rare", &rig, &["Light gets darker, on the battery"]);
+    // The maker's app can have set a time that is not offered here.
+    let mut other = rare_keyboard();
+    let time = InputField::More(More::DimOnBattery);
+    let values = &mut other.settings.as_mut().unwrap().values;
+    values.insert(
+        time,
+        read(WriteState::Confirmed(InputSetting::More(
+            More::DimOnBattery,
+            240,
+        ))),
+    );
+    assert!(
+        painted(&page(other).0)
+            .iter()
+            .any(|t| t.contains("After 4 minutes"))
+    );
+    for (name, more, value) in [
+        ("What the dial does: Zoom", More::Dial, 5),
+        ("Key presses made for typing", More::TunedPresses, 1),
+        (
+            "Light gets darker, on the battery: Never",
+            More::DimOnBattery,
+            0,
+        ),
+    ] {
+        let (mut rig, fake) = page(rare_keyboard());
+        rig.click(name);
+        let asked = InputSetting::More(more, value);
+        assert_eq!(fake.sets(), [asked], "{name}: {:#?}", painted(&rig));
+    }
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -223,6 +372,8 @@ fn the_pages_match_their_snapshots() {
         for (name, s, height) in [
             ("popular_hero", g502_hero(), 1400.0),
             ("popular_superlight_2", superlight_2(), 1200.0),
+            ("popular_viper_4", viper_v4(), 1400.0),
+            ("popular_rare", rare_keyboard(), 1000.0),
         ] {
             let mut rig = page_in(&Fake::with(vec![s]), mode);
             rig.resize(1140.0, height, 1.0);

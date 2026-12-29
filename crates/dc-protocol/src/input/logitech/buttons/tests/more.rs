@@ -63,6 +63,7 @@ fn one_colour(zone: LightZone) -> InputSetting {
     let light = Light {
         effect: LightEffect::Static,
         colour: Some(RED),
+        second: None,
         speed: None,
     };
     InputSetting::Light(zone, light)

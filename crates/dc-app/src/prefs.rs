@@ -27,6 +27,10 @@ const APPEARANCE_KEY: &str = "appearance";
 const TRAY_KEY: &str = "tray";
 /// The key of [`Prefs::tray_click`].
 const TRAY_CLICK_KEY: &str = "tray-click-batteries";
+/// The key of [`Prefs::caps_note`].
+const CAPS_NOTE_KEY: &str = "caps-lock-note";
+/// The key of [`Prefs::dark_with_screen`].
+const DARK_KEY: &str = "lights-off-with-screen";
 /// The key of [`Prefs::tray_mark`].
 const TRAY_MARK_KEY: &str = "tray-mark";
 /// The key of [`Prefs::alerts`].
@@ -174,6 +178,10 @@ pub struct Prefs {
     /// The shortcuts whose keys the person chose in the desktop's window (Linux), in `Action::ALL`'s order. GNOME gives them
     /// only to an app that asks for them again at every start.
     pub chosen: crate::desktop::shortcuts::Chosen,
+    /// Say when Caps Lock goes on or off. Off by default (design/mock/key-notes.js).
+    pub caps_note: bool,
+    /// Lights go off with the screen. Off by default (the same).
+    pub dark_with_screen: bool,
     /// Check for updates automatically. On by default (the owner asked for automatic).
     pub updates: bool,
 }
@@ -211,6 +219,8 @@ impl Default for Prefs {
             keys: [None; crate::desktop::shortcuts::ACTIONS],
             last_connected: None,
             chosen: crate::desktop::shortcuts::Chosen::default(),
+            caps_note: false,
+            dark_with_screen: false,
             updates: true,
         }
     }
@@ -268,6 +278,8 @@ impl Prefs {
                 TRAY_MARK_KEY => {
                     prefs.tray_mark = switch(value).unwrap_or(defaults.tray_mark);
                 }
+                CAPS_NOTE_KEY => prefs.caps_note = switch(value).unwrap_or_default(),
+                DARK_KEY => prefs.dark_with_screen = switch(value).unwrap_or_default(),
                 ALERTS_KEY => prefs.alerts = switch(value).unwrap_or(defaults.alerts),
                 TOLD_BACKGROUND_KEY => {
                     prefs.told_background = switch(value).unwrap_or(defaults.told_background);
@@ -305,6 +317,12 @@ impl Prefs {
         }
         if self.tray_mark {
             lines.push(format!("{TRAY_MARK_KEY}=on\n"));
+        }
+        if self.caps_note {
+            lines.push(format!("{CAPS_NOTE_KEY}=on\n"));
+        }
+        if self.dark_with_screen {
+            lines.push(format!("{DARK_KEY}=on\n"));
         }
         for (key, keys) in SHORTCUT_KEYS.iter().zip(self.keys) {
             if let Some(keys) = keys {

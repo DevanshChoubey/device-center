@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use dc_protocol::input::{
-    Family, Model, Plug, atk, keys_not_known, logitech, rule_comes_along, sends_keys_too,
-    tells_how_deep,
+    Family, Model, Plug, atk, interface_not_shown, keys_not_known, logitech, rule_comes_along,
+    sends_keys_too, tells_how_deep,
 };
 
 const FILE: &str = concat!(
@@ -50,7 +50,7 @@ const LOGITECH: u16 = 0x046D;
 /// The ATK, VXE and VGN mice get none for the same reason: the interface with their settings also sends keys, and on
 /// Linux only the helper program opens it (`dc-mouse-helper`). One of them has it on an interface of its own by its cable.
 /// An MCHOSE mouse gets one only when a source shows that nothing typed comes along. A magnetic keyboard of Wooting, MCHOSE or Razer gets none: every program that may open it
-/// can see how deep each key is, and so what is typed. The person can install one for theirs. Those that a release opened already stay ([`rule_comes_along`]).
+/// can see how deep each key is, and so what is typed. Nor does one whose interface no source describes ([`interface_not_shown`]). The person can install one for theirs. Those that a release opened already stay ([`rule_comes_along`]).
 fn models() -> impl Iterator<Item = &'static Model> {
     dc_protocol::input::models()
         .filter(|m| m.plug != Plug::Bluetooth && !sends_keys_too(m) && rule_comes_along(m))
@@ -243,6 +243,17 @@ fn no_rule_is_for_a_keyboard_that_can_tell_how_deep_its_keys_are() {
     for vendor in ["31e3", "41e4"] {
         assert!(!rules.contains(vendor), "{vendor}");
     }
+}
+
+// A rule is given before Device Center can look at a descriptor. No source has the one of this keyboard.
+#[test]
+fn no_rule_is_for_a_razer_keyboard_whose_interface_nobody_has_shown() {
+    let model = dc_protocol::input::find(0x1532, 0x02F0).expect("it is listed");
+    assert!(interface_not_shown(model) && !rule_comes_along(model));
+    assert!(!rules().contains(r#"ATTRS{idProduct}=="02f0""#));
+    // Its sister was opened by a release.
+    let sister = dc_protocol::input::find(0x1532, 0x02A5).expect("it is listed");
+    assert!(!interface_not_shown(sister) && rule_comes_along(sister));
 }
 
 #[test]

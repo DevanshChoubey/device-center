@@ -112,6 +112,14 @@ impl Group {
             | InputField::DpiStages
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::More(_)
+            | InputField::CrownSmooth
             | InputField::PointerSpeed => Self::Dpi,
             InputField::PollingRate => Self::PollingRate,
             InputField::SleepAfter | InputField::Sleep(_) => Self::Sleep,
