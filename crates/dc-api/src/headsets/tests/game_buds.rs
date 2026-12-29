@@ -297,3 +297,26 @@ fn a_different_interface_cannot_supply_a_button_table() {
     assert!(rig.headsets.set_button(&s, LEFT, 0x51).wait().is_err());
     assert_eq!(rig.one(), s);
 }
+
+#[test]
+fn an_unsolicited_disconnect_invalidates_the_missing_buds_during_a_remap() {
+    let extra = old().replace("out 00 b0\n", "");
+    let right_off = extra.replace("03 03 3d", "03 02 3d");
+    let rig = Rig::new(&format!("{DONGLE}{}", old()));
+    let steps = [old(), right_off].concat();
+    assert!(remap(&rig, &steps, 0x51).is_err());
+    let s = rig.one();
+    assert_eq!(s.state, HeadsetState::On);
+    assert_eq!(
+        s.peripheral.batteries[1].reading,
+        Reading::Error(ReadError::NotReported)
+    );
+    assert!(s.button_lock(LEFT).is_some());
+
+    let both_off = extra.replace("03 03 3d", "02 02 3d");
+    let rig = Rig::new(&format!("{DONGLE}{}", old()));
+    let steps = [old(), old(), write(), new(), new(), both_off].concat();
+    assert_eq!(remap(&rig, &steps, 0x51), Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(rig.one().state, HeadsetState::Off);
+    assert!(rig.one().button_lock(LEFT).is_some());
+}

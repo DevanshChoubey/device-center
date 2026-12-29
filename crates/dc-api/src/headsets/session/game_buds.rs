@@ -14,6 +14,10 @@ use super::{
 const CHANGED: &str = "The GameBuds button table changed since it was shown. Nothing was sent. Check again in about a minute.";
 const DIFFERENT: &str = "The GameBuds reported unexpected changes to the button table. No further changes were sent. Check all assignments in about a minute.";
 
+fn both_off(report: &[u8]) -> bool {
+    report.len() == 64 && nova_pro::buds(report) == Some([Ok(BatteryReport::HeadsetOff); 2])
+}
+
 impl Talk<'_> {
     /// Demand a quiet interval. Discard unsolicited replies before each pair of reads.
     /// Between and immediately after the two replies, an extra B0 makes the pair ambiguous.
@@ -25,6 +29,11 @@ impl Talk<'_> {
             match self.link.read(SLICE)? {
                 None => return Ok(()),
                 Some(report) if !draining && report.first() == Some(&0xB0) => {
+                    // An extra status invalidates the pair, but can still tell us a bud left.
+                    if both_off(&report) {
+                        return Err(Fault::Off);
+                    }
+                    self.said.heard.push(report);
                     return Err(Fault::Declined);
                 }
                 Some(_) => {}
@@ -39,9 +48,7 @@ impl Talk<'_> {
             if report.first() != Some(&0xB0) {
                 return None;
             }
-            if report.len() == 64
-                && nova_pro::buds(report) == Some([Ok(BatteryReport::HeadsetOff); 2])
-            {
+            if both_off(report) {
                 return Some(Err(Fault::Off));
             }
             Some(Buttons::read(model, report).ok_or(Fault::NoReply))
