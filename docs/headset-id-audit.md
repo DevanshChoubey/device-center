@@ -4,7 +4,7 @@ Every dongle, report and reading of the gaming headsets with a USB dongle, with 
 lists are in `crates/dc-protocol/src/headsets/models.rs` (`MODELS`) and `headsets/guard.rs` (`SENT`, `NEVER_SENT`);
 those files are the authority and their tests check them.
 
-**Result.** Forty-five models are read. Since 2026-12-26 sidetone can be changed on twenty-eight, the power-off timer on twenty-seven, noise control on three. The game and chat
+**Result.** Forty-six models are read. Since 2026-12-26 sidetone can be changed on twenty-eight, the power-off timer on twenty-seven, noise control on three. The game and chat
 balance is only read, because it is a dial on the headset and no source sets it, but for the Sony INZONE H9 II and Buds and the Razer BlackShark V3 Pro, which take a change. **Nothing here was tested on hardware by us**;
 the owner has none of these headsets. They are read on Linux and Windows (not
 tested there either); there is no access code for macOS yet. On Windows the Cloud III S is left out: input reports are
@@ -74,7 +74,7 @@ own papers for `8310` and `8070`). Each command has its file and lines beside it
   `steelseries_arctis_nova_7.hpp` L413-L428. Nobody is known to have heard the three on a real one with their numbers beside it.
 - **Logitech equalizer:** offered only on the G933 and G935, the models for which G HUB's own list has it (g-lite). A PRO X Wireless answers and stores it but nobody heard it; the G733 and G535 are not in the list.
 - **How often it is asked.** Asking a real Nova 5 made it crackle (ASM: 9 times in 3.5 minutes when asked every 2 s, twice in 9 minutes at every 30 s). So the equalizers, lights and the screen are asked for once when the headset is switched on,
-  and after a change. The old questions stay at once a minute.
+  and after a change. The old questions stay at once a minute, but on a Nova 5 only `B0`, with its battery and the balance: since 2026-12-29 `20` and `A0` are asked like the rest, when it is switched on and after a change.
 - **After a change of one band** the whole equalizer is read again and compared, on every headset that has one here: Nova 7, 5, 3 and Pro Wireless, Arctis 9, G933 and G935, PRO X 2, G522, G325 and PRO X 3, BlackShark V3 X. When more moved than was asked for, the old one is sent
   once and read again, and the app says whether it is back. `dc-api`, `headsets/session/equalizer.rs`.
 - **No `09` after a change that failed** or was read back differently, of any setting, also when an earlier band still waits to be stored: that band may then be lost when the headset is switched off, unless another change is confirmed after it, and the app and `dcx` say so. Sidetone and timer
@@ -399,6 +399,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G733 (third id) | 046D:0B1F | read, words | **change**, 0 to 100 | **change** | – | HC 17fc34f `logitech_g633_g933_935.hpp` L38 and OpenRGB 04aeccb4 name it a G733; g-lite c73c2212 (MIT) `app/FoundDevice.cs` L145-L153: its timer is set by another program. Its battery words are from G HUB's own model (battery-hub b4062f7d). Nobody is on record who tried the sidetone |
 | Logitech G933 | 046D:0A5B | read, words | **change** | **change** | – | G: captures; S: dump |
 | Logitech G935 | 046D:0A87 | read, words | **change** | **change** | – | S: dump with sidetone; K: battery; g935-linux: timer read and set |
+| Logitech G533 | 046D:0A66 | read, words | not offered: sources disagree | not offered: one source | – | G cb79d38: its battery measured from full to empty; HC 17fc34f `logitech_g533.hpp` L44-L63; Solaar names it |
 | Logitech G535 | 046D:0AC4 | read, words | **change** | **change** | – | S: dump with both; HC checks the echo |
 | Logitech PRO X Wireless | 046D:0ABA | read, words | **change** | **change** | – | S: dump with sidetone; famulus: recording of the timer set and read back |
 | Logitech PRO X 2 LIGHTSPEED | 046D:0AF7 | read, % | **change**, 0 to 100 | **change** | – | GL: a report of a real one, and both changes taken, heard and read again on it; S: dump |
@@ -412,7 +413,7 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
-| HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: the question has one source (H) | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
+| HyperX Cloud Alpha Wireless | 03F0:098D | read, % | not offered: `05` is the sidetone for H, the muted microphone for Ungenuity | **change** | – | HC, HyperBatteryMonitor, hyperx-cloud-alpha-battery |
 | Audeze Maxwell, PlayStation dongle | 3329:4B19 | read, % | **change**, 0 to 31 | **change**, never or 5 to 240 minutes | – | AC: its author made each change and read it back; sidetone and presets also by ear |
 | Audeze Maxwell, Xbox dongle | 3329:4B18 | read, % | **change**, not tried | **change**, not tried | – | its battery was read; no change was tried |
 | Audeze Maxwell 2, Xbox dongle | 3329:4B28 | read, % | **change**, 0 to 31 | not offered: nobody changed it on a real one | – | AL: preset, noise filter and sidetone changed |
@@ -524,6 +525,7 @@ beside it in `SENT`.
 | | set timer | `-> 0C 02 03 00 00 4A` and the seconds, two bytes | then the question `4B` |
 | Cloud III | connection, battery, charging, sidetone, timer | `-> 66 82`, `89`, `8A`, `84`, `85` | the same command and the value |
 | | set sidetone, timer | `-> 66 01 0..1`, `-> 66 02 minutes` | then the question |
+| Cloud Alpha | voice prompts: omarafifi-1/Ungenuity 6004b73 (MIT; a real one, firmware 41.8, its answer in the tests), HC; the question also in H. `10`, sidetone, is closed: see "Not offered" | `-> 21 BB 09`; `21 BB 13 v`, 0 or 1 | `09` and the value |
 | Cloud Alpha | connection, battery, charging, timer | `-> 21 BB 03`, `0B`, `0C`, `07` | the same command and the value |
 | | set timer | `-> 21 BB 12 minutes` | then the question |
 
@@ -560,6 +562,7 @@ A percentage is shown only where the headset sends one. The rest are words.
 | :--- | :--- | :--- |
 | G933, G935 | 3546, 3592, 3640 (K) | 3570, 3595, 3701 (G, `maps/0A5B/discharging.csv`) |
 | G733 | 3500, 3675, 3850 (HC, `LOGITECH_G633`) | 3671, 3734, 3859 (S, one curve for all) |
+| G533 | 3703, 3770, 3920 (HC) | 3590, 3680, 3768 (G, `maps/0A66/discharging.csv`, measured on a real one) |
 | G535 | 3686, 3748, 3889 (HC) | S |
 | PRO X Wireless | 3693, 3760, 3894 (HC) | S |
 
@@ -582,15 +585,18 @@ headsets. That level is used and the headset is not asked for it again. Six trap
 
 ## Not offered
 
+**Voice prompts of a BlackShark V3 and V3 Pro** (read 2026-12-29, openrazer pull request 2794, `3d48ab3`): `docs/v3_pro_protocol.md` L205-L211 has the change `E5` with two values, from a recording of Synapse with a V3 Pro (L284); the code sends three with another length (`driver/razerkraken_driver.c` L2169-L2185) and
+says that nobody of them tried its V3 Pro code (L404-L406). And the question it uses, `66`, does not pair with `E5` as every other pair does (`65`, which is the balance there). So neither the bytes nor the read-back are settled. A look at that recording opens it.
+
 | Headset | Why |
 | :--- | :--- |
 | HyperX Cloud II Wireless (0951:1718) | One source: HC took it from H |
 | HyperX Cloud Flight, Cloud II Core | One source, or a voltage with two very different curves |
-| Logitech G533 | HC and G send different sidetone commands |
+| Logitech G533: sidetone, timer | HC and G send different sidetone commands; the timer is in HC alone |
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
 | SteelSeries Arctis 9: battery level | The transmitter gives a voltage, and the two that make a percentage of it do not say how |
 | SteelSeries Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
-| Logitech G533 `0A66`, G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
+| Logitech G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
 | HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
 | HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
 | Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent |

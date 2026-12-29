@@ -94,7 +94,7 @@ KIT.brand({
     { id: "hsnova", name: "SteelSeries Arctis Nova 7 Gen 2", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
       parts: HEADSET.one(80), page: HEADSET.nova },
     { id: "hsnova5", name: "SteelSeries Arctis Nova 5 or 5X", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
-      parts: HEADSET.one(76), page: () => ({ groups: [
+      parts: HEADSET.one(76), page: () => ({ note: "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery, because asking often can make it crackle.", groups: [
         { title: "Microphone", rows: [HEADSET.own(2, 10), HEADSET.mic(15, 1, 15), { type: "choice", key: "mutelight", title: "Light of the muted microphone", value: "4", options: [["0", "Off"], ["1", "Low"], ["4", "Medium"], ["10", "High"]] }] },
         { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 100%", sub: "Turn the dial on the headset to change it" }] },
         { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] },
@@ -138,7 +138,8 @@ KIT.brand({
     { id: "hsalpha", name: "HyperX Cloud Alpha Wireless", model: "Headset with a USB dongle", brand: "HyperX", cls: "headphones", dongle: true, tone: "#d64545",
       parts: HEADSET.one(54),
       page: () => ({ groups: [
-        { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "How to change it on this model is not confirmed yet.")] },
+        { title: "Microphone", rows: [HEADSET.no("Hear your own voice", "What is known about changing it on this model is contradictory, so Device Center does not try.")] },
+        { title: "Voice prompts", note: HEADSET.once, rows: [HEADSET.inzone.prompts()] },
         { title: "Power", rows: [HEADSET.timer("20", ["0", "10", "20", "30"])] }] }) },
     { id: "hsmaxwell", name: "Audeze Maxwell 2", model: "Headset with a USB dongle", brand: "Audeze", cls: "headphones", dongle: true, tone: "#8a8f98",
       parts: HEADSET.one(83),
@@ -250,7 +251,7 @@ KIT.brand({
     "headset-prox": ["PRO X Wireless: sidetone and timer", { dev: "hsprox" }],
     "headset-corsair": ["Corsair Void Elite: battery only", { dev: "hsvoid" }],
     "headset-hyperx": ["Cloud III S: on or off, no Never", { dev: "hscloud" }],
-    "headset-alpha": ["Cloud Alpha Wireless: timer only", { dev: "hsalpha" }],
+    "headset-alpha": ["Cloud Alpha Wireless: timer and voice prompts", { dev: "hsalpha" }],
     "headset-maxwell2": ["Maxwell 2: noise filter, no timer", { dev: "hsmaxwell" }],
     "headset-maxwell2-seems-off": ["Maxwell 2 on Linux, headset off", { dev: "hsmaxwell", f: { "kit.link": "off", "kit.dongle": "seemsoff" } }],
     "headset-inzone-h9": ["INZONE H9 II", { dev: "hsh9" }],

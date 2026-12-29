@@ -10,6 +10,7 @@
 
 use dc_core::{LinkState, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::maxwell::PRESETS;
+use dc_protocol::headsets::guard::nova::is_five;
 use dc_protocol::headsets::guard::only_shown;
 #[cfg(not(windows))]
 use dc_protocol::headsets::models::LinuxRule;
@@ -212,6 +213,8 @@ pub enum Base {
 /// How often a headset is asked for what it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asked {
+    /// Its battery once a minute, its settings when it is switched on and after a change: asking often can make it crackle.
+    SettingsOnce,
     /// Once a minute while it is on.
     EveryMinute,
     /// Every five minutes, and when its page is opened: the receiver has to be put in another mode for it.
@@ -425,6 +428,8 @@ impl HeadsetSnapshot {
                 Asked::EveryFiveMinutes
             } else if model.family == Family::RazerTells {
                 Asked::Never
+            } else if is_five(model) {
+                Asked::SettingsOnce
             } else {
                 Asked::EveryMinute
             },
@@ -469,7 +474,9 @@ impl HeadsetSnapshot {
             Asked::Never => Some(
                 "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known.",
             ),
-            Asked::EveryMinute | Asked::EveryFiveMinutes | Asked::Once => None,
+            Asked::EveryMinute | Asked::SettingsOnce | Asked::EveryFiveMinutes | Asked::Once => {
+                None
+            }
         }
     }
 

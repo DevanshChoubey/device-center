@@ -353,6 +353,12 @@ pub fn bands_at(model: &Model, curve: Curve) -> Option<usize> {
 
 /// How a gain is written: on a Nova 5 in half decibels from -10 dB, else in tenths with a sign.
 fn in_halves(model: &Model) -> bool {
+    is_five(model)
+}
+
+/// Whether `model` is a Nova 5. Asking a real one often made it crackle (`loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_5.yaml` L63-L70).
+#[must_use]
+pub fn is_five(model: &Model) -> bool {
     model.family == Family::NovaFive && !is_three(model)
 }
 

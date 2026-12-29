@@ -350,10 +350,12 @@ fn scene(name: &str) -> HeadsetSnapshot {
         },
         "headset-corsair" => charged(model(VOID), percent(62), false),
         "headset-hyperx" => cloud(read(WriteState::Confirmed(1))),
-        "headset-alpha" => HeadsetSnapshot {
-            power_off: read(WriteState::Confirmed(20)),
-            ..charged(model(ALPHA), percent(54), false)
-        },
+        "headset-alpha" => {
+            let mut s = charged(model(ALPHA), percent(54), false);
+            s.power_off = read(WriteState::Confirmed(20));
+            s.extras[0].reading = read(WriteState::Confirmed(1));
+            s
+        }
         "headset-hyperx-unsaid" => cloud(Reading::Error(ReadError::NotReported)),
         other => panic!("{other} is no scene"),
     }
@@ -584,9 +586,11 @@ fn every_scene_says_what_the_mock_says() {
             &[
                 "HyperX Cloud Alpha Wireless",
                 "54",
-                "How to change it on this model is not confirmed yet.",
+                "What is known about changing it on this model is contradictory, so Device Center does not try.",
+                "Voice prompts",
+                "Read when the headset is switched on, and after a change.",
                 "Never",
-                CONFIRMED,
+                CONFIRMED_ELSE,
             ],
         ),
         (
@@ -1166,7 +1170,7 @@ fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
             "Equalizer for Bluetooth",
             "+6 dB",
             "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
-            CONFIRMED_ELSE,
+            "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a change, and once a minute only for its battery, because asking often can make it crackle.",
         ],
     );
     let s = nova_five();

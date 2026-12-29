@@ -67,6 +67,9 @@ const CONFIRMED: &str =
 const CONFIRMED_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked once when it is \
                               switched on, and then tells its battery by itself, because asking often breaks its \
                               radio link.";
+/// The same of a headset that is asked for its settings once, and for its battery every minute.
+const CONFIRMED_SETTINGS_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a \
+                                       change, and once a minute only for its battery, because asking often can make it crackle.";
 /// The same of a headset whose receiver has to be put in another mode for it.
 const CONFIRMED_SELDOM: &str = "Every setting shows what the headset last confirmed. It is read every five minutes and when you open this page.";
 const BATTERY_ONLY: &str = "Device Center only reads the battery of this model.";
@@ -502,6 +505,9 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         Some(reason) if !unread => reason,
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::Once => {
             CONFIRMED_ONCE.to_owned()
+        }
+        Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::SettingsOnce => {
+            CONFIRMED_SETTINGS_ONCE.to_owned()
         }
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::EveryFiveMinutes => {
             CONFIRMED_SELDOM.to_owned()

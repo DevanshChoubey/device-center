@@ -71,9 +71,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   two MAX ones need access that you give yourself. Not checked on a real device by us.
 - New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
   Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
+- HyperX Cloud Alpha Wireless: voice prompts on or off. Logitech G533: its battery, in words. Not checked on a real device by us.
 
 ### Changed
 
+- SteelSeries Arctis Nova 5: its settings are asked for when it is switched on and after a change, and only its battery and the balance every minute. Asking a real one often made it crackle.
 - Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 - Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.

@@ -6,11 +6,12 @@ use std::time::Duration;
 use dc_core::{Clock, Freshness, LinkState, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::headsets::guard::inzone::Noise;
 use dc_protocol::headsets::guard::logitech::Zone;
-use dc_protocol::headsets::guard::only_shown;
+use dc_protocol::headsets::guard::nova::is_five;
 use dc_protocol::headsets::guard::{
     FEATURE_ADC, FEATURE_BATTERY, FEATURE_BRIDGE, FEATURE_SIDETONE, FEATURE_TIMER, FEATURE_VOICE,
     Feature, Frame, Refusal, Request, encode,
 };
+use dc_protocol::headsets::guard::{only_shown, voice_prompts};
 use dc_protocol::headsets::hidpp::{self, Reply};
 use dc_protocol::headsets::hyperx::{cloud_alpha, cloud_three, cloud_three_wireless, cloud_two};
 use dc_protocol::headsets::models::{Extra, Family, LinuxRule, Model, Offer};
@@ -496,7 +497,28 @@ impl Talk<'_> {
         if self.model.family == Family::AudezeMaxwell {
             return self.maxwell_extra(what);
         }
+        if self.model.family == Family::CloudAlpha && what == Extra::VoicePrompts {
+            return self.alpha_prompts();
+        }
         Err(Fault::Missing)
+    }
+
+    /// Whether the voice prompts of a Cloud Alpha are on.
+    fn alpha_prompts(&mut self) -> Result<u8, Fault> {
+        self.link.write(&voice_prompts(self.model, None)?)?;
+        self.hear(REPLY_SLICES, |r| {
+            cloud_alpha::voice_prompts(r).map(|v| v.map_err(Fault::Invalid))
+        })
+    }
+
+    /// Switches them, and returns what the headset then says.
+    fn change_alpha_prompts(&mut self, features: &mut Features, value: u8) -> Result<u8, Fault> {
+        self.is_on(features)?;
+        let frame = voice_prompts(self.model, Some(value == 1))?;
+        self.sent = true;
+        self.link.write(&frame)?;
+        self.pause(1)?;
+        self.alpha_prompts()
     }
 
     /// The current power-off timer, in minutes.
@@ -794,7 +816,11 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
         Family::NovaPercent | Family::RazerFeature => what.band().is_some(),
         Family::NovaFive => matches!(what, Extra::BluetoothBand(_)),
         Family::NovaPro | Family::NovaElite => screen,
-        Family::ArctisNine | Family::HidPp | Family::Centurion | Family::CenturionLater => true,
+        Family::ArctisNine
+        | Family::HidPp
+        | Family::Centurion
+        | Family::CenturionLater
+        | Family::CloudAlpha => true,
         // One answer of the GameBuds has them all.
         Family::GameBuds
         | Family::NovaSteps
@@ -806,7 +832,6 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
         | Family::CloudTwo
         | Family::CloudThreeS
         | Family::CloudThree
-        | Family::CloudAlpha
         | Family::AudezeMaxwell
         | Family::Inzone
         | Family::InzoneBuds
@@ -958,7 +983,9 @@ impl Session<'_> {
                 }
             });
         }
-        if self.dongle.model.sidetone == Offer::Change {
+        // Of a Nova 5 only the battery and the balance are asked for every minute: its settings once, and after a change.
+        let once = is_five(self.dongle.model);
+        if self.dongle.model.sidetone == Offer::Change && !(once && is_answered(&s.sidetone)) {
             let answer = talk.sidetone(features);
             let says_on_change = self.dongle.model.family == Family::CloudThreeS;
             s.sidetone_said_on_change = says_on_change && answer == Err(Fault::NoReply);
@@ -977,7 +1004,7 @@ impl Session<'_> {
                 self.settle(&mut s.sidetone, answer, NOT_THERE)?;
             }
         }
-        if self.dongle.model.power_off == Offer::Change {
+        if self.dongle.model.power_off == Offer::Change && !(once && is_answered(&s.power_off)) {
             let answer = talk.power_off(features);
             self.settle(&mut s.power_off, answer, NO_TIMER)?;
         }
@@ -990,13 +1017,19 @@ impl Session<'_> {
             self.limiter(&mut s.volume_limiter, answer)?;
         }
         for extra in &mut s.extras {
-            if asked_once(self.dongle.model, extra.offer.what) && is_answered(&extra.reading) {
+            let once = once || asked_once(self.dongle.model, extra.offer.what);
+            if once && is_answered(&extra.reading) {
                 continue;
             }
             let answer = talk.extra(features, extra.offer.what);
             self.settle(&mut extra.reading, answer, missing(extra.offer.what))?;
             extra.hertz = talk.said.hertz.or(extra.hertz);
         }
+        self.read_told(talk, s)
+    }
+
+    /// What it only tells.
+    fn read_told(&self, talk: &mut Talk<'_>, s: &mut HeadsetSnapshot) -> Result<(), Fault> {
         for told in &mut s.told {
             let answer = talk.nova_told(told.what);
             let mut reading = Reading::Error(ReadError::NotReadYet);
@@ -1407,6 +1440,8 @@ impl Talk<'_> {
     ) -> Result<u8, Fault> {
         if self.is_nova() {
             self.nova_change(features, what, value)
+        } else if self.model.family == Family::CloudAlpha && what == Extra::VoicePrompts {
+            self.change_alpha_prompts(features, value)
         } else if self.model.family == Family::ArctisNine {
             self.nine_change(features, what, value)
         } else if self.model.family == Family::CenturionLater {

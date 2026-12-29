@@ -812,7 +812,10 @@ fn a_cloud_alpha_is_read_and_its_timer_is_changed() {
     let alpha = "dongle 03f0 098d\n";
     let on = "out 21 bb 03\nin 21 bb 03 02\nout 21 bb 0b\nin 21 bb 0b 2d\n\
               out 21 bb 0c\nin 21 bb 0c 00\n";
-    let rig = Rig::new(&format!("{alpha}{on}out 21 bb 07\nin 21 bb 07 14\n"));
+    let prompts = "out 21 bb 09\nin 21 bb 09 01\n";
+    let rig = Rig::new(&format!(
+        "{alpha}{on}out 21 bb 07\nin 21 bb 07 14\n{prompts}"
+    ));
     let s = rig.one();
     assert_eq!(s.battery(), Some(&battery(percent(45), Some(false), 0)));
     assert!(matches!(s.sidetone, Reading::Unsupported { .. }));
@@ -824,6 +827,22 @@ fn a_cloud_alpha_is_read_and_its_timer_is_changed() {
         ),
         Ok(WriteOutcome::Confirmed)
     );
+    // The voice prompts are asked for once, and switched.
+    let shown = |s: &HeadsetSnapshot| s.extras[0].reading.clone();
+    assert_eq!(s.extras[0].offer.what, Extra::VoicePrompts);
+    assert_eq!(shown(&s), read(WriteState::Confirmed(1), 0));
+    let off = HeadsetSetting::Extra(Extra::VoicePrompts, 0);
+    for (says, outcome) in [
+        ("01", WriteOutcome::NotConfirmed),
+        ("00", WriteOutcome::Confirmed),
+    ] {
+        let change = format!(
+            "{alpha}{on}out 21 bb 13 00\nin 21 bb 13 00\nout 21 bb 09\nin 21 bb 09 {says}\n"
+        );
+        assert_eq!(rig.set(&change, off), Ok(outcome));
+        assert!(rig.recorded.finished());
+    }
+    assert_eq!(shown(&rig.one()), read(WriteState::Confirmed(0), 0));
     let charging = on.replace("0c 00", "0c 01");
     let s = rig.again(&format!("{alpha}{charging}out 21 bb 07\nin 21 bb 07 1e\n"));
     assert_eq!(

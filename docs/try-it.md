@@ -73,7 +73,7 @@ page is a no, and a trial that was cut off stays on Home until the old value is 
 | Setting | Why |
 |---|---|
 | Equalizer of the HUAWEI FreeClip | OpenFreebuds uses the numbers of its FreeBuds Pro 3 for it, which a recording showed to be wrong there: what is read would be guessed |
-| Sidetone of the HyperX Cloud Alpha Wireless | On and off have two sources, its level has a scale that its own author marks as uncertain. "The lowest step only" could not be kept |
+| Sidetone of the HyperX Cloud Alpha Wireless | The change has two sources, but they do not agree on what reads it: `05` is the sidetone for HyperHeadset and the muted microphone for Ungenuity, which had a real one. Its level has a scale that its own author marks as uncertain |
 | Sound modes and equalizers of the Edifier FitBuds Turbo and FitClip Ultra; everything on the Soundcore Liberty 2 Pro | They do not say their firmware, so a yes could not end with an update |
 | Equalizer off on the JBL Live 770NC and Tune Flex 2 | Can be louder than the preset before it |
 | HearThrough of the Jabra Evolve2 55 | Lets sound in, so louder than before |
