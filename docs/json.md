@@ -599,6 +599,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `touch_controls`, `battery_protection`, `low_latency`, `immersive_audio`, `head_tracking` | On or off |
 | `voice_prompts` | `off`, `tones`, `voice` |
 | `tap_sensitivity` | `high`, `medium`, `low` |
+| `left_single_tap`, `left_double_tap`, `left_triple_tap`, `left_hold`, and the same with `right` | `play-pause`, `next-track`, `previous-track`, `volume-up`, `volume-down`, `noise-cancelling`, `transparency`, `noise-mode`, `voice-assistant`, `lock`, `sound-mode`, `bass-boost` or `none`; only the taps the model has. Added 2026-12-29 |
 | `codec_in_use` | The name of the codec when it was asked, such as `aptX HD`; `None` while no sound is sent |
 
 What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.

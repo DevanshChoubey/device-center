@@ -8,13 +8,15 @@
 //! Battery and parts are in the generic [`DeviceSnapshot`] fields; the firmware and every Sony field
 //! are `Unsupported`. This module is the only place a front end imports Sennheiser types from.
 
+use std::collections::BTreeMap;
+
 use dc_core::{
     DeviceClass, Freshness, Part, PartReading, ReadError, Reading, Timestamp, WriteState,
 };
 
 pub use dc_protocol::sennheiser::messages::{
-    AntiWind, Codec, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Prompts, SIDETONE_MAX, SoundMode, Switch,
-    TapSensitivity,
+    AntiWind, Codec, EQ_BANDS, EQ_LIMIT, Gains, PowerOff, Press, Prompts, SIDETONE_MAX, SoundMode,
+    Switch, Tap, TapAction, TapSensitivity,
 };
 pub use dc_protocol::sennheiser::models::{
     Body, Feature, LEVEL_STEPS, SENNHEISER_MODELS, SennheiserModel,
@@ -85,6 +87,9 @@ pub struct SennheiserReadings {
     pub tap_sensitivity: Reading<WriteState<TapSensitivity>>,
     /// The codec that was in use when it was asked.
     pub codec: Reading<Codec>,
+    /// What each tap does, for the taps the model has.
+    #[serde(default)]
+    pub taps: BTreeMap<Press, Reading<WriteState<TapAction>>>,
 }
 
 /// A phone or computer the device is paired with. Its name is personal, so [`std::fmt::Debug`]
@@ -141,6 +146,8 @@ pub enum SennheiserSetting {
     Prompts(Prompts),
     /// Change how light a tap may be.
     TapSensitivity(TapSensitivity),
+    /// Change what a tap does, to one of [`SennheiserModel::tap_choices`].
+    Tap(Press, TapAction),
     /// Change the gain of one equalizer band. The others keep theirs.
     EqualizerBand {
         /// The band, 0 the lowest, less than the model has ([`SennheiserModel::eq_bands`]).
@@ -156,6 +163,7 @@ pub fn can_change(model: &SennheiserModel, setting: SennheiserSetting) -> bool {
     feature(model, setting).is_some_and(|f| model.changes(f))
         && (setting != SennheiserSetting::AntiWind(AntiWind::Auto) || model.anti_wind_auto)
         && !matches!(setting, SennheiserSetting::SoundMode(mode) if !mode.is_offered())
+        && !matches!(setting, SennheiserSetting::Tap(press, action) if !model.tap_choices(press).any(|a| a == action))
 }
 
 /// Whether this app changes any setting of `model`.
@@ -172,11 +180,73 @@ pub fn refused(model: &SennheiserModel, setting: SennheiserSetting) -> Option<&'
         .then_some("Not confirmed on this model yet, so Device Center only shows it")
 }
 
+/// What `press` is called.
+#[must_use]
+pub const fn tap_title(press: Press) -> &'static str {
+    match press {
+        Press::LeftSingle => "Left, one tap",
+        Press::LeftDouble => "Left, two taps",
+        Press::LeftTriple => "Left, three taps",
+        Press::LeftHold => "Left, touch and hold",
+        Press::RightSingle => "Right, one tap",
+        Press::RightDouble => "Right, two taps",
+        Press::RightTriple => "Right, three taps",
+        Press::RightHold => "Right, touch and hold",
+    }
+}
+
+/// Its name in the JSON of `dcx`.
+pub(crate) const fn tap_key(press: Press) -> &'static str {
+    match press {
+        Press::LeftSingle => "left_single_tap",
+        Press::LeftDouble => "left_double_tap",
+        Press::LeftTriple => "left_triple_tap",
+        Press::LeftHold => "left_hold",
+        Press::RightSingle => "right_single_tap",
+        Press::RightDouble => "right_double_tap",
+        Press::RightTriple => "right_triple_tap",
+        Press::RightHold => "right_hold",
+    }
+}
+
+/// What `action` is called.
+#[must_use]
+pub const fn tap_words(action: TapAction) -> &'static str {
+    match action {
+        TapAction::None => "Nothing",
+        TapAction::PlayPause => "Play or pause",
+        TapAction::Next => "Next track",
+        TapAction::Previous => "Previous track",
+        TapAction::VolumeUp => "Volume up",
+        TapAction::VolumeDown => "Volume down",
+        TapAction::Transparency => "Transparency",
+        TapAction::Assistant => "Voice assistant",
+        TapAction::NoiseCancelling => "Noise cancelling",
+        TapAction::Lock => "Lock the touch controls",
+        TapAction::SoundMode => "Sound mode",
+        TapAction::NoiseMode => "Noise cancelling or transparency",
+        TapAction::BassBoost => "Bass boost",
+    }
+}
+
 /// Why the sound mode cannot be changed now: the headphones are in one this app could not put back.
 #[must_use]
 pub fn sound_mode_kept(h: &SennheiserReadings) -> Option<&'static str> {
     let now = h.sound_mode.value()?.shown();
     (!now.is_offered()).then_some("change the sound mode in the Sennheiser app first: this app cannot go back to the one that is on")
+}
+
+/// Why what `press` does cannot be changed now: it does something that this app could not put back.
+#[must_use]
+pub fn tap_kept(
+    model: &SennheiserModel,
+    h: &SennheiserReadings,
+    press: Press,
+) -> Option<&'static str> {
+    let now = *h.taps.get(&press)?.value()?.shown();
+    (!model.tap_choices(press).any(|a| a == now)).then_some(
+        "change this tap in the Sennheiser app first: this app cannot go back to what it does now",
+    )
 }
 
 /// Whether the device ignores its transparency level now: the headphones do while adaptive noise
@@ -219,6 +289,7 @@ pub(crate) fn feature(model: &SennheiserModel, setting: SennheiserSetting) -> Op
         SennheiserSetting::SoundMode(_) => Some(Feature::SoundMode),
         SennheiserSetting::Prompts(_) => Some(Feature::Prompts),
         SennheiserSetting::TapSensitivity(_) => Some(Feature::TapSensitivity),
+        SennheiserSetting::Tap(press, _) => Some(Feature::Press(press)),
         SennheiserSetting::EqualizerBand { .. } => Some(Feature::Equalizer),
     }
 }
@@ -272,6 +343,22 @@ pub(crate) fn batteries(
         .collect()
 }
 
+/// The same for `model`: one whose battery the maker's app does not read either has a reason.
+pub(crate) fn batteries_of(
+    model: Option<&SennheiserModel>,
+    why: &ReadError,
+) -> Vec<PartReading<dc_core::Battery>> {
+    let mut all = batteries(parts(model), why);
+    if model.is_some_and(|m| !m.has_battery()) {
+        for part in &mut all {
+            part.reading = Reading::Unsupported {
+                reason: "this model does not say how full its battery is".to_owned(),
+            };
+        }
+    }
+    all
+}
+
 impl SennheiserReadings {
     /// The readings of `model` when each is `why`. What is not read on the model is `Unsupported`;
     /// while the model is not known yet, every reading is `why`.
@@ -310,6 +397,7 @@ impl SennheiserReadings {
             voice_prompts: from.reading(|m| m.reads(Feature::Prompts)),
             tap_sensitivity: from.reading(|m| m.reads(Feature::TapSensitivity)),
             codec: from.reading(|m| m.reads(Feature::Codec)),
+            taps: from.taps(),
         }
     }
 
@@ -408,6 +496,13 @@ impl SennheiserReadings {
         }
     }
 
+    /// The reading of a tap. One that nobody asked for was not reported.
+    pub(crate) fn tap_mut(&mut self, press: Press) -> &mut Reading<WriteState<TapAction>> {
+        self.taps
+            .entry(press)
+            .or_insert(Reading::Error(ReadError::NotReported))
+    }
+
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_cancelling, since, end_writes);
@@ -425,6 +520,9 @@ impl SennheiserReadings {
         stale_write(&mut self.tap_sensitivity, since, end_writes);
         update(&mut self.paired_devices, |old| old.make_stale(since));
         update(&mut self.codec, |old| old.make_stale(since));
+        for tap in self.taps.values_mut() {
+            stale_write(tap, since, end_writes);
+        }
     }
 }
 
@@ -436,6 +534,11 @@ trait Empty {
     /// The reading of a switch.
     fn switch(&self, switch: Switch) -> Reading<WriteState<bool>> {
         self.reading(|m| m.reads(Feature::Switch(switch)))
+    }
+
+    /// The readings of the taps, on a model that has them.
+    fn taps(&self) -> BTreeMap<Press, Reading<WriteState<TapAction>>> {
+        BTreeMap::new()
     }
 }
 
@@ -463,6 +566,14 @@ impl Empty for Fill<'_> {
             Some(_) | None => Reading::Error(self.why.clone()),
         }
     }
+
+    fn taps(&self) -> BTreeMap<Press, Reading<WriteState<TapAction>>> {
+        let taps = Press::ALL
+            .into_iter()
+            .filter(|p| self.model.is_some_and(|m| m.reads(Feature::Press(*p))));
+        taps.map(|p| (p, Reading::Error(self.why.clone())))
+            .collect()
+    }
 }
 
 fn stale_write<T: Clone>(r: &mut Reading<WriteState<T>>, since: Timestamp, end_writes: bool) {
@@ -476,7 +587,7 @@ pub(crate) fn sennheiser_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
     fill_sony_fields(s);
     s.parts = parts(model);
-    s.battery = batteries(s.parts, why);
+    s.battery = batteries_of(model, why);
     s.sennheiser = Some(SennheiserReadings::for_model(model, why));
 }
 

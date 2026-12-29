@@ -611,6 +611,13 @@ fn what_is_opened_by_its_source_has_one() {
 #[test]
 fn every_official_row_is_on_the_makers_list() {
     for r in RESTS_ON {
+        // H2: what one real one took is not enough for a change by itself.
+        assert!(
+            !matches!(r.on, Basis::Seen(_)),
+            "{:04X} {:#06x}",
+            r.model,
+            r.id
+        );
         let Basis::Official { .. } = r.on else {
             continue;
         };
@@ -622,6 +629,7 @@ fn every_official_row_is_on_the_makers_list() {
             kind::DUAL_SET => assert!(row.dual && !row.dual_restarts, "{label}"),
             kind::LISTENING_MODE_SET => assert!(row.dirac_opteo, "{label}"),
             kind::EQ_SET => assert!(!row.dirac_opteo, "{label}"),
+            kind::BASS_SET => assert!(row.bass, "{label}"),
             kind::CUSTOM_EQ_SET => {
                 let want = match Bands::of(r.model).unwrap() {
                     Bands::Ear2 => (70, 340_000),

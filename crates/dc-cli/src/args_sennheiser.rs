@@ -3,7 +3,8 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::sennheiser::{
-    AntiWind, PowerOff, Prompts, SennheiserSetting, SoundMode, Switch, TapSensitivity,
+    AntiWind, PowerOff, Press, Prompts, SennheiserSetting, SoundMode, Switch, TapAction,
+    TapSensitivity,
 };
 
 use crate::args::OnOff;
@@ -130,6 +131,94 @@ pub(crate) enum SennheiserChange {
         /// High takes a light tap, low only a firm one.
         level: TapArg,
     },
+    /// What a tap on an earbud does (the True Wireless models and the Momentum Sport). Not every tap can do everything: `dcx`
+    /// says so before anything is sent.
+    Tap {
+        /// The earbud.
+        side: SideArg,
+        /// The tap.
+        tap: KindArg,
+        /// What it does.
+        action: ActionArg,
+    },
+}
+
+/// An earbud on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SideArg {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+}
+
+/// A tap on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum KindArg {
+    /// One tap.
+    Single,
+    /// Two taps.
+    Double,
+    /// Three taps.
+    Triple,
+    /// Touch and hold.
+    Hold,
+}
+
+/// What a tap does, on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ActionArg {
+    /// Nothing.
+    None,
+    /// Play or pause.
+    PlayPause,
+    /// The next track.
+    NextTrack,
+    /// The previous track.
+    PreviousTrack,
+    /// Louder.
+    VolumeUp,
+    /// Quieter.
+    VolumeDown,
+    /// Transparency on or off.
+    Transparency,
+    /// The voice assistant.
+    VoiceAssistant,
+    /// Noise cancelling on or off.
+    NoiseCancelling,
+    /// From noise cancelling to transparency and back.
+    NoiseMode,
+    /// Lock or unlock the touch controls.
+    Lock,
+}
+
+const fn press(side: SideArg, tap: KindArg) -> Press {
+    match (side, tap) {
+        (SideArg::Left, KindArg::Single) => Press::LeftSingle,
+        (SideArg::Left, KindArg::Double) => Press::LeftDouble,
+        (SideArg::Left, KindArg::Triple) => Press::LeftTriple,
+        (SideArg::Left, KindArg::Hold) => Press::LeftHold,
+        (SideArg::Right, KindArg::Single) => Press::RightSingle,
+        (SideArg::Right, KindArg::Double) => Press::RightDouble,
+        (SideArg::Right, KindArg::Triple) => Press::RightTriple,
+        (SideArg::Right, KindArg::Hold) => Press::RightHold,
+    }
+}
+
+const fn action(action: ActionArg) -> TapAction {
+    match action {
+        ActionArg::None => TapAction::None,
+        ActionArg::PlayPause => TapAction::PlayPause,
+        ActionArg::NextTrack => TapAction::Next,
+        ActionArg::PreviousTrack => TapAction::Previous,
+        ActionArg::VolumeUp => TapAction::VolumeUp,
+        ActionArg::VolumeDown => TapAction::VolumeDown,
+        ActionArg::Transparency => TapAction::Transparency,
+        ActionArg::VoiceAssistant => TapAction::Assistant,
+        ActionArg::NoiseCancelling => TapAction::NoiseCancelling,
+        ActionArg::NoiseMode => TapAction::NoiseMode,
+        ActionArg::Lock => TapAction::Lock,
+    }
 }
 
 /// What the device says, on the command line.
@@ -263,6 +352,11 @@ impl SennheiserChange {
                 TapArg::Medium => TapSensitivity::Medium,
                 TapArg::Low => TapSensitivity::Low,
             }),
+            Self::Tap {
+                side,
+                tap,
+                action: does,
+            } => SennheiserSetting::Tap(press(*side, *tap), action(*does)),
         })
     }
 }

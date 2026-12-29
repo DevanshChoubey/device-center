@@ -14,7 +14,7 @@ All read on 2026-12-21, for facts only (`docs/upstream-sync.md`, "New brands"). 
 
 | Short | Repository | Commit | Licence | Hardware |
 | :--- | :--- | :--- | :--- | :--- |
-| K | Kindleshard/unofficial-jabra-elite-8-active, `jabra-protocol-notes.md` | `cb19218` | GPL-3.0-or-later | A real Elite 8 Active, firmware 4.6.0: captures of the vendor's app, and its own changes with the value read back |
+| K | Kindleshard/unofficial-jabra-elite-8-active, `jabra-protocol-notes.md` | `cb19218` | GPL-3.0-or-later | A real Elite 8 Active, firmware 4.6.0: captures of the vendor's app (Sound+ 5.21.0), that app driven switch by switch on the pair with what it wrote (L338-L355: official by H2), and its own changes with the value read back |
 | J | pLum0/JabraLibre, `README.md` and `JabraRfcomm.kt` | `0abedd6` | GPL-3.0-or-later | A real Elite 10, firmware 4.6.0 (capture, mode changes); a user's capture of an Elite Active 75t, firmware 2.0.0 |
 | E | undone37/EarCtl, `src/jabra.rs` | `8ea6751` | MIT | A real Elite 10 on Linux: battery, mode and equalizer changes |
 | P | Omega-Destroyer/PairFree, `docs/jabra/PROTOCOL.md`, `MODELS.md`, `data/jabra/`, and `SETTINGS.md` | `0ebba78`; `67877f4` for the settings of each model | GPL-3.0-or-later | None of its own: the vendor's app, read. Two user reports of reads: Elite Active 75t (2.0.0) and Elite 7 Active (2.2.0) |

@@ -11,10 +11,18 @@
 //! count once in [`Scrubbed::unmasked`].
 
 use super::frame::{Piece, VENDOR, parse, take};
+use super::older;
 use crate::sony::scrub::Scrubbed;
 
 /// Whether a payload of this length holds only numbers we know.
 fn passes(vendor: u16, command: u16, len: usize) -> bool {
+    // The older headphones: a status and at most three bytes of numbers.
+    if older::SENT
+        .iter()
+        .any(|s| s.vendor == vendor && s.command == command & 0x7FFF)
+    {
+        return len <= 4;
+    }
     vendor == VENDOR
         && match command {
             // requests, acknowledgements
@@ -150,6 +158,16 @@ mod tests {
             frame.push(b'A');
             assert_eq!(SennheiserScrubber::new().push(&frame).masked, 1);
         }
+    }
+
+    // `older::SENT`: the battery passes, and a command this app does not send does not.
+    #[test]
+    fn the_older_headphones_pass_the_same_way() {
+        let battery = [0xFF, 1, 0, 2, 4, 0x94, 0x81, 0x82, 0, 85];
+        let out = SennheiserScrubber::new().push(&battery);
+        assert_eq!((out.bytes.as_slice(), out.masked), (&battery[..], 0));
+        let other = [0xFF, 1, 0, 2, 4, 0x94, 0x81, 0x99, b'A', b'l'];
+        assert_eq!(SennheiserScrubber::new().push(&other).masked, 1);
     }
 
     #[test]

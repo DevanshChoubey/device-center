@@ -9,7 +9,8 @@
 //! Recognising Sennheiser headphones and earbuds. The family is recognised by its control service
 //! alone; the model comes from the model id the device reports after connecting.
 
-use super::messages::{Dial, Switch};
+use super::messages::{Dial, Press, Switch, TapAction};
+use super::taps;
 use crate::model::Uuid128;
 
 /// The control service, an RFCOMM service of its own. The link is opened on this service and
@@ -60,6 +61,8 @@ pub enum Feature {
     TapSensitivity,
     /// The codec in use.
     Codec,
+    /// What a tap does. Which model has it is in [`super::taps`], not in the lists here.
+    Press(Press),
 }
 
 impl Feature {
@@ -80,6 +83,7 @@ impl Feature {
             Self::Prompts => "voice prompts",
             Self::TapSensitivity => "tap sensitivity",
             Self::Codec => "codec",
+            Self::Press(_) => "taps",
         }
     }
 }
@@ -113,16 +117,51 @@ pub struct SennheiserModel {
 }
 
 impl SennheiserModel {
+    /// Whether it is one of the headphones with the older commands ([`super::older`]). Its name says which it is and stands in for the
+    /// model id, which it never sends.
+    #[must_use]
+    pub fn is_older(&self) -> bool {
+        self.id == self.name
+    }
+
     /// Whether this app reads `feature` on it.
     #[must_use]
     pub fn reads(&self, feature: Feature) -> bool {
-        self.readable.contains(&feature)
+        match feature {
+            Feature::Press(press) => self.tap_choices(press).next().is_some(),
+            Feature::NoiseCancelling
+            | Feature::Adaptive
+            | Feature::AntiWind
+            | Feature::Switch(_)
+            | Feature::TransparencyLevel(_)
+            | Feature::PowerOff
+            | Feature::Sidetone
+            | Feature::SoundMode
+            | Feature::Equalizer
+            | Feature::PairedDevices
+            | Feature::Prompts
+            | Feature::TapSensitivity
+            | Feature::Codec => self.readable.contains(&feature),
+        }
     }
 
     /// Whether this app changes `feature` on it.
     #[must_use]
     pub fn changes(&self, feature: Feature) -> bool {
         self.changeable.contains(&feature)
+            || (matches!(feature, Feature::Press(_)) && self.reads(feature))
+    }
+
+    /// What `press` can do on it, in the order to show it; nothing on a model whose taps the maker's app does not change.
+    pub fn tap_choices(&self, press: Press) -> impl Iterator<Item = TapAction> + use<> {
+        let taps = taps::MODELS.iter().find(|t| t.model == self.id);
+        taps.into_iter().flat_map(move |t| t.choices(press.tap()))
+    }
+
+    /// Whether it says how full its battery is: the maker's file of the IE 80S BT has none.
+    #[must_use]
+    pub fn has_battery(&self) -> bool {
+        self.id != "IE 80S BT"
     }
 
     /// Whether noise cancelling and transparency are two switches that can both be on, with only
@@ -174,6 +213,14 @@ impl SennheiserModel {
             "MTW3" => NOT_TRIED_TW3,
             "MTW4" => NOT_TRIED_TW4,
             "MSPORT1" => NOT_TRIED_SPORT,
+            "CX 350BT" | "HD 250BT" => &["sound mode"],
+            "HD 350BT" | "HD 450BT" | "HD 450SE" | "HD 458BT" => &["sound mode", "sidetone"],
+            "IE 80S BT" => &[
+                "smart pause",
+                "auto answer",
+                "voice prompts",
+                "auto power off",
+            ],
             _ => &[],
         }
     }
@@ -194,7 +241,8 @@ impl SennheiserModel {
             | Feature::PairedDevices
             | Feature::Prompts
             | Feature::TapSensitivity
-            | Feature::Codec => None,
+            | Feature::Codec
+            | Feature::Press(_) => None,
         })
     }
 }
@@ -243,6 +291,7 @@ const NOT_TRIED_ACCENTUM_TW: &[&str] = &[
     "touch controls",
     "low latency",
     "battery protection",
+    "taps",
 ];
 const NOT_TRIED_TW3: &[&str] = &[
     "noise cancelling",
@@ -256,6 +305,7 @@ const NOT_TRIED_TW3: &[&str] = &[
     "voice prompts",
     "touch controls",
     "low latency",
+    "taps",
 ];
 const NOT_TRIED_TW4: &[&str] = &[
     "pause in transparency",
@@ -267,6 +317,7 @@ const NOT_TRIED_TW4: &[&str] = &[
     "touch controls",
     "low latency",
     "battery protection",
+    "taps",
 ];
 const NOT_TRIED_SPORT: &[&str] = &[
     "pause in transparency",
@@ -281,6 +332,7 @@ const NOT_TRIED_SPORT: &[&str] = &[
     "voice prompts",
     "battery protection",
     "tap sensitivity",
+    "taps",
 ];
 
 const fn switch(switch: Switch) -> Feature {
@@ -630,6 +682,25 @@ const MOMENTUM_TW3_READ: &[Feature] = &[
     Feature::Codec,
 ];
 
+/// The older headphones, from the maker's files alone (`rests_on::RESTS_ON`). Their three-band equalizer is not read: it is a set of
+/// filters that the maker's app computes, and nothing gives them back.
+const OLDER_PLAIN: &[Feature] = &[Feature::SoundMode];
+const OLDER_HD: &[Feature] = &[Feature::SoundMode, Feature::Sidetone];
+/// The file of the IE 80S BT has no battery.
+const IE_80S: &[Feature] = &[
+    switch(Switch::SmartPause),
+    switch(Switch::AutoAnswer),
+    Feature::Prompts,
+    Feature::PowerOff,
+];
+const IE_80S_READ: &[Feature] = &[
+    switch(Switch::SmartPause),
+    switch(Switch::AutoAnswer),
+    Feature::Prompts,
+    Feature::PowerOff,
+    Feature::Codec,
+];
+
 /// Every model this app knows. A model with nothing readable only reports its batteries.
 pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
     SennheiserModel {
@@ -740,7 +811,37 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         eq_by_report: true,
         sidetone_max: 2,
     },
+    older("CX 350BT", OLDER_PLAIN, 0),
+    older("HD 250BT", OLDER_PLAIN, 0),
+    older("HD 350BT", OLDER_HD, 2),
+    older("HD 450BT", OLDER_HD, 2),
+    older("HD 450SE", OLDER_HD, 2),
+    older("HD 458BT", OLDER_HD, 2),
+    SennheiserModel {
+        readable: IE_80S_READ,
+        ..older("IE 80S BT", IE_80S, 0)
+    },
 ];
+
+/// One of the older headphones: `sidetone` is there, or not.
+const fn older(
+    name: &'static str,
+    features: &'static [Feature],
+    sidetone_max: u8,
+) -> SennheiserModel {
+    SennheiserModel {
+        name,
+        id: name,
+        body: Body::Headband,
+        noise_control: false,
+        readable: features,
+        changeable: features,
+        anti_wind_auto: false,
+        eq_bands: 0,
+        eq_by_report: false,
+        sidetone_max,
+    }
+}
 
 /// The longest model id payload that is read; anything longer is not a model id.
 const MAX_ID: usize = 64;
@@ -774,7 +875,10 @@ pub fn model_id(payload: &[u8]) -> ModelId {
         return ModelId::Invalid;
     };
     let word = text.split(' ').next().unwrap_or("");
-    if let Some(model) = SENNHEISER_MODELS.iter().find(|m| m.id == word) {
+    if let Some(model) = SENNHEISER_MODELS
+        .iter()
+        .find(|m| !m.is_older() && m.id == word)
+    {
         return ModelId::Known(model);
     }
     if word.is_empty() || word.len() > 16 || !word.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -854,6 +958,14 @@ mod tests {
                 ("M5AEBT", Body::Headband, true),
                 ("HDBT", Body::Headband, true),
                 ("MSPORT1", Body::Earbuds, false),
+                // The older headphones: PairFree 67877f4 data/sennheiser/gaia2.json L10-L1064, the names their files have
+                ("CX 350BT", Body::Headband, false),
+                ("HD 250BT", Body::Headband, false),
+                ("HD 350BT", Body::Headband, false),
+                ("HD 450BT", Body::Headband, false),
+                ("HD 450SE", Body::Headband, false),
+                ("HD 458BT", Body::Headband, false),
+                ("IE 80S BT", Body::Headband, false),
             ]
         );
     }
@@ -898,7 +1010,7 @@ mod tests {
         }
         let sound = SENNHEISER_MODELS
             .iter()
-            .filter(|m| m.reads(Feature::SoundMode));
+            .filter(|m| !m.is_older() && m.reads(Feature::SoundMode));
         // All but the HDB 630, which no reading of the maker's app has (`rests_on`, 2026-12-29).
         assert_eq!(
             sound.map(|m| m.id).collect::<Vec<_>>(),
