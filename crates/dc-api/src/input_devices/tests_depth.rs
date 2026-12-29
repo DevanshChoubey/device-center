@@ -392,7 +392,7 @@ fn a_keyboard_that_the_other_device_center_talks_with_is_not_asked_and_not_chang
     let refused = |error: Option<ApiError>| {
         let text = error.unwrap().to_string();
         assert!(
-            text.contains("another Device Center, the app or dcx, talks with a keyboard now"),
+            text.contains("another Device Center, the app or dcx, talks with a device now"),
             "{text}"
         );
     };
