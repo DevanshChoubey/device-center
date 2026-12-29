@@ -344,10 +344,10 @@ fn send_plain_feature(
 ) -> Result<(), HidError> {
     let mut report = vec![0];
     report.extend_from_slice(bytes);
-    let sent = send(&report).map_err(|e| failure(&e))?;
-    if dc_protocol::input::unread::is_screen_link(model) && sent != report.len() {
+    let written = send(&report).map_err(|e| failure(&e))?;
+    if dc_protocol::input::unread::is_screen_link(model) && written != report.len() {
         return Err(HidError::Os(format!(
-            "only {sent} of {} bytes were written",
+            "only {written} of {} bytes were written",
             report.len()
         )));
     }

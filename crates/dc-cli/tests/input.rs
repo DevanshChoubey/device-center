@@ -850,7 +850,7 @@ fn a_mouse_cannot_receive_a_keyboard_screen_picture_or_release() {
     for action in ["picture.png", "--restore"] {
         let (code, out, err) = dcx(START, &["screen", NAME, action]);
         assert_eq!(code, 1, "{err}");
-        assert!(out.is_empty());
+        assert_eq!(out, "");
         assert!(err.contains("wired Apex Pro"), "{err}");
         assert!(err.contains("Nothing was sent"), "{err}");
     }
@@ -872,6 +872,6 @@ fn screen_explains_how_to_use_a_non_png_file() {
         ],
     );
     assert_eq!(code, 2, "{err}");
-    assert!(out.is_empty());
+    assert_eq!(out, "");
     assert!(err.contains("Save it as a PNG first"), "{err}");
 }
