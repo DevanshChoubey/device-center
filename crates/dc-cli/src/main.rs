@@ -22,6 +22,7 @@ mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
 mod args_huawei;
+mod args_huawei_gestures;
 mod args_input;
 mod args_jabra;
 mod args_jbl;
@@ -708,7 +709,10 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Oppo { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Cambridge { change } => Ok(change.setting()),
         Change::Xiaomi { change } => Ok(change.setting(s)),
-        Change::Sennheiser { change } => Ok(change.setting()),
+        Change::Sennheiser { change } => {
+            let picks = s.sennheiser.iter().flat_map(|h| h.picks.keys().copied());
+            change.setting(&picks.collect::<Vec<_>>())
+        }
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),
         Change::Vivo { change } => Ok(change.setting()),
@@ -717,20 +721,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
             .map_err(|e| Failure::new(USAGE, e)),
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
-        Change::Jabra { change } => {
-            let now = s.jabra.as_ref().and_then(|j| {
-                Some(args_jabra::Now {
-                    gains: j.gains(confirmed_now(&j.equalizer)?),
-                    limits: j.gain_limits(),
-                })
-            });
-            let these: Vec<_> = s
-                .jabra
-                .iter()
-                .flat_map(|j| j.extras.keys().copied())
-                .collect();
-            change.setting(now, &these)
-        }
+        Change::Jabra { change } => jabra_setting(s, change),
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)
             .map_err(|_| Failure::new(USAGE, "eq-bands takes exactly six values")),
@@ -739,6 +730,18 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
             .map_err(|_| Failure::new(USAGE, "eq-ten-bands takes exactly ten values")),
         Change::EqTenPreset { preset } => Ok(Setting::TenBandEqPreset(preset.preset())),
     }
+}
+
+/// A Jabra change: what is not given is as the device has it now, and only its own settings are taken.
+fn jabra_setting(s: &DeviceSnapshot, change: &args_jabra::JabraChange) -> Result<Setting, Failure> {
+    let now = s.jabra.as_ref().and_then(|j| {
+        Some(args_jabra::Now {
+            gains: j.gains(confirmed_now(&j.equalizer)?),
+            limits: j.gain_limits(),
+        })
+    });
+    let extras = s.jabra.iter().flat_map(|j| j.extras.keys().copied());
+    change.setting(now, &extras.collect::<Vec<_>>())
 }
 
 /// The value of a setting the device reported on this link (live or read), never one carried

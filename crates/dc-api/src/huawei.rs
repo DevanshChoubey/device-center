@@ -7,9 +7,11 @@
 
 use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::huawei::evidence::{AGREED, What, agreed};
+use dc_protocol::huawei::gestures::Kind;
 use dc_protocol::huawei::models::{Maker, Second, model_by_name};
 use dc_protocol::wire::Basis;
 
+pub use dc_protocol::huawei::gestures::{GestureAction, Slot};
 pub use dc_protocol::huawei::messages::{
     AwarenessTime, CancellingLevel, EqPreset, HoldAction, HoldModes, NoiseMode, Side, TapAction,
 };
@@ -42,6 +44,20 @@ pub struct HuaweiReadings {
     /// AI awareness, the double taps and press and hold: Honor alone.
     #[serde(default = "HonorReadings::not_read")]
     pub honor: HonorReadings,
+    /// The gestures of Huawei earbuds, those the model has, in the order to show them.
+    #[serde(default)]
+    pub gestures: Vec<GestureReading>,
+}
+
+/// One gesture of Huawei earbuds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GestureReading {
+    /// Which one.
+    pub slot: Slot,
+    /// What it does.
+    pub reading: Reading<WriteState<GestureAction>>,
+    /// What it can do: Huawei's list for the model, and of it what the earbuds list. Empty while they have not answered.
+    pub offered: Vec<GestureAction>,
 }
 
 /// The readings only some Honor earbuds have.
@@ -86,6 +102,8 @@ pub enum HuaweiSetting {
     Hold(HoldAction),
     /// Change the noise control modes press and hold steps through.
     HoldModes(HoldModes),
+    /// Change one gesture of Huawei earbuds.
+    Gesture(Slot, GestureAction),
 }
 
 impl HuaweiSetting {
@@ -103,6 +121,7 @@ impl HuaweiSetting {
             Self::DoubleTap(..) => Feature::DoubleTap,
             Self::Hold(_) => Feature::Hold,
             Self::HoldModes(_) => Feature::HoldModes,
+            Self::Gesture(..) => Feature::Gestures,
         }
     }
 }
@@ -185,6 +204,7 @@ pub const HOLD_MODES: [HoldModes; 4] = [
 /// that is so; `None` where a project saw each of them work on a real pair.
 #[must_use]
 pub fn settings_not_tried(model: &HuaweiModel) -> Option<String> {
+    let gestures = gestures_not_tried(model);
     let new: Vec<_> = AGREED
         .iter()
         .filter(|a| a.model == model.name && !a.tried)
@@ -193,10 +213,10 @@ pub fn settings_not_tried(model: &HuaweiModel) -> Option<String> {
             What::Batteries => None,
         })
         .collect();
-    if new.is_empty() {
+    if new.is_empty() && gestures.is_empty() {
         return None;
     }
-    let names: Vec<&str> = new.iter().map(|(name, _)| *name).collect();
+    let names: Vec<&str> = new.iter().map(|(name, _)| *name).chain(gestures).collect();
     let official = new
         .iter()
         .all(|(_, basis)| matches!(basis, Basis::Official { .. }));
@@ -210,6 +230,114 @@ pub fn settings_not_tried(model: &HuaweiModel) -> Option<String> {
          earbuds confirm it.",
         names.join(", ")
     ))
+}
+
+/// The gestures nobody is known to have changed on this model. All of them come from Huawei's app.
+fn gestures_not_tried(model: &HuaweiModel) -> Vec<&'static str> {
+    let offers = model.gestures().map_or(&[][..], |row| row.offers);
+    let new = offers.iter().filter(|offer| !offer.tried);
+    new.map(|offer| match offer.kind {
+        Kind::DoubleTap | Kind::DoubleTapBoth => "double tap",
+        Kind::TripleTap => "triple tap",
+        Kind::Hold | Kind::HoldOne => "press and hold",
+        Kind::Steps | Kind::StepsOne => "noise modes of press and hold",
+        Kind::Swipe | Kind::SwipeSides => "swipe",
+        Kind::Pinch => "pinch",
+        Kind::PinchHold => "pinch and hold",
+    })
+    .collect()
+}
+
+/// Why the noise modes of a press and hold that does something else are not changed.
+const NOT_NOISE: &str = "available while press and hold is set to noise control";
+
+/// What `slot` does by the last answer, or was asked to do.
+fn gesture(readings: &HuaweiReadings, slot: Slot) -> Option<GestureAction> {
+    let one = readings.gestures.iter().find(|g| g.slot == slot)?;
+    shown(&one.reading).copied()
+}
+
+/// Why this gesture cannot be changed now, or `None`: it has a value this app could not put back, or it is the noise modes of a press
+/// and hold that does something else.
+#[must_use]
+pub fn gesture_no_way_back(
+    model: &HuaweiModel,
+    readings: &HuaweiReadings,
+    slot: Slot,
+) -> Option<&'static str> {
+    let row = model.gestures()?;
+    let unknown = |byte| matches!(row.action(slot, byte), GestureAction::Unknown(_));
+    let stuck = match gesture(readings, slot) {
+        Some(GestureAction::Unknown(_)) => true,
+        Some(GestureAction::Differs(left, right)) => unknown(left) || unknown(right),
+        Some(_) | None => false,
+    };
+    if stuck {
+        return Some(NO_WAY_BACK);
+    }
+    let hold = gesture(readings, slot.steps_of()?);
+    (hold != Some(GestureAction::NoiseControl)).then_some(NOT_NOISE)
+}
+
+/// The name of a gesture's row.
+#[must_use]
+pub const fn gesture_title(slot: Slot) -> &'static str {
+    match slot {
+        Slot::DoubleTap => "Double tap",
+        Slot::DoubleTapLeft => "Double tap, left",
+        Slot::DoubleTapRight => "Double tap, right",
+        Slot::TripleTapLeft => "Triple tap, left",
+        Slot::TripleTapRight => "Triple tap, right",
+        Slot::Hold => "Press and hold",
+        Slot::HoldLeft => "Press and hold, left",
+        Slot::HoldRight => "Press and hold, right",
+        Slot::Steps => "Noise modes to step through",
+        Slot::StepsLeft => "Noise modes to step through, left",
+        Slot::StepsRight => "Noise modes to step through, right",
+        Slot::Swipe => "Swipe",
+        Slot::SwipeLeft => "Swipe, left",
+        Slot::SwipeRight => "Swipe, right",
+        Slot::PinchOnce => "Pinch once",
+        Slot::PinchTwice => "Pinch twice",
+        Slot::PinchThreeTimes => "Pinch three times",
+        Slot::PinchHoldLeft => "Pinch and hold, left",
+        Slot::PinchHoldRight => "Pinch and hold, right",
+    }
+}
+
+/// An action in the words of the page.
+#[must_use]
+pub fn gesture_words(action: GestureAction) -> String {
+    let words = match action {
+        GestureAction::PlayPause => "Play or pause",
+        GestureAction::Next => "Next track",
+        GestureAction::Previous => "Previous track",
+        GestureAction::Assistant => "Voice assistant",
+        GestureAction::NoiseControl => "Noise control",
+        GestureAction::VolumeUp => "Volume up",
+        GestureAction::VolumeDown => "Volume down",
+        GestureAction::GameMode => "Game mode",
+        GestureAction::Volume => "Volume",
+        GestureAction::Track => "Next or previous track",
+        GestureAction::CancellingOff => "Noise cancelling and off",
+        GestureAction::AllModes => "Noise cancelling, awareness and off",
+        GestureAction::CancellingAwareness => "Noise cancelling and awareness",
+        GestureAction::OffAwareness => "Awareness and off",
+        GestureAction::Nothing => "Nothing",
+        GestureAction::Differs(..) => "Not the same on both earbuds",
+        GestureAction::Unknown(raw) => return format!("Not recognised (0x{raw:02X})"),
+    };
+    words.to_owned()
+}
+
+/// What `slot` does, in the words of the page: one setting for both earbuds with two values names both.
+#[must_use]
+pub fn gesture_said(slot: Slot, action: GestureAction) -> String {
+    if let GestureAction::Differs(left, right) = action {
+        let [left, right] = [left, right].map(|byte| gesture_words(slot.meaning(byte)));
+        return format!("Left: {left}. Right: {right}");
+    }
+    gesture_words(action)
 }
 
 /// A setting in the words of the page; which earbud is worn is none.
@@ -226,6 +354,7 @@ const fn name(feature: Feature) -> Option<&'static str> {
         Feature::DoubleTap => Some("double tap"),
         Feature::Hold => Some("press and hold"),
         Feature::HoldModes => Some("noise modes of press and hold"),
+        Feature::Gestures => Some("gestures"),
     }
 }
 
@@ -250,8 +379,9 @@ pub fn no_way_back(
         | Feature::LowLatency
         | Feature::Equalizer
         | Feature::AiAwareness
-        // One earbud at a time: `tap_no_way_back`.
-        | Feature::DoubleTap => false,
+        // One at a time: `tap_no_way_back` and `gesture_no_way_back`.
+        | Feature::DoubleTap
+        | Feature::Gestures => false,
     };
     if unknown {
         return Some(NO_WAY_BACK);
@@ -279,7 +409,8 @@ pub fn no_way_back(
         | Feature::AwarenessTime
         | Feature::DoubleTap
         | Feature::Hold
-        | Feature::HoldModes => false,
+        | Feature::HoldModes
+        | Feature::Gestures => false,
     };
     stuck.then_some(NO_WAY_BACK)
 }
@@ -395,6 +526,15 @@ impl HuaweiReadings {
                 hold: of(model, Feature::Hold, why),
                 hold_modes: of(model, Feature::HoldModes, why),
             },
+            gestures: model.gestures().map_or_else(Vec::new, |row| {
+                row.slots()
+                    .map(|slot| GestureReading {
+                        slot,
+                        reading: of(model, Feature::Gestures, why),
+                        offered: Vec::new(),
+                    })
+                    .collect()
+            }),
         }
     }
 
@@ -414,6 +554,7 @@ impl HuaweiReadings {
             eq_preset,
             eq_offered: _,
             honor,
+            gestures,
         } = self;
         stale(noise_control, since, end_writes);
         stale(cancelling_level, since, end_writes);
@@ -438,6 +579,9 @@ impl HuaweiReadings {
         stale(double_tap_right, since, end_writes);
         stale(hold, since, end_writes);
         stale(hold_modes, since, end_writes);
+        for one in gestures {
+            stale(&mut one.reading, since, end_writes);
+        }
     }
 }
 
@@ -486,7 +630,7 @@ pub(crate) fn huawei_unreadable(s: &mut DeviceSnapshot, model: &HuaweiModel, why
         })
         .collect();
     s.firmware = unread(model, why);
-    s.huawei = Some(HuaweiReadings::unread(model, why));
+    s.huawei = Some(Box::new(HuaweiReadings::unread(model, why)));
 }
 
 /// A reading every model has, unless nothing is sent to it.

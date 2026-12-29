@@ -10,6 +10,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Magnetic keys of Keychron and Lemokey keyboards: "By depth", which the maker calls DKS: one key does up to four things by how deep it is, such as walk when it is pressed a little and run when it is pressed all the way. Two points and up to four keys, each tapped, pressed
+  or let go on the way down and up. The app refuses whatever could leave a key pressed. Also on the MonsGeek M1 V5 TMR and the Attack Shark X65HE. Also as `dcx input job <device> <key> by-depth`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of MonsGeek, Akko and related keyboards: the dead zone at the bottom, the last bit of the way in which small movements do not count. For one key, several or all. Also as `dcx input dead-zone`. The app says that nobody is known to have tried it.
   Not checked on a real device.
 - Keys of MonsGeek, Akko and related keyboards (the newer ones), and of Keychron and other keyboards with VIA from version 11 on and with Vial, can do more: screen brighter and darker, browser, mail, calculator, and that the computer sleeps or wakes up. Also in `dcx input`. Not checked
@@ -28,6 +30,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
   `dcx input set <device> rotation` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Huawei: what the taps, press and hold, the swipe and the pinch do, on 26 models, among them the FreeBuds 4i to 7i, Pro 2 to Pro 5, SE to SE 5 MAX, FreeClip, FreeClip 2 and FreeArc; also which noise modes press and
+  hold steps through. Each model has what Huawei's own app has for it, for each earbud where the app does. What only Huawei's app can use, such as quick play, is shown and not replaced. In `dcx`: `gesture`. The app says
+  where nobody is known to have tried a change on your model. Not checked on a real device by us.
 - Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. On 12 models
   you can also set how strong noise cancelling is, while it is on and the earbuds do not set it themselves. The earbuds confirm it, but on one model, the Redmi Buds 6 Lite, the sound did not change, so it is not offered there and the page says so. The type of transparency is shown; Device Center
   can't change it yet. In `dcx`: `auto-noise`, `auto-answer` and `noise-level`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.
@@ -65,6 +70,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
 - Sennheiser HD 350BT, HD 450BT, HD 450SE, HD 458BT, HD 250BT, CX 350BT and IE 80S BT as new models: battery (not the IE 80S BT), sound mode, sidetone and what else the maker's app has for each, but not their equalizer. They
   are recognised by their Bluetooth name. Nobody is known to have tried a change on one. Not checked on a real device.
+- Sennheiser Momentum 3 Wireless, PXC 550 and PXC 550-II as new models: battery, noise cancelling, smart pause, voice prompts and their language; on the PXC 550s also the five sounds, the settings of the director's sound and
+  clearer calls. They are recognised by their Bluetooth name. Transparency and the equalizer of the Momentum 3 stay in the Sennheiser app. Also as `dcx set <device> sennheiser other`. Nobody is known to have tried a change
+  on one. Not checked on a real device.
+- Pixel Buds A-Series and Pixel Buds (2020) with a page of their own: battery, Adaptive Sound, bass boost, in-ear detection and touch controls; on the A-Series also the bass level and loudness compensation, on the ones of 2020 sharing
+  detection and the alerts for a crying baby, a barking dog and sirens. Nobody is known to have tried a change on one. Not checked on a real device.
+- Beats on Windows and macOS: the battery of 11 models, noise cancelling with one earbud (Fit Pro, Powerbeats Fit, Powerbeats Pro 2) and the sounds of the case (Solo Buds, Powerbeats Pro 2). Noise control there stays closed: no public source shows how
+  the headphones answer. Nobody is known to have tried it. Not checked on a real device.
 - Sennheiser Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: what each tap does on each earbud, with the choices that the maker's app has for it. Also as `dcx set <device> sennheiser tap`.
   Nobody is known to have tried it. Not checked on a real device.
 - 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and

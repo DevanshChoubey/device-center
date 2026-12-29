@@ -77,7 +77,10 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::Baseus
         | Protocol::Technics
         | Protocol::Haylou
-        | Protocol::Tozo => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA
+        | Protocol::Beats => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
     }
 }
 
@@ -303,13 +306,13 @@ fn batteries(model: &Model, value: &[u8]) -> Vec<Heard> {
         })
     };
     match (model.body, value) {
-        (Body::Headphones, [one, ..]) => vec![cell(Part::Single, *one)],
+        (Body::Headphones | Body::OneLevel, [one, ..]) => vec![cell(Part::Single, *one)],
         (Body::Earbuds | Body::EarbudsOnly, [left, right, case]) => vec![
             cell(Part::Left, *left),
             cell(Part::Right, *right),
             cell(Part::Case, *case),
         ],
-        (Body::Headphones | Body::Earbuds | Body::EarbudsOnly, _) => Vec::new(),
+        (Body::Headphones | Body::OneLevel | Body::Earbuds | Body::EarbudsOnly, _) => Vec::new(),
     }
 }
 
@@ -366,6 +369,16 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::TwoDevices
         | What::DynamicEq
         | What::WindNoise
+        | What::AdaptiveSound
+        | What::Loudness
+        | What::BassLevel
+        | What::Sharing
+        | What::Alerts
+        | What::AlertBaby
+        | What::AlertDog
+        | What::AlertSiren
+        | What::OneEarbud
+        | What::CaseTones
         | What::SpatialAudio
         | What::Equalizer
         | What::Cancelling

@@ -1108,6 +1108,9 @@ from around you"), "Head tracking" ("Immersive audio stays in its place when you
 
 **The older headphones** (2026-12-29). Scene `senn-hd450`: the page has only the rows that the maker's app has for the model.
 
+**Packets of their own** (2026-12-29). Scenes `senn-m3`, `senn-m3-failed`, `senn-pxc`, `senn-pxc-director`, with the kit's choices and switches: only the rows that the maker's app has for the Momentum 3 and the PXC 550-II. The four
+settings of the sound preset "Director" are always there and locked with a reason until that sound is on.
+
 **What each tap does** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation, as is `senn-hd450`). Scenes `senn-buds`, `senn-tw3`, `senn-sport`, `senn-tap-wait`, `senn-tap-kept`, with the kit's choice rows in a group
 of their own after "Controls", the left earbud first: "Left, one tap" to "Right, touch and hold". A tap has only the functions that the
 maker's app has for it on that model, so the volume is on "touch and hold" alone. A tap whose function this app could not put back is locked and says so.
@@ -1130,6 +1133,9 @@ switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a ro
 Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (approved 2026-12-29 by the coordinator, under the owner's delegation), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
 coordinator, under the owner's delegation.
 Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
+
+**Older Pixel Buds and Beats** (2026-12-29). Scenes `pixel-a`, `pixel-a-wait`, `pixel-2020`, `beats-serial`: the same page and rows. New are the group "Sounds around you" with a switch for each kind of alert, and the bass level
+as a row of choices from -1 to 4, because Google's app has only these six steps.
 
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
@@ -1216,6 +1222,12 @@ list), "Press and hold" ("Noise control", "Nothing") and "Noise modes to step th
 least two). The levels are Honor's words, "Intelligent", "Cozy", "Moderate", "Ultra", on this model alone. While noise cancelling is off and the earbuds have not said their level since connecting, the level says "Available
 while noise cancelling is on. These earbuds have not said their level since they connected, so a change of the mode sets it to Intelligent." A value this app does not know is shown as that and is not replaced; the other
 earbud can still be changed. The strengths of the CHOICE X5 Pro and X5s Pro stay closed: the sources disagree.
+
+**Huawei gestures** (approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `huawei-gestures` (and `-unrec`, `-pinch`, `-clip`). The group "Gestures" of the Honor page
+with more of its rows, only those the model has: "Double tap", "Triple tap", "Press and hold" and "Noise modes to step through", each with ", left" and ", right"; "Swipe", one for both or one for each earbud ("Volume",
+"Next or previous track", "Nothing"). "Double tap" is one row on the FreeBuds 7 and Pro 5. The modes are greyed with "Available while press and hold is set to noise control." The pinches are switches: "Pinch once" ("Plays
+or pauses"), "Pinch twice" ("Next track"), "Pinch three times" ("Previous track"); "Pinch and hold, left" and ", right" are choices. Two values for one setting are both said ("Left: Play or pause. Right: Nothing") and
+no choice is marked. A gesture the earbuds give no answer about has its row with "did not answer" and no control.
 
 ## Add device: no line about dcx (2026-12-21)
 
@@ -2324,7 +2336,14 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
 
 - **Two depths** with a slider each, and below them up to four keys. "Add a key…" lets the person click the key in the drawing, as for the other second jobs.
 - **Four points for each key:** on the way down at the first and at the second depth, and on the way up at the same two. At each it does nothing, taps, presses or lets go. A click on a point opens these four below it.
-- **No key stays pressed.** "Use it" is off while a key is pressed and not let go at a later point, and the line says which.
+- **No key stays pressed,** on whatever way the key goes: pressed only past the first point, or past both, or past the second one several times. "Use it" is off while one can, and the line says which, how, and what to choose. Letting go at "Up, first" is always enough. The
+  protocol refuses such a job, too. (Condition of the yes, 2026-12-29.)
+- A tap at "Up, first" comes on some keyboards (Keychron) only when the key was past the second point. The line under "What is typed" says so while there is one.
+- Where the sources disagree on the second point (MonsGeek M1 V5 TMR, Attack Shark X65HE), its line says that it may be at 3.2 mm whatever is chosen, it begins there, and beside "Use it" stands what may come out differently (`in-more-deep-unsure`).
+- A keyboard that cannot keep something as it was chosen says at which point, and "Use it" is off. One that keeps the same in fewer things shows the fewer things.
+- A keyboard whose points are not chosen (Wooting; its changes are closed until the owner opens them) has one line in the place of the sliders, "Where the points are: The first is how deep the key must go. The second is all the way down."
+- On a narrow window each key has two lines of two points, with what each point is over it.
+- A job by depth that is in use can be changed at once: "Use it" is then in the place of "Take it off".
 - Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.
 - A keyboard that cannot do some of these at some point does not offer them there. A job with something we do not know is shown as "another job" and left alone.
 

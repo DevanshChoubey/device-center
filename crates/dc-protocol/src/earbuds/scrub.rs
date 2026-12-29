@@ -5,8 +5,8 @@
 //! an unfinished frame at the end, become `00` and count once in [`Scrubbed::unmasked`]. In `EarFun`'s own frame the sum is
 //! made again and in Motorola's the CRC, so that a masked frame is still one.
 
-use super::frame::{Frame, Piece, take};
-use super::{Protocol, guard, text};
+use super::frame::{Frame, Piece, beats_crc, take};
+use super::{Protocol, guard, pixel, text};
 use crate::pixel::hdlc::crc32;
 use crate::sony::scrub::Scrubbed;
 
@@ -15,7 +15,7 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::Soundpeats | Protocol::EarfunGaia => 0x0309,
         Protocol::Moondrop => 0x0005,
         // The battery and the settings alone are read; the numbers are small.
-        Protocol::Motorola | Protocol::Baseus => {
+        Protocol::Motorola | Protocol::Baseus | Protocol::Beats => {
             return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 5;
         }
         Protocol::Earfun => 0x1010,
@@ -28,6 +28,10 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::QcyNew => 0xFE30,
         Protocol::QcyItems | Protocol::QcyItemsOld => 0x0007,
         Protocol::Tozo => 0x0001,
+        // The device type stands beside the serial numbers, so that whole message is masked.
+        Protocol::Pixel2020 | Protocol::PixelA => {
+            return guard::name_of(protocol, frame.command).is_some() && pixel::only_numbers(frame);
+        }
         // Only single numbers are read; the others hold its address.
         Protocol::Haylou => {
             return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 1;
@@ -126,7 +130,11 @@ impl EarbudsScrubber {
         out
     }
 
-    fn blank(&self, raw: &mut [u8], at: usize, len: usize) {
+    fn blank(&self, raw: &mut Vec<u8>, at: usize, len: usize) {
+        if let Some(short) = pixel::only_the_model(self.protocol, raw) {
+            *raw = short;
+            return;
+        }
         if let Some(payload) = raw.get_mut(at..at.saturating_add(len)) {
             payload.fill(0);
         }
@@ -142,6 +150,19 @@ impl EarbudsScrubber {
             | Protocol::QcyNew
             | Protocol::QcyItems
             | Protocol::QcyItemsOld => {}
+            Protocol::Pixel2020 | Protocol::PixelA => {
+                if let Some(rest) = raw.get_mut(at..) {
+                    rest.fill(0);
+                }
+            }
+            Protocol::Beats => {
+                let crc = beats_crc(raw.get(..at.saturating_add(len)).unwrap_or(&[]));
+                if let Some(old) =
+                    raw.get_mut(at.saturating_add(len)..at.saturating_add(len).saturating_add(4))
+                {
+                    old.copy_from_slice(&crc.to_le_bytes());
+                }
+            }
             Protocol::Tozo => {
                 if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
                     *sum = 0;

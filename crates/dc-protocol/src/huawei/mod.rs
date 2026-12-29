@@ -8,6 +8,7 @@
 
 pub mod evidence;
 pub mod frame;
+pub mod gestures;
 pub mod guard;
 pub mod messages;
 pub mod models;

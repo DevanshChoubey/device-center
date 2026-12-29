@@ -362,7 +362,7 @@ Each of the `settings` has:
   can be here in hundredths of a millimetre, or `null` when it stays as it is. `dcx input depth <device> <key> original` puts it back, too. It prints the same.
 - `dcx input dead-zone <device> <key> <millimetres> --top --json` changes the one at the top of one key, once `keys` has `"dead_zone_top_open": true`; `depths` then has it as `dead_zone_top`. It prints the same.
 - `dcx input let-go <device> <key> <millimetres> --json` changes the number for letting go of one magnetic key, once `keys` has `"letting_go_open": true`: after a yes in `dcx input try`. It prints the same.
-- `dcx input job <device> <key> last-wins <other> --json`, `one-of <other> this|other|deeper|neither`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
+- `dcx input job <device> <key> last-wins <other> --json`, `one-of <other> this|other|deeper|neither`, `tap-hold <key> [--within MS]`, `stays [--repeat]`, `by-depth <key>=<four words>… [--at <first mm> <second mm>]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
 - `dcx input second-press <device> <key> <mm|bottom> --json` sets where a second press of a magnetic key starts, and `dcx input guard <device> <key> on`, `off`, `deeper <mm>` or `lasts <ms>` its guard against slips; the time is for every key. A device that has them has `deeper` in `keys`: for each key `position`, `second_press` (hundredths of a millimetre, `"bottom"` or `"other"`), `guarded` and `guard_deeper` (hundredths of a millimetre, or `null`), and beside it `guard_ms`. What a second press does is in `map` and `places` with "Layer 2" in the name. `deeper_not_tried`: `true`, or the names of what nobody is known to have changed on this model.
 - In place of `<key>`, `depth`, `rapid-trigger`, `rapid-distances` and `dead-zone` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
@@ -393,7 +393,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `jobs_not_tried` | `true` when we know of nobody who said how they work on this model. Left out otherwise |
 | `pairs_by_letter` | `all`, how many pairs of keys the keyboard has room for, and `free`. There a pair belongs to two letters and not to two keys, and `key_jobs` has each key with one: `position`, and `job` as in `depths`. Left out on other keyboards |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
-| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down. `job`, left out when it was not read, is `null` for none, `"other"` for one that is only shown, or an object: `kind`, and for `last-wins` the position of the other key in `with`, for `one-of` the same and in `counts` which key counts while both are held (`this`, `other`, `deeper`, `neither`), for `tap-hold` what a tap types in `tap` and its longest time in `within_ms` |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down. `job`, left out when it was not read, is `null` for none, `"other"` for one that is only shown, or an object: `kind`, and for `last-wins` the position of the other key in `with`, for `one-of` the same and in `counts` which key counts while both are held (`this`, `other`, `deeper`, `neither`), for `tap-hold` what a tap types in `tap` and its longest time in `within_ms`, for `by-depth` the first and the second point in `points` (hundredths of a millimetre; `null` on a keyboard that does not say them) and what is typed in `typed`: for each `key` what it `does` at the first point down, the second down, the second up and the first up (`nothing`, `tap`, `press`, `let-go`) |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
@@ -611,6 +611,12 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `voice_prompts` | `off`, `tones`, `voice` |
 | `tap_sensitivity` | `high`, `medium`, `low` |
 | `left_single_tap`, `left_double_tap`, `left_triple_tap`, `left_hold`, and the same with `right` | `play-pause`, `next-track`, `previous-track`, `volume-up`, `volume-down`, `noise-cancelling`, `transparency`, `noise-mode`, `voice-assistant`, `lock`, `sound-mode`, `bass-boost` or `none`; only the taps the model has. Added 2026-12-29 |
+| `noise_cancelling_mode` | `off`, `airplane`, `outdoors` or `home` on the Momentum 3; `off`, `on` or `adaptive` on the PXC 550 and 550-II. This and the next five rows are there only on a model that has them, and were added 2026-12-29 |
+| `sound_preset` | `neutral`, `club`, `movie`, `speech`, `director` |
+| `sound_boost` | `off`, `rumble`, `thump`, `voice` |
+| `virtual_speakers`, `reverb` | `off`, `near`, `medium`, `far`; `off`, `low`, `medium`, `high` |
+| `call_enhancement`, `dynamic_loudness` | On or off |
+| `voice_language` | `english`, `german`, `french`, `spanish`, `chinese`, `japanese`, `russian`, `korean` |
 | `codec_in_use` | The name of the codec when it was asked, such as `aptX HD`; `None` while no sound is sent |
 
 What a model does not have is `unsupported`. The names of the paired devices are not in the JSON.
@@ -697,6 +703,7 @@ A reading the model lacks is `unsupported` with the reason.
 | `double_tap_left`, `double_tap_right` | `play-pause`, `next-track`, `previous-track`, `voice-assistant`, `none` |
 | `press_and_hold` | `noise-control`, `none` |
 | `press_and_hold_modes` | `all`, `noise-cancelling-awareness`, `noise-cancelling-off`, `off-awareness` |
+| `gesture_` and the gesture: `double_tap`, `triple_tap`, `press_and_hold`, `press_and_hold_modes`, `swipe`, `pinch_hold`, each with `_left` or `_right` where every earbud has its own; `pinch_once`, `pinch_twice`, `pinch_three_times` | On Huawei models that have it: `play-pause`, `next-track`, `previous-track`, `voice-assistant`, `noise-control`, `volume-up`, `volume-down`, `game-mode`, `volume`, `track`, `none`; the modes are `all-modes`, `noise-cancelling-awareness`, `noise-cancelling-off`, `off-awareness`. `left` and `right` when one setting for both earbuds has two values. Added 2026-12-29 |
 
 ### Jabra
 

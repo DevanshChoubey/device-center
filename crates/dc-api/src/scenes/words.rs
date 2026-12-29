@@ -267,6 +267,10 @@ fn huawei(setting: HuaweiSetting) -> Words {
         ),
         HuaweiSetting::Hold(action) => of("Press and hold", said(&action)),
         HuaweiSetting::HoldModes(modes) => of("Noise modes to step through", said(&modes)),
+        HuaweiSetting::Gesture(slot, action) => of(
+            crate::huawei::gesture_title(slot),
+            crate::huawei::gesture_words(action),
+        ),
     }
 }
 
@@ -493,6 +497,16 @@ pub(super) const fn earbuds(what: What) -> &'static str {
         What::AdaptiveCancelling => "Adaptive noise cancelling",
         What::Delay => "Audio delay",
         What::WindNoise => "Wind noise reduction",
+        What::AdaptiveSound => "Adaptive Sound",
+        What::Loudness => "Loudness compensation",
+        What::BassLevel => "Bass",
+        What::Sharing => "Sharing detection",
+        What::Alerts => "Attention alerts",
+        What::AlertBaby => "Alert for a crying baby",
+        What::AlertDog => "Alert for a barking dog",
+        What::AlertSiren => "Alert for sirens",
+        What::OneEarbud => "Noise cancelling with one earbud",
+        What::CaseTones => "Case sounds",
         What::TakenOut => "When an earbud is taken out",
         What::MovieMode => "Movie mode",
         What::SpatialAudio => "Spatial audio",
@@ -533,6 +547,7 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
         | SennheiserSetting::Tap(..)
+        | SennheiserSetting::Pick(..)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }

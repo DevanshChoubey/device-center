@@ -152,6 +152,11 @@ impl Page<'_> {
             };
             status_line_in_card(ui, &line, pal);
         }
+        if let Some(deep) = &chosen.deep
+            && let Some(draft) = self.by_depth(ui, &chosen.name, deep, svgs)
+        {
+            self.keep_draft(ui, draft);
+        }
         if let Some(time) = chosen.time {
             self.tap_time(ui, &chosen.name, time, svgs);
         }

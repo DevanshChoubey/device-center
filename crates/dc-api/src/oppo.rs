@@ -1095,11 +1095,11 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
 /// what is known of their sound stays; so does what is known of the link.
 pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
     let (find, silent_link) = s.oppo.as_ref().map_or_default(|o| (o.find, o.silent_link));
-    s.oppo = Some(OppoReadings {
+    s.oppo = Some(Box::new(OppoReadings {
         silent_link,
         find,
         ..readings
-    });
+    }));
 }
 
 /// The Sony-only fields of an OPPO-family device: `Unsupported`, naming the model (or the family

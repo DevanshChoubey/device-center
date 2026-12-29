@@ -5,6 +5,9 @@
 //!   the value is taken whenever it comes, because a real pair answers late after a touch.
 //! - The firmware and the batteries come first. Where the maker has model codes, no setting is asked for or changed before
 //!   the earbuds told a code of the model that their name says; with another code only the batteries are read.
+//! - Of an answer that comes too late nobody knows which question it is to: most of these makers' frames have no number for it, and no
+//!   source says that Beats give the question's back. So when a question from before a change got no answer, the next answer to the same
+//!   one confirms nothing, and the question goes out once more.
 //! - There is no silence check (rule H6): earbuds that were touched say nothing for up to 15 seconds.
 
 use std::collections::VecDeque;
@@ -38,6 +41,9 @@ use crate::{ApiError, DeviceSnapshot};
 /// How long a question waits for its answer before the next one goes out.
 const WAIT: Duration = Duration::from_secs(2);
 
+/// After so long without an answer none is expected any more.
+const FORGET: Duration = Duration::from_secs(30);
+
 /// Why no setting is read from earbuds that report another model than their name says.
 const OTHER_MODEL: &str = "the earbuds report another model than their name says, so device-center reads only their batteries; if \
      you renamed them, give them their model name back";
@@ -64,6 +70,8 @@ pub(crate) async fn run_earbuds(
         queue: VecDeque::new(),
         asked: None,
         last: Vec::new(),
+        owed: Vec::new(),
+        doubtful: false,
         write: None,
         leader: None,
         roles: [None; 2],
@@ -113,6 +121,10 @@ struct Session {
     asked: Option<(Ask, Instant)>,
     /// The last answer to each question on this link: some changes carry the rest of it back.
     last: Vec<Frame>,
+    /// The command of each question that got no answer in time, and when it was given up.
+    owed: Vec<(u16, Instant)>,
+    /// The answer being read may be such a late one.
+    doubtful: bool,
     /// The change in flight.
     write: Option<Write>,
     /// Which earbud leads, and the levels of the leading one and the other.
@@ -247,6 +259,7 @@ impl Session {
         let now = Instant::now();
         if let Some((ask, _)) = self.asked.take_if(|(_, due)| *due <= now) {
             debug!(command = ask.command, "no answer");
+            self.owed.push((ask.command, now));
             self.unanswered(&ask);
         }
         self.write_timer(now);
@@ -353,8 +366,20 @@ impl Session {
             } else {
                 Freshness::Live { received_at: now }
             };
+            self.doubtful = self.was_owed(frame.command);
             self.handle(&told, &frame, freshness);
+            if std::mem::take(&mut self.doubtful) {
+                self.ask_once_more(frame.command);
+            }
         }
+    }
+
+    /// Whether an answer to `command` is still to come from before the change in flight. The oldest one is taken to come first.
+    fn was_owed(&mut self, command: u16) -> bool {
+        self.owed.retain(|(_, at)| at.elapsed() < FORGET);
+        let at = self.owed.iter().position(|(owed, _)| *owed == command);
+        let given_up = at.map(|at| self.owed.remove(at).1);
+        given_up.is_some_and(|at| self.write.as_ref().is_some_and(|w| w.is_later_than(at)))
     }
 
     fn handle(&mut self, told: &[Heard], frame: &Frame, freshness: Freshness) {
@@ -369,6 +394,12 @@ impl Session {
                     });
                     self.known(code.as_deref());
                 }
+                Heard::Version(version) => self.state.send_modify(|s| {
+                    s.firmware = Reading::Value {
+                        value: version.clone(),
+                        freshness,
+                    };
+                }),
                 Heard::Model(code) => self.known(Some(code)),
                 Heard::Leader(side) => {
                     self.leader = Some(*side);

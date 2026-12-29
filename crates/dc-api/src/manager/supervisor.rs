@@ -52,6 +52,7 @@ use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
 use dc_protocol::sennheiser::models::{SENNHEISER_UUID, SennheiserModel};
+use dc_protocol::sennheiser::nautilus::NAUTILUS_UUID;
 use dc_protocol::sennheiser::older::OLDER_UUID;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_protocol::vivo::models::{Tested, VIVO_UUID, VivoModel};
@@ -184,7 +185,7 @@ pub(crate) enum SessionKind {
     /// A Sennheiser device, reached over RFCOMM on its control service, never on a channel number.
     /// The model is not known until the session reads the model id.
     Sennheiser {
-        /// The model of the older headphones, which have a service and commands of their own.
+        /// The model of the headphones that never say it, which have a service and commands of their own.
         older: Option<&'static SennheiserModel>,
     },
     /// AirPods or Beats, reached over L2CAP on the accessory protocol's PSM.
@@ -266,10 +267,10 @@ impl SessionKind {
                 service: XIAOMI_UUID,
             },
             Self::Sennheiser { older } => LinkProfile::Rfcomm {
-                service: if older.is_some() {
-                    OLDER_UUID
-                } else {
-                    SENNHEISER_UUID
+                service: match older {
+                    Some(model) if model.is_nautilus() => NAUTILUS_UUID,
+                    Some(_) => OLDER_UUID,
+                    None => SENNHEISER_UUID,
                 },
             },
             Self::Bose { model } => LinkProfile::Rfcomm {

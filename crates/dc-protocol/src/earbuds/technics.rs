@@ -35,7 +35,7 @@ pub(super) fn batteries(model: &Model) -> Vec<Ask> {
     match model.body {
         Body::Earbuds => vec![Ask::read(LEADER), battery(0), battery(1), Ask::read(CASE)],
         Body::EarbudsOnly => vec![Ask::read(LEADER), battery(0), battery(1)],
-        Body::Headphones => vec![battery(0)],
+        Body::Headphones | Body::OneLevel => vec![battery(0)],
     }
 }
 
@@ -59,7 +59,7 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
         (LEADER, [0, ..]) => Heard::Leader(Side::Left),
         (LEADER, [1, ..]) => Heard::Leader(Side::Right),
         (BATTERY, [role @ (0 | 1), raw, ..]) => match model.body {
-            Body::Headphones => cell(Part::Single, *raw),
+            Body::Headphones | Body::OneLevel => cell(Part::Single, *raw),
             Body::Earbuds | Body::EarbudsOnly => Heard::Role {
                 leads: *role == 0,
                 level: level(*raw),
@@ -115,6 +115,16 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::AdaptiveCancelling
         | What::Delay
         | What::WindNoise
+        | What::AdaptiveSound
+        | What::Loudness
+        | What::BassLevel
+        | What::Sharing
+        | What::Alerts
+        | What::AlertBaby
+        | What::AlertDog
+        | What::AlertSiren
+        | What::OneEarbud
+        | What::CaseTones
         | What::Key(_) => Some(vec![byte]),
     }
 }

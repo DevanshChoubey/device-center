@@ -11,8 +11,9 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Counts, InputSnapshot, InputState, JobChange, KeyAction, KeyJob, KeyJobs, KeyPosition,
-    KeyRequest, KeyStroke, KeyWrite, MediaKey, OtherAction,
+    ByDepth, Counts, DepthJobs, DepthLimits, DepthPoints, InputSnapshot, InputState, JobChange,
+    KeyAction, KeyJob, KeyJobs, KeyPosition, KeyRequest, KeyStroke, KeyWrite, MediaKey,
+    OtherAction, PressDepth, depth_key_of,
 };
 use dc_app::route::{InputSub, Route};
 use rig::inputs::*;
@@ -38,6 +39,7 @@ fn with_jobs(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
         not_tried: true,
         one_of: None,
         by_letter: None,
+        by_depth: None,
     };
     for depth in &mut keys.depths {
         let job = jobs.iter().find(|j| j.0 == depth.position);
@@ -274,6 +276,290 @@ fn unplugged_it_shows_what_was_and_offers_nothing() {
     assert!(says(&rig, "Values from"));
     rig.click("Take it off");
     assert_eq!(fake.key_sets(), []);
+}
+
+/// The same keyboard, on which a key can do several things by depth.
+fn deep(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
+    let mut s = with_jobs(jobs);
+    let limits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(400),
+    };
+    s.keys.as_mut().unwrap().jobs.by_depth = Some(DepthJobs {
+        points: Some([limits, limits]),
+        besides: 4,
+        second_may_be: None,
+        by_state: false,
+        at_once: true,
+        up_first_only_after_second: true,
+    });
+    s
+}
+
+fn by_depth((first, second): (u16, u16), words: &[&str]) -> KeyJob {
+    let mut keys = words.iter().map(|word| depth_key_of(word).unwrap());
+    let (first, second) = (PressDepth(first), PressDepth(second));
+    KeyJob::ByDepth(ByDepth {
+        points: Some(DepthPoints { first, second }),
+        keys: [(); 4].map(|()| keys.next()),
+    })
+}
+
+/// Walk, and run when it is all the way down.
+const RUN: [&str; 2] = [
+    "w=press,nothing,nothing,let-go",
+    "shift=nothing,press,let-go,nothing",
+];
+
+fn choose(rig: &mut Rig, clicks: &[&str]) {
+    for click in clicks {
+        rig.click(click);
+    }
+}
+
+/// From the key W to the first of two keys.
+const WALK: [&str; 8] = [
+    "W",
+    "By depth",
+    "Add a key\u{2026}",
+    "W",
+    "Press",
+    "w, up, first: nothing",
+    "Let go",
+    "w, up, first: let go",
+];
+
+#[test]
+fn a_key_that_does_several_things_by_depth_is_built_in_the_page_and_sent_once() {
+    let (mut rig, fake) = open(&deep(&[]));
+    choose(&mut rig, &["W", "By depth"]);
+    let texts = ["First point", "0.8 mm", "Second point", "3.0 mm"];
+    shows("start", &rig, &texts);
+    shows("start", &rig, &["What is typed", "Add a key first."]);
+    rig.click("Use it");
+    rig.click("Add a key\u{2026}");
+    shows("picking", &rig, &["Click the key to type.", "Cancel"]);
+    // Fn, and one that mutes: neither is typed.
+    choose(&mut rig, &["Fn", "Right Ctrl"]);
+    shows("still", &rig, &["Click the key to type."]);
+    rig.click("W");
+    let does_nothing = "W does nothing yet. Choose a point.";
+    shows("added", &rig, &[does_nothing, "Down, first", "Up, first"]);
+    rig.click("Press");
+    let stuck =
+        "W can stay pressed when you press it only a little. Choose \"Let go\" for \"Up, first\".";
+    shows("stuck", &rig, &[stuck]);
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), [], "nothing that stays pressed is sent");
+    choose(&mut rig, &["w, up, first: nothing", "Let go"]);
+    hides("free", &rig, &[stuck]);
+    choose(&mut rig, &["Add a key\u{2026}", "Left Shift"]);
+    choose(&mut rig, &["left shift, down, second: nothing", "Press"]);
+    let whole = "Left Shift can stay pressed when you press W all the way. Choose \"Let go\" for \"Up, first\".";
+    shows("whole", &rig, &[whole]);
+    choose(&mut rig, &["left shift, up, second: nothing", "Let go"]);
+    rig.click("Use it");
+    let run = by_depth((80, 300), &RUN);
+    let asked = KeyRequest::Job(W, JobChange::Use(run));
+    assert_eq!(fake.key_sets(), [asked]);
+    let waits =
+        "Waiting for MonsGeek FUN60 Ultra to confirm \u{201c}By depth\u{201d} for W\u{2026}";
+    shows("waits", &rig, &[waits]);
+}
+
+#[test]
+fn the_points_stop_at_each_other_and_a_key_can_be_removed() {
+    let (mut rig, fake) = open(&deep(&[]));
+    choose(&mut rig, &WALK);
+    let ends = |rig: &Rig| rig.sliders().iter().map(|s| s.0).collect::<Vec<_>>();
+    let second = ends(&rig)[1];
+    rig.click_at(second.left_center() + egui::vec2(9.0, 0.0));
+    shows("second", &rig, &["0.8 mm", "1.0 mm"]);
+    let first = ends(&rig)[0];
+    rig.click_at(first.right_center() - egui::vec2(9.0, 0.0));
+    shows("first", &rig, &["0.9 mm", "1.0 mm"]);
+    rig.click("Use it");
+    let job = by_depth((90, 100), &RUN[..1]);
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(job))]);
+
+    let (mut rig, _) = open(&deep(&[]));
+    choose(&mut rig, &WALK);
+    for key in ["A", "S", "D"] {
+        choose(&mut rig, &["Add a key\u{2026}", key]);
+    }
+    // There is room for four.
+    rig.click("Add a key\u{2026}");
+    hides("full", &rig, &["Click the key to type."]);
+    choose(&mut rig, &["Remove W", "Remove S", "Remove A", "Remove D"]);
+    shows("none", &rig, &["Add a key first."]);
+}
+
+// The firmware does it only then: action_okmc.c L149-L218 of Keychron.
+#[test]
+fn a_tap_at_the_last_point_says_when_it_comes() {
+    let (mut rig, _) = open(&deep(&[]));
+    choose(&mut rig, &WALK);
+    let only = "comes only when the key was past the second point";
+    assert!(!says(&rig, only));
+    choose(&mut rig, &["w, up, first: let go", "Tap"]);
+    assert!(says(&rig, only));
+}
+
+#[test]
+fn a_key_that_does_several_things_is_shown_changed_and_taken_off() {
+    let run = by_depth((80, 300), &RUN);
+    let (mut rig, fake) = open(&deep(&[(W, run)]));
+    let texts = ["1 key has a second job", "Left Shift", "Take it off"];
+    shows("in use", &rig, &texts);
+    hides("in use", &rig, &["Use it"]);
+    // Another way comes at once: the keyboard gets the whole of it.
+    choose(&mut rig, &["Remove Left Shift", "Use it"]);
+    let walk = by_depth((80, 300), &RUN[..1]);
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(walk))]);
+    let (mut rig, fake) = open(&deep(&[(W, run)]));
+    rig.click("Take it off");
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Off)]);
+    // Where no source says that a keyboard can do it, nothing offers it.
+    let (mut rig, _) = open(&with_jobs(&[]));
+    rig.click("W");
+    hides("closed", &rig, &["By depth"]);
+}
+
+/// A keyboard that keeps only what is pressed after each moment, and leaves alone what the key itself types.
+fn by_state(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
+    let mut s = deep(jobs);
+    let limits = |min, max| DepthLimits {
+        min: PressDepth(min),
+        max: PressDepth(max),
+    };
+    s.keys.as_mut().unwrap().jobs.by_depth = Some(DepthJobs {
+        points: Some([limits(50, 250), limits(60, 320)]),
+        besides: 3,
+        second_may_be: Some(PressDepth(320)),
+        by_state: true,
+        at_once: false,
+        up_first_only_after_second: false,
+    });
+    s
+}
+
+#[test]
+fn what_a_keyboard_cannot_keep_apart_is_asked_for_in_its_own_form() {
+    let (mut rig, fake) = open(&by_state(&[]));
+    choose(&mut rig, &WALK);
+    // It begins where all sources have the second point.
+    shows("points", &rig, &["0.8 mm", "3.2 mm"]);
+    assert!(says(&rig, "It may be at 3.2 mm whatever you choose"));
+    // Let go on the way up, this keyboard would press it again at the second point.
+    choose(&mut rig, &["w, up, second: nothing", "Let go"]);
+    let not = "This keyboard can't keep what you chose for W at \"Down, second\". Choose something else there.";
+    shows("not kept", &rig, &[not]);
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), []);
+    choose(&mut rig, &["w, down, second: nothing", "Press"]);
+    hides("kept", &rig, &[not]);
+    // A second point that would come out differently in two readings is said before.
+    let second = rig.sliders()[1].0;
+    rig.click_at(second.left_center() + egui::vec2(9.0, 0.0));
+    let note = "The second point may be at 3.2 mm and not at 1.0 mm: the sources disagree about this keyboard.";
+    shows("note", &rig, &[note]);
+    rig.click("Use it");
+    let job = by_depth((80, 100), &["w=press,press,let-go,let-go"]);
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(job))]);
+
+    // The same in fewer things is what is asked for.
+    let (mut rig, fake) = open(&by_state(&[]));
+    choose(&mut rig, &WALK);
+    choose(&mut rig, &["w, down, second: nothing", "Press"]);
+    choose(&mut rig, &["w, up, second: nothing", "Press", "Use it"]);
+    let walk = by_depth((80, 320), &RUN[..1]);
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(walk))]);
+
+    // Its own key and three others.
+    let (mut rig, fake) = open(&by_state(&[]));
+    choose(&mut rig, &["W", "By depth"]);
+    for key in ["A", "S", "D", "Q"] {
+        choose(&mut rig, &["Add a key\u{2026}", key, "Tap"]);
+    }
+    assert!(says(&rig, "three others at most besides its own"));
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), []);
+    choose(
+        &mut rig,
+        &["Remove Q", "Add a key\u{2026}", "W", "Tap", "Use it"],
+    );
+    assert_eq!(fake.key_sets().len(), 1);
+
+    // In use, it is taken off before another one.
+    let walk = by_depth((80, 300), &RUN[..1]);
+    let (mut rig, fake) = open(&by_state(&[(W, walk)]));
+    choose(&mut rig, &["Remove W", "Add a key\u{2026}"]);
+    hides("fixed", &rig, &["Use it", "Click the key to type."]);
+    rig.click("Take it off");
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Off)]);
+}
+
+fn own_points() -> InputSnapshot {
+    let mut s = deep(&[]);
+    let can = &mut s.keys.as_mut().unwrap().jobs.by_depth;
+    can.as_mut().unwrap().points = None;
+    s
+}
+
+#[test]
+fn a_keyboard_with_its_own_points_has_no_sliders() {
+    let (mut rig, fake) = open(&own_points());
+    choose(&mut rig, &WALK);
+    shows("own", &rig, &["Where the points are"]);
+    hides("own", &rig, &["First point", "Second point"]);
+    assert_eq!(rig.sliders().len(), 0);
+    rig.click("Use it");
+    let KeyJob::ByDepth(walk) = by_depth((80, 300), &RUN[..1]) else {
+        panic!("by depth");
+    };
+    let walk = KeyJob::ByDepth(ByDepth {
+        points: None,
+        ..walk
+    });
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(walk))]);
+}
+
+// design/mock/review/in-more-deep*.png.
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_page_of_one_key_by_depth_matches_its_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let run = by_depth((80, 300), &RUN);
+    let stuck = by_depth((80, 300), &["w=press,nothing,nothing,let-go"]);
+    let requested = KeyRequest::Job(W, JobChange::Use(run));
+    let failed = told(
+        deep(&[]),
+        KeyWrite::NotConfirmed {
+            requested,
+            differing: vec![W],
+        },
+    );
+    let open_cell = ["left shift, down, second: press"];
+    let sticks = ["w, up, first: let go", "Nothing"];
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, s, clicks, width) in [
+            ("empty", deep(&[]), &["W", "By depth"][..], 1140.0),
+            ("open", deep(&[(W, run)]), &open_cell, 1140.0),
+            ("stuck", deep(&[(W, stuck)]), &sticks, 1140.0),
+            ("failed", failed.clone(), &[], 1140.0),
+            ("set", deep(&[(W, run)]), &[], 1140.0),
+            ("unsure", by_state(&[(W, run)]), &[], 1140.0),
+            ("own", own_points(), &WALK, 1140.0),
+            ("narrow", deep(&[(W, run)]), &open_cell, 420.0),
+        ] {
+            let (mut rig, _) = open_in(&s, mode);
+            choose(&mut rig, clicks);
+            let height = if width < 500.0 { 1300.0 } else { 1000.0 };
+            rig.resize(width, height, 1.0);
+            rig.snapshot(&format!("input_jobs_deep_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }
 
 // design/mock/review/in-more*.png.

@@ -81,10 +81,10 @@ fn unreadable_keeps_unsupported_for_known_model() {
 #[test]
 fn wireless3_has_no_case_and_no_levels() {
     let mut s = snapshot(Some(dc_core::Brand::Realme), "Buds Wireless 3");
-    s.oppo = Some(OppoReadings::for_model(
+    s.oppo = Some(Box::new(OppoReadings::for_model(
         Some(budslink_wireless3()),
         &ReadError::NotReadYet,
-    ));
+    )));
     oppo_unreadable(&mut s, &ReadError::NotConnected);
     assert_eq!(s.parts, &[Part::Single]);
     assert_eq!(s.battery.len(), 1);
@@ -289,7 +289,10 @@ fn every_change_of_a_read_only_model_is_off() {
 fn the_model_is_named_once_the_earbuds_said_which_they_are() {
     let mut s = snapshot(Some(dc_core::Brand::OnePlus), "Nord Buds 4");
     assert_eq!(model(&s), None, "not an OPPO-family snapshot");
-    s.oppo = Some(OppoReadings::for_model(None, &ReadError::NotConnected));
+    s.oppo = Some(Box::new(OppoReadings::for_model(
+        None,
+        &ReadError::NotConnected,
+    )));
     assert_eq!(model(&s).map(|m| m.name), Some("Nord Buds 4"));
     s.model = Some(FAMILY_LABEL);
     s.brand = None;
@@ -326,10 +329,10 @@ fn a_shared_name_without_a_product_id_names_no_model() {
     assert_eq!(s.oppo.as_ref().unwrap().product_id, None);
     assert_eq!(s.parts, &[] as &[Part]);
     // the id a session leaves behind keeps the row through a lost link
-    s.oppo = Some(OppoReadings::for_model(
+    s.oppo = Some(Box::new(OppoReadings::for_model(
         Some(budslink_wireless3()),
         &ReadError::NotReadYet,
-    ));
+    )));
     oppo_unreadable(&mut s, &ReadError::LinkDropped);
     assert_eq!(s.oppo.as_ref().unwrap().product_id, Some(0x20_0005));
     assert_eq!(s.parts, &[Part::Single]);

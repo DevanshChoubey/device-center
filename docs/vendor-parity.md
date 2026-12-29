@@ -137,7 +137,8 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 | Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
 | Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
-| DKS, mod-tap | medium | no: shown as "other" and left alone | device | not built |
+| DKS: up to four keys at four points | medium | no: shown as "other" and left alone. The messages, the page and their tests are there, closed by `OPEN`; `protocol/input/wooting/deep.rs` | device | the owner has not opened it; a second depth has a unit that is not known |
+| Mod-tap | medium | no: shown as "other" and left alone | device | not built |
 | What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
@@ -163,7 +164,8 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
 | Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
-| DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| DKS ("By depth"): two points, up to four keys | medium | yes, but for the action "press again", and for points of the way up of their own: such a key is shown as "other" and left alone; `protocol/input/via/he/several.rs` | device | never tried by us |
+| Game controller | low to medium | no: shown as "other" and left alone | device | not built |
 | Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
 
 ### MonsGeek and Akko driver
@@ -179,7 +181,7 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Dead zones [AK1, AK2] | medium | the one at the bottom, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us, and nobody is known to have; the one at the top only after "Try it", one key at a time |
 | Release point [AK1, AK2] | medium | only after "Try it", one key at a time; `protocol/input/rongyuan/keymap/trial.rs` | device | the sources disagree on whether it counts from the top or from the bottom |
 | SOCD (Snap Key), mod-tap, toggle keys [AK1, AK2] | medium | yes on 2949, 2307, 4211 and 2268; the first two can be tried on the others; `protocol/input/rongyuan/keymap/jobs.rs` | device | never tried by us; nobody confirmed by hand what they do |
-| DKS [AK1, AK2] | medium | no | device | the sources differ on its second point (`docs/research/input/remapping.md`) |
+| DKS ("By depth") [AK1, AK2] | medium | partly: the MonsGeek M1 V5 TMR (2949) and the Attack Shark X65HE (2268), up to three keys besides its own; `protocol/input/rongyuan/keymap/deep.rs` | device | never tried by us; on the others the sources differ on its second point (`docs/research/input/remapping.md`) |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |
 | Profiles, debounce, sleep | medium | yes, sleep on newer boards only; `protocol/input/rongyuan/settings.rs` | device | the older boards' sleep command erases pictures on others |
 | Polling rate | medium | mice yes; keyboards read only; `protocol/input/rongyuan/mouse.rs` | device | one model stores it and does not use it |
@@ -374,7 +376,7 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Battery | high | yes, on Linux only; `protocol/airpods/messages.rs` | device | no such link (L2CAP) on Windows; not built on macOS |
+| Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
 | Conversation Awareness, Personalized Volume [AP2] | medium | no; `api/airpods.rs` gives the reason | device | the earbuds do not report the change |
@@ -383,7 +385,8 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 | Spatial Audio, head tracking [AP4] | medium | no | phone or Mac | the sound is made there |
 | Equalizer on newer models [AP7] | low | no; on Linux our sound correction | device `?` | not built |
 | Hearing test, Hearing Aid [AP3] | low, but vital for some | no; `protocol/airpods/guard.rs` | phone, then device | left out: health |
-| Rename, noise cancelling with one earbud, case sounds [AP1, AP7] | low | no; `protocol/airpods/guard.rs` | device | no report of the change |
+| Noise cancelling with one earbud, case sounds [AP1, AP7] | low | on four Beats, on Windows and macOS only; `protocol/earbuds/models/beats.rs` | device | over the AirPods' link: no report of the change |
+| Rename [AP1] | low | no; `protocol/airpods/guard.rs` | device | left out |
 | Find My: sound and map [AP6] | low | no | cloud | Apple account |
 | Changes over between Apple devices (not verified) | high | no | cloud | Apple account |
 
@@ -435,8 +438,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
-| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back |
+| Noise cancelling, transparency [SE1] | high | yes on every model but transparency on the Momentum 3; `protocol/sennheiser/models.rs`, `nautilus.rs` | device | never tried by us; the Momentum 3 can only be told to turn transparency over |
+| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back; the Momentum 3 takes raw filters. The five sounds of the PXC 550s: yes, `picks.rs` |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |
@@ -498,6 +501,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Fit test, Hearing Wellness [PB1] | low | no; `protocol/pixel/guard/lists.rs` | device and app | hearing data |
 | Choosing the assistant, Gemini [PB1] | low | no | phone and cloud | left out |
 | Firmware updates [PB2] | low | no | cloud | left out |
+| Older ones (A-Series, 2020): Adaptive Sound, bass, in-ear detection, touch, sharing detection, attention alerts | medium | yes; `protocol/earbuds/models/pixel.rs` | device | nobody is known to have tried them |
 
 Google has a web app for Windows, macOS and ChromeOS that also updates the firmware [PB2]. So these owners need no phone, and our gap here is small.
 
@@ -719,7 +723,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer presets | Huawei FreeBuds 4 | (b) two readings of the maker's app | the earbuds' own list (`2B 4A`) once | the same |
 | Equalizer presets | Huawei FreeBuds SE 2, FreeClip, FreeLace Pro 2 | (a) | the usual recording | the same |
 | Noise control | Huawei FreeBuds 3, Pro, Studio, FreeLace Pro | (a) for reading it back (3), for one byte (FreeLace Pro) and for the layout (Pro, Studio) | the usual recording, with the reading | the same |
-| Gestures | Huawei and Honor, except the Honor Earbuds 3 Pro | (g) not built | which model has which, from the readings of both apps | the same |
+| Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, 3i, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
 | In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
 | Everything | Huawei FreeLace and 7 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
 | Everything | vivo and iQOO, 38 models by name only, every iQOO among them | (g) the maker's list has their settings; nothing that can be followed tells the version of the messages they need. For the TWS 3 Pro (b) | one recording of connecting, battery and one change of noise control, of any of them | `vivo/models.rs` |
@@ -769,7 +773,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
 | Buttons; DPI steps | Razer DeathAdder V4 Pro, Naga Trinity | (e) accepted and not used | nothing | `input/razer/buttons.rs` |
 | Two buttons (`60`, `6A`) and the profile button (`0E`) | Razer Basilisk V3 35K, V3 Pro 35K, V3 Pro and others | (b); a V3 Pro stopped answering after a write to `6A` | press each and note what the map says | `input/razer/buttons/tables.rs` |
-| DKS | MonsGeek, Akko, newer magnetic | (a) for where its second point is | on a real one: table 0 at 1.00 mm and an action at the second point; it comes at 1.0 or at 3.2 mm | `input/rongyuan/magnetic.rs` |
+| DKS | MonsGeek, Akko, newer magnetic, but for the models 2949 and 2268 | (a) for where its second point is | on a real one: table 0 at 1.00 mm and an action at the second point; it comes at 1.0 or at 3.2 mm | `input/rongyuan/magnetic.rs` |
 | Any depth | the same, older magnetic boards | (a), another scale; some cannot be read back | the maker's driver changing one key, recorded | the same |
 | Macros | MonsGeek, Akko | (b) on the slots, and (e): a wrong slot can run code on the keyboard | nothing until the firmware checks it | `input/rongyuan/never.rs` |
 | Side light | MonsGeek, Akko | (a) | the maker's driver changing it once: `08` | the same |

@@ -197,13 +197,17 @@ async fn connect(lines: &[(u32, &str)]) -> Device {
     connect_to(None, lines).await
 }
 
-/// The same to one of the older headphones, whose name says which it is.
-async fn connect_to(older: Option<&'static str>, lines: &[(u32, &str)]) -> Device {
-    let older = older.map(|name| older::model(name).unwrap());
-    let service = if older.is_some() {
-        older::OLDER_UUID
-    } else {
-        SENNHEISER_UUID
+/// The same to headphones whose name says which they are.
+async fn connect_to(named: Option<&'static str>, lines: &[(u32, &str)]) -> Device {
+    let older = named.map(|name| {
+        older::model(name)
+            .or_else(|| nautilus::model(name))
+            .unwrap()
+    });
+    let service = match older {
+        Some(model) if model.is_nautilus() => nautilus::NAUTILUS_UUID,
+        Some(_) => older::OLDER_UUID,
+        None => SENNHEISER_UUID,
     };
     let mut text = format!("# provenance: derived-doc\n# model: {FAMILY_LABEL}\n");
     for (at, frame) in lines {
@@ -253,7 +257,7 @@ impl Device {
     }
 
     fn readings(&self) -> SennheiserReadings {
-        self.state.borrow().sennheiser.clone().unwrap()
+        *self.state.borrow().sennheiser.clone().unwrap()
     }
 
     fn mode(&self) -> Reading<NoiseMode> {
@@ -1810,5 +1814,253 @@ async fn an_ie_80s_has_no_battery_and_a_timer_of_its_chip() {
     assert_eq!(r.codec.value(), Some(&Codec::AptXHd));
     let hour = Setting::Sennheiser(SennheiserSetting::AutoPowerOff(PowerOff::Minutes60));
     assert_eq!(e.set(hour).await, CONFIRMED);
+    e.check();
+}
+
+/// A line with a packet of the Momentum 3 and PXC 550s: `body` is the numbers and the payload. The check is computed bit by bit from the
+/// source's words, not by our code (PairFree 67877f47 docs/sennheiser/PROTOCOL.md section 4.10). No byte here has to be escaped.
+fn packet(direction: &str, body: &str) -> String {
+    let bytes: Vec<u8> = body
+        .split(' ')
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    let mut crc = 0xFF_u32;
+    for bit in bytes
+        .iter()
+        .flat_map(|b| (0..8).rev().map(move |i| b >> i & 1))
+    {
+        let over = (crc >> 7) ^ u32::from(bit);
+        crc = (crc << 1 & 0xFF) ^ if over == 1 { 7 } else { 0 };
+    }
+    let start = "2a eb fe 01 00 01 00 00 00";
+    format!(
+        "{direction} {start} {:02x} 00 {crc:02x} 00 {body} 2a",
+        bytes.len()
+    )
+}
+
+/// Connects to headphones that say these: milliseconds, direction, body.
+async fn connect_with_packets(name: &'static str, lines: &[(u32, &str, &str)]) -> Device {
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|(at, direction, body)| (*at, packet(direction, body)))
+        .collect();
+    let lines: Vec<_> = lines
+        .iter()
+        .map(|(at, line)| (*at, line.as_str()))
+        .collect();
+    connect_to(Some(name), &lines).await
+}
+
+const fn picked(pick: Pick, place: u8) -> Setting {
+    Setting::Sennheiser(SennheiserSetting::Pick(pick, place))
+}
+
+const M3_START: [(u32, &str, &str); 12] = [
+    (0, "out", "12 00 03 00"),
+    (5, "in", "12 00 03 00 55 00"),
+    (5, "out", "17 00 09 00"),
+    (10, "in", "17 00 09 00 03 00"),
+    (10, "out", "08 00 ef 00 01 00 02 00"),
+    (15, "in", "08 00 ef 00 01 00 01"),
+    (15, "out", "07 00 05 00"),
+    (20, "in", "07 00 05 00 01"),
+    (20, "out", "07 00 03 00"),
+    (25, "in", "07 00 03 00 00 00"),
+    (25, "out", "0a 00 10 00"),
+    (30, "in", "0a 00 10 00 0a"),
+];
+
+// derived-doc: PairFree 67877f47, data/sennheiser/nautilus.json L8-L530 (the file of the Momentum 3) and docs/sennheiser/PROTOCOL.md section
+// 4.10. The answers are synthetic; nobody is known to have tried a change on one.
+#[tokio::test(start_paused = true)]
+async fn a_momentum_3_is_read_and_changed_one_thing_at_a_time() {
+    let mut lines = M3_START.to_vec();
+    lines.extend([
+        (100, "out", "17 00 08 00 04 00"),
+        (105, "in", "17 00 08 00 01"),
+        (105, "out", "17 00 09 00"),
+        (110, "in", "17 00 09 00 04 00"),
+        // smart pause: the change and its answer have the numbers of the question
+        (110, "out", "08 00 ef 00 01 00 00 00"),
+        (115, "in", "08 00 ef 00 01 00 00"),
+        (115, "out", "08 00 ef 00 01 00 02 00"),
+        (120, "in", "08 00 ef 00 01 00 00"),
+        // so the first answer may still be about the change, and the question goes out once more
+        (120, "out", "08 00 ef 00 01 00 02 00"),
+        (125, "in", "08 00 ef 00 01 00 00"),
+        // tones: 2 here, 1 on the newer ones
+        (125, "out", "07 00 01 00 02"),
+        (130, "in", "07 00 01 00"),
+        (130, "out", "07 00 05 00"),
+        (135, "in", "07 00 05 00 02"),
+    ]);
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    assert_eq!(e.state.borrow().model, Some("Momentum 3 Wireless"));
+    assert_eq!(e.levels(), [(Part::Single, Some(85), None)]);
+    let r = e.readings();
+    assert_eq!(
+        r.picks[&Pick::NoisePlace].value(),
+        Some(&WriteState::Confirmed(2))
+    );
+    assert_eq!(r.smart_pause.value(), Some(&WriteState::Confirmed(true)));
+    assert_eq!(r.codec.value(), Some(&Codec::Aac));
+    assert_eq!(r.picks.len(), 2);
+    for reading in [&r.transparency, &r.noise_cancelling, &r.bass_boost] {
+        assert!(matches!(reading, Reading::Unsupported { .. }));
+    }
+    assert_eq!(e.set(picked(Pick::NoisePlace, 3)).await, CONFIRMED);
+    let pause = |on| Setting::Sennheiser(SennheiserSetting::Switch(Switch::SmartPause, on));
+    assert_eq!(e.set(pause(false)).await, CONFIRMED);
+    let tones = Setting::Sennheiser(SennheiserSetting::Prompts(Prompts::Tones));
+    assert_eq!(e.set(tones).await, CONFIRMED);
+    // Not on this model, and no such value.
+    for refused in [
+        picked(Pick::Sound, 1),
+        picked(Pick::NoiseMode, 1),
+        picked(Pick::NoisePlace, 4),
+        SET_NOISE_OFF,
+    ] {
+        assert!(e.set(refused).await.is_err(), "{refused:?}");
+    }
+    e.check();
+}
+
+const M3_PAUSE_ASK: &str = "08 00 ef 00 01 00 02 00";
+const M3_PAUSE_TO_OFF: &str = "08 00 ef 00 01 00 00 00";
+const M3_PAUSE_IS_OFF: &str = "08 00 ef 00 01 00 00";
+const M3_PAUSE_IS_ON: &str = "08 00 ef 00 01 00 01";
+
+// The answers have no number of their own, and those to the change and to the question for smart pause look the same: a second answer
+// to the change, behind the question, is no value.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_to_the_change_of_smart_pause_confirms_nothing() {
+    let mut lines = M3_START.to_vec();
+    lines.extend([
+        (100, "out", M3_PAUSE_TO_OFF),
+        (105, "in", M3_PAUSE_IS_OFF),
+        (105, "out", M3_PAUSE_ASK),
+        (110, "in", M3_PAUSE_IS_OFF),
+        (110, "out", M3_PAUSE_ASK),
+        // The headphones did not make the change.
+        (115, "in", M3_PAUSE_IS_ON),
+    ]);
+    for at in [1115, 2120, 3125, 4130] {
+        lines.push((at, "out", M3_PAUSE_ASK));
+        lines.push((at + 5, "in", M3_PAUSE_IS_ON));
+    }
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    let pause = Setting::Sennheiser(SennheiserSetting::Switch(Switch::SmartPause, false));
+    assert_eq!(e.set(pause).await, NOT_CONFIRMED);
+    let shown = e.readings().smart_pause.value().map(|w| *w.shown());
+    assert_eq!(shown, Some(true));
+    e.check();
+}
+
+// The change gets no answer in time. The next question's first answer may be the change's.
+#[tokio::test(start_paused = true)]
+async fn an_answer_to_an_unanswered_change_of_smart_pause_is_no_value() {
+    let mut lines = M3_START.to_vec();
+    lines.push((100, "out", M3_PAUSE_TO_OFF));
+    for (at, (_, _, body)) in M3_START.iter().enumerate().filter(|(i, _)| i % 2 == 0) {
+        let (at, body) = (6000 + 10 * u32::try_from(at).unwrap(), *body);
+        lines.push((at, "out", body));
+        let answer = M3_START.iter().skip_while(|l| l.2 != body).nth(1).unwrap();
+        if body == M3_PAUSE_ASK {
+            lines.push((at + 5, "in", M3_PAUSE_IS_OFF));
+            lines.push((at + 5, "out", M3_PAUSE_ASK));
+        }
+        lines.push((at + 10, "in", answer.2));
+    }
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    let pause = Setting::Sennheiser(SennheiserSetting::Switch(Switch::SmartPause, false));
+    assert_eq!(e.set(pause).await, NOT_CONFIRMED);
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(3000)).await;
+    let shown = e.readings().smart_pause.value().map(|w| *w.shown());
+    assert_eq!(shown, Some(true));
+    e.check();
+}
+
+// While the switch on the headphones is off they may take the change and keep their mode: read back, it was not made.
+#[tokio::test(start_paused = true)]
+async fn a_mode_the_headphones_keep_is_not_confirmed() {
+    let mut lines = M3_START.to_vec();
+    lines.extend([
+        (100, "out", "17 00 08 00 01 00"),
+        (105, "in", "17 00 08 00 00"),
+    ]);
+    for at in [105, 1110, 2115, 3120, 4125] {
+        lines.push((at, "out", "17 00 09 00"));
+        lines.push((at + 5, "in", "17 00 09 00 03 00"));
+    }
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    assert_eq!(e.set(picked(Pick::NoisePlace, 1)).await, NOT_CONFIRMED);
+    assert_eq!(
+        e.readings().picks[&Pick::NoisePlace].value(),
+        Some(&WriteState::NotConfirmed {
+            requested: 1,
+            last_confirmed: 2
+        })
+    );
+    e.check();
+}
+
+// The same file L531-L1143 (PXC 550): the director's settings are read under its number, and changed only while that sound is on.
+#[tokio::test(start_paused = true)]
+async fn the_directors_settings_need_the_director() {
+    let e = connect_with_packets(
+        "PXC 550",
+        &[
+            (0, "out", "12 00 01 00"),
+            (5, "in", "12 00 01 00 10 0e 03 00"),
+            (5, "out", "17 00 04 00"),
+            (10, "in", "17 00 04 00 01 00"),
+            (10, "out", "0a 00 08 00"),
+            (15, "in", "0a 00 08 00 01 00"),
+            (15, "out", "0a 00 ff 00 08 00 04 00"),
+            (20, "in", "0a 00 ff 00 08 00 02 00"),
+            (20, "out", "0a 00 ff 00 02 00 04 00"),
+            (25, "in", "0a 00 ff 00 02 00 00 00"),
+            (25, "out", "0a 00 ff 00 04 00 04 00"),
+            (30, "in", "0a 00 ff 00 04 00 07 00"),
+            (30, "out", "0a 00 ff 00 0a 00 04 00"),
+            (35, "in", "0a 00 ff 00 0a 00 01 00"),
+            (35, "out", "0a 00 04 00"),
+            (40, "in", "0a 00 04 00 00 00"),
+            (40, "out", "08 00 ef 00 01 00 02 00"),
+            (45, "in", "08 00 ef 00 01 00 01"),
+            (45, "out", "07 00 05 00"),
+            (50, "in", "07 00 05 00 00"),
+            (50, "out", "07 00 03 00"),
+            (55, "in", "07 00 03 00 01 00"),
+            (100, "out", "0a 00 07 00 04 00"),
+            (105, "in", "0a 00 07 00"),
+            (105, "out", "0a 00 08 00"),
+            (110, "in", "0a 00 08 00 04 00"),
+            (110, "out", "0a 00 ff 00 07 00 04 00 03 00"),
+            (115, "in", "0a 00 ff 00 07 00"),
+            (115, "out", "0a 00 ff 00 08 00 04 00"),
+            (120, "in", "0a 00 ff 00 08 00 03 00"),
+        ],
+    )
+    .await;
+    assert_eq!(e.levels(), [(Part::Single, Some(60), None)]);
+    let r = e.readings();
+    assert_eq!(
+        r.picks[&Pick::Boost].value(),
+        Some(&WriteState::Confirmed(2))
+    );
+    assert!(matches!(
+        r.picks[&Pick::Reverb],
+        Reading::Error(ReadError::InvalidValue { raw: 7, .. })
+    ));
+    assert!(matches!(r.codec, Reading::Unsupported { .. }));
+    assert!(matches!(
+        e.set(picked(Pick::Boost, 3)).await,
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(e.set(picked(Pick::Sound, Pick::DIRECTOR)).await, CONFIRMED);
+    assert_eq!(e.set(picked(Pick::Boost, 3)).await, CONFIRMED);
     e.check();
 }

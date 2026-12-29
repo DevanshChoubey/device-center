@@ -14,7 +14,7 @@ pub(super) fn gaia_opening(model: &Model) -> Vec<Ask> {
     let rest: &[u16] = match model.body {
         Body::Earbuds => &[0x0306, 0x0307, 0x0317],
         Body::EarbudsOnly => &[0x0306, 0x0307],
-        Body::Headphones => &[0x0306],
+        Body::Headphones | Body::OneLevel => &[0x0306],
     };
     std::iter::once(&0x0309)
         .chain(rest)
@@ -25,7 +25,7 @@ pub(super) fn gaia_opening(model: &Model) -> Vec<Ask> {
 pub(super) fn own_opening(model: &Model) -> Vec<Ask> {
     let rest: &[u16] = match model.body {
         Body::Earbuds => &[0x1010, 0x1014, 0x1018],
-        Body::EarbudsOnly | Body::Headphones => &[0x1010, 0x1014],
+        Body::EarbudsOnly | Body::Headphones | Body::OneLevel => &[0x1010, 0x1014],
     };
     rest.iter().map(|c| Ask::read(*c)).collect()
 }
@@ -34,7 +34,7 @@ pub(super) fn own_opening(model: &Model) -> Vec<Ask> {
 const fn first(model: &Model) -> Part {
     match model.body {
         Body::Earbuds | Body::EarbudsOnly => Part::Left,
-        Body::Headphones => Part::Single,
+        Body::Headphones | Body::OneLevel => Part::Single,
     }
 }
 

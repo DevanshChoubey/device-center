@@ -114,7 +114,7 @@ impl SoundcoreOffer {
         if s.brand != Some(Brand::Soundcore) {
             return None;
         }
-        let (name, readings) = (s.model?, s.soundcore.as_ref()?);
+        let (name, readings) = (s.model?, s.soundcore.as_deref()?);
         let model = SOUNDCORE_MODELS.iter().find(|m| m.name == name)?;
         Some(Self {
             model,

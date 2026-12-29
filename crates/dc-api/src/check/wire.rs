@@ -214,6 +214,7 @@ fn message(family: Family, to_device: bool, bytes: &[u8]) -> Option<Told> {
         Family::Bose => bose_message(to_device, bytes),
         Family::Gfps => gfps_message(to_device, bytes),
         // The three share one frame layout (`crate::gaia` of the protocol crate).
+        Family::Sennheiser if bytes.first() == Some(&0x2A) => nautilus_message(to_device, bytes),
         Family::Cambridge | Family::Sennheiser | Family::Vivo => gaia_message(bytes),
         Family::Earbuds(protocol) => {
             let frame = one(earbuds::frame::Decoder::new(protocol).push(bytes))?;
@@ -444,6 +445,19 @@ fn gaia_message(bytes: &[u8]) -> Option<Told> {
     Some(Told::new(role, key.into(), code))
 }
 
+/// The Momentum 3 and PXC 550s: a question and its answer have the same number, so the direction says which it is.
+fn nautilus_message(to_device: bool, bytes: &[u8]) -> Option<Told> {
+    let body = one(sennheiser::nautilus::Decoder::new().push(bytes))?;
+    let code = sennheiser::nautilus::code_of(&body)?;
+    let role = if to_device { Role::Asks } else { Role::Answers };
+    Some(Told::new(role, code.into(), nautilus_code(code)))
+}
+
+/// Their numbers mean other things than those of the other headphones.
+fn nautilus_code(code: u16) -> String {
+    format!("n {}", hex4(code))
+}
+
 fn jabra_message(to_device: bool, bytes: &[u8]) -> Option<Told> {
     // Seven models have Qualcomm's frames. No address in Jabra's own has this byte.
     if bytes.first() == Some(&0xFF) {
@@ -569,7 +583,13 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
             let older = sennheiser::older::SENT
                 .iter()
                 .find(|s| older_code(s.vendor, s.command) == told.code);
-            newer.map(|s| s.what).or(older.map(|s| s.what))?
+            let nautilus = sennheiser::nautilus::SENT
+                .iter()
+                .find(|s| nautilus_code(s.code()) == told.code);
+            newer
+                .map(|s| s.what)
+                .or(older.map(|s| s.what))
+                .or(nautilus.map(|s| s.what))?
         }
         Family::Vivo => {
             vivo::guard::SENT

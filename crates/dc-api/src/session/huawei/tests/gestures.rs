@@ -1,0 +1,310 @@
+//! The gestures of Huawei earbuds: asked for right before a change, and done only when the earbuds say the new value.
+//!
+//! provenance: the frames named `REAL_` are recorded ones of real earbuds (`OpenFreebuds` d362277 `test_gestures.py`); the others are
+//! made in their layout, and which model has which gesture is `dc_protocol::huawei::gestures`.
+
+use dc_protocol::huawei::gestures::{Ask, Row};
+
+use super::*;
+use crate::huawei::{GestureAction as A, Slot, gesture_no_way_back, settings_not_tried};
+
+const SIX: &str = "HUAWEI FreeBuds 6i";
+const REAL_ASK_TAPS: &str = "out 5a 00 07 00 01 20 01 00 02 00 e8 97";
+/// Left play or pause, right next.
+const REAL_TAPS: &str =
+    "in 5a 00 17 00 01 20 01 01 01 02 01 02 03 05 01 07 02 00 ff 04 01 ff 06 02 00 ff cf 60";
+const REAL_LEFT_NEXT: &str = "out 5a 00 06 00 01 1f 01 01 02 03 c1";
+const REAL_LEFT_NEXT_ACK: &str = "in 5a 00 06 00 01 1f 03 01 00 4d e3";
+
+/// The question, as the guard writes it.
+pub(super) fn question(ask: Ask) -> String {
+    let fields: &[(u8, &[u8])] = match ask {
+        Ask::PinchOnce => &[(1, &[0]), (2, &[2])],
+        Ask::PinchTwice => &[(1, &[1]), (2, &[2])],
+        Ask::PinchThreeTimes => &[(1, &[2]), (2, &[2])],
+        Ask::PinchHold => &[(1, &[3]), (2, &[0])],
+        Ask::DoubleTap | Ask::TripleTap | Ask::Hold | Ask::Steps | Ask::Swipe => {
+            &[(1, &[]), (2, &[])]
+        }
+    };
+    made("out", ask.command(), fields)
+}
+
+/// An answer: `value` of a side (0 left, 1 right), or the first choice of the model.
+pub(super) fn answer(row: &Row, ask: Ask, value: impl Fn(usize) -> Option<u8>) -> String {
+    let slot = row.slots().find(|slot| slot.ask() == ask).unwrap();
+    let first = row.actions(slot)[0].1;
+    let [left, right] = [0, 1].map(|side| [value(side).unwrap_or(first)]);
+    match ask {
+        Ask::PinchOnce => made(
+            "in",
+            0x2B93,
+            &[(1, &[0]), (2, &[2]), (3, &left), (4, &right)],
+        ),
+        Ask::PinchTwice => made(
+            "in",
+            0x2B93,
+            &[(1, &[1]), (2, &[2]), (3, &left), (4, &right)],
+        ),
+        Ask::PinchThreeTimes => made(
+            "in",
+            0x2B93,
+            &[(1, &[2]), (2, &[2]), (3, &left), (4, &right)],
+        ),
+        Ask::PinchHold => made(
+            "in",
+            0x2B93,
+            &[(1, &[3]), (2, &[0]), (3, &left), (4, &right)],
+        ),
+        Ask::Swipe if row.slots().any(|s| s == Slot::Swipe) => {
+            made("in", ask.command(), &[(1, &left)])
+        }
+        Ask::DoubleTap | Ask::TripleTap | Ask::Hold | Ask::Steps | Ask::Swipe => {
+            made("in", ask.command(), &[(1, &left), (2, &right)])
+        }
+    }
+}
+
+/// Connecting to a model without noise control or an equalizer: a `FreeBuds` SE 2 (double and triple taps).
+fn se_2(taps: &str, more: &[(u32, &str)]) -> Vec<(u32, String)> {
+    let mut lines = vec![
+        (0, ASK_INFO.to_owned()),
+        (0, ASK_BATTERY.to_owned()),
+        (100, info("BTFT0011-000147")),
+        (100, ASK_WEAR.to_owned()),
+        (100, ASK_LATENCY.to_owned()),
+        (100, REAL_ASK_TAPS.to_owned()),
+        (100, question(Ask::TripleTap)),
+        (110, BATTERY.to_owned()),
+        (120, WEAR_ON.to_owned()),
+        (130, LATENCY_OFF.to_owned()),
+        (140, taps.to_owned()),
+        (
+            150,
+            made("in", 0x0126, &[(1, &[7]), (2, &[2]), (3, &[2, 7, 0xFF])]),
+        ),
+    ];
+    lines.extend(more.iter().map(|(at, l)| (*at, (*l).to_owned())));
+    lines
+}
+
+async fn device(name: &str, lines: &[(u32, String)]) -> Device {
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    connect(name, &lines).await
+}
+
+const SE_2: &str = "HUAWEI FreeBuds SE 2";
+const LEFT_NEXT: HuaweiSetting = HuaweiSetting::Gesture(Slot::DoubleTapLeft, A::Next);
+
+fn now(e: &Device, slot: Slot) -> Option<A> {
+    let h = e.readings();
+    confirmed(&h.gestures.iter().find(|g| g.slot == slot).unwrap().reading)
+}
+
+fn refused(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Err(ApiError::Refused { reason }) => reason,
+        Ok(_) | Err(_) => panic!("{outcome:?}"),
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_gesture_is_read_changed_once_and_read_back() {
+    let after = made(
+        "in",
+        0x0120,
+        &[(1, &[2]), (2, &[2]), (3, &[1, 7, 2, 0, 0xFF])],
+    );
+    let lines = se_2(
+        REAL_TAPS,
+        &[
+            (1000, REAL_ASK_TAPS),
+            (1040, REAL_TAPS),
+            (1040, REAL_LEFT_NEXT),
+            (1080, REAL_LEFT_NEXT_ACK),
+            (1080, REAL_ASK_TAPS),
+            (1120, &after),
+        ],
+    );
+    let e = device(SE_2, &lines).await;
+    assert_eq!(now(&e, Slot::DoubleTapLeft), Some(A::PlayPause));
+    assert_eq!(now(&e, Slot::DoubleTapRight), Some(A::Next));
+    assert_eq!(now(&e, Slot::TripleTapLeft), Some(A::Previous));
+    assert!(!e.state.borrow().awaiting_first_read);
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(LEFT_NEXT).await, CONFIRMED);
+    assert_eq!(now(&e, Slot::DoubleTapLeft), Some(A::Next));
+    assert_eq!(now(&e, Slot::DoubleTapRight), Some(A::Next));
+    // What it already does is not sent.
+    assert_eq!(e.set(LEFT_NEXT).await, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_when_the_last_question_says_otherwise() {
+    // The left earbud got a value of Huawei's app in the meantime, 21 for a recording.
+    let foreign = made("in", 0x0120, &[(1, &[21]), (2, &[2])]);
+    let without_left = made("in", 0x0120, &[(2, &[2])]);
+    let already = made("in", 0x0120, &[(1, &[2]), (2, &[2])]);
+    let lines = se_2(
+        REAL_TAPS,
+        &[
+            (1000, REAL_ASK_TAPS),
+            (1040, &without_left),
+            (2000, REAL_ASK_TAPS),
+            (2040, &foreign),
+        ],
+    );
+    let e = device(SE_2, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert!(refused(&e.set(LEFT_NEXT).await).contains("nothing was sent"));
+    e.sleep_until_ms(2000).await;
+    assert!(refused(&e.set(LEFT_NEXT).await).contains("does not replace it"));
+    let h = e.readings();
+    let left = h.gestures.iter().find(|g| g.slot == Slot::DoubleTapLeft);
+    let left = left.unwrap().reading.value().unwrap();
+    assert_eq!(left.shown(), &A::Unknown(21));
+    // The other earbud's gesture has a command field of its own.
+    let model = model_by_name(SE_2).unwrap();
+    assert!(gesture_no_way_back(model, &h, Slot::DoubleTapLeft).is_some());
+    assert_eq!(gesture_no_way_back(model, &h, Slot::DoubleTapRight), None);
+    e.check();
+
+    let lines = se_2(REAL_TAPS, &[(1000, REAL_ASK_TAPS), (1040, &already)]);
+    let e = device(SE_2, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(LEFT_NEXT).await, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn earbuds_that_sleep_are_sent_no_change() {
+    let e = device(SE_2, &se_2(REAL_TAPS, &[(1000, REAL_ASK_TAPS)])).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(LEFT_NEXT).await, NOT_CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_without_an_answer_is_read_back_once_all_the_same() {
+    let after = made("in", 0x0120, &[(1, &[2]), (2, &[2])]);
+    let start = [
+        (1000, REAL_ASK_TAPS),
+        (1040, REAL_TAPS),
+        (1040, REAL_LEFT_NEXT),
+        (3040, REAL_ASK_TAPS),
+    ];
+    let mut lines = se_2(REAL_TAPS, &start);
+    lines.push((3080, after));
+    let e = device(SE_2, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(LEFT_NEXT).await, CONFIRMED);
+    e.check();
+    // Still the old value: not done, and not sent again.
+    let mut lines = se_2(REAL_TAPS, &start);
+    lines.push((3080, REAL_TAPS.to_owned()));
+    let e = device(SE_2, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(LEFT_NEXT).await, NOT_CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_link_ends_the_change() {
+    let lines = se_2(
+        REAL_TAPS,
+        &[
+            (1000, REAL_ASK_TAPS),
+            (1040, REAL_TAPS),
+            (1040, REAL_LEFT_NEXT),
+        ],
+    );
+    let e = device(SE_2, &lines).await;
+    e.sleep_until_ms(1000).await;
+    let (tx, rx) = oneshot::channel();
+    let change = SessionCommand::Set(Setting::Huawei(LEFT_NEXT), tx);
+    e.commands.send(change).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    e.commands.send(SessionCommand::Close).await.unwrap();
+    assert_eq!(rx.await.unwrap(), NOT_CONFIRMED);
+    sleep(Duration::from_millis(10)).await;
+    e.check();
+    let h = e.readings();
+    assert!(h.gestures.iter().all(|g| matches!(
+        g.reading,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    )));
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_model_or_the_earbuds_do_not_offer_is_refused() {
+    let few = made("in", 0x0120, &[(1, &[1]), (2, &[2]), (3, &[1, 2])]);
+    let e = device(SE_2, &se_2(&few, &[])).await;
+    for (slot, action) in [
+        // Not in the earbuds' own list, not in Huawei's for the gesture, no value of a setting, no gesture of the model.
+        (Slot::DoubleTapLeft, A::Previous),
+        (Slot::TripleTapLeft, A::PlayPause),
+        (Slot::DoubleTapLeft, A::Unknown(7)),
+        (Slot::DoubleTapLeft, A::Differs(1, 2)),
+        (Slot::HoldLeft, A::NoiseControl),
+        (Slot::PinchOnce, A::Nothing),
+    ] {
+        let outcome = e.set(HuaweiSetting::Gesture(slot, action)).await;
+        assert!(
+            matches!(outcome, Err(ApiError::Refused { .. })),
+            "{slot:?} {action:?}"
+        );
+    }
+    e.check();
+}
+
+#[test]
+fn the_steps_wait_for_press_and_hold_and_two_values_stay_two() {
+    let model = model_by_name(SIX).unwrap();
+    let mut h = HuaweiReadings::unread(model, &ReadError::NotReadYet);
+    let mut say = |slot, action| {
+        slot_of(&mut h, slot).unwrap().reading = Reading::Value {
+            value: WriteState::Confirmed(action),
+            freshness: Freshness::Snapshot {
+                read_at: Timestamp::from_millis(1),
+            },
+        };
+    };
+    say(Slot::HoldLeft, A::Assistant);
+    say(Slot::StepsLeft, A::AllModes);
+    say(Slot::HoldRight, A::NoiseControl);
+    say(Slot::StepsRight, A::AllModes);
+    say(Slot::Swipe, A::Differs(0, 0xFF));
+    let why = |slot| gesture_no_way_back(model, &h, slot);
+    assert!(
+        why(Slot::StepsLeft)
+            .unwrap()
+            .contains("set to noise control")
+    );
+    assert_eq!(why(Slot::StepsRight), None);
+    // Both values are known, so a choice for both may be made; with an unknown one it may not.
+    assert_eq!(why(Slot::Swipe), None);
+    slot_of(&mut h, Slot::Swipe).unwrap().reading = Reading::Value {
+        value: WriteState::Confirmed(A::Differs(0, 9)),
+        freshness: Freshness::Snapshot {
+            read_at: Timestamp::from_millis(1),
+        },
+    };
+    assert!(gesture_no_way_back(model, &h, Slot::Swipe).is_some());
+}
+
+#[test]
+fn the_page_names_the_gestures_nobody_tried() {
+    let said = |name: &str| settings_not_tried(model_by_name(name).unwrap());
+    let five = said("HUAWEI FreeBuds 5").unwrap();
+    assert!(
+        five.contains("double tap, triple tap, press and hold, swipe"),
+        "{five}"
+    );
+    assert!(five.contains("the maker's own app"), "{five}");
+    // OpenFreebuds ticks every gesture of the 6i as used on a real pair.
+    assert!(said(SIX).is_none_or(|s| !s.contains("tap")));
+}

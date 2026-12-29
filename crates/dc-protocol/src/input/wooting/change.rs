@@ -2,6 +2,7 @@
 
 use dc_core::input_keys::{DepthChange, JobChange, KeyAction, KeyJob, KeyPosition, RapidDistances};
 
+use super::deep::OPEN;
 use super::values::{Job, Kind, LIMITS, Own, Rapid, Values, code, distance, places};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
@@ -66,6 +67,7 @@ impl Change {
     ) -> Result<Self, NotChanged> {
         let key = place(position)?;
         match change {
+            JobChange::Use(KeyJob::ByDepth(_)) if !OPEN => return Err(NotChanged::NotPossible),
             JobChange::Use(KeyJob::LastWins { with } | KeyJob::OneOf { with, .. })
                 if place(with)? == key =>
             {
@@ -73,7 +75,10 @@ impl Change {
             }
             JobChange::Off
             | JobChange::Use(
-                KeyJob::LastWins { .. } | KeyJob::OneOf { .. } | KeyJob::Stays { repeats: false },
+                KeyJob::LastWins { .. }
+                | KeyJob::OneOf { .. }
+                | KeyJob::ByDepth(_)
+                | KeyJob::Stays { repeats: false },
             ) => {}
             JobChange::Use(
                 KeyJob::None
@@ -229,7 +234,11 @@ impl Change {
             [Some(j.key), j.other] == [Some(key), with]
                 || [j.other, Some(j.key)] == [Some(key), with]
         };
-        let same = is.filter(|j| with.is_some_and(|w| mine(w).count() == 1) && same(j));
+        let by_depth = |kind: Kind| matches!(kind, Kind::ByDepth(_));
+        let same = is.filter(|j| {
+            by_depth(j.kind) && by_depth(kind)
+                || with.is_some_and(|w| mine(w).count() == 1) && same(j)
+        });
         if same.is_none() && has {
             Err(NotChanged::ReadOnly(TAKEN))
         } else if same.is_none() && with.is_some_and(|w| mine(w).next().is_some()) {
@@ -270,7 +279,11 @@ pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) 
     };
     let to = back(&old, &now);
     let differ = to.raw_depths().into_iter().zip(now.raw_depths());
-    plan.depths = differ.filter(|(a, b)| a != b).map(|(a, _)| a).collect();
+    let deep = |place: u8| to.deep(place) != now.deep(place);
+    plan.depths = differ
+        .filter(|(a, b)| a != b || deep(a.position))
+        .map(|(a, _)| a)
+        .collect();
     let left = old.differing(&to);
     plan.left_out
         .extend(left.into_iter().map(KeyPosition::from));

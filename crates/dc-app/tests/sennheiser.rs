@@ -91,15 +91,58 @@ fn an_hd_450bt_has_its_battery_and_two_settings() {
     ));
 }
 
-/// The page against `tests/snapshots/sennheiser_hd_450bt_<theme>.png`.
+// `senn-m3`: the maker's own file (docs/sennheiser-id-audit.md, "Packets of their own").
+#[test]
+fn a_momentum_3_has_what_its_file_has() {
+    let rig = page("momentum_3_derived.txt", ThemeMode::Dark);
+    assert!(rig.has("Momentum 3 Wireless") && rig.has("85"));
+    for chosen in [
+        "Noise cancelling: Outdoors",
+        "Voice prompts: Voice and tones",
+        "Language of the voice: English",
+    ] {
+        assert_eq!(rig.selected(chosen), Some(true), "{chosen}");
+    }
+    assert!(rig.switch_on("Smart pause"));
+    assert!(rig.has("AAC") && !rig.has("Transparency") && rig.sliders().is_empty());
+    assert!(rig.has(
+        "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: \
+         noise cancelling, smart pause, voice prompts, language of the voice. A change counts only when the headphones confirm it."
+    ));
+}
+
+// `senn-pxc`: the settings of the director's sound are there and wait for that sound.
+#[test]
+fn a_pxc_550_ii_keeps_the_directors_settings_for_the_director() {
+    let rig = page("pxc_550_ii_derived.txt", ThemeMode::Dark);
+    assert!(rig.has("PXC 550-II") && rig.has("60"));
+    for chosen in [
+        "Noise cancelling: Adaptive",
+        "Sound preset: Movie",
+        "Virtual speakers: Medium",
+        "Voice prompts: Tones",
+        "Language of the voice: German",
+    ] {
+        assert_eq!(rig.selected(chosen), Some(true), "{chosen}");
+    }
+    assert_eq!(
+        rig.sub_of("Boost").as_deref(),
+        Some("Choose the sound preset Director to change this.")
+    );
+    assert!(rig.switch_on("Call enhancement") && !rig.switch_on("Smart pause"));
+}
+
+/// The pages against `tests/snapshots/sennheiser_<name>_<theme>.png`.
 #[cfg(feature = "snapshots")]
 #[test]
-fn the_page_of_an_hd_450bt_matches_its_snapshot() {
+fn the_pages_of_the_headphones_known_by_name_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
-    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
-        let mut rig = page("hd_450bt_derived.txt", mode);
-        rig.advance_ms(0);
-        rig.snapshot(&format!("sennheiser_hd_450bt_{theme}"));
-        results.extend(rig.take_snapshot_results());
+    for name in ["hd_450bt", "momentum_3", "pxc_550_ii"] {
+        for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+            let mut rig = page(&format!("{name}_derived.txt"), mode);
+            rig.advance_ms(0);
+            rig.snapshot(&format!("sennheiser_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
     }
 }

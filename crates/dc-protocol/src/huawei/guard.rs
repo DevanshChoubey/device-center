@@ -12,10 +12,12 @@
 use thiserror::Error;
 
 use super::frame::assemble;
+use super::gestures::Row;
 use super::messages::{
     AI_AWARENESS, AI_AWARENESS_SET, AWARENESS_TIME, AWARENESS_TIME_SET, BATTERY, CancellingLevel,
     DOUBLE_TAP, DOUBLE_TAP_SET, EQ, EQ_SET, HOLD, HOLD_MODES, HOLD_MODES_SET, HOLD_SET, INFO,
-    LATENCY, NOISE, NOISE_SET, NoiseMode, Request, Side, WEAR, WEAR_SET,
+    LATENCY, NOISE, NOISE_SET, NoiseMode, PINCH, PINCH_SET, Request, SWIPE, SWIPE_SET, Side,
+    TRIPLE_TAP, TRIPLE_TAP_SET, WEAR, WEAR_SET,
 };
 use super::models::{Feature, HuaweiModel, Maker, NAME_ONLY, Second};
 use crate::wire::Source;
@@ -105,6 +107,34 @@ macro_rules! openfreebuds {
                 "https://github.com/melianmiko/OpenFreebuds/blob/d362277b14e5be3cebcf654e2d97cd1855717f55/",
                 "openfreebuds/driver/huawei/test/test_honor_3_pro.py#",
                 $line
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+/// Frames and commands of Huawei earbuds.
+macro_rules! openfreebuds_huawei {
+    ($at:literal, $name:literal, $id:expr) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/melianmiko/OpenFreebuds/blob/d362277b14e5be3cebcf654e2d97cd1855717f55/",
+                $at
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+/// Huawei's own apps, read by `PairFree`.
+macro_rules! pairfree_app {
+    ($at:literal, $name:literal, $id:expr) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
+                $at
             ),
             date: "2026-12-29",
         }
@@ -245,6 +275,170 @@ pub static SENT_HUAWEI: &[Sent] = &[
                 0x2B49
             ),
             pairfree!("docs/huawei/PROTOCOL.md#L151", "EQ_SET", 0x2B49),
+        ],
+    },
+    Sent {
+        command: DOUBLE_TAP,
+        what: "ask for the double taps",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L45",
+                "double tap, read from real earbuds",
+                0x0120
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L115", "Double tap", 0x0120),
+        ],
+    },
+    Sent {
+        command: DOUBLE_TAP_SET,
+        what: "change the double tap of one earbud or of both",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L47",
+                "left double tap to next",
+                0x011F
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L115", "Double tap", 0x011F),
+        ],
+    },
+    Sent {
+        command: TRIPLE_TAP,
+        what: "ask for the triple taps",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_buds_se4.py#L134",
+                "triple tap, read",
+                0x0126
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L116", "Triple tap", 0x0126),
+        ],
+    },
+    Sent {
+        command: TRIPLE_TAP_SET,
+        what: "change the triple tap of one earbud",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_buds_se4.py#L136",
+                "left triple tap to next",
+                0x0125
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L116", "Triple tap", 0x0125),
+        ],
+    },
+    Sent {
+        command: HOLD,
+        what: "ask what press and hold does",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L90",
+                "long tap, read from real earbuds",
+                0x2B17
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L121", "Long press", 0x2B17),
+        ],
+    },
+    Sent {
+        command: HOLD_SET,
+        what: "change what press and hold does on one earbud",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_buds_se4.py#L161",
+                "left long tap to the assistant",
+                0x2B16
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L121", "Long press", 0x2B16),
+        ],
+    },
+    Sent {
+        command: HOLD_MODES,
+        what: "ask for the modes press and hold steps through",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L92",
+                "long tap modes, read from real earbuds",
+                0x2B19
+            ),
+            pairfree_app!(
+                "docs/huawei/PROTOCOL.md#L122",
+                "Long-press noise cycle",
+                0x2B19
+            ),
+        ],
+    },
+    Sent {
+        command: HOLD_MODES_SET,
+        what: "change the modes press and hold on one earbud steps through",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L94",
+                "right long tap modes to off and awareness",
+                0x2B18
+            ),
+            pairfree_app!(
+                "docs/huawei/PROTOCOL.md#L122",
+                "Long-press noise cycle",
+                0x2B18
+            ),
+        ],
+    },
+    Sent {
+        command: SWIPE,
+        what: "ask for the swipe",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L15",
+                "swipe, read from real earbuds",
+                0x2B1F
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L159", "swipe 2B 1F", 0x2B1F),
+        ],
+    },
+    Sent {
+        command: SWIPE_SET,
+        what: "change the swipe",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_gestures.py#L17",
+                "swipe off",
+                0x2B1E
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L159", "swipe 2B 1E", 0x2B1E),
+        ],
+    },
+    Sent {
+        command: PINCH,
+        what: "ask for one pinch",
+        changes: false,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/handler/action_pinch_ext.py#L7",
+                "CMD_PINCH_EXT_READ",
+                0x2B93
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L206", "Modern pinch", 0x2B93),
+        ],
+    },
+    Sent {
+        command: PINCH_SET,
+        what: "change one pinch",
+        changes: true,
+        sources: [
+            openfreebuds_huawei!(
+                "openfreebuds/driver/huawei/test/test_buds7.py#L105",
+                "pinch, captured from AI Life (FreeBuds 7)",
+                0x2B92
+            ),
+            pairfree_app!("docs/huawei/PROTOCOL.md#L206", "Modern pinch", 0x2B92),
         ],
     },
 ];
@@ -620,12 +814,35 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
         | Request::SetDoubleTap(..)
         | Request::SetHold(_)
         | Request::SetHoldModes(_) => gestures(model, request)?,
+        Request::Gesture(ask) => {
+            let row = own_gestures(model)?;
+            if !row.asks().contains(&ask) {
+                return Err(Refusal::NotOnModel(NO_GESTURE));
+            }
+            (ask.command(), ask.fields())
+        }
+        Request::SetGesture(slot, action) => {
+            let row = own_gestures(model)?;
+            if !row.slots().any(|s| s == slot) {
+                return Err(Refusal::NotOnModel(NO_GESTURE));
+            }
+            let fields = row.change(slot, action).ok_or(Refusal::Value("gesture"))?;
+            (slot.ask().set_command(), fields)
+        }
     };
     let listed = sent(model.maker).iter().any(|s| s.command == command);
     if !listed || never_sent(command) {
         return Err(Refusal::NotListed);
     }
     assemble(command, &fields).ok_or(Refusal::NotListed)
+}
+
+/// Why a gesture is not on a model.
+const NO_GESTURE: &str = "Huawei's list does not have this gesture for this model";
+
+fn own_gestures(model: &HuaweiModel) -> Result<&'static Row, Refusal> {
+    changes(model, Feature::Gestures)?;
+    model.gestures().ok_or(Refusal::NotOnModel(NO_GESTURE))
 }
 
 /// AI awareness, the double taps and press and hold, as Honor's app writes them.
@@ -691,7 +908,9 @@ fn gestures(model: &HuaweiModel, request: Request) -> Result<(u16, Vec<u8>), Ref
         | Request::SetLevel(_)
         | Request::SetWearDetection(_)
         | Request::SetLowLatency(_)
-        | Request::SetEqualizer(_) => Err(Refusal::NotListed),
+        | Request::SetEqualizer(_)
+        | Request::Gesture(_)
+        | Request::SetGesture(..) => Err(Refusal::NotListed),
     }
 }
 

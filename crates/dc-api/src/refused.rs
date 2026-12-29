@@ -502,9 +502,13 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         tap_sensitivity,
         codec,
         taps,
+        picks,
     } = r;
     for tap in taps.values_mut() {
         one(tap, reason);
+    }
+    for reading in picks.values_mut() {
+        one(reading, reason);
     }
     one(touch_controls, reason);
     one(battery_protection, reason);
@@ -627,7 +631,11 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
                 hold,
                 hold_modes,
             },
+        gestures,
     } = r;
+    for gesture in gestures {
+        one(&mut gesture.reading, reason);
+    }
     one(noise_control, reason);
     one(cancelling_level, reason);
     parts(in_ear, reason);

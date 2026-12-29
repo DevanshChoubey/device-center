@@ -84,7 +84,7 @@ fn both(model: &Model, body: &[u8]) -> Vec<Heard> {
             cell(Part::Case, *case),
         ]),
         Body::EarbudsOnly => out.extend([cell(Part::Left, *left), cell(Part::Right, *right)]),
-        Body::Headphones => out.push(cell(Part::Single, *left)),
+        Body::Headphones | Body::OneLevel => out.push(cell(Part::Single, *left)),
     }
     out
 }

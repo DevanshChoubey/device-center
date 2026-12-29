@@ -67,6 +67,7 @@ pub struct OlderCopies {
 }
 
 mod bottom;
+mod by_depth;
 mod deeper;
 mod jobs;
 mod layers;
@@ -75,6 +76,7 @@ mod together;
 
 pub use bottom::LineAt;
 use bottom::zone_of;
+pub use by_depth::{DEEP_POINTS, DeepCell, DeepDraft, DeepPoint, DeepRow, DeepView};
 pub use deeper::{DOES_TITLE, DeeperRow, DeeperView, GUARD_TITLE, PRESSES, Slides};
 use deeper::{changed_deeper, time_before};
 pub(in crate::view::input) use jobs::jobs_sub;

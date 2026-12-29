@@ -5,15 +5,19 @@ use dc_protocol::model::{GFPS_UUID, SPP_UUID};
 
 use super::*;
 
-fn kind(name: &str, uuids: &[Uuid128]) -> Kind {
-    Kind::of(&PairedDevice {
+fn device(name: &str, uuids: &[Uuid128]) -> PairedDevice {
+    PairedDevice {
         addr: BtAddr([2, 0, 0, 0, 0, 7]),
         name: Some(name.to_owned()),
         modalias: None,
         uuids: uuids.to_vec(),
         connected: false,
         identity_known: true,
-    })
+    }
+}
+
+fn kind(name: &str, uuids: &[Uuid128]) -> Kind {
+    Kind::of(&device(name, uuids))
 }
 
 // provenance: docs/earbuds-id-audit.md, "Recognised by"
@@ -49,6 +53,52 @@ fn a_technics_model_has_the_service_of_its_chip() {
         (s.model, s.brand),
         (Some("Technics EAH-AZ100"), Some(Brand::Technics))
     );
+}
+
+// provenance: docs/earbuds-id-audit.md, "Older Pixel Buds" and "Beats": the service of the first, and for the second the serial port, only
+// where Apple's own link cannot be opened.
+#[test]
+fn older_pixel_buds_and_beats() {
+    use dc_protocol::airpods::models::AIRPODS_UUID;
+    use dc_protocol::earbuds::models::PIXEL_UUID;
+    use dc_protocol::model::GOOGLE_MAESTRO_UUID;
+    let found = kind("Pixel Buds A-Series", &[PIXEL_UUID, GFPS_UUID]);
+    let s = found.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(
+        (s.model, s.brand, s.battery.len()),
+        (Some("Pixel Buds A-Series"), Some(Brand::Google), 3)
+    );
+    // Without that service it is what it was: a Fast Pair device.
+    assert_eq!(
+        kind("Pixel Buds A-Series", &[GFPS_UUID]),
+        Kind::Gfps(GFPS_UUID)
+    );
+    // The later ones have the same name, and a service that decides first.
+    assert!(matches!(
+        kind("Pixel Buds", &[GOOGLE_MAESTRO_UUID, GFPS_UUID]),
+        Kind::Pixel(_)
+    ));
+    let fit = PairedDevice {
+        modalias: Some("bluetooth:v004Cp2012d0100".to_owned()),
+        ..device("Buds of Alice", &[SPP_UUID, AIRPODS_UUID])
+    };
+    let serial = Kind::beats(&fit).unwrap();
+    let s = serial.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(
+        (s.model, s.brand, s.class, s.battery.len()),
+        (
+            Some("Beats Fit Pro"),
+            Some(Brand::Apple),
+            Some(dc_core::DeviceClass::Earbuds),
+            1
+        )
+    );
+    // Linux has Apple's link, which says more.
+    assert_eq!(
+        matches!(Kind::of(&fit), Kind::Airpods(_)),
+        cfg!(target_os = "linux")
+    );
+    assert_eq!(Kind::beats(&device("SOUNDPEATS H3", &[SPP_UUID])), None);
 }
 
 #[test]

@@ -2,12 +2,13 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
-    AntiWind, Body, NoiseMode, PowerOff, Prompts, SennheiserHost, SennheiserReadings,
-    SennheiserSetting, SoundMode, Switch, TapSensitivity, model_of, tap_title, tap_words,
+    AntiWind, Body, NoiseMode, Pick, PowerOff, Prompts, SennheiserHost, SennheiserReadings,
+    SennheiserSetting, SoundMode, Switch, TapSensitivity, model_of, pick_choices, pick_title,
+    tap_title, tap_words,
 };
 use dc_core::{Freshness, Reading};
 
-use crate::render::{reading, switch, write_state};
+use crate::render::{reading, switch, unrecognised, write_state};
 
 /// The lines of a status block, as (label, text).
 pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, String)> {
@@ -31,15 +32,11 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
             "  (0% is full noise cancelling, 100% full transparency)"
         });
     }
-    let mut out: Vec<(String, String)> = mode
-        .iter()
-        .map(|m| {
-            (
-                "Noise mode".to_owned(),
-                reading(m, |v| noise_mode(*v).to_owned()),
-            )
-        })
-        .collect();
+    let line = |m| {
+        let text = reading(m, |v: &NoiseMode| noise_mode(*v).to_owned());
+        ("Noise mode".to_owned(), text)
+    };
+    let mut out: Vec<(String, String)> = mode.iter().map(line).collect();
     out.extend([
         ("Noise cancelling".to_owned(), noise),
         ("Adaptive".to_owned(), setting(&h.adaptive)),
@@ -93,7 +90,22 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
         ),
     ]);
     out.extend(taps(h));
+    out.extend(picks(h));
     out
+}
+
+/// A line for each setting with a list of choices.
+fn picks(h: &SennheiserReadings) -> impl Iterator<Item = (String, String)> {
+    h.picks.iter().map(|(pick, r)| {
+        let text = reading(r, |w| write_state(w, |v| choice(*pick, *v)));
+        (pick_title(*pick).to_owned(), text)
+    })
+}
+
+fn choice(pick: Pick, place: u8) -> String {
+    pick_choices(pick)
+        .get(usize::from(place))
+        .map_or_else(|| unrecognised(place), |word| (*word).to_owned())
 }
 
 /// A line for each tap the model has.
@@ -229,6 +241,10 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::Tap(press, _) => match h.taps.get(&press) {
             Some(r) => crate::confirmed(r, |v| tap_words(*v).to_owned()),
             None => Err("this model does not have this tap".to_owned()),
+        },
+        SennheiserSetting::Pick(pick, _) => match h.picks.get(&pick) {
+            Some(r) => crate::confirmed(r, |v| choice(pick, *v)),
+            None => Err("this model does not have this setting".to_owned()),
         },
         SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(v)),
     }

@@ -853,6 +853,7 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 | Number for letting go of a magnetic key (`65` with table 1) | only after "Try it" | none | G: from the bottom; PlayerintheBUG: from the top; O: not known. Lines: `docs/try-it.md` |
 | Dead zone at the top of a magnetic key (`65` with table FB) | only after "Try it", firmware 4.00 and up | none | G and PlayerintheBUG, from the maker's app; F: in the firmware of one model. Lines: `docs/try-it.md` |
 | Dead zone at the bottom of a magnetic key (`65` with table 6, 0 to 1.00 mm, counted from the bottom) | 118 | none | G, from the maker's app; O; PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865; F, from the firmware. Lines: `docs/research/input/remapping.md` |
+| A key that does several things by depth (`65` with table 4, 0.5 to 2.5 mm, and with table 8, four bytes that hold nothing at the last moment; `0A` and `8A` with the layers 2 and 3; `E5` with table 4 and with `0A`) | 2949 and 2268 | none | F, from the firmware of the 2268; echtzeit-solutions/monsgeek-akko-linux b9bce32b for the 2949; G and PlayerintheBUG e805f865 for the tables and the layers. Lines, and where they differ: `docs/research/input/remapping.md` |
 
 **Closed, and why:**
 
@@ -2616,11 +2617,14 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
 | `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
+| `A9 15` profile, 1, row, column, place, four depths, four key codes, four times two actions | what a key does by depth (DKS), in one of 20 places (`profile.c` L221-L257, `okmc_config_t` in `analog_matrix_type.h` L95-L118; Launcher in the same order: `src/keychron/index.ts` L313-L332). Actions: 0 nothing, 1 let go, 2 press, 6 tap (`action_okmc.c` L21-L27); 7, press again, is only shown | `A9 12` |
 | `A9 16` profile, two keys, place, kind | a pair, by which of the two counts while both are held: 2 the deeper one, 3 the last one pressed, 4 the first key, 5 the second, 6 none (`action_socd.h` L17-L26). When one is let go the other one counts (`action_socd.c`). Kind 1, the deeper one until both are all the way down and then both, is only shown | `A9 12` |
 | `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
 
 - **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
-- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, pairs of kind 1, the name of the
+- **By depth.** On the way up a point counts 0.1 mm above the one on the way down, the least there is. The firmware lets everything go once the key is up, and does what is set for "up, first" only when the key was past the second point (`action_okmc.c`
+  L149-L218). A job that could leave a key pressed on any way is refused all the same (`dc_core::by_depth`, tested for all 256 combinations against a simulation), at encode too. A key whose points for up are elsewhere, or that presses again, is only shown.
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. The game controller, pairs of kind 1, the name of the
   profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
@@ -2661,6 +2665,7 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | SOCD, field 5 | the other key, which one counts, 0 | 1 "Neither", 2 "Primary Priority" (the key that has the job), 3 "Secondary Priority", 4 "Last Input Priority". 0 "Both", and any with "both on bottom out", are only shown |
 | Rappy Snappy, field 4 | the other key, 0 | the one that is further down. The 0 is as captured; it is also the number of "Both", so the app says that it is not known what happens when both are all the way down. Any other number is only shown |
 | Toggle Key, field 3 | the code of a key | the key that has the job holds itself. One that holds another key is only shown |
+| DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. One with a third field, a second depth, is only shown: its unit is not known. Closed until the owner opens it (`wooting/deep.rs`, `OPEN`): shown as another job, never sent |
 
 The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
 No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) and dynamic keystroke (field 1) are only shown.

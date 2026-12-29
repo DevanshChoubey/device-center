@@ -438,7 +438,7 @@ async fn refusals_send_nothing() {
         ));
     }
     // a stale reading and a part not given
-    let mut stale: BoseReadings = s.bose.clone().unwrap();
+    let mut stale: BoseReadings = *s.bose.clone().unwrap();
     stale.make_stale(ms(900), true);
     assert_eq!(
         plan_write(

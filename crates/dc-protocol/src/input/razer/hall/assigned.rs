@@ -116,6 +116,7 @@ pub(super) fn depth(key: &Key) -> RawDepth {
         steps: None,
         ends: None,
         top: None,
+        deep: None,
         job: None,
     }
 }

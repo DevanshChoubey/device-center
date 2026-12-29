@@ -931,6 +931,65 @@ fn huawei_earbuds(r: &mut Readings, h: &HuaweiReadings) {
     r.setting("double_tap_right", &h.honor.double_tap_right);
     r.setting("press_and_hold", &h.honor.hold);
     r.setting("press_and_hold_modes", &h.honor.hold_modes);
+    for one in &h.gestures {
+        let key = format!("gesture_{}", gesture_key(one.slot));
+        let word = |action: &huawei::GestureAction| gesture_word(one.slot, *action);
+        r.put(key, reading(&one.reading, |w| written(w, word)));
+    }
+}
+
+/// A gesture as `dcx set … huawei gesture` spells it, with `_` for `-`.
+const fn gesture_key(slot: huawei::Slot) -> &'static str {
+    use huawei::Slot as S;
+    match slot {
+        S::DoubleTap => "double_tap",
+        S::DoubleTapLeft => "double_tap_left",
+        S::DoubleTapRight => "double_tap_right",
+        S::TripleTapLeft => "triple_tap_left",
+        S::TripleTapRight => "triple_tap_right",
+        S::Hold => "press_and_hold",
+        S::HoldLeft => "press_and_hold_left",
+        S::HoldRight => "press_and_hold_right",
+        S::Steps => "press_and_hold_modes",
+        S::StepsLeft => "press_and_hold_modes_left",
+        S::StepsRight => "press_and_hold_modes_right",
+        S::Swipe => "swipe",
+        S::SwipeLeft => "swipe_left",
+        S::SwipeRight => "swipe_right",
+        S::PinchOnce => "pinch_once",
+        S::PinchTwice => "pinch_twice",
+        S::PinchThreeTimes => "pinch_three_times",
+        S::PinchHoldLeft => "pinch_hold_left",
+        S::PinchHoldRight => "pinch_hold_right",
+    }
+}
+
+/// What it does; two values of one setting are `left` and `right`.
+fn gesture_word(slot: huawei::Slot, action: huawei::GestureAction) -> Value {
+    use huawei::GestureAction as A;
+    let word = match action {
+        A::PlayPause => "play-pause",
+        A::Next => "next-track",
+        A::Previous => "previous-track",
+        A::Assistant => "voice-assistant",
+        A::NoiseControl => "noise-control",
+        A::VolumeUp => "volume-up",
+        A::VolumeDown => "volume-down",
+        A::GameMode => "game-mode",
+        A::Volume => "volume",
+        A::Track => "track",
+        A::CancellingOff => "noise-cancelling-off",
+        A::AllModes => "all-modes",
+        A::CancellingAwareness => "noise-cancelling-awareness",
+        A::OffAwareness => "off-awareness",
+        A::Nothing => "none",
+        A::Differs(left, right) => {
+            let of = |byte| gesture_word(slot, slot.meaning(byte));
+            return json!({ "left": of(left), "right": of(right) });
+        }
+        A::Unknown(raw) => return json!({ "unknown": raw }),
+    };
+    json!(word)
 }
 
 fn galaxy(r: &mut Readings, g: &GalaxyReadings) {
@@ -1068,6 +1127,18 @@ fn sennheiser(r: &mut Readings, s: &DeviceSnapshot, h: &SennheiserReadings) {
     r.setting("tap_sensitivity", &h.tap_sensitivity);
     for (press, action) in &h.taps {
         r.setting(crate::sennheiser::tap_key(*press), action);
+    }
+    for (pick, reading) in &h.picks {
+        let choices = crate::sennheiser::pick_choices(*pick);
+        let value = |place: &u8| match choices.get(usize::from(*place)) {
+            Some(_) if choices == ["Off", "On"] => json!(*place == 1),
+            Some(word) => json!(word.to_lowercase()),
+            None => json!({ "unknown": place }),
+        };
+        r.put(
+            crate::sennheiser::pick_key(*pick),
+            self::reading(reading, |w| written(w, value)),
+        );
     }
     r.value("codec_in_use", &h.codec);
     // Tenths of a decibel. The paired devices are left out: their names are personal.

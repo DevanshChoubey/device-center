@@ -364,6 +364,7 @@ fn sennheiser_settled(s: &DeviceSnapshot) -> bool {
         || waiting(&h.voice_prompts)
         || waiting(&h.tap_sensitivity)
         || h.taps.values().any(waiting)
+        || h.picks.values().any(waiting)
         || waiting(&h.codec))
 }
 
@@ -515,6 +516,7 @@ fn sennheiser_pending(s: &DeviceSnapshot) -> bool {
             || pending(&h.voice_prompts)
             || pending(&h.tap_sensitivity)
             || h.taps.values().any(pending)
+            || h.picks.values().any(pending)
             || pending(&h.equalizer)
     })
 }
@@ -728,7 +730,7 @@ mod tests {
     /// An OPPO-family snapshot with every reading read, the gestures included.
     fn oppo_all_read() -> DeviceSnapshot {
         let mut s = all_read(connected(device(1, "Studio Cans")));
-        s.oppo = Some(dc_api::oppo::OppoReadings {
+        s.oppo = Some(Box::new(dc_api::oppo::OppoReadings {
             noise_control: no(),
             eq_preset: no(),
             bass_level: no(),
@@ -755,7 +757,7 @@ mod tests {
             noise_unread: Vec::new(),
             link_switches: Vec::new(),
             find: dc_api::FindSound::Quiet,
-        });
+        }));
         s
     }
 
@@ -779,7 +781,7 @@ mod tests {
     fn a_nothing_device_waits_for_its_curve_and_its_gestures() {
         use dc_api::nothing::{NothingChoices, NothingCurve, NothingReadings};
         let mut s = all_read(connected(device(1, "Studio Cans")));
-        s.nothing = Some(NothingReadings {
+        s.nothing = Some(Box::new(NothingReadings {
             model_id: no(),
             noise_control: no(),
             personalized_anc: no(),
@@ -795,7 +797,7 @@ mod tests {
             choices: NothingChoices::default(),
             turned_off: Vec::new(),
             read_only: Vec::new(),
-        });
+        }));
         assert!(nothing_settled(&s) && !write_pending(&s));
         let with = |change: fn(&mut NothingReadings)| {
             let mut s = s.clone();
@@ -859,12 +861,13 @@ mod tests {
             voice_prompts: no(),
             tap_sensitivity: no(),
             taps: std::collections::BTreeMap::default(),
+            picks: std::collections::BTreeMap::default(),
             codec: Reading::Error(ReadError::NotConnected),
         };
-        s.sennheiser = Some(readings.clone());
+        s.sennheiser = Some(Box::new(readings.clone()));
         assert!(!write_pending(&s));
         readings.anti_wind = waits_for(AntiWind::Max, AntiWind::Off);
-        s.sennheiser = Some(readings);
+        s.sennheiser = Some(Box::new(readings));
         assert!(write_pending(&s));
     }
 

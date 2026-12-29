@@ -185,8 +185,6 @@ There the device sends the whole curve (`1082`) when its reports are asked for a
 Scharkenberg/Momentum5 `0f02671`, `frames.json` L1913, a real Momentum 5). So for these three the report with the whole wanted curve confirms the change. If it is
 lost, the change ends as not confirmed. A device that has not sent its curve is not changed. `1002` stays never sent.
 
-**Seen and not built:** noise control of the Momentum 3, an older protocol (Gadgetbridge and the app agree).
-
 ### One official source, 2026-12-26
 
 One official source is enough since the owner's decision of 2026-12-25 (`docs/engineering-rules.md`, H2). Here it is Smart Control 4.9.4, which keeps a
@@ -267,13 +265,40 @@ They never say which model they are, so the whole Bluetooth name has to be the m
 which cannot be read back; only two numbers that the app stores beside it can), power off (`000A:0204`), the language of the prompts and the button of the IE 80S BT. CX 400BT, Momentum True Wireless 1 and 2 speak the
 same over Bluetooth Low Energy alone, after a step of pairing that no source saw working.
 
+### Packets of their own (2026-12-29)
+
+The Momentum 3 (its Bluetooth name is "MOMENTUM 3"), PXC 550 and PXC 550-II have a third service, `1ddce62a-ecb1-4455-8153-0743c87aec9f`, and packets of their own: `2A`, then `EB FE 01 00 01 00 00 00`, the length, a CRC-8 (`07`, from `FF`),
+module, sometimes a submodule, command and payload, all with the low byte first, then `2A`; inside, `2A` is written `3F 2F` and `3F` is `3F 3F`. The source is the maker's app, Smart Control 4.9.4 (`m3.json`, `pxc550.json`, `pxc550II.json`), as
+Omega-Destroyer/PairFree `67877f4` published it: `data/sennheiser/nautilus.json` and `docs/sennheiser/PROTOCOL.md` section 4.10. Four packets in the test were made with the app's own check function, says PairFree. Official, and alone: nobody
+is known to have tried a change on one, and no recording was found. The commands are in `sennheiser/nautilus.rs` and `picks.rs`, what each change rests on in `rests_on.rs`.
+
+| Setting | Question, change (module:command) | Values | Models |
+| :--- | :--- | :--- | :--- |
+| Battery | `12:03`; `12:01` | percent; a voltage and one of five steps, shown as 20 to 100% | Momentum 3; PXC 550s |
+| Noise cancelling | `17:09`, `17:08` | 0 off, 1 airplane, 3 outdoors, 4 home | Momentum 3, only while its switch is on |
+| Noise cancelling | `17:04`, `17:03` | 0 off, 1 on, 2 adaptive | PXC 550s |
+| Smart pause | `08/EF:01` with 2, with 0 or 1 | 0, 1 | all three |
+| Voice prompts | `07:05`, `07:01` | 0 off, **1 voice, 2 tones** (the other way round than on the others) | all three |
+| Language of the voice | `07:03`, `07:02` | 0 to 7: English, German, French, Spanish, Chinese, Japanese, Russian, Korean | all three |
+| Codec | `0A:10` | 0 SBC, 6 aptX, 10 AAC, 90 aptX LL | Momentum 3, only read |
+| Sound | `0A:08`, `0A:07` | 0 neutral, 1 club, 2 movie, 3 speech, 4 director | PXC 550s |
+| Boost, virtual speakers, reverb, dynamic loudness of the director's sound | `0A/FF:08`, `02`, `04`, `0A` with 4; `07`, `01`, `03`, `09` with 4 and the value | 0 off, then up to 3 in the order of the app's list | PXC 550s, only while that sound is on |
+| Call enhancement | `0A:04`, `0A:03` | 0, 1 | PXC 550s |
+
+A question and a change of smart pause have the same numbers, so what was asked decides how the answer is read, and only a question after the change confirms it. No answer
+has a number of its own: the first one after such a change may still be about the change, so it counts for nothing and the question goes out once more. The same for any question of these models that got no answer in time. The answers to other changes hold nothing, or a number that no source
+explains; it is not used. An unknown value is not shown as one of these.
+
+**Left closed:** transparency of the Momentum 3 (`17:11` only turns it over: there is no command for on or off, so a change could do the opposite of what was chosen); what it does with the music meanwhile (`17:0A`: the maker's word is
+"ambient audio on", PairFree reads it as "pauses"); its equalizer (`0A:0D`: raw filters, which cannot be checked for loudness and are not read back as gains); the strength of the adaptive mode (`17:05`, 0 to 8) and the middle of the switch
+(`17:12`), whose values no source explains; the voice assistant (`06:41`); the firmware version (`01:17` would write it).
+
 Not supported, and not recognised:
 
 | Models | Why |
 | :--- | :--- |
 | CX 400BT, Momentum True Wireless 1 and 2 | The older protocol over Bluetooth Low Energy (see above; isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
 | CX True Wireless, CX Plus True Wireless, Sport True Wireless | Bluetooth Low Energy only (xndbogdan `PROTOCOL.md` L590); no public capture |
-| Momentum 3 Wireless, PXC 550-II | An older protocol (xndbogdan `PROTOCOL.md`); no public capture |
 
 A device with another model id is listed as "Sennheiser headphones or earbuds" and nothing more is sent: the battery
 layout of an unknown model is not known.

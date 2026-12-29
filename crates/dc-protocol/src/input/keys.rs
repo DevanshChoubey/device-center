@@ -205,6 +205,20 @@ pub struct RawDepth {
     /// What belongs to its second job. `None` in a copy from before this was kept, and for a model of which that is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job: Option<RawJob>,
+    /// What belongs to a key that does several things by depth, on a model that is asked for it. `None` as for [`Self::job`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deep: Option<RawDeep>,
+}
+
+/// What a keyboard holds for a key that does several things by depth, whether it does or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawDeep {
+    /// The first point, in the unit of the depth. The second one is the depth itself.
+    pub first: u16,
+    /// What happens at the four moments, for each of four keys.
+    pub does: [u8; 4],
+    /// The third and the fourth key, as the keyboard has a key. The first is what the key does, the second what a tap types.
+    pub types: [[u8; 4]; 2],
 }
 
 /// What a keyboard holds for the second job of a key, whether it has one or not. Which one it has is in [`RawDepth::mode`].
@@ -216,6 +230,20 @@ pub struct RawJob {
     pub hold: u8,
     /// What a tap types, as the keyboard has a key.
     pub tap: [u8; 4],
+}
+
+/// Gives a copy what it lacks, as the device has it `now`, unless another copy says something else. Whether it got something.
+fn fill<T: Copy + PartialEq>(
+    lacks: &mut Option<T>,
+    now: Option<T>,
+    others: impl Iterator<Item = Option<T>>,
+) -> bool {
+    if lacks.is_some() {
+        return false;
+    }
+    let mut others = others.flatten();
+    *lacks = now.filter(|now| others.all(|other| other == *now));
+    lacks.is_some()
 }
 
 impl RawDepth {
@@ -233,7 +261,9 @@ impl RawDepth {
                 d.top,
             )
         };
-        all(self) == all(other) && self.job.is_some() == other.job.is_some()
+        all(self) == all(other)
+            && self.job.is_some() == other.job.is_some()
+            && self.deep == other.deep
     }
 
     /// Whether both say the same, as far as both say it.
@@ -249,6 +279,7 @@ impl RawDepth {
             && jobs.is_none_or(|(a, b)| a == b)
             && ends.is_none_or(|(a, b)| a == b)
             && self.top.zip(other.top).is_none_or(|(a, b)| a == b)
+            && self.deep.zip(other.deep).is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -690,12 +721,14 @@ impl KeyBackup {
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
         let tops = reading.raw_depths.iter().any(|d| d.top.is_some());
+        let deep = reading.raw_depths.iter().any(|d| d.deep.is_some());
         let lacks = |d: &RawDepth| {
             d.mode.is_none()
                 || d.steps.is_none()
                 || (jobs && d.job.is_none())
                 || (ends && d.ends.is_none())
                 || (tops && d.top.is_none())
+                || (deep && d.deep.is_none())
         };
         let none = self.depths.is_empty() && !reading.raw_depths.is_empty();
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
@@ -769,31 +802,12 @@ impl KeyBackup {
                 let same = same.filter(|o| o.layout == self.layout && o.profile == self.profile);
                 same.flat_map(|o| &o.depths).filter(|d| d.position == place)
             };
-            if depth.mode.is_none() {
-                let same = |m: &u8| then().filter_map(|d| d.mode).all(|t| t == *m);
-                depth.mode = now.mode.filter(same);
-                added |= depth.mode.is_some();
-            }
-            if depth.steps.is_none() {
-                let same = |s: &[u16; 2]| then().filter_map(|d| d.steps).all(|t| t == *s);
-                depth.steps = now.steps.filter(same);
-                added |= depth.steps.is_some();
-            }
-            if depth.job.is_none() {
-                let same = |j: &RawJob| then().filter_map(|d| d.job).all(|t| t == *j);
-                depth.job = now.job.filter(same);
-                added |= depth.job.is_some();
-            }
-            if depth.ends.is_none() {
-                let same = |e: &[u16; 2]| then().filter_map(|d| d.ends).all(|t| t == *e);
-                depth.ends = now.ends.filter(same);
-                added |= depth.ends.is_some();
-            }
-            if depth.top.is_none() {
-                let same = |e: &u8| then().filter_map(|d| d.top).all(|t| t == *e);
-                depth.top = now.top.filter(same);
-                added |= depth.top.is_some();
-            }
+            added |= fill(&mut depth.mode, now.mode, then().map(|d| d.mode));
+            added |= fill(&mut depth.steps, now.steps, then().map(|d| d.steps));
+            added |= fill(&mut depth.job, now.job, then().map(|d| d.job));
+            added |= fill(&mut depth.ends, now.ends, then().map(|d| d.ends));
+            added |= fill(&mut depth.top, now.top, then().map(|d| d.top));
+            added |= fill(&mut depth.deep, now.deep, then().map(|d| d.deep));
         }
         added
     }
@@ -1814,6 +1828,13 @@ pub fn changed_jobs(
     changed(backup, current)?;
     if via::ids(backup.layout).is_some_and(letters::is) {
         return Ok(letters::changed(&backup.stored, current));
+    }
+    if via::ids(backup.layout).is_some_and(he::is) {
+        return Ok(he::changed_jobs(&backup.stored, &current.stored));
+    }
+    if family(backup.layout) == Family::Wooting {
+        let (then, now) = (&backup.stored, &current.stored);
+        return Ok(wooting::changed_jobs(then, now, &backup.keys));
     }
     let was = |then: &RawDepth| {
         let mut now = current.raw_depths.iter();

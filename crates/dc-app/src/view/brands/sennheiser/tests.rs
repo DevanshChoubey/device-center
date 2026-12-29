@@ -71,6 +71,7 @@ fn none(why: &ReadError) -> SennheiserReadings {
         tap_sensitivity: e(why),
         codec: e(why),
         taps: BTreeMap::new(),
+        picks: BTreeMap::new(),
     }
 }
 
@@ -111,6 +112,7 @@ fn all() -> SennheiserReadings {
         tap_sensitivity: no(),
         codec: value(Codec::AptXHd),
         taps: BTreeMap::new(),
+        picks: BTreeMap::new(),
     }
 }
 
@@ -129,7 +131,7 @@ fn device(model: &'static str, h: SennheiserReadings) -> DeviceSnapshot {
     s.link = LinkState::Connected {
         since: at("2026-11-25T14:00:00Z"),
     };
-    s.sennheiser = Some(h);
+    s.sennheiser = Some(Box::new(h));
     s
 }
 

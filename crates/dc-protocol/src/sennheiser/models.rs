@@ -10,6 +10,7 @@
 //! alone; the model comes from the model id the device reports after connecting.
 
 use super::messages::{Dial, Press, Switch, TapAction};
+use super::picks::Pick;
 use super::taps;
 use crate::model::Uuid128;
 
@@ -63,6 +64,8 @@ pub enum Feature {
     Codec,
     /// What a tap does. Which model has it is in [`super::taps`], not in the lists here.
     Press(Press),
+    /// A setting that only the headphones of [`super::nautilus`] have.
+    Pick(Pick),
 }
 
 impl Feature {
@@ -84,6 +87,7 @@ impl Feature {
             Self::TapSensitivity => "tap sensitivity",
             Self::Codec => "codec",
             Self::Press(_) => "taps",
+            Self::Pick(pick) => pick.name(),
         }
     }
 }
@@ -121,7 +125,19 @@ impl SennheiserModel {
     /// model id, which it never sends.
     #[must_use]
     pub fn is_older(&self) -> bool {
-        self.id == self.name
+        self.id == self.name && !self.is_nautilus()
+    }
+
+    /// Whether it is one of the headphones with packets of their own ([`super::nautilus`]). Its id is its Bluetooth name.
+    #[must_use]
+    pub fn is_nautilus(&self) -> bool {
+        self.id == "MOMENTUM 3" || self.battery_in_steps()
+    }
+
+    /// Whether it says how full its battery is in five steps.
+    #[must_use]
+    pub fn battery_in_steps(&self) -> bool {
+        ["PXC 550", "PXC 550-II"].contains(&self.id)
     }
 
     /// Whether this app reads `feature` on it.
@@ -141,7 +157,8 @@ impl SennheiserModel {
             | Feature::PairedDevices
             | Feature::Prompts
             | Feature::TapSensitivity
-            | Feature::Codec => self.readable.contains(&feature),
+            | Feature::Codec
+            | Feature::Pick(_) => self.readable.contains(&feature),
         }
     }
 
@@ -215,6 +232,8 @@ impl SennheiserModel {
             "MSPORT1" => NOT_TRIED_SPORT,
             "CX 350BT" | "HD 250BT" => &["sound mode"],
             "HD 350BT" | "HD 450BT" | "HD 450SE" | "HD 458BT" => &["sound mode", "sidetone"],
+            "MOMENTUM 3" => NOT_TRIED_M3,
+            "PXC 550" | "PXC 550-II" => NOT_TRIED_PXC,
             "IE 80S BT" => &[
                 "smart pause",
                 "auto answer",
@@ -242,12 +261,31 @@ impl SennheiserModel {
             | Feature::Prompts
             | Feature::TapSensitivity
             | Feature::Codec
-            | Feature::Press(_) => None,
+            | Feature::Press(_)
+            | Feature::Pick(_) => None,
         })
     }
 }
 
 // See `SennheiserModel::not_tried`.
+const NOT_TRIED_M3: &[&str] = &[
+    "noise cancelling",
+    "smart pause",
+    "voice prompts",
+    "language of the voice",
+];
+const NOT_TRIED_PXC: &[&str] = &[
+    "noise cancelling",
+    "sound preset",
+    "boost",
+    "virtual speakers",
+    "reverb",
+    "dynamic loudness",
+    "call enhancement",
+    "smart pause",
+    "voice prompts",
+    "language of the voice",
+];
 const NOT_TRIED_M4: &[&str] = &["sidetone"];
 const NOT_TRIED_ACCENTUM: &[&str] = &[
     "on-head detection",
@@ -701,6 +739,33 @@ const IE_80S_READ: &[Feature] = &[
     Feature::Codec,
 ];
 
+// The headphones of `super::nautilus`; `super::rests_on` has a row for each.
+const MOMENTUM_3: &[Feature] = &[
+    Feature::Pick(Pick::NoisePlace),
+    switch(Switch::SmartPause),
+    Feature::Prompts,
+    Feature::Pick(Pick::Language),
+];
+const MOMENTUM_3_READ: &[Feature] = &[
+    Feature::Pick(Pick::NoisePlace),
+    switch(Switch::SmartPause),
+    Feature::Prompts,
+    Feature::Pick(Pick::Language),
+    Feature::Codec,
+];
+const PXC_550: &[Feature] = &[
+    Feature::Pick(Pick::NoiseMode),
+    Feature::Pick(Pick::Sound),
+    Feature::Pick(Pick::Boost),
+    Feature::Pick(Pick::Distance),
+    Feature::Pick(Pick::Reverb),
+    Feature::Pick(Pick::Loudness),
+    Feature::Pick(Pick::CallEnhancement),
+    switch(Switch::SmartPause),
+    Feature::Prompts,
+    Feature::Pick(Pick::Language),
+];
+
 /// Every model this app knows. A model with nothing readable only reports its batteries.
 pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
     SennheiserModel {
@@ -821,6 +886,13 @@ pub static SENNHEISER_MODELS: &[SennheiserModel] = &[
         readable: IE_80S_READ,
         ..older("IE 80S BT", IE_80S, 0)
     },
+    SennheiserModel {
+        name: "Momentum 3 Wireless",
+        readable: MOMENTUM_3_READ,
+        ..older("MOMENTUM 3", MOMENTUM_3, 0)
+    },
+    older("PXC 550", PXC_550, 0),
+    older("PXC 550-II", PXC_550, 0),
 ];
 
 /// One of the older headphones: `sidetone` is there, or not.
@@ -877,7 +949,7 @@ pub fn model_id(payload: &[u8]) -> ModelId {
     let word = text.split(' ').next().unwrap_or("");
     if let Some(model) = SENNHEISER_MODELS
         .iter()
-        .find(|m| !m.is_older() && m.id == word)
+        .find(|m| !m.is_older() && !m.is_nautilus() && m.id == word)
     {
         return ModelId::Known(model);
     }
@@ -966,6 +1038,10 @@ mod tests {
                 ("HD 450SE", Body::Headband, false),
                 ("HD 458BT", Body::Headband, false),
                 ("IE 80S BT", Body::Headband, false),
+                // The same data/sennheiser/nautilus.json L8-L1149
+                ("MOMENTUM 3", Body::Headband, false),
+                ("PXC 550", Body::Headband, false),
+                ("PXC 550-II", Body::Headband, false),
             ]
         );
     }

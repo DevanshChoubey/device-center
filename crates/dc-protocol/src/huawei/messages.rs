@@ -4,13 +4,18 @@
 //! What the earbuds are asked and what they say.
 
 use super::frame::Frame;
+use super::gestures::{Ask, GestureAction, Slot};
 
 /// Asks for the model and the firmware version.
 pub const INFO: u16 = 0x0107;
-/// Changes the double tap of one earbud (Honor).
+/// Changes the double tap of one earbud.
 pub const DOUBLE_TAP_SET: u16 = 0x011F;
-/// Asks for the double taps; also the reply (Honor).
+/// Asks for the double taps; also the reply.
 pub const DOUBLE_TAP: u16 = 0x0120;
+/// Changes the triple tap of one earbud (Huawei).
+pub const TRIPLE_TAP_SET: u16 = 0x0125;
+/// Asks for the triple taps; also the reply (Huawei).
+pub const TRIPLE_TAP: u16 = 0x0126;
 /// Asks for the batteries; also the reply.
 pub const BATTERY: u16 = 0x0108;
 /// The batteries, sent by the earbuds on their own.
@@ -23,14 +28,22 @@ pub const NOISE_SET: u16 = 0x2B04;
 pub const WEAR_SET: u16 = 0x2B10;
 /// Asks for wearing detection; also the reply.
 pub const WEAR: u16 = 0x2B11;
-/// Changes what press and hold does (Honor).
+/// Changes what press and hold does.
 pub const HOLD_SET: u16 = 0x2B16;
-/// Asks what press and hold does; also the reply (Honor).
+/// Asks what press and hold does; also the reply.
 pub const HOLD: u16 = 0x2B17;
-/// Changes the noise control modes press and hold steps through (Honor).
+/// Changes the noise control modes press and hold steps through.
 pub const HOLD_MODES_SET: u16 = 0x2B18;
-/// Asks for the noise control modes press and hold steps through; also the reply (Honor).
+/// Asks for the noise control modes press and hold steps through; also the reply.
 pub const HOLD_MODES: u16 = 0x2B19;
+/// Changes the swipe (Huawei).
+pub const SWIPE_SET: u16 = 0x2B1E;
+/// Asks for the swipe; also the reply (Huawei).
+pub const SWIPE: u16 = 0x2B1F;
+/// Changes one pinch (Huawei).
+pub const PINCH_SET: u16 = 0x2B92;
+/// Asks for one pinch; also the reply (Huawei).
+pub const PINCH: u16 = 0x2B93;
 /// Which earbuds are worn, sent by the earbuds on their own.
 pub const EARS: u16 = 0x2B25;
 /// Asks for noise control; also the reply and what the earbuds send when it changes.
@@ -351,6 +364,10 @@ pub enum Request {
     SetHold(HoldAction),
     /// Change the modes press and hold steps through.
     SetHoldModes(HoldModes),
+    /// Ask for gestures of Huawei earbuds.
+    Gesture(Ask),
+    /// Change one gesture of Huawei earbuds.
+    SetGesture(Slot, GestureAction),
 }
 
 /// The batteries as reported. A byte is a percentage, and 0 for a part that is not there.
@@ -482,7 +499,9 @@ fn known(frame: &Frame) -> Option<Message> {
             right: one(frame.field(2))?,
         }),
         NOISE_SET | WEAR_SET | EQ_SET | AI_AWARENESS_SET | AWARENESS_TIME_SET | DOUBLE_TAP_SET
-        | HOLD_SET | HOLD_MODES_SET => Some(Message::Answer(frame.command)),
+        | HOLD_SET | HOLD_MODES_SET | TRIPLE_TAP_SET | SWIPE_SET | PINCH_SET => {
+            Some(Message::Answer(frame.command))
+        }
         _ => None,
     }
 }

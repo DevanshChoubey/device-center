@@ -22,6 +22,8 @@ use super::*;
 use crate::huawei::{AwarenessTime, CancellingLevel, HoldAction, HoldModes, Side, TapAction};
 use crate::session::COMMAND_CAPACITY;
 
+mod gestures;
+
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
 const ASK_INFO: &str = "out 5a 00 43 00 01 07 00 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 00 \
@@ -109,10 +111,53 @@ struct Device {
     commands: mpsc::Sender<SessionCommand>,
 }
 
+/// The settings read of a Huawei model ends with its gestures, which these tests are not about: their questions, and an answer with
+/// the first choice of each, follow the other questions. A test about gestures writes the lines itself, and is left as it is.
+fn with_gestures(name: &str, lines: &[(u32, &str)]) -> Vec<(u32, String)> {
+    let row = model_by_name(name).unwrap().gestures();
+    let own = |(at, line): &(u32, &str)| (*at, (*line).to_owned());
+    let Some(row) = row.filter(|_| !lines.iter().any(|(_, l)| is_gesture(command(l)))) else {
+        return lines.iter().map(own).collect();
+    };
+    let mut out = Vec::new();
+    let mut settings = false;
+    for (i, line) in lines.iter().enumerate() {
+        out.push(own(line));
+        let outgoing = line.1.starts_with("out");
+        let id = command(line.1);
+        // The settings are asked for after the model number, or by a refresh, which begins with the batteries.
+        settings = if outgoing {
+            (settings || id == 0x0108 && i > 1) && id != 0x0107
+        } else {
+            id == 0x0107
+        };
+        let next = lines.get(i.checked_add(1).unwrap());
+        if outgoing && settings && next.is_none_or(|(_, l)| l.starts_with("in")) {
+            for ask in row.asks() {
+                out.push((line.0, gestures::question(ask)));
+            }
+            for ask in row.asks() {
+                out.push((line.0, gestures::answer(row, ask, |_| None)));
+            }
+        }
+    }
+    out
+}
+
+/// The command of a frame written out.
+fn command(line: &str) -> u16 {
+    let bytes: Vec<&str> = line.split_whitespace().skip(5).take(2).collect();
+    u16::from_str_radix(&bytes.concat(), 16).unwrap()
+}
+
+fn is_gesture(command: u16) -> bool {
+    [0x0120, 0x0126, 0x2B17, 0x2B19, 0x2B1F, 0x2B93].contains(&command)
+}
+
 /// Connects to earbuds of this name that say what `lines` replay.
 async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
     let mut text = "# provenance: derived-doc\n".to_owned();
-    for (at, frame) in lines {
+    for (at, frame) in with_gestures(name, lines) {
         writeln!(text, "{at} {frame}").unwrap();
     }
     let device = PairedDevice {
@@ -162,7 +207,7 @@ impl Device {
     }
 
     fn readings(&self) -> HuaweiReadings {
-        self.state.borrow().huawei.clone().unwrap()
+        *self.state.borrow().huawei.clone().unwrap()
     }
 
     /// Everything sent was expected, in this order.

@@ -208,9 +208,12 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                         | Protocol::OneMore
                         | Protocol::Moondrop
                         | Protocol::Motorola
-                        | Protocol::Tozo,
+                        | Protocol::Tozo
+                        | Protocol::Beats,
                         _,
                     ) => vec![*byte],
+                    // `serial_tests.rs` has the answers.
+                    (Protocol::Pixel2020 | Protocol::PixelA, _) => continue,
                     (Protocol::Technics, What::Noise) => vec![0, *byte, 50, 60],
                     (Protocol::Technics, What::Ambient) => vec![0, *byte, *byte],
                     (Protocol::Technics, What::Equalizer) => vec![0, 0, 0, *byte],

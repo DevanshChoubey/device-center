@@ -163,6 +163,26 @@ pub enum What {
     Delay,
     /// Less wind noise.
     WindNoise,
+    /// Sound that follows the noise around.
+    AdaptiveSound,
+    /// More bass and treble while it is quiet.
+    Loudness,
+    /// How much bass, in steps.
+    BassLevel,
+    /// Notices that two people share the earbuds.
+    Sharing,
+    /// Notices certain sounds around, and says so.
+    Alerts,
+    /// One of these sounds: a crying baby.
+    AlertBaby,
+    /// A barking dog.
+    AlertDog,
+    /// Sirens.
+    AlertSiren,
+    /// Noise cancelling while only one earbud is worn.
+    OneEarbud,
+    /// The sounds of the case.
+    CaseTones,
     /// What a gesture does.
     Key(Key),
 }
@@ -256,6 +276,8 @@ pub enum Choice {
     PauseAndPlay,
     /// A preset that only the maker's server has a name for, counted from 1.
     Slot(u8),
+    /// A step up or down from the middle.
+    Step(i8),
     /// Voices around, and the music stops.
     Attention,
     /// For music: fewer gaps.
@@ -312,6 +334,16 @@ impl What {
             Self::AdaptiveCancelling => "Adaptive noise cancelling".to_owned(),
             Self::Delay => "Audio delay".to_owned(),
             Self::WindNoise => "Wind noise reduction".to_owned(),
+            Self::AdaptiveSound => "Adaptive Sound".to_owned(),
+            Self::Loudness => "Loudness compensation".to_owned(),
+            Self::BassLevel => "Bass".to_owned(),
+            Self::Sharing => "Sharing detection".to_owned(),
+            Self::Alerts => "Attention alerts".to_owned(),
+            Self::AlertBaby => "Alert for a crying baby".to_owned(),
+            Self::AlertDog => "Alert for a barking dog".to_owned(),
+            Self::AlertSiren => "Alert for sirens".to_owned(),
+            Self::OneEarbud => "Noise cancelling with one earbud".to_owned(),
+            Self::CaseTones => "Case sounds".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -339,6 +371,16 @@ impl What {
             Self::AdaptiveCancelling => "adaptive-noise-cancelling".to_owned(),
             Self::Delay => "audio-delay".to_owned(),
             Self::WindNoise => "wind-noise-reduction".to_owned(),
+            Self::AdaptiveSound => "adaptive-sound".to_owned(),
+            Self::Loudness => "loudness-compensation".to_owned(),
+            Self::BassLevel => "bass-level".to_owned(),
+            Self::Sharing => "sharing-detection".to_owned(),
+            Self::Alerts => "attention-alerts".to_owned(),
+            Self::AlertBaby => "alert-baby".to_owned(),
+            Self::AlertDog => "alert-dog".to_owned(),
+            Self::AlertSiren => "alert-sirens".to_owned(),
+            Self::OneEarbud => "one-earbud-noise-cancelling".to_owned(),
+            Self::CaseTones => "case-sounds".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }
@@ -391,6 +433,8 @@ impl Choice {
             Self::Pause => "Pause",
             Self::PauseAndPlay => "Pause, and play again",
             Self::Slot(n) => return format!("Preset {n}"),
+            Self::Step(0) => "0",
+            Self::Step(n) => return format!("{n:+}"),
             Self::Attention => "Voices, and the music stops",
             Self::Music => "Music: fewer gaps",
             Self::Video => "Video: less delay",
@@ -446,6 +490,7 @@ impl Choice {
             Self::Pause => "pause",
             Self::PauseAndPlay => "pause-and-play",
             Self::Slot(n) => return format!("preset-{n}"),
+            Self::Step(n) => return n.to_string(),
             Self::Attention => "attention",
             Self::Music => "music",
             Self::Video => "video",

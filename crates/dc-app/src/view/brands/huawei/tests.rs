@@ -32,7 +32,7 @@ fn device(model: &'static str) -> DeviceSnapshot {
         since: dc_core::Timestamp::from_millis(0),
     };
     s.settings = SettingsSupport::CliOnly;
-    s.huawei = Some(HuaweiReadings {
+    s.huawei = Some(Box::new(HuaweiReadings {
         noise_control: live(NoiseMode::NoiseCancelling),
         cancelling_level: live(CancellingLevel::Cozy),
         in_ear: [Part::Left, Part::Right]
@@ -54,7 +54,8 @@ fn device(model: &'static str) -> DeviceSnapshot {
             hold: live(HoldAction::NoiseControl),
             hold_modes: live(HoldModes::All),
         },
-    });
+        gestures: Vec::new(),
+    }));
     s
 }
 
@@ -234,13 +235,21 @@ fn the_page_says_what_comes_from_the_makers_app_alone() {
              counts only when the earbuds confirm it."
         )
     };
-    assert_eq!(note("HUAWEI FreeBuds SE 3"), from_app("low latency"));
+    assert_eq!(
+        note("HUAWEI FreeBuds SE 3"),
+        from_app("low latency, double tap, triple tap, press and hold")
+    );
     assert_eq!(
         note("HUAWEI FreeBuds Lipstick"),
-        from_app("noise control, noise cancelling level, wearing detection")
+        from_app(
+            "noise control, noise cancelling level, wearing detection, double tap, press and hold"
+        )
     );
-    // Seen working on a real pair.
-    for model in ["HUAWEI FreeLace Pro 2", "HUAWEI FreeBuds 5"] {
+    // Everything but the gestures was seen working on a real pair.
+    let gestures = "double tap, triple tap, press and hold, swipe";
+    assert_eq!(note("HUAWEI FreeBuds 5"), from_app(gestures));
+    // Seen working on a real pair, the gestures too.
+    for model in ["HUAWEI FreeLace Pro 2", "HUAWEI FreeBuds 6i"] {
         assert_eq!(
             note(model),
             "Every setting shows what the earbuds last confirmed."

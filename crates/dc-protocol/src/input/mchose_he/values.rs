@@ -277,6 +277,7 @@ impl Values {
                 steps: Some(reacts.distances),
                 ends: None,
                 top: None,
+                deep: None,
                 job: Some(RawJob {
                     partner: keymap::jobs::NOBODY,
                     hold: 0,

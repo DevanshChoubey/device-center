@@ -26,9 +26,9 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    ComputerKey, DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs,
-    KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction,
-    OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    ComputerKey, DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MoreKeys, MouseButton,
+    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 
 use super::wire::{
@@ -45,6 +45,7 @@ use crate::input::trial::{Opened, Permit, Trial};
 use crate::input::{Exchange, Family, Model};
 
 mod boards;
+pub(super) mod deep;
 pub(in crate::input) mod jobs;
 mod listed;
 pub(in crate::input) mod trial;
@@ -236,10 +237,16 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
                 && count.per_mm == magnetic::per_mm(firmware)
                 && (100..=3300).contains(&count.thousandths())
         }
-        Write::Mode(position, _)
-        | Write::Partner(position, _)
-        | Write::Hold(position, _)
-        | Write::Tap(position, _) => board.can_change(position),
+        Write::Mode(position, mode) => {
+            let deep = !jobs::is_by_depth(mode) || deep::can(id, firmware).is_some();
+            board.can_change(position) && deep
+        }
+        Write::Partner(position, _) | Write::Hold(position, _) | Write::Tap(position, _) => {
+            board.can_change(position)
+        }
+        Write::First(position, _) | Write::Does(position, _) | Write::Type(_, position, _) => {
+            board.can_change(position) && deep::can(id, firmware).is_some()
+        }
     }
 }
 
@@ -298,7 +305,7 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
             a < PROFILES
                 && b == PAGE
                 && c < PAGES
-                && matches!(d, LAYER | jobs::TAP_LAYER)
+                && (matches!(d, LAYER | jobs::TAP_LAYER) || deep::LAYERS.contains(&d))
                 && bytes == packet_with(KEYS, [a, b, c, d])
         }
         magnetic::TABLE => {
@@ -312,6 +319,10 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
                 && (magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
                     .is_some_and(|built| bytes == built)
                     || magnetic::set_bottom(c, d == 1, u16::from_le_bytes([v0, v1]))
+                        .is_some_and(|built| bytes == built)
+                    || magnetic::set_first(c, d == 1, u16::from_le_bytes([v0, v1]))
+                        .is_some_and(|built| bytes == built)
+                    || magnetic::set_does(c, d == 1, [v0, v1, v2, v3])
                         .is_some_and(|built| bytes == built)
                     || [false, true]
                         .iter()
@@ -334,7 +345,11 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
                 // The command and nothing else: what an empty buffer looks like.
                 && bytes != packet(SET, 0)
                 && (can_write(value) && bytes == set_key(a, b, store == 1, value)
-                    || jobs::is_tap(value) && bytes == jobs::set_tap(a, b, store == 1, value))
+                    || jobs::is_tap(value) && bytes == jobs::set_tap(a, b, store == 1, value)
+                    || deep::is_type(value)
+                        && deep::LAYERS.iter().any(|layer| {
+                            bytes == jobs::set_layer(*layer, (a, b), store == 1, value)
+                        }))
         }
         KEYS_OLD => a < PROFILES && b < PAGES && bytes == packet_with(KEYS_OLD, [a, b, 0, 0]),
         SET_OLD => {
@@ -367,6 +382,12 @@ enum Page {
     Hold(u8),
     /// What a tap types.
     Tap(u8),
+    /// The first points of keys that do several things by depth.
+    First(u8),
+    /// What happens then.
+    Does(u8),
+    /// The third or the fourth key.
+    Type(u8, u8),
 }
 
 /// What a key asks the computer for that is on no page for keys or media: 3 with a number of the consumer page, or 2 with one of the system page. Each is
@@ -760,6 +781,12 @@ enum Write {
     Hold(u8, u8),
     /// What a tap types.
     Tap(u8, [u8; 4]),
+    /// The first point of a key that does several things by depth.
+    First(u8, u16),
+    /// What happens then.
+    Does(u8, [u8; 4]),
+    /// The key of a layer that is typed then.
+    Type(u8, u8, [u8; 4]),
 }
 
 /// Whether the key at `position` has rapid trigger, as the keyboard said.
@@ -971,11 +998,23 @@ enum Step {
     Done,
 }
 
+/// Which second jobs a keyboard says nothing about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum SilentJobs {
+    /// It answered whatever was asked.
+    #[default]
+    None,
+    /// Several things by depth.
+    ByDepth,
+    /// Any of them.
+    All,
+}
+
 /// What a keyboard says nothing about.
 #[derive(Debug, Clone, Copy, Default)]
 struct Silent {
     /// Second jobs.
-    jobs: bool,
+    jobs: SilentJobs,
     /// What counts at the bottom.
     ends: bool,
     /// The dead zones at the top.
@@ -1004,6 +1043,9 @@ pub struct Keys {
     steps: [Vec<u8>; 2],
     /// What belongs to second jobs: the other keys, the times, and what taps type; empty when that is not read.
     seconds: [Vec<u8>; 3],
+    /// What belongs to keys that do several things by depth: the first points, what happens, and the keys of two layers. Empty when that is not
+    /// read.
+    deep: [Vec<u8>; 4],
     /// The numbers for letting go and the dead zones at the bottom; empty when that is not read.
     ends: [Vec<u8>; 2],
     /// What the person found out about second jobs, and the one that is tried now.
@@ -1155,6 +1197,7 @@ impl Keys {
             depths: Vec::new(),
             steps: [Vec::new(), Vec::new()],
             seconds: [Vec::new(), Vec::new(), Vec::new()],
+            deep: [const { Vec::new() }; 4],
             opened: Vec::new(),
             trying: None,
             tops: Vec::new(),
@@ -1282,6 +1325,13 @@ impl Keys {
             all.extend((0..magnetic::PARTNER.1).map(Page::Partner));
             all.extend((0..magnetic::HOLD.1).map(Page::Hold));
             all.extend((0..PAGES).map(Page::Tap));
+            if self.has_deep() {
+                all.extend((0..magnetic::FIRST.1).map(Page::First));
+                all.extend((0..magnetic::DOES.1).map(Page::Does));
+                for layer in deep::LAYERS {
+                    all.extend((0..PAGES).map(|page| Page::Type(layer, page)));
+                }
+            }
         }
         all
     }
@@ -1308,7 +1358,12 @@ impl Keys {
             Job::Second { backup, .. } | Job::Restore { backup } => had(backup),
             Job::Read | Job::Change { .. } | Job::Depths { .. } => false,
         };
-        !self.silent.jobs && (self.kinds().any() || had)
+        self.silent.jobs != SilentJobs::All && (self.kinds().any() || had)
+    }
+
+    /// The same for keys that do several things by depth.
+    fn has_deep(&self) -> bool {
+        self.silent.jobs == SilentJobs::None && self.kinds().by_depth.is_some()
     }
 
     /// A question was not answered. One about second jobs, or about what counts at the bottom, ends only what is asked about those: what
@@ -1318,9 +1373,14 @@ impl Keys {
             return self.fail(ReadError::NoReply);
         };
         let goes_on = match self.page(index) {
-            Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_)) => {
-                matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none()
-            }
+            Some(
+                Page::Partner(_)
+                | Page::Hold(_)
+                | Page::Tap(_)
+                | Page::First(_)
+                | Page::Does(_)
+                | Page::Type(..),
+            ) => matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none(),
             Some(Page::End(..)) => !self.needs_ends(),
             Some(Page::Top(_)) => !self.needs_tops(),
             Some(Page::Keys(_) | Page::Mode(_) | Page::Depth(_) | Page::Step(..)) | None => false,
@@ -1341,8 +1401,16 @@ impl Keys {
             self.ends.iter_mut().for_each(Vec::clear);
             // Without them the pages after them come where they were.
             self.before_page(first.unwrap_or(index));
+        } else if matches!(
+            self.page(index),
+            Some(Page::First(_) | Page::Does(_) | Page::Type(..))
+        ) {
+            // The last ones: the other second jobs stand.
+            self.silent.jobs = SilentJobs::ByDepth;
+            self.deep.iter_mut().for_each(Vec::clear);
+            self.before_page(self.pages());
         } else {
-            self.silent.jobs = true;
+            self.silent.jobs = SilentJobs::All;
             self.seconds.iter_mut().for_each(Vec::clear);
             self.before_page(self.pages());
         }
@@ -1430,6 +1498,13 @@ impl Keys {
             Write::Tap(position, value) => {
                 jobs::set_tap(profile, position, self.stores(index), value)
             }
+            Write::First(position, count) => {
+                magnetic::set_first(position, self.stores(index), count)?
+            }
+            Write::Does(position, does) => magnetic::set_does(position, self.stores(index), does)?,
+            Write::Type(layer, position, value) => {
+                jobs::set_layer(layer, (profile, position), self.stores(index), value)
+            }
         };
         // What the guard refuses is refused before the first write, not between two.
         is_ours(&report).then_some(report)
@@ -1454,6 +1529,9 @@ impl Keys {
                 Page::Partner(page) => table(magnetic::PARTNER.0, page),
                 Page::Hold(page) => table(magnetic::HOLD.0, page),
                 Page::Tap(page) => packet_with(KEYS, [profile, PAGE, page, jobs::TAP_LAYER]),
+                Page::First(page) => table(magnetic::FIRST.0, page),
+                Page::Does(page) => table(magnetic::DOES.0, page),
+                Page::Type(layer, page) => packet_with(KEYS, [profile, PAGE, page, layer]),
             },
             Step::Write(index) => self.question_of(index)?,
             Step::Done => return None,
@@ -1472,7 +1550,10 @@ impl Keys {
             write,
             Write::Mode(..) | Write::Partner(..) | Write::Hold(..) | Write::Tap(..)
         );
-        may_send(id, self.firmware, write) && (!second || self.has_jobs())
+        let deep = matches!(write, Write::First(..) | Write::Does(..) | Write::Type(..));
+        may_send(id, self.firmware, write)
+            && (!second || self.has_jobs())
+            && (!deep || self.has_jobs() && self.has_deep())
     }
 
     /// Whether the write at `index` is the last of its kind, the one that says to store.
@@ -1524,6 +1605,7 @@ impl Keys {
         self.depths.clear();
         self.steps.iter_mut().for_each(Vec::clear);
         self.seconds.iter_mut().for_each(Vec::clear);
+        self.deep.iter_mut().for_each(Vec::clear);
         self.ends.iter_mut().for_each(Vec::clear);
         self.tops.clear();
         self.before_page(0);
@@ -1571,7 +1653,13 @@ impl Keys {
     fn take_page(&mut self, index: usize, report: &[u8]) {
         let page = self.page(index);
         let [partners, holds, taps] = &mut self.seconds;
+        let [firsts, does, third, fourth] = &mut self.deep;
+        let [three, _] = deep::LAYERS;
         match page {
+            Some(Page::First(_)) => firsts.extend(report),
+            Some(Page::Does(_)) => does.extend(report),
+            Some(Page::Type(layer, _)) if layer == three => third.extend(report),
+            Some(Page::Type(..)) => fourth.extend(report),
             Some(Page::Partner(_)) => partners.extend(report),
             Some(Page::Hold(_)) => holds.extend(report),
             Some(Page::Tap(_)) => taps.extend(report),
@@ -1658,6 +1746,9 @@ impl Keys {
                 | Write::Mode(..)
                 | Write::Partner(..)
                 | Write::Hold(..)
+                | Write::First(..)
+                | Write::Does(..)
+                | Write::Type(..)
                 | Write::Tap(..) => false,
             });
         // Those of one kind stay together: the last of them says to store.
@@ -1669,10 +1760,13 @@ impl Keys {
             Write::Tap(..) => 4,
             Write::Partner(..) => 5,
             Write::Hold(..) => 6,
-            Write::Mode(..) => 7,
-            Write::Bottom(..) => 8,
-            Write::LetGo(..) => 9,
-            Write::Top(..) => 10,
+            Write::First(..) => 7,
+            Write::Does(..) => 8,
+            Write::Type(..) => 9,
+            Write::Mode(..) => 10,
+            Write::Bottom(..) => 11,
+            Write::LetGo(..) => 12,
+            Write::Top(..) => 13,
         };
         first.sort_by_key(order);
         later.sort_by_key(order);
@@ -1705,6 +1799,9 @@ impl Keys {
             | Write::Mode(..)
             | Write::Partner(..)
             | Write::Hold(..)
+            | Write::First(..)
+            | Write::Does(..)
+            | Write::Type(..)
             | Write::Tap(..) => true,
         });
     }
@@ -1839,7 +1936,7 @@ impl Keys {
 
     /// After a change that was cut off: some depth is written again as it is, so that everything the keyboard holds is stored and in effect.
     fn store_anyway(&mut self, id: u32, now: &KeyReading) {
-        let stores = |w: &Write| !matches!(w, Write::Key(_) | Write::Tap(..));
+        let stores = |w: &Write| !matches!(w, Write::Key(_) | Write::Tap(..) | Write::Type(..));
         let mut writes = self.writes.iter().chain(&self.later);
         if !self.stores_anyway || writes.any(stores) {
             return;
@@ -1915,6 +2012,32 @@ impl Keys {
         });
     }
 
+    /// How every key reacts, to show and as it was read; nothing for a keyboard without magnetic keys.
+    fn how_keys_react(&self, board: &Board) -> Result<(Vec<KeyDepth>, Vec<RawDepth>), ReadError> {
+        let (mut depths, mut raw_depths) = (Vec::new(), Vec::new());
+        for (place, _) in board.keys().filter(|_| !self.depths.is_empty()) {
+            let mut raw = magnetic::raw_depth(
+                place,
+                self.firmware,
+                &self.depths,
+                &self.modes,
+                &self.steps,
+                &self.ends,
+            )?;
+            raw.job = self.raw_job(place);
+            raw.deep = self.raw_deep(place);
+            let at = usize::from(place).saturating_mul(if self.wide_tops { 2 } else { 1 });
+            raw.top = self.tops.get(at).copied();
+            let mut depth = magnetic::depth(&raw, self.firmware)?;
+            if let (Some(depth), Some(job)) = (&mut depth, self.by_depth(&raw)) {
+                depth.job = Some(KeyJob::ByDepth(job));
+            }
+            depths.extend(depth);
+            raw_depths.push(raw);
+        }
+        Ok((depths, raw_depths))
+    }
+
     fn reading(
         &self,
         board: &Board,
@@ -1929,25 +2052,7 @@ impl Keys {
             Some(_) => KeyAction::Other(OtherAction::ByPress),
             None => KeyAction::Other(OtherAction::Unknown),
         };
-        let mut depths = Vec::new();
-        let mut raw_depths = Vec::new();
-        if !self.depths.is_empty() {
-            for (place, _) in board.keys() {
-                let mut raw = magnetic::raw_depth(
-                    place,
-                    self.firmware,
-                    &self.depths,
-                    &self.modes,
-                    &self.steps,
-                    &self.ends,
-                )?;
-                raw.job = self.raw_job(place);
-                let at = usize::from(place).saturating_mul(if self.wide_tops { 2 } else { 1 });
-                raw.top = self.tops.get(at).copied();
-                depths.extend(magnetic::depth(&raw, self.firmware)?);
-                raw_depths.push(raw);
-            }
-        }
+        let (depths, raw_depths) = self.how_keys_react(board)?;
         let offer = |(place, name): Place| KeyOffer {
             position: place.into(),
             name: name.to_owned(),
@@ -1981,7 +2086,11 @@ impl Keys {
             jobs: if self.seconds.iter().any(Vec::is_empty) {
                 KeyJobs::default()
             } else {
-                self.kinds()
+                let kinds = self.kinds();
+                KeyJobs {
+                    by_depth: kinds.by_depth.filter(|_| self.has_deep()),
+                    ..kinds
+                }
             },
             offers: board.keys().map(offer).collect(),
             depths,

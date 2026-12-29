@@ -97,7 +97,7 @@ mod tests {
     fn buds(name: &'static str, pixel: PixelReadings) -> DeviceSnapshot {
         let id = dc_core::DeviceId::from_bytes([1; 16]);
         let mut s = DeviceSnapshot::not_connected(id, None, Some(name), None);
-        s.pixel = Some(pixel);
+        s.pixel = Some(Box::new(pixel));
         s
     }
 

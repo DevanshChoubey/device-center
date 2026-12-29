@@ -1,5 +1,5 @@
 //! Earbuds and headphones of makers whose settings are a short list: SOUNDPEATS, `EarFun`, 1MORE, Technics,
-//! Moondrop, Motorola, Baseus, Haylou, QCY and TOZO.
+//! Moondrop, Motorola, Baseus, Haylou, QCY and TOZO, the older Pixel Buds, and Beats over the serial port.
 //!
 //! Each maker has a wire format of its own ([`frame`]), its commands ([`commands`]) and its models ([`models`]). What a model
 //! has is a list of [`Offer`]s: a setting and the values it takes, in our words. Everything above this crate works on that
@@ -15,11 +15,13 @@ pub mod models;
 pub mod scrub;
 
 mod baseus;
+mod beats;
 mod earfun;
 mod haylou;
 mod moondrop;
 mod motorola;
 mod onemore;
+mod pixel;
 mod qcy;
 mod soundpeats;
 mod technics;
@@ -63,6 +65,12 @@ pub enum Protocol {
     QcyItemsOld,
     /// TOZO: a command, a length, a payload and its sum.
     Tozo,
+    /// The Pixel Buds of 2020: a group, a code, a length and a protobuf.
+    Pixel2020,
+    /// The Pixel Buds A-Series: the same, with its settings under another number.
+    PixelA,
+    /// Beats: `FF B2`, a length, a sequence number, a command, a payload and a CRC.
+    Beats,
 }
 
 /// A setting of a model.
@@ -137,6 +145,8 @@ pub enum Heard {
         /// The version.
         version: String,
     },
+    /// The version alone, where another answer names the model.
+    Version(String),
     /// The model id alone, where another answer has the firmware.
     Model(String),
     /// A battery.
@@ -182,6 +192,8 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
             qcy::opening(model.protocol)
         }
         Protocol::Tozo => tozo::opening(),
+        Protocol::Pixel2020 | Protocol::PixelA => pixel::opening(),
+        Protocol::Beats => beats::opening(),
     }
 }
 
@@ -201,7 +213,10 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::QcyNew
         | Protocol::QcyItems
         | Protocol::QcyItemsOld
-        | Protocol::Tozo => Vec::new(),
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA => Vec::new(),
+        Protocol::Beats => beats::batteries(),
         Protocol::Technics => technics::batteries(model),
     }
 }
@@ -221,8 +236,11 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::QcyNew
         | Protocol::QcyItems
         | Protocol::QcyItemsOld
-        | Protocol::Tozo => true,
-        Protocol::Motorola | Protocol::Technics | Protocol::Haylou => false,
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA => true,
+        // Beats tell it in a block with the serial numbers.
+        Protocol::Motorola | Protocol::Technics | Protocol::Haylou | Protocol::Beats => false,
     }
 }
 
@@ -243,6 +261,8 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
             qcy::heard(model, frame)
         }
         Protocol::Tozo => tozo::heard(model, frame),
+        Protocol::Pixel2020 | Protocol::PixelA => pixel::heard(frame.command, &frame.payload),
+        Protocol::Beats => beats::heard(model, frame.command, &frame.payload),
     }
 }
 
@@ -265,13 +285,14 @@ pub(crate) fn change(
         Protocol::Motorola => motorola::change(offer.what, byte),
         Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
-        Protocol::Haylou => Some(vec![byte]),
+        Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
             qcy::change(offer.what, byte, last)
         }
         Protocol::QcyItemsOld if offer.what == What::Noise => qcy::old_change(byte, last),
         Protocol::QcyItemsOld => qcy::change(offer.what, byte, last),
         Protocol::Tozo => return tozo::change(command, offer.what, byte, last),
+        Protocol::Pixel2020 | Protocol::PixelA => Some(pixel::change(offer.what, byte)),
     }?;
     Some(Ask { command, payload })
 }
@@ -331,5 +352,7 @@ fn text(bytes: &[u8]) -> Option<String> {
 
 #[cfg(test)]
 mod le_tests;
+#[cfg(test)]
+mod serial_tests;
 #[cfg(test)]
 mod tests;

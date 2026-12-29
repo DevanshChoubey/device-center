@@ -74,6 +74,18 @@ pub fn btn_sized(
     draw(ui, text, (kind, BTN), None, enabled, pal, |_| size)
 }
 
+/// A small plain button of a given `size`, its text centred (`.btn.small` with a width of its own).
+pub(crate) fn btn_small_sized(
+    ui: &mut Ui,
+    text: &str,
+    size: Vec2,
+    enabled: bool,
+    pal: &Palette,
+) -> Response {
+    let look = (BtnKind::Plain, BTN_SMALL);
+    draw(ui, text, look, None, enabled, pal, |_| size)
+}
+
 /// Lays out, paints and senses one button; `size_of` gives its size from the width of its text.
 fn draw(
     ui: &mut Ui,

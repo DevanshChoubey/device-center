@@ -4,9 +4,10 @@
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyOffer, KeyPosition, KeyRequest,
-    KeyStroke, PairWays,
+    KeyStroke, PairWays, is_single, second_point_note,
 };
 
+use super::by_depth::{DeepDraft, DeepView, deep_view, why_not};
 use super::{
     Ask, Count, Drawing, KeyAsks, KeyCopyChoice, KeysPage, Now, OlderCopies, ReadEnd, Told,
     WriteLine, action_name, drawing, from_words, name, names, off_note, with, without_keys,
@@ -35,6 +36,8 @@ pub enum JobKind {
     TapHold,
     /// A press stays.
     Stays,
+    /// Up to four things by how deep it is.
+    ByDepth,
 }
 
 impl JobKind {
@@ -47,6 +50,7 @@ impl JobKind {
             Self::OneOfTwo => "One of two",
             Self::TapHold => "Tap and hold",
             Self::Stays => "Stays on",
+            Self::ByDepth => "By depth",
         }
     }
 
@@ -71,9 +75,20 @@ pub struct JobDraft {
     pub picking: bool,
     /// How long a tap is at most, in milliseconds.
     pub within: u16,
+    /// What it does by depth.
+    pub deep: DeepDraft,
 }
 
 impl JobDraft {
+    /// The same with something else by depth, and no key being chosen.
+    pub(super) fn deep(self, deep: DeepDraft) -> Self {
+        Self {
+            deep,
+            picking: false,
+            ..self
+        }
+    }
+
     /// Of `key`, with `kind` open.
     #[must_use]
     pub fn new(key: KeyPosition, kind: JobKind) -> Self {
@@ -84,6 +99,7 @@ impl JobDraft {
             counts: None,
             picking: false,
             within: USUAL,
+            deep: DeepDraft::default(),
         }
     }
 }
@@ -200,6 +216,8 @@ pub struct ChosenJob {
     pub letters: Option<String>,
     /// Why there can be no pair at all.
     pub full: Option<String>,
+    /// What it does by depth.
+    pub deep: Option<DeepView>,
     /// How long a tap is.
     pub time: Option<TapTime>,
     /// Whether some games forbid it.
@@ -233,25 +251,20 @@ pub struct JobsView {
     pub footnote: String,
     /// The open key, and what is chosen for it.
     draft: Option<JobDraft>,
-    /// The keys that can be the other one.
-    can_be_other: Vec<KeyPosition>,
+    /// The keys that can be chosen in the drawing, each with the draft after a click.
+    can_be_other: Vec<(KeyPosition, JobDraft)>,
 }
 
 impl JobsView {
     /// What a click on the key at `position` does.
     #[must_use]
     pub fn click(&self, position: KeyPosition) -> Option<JobClick> {
-        match self.draft.filter(|d| d.picking) {
-            None => Some(JobClick::Open(position)),
-            Some(draft) => self
-                .can_be_other
-                .contains(&position)
-                .then_some(JobClick::Draft(JobDraft {
-                    other: Some(position),
-                    picking: false,
-                    ..draft
-                })),
+        if !self.draft.is_some_and(|d| d.picking) {
+            return Some(JobClick::Open(position));
         }
+        let mut all = self.can_be_other.iter();
+        all.find(|(at, _)| *at == position)
+            .map(|(_, draft)| JobClick::Draft(*draft))
     }
 }
 
@@ -294,6 +307,7 @@ fn tag(job: KeyJob) -> &'static str {
         },
         KeyJob::TapHold { .. } => "hold",
         KeyJob::Stays { .. } => "on",
+        KeyJob::ByDepth(_) => "depth",
         KeyJob::Other => "other",
     }
 }
@@ -356,7 +370,7 @@ impl Told<'_> {
         } else {
             kept
         };
-        let picking = draft.is_some_and(|d| d.picking);
+        let picking = draft.filter(|d| d.picking).map(|d| d.kind);
         JobsView {
             older: self.older(copy, now),
             keys: offers
@@ -372,7 +386,8 @@ impl Told<'_> {
                 some: n > 0,
             },
             hint: match &drawing {
-                _ if picking => "Click the second key.",
+                _ if picking == Some(JobKind::ByDepth) => "Click the key to type.",
+                _ if picking.is_some() => "Click the second key.",
                 Drawing::Board(board) if !board.as_built => {
                     "Choose a key. They are in the order of a list, not as on the keyboard."
                 }
@@ -389,7 +404,8 @@ impl Told<'_> {
             },
             can_be_other: draft.map_or_else(Vec::new, |d| {
                 let all = offers.iter().map(|o| o.position);
-                all.filter(|p| self.can_be_other(d, *p)).collect()
+                all.filter_map(|p| Some((p, self.with_other(d, p)?)))
+                    .collect()
             }),
             draft,
         }
@@ -402,6 +418,7 @@ impl Told<'_> {
             KeyJob::LastWins { .. } | KeyJob::OneOf { .. } => Some(JobKind::OneOfTwo),
             KeyJob::TapHold { .. } => Some(JobKind::TapHold),
             KeyJob::Stays { .. } => Some(JobKind::Stays),
+            KeyJob::ByDepth(_) => Some(JobKind::ByDepth),
             KeyJob::Other => None,
         }
     }
@@ -412,9 +429,12 @@ impl Told<'_> {
         let has = self.job(key).unwrap_or(KeyJob::None);
         let now = self.kind_of(has).unwrap_or(JobKind::Nothing);
         let way = |d: &JobDraft| d.kind == JobKind::OneOfTwo && d.other.is_some();
-        let same = |d: &JobDraft| way(d) && d.other == has.partner();
+        let at_once = self.keys.jobs.by_depth.is_some_and(|can| can.at_once);
+        let deep = |d: &JobDraft| at_once && d.kind == JobKind::ByDepth && now == JobKind::ByDepth;
+        let same = |d: &JobDraft| deep(d) || (way(d) && d.other == has.partner());
         match draft.filter(|d| d.key == key) {
-            // Another job is chosen only once it has none; another way for the same two keys at once.
+            // Another job is chosen only once it has none; another way for the same two keys at once, and
+            // other things by depth.
             Some(draft) if has == KeyJob::None || same(&draft) => draft,
             Some(_) | None => JobDraft {
                 other: has.partner(),
@@ -424,22 +444,39 @@ impl Told<'_> {
                     | KeyJob::LastWins { .. }
                     | KeyJob::TapHold { .. }
                     | KeyJob::Stays { .. }
+                    | KeyJob::ByDepth(_)
                     | KeyJob::Other => None,
+                },
+                deep: if let KeyJob::ByDepth(job) = has {
+                    DeepDraft::of(job)
+                } else {
+                    DeepDraft::default()
                 },
                 ..JobDraft::new(key, now)
             },
         }
     }
 
-    /// Whether the key at `position` can be the other one of `draft`. One that has a job can be clicked: the page then says why not.
-    fn can_be_other(&self, draft: JobDraft, position: KeyPosition) -> bool {
+    /// `draft` after a click on the key at `position` in the drawing; `None` when that one cannot be chosen. One that has a job can be clicked: the
+    /// page then says why not.
+    fn with_other(&self, draft: JobDraft, position: KeyPosition) -> Option<JobDraft> {
         let offer = self.keys.offers.iter().find(|o| o.position == position);
         let free = offer.is_some_and(|o| o.read_only.is_none()) && position != draft.key;
-        match draft.kind {
+        let can = match draft.kind {
             JobKind::LastWins | JobKind::OneOfTwo => free,
             JobKind::TapHold => self.types(position).is_some() && position != draft.key,
+            JobKind::ByDepth => {
+                // The key itself, too: it can go on typing its own letter.
+                let key = self.types(position).filter(|key| is_single(*key))?;
+                return Some(draft.deep(draft.deep.and(key)?));
+            }
             JobKind::Nothing | JobKind::Stays => false,
-        }
+        };
+        can.then_some(JobDraft {
+            other: Some(position),
+            picking: false,
+            ..draft
+        })
     }
 
     /// The key that the one at `position` types now.
@@ -503,6 +540,13 @@ impl Told<'_> {
         job.partner()
     }
 
+    /// What it does by depth. On some keyboards that is not changed while it is in use.
+    fn deep(&self, draft: JobDraft, is_set: bool, free: bool) -> DeepView {
+        let can = self.keys.jobs.by_depth;
+        let at_once = !is_set || can.is_some_and(|can| can.at_once);
+        deep_view(draft, can, free && at_once)
+    }
+
     fn chosen_job(&self, offer: &KeyOffer, draft: JobDraft) -> ChosenJob {
         let (key, name) = (offer.position, names::plain_name(offer));
         let has = self.job(key).unwrap_or(KeyJob::None);
@@ -526,11 +570,18 @@ impl Told<'_> {
             (jobs.one_of.is_some(), JobKind::OneOfTwo),
             (jobs.tap_hold, JobKind::TapHold),
             (jobs.stays, JobKind::Stays),
+            (jobs.by_depth.is_some(), JobKind::ByDepth),
         ];
         let kinds = kinds.into_iter().filter(|k| k.0 || draft.kind == k.1);
-        let kinds = kinds.map(|(_, kind)| (kind, JobDraft::new(key, kind)));
+        let kinds = kinds.map(|(_, kind)| {
+            let deep = DeepDraft::new(jobs.by_depth);
+            (kind, JobDraft::new(key, kind).deep(deep))
+        });
         let nothing = fixed.is_some();
-        let another = !nothing && is_set && Self::pair(draft).is_some_and(|job| job != has);
+        let is_deep = !nothing && draft.kind == JobKind::ByDepth;
+        let other_deep = is_deep && !draft.deep.is(has, jobs.by_depth);
+        let another =
+            !nothing && is_set && (other_deep || Self::pair(draft).is_some_and(|job| job != has));
         ChosenJob {
             is_free: !is_set,
             way: (!nothing && draft.kind == JobKind::OneOfTwo)
@@ -547,6 +598,7 @@ impl Told<'_> {
             } else {
                 self.second(&name, draft, has, free)
             },
+            deep: is_deep.then(|| self.deep(draft, is_set, free)),
             letters: (!nothing).then(|| self.letters(&name, draft)).flatten(),
             full: (!nothing && !is_set).then(|| self.full(draft)).flatten(),
             time: (!nothing && draft.kind == JobKind::TapHold).then(|| {
@@ -556,6 +608,7 @@ impl Told<'_> {
                     | KeyJob::LastWins { .. }
                     | KeyJob::OneOf { .. }
                     | KeyJob::Stays { .. }
+                    | KeyJob::ByDepth(_)
                     | KeyJob::Other => draft.within,
                 };
                 let (first, last) = TapTime::ENDS;
@@ -593,7 +646,7 @@ impl Told<'_> {
                 "One press turns it on, the next one off",
                 "Held a little longer, it works as usual and ends when you let go.".to_owned(),
             )),
-            JobKind::LastWins | JobKind::OneOfTwo | JobKind::TapHold => None,
+            JobKind::LastWins | JobKind::OneOfTwo | JobKind::TapHold | JobKind::ByDepth => None,
         }
     }
 
@@ -722,7 +775,7 @@ impl Told<'_> {
                     ),
                 },
             ),
-            JobKind::Nothing | JobKind::Stays => return None,
+            JobKind::Nothing | JobKind::Stays | JobKind::ByDepth => return None,
         };
         let tapped = if let KeyJob::TapHold { tap, .. } = has {
             Some(action_name(KeyAction::Key(tap)))
@@ -766,6 +819,14 @@ impl Told<'_> {
         })
     }
 
+    /// What to know before "Use it": that a point may be elsewhere than chosen.
+    fn second_point_note(&self, job: KeyJob) -> Option<String> {
+        let KeyJob::ByDepth(job) = job else {
+            return None;
+        };
+        second_point_note(self.keys.jobs.by_depth?, &job)
+    }
+
     /// What "Use it" asks for, or why not.
     fn use_it(&self, draft: JobDraft, free: bool) -> (Option<KeyRequest>, String) {
         let job = match draft.kind {
@@ -781,6 +842,13 @@ impl Told<'_> {
                     })
             }
             JobKind::Stays => Some(KeyJob::Stays { repeats: false }),
+            JobKind::ByDepth => {
+                let can = self.keys.jobs.by_depth;
+                if let Some(why) = why_not(draft.deep, can, &self.switch(draft.key)) {
+                    return (None, why);
+                }
+                draft.deep.kept(can).ok().map(KeyJob::ByDepth)
+            }
         };
         let Some(job) = job else {
             return (None, String::new());
@@ -789,7 +857,7 @@ impl Told<'_> {
         match self.keys.can_get(draft.key, change) {
             Ok(()) => (
                 free.then_some(KeyRequest::Job(draft.key, change)),
-                String::new(),
+                self.second_point_note(job).unwrap_or_default(),
             ),
             Err(_)
                 if let Some(other) = draft.other

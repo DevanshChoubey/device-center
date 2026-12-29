@@ -258,6 +258,7 @@ impl Key {
             job: None,
             ends: None,
             top: None,
+            deep: None,
         }
     }
 }

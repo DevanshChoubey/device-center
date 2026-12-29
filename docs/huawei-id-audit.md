@@ -57,6 +57,8 @@ open the app ourselves.
 | OpenFreebuds, `test/test_honor_3_pro.py` and `driver/per_model/honor_earbuds_3_pro.py` | `d362277` | GPL-3.0 | Frames recorded between Honor's app and a real pair of HONOR Earbuds 3 Pro (`IRO-T10`, firmware 6.0.0.178) |
 | PairFree, `docs/honor/PROTOCOL.md`, `data/honor/devices.json` | `67877f4` | GPL-3.0 | Honor's own app, AI Space 10.63.11.300, read: commands from its class package `mbbconnect`, and the product's own file for the models of its server |
 | PairFree, `data/honor/reports/IRO-T10_6.0.0.178_issue513.txt` | `67877f4` | GPL-3.0 | The owner of a real pair changed each setting named there and saw the earbuds follow |
+| OpenFreebuds, `test/test_gestures.py`, `test_buds_se4.py`, `test_buds7.py`, `docs/devices` | `d362277` | GPL-3.0 | Questions, answers and changes of gestures recorded with real Huawei earbuds, and which model's gestures were ticked as used |
+| PairFree, `data/huawei/devices.json` (`gestures`), `docs/huawei/PROTOCOL.md` L115-L122, L206, L341 | `629c134` | GPL-3.0 | Huawei's own app, Audio Connect 2.0.7.390: the `touchsetting` file of each product |
 | HyperEars, `docs/honor-x5s-protocol.md` | `28bb760` | GPL-3.0 | A real X5s Pro; its numbers of the strengths are not those of the others, see "Left out" |
 
 ## Link
@@ -81,9 +83,12 @@ A frame is `5A`, a two-byte length, `00`, the group and command, fields (tag, le
 | `2B 10` | Change wearing detection | Tag 1: 0 or 1 | The same test, L30; PairFree L159 | Earbuds 3 Pro: OpenFreebuds `honor_earbuds_3_pro.py` L130; PairFree Honor L40 |
 | `2B 68`, `2B 69` | AI awareness | Tag 1, empty; to change it tag 1: 0 or 1 | Never | Earbuds 3 Pro: OpenFreebuds test L141-154; PairFree Honor L41 |
 | `2B 63`, `2B 64` | How long AI awareness lasts | Tag 1, empty; to change it tag 1: 5, 10 or 30 seconds | Never | Earbuds 3 Pro: PairFree Honor L41 (official), used by the owner of its report. No frame is published |
-| `01 20`, `01 1F` | Double tap | Tags 1 and 2, empty; to change it tag 1 (left) or 2 (right): 1 play or pause, 2 next, 7 previous, 0 assistant, `FF` nothing | Never | Earbuds 3 Pro: OpenFreebuds test L161-168; PairFree Honor L36 |
-| `2B 17`, `2B 16` | Press and hold, for both earbuds | Tags 1 and 2, empty; to change it tag 1: `0A` noise control or `FF` nothing, tag 2: `FF` | Never | Earbuds 3 Pro: OpenFreebuds test L173-187; PairFree Honor L37 |
-| `2B 19`, `2B 18` | The modes it steps through, for both | Tags 1 and 2, empty; to change it both tags: 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awareness | Never | Earbuds 3 Pro: OpenFreebuds test L174-181; PairFree Honor L38 |
+| `01 20`, `01 1F` | Double tap | Tags 1 and 2, empty; to change it tag 1 (left) or 2 (right): 1 play or pause, 2 next, 7 previous, 0 assistant, `FF` nothing | See "Gestures" | Earbuds 3 Pro: OpenFreebuds test L161-168; PairFree Honor L36 |
+| `2B 17`, `2B 16` | Press and hold, for both earbuds | Tags 1 and 2, empty; to change it tag 1: `0A` noise control or `FF` nothing, tag 2: `FF` | See "Gestures" | Earbuds 3 Pro: OpenFreebuds test L173-187; PairFree Honor L37 |
+| `2B 19`, `2B 18` | The modes it steps through, for both | Tags 1 and 2, empty; to change it both tags: 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awareness | See "Gestures" | Earbuds 3 Pro: OpenFreebuds test L174-181; PairFree Honor L38 |
+| `01 26`, `01 25` | Triple tap | As the double tap | OpenFreebuds `test_buds_se4.py` L134-L137; PairFree L116 | Never |
+| `2B 1F`, `2B 1E` | Swipe | Tags 1 and 2, empty; to change it both tags, or the tag of one earbud on a model with a swipe for each | OpenFreebuds `test_gestures.py` L15-L18; PairFree L159 | Never |
+| `2B 93`, `2B 92` | Pinch | Tag 1: 0 once, 1 twice, 2 three times, 3 and hold; tag 2: 2 while something plays, 0 for the hold; to change it also tag 3 (left) and 4 (right) | OpenFreebuds `test_buds7.py` L105 (captured from AI Life) and `action_pinch_ext.py`; PairFree L206 | Never |
 | `2B 6C` | Low latency | Tag 2, empty; to change it tag 1: 0 or 1 | HuaweiPods `HuaweiLowLatencyControllerTest.kt` L25-29; PairFree L159 | Never: on the X5s Pro it changes dual connection |
 | `2B 4A` | Equalizer | Tag 2, empty | LibreBuds `equalizer.jsonl`; PairFree L151 | Never |
 | `2B 49` | Change the preset | Tag 1: the preset's number on that model | HuaweiPods `HuaweiEqualizerCodecTest.kt` L58; PairFree L151 | Never |
@@ -133,6 +138,51 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | None: batteries and firmware only |
 | FreeBuds 3i, HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZA02, ZB02 and ZB04. Not tried. Asked for the batteries as that app does, by tag 1 alone | None: batteries and firmware only |
 | FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, S2, X10 Pro, X9 | A name | Nothing is sent |
+
+## Gestures
+
+Which gesture a model has and what it can do is Huawei's own list, in `data/huawei/devices.json` of PairFree `629c134` at the line given. The values:
+double tap 1 play or pause, 2 next, 7 previous, 0 assistant; triple tap 2 and 7; press and hold 3 or 10 noise control, 0 assistant, 18 and 19 volume, 22 game mode; its noise
+modes 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awareness; swipe 0 volume, 1 track; pinch once 2, twice 4, three times 3; pinch and hold 6 noise control,
+5 assistant; `FF` nothing everywhere. The earbuds list in tag 3 what they take, and only what is in both lists is offered.
+
+- Right before a change the earbuds are asked again. A value this app has no word for, or an answer without that gesture, stops the change. A change names only the earbud it is
+  about, so the other one stays. After it the value is read back, also when the change had no answer (OpenFreebuds: a FreeBuds 7 does not answer each one).
+- One setting for both earbuds with two values shows both, and is made equal only when a person chooses.
+- A recorded answer about the swipe has tag 1 alone, and Huawei's app then writes tags 1 and 2 (OpenFreebuds `test_gestures.py` L16-L17). For the one double tap of the FreeBuds 7
+  and Pro 5 both tags must be there.
+- Left out: values that need Huawei's app (quick play 15, and 5 on a triple tap; song recognition 14; workout summary 20; recording 21), and what a gesture does during a call.
+- The FreeBuds 3, 3i, Pro, Studio and FreeLace Pro have another layout or no gesture list from Audio Connect; the Pro 2, Pro 2+ and Pro 3 have fewer gestures in Huawei's list than in OpenFreebuds.
+- We have none of these earbuds. "Not tried": nobody that we know of has changed it on the model; the app and `dcx` say so.
+
+| Model | Product | Gestures and their line | Not tried |
+| :--- | :--- | :--- | :--- |
+| FreeBuds 4i | ZA08 | double tap (L148), press and hold (one) (L155), its noise modes (L141) | none |
+| FreeBuds 5i | ZAA9 | double tap (L195), triple tap (L202), swipe (L207) | none |
+| FreeBuds 6i | ZAAK | double tap (L253), triple tap (L260), press and hold (L265), its noise modes (L237), swipe (L271) | none |
+| FreeBuds Pro 2 | ZAA7 | swipe (L404), pinch (L350) | swipe, pinch |
+| FreeBuds Pro 2+ | ZAA6 | swipe (L1901), pinch (L1886) | swipe, pinch |
+| FreeBuds Pro 3 | ZAAG | press and hold (L490), its noise modes (L440), swipe (L496), pinch (L433) | press and hold, its noise modes, swipe, pinch |
+| FreeBuds Pro 4 | ZAAM | double tap (L1403), triple tap (L1410), press and hold (L1415), its noise modes (L1356), swipe (L1421), pinch (L1339) | triple tap, pinch |
+| FreeBuds Pro 5 | ZAAV | double tap (one for both) (L583), triple tap (L588), press and hold (L593), its noise modes (L544), swipe (L599), pinch (L534), pinch and hold (L535) | none |
+| FreeBuds SE | ZAA1 | double tap (L621) | none |
+| FreeBuds SE 2 | ZAAF | double tap (L654), triple tap (L661) | none |
+| FreeBuds SE 3 | ZAAO | double tap (L1611), triple tap (L1618), press and hold (L1623) | double tap, triple tap, press and hold |
+| FreeBuds SE 4 ANC | ZAAT | double tap (L701), triple tap (L707), press and hold (L712), its noise modes (L686) | none |
+| FreeBuds SE 5 MAX | 2SFW | double tap (L1656), triple tap (L1662), press and hold (L1667), its noise modes (L1643) | double tap, triple tap, press and hold, its noise modes |
+| FreeBuds 4 | ZA09 | double tap (L884), press and hold (L891) | double tap, press and hold |
+| FreeBuds 4E | ZAA4 | double tap (L928), triple tap (L935), press and hold (L940) | double tap, triple tap, press and hold |
+| FreeBuds 5 | ZAAB | double tap (L1002), triple tap (L1009), press and hold (L1014), swipe (L1019) | double tap, triple tap, press and hold, swipe |
+| FreeBuds 6 | ZAAL | double tap (L1105), triple tap (L1112), press and hold (L1117), swipe (L1123) | double tap, triple tap, press and hold, swipe |
+| FreeBuds 7 | ZAB1 | double tap (one for both) (L1186), triple tap (L1191), press and hold (L1196), its noise modes (L1160), swipe (L1202), pinch (L1164), pinch and hold (L1165) | double tap (one for both), triple tap, press and hold, its noise modes, swipe, pinch and hold |
+| FreeBuds 7i | ZAAU | double tap (L1269), triple tap (L1276), press and hold (L1281), its noise modes (L1250), swipe (L1287) | none |
+| FreeBuds Neo | ZAB4 | double tap (L1717), triple tap (L1723), press and hold (L1728), its noise modes (L1694), swipe (L1735) | double tap, triple tap, press and hold, its noise modes, swipe |
+| FreeBuds Lipstick | ZAA0 | double tap (L1803), press and hold (L1810) | double tap, press and hold |
+| FreeBuds Lipstick 2 | ZAAJ | double tap (L1849), triple tap (L1856), press and hold (L1861), swipe (L1866) | double tap, triple tap, press and hold, swipe |
+| FreeArc | ZAAP | double tap (L1466), triple tap (L1472), press and hold (L1477), swipe for each earbud (L1482) | double tap, triple tap, press and hold, swipe for each earbud |
+| FreeClip | ZAAI | double tap (L1515), triple tap (L1522) | triple tap |
+| FreeClip 2 | ZAAS | double tap (L786), triple tap (L793), press and hold (L799), swipe for each earbud (L803) | swipe for each earbud |
+| FreeLace Pro 2 | ZAAH | press and hold (one) (L833), its noise modes (L826) | none |
 
 ## What confirms a change
 

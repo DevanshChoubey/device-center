@@ -5,6 +5,7 @@
 //! `docs/engineering-rules.md`). It depends on no other device-center crate.
 
 mod battery;
+pub mod by_depth;
 pub mod constants;
 mod device;
 pub mod input;

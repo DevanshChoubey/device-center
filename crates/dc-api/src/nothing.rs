@@ -517,7 +517,7 @@ pub(crate) fn apply(s: &mut DeviceSnapshot, model: Option<&NothingModel>, why: &
         })
         .collect();
     s.firmware = Reading::Error(why.clone());
-    s.nothing = Some(NothingReadings::for_model(model, why));
+    s.nothing = Some(Box::new(NothingReadings::for_model(model, why)));
 }
 
 /// Every reading of a Nothing device becomes `why`, except those the model lacks. Used while no
@@ -722,7 +722,7 @@ mod tests {
         };
         let mut s =
             DeviceSnapshot::not_connected(dc_core::DeviceId::from_bytes([1; 16]), None, None, None);
-        s.nothing = Some(n);
+        s.nothing = Some(Box::new(n));
         s.make_stale(ms(100));
         let n = s.nothing.unwrap();
         let stale = Freshness::Stale { since: ms(100) };

@@ -123,6 +123,24 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::Tozo, What::InEar, 0x0016, 0x1016, 1),
     command(Protocol::Tozo, What::TwoDevices, 0x0025, 0x1025, 1),
     command(Protocol::Tozo, KEY, 0x0003, 0x1003, 10),
+    command(Protocol::Pixel2020, What::InEar, 0x0801, 0x0901, 1),
+    command(Protocol::Pixel2020, What::AdaptiveSound, 0x0805, 0x0905, 1),
+    command(Protocol::Pixel2020, What::Sharing, 0x0806, 0x0906, 1),
+    command(Protocol::Pixel2020, What::Touch, 0x080B, 0x090B, 1),
+    command(Protocol::Pixel2020, What::Bass, 0x080C, 0x090C, 1),
+    command(Protocol::Pixel2020, What::Alerts, 0x0809, 0x0909, 2),
+    command(Protocol::Pixel2020, What::AlertBaby, 0x0809, 0x0909, 4),
+    command(Protocol::Pixel2020, What::AlertDog, 0x0809, 0x0909, 4),
+    command(Protocol::Pixel2020, What::AlertSiren, 0x0809, 0x0909, 4),
+    command(Protocol::PixelA, What::InEar, 0x0801, 0x0901, 1),
+    command(Protocol::PixelA, What::AdaptiveSound, 0x0805, 0x0905, 1),
+    command(Protocol::PixelA, What::Touch, 0x080B, 0x090B, 1),
+    command(Protocol::PixelA, What::Bass, 0x080C, 0x090C, 1),
+    command(Protocol::PixelA, What::Loudness, 0x080D, 0x090D, 1),
+    command(Protocol::PixelA, What::BassLevel, 0x080E, 0x090E, 1),
+    command(Protocol::Beats, What::InEar, 0x014C, 0x014A, 1),
+    command(Protocol::Beats, What::OneEarbud, 0x047C, 0x047E, 1),
+    command(Protocol::Beats, What::CaseTones, 0x050C, 0x050A, 1),
 ];
 
 /// Changes with a command of their own beside the one in [`COMMANDS`]: TOZO switches each noise control mode on by itself.
@@ -171,6 +189,10 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::QcyItemsOld, 0x0008, "the batteries"),
     (Protocol::Tozo, 0x0001, "the firmware"),
     (Protocol::Tozo, 0x0002, "the batteries"),
+    (Protocol::Pixel2020, 0x0400, "opens the conversation; the earbuds tell their model, firmware and batteries"),
+    (Protocol::PixelA, 0x0400, "opens the conversation; the earbuds tell their model, firmware and batteries"),
+    (Protocol::Beats, 0x013A, "the product id"),
+    (Protocol::Beats, 0x0152, "the battery"),
 ];
 
 /// The commands of `what`.
@@ -196,6 +218,16 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         | What::AdaptiveCancelling
         | What::Delay
         | What::WindNoise
+        | What::AdaptiveSound
+        | What::Loudness
+        | What::BassLevel
+        | What::Sharing
+        | What::Alerts
+        | What::AlertBaby
+        | What::AlertDog
+        | What::AlertSiren
+        | What::OneEarbud
+        | What::CaseTones
         | What::TakenOut => what,
     };
     COMMANDS
@@ -206,6 +238,16 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
 const HAYLOU_ONE: &str = "https://github.com/santiagorelancio/haylou-s40-windows/blob/a2a335e643fa6a7e7c54ef17d06e07ca6dceb718/docs/PROTOCOLO-S40.md";
 const HAYLOU_TWO: &str = "https://github.com/Flopster101/HLControl/blob/5066d36e43f0f8287e48cf3237f370979a376386/assets/scripts/haylou_control.py";
 
+/// A document of PairFree, at the commit that was read.
+macro_rules! pairfree {
+    ($path:literal) => {
+        concat!(
+            "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            $path
+        )
+    };
+}
+
 /// The maker's app, the place in it, and who read it; `None` for Haylou.
 fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match protocol {
@@ -213,74 +255,57 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => (
             "QCY 4.0.7 and QCY Audio 1.2.2 for Android, and QCY's control panels",
             "JLDeviceImpl, QCYHeadsetClient, QCYConnectManager, DataBean and ItemViewSwitch",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/qcy/PROTOCOL.md"
-            ),
+            pairfree!("docs/qcy/PROTOCOL.md"),
         ),
         Protocol::Tozo => (
             "TOZO 5.5.2 and 5.5.3 for Android",
             "BleBasicCmd, DataEncoderImpl, DeviceDataEncoder and FunctionSupportHelp",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/tozo/PROTOCOL.md"
-            ),
+            pairfree!("docs/tozo/PROTOCOL.md"),
+        ),
+        Protocol::Pixel2020 | Protocol::PixelA => (
+            "Google's Pixel Buds app 1.0.990706425 for Android",
+            "grp (the frame), gpd and gpe (the settings of each model), shi and shn",
+            pairfree!("docs/pixel/PROTOCOL.md"),
+        ),
+        Protocol::Beats => (
+            "Beats 2.12 for Android",
+            "libB2pAdapter.so (get_b2p_opcode_name and the B2pAdapter functions) and products_descriptor.json",
+            pairfree!("docs/apple/B2P.md"),
         ),
         Protocol::Soundpeats => (
             "PeatsAudio 1.9.45 and SOUNDPEATS 2.5.3 for Android",
             "FunctionEnum, FunctionStatusEnum and DefaultSppDeviceModel; FeatureConstant in 2.5.3",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/soundpeats/PROTOCOL.md"
-            ),
+            pairfree!("docs/soundpeats/PROTOCOL.md"),
         ),
         Protocol::EarfunGaia | Protocol::Earfun => (
             "EarFun Audio 20.1.61 for Android",
             "QualcommProtocolParser, EarfunProtocolParser and DeviceType",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/earfun/PROTOCOL.md"
-            ),
+            pairfree!("docs/earfun/PROTOCOL.md"),
         ),
         Protocol::OneMore => (
             "1MORE 2.0.0 and 2.1.3, and 1MORE Life 5.0.3, for Android",
             "Cmd.kt, Dispatcher.kt, Const.kt and BluetoothOrderConstents",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/1more/PROTOCOL.md"
-            ),
+            pairfree!("docs/1more/PROTOCOL.md"),
         ),
         Protocol::Moondrop => (
             "MOONDROP 2.28.0 for Android",
             "pz5, sq1, e94, nf4 and ff4 (the names in the app are shortened)",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/moondrop/PROTOCOL.md"
-            ),
+            pairfree!("docs/moondrop/PROTOCOL.md"),
         ),
         Protocol::Motorola => (
             "Moto Buds 2.001.01.24 for Android",
             "BudsProxy, PduParser and BudsConfigType",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/motorola/PROTOCOL.md"
-            ),
+            pairfree!("docs/motorola/PROTOCOL.md"),
         ),
         Protocol::Baseus => (
             "Baseus 2.18.0 for Android",
             "ClassicBtDataRwManager and BluetoothDataWriteManager",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/baseus/PROTOCOL.md"
-            ),
+            pairfree!("docs/baseus/PROTOCOL.md"),
         ),
         Protocol::Technics => (
             "Technics Audio Connect 5.0.1 for Android",
             "RaceIdPana, and DeviceMmiAiroha to DeviceMmiAiroha5",
-            concat!(
-                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
-                "docs/technics/PROTOCOL.md"
-            ),
+            pairfree!("docs/technics/PROTOCOL.md"),
         ),
     })
 }

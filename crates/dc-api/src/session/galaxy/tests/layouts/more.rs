@@ -15,7 +15,7 @@ fn state() -> Vec<u8> {
 }
 
 fn galaxy(h: &Harness) -> crate::GalaxyReadings {
-    h.state.borrow().galaxy.clone().unwrap()
+    *h.state.borrow().galaxy.clone().unwrap()
 }
 
 fn switch(h: &Harness, which: GalaxySwitch) -> Reading<WriteState<bool>> {

@@ -16,6 +16,7 @@ pub use super::extras::{Codec, Prompts, TapSensitivity};
 use super::frame::{Frame, VENDOR};
 use super::guard::{Refusal, encode};
 use super::models::{ModelId, model_id};
+pub use super::picks::Pick;
 pub use super::taps::{Press, Tap, TapAction};
 
 const ANSWER: u16 = 0x0100;
@@ -351,6 +352,10 @@ pub enum Request {
     Press(Press),
     /// Change what a tap does.
     SetPress(Press, TapAction),
+    /// Ask for a setting that only the headphones of [`super::nautilus`] have.
+    Pick(Pick),
+    /// Change it to the value at this place.
+    SetPick(Pick, u8),
     /// Ask which codec is in use.
     Codec,
     /// Ask how many devices it is paired with.
@@ -391,6 +396,8 @@ impl Request {
             Self::SetTapSensitivity(_) => 0x2600,
             Self::Press(_) => 0x1601,
             Self::SetPress(..) => 0x1600,
+            Self::Pick(pick) => pick.question(),
+            Self::SetPick(pick, _) => pick.question() | 1,
             Self::Codec => 0x0800,
             Self::PairedCount => 0x1400,
             Self::Paired(_) => 0x1401,
@@ -404,7 +411,10 @@ impl Request {
     pub fn encode(self) -> Result<Vec<u8>, Refusal> {
         let command = self.command();
         match self {
-            Self::ModelId
+            // The picks have no number of the newer headphones: the guard refuses them.
+            Self::Pick(_)
+            | Self::SetPick(..)
+            | Self::ModelId
             | Self::Battery
             | Self::Charging
             | Self::NoiseCancelling
@@ -551,6 +561,8 @@ pub enum Message {
     TapSensitivity(Raw<TapSensitivity>),
     /// What a tap does.
     Press(Press, Raw<TapAction>),
+    /// A setting of the headphones of [`super::nautilus`]: the place of its value, or the number when it is none we know.
+    Pick(Pick, Result<u8, u16>),
     /// The codec in use.
     Codec(Origin, Raw<Codec>),
     /// How many devices it is paired with.
@@ -718,7 +730,7 @@ fn failed(question: u16) -> Message {
     }
 }
 
-const fn level(raw: u8) -> Level {
+pub(super) const fn level(raw: u8) -> Level {
     match raw {
         // 00 is taken for "no level" too, to be safe: a device that reports 0% is off.
         0 | 0xFF => Level::NotReported,
