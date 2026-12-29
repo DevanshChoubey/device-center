@@ -323,7 +323,7 @@ impl InputLink for Node {
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
-        let bytes = frame.bytes();
+        let bytes = super::report_for(frame, self.model)?;
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
             ReportKind::Feature

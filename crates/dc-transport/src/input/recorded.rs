@@ -17,7 +17,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use dc_protocol::input::{Frame, find, via};
+use dc_protocol::input::{Frame, Model, find, via};
 use thiserror::Error;
 
 use super::{HidError, InputBus, InputLink, Interface, SystemDevice};
@@ -258,6 +258,7 @@ impl InputBus for RecordedInput {
         })?;
         Ok(Box::new(Link {
             recording: self.clone(),
+            model: interface.model,
             index,
         }))
     }
@@ -265,6 +266,7 @@ impl InputBus for RecordedInput {
 
 struct Link {
     recording: RecordedInput,
+    model: &'static Model,
     index: usize,
 }
 
@@ -289,8 +291,9 @@ impl Link {
 
 impl InputLink for Link {
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        let report = super::report_for(frame, self.model)?;
         match self.step()? {
-            Step::Out(bytes) if bytes == frame.bytes() => Ok(()),
+            Step::Out(bytes) if bytes == report => Ok(()),
             Step::Out(_) | Step::In(_) | Step::Unplug => Err(HidError::Os(
                 "the recording has another report here".to_owned(),
             )),

@@ -422,7 +422,8 @@ mod bus {
         }
 
         fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
-            self.write(frame.bytes())?.map_err(|e| self.failed(e))
+            let bytes = crate::input::report_for(frame, self.model)?;
+            self.write(bytes)?.map_err(|e| self.failed(e))
         }
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {

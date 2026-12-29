@@ -38,6 +38,7 @@ use super::via::he;
 use super::via::keymap as via;
 use super::via::letters;
 use super::wooting;
+pub use super::wooting::{WootingJobs, wooting_jobs};
 use super::{Exchange, Family, Model, Plug};
 
 /// How long the memory of a device rests between two changes.
@@ -1090,6 +1091,10 @@ pub trait KeyDialog: Send {
     /// Hears which firmware the USB device says it has (`bcdDevice`), before anything is asked; `None` when the system does not tell.
     fn hear_firmware(&mut self, _firmware: Option<u16>) {}
 
+    /// Require a Wooting write to match the complete reading that the person saw.
+    /// Supply it before the first exchange. Other families use their own guards.
+    fn require_reading(&mut self, _current: &KeyReading) {}
+
     /// Whether the device has a part of a change that takes effect only with a later report: it is not to be broken off here by
     /// choice. That is over after a bounded number of reports, none of which is answered.
     fn is_in_a_round(&self) -> bool {
@@ -1120,6 +1125,7 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Atk if !has_atk_buttons(model) => None,
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
+        Family::Wooting if ids != (model.vendor, model.product) => None,
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
         Family::Corsair
@@ -1407,7 +1413,7 @@ pub fn change_job(
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
         Family::MchoseHe => return Err(NotChanged::NotPossible),
         Family::Wooting => {
-            let change = wooting::Change::job(position, change)?;
+            let change = wooting::Change::job(model, position, change)?;
             Box::new(wooting::Keys::change(model, backup, change))
         }
         Family::Razer if hall::is(model) => {
@@ -1846,7 +1852,12 @@ pub fn changed_jobs(
     }
     if family(backup.layout) == Family::Wooting {
         let (then, now) = (&backup.stored, &current.stored);
-        return Ok(wooting::changed_jobs(then, now, &backup.keys));
+        return Ok(wooting::changed_jobs(
+            then,
+            now,
+            &backup.keys,
+            current.jobs.by_depth.is_some(),
+        ));
     }
     let was = |then: &RawDepth| {
         let mut now = current.raw_depths.iter();

@@ -41,7 +41,7 @@ const PRIMARY: u64 = 2;
 const SECONDARY: u64 = 3;
 const LAST_WINS: u64 = 4;
 /// The most keys with a job of their own: one message of Wootility has no more.
-const MOST_JOBS: usize = 10;
+pub(super) const MOST_JOBS: usize = 10;
 
 const FN: &str = "the Fn key always stays the Fn key";
 const ONLY_REACT: &str = "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does";
@@ -154,7 +154,7 @@ pub(super) enum Kind {
 
 impl Kind {
     /// Of the message with this number and these fields.
-    fn of(number: u32, all: &[Field]) -> Self {
+    pub(super) fn of(number: u32, all: &[Field]) -> Self {
         let value = |n| all.iter().find_map(|f| f.is(n)).unwrap_or(0);
         match (number, value(2)) {
             // With the third field both count once both are all the way down.
@@ -186,7 +186,7 @@ impl Kind {
     }
 
     /// The message about it.
-    fn field(self, other: Option<u8>) -> Option<Field> {
+    pub(super) fn field(self, other: Option<u8>) -> Option<Field> {
         let socd = |mode: u64| {
             let all = [
                 Field::number(1, matrix(other?)?),
@@ -211,7 +211,7 @@ impl Kind {
     }
 
     /// The same, told from the other key of the pair.
-    fn turned(self) -> Self {
+    pub(super) fn turned(self) -> Self {
         match self {
             Self::OneOf(counts) => Self::OneOf(counts.turned()),
             Self::LastWins | Self::Stays(_) | Self::ByDepth(_) | Self::Other => self,
@@ -296,35 +296,6 @@ impl Values {
             groups.push((keys?, rapid?));
         }
         Some(groups)
-    }
-
-    /// The keys with a job of their own.
-    pub(super) fn jobs(&self) -> Option<Vec<Job>> {
-        let mut jobs = Vec::new();
-        for field in fields(&self.jobs)? {
-            let (1, Value::Bytes(item)) = (field.number, &field.value) else {
-                continue;
-            };
-            let item = fields(item)?;
-            let of = |number| item.iter().find_map(|f| f.is(number));
-            let what = item.iter().find_map(|f| match &f.value {
-                Value::Bytes(what) if matches!(f.number, DKS | TOGGLE | RAPPY_SNAPPY | SOCD) => {
-                    Some((f.number, fields(what)?))
-                }
-                Value::Bytes(_) | Value::Number(_) => None,
-            });
-            let single = |number: u32| matches!(number, DKS | TOGGLE);
-            let pair = what.as_ref().filter(|(number, _)| !single(*number));
-            let other = pair.and_then(|(_, p)| place(p.iter().find_map(|f| f.is(1))?));
-            let kind = what.map_or(Kind::Other, |(number, all)| Kind::of(number, &all));
-            jobs.push(Job {
-                key: place(of(8)?)?,
-                other,
-                kind,
-                first_layer: of(9).unwrap_or(0) == 0,
-            });
-        }
-        Some(jobs)
     }
 
     /// The bytes for a copy: each message with its length before it.
@@ -473,57 +444,6 @@ impl Values {
         })
     }
 
-    /// The same with this job for the key at `place`. `None` when there is no room.
-    pub(super) fn with_job(&self, place: u8, other: Option<u8>, kind: Kind) -> Option<Self> {
-        let item = item(place, other, kind)?;
-        self.with_items(|items| items.push(item))
-    }
-
-    /// The same with another way for the pair `is`, which stays where it is. `kind` is told from the key at `place`.
-    pub(super) fn with_way(&self, is: &Job, place: u8, kind: Kind) -> Option<Self> {
-        let kind = if is.key == place { kind } else { kind.turned() };
-        let new = item(is.key, is.other, kind)?;
-        let at = self.jobs()?.iter().position(|j| j == is)?;
-        let mut there = false;
-        let new = self.with_items(|items| {
-            if let Some(item) = items.get_mut(at) {
-                *item = new;
-                there = true;
-            }
-        })?;
-        there.then_some(new)
-    }
-
-    /// The same without `job`.
-    pub(super) fn without_job(&self, job: &Job) -> Option<Self> {
-        let jobs = self.jobs()?;
-        let mut keep = jobs.iter().map(|j| j != job);
-        self.with_items(|items| items.retain(|_| keep.next().unwrap_or(true)))
-    }
-
-    /// Changes the list of jobs, and the number that says how many there are. What else is in the message stays.
-    fn with_items(&self, change: impl FnOnce(&mut Vec<Field>)) -> Option<Self> {
-        let all = fields(&self.jobs)?;
-        let (mut items, mut rest): (Vec<Field>, Vec<Field>) =
-            all.into_iter().partition(|f| f.number == 1);
-        change(&mut items);
-        if items.len() > MOST_JOBS {
-            return None;
-        }
-        let count = u64::try_from(items.len()).ok()?;
-        if rest.is_empty() {
-            rest = vec![Field::number(2, 0_u8), Field::number(3, 0_u8)];
-        }
-        for field in rest.iter_mut().filter(|f| f.number == 3) {
-            field.value = Value::Number(count);
-        }
-        items.append(&mut rest);
-        Some(Self {
-            jobs: message(&items),
-            ..self.clone()
-        })
-    }
-
     /// What the key at `place` does by depth, when that is its only job.
     pub(super) fn deep(&self, place: u8) -> Option<Dks> {
         let jobs = self.jobs()?;
@@ -579,16 +499,6 @@ impl Job {
             }
         }
     }
-}
-
-/// The item of the list of jobs for the key at `place`, on its first layer.
-fn item(place: u8, other: Option<u8>, kind: Kind) -> Option<Field> {
-    let item = message(&[
-        kind.field(other)?,
-        Field::number(8, matrix(place)?),
-        Field::number(9, 0_u8),
-    ]);
-    Some(Field::bytes(1, item))
 }
 
 /// The group of these keys, or nothing where none is needed. `None` for a key that the keyboard cannot name.
@@ -676,8 +586,8 @@ fn raw_keys(codes: &[u8]) -> Vec<RawKey> {
 }
 
 /// The second job of a key, as it is shown. One that holds another key than its own stays as it is.
-fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8]) -> Option<KeyJob> {
-    let deep = values.deep(depth.position).filter(|_| super::deep::OPEN);
+fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8], dks: bool) -> Option<KeyJob> {
+    let deep = values.deep(depth.position).filter(|_| dks);
     if let Some(job) = deep.and_then(Dks::job) {
         return Some(KeyJob::ByDepth(job));
     }
@@ -689,7 +599,14 @@ fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8]) -> Option<KeyJob> 
 }
 
 /// Everything about a keyboard, to show and to change.
-pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) -> KeyReading {
+pub(super) fn reading(
+    product: u16,
+    tried: bool,
+    dks: bool,
+    values: &Values,
+    codes: &[u8],
+) -> KeyReading {
+    let writable = values.writable_jobs(dks).is_some();
     let keys = || places().zip(codes).filter(|(_, c)| **c != NOTHING);
     let name = |place: u8, code: u8| {
         let (row, col) = (place / COLS, place % COLS);
@@ -713,7 +630,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
         moves: keymap::moves(d),
         ends: None,
-        job: shown_job(values, d, codes),
+        job: shown_job(values, d, codes, dks && writable),
     });
     KeyReading {
         layout: Some(Layout::Wooting(product)),
@@ -752,14 +669,14 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         rapid_not_tried: !tried,
         letter_jobs: Vec::new(),
         jobs: KeyJobs {
-            last_wins: true,
-            one_of: Some(PairWays::WhileHeld),
-            stays: true,
+            last_wins: writable,
+            one_of: writable.then_some(PairWays::WhileHeld),
+            stays: writable,
             // "Holding keeps the normal key behaviour": Wootility by `crates/wooting-gtk/src/pages/advanced.rs` L35-L40 there.
             lets_go: true,
             // Wootility showed the pair that the source read; nobody says how it worked.
             not_tried: true,
-            by_depth: super::deep::OPEN.then_some(super::deep::CAN),
+            by_depth: (writable && dks).then_some(super::deep::CAN),
             ..KeyJobs::default()
         },
         kept: true,
@@ -807,6 +724,7 @@ pub(in crate::input) fn changed_jobs(
     copy: &[u8],
     now: &[u8],
     keys: &[RawKey],
+    dks: bool,
 ) -> Vec<(KeyPosition, KeyJob)> {
     let Some((then, now)) = Values::stored(copy).zip(Values::stored(now)) else {
         return Vec::new();
@@ -814,7 +732,7 @@ pub(in crate::input) fn changed_jobs(
     let codes: Vec<u8> = keys.iter().map(|k| k.block[0]).collect();
     let all = |values: &Values| -> Vec<Option<KeyJob>> {
         let depths = values.raw_depths();
-        let shown = depths.iter().map(|d| shown_job(values, d, &codes));
+        let shown = depths.iter().map(|d| shown_job(values, d, &codes, dks));
         shown.collect()
     };
     let both = places().zip(all(&then).into_iter().zip(all(&now)));

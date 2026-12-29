@@ -1,6 +1,6 @@
 //! What may be sent to a mouse or keyboard, and what must never be.
 //!
-//! [`Frame::new`] is the only way to make a [`Frame`], and the access code sends nothing else. It takes only
+//! The checked constructors on [`Frame`] are the only way to make one, and the access code sends nothing else. They take only
 //! a report that is, byte for byte, one its family lists as [`Sent`]: a wrong builder cannot get past it.
 
 use thiserror::Error;
@@ -82,6 +82,28 @@ impl Frame {
         let by_index = family == Family::Logitech && bytes.get(2) != Some(&0);
         let listed = listed(family, &bytes).filter(|_| !by_index);
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Only the Wooting dialog knows the model and the firmware it just read.
+    /// [`Self::new`] rejects every list containing a four-step action.
+    pub(super) fn wooting(
+        model: &super::Model,
+        firmware: Option<[u8; 3]>,
+        bytes: Vec<u8>,
+    ) -> Result<Self, Refused> {
+        let command = wooting::command_for(model, firmware, &bytes).ok_or(Refused)?;
+        let listed = on_list(Family::Wooting, command).ok_or(Refused)?;
+        Ok(Self { bytes, listed })
+    }
+
+    /// Recheck the destination of a Wooting four-step action at the transport.
+    /// Other frames pass this check and remain subject to their own checks.
+    #[must_use]
+    pub fn fits_wooting(&self, model: &super::Model) -> bool {
+        self.listed.command != 0x0118
+            || self.family() != Some(Family::Wooting)
+            || wooting::command_of(&self.bytes).is_some()
+            || wooting::supports_dks(model)
     }
 
     /// Checks a write from the temporary-mode transaction of the wired Ironclaw.
