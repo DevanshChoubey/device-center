@@ -233,13 +233,7 @@ impl Kind {
             // Sennheiser comes after every other family, Sony included: a device of another maker
             // that also has its service is never opened as Sennheiser. It still wins over Fast Pair.
             MatchResult::NotSupported if is_sennheiser(&device.uuids) => Self::Sennheiser,
-            // The serial port service is anyone's, so every other brand is asked first. Like them,
-            // it wins over Fast Pair. So does an older OPPO-family model on the service of its
-            // Bluetooth chip, which many makers' devices have.
-            MatchResult::NotSupported => older_sennheiser_of(device)
-                .map(Self::SennheiserOlder)
-                .or_else(|| huawei_of(device).map(Self::Huawei))
-                .or_else(|| Self::oppo_on_shared_service(device))
+            MatchResult::NotSupported => Self::on_anyones_service(device)
                 .unwrap_or_else(|| Self::not_recognised_or_gfps(device)),
             MatchResult::NeedsModalias => Self::NeedsModalias,
             MatchResult::Matched(ModelMatch {
@@ -259,6 +253,15 @@ impl Kind {
                 profile: profile_uuid,
             },
         }
+    }
+
+    /// The models on a service that is anyone's: the serial port, or the one of a Bluetooth chip
+    /// that many makers use. Every other brand is asked first. Like them, these win over Fast Pair.
+    fn on_anyones_service(device: &PairedDevice) -> Option<Self> {
+        older_sennheiser_of(device)
+            .map(Self::SennheiserOlder)
+            .or_else(|| huawei_of(device).map(Self::Huawei))
+            .or_else(|| Self::oppo_on_shared_service(device))
     }
 
     /// An OPPO-family model on the shared service of its Bluetooth chip: the service and, letter for
