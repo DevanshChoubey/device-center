@@ -780,7 +780,7 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     let extras = s
         .extras
         .iter()
-        .filter(|e| e.only_shown.is_none() && !e.opened)
+        .filter(|e| e.only_shown.is_none() && !e.opened && !e.offer.what.game_buds_button())
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }

@@ -1284,6 +1284,7 @@ fn nothing_is_sent_to_a_headset_that_is_off_or_that_answers() {
 }
 
 mod astro;
+mod game_buds;
 mod inzone;
 mod later;
 mod latest;

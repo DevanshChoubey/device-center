@@ -109,6 +109,10 @@ impl Talk<'_> {
             | Extra::StreamMain
             | Extra::CancellingLevel
             | Extra::WearSensor
+            | Extra::GameBudsLeftSingle
+            | Extra::GameBudsLeftDouble
+            | Extra::GameBudsRightSingle
+            | Extra::GameBudsRightDouble
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness
@@ -184,6 +188,10 @@ impl Talk<'_> {
             | Extra::StreamMain
             | Extra::CancellingLevel
             | Extra::WearSensor
+            | Extra::GameBudsLeftSingle
+            | Extra::GameBudsLeftDouble
+            | Extra::GameBudsRightSingle
+            | Extra::GameBudsRightDouble
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness

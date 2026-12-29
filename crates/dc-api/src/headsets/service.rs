@@ -13,11 +13,14 @@ use dc_protocol::headsets::guard::virtuoso::PRODUCT as XT_RECEIVER;
 use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
+use super::game_buds::{Access, Shown};
 use super::session::{Features, NOT_THERE, Session};
 use super::trials::{Desk, HeadsetTrialView, HeadsetTry};
 use super::unread::{self, HeadsetSent, HeadsetUnread};
 use super::virtuoso::{Recovery, VirtuosoSetting, VirtuosoState, Xt};
-use super::{HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids};
+use super::{
+    Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, battery_reading, system_entry_ids,
+};
 use crate::corsair_wake::WakeGuard;
 use crate::peripherals::{Peripheral, Source, peripheral_id};
 use crate::session::reading::update;
@@ -37,6 +40,14 @@ const KEEP_AFTER: Duration = Duration::from_secs(10);
 /// Requests that may wait.
 const REQUESTS: usize = 16;
 
+#[derive(Clone, Copy)]
+enum Mode<'a> {
+    Controls(Option<&'a Path>),
+    Monitor(Option<&'a Path>),
+    #[cfg(any(test, feature = "testing"))]
+    Replay,
+}
+
 enum Order {
     /// Everything ordered before this is done.
     Listed(Completer<()>),
@@ -48,6 +59,7 @@ enum Order {
     Set {
         id: DeviceId,
         setting: HeadsetSetting,
+        buttons: Option<Shown>,
         done: Completer<WriteOutcome>,
     },
     /// To a headset that cannot confirm it.
@@ -128,8 +140,7 @@ impl Headsets {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        let dir = dir.map(|dir| dir.join("virtuoso-hardware-mode"));
-        Self::with_wake(bus, key, clock, repaint, true, WakeGuard::system(), dir)
+        Self::launch(bus, key, clock, repaint, true, Mode::Controls(dir))
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::hid::RecordedHid` (tests and
@@ -150,15 +161,7 @@ impl Headsets {
                 what: "headset recording",
             }
         })?;
-        Self::with_wake(
-            Box::new(bus),
-            key,
-            clock,
-            repaint,
-            true,
-            WakeGuard::replay(),
-            None,
-        )
+        Self::launch(Box::new(bus), key, clock, repaint, true, Mode::Replay)
     }
 
     /// As [`Self::start`], but no dongle is opened until [`Self::open_dongles`] allows it: each headset
@@ -168,10 +171,25 @@ impl Headsets {
     /// # Errors
     /// As [`Self::start`].
     pub fn start_passive(key: [u8; 32], clock: Clock, repaint: Repaint) -> Result<Self, ApiError> {
+        Self::start_monitor(key, None, clock, repaint, true)
+    }
+
+    /// For `dcx batteries`. Coordinate status reads with the app's `GameBuds` changes,
+    /// without enabling Virtuoso hardware-mode recovery. Passive mode starts with dongles closed.
+    ///
+    /// # Errors
+    /// As for [`Self::start`].
+    pub fn start_monitor(
+        key: [u8; 32],
+        dir: Option<&Path>,
+        clock: Clock,
+        repaint: Repaint,
+        passive: bool,
+    ) -> Result<Self, ApiError> {
         let bus = system_hid().map_err(|_| ApiError::NotSupported {
             reason: "headsets with a USB dongle are only supported on Linux and Windows for now",
         })?;
-        Self::with_wake(bus, key, clock, repaint, false, WakeGuard::system(), None)
+        Self::launch(bus, key, clock, repaint, !passive, Mode::Monitor(dir))
     }
 
     /// Allows opening dongles, or takes it back; every headset is then looked at again. Values read
@@ -198,18 +216,27 @@ impl Headsets {
         repaint: Repaint,
         open: bool,
     ) -> Result<Self, ApiError> {
-        Self::with_wake(bus, key, clock, repaint, open, WakeGuard::replay(), None)
+        Self::launch(bus, key, clock, repaint, open, Mode::Replay)
     }
 
-    fn with_wake(
+    fn launch(
         bus: Box<dyn HidBus>,
         key: [u8; 32],
         clock: Clock,
         repaint: Repaint,
         open: bool,
-        wake: WakeGuard,
-        virtuoso_dir: Option<PathBuf>,
+        mode: Mode<'_>,
     ) -> Result<Self, ApiError> {
+        let (wake, buttons, virtuoso_dir) = match mode {
+            Mode::Controls(dir) => (
+                WakeGuard::system(),
+                Access::new(dir),
+                dir.map(|p| p.join("virtuoso-hardware-mode")),
+            ),
+            Mode::Monitor(dir) => (WakeGuard::system(), Access::new(dir), None),
+            #[cfg(any(test, feature = "testing"))]
+            Mode::Replay => (WakeGuard::replay(), Access::Recorded, None),
+        };
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
             virtuoso: Mutex::default(),
@@ -228,6 +255,7 @@ impl Headsets {
             open,
             trials: Desk::default(),
             virtuoso_dir,
+            buttons,
             wake,
         };
         let thread = std::thread::Builder::new()
@@ -276,8 +304,8 @@ impl Headsets {
         self.order(Order::Refresh);
     }
 
-    /// Its page was opened: a headset that is asked seldom ([`super::Asked::EveryFiveMinutes`]) is asked again, unless that was
-    /// less than a minute ago. The others are asked every minute anyway, and this does nothing.
+    /// Reopening the page asks for locked `GameBuds` buttons again. A headset that is asked
+    /// seldom ([`super::Asked::EveryFiveMinutes`]) is asked again after at least a minute.
     pub fn look(&self, id: &DeviceId) {
         self.order(Order::Look(*id));
     }
@@ -289,6 +317,34 @@ impl Headsets {
         self.order(Order::Set {
             id: *id,
             setting,
+            buttons: None,
+            done,
+        });
+        ticket
+    }
+
+    /// Changes one `GameBuds` button from the exact snapshot the user saw. Requires both
+    /// earbuds and the shared folder supplied to [`Self::start_with_virtuoso`] on hardware.
+    /// A previous assignment can be restored with another single change after confirmation.
+    #[must_use]
+    pub fn set_button(
+        &self,
+        shown: &HeadsetSnapshot,
+        what: Extra,
+        value: u8,
+    ) -> Ticket<WriteOutcome> {
+        let buttons = match shown.shown_buttons(what) {
+            Ok(buttons) => Arc::clone(buttons),
+            Err(reason) => return Ticket::refused(ApiError::Refused { reason }),
+        };
+        if !shown.button_takes(what, value) {
+            return Ticket::refused(ApiError::InvalidValue { what: what.title() });
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::Set {
+            id: shown.peripheral.id,
+            setting: HeadsetSetting::Extra(what, value),
+            buttons: Some(buttons),
             done,
         });
         ticket
@@ -429,6 +485,7 @@ pub(super) struct Worker {
     pub(super) open: bool,
     pub(super) trials: Desk,
     virtuoso_dir: Option<PathBuf>,
+    buttons: Access,
     wake: WakeGuard,
 }
 
@@ -472,8 +529,13 @@ impl Worker {
                         // Out to the outer loop: the time to rest is another one now.
                         break;
                     }
-                    Ok(Order::Set { id, setting, done }) => {
-                        done.complete(self.set(id, setting));
+                    Ok(Order::Set {
+                        id,
+                        setting,
+                        buttons,
+                        done,
+                    }) => {
+                        done.complete(self.set(id, setting, buttons.as_ref()));
                     }
                     Ok(Order::Send { id, what, done }) => {
                         done.complete(self.send(id, what));
@@ -692,15 +754,24 @@ impl Worker {
         }
     }
 
-    /// Makes a headset due that is asked seldom, when it was asked a minute ago or longer.
+    /// Only ask the selected headset. All reads and changes run in order on this worker.
     fn look(&mut self, id: DeviceId) {
+        let Some(known) = self.known.get_mut(&id) else {
+            return;
+        };
         let seldom = POLL_REMOTE.saturating_sub(POLL);
-        if let Some(known) = self.known.get_mut(&id)
-            && known.dongle.model.family == Family::RazerRemote
+        let remote = known.dongle.model.family == Family::RazerRemote
             && known
                 .next
-                .is_some_and(|next| next.saturating_duration_since(Instant::now()) <= seldom)
-        {
+                .is_some_and(|next| next.saturating_duration_since(Instant::now()) <= seldom);
+        let buttons = known.dongle.model.family == Family::GameBuds
+            && !known.snapshot.waits()
+            && known
+                .snapshot
+                .extras
+                .iter()
+                .any(|row| row.offer.what.game_buds_button() && row.only_shown.is_some());
+        if remote || buttons {
             known.next = None;
         }
     }
@@ -736,6 +807,12 @@ impl Worker {
                 return;
             }
             let now = Instant::now();
+            let session = Session {
+                bus: &*self.bus,
+                dongle: &known.dongle,
+                clock: &self.clock,
+                stop: &self.shared.stop,
+            };
             if !self.open {
                 let level = self.bus.system_battery(&known.dongle);
                 known.snapshot.not_opened(level, self.clock.now());
@@ -743,36 +820,31 @@ impl Worker {
                 known.held = None;
             } else if known.dongle.model.family == Family::RazerListening {
                 // Each look only listens, but for the first, so it costs the headset nothing.
-                Session {
-                    bus: &*self.bus,
-                    dongle: &known.dongle,
-                    clock: &self.clock,
-                    stop: &self.shared.stop,
-                }
-                .listen(&mut known.snapshot, &mut known.held, &mut known.asked);
+                session.listen(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if known.dongle.model.family == Family::RazerTells {
-                Session {
-                    bus: &*self.bus,
-                    dongle: &known.dongle,
-                    clock: &self.clock,
-                    stop: &self.shared.stop,
-                }
-                .overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
+                session.overhear(&mut known.snapshot, &mut known.held, &mut known.asked);
             } else if all || known.next.is_none_or(|next| next <= now) {
                 // Keep anonymous battery replies out of a concurrent app or CLI setting transaction.
+                let _button_lock = match self.buttons.lock(&known.dongle, *id, false) {
+                    Ok(lock) => lock,
+                    Err(error) => {
+                        known
+                            .snapshot
+                            .is_gone(HeadsetState::Failed(error.to_string()), self.clock.now());
+                        self.shared.publish(&known.snapshot);
+                        continue;
+                    }
+                };
                 let Ok(_xt_lock) =
                     Self::virtuoso_battery_lock(self.virtuoso_dir.as_deref(), *id, known)
                 else {
                     self.shared.publish(&known.snapshot);
                     continue;
                 };
-                Session {
-                    bus: &*self.bus,
-                    dongle: &known.dongle,
-                    clock: &self.clock,
-                    stop: &self.shared.stop,
+                session.read(&mut known.snapshot, &mut known.features);
+                if matches!(self.buttons, Access::ReadOnly) {
+                    known.snapshot.lock_buttons(super::game_buds::NO_LOCK);
                 }
-                .read(&mut known.snapshot, &mut known.features);
                 self.trials
                     .look(&self.shared, &*self.bus, &self.clock, known);
                 let remote = known.dongle.model.family == Family::RazerRemote;
@@ -849,6 +921,7 @@ impl Worker {
             clock: &self.clock,
             stop: &self.shared.stop,
         };
+        let _button_lock = self.buttons.lock(&known.dongle, id, false)?;
         let result = session.send(&mut known.snapshot, &mut known.features, &frame);
         let at = self.clock.now();
         if result.is_ok() {
@@ -858,7 +931,12 @@ impl Worker {
         result.map(|()| HeadsetSent { what, at })
     }
 
-    fn set(&mut self, id: DeviceId, setting: HeadsetSetting) -> Result<WriteOutcome, ApiError> {
+    fn set(
+        &mut self,
+        id: DeviceId,
+        setting: HeadsetSetting,
+        buttons: Option<&Shown>,
+    ) -> Result<WriteOutcome, ApiError> {
         let known = self.known.get_mut(&id).ok_or(ApiError::DeviceUnknown)?;
         if self.trials.holds(id) {
             return Err(ApiError::WritePending);
@@ -867,6 +945,8 @@ impl Worker {
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
+        known.snapshot.check_buttons(setting, buttons)?;
+        let _button_lock = self.buttons.lock(&known.dongle, id, buttons.is_some())?;
         let value = setting.value();
         let reading = setting
             .reading_of(&mut known.snapshot)
@@ -888,13 +968,18 @@ impl Worker {
             dc_core::Reading::Unsupported { .. } | dc_core::Reading::Error(_) => old,
         });
         self.shared.publish(&known.snapshot);
-        let outcome = Session {
+        let session = Session {
             bus: &*self.bus,
             dongle: &known.dongle,
             clock: &self.clock,
             stop: &self.shared.stop,
-        }
-        .change(&mut known.snapshot, &mut known.features, setting);
+        };
+        let outcome = if let (Some(shown), HeadsetSetting::Extra(what, value)) = (buttons, setting)
+        {
+            session.change_button(&mut known.snapshot, shown, what, value)
+        } else {
+            session.change(&mut known.snapshot, &mut known.features, setting)
+        };
         if known.features.unsaved {
             known.keep = Instant::now().checked_add(KEEP_AFTER);
         }
