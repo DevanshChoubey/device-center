@@ -2194,3 +2194,21 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
+
+Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboards that speak version 11 or newer, and for Vial.
+
+- **Layers** has "Another layer while it is held" and "A layer on and off", with the layers above the one on the page, and on layers above the first "Same as the layer below".
+- **There is always a way back.** A key can lead to a layer only while it is "Same as the layer below" on every layer above. As long as it leads there, it stays so on those layers, and the page
+  says why. "On and off" is only on layer 1. What is chosen is stored key by key, and the whole map is read again before each change. A key that led to another layer before the first change is like Fn: it stays.
+- Going to a layer for good, another first layer, and "for the next key only" are not offered. A key that has one already is named as "does something else".
+- Which layer is on cannot be read. So before a key for "on and off" is changed, the page says to turn the layer off.
+- **Tap and hold** keeps what the key types now, for a tap. Held, it is a left Ctrl, Shift, Alt or Win, or a layer (with the same rule). A key that types no plain key has to get one first.
+- "Put every original back" writes layer 1 first, so that no key leads to a layer whose way back is gone.
+
+## All keys at once, and "One of two" by letter (Keychron)
+
+- **All keys at once:** a switch in the group "Keys". A keyboard that says that it cannot be changed shows it as read.
+- **"One of two"** on the page "Second jobs", as for magnetic keys, without "The deeper one" and "Stays on". It counts by letter, so the page says that every key that types it belongs to the pair. The keyboard has
+  room for a number of pairs that it says itself. When none is free, "Use it" is off. That a pair is kept when the keyboard is unplugged cannot be read, and the footnote says so.
