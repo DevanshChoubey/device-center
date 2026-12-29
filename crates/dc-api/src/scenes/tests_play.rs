@@ -595,5 +595,8 @@ fn after_a_crash_the_lights_come_back_and_what_the_person_chose_stays() {
     w.play = Play::of_the_screen(w.disk.clone());
     w.set(mouse(), &brightness(30));
     assert_eq!(w.screen(false), []);
+    // The next look of the app forgets the old value, and sends nothing either.
+    assert_eq!(w.screen(false), []);
     assert_eq!(w.disk, None);
+    assert!(w.play.is_quiet());
 }
