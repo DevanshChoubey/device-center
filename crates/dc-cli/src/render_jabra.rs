@@ -39,6 +39,13 @@ pub(crate) fn lines(s: &DeviceSnapshot, j: &JabraReadings) -> Vec<(String, Strin
             reading(&j.reduce_wind, |w| write_state(w, |v| switch(*v))),
         ),
     ];
+    if let Some(bands) = j.equalizer_bands {
+        let ends = j.band_names().into_iter().zip(bands.limits());
+        let words: Vec<_> = ends
+            .map(|(name, limit)| format!("{name} (up to {})", gain_words(limit.into())))
+            .collect();
+        lines.push(("Equalizer bands".to_owned(), words.join(", ")));
+    }
     for (extra, r) in &j.extras {
         let value = reading(r, |w| write_state(w, |v| choice(*extra, *v)));
         lines.push((extra_title_on(*extra, body).to_owned(), value));

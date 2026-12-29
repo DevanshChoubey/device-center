@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use dc_api::SettingsSupport;
+use dc_api::jabra::Bands;
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Reading, Timestamp, WriteState};
 
 use super::*;
@@ -55,6 +56,7 @@ fn all() -> JabraReadings {
         noise_mode: live(NoiseMode::Anc),
         hear_through_level: live(level(3)),
         equalizer: live(Equalizer::Preset(EqPreset::Neutral)),
+        equalizer_bands: None,
         in_ear_detection: live(true),
         auto_pause: live(false),
         reduce_wind: live(true),
@@ -320,7 +322,13 @@ fn of_the_model(model: &str) -> JabraReadings {
         auto_pause: switch(Switch::AutoPause),
         reduce_wind: switch(Switch::ReduceWind),
         extras: row.extras().iter().map(|e| (*e, live(1))).collect(),
-        ..all()
+        equalizer: match change_refused(row, JabraFeature::Equalizer) {
+            Some(reason) => no(reason),
+            None => all().equalizer,
+        },
+        equalizer_bands: row
+            .is_gaia()
+            .then(|| Bands::new([100, 400, 1500, 4000, 9000], [6, 6, 6, 6, 10]).unwrap()),
     }
 }
 
@@ -338,7 +346,7 @@ fn every_setting_of_every_model_has_its_control() {
         assert!(note.starts_with("Every setting shows"), "{note}");
         assert!(g.iter().all(|g| !g.rows.is_empty()), "{}", model.name);
         let rows: Vec<Row> = g.into_iter().flat_map(|g| g.rows).collect();
-        assert!(values(&rows).is_empty(), "{}: {rows:?}", model.name);
+        assert_eq!(values(&rows), [], "{}: {rows:?}", model.name);
         // the presets and five bands, then one row each
         let want = 6
             + usize::from(!model.modes().is_empty())
@@ -396,6 +404,7 @@ fn nothing(reason: &str) -> JabraReadings {
         noise_mode: no(reason),
         hear_through_level: no(reason),
         equalizer: no(reason),
+        equalizer_bands: None,
         in_ear_detection: no(reason),
         auto_pause: no(reason),
         reduce_wind: no(reason),
@@ -403,20 +412,73 @@ fn nothing(reason: &str) -> JabraReadings {
     }
 }
 
-// `jabra-name`
+// No model is left that is known by name only; the page still has the state for one.
 #[test]
 fn a_model_known_by_name_only_says_so() {
-    let s = device("Jabra Elite 5", nothing("not asked"));
-    let (g, note) = groups(&s);
-    assert_eq!(note, NAME_ONLY_NOTE);
-    assert_eq!(
-        g[0].rows,
-        [Row::Reason(
-            "Device Center knows the Jabra Elite 5 by name only, so it sends it nothing and \
+    let model = JabraModel {
+        name: "Jabra Speak2 75",
+        body: Body::Headband,
+        products: &[],
+        access: dc_api::jabra::Access::None,
+    };
+    let s = device(model.name, nothing("not asked"));
+    let page = name_only(Kit::new(&s, &Writes::new(), &now()), &model);
+    let text = format!("{page:?}");
+    assert!(text.contains(NAME_ONLY_NOTE), "{text}");
+    assert!(
+        text.contains(
+            "Device Center knows the Jabra Speak2 75 by name only, so it sends it nothing and \
              shows neither its battery nor its settings."
-                .to_owned()
-        )]
+        ),
+        "{text}"
     );
+}
+
+// `jabra-gaia`: the mode first, then the level, in rows that other models have.
+#[test]
+fn an_elite_5_has_its_modes_as_a_choice() {
+    let name = "Jabra Elite 5";
+    let (g, _) = groups(&device(name, of_the_model(name)));
+    let Row::Choice(noise) = &g[0].rows[0] else {
+        panic!("{:?}", g[0].rows);
+    };
+    assert_eq!(noise.title, "Noise control");
+    assert_eq!(noise.options.len(), 3);
+    assert_eq!(
+        noise.write(2),
+        Some(Setting::Jabra(JabraSetting::Extra(Extra::NoiseModes, 2)))
+    );
+    // what the earbuds do not list has no row
+    let mut r = of_the_model(name);
+    r.extras
+        .retain(|extra, _| *extra == Extra::HearThroughAlone);
+    r.in_ear_detection = no("not there");
+    r.auto_pause = no("not there");
+    let (g, _) = groups(&device(name, r));
+    let titles: Vec<_> = g.iter().map(|g| g.title.clone()).collect();
+    assert_eq!(titles, ["Noise control", "Sound"]);
+}
+
+// Listed and never answered: the row says so, and offers no change.
+#[test]
+fn a_listed_setting_without_an_answer_offers_no_change() {
+    let name = "Jabra Elite 5";
+    let mut r = of_the_model(name);
+    r.extras
+        .insert(Extra::NoiseModes, Reading::Error(ReadError::NoReply));
+    // The session never has both.
+    r.extras.remove(&Extra::HearThroughAlone);
+    r.hear_through_level = no("another highest level");
+    let (g, _) = groups(&device(name, r));
+    assert_eq!(g[0].title, "Noise control");
+    let [Row::Value(noise)] = g[0].rows.as_slice() else {
+        panic!("one row without a control: {:?}", g[0].rows);
+    };
+    assert_eq!(
+        (noise.title.as_str(), noise.value.as_deref()),
+        ("Noise control", None)
+    );
+    assert_eq!(noise.sub.as_deref(), Some("Peak Buds did not answer."));
 }
 
 // `jabra-other`
@@ -435,6 +497,7 @@ fn before_and_without_an_answer() {
         noise_mode: Reading::Error(why.clone()),
         hear_through_level: Reading::Error(why.clone()),
         equalizer: Reading::Error(why.clone()),
+        equalizer_bands: None,
         in_ear_detection: Reading::Error(why.clone()),
         auto_pause: Reading::Error(why.clone()),
         reduce_wind: Reading::Error(why),
@@ -497,4 +560,38 @@ fn the_settings_with_a_few_values_are_choices_and_switches() {
         Row::Switch(s) if s.title == "Reminder while muted"
             && s.write() == Some(Setting::Jabra(JabraSetting::Extra(Extra::MuteReminder, 1)))
     )));
+}
+
+// `jabra-gaia`: the bands and their ends are the earbuds' own, and nothing says that a preset turns the equalizer on.
+#[test]
+fn earbuds_that_say_their_bands_have_those() {
+    let mut r = of_the_model("Jabra Elite 5");
+    r.equalizer = live(Equalizer::Preset(EqPreset::TrebleBoost));
+    let (g, _) = groups(&device("Jabra Elite 5", r));
+    let sound = g.iter().find(|g| g.title == "Sound").unwrap();
+    assert_eq!(sound.note.as_deref(), Some(EQ_NOTE_BANDS));
+    let these: Vec<&Slider> = sound
+        .rows
+        .iter()
+        .filter_map(|row| {
+            if let Row::Slider(slider) = row {
+                Some(slider)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let titles: Vec<_> = these.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["100 Hz", "400 Hz", "1.5 kHz", "4 kHz", "9 kHz"]);
+    let ends: Vec<_> = these.iter().map(|s| (s.range.min, s.range.max)).collect();
+    assert_eq!(ends[0], (-360, 360));
+    assert_eq!(ends[4], (-600, 600));
+    // 40 % of 10 dB
+    assert_eq!(these[4].value, 240);
+    assert!(!format!("{sound:?}").contains("turns the equalizer on"));
+    // The others keep their gains: 33 % of 6 dB, not of the bands of the other models.
+    assert_eq!(
+        these[4].targets.last().copied(),
+        Some(set(JabraSetting::Curve([-72, -118, 0, 118, 600])))
+    );
 }

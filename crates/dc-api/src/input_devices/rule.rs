@@ -130,11 +130,14 @@ impl AccessRule {
     }
 }
 
-/// The keyboards for which there is such a rule: those that speak VIA and whose keys Device Center knows, and the magnetic ones of which every program can ask how
+/// The keyboards for which there is such a rule: those that speak VIA and whose keys or settings Device Center knows, and the magnetic ones of which every program can ask how
 /// deep their keys are, or of which no source shows what else comes there. For any other the rule would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
     match interface.model.family {
-        Family::Via => dc_protocol::input::via::is_listed(interface.ids),
+        Family::Via => {
+            let ids = interface.ids;
+            dc_protocol::input::via::is_listed(ids) || dc_protocol::input::via::has_more(ids)
+        }
         Family::Wooting | Family::MchoseHe => true,
         // Those that a release did not open already.
         Family::Razer | Family::SteelSeries => !rule_comes_along(interface.model),
@@ -291,6 +294,16 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
         assert_eq!(rule.text().unwrap(), text);
     }
 
+    // A V1 8K, whose keys are not in the list, and whose polling rate can be changed; and one of which nothing is known.
+    #[test]
+    fn a_keyboard_of_which_only_settings_are_known_has_a_rule_too() {
+        let layout = || Some(with(1, &[RAW]));
+        let v1 = rule(of(&keyboard((0x3434, 0x0F10), layout()), false, false));
+        assert!(v1.text().unwrap().contains("ATTRS{idProduct}==\"0f10\""));
+        let other = of(&keyboard((0x3434, 0xFFFF), layout()), false, false);
+        assert!(!matches!(other, Some(Access::Rule(_))));
+    }
+
     #[test]
     fn a_keyboard_that_tells_how_deep_keys_are_has_another_price() {
         let ids = (0x31E3, 0x1340);
@@ -361,7 +374,7 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
         assert!(!via.shows_what_is_typed() && via.price() != wooting.price());
     }
 
-    // `A9 30` asks a magnetic keyboard of Keychron or Lemokey how deep a key is: any program with the rule can. A Q1 HE, a K2 HE and a P1 HE; and one with
+    // `A9 30` asks a magnetic keyboard of Keychron or Lemokey how deep a key is: any program with the rule can. A Q1 HE, a K2 HE and a P1 HE; and two with
     // ordinary switches.
     #[test]
     fn a_magnetic_keyboard_with_via_has_that_price_too() {
@@ -371,7 +384,9 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             assert!(magnetic.shows_what_is_typed(), "{ids:04X?}");
             assert!(magnetic.price().0.ends_with("so what you type."));
         }
-        assert!(!of(LISTED).shows_what_is_typed());
+        for ids in [LISTED, (0x3434, 0x0106)] {
+            assert!(!of(ids).shows_what_is_typed(), "{ids:04X?}");
+        }
     }
 
     #[test]

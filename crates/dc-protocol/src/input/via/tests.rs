@@ -101,7 +101,7 @@ fn allowed(bytes: &[u8]) -> bool {
 }
 
 /// Command, argument and one more byte of every message that is one, but for those with a test of their own.
-const ALLOWED: [[u8; 3]; 96] = [
+const ALLOWED: [[u8; 3]; 114] = [
     [0x01, 0, 0],
     [0x02, 0x02, 0],
     // The layout options, the knobs and the times for tapping of a Vial keyboard: opened by the owner on 2026-12-26.
@@ -147,6 +147,26 @@ const ALLOWED: [[u8; 3]; 96] = [
     [0x09, 0x03, 0],
     [0x09, 0x05, 0],
     [0x11, 0, 0],
+    // What Keychron and Lemokey keyboards have beside VIA, from the same firmware (`keychron/tests.rs`).
+    [0xA7, 0x01, 0],
+    [0xA7, 0x05, 0],
+    [0xA7, 0x06, 0],
+    [0xA7, 0x06, 1],
+    [0xA7, 0x06, 2],
+    [0xA7, 0x06, 3],
+    [0xA7, 0x06, 4],
+    [0xA7, 0x06, 5],
+    // Of the pairs of keys, one empties a place only with a 1 behind it, and has a test of its own (`keychron/tests.rs`).
+    [0xA7, 0x07, 0],
+    [0xA7, 0x0A, 0],
+    [0xA7, 0x0B, 0],
+    [0xA7, 0x0D, 0],
+    [0xA7, 0x0E, 0],
+    [0xA7, 0x0E, 1],
+    [0xA7, 0x0E, 2],
+    [0xA7, 0x0E, 3],
+    [0xA7, 0x0E, 4],
+    [0xA7, 0x0E, 5],
     // Magnetic keys of Keychron and Lemokey, from the firmware the maker published. The rest of them have tests of their own (`he/tests.rs`).
     [0xA9, 0x01, 0],
     [0xA9, 0x10, 0],

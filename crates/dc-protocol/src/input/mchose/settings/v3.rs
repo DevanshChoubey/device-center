@@ -1,13 +1,14 @@
 //! The settings of a V3 mouse: two blocks, one with the resolutions.
 
-use dc_core::input::{Dpi, InputField, InputSetting, LiftOff, Limits, Offer};
+use dc_core::input::{Dpi, InputField, InputSetting, LiftOff, Limits, Offer, SensorMode};
 
 use super::super::v3::{
     DPI, MOST_DEBOUNCE, MOST_SLEEP, RATES, RESOLUTIONS, SET_DPI, SET_SETTINGS, SETTINGS, SETTLE,
     STAGES, report,
 };
 use super::{
-    Ask, Got, Lift, Mouse, at, from_minutes, heights, offer, put, range, stages, to_minutes, word,
+    ANGLES, Ask, Got, Lift, Mouse, at, from_minutes, heights, offer, put, range, sensor, stages,
+    to_minutes, word,
 };
 
 /// Where a value is in the settings: the links (cable, then receiver; the rate in the high half, the stage in the low), the
@@ -16,8 +17,10 @@ const AT_LINKS: usize = 1;
 const AT_SLEEP: usize = 3;
 const AT_AWAKE: usize = 4;
 const AT_SENSOR: usize = 5;
+const AT_ANGLE: usize = 6;
 const AT_DEBOUNCE: usize = 7;
-/// In the sensor's byte: its switches, and the height with how far it is moved up.
+/// In the sensor's byte: how hard it works (0 to 2; 3 is none), its switches, and the height with how far it is moved up.
+const MODE: u8 = 0x03;
 const RIPPLE: u8 = 0x04;
 const STRAIGHT: u8 = 0x08;
 const SYNC: u8 = 0x10;
@@ -32,6 +35,7 @@ const AT_STAGES: usize = 5;
 const HEIGHTS: [LiftOff; 3] = [LiftOff::Low, LiftOff::Medium, LiftOff::High];
 /// Why a value is only shown.
 const SEPARATE: &str = "this mouse has other resolutions up and down, which are not read";
+const UNKNOWN: &str = "this mouse has a number for its sensor that the maker's app does not have, and it is written together with this";
 const UNEVEN: &str =
     "the left and the right button have different delays, which this app cannot put back";
 
@@ -80,6 +84,23 @@ pub(super) fn offers(mouse: Mouse, got: &Got) -> Vec<Offer> {
         offer(InputField::MotionSync, Limits::Fixed),
         offer(InputField::RippleControl, Limits::Fixed),
     ]);
+    if let Some(block) = got.get(&SETTINGS)
+        && let (Some(angle), Some(bits)) = (block.get(AT_ANGLE), block.get(AT_SENSOR))
+    {
+        let (angle, bits) = (angle.cast_signed(), bits & MODE);
+        let both = sensor(angle, SensorMode::of_number(bits.into()), bits);
+        // All of these are written in one block. With a number in it that nobody knows, none of it is.
+        let unknown = both.iter().find_map(|o| o.read_only.clone());
+        offers.extend(both);
+        if unknown.is_some() {
+            let same_block = offers
+                .iter_mut()
+                .filter(|o| o.field != InputField::DpiStages);
+            for offer in same_block {
+                offer.read_only.get_or_insert_with(|| UNKNOWN.to_owned());
+            }
+        }
+    }
     offers
 }
 
@@ -122,6 +143,14 @@ pub(super) fn value(mouse: Mouse, got: &Got, field: InputField) -> Option<InputS
             InputSetting::Debounce(Some(left).filter(|l| *l == right)?)
         }
         InputField::StraightLines => InputSetting::StraightLines(byte(AT_SENSOR)? & STRAIGHT != 0),
+        InputField::Rotation => {
+            let angle = byte(AT_ANGLE)?.cast_signed();
+            InputSetting::Rotation(ANGLES.contains(&angle).then_some(angle)?)
+        }
+        InputField::SensorMode => {
+            let bits = byte(AT_SENSOR)? & MODE;
+            InputSetting::SensorMode(SensorMode::of_number(bits.into())?)
+        }
         InputField::MotionSync => InputSetting::MotionSync(byte(AT_SENSOR)? & SYNC != 0),
         InputField::RippleControl => InputSetting::RippleControl(byte(AT_SENSOR)? & RIPPLE != 0),
         _ => return None,
@@ -177,6 +206,11 @@ pub(super) fn writes(mouse: Mouse, got: &Got, wanted: &InputSetting) -> Option<V
             (AT_SENSOR, sensor & !HEIGHT | index << HEIGHT_AT)
         }
         InputSetting::StraightLines(on) => (AT_SENSOR, switched(sensor, STRAIGHT, *on)),
+        InputSetting::Rotation(degrees) => (AT_ANGLE, degrees.cast_unsigned()),
+        InputSetting::SensorMode(mode) => {
+            let bits = u8::try_from(mode.number()).ok()?;
+            (AT_SENSOR, sensor & !MODE | bits)
+        }
         InputSetting::MotionSync(on) => (AT_SENSOR, switched(sensor, SYNC, *on)),
         InputSetting::RippleControl(on) => (AT_SENSOR, switched(sensor, RIPPLE, *on)),
         InputSetting::SleepAfter(seconds) => {

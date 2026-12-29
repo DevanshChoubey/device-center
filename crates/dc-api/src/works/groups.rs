@@ -151,6 +151,7 @@ impl Group {
             | InputField::LiftOff
             | InputField::MotionSync
             | InputField::RippleControl
+            | InputField::SensorMode
             | InputField::StraightLines => Self::Other,
         }
     }

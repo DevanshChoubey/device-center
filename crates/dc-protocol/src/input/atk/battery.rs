@@ -110,6 +110,8 @@ impl Battery {
             | Ask::SetStage { .. }
             | Ask::SetLift { .. }
             | Ask::SetStraight { .. }
+            | Ask::SetMotion { .. }
+            | Ask::SetRipple { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
             | Ask::SetButton { .. } => None,

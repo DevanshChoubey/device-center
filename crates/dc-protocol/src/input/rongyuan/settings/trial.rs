@@ -7,7 +7,7 @@
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
 
 use super::super::boards::{self, Board, Lights};
-use super::super::keymap::jobs;
+use super::super::keymap::{self, jobs};
 use super::super::parse;
 use super::super::wire::{self, RawLight};
 use super::{Goal, Stage, Talk, getter, new_talk};
@@ -76,6 +76,12 @@ pub(super) fn can_try(board: Board, firmware: u16, plug: Plug) -> Vec<Trial> {
         if plug == Plug::Cable && jobs::can_try(board.id, firmware) {
             all.extend([Trial::LastWins, Trial::TapHold]);
         }
+        if plug == Plug::Cable && keymap::can_try_let_go(board.id, firmware) {
+            all.push(Trial::LetGo);
+        }
+        if plug == Plug::Cable && keymap::can_try_top(board.id, firmware) {
+            all.push(Trial::Top);
+        }
         all
     }
 }
@@ -118,6 +124,8 @@ pub(super) fn all_found(id: u32, firmware: u16, opened: &[Opened]) -> Vec<Opened
         Trial::SideLight,
         Trial::LastWins,
         Trial::TapHold,
+        Trial::LetGo,
+        Trial::Top,
     ]
     .into_iter();
     let found = all.filter_map(|t| found(t, id, firmware, opened));

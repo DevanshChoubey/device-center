@@ -4,7 +4,9 @@
 //! same for every place, row by row; the keys that do several things by depth; the pairs of keys; a name; a checksum that the firmware
 //! does not use.
 
-use dc_core::input_keys::{DepthLimits, KeyDepth, KeyJobs, KeyPosition, PressDepth};
+use dc_core::input_keys::{
+    Counts, DepthLimits, KeyDepth, KeyJob, KeyJobs, KeyPosition, PairWays, PressDepth,
+};
 
 use super::{COLS, MOST, PROFILES, ROWS, boards};
 use crate::input::keys::{KeyReading, RawDepth, RawJob};
@@ -24,9 +26,14 @@ const RAPID: u8 = 2;
 /// The bits of a second job, and what stands there for none and for a press that stays.
 const NO_JOB: u16 = 0;
 const STAYS: u16 = 5;
-/// Of two keys the one pressed last counts, and the last number that means anything.
-pub(super) const LAST_WINS: u8 = 3;
-const LAST_KIND: u8 = 6;
+/// Which of two keys counts while both are held (`action_socd.h` L17-L26 there). In every one but the first only one of them ever does, and
+/// when it is let go the other one counts (`action_socd.c`); in the first both do once both are all the way down.
+const DEEPER_OR_BOTH: u8 = 1;
+const DEEPER: u8 = 2;
+const LAST_WINS: u8 = 3;
+const FIRST: u8 = 4;
+const SECOND: u8 = 5;
+const NEITHER: u8 = 6;
 
 /// One key, as it is in the profile: how it reacts in the lower bits (mode, depth, and how far it moves for rapid trigger, down and up),
 /// its second job in the upper ones. A 0 in one of the first four means that it has what all keys have.
@@ -107,6 +114,58 @@ pub(super) fn keys_of([first, second, _]: [u8; 3]) -> ((u8, u8), (u8, u8)) {
     (key(first), key(second))
 }
 
+/// A key in a pair.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct InPair {
+    /// The number of the pair.
+    pub(super) number: u8,
+    /// The place of the other key.
+    pub(super) with: u8,
+    kind: u8,
+    /// Whether it is the first of the two.
+    is_first: bool,
+}
+
+impl InPair {
+    /// What the pair is, seen from this key; [`KeyJob::Other`] for one that is not set here.
+    pub(super) fn job(self) -> KeyJob {
+        let with = self.with.into();
+        let counts = match (self.kind, self.is_first) {
+            (LAST_WINS, _) => return KeyJob::LastWins { with },
+            (DEEPER, _) => Counts::Deeper,
+            (FIRST, true) | (SECOND, false) => Counts::This,
+            (FIRST, false) | (SECOND, true) => Counts::Other,
+            (NEITHER, _) => Counts::Neither,
+            // `DEEPER_OR_BOTH`, or nothing that is known.
+            (0 | DEEPER_OR_BOTH | 7.., _) => return KeyJob::Other,
+        };
+        KeyJob::OneOf { with, counts }
+    }
+
+    /// The number for `job`, which is told from this key.
+    pub(super) fn kind_for(self, job: KeyJob) -> Option<u8> {
+        kind(job, self.is_first)
+    }
+}
+
+/// The number of a pair with this `job`, told from its first key or from its second.
+pub(super) fn kind(job: KeyJob, from_first: bool) -> Option<u8> {
+    let counts = match job {
+        KeyJob::LastWins { .. } => return Some(LAST_WINS),
+        KeyJob::OneOf { counts, .. } => counts,
+        KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => {
+            return None;
+        }
+    };
+    let counts = if from_first { counts } else { counts.turned() };
+    Some(match counts {
+        Counts::This => FIRST,
+        Counts::Other => SECOND,
+        Counts::Deeper => DEEPER,
+        Counts::Neither => NEITHER,
+    })
+}
+
 /// The bytes of a pair; `None` for one that the firmware does not take. Kind 0 is no pair, and has no keys.
 pub(super) fn pair(one: (u8, u8), other: (u8, u8), kind: u8) -> Option<[u8; 3]> {
     if kind == 0 {
@@ -114,7 +173,7 @@ pub(super) fn pair(one: (u8, u8), other: (u8, u8), kind: u8) -> Option<[u8; 3]> 
     }
     let byte = |(row, col): (u8, u8)| (row < ROWS && col < COLS).then_some(col << 3 | row);
     let pair = [byte(one)?, byte(other)?, kind];
-    (kind <= LAST_KIND && one != other).then_some(pair)
+    (kind <= NEITHER && one != other).then_some(pair)
 }
 
 /// What the keyboard says of its profiles, and how many rows and columns it has. It fits together: the length is right for them.
@@ -269,8 +328,8 @@ impl Profile {
         Some((row, place.checked_rem(self.head.cols)?))
     }
 
-    /// The pairs this key is in, each with its number and the other key.
-    pub(super) fn pairs_with(&self, place: u8) -> Vec<(u8, u8, u8)> {
+    /// The pairs this key is in.
+    pub(super) fn pairs_with(&self, place: u8) -> Vec<InPair> {
         let pairs = self.pairs();
         let with = (0..u8::MAX).zip(&pairs).filter(|(_, p)| p[2] != 0);
         with.filter_map(|(number, pair)| {
@@ -281,9 +340,21 @@ impl Profile {
                 p if p == other => one,
                 _ => return None,
             };
-            Some((number, with, pair[2]))
+            Some(InPair {
+                number,
+                with,
+                kind: pair[2],
+                is_first: place == one,
+            })
         })
         .collect()
+    }
+
+    /// The pair of this key, when neither of the two has anything else besides.
+    pub(super) fn only_pair(&self, place: u8) -> Option<InPair> {
+        let alone = |p: u8| !self.key(p).has_job() && self.pairs_with(p).len() == 1;
+        let pair = *self.pairs_with(place).first()?;
+        (alone(place) && alone(pair.with)).then_some(pair)
     }
 
     /// How a key reacts in the end: mode, depth, and how far it moves.
@@ -296,18 +367,24 @@ impl Profile {
     fn depth(&self, place: u8) -> RawDepth {
         let [mode, depth, press, release] = self.reacts(place);
         let slot = self.key(place);
-        let pairs = self.pairs_with(place);
         let nobody = keymap::jobs::NOBODY;
-        let alone = |p: u8| !self.key(p).has_job();
-        let (job, partner) = match pairs.as_slice() {
-            [] if !slot.has_job() => (0, nobody),
-            [] if slot.stays() => (keymap::jobs::STAYS, nobody),
-            [(_, with, LAST_WINS)]
-                if alone(place) && alone(*with) && self.pairs_with(*with).len() == 1 =>
-            {
-                (keymap::jobs::LAST_WINS, *with)
+        let by_depth = (keymap::jobs::BY_DEPTH, nobody);
+        let (job, partner) = if self.pairs_with(place).is_empty() {
+            match slot {
+                slot if !slot.has_job() => (0, nobody),
+                slot if slot.stays() => (keymap::jobs::STAYS, nobody),
+                _ => by_depth,
             }
-            _ => (keymap::jobs::BY_DEPTH, nobody),
+        } else {
+            self.only_pair(place)
+                .map_or(by_depth, |pair| match pair.job() {
+                    KeyJob::LastWins { .. } => (keymap::jobs::LAST_WINS, pair.with),
+                    KeyJob::OneOf { counts, .. } => (keymap::jobs::one_of(counts), pair.with),
+                    KeyJob::None
+                    | KeyJob::TapHold { .. }
+                    | KeyJob::Stays { .. }
+                    | KeyJob::Other => by_depth,
+                })
         };
         RawDepth {
             position: place,
@@ -315,6 +392,8 @@ impl Profile {
             per_mm: 10,
             mode: Some(keymap::reacting(mode == RAPID) | job),
             steps: Some([press.into(), release.into()]),
+            ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -352,7 +431,8 @@ impl Profile {
             press: PressDepth(d.count.saturating_mul(10)),
             rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
             moves: keymap::moves(d),
-            job: keymap::jobs::job(d),
+            ends: None,
+            job: keymap::jobs::any(d),
         });
         reading.depths = shown.collect();
         reading.limits = limits(ids);
@@ -360,9 +440,12 @@ impl Profile {
         reading.rapid_not_tried = true;
         let can = reading.limits.is_some();
         reading.jobs = KeyJobs {
+            by_letter: None,
             last_wins: can,
+            one_of: can.then_some(PairWays::Known),
             tap_hold: false,
             stays: can,
+            lets_go: false,
             repeats: false,
             not_tried: can,
         };
@@ -393,6 +476,15 @@ pub(in crate::input) fn is_whole(
         return profile == 0 && depths.is_empty();
     }
     Profile::stored(copy).is_some_and(|p| {
-        (p.head.rows, p.head.cols) == size && p.head.profile == profile && p.all_depths() == depths
+        let of = p.all_depths();
+        (p.head.rows, p.head.cols) == size
+            && p.head.profile == profile
+            && of.len() == depths.len()
+            && of.iter().zip(depths).all(|(a, b)| a.is_but_for_the_job(b))
     })
+}
+
+/// How the keys react by the bytes of a copy; `None` without them.
+pub(in crate::input) fn depths_of(copy: &[u8]) -> Option<Vec<RawDepth>> {
+    Some(Profile::stored(copy)?.all_depths())
 }

@@ -42,21 +42,23 @@ pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LampShows, LiftOff,
     Light, LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, MOST_ROTATION,
-    NEVER_FREED, Offer, SensitivityCurve, Unstored, WheelMode,
+    NEVER_FREED, Offer, SensitivityCurve, SensorMode, Unstored, WheelMode, rotation_number,
+    rotation_of, rotations,
 };
 pub use dc_core::input_keys::{
-    ComputerKey, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
-    KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
-    KeySet, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves, SecondPress,
+    ComputerKey, Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
+    KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
+    KeyPosition, KeySet, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction, OtherAction,
+    PairRoom, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves, SecondPress,
 };
+pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
 pub use dc_core::more::{More, MoreForm};
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
-    device as json_device, devices as json_devices, macro_outcome as json_macro_outcome,
-    outcome as json_outcome,
+    counts_word, device as json_device, devices as json_devices,
+    macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
@@ -83,8 +85,8 @@ pub use unread::{
 };
 pub use words::{
     colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,
-    lift_word, lit_word, lock_name, lock_word, rotation_words, systems_words, timer_word,
-    unknown_distances, wheel_word, zone_word,
+    lift_word, lit_word, lock_name, lock_word, rotation_words, sensor_name, sensor_word,
+    systems_words, timer_word, unknown_distances, wheel_word, zone_word,
 };
 
 mod access;
@@ -1050,6 +1052,8 @@ mod tests_keys;
 mod tests_lamzu;
 #[cfg(test)]
 mod tests_leaving;
+#[cfg(test)]
+mod tests_let_go;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]

@@ -4,13 +4,14 @@ use std::io::Write as _;
 
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, DeeperChange, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange,
-    KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
+    self, Counts, DeeperChange, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange,
+    KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy,
+    PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
 use crate::input::{failed, find, now};
-use crate::render_input::{depth_limits, key_lines, keys_not_confirmed, line};
+use crate::render_input::{depth_limits, key_lines, keys_not_confirmed, line, zone_limit};
 use crate::select::MIN_PREFIX;
 use crate::{Failure, NOT_CONFIRMED, USAGE, say};
 
@@ -95,6 +96,15 @@ pub(crate) enum JobCommand {
         /// The other key, as for `dcx input key`.
         other: String,
     },
+    /// Of this key and another one, while both are held, only one counts, or none: where `dcx input keys <device>` lists "one-of". Some games
+    /// forbid it: check the rules of your game. For the same two keys the way can be changed without taking it off first.
+    OneOf {
+        /// The other key, as for `dcx input key`.
+        other: String,
+        /// Which one counts: `this` key, the `other` one, the one that is further down, or `neither`.
+        #[arg(value_enum)]
+        counts: Wins,
+    },
     /// Held, the key does what it does now; let go sooner, it types another key.
     TapHold {
         /// The key it types then, as for `dcx input key`.
@@ -112,6 +122,30 @@ pub(crate) enum JobCommand {
     },
     /// Take its second job off. Of two keys of which the last wins, both lose it.
     Off,
+}
+
+/// Which key of a pair counts.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum Wins {
+    /// This key.
+    This,
+    /// The other key.
+    Other,
+    /// The one that is further down.
+    Deeper,
+    /// None of them.
+    Neither,
+}
+
+impl From<Wins> for Counts {
+    fn from(wins: Wins) -> Self {
+        match wins {
+            Wins::This => Self::This,
+            Wins::Other => Self::Other,
+            Wins::Deeper => Self::Deeper,
+            Wins::Neither => Self::Neither,
+        }
+    }
 }
 
 fn tap_of(text: &str) -> Result<KeyStroke, String> {
@@ -143,6 +177,10 @@ pub(crate) fn job(
         JobCommand::LastWins { other } => JobChange::Use(KeyJob::LastWins {
             with: key_of(&has, other)?,
         }),
+        JobCommand::OneOf { other, counts } => JobChange::Use(KeyJob::OneOf {
+            with: key_of(&has, other)?,
+            counts: (*counts).into(),
+        }),
         JobCommand::TapHold { tap, within } => {
             if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
                 let text = "A tap is 10 to 1000 ms long, in steps of 10.";
@@ -158,7 +196,10 @@ pub(crate) fn job(
     };
     let outcome = devices.set_job(device.peripheral.id, key, change).wait();
     let outcome = outcome.map_err(|e| failed(&e))?;
-    let warns = matches!(command, JobCommand::LastWins { .. });
+    let warns = matches!(
+        command,
+        JobCommand::LastWins { .. } | JobCommand::OneOf { .. }
+    );
     let code = tell(devices, device, outcome, json)?;
     if warns && !json && outcome == WriteOutcome::Confirmed {
         say("Some games forbid this. Check the rules of your game before you use it there.")?;
@@ -251,6 +292,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.bottoms_not_tried(),
             device.deeper_not_tried(),
             device.keep_not_tried(),
             device.jobs_not_tried(),
@@ -366,6 +408,21 @@ fn choose_copy(devices: &InputDevices, device: &str, query: &str) -> Result<(), 
     chosen.wait().map_err(|e| failed(&e))
 }
 
+/// A dead zone at one end.
+pub(crate) fn zone(zone: PressDepth, top: bool) -> DepthChange {
+    if top {
+        DepthChange::Top(zone)
+    } else {
+        DepthChange::Bottom(zone)
+    }
+}
+
+/// Both distances for rapid trigger.
+pub(crate) fn distances(press: PressDepth, release: PressDepth) -> DepthChange {
+    let (press, release) = (Some(press), Some(release));
+    DepthChange::Distances(RapidDistances { press, release })
+}
+
 /// `dcx input key` and `dcx input depth`.
 pub(crate) fn change(
     devices: &InputDevices,
@@ -404,6 +461,11 @@ pub(crate) fn change(
                 USAGE,
                 format!("This device takes a depth of {}.", depth_limits(limits)),
             )
+        }
+        (ApiError::InvalidValue { .. }, Asked::Depth(DepthChange::Bottom(_)), _) => {
+            let keys = keys_of(&has, key, DepthChange::Original).map(|(keys, _)| keys);
+            let most = keys.ok().and_then(|keys| has.most_at_the_bottom(keys));
+            most.map_or_else(|| failed(&e), |most| Failure::new(USAGE, zone_limit(most)))
         }
         _ => failed(&e),
     })?;

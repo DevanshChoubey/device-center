@@ -169,6 +169,8 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
             depths: Vec::new(),
             rapid: Vec::new(),
             steps: Vec::new(),
+            ends: Vec::new(),
+            tops: Vec::new(),
             left_out: Vec::new(),
         };
     };
@@ -179,6 +181,8 @@ pub(in crate::input) fn plan(backup: &KeyBackup, now: &[u8]) -> RestorePlan {
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out,
     }
 }
@@ -248,6 +252,7 @@ fn functions(held: &Held) -> Vec<MouseFunction> {
         | MouseFunction::DpiDown
         | MouseFunction::DpiNext
         | MouseFunction::DpiHeld(_)
+        | MouseFunction::Layers(_)
         | MouseFunction::ScrollLeft
         | MouseFunction::ScrollRight
         | MouseFunction::Computer(_) => true,
@@ -312,13 +317,17 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         functions: functions(held),
         depths_not_tried: false,
         rapid_not_tried: false,
+        letter_jobs: Vec::new(),
         jobs: dc_core::input_keys::KeyJobs::default(),
         raw,
         raw_depths: Vec::new(),
         fixed: None,
         rapid_needs_one: false,
+        let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         stored: sector.to_vec(),
         name: held.name.clone(),
     }

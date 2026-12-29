@@ -12,10 +12,12 @@ mod dpi;
 pub mod extras;
 mod jobs;
 mod keys;
+mod layers;
 pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+mod together;
 pub mod trial;
 pub(crate) mod unread;
 

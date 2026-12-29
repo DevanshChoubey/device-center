@@ -58,6 +58,11 @@ impl Keyboard {
         self
     }
 
+    fn paired(mut self, pair: [u8; 3]) -> Self {
+        self.profile[PAIRS_AT..PAIRS_AT + 3].copy_from_slice(&pair);
+        self
+    }
+
     /// Two layers: letters from E on, with W and A where the constants say; the second leaves all to the first.
     fn code(index: usize) -> u16 {
         match index {
@@ -179,6 +184,41 @@ fn it_shows_how_its_keys_react() {
     assert!(out.contains("last-wins, stays"), "{out}");
     let above = out.lines().find(|l| l.contains("Layer 2, row 2, column 2"));
     assert!(!above.unwrap().contains("mm"), "{out}");
+}
+
+/// Row 1, column 1 and row 2, column 0: W and A.
+const TWO: [u8; 2] = [1 | 1 << 3, 2];
+
+#[test]
+fn which_of_two_keys_counts_is_shown_and_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    // The second key wins.
+    let was = Keyboard::new().paired([TWO[0], TWO[1], 5]);
+    let (code, out, err) = dcx(dir.path(), &was.read(), &["keys", NAME]);
+    assert_eq!(code, 0, "{err}");
+    let of = |key: &str| {
+        out.lines()
+            .find(|l| l.trim_start().starts_with(key))
+            .unwrap()
+    };
+    let (w, a) = (
+        of("Layer 1, row 2, column 2"),
+        of("Layer 1, row 3, column 1"),
+    );
+    assert!(w.contains("second job: the other key wins, with "), "{w}");
+    assert!(a.contains("second job: this key wins, with "), "{a}");
+    assert!(out.contains("last-wins, stays, one-of"), "{out}");
+
+    let then = Keyboard::new().paired([TWO[0], TWO[1], 6]);
+    let sets = asks(&[0xA9, 0x16, 0, 1, 1, 2, 0, 0, 6], &[]);
+    let recording = was.read().repeat(3) + &sets + &then.how_keys_react() + &stores();
+    let (code, out, err) = dcx(
+        dir.path(),
+        &recording,
+        &["job", NAME, "w", "one-of", "a", "neither"],
+    );
+    let said = "Confirmed\nSome games forbid this. Check the rules of your game before you use it there.\n";
+    assert_eq!((code, out.as_str()), (0, said), "{err}");
 }
 
 #[test]

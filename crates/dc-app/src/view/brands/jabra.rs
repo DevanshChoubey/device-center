@@ -5,9 +5,9 @@
 //! `dc_api::jabra::change_refused`; no model is named here.
 
 use dc_api::jabra::{
-    BANDS, Body, EqPreset, Equalizer, Extra, GAIN_LIMITS, GAIN_STEP, HearThroughLevel,
-    JabraFeature, JabraModel, JabraReadings, JabraSetting, NoiseMode, Switch, change_refused,
-    extra_choices, extra_title_on, gain_words, model_of, not_tried, nothing_sent,
+    Body, EqPreset, Equalizer, Extra, GAIN_STEP, HearThroughLevel, JabraFeature, JabraModel,
+    JabraReadings, JabraSetting, NoiseMode, Switch, change_refused, extra_choices, extra_title_on,
+    gain_words, model_of, not_tried, nothing_sent,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::WriteState;
@@ -22,6 +22,9 @@ use crate::writes::Writes;
 pub const EQ_NOTE: &str = "The earbuds do not say whether their equalizer is on.";
 /// The same of headphones.
 pub const EQ_NOTE_ON: &str = "The headphones do not say whether their equalizer is on.";
+/// The same of earbuds that say their own bands: they are never asked, and nothing turns it on.
+pub const EQ_NOTE_BANDS: &str =
+    "Device Center cannot tell whether the equalizer of the earbuds is on.";
 /// The footnote of a model known by name only.
 pub const NAME_ONLY_NOTE: &str = "Change its settings in the Jabra Sound+ app.";
 /// The footnote of a device that is not the model its name says.
@@ -68,8 +71,12 @@ fn name_only(mut k: Kit<'_>, model: &JabraModel) -> Page {
 
 // The settings with a few fixed values, by the group they are shown in. A model has some of them.
 const NOISE: &[Extra] = &[
+    Extra::NoiseModes,
+    Extra::HearThroughAlone,
     Extra::OlderNoiseControl,
     Extra::NoiseCancelling,
+];
+const NOISE_LEVELS: &[Extra] = &[
     Extra::NoiseCancellingLevel,
     Extra::OlderHearThrough,
     Extra::SixHearThroughLevels,
@@ -87,6 +94,7 @@ const CONTROLS: &[Extra] = &[
 ];
 const CALLS: &[Extra] = &[
     Extra::Sidetone,
+    Extra::OwnVoice,
     Extra::SmallSidetone,
     Extra::CallSound,
     Extra::CallVolume,
@@ -114,6 +122,8 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
             |m| Setting::Jabra(JabraSetting::NoiseMode(m)),
         );
     }
+    // The mode comes first, whichever of the two a model has.
+    extras(&mut k, model, r, NOISE);
     if has(&r.hear_through_level) {
         k.slider(
             "HearThrough level",
@@ -125,8 +135,7 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
         .sub("How much outside sound HearThrough lets in")
         .read_only(change_refused(model, JabraFeature::HearThroughLevel));
     }
-
-    extras(&mut k, model, r, NOISE);
+    extras(&mut k, model, r, NOISE_LEVELS);
     switch(&mut k, model, r, Switch::ReduceWind);
     sound(&mut k, model, r);
     k.group("Controls");
@@ -152,7 +161,7 @@ fn sound(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings) {
         k.value("EQ preset", &r.equalizer, curve);
         return;
     }
-    k.choice(
+    let presets = k.choice(
         "EQ preset",
         preset_field(r),
         &EqPreset::ALL.map(|p| (preset(p), Equalizer::Preset(p))),
@@ -164,10 +173,15 @@ fn sound(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings) {
                 Equalizer::Custom(_) => EqPreset::Neutral,
             }))
         },
-    )
-    .sub("Choosing one also turns the equalizer on");
+    );
+    // Earbuds that say their bands take the gains alone.
+    let own = r.equalizer_bands.is_some();
+    if !own {
+        presets.sub("Choosing one also turns the equalizer on");
+    }
     own_bands(k, r);
     k.group_note(match model.body {
+        Body::Earbuds | Body::Neckband if own => EQ_NOTE_BANDS,
         Body::Earbuds | Body::Neckband => EQ_NOTE,
         Body::Headband => EQ_NOTE_ON,
     });
@@ -260,7 +274,10 @@ const fn extra_sub(extra: Extra, body: Body) -> Option<&'static str> {
         | Extra::CallerName
         | Extra::Vibration
         | Extra::ButtonSounds
-        | Extra::Ringtone => None,
+        | Extra::Ringtone
+        | Extra::NoiseModes
+        | Extra::HearThroughAlone
+        | Extra::OwnVoice => None,
     }
 }
 
@@ -295,10 +312,12 @@ fn preset_field(r: &JabraReadings) -> Field<Equalizer> {
     }
 }
 
-/// A slider for each band. A change keeps the gains of the others and turns the equalizer on.
+/// A slider for each band, as far as the earbuds allow. A change keeps the gains of the others.
 fn own_bands(k: &mut Kit<'_>, r: &JabraReadings) {
-    let now = r.equalizer.value().map(|write| write.shown().gains());
-    for (at, (title, limit)) in BANDS.into_iter().zip(GAIN_LIMITS).enumerate() {
+    let gains = |e: Equalizer| r.gains(e);
+    let now = r.equalizer.value().map(|write| gains(*write.shown()));
+    let bands = r.band_names().into_iter().zip(r.gain_limits());
+    for (at, (title, limit)) in bands.enumerate() {
         let range = Range::new(i32::from(limit).saturating_neg(), i32::from(limit))
             .step(i32::from(GAIN_STEP));
         let field = if asked_by_a_band(r) {
@@ -307,8 +326,8 @@ fn own_bands(k: &mut Kit<'_>, r: &JabraReadings) {
             unchanged(r)
         };
         k.slider(
-            title,
-            field.map(move |e: Equalizer| e.gains().get(at).copied().unwrap_or(0)),
+            &title,
+            field.map(move |e: Equalizer| gains(e).get(at).copied().unwrap_or(0)),
             range,
             |v| gain_words(*v),
             move |v| {

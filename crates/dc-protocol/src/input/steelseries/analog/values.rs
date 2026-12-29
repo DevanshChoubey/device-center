@@ -256,6 +256,8 @@ impl Key {
             mode: Some(keymap::reacting(self.is_rapid())),
             steps,
             job: None,
+            ends: None,
+            top: None,
         }
     }
 }
@@ -417,6 +419,7 @@ impl Values {
             rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
             moves: keymap::moves(d),
             job: None,
+            ends: None,
         };
         let action = |k: &RawKey| KeyBinding {
             position: KeyPosition::in_layer(k.layer, k.position),
@@ -448,13 +451,17 @@ impl Values {
             layer_unsure: false,
             depths_not_tried: !analog.depths_tried,
             rapid_not_tried: !analog.depths_tried,
+            letter_jobs: Vec::new(),
             jobs: KeyJobs::default(),
             raw: self.blocks.clone(),
             raw_depths,
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
+            top: false,
             farthest_move: None,
             one_move: true,
+            more: dc_core::input_keys::MoreKeys::default(),
             stored: to_store(self),
             name: String::new(),
         }

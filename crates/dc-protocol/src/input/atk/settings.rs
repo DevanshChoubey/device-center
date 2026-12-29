@@ -117,11 +117,11 @@ impl Talk {
                 (AT_DEBOUNCE, 8),
                 (AT_SENSOR_SLEEP, 4),
                 (AT_LIGHT, 8),
+                (AT_RIPPLE, 2),
             ];
             let radio = self.view().is_some_and(View::has_radio_sleep);
             let radio = radio.then_some((AT_RADIO_SLEEP, 2));
-            let ripple = series::of(self.model).map(|_| (AT_RIPPLE, 2));
-            let rows = rows.into_iter().chain(radio).chain(ripple);
+            let rows = rows.into_iter().chain(radio);
             rows.map(|(address, length)| Ask::Read { address, length })
                 .collect()
         } else {
@@ -239,6 +239,8 @@ impl Talk {
             | Ask::SetStage { .. }
             | Ask::SetLift { .. }
             | Ask::SetStraight { .. }
+            | Ask::SetMotion { .. }
+            | Ask::SetRipple { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
             | Ask::SetButton { .. } => self.go_on(),

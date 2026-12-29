@@ -6,8 +6,8 @@
 //! `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/wooting-support.md` and `src/wooting/index.ts` (firmware 2.13.0, and Wootility 5.4.2).
 
 use dc_core::input_keys::{
-    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyJobs, KeyMap, KeyOffer, KeyStroke,
-    OtherAction, PressDepth,
+    Counts, DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer,
+    KeyStroke, OtherAction, PairWays, PressDepth,
 };
 
 use super::proto::{Field, Value, fields, message, numbers};
@@ -25,7 +25,18 @@ const FULL_MM: u32 = 400;
 /// The most groups of keys for rapid trigger, and keys in one: Wootility 5.4.2.
 const MOST_GROUPS: usize = 30;
 const MOST_IN_GROUP: usize = 10;
-/// Of a pair the key that was pressed last: "Last Input Priority".
+/// The kinds of a job of its own that are set here, by the number of the message in it: "Toggle Key", "Rappy Snappy", "SOCD".
+const TOGGLE: u32 = 3;
+const RAPPY_SNAPPY: u32 = 4;
+const SOCD: u32 = 5;
+/// Which key of a pair counts: "Neither", "Primary Priority", "Secondary Priority", "Last Input Priority". 0 is "Both". The primary key is the
+/// one that has the job, the secondary one is named in it.
+///
+/// The names are those of Wootility 5.4.2: `docs/wooting-support.md` L102-L112 and L358-L376 of the second source above. An owner's pair with
+/// "Last Input Priority" had a 4 there.
+const NEITHER: u64 = 1;
+const PRIMARY: u64 = 2;
+const SECONDARY: u64 = 3;
 const LAST_WINS: u64 = 4;
 /// The most keys with a job of their own: one message of Wootility has no more.
 const MOST_JOBS: usize = 10;
@@ -116,12 +127,89 @@ pub(super) fn places() -> std::ops::Range<u8> {
 pub(super) struct Job {
     /// Its place.
     pub(super) key: u8,
-    /// The other key, when it is a pair of which the last one pressed counts.
-    pub(super) last_wins_with: Option<u8>,
     /// The other key of any kind of pair.
     pub(super) other: Option<u8>,
+    /// What it is.
+    pub(super) kind: Kind,
     /// Whether it is for the first layer.
     pub(super) first_layer: bool,
+}
+
+/// What a job of its own is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    /// Of two keys the last one pressed counts.
+    LastWins,
+    /// Another one does, told from the key that has the job.
+    OneOf(Counts),
+    /// A press stays; with the code of the key that is then held.
+    Stays(u8),
+    /// Something that is only shown.
+    Other,
+}
+
+impl Kind {
+    /// Of the message with this number and these fields.
+    fn of(number: u32, all: &[Field]) -> Self {
+        let value = |n| all.iter().find_map(|f| f.is(n)).unwrap_or(0);
+        match (number, value(2)) {
+            // With the third field both count once both are all the way down.
+            (SOCD, _) if value(3) != 0 => Self::Other,
+            (SOCD, NEITHER) => Self::OneOf(Counts::Neither),
+            (SOCD, PRIMARY) => Self::OneOf(Counts::This),
+            (SOCD, SECONDARY) => Self::OneOf(Counts::Other),
+            (SOCD, LAST_WINS) => Self::LastWins,
+            // As it was captured. What another number does there is not known.
+            (RAPPY_SNAPPY, 0) => Self::OneOf(Counts::Deeper),
+            (TOGGLE, _) => u8::try_from(value(1)).map_or(Self::Other, Self::Stays),
+            _ => Self::Other,
+        }
+    }
+
+    /// The same as a job of the key at `place`, whose own code is `code`, with `other`.
+    pub(super) fn wanted(job: KeyJob, code: u8) -> Option<Self> {
+        match job {
+            KeyJob::LastWins { .. } => Some(Self::LastWins),
+            KeyJob::OneOf { counts, .. } => Some(Self::OneOf(counts)),
+            KeyJob::Stays { repeats: false } => Some(Self::Stays(code)),
+            KeyJob::Stays { repeats: true }
+            | KeyJob::None
+            | KeyJob::TapHold { .. }
+            | KeyJob::Other => None,
+        }
+    }
+
+    /// The message about it.
+    fn field(self, other: Option<u8>) -> Option<Field> {
+        let socd = |mode: u64| {
+            let all = [
+                Field::number(1, matrix(other?)?),
+                Field::number(2, mode),
+                Field::number(3, 0_u8),
+            ];
+            Some(Field::bytes(SOCD, message(&all)))
+        };
+        match self {
+            Self::LastWins => socd(LAST_WINS),
+            Self::OneOf(Counts::This) => socd(PRIMARY),
+            Self::OneOf(Counts::Other) => socd(SECONDARY),
+            Self::OneOf(Counts::Neither) => socd(NEITHER),
+            Self::OneOf(Counts::Deeper) => {
+                let all = [Field::number(1, matrix(other?)?), Field::number(2, 0_u8)];
+                Some(Field::bytes(RAPPY_SNAPPY, message(&all)))
+            }
+            Self::Stays(code) => Some(Field::bytes(TOGGLE, message(&[Field::number(1, code)]))),
+            Self::Other => None,
+        }
+    }
+
+    /// The same, told from the other key of the pair.
+    fn turned(self) -> Self {
+        match self {
+            Self::OneOf(counts) => Self::OneOf(counts.turned()),
+            Self::LastWins | Self::Stays(_) | Self::Other => self,
+        }
+    }
 }
 
 fn distance_in(all: &[Field], number: u32) -> Option<u16> {
@@ -212,20 +300,19 @@ impl Values {
             };
             let item = fields(item)?;
             let of = |number| item.iter().find_map(|f| f.is(number));
-            let pair = item.iter().find_map(|f| match &f.value {
-                Value::Bytes(pair) if matches!(f.number, 4 | 5) => Some((f.number, fields(pair)?)),
+            let what = item.iter().find_map(|f| match &f.value {
+                Value::Bytes(what) if matches!(f.number, TOGGLE | RAPPY_SNAPPY | SOCD) => {
+                    Some((f.number, fields(what)?))
+                }
                 Value::Bytes(_) | Value::Number(_) => None,
             });
-            let other = pair
-                .as_ref()
-                .and_then(|(_, p)| place(p.iter().find_map(|f| f.is(1))?));
-            let last = pair.is_some_and(|(kind, p)| {
-                kind == 5 && p.iter().find_map(|f| f.is(2)) == Some(LAST_WINS)
-            });
+            let pair = what.as_ref().filter(|(number, _)| *number != TOGGLE);
+            let other = pair.and_then(|(_, p)| place(p.iter().find_map(|f| f.is(1))?));
+            let kind = what.map_or(Kind::Other, |(number, all)| Kind::of(number, &all));
             jobs.push(Job {
                 key: place(of(8)?)?,
-                last_wins_with: other.filter(|_| last),
                 other,
+                kind,
                 first_layer: of(9).unwrap_or(0) == 0,
             });
         }
@@ -291,18 +378,10 @@ impl Values {
         let steps = [distance(down)?.0.0, distance(up)?.0.0];
         let of = |j: &&Job| j.key == place || j.other == Some(place);
         let mine: Vec<&Job> = jobs.iter().filter(of).collect();
-        let nobody = keymap::jobs::NOBODY;
-        let (job, partner) = match mine.as_slice() {
-            [] => (0, nobody),
-            [one] if one.first_layer && one.last_wins_with.is_some() => {
-                let other = if one.key == place {
-                    one.other
-                } else {
-                    Some(one.key)
-                };
-                (keymap::jobs::LAST_WINS, other.unwrap_or(nobody))
-            }
-            [..] => (keymap::jobs::BY_DEPTH, nobody),
+        let (job, partner, code) = match mine.as_slice() {
+            [] => (0, keymap::jobs::NOBODY, 0),
+            [one] if one.first_layer => one.raw(place),
+            [..] => (keymap::jobs::BY_DEPTH, keymap::jobs::NOBODY, 0),
         };
         let depth = RawDepth {
             position: place,
@@ -310,10 +389,12 @@ impl Values {
             per_mm: 100,
             mode: Some(keymap::reacting(on) | job),
             steps: Some(steps),
+            ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
-                tap: [0; 4],
+                tap: [code, 0, 0, 0],
             }),
         };
         Some((depth, exact))
@@ -383,27 +464,31 @@ impl Values {
         })
     }
 
-    /// The same with a pair of which the last key counts. `None` when there is no room.
-    pub(super) fn with_pair(&self, one: u8, other: u8) -> Option<Self> {
-        let number = |number, place| Some(Field::number(number, matrix(place)?));
-        let pair = message(&[
-            number(1, other)?,
-            Field::number(2, LAST_WINS),
-            Field::number(3, 0_u8),
-        ]);
-        let item = message(&[
-            Field::bytes(5, pair),
-            number(8, one)?,
-            Field::number(9, 0_u8),
-        ]);
-        self.with_items(|items| items.push(Field::bytes(1, item)))
+    /// The same with this job for the key at `place`. `None` when there is no room.
+    pub(super) fn with_job(&self, place: u8, other: Option<u8>, kind: Kind) -> Option<Self> {
+        let item = item(place, other, kind)?;
+        self.with_items(|items| items.push(item))
     }
 
-    /// The same without the pair that this key is in.
-    pub(super) fn without_pair(&self, place: u8) -> Option<Self> {
+    /// The same with another way for the pair `is`, which stays where it is. `kind` is told from the key at `place`.
+    pub(super) fn with_way(&self, is: &Job, place: u8, kind: Kind) -> Option<Self> {
+        let kind = if is.key == place { kind } else { kind.turned() };
+        let new = item(is.key, is.other, kind)?;
+        let at = self.jobs()?.iter().position(|j| j == is)?;
+        let mut there = false;
+        let new = self.with_items(|items| {
+            if let Some(item) = items.get_mut(at) {
+                *item = new;
+                there = true;
+            }
+        })?;
+        there.then_some(new)
+    }
+
+    /// The same without `job`.
+    pub(super) fn without_job(&self, job: &Job) -> Option<Self> {
         let jobs = self.jobs()?;
-        let of = |j: &Job| j.last_wins_with.is_some() && (j.key == place || j.other == Some(place));
-        let mut keep = jobs.iter().map(|j| !of(j));
+        let mut keep = jobs.iter().map(|j| j != job);
         self.with_items(|items| items.retain(|_| keep.next().unwrap_or(true)))
     }
 
@@ -441,6 +526,39 @@ impl Values {
         };
         places().filter(|p| !same(p)).collect()
     }
+}
+
+impl Job {
+    /// The other key and what the job is, seen from the key at `place`, in the numbers that the rest of this program has: the kind, the other key, and
+    /// the code of the key that stays.
+    fn raw(&self, place: u8) -> (u8, u8, u8) {
+        let nobody = keymap::jobs::NOBODY;
+        let is_key = self.key == place;
+        let kind = if is_key {
+            self.kind
+        } else {
+            self.kind.turned()
+        };
+        let with = if is_key { self.other } else { Some(self.key) };
+        match (kind, with) {
+            (Kind::LastWins, Some(with)) => (keymap::jobs::LAST_WINS, with, 0),
+            (Kind::OneOf(counts), Some(with)) => (keymap::jobs::one_of(counts), with, 0),
+            (Kind::Stays(code), _) => (keymap::jobs::STAYS, nobody, code),
+            (Kind::LastWins | Kind::OneOf(_), None) | (Kind::Other, _) => {
+                (keymap::jobs::BY_DEPTH, nobody, 0)
+            }
+        }
+    }
+}
+
+/// The item of the list of jobs for the key at `place`, on its first layer.
+fn item(place: u8, other: Option<u8>, kind: Kind) -> Option<Field> {
+    let item = message(&[
+        kind.field(other)?,
+        Field::number(8, matrix(place)?),
+        Field::number(9, 0_u8),
+    ]);
+    Some(Field::bytes(1, item))
 }
 
 /// The group of these keys, or nothing where none is needed. `None` for a key that the keyboard cannot name.
@@ -522,6 +640,15 @@ fn raw_keys(codes: &[u8]) -> Vec<RawKey> {
     places().zip(codes).map(one).collect()
 }
 
+/// The second job of a key, as it is shown. One that holds another key than its own stays as it is.
+fn shown_job(depth: &RawDepth, codes: &[u8]) -> Option<KeyJob> {
+    let job = keymap::jobs::any(depth)?;
+    let own = codes.get(usize::from(depth.position)).copied();
+    let holds = depth.job.map(|j| j.tap[0]);
+    let another = matches!(job, KeyJob::Stays { .. }) && own != holds;
+    Some(if another { KeyJob::Other } else { job })
+}
+
 /// Everything about a keyboard, to show and to change.
 pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) -> KeyReading {
     let keys = || places().zip(codes).filter(|(_, c)| **c != NOTHING);
@@ -546,7 +673,8 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         press: PressDepth(d.count),
         rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
         moves: keymap::moves(d),
-        job: keymap::jobs::job(d),
+        ends: None,
+        job: shown_job(d, codes),
     });
     KeyReading {
         layout: Some(Layout::Wooting(product)),
@@ -572,16 +700,24 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         not_tried: false,
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
+        let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         layer_not_tried: false,
         layer_unsure: false,
         media_not_tried: false,
         functions: Vec::new(),
         depths_not_tried: !tried,
         rapid_not_tried: !tried,
+        letter_jobs: Vec::new(),
         jobs: KeyJobs {
             last_wins: true,
+            one_of: Some(PairWays::WhileHeld),
+            stays: true,
+            // "Holding keeps the normal key behaviour": Wootility by `crates/wooting-gtk/src/pages/advanced.rs` L35-L40 there.
+            lets_go: true,
             // Wootility showed the pair that the source read; nobody says how it worked.
             not_tried: true,
             ..KeyJobs::default()
@@ -618,6 +754,15 @@ pub(in crate::input) fn is_whole(
         v.slot == profile
             && codes.len() == places().len()
             && raw_keys(&codes) == keys
-            && v.raw_depths() == depths
+            && v.raw_depths().len() == depths.len()
+            && v.raw_depths()
+                .iter()
+                .zip(depths)
+                .all(|(a, b)| a.is_but_for_the_job(b))
     })
+}
+
+/// How the keys react by the bytes of a copy; `None` without them.
+pub(in crate::input) fn depths_of(copy: &[u8]) -> Option<Vec<RawDepth>> {
+    Some(Values::stored(copy)?.raw_depths())
 }

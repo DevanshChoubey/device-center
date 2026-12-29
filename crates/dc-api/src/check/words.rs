@@ -36,7 +36,7 @@ pub(crate) fn maker(kind: Kind) -> &'static str {
         }
         Kind::Jbl { .. } => "JBL",
         Kind::Huawei(_) => "Huawei and Honor",
-        Kind::Jabra(_) => "Jabra",
+        Kind::Jabra(..) => "Jabra",
     }
 }
 

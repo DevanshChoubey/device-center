@@ -22,8 +22,10 @@ use crate::headsets::descriptor::{Collection, Descriptor};
 mod boards;
 pub(in crate::input) mod extras;
 pub(in crate::input) mod he;
+pub(in crate::input) mod keychron;
 pub(in crate::input) mod keycode;
 pub(in crate::input) mod keymap;
+pub(super) mod letters;
 pub(in crate::input) mod light;
 mod lookalikes;
 mod never;
@@ -77,11 +79,17 @@ pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> bool {
     descriptor.collections == [RAW] && reports == [(0, MESSAGE)] && descriptor.features.is_empty()
 }
 
+/// Whether the keyboard with these ids is known to have settings beside VIA that can be changed.
+#[must_use]
+pub fn has_more(ids: (u16, u16)) -> bool {
+    keychron::is(ids)
+}
+
 /// Whether any program that may open the keyboard with these ids can ask it how deep each key is (`A9 30`), and so see what is typed: the magnetic ones
-/// of Keychron and Lemokey (`keychron.txt`). It is never asked from here.
+/// of Keychron and Lemokey, whether we know their keys or not. It is never asked from here.
 #[must_use]
 pub fn tells_how_deep(ids: (u16, u16)) -> bool {
-    he::is(ids)
+    he::is(ids) || keychron::is_magnetic(ids)
 }
 
 /// Whether the rows and columns of the keyboard with these ids are known: without them its keys are not.
@@ -238,6 +246,8 @@ enum Ask {
     SetSetting(u16, u16),
     /// How the magnetic keys of a Keychron or Lemokey keyboard react.
     Hall(he::Hall),
+    /// What else a Keychron or Lemokey keyboard has.
+    More(keychron::More),
 }
 
 /// The most bytes of the key map in one answer.
@@ -284,6 +294,7 @@ impl Ask {
             Self::Setting(id) => vial_head(0x0A, id),
             Self::SetSetting(id, _) => vial_head(0x0B, id),
             Self::Hall(ask) => ask.head(),
+            Self::More(ask) => ask.head(),
         }
     }
 
@@ -299,6 +310,7 @@ impl Ask {
             Self::SetSetting(_, value) => report.extend(value.to_le_bytes()),
             Self::SetLight(_, _, value) => report.extend(value),
             Self::Hall(ask) => report.extend(ask.rest()),
+            Self::More(ask) => report.extend(ask.rest()),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -325,6 +337,7 @@ impl Ask {
             | Self::SetLayout(_)
             | Self::SetSetting(..) => true,
             Self::Hall(ask) => ask.changes(),
+            Self::More(ask) => ask.changes(),
             Self::Version
             | Self::Layers
             | Self::LayoutOptions
@@ -387,6 +400,7 @@ impl Ask {
                 let whole = from % 2 == 0 && count % 2 == 0 && (2..=PIECE).contains(&count);
                 whole.then_some(Self::Keys(from, count))
             }
+            0xA7 => keychron::More::of(rest).map(Self::More),
             0xA9 => he::Hall::of(rest).map(Self::Hall),
             0xFE => match args[0] {
                 0x00 => Some(vial::Part::Id),
@@ -448,7 +462,8 @@ impl Ask {
             | Self::SaveLight(_)
             | Self::SetKnob(..)
             | Self::SetLayout(_)
-            | Self::Hall(_) => false,
+            | Self::Hall(_)
+            | Self::More(_) => false,
         }
     }
 }
@@ -475,7 +490,8 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         | Ask::SetKnob(..)
         | Ask::SetLayout(_)
         | Ask::SetSetting(..)
-        | Ask::Hall(_) => byte(1),
+        | Ask::Hall(_)
+        | Ask::More(_) => byte(1),
     };
     Some(u16::from_be_bytes([byte(0), argument]))
 }

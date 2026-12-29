@@ -3,12 +3,13 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState, KeyAction,
-    KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeySystems, KeyWrite, LampShows,
-    LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, NEVER_FREED, Offer, PressDepth,
-    SecondPress, SleepTimer, WheelMode, colour_word, curve_word, distance_words, effect_word,
-    function_word, key_action_word, key_light_words, lamp_word, lift_word, lock_name,
-    rotation_words, systems_words, wheel_word, zone_word,
+    Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
+    KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
+    KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, MoreKeys,
+    NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorMode, SleepTimer, WheelMode,
+    colour_word, curve_word, distance_words, effect_word, function_word, key_action_word,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_of, rotation_words, sensor_word,
+    systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -125,6 +126,7 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::MotionSync => "Motion sync".to_owned(),
         InputField::RippleControl => "Ripple control".to_owned(),
+        InputField::SensorMode => "Performance mode of the sensor".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
         InputField::WheelForce => "Wheel force".to_owned(),
@@ -186,6 +188,10 @@ fn number(field: InputField, v: u16) -> String {
         InputField::More(more) => more.value_word(v),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
+        InputField::Rotation => rotation_of(v).map_or_else(|| v.to_string(), rotation_words),
+        InputField::SensorMode => {
+            SensorMode::of_number(v).map_or_else(|| v.to_string(), |m| sensor_word(m).to_owned())
+        }
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_)
         | InputField::ScreenBrightness
@@ -219,7 +225,6 @@ fn number(field: InputField, v: u16) -> String {
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LayoutOptions
-        | InputField::Rotation
         | InputField::DynamicSensitivity
         | InputField::SensitivityCurve
         | InputField::CrownSmooth
@@ -267,6 +272,7 @@ fn value(setting: &InputSetting) -> String {
         InputSetting::ReceiverLamp(shows) => lamp_word(*shows).to_owned(),
         InputSetting::ReceiverLamps(all) => all.map(lamp_word).join(", "),
         InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::SensorMode(mode) => sensor_word(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
             all.join(" ")
@@ -341,6 +347,14 @@ pub(crate) fn allowed(offer: &Offer) -> String {
 /// What is said of a change that the device does not keep.
 const FORGETS: &str = "a change can be lost when it is switched off or unplugged";
 
+/// How fast a turn can be that frees the wheel.
+fn release_words(all: &[u16]) -> String {
+    let speeds = || all.iter().filter(|v| **v != u16::from(NEVER_FREED));
+    let ends = speeds().min().zip(speeds().max());
+    let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
+    format!("{ends}never, in quarter turns a second")
+}
+
 /// How many DPI stages there can be, in front of what each can be.
 fn several(field: InputField, fewest: u8, stages: u8) -> String {
     match field {
@@ -358,6 +372,7 @@ fn several(field: InputField, fewest: u8, stages: u8) -> String {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -411,12 +426,7 @@ fn takes(offer: &Offer) -> String {
         }
         Limits::Fixed => "on or off".to_owned(),
         // 2 to 49, and never: too many to name each.
-        Limits::Choices(all) if offer.field == InputField::WheelRelease => {
-            let speeds = || all.iter().filter(|v| **v != u16::from(NEVER_FREED));
-            let ends = speeds().min().zip(speeds().max());
-            let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
-            format!("{ends}never, in quarter turns a second")
-        }
+        Limits::Choices(all) if offer.field == InputField::WheelRelease => release_words(all),
         // Each can be several systems, with a comma between them.
         Limits::Choices(all) if offer.field == InputField::KeySystem => {
             all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join("; ")
@@ -504,6 +514,14 @@ pub(crate) fn depth_limits(limits: DepthLimits) -> String {
     format!("{} to {} mm", mm(limits.min), mm(limits.max))
 }
 
+/// The dead zones a key takes, or every one of several.
+pub(crate) fn zone_limit(most: PressDepth) -> String {
+    format!(
+        "Here the dead zone at the bottom can be 0 to {} mm: with the number for letting go, it is never more than the whole way of a key.",
+        mm(most)
+    )
+}
+
 /// What a key does now, and how far it is pressed.
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
@@ -519,9 +537,19 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
             (false, Some((false, moves))) => format!(", for rapid trigger {moves}"),
             (false, Some((true, _)) | None) => String::new(),
         };
-        format!(", at {} mm{rapid}", mm(d.press))
+        let zone = d
+            .ends
+            .map_or_else(String::new, |ends| match ends.bottom.count {
+                0 => ", no dead zone at the bottom".to_owned(),
+                _ => format!(", dead zone {} at the bottom", distance_words(ends.bottom)),
+            });
+        let top = d.ends.and_then(|e| e.top).filter(|top| top.count > 0);
+        let top = top.map_or_else(String::new, |top| {
+            format!(", dead zone {} at the top", distance_words(top))
+        });
+        format!(", at {} mm{rapid}{top}{zone}", mm(d.press))
     });
-    let job = depth.and_then(|d| d.job);
+    let job = keys.job(offer.position);
     let job = job.and_then(|job| job_word(keys, job));
     let job = job.map_or_else(String::new, |j| format!(", second job: {j}"));
     does(offer, map) + &at + &job + &deeper(keys, offer)
@@ -546,15 +574,25 @@ fn deeper(keys: &InputKeys, offer: &KeyOffer) -> String {
     second + &guard
 }
 
+fn name_of(keys: &InputKeys, position: KeyPosition) -> String {
+    let mut offers = keys.offers.iter();
+    let name = offers.find(|o| o.position == position).map(|o| &o.name);
+    name.map_or_else(|| format!("#{}", position.0), Clone::clone)
+}
+
 /// The second job of a key; `None` when it has none.
 fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     Some(match job {
         KeyJob::None => return None,
-        KeyJob::LastWins { with } => {
-            let mut offers = keys.offers.iter();
-            let name = offers.find(|o| o.position == with).map(|o| &o.name);
-            let name = name.map_or_else(|| format!("#{}", with.0), Clone::clone);
-            format!("last key wins, with {name}")
+        KeyJob::LastWins { with } => format!("last key wins, with {}", name_of(keys, with)),
+        KeyJob::OneOf { with, counts } => {
+            let name = name_of(keys, with);
+            match counts {
+                Counts::This => format!("this key wins, with {name}"),
+                Counts::Other => format!("the other key wins, with {name}"),
+                Counts::Deeper => format!("the deeper key wins, with {name}"),
+                Counts::Neither => format!("neither key while both are held, with {name}"),
+            }
         }
         KeyJob::TapHold { tap, within } => {
             let tap = key_action_word(KeyAction::Key(tap));
@@ -568,25 +606,75 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     })
 }
 
-/// The second jobs its keys can get, where there are some.
-fn second_jobs(keys: &InputKeys) -> Option<String> {
+/// What a key can do with the layers and while it is held, and what a change of a key that leads to one can cost.
+fn layer_lines(more: MoreKeys) -> Vec<String> {
+    let Some(layers) = more.layers else {
+        return Vec::new();
+    };
+    let mut lines = vec![render::value_line("Tap and hold", "such as a/hold-ctrl")];
+    if layers.count > 1 {
+        lines.insert(
+            0,
+            render::value_line(
+                "Layers",
+                &format!(
+                    "{}; a key can be hold-layer-2, toggle-layer-2, a/hold-layer-2 and so on, and above the first \
+                     layer-below. If no other key leads to a layer, you can't get there after a change of the one \
+                     that does; original brings it again",
+                    layers.count
+                ),
+            ),
+        );
+    }
+    lines
+}
+
+/// The second jobs that a key can get.
+fn job_lines(jobs: KeyJobs) -> Vec<String> {
+    if !jobs.any() {
+        return Vec::new();
+    }
     let KeyJobs {
         last_wins,
+        one_of,
+        by_letter,
         tap_hold,
         stays,
+        lets_go: _,
         repeats,
         not_tried: _,
-    } = keys.jobs;
+    } = jobs;
     let all = [
         (last_wins, "last-wins"),
         (tap_hold, "tap-hold"),
         (stays, "stays"),
         (repeats, "stays --repeat"),
+        (one_of.is_some(), "one-of"),
     ];
     let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
-    keys.jobs
-        .any()
-        .then(|| render::value_line("Second jobs", &words.join(", ")))
+    let mut lines = vec![render::value_line("Second jobs", &words.join(", "))];
+    lines.extend(by_letter.map(letters_line));
+    lines
+}
+
+/// How pairs count on a keyboard that keeps them by letter, and what is not known of them.
+fn letters_line(room: PairRoom) -> String {
+    let text = format!(
+        "every key that types one of the two belongs to the pair, on every layer; {} of {} are free. The keyboard confirms a pair, and does \
+         not say whether it keeps it when it is unplugged",
+        room.free, room.all
+    );
+    render::value_line("Pairs by letter", &text)
+}
+
+/// What a key can do besides: hold others with another one, and lead to a layer.
+fn more_lines(more: MoreKeys) -> Vec<String> {
+    let text = format!(
+        "with up to {} of ctrl, shift, alt and win held, such as ctrl+shift+esc",
+        more.held
+    );
+    let held = (more.held > 0).then(|| render::value_line("A key", &text));
+    held.into_iter().chain(layer_lines(more)).collect()
 }
 
 /// How many keys react otherwise than the keyboard has stored, and how to store it.
@@ -650,10 +738,11 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         let words: Vec<String> = keys.functions.iter().map(|f| function_word(*f)).collect();
         lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
+    lines.extend(more_lines(keys.more));
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }
-    lines.extend(second_jobs(keys));
+    lines.extend(job_lines(keys.jobs));
     if let Some(deeper) = &keys.deeper {
         let text = format!(
             "below the first one, or at the bottom; a guard against slips lasts {} ms",
@@ -707,4 +796,31 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
         })
         .collect();
     format!("{start} {}.", told.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::input_devices::KeyLayers;
+
+    use super::*;
+
+    #[test]
+    fn a_keyboard_with_layers_says_how_and_what_it_can_cost() {
+        assert_eq!(more_lines(MoreKeys::default()), [""; 0]);
+        let more = |count| MoreKeys {
+            layers: Some(KeyLayers { count, places: 90 }),
+            ..MoreKeys::default()
+        };
+        let lines = more_lines(more(4));
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains("4; a key can be hold-layer-2"),
+            "{lines:?}"
+        );
+        assert!(lines[0].contains("original brings it again"), "{lines:?}");
+        // With one there is none to lead to.
+        let lines = more_lines(more(1));
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("a/hold-ctrl"), "{lines:?}");
+    }
 }

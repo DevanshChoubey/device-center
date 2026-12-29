@@ -114,6 +114,8 @@ pub(super) fn depth(key: &Key) -> RawDepth {
         per_mm: 100,
         mode: None,
         steps: None,
+        ends: None,
+        top: None,
         job: None,
     }
 }
@@ -124,6 +126,7 @@ pub(super) fn shown(depth: &RawDepth) -> KeyDepth {
         press: PressDepth(depth.count),
         rapid: false,
         moves: None,
+        ends: None,
         job: None,
     }
 }

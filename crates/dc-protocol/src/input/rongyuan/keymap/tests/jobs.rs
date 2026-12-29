@@ -106,8 +106,9 @@ fn nothing_near_them_passes_the_guard() {
             "{table} {value}"
         );
     }
-    // The other tables, the live travel among them, and a place that is no key.
-    for table in [1, 4, 6, 8, 10, 0x0B, 0xFB, 0xFC, 0xFE] {
+    // The other tables, the live travel among them, and a place that is no key. Table 6 is the dead zone at the bottom:
+    // `bottom::only_a_dead_zone_of_one_key_passes`.
+    for table in [1, 4, 8, 10, 0x0B, 0xFB, 0xFC, 0xFE] {
         assert!(!passes(magnetic::set_byte(table, A, true, 7)), "{table}");
     }
     assert!(!passes(magnetic::set_byte(9, 126, true, A)));

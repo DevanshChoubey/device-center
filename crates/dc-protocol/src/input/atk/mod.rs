@@ -75,6 +75,8 @@ const SET_BUTTON: u8 = 0x05;
 const BATTERY_V2: u8 = 0x07;
 const CONFIG: u8 = 0x09;
 const SET_STRAIGHT: u8 = 0x0B;
+const SET_RIPPLE: u8 = 0x0C;
+const SET_MOTION: u8 = 0x0D;
 const CHARGING: u8 = 0x0F;
 const SET_SLEEP: u8 = 0x15;
 const SET_DEBOUNCE: u8 = 0x16;
@@ -93,11 +95,11 @@ const AT_COLOURS: u16 = 0x2C;
 const AT_LIGHT: u16 = 0x4C;
 const AT_BUTTONS: u16 = 0x60;
 const AT_DEBOUNCE: u16 = 0xA9;
-/// Whether the sensor sends a position with each report, of a Lamzu or Pulsar mouse.
+/// Whether the sensor sends a position with each report.
 const AT_MOTION: u16 = 0xAB;
 const AT_SLEEP: u16 = 0xAD;
 const AT_STRAIGHT: u16 = 0xAF;
-/// Whether it smooths the path, of a Lamzu or Pulsar mouse.
+/// Whether it smooths the path.
 const AT_RIPPLE: u16 = 0xB1;
 /// Whether the sensor sleeps after a time of its own, that time, and how it samples.
 const AT_SENSOR_SLEEP: u16 = 0xB5;
@@ -387,6 +389,8 @@ pub static SENT: &[Sent] = &[
         ..changes(V2, SET_BUTTON, MEMORY, "set what a button does")
     },
     changes(V2, SET_STRAIGHT, CONFIG, "turn straight lines on or off"),
+    changes(V2, SET_RIPPLE, CONFIG, "turn ripple control on or off"),
+    changes(V2, SET_MOTION, CONFIG, "turn motion sync on or off"),
     changes(V2, SET_SLEEP, CONFIG, "set the sleep time"),
     changes(V2, SET_DEBOUNCE, CONFIG, "set the debounce time"),
 ];

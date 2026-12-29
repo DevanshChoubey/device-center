@@ -14,10 +14,11 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke, KeyWrite,
-    LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd, MacroId,
-    MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction, PressDepth,
-    RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    KeyEnds, KeyJob, KeyJobs, KeyLayers, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
+    KeyStroke, KeyWrite, LayerKey, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits,
+    Macro, MacroEnd, MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer,
+    OlderCopy, OtherAction, PairRoom, PressDepth, RapidMove, RapidMoves, Sending, SentNote,
+    TrialView, Trials, Unstored, WheelMode, layer_action,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -694,11 +695,13 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         rapid_needs_one: false,
         farthest_move: None,
         one_move: false,
+        more: MoreKeys::default(),
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),
         depths_not_tried: false,
         rapid_not_tried: false,
+        letter_jobs: Vec::new(),
         jobs: dc_api::input_devices::KeyJobs::default(),
         changed_jobs: Vec::new(),
         deeper: None,
@@ -707,6 +710,11 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
+        changed_bottoms: Vec::new(),
+        let_go: false,
+        changed_let_go: Vec::new(),
+        top: false,
+        changed_tops: Vec::new(),
         changed_settings: Vec::new(),
         to_keep: None,
         kept_here: false,
@@ -1102,6 +1110,7 @@ pub fn fun60() -> InputSnapshot {
             rapid: shallow,
             moves: Some(moves(50)),
             job: None,
+            ends: None,
         }
     });
     let depths = depths.collect();
@@ -1276,6 +1285,21 @@ pub fn moves(count: u16) -> RapidMoves {
     }
 }
 
+/// The FUN60 Ultra with what it says of the bottom of each key: 2.8 mm for letting go and a dead zone of 0.3 mm.
+pub fn fun60_ends() -> InputSnapshot {
+    let mut s = fun60();
+    let of = |count| RapidMove { count, per_mm: 100 };
+    for depth in &mut s.keys.as_mut().unwrap().depths {
+        depth.ends = Some(KeyEnds {
+            release: Some(of(280)),
+            bottom: of(30),
+            top: None,
+            farthest: PressDepth(100),
+        });
+    }
+    s
+}
+
 /// The M1 V5 HE, whose depths can only be read.
 pub fn depths_only_read() -> InputSnapshot {
     let mut s = m1v5();
@@ -1286,6 +1310,7 @@ pub fn depths_only_read() -> InputSnapshot {
         rapid: false,
         moves: Some(moves(50)),
         job: None,
+        ends: None,
     };
     keys.depths = keys.offers.iter().map(|o| depth(o.position)).collect();
     s
@@ -1334,6 +1359,59 @@ pub fn layers() -> InputSnapshot {
     s
 }
 
+/// One that speaks a newer version, with four layers: those above the first are the same as below, but for these keys, by layer from 1 and by
+/// letter.
+pub fn four_layers(own: &[(u8, char, KeyAction)]) -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Keychron V3 Max".to_owned());
+    let mut all = Vec::new();
+    for layer in 1..=4_u8 {
+        for (i, letter) in (0..).zip('A'..='Z') {
+            let place = format!(
+                "Layer {layer}, row {}, column {}: {letter}",
+                i / 13 + 1,
+                i % 13 + 1
+            );
+            let first = if layer == 1 {
+                stroke(0, 4 + i)
+            } else {
+                layer_action(LayerKey::Below)
+            };
+            let mut own = own.iter().filter(|o| (o.0, o.1) == (layer, letter));
+            let action = own.next().map_or(first, |o| o.2);
+            all.push((offer((layer - 1) * 26 + i, &place, None), action));
+        }
+    }
+    let mut keys = keys(all, &[]);
+    keys.more = MoreKeys {
+        layers: Some(KeyLayers {
+            count: 4,
+            places: 26,
+        }),
+        not_tried: true,
+        ..MoreKeys::default()
+    };
+    s.keys = Some(keys);
+    s
+}
+
+/// The same with ordinary switches and pairs that count by letter: these keys have one.
+pub fn by_letter(jobs: &[(KeyPosition, KeyJob)], free: u8) -> InputSnapshot {
+    let mut s = four_layers(&[]);
+    let keys = s.keys.as_mut().unwrap();
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::Known),
+        by_letter: Some(PairRoom { all: 20, free }),
+        not_tried: true,
+        ..KeyJobs::default()
+    };
+    keys.letter_jobs = jobs.to_vec();
+    keys.changed_jobs = jobs.iter().map(|j| (j.0, KeyJob::None)).collect();
+    keys.has_backup = true;
+    s
+}
+
 /// With the last change of its keys as `change`.
 pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
     s.keys.as_mut().unwrap().change = Some(change);
@@ -1358,7 +1436,7 @@ pub fn q2he() -> InputSnapshot {
                 let action = if layer == 1 {
                     stroke(0, usage)
                 } else {
-                    KeyAction::Other(OtherAction::LayerBelow)
+                    layer_action(LayerKey::Below)
                 };
                 all.push((
                     offer((layer - 1) * 30 + row * 10 + col, &name, None),
@@ -1383,6 +1461,7 @@ pub fn q2he() -> InputSnapshot {
             },
         }),
         job: Some(KeyJob::None),
+        ends: None,
     });
     let depths = depths.collect();
     let mut keys = keys(all, &[]);
@@ -1393,6 +1472,7 @@ pub fn q2he() -> InputSnapshot {
     });
     keys.jobs = KeyJobs {
         last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::Known),
         stays: true,
         not_tried: true,
         ..KeyJobs::default()
@@ -1409,7 +1489,14 @@ pub fn wooting() -> InputSnapshot {
     (s.ids, s.settings) = ((0x31E3, 0x1340), None);
     let keys = s.keys.as_mut().unwrap();
     (keys.depths_not_tried, keys.rapid_not_tried) = (true, true);
-    keys.jobs.not_tried = true;
+    keys.jobs = KeyJobs {
+        last_wins: true,
+        one_of: Some(dc_api::input_devices::PairWays::WhileHeld),
+        stays: true,
+        lets_go: true,
+        not_tried: true,
+        ..KeyJobs::default()
+    };
     keys.fixed = Some(
         "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does",
     );

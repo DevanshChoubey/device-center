@@ -183,6 +183,7 @@ pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Opti
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -230,6 +231,7 @@ pub(super) fn set(
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -328,6 +330,7 @@ fn set_one(ways: Ways, setting: &InputSetting, profile: u8, first: u8) -> Option
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -689,6 +692,7 @@ pub(super) fn value(
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff

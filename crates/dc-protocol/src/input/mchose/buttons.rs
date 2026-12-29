@@ -153,6 +153,7 @@ fn encode(place: u8, change: KeyChange) -> Option<Block> {
             | MouseFunction::Computer(_)
             | MouseFunction::ScrollLeft
             | MouseFunction::ScrollRight
+            | MouseFunction::Layers(_)
             | MouseFunction::LayerHeld,
         )
         | KeyChange::Key(_)
@@ -217,6 +218,8 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out,
     }
 }
@@ -351,6 +354,7 @@ impl Buttons {
             ],
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             kept: true,
             firmware: None,
@@ -358,8 +362,11 @@ impl Buttons {
             raw_depths: Vec::new(),
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
+            more: dc_core::input_keys::MoreKeys::default(),
             stored: Vec::new(),
             name: String::new(),
         })

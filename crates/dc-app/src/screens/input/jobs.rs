@@ -14,13 +14,15 @@ use crate::theme::size::ROW_PAD_X;
 use crate::theme::text::ROW_SUB;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    ChosenJob, Drawing, JOBS_TITLE, JobClick, JobDraft, JobsView, KeysPage, SecondKey, TapTime,
+    ChosenJob, Drawing, JOBS_TITLE, JobClick, JobDraft, JobsView, KeysPage, PairWay, SecondKey,
+    TapTime,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::galley;
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
 use crate::widgets::slider::{RangeOutcome, range_in_words, slider_under_row};
+use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 /// Where the page keeps what is chosen.
 pub(super) const DRAFT: &str = "job-draft";
@@ -122,9 +124,7 @@ impl Page<'_> {
             .kinds
             .iter()
             .position(|(kind, _)| *kind == chosen.kind);
-        // A key that has a job keeps it until that is taken off.
-        let can = chosen.off.is_none();
-        if let Some(clicked) = self.chips_if(ui, &labels, now, can)
+        if let Some(clicked) = self.chips_if(ui, &labels, now, chosen.is_free)
             && let Some((_, draft)) = chosen.kinds.get(clicked)
             && Some(clicked) != now
         {
@@ -135,6 +135,22 @@ impl Page<'_> {
         }
         if let Some(second) = &chosen.second {
             self.second_key(ui, second, svgs);
+        }
+        if let Some(way) = &chosen.way {
+            self.which_counts(ui, way, svgs);
+        }
+        if let Some(letters) = &chosen.letters {
+            let row = plain("It counts by letter", Some(letters), None);
+            row_with(ui, svgs, &row, pal, |_| {});
+        }
+        if let Some(text) = &chosen.full {
+            let line = StatusLine {
+                text,
+                error: true,
+                spinning: false,
+                retry: Retry::None,
+            };
+            status_line_in_card(ui, &line, pal);
         }
         if let Some(time) = chosen.time {
             self.tap_time(ui, &chosen.name, time, svgs);
@@ -191,6 +207,17 @@ impl Page<'_> {
         }
     }
 
+    fn which_counts(&self, ui: &mut Ui, way: &PairWay, svgs: &mut Svgs) {
+        let spec = plain(PairWay::TITLE, Some(&way.sub), None);
+        row_with(ui, svgs, &spec, self.pal, |_| {});
+        let labels: Vec<&str> = way.chips.iter().map(|(label, _)| label.as_str()).collect();
+        if let Some(clicked) = self.chips_below(ui, &labels, way.at, way.enabled)
+            && let Some((_, draft)) = way.chips.get(clicked)
+        {
+            self.keep_draft(ui, *draft);
+        }
+    }
+
     fn tap_time(&self, ui: &mut Ui, name: &str, time: TapTime, svgs: &mut Svgs) {
         let pal = self.pal;
         let (title, words) = ("Counts as held after", time.words());
@@ -222,7 +249,7 @@ fn inside(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// `.in-foot`: buttons from the right.
-fn foot(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(super) fn foot(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT), Sense::hover());
     not_a_row(ui);
     let row = area.shrink2(vec2(ROW_PAD_X, 0.0));

@@ -26,9 +26,9 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeyStroke, MediaKey, OtherAction, PressDepth, RapidDistances, RapidMove,
-    RapidMoves,
+    ComputerKey, DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs,
+    KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction,
+    OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 
 use super::wire::{
@@ -41,7 +41,7 @@ use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
 };
 use crate::input::razer::buttons::{Block, add, differing, put};
-use crate::input::trial::{Opened, Trial};
+use crate::input::trial::{Opened, Permit, Trial};
 use crate::input::{Exchange, Family, Model};
 
 mod boards;
@@ -82,6 +82,7 @@ const NOT_SHOWN: &str = "this key did not do what is printed on it when it was f
                          key it is";
 const MOVED: &str = "this keyboard does not have its keys where they are expected";
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
+const NOT_WITH_RAPID: &str = "a key with rapid trigger does not use the number for letting go; turn rapid trigger off for it first";
 const FN: &str = "the Fn key always stays the Fn key";
 
 /// The places of a model.
@@ -216,6 +217,25 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
                 && step.per_mm == magnetic::per_mm(firmware)
                 && (step.count == 0 || step.is_known())
         }
+        Write::Bottom(position, zone) => {
+            let most = magnetic::MOST_DEAD.0.saturating_mul(zone.per_mm) / 100;
+            board.can_change(position)
+                && board.limits(id).is_some()
+                && zone.per_mm == magnetic::per_mm(firmware)
+                && zone.count <= most
+        }
+        Write::Top(position, zone) => {
+            board.can_change(position)
+                && can_try_top(id, firmware)
+                && zone.per_mm == magnetic::per_mm(firmware)
+                && zone.thousandths() <= 1000
+        }
+        Write::LetGo(position, count) => {
+            board.can_change(position)
+                && board.limits(id).is_some()
+                && count.per_mm == magnetic::per_mm(firmware)
+                && (100..=3300).contains(&count.thousandths())
+        }
         Write::Mode(position, _)
         | Write::Partner(position, _)
         | Write::Hold(position, _)
@@ -229,6 +249,21 @@ fn can_change_somewhere(old: bool, position: u8) -> bool {
     all_boards().any(|b| b.old == old && b.can_change(position))
 }
 
+/// Whether the dead zone at the top can be tried on the model `id` with this firmware: only from the one on that has its table. No model is known on which
+/// a try of it did harm.
+pub(in crate::input::rongyuan) fn can_try_top(id: u32, firmware: u16) -> bool {
+    firmware >= magnetic::TOP_SINCE && can_try_let_go(id, firmware)
+}
+
+/// Whether the number for letting go can be tried on the model `id` with this firmware: the key of the trial must be there.
+pub(in crate::input::rongyuan) fn can_try_let_go(id: u32, firmware: u16) -> bool {
+    let has = |b: &Board| b.keys().any(|k| k.1 == trial::LET_GO);
+    let known = |b: &&Board| b.magnetic && b.has_known_units(firmware) && has(b);
+    board(id)
+        .filter(known)
+        .is_some_and(|b| b.limits(id).is_some())
+}
+
 /// The report that sets one key. Its value is not part of the checksum.
 fn set_key(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
     let sum = [profile, position, u8::from(store), LAYER]
@@ -239,6 +274,16 @@ fn set_key(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
     report.extend(value);
     report.resize(REPORT, 0);
     report
+}
+
+/// Whether `bytes` sets the number for letting go of a key that exists. [`is_ours`] does not know it: it takes a permit.
+pub(super) fn is_let_go(bytes: &[u8]) -> bool {
+    magnetic::let_go_of(bytes).is_some_and(|position| can_change_somewhere(false, position))
+}
+
+/// The same for the dead zone at the top.
+pub(super) fn is_top(bytes: &[u8]) -> bool {
+    magnetic::top_of(bytes).is_some_and(|position| can_change_somewhere(false, position))
 }
 
 /// Whether `bytes` is exactly a question for a page that exists, or a change of a key that may be changed.
@@ -266,6 +311,8 @@ pub(super) fn is_ours(bytes: &[u8]) -> bool {
             can_change_somewhere(false, c)
                 && (magnetic::set_depth(c, d == 1, u16::from_le_bytes([v0, v1]))
                     .is_some_and(|built| bytes == built)
+                    || magnetic::set_bottom(c, d == 1, u16::from_le_bytes([v0, v1]))
+                        .is_some_and(|built| bytes == built)
                     || [false, true]
                         .iter()
                         .any(|on| bytes == magnetic::set_rapid(c, d == 1, *on))
@@ -310,6 +357,10 @@ enum Page {
     Depth(u8),
     /// Of one of the two tables of distances for rapid trigger.
     Step(usize, u8),
+    /// Of one of the two tables of what counts at the bottom.
+    End(usize, u8),
+    /// Of the dead zones at the top.
+    Top(u8),
     /// The other key of a pair.
     Partner(u8),
     /// How long a tap is at most.
@@ -318,20 +369,50 @@ enum Page {
     Tap(u8),
 }
 
-/// The page at `index`, in the order they are read.
-fn page(index: usize) -> Option<Page> {
-    let keys = (0..PAGES).map(Page::Keys);
-    let modes = (0..magnetic::MODE.1).map(Page::Mode);
-    let depths = (0..magnetic::DEPTH.1).map(Page::Depth);
-    let steps = magnetic::STEPS.iter().enumerate();
-    let steps =
-        steps.flat_map(|(table, (_, pages))| (0..*pages).map(move |p| Page::Step(table, p)));
-    let partners = (0..magnetic::PARTNER.1).map(Page::Partner);
-    let holds = (0..magnetic::HOLD.1).map(Page::Hold);
-    let taps = (0..PAGES).map(Page::Tap);
-    let seconds = partners.chain(holds).chain(taps);
-    let mut all = keys.chain(modes).chain(depths).chain(steps).chain(seconds);
-    all.nth(index)
+/// What a key asks the computer for that is on no page for keys or media: 3 with a number of the consumer page, or 2 with one of the system page. Each is
+/// in the tables of the maker's web app: PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865, `ui/js/protocol.js` L669-L689, and `ui/PROTOCOLLO.md`
+/// L133-L139. What stands in the row between, 81, switches the computer off, and is never offered.
+const SLEEP: [(u8, ComputerKey); 2] = [(0x82, ComputerKey::Sleep), (0x83, ComputerKey::Wake)];
+
+/// The clicks and the steps of the wheel: `1, 0` and these two. The buttons are the same in three readings of the maker's web app, each made apart:
+/// `PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` e805f865, `ui/PROTOCOLLO.md` L138, `GKihlstadius/hallboard` e44694eb,
+/// `hallboard/tests/test_keys.py` L81-L82, and `inarisound/OpenFun60` 3f2e28f1, `docs/PROTOCOL.md` L57. The wheel is in the first two.
+const MOUSE: [([u8; 2], MouseButton); 7] = [
+    ([240, 0], MouseButton::Left),
+    ([241, 0], MouseButton::Right),
+    ([242, 0], MouseButton::Middle),
+    ([243, 0], MouseButton::Back),
+    ([244, 0], MouseButton::Forward),
+    ([245, 1], MouseButton::WheelUp),
+    ([245, 0xFF], MouseButton::WheelDown),
+];
+/// How many keys a key can hold beside another one: `0` and three numbers (`PROTOCOLLO.md` L137, `OpenFun60` L56).
+const HELD: u8 = 2;
+
+/// Whether only the newer boards are given this: the tables of the maker's app that name it are theirs.
+fn is_newer(change: KeyChange) -> bool {
+    match change {
+        KeyChange::Function(_) | KeyChange::Mouse(_) => true,
+        KeyChange::Key(key) => key.modifiers().count_ones() > 1,
+        KeyChange::Media(_) | KeyChange::Off | KeyChange::Original => false,
+    }
+}
+
+/// What a key of these keyboards can do besides keys and media keys.
+fn functions() -> Vec<MouseFunction> {
+    let of_media = ComputerKey::OF_MEDIA.into_iter();
+    let all = of_media.chain(SLEEP.map(|(_, key)| key));
+    all.map(MouseFunction::Computer).collect()
+}
+
+/// The bytes for such a function.
+fn computer(key: ComputerKey) -> Option<[u8; 4]> {
+    if let Some(usage) = key.usage() {
+        let [low, high] = usage.to_le_bytes();
+        return Some([3, 0, low, high]);
+    }
+    let system = SLEEP.iter().find(|(_, k)| *k == key);
+    system.map(|(number, _)| [2, 0, *number, 0])
 }
 
 fn modifier(usage: u8) -> u8 {
@@ -348,20 +429,36 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
         [0, held @ 0xE0..=0xE7, usage, 0] | [0, 0, held @ 0xE0..=0xE7, usage] => {
             KeyStroke::new(modifier(held), usage).filter(|_| usage != 0)
         }
+        [0, one @ 0xE0..=0xE7, two @ 0xE0..=0xE7, usage] if one != two => {
+            KeyStroke::new(modifier(one) | modifier(two), usage).filter(|_| usage != 0)
+        }
+        [1, 0, button, step] => {
+            let found = MOUSE.iter().find(|(b, _)| *b == [button, step]);
+            return found.map_or(unknown, |(_, button)| KeyAction::Mouse(*button));
+        }
         [3, 0, low, high] => {
-            let key = MediaKey::from_usage(u16::from_le_bytes([low, high]));
-            return key.map_or(unknown, KeyAction::Media);
+            let usage = u16::from_le_bytes([low, high]);
+            let computer = || ComputerKey::from_usage(usage).map(MouseFunction::Computer);
+            let media = MediaKey::from_usage(usage).map(KeyAction::Media);
+            return media
+                .or_else(|| computer().map(KeyAction::Function))
+                .unwrap_or(unknown);
+        }
+        [2, 0, number, 0] => {
+            let key = SLEEP.iter().find(|(n, _)| *n == number);
+            return key.map_or(unknown, |(_, key)| {
+                KeyAction::Function(MouseFunction::Computer(*key))
+            });
         }
         [9, ..] => return KeyAction::Other(OtherAction::Macro),
         [0x0A, 1, 0, 0] => return KeyAction::Other(OtherAction::Layer),
-        // A mouse button among them: the sources number those differently.
         _ => None,
     };
     stroke.map_or(unknown, KeyAction::Key)
 }
 
 /// The bytes for `change`; `None` when a key cannot do it, or for the original, which is in the backup. A key holds
-/// one modifier at most.
+/// two modifiers at most, with another key.
 fn encode(change: KeyChange) -> Option<[u8; 4]> {
     Some(match change {
         KeyChange::Off => [0; 4],
@@ -379,7 +476,21 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
                 [0, held, key.usage(), 0]
             }
         }
-        KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => {
+        KeyChange::Key(key) if key.modifiers().count_ones() == 2 && key.usage() != 0 => {
+            let all = key.modifiers();
+            let held = |bit: u32| 0xE0_u8.checked_add(u8::try_from(bit).ok()?);
+            let (low, high) = (
+                all.trailing_zeros(),
+                7_u32.checked_sub(all.leading_zeros())?,
+            );
+            [0, held(low)?, held(high)?, key.usage()]
+        }
+        KeyChange::Mouse(button) => {
+            let ([code, step], _) = MOUSE.iter().find(|(_, b)| *b == button)?;
+            [1, 0, *code, *step]
+        }
+        KeyChange::Function(MouseFunction::Computer(key)) => computer(key)?,
+        KeyChange::Key(_) | KeyChange::Function(_) | KeyChange::Original => {
             return None;
         }
     })
@@ -388,9 +499,23 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
 /// Whether these bytes may be written: what a person can choose. Never a macro.
 fn can_write(value: [u8; 4]) -> bool {
     match decode(value) {
-        KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
-        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => false,
+        KeyAction::Off
+        | KeyAction::Key(_)
+        | KeyAction::Media(_)
+        | KeyAction::Mouse(_)
+        | KeyAction::Function(MouseFunction::Computer(_)) => true,
+        KeyAction::Function(_) | KeyAction::Other(_) => false,
     }
+}
+
+/// The same for what a tap types: no click, and one modifier at most.
+fn can_tap(value: [u8; 4]) -> bool {
+    let plain = match decode(value) {
+        KeyAction::Mouse(_) => false,
+        KeyAction::Key(key) => key.modifiers().count_ones() <= 1,
+        KeyAction::Off | KeyAction::Media(_) | KeyAction::Function(_) | KeyAction::Other(_) => true,
+    };
+    plain && can_write(value)
 }
 
 fn block([a, b, c, d]: [u8; 4]) -> Block {
@@ -442,6 +567,11 @@ pub(in crate::input) fn moves(depth: &RawDepth) -> Option<RapidMoves> {
     magnetic::moves(depth)
 }
 
+/// What counts at the bottom of a key; `None` when that was not read.
+pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
+    magnetic::ends(depth)
+}
+
 /// Whether a key that reacts like this has rapid trigger.
 pub(in crate::input) fn is_rapid(mode: u8) -> bool {
     magnetic::is_rapid(mode)
@@ -450,6 +580,47 @@ pub(in crate::input) fn is_rapid(mode: u8) -> bool {
 /// The mode of a key that does one thing, with rapid trigger or without.
 pub(in crate::input) fn reacting(rapid: bool) -> u8 {
     magnetic::mode(rapid)
+}
+
+/// The same for what counts at the ends of the way of one key: what it has in the backup, and `now`.
+fn plan_ends(
+    plan: &mut RestorePlan,
+    backup: &KeyBackup,
+    (depth, now): (&RawDepth, &RawDepth),
+    can_change: bool,
+) {
+    let place = depth.position;
+    let can = can_change && now.per_mm == depth.per_mm;
+    // The number for letting go is that of now, unless it was set from here.
+    let let_go = |then: KeyEnds, is: KeyEnds| {
+        if backup.let_go().contains(&place) {
+            then
+        } else {
+            KeyEnds {
+                bottom: then.bottom,
+                ..is
+            }
+        }
+    };
+    if let (Some(then), Some(is)) = (ends(depth), ends(now)) {
+        let to = let_go(then, is);
+        if (to.bottom, to.release) != (is.bottom, is.release) {
+            if can && to.most().is_some() {
+                plan.ends.push(*depth);
+            } else {
+                add(&mut plan.left_out, place);
+            }
+        }
+    }
+    let ours = backup.tops().contains(&place);
+    let tops = depth.top.zip(now.top).filter(|_| ours);
+    if tops.is_some_and(|(then, is)| then != is) {
+        if can {
+            plan.tops.push(*depth);
+        } else {
+            add(&mut plan.left_out, place);
+        }
+    }
 }
 
 /// How to get from `current` to `backup`.
@@ -463,6 +634,8 @@ pub(in crate::input) fn plan(
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     let id = id_of(backup.layout()).unwrap_or(0);
@@ -505,6 +678,7 @@ pub(in crate::input) fn plan(
                 add(&mut plan.left_out, depth.position);
             }
         }
+        plan_ends(&mut plan, backup, (depth, now), changes(depth.position));
         if (now.count, now.per_mm) == (depth.count, depth.per_mm) {
             continue;
         }
@@ -551,6 +725,15 @@ enum Depth {
     Rapid(bool),
     /// The same depth, with these distances for it.
     Distances(RapidDistances),
+    /// The same depth, with this dead zone at the bottom.
+    Bottom(PressDepth),
+    /// The same depth, with this number for letting go.
+    LetGo(PressDepth),
+    /// The same depth, or this one, with this dead zone at the top.
+    Top {
+        press: Option<PressDepth>,
+        top: PressDepth,
+    },
     /// The one of the backup.
     Old,
 }
@@ -563,6 +746,12 @@ enum Write {
     Rapid(u8, bool),
     /// The first or the second distance for rapid trigger.
     Step(usize, u8, RapidMove),
+    /// The dead zone at the bottom.
+    Bottom(u8, RapidMove),
+    /// The number for letting go, which takes a permit.
+    LetGo(u8, RapidMove),
+    /// The dead zone at the top, which takes one, too.
+    Top(u8, RapidMove),
     /// The whole mode of a key: its second job, or none any more, and rapid trigger as it is.
     Mode(u8, u8),
     /// The other key of a pair.
@@ -594,13 +783,43 @@ fn steps_to(to: &RawDepth, now: &RawDepth) -> Vec<Write> {
         .collect()
 }
 
+/// The write that makes the dead zone at the bottom of `now` that of `to`.
+fn bottom_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
+    let (then, is) = (ends(to)?.bottom, ends(now)?.bottom);
+    (then != is).then_some(Write::Bottom(to.position, then))
+}
+
+/// The same for the number for letting go.
+fn let_go_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
+    let (then, is) = (ends(to)?.release, ends(now)?.release);
+    (then != is).then_some(Write::LetGo(to.position, then?))
+}
+
+/// The same for the dead zone at the top.
+fn top_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
+    let (then, is) = (ends(to)?.top?, ends(now)?.top?);
+    (then != is).then_some(Write::Top(to.position, then))
+}
+
 /// Whether a key has rapid trigger.
 fn on(depth: &RawDepth) -> bool {
     depth.mode.is_some_and(magnetic::is_rapid)
 }
 
+/// What of a copy goes back only where it was set from here: the number for letting go, and the dead zone at the top.
+#[derive(Debug, Clone, Copy)]
+struct Ours {
+    let_go: bool,
+    top: bool,
+}
+
 /// What a key that says `before` should say after a change; `old` is what the backup has for it.
-fn depth_after(to: Depth, old: &RawDepth, before: &RawDepth) -> Result<RawDepth, NotChanged> {
+fn depth_after(
+    to: Depth,
+    ours: Ours,
+    old: &RawDepth,
+    before: &RawDepth,
+) -> Result<RawDepth, NotChanged> {
     let mut after = *before;
     let count = |PressDepth(d): PressDepth| d.saturating_mul(before.per_mm) / 100;
     match to {
@@ -616,13 +835,41 @@ fn depth_after(to: Depth, old: &RawDepth, before: &RawDepth) -> Result<RawDepth,
                 return Err(NotChanged::Steps);
             }
         }
+        Depth::Bottom(new) => {
+            let [release, _] = before.ends.ok_or(NotChanged::NoWayBack)?;
+            after.ends = Some([release, count(new)]);
+        }
+        Depth::Top { press, top } => {
+            before.top.ok_or(NotChanged::NoWayBack)?;
+            after.count = press.map_or(before.count, count);
+            after.top = Some(u8::try_from(count(top)).map_err(|_| NotChanged::Depth)?);
+        }
+        Depth::LetGo(new) => {
+            let [_, bottom] = before.ends.ok_or(NotChanged::NoWayBack)?;
+            after.ends = Some([count(new), bottom]);
+        }
         Depth::Old if old.per_mm == before.per_mm => {
             (after.count, after.mode) = (old.count, old.mode.or(before.mode));
             after.steps = old.steps.or(before.steps);
+            after.ends = ends_back(ours.let_go, old.ends, before.ends);
+            after.top = old
+                .top
+                .filter(|_| ours.top)
+                .and(before.top)
+                .and(old.top)
+                .or(before.top);
         }
         Depth::Old => return Err(NotChanged::OtherDevice),
     }
     Ok(after)
+}
+
+/// The numbers of the bottom of a key that has `now`, once it is as in `old`. The one for letting go goes back only when it was set from here
+/// (`ours`).
+fn ends_back(ours: bool, old: Option<[u16; 2]>, now: Option<[u16; 2]>) -> Option<[u16; 2]> {
+    let [is, bottom] = now?;
+    let [release, zone] = old.unwrap_or([is, bottom]);
+    Some([if ours { release } else { is }, zone])
 }
 
 /// Whether a key can go from `before` to `after`: it never has rapid trigger with a distance nobody knows, and one that
@@ -634,6 +881,9 @@ fn keeps_working(old: &RawDepth, before: &RawDepth, after: &RawDepth) -> Result<
         ..*old
     };
     let (turned, moved) = (after.mode != before.mode, after.steps != before.steps);
+    if after.ends != before.ends && ends(after).and_then(KeyEnds::most).is_none() {
+        return Err(NotChanged::Depth);
+    }
     let unsafe_on = on(after) && (turned || moved) && !known(after);
     let not_back = turned && !on(after) && on(old) && !known(&back);
     let not_sent = moved && !moves(after).is_some_and(RapidMoves::can_change);
@@ -667,11 +917,42 @@ fn writes_back(backup: &KeyBackup, now: &KeyReading) -> (Vec<Write>, bool) {
         let now = at(&now.raw_depths, then.position)?;
         Some(steps_to(then, &now))
     });
+    let bottoms = plan.ends.iter().filter_map(|then| {
+        let now = at(&now.raw_depths, then.position)?;
+        let ours = backup.let_go().contains(&then.position);
+        let release = let_go_to(then, &now).filter(|_| ours);
+        Some(bottom_to(then, &now).into_iter().chain(release))
+    });
+    let tops = plan.tops.iter().filter_map(|then| {
+        let now = at(&now.raw_depths, then.position)?;
+        top_to(then, &now)
+    });
+    // Those of one kind stay together: the last of them says to store.
+    let mut bottoms: Vec<Write> = bottoms.flatten().collect();
+    bottoms.sort_by_key(|w| matches!(w, Write::LetGo(..)));
     let keys = plan.writes.iter().copied().map(Write::Key);
     let depths = plan.depths.iter().copied().map(Write::Depth);
     let all = keys.chain(depths).chain(rapid).chain(steps.flatten());
-    let all = all.chain(seconds);
+    let all = all.chain(bottoms).chain(tops).chain(seconds);
     (all.collect(), turns_on)
+}
+
+/// The depths of `backup`, with the numbers for letting go that a keyboard has `now` where they do not go back.
+fn depths_back(now: &KeyReading, backup: &KeyBackup) -> Vec<RawDepth> {
+    let one = |then: &RawDepth| {
+        let is = now.raw_depths.iter().find(|d| d.position == then.position);
+        let ours = backup.let_go().contains(&then.position);
+        let ends = ends_back(ours, then.ends, is.and_then(|d| d.ends)).or(then.ends);
+        let ends = then.ends.and(ends);
+        let own = backup.tops().contains(&then.position);
+        let top = if own {
+            then.top
+        } else {
+            is.and_then(|d| d.top)
+        };
+        RawDepth { ends, top, ..*then }
+    };
+    backup.depths().iter().map(one).collect()
 }
 
 /// Where the dialog stands.
@@ -688,6 +969,17 @@ enum Step {
     /// Which of the writes.
     Write(usize),
     Done,
+}
+
+/// What a keyboard says nothing about.
+#[derive(Debug, Clone, Copy, Default)]
+struct Silent {
+    /// Second jobs.
+    jobs: bool,
+    /// What counts at the bottom.
+    ends: bool,
+    /// The dead zones at the top.
+    tops: bool,
 }
 
 /// Reads the keys and the depths, and changes keys when that is its job.
@@ -712,11 +1004,19 @@ pub struct Keys {
     steps: [Vec<u8>; 2],
     /// What belongs to second jobs: the other keys, the times, and what taps type; empty when that is not read.
     seconds: [Vec<u8>; 3],
+    /// The numbers for letting go and the dead zones at the bottom; empty when that is not read.
+    ends: [Vec<u8>; 2],
     /// What the person found out about second jobs, and the one that is tried now.
     opened: Vec<Opened>,
     trying: Option<Trial>,
-    /// It did not answer a question about second jobs: nothing more is asked about them.
-    silent_on_jobs: bool,
+    /// The dead zones at the top; empty when they are not read.
+    tops: Vec<u8>,
+    /// They have two bytes each, which only a trial can find out: then what it gave goes back from there.
+    wide_tops: bool,
+    /// The keys whose number for letting go was set from here, and those whose dead zone at the top was.
+    ours: [Vec<u8>; 2],
+    /// What it did not answer a question about: nothing more is asked about that.
+    silent: Silent,
     /// Every write that went out: none goes out twice.
     sent: Vec<Write>,
     /// What every key should do in the end.
@@ -801,6 +1101,34 @@ fn changeable(
                 return Err(NotChanged::Depth);
             }
         }
+        DepthChange::Top(new) => {
+            if !old.mode.is_some_and(magnetic::is_plain) || old.top.is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            if new > magnetic::MOST_DEAD {
+                return Err(NotChanged::Depth);
+            }
+        }
+        DepthChange::LetGo(new) => {
+            let then = ends(&old).filter(|_| old.mode.is_some_and(magnetic::is_plain));
+            if then.and_then(KeyEnds::let_go).is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            // Whether it fits the dead zone of now is seen when that is read ([`keeps_working`]).
+            if !KeyEnds::LET_GO.contains(new) {
+                return Err(NotChanged::Depth);
+            }
+        }
+        DepthChange::Bottom(new) => {
+            let then = ends(&old).filter(|_| old.mode.is_some_and(magnetic::is_plain));
+            if then.and_then(KeyEnds::most).is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            // The same, next to the number for letting go of now.
+            if new > magnetic::MOST_DEAD {
+                return Err(NotChanged::Depth);
+            }
+        }
         DepthChange::To(depth) if !limits.is_some_and(|l| l.contains(depth)) => {
             return Err(NotChanged::Depth);
         }
@@ -829,7 +1157,11 @@ impl Keys {
             seconds: [Vec::new(), Vec::new(), Vec::new()],
             opened: Vec::new(),
             trying: None,
-            silent_on_jobs: false,
+            tops: Vec::new(),
+            wide_tops: false,
+            ours: backup.map_or_default(|b| [b.let_go().to_vec(), b.tops().to_vec()]),
+            ends: [Vec::new(), Vec::new()],
+            silent: Silent::default(),
             sent: Vec::new(),
             asked: Vec::new(),
             asked_depths: Vec::new(),
@@ -856,6 +1188,11 @@ impl Keys {
         if !may_write(original) {
             return Err(NotChanged::NoWayBack);
         }
+        // The tables of the maker's app that name them are of a newer board.
+        let old = id_of(backup.layout()).and_then(board).is_none_or(|b| b.old);
+        if old && is_newer(change) {
+            return Err(NotChanged::NotPossible);
+        }
         let new = RawKey {
             layer: LAYER,
             position,
@@ -880,12 +1217,34 @@ impl Keys {
         if old.is_empty() {
             return Err(NotChanged::NoSuchKey);
         }
+        if matches!(change, DepthChange::LetGo(_) | DepthChange::Top(_)) && old.len() > 1 {
+            return Err(NotChanged::NotPossible);
+        }
         let to = match change {
             DepthChange::Original => Depth::Old,
             DepthChange::Rapid(on) => Depth::Rapid(on),
             DepthChange::Distances(new) => Depth::Distances(new),
+            DepthChange::Bottom(new) => Depth::Bottom(new),
+            DepthChange::LetGo(new) => Depth::LetGo(new),
+            DepthChange::Top(top) => Depth::Top { press: None, top },
             DepthChange::To(depth) => Depth::New(depth),
         };
+        Ok(Self::new(model, Job::Depths { to, old }, Some(backup)))
+    }
+
+    /// A trial of the dead zone at the top: the key gets `press` with it, so that a person can notice it.
+    fn try_top(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        (press, top): (PressDepth, PressDepth),
+    ) -> Result<Self, NotChanged> {
+        let old = changeable(backup, position, DepthChange::Top(top))?;
+        let to = Depth::Top {
+            press: Some(press),
+            top,
+        };
+        let old = vec![old];
         Ok(Self::new(model, Job::Depths { to, old }, Some(backup)))
     }
 
@@ -896,31 +1255,43 @@ impl Keys {
         Self::new(model, job, Some(backup))
     }
 
-    /// How many pages are read: the depths not when only a key is changed.
-    fn pages(&self) -> usize {
-        let magnetic = self.board.is_none_or(|(b, _)| b.magnetic);
-        let (modes, depths) = match self.job {
-            _ if !magnetic => (0, 0),
-            Job::Change { .. } => (magnetic::MODE.1, 0),
-            Job::Read | Job::Depths { .. } | Job::Second { .. } | Job::Restore { .. } => {
-                (magnetic::MODE.1, magnetic::DEPTH.1)
+    /// The pages in the order they are read: the depths not when only a key is changed.
+    fn all_pages(&self) -> Vec<Page> {
+        let mut all: Vec<Page> = (0..PAGES).map(Page::Keys).collect();
+        if !self.board.is_none_or(|(b, _)| b.magnetic) {
+            return all;
+        }
+        all.extend((0..magnetic::MODE.1).map(Page::Mode));
+        if matches!(self.job, Job::Change { .. }) {
+            return all;
+        }
+        all.extend((0..magnetic::DEPTH.1).map(Page::Depth));
+        for (table, (_, pages)) in magnetic::STEPS.iter().enumerate() {
+            all.extend((0..*pages).map(|p| Page::Step(table, p)));
+        }
+        if !self.silent.ends {
+            for (table, (_, pages)) in magnetic::ENDS.iter().enumerate() {
+                all.extend((0..*pages).map(|p| Page::End(table, p)));
             }
-        };
-        let steps = if depths > 0 {
-            magnetic::STEPS[0].1.saturating_add(magnetic::STEPS[1].1)
-        } else {
-            0
-        };
-        let seconds = if depths > 0 && self.has_jobs() {
-            [magnetic::PARTNER.1, magnetic::HOLD.1, PAGES]
-                .iter()
-                .fold(0, |sum: u8, n| sum.saturating_add(*n))
-        } else {
-            0
-        };
-        [PAGES, modes, depths, steps, seconds]
-            .iter()
-            .fold(0, |sum, n| sum.saturating_add(usize::from(*n)))
+        }
+        if self.reads_tops() {
+            all.extend((0..magnetic::TOP.1).map(Page::Top));
+        }
+        // Last, so that a keyboard that does not answer for them is asked nothing further.
+        if self.has_jobs() {
+            all.extend((0..magnetic::PARTNER.1).map(Page::Partner));
+            all.extend((0..magnetic::HOLD.1).map(Page::Hold));
+            all.extend((0..PAGES).map(Page::Tap));
+        }
+        all
+    }
+
+    fn page(&self, index: usize) -> Option<Page> {
+        self.all_pages().get(index).copied()
+    }
+
+    fn pages(&self) -> usize {
+        self.all_pages().len()
     }
 
     /// The second jobs that are known on this keyboard.
@@ -937,26 +1308,85 @@ impl Keys {
             Job::Second { backup, .. } | Job::Restore { backup } => had(backup),
             Job::Read | Job::Change { .. } | Job::Depths { .. } => false,
         };
-        !self.silent_on_jobs && (self.kinds().any() || had)
+        !self.silent.jobs && (self.kinds().any() || had)
     }
 
-    /// A question was not answered. One about second jobs ends only what is asked about those: what else was read stands, and no such job is
-    /// offered. Not where the conversation is about them.
+    /// A question was not answered. One about second jobs, or about what counts at the bottom, ends only what is asked about those: what
+    /// else was read stands, and no such change is offered. Not where the conversation is about them.
     fn no_reply(&mut self) {
-        let about_jobs = match self.step {
-            Step::Page(index) => matches!(
-                page(index),
-                Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_))
-            ),
-            Step::Info | Step::Between(_) | Step::Profile(_) | Step::Write(_) | Step::Done => false,
+        let Step::Page(index) = self.step else {
+            return self.fail(ReadError::NoReply);
         };
-        let goes_on = matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none();
-        if about_jobs && goes_on {
-            self.silent_on_jobs = true;
+        let goes_on = match self.page(index) {
+            Some(Page::Partner(_) | Page::Hold(_) | Page::Tap(_)) => {
+                matches!(self.job, Job::Read | Job::Depths { .. }) && self.trying.is_none()
+            }
+            Some(Page::End(..)) => !self.needs_ends(),
+            Some(Page::Top(_)) => !self.needs_tops(),
+            Some(Page::Keys(_) | Page::Mode(_) | Page::Depth(_) | Page::Step(..)) | None => false,
+        };
+        if !goes_on {
+            return self.fail(ReadError::NoReply);
+        }
+        if matches!(self.page(index), Some(Page::Top(_))) {
+            let is_top = |p: &Page| matches!(p, Page::Top(_));
+            let first = self.all_pages().iter().position(is_top);
+            self.silent.tops = true;
+            self.tops.clear();
+            self.before_page(first.unwrap_or(index));
+        } else if matches!(self.page(index), Some(Page::End(..))) {
+            let is_end = |p: &Page| matches!(p, Page::End(..));
+            let first = self.all_pages().iter().position(is_end);
+            self.silent.ends = true;
+            self.ends.iter_mut().for_each(Vec::clear);
+            // Without them the pages after them come where they were.
+            self.before_page(first.unwrap_or(index));
+        } else {
+            self.silent.jobs = true;
             self.seconds.iter_mut().for_each(Vec::clear);
             self.before_page(self.pages());
-        } else {
-            self.fail(ReadError::NoReply);
+        }
+    }
+
+    /// Whether the dead zones at the top are asked for: only where the person tries that now or opened it, or where one was set from here.
+    fn reads_tops(&self) -> bool {
+        let [_, ours] = &self.ours;
+        let known = self.board.is_some_and(|(_, id)| {
+            self.is_open(Trial::Top, id) || (!ours.is_empty() && can_try_top(id, self.firmware))
+        });
+        known && !self.silent.tops
+    }
+
+    /// Whether one is changed or can go back in this conversation.
+    fn needs_tops(&self) -> bool {
+        let [_, ours] = &self.ours;
+        match &self.job {
+            Job::Read => self.trying == Some(Trial::Top),
+            Job::Change { .. } | Job::Second { .. } => false,
+            Job::Depths { to, old } => match to {
+                Depth::Top { .. } => true,
+                Depth::Old => old.iter().any(|d| ours.contains(&d.position)),
+                Depth::New(_)
+                | Depth::Rapid(_)
+                | Depth::Distances(_)
+                | Depth::Bottom(_)
+                | Depth::LetGo(_) => false,
+            },
+            Job::Restore { .. } => !ours.is_empty(),
+        }
+    }
+
+    /// Whether what counts at the bottom is changed or can go back in this conversation, so that it has to be read.
+    fn needs_ends(&self) -> bool {
+        match &self.job {
+            Job::Read => self.trying == Some(Trial::LetGo),
+            Job::Change { .. } | Job::Second { .. } => false,
+            Job::Depths { to, old } => match to {
+                Depth::Bottom(_) | Depth::LetGo(_) => true,
+                Depth::Old => old.iter().any(|d| d.ends.is_some()),
+                Depth::New(_) | Depth::Rapid(_) | Depth::Distances(_) | Depth::Top { .. } => false,
+            },
+            Job::Restore { backup } => backup.depths().iter().any(|d| d.ends.is_some()),
         }
     }
 
@@ -976,6 +1406,17 @@ impl Keys {
             Write::Rapid(position, on) => magnetic::set_rapid(position, self.stores(index), on),
             Write::Step(table, position, step) => {
                 magnetic::set_step(table, position, self.stores(index), step.count)?
+            }
+            Write::Bottom(position, zone) => {
+                magnetic::set_bottom(position, self.stores(index), zone.count)?
+            }
+            Write::LetGo(position, count) => {
+                return magnetic::set_let_go(position, self.stores(index), count.count)
+                    .filter(|report| is_let_go(report));
+            }
+            Write::Top(position, zone) => {
+                return magnetic::set_top(position, self.stores(index), zone.count)
+                    .filter(|report| is_top(report));
             }
             Write::Mode(position, mode) => {
                 magnetic::set_byte(magnetic::MODE.0, position, self.stores(index), mode)
@@ -1002,12 +1443,14 @@ impl Keys {
             Step::Info | Step::Between(_) => packet(INFO, 0),
             Step::Profile(_) if self.is_old() => packet(PROFILE_OLD, 0),
             Step::Profile(_) => packet(PROFILE, MARK),
-            Step::Page(index) => match page(index)? {
+            Step::Page(index) => match self.page(index)? {
                 Page::Keys(page) if self.is_old() => packet_with(KEYS_OLD, [profile, page, 0, 0]),
                 Page::Keys(page) => packet_with(KEYS, [profile, PAGE, page, LAYER]),
                 Page::Depth(page) => table(magnetic::DEPTH.0, page),
                 Page::Mode(page) => table(magnetic::MODE.0, page),
                 Page::Step(of, page) => table(magnetic::STEPS.get(of)?.0, page),
+                Page::End(of, page) => table(magnetic::ENDS.get(of)?.0, page),
+                Page::Top(page) => table(magnetic::TOP.0, page),
                 Page::Partner(page) => table(magnetic::PARTNER.0, page),
                 Page::Hold(page) => table(magnetic::HOLD.0, page),
                 Page::Tap(page) => packet_with(KEYS, [profile, PAGE, page, jobs::TAP_LAYER]),
@@ -1081,6 +1524,8 @@ impl Keys {
         self.depths.clear();
         self.steps.iter_mut().for_each(Vec::clear);
         self.seconds.iter_mut().for_each(Vec::clear);
+        self.ends.iter_mut().for_each(Vec::clear);
+        self.tops.clear();
         self.before_page(0);
     }
 
@@ -1124,8 +1569,9 @@ impl Keys {
     }
 
     fn take_page(&mut self, index: usize, report: &[u8]) {
+        let page = self.page(index);
         let [partners, holds, taps] = &mut self.seconds;
-        match page(index) {
+        match page {
             Some(Page::Partner(_)) => partners.extend(report),
             Some(Page::Hold(_)) => holds.extend(report),
             Some(Page::Tap(_)) => taps.extend(report),
@@ -1135,6 +1581,12 @@ impl Keys {
             Some(Page::Step(of, _)) => {
                 if let Some(steps) = self.steps.get_mut(of) {
                     steps.extend(report);
+                }
+            }
+            Some(Page::Top(_)) => self.tops.extend(report),
+            Some(Page::End(of, _)) => {
+                if let Some(ends) = self.ends.get_mut(of) {
+                    ends.extend(report);
                 }
             }
             None => {}
@@ -1200,6 +1652,9 @@ impl Keys {
                 // Those of a second job are in an order of their own (`jobs::back`).
                 Write::Key(_)
                 | Write::Rapid(_, false)
+                | Write::Bottom(..)
+                | Write::LetGo(..)
+                | Write::Top(..)
                 | Write::Mode(..)
                 | Write::Partner(..)
                 | Write::Hold(..)
@@ -1215,6 +1670,9 @@ impl Keys {
             Write::Partner(..) => 5,
             Write::Hold(..) => 6,
             Write::Mode(..) => 7,
+            Write::Bottom(..) => 8,
+            Write::LetGo(..) => 9,
+            Write::Top(..) => 10,
         };
         first.sort_by_key(order);
         later.sort_by_key(order);
@@ -1241,6 +1699,9 @@ impl Keys {
             Write::Key(_)
             | Write::Depth(_)
             | Write::Rapid(_, false)
+            | Write::Bottom(..)
+            | Write::LetGo(..)
+            | Write::Top(..)
             | Write::Mode(..)
             | Write::Partner(..)
             | Write::Hold(..)
@@ -1314,6 +1775,7 @@ impl Keys {
                 }
             }
             Job::Depths { to, old } => {
+                self.may_use(id, to, now)?;
                 for old in &old {
                     self.decide_depth(board, id, to, old)?;
                 }
@@ -1328,7 +1790,7 @@ impl Keys {
                 let turns_on;
                 (self.writes, turns_on) = writes_back(&backup, now);
                 self.asked = backup.keys().to_vec();
-                self.asked_depths = backup.depths().to_vec();
+                self.asked_depths = depths_back(now, &backup);
                 if turns_on && self.writes.is_empty() {
                     return Err(NotChanged::Steps);
                 }
@@ -1344,6 +1806,37 @@ impl Keys {
         }
     }
 
+    /// Whether the number for letting go, or the dead zone at the top, can be changed on this keyboard: the person opened that, or tries it now. With rapid
+    /// trigger a key does not use the number.
+    fn may_use(&self, id: u32, to: Depth, now: &KeyReading) -> Result<(), NotChanged> {
+        if let Depth::Top { .. } = to {
+            let open = self.is_open(Trial::Top, id);
+            return open.then_some(()).ok_or(NotChanged::Model);
+        }
+        let Depth::LetGo(_) = to else { return Ok(()) };
+        let Job::Depths { old, .. } = &self.job else {
+            return Ok(());
+        };
+        if !self.is_open(Trial::LetGo, id) {
+            Err(NotChanged::Model)
+        } else if old.iter().any(|d| has_rapid(now, d.position)) {
+            Err(NotChanged::ReadOnly(NOT_WITH_RAPID))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether the person opened what `trial` is about on this model and firmware, or tries it now.
+    fn is_open(&self, trial: Trial, id: u32) -> bool {
+        let ours = |o: &Opened| (o.trial, o.model, o.firmware) == (trial, id, self.firmware);
+        let has = if trial == Trial::Top {
+            can_try_top(id, self.firmware)
+        } else {
+            can_try_let_go(id, self.firmware)
+        };
+        has && (self.trying == Some(trial) || self.opened.iter().any(ours))
+    }
+
     /// After a change that was cut off: some depth is written again as it is, so that everything the keyboard holds is stored and in effect.
     fn store_anyway(&mut self, id: u32, now: &KeyReading) {
         let stores = |w: &Write| !matches!(w, Write::Key(_) | Write::Tap(..));
@@ -1356,6 +1849,15 @@ impl Keys {
             .extend(depths.find(|w| may_send(id, self.firmware, *w)));
     }
 
+    /// What of the key at `position` was set from here.
+    fn ours(&self, position: u8) -> Ours {
+        let [let_go, tops] = &self.ours;
+        Ours {
+            let_go: let_go.contains(&position),
+            top: tops.contains(&position),
+        }
+    }
+
     /// The same for one key and its depth; `old` is what the backup has for it.
     fn decide_depth(
         &mut self,
@@ -1365,11 +1867,12 @@ impl Keys {
         old: &RawDepth,
     ) -> Result<(), NotChanged> {
         let position = old.position;
+        let ours = self.ours(position);
         let mut depths = self.asked_depths.iter_mut();
         let depth = depths.find(|d| d.position == position);
         let depth = depth.ok_or(NotChanged::NoSuchKey)?;
         let before = *depth;
-        let after = depth_after(to, old, &before)?;
+        let after = depth_after(to, ours, old, &before)?;
         *depth = after;
         if after != before {
             if !self.is_plain(position) || !after.mode.is_some_and(magnetic::is_plain) {
@@ -1387,6 +1890,9 @@ impl Keys {
             self.writes.push(Write::Rapid(position, on(&after)));
         }
         self.writes.extend(steps_to(&after, &before));
+        self.writes.extend(bottom_to(&after, &before));
+        self.writes.extend(let_go_to(&after, &before));
+        self.writes.extend(top_to(&after, &before));
         Ok(())
     }
 
@@ -1433,8 +1939,11 @@ impl Keys {
                     &self.depths,
                     &self.modes,
                     &self.steps,
+                    &self.ends,
                 )?;
                 raw.job = self.raw_job(place);
+                let at = usize::from(place).saturating_mul(if self.wide_tops { 2 } else { 1 });
+                raw.top = self.tops.get(at).copied();
                 depths.extend(magnetic::depth(&raw, self.firmware)?);
                 raw_depths.push(raw);
             }
@@ -1461,13 +1970,14 @@ impl Keys {
                     .collect(),
             },
             not_tried: !tried.is_some_and(|t| t.keys),
-            functions: Vec::new(),
+            functions: if board.old { Vec::new() } else { functions() },
             media_not_tried: false,
             firmware: Some(self.firmware),
             layer_not_tried: false,
             layer_unsure: false,
             depths_not_tried: board.magnetic && tried.is_none_or(|t| t.depths.is_none()),
             rapid_not_tried: board.magnetic && !Tried::rapid(id, self.firmware),
+            letter_jobs: Vec::new(),
             jobs: if self.seconds.iter().any(Vec::is_empty) {
                 KeyJobs::default()
             } else {
@@ -1480,8 +1990,11 @@ impl Keys {
             raw,
             fixed: None,
             rapid_needs_one: false,
+            let_go: self.is_open(Trial::LetGo, id),
+            top: self.is_open(Trial::Top, id) && !self.tops.is_empty(),
             farthest_move: None,
             one_move: false,
+            more: besides(board),
             raw_depths,
             stored: Vec::new(),
             name: String::new(),
@@ -1500,10 +2013,10 @@ impl Keys {
             }
             Step::Profile(_) => new && report.first() == Some(&PROFILE),
             Step::Page(index) => {
-                let empty = matches!(page(index), Some(Page::Keys(0..=4)))
+                let empty = matches!(self.page(index), Some(Page::Keys(0..=4)))
                     && report.iter().all(|b| *b == 0);
                 // 255 is no other key: at first the whole table says so.
-                let may_be_ff = matches!(page(index), Some(Page::Partner(_)));
+                let may_be_ff = matches!(self.page(index), Some(Page::Partner(_)));
                 let said = may_be_ff || report.iter().any(|b| *b != 0xFF);
                 new && report != self.last && !empty && said
             }
@@ -1515,7 +2028,15 @@ impl Keys {
 impl KeyDialog for Keys {
     fn next(&mut self) -> Option<Exchange> {
         let question = self.question()?;
-        let Ok(frame) = Frame::new(Family::RongYuan, question) else {
+        // Only what `question_of` made of a write that `may_use` or the copy allows gets here.
+        let frame = if is_let_go(&question) {
+            Permit::new(Trial::LetGo, question).frame(Family::RongYuan)
+        } else if is_top(&question) {
+            Permit::new(Trial::Top, question).frame(Family::RongYuan)
+        } else {
+            Frame::new(Family::RongYuan, question)
+        };
+        let Ok(frame) = frame else {
             self.fail(ReadError::FeatureNotOnModel);
             return None;
         };
@@ -1583,6 +2104,16 @@ impl KeyDialog for Keys {
     fn outcome(&self) -> KeyOutcome {
         let unfinished = || self.broken_off(ReadError::NotReadYet);
         self.outcome.clone().unwrap_or_else(unfinished)
+    }
+}
+
+/// What a key of this board can do besides.
+fn besides(board: &Board) -> MoreKeys {
+    MoreKeys {
+        mouse: !board.old,
+        held: if board.old { 0 } else { HELD },
+        layers: None,
+        not_tried: true,
     }
 }
 

@@ -1,8 +1,8 @@
 //! Keys and buttons in words, and the drawing of a keyboard.
 
 use dc_api::input_devices::{
-    ComputerKey, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseButton,
-    MouseFunction, OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, LayerKey, MediaKey,
+    MouseButton, MouseFunction, OtherAction,
 };
 
 /// A kind of action to choose from (design/mock/inputs.js `LIST`).
@@ -18,6 +18,12 @@ pub enum Kind {
     Macros,
     /// Sound and playback.
     Media,
+    /// Several keys at once (design/mock/layer-keys.js, `several`).
+    Several,
+    /// Another layer (design/mock/layer-keys.js).
+    Layers,
+    /// Something else while the key is held.
+    TapHold,
     /// What the computer does: its screen, its programs, its sleep.
     Computer,
     /// The profile of a keyboard.
@@ -61,6 +67,10 @@ pub(super) const OF_A_KEY: &[Kind] = &[
     Kind::FKeys,
     Kind::Media,
     Kind::Computer,
+    Kind::Layers,
+    Kind::TapHold,
+    Kind::Mouse,
+    Kind::Several,
     Kind::Profile,
     Kind::Actions,
     Kind::Nothing,
@@ -123,6 +133,9 @@ impl Kind {
             Self::Own => "DPI and more",
             Self::Actions => "Actions",
             Self::Media => "Media",
+            Self::Several => "Several keys",
+            Self::Layers => "Layers",
+            Self::TapHold => "Tap and hold",
             Self::Computer => "Computer",
             Self::Profile => "Profile",
             Self::Special => "Special keys",
@@ -151,7 +164,10 @@ impl Kind {
             .map(KeyChange::Mouse)
             .to_vec(),
             // They are the person's, and the page of the button has them. A macro is given in its own way: it is read back first.
-            Self::Actions | Self::Macros => Vec::new(),
+            // Several keys are put together first. What a key can do with the layers depends on which one it is.
+            Self::Actions | Self::Macros | Self::Several | Self::Layers | Self::TapHold => {
+                Vec::new()
+            }
             Self::Own | Self::Computer | Self::Profile => {
                 let of_it = functions.iter().copied().filter(|f| is_of(*f, self));
                 of_it.map(KeyChange::Function).collect()
@@ -194,6 +210,9 @@ fn is_of(function: MouseFunction, kind: Kind) -> bool {
         Kind::Own => !computer,
         Kind::Mouse
         | Kind::Actions
+        | Kind::Several
+        | Kind::Layers
+        | Kind::TapHold
         | Kind::Macros
         | Kind::Media
         | Kind::Special
@@ -307,6 +326,43 @@ pub(super) fn chips(key: KeyStroke) -> Vec<String> {
 /// What the function that leads to the second layer is called.
 pub(super) const LAYER_HELD: &str = "Layer 2 while held";
 
+/// What a key of an upper layer that has nothing of its own is called.
+pub(super) const BELOW: &str = "Same as the layer below";
+
+/// What a key does with the layers, or while it is held. The page counts them from 1.
+fn layer_name(key: LayerKey) -> String {
+    let one = |layer: u8| u16::from(layer).saturating_add(1);
+    let typed =
+        |modifiers, usage| KeyStroke::new(modifiers, usage).map_or_else(String::new, stroke_name);
+    match key {
+        LayerKey::Below => BELOW.to_owned(),
+        LayerKey::Held(layer) => format!("Layer {} while held", one(layer)),
+        LayerKey::OnOff(layer) => format!("Layer {} on and off", one(layer)),
+        LayerKey::TapOrHold { tap, held } => {
+            format!("{}, {} when held", typed(0, tap), typed(held, 0))
+        }
+        LayerKey::TapOrLayer { tap, layer } => {
+            format!("{}, Layer {} when held", typed(0, tap), one(layer))
+        }
+    }
+}
+
+/// The same on a cap.
+fn layer_cap(key: LayerKey) -> String {
+    let one = |layer: u8| u16::from(layer).saturating_add(1);
+    let typed = |modifiers, usage| {
+        let key = KeyStroke::new(modifiers, usage).map(KeyAction::Key);
+        key.map_or_else(String::new, short)
+    };
+    match key {
+        LayerKey::Below => "\u{25bd}".to_owned(),
+        LayerKey::Held(layer) => format!("L{}", one(layer)),
+        LayerKey::OnOff(layer) => format!("L{} on", one(layer)),
+        LayerKey::TapOrHold { tap, held } => format!("{} {}", typed(0, tap), typed(held, 0)),
+        LayerKey::TapOrLayer { tap, layer } => format!("{} L{}", typed(0, tap), one(layer)),
+    }
+}
+
 fn function_name(function: MouseFunction) -> String {
     let name = match function {
         MouseFunction::DpiUp => "DPI up",
@@ -328,6 +384,7 @@ fn function_name(function: MouseFunction) -> String {
         MouseFunction::ScrollLeft => "Scroll left",
         MouseFunction::ScrollRight => "Scroll right",
         MouseFunction::LayerHeld => LAYER_HELD,
+        MouseFunction::Layers(key) => return layer_name(key),
     };
     name.to_owned()
 }
@@ -362,7 +419,6 @@ pub(super) fn action_name(action: KeyAction) -> String {
             OtherAction::WheelMode => "Switches the wheel mode",
             OtherAction::Tilt => "Scrolls sideways",
             OtherAction::Layer => "Makes other keys do something else",
-            OtherAction::LayerBelow => "Does the same as in the layer below",
             OtherAction::Repeat => "Repeats while held",
             OtherAction::Macro => "Plays a macro",
             OtherAction::ByPress => "Does more than one thing, by how it is pressed",
@@ -376,6 +432,9 @@ pub(super) fn action_name(action: KeyAction) -> String {
 pub(super) fn in_a_sentence(action: KeyAction) -> String {
     match action {
         KeyAction::Off => "nothing".to_owned(),
+        KeyAction::Function(MouseFunction::Layers(LayerKey::Below)) => {
+            "the same as the layer below".to_owned()
+        }
         KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Function(_) => {
             action_name(action)
         }
@@ -393,6 +452,9 @@ pub(super) fn in_a_sentence(action: KeyAction) -> String {
 pub(super) fn original_line(action: KeyAction) -> String {
     let what = in_a_sentence(action);
     match action {
+        KeyAction::Function(MouseFunction::Layers(LayerKey::Below)) => {
+            format!("The original: {what}.")
+        }
         KeyAction::Key(_) | KeyAction::Mouse(_) | KeyAction::Media(_) | KeyAction::Function(_) => {
             format!("The original is {what}.")
         }
@@ -416,8 +478,12 @@ fn short(action: KeyAction) -> String {
             (LEFT_SHIFT | RIGHT_SHIFT, 0) => "Shift",
             (LEFT_ALT | RIGHT_ALT, 0) => "Alt",
             (LEFT_WIN | RIGHT_WIN, 0) => "Win",
+            (_, 0) => "\u{2026}",
             // With modifiers held: the card below the drawing says all of it.
-            (_, _) => "\u{2026}",
+            (_, usage) => {
+                let last = KeyStroke::new(0, usage).map(KeyAction::Key).map(short);
+                return last.map_or_else(|| "\u{2026}".to_owned(), |last| format!("+{last}"));
+            }
         },
         KeyAction::Media(key) => match key {
             MediaKey::VolumeUp => "Vol+",
@@ -429,7 +495,17 @@ fn short(action: KeyAction) -> String {
             MediaKey::Stop => "Stop",
         },
         KeyAction::Off => "None",
-        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => "\u{2026}",
+        KeyAction::Mouse(button) => match button {
+            MouseButton::Left => "Left",
+            MouseButton::Right => "Right",
+            MouseButton::Middle => "Middle",
+            MouseButton::Back => "Back",
+            MouseButton::Forward => "Forward",
+            MouseButton::WheelUp => "Scroll\u{2191}",
+            MouseButton::WheelDown => "Scroll\u{2193}",
+        },
+        KeyAction::Function(MouseFunction::Layers(key)) => return layer_cap(key),
+        KeyAction::Function(_) | KeyAction::Other(_) => "\u{2026}",
     };
     name.to_owned()
 }

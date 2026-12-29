@@ -5,7 +5,7 @@ Every frame the Jabra port sends or reads, with its sources. Written 2026-12-21.
 the authority and their tests check them.
 
 **Result.** 26 models are read and can be changed, each by the settings form that the vendor's app has for its product id (since 2026-12-29); real devices of five of them are in public projects. The seven models that
-speak another protocol are recognised by name and are sent nothing. What each change rests on is in `BASES` (`jabra/models.rs`), `FORMS` (`jabra/forms.rs`) and `Extra::rests_on` (`jabra/extra.rs`), with its kind,
+speak Qualcomm's frames list their features themselves, and only those are asked and changed ("Qualcomm's frames", below). What each change rests on is in `BASES` (`jabra/models.rs`), `FORMS` (`jabra/forms.rs`) and `Extra::rests_on` (`jabra/extra.rs`), with its kind,
 and a test fails without it. The owner has no Jabra device, and nothing here has been tried on a real device by us.
 
 ## Sources
@@ -51,7 +51,7 @@ Also read, and not used as evidence for any frame:
 | Elite 75t; 65t, Active 65t | 9383; 9342, 9353 | The same | Their forms (F2 L431; L241, L275) | Official alone. The 65t pair has `76` and `81` in place of the noise mode |
 | Elite 85h, 45h, Flex; 65e, 45e, Active 45e | 9355, 9381, 9520; 13655, 9347, 9362 | One battery, firmware and their settings | Their forms (F2 L294, L413, L1502; L221, L260, L345) | Official alone |
 | Evolve2 Buds, 65, 65 Flex, 75, 85; Evolve 65t, 65e | two to four ids each | The same | Their forms (F2 L1113, L382, L1354, L707, L563; L359, L317) | Official alone. All variants of a name have the same rows |
-| Elite 2, 3, 3 Active, 4, 4 Active, 5, Connect 5t | Not asked | Nothing | Nothing | Name only: they speak Qualcomm's GAIA with Jabra's vendor id (P PROTOCOL.md L135-L161), which only the vendor's app shows |
+| Elite 2, 3, 3 Active, 4, 4 Active, 5, Connect 5t | Which features they have, then those | Noise mode or HearThrough, its level, music during HearThrough, what the button goes through, own voice, in-ear detection, pause, answer, mute; each only where the earbuds list it | Nothing | Official, see "Qualcomm's frames"; nobody is known to have tried it |
 
 **F2** is P's `docs/jabra/SETTINGS.md` at `67877f4` ([L1](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jabra/SETTINGS.md#L1)): the settings forms in `res/raw/device_info.zip` of Jabra Sound+ 5.22.0.0, one per product and firmware, with the
 command, the fixed bytes and the values of every row. That is official for exactly these products (rule H2). The noise mode, the equalizer and the button's modes are no rows but capabilities that a form reports
@@ -208,9 +208,46 @@ From P `data/jabra/research/gnp_commands.json`: file access (`03`), tests (`04`,
 - The HearThrough and noise cancelling levels of the models whose form has no row for them: their highest level is not known.
 - The Evolve 65t's pause and caller names have the values the other way round.
 - Spatial sound (`E4`) and the Spotify button (`E5`): P does not know what the first answer means; the second needs a phone.
-- GAIA models: a `dcx record` capture or an open-source client that shows answers of a real one over Bluetooth is what is missing.
+- The models with Qualcomm's frames: a `dcx record` capture of a real pair, which would settle the levels and whether a changed equalizer is heard.
 
 ## Captures
 
 `dcx record` uses the Jabra scrubber: payloads this app reads or sends pass when their length is the known one; every
 other payload (names, addresses and serial numbers are among them, K L119-L125) is set to zero and counted as masked.
+
+## Qualcomm's frames (added 2026-12-29)
+
+The Elite 2, 3, 3 Active, 4, 4 Active and 5 and the Connect 5t speak GAIA version 3 with Jabra's vendor id `0067`: `FF 03 00 length 0067 command payload`, the command is feature << 9 | kind << 7 | operation.
+`crates/dc-protocol/src/jabra/gaia.rs`, `SENT`: every command with its line; nothing else can be built (a test types the list out).
+
+- **Source, official:** Jabra Sound+ 5.22.0, its plugins (`V3*Plugin`) and their enumerations, as Omega-Destroyer/PairFree `67877f4` (GPL-3.0, facts only) read them: `docs/jabra/PROTOCOL.md` L135-L168 and L222-L226,
+  `data/jabra/research/gaia_commands.json`. **PairFree tried them on no real pair, and its virtual pair was written from the same reading.** No recording of a real one is known. The app and `dcx` say that nobody is known to have tried it.
+- **The channel:** the service `00001107-d102-11e1-9b23-00025b00a5a5` where the earbuds list it, else the serial port, as the vendor's app does. The whole Bluetooth name decides, and the first question is which features there are;
+  without an answer nothing more is sent. There is no product id to check.
+
+| Feature | Operations | What | Values |
+|---|---|---|---|
+| 1 | 1 | the features | a byte, then each feature and its version |
+| 2 | 1 | be told about changes | the feature |
+| 5 | 1 | batteries | left, right, and the case when it is 0 to 100 |
+| 10 | 4, 5 | noise mode | 0 off, 1 noise cancelling, 2 HearThrough |
+| 10 | 6, 7 | what the button goes through | one to three of these modes; offered are the three lists that the vendor's app has |
+| 4 | 1, 2 | HearThrough, on a pair without feature 10 | 1 on, 2 off |
+| 4 | 3, 4, 7 | its level, and the highest one | 0 is the most; offered only where the highest is 4, whose steps the source gives |
+| 4 | 5, 6 | music during HearThrough | 1 with, 2 without |
+| 3 | 1, 2 | own voice in calls | 1 on, 2 off |
+| 16 | 1 to 8 | in-ear detection, answer, mute, pause | 1 on, 2 off |
+| 7 | 2 | how far each band of the equalizer goes | the first and the last band, then whole decibels, one byte a band |
+| 5 of vendor `001D` | 5, 6 | the bands and their gains, and a change of the gains | the first and the last band; read: hertz, width, filter and gain for each, seven bytes; changed: the gains alone, signed, a sixtieth of a decibel |
+
+A 0 as the value of a switch means that the earbuds do not have it: then it has no row. An answer has no sequence number and is told by its command: after a question
+without an answer the next one to it may be the late one, so it confirms no change, and the question is asked once more.
+
+**The equalizer** (`jabra/bands.rs`; PairFree `docs/jabra/PROTOCOL.md` L155-L161, L224-L226, and L96-L108 for the presets). The page has the bands that the earbuds report, each as far as they say and never further. A preset is the vendor app's
+part of each band's highest gain, cut off towards 0. Shown only with five bands (0 to 4) whose centres rise and whose highest gains are 1 to 12 decibels: the presets have five numbers, and a larger number is more likely another unit.
+Anything else is one row with the reason. A change is the gains alone, read back whole. **Not known:** whether the earbuds must be told to use their own curve instead of a built-in one; Qualcomm's part has a selected preset (operations 2 and 3),
+but no source says that the vendor's app sends it, so nothing is sent, and the page says that it cannot tell whether the equalizer is on. A change made in another app is seen at the next reading, because reports of this part are not asked for.
+
+- **Closed:** what a press does (features 9 and 13; the buttons of Jabra are for the owner); the strength of noise cancelling (12) and of the own voice (3, operation 3), because no source says which end is the stronger one; the
+  reminder while muted (16, operation 10), for which the vendor's app itself sends the command of another setting; the noise test for fitting (10, operations 8 and 9).
+- **Not built:** the firmware version: no command for it is known.

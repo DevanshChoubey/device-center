@@ -250,6 +250,7 @@ impl Buttons {
             ],
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             // See the same of the settings.
             kept: second || numbers != (1, 3),
@@ -258,8 +259,11 @@ impl Buttons {
             raw_depths: Vec::new(),
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
+            more: dc_core::input_keys::MoreKeys::default(),
             stored: self.shortcuts.clone(),
             name: String::new(),
         })
@@ -494,6 +498,8 @@ impl Buttons {
             | Ask::SetStage { .. }
             | Ask::SetLift { .. }
             | Ask::SetStraight { .. }
+            | Ask::SetMotion { .. }
+            | Ask::SetRipple { .. }
             | Ask::SetSleep { .. }
             | Ask::SetDebounce { .. }
             | Ask::Handshake

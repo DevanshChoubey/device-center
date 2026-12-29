@@ -23,8 +23,9 @@ pub(super) enum Part {
     /// The time after which the radio of an A9 Ultimate+ sleeps.
     RadioSleep,
     Straight,
-    /// Motion sync and ripple control, of the mice of Lamzu and Pulsar.
+    /// Whether the sensor sends a position with each report.
     Motion,
+    /// Whether it smooths the path.
     Ripple,
     Light,
     /// What a button does to the mouse itself, or another mouse button.
@@ -176,6 +177,16 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
     ),
     (
         V1,
+        Part::Motion,
+        recorded("ATK HUB, movement sync on and off, byte 171"),
+    ),
+    (
+        V1,
+        Part::Ripple,
+        recorded("ATK HUB, ripple control on and off, byte 177"),
+    ),
+    (
+        V1,
         Part::Straight,
         Basis::Official {
             place: "ATK HUB 3.2.35, filter-*.js, class CompxMouse, byte 175",
@@ -231,6 +242,8 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
         Part::Straight,
         bitmouse("ATK Hub 3.2.27, bitmouse, 0x0B"),
     ),
+    (V2, Part::Motion, bitmouse("ATK Hub 3.2.27, bitmouse, 0x0D")),
+    (V2, Part::Ripple, bitmouse("ATK Hub 3.2.27, bitmouse, 0x0C")),
     (V2, Part::Sleep, bitmouse("ATK Hub 3.2.27, bitmouse, 0x15")),
     (
         V2,
@@ -409,13 +422,12 @@ use Part::{
 };
 
 const ALL_BUT_KEYS: &[Part] = &[
-    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light, Buttons,
+    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light, Buttons,
 ];
-const NO_LIGHT_OR_BUTTONS: &[Part] = &[Rate, Stages, LiftOff, Debounce, Sleep, Straight];
-
-const SERIES: &[Part] = &[
+const NO_LIGHT_OR_BUTTONS: &[Part] = &[
     Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple,
 ];
+const SERIES: &[Part] = NO_LIGHT_OR_BUTTONS;
 
 /// Second protocol, CID, MID, and what an owner is known to have changed on such a mouse and read back.
 ///
@@ -423,16 +435,17 @@ const SERIES: &[Part] = &[
 /// `docs/vxe-r1-pro*-testing.md`; `gryzon` `README.md`; `hw-re-docs` `atk-vxe-r1-nk/PROTOCOL.md`. Only what they name.
 #[rustfmt::skip]
 static TRIED: &[(bool, u8, u32, &[Part])] = &[
+    // Motion sync and ripple control: the same, `OpenMouse` at `ef29e64d` for 1,3 and 2,39.
     // A9 Ultimate, A9 Ultra Max 2.0 Tri-Mode, A9 Ultimate+.
-    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Light, Buttons]),
-    (false, 1, 37, &[Rate, Stages, Debounce, Sleep, Straight, Buttons]),
+    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Ripple, Light, Buttons]),
+    (false, 1, 37, &[Rate, Stages, Debounce, Sleep, Straight, Motion, Ripple, Buttons]),
     (false, 1, 53, &[Rate, Stages, Heights, Debounce, RadioSleep, Straight, Buttons, Keys]),
     // R1 Pro, R1 Pro Max.
     (false, 2, 8, ALL_BUT_KEYS),
-    (false, 2, 27, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light]),
+    (false, 2, 27, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light]),
     // R1 SE+, two of them.
     (false, 2, 31, &[Rate, Stages]),
-    (false, 2, 32, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Light]),
+    (false, 2, 32, &[Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light]),
     // X1 Pro Max, MAD R+, R1 NK, A9 Plus NK.
     (false, 2, 39, NO_LIGHT_OR_BUTTONS),
     (false, 2, 54, ALL_BUT_KEYS),
@@ -449,10 +462,10 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (false, 11, 3, &[Rate]),
     (false, 11, 4, &[Rate, Stages, LiftOff, Debounce, Motion]),
     // R1 NK, R1 S NK, R1 SE+, A9 Plus 3.0.
-    (true, 2, 8, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons, Keys]),
-    (true, 2, 9, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Buttons]),
+    (true, 2, 8, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Buttons, Keys]),
+    (true, 2, 9, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Buttons]),
     (true, 2, 22, &[Rate, Stages, Buttons]),
-    (true, 2, 34, &[Rate, Stages, Heights, Debounce, Sleep, Buttons]),
+    (true, 2, 34, &[Rate, Stages, Heights, Debounce, Sleep, Motion, Ripple, Buttons]),
 ];
 
 /// Whether somebody is known to have changed `part` on the mouse with these numbers.
@@ -486,13 +499,12 @@ mod tests {
                 let of = |b: &&(u8, Part, Basis)| (b.0, b.1) == (protocol, part);
                 let bases: Vec<_> = BASES.iter().filter(of).collect();
                 // The second protocol's mice with a light were never seen: none is offered there. It has one time to sleep.
-                // The mice of Lamzu and Pulsar have what the others do not, and no light, buttons or heights here.
+                // The mice of Lamzu and Pulsar have no light, buttons or heights here.
                 let of_series = [ATLANTIS, PULSAR, M933].contains(&protocol);
                 let none = if of_series {
                     [Light, Colours, RadioSleep, Heights, Buttons, Keys].contains(&part)
                 } else {
-                    let light = [Light, Colours, RadioSleep].contains(&part);
-                    [Motion, Ripple].contains(&part) || protocol == V2 && light
+                    protocol == V2 && [Light, Colours, RadioSleep].contains(&part)
                 };
                 let expected = usize::from(!none);
                 assert_eq!(bases.len(), expected, "{protocol} {part:?}");

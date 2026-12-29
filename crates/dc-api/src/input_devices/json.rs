@@ -5,13 +5,13 @@
 use serde_json::{Map, Value, json};
 
 use super::{
-    Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
+    Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory,
     KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
-    MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, NEVER_FREED, Offer,
-    SecondPress, SensitivityCurve, WheelMode, colour_word, curve_word, effect_word, field_word,
-    function_word, key_action_word, lamp_word, lift_word, lit_word, lock_word, timer_word,
-    wheel_word, zone_word,
+    MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, MoreKeys, NEVER_FREED, Offer,
+    SecondPress, SensitivityCurve, SensorMode, WheelMode, colour_word, curve_word, effect_word,
+    field_word, function_word, key_action_word, lamp_word, lift_word, lit_word, lock_word,
+    rotation_of, sensor_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -144,6 +144,11 @@ fn whole(s: &InputSnapshot) -> Value {
             all.insert("deeper_not_tried".to_owned(), what);
         }
         second_jobs(k.jobs, &mut all);
+        if k.jobs.by_letter.is_some() {
+            let one = |(at, job): &(KeyPosition, KeyJob)| json!({ "position": at.0, "job": second_job(*job) });
+            let jobs: Vec<Value> = k.letter_jobs.iter().map(one).collect();
+            all.insert("key_jobs".to_owned(), json!(jobs));
+        }
         if s.rapid_not_tried().is_some() {
             all.insert("rapid_not_tried".to_owned(), json!(true));
         }
@@ -323,6 +328,8 @@ fn value(setting: &InputSetting) -> Value {
         // On a scale it is a number, in millimetres.
         InputSetting::LiftOff(LiftOff::Height(tenths)) => json!(millimetres((*tenths).into())),
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
+        // In degrees.
+        InputSetting::SensorMode(mode) => json!(sensor_word(*mode)),
         InputSetting::StageColours(all) => {
             let all = all.iter().map(|c| format!("#{}", colour_word(*c)));
             json!(all.collect::<Vec<_>>())
@@ -344,8 +351,11 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
     }
     let KeyJobs {
         last_wins,
+        one_of,
+        by_letter,
         tap_hold,
         stays,
+        lets_go: _,
         repeats,
         not_tried,
     } = jobs;
@@ -354,9 +364,14 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         (tap_hold, "tap-hold"),
         (stays, "stays"),
         (repeats, "repeats"),
+        (one_of.is_some(), "one-of"),
     ];
     let words = offered.into_iter().filter(|o| o.0).map(|o| o.1);
     all.insert("jobs".to_owned(), words.collect());
+    if let Some(room) = by_letter {
+        let room = json!({ "all": room.all, "free": room.free });
+        all.insert("pairs_by_letter".to_owned(), room);
+    }
     if not_tried {
         all.insert("jobs_not_tried".to_owned(), json!(true));
     }
@@ -369,6 +384,16 @@ fn depth(d: &KeyDepth) -> Value {
     if let (Some(job), Some(one)) = (d.job, one.as_object_mut()) {
         one.insert("job".to_owned(), second_job(job));
     }
+    if let (Some(ends), Some(one)) = (d.ends, one.as_object_mut()) {
+        if let Some(release) = ends.release {
+            one.insert("letting_go".to_owned(), json!(release));
+        }
+        one.insert("dead_zone".to_owned(), json!(ends.bottom));
+        if let Some(top) = ends.top {
+            one.insert("dead_zone_top".to_owned(), json!(top));
+        }
+        one.insert("dead_zone_most".to_owned(), json!(ends.most()));
+    }
     one
 }
 
@@ -377,6 +402,9 @@ fn second_job(job: KeyJob) -> Value {
     match job {
         KeyJob::None => Value::Null,
         KeyJob::LastWins { with } => json!({ "kind": "last-wins", "with": with.0 }),
+        KeyJob::OneOf { with, counts } => {
+            json!({ "kind": "one-of", "with": with.0, "counts": counts_word(counts) })
+        }
         KeyJob::TapHold { tap, within } => {
             json!({ "kind": "tap-hold", "tap": key_action_word(KeyAction::Key(tap)), "within_ms": within })
         }
@@ -386,24 +414,52 @@ fn second_job(job: KeyJob) -> Value {
     }
 }
 
+/// Which key of a pair counts, as `dcx input job` takes it.
+#[must_use]
+pub fn counts_word(counts: Counts) -> &'static str {
+    match counts {
+        Counts::This => "this",
+        Counts::Other => "other",
+        Counts::Deeper => "deeper",
+        Counts::Neither => "neither",
+    }
+}
+
+/// What a key can do besides, where that is something.
+fn more(more: MoreKeys, all: &mut Map<String, Value>) {
+    if more.mouse {
+        all.insert("mouse_buttons".to_owned(), json!(true));
+    }
+    if let Some(layers) = more.layers {
+        // Their keys are counted through all of them: this many are one layer.
+        let layers = json!({ "count": layers.count, "places": layers.places });
+        all.insert("layers".to_owned(), layers);
+    }
+    if more.held > 0 {
+        all.insert("held_with_a_key".to_owned(), json!(more.held));
+    }
+}
+
+/// What one key does. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
+fn binding(b: KeyBinding) -> Value {
+    let word = key_action_word(b.action);
+    let does = match b.action {
+        KeyAction::Other(_) => json!({ "other": word }),
+        KeyAction::Key(_)
+        | KeyAction::Mouse(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(_)
+        | KeyAction::Off => {
+            json!(word)
+        }
+    };
+    json!({ "position": b.position.0, "does": does })
+}
+
 /// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
 fn keys(k: &InputKeys) -> Map<String, Value> {
-    let does = |b: &KeyBinding| {
-        let word = key_action_word(b.action);
-        let does = match b.action {
-            KeyAction::Other(_) => json!({ "other": word }),
-            KeyAction::Key(_)
-            | KeyAction::Mouse(_)
-            | KeyAction::Media(_)
-            | KeyAction::Function(_)
-            | KeyAction::Off => {
-                json!(word)
-            }
-        };
-        json!({ "position": b.position.0, "does": does })
-    };
     let map = reading(&k.map, |m| {
-        let keys: Vec<Value> = m.keys.iter().map(does).collect();
+        let keys: Vec<Value> = m.keys.iter().copied().map(binding).collect();
         (json!({ "profile": m.profile, "keys": keys }), None)
     });
     let places: Vec<Value> = k
@@ -425,6 +481,7 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let words = k.functions.iter().map(|f| function_word(*f));
         all.insert("functions".to_owned(), words.collect());
     }
+    more(k.more, &mut all);
     all.insert("has_copy".to_owned(), json!(k.has_backup));
     if let Some(keys) = &k.to_keep {
         let keys: Vec<u16> = keys.iter().map(|p| p.0).collect();
@@ -455,6 +512,11 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
     if let Some(limits) = k.limits {
         let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
         all.insert("depth_limits".to_owned(), limits);
+    }
+    for (open, word) in [(k.let_go, "letting_go_open"), (k.top, "dead_zone_top_open")] {
+        if open {
+            all.insert(word.to_owned(), json!(true));
+        }
     }
     if !k.depths.is_empty() {
         let depths: Vec<Value> = k.depths.iter().map(depth).collect();
@@ -565,6 +627,13 @@ fn takes(offer: &Offer) -> Value {
         Limits::Range { min, max, step } if offer.field == InputField::LiftOff => {
             json!({ "min": millimetres(*min), "max": millimetres(*max), "step": millimetres(*step) })
         }
+        Limits::Range { min, max, step } if offer.field == InputField::Rotation => {
+            json!({ "min": rotation_of(*min), "max": rotation_of(*max), "step": step })
+        }
+        Limits::Choices(all) if offer.field == InputField::SensorMode => {
+            let modes = all.iter().filter_map(|v| SensorMode::of_number(*v));
+            json!({ "one_of": modes.map(sensor_word).collect::<Vec<_>>() })
+        }
         Limits::Choices(all) if offer.field == InputField::LiftOff => {
             let heights = all.iter().filter_map(|v| LiftOff::of_number(*v));
             json!({ "one_of": heights.map(lift_word).collect::<Vec<_>>() })
@@ -615,6 +684,7 @@ fn takes(offer: &Offer) -> Value {
 mod tests {
     use super::super::Colour;
     use super::*;
+    use crate::input_devices::rotation_number;
 
     // docs/json.md, "Settings of mice and keyboards".
     #[test]
@@ -631,6 +701,11 @@ mod tests {
             Limits::Choices(vec![2, 49, never]),
         );
         assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
+        let (min, max) = (rotation_number(-30), rotation_number(30));
+        let turned = offer(InputField::Rotation, Limits::Range { min, max, step: 1 });
+        assert_eq!(takes(&turned), json!({ "min": -30, "max": 30, "step": 1 }));
+        let works = offer(InputField::SensorMode, Limits::Choices(vec![0, 2]));
+        assert_eq!(takes(&works), json!({ "one_of": ["performance", "ultra"] }));
         let systems = offer(InputField::KeySystem, Limits::Choices(vec![0x0500, 0x2000]));
         assert_eq!(
             takes(&systems),
@@ -661,6 +736,10 @@ mod tests {
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
             (InputSetting::WheelStage(3), json!(3)),
+            (
+                InputSetting::SensorMode(SensorMode::Esports),
+                json!("esports"),
+            ),
             (
                 InputSetting::KeyLight(KeyLight::Automatic),
                 json!("automatic"),

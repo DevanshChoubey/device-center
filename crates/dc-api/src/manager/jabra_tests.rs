@@ -1,6 +1,6 @@
 //! Which paired devices the manager takes for Jabra, and which of them it talks to.
 
-use dc_protocol::model::{GFPS_UUID, SPP_UUID};
+use dc_protocol::model::{GFPS_UUID, OPPO_SHARED_UUID, SPP_UUID};
 
 use super::*;
 
@@ -16,7 +16,7 @@ fn kind(name: &str, uuids: &[Uuid128]) -> Kind {
 }
 
 fn jabra(kind: Kind) -> Option<&'static str> {
-    if let Kind::Jabra(model) = kind {
+    if let Kind::Jabra(model, _) = kind {
         Some(model.name)
     } else {
         None
@@ -25,17 +25,25 @@ fn jabra(kind: Kind) -> Option<&'static str> {
 
 // provenance: docs/jabra-id-audit.md, "Models"
 #[test]
-fn a_readable_model_wins_over_fast_pair_and_one_known_by_name_does_not() {
+fn a_readable_model_wins_over_fast_pair() {
     let name = "Jabra Elite 8 Active";
     assert_eq!(jabra(kind(name, &[SPP_UUID])), Some(name));
     assert_eq!(jabra(kind(name, &[SPP_UUID, GFPS_UUID])), Some(name));
-    // Fast Pair reads the batteries of a model nothing else is known about.
+    // The service of its frames comes first, as in the maker's app, and then the serial port.
     let name = "Jabra Elite 5";
-    assert_eq!(jabra(kind(name, &[SPP_UUID])), Some(name));
-    assert!(matches!(
-        kind(name, &[SPP_UUID, GFPS_UUID]),
-        Kind::Gfps(GFPS_UUID)
-    ));
+    let service = |uuids: &[Uuid128]| {
+        if let Kind::Jabra(model, service) = kind(name, uuids) {
+            assert_eq!(model.name, name);
+            Some(service)
+        } else {
+            None
+        }
+    };
+    let both = [SPP_UUID, GFPS_UUID, OPPO_SHARED_UUID];
+    assert_eq!(service(&both), Some(OPPO_SHARED_UUID));
+    assert_eq!(service(&[SPP_UUID, GFPS_UUID]), Some(SPP_UUID));
+    // Without either, Fast Pair reads the batteries.
+    assert!(matches!(kind(name, &[GFPS_UUID]), Kind::Gfps(GFPS_UUID)));
     // Only possibly a Jabra: never opened as one.
     assert_eq!(
         kind("Elite 8 Active of Alice", &[SPP_UUID]),
@@ -49,7 +57,8 @@ fn without_the_serial_port_or_answers_there_is_no_session() {
     assert!(session("Jabra Elite 10", &[SPP_UUID]));
     assert!(session("Jabra Elite 7 Active", &[SPP_UUID]));
     assert!(session("Jabra Evolve2 85", &[SPP_UUID]));
-    assert!(!session("Jabra Elite 3", &[SPP_UUID]));
+    assert!(session("Jabra Elite 3", &[SPP_UUID]));
+    assert!(!session("Jabra Speak2 75", &[SPP_UUID]));
 }
 
 #[test]
@@ -80,9 +89,10 @@ fn a_listed_device_says_what_it_has() {
         (s.class, s.settings, s.battery.len()),
         (
             Some(dc_core::DeviceClass::Earbuds),
-            SettingsSupport::NotSupported,
+            SettingsSupport::CliOnly,
             3
         )
     );
-    assert!(matches!(s.battery[0].reading, Reading::Unsupported { .. }));
+    assert!(matches!(s.battery[0].reading, Reading::Error(_)));
+    assert!(matches!(s.firmware, Reading::Unsupported { .. }));
 }

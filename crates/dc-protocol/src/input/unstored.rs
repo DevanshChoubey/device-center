@@ -62,6 +62,7 @@ impl Part {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
+            | InputField::SensorMode
             | InputField::ArrowSwap
             | InputField::Layers
             | InputField::KeySystem

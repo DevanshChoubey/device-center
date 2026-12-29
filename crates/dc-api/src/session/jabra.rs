@@ -16,6 +16,10 @@
 //!   shown.
 //! - The earbuds announce a changed noise mode with an event that can still carry the old mode, so
 //!   the settings are asked for a moment later instead of taken from the event.
+//! - Seven models have Qualcomm's frames (`dc_protocol::jabra::gaia`). They are asked first which features they have, and nothing
+//!   about another one. Their answers have no sequence number, so an answer is told by its question, and after a question without an answer
+//!   the next one to the same question may be the late one: it confirms nothing, and the question is asked once more. Their battery report
+//!   names the sides, and they say how far each band of the equalizer goes.
 //! - There is no silence check (rule H6): nothing shows that an idle device answers a request.
 
 use std::collections::{BTreeMap, VecDeque};
@@ -24,8 +28,11 @@ use std::future::pending;
 use std::time::Duration;
 
 use dc_core::{Clock, Freshness, LinkState, Part, Percent, ReadError, Reading};
+use dc_protocol::jabra::bands::Bands;
 use dc_protocol::jabra::extra::Extra;
 use dc_protocol::jabra::frame::{Decoder, Frame};
+use dc_protocol::jabra::gaia;
+use dc_protocol::jabra::guard::Refusal;
 use dc_protocol::jabra::messages::{
     Answer, Battery, EarbudLink, Event, Request, Side, Switch, Value, answer, event, is_equalizer,
     is_noise, is_switch,
@@ -42,7 +49,7 @@ use self::write::Write;
 use super::SessionCommand;
 use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
-use crate::jabra::{JabraReadings, jabra_unreadable, jabra_unrecognised};
+use crate::jabra::{JabraFeature, JabraReadings, jabra_unreadable, jabra_unrecognised, missing};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
 
 /// How long after an event the settings are asked for. `JabraLibre` waits 600 ms for the earbuds to
@@ -62,7 +69,12 @@ pub(crate) async fn run_jabra(
     let session = Session {
         rx: link.rx,
         tx: link.tx,
-        decoder: Decoder::new(),
+        decoder: if model.is_gaia() {
+            Wire::Gaia(gaia::Decoder::new())
+        } else {
+            Wire::Own(Decoder::new())
+        },
+        features: Vec::new(),
         clock,
         state,
         commands,
@@ -75,10 +87,22 @@ pub(crate) async fn run_jabra(
         earbuds: None,
         ask_changed: None,
         kept: BTreeMap::new(),
+        late: Vec::new(),
+        doubtful: false,
+        highest_gains: None,
+        bands: None,
         write: None,
         initialised: false,
     };
     session.run().instrument(span).await
+}
+
+/// The frames of the model.
+enum Wire {
+    /// Jabra's own.
+    Own(Decoder),
+    /// Qualcomm's.
+    Gaia(gaia::Decoder),
 }
 
 /// Why the session ends.
@@ -132,7 +156,9 @@ enum Failure {
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
-    decoder: Decoder,
+    decoder: Wire,
+    /// The features the device says it has, on a model that says them.
+    features: Vec<u8>,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
@@ -153,6 +179,14 @@ struct Session {
     ask_changed: Option<Instant>,
     /// The second byte of a setting that keeps it, as last reported on this link: turning it off sends that byte as it is.
     kept: BTreeMap<Extra, u8>,
+    /// The questions without an answer in time, on a model whose answers have no number: the next answer may be the late one.
+    late: Vec<Request>,
+    /// The answer being read may be such a late one.
+    doubtful: bool,
+    /// How far each band of the equalizer goes, as the device said.
+    highest_gains: Option<[u8; 5]>,
+    /// The bands of the equalizer, from a device that says them.
+    bands: Option<Bands>,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -222,7 +256,29 @@ impl Session {
                 j.extras.values_mut().for_each(not_read_yet);
             }
         });
-        self.queue.push_back(Request::ProductId);
+        self.queue.push_back(self.first_question());
+    }
+
+    /// The question that says whether the device is what its name says.
+    const fn first_question(&self) -> Request {
+        if self.model.is_gaia() {
+            Request::Features
+        } else {
+            Request::ProductId
+        }
+    }
+
+    /// The bytes of `request`, in the frames of the model.
+    fn encode(&self, request: Request) -> Result<Vec<u8>, Refusal> {
+        match &self.decoder {
+            Wire::Own(_) => request.encode(self.sequence),
+            Wire::Gaia(_) => gaia::encode(request),
+        }
+    }
+
+    /// Whether the device can be asked this: on a model that says its features, only what is one of them.
+    fn has(&self, request: Request) -> bool {
+        !self.model.is_gaia() || gaia::feature(request).is_some_and(|f| self.features.contains(&f))
     }
 
     /// Sends the next request if none is in flight.
@@ -233,7 +289,7 @@ impl Session {
             };
             // Events carry sequence number 0, so requests never do.
             self.sequence = self.sequence.checked_add(1).unwrap_or(1);
-            match request.encode(self.sequence) {
+            match self.encode(request) {
                 Ok(bytes) => {
                     let now = Instant::now();
                     self.asked = Some(Asked {
@@ -263,26 +319,45 @@ impl Session {
         if !self.model.modes().is_empty() {
             self.ask(Request::Mode);
         }
-        if self.model.has_hear_through_level() {
-            self.ask(Request::Level);
+        if self.model.is_gaia() {
+            // The steps of the level are known for one highest level only, so that is asked first.
+            if self.has(Request::HighestLevel) {
+                self.ask(Request::HighestLevel);
+            }
+            // The bands are shown with their limits, so these come first.
+            if self.has(Request::HighestGains) {
+                self.ask(Request::HighestGains);
+            }
+        } else {
+            if self.model.has_hear_through_level() {
+                self.ask(Request::Level);
+            }
+            self.ask(Request::Equalizer);
         }
-        self.ask(Request::Equalizer);
         for switch in self.model.switches() {
-            self.ask(Request::Switch(*switch));
+            if self.has(Request::Switch(*switch)) {
+                self.ask(Request::Switch(*switch));
+            }
         }
         for extra in self.model.extras() {
-            self.ask(Request::Extra(*extra));
+            if self.has_extra(*extra) {
+                self.ask(Request::Extra(*extra));
+            }
         }
+    }
+
+    /// Whether the device has `extra`, as far as its list says. `HearThrough` alone is for one without the other noise modes.
+    fn has_extra(&self, extra: Extra) -> bool {
+        self.has(Request::Extra(extra))
+            && !(extra == Extra::HearThroughAlone && self.has(Request::Extra(Extra::NoiseModes)))
     }
 
     fn refresh(&mut self) {
         match self.identity {
             Identity::Confirmed => {
-                self.ask(Request::Battery);
-                self.ask(Request::Firmware);
-                self.ask_settings();
+                self.ask_all();
             }
-            Identity::Asked | Identity::Other => self.ask(Request::ProductId),
+            Identity::Asked | Identity::Other => self.ask(self.first_question()),
         }
     }
 
@@ -292,6 +367,12 @@ impl Session {
         if let Some(asked) = self.asked.filter(|a| a.due <= now) {
             self.asked = None;
             debug!(request = ?asked.request, "no answer");
+            if self.model.is_gaia()
+                && !self.is_change(asked.request)
+                && !self.late.contains(&asked.request)
+            {
+                self.late.push(asked.request);
+            }
             self.failed(asked.request, Failure::NoReply);
         }
         self.write_timer(now);
@@ -319,8 +400,8 @@ impl Session {
         }
         match request {
             // Asked again after the model was confirmed: it changes nothing.
-            Request::ProductId if self.identity == Identity::Confirmed => {}
-            Request::ProductId => match failure {
+            Request::ProductId | Request::Features if self.identity == Identity::Confirmed => {}
+            Request::ProductId | Request::Features => match failure {
                 Failure::NoReply => {
                     let model = self.model;
                     self.state
@@ -337,8 +418,12 @@ impl Session {
                 }
             }),
             Request::Mode => self.readings(|j| failure.put(&mut j.noise_mode)),
-            Request::Level => self.readings(|j| failure.put(&mut j.hear_through_level)),
-            Request::Equalizer => self.readings(|j| failure.put(&mut j.equalizer)),
+            Request::Level | Request::HighestLevel => {
+                self.readings(|j| failure.put(&mut j.hear_through_level));
+            }
+            Request::Equalizer | Request::HighestGains => {
+                self.readings(|j| failure.put(&mut j.equalizer));
+            }
             Request::Switch(switch) => self.readings(|j| failure.put(j.switch_mut(switch))),
             Request::Extra(extra) => self.readings(|j| {
                 if let Some(reading) = j.extras.get_mut(&extra) {
@@ -347,23 +432,53 @@ impl Session {
             }),
             // Without the subscription no link event comes, and the levels stay without a side.
             Request::Subscribe
+            | Request::Reports(_)
             | Request::SetSwitch(..)
             | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         }
     }
 
     fn receive(&mut self, bytes: &[u8]) {
-        for frame in self.decoder.push(bytes) {
-            if let Some(event) = event(&frame) {
-                self.event(event);
-            } else {
-                self.reply(&frame);
+        match &mut self.decoder {
+            Wire::Own(decoder) => {
+                for frame in decoder.push(bytes) {
+                    if let Some(event) = event(&frame) {
+                        self.event(event);
+                    } else {
+                        self.reply(&frame);
+                    }
+                }
             }
+            Wire::Gaia(decoder) => {
+                for frame in decoder.push(bytes) {
+                    if let Some(feature) = gaia::report(&frame) {
+                        self.report_of(feature);
+                    } else {
+                        let answered = self
+                            .asked
+                            .map(|a| (a.request, gaia::answer(a.request, &frame)));
+                        self.answered(answered, frame.command);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A report that something of this feature changed: it is asked for, as the report does not always say all of it.
+    fn report_of(&mut self, feature: u8) {
+        if self.identity != Identity::Confirmed {
+            return;
+        }
+        if gaia::is_battery(feature) {
+            self.ask(Request::Battery);
+        } else {
+            self.changed();
         }
     }
 
@@ -373,15 +488,25 @@ impl Session {
             .asked
             .filter(|a| a.sequence == frame.sequence)
             .map(|a| (a.request, answer(a.request, frame)));
+        self.answered(answered, u16::from(frame.command));
+    }
+
+    /// What a frame says to the request in flight, if it is about that.
+    fn answered(&mut self, answered: Option<(Request, Answer)>, command: u16) {
         match answered {
             None | Some((_, Answer::Unrelated)) => {
                 // Never the payload.
-                debug!(command = frame.command, "ignored");
+                debug!(command, "ignored");
                 return;
             }
             Some((request, Answer::Value(value))) => {
                 self.asked = None;
+                self.doubtful = self.was_late(request);
                 self.value(request, value);
+                if self.doubtful && !self.reads_back(request) {
+                    self.ask(request);
+                }
+                self.doubtful = false;
             }
             Some((request, Answer::Acknowledged)) => {
                 self.asked = None;
@@ -394,6 +519,12 @@ impl Session {
             }
         }
         self.initialised = true;
+    }
+
+    /// Whether an earlier `request` had no answer, so that this one may be its. It is so once.
+    fn was_late(&mut self, request: Request) -> bool {
+        let at = self.late.iter().position(|late| *late == request);
+        at.map(|at| self.late.swap_remove(at)).is_some()
     }
 
     fn event(&mut self, event: Event) {
@@ -427,6 +558,22 @@ impl Session {
 
     /// A battery report. Its levels have no side until a link event follows, which is asked for.
     fn report(&mut self, battery: Battery, freshness: Freshness) {
+        if self.model.is_gaia() {
+            // The first level is always the left one's.
+            let link = EarbudLink {
+                together: true,
+                holder: Side::Left,
+            };
+            self.earbuds = Some(link);
+            self.levels = Some(Levels {
+                battery,
+                freshness,
+                under: self.earbuds,
+                certain: true,
+            });
+            self.show_battery();
+            return;
+        }
         self.levels = Some(Levels {
             battery,
             freshness,
@@ -476,6 +623,14 @@ impl Session {
             Value::Level(level) => self.level(level, freshness),
             Value::Equalizer(curve) => self.equalizer(curve, freshness),
             Value::OtherCurve => self.other_curve(),
+            Value::Features(features) => self.features(features),
+            Value::HighestLevel(highest) => self.highest_level(highest),
+            Value::HighestGains(gains) => {
+                self.highest_gains = Some(gains);
+                self.ask(Request::Equalizer);
+            }
+            Value::Gains(hertz, gains) => self.bands(hertz, gains, freshness),
+            Value::Missing => self.missing(request),
             Value::Switch(switch, on) => self.switch(switch, on, freshness),
             Value::Extra { extra, place, last } => self.extra(extra, place, last, freshness),
             Value::Malformed(len) => self.malformed(request, len),
@@ -496,6 +651,11 @@ impl Session {
         if self.identity == Identity::Confirmed {
             return;
         }
+        self.confirmed();
+    }
+
+    /// The device is what its name says: the questions follow.
+    fn confirmed(&mut self) {
         self.identity = Identity::Confirmed;
         let model = self.model;
         self.state.send_modify(|s| {
@@ -522,9 +682,94 @@ impl Session {
         if model.has_events() {
             self.ask(Request::Subscribe);
         }
-        self.ask(Request::Battery);
-        self.ask(Request::Firmware);
+        self.ask_all();
+    }
+
+    /// Asks for everything the device has.
+    fn ask_all(&mut self) {
+        if self.has(Request::Battery) {
+            self.ask(Request::Battery);
+        }
+        if !self.model.is_gaia() {
+            self.ask(Request::Firmware);
+        }
         self.ask_settings();
+    }
+
+    /// The features the device has. Only these are asked for and shown.
+    fn features(&mut self, features: Vec<u8>) {
+        if self.identity == Identity::Confirmed {
+            return;
+        }
+        self.features = features;
+        self.confirmed();
+        let model = self.model;
+        for extra in model.extras() {
+            if !self.has_extra(*extra) {
+                self.readings(|j| missing(j, JabraFeature::Extra(*extra)));
+            }
+        }
+        for switch in model.switches() {
+            if !self.has(Request::Switch(*switch)) {
+                self.readings(|j| missing(j, JabraFeature::Switch(*switch)));
+            }
+        }
+        if !self.has(Request::Level) {
+            self.readings(|j| missing(j, JabraFeature::HearThroughLevel));
+        }
+        if !self.has(Request::Equalizer) {
+            self.readings(|j| missing(j, JabraFeature::Equalizer));
+        }
+        if !self.has(Request::Battery) {
+            self.state.send_modify(|s| {
+                for part in &mut s.battery {
+                    part.reading = Reading::Error(ReadError::NotReported);
+                }
+            });
+        }
+        for feature in gaia::REPORTS {
+            if self.features.contains(&feature) {
+                self.ask(Request::Reports(feature));
+            }
+        }
+    }
+
+    /// The highest `HearThrough` level. This app has the steps for one only.
+    fn highest_level(&mut self, highest: u8) {
+        if gaia::levels_known(highest) {
+            self.ask(Request::Level);
+        } else {
+            self.readings(|j| missing(j, JabraFeature::HearThroughLevel));
+        }
+    }
+
+    /// The device does not have what `request` asks for.
+    fn missing(&mut self, request: Request) {
+        match request {
+            Request::Switch(switch) => {
+                self.readings(|j| missing(j, JabraFeature::Switch(switch)));
+            }
+            Request::Extra(extra) => self.readings(|j| missing(j, JabraFeature::Extra(extra))),
+            Request::ProductId
+            | Request::Features
+            | Request::Reports(_)
+            | Request::HighestLevel
+            | Request::HighestGains
+            | Request::Firmware
+            | Request::Subscribe
+            | Request::Battery
+            | Request::Mode
+            | Request::Level
+            | Request::Equalizer
+            | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
+            | Request::SetMode(_)
+            | Request::SetLevel(_)
+            | Request::EqualizerOn
+            | Request::SetGains(..)
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_) => {}
+        }
     }
 
     /// The device is not the model its name says: nothing more is sent.
@@ -538,7 +783,7 @@ impl Session {
 
     /// Whether this model says whose level it reports. The case and a headset always have their own.
     fn tells(&self, part: Part) -> bool {
-        matches!(part, Part::Case | Part::Single) || self.model.has_events()
+        matches!(part, Part::Case | Part::Single) || self.model.names_sides()
     }
 
     /// Puts the levels on the parts they belong to.
@@ -578,6 +823,9 @@ impl Session {
             Request::ProductId => {
                 self.unrecognised("the device sent a product id that is not valid");
             }
+            Request::Features => {
+                self.unrecognised("the device sent a list of features that is not valid");
+            }
             Request::Firmware => self.state.send_modify(|s| {
                 s.firmware = Reading::Error(invalid("firmware version length"));
             }),
@@ -592,17 +840,23 @@ impl Session {
                 });
             }
             Request::Mode => self.unread(request, invalid("noise mode length")),
-            Request::Level => self.unread(request, invalid("HearThrough level length")),
-            Request::Equalizer => self.unread(request, invalid("equalizer layout length")),
+            Request::Level | Request::HighestLevel => {
+                self.unread(Request::Level, invalid("HearThrough level length"));
+            }
+            Request::Equalizer | Request::HighestGains => {
+                self.unread(Request::Equalizer, invalid("equalizer layout length"));
+            }
             Request::Switch(_) | Request::Extra(_) => {
                 self.unread(request, invalid("on/off setting length"));
             }
             Request::Subscribe
+            | Request::Reports(_)
             | Request::SetSwitch(..)
             | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
+            | Request::SetGains(..)
             | Request::SetEqualizer(_)
             | Request::SetCurve(_) => {}
         }

@@ -13,12 +13,11 @@
 //! the maker's app (`setSnapKeySimple`, `setMagnetismInfoSimple`, `setKeyConfigSimple`); dniminenn/sharkfin fc754f09, docs/PROTOCOL.md L676-L697 and L755-L779,
 //! from the firmware; inarisound/OpenFun60 3f2e28f1, docs/PROTOCOL.md L70-L86; `PlayerintheBUG` e805f865, ui/PROTOCOLLO.md L79-L103.
 
-use dc_core::input_keys::{JobChange, KeyAction, KeyChange, KeyJob, KeyJobs, KeyPosition};
+use dc_core::input_keys::{Counts, JobChange, KeyAction, KeyChange, KeyJob, KeyJobs, KeyPosition};
 
 use super::trial;
 use super::{
-    BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_write, encode, magnetic,
-    place,
+    BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_tap, encode, magnetic, place,
 };
 use crate::input::Model;
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RawDepth, RawJob};
@@ -33,6 +32,11 @@ const REPEATS: u8 = 5;
 pub(in crate::input) const LAST_WINS: u8 = 7;
 /// Several actions by how deep the key is pressed.
 pub(in crate::input) const BY_DEPTH: u8 = 2;
+/// No numbers of these keyboards: what other makers' pairs are called here.
+const THIS: u8 = 0x71;
+const OTHER: u8 = 0x72;
+const DEEPER: u8 = 0x73;
+const NEITHER: u8 = 0x74;
 /// The bits of a mode that say which job it is.
 const JOB: u8 = 0x7F;
 
@@ -118,9 +122,12 @@ pub(in crate::input::rongyuan) fn can_try(id: u32, firmware: u16) -> bool {
 pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Trial>) -> KeyJobs {
     if are_known(id, firmware) {
         return KeyJobs {
+            by_letter: None,
             last_wins: true,
+            one_of: None,
             tap_hold: true,
             stays: true,
+            lets_go: true,
             repeats: true,
             // They were stored and read back on one of them (2307), whose author asks for word from somebody who typed with them (README.md L187).
             not_tried: true,
@@ -133,10 +140,13 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
     let open =
         |trial| trying == Some(trial) || opened.iter().filter(ours).any(|o| o.trial == trial);
     KeyJobs {
+        by_letter: None,
         last_wins: open(Trial::LastWins),
+        one_of: None,
         tap_hold: open(Trial::TapHold),
         // Never a trial: that a second press lets the key go again is known of the firmware of one model.
         stays: false,
+        lets_go: false,
         repeats: false,
         not_tried: false,
     }
@@ -158,12 +168,42 @@ pub(super) fn is_hold(value: u8) -> bool {
 
 /// Whether a tap may type these bytes: what a person can choose, or the nothing that is there at first.
 pub(super) fn is_tap(value: [u8; 4]) -> bool {
-    value == [0; 4] || can_write(value)
+    value == [0; 4] || can_tap(value)
 }
 
-/// The second job of a key, as it is shown.
+/// The mode for a pair of another maker's keyboard.
+pub(in crate::input) fn one_of(counts: Counts) -> u8 {
+    match counts {
+        Counts::This => THIS,
+        Counts::Other => OTHER,
+        Counts::Deeper => DEEPER,
+        Counts::Neither => NEITHER,
+    }
+}
+
+/// The second job of a key of these keyboards, as it is shown.
 pub(in crate::input) fn job(depth: &RawDepth) -> Option<KeyJob> {
+    let job = any(depth)?;
+    Some(match job {
+        KeyJob::OneOf { .. } => KeyJob::Other,
+        KeyJob::None
+        | KeyJob::LastWins { .. }
+        | KeyJob::TapHold { .. }
+        | KeyJob::Stays { .. }
+        | KeyJob::Other => job,
+    })
+}
+
+/// The second job of a key of any maker, as it is shown.
+pub(in crate::input) fn any(depth: &RawDepth) -> Option<KeyJob> {
     let (mode, job) = (depth.mode?, depth.job?);
+    let one_of = |counts| match job.partner {
+        with @ 0..=127 => KeyJob::OneOf {
+            with: with.into(),
+            counts,
+        },
+        128..=255 => KeyJob::Other,
+    };
     Some(match mode & JOB {
         0 => KeyJob::None,
         LAST_WINS if job.partner < 128 => KeyJob::LastWins {
@@ -175,6 +215,10 @@ pub(in crate::input) fn job(depth: &RawDepth) -> Option<KeyJob> {
         },
         STAYS => KeyJob::Stays { repeats: false },
         REPEATS => KeyJob::Stays { repeats: true },
+        THIS => one_of(Counts::This),
+        OTHER => one_of(Counts::Other),
+        DEEPER => one_of(Counts::Deeper),
+        NEITHER => one_of(Counts::Neither),
         _ => KeyJob::Other,
     })
 }
@@ -215,7 +259,9 @@ impl Second {
                 }
             }
             JobChange::Use(KeyJob::Stays { repeats }) => Self::Stays { repeats },
-            JobChange::Use(KeyJob::None | KeyJob::Other) => return Err(NotChanged::NotPossible),
+            JobChange::Use(KeyJob::None | KeyJob::OneOf { .. } | KeyJob::Other) => {
+                return Err(NotChanged::NotPossible);
+            }
         })
     }
 
@@ -434,6 +480,9 @@ impl Keys {
             | Write::Hold(p, _)
             | Write::Tap(p, _)
             | Write::Rapid(p, _)
+            | Write::Bottom(p, _)
+            | Write::LetGo(p, _)
+            | Write::Top(p, _)
             | Write::Step(_, p, _) => *p,
             Write::Key(key) => key.position,
             Write::Depth(depth) => depth.position,
@@ -500,7 +549,13 @@ fn can_have(
 /// Writes of one kind stay together: the last of them says to store.
 fn kind(write: &Write) -> u8 {
     match write {
-        Write::Key(_) | Write::Depth(_) | Write::Rapid(..) | Write::Step(..) => 0,
+        Write::Key(_)
+        | Write::Depth(_)
+        | Write::Rapid(..)
+        | Write::Step(..)
+        | Write::Bottom(..)
+        | Write::LetGo(..)
+        | Write::Top(..) => 0,
         Write::Tap(..) => 1,
         Write::Partner(..) => 2,
         Write::Hold(..) => 3,

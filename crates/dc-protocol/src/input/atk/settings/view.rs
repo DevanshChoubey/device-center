@@ -271,18 +271,27 @@ impl<'a> View<'a> {
     }
 
     pub(super) fn straight(self) -> Option<bool> {
-        let on = if self.second() {
-            self.config(7)
-        } else {
-            unpair(self.at(AT_DEBOUNCE), 6)
-        };
-        on.filter(|v| *v <= 1).map(|v| v == 1)
+        self.switch(7, (AT_DEBOUNCE, 6))
     }
 
-    /// A switch that only the mice of Lamzu and Pulsar show.
-    fn switch(self, row: &[u8], at: usize) -> Option<bool> {
-        self.series()?;
-        unpair(row, at).filter(|v| *v <= 1).map(|v| v == 1)
+    /// Whether the sensor sends a position with each report.
+    fn motion(self) -> Option<bool> {
+        self.switch(6, (AT_DEBOUNCE, 2))
+    }
+
+    /// Whether it smooths the path.
+    fn ripple(self) -> Option<bool> {
+        self.switch(8, (AT_RIPPLE, 0))
+    }
+
+    /// A switch at `second` in the settings of the second protocol, or in a row of the first one's memory.
+    fn switch(self, second: usize, (row, at): (u16, usize)) -> Option<bool> {
+        let on = if self.second() {
+            self.config(second)
+        } else {
+            unpair(self.at(row), at)
+        };
+        on.filter(|v| *v <= 1).map(|v| v == 1)
     }
 
     pub(super) fn lift_off(self) -> Option<LiftOff> {
@@ -489,8 +498,8 @@ impl<'a> View<'a> {
             Item::Sleep => self.sleep().map(Value::Sleep),
             Item::Debounce => self.debounce().map(Value::Debounce),
             Item::Straight => self.straight().map(Value::Straight),
-            Item::Motion => self.switch(self.at(AT_DEBOUNCE), 2).map(Value::Motion),
-            Item::Ripple => self.switch(self.at(AT_RIPPLE), 0).map(Value::Ripple),
+            Item::Motion => self.motion().map(Value::Motion),
+            Item::Ripple => self.ripple().map(Value::Ripple),
             Item::Light => self.light().map(|l| Value::Light(l.0)),
             Item::Brightness => self.light().map(|l| Value::Brightness(l.1)),
         }
@@ -716,6 +725,8 @@ impl<'a> View<'a> {
                 seconds: *seconds,
             },
             Value::Straight(on) => Ask::SetStraight { behind, on: *on },
+            Value::Motion(on) => Ask::SetMotion { behind, on: *on },
+            Value::Ripple(on) => Ask::SetRipple { behind, on: *on },
             Value::LiftOff(height) => {
                 let mut heights = heights(self.sensor(), true).iter();
                 let number = heights.find(|h| h.0 == *height)?.1;
@@ -726,11 +737,7 @@ impl<'a> View<'a> {
                 }
             }
             // No mouse of this protocol was seen to have one.
-            Value::Motion(_)
-            | Value::Ripple(_)
-            | Value::Light(_)
-            | Value::Brightness(_)
-            | Value::Colours(_) => return None,
+            Value::Light(_) | Value::Brightness(_) | Value::Colours(_) => return None,
         }])
     }
 

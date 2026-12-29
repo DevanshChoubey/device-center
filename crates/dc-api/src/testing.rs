@@ -460,7 +460,12 @@ fn uuids_alone(model: &str) -> Option<Vec<Uuid128>> {
         .or_else(|| JBL_MODELS.iter().any(|m| m.name == model).then(Vec::new))
         .or_else(|| model_by_huawei_name(model).map(|_| vec![SPP_UUID]))
         // The name decides for a Jabra device: a fixture's `name` header has to be the model's.
-        .or_else(|| crate::jabra::model_by_name(model).map(|_| vec![SPP_UUID]))
+        .or_else(|| {
+            crate::jabra::model_by_name(model).map(|m| {
+                let own = m.is_gaia().then_some(dc_protocol::jabra::gaia::GAIA_UUID);
+                own.into_iter().chain([SPP_UUID]).collect()
+            })
+        })
         .or_else(|| edifier_uuids(model))
         .or_else(|| {
             crate::earbuds::model_by_name(model).map(|m| match dc_protocol::earbuds::models::reach(

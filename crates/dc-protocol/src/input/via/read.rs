@@ -5,6 +5,7 @@ use dc_core::input::{
     Colour, InputField, InputSetting, Light, LightEffect, LightZone, Limits, Offer,
 };
 
+use super::keychron::{More, Reading};
 use super::{Ask, LightForm, LightValue, Outcome, Question, version};
 use crate::input::Exchange;
 use crate::input::settings::{Dialog, Settings};
@@ -39,6 +40,8 @@ pub struct Read {
     light: Vec<[u8; 2]>,
     /// The lights that said something, each with its values.
     lights: Vec<(LightForm, Vec<[u8; 2]>)>,
+    /// What a Keychron keyboard has beside; `None` for any other, which is not asked.
+    more: Option<Reading>,
 }
 
 impl Read {
@@ -53,6 +56,7 @@ impl Read {
             form: LightForm::One,
             light: Vec::new(),
             lights: Vec::new(),
+            more: None,
         }
     }
 
@@ -81,7 +85,14 @@ impl Read {
                         return Some(Ask::Light(form, *next));
                     }
                 }
-                self.next_light()
+                self.next_light().or_else(|| {
+                    self.more.as_ref()?;
+                    Some(Ask::More(More::Which))
+                })
+            }
+            Ask::More(more) => {
+                let next = self.more.as_mut()?.after(more, &outcome)?;
+                Some(Ask::More(next))
             }
             // Not asked here.
             Ask::Keys(..)
@@ -329,6 +340,10 @@ fn value(
 }
 
 impl Dialog for Read {
+    fn is_of(&mut self, ids: (u16, u16)) {
+        self.more = Reading::of(ids);
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         loop {
             let question = self.question.as_mut()?;
@@ -385,6 +400,9 @@ impl Dialog for Read {
                 kept: true,
             });
             settings.values.push((field, value));
+        }
+        if let Some(more) = &self.more {
+            more.add_to(&mut settings);
         }
         settings
     }

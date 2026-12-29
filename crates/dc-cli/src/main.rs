@@ -718,13 +718,18 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::Jbl { change } => Ok(change.setting()),
         Change::Huawei { change } => Ok(change.setting()),
         Change::Jabra { change } => {
-            let curve = s.jabra.as_ref().and_then(|j| confirmed_now(&j.equalizer));
+            let now = s.jabra.as_ref().and_then(|j| {
+                Some(args_jabra::Now {
+                    gains: j.gains(confirmed_now(&j.equalizer)?),
+                    limits: j.gain_limits(),
+                })
+            });
             let these: Vec<_> = s
                 .jabra
                 .iter()
                 .flat_map(|j| j.extras.keys().copied())
                 .collect();
-            change.setting(curve, &these)
+            change.setting(now, &these)
         }
         Change::EqBands { bands } => <[i8; 6]>::try_from(bands.as_slice())
             .map(Setting::EqBands)

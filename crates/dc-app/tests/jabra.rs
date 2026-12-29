@@ -1,7 +1,8 @@
 //! Jabra earbuds through the app's pages (gap G146): their batteries and settings page.
 //! `fixtures/elite_8_active_init_derived.txt` is a copy of the dc-api fixture; the `hear_through` and
 //! `kept` ones add one noise mode change, made or not. The others are an Elite 7 Active and an
-//! Elite Active 75t, which are not asked for events, an Evolve2 85, a headset, and an Elite 5, which is known by name only. Every expected text is the mock's
+//! Elite Active 75t, which are not asked for events, an Evolve2 85, a headset, and an Elite 5 and an Elite 3, which
+//! have Qualcomm's frames (`fixtures/gen_jabra_gaia.py`). Every expected text is the mock's
 //! (design/mock/brands/jabra.js) or a value of the fixture; the rest is our rules A1, A2 and A5.
 
 mod rig;
@@ -17,7 +18,8 @@ const KEPT: &str = "elite_8_active_kept_derived.txt";
 const ELITE_7: &str = "elite_7_active_read_derived.txt";
 const ELITE_75T: &str = "elite_active_75t_read_derived.txt";
 const EVOLVE2_85: &str = "evolve2_85_derived.txt";
-const ELITE_5: &str = "elite_5_name_only_derived.txt";
+const ELITE_5: &str = "elite_5_derived.txt";
+const ELITE_3: &str = "elite_3_derived.txt";
 
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 const MODES: [&str; 3] = ["Off", "HearThrough", "Noise Cancelling"];
@@ -219,22 +221,64 @@ fn an_evolve2_85_has_one_battery_and_the_older_noise_control() {
     assert!(!rig.has(NOTICE));
 }
 
-// `jabra-name`: nothing is sent, and no value is shown.
+// `jabra-gaia`: what the earbuds list, in the rows of the other models.
 #[test]
-fn an_elite_5_is_known_by_name_only() {
+fn an_elite_5_has_what_it_lists() {
     let rig = page(ELITE_5);
-    for text in [
-        "Jabra Elite 5",
-        "Device Center knows the Jabra Elite 5 by name only, so it sends it nothing and shows \
-         neither its battery nor its settings.",
-        "Change its settings in the Jabra Sound+ app.",
-    ] {
-        assert!(rig.has(text), "{text}");
-    }
-    assert!(!rig.has("Noise control") && !rig.has("EQ preset"));
-    assert_eq!(rig.drawn_mode_status(), None);
-    assert!(rig.sliders().is_empty() && rig.drawn_switches().is_empty());
-    assert_eq!(rig.written_chunks(), Vec::<Vec<u8>>::new());
+    shows(
+        &rig,
+        &["Jabra Elite 5", "Left", "80", "Right", "85", "Case", "90"],
+    );
+    assert_eq!(rig.selected("Noise control: Noise cancelling"), Some(true));
+    assert_eq!(
+        rig.slider_words(),
+        ["3 of 4", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB"]
+    );
+    assert_eq!(rig.selected("EQ preset: Neutral"), Some(true));
+    shows(
+        &rig,
+        &[
+            "100 Hz",
+            "400 Hz",
+            "1.5 kHz",
+            "4 kHz",
+            "9 kHz",
+            "Device Center cannot tell whether the equalizer of the earbuds is on.",
+        ],
+    );
+    assert_eq!(rig.selected("Noise control button: All three"), Some(true));
+    assert_eq!(
+        rig.selected("Music during HearThrough: Plays on"),
+        Some(true)
+    );
+    let titles: Vec<String> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(
+        titles,
+        [
+            "In-ear detection",
+            "Pause when taken out",
+            "Hear your own voice in calls",
+            "Answer by putting an earbud in",
+            "Mute by taking an earbud out"
+        ]
+    );
+    assert!(rig.has("Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried a change on this model yet. A change counts \
+         only when the earbuds confirm it."));
+    assert!(!rig.has(NOTICE));
+}
+
+// `jabra-gaia-few`
+#[test]
+fn an_elite_3_has_hear_through_and_no_noise_cancelling() {
+    let rig = page(ELITE_3);
+    assert!(rig.switch_on("HearThrough"));
+    assert_eq!(
+        rig.slider_words(),
+        ["4 of 4", "+3.6 dB", "-2.0 dB", "0 dB", "0 dB", "0 dB"]
+    );
+    assert_eq!(rig.selected("EQ preset: Bass boost"), Some(true));
+    assert!(!rig.has("In-ear detection") && !rig.has("Noise control button"));
+    assert!(!rig.switch_on("Hear your own voice in calls"));
 }
 
 /// The device pages against `tests/snapshots/jabra_<name>_<theme>.png`.
@@ -252,6 +296,7 @@ fn device_pages_match_their_snapshots() {
         ("elite_7_active", ELITE_7, live, false, 0),
         ("evolve2_85", EVOLVE2_85, live, false, 0),
         ("elite_5", ELITE_5, live, false, 0),
+        ("elite_3", ELITE_3, live, false, 0),
     ] {
         for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
             let mut rig = page_in(fixture, opts, mode);

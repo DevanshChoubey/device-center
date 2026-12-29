@@ -52,9 +52,12 @@ const ONLY_ONE: &str =
     "it has only one stored profile, so there is no other one to change to. Nothing was sent";
 const NOT_IN_THIS_PROFILE: &str = "it uses another stored profile than the first one, and only the settings of the first are changed on this \
                                    model. Choose the first profile on the device, then try again";
-const ANOTHER_FORM: &str = "the keyboard did not say in the known form which second jobs its keys have, so nothing was sent";
+const ANOTHER_FORM: &str =
+    "the keyboard did not answer in the known form about what is tried, so nothing was sent";
 const KEY_IN_USE: &str = "one of the keys for this trial does something else than what is printed on it, or has a second job already. Put it back first. \
                           Nothing was sent";
+const NOTHING_TO_NOTICE: &str = "nobody could notice a difference with the numbers that F has now, so nothing was sent. Let F count as pressed at 1.5 mm or \
+                                 deeper, then try again";
 const NOTHING_RUNS: &str = "no trial is running";
 
 /// Why the old value is back.
@@ -502,7 +505,8 @@ impl Worker {
                 | NotSent::Unseen
                 | NotSent::OnlyOne
                 | NotSent::AnotherForm
-                | NotSent::KeyInUse,
+                | NotSent::KeyInUse
+                | NotSent::NothingToNotice,
             )
             | None
                 if heard.after.is_some() =>
@@ -514,7 +518,8 @@ impl Worker {
                 | NotSent::Unseen
                 | NotSent::OnlyOne
                 | NotSent::AnotherForm
-                | NotSent::KeyInUse,
+                | NotSent::KeyInUse
+                | NotSent::NothingToNotice,
             )
             | None => TrialStage::Stuck(StuckBy::Away),
         };
@@ -666,6 +671,7 @@ fn why_not(why: NotSent) -> &'static str {
         NotSent::NotInThisProfile => NOT_IN_THIS_PROFILE,
         NotSent::AnotherForm => ANOTHER_FORM,
         NotSent::KeyInUse => KEY_IN_USE,
+        NotSent::NothingToNotice => NOTHING_TO_NOTICE,
     }
 }
 

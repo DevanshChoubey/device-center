@@ -235,7 +235,8 @@ impl Frame {
     ) -> Result<Self, Refused> {
         // What is on no list but that of the trials.
         let tried = || match family {
-            Family::RongYuan => rongyuan::settings::trial::listed(&bytes),
+            Family::RongYuan => rongyuan::settings::trial::listed(&bytes)
+                .or_else(|| rongyuan::keymap::trial::listed(&bytes)),
             Family::Razer => razer::trial::values::listed(&bytes),
             Family::Logitech
             | Family::SteelSeries

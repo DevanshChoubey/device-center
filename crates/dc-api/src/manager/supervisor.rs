@@ -227,10 +227,12 @@ pub(crate) enum SessionKind {
         /// The model's table entry, from the name.
         model: &'static HuaweiModel,
     },
-    /// A Jabra device, reached over RFCOMM on the SPP service.
+    /// A Jabra device, reached over RFCOMM.
     Jabra {
-        /// The model, from the Bluetooth name. The session checks its product id.
+        /// The model, from the Bluetooth name. The session checks its product id, or asks which features it has.
         model: &'static JabraModel,
+        /// The service: the serial port, or that of Qualcomm's frames.
+        profile: Uuid128,
     },
 }
 
@@ -258,6 +260,7 @@ impl SessionKind {
             | Self::Nothing { profile, .. }
             | Self::Soundcore { profile, .. }
             | Self::Oppo { profile }
+            | Self::Jabra { profile, .. }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
             Self::Xiaomi => LinkProfile::Rfcomm {
                 service: XIAOMI_UUID,
@@ -272,10 +275,9 @@ impl SessionKind {
             Self::Bose { model } => LinkProfile::Rfcomm {
                 service: model.service(),
             },
-            Self::Cambridge
-            | Self::MaybeSoundcore { .. }
-            | Self::Huawei { .. }
-            | Self::Jabra { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
+            Self::Cambridge | Self::MaybeSoundcore { .. } | Self::Huawei { .. } => {
+                LinkProfile::Rfcomm { service: SPP_UUID }
+            }
             Self::Earbuds { model, .. } => earbuds_profile(model),
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
@@ -340,7 +342,7 @@ impl SessionKind {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
             Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
-            Self::Jabra { model } => run_jabra(link, clock, model, state, commands).await,
+            Self::Jabra { model, .. } => run_jabra(link, clock, model, state, commands).await,
         }
     }
 
@@ -439,7 +441,7 @@ impl SessionKind {
             Self::Earbuds { model, .. } => earbuds_unreadable(s, model, error),
             Self::Jbl { model, .. } => jbl_unreadable(s, model, error),
             Self::Huawei { model } => huawei_unreadable(s, model, error),
-            Self::Jabra { model } => jabra_unreadable(s, model, error),
+            Self::Jabra { model, .. } => jabra_unreadable(s, model, error),
         }
     }
 

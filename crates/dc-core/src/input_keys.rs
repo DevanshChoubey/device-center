@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::layers::{KeyLayers, LayerKey};
+
 /// The place of a key or button: the number its device gives it. A keyboard whose layers can all be changed counts
 /// through all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -91,6 +93,19 @@ impl KeySet {
     pub fn is_empty(&self) -> bool {
         self.0 == [0; 4]
     }
+}
+
+/// What a key of a keyboard can do besides typing one key, playing media and what [`MouseFunction`] has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MoreKeys {
+    /// It can click and scroll as a mouse.
+    pub mouse: bool,
+    /// How many of Ctrl, Shift, Alt and Win one key can hold together with another one. 0 where that is not offered on the page.
+    pub held: u8,
+    /// The layers that a key can lead to, on a keyboard where that is known.
+    pub layers: Option<KeyLayers>,
+    /// Nobody is known to have tried these on the model.
+    pub not_tried: bool,
 }
 
 /// A button of a mouse, or a step of its wheel.
@@ -289,6 +304,8 @@ pub enum MouseFunction {
     ScrollRight,
     /// The other buttons do what they have in the second layer, while the button is held.
     LayerHeld,
+    /// What a key of a keyboard does with its layers, or by how long it is pressed.
+    Layers(LayerKey),
 }
 
 /// Something a key does that can be shown and not chosen.
@@ -304,8 +321,6 @@ pub enum OtherAction {
     Tilt,
     /// The other keys do something else, while it is held or from then on.
     Layer,
-    /// What the same key does in the layer below.
-    LayerBelow,
     /// It repeats a button or key while held.
     Repeat,
     /// It plays a macro.
@@ -422,6 +437,59 @@ pub struct KeyDepth {
     pub moves: Option<RapidMoves>,
     /// What it does besides, by how it is pressed; `None` on a model of which that is not known.
     pub job: Option<KeyJob>,
+    /// What counts at the bottom of its way; `None` when that was not read.
+    pub ends: Option<KeyEnds>,
+}
+
+/// What counts at the ends of the way of one magnetic key, as the device counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEnds {
+    /// The number for letting go. The sources do not agree from where it counts, so it is only shown as it is. `None` on a keyboard that
+    /// has none.
+    pub release: Option<RapidMove>,
+    /// The dead zone at the bottom: this close to it, movement counts for nothing. 0 is none.
+    pub bottom: RapidMove,
+    /// The dead zone at the top: the first bit of the way, in which nothing counts. `None` where it is not asked for.
+    pub top: Option<RapidMove>,
+    /// The most a dead zone at either end can be on this keyboard.
+    pub farthest: PressDepth,
+}
+
+impl KeyEnds {
+    /// The whole way of a key, as the makers' programs have it for each of these keyboards.
+    const WAY: u32 = 3300;
+    /// What a number for letting go can be at all.
+    pub const LET_GO: DepthLimits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(330),
+    };
+
+    /// The most the dead zone can be on this key: with the number for letting go it is never more than the whole way, which is what
+    /// the maker's program keeps to. `None` when these two numbers are already none that it would set.
+    #[must_use]
+    pub fn most(self) -> Option<PressDepth> {
+        let PressDepth(farthest) = self.farthest;
+        let mut most = u32::from(farthest).saturating_mul(10);
+        if let Some(release) = self.release {
+            let release = release.thousandths();
+            most = most.min(Self::WAY.checked_sub(release).filter(|_| release > 0)?);
+        }
+        let fits = self.bottom.per_mm > 0 && self.bottom.thousandths() <= most;
+        let most = u16::try_from(most / 10).ok()?;
+        fits.then_some(PressDepth(most))
+    }
+
+    /// What the number for letting go can be on this key, so that it never meets the dead zone. `None` as for [`Self::most`].
+    #[must_use]
+    pub fn let_go(self) -> Option<DepthLimits> {
+        self.most()?;
+        let max = Self::WAY.checked_sub(self.bottom.thousandths())? / 10;
+        let max = PressDepth(u16::try_from(max).ok()?);
+        (self.release?.thousandths() >= 100).then_some(DepthLimits {
+            max,
+            ..Self::LET_GO
+        })
+    }
 }
 
 /// What a magnetic key does besides its usual job, by how it is pressed.
@@ -433,6 +501,13 @@ pub enum KeyJob {
     LastWins {
         /// The other key, which has the same job with this one.
         with: KeyPosition,
+    },
+    /// While it and `with` are both held, not both of them count, in another way than [`Self::LastWins`].
+    OneOf {
+        /// The other key, which has the same job with this one.
+        with: KeyPosition,
+        /// Which of them counts.
+        counts: Counts,
     },
     /// Held, it is the key it always was; only tapped, it is `tap`. Also called mod-tap.
     TapHold {
@@ -453,6 +528,59 @@ pub enum KeyJob {
 impl KeyJob {
     /// How long a tap can be, in milliseconds: in steps of 10.
     pub const TAP_MS: std::ops::RangeInclusive<u16> = 10..=1000;
+
+    /// The other key, when it is a pair of which not both count.
+    #[must_use]
+    pub fn partner(self) -> Option<KeyPosition> {
+        match self {
+            Self::LastWins { with } | Self::OneOf { with, .. } => Some(with),
+            Self::None | Self::TapHold { .. } | Self::Stays { .. } | Self::Other => None,
+        }
+    }
+}
+
+/// Which of two held keys counts, seen from the key that has the job. That the last one can is [`KeyJob::LastWins`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Counts {
+    /// This key.
+    This,
+    /// The other key.
+    Other,
+    /// The one that is further down.
+    Deeper,
+    /// None of them.
+    Neither,
+}
+
+impl Counts {
+    /// The same, seen from the other key.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        match self {
+            Self::This => Self::Other,
+            Self::Other => Self::This,
+            Self::Deeper => Self::Deeper,
+            Self::Neither => Self::Neither,
+        }
+    }
+}
+
+/// What is known of the ways of [`KeyJob::OneOf`] on a keyboard that has all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PairWays {
+    /// When one of two held keys is let go the other one counts; and of two that are all the way down never both do.
+    Known,
+    /// The source tells only which one counts while both are held, and nothing of two that are all the way down.
+    WhileHeld,
+}
+
+/// How many pairs a keyboard has room for that keeps them by letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairRoom {
+    /// At all.
+    pub all: u8,
+    /// Without those that are in use.
+    pub free: u8,
 }
 
 /// Which second jobs a keyboard is known to have, or the person found that it has.
@@ -464,12 +592,19 @@ impl KeyJob {
 pub struct KeyJobs {
     /// Of two keys the last one that is pressed wins.
     pub last_wins: bool,
+    /// Another of two keys can win, too; `None` where that is not known.
+    pub one_of: Option<PairWays>,
+    /// Every key that types one of the two letters belongs to a pair, on every layer, and none can be asked for that needs the depth of a
+    /// key. `None` where a pair is two keys, whatever they type.
+    #[serde(default)]
+    pub by_letter: Option<PairRoom>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
     /// A press stays until the next one.
     pub stays: bool,
-    /// A press can also come again and again until the next one. Such keyboards let go of a key that stays, too, when it was held longer;
-    /// the others keep it down however long it was held. Only these others let a key with a second job be changed otherwise.
+    /// A key that stays is let go, too, when it was held longer. The others keep it down however long it was held.
+    pub lets_go: bool,
+    /// A press can also come again and again until the next one. Only keyboards without this let a key with a second job be changed otherwise.
     pub repeats: bool,
     /// Nobody is known to have said how they work on this model.
     pub not_tried: bool,
@@ -486,9 +621,9 @@ impl KeyJobs {
 /// What a person asks for the second job of a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JobChange {
-    /// It gets this one. It must have none now.
+    /// It gets this one. It must have none now, or be a pair with the same other key.
     Use(KeyJob),
-    /// It has none any more; of two keys of [`KeyJob::LastWins`] both.
+    /// It has none any more; of two keys of [`KeyJob::LastWins`] or [`KeyJob::OneOf`] both.
     Off,
 }
 
@@ -583,6 +718,12 @@ pub enum DepthChange {
     Rapid(bool),
     /// How far it has to move for that. Whether it is on stays as it is.
     Distances(RapidDistances),
+    /// The dead zone at the bottom, at most [`KeyEnds::most`].
+    Bottom(PressDepth),
+    /// The number for letting go, inside [`KeyEnds::let_go`]. Only for one key at a time, and only once the person opened it with a trial.
+    LetGo(PressDepth),
+    /// The dead zone at the top, at most [`KeyEnds::farthest`]. As [`Self::LetGo`], for one key and only once it was opened.
+    Top(PressDepth),
     /// Back to what it was in the backup.
     Original,
 }
@@ -709,6 +850,66 @@ mod tests {
             assert_eq!(ComputerKey::from_usage(key.usage().unwrap()), Some(key));
         }
         assert_eq!(ComputerKey::from_usage(0xE9), None);
+    }
+
+    #[test]
+    fn a_dead_zone_at_the_bottom_ends_where_letting_go_counts() {
+        // derived-upstream: GKihlstadius/hallboard e44694eb, hallboard/magnet.py L70-L73 and L174-L175: 0 to 1.0 mm, and the number for
+        // letting go at most 3.3 mm less the dead zone.
+        let most = |per_mm, release, bottom| {
+            let of = |count| RapidMove { count, per_mm };
+            let ends = KeyEnds {
+                release: Some(of(release)),
+                bottom: of(bottom),
+                top: None,
+                farthest: PressDepth(100),
+            };
+            ends.most().map(|PressDepth(most)| most)
+        };
+        for (release, bottom, expected) in [
+            (280, 30, Some(50)),
+            (280, 50, Some(50)),
+            (280, 51, None),
+            (230, 100, Some(100)),
+            (50, 0, Some(100)),
+            (50, 101, None),
+            (330, 0, Some(0)),
+            (331, 0, None),
+            (0, 30, None),
+        ] {
+            assert_eq!(most(100, release, bottom), expected, "{release} {bottom}");
+        }
+        let let_go = |release, bottom| {
+            let of = |count| RapidMove { count, per_mm: 100 };
+            let ends = KeyEnds {
+                release: Some(of(release)),
+                bottom: of(bottom),
+                top: None,
+                farthest: PressDepth(100),
+            };
+            ends.let_go().map(|l| (l.min.0, l.max.0))
+        };
+        assert_eq!(let_go(280, 30), Some((10, 300)));
+        assert_eq!(let_go(100, 0), Some((10, 330)));
+        assert_eq!((let_go(9, 30), let_go(280, 60)), (None, None));
+        // derived-upstream: OpenMouse-Project/keyboard-protocol 518e27c7, docs/mchose-support.md L140-L142: 0.5 mm, and no number for letting go.
+        let alone = |bottom| {
+            let ends = KeyEnds {
+                release: None,
+                bottom: RapidMove {
+                    count: bottom,
+                    per_mm: 100,
+                },
+                top: None,
+                farthest: PressDepth(50),
+            };
+            (ends.most(), ends.let_go())
+        };
+        assert_eq!(alone(15), (Some(PressDepth(50)), None));
+        assert_eq!(alone(51), (None, None));
+        // Halves of a hundredth are not rounded up.
+        assert_eq!(most(200, 561, 60), Some(49));
+        assert_eq!(most(0, 280, 30), None);
     }
 
     #[test]

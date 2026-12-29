@@ -231,6 +231,8 @@ impl Values {
             per_mm: PER_MM,
             mode: Some(keymap::reacting(key.rapid) | job),
             steps: Some([key.down, key.up]),
+            ends: None,
+            top: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -291,6 +293,7 @@ fn shown(depth: &RawDepth) -> Option<KeyDepth> {
         press: PressDepth(depth.count.div_euclid(TENTH).saturating_mul(10)),
         rapid: keymap::is_rapid(depth.mode.unwrap_or(0)),
         moves: keymap::moves(depth),
+        ends: None,
         job: keymap::jobs::job(depth),
     })
 }

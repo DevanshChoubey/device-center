@@ -16,6 +16,17 @@ const MAG = (() => {
     return `<div class="group-title">When it is unplugged</div><div class="group">${fr(kept ? "The keyboard has kept it" : "Keep it in the keyboard", kept ? "Its keys react like this also after it was unplugged, and on another computer." : n ? `${keys} differently from what the keyboard has stored. Without this, that is gone when it is unplugged.` : "There is nothing to keep: the keys react as the keyboard has stored it.",
       kept ? "" : `<button class="btn small" ${locked || waits || !n ? "disabled" : ""} data-fx="in.keep:wait">Keep it</button>`)}${waits ? fwait(`Waiting for ${d.name} to keep how ${n} keys react…`) : k === "failed" ? ferr(`${d.name} did not confirm that it keeps this. How its keys react now has not changed.`, "in.keep:wait") : ""}</div>`; };
 
+  /* The dead zone at the bottom (RongYuan); and where a key counts as let go, only for one key and only after a yes in "Try it" (in.rel). That one is only used without rapid trigger, so it is not there with it. State: in.ends, in.rel, in.bottom, in.endwait, in.endbad. */
+  const ends = (d, these, fast, off) => { if (fv("in.ends", "") !== "1") return "";
+    const rel = fv("in.rel", ""), bot = fv("in.bottom", "0.3"), w = fv("in.endwait", ""), bad = fv("in.endbad", ""), most = (3.3 - parseFloat(bot.split(" to ").at(-1))).toFixed(1), zone = Math.min(1, 3.3 - parseFloat(rel || "2.8")).toFixed(1);
+    const slider = (t, sub, v, min, max, caps) => { const mixed = v.includes(" to "); return fr(t, mixed ? `${sub}. The slider gives them all the same.` : sub, `<span class="row-value">${v} mm</span>`)
+      + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" class="${mixed ? "nothumb" : ""}" min="${min * 10}" max="${max * 10}" value="${mixed ? min * 10 : Math.round(v * 10)}" aria-label="${these}, ${t}" ${off || w ? "disabled" : ""}><span class="in-ends"><i>${caps[0]}</i><i>${caps[1]}</i></span></div>`; };
+    const say = x => { const [what, v] = x.split(":"); return what === "rel" ? `that ${these} has ${v} mm for letting go` : `a dead zone of ${v} mm at the bottom of ${these}`; }, still = x => x.startsWith("rel") ? `${rel} mm` : `${bot} mm`;
+    const top = fv("in.top", ""), first = top ? `<div class="group-title">At the top</div><div class="group">${slider("Dead zone at the top", "The first bit of the way, in which nothing counts. Opened by you with \"Try it\".", top, 0, 1, ["None", "1.0 mm"])}</div>` : "";
+    return `${first}<div class="group-title">${rel && !fast ? "Letting go, and the bottom" : "At the bottom"}</div><div class="group">${w ? fwait(`Waiting for ${d.name} to confirm ${say(w)}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(bad)}. Still ${still(bad)}. ${fbtn("Try again", `in.endbad:::in.endwait:${bad}`)}</div>` : ""}
+      ${fast || !rel ? "" : slider("Number for letting go", "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".", rel, .1, most, ["0.1 mm", `${most} mm`])}
+      ${slider("Dead zone at the bottom", `The last bit of the way, in which small movements do not count${zone < 1 ? `. It ends at ${zone} mm: with the number for letting go${bot.includes(" to ") ? "" : ` (${rel || "2.8"} mm)`} it is never more than 3.3 mm` : ""}`, bot, 0, zone, ["None", `${zone} mm`])}</div>`; };
+
   const page = (d, h) => {
     const { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
     const c = ctx(d), v = val(d, "depth"), r = val(d, "rapid"), P = partsOf(d), ids = rowsOf(d).flat().filter(Boolean).map(q => q.id), can = ids.filter(i => !P[i].why), k = `${d.id}.depth`;
@@ -57,6 +68,7 @@ const MAG = (() => {
     return `${banner(d)}<div class="group-title">How deep each key must go</div><div class="group">${which(ui)}<div class="in-draw">${draw}</div>
         <div class="in-legend">${changed.length ? "<i></i>" : ""}${changed.length ? `${changed.length} changed` : "Nothing is changed here"}<span>Click a key to add it or to take it out.</span></div></div>
       <div class="group-title">${title}</div><div class="group"><div class="in-depth">${side}<div>${depth}</div></div>${line}${rapid}</div>
+      ${sel.length ? ends(d, these, yes.length === quick.length, locked) : ""}
       ${keep(d, changed.length, locked)}<div class="group-title"> </div><div class="group">${row({ title: "Put every original back…", sub: n ? `${n} key${n > 1 ? "s" : ""} changed: what they do, or how deep they go` : "Nothing is changed here", danger: !!n && !c.lock, act: n && !c.lock ? "in-map" : "" })}</div>
       <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : `${raw === "all" ? "Every key but Fn, which stays as it is. " : ""}${fv("in.keep", "") && fv("in.keep", "") !== "kept" ? "The keyboard keeps this itself until it is unplugged. Then it does again what its profile has." : "The keyboard keeps this itself, in the profile in use, also on another computer."}${fv("in.keep", "") ? " As far as we know, nobody has tried to keep it in this model yet. A change counts only when the keyboard confirms it." : ""}`}</p>`;
   };
@@ -64,32 +76,41 @@ const MAG = (() => {
   /* ---------- What else a key can do: a page of its own, for models on which a source says what these jobs do. The second key is chosen in the drawing.
      Nothing is sent until "Use it"; taking a job off is sent at once. State: in.key the key, in.job what is open, in.pair the second key, in.jobs what the keyboard has. ---------- */
   const JOBS = { none: "Nothing more", snap: "Last key wins", hold: "Tap and hold", stay: "Stays on" };
-  const TAG = { snap: "last", hold: "hold", stay: "on" };
+  const TAG = { snap: "last", hold: "hold", stay: "on", deep4: "depth" };
+  /* Keyboards that know more ways than "last" (Keychron, Lemokey, Wooting) have one chip for all of them, "One of two", and below it which key counts. State: in.kinds, in.win; in.jobs then has the way, too: a=snap+d+this. */
+  const WINS = { last: ["Last pressed", (a, b) => `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`, "last"],
+    this: [a => `Always ${a}`, (a, b) => `While both are held, only ${a} counts. When it is let go, ${b} counts if it is still held.`, "one"],
+    that: [(a, b) => `Always ${b}`, (a, b) => `While both are held, only ${b} counts. When it is let go, ${a} counts if it is still held.`, "one"],
+    deep: ["The deeper one", (a, b) => `While both are held, only the one that is further down counts.`, "deep"],
+    none: ["Neither", (a, b) => `While both are held, none of them counts. When one is let go, the other one counts.`, "none"] };
   const more = (d, h) => {
     const { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;
-    const c = ctx(d), P = partsOf(d), key = fv("in.key", "a"), jobs = Object.fromEntries(fv("in.jobs", "").split(",").filter(Boolean).map(j => j.split("="))), has = jobs[key] ? jobs[key].split("+") : ["none"], open = fv("in.job", has[0]);
-    const pair = fv("in.pair", has[1] || ""), picking = !pair && fv("in.pick", "") === "1", w = fv("in.wait", ""), bad = fv("in.bad", ""), off = c.lock || !!w, name = i => P[i].full, isSet = open === has[0] && pair === (has[1] || "") && open !== "none";
-    const draw = board(q => { const j = jobs[q.id], t = j ? TAG[j.split("+")[0]] : "", on = q.id === key || (open !== "none" && open !== "stay" && q.id === pair);
-      return { on, cls: `deep ${j ? "changed" : ""} ${w && on ? "pending" : ""}`, aria: `${q.full}${j ? `, ${JOBS[j.split("+")[0]].toLowerCase()}` : ""}${P[q.id].why ? ", stays as it is" : ""}`, fx: P[q.id].why || off ? "" : picking ? (q.id === key ? "" : ui("pair", q.id)) : ui("key", q.id), html: `<span>${q.l}</span><small>${t || "&nbsp;"}</small>` }; }, rowsOf(d));
-    const chips = `<div class="in-cats"><span class="chips" role="group" aria-label="What else ${name(key)} does">${Object.entries(JOBS).map(([id, l]) => `<button class="chip" aria-pressed="${open === id}" ${off ? "disabled" : ""} ${open === id ? "" : `data-fx="${ui("job", id)}"`}>${l}</button>`).join("")}</span></div>`;
+    const kinds = fv("in.kinds", "") === "1", LABEL = { ...JOBS, ...(kinds ? { snap: "One of two" } : {}), ...(BYD.on() ? { deep4: "By depth" } : {}) }, wins = Object.keys(WINS).filter(k => k !== fv("in.without", ""));
+    const byLetter = fv("in.letters", "") === "1", full = +fv("in.full", "0"), c = ctx(d), P = partsOf(d), key = fv("in.key", "a"), jobs = Object.fromEntries(fv("in.jobs", "").split(",").filter(Boolean).map(j => j.split("="))), has = jobs[key] ? jobs[key].split("+") : ["none"], open = fv("in.job", has[0]), win = fv("in.win", has[2] || "last");
+    const pair = fv("in.pair", has[1] || ""), picking = !pair && fv("in.pick", "") === "1", w = fv("in.wait", ""), bad = fv("in.bad", ""), off = c.lock || !!w, name = i => byLetter ? P[i].full.replace(/.*: /, "") : P[i].full, isSet = open === has[0] && pair === (has[1] || "") && win === (has[2] || "last") && open !== "none", said = (x) => typeof x === "function" ? x(name(key), pair ? name(pair) : "the other key") : x;
+    const draw = board(q => { const j = jobs[q.id], t = j ? (kinds && j.split("+")[2] ? WINS[j.split("+")[2]][2] : TAG[j.split("+")[0]]) : "", on = q.id === key || (open !== "none" && open !== "stay" && open !== "deep4" && q.id === pair);
+      return { on, cls: `deep ${j ? "changed" : ""} ${w && on ? "pending" : ""}`, aria: `${q.full}${j ? `, ${LABEL[j.split("+")[0]].toLowerCase()}` : ""}${P[q.id].why ? ", stays as it is" : ""}`, fx: P[q.id].why || off ? "" : picking ? (q.id === key ? "" : ui("pair", q.id)) : ui("key", q.id), html: `<span>${q.l}</span><small>${t || "&nbsp;"}</small>` }; }, rowsOf(d));
+    const chips = `<div class="in-cats"><span class="chips" role="group" aria-label="What else ${name(key)} does">${Object.entries(LABEL).filter(([id]) => (!kinds || id !== "hold") && !(byLetter && id === "stay")).map(([id, l]) => `<button class="chip" aria-pressed="${open === id}" ${off ? "disabled" : ""} ${open === id ? "" : `data-fx="${ui("job", id)}"`}>${l}</button>`).join("")}</span></div>`;
     const second = (title, sub) => fr(title, sub, `<span class="chips">${pair ? `<span class="row-value">${name(pair)}</span>` : ""}<button class="btn small" ${off ? "disabled" : ""} data-fx="${pair ? ui("pair", "") : ui("pick", picking ? "" : "1")}">${picking ? "Cancel" : pair ? "Another key…" : "Choose a key…"}</button></span>`);
     const slide = (t, sub, v, max, at) => fr(t, sub, `<span class="row-value">${v}</span>`) + `<div class="in-slide" style="padding:0 16px 12px"><input type="range" min="1" max="${max}" value="${at}" aria-label="${t}" ${off ? "disabled" : ""}></div>`;
     const warn = `<div class="banner warn" role="note" style="margin:0 16px 12px">${I.warn}<span class="grow"><b>Some games forbid this.</b> It is also called Snap Tap or SOCD. Check the rules of your game before you use it there.</span></div>`;
     const body = { none: fr("Nothing more", `${name(key)} does one thing, however it is pressed.`, ""),
-      snap: second("Together with", `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`) + warn,
+      snap: second("Together with", kinds ? "While both are held, not both of them count." : `While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held.`)
+        + (kinds ? fr("Which one counts", said(WINS[win][1]), "") + `<div class="in-cats" style="padding-top:0"><span class="chips" role="group" aria-label="Which one counts">${wins.map(k => `<button class="chip" aria-pressed="${win === k}" ${off ? "disabled" : ""} ${win === k ? "" : `data-fx="${ui("win", k)}"`}>${said(WINS[k][0])}</button>`).join("")}</span></div>` : "") + (byLetter ? fr("It counts by letter", `${pair ? `Every key that types ${name(key)} or ${name(pair)}` : "Every key that types one of the two letters"} belongs to the pair, on every layer.`, "") : "") + (full ? `<div class="status-line err" role="status">The keyboard has room for ${full} pairs, and all are in use. Take one off first.</div>` : "") + warn,
       hold: second("When it is only tapped", `Held, it is ${name(key)} as before. Tapped, it is this key.`) + slide("Counts as held after", "A shorter press is a tap", "200 ms", 100, 20),
-      stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", "") }[open];
-    const ready = open === "stay" || (open !== "none" && pair), use = open === "none" || isSet ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span>${jobs[pair] && open === "snap" ? `${name(pair)} has another job. Take that off first.` : ""}</span><button class="btn small primary" ${ready && !off && !(jobs[pair] && open === "snap") ? "" : "disabled"}>Use it</button></div>`;
+      stay: fr("One press turns it on, the next one off", "Held a little longer, it works as usual and ends when you let go.", ""),
+      deep4: BYD.on() ? BYD.body({ ui, name, off, key }) : "" }[open];
+    const no4 = open === "deep4" ? BYD.foot(name) : "", ready = open === "stay" || (open === "deep4" && !no4) || (open !== "none" && pair), use = open === "none" || isSet ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span>${jobs[pair] && open === "snap" ? `${name(pair)} has another job. Take that off first.` : no4}</span><button class="btn small primary" ${ready && !off && !full && !(jobs[pair] && open === "snap") ? "" : "disabled"}>Use it</button></div>`;
     const back = has[0] === "none" ? "" : `<div class="in-foot" style="padding:0 16px 14px"><span></span><button class="btn small in-back" ${off ? "disabled" : ""}>${ICO.back}Take it off</button></div>`;
-    const what = open === "snap" && pair ? `"${JOBS[open]}" for ${name(key)} and ${name(pair)}` : `"${JOBS[open]}" for ${name(key)}`;
+    const what = open === "snap" && pair ? `"${LABEL[open]}" for ${name(key)} and ${name(pair)}` : `"${LABEL[open]}" for ${name(key)}`;
     const line = w ? fwait(`Waiting for ${d.name} to confirm ${what}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${what}. ${bad === "half" ? `${name(key)} took it and ${name(pair)} did not. Take it off ${name(key)}, then try again.` : `It has no second job. ${fbtn("Try again", "in.bad:::")}`}</div>` : "";
     const n = Object.keys(jobs).length;
     return `${banner(d)}<div class="group-title">What else a key can do</div><div class="group"><div class="in-draw">${draw}</div><div class="in-legend">${n ? "<i></i>" : ""}${n ? `${n} key${n > 1 ? "s have" : " has"} a second job` : "No key has a second job"}<span>${picking ? `<b>Click the second key.</b>` : "Choose a key."}</span></div></div>
-      <div class="group-title">${name(key)}</div><div class="group">${chips}${body}${line}${isSet ? back : use || back}</div>
-      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on the pages about keys and depth until you take the job off. As far as we know, nobody has tried how second jobs of a key work on this model yet. A change counts only when the keyboard confirms it."}</p>`;
+      <div class="group-title">${P[key].full}</div><div class="group">${chips}${body}${line}${isSet ? back : use || back}</div>
+      <p class="footnote">${isOld(d) ? `Values from 14:29. ${offNote(d)}` : byLetter ? "The keyboard does this itself, also on another computer. It confirms each pair. It is then asked to keep them when it is unplugged, but it does not say whether it did: look here again after it was unplugged once. As far as we know, nobody has tried this on this model yet. A change counts only when the keyboard confirms it." : "The keyboard does this itself, in the profile in use, also on another computer. A key with a second job has no other changes on the pages about keys and depth until you take the job off. As far as we know, nobody has tried how second jobs of a key work on this model yet. A change counts only when the keyboard confirms it."}</p>`;
   };
   const moreScenes = (sc, F6) => { const s = f => sc(F6, f, { sub: "in-more" });
-    return { "Mice and keyboards: what else a key can do": {
+    return { ...BYD.scenes(s), "Mice and keyboards: what else a key can do": {
       "in-more": ["Nothing yet", s({})],
       "in-more-snap": ["Last key wins: no second key yet", s({ "in.job": "snap" })],
       "in-more-snap-pick": ["Last key wins: the second key is chosen in the drawing", s({ "in.job": "snap", "in.pick": "1" })],
@@ -99,6 +120,10 @@ const MAG = (() => {
       "in-more-snap-failed": ["Last key wins: not confirmed", s({ "in.job": "snap", "in.pair": "d", "in.bad": "all" })],
       "in-more-snap-half": ["Last key wins: only one of the two took it", s({ "in.jobs": "a=snap+d", "in.bad": "half" })],
       "in-more-snap-set": ["Last key wins: in use", s({ "in.jobs": "a=snap+d,d=snap+a" })],
+      "in-more-two": ["One of two: no second key yet", s({ "in.kinds": "1", "in.job": "snap" })],
+      "in-more-two-ready": ["One of two: the deeper one, ready to be used", s({ "in.kinds": "1", "in.job": "snap", "in.pair": "d", "in.win": "deep" })],
+      "in-more-two-set": ["One of two: always one of them, in use", s({ "in.kinds": "1", "in.jobs": "a=snap+d+this,d=snap+a+that,w=stay" })],
+      "in-more-two-failed": ["One of two: not confirmed", s({ "in.kinds": "1", "in.job": "snap", "in.pair": "d", "in.win": "none", "in.bad": "all" })],
       "in-more-hold": ["Tap and hold", s({ "in.key": "caps", "in.job": "hold", "in.pair": "esc" })],
       "in-more-stay": ["Stays on", s({ "in.key": "w", "in.job": "stay" })],
       "in-more-several": ["Several in use", s({ "in.key": "caps", "in.jobs": "a=snap+d,d=snap+a,caps=hold+esc,w=stay" })],
@@ -122,6 +147,7 @@ const MAG = (() => {
       "in-depth-several-zero": ["Rapid trigger: some keys have no distances yet", s("all", { "in.zero": "1" })],
       "in-depth-several-odd": ["Rapid trigger: a key with a distance nobody knows", s("w,a,s,d,enter", { "in.odd": "enter" })],
       "in-depth-several-mixed": ["Rapid trigger: different distances", s(WASD, { "in.down": "0.2 to 0.5" })],
+      "in-depth-several-ends": ["Dead zone at the bottom: different values", s("q,w,e", { "in.ends": "1", "in.bottom": "0.3 to 0.5", [R]: "a" })],
       "in-depth-several-unplugged": ["Unplugged", s(WASD, { "in.state": "unplugged" })] } };
   };
   const keepScenes = sc => { const HV = "inhunts60", D = HV + ".depth", now = "w=0.4,a=0.4,s=0.4,d=0.4", s = (keep, f) => sc(HV, { "in.sel": WASD, [D]: now, "in.keep": keep, ...f }, { sub: "in-depth" });
@@ -154,5 +180,5 @@ const MAG = (() => {
       "in-deeper-failed": ["The guard was not confirmed", s({ "in.deeper": "slip-failed" })],
       "in-deeper-keys": ["What the second press does", s({ "in.layer": "2", "in.key": "s", [APEX + ".map"]: "s=E" }, { sub: "in-map" })],
       "in-deeper-unplugged": ["Unplugged", s({ "in.second": "3.0", "in.slip": "on", "in.state": "unplugged" })] } }; };
-  return { page, more, which, chosen, deeper, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc), ...deeperScenes(sc) }) };
+  return { page, more, ends, which, chosen, deeper, scenes: (sc, F6) => ({ ...scenes(sc, F6), ...moreScenes(sc, F6), ...keepScenes(sc), ...deeperScenes(sc) }) };
 })();

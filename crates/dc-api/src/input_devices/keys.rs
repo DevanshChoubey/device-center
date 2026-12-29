@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
+use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::Family;
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
@@ -22,10 +23,11 @@ use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
-    DeeperChange, DeeperKeys, DepthChange, DepthLimits, InputDevices, InputField, InputSetting,
-    InputSnapshot, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap,
-    KeyOffer, KeyPosition, KeySet, Known, MouseFunction, Order, OtherAction, PressDepth,
-    RapidDistances, RapidMoves, SecondPress, Shared, Worker, exchange, hear,
+    Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, InputDevices, InputField,
+    InputSetting, InputSnapshot, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, Known, MoreKeys,
+    MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    SecondPress, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -58,6 +60,10 @@ const NO_WAY_BACK: &str = "the distances this key has for rapid trigger now are 
 static NEVER: AtomicBool = AtomicBool::new(false);
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
 const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
+/// Why a key belongs to no pair that counts by letter.
+const NO_LETTER: &str = "only a key that types one plain key can belong to a pair";
+const SAME_LETTER: &str = "a pair needs two different letters";
+const NO_ROOM: &str = "the keyboard has no room for another pair; take one off first";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
 const NO_DEEPER: &str = "it is not known that this key has a second press and a guard against slips, so nothing of that is changed";
@@ -133,6 +139,8 @@ pub struct InputKeys {
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
+    /// What a key can do besides typing one key and media ([`InputSnapshot::more_not_tried`]).
+    pub more: MoreKeys,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -170,8 +178,20 @@ pub struct InputKeys {
     pub changed_rapid: Vec<(KeyPosition, bool)>,
     /// The keys whose distances for rapid trigger are not as in that copy, each with those of then.
     pub changed_moves: Vec<(KeyPosition, RapidMoves)>,
+    /// The keys whose dead zone at the bottom is not as in that copy, each with the one of then.
+    pub changed_bottoms: Vec<(KeyPosition, RapidMove)>,
+    /// Whether the number for letting go can be changed, for one key at a time: the person opened that with "Try it".
+    pub let_go: bool,
+    /// The keys whose number for letting go was set from here, each with the one in that copy.
+    pub changed_let_go: Vec<(KeyPosition, RapidMove)>,
+    /// The same two for the dead zone at the top.
+    pub top: bool,
+    /// See [`Self::changed_let_go`].
+    pub changed_tops: Vec<(KeyPosition, RapidMove)>,
     /// The second jobs that a key of this keyboard can get.
     pub jobs: KeyJobs,
+    /// The keys that have one, on a keyboard where it counts by letter; on others [`Self::depths`] says it. [`Self::job`] knows both.
+    pub letter_jobs: Vec<(KeyPosition, KeyJob)>,
     /// The keys whose second job is not as in that copy, each with the one of then.
     pub changed_jobs: Vec<(KeyPosition, KeyJob)>,
     /// The second press and the guard against slips of each key; `None` when it has none, or did not answer about them.
@@ -277,8 +297,8 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Depths(keys, change))
     }
 
-    /// Gives one magnetic key a second job, or takes it off ([`InputKeys::can_get`]). For [`KeyJob::LastWins`] both keys get it, and both lose
-    /// it.
+    /// Gives one magnetic key a second job, or takes it off ([`InputKeys::can_get`]). For [`KeyJob::LastWins`] and [`KeyJob::OneOf`]
+    /// both keys get it, and both lose it.
     ///
     /// As [`Self::set_depth`]. What belongs to a job is read back before the key has it.
     #[must_use]
@@ -443,6 +463,68 @@ pub(super) fn not_kept(failure: Failure) -> ApiError {
     })
 }
 
+/// How the magnetic keys react, and what of that is not as in the copy.
+struct Reacts {
+    depths: Vec<KeyDepth>,
+    changed_depths: Vec<(KeyPosition, Option<PressDepth>)>,
+    changed_rapid: Vec<(KeyPosition, bool)>,
+    changed_moves: Vec<(KeyPosition, RapidMoves)>,
+    changed_bottoms: Vec<(KeyPosition, RapidMove)>,
+    changed_let_go: Vec<(KeyPosition, RapidMove)>,
+    changed_tops: Vec<(KeyPosition, RapidMove)>,
+    jobs: KeyJobs,
+    letter_jobs: Vec<(KeyPosition, KeyJob)>,
+    changed_jobs: Vec<(KeyPosition, KeyJob)>,
+}
+
+impl Reacts {
+    fn of(reading: &KeyReading, backup: Option<&KeyBackup>, old: Option<&InputKeys>) -> Self {
+        // The depths are not read again when only a key was changed.
+        let same_profile = |old: &&InputKeys| {
+            let profile = old.map.value().map(|m| m.profile);
+            profile == Some(reading.map.profile)
+        };
+        if let Some(old) = old.filter(same_profile)
+            && reading.depths.is_empty()
+            // What counts by letter is read again with the keys: another key can type that letter now.
+            && old.jobs.by_letter.is_none()
+            && reading.jobs.by_letter.is_none()
+        {
+            return Self {
+                depths: old.depths.clone(),
+                changed_depths: old.changed_depths.clone(),
+                changed_rapid: old.changed_rapid.clone(),
+                changed_moves: old.changed_moves.clone(),
+                changed_bottoms: old.changed_bottoms.clone(),
+                changed_let_go: old.changed_let_go.clone(),
+                changed_tops: old.changed_tops.clone(),
+                jobs: old.jobs,
+                letter_jobs: Vec::new(),
+                changed_jobs: old.changed_jobs.clone(),
+            };
+        }
+        let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
+        let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
+        let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
+        let bottoms = backup.and_then(|b| keys::changed_bottoms(b, reading).ok());
+        let let_go = backup.and_then(|b| keys::changed_let_go(b, reading).ok());
+        let tops = backup.and_then(|b| keys::changed_tops(b, reading).ok());
+        let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
+        Self {
+            depths: reading.depths.clone(),
+            changed_depths: changed.unwrap_or_default(),
+            changed_rapid: rapid.unwrap_or_default(),
+            changed_moves: moves.unwrap_or_default(),
+            changed_bottoms: bottoms.unwrap_or_default(),
+            changed_let_go: let_go.unwrap_or_default(),
+            changed_tops: tops.unwrap_or_default(),
+            jobs: reading.jobs,
+            letter_jobs: reading.letter_jobs.clone(),
+            changed_jobs: jobs.unwrap_or_default(),
+        }
+    }
+}
+
 fn memory(reading: &KeyReading) -> KeyMemory {
     if reading.kept {
         KeyMemory::Stored
@@ -466,36 +548,18 @@ impl InputSnapshot {
         now: Timestamp,
     ) {
         let old = self.keys.take();
-        // The depths are not read again when only a key was changed.
-        let same_profile = |old: &&InputKeys| {
-            let profile = old.map.value().map(|m| m.profile);
-            profile == Some(reading.map.profile)
-        };
-        let (depths, changed_depths, changed_rapid, changed_moves, jobs, changed_jobs) =
-            match old.as_ref().filter(same_profile) {
-                Some(old) if reading.depths.is_empty() => (
-                    old.depths.clone(),
-                    old.changed_depths.clone(),
-                    old.changed_rapid.clone(),
-                    old.changed_moves.clone(),
-                    old.jobs,
-                    old.changed_jobs.clone(),
-                ),
-                Some(_) | None => {
-                    let changed = backup.and_then(|b| keys::changed_depths(b, reading).ok());
-                    let rapid = backup.and_then(|b| keys::changed_rapid(b, reading).ok());
-                    let moves = backup.and_then(|b| keys::changed_moves(b, reading).ok());
-                    let jobs = backup.and_then(|b| keys::changed_jobs(b, reading).ok());
-                    (
-                        reading.depths.clone(),
-                        changed.unwrap_or_default(),
-                        rapid.unwrap_or_default(),
-                        moves.unwrap_or_default(),
-                        reading.jobs,
-                        jobs.unwrap_or_default(),
-                    )
-                }
-            };
+        let Reacts {
+            depths,
+            changed_depths,
+            changed_rapid,
+            changed_moves,
+            changed_bottoms,
+            changed_let_go,
+            changed_tops,
+            jobs,
+            letter_jobs,
+            changed_jobs,
+        } = Reacts::of(reading, backup, old.as_ref());
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
         let deeper = keys::deeper(reading);
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
@@ -504,6 +568,7 @@ impl InputSnapshot {
             .filter(|old| {
                 old.map.value() == Some(&reading.map)
                     && old.depths == depths
+                    && old.letter_jobs == letter_jobs
                     && old.deeper == deeper
             })
             .and_then(|old| old.change);
@@ -523,6 +588,7 @@ impl InputSnapshot {
             rapid_needs_one: reading.rapid_needs_one,
             farthest_move: reading.farthest_move,
             one_move: reading.one_move,
+            more: reading.more,
             media_not_tried: reading.media_not_tried,
             other_keys: other_keys(reading, backup),
             functions: reading.functions.clone(),
@@ -538,7 +604,13 @@ impl InputSnapshot {
             changed_depths,
             changed_rapid,
             changed_moves,
+            changed_bottoms,
+            let_go: reading.let_go,
+            changed_let_go,
+            top: reading.top,
+            changed_tops,
             jobs,
+            letter_jobs,
             changed_jobs,
             deeper,
             deeper_before: backup.and_then(keys::deeper_before),
@@ -645,6 +717,29 @@ impl InputKeys {
         (self.offers.iter()).filter(move |o| if layers { first(o) } else { !second(o) })
     }
 
+    /// Whether the key at `position` can be changed so and every layer still has a way back, by what the keyboard said when it was read. It is checked
+    /// again on what it says right before the change.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn way_back(&self, position: KeyPosition, change: KeyChange) -> Result<(), NoWay> {
+        let Some(layers) = self.more.layers else {
+            return Ok(());
+        };
+        let now = |at| self.map.value().and_then(|map| map.action(at));
+        let was = |at| {
+            let mut changed = self.changed.iter();
+            let before = changed.find(|b| b.position == at).map(|b| b.action);
+            before.or_else(|| now(at))
+        };
+        match layers::asked(change) {
+            Some(to) => layers.way_back(now, position, to),
+            None => {
+                was(position).map_or(Ok(()), |original| layers.back(now, was, position, original))
+            }
+        }
+    }
+
     /// Whether a button of this device can do this.
     fn has(&self, function: MouseFunction) -> Result<(), ApiError> {
         let takes_dpi = |f: &MouseFunction| matches!(f, MouseFunction::DpiHeld(_));
@@ -657,7 +752,9 @@ impl InputKeys {
                 Err(ApiError::InvalidValue { what: "DPI" })
             };
         }
-        if self.functions.contains(&function) {
+        // Whether it can be so on this key is asked besides ([`Self::way_back`]).
+        let layered = matches!(function, MouseFunction::Layers(_)) && self.more.layers.is_some();
+        if layered || self.functions.contains(&function) {
             Ok(())
         } else {
             Err(refused(NO_FUNCTION))
@@ -687,6 +784,9 @@ impl InputKeys {
             if let Some(why) = self.rapid_refused(asked, on) {
                 return Err(refused(why));
             }
+        }
+        if let KeyRequest::Depths(_, DepthChange::LetGo(_) | DepthChange::Top(_)) = requested {
+            return Err(refused(LET_GO_ONE));
         }
         match requested {
             KeyRequest::PutAllBack => Ok(()),
@@ -720,7 +820,9 @@ impl InputKeys {
                         | KeyChange::Off
                         | KeyChange::Original,
                     ) => Ok(()),
-                }
+                }?;
+                let way = self.way_back(position, change);
+                way.map_err(|why| refused(why.reason()))
             }
             KeyRequest::Depth(position, change) => self.can_react(position, change),
             KeyRequest::Job(position, change) => self.can_get(position, change),
@@ -770,6 +872,13 @@ impl InputKeys {
         }
     }
 
+    /// The most that the dead zone at the bottom can be on every one of `keys` that has one that can be changed; `None` when none has.
+    #[must_use]
+    pub fn most_at_the_bottom(&self, keys: KeySet) -> Option<PressDepth> {
+        let all = self.depths.iter().filter(|d| keys.contains(d.position));
+        all.filter_map(|d| d.ends.and_then(KeyEnds::most)).min()
+    }
+
     /// The key at `position`, when its depth and its second job are known and it can be changed.
     fn magnetic(&self, position: KeyPosition) -> Result<&KeyDepth, ApiError> {
         let offer = self.offers.iter().find(|o| o.position == position);
@@ -781,14 +890,74 @@ impl InputKeys {
         depth.ok_or(refused(NO_DEPTH))
     }
 
+    /// The second job of the key at `position`; `None` when that is not known.
+    #[must_use]
+    pub fn job(&self, position: KeyPosition) -> Option<KeyJob> {
+        if self.jobs.by_letter.is_some() {
+            let mut all = self.letter_jobs.iter();
+            let job = all.find(|(p, _)| *p == position);
+            return Some(job.map_or(KeyJob::None, |j| j.1));
+        }
+        self.depths.iter().find(|d| d.position == position)?.job
+    }
+
+    /// The same for a key that can be changed: a magnetic one, or one that types a plain key where it counts by letter.
+    fn job_of_free(&self, position: KeyPosition) -> Result<Option<KeyJob>, ApiError> {
+        if self.jobs.by_letter.is_none() {
+            return Ok(self.magnetic(position)?.job);
+        }
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        if let Some(why) = &offer.read_only {
+            return Err(refused(super::settings::reason(why)));
+        }
+        self.letter(position).ok_or(refused(NO_LETTER))?;
+        Ok(self.job(position))
+    }
+
+    /// The plain key that the one at `position` types: nothing else is held with it.
+    fn letter(&self, position: KeyPosition) -> Option<KeyStroke> {
+        let KeyAction::Key(stroke) = self.map.value()?.action(position)? else {
+            return None;
+        };
+        let plain = if stroke.usage() == 0 {
+            stroke.modifiers().is_power_of_two()
+        } else {
+            stroke.modifiers() == 0
+        };
+        plain.then_some(stroke)
+    }
+
+    /// Whether a pair of these two can be on a keyboard that counts by letter.
+    fn letters_fit(&self, job: KeyJob, position: KeyPosition, same: bool) -> Result<(), ApiError> {
+        let Some(room) = self.jobs.by_letter else {
+            return Ok(());
+        };
+        if let KeyJob::OneOf {
+            counts: Counts::Deeper,
+            ..
+        } = job
+        {
+            return Err(refused(NO_JOBS));
+        }
+        let with = job.partner().and_then(|with| self.letter(with));
+        if with == self.letter(position) {
+            return Err(refused(SAME_LETTER));
+        }
+        if room.free == 0 && !same {
+            return Err(refused(NO_ROOM));
+        }
+        Ok(())
+    }
+
     /// Whether `change` of the second job can be asked for on the key at `position`, by what the keyboard said when it was read.
     ///
     /// # Errors
     /// Why not.
     pub fn can_get(&self, position: KeyPosition, change: JobChange) -> Result<(), ApiError> {
-        let key = self.magnetic(position)?;
+        let has = self.job_of_free(position)?;
         let JobChange::Use(job) = change else {
-            return match key.job {
+            return match has {
                 Some(KeyJob::Other) => Err(refused(BY_PRESS)),
                 Some(_) => Ok(()),
                 None => Err(refused(NO_JOBS)),
@@ -796,6 +965,7 @@ impl InputKeys {
         };
         let known = match job {
             KeyJob::LastWins { .. } => self.jobs.last_wins,
+            KeyJob::OneOf { .. } => self.jobs.one_of.is_some(),
             KeyJob::TapHold { .. } => self.jobs.tap_hold,
             KeyJob::Stays { repeats: false } => self.jobs.stays,
             KeyJob::Stays { repeats: true } => self.jobs.repeats,
@@ -804,18 +974,26 @@ impl InputKeys {
         if !known {
             return Err(refused(NO_JOBS));
         }
-        if key.job != Some(KeyJob::None) {
+        // The same two keys in another way.
+        let partner = |at| self.job(at).and_then(KeyJob::partner);
+        let same = job.partner().is_some_and(|with| {
+            // Of several keys that type the same letter only one is named as the partner.
+            let back = self.jobs.by_letter.is_some() || partner(with) == Some(position);
+            self.jobs.one_of.is_some() && partner(position) == Some(with) && back
+        });
+        if !same && has != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
         }
-        if let KeyJob::LastWins { with } = job {
+        if let Some(with) = job.partner() {
             if with == position {
                 return Err(refused(SAME_KEY));
             }
-            let other = self.magnetic(with);
+            let other = self.job_of_free(with);
             let other = other.map_err(|error| self.naming(with, error))?;
-            if other.job != Some(KeyJob::None) {
+            if !same && other != Some(KeyJob::None) {
                 return Err(self.naming(with, refused(HAS_JOB)));
             }
+            self.letters_fit(job, position, same)?;
         }
         if let KeyJob::TapHold { within, .. } = job
             && !(KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10))
@@ -878,6 +1056,47 @@ impl InputKeys {
         }
     }
 
+    /// The same for what counts at an end of the way of a key that says it as `depth`.
+    fn end_can_be(&self, depth: &KeyDepth, change: DepthChange) -> Result<(), ApiError> {
+        match change {
+            DepthChange::Top(new) => {
+                if !self.top {
+                    return Err(refused(TOP_CLOSED));
+                }
+                let ends = depth.ends.filter(|e| e.top.is_some());
+                let ends = ends.ok_or(refused(NO_ENDS))?;
+                let what = "dead zone";
+                (new <= ends.farthest)
+                    .then_some(())
+                    .ok_or(ApiError::InvalidValue { what })
+            }
+            DepthChange::LetGo(new) => {
+                if !self.let_go {
+                    return Err(refused(LET_GO_CLOSED));
+                }
+                if depth.rapid {
+                    return Err(refused(LET_GO_UNUSED));
+                }
+                let ends = depth.ends.ok_or(refused(NO_ENDS))?;
+                let limits = ends.let_go().ok_or(refused(UNKNOWN_ENDS))?;
+                let fits = limits.contains(new);
+                let what = "number for letting go";
+                fits.then_some(()).ok_or(ApiError::InvalidValue { what })
+            }
+            DepthChange::Bottom(new) => {
+                let ends = depth.ends.ok_or(refused(NO_ENDS))?;
+                let most = ends.most().ok_or(refused(UNKNOWN_ENDS))?;
+                let fits = new <= most;
+                fits.then_some(())
+                    .ok_or(ApiError::InvalidValue { what: "dead zone" })
+            }
+            DepthChange::To(_)
+            | DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Original => Ok(()),
+        }
+    }
+
     /// Whether `change` can be asked for on the key at `position`, by what the keyboard said when it was read.
     ///
     /// # Errors
@@ -896,7 +1115,12 @@ impl InputKeys {
             DepthChange::Rapid(_) | DepthChange::Distances(_) if !self.has_rapid() => {
                 Err(refused(NO_RAPID))
             }
-            DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Distances(_)
+            DepthChange::To(_)
+            | DepthChange::Rapid(_)
+            | DepthChange::Distances(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::LetGo(_)
+            | DepthChange::Top(_)
                 if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
             {
                 Err(refused(BY_PRESS))
@@ -928,6 +1152,9 @@ impl InputKeys {
             }
             DepthChange::Distances(_) if !depth.moves.is_some_and(RapidMoves::can_change) => {
                 Err(refused(NO_WAY_BACK))
+            }
+            DepthChange::Top(_) | DepthChange::LetGo(_) | DepthChange::Bottom(_) => {
+                self.end_can_be(depth, change)
             }
             DepthChange::To(_)
             | DepthChange::Rapid(_)
@@ -993,6 +1220,13 @@ impl Heard {
     }
 }
 
+const LET_GO_CLOSED: &str = "the number for letting go can be changed only after a yes in \"Try it\" on this model with this firmware: the sources disagree on what it means";
+const LET_GO_UNUSED: &str = "a key with rapid trigger does not use the number for letting go. Turn rapid trigger off for it first";
+const TOP_CLOSED: &str = "the dead zone at the top can be changed only after a yes in \"Try it\" on this model with this firmware: nobody is known to have tried it";
+const LET_GO_ONE: &str = "this can be changed for one key at a time only";
+const NO_ENDS: &str =
+    "this keyboard does not say how large the dead zone at the bottom of a key is";
+const UNKNOWN_ENDS: &str = "the keyboard says numbers for the bottom of this key that Device Center does not know, so its dead zone stays as it is";
 const NONE_HAS_IT: &str = "no key has rapid trigger now. Once it is on for one key, which the maker's app can do, it can be changed here for the others: this \
                            keyboard has another switch for all keys, and does not say whether that is on";
 const LAST_KEEPS_IT: &str =

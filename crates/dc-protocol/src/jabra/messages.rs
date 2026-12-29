@@ -8,6 +8,7 @@
 //! An answer to a noise question does not say which question it answers, so an answer is read
 //! together with its request ([`answer`]); the session matches the two by sequence number.
 
+use super::bands::Bands;
 use super::extra::{Extra, Unknown};
 use super::frame::{Frame, Kind};
 use super::guard::{Refusal, encode};
@@ -347,6 +348,16 @@ pub enum Request {
     SetEqualizer(EqPreset),
     /// Change the equalizer to own gains, inside [`GAIN_LIMITS`].
     SetCurve([i16; 5]),
+    /// Ask which features there are. This and the next two are only for the models of `super::gaia`.
+    Features,
+    /// Ask to be told about changes of this feature.
+    Reports(u8),
+    /// Ask for the highest `HearThrough` level.
+    HighestLevel,
+    /// Ask how far each band of the equalizer goes.
+    HighestGains,
+    /// Change the equalizer to these gains, inside the limits of these bands.
+    SetGains(Bands, [i16; 5]),
 }
 
 impl Request {
@@ -394,6 +405,12 @@ impl Request {
                 };
                 (Kind::Write, CONFIG, payload)
             }
+            // Not in this protocol: the payload is empty, which the guard refuses.
+            Self::Features
+            | Self::Reports(_)
+            | Self::HighestLevel
+            | Self::HighestGains
+            | Self::SetGains(..) => (Kind::Read, IDENT, Vec::new()),
         }
     }
 }
@@ -468,6 +485,16 @@ pub enum Value {
         /// The last byte of the answer: what [`Extra::keeps_a_byte`] keeps.
         last: Option<u8>,
     },
+    /// The features there are.
+    Features(Vec<u8>),
+    /// The highest `HearThrough` level.
+    HighestLevel(u8),
+    /// How far each band of the equalizer goes, in decibels.
+    HighestGains([u8; 5]),
+    /// The bands of the equalizer: the centre of each in hertz, and its gain in sixtieths of a decibel.
+    Gains([u16; 5], [i16; 5]),
+    /// The earbuds do not have this setting.
+    Missing,
     /// An answer of another length or layout; the length of its payload.
     Malformed(usize),
 }
@@ -546,7 +573,12 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::SetLevel(_)
             | Request::EqualizerOn
             | Request::SetEqualizer(_)
-            | Request::SetCurve(_),
+            | Request::SetCurve(_)
+            | Request::Features
+            | Request::Reports(_)
+            | Request::HighestLevel
+            | Request::HighestGains
+            | Request::SetGains(..),
             _,
         ) => malformed,
     }

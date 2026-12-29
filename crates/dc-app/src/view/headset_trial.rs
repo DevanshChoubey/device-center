@@ -51,6 +51,7 @@ pub(crate) fn page(
         question: HEADSET_TRIAL_QUESTION,
         only_you: "The headset says that it has the new value. Only you can hear whether it does what it should.",
         then: HEADSET_TRIAL_THEN,
+        care: None,
         fails: "the headset goes off or the computer",
         finds: "the next time it finds the headset",
         ready: can && s.state == HeadsetState::On,

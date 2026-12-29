@@ -3,6 +3,8 @@
 //! A device says which settings it has with one [`Offer`] each. A setting without an offer is not shown. One that
 //! can be read and not changed says why.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 
 use crate::more::More;
@@ -146,6 +148,38 @@ impl LiftOff {
         let tenths = || u8::try_from(number).ok().filter(|t| *t >= Self::LOWEST);
         let named = Self::ALL.into_iter().find(|h| h.number() == number);
         named.or_else(|| tenths().map(Self::Height))
+    }
+}
+
+/// How hard the sensor of a mouse works, by the names that its maker gives to three choices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SensorMode {
+    /// "Performance".
+    Performance,
+    /// "eSports".
+    Esports,
+    /// "Ultra".
+    Ultra,
+}
+
+impl SensorMode {
+    /// All of them, in the maker's order.
+    pub const ALL: [Self; 3] = [Self::Performance, Self::Esports, Self::Ultra];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Performance => 0,
+            Self::Esports => 1,
+            Self::Ultra => 2,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.number() == number)
     }
 }
 
@@ -397,6 +431,8 @@ pub enum InputField {
     MotionSync,
     /// Whether it smooths the small trembling of the pointer at a high resolution.
     RippleControl,
+    /// How hard its sensor works, where the maker has names for it. [`Self::PerformanceMode`] is on or off.
+    SensorMode,
     /// How far the sensor is turned in the mouse, in degrees.
     Rotation,
     /// Whether the pointer goes further when the mouse is moved faster.
@@ -495,6 +531,8 @@ pub enum InputSetting {
     MotionSync(bool),
     /// [`InputField::RippleControl`].
     RippleControl(bool),
+    /// [`InputField::SensorMode`].
+    SensorMode(SensorMode),
     /// [`InputField::Rotation`]; 0 is not turned.
     Rotation(i8),
     /// [`InputField::DynamicSensitivity`].
@@ -559,6 +597,34 @@ pub enum InputSetting {
 
 /// The most degrees of [`InputSetting::Rotation`], either way.
 pub const MOST_ROTATION: i8 = 44;
+
+/// What is added to the degrees of a rotation for a number that is never below 0, as [`Limits::Range`] has them.
+const STRAIGHT: i16 = 128;
+
+/// The number of a rotation in [`Limits::Range`].
+#[must_use]
+pub fn rotation_number(degrees: i8) -> u16 {
+    let number = i16::from(degrees).saturating_add(STRAIGHT);
+    u16::try_from(number).unwrap_or(0)
+}
+
+/// The degrees with this number.
+#[must_use]
+pub fn rotation_of(number: u16) -> Option<i8> {
+    let degrees = i16::try_from(number).ok()?.checked_sub(STRAIGHT)?;
+    i8::try_from(degrees).ok()
+}
+
+/// How far a sensor with these limits can be turned, to the one side and to the other: by [`MOST_ROTATION`], or less.
+#[must_use]
+pub fn rotations(limits: &Limits) -> RangeInclusive<i8> {
+    let own = match limits {
+        Limits::Range { min, max, .. } => rotation_of(*min).zip(rotation_of(*max)),
+        Limits::Fixed | Limits::Choices(_) | Limits::Dpi { .. } | Limits::Light { .. } => None,
+    };
+    let (min, max) = own.unwrap_or((-MOST_ROTATION, MOST_ROTATION));
+    min..=max
+}
 
 /// The value of [`InputSetting::WheelRelease`] with which no turn frees the wheel.
 pub const NEVER_FREED: u8 = 255;
@@ -668,6 +734,7 @@ impl InputSetting {
             Self::StraightLines(_) => InputField::StraightLines,
             Self::MotionSync(_) => InputField::MotionSync,
             Self::RippleControl(_) => InputField::RippleControl,
+            Self::SensorMode(_) => InputField::SensorMode,
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
@@ -737,7 +804,7 @@ impl Offer {
     fn within(&self, setting: &InputSetting) -> bool {
         match setting {
             InputSetting::Dpi(dpi) => self.resolutions(&[*dpi], 0),
-            InputSetting::Rotation(degrees) => (-MOST_ROTATION..=MOST_ROTATION).contains(degrees),
+            InputSetting::Rotation(degrees) => rotations(&self.limits).contains(degrees),
             InputSetting::ReceiverLamp(shows) => self.number(shows.number()),
             InputSetting::ReceiverLamps(all) => all.iter().all(|l| self.number(l.number())),
             InputSetting::ScreenBrightness(percent) => self.number((*percent).into()),
@@ -789,6 +856,7 @@ impl Offer {
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
+            InputSetting::SensorMode(mode) => self.number(mode.number()),
             // `Fixed`: every height without a scale.
             InputSetting::LiftOff(height) => {
                 (self.limits == Limits::Fixed && LiftOff::ALL.contains(height))
@@ -830,6 +898,25 @@ mod tests {
             read_only: None,
             kept: true,
         }
+    }
+
+    #[test]
+    fn an_angle_and_a_mode_have_numbers() {
+        for degrees in i8::MIN..=i8::MAX {
+            assert_eq!(rotation_of(rotation_number(degrees)), Some(degrees));
+        }
+        assert_eq!(rotation_of(256), None);
+        let (min, max) = (rotation_number(-30), rotation_number(30));
+        let turned = offer(InputField::Rotation, Limits::Range { min, max, step: 1 });
+        let takes = |d| turned.takes(&InputSetting::Rotation(d));
+        assert!(takes(-30) && takes(0) && takes(30) && !takes(-31) && !takes(31));
+        let turned = offer(InputField::Rotation, Limits::Fixed);
+        let takes = |d| turned.takes(&InputSetting::Rotation(d));
+        assert!(takes(-44) && takes(44) && !takes(-45) && !takes(45));
+        for mode in SensorMode::ALL {
+            assert_eq!(SensorMode::of_number(mode.number()), Some(mode));
+        }
+        assert_eq!(SensorMode::of_number(3), None);
     }
 
     #[test]

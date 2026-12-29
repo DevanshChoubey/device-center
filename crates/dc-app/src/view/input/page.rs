@@ -3,7 +3,7 @@
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
-    LockKey, MOST_ROTATION, More, MoreForm, Offer, SensitivityCurve, WheelMode,
+    LockKey, More, MoreForm, Offer, SensitivityCurve, SensorMode, WheelMode, rotations,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -394,6 +394,9 @@ const DEBOUNCE_MOUSE: &str = "How long a button must be quiet before it counts a
                  can click twice.";
 const DEBOUNCE_KEYS: &str = "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice.";
+const ROTATION_UNSURE: &str = "Turns the way the pointer goes, for a hand that holds the mouse at an angle. No source says to which side + turns, so try a small angle first.";
+const SENSOR_MODE: &str =
+    "How hard the sensor works. The names are the maker's. A faster one can use more battery.";
 const PERFORMANCE: &str = "Reacts as fast as it can and uses more battery. Off saves the battery.";
 const WHEEL_STAGE: &str = "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.";
 const SCROLL_REVERSED: &str =
@@ -512,7 +515,8 @@ impl Rows<'_> {
             InputField::MotionSync,
             InputField::RippleControl,
         ];
-        (all(&dpi), [all(&movement), all(&TURNED)].concat())
+        let last = all(&[InputField::SensorMode]);
+        (all(&dpi), [all(&movement), all(&TURNED), last].concat())
     }
 
     fn groups(&self) -> Vec<InputGroup> {
@@ -673,6 +677,7 @@ impl Rows<'_> {
             InputField::StraightLines => STRAIGHT_LINES,
             InputField::MotionSync => MOTION_SYNC,
             InputField::RippleControl => RIPPLE_CONTROL,
+            InputField::SensorMode => SENSOR_MODE,
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
@@ -697,6 +702,7 @@ impl Rows<'_> {
             InputField::LitFor(LitWhile::Charging) => "Counts from the last key, while it charges",
             InputField::Haptics => "How strongly the mouse shakes when it tells you something.",
             InputField::RapidAllTheWay => ALL_THE_WAY,
+            InputField::Rotation if self.is_unsure_of_the_side() => ROTATION_UNSURE,
             InputField::Rotation => ROTATION,
             InputField::DynamicSensitivity => DYNAMIC,
             InputField::SensitivityCurve => "Counts only while dynamic sensitivity is on",
@@ -772,10 +778,8 @@ impl Rows<'_> {
                 let all = [LiftOff::Low, LiftOff::Medium, LiftOff::High];
                 self.one_of(offer, title, &all.map(InputSetting::LiftOff))
             }
-            InputField::Wheel => {
-                self.one_of(offer, title, &WheelMode::ALL.map(InputSetting::Wheel))
-            }
-            InputField::Rotation => self.rotation(title),
+            InputField::Wheel => self.wheel(offer, title),
+            InputField::Rotation => self.rotation(offer, title),
             InputField::DynamicSensitivity => {
                 self.switch(field, title, InputSetting::DynamicSensitivity)
             }
@@ -829,6 +833,7 @@ impl Rows<'_> {
             | InputField::Haptics
             | InputField::WheelForce
             | InputField::KeyLight
+            | InputField::SensorMode
             | InputField::ReceiverLamp
             | InputField::More(_)
             | InputField::ScreenBrightness
@@ -904,6 +909,7 @@ impl Rows<'_> {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
+            | InputField::SensorMode
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -1110,10 +1116,20 @@ impl Rows<'_> {
         }))
     }
 
+    /// Of a mouse that takes less than the others no source says to which side it turns.
+    fn is_unsure_of_the_side(&self) -> bool {
+        let offer = self.offer(InputField::Rotation);
+        offer.is_some_and(|o| o.limits != Limits::Fixed)
+    }
+
+    fn wheel(&self, offer: &Offer, title: String) -> InputRow {
+        self.one_of(offer, title, &WheelMode::ALL.map(InputSetting::Wheel))
+    }
+
     /// How far the sensor is turned, either way.
-    fn rotation(&self, title: String) -> InputRow {
-        let range = Range::new(i32::from(-MOST_ROTATION), i32::from(MOST_ROTATION));
-        let all = -MOST_ROTATION..=MOST_ROTATION;
+    fn rotation(&self, offer: &Offer, title: String) -> InputRow {
+        let all = rotations(&offer.limits);
+        let range = Range::new(i32::from(*all.start()), i32::from(*all.end()));
         let stand = self.stand(InputField::Rotation, Names::Waiting);
         let value = match stand.shown {
             Some(InputSetting::Rotation(degrees)) => i32::from(degrees),
@@ -1617,6 +1633,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Haptics => small().map(InputSetting::Haptics),
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
+        InputField::SensorMode => SensorMode::of_number(value).map(InputSetting::SensorMode),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::WheelForce => small().map(InputSetting::WheelForce),
         InputField::ScreenBrightness => small().map(InputSetting::ScreenBrightness),
@@ -1662,6 +1679,7 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
         InputSetting::LiftOff(height) => Some(height.number()),
+        InputSetting::SensorMode(mode) => Some(mode.number()),
         InputSetting::KeyLight(light) => light.number(),
         InputSetting::KeySystem(systems) => Some(systems.0),
         InputSetting::ReceiverLamp(shows) => Some(shows.number()),
@@ -1750,6 +1768,7 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::Debounce(_)
         | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)

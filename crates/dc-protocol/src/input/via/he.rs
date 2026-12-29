@@ -24,8 +24,8 @@ mod profile;
 use change::Asked;
 use change::plan;
 pub(in crate::input) use change::{Change, add_to};
-pub(in crate::input) use profile::is_whole;
 use profile::{Head, Profile, Slot};
+pub(in crate::input) use profile::{depths_of, is_whole};
 
 /// The version that is spoken.
 const VERSION: u8 = 4;

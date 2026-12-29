@@ -5,7 +5,7 @@ use dc_core::input_keys::{
     RapidMoves,
 };
 
-use super::profile::{LAST_WINS, Profile, Slot, limits, pair};
+use super::profile::{Profile, Slot, kind, limits, pair};
 use super::{Hall, MOST, boards};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
@@ -122,7 +122,7 @@ impl Change {
             }
             To::Depth(DepthChange::Rapid(_) | DepthChange::Original)
             | To::Job(JobChange::Off | JobChange::Use(KeyJob::Stays { repeats: false })) => {}
-            To::Job(JobChange::Use(KeyJob::LastWins { with })) => {
+            To::Job(JobChange::Use(KeyJob::LastWins { with } | KeyJob::OneOf { with, .. })) => {
                 let with = place(with)?;
                 // The rest of this program has no number for a partner beyond.
                 if !board.has(with.into()) || with >= 128 || self.places().any(|p| p >= 128) {
@@ -132,7 +132,8 @@ impl Change {
                     return Err(NotChanged::ReadOnly(SAME));
                 }
             }
-            To::Job(JobChange::Use(
+            To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_))
+            | To::Job(JobChange::Use(
                 KeyJob::None
                 | KeyJob::Other
                 | KeyJob::TapHold { .. }
@@ -221,6 +222,9 @@ fn reacting(
             [mode, depth, or(down, press)?, or(up, release)?]
         }
         DepthChange::Original => return Ok(original),
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
+            return Err(NotChanged::NotPossible);
+        }
     };
     let new = Slot::new(new);
     // What all keys have can be a little more than one key can be set to.
@@ -235,31 +239,45 @@ fn job(
     change: JobChange,
     reading: &KeyReading,
 ) -> Result<(), NotChanged> {
+    let types = |place: u8| match reading.map.action(place.into()) {
+        Some(KeyAction::Key(_)) => Ok(()),
+        _ => Err(NotChanged::ReadOnly(NO_KEY)),
+    };
     let free = |asked: &Profile, place: u8, why| {
         let key = asked.key(place);
         if key.has_job() || !asked.pairs_with(place).is_empty() {
             return Err(NotChanged::ReadOnly(why));
         }
-        match reading.map.action(place.into()) {
-            Some(KeyAction::Key(_)) => Ok(()),
-            _ => Err(NotChanged::ReadOnly(NO_KEY)),
-        }
+        types(place)
     };
     match change {
         JobChange::Use(KeyJob::Stays { .. }) => {
             free(asked, place, TAKEN)?;
             asked.set_key(place, asked.key(place).staying(true));
         }
-        JobChange::Use(KeyJob::LastWins { with }) => {
+        JobChange::Use(job @ (KeyJob::LastWins { with } | KeyJob::OneOf { with, .. })) => {
             let with = u8::try_from(with.0).map_err(|_| NotChanged::NoSuchKey)?;
-            free(asked, place, TAKEN)?;
-            free(asked, with, OTHER_TAKEN)?;
+            let is = asked.only_pair(place).filter(|p| p.with == with);
             let pairs = asked.pairs();
-            let mut empty = (0..u8::MAX).zip(&pairs).filter(|(_, p)| **p == [0; 3]);
-            let number = empty.next().ok_or(NotChanged::ReadOnly(NO_ROOM))?.0;
-            let keys = asked.at(place).zip(asked.at(with));
-            let new = keys.and_then(|(one, other)| pair(one, other, LAST_WINS));
-            asked.set_pair(number, new.ok_or(NotChanged::NoSuchKey)?);
+            // The same two keys in another way: the pair stays where it is.
+            let is = is.filter(|p| p.job() != KeyJob::Other);
+            let (number, new) = if let Some(is) = is {
+                types(place)?;
+                types(with)?;
+                let old = pairs.get(usize::from(is.number)).copied();
+                let [one, other, _] = old.ok_or(NotChanged::NoSuchKey)?;
+                let kind = is.kind_for(job).ok_or(NotChanged::NotPossible)?;
+                (is.number, [one, other, kind])
+            } else {
+                free(asked, place, TAKEN)?;
+                free(asked, with, OTHER_TAKEN)?;
+                let mut empty = (0..u8::MAX).zip(&pairs).filter(|(_, p)| **p == [0; 3]);
+                let number = empty.next().ok_or(NotChanged::ReadOnly(NO_ROOM))?.0;
+                let keys = asked.at(place).zip(asked.at(with)).zip(kind(job, true));
+                let new = keys.and_then(|((one, other), kind)| pair(one, other, kind));
+                (number, new.ok_or(NotChanged::NoSuchKey)?)
+            };
+            asked.set_pair(number, new);
         }
         JobChange::Use(KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. }) => {
             return Err(NotChanged::NotPossible);
@@ -269,7 +287,9 @@ fn job(
             match pairs.as_slice() {
                 [] if !key.has_job() => {}
                 [] if key.stays() => asked.set_key(place, key.staying(false)),
-                [(number, _, LAST_WINS)] if !key.has_job() => asked.set_pair(*number, [0; 3]),
+                [pair] if !key.has_job() && pair.job() != KeyJob::Other => {
+                    asked.set_pair(pair.number, [0; 3]);
+                }
                 _ => return Err(NotChanged::ReadOnly(BY_DEPTH)),
             }
         }

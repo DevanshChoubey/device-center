@@ -324,6 +324,9 @@ fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Key, NotChang
             original.moves_can_be_set()
         }
         DepthChange::Original => return Ok(original),
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
+            return Err(NotChanged::NotPossible);
+        }
     };
     back.then_some(new).ok_or(NotChanged::NoWayBack)
 }
@@ -421,6 +424,8 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     for key in differing(backup, current) {

@@ -7,6 +7,27 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
+  Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Magnetic keys of MonsGeek, Akko and related keyboards: the dead zone at the bottom, the last bit of the way in which small movements do not count. For one key, several or all. Also as `dcx input dead-zone`. The app says that nobody is known to have tried it.
+  Not checked on a real device.
+- Keys of MonsGeek, Akko and related keyboards (the newer ones), and of Keychron and other keyboards with VIA from version 11 on and with Vial, can do more: screen brighter and darker, browser, mail, calculator, and that the computer sleeps or wakes up. Also in `dcx input`. Not checked
+  on a real device.
+- MonsGeek, Akko and related magnetic keyboards: "Try it" for the number that says when a key counts as let go. The sources disagree on whether it counts from the top or from the bottom. You find out on the F key: it may repeat or stay
+  pressed until its old number is back, which goes by itself after 30 seconds, and first of all after a yes, too. After a yes the number can be changed for one key at a time. Also as `dcx input try` and `dcx input let-go`. Not checked on a real device.
+- The same keyboards, with firmware 4.00 and up: "Try it" for a dead zone at the top, the first bit of the way in which nothing counts. Nobody is known to have tried it. The F key gets it together with a light touch, and both old values go back. Also as
+  `dcx input dead-zone --top`. Not checked on a real device.
+- MCHOSE magnetic keyboards (Ace 68 II, Air II, Air III, V2 III and Mix 87 III): the dead zones at the top and at the bottom of a key, up to 0.5 mm. Also as `dcx input dead-zone`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keys of MonsGeek, Akko and related keyboards (the newer ones) can click and scroll as a mouse, and type several keys at once: one or two of Ctrl, Shift, Alt and Win with another key. Also as `dcx input key <device> <key> ctrl+shift+esc` or `mouse-middle`. The app says that nobody is known
+  to have tried it. Not checked on a real device.
+- Keychron and other keyboards with VIA from version 11 on and with Vial: a key can turn on another layer while it is held, or switch a layer on and off, and it can be something else while it is held (such as A on a tap and Ctrl held). A key that would leave
+  no way back to the first layer is refused. Also as `dcx input key <device> <key> hold-layer-2`, `toggle-layer-2` or `a/hold-ctrl`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keychron and Lemokey keyboards with ordinary switches, by cable: "One of two" for two keys such as A and D, of which only one counts while both are held: the last one pressed, always the same one, or neither. It counts by letter, on every layer. Some games forbid
+  this: check the rules of your game. Also as `dcx input job`. The app says that nobody is known to have tried it. Not checked on a real device.
+- MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
+  `dcx input set <device> rotation` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
+- ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
 - Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. On 12 models
   you can also set how strong noise cancelling is, while it is on and the earbuds do not set it themselves. The earbuds confirm it, but on one model, the Redmi Buds 6 Lite, the sound did not change, so it is not offered there and the page says so. The type of transparency is shown; Device Center
   can't change it yet. In `dcx`: `auto-noise`, `auto-answer` and `noise-level`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.
@@ -52,6 +73,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
   has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
   earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- Jabra Elite 2, 3, 3 Active, 4, 4 Active and 5 and Connect 5t: batteries, and what the earbuds say they have of noise control, HearThrough and its level, the button's modes, your own voice in calls, in-ear detection and
+  what taking an earbud out does. Until now they were known by name only. The equalizer has the bands and the limits that the earbuds report, and the six presets. From Jabra's own app; nobody is known to have tried it, and the app says so. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 - Jabra Elite 8 Active: the five bands of the equalizer, beside its presets. Also as `dcx set <device> jabra eq-band`. Others changed the curve on real ones; not checked by us.
@@ -147,6 +170,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 - Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
 - Razer BlackShark V3 Pro: what the function key does is only shown. We offered to change it because it works on a BlackShark V3, but nobody is known to have tried it on the V3 Pro. On the V3 it can still be changed.
+- Wooting keyboards: for "Last pressed" (before: "Last key wins") the app no longer says what happens when one of the two keys is let go. No source tells that for these keyboards.
 
 ### Fixed
 

@@ -527,7 +527,10 @@ impl Tap {
             // The Maestro UUID belongs to the Pixel family alone, so it decides.
             None if service == GOOGLE_MAESTRO_UUID => TapScrubber::Pixel(PixelScrubber::new(rules)),
             None if service == GFPS_UUID => TapScrubber::Gfps(GfpsScrubber::new(rules)),
-            // Other makers' devices have the shared service too, but only this family is opened on it.
+            // Some Jabra models are opened on the shared service; of the others only the OPPO family.
+            None if is_jabra && service == OPPO_SHARED_UUID => {
+                TapScrubber::Jabra(JabraScrubber::new())
+            }
             None if service == OPPO_UUID || service == OPPO_SHARED_UUID => {
                 TapScrubber::Oppo(OppoScrubber::new(rules))
             }

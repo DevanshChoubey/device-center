@@ -146,17 +146,17 @@ each mouse and what is closed are in [input-id-audit.md](input-id-audit.md), "AT
 system matters. **Windows:** all of it. **Linux:** all of it with the helper program that the `.deb` installs, because the settings come together with the keys that the buttons press; the VXE R1 NK
 by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of this was tried on a real mouse by us.
 
-| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Lift-off |
-|---|---|---|---|---|---|---|---|---|
-| VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes |
-| VXE R1 Pro Max | yes | yes | yes | yes\* | yes\* | yes [1] | yes | yes |
-| VXE R1 SE+ (2,31) | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* |
-| VXE R1 NK, second protocol | yes | yes | yes | yes | keys yes, media read | no | yes | yes |
-| ATK X1 Pro Max | yes | yes | yes | yes\* | yes\* | yes\* | yes | yes |
-| ATK A9 Ultimate+ (1,53) | yes | yes | yes | yes | yes | – | yes [6] | yes, 0.7 to 1.7 mm |
-| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | yes, 0.7 to 1.7 mm [3] |
-| Dragonfly F1 Pro and the rest of the list, first protocol | yes | yes\* [4] | yes\* | yes\* | yes\* | yes\*, where ATK HUB lists one | yes\* | yes\*, or no [2] |
-| the rest of the list, second protocol | yes | yes\* [5] | yes\* | yes\* | keys yes\*, media read | no | yes\* | yes\*, or no [2] |
+| Mouse | Battery | DPI, stages | Polling rate | Buttons: mouse, DPI, off | Buttons: keys, media | Light of the stage, colours | Sleep, debounce, straight lines | Motion sync, ripple control | Lift-off |
+|---|---|---|---|---|---|---|---|---|---|
+| VXE R1 Pro | yes | yes | yes | yes | yes\* | yes | yes | yes | yes |
+| VXE R1 Pro Max | yes | yes | yes | yes\* | yes\* | yes [1] | yes | yes | yes |
+| VXE R1 SE+ (2,31) | yes | yes | yes | yes\* | yes\* | yes\* | yes\* | yes\* | yes\* |
+| VXE R1 NK, second protocol | yes | yes | yes | yes | keys yes, media read | no | yes | yes | yes |
+| ATK X1 Pro Max | yes | yes | yes | yes\* | yes\* | yes\* | yes | yes | yes |
+| ATK A9 Ultimate+ (1,53) | yes | yes | yes | yes | yes | – | yes [6] | yes\* | yes, 0.7 to 1.7 mm |
+| ATK A9 Ultimate | yes | yes [3] | yes [3] | yes [3] | yes\* [3] | yes [3] | straight lines yes [3], others yes\* [3] | yes\* [3], yes [3] | yes, 0.7 to 1.7 mm [3] |
+| Dragonfly F1 Pro and the rest of the list, first protocol | yes | yes\* [4] | yes\* | yes\* | yes\* | yes\*, where ATK HUB lists one | yes\* | yes\* | yes\*, or no [2] |
+| the rest of the list, second protocol | yes | yes\* [5] | yes\* | yes\* | keys yes\*, media read | no | yes\* | yes\* | yes\*, or no [2] |
 
 1. Not shown while the mouse says "breathing" and "off" at once.
 2. A PAW3395 Ultra, or a PAW3950 in the second protocol: the sources disagree on its heights.
@@ -234,6 +234,7 @@ Added 2026-12-28. Sources, ids and what is missing: [Redragon](input-id-audit.md
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the
 same unless a note says otherwise.
+Turning the sensor and the performance mode are there wherever motion sync is; others changed them on the A7 V2 Ultra+ only.
 
 | Mouse | Battery | DPI, stages | Polling rate | Sleep | Debounce | Straight lines | Motion sync, ripple control | Lift-off | Buttons |
 |---|---|---|---|---|---|---|---|---|---|

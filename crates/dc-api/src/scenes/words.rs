@@ -13,7 +13,7 @@ use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
     Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
     SleepTimer, WheelMode, colour_word, curve_word, function_word, key_action_word,
-    key_light_words, lamp_word, lift_word, lock_name, rotation_words, systems_words,
+    key_light_words, lamp_word, lift_word, lock_name, rotation_words, sensor_name, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -652,6 +652,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
         InputSetting::MotionSync(on) => of("Motion sync", on_off(*on)),
         InputSetting::RippleControl(on) => of("Ripple control", on_off(*on)),
+        InputSetting::SensorMode(mode) => of("Performance mode", sensor_name(*mode).to_owned()),
         InputSetting::WheelRelease(speed) => {
             let value = if *speed == NEVER_FREED {
                 "Never".to_owned()

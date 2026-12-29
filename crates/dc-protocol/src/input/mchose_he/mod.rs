@@ -27,7 +27,7 @@ use change::back;
 pub(in crate::input) use change::{Change, add_to};
 use frame::{Ask, Heard, PROFILES, Part, heard};
 use values::{Values, reading};
-pub(in crate::input) use values::{decode, is_whole};
+pub(in crate::input) use values::{decode, ends, is_whole};
 
 /// How long the keyboard gets to store a change before it is asked anything.
 const STORES: Duration = Duration::from_millis(200);

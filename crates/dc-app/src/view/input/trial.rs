@@ -179,6 +179,8 @@ pub(crate) struct About<'a> {
     /// The line under the question.
     pub(crate) only_you: &'static str,
     pub(crate) then: &'static str,
+    /// What to take care of; `None` when no harm is known and nothing else is to be said.
+    pub(crate) care: Option<&'static str>,
     /// What can fail in the middle, and when the old value is offered then.
     pub(crate) fails: &'static str,
     pub(crate) finds: &'static str,
@@ -243,7 +245,10 @@ pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) 
         change: words.change,
         value: words.value,
         question: words.question,
-        only_you: "The device says that it has the new value. Only you can see whether it does what it should.",
+        only_you: words.how.unwrap_or(
+            "The device says that it has the new value. Only you can see whether it does what it should.",
+        ),
+        care: words.care,
         then: words.then,
         fails: "the cable or the computer",
         finds: STARTS,
@@ -289,6 +294,27 @@ pub(crate) fn page_of(
     TrialPage { head, ..page }
 }
 
+/// What a yes, a no and nothing at all mean.
+fn how_to_answer(about: &About<'_>) -> String {
+    if about.stays {
+        format!(
+            "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
+             Center.",
+            ANSWER_WITHIN.as_secs()
+        )
+    } else {
+        let keys = if about.care.is_some() {
+            ", and need no key for it"
+        } else {
+            ""
+        };
+        format!(
+            "You have {} seconds{keys}. The old value goes back in any case. A yes opens the setting for you.",
+            ANSWER_WITHIN.as_secs()
+        )
+    }
+}
+
 fn before(about: &About<'_>, around: Around<'_>) -> TrialPage {
     let it = about.it;
     let first = about.ways.first().copied().unwrap_or_default();
@@ -313,21 +339,7 @@ fn before(about: &About<'_>, around: Around<'_>) -> TrialPage {
             about.asks,
             "If not, the old value goes back at once.".to_owned(),
         ),
-        (
-            "You say whether it worked",
-            if about.stays {
-                format!(
-                    "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
-                     Center.",
-                    ANSWER_WITHIN.as_secs()
-                )
-            } else {
-                format!(
-                    "You have {} seconds. The old value goes back in any case. A yes opens the setting for you.",
-                    ANSWER_WITHIN.as_secs()
-                )
-            },
-        ),
+        ("You say whether it worked", how_to_answer(about)),
     ];
     let start = TrialButton {
         enabled: about.ready && !around.waits,
@@ -340,7 +352,11 @@ fn before(about: &About<'_>, around: Around<'_>) -> TrialPage {
     };
     TrialPage {
         lead: Some(format!(
-            "You can find out on your own {it} whether Device Center can set this. No harm from it is known on {like}."
+            "You can find out on your own {it} whether Device Center can set this. {}",
+            about.care.map_or_else(
+                || format!("No harm from it is known on {like}."),
+                str::to_owned
+            )
         )),
         unsure: Some(if way == first {
             about.unsure

@@ -5,8 +5,8 @@
 //! one by one against `hid_keyboard` in the Linux kernel, `drivers/hid/hid-input.c`, v6.12 (facts only).
 
 use super::{
-    ComputerKey, KeyAction, KeyChange, KeyStroke, MacroPress, MacroStep, MediaKey, MouseButton,
-    MouseFunction, OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyStroke, LayerKey, MacroPress, MacroStep, MediaKey,
+    MouseButton, MouseFunction, OtherAction,
 };
 
 /// The modifiers, from the lowest bit.
@@ -75,7 +75,7 @@ const fn media_word(key: MediaKey) -> &'static str {
     }
 }
 
-/// The functions but the one with a number.
+/// The functions but those with a number.
 const FUNCTIONS: [(MouseFunction, &str); 16] = [
     (MouseFunction::DpiUp, "dpi-up"),
     (MouseFunction::DpiDown, "dpi-down"),
@@ -114,11 +114,65 @@ pub fn function_word(function: MouseFunction) -> String {
     if let MouseFunction::DpiHeld(dpi) = function {
         return format!("{HELD_DPI}{dpi}");
     }
+    if let MouseFunction::Layers(key) = function {
+        return layer_word(key);
+    }
     let known = FUNCTIONS.iter().find(|f| f.0 == function);
     known.map_or_else(String::new, |f| f.1.to_owned())
 }
 
+/// What stands before the number of a layer, which is counted from 1, and between what is tapped and what is held.
+const HOLD_LAYER: &str = "hold-layer-";
+const TOGGLE_LAYER: &str = "toggle-layer-";
+const LAYER_BELOW: &str = "layer-below";
+const HELD: &str = "/hold-";
+
+/// The word for something a key does with the layers, or while it is held: "hold-layer-2", "a/hold-ctrl".
+fn layer_word(key: LayerKey) -> String {
+    let one = |layer: u8| u16::from(layer).saturating_add(1);
+    let tapped = |tap| KeyStroke::new(0, tap).map_or_else(String::new, stroke_word);
+    match key {
+        LayerKey::Below => LAYER_BELOW.to_owned(),
+        LayerKey::Held(layer) => format!("{HOLD_LAYER}{}", one(layer)),
+        LayerKey::OnOff(layer) => format!("{TOGGLE_LAYER}{}", one(layer)),
+        LayerKey::TapOrHold { tap, held } => {
+            let held = KeyStroke::new(held, 0).map_or_else(String::new, stroke_word);
+            format!("{}{HELD}{held}", tapped(tap))
+        }
+        LayerKey::TapOrLayer { tap, layer } => {
+            format!("{}{HELD}layer-{}", tapped(tap), one(layer))
+        }
+    }
+}
+
+fn layer_of(word: &str) -> Option<LayerKey> {
+    let number = |digits: &str| {
+        let plain = digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0');
+        digits.parse::<u8>().ok().filter(|_| plain)?.checked_sub(1)
+    };
+    if word == LAYER_BELOW {
+        return Some(LayerKey::Below);
+    }
+    if let Some(digits) = word.strip_prefix(HOLD_LAYER) {
+        return number(digits).map(LayerKey::Held);
+    }
+    if let Some(digits) = word.strip_prefix(TOGGLE_LAYER) {
+        return number(digits).map(LayerKey::OnOff);
+    }
+    let (tap, held) = word.split_once(HELD)?;
+    let tap = stroke_of(tap).filter(|key| key.modifiers() == 0)?.usage();
+    if let Some(digits) = held.strip_prefix("layer-") {
+        let layer = number(digits)?;
+        return Some(LayerKey::TapOrLayer { tap, layer });
+    }
+    let held = stroke_of(held).filter(|key| key.usage() == 0)?.modifiers();
+    Some(LayerKey::TapOrHold { tap, held })
+}
+
 fn function_of(word: &str) -> Option<MouseFunction> {
+    if let Some(key) = layer_of(word) {
+        return Some(MouseFunction::Layers(key));
+    }
     let known = FUNCTIONS.iter().find(|f| f.1 == word).map(|f| f.0);
     known.or_else(|| {
         let digits = word.strip_prefix(HELD_DPI)?;
@@ -135,7 +189,6 @@ const fn other_word(other: OtherAction) -> &'static str {
         OtherAction::WheelMode => "wheel-mode",
         OtherAction::Tilt => "wheel-tilt",
         OtherAction::Layer => "layer",
-        OtherAction::LayerBelow => "layer-below",
         OtherAction::Repeat => "repeat",
         OtherAction::Macro => "macro",
         OtherAction::ByPress => "by-press",
@@ -299,7 +352,41 @@ mod tests {
             assert_eq!(key_change(&word), Some(KeyChange::Media(key)));
         }
         let held = MouseFunction::DpiHeld(400);
-        for function in FUNCTIONS.map(|f| f.0).into_iter().chain([held]) {
+        let layered = [
+            (LayerKey::Below, "layer-below"),
+            (LayerKey::Held(1), "hold-layer-2"),
+            (LayerKey::OnOff(3), "toggle-layer-4"),
+            (LayerKey::TapOrHold { tap: 4, held: 1 }, "a/hold-ctrl"),
+            (
+                LayerKey::TapOrHold { tap: 0x2C, held: 6 },
+                "space/hold-shift+alt",
+            ),
+            (
+                LayerKey::TapOrLayer {
+                    tap: 0x39,
+                    layer: 1,
+                },
+                "caps-lock/hold-layer-2",
+            ),
+        ];
+        for (key, word) in layered {
+            assert_eq!(layer_word(key), word);
+        }
+        for wrong in [
+            "hold-layer-0",
+            "hold-layer-",
+            "hold-layer-+2",
+            "toggle-layer-300",
+            "ctrl/hold-ctrl",
+            "ctrl+a/hold-ctrl",
+            "a/hold-b",
+            "a/hold-",
+        ] {
+            assert_eq!(key_change(wrong), None, "{wrong}");
+        }
+        let layered = layered.map(|(key, _)| MouseFunction::Layers(key));
+        let all = FUNCTIONS.map(|f| f.0).into_iter().chain([held]);
+        for function in all.chain(layered) {
             let word = key_action_word(KeyAction::Function(function));
             assert_eq!(
                 key_change(&word),

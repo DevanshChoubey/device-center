@@ -26,8 +26,11 @@ static CABLE: Model = Model {
     wait: Duration::from_millis(20),
 };
 
+mod bottom;
 mod jobs;
+mod letting_go;
 mod several;
+mod top;
 mod trying;
 
 /// A keyboard built from the layouts the sources describe. Synthetic: no bytes of a real one.
@@ -51,6 +54,7 @@ struct Board {
     waiting: Vec<(u8, [u8; 4])>,
     waiting_depths: Vec<(u8, [u8; 2])>,
     waiting_modes: Vec<(u8, u8)>,
+    waiting_bottoms: Vec<(u8, [u8; 2])>,
     waiting_steps: Vec<(usize, u8, [u8; 2])>,
     /// It takes a distance for rapid trigger and does not keep it.
     deaf_steps: bool,
@@ -64,6 +68,19 @@ struct Board {
     deaf_key: Option<u8>,
     /// How far each key moves for rapid trigger, down and up.
     steps: [Vec<u8>; 2],
+    /// The number for letting go and the dead zone at the bottom of each key.
+    ends: [Vec<u8>; 2],
+    /// It answers no question about them; it takes a dead zone and does not keep it.
+    no_ends: bool,
+    /// Only a test about the trial lets the number for letting go be written.
+    may_let_go: bool,
+    /// The dead zones at the top. It answers for them only when it has them, and one is written only in a test about them.
+    tops: Option<Vec<u8>>,
+    /// It takes one, or a depth, and does not keep it.
+    deaf_tops: bool,
+    /// Its dead zones at the top have two bytes each, as one reading says.
+    wide_tops: bool,
+    deaf_ends: bool,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
     /// Hears nothing after this many reports.
@@ -83,8 +100,8 @@ struct Board {
 }
 
 const FUN60_ULTRA: u32 = 2307;
-/// 8 pages of keys, 2 of modes, 4 of depths and 4 of each distance, 2 of other keys, 2 of times, 8 of what taps type.
-const PAGES_OF_ALL: usize = 8 + 2 + 4 + 8 + 2 + 2 + 8;
+/// 8 pages of keys, 2 of modes, 4 of depths, 4 of each distance, 4 of each number for the bottom, 2 of other keys, 2 of times, 8 of what taps type.
+const PAGES_OF_ALL: usize = 8 + 2 + 4 + 8 + 8 + 2 + 2 + 8;
 
 /// What every key types as long as nobody changed it.
 fn factory(id: u32) -> Vec<u8> {
@@ -117,6 +134,7 @@ impl Board {
             waiting: Vec::new(),
             waiting_depths: Vec::new(),
             waiting_modes: Vec::new(),
+            waiting_bottoms: Vec::new(),
             waiting_steps: Vec::new(),
             deaf_steps: false,
             deaf_modes: false,
@@ -125,6 +143,14 @@ impl Board {
             deaf_key: None,
             // The same table: 50 for both.
             steps: [0, 1].map(|_| [50_u8, 0].repeat(128)),
+            // The same table: 280 and 30.
+            ends: [280_u16, 30].map(|n| n.to_le_bytes().repeat(128)),
+            no_ends: false,
+            may_let_go: false,
+            tops: None,
+            deaf_tops: false,
+            wide_tops: false,
+            deaf_ends: false,
             stubborn: None,
             leaves: None,
             // derived-upstream: the same table: 0 and 255.
@@ -165,6 +191,9 @@ impl Board {
         {
             return Vec::new();
         }
+        if self.no_ends && frame[0] == magnetic::TABLE && matches!(frame[1], 1 | 6) {
+            return Vec::new();
+        }
         if self.busy > 0 {
             self.busy = self.busy.saturating_sub(1);
             return frame.to_vec();
@@ -199,6 +228,12 @@ impl Board {
             magnetic::TABLE if frame[1] == 7 => return page(&self.modes, frame[3]),
             magnetic::TABLE if frame[1] == 2 => return page(&self.steps[0], frame[3]),
             magnetic::TABLE if frame[1] == 3 => return page(&self.steps[1], frame[3]),
+            magnetic::TABLE if frame[1] == 1 => return page(&self.ends[0], frame[3]),
+            magnetic::TABLE if frame[1] == 6 => return page(&self.ends[1], frame[3]),
+            magnetic::TABLE if frame[1] == 0xFB => {
+                let tops = self.tops.as_ref();
+                return tops.map_or_else(Vec::new, |tops| page(tops, frame[3]));
+            }
             magnetic::TABLE if frame[1] == 5 => return page(&self.holds, frame[3]),
             magnetic::TABLE if frame[1] == 9 => return page(&self.partners, frame[3]),
             other => panic!("{other:02X}"),
@@ -214,20 +249,7 @@ impl Board {
         }
         assert_eq!(frame[2], 0);
         if matches!(frame[1], 5 | 9) {
-            self.waiting_bytes.push((frame[1], frame[3], frame[8]));
-            if frame[4] == 1 {
-                for (table, place, value) in self.waiting_bytes.split_off(0) {
-                    let at = usize::from(place);
-                    if table == 5 {
-                        self.holds[at] = value;
-                    } else if !self.deaf_partners {
-                        let snap = self.modes[at] & 0x7F == 7;
-                        assert!(!snap || value < 126, "a pair without the other key");
-                        self.partners[at] = value;
-                    }
-                }
-            }
-            return;
+            return self.set_byte(frame);
         }
         if frame[1] == 7 {
             self.waiting_modes.push((frame[3], frame[8]));
@@ -267,6 +289,15 @@ impl Board {
             }
             return;
         }
+        if frame[1] == 6 {
+            return self.set_bottom(frame);
+        }
+        if frame[1] == 0xFB {
+            return self.set_top(frame);
+        }
+        if frame[1] == 1 {
+            return self.set_let_go(frame);
+        }
         assert_eq!(frame[1], 0);
         self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
         if frame[4] == 1 {
@@ -274,6 +305,59 @@ impl Board {
                 let (depths, _) = self.depths.as_chunks_mut::<2>();
                 if self.deaf_key != Some(place) {
                     depths[usize::from(place)] = value;
+                }
+            }
+        }
+    }
+
+    /// The time of a tap, or the other key of a pair.
+    fn set_byte(&mut self, frame: &[u8]) {
+        self.waiting_bytes.push((frame[1], frame[3], frame[8]));
+        if frame[4] == 1 {
+            for (table, place, value) in self.waiting_bytes.split_off(0) {
+                let at = usize::from(place);
+                if table == 5 {
+                    self.holds[at] = value;
+                } else if !self.deaf_partners {
+                    let snap = self.modes[at] & 0x7F == 7;
+                    assert!(!snap || value < 126, "a pair without the other key");
+                    self.partners[at] = value;
+                }
+            }
+        }
+    }
+
+    /// The dead zone at the top: one key and one report at a time.
+    fn set_top(&mut self, frame: &[u8]) {
+        assert_eq!((frame[4], frame[9]), (1, 0));
+        let deaf = self.deaf_tops;
+        let tops = self.tops.as_mut().expect("it has none");
+        if !deaf {
+            if self.wide_tops {
+                tops[usize::from(frame[3]) * 2..][..2].copy_from_slice(&frame[8..10]);
+            } else {
+                tops[usize::from(frame[3])] = frame[8];
+            }
+        }
+    }
+
+    /// The number for letting go: one key and one report at a time.
+    fn set_let_go(&mut self, frame: &[u8]) {
+        assert!(self.may_let_go && frame[4] == 1);
+        let (numbers, _) = self.ends[0].as_chunks_mut::<2>();
+        if !self.deaf_ends {
+            numbers[usize::from(frame[3])] = [frame[8], frame[9]];
+        }
+    }
+
+    /// The same for a dead zone at the bottom.
+    fn set_bottom(&mut self, frame: &[u8]) {
+        self.waiting_bottoms.push((frame[3], [frame[8], frame[9]]));
+        if frame[4] == 1 {
+            for (place, value) in self.waiting_bottoms.split_off(0) {
+                let (zones, _) = self.ends[1].as_chunks_mut::<2>();
+                if !self.deaf_ends {
+                    zones[usize::from(place)] = value;
                 }
             }
         }
@@ -341,6 +425,7 @@ fn only_pages_that_exist_pass_the_guard() {
     let passes = |command, args| Frame::new(Family::RongYuan, packet_with(command, args)).is_ok();
     assert!(passes(KEYS, [3, PAGE, 7, 0]));
     assert!(passes(magnetic::TABLE, [0, 1, 3, 0]) && passes(magnetic::TABLE, [7, 1, 1, 0]));
+    assert!(passes(magnetic::TABLE, [1, 1, 3, 0]) && passes(magnetic::TABLE, [6, 1, 3, 0]));
     for args in [
         [4, PAGE, 0, 0],
         [0, PAGE, 8, 0],
@@ -357,7 +442,10 @@ fn only_pages_that_exist_pass_the_guard() {
         [0xFE, 1, 0, 0],
         [0, 1, 4, 0],
         [7, 1, 2, 0],
-        [1, 1, 0, 0],
+        // The number for letting go and the dead zone at the bottom, but not their fifth page; the first points of several steps.
+        [1, 1, 4, 0],
+        [6, 1, 4, 0],
+        [4, 1, 0, 0],
         [0, 0, 0, 0],
     ] {
         assert!(!passes(magnetic::TABLE, args), "{args:?}");
@@ -400,6 +488,18 @@ fn reads_keys_and_depths() {
             },
             release: RapidMove {
                 count: 50,
+                per_mm: 100
+            },
+        }),
+        ends: Some(KeyEnds {
+            top: None,
+            farthest: PressDepth(100),
+            release: Some(RapidMove {
+                count: 280,
+                per_mm: 100
+            }),
+            bottom: RapidMove {
+                count: 30,
                 per_mm: 100
             },
         }),
@@ -566,6 +666,127 @@ fn a_change_is_the_one_of_the_sources() {
     assert!(Frame::new(Family::RongYuan, report).is_ok());
 }
 
+// derived-upstream: PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865, ui/js/protocol.js L673-L688, from the tables of the maker's web app.
+#[test]
+fn a_key_asks_the_computer_with_the_bytes_of_the_makers_app() {
+    let of = |key| KeyChange::Function(MouseFunction::Computer(key));
+    let all = [
+        (ComputerKey::Calculator, [3, 0, 146, 1]),
+        (ComputerKey::Mail, [3, 0, 138, 1]),
+        (ComputerKey::Browser, [3, 0, 35, 2]),
+        (ComputerKey::ScreenDarker, [3, 0, 112, 0]),
+        (ComputerKey::ScreenBrighter, [3, 0, 111, 0]),
+        (ComputerKey::Sleep, [2, 0, 130, 0]),
+        (ComputerKey::Wake, [2, 0, 131, 0]),
+    ];
+    assert_eq!(functions().len(), all.len());
+    for (key, bytes) in all {
+        assert_eq!(encode(of(key)), Some(bytes));
+        let does = KeyAction::Function(MouseFunction::Computer(key));
+        assert_eq!((decode(bytes), can_write(bytes)), (does, true));
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_ok());
+    }
+    // It never switches the computer off, and nothing beside these passes.
+    for bytes in [
+        [2, 0, 129, 0],
+        [2, 0, 130, 1],
+        [2, 1, 130, 0],
+        [3, 0, 148, 1],
+    ] {
+        assert!(!can_write(bytes), "{bytes:?}");
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_err());
+    }
+    let mut board = Board::new();
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!(reading.functions.len(), all.len());
+    let mut backup = back_up(&reading).unwrap();
+    let mail = of(ComputerKey::Mail);
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), mail, at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys[36..40], [3, 0, 138, 1]);
+}
+
+// derived-upstream: PlayerintheBUG e805f865 ui/PROTOCOLLO.md L137-L138 ("Ctrl+Shift+Esc = [0,0xE0,0xE1,0x29]", the buttons and the wheel); hallboard
+// e44694eb hallboard/tests/test_keys.py L77-L82; OpenFun60 3f2e28f1 docs/PROTOCOL.md L56-L57.
+#[test]
+fn a_key_clicks_and_types_several_keys_at_once() {
+    let stroke = |held, usage| KeyChange::Key(KeyStroke::new(held, usage).unwrap());
+    let all = [
+        (stroke(0x03, 0x29), [0, 0xE0, 0xE1, 0x29]),
+        (stroke(0x01, 0x06), [0, 0xE0, 0x06, 0]),
+        (KeyChange::Mouse(MouseButton::Left), [1, 0, 240, 0]),
+        (KeyChange::Mouse(MouseButton::Right), [1, 0, 241, 0]),
+        (KeyChange::Mouse(MouseButton::Middle), [1, 0, 242, 0]),
+        (KeyChange::Mouse(MouseButton::Back), [1, 0, 243, 0]),
+        (KeyChange::Mouse(MouseButton::Forward), [1, 0, 244, 0]),
+        (KeyChange::Mouse(MouseButton::WheelUp), [1, 0, 245, 1]),
+        (KeyChange::Mouse(MouseButton::WheelDown), [1, 0, 245, 255]),
+    ];
+    let mut board = Board::new();
+    let start = board.keys.clone();
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!((reading.more.mouse, reading.more.held), (true, 2));
+    assert!(reading.more.not_tried);
+    let mut backup = back_up(&reading).unwrap();
+    for (ms, (wanted, bytes)) in (0..).step_by(5000).zip(all) {
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_ok());
+        let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), wanted, at(ms)).unwrap();
+        let KeyOutcome::Confirmed(now) = board.talk(talk) else {
+            panic!("not confirmed");
+        };
+        assert_eq!(board.keys[36..40], bytes);
+        let does = match wanted {
+            KeyChange::Key(key) => KeyAction::Key(key),
+            KeyChange::Mouse(button) => KeyAction::Mouse(button),
+            KeyChange::Media(_) | KeyChange::Function(_) | KeyChange::Off | KeyChange::Original => {
+                panic!("not in the list")
+            }
+        };
+        assert_eq!(now.map.action(KeyPosition(9)), Some(does));
+    }
+    let original = KeyChange::Original;
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), original, at(90_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys, start);
+    // Three held keys are more than there is room for.
+    let three = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(9),
+        stroke(7, 4),
+        at(99_000),
+    );
+    assert_eq!(three.err(), Some(NotChanged::NotPossible));
+    // What a tap types stays one key.
+    assert!(!super::jobs::is_tap([1, 0, 240, 0]) && !super::jobs::is_tap([0, 0xE0, 0xE1, 0x29]));
+    assert!(super::jobs::is_tap([0, 0xE0, 0x06, 0]));
+}
+
+#[test]
+fn an_older_board_is_offered_none_of_these() {
+    let old = all_boards().find(|b| b.old && !b.listed).unwrap();
+    let mut board = Board::of(old.ids[0], 0x0306);
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!(reading.functions, []);
+    let mut backup = back_up(&reading).unwrap();
+    let place = old.places[0][0].0;
+    let mail = KeyChange::Function(MouseFunction::Computer(ComputerKey::Mail));
+    let two = KeyChange::Key(KeyStroke::new(3, 4).unwrap());
+    let click = KeyChange::Mouse(MouseButton::Middle);
+    assert_eq!((reading.more.mouse, reading.more.held), (false, 0));
+    for wanted in [mail, two, click] {
+        let refused = change(&CABLE, 0, &mut backup, place.into(), wanted, at(0)).err();
+        assert_eq!(refused, Some(NotChanged::NotPossible));
+    }
+}
+
 #[test]
 fn only_exact_changes_of_listed_keys_pass_the_guard() {
     let passes = |report: Vec<u8>| Frame::new(Family::RongYuan, report).is_ok();
@@ -591,11 +812,18 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     for (id, firmware) in [(FUN60_ULTRA, 0x0600), (2949, 0x02FF), (4208, 0x0306)] {
         assert!(!may_send(id, firmware, write(9)));
     }
-    // A macro, Fn, a mouse button, the power key, two modifiers in the wrong place.
+    // A macro, Fn, what is no button or step of the wheel, the power key, two modifiers in the wrong place, three.
     for value in [
         [9, 0, 0, 0],
         [10, 1, 0, 0],
-        [1, 0, 240, 0],
+        [1, 0, 239, 0],
+        [1, 0, 240, 1],
+        [1, 1, 240, 0],
+        [1, 0, 245, 0],
+        [1, 0, 246, 1],
+        [0, 0xE0, 0xE1, 0xE2],
+        [0, 0xE0, 0xE0, 4],
+        [0, 0xE0, 0xE1, 0],
         [0, 0, 0x66, 0],
         [0, 4, 5, 0],
         [0, 0xE0, 4, 5],
@@ -686,10 +914,11 @@ fn what_a_keyboard_cannot_do_or_put_back_is_refused() {
             .err()
             .unwrap()
     };
-    let two = KeyChange::Key(KeyStroke::new(3, 4).unwrap());
-    let mouse = KeyChange::Mouse(dc_core::input_keys::MouseButton::Left);
-    assert_eq!(ask(9, two), NotChanged::NotPossible);
-    assert_eq!(ask(9, mouse), NotChanged::NotPossible);
+    // One more than there is room for. Two are possible since 2026-12-29.
+    let three = KeyChange::Key(KeyStroke::new(7, 4).unwrap());
+    let dpi = KeyChange::Function(MouseFunction::DpiUp);
+    assert_eq!(ask(9, three), NotChanged::NotPossible);
+    assert_eq!(ask(9, dpi), NotChanged::NotPossible);
     assert_eq!(ask(65, KeyChange::Off), NotChanged::ReadOnly(FN));
     for place in [0, 6, 10, 83, 126, 255] {
         assert_eq!(ask(place, KeyChange::Off), NotChanged::NoSuchKey);
@@ -987,10 +1216,9 @@ fn only_the_depth_of_a_key_that_exists_passes_the_guard() {
     }
     // Any other table, all keys at once, or another value behind the first.
     for (at, value) in [
-        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`.
+        // Tables 2 and 3 take this value: `a_distance_is_one_value_of_one_key`. So does 6: `bottom::only_a_dead_zone_of_one_key_passes`.
         (1, 1),
         (1, 4),
-        (1, 6),
         (1, 7),
         (1, 0xFC),
         (2, 1),
@@ -1484,6 +1712,8 @@ proptest! {
             }
             None => prop_assert!(modifiers.count_ones() > 1),
         }
+        let two = modifiers.count_ones() == 2 && usage != 0;
+        prop_assert!(!two || encode(KeyChange::Key(key)).is_some());
     }
 
     #[test]

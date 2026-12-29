@@ -128,6 +128,14 @@ impl Hub {
                         _ => {}
                     }
                 }
+                // The mode is stored as its number, but for the first, which is 0.
+                match a[6] {
+                    0 => {}
+                    mode => b[17] = b[17] & 0x3F | [0, 0, 2, 3][usize::from(mode)] << 6,
+                }
+                if a[7] == 1 {
+                    b[49] = a[8];
+                }
             }
             hub::DEBOUNCE => b[18] = a[0],
             hub::DPI => {

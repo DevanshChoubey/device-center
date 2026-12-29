@@ -240,6 +240,7 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DynamicSensitivity(_)
         | InputSetting::SensitivityCurve(_)
         | InputSetting::ReceiverLamp(_)

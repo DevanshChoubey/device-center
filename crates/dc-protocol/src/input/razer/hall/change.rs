@@ -103,6 +103,9 @@ impl Change {
                     old.rapid_can_be_set()
                 }
                 To::Depth(DepthChange::Original) => true,
+                To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_)) => {
+                    return Err(NotChanged::NotPossible);
+                }
                 To::Job(_) => pair_can_be_set(pair),
             };
             if !back {
@@ -134,8 +137,13 @@ impl Change {
                 }
                 old.key(with).map(|_| ()).ok_or(NotChanged::NoSuchKey)
             }
-            To::Job(JobChange::Use(
-                KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
+            To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_))
+            | To::Job(JobChange::Use(
+                KeyJob::None
+                | KeyJob::Other
+                | KeyJob::OneOf { .. }
+                | KeyJob::TapHold { .. }
+                | KeyJob::Stays { .. },
             )) => Err(NotChanged::NotPossible),
         }
     }
@@ -219,11 +227,15 @@ pub(super) fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Ke
                 ..original
             });
         }
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
+            return Err(NotChanged::NotPossible);
+        }
     }
     let kept = match change {
         DepthChange::To(_) => is.depth_can_be_set(),
         DepthChange::Rapid(_) | DepthChange::Distances(_) => is.rapid_can_be_set(),
         DepthChange::Original => true,
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => false,
     };
     kept.then_some(new).ok_or(NotChanged::NoWayBack)
 }
@@ -253,7 +265,11 @@ fn pair(
             Ok([1, key, with])
         }
         JobChange::Use(
-            KeyJob::None | KeyJob::Other | KeyJob::TapHold { .. } | KeyJob::Stays { .. },
+            KeyJob::None
+            | KeyJob::Other
+            | KeyJob::OneOf { .. }
+            | KeyJob::TapHold { .. }
+            | KeyJob::Stays { .. },
         ) => Err(NotChanged::NotPossible),
     }
 }

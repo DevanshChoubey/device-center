@@ -10,7 +10,7 @@
 //!
 //! A front end sees a value as its place in the list of [`Extra::places`]; what goes over the air is [`Extra::change`].
 
-use super::messages::{CONFIG, NOISE};
+use super::messages::{CONFIG, NOISE, Request};
 use crate::wire::{Basis, Source};
 
 /// A setting with a few fixed values.
@@ -71,6 +71,12 @@ pub enum Extra {
     BusyLight,
     /// The headset itself rings.
     Ringtone,
+    /// The noise mode of a model of `super::gaia`: 0 off, 1 noise cancelling, 2 `HearThrough`.
+    NoiseModes,
+    /// `HearThrough` on such a model that has no other noise mode.
+    HearThroughAlone,
+    /// The own voice in calls on such a model, without its level.
+    OwnVoice,
 }
 
 /// The sidetone levels, as the vendor's app sends them: -9, -6, -3, 0, 3 and 6.
@@ -115,7 +121,7 @@ const SIDETONE_OFF: u8 = 1;
 
 impl Extra {
     /// Every one.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 29] = [
         Self::HearThroughMusic,
         Self::OneEarbudHearThrough,
         Self::ButtonModes,
@@ -142,6 +148,9 @@ impl Extra {
         Self::ButtonSounds,
         Self::BusyLight,
         Self::Ringtone,
+        Self::NoiseModes,
+        Self::HearThroughAlone,
+        Self::OwnVoice,
     ];
 
     /// The setting byte.
@@ -153,7 +162,8 @@ impl Extra {
         }
     }
 
-    /// The question, which is also how a change begins.
+    /// The question, which is also how a change begins. Empty for a setting that only the models of `super::gaia` have: it is never sent
+    /// this way.
     #[must_use]
     pub const fn question(self) -> &'static [u8] {
         match self {
@@ -177,6 +187,7 @@ impl Extra {
             Self::ButtonSounds => &[0x3F],
             Self::BusyLight => &[0x39],
             Self::Ringtone => &[0x13],
+            Self::NoiseModes | Self::HearThroughAlone | Self::OwnVoice => &[],
         }
     }
 
@@ -187,7 +198,7 @@ impl Extra {
             Self::HearThroughMusic => "music during HearThrough",
             Self::OneEarbudHearThrough => "HearThrough with one earbud",
             Self::ButtonModes => "modes of the button",
-            Self::Sidetone | Self::SmallSidetone => "own voice in calls",
+            Self::Sidetone | Self::SmallSidetone | Self::OwnVoice => "own voice in calls",
             Self::CallSound => "sound of calls",
             Self::CallVolume => "volume of calls",
             Self::AnswerByWearing => "answer by wearing",
@@ -195,10 +206,10 @@ impl Extra {
             Self::MuteReminder => "reminder while muted",
             Self::SleepTimer | Self::LongSleepTimer => "sleep timer",
             Self::Announcements => "announcements",
-            Self::OlderNoiseControl => "noise control",
+            Self::OlderNoiseControl | Self::NoiseModes => "noise control",
             Self::NoiseCancelling => "noise cancelling",
             Self::NoiseCancellingLevel => "noise cancelling level",
-            Self::OlderHearThrough => "HearThrough",
+            Self::OlderHearThrough | Self::HearThroughAlone => "HearThrough",
             Self::SixHearThroughLevels | Self::SevenHearThroughLevels => "HearThrough level",
             Self::PauseWhenApart => "pause when apart",
             Self::VoicePrompts => "voice prompts",
@@ -227,8 +238,14 @@ impl Extra {
             | Self::Vibration
             | Self::ButtonSounds
             | Self::BusyLight
+            | Self::HearThroughAlone
+            | Self::OwnVoice
             | Self::Ringtone => 2,
-            Self::ButtonModes | Self::CallSound | Self::Announcements | Self::OlderHearThrough => 3,
+            Self::ButtonModes
+            | Self::CallSound
+            | Self::Announcements
+            | Self::NoiseModes
+            | Self::OlderHearThrough => 3,
             Self::OlderNoiseControl => 4,
             Self::SleepTimer | Self::NoiseCancellingLevel => 5,
             Self::SixHearThroughLevels => 6,
@@ -265,7 +282,10 @@ impl Extra {
             | Self::Vibration
             | Self::ButtonSounds
             | Self::BusyLight
-            | Self::Ringtone => None,
+            | Self::Ringtone
+            | Self::NoiseModes
+            | Self::HearThroughAlone
+            | Self::OwnVoice => None,
         }
     }
 
@@ -328,6 +348,7 @@ impl Extra {
             Self::SevenHearThroughLevels => vec![*SEVEN_LEVELS.get(at)?],
             // 0 is on.
             Self::PauseWhenApart => vec![1_u8.checked_sub(place)?],
+            Self::NoiseModes | Self::HearThroughAlone | Self::OwnVoice => return None,
         })
     }
 
@@ -359,6 +380,14 @@ impl Extra {
     /// What the command and its values rest on, always the vendor's app: driven on a real pair, with what it wrote, or its forms. Which model has it is in `super::forms`.
     #[must_use]
     pub fn rests_on(self) -> (u16, Basis) {
+        let change = Request::SetExtra {
+            extra: self,
+            place: 0,
+            kept: None,
+        };
+        if let Some(own) = super::gaia::rests_on(change).filter(|_| self.question().is_empty()) {
+            return own;
+        }
         let id = u16::from_be_bytes([CONFIG, self.byte()]);
         let (name, url) = self.read_in();
         let source = Source::Command {
@@ -422,6 +451,7 @@ impl Extra {
             Self::ButtonSounds => form!("Button_sounds_setting 13/3F", "SETTINGS", "326"),
             Self::BusyLight => form!("Headset_busylight 13/39", "SETTINGS", "329"),
             Self::Ringtone => form!("Ringtone_in_headset 13/13", "SETTINGS", "406"),
+            Self::NoiseModes | Self::HearThroughAlone | Self::OwnVoice => ("", ""),
         }
     }
 }

@@ -5,8 +5,11 @@
     reason = "small numbers of a made-up keyboard"
 )]
 
+mod layered;
+
 use dc_core::Timestamp;
-use dc_core::input_keys::{KeyStroke, MediaKey};
+use dc_core::input_keys::{ComputerKey, KeyStroke, MediaKey, MouseFunction};
+use dc_core::layers::{LayerKey, does};
 use proptest::prelude::*;
 
 use super::super::vial::tests::PACKED;
@@ -193,8 +196,8 @@ fn every_layer_is_read_and_named_after_the_first() {
     assert_eq!(offer(96 + 16).name, "Layer 2, row 2, column 1: Q");
     assert_eq!(offer(16).read_only, None);
     let action = |p: u16| reading.map.action(KeyPosition(p)).unwrap();
-    assert_eq!(action(96 + 16), KeyAction::Other(OtherAction::Layer));
-    assert_eq!(action(192 + 16), KeyAction::Other(OtherAction::LayerBelow));
+    assert_eq!(action(96 + 16), does(LayerKey::Held(1)));
+    assert_eq!(action(192 + 16), does(LayerKey::Below));
     // No key has this place.
     let empty = (0..96)
         .find(|p| !boards::find(K3).unwrap().has(*p))
@@ -467,6 +470,29 @@ fn every_version_that_is_known_is_changed_and_no_other() {
 }
 
 #[test]
+fn what_the_computer_does_is_offered_where_its_number_is_known() {
+    let calculator = KeyChange::Function(MouseFunction::Computer(ComputerKey::Calculator));
+    for version in 9..=13 {
+        let mut board = Keyboard::k3();
+        board.version = version;
+        let reading = board.reading();
+        assert_eq!(!reading.functions.is_empty(), version >= 11, "{version}");
+        let backup = back_up(&reading).unwrap();
+        let outcome = board.change(&backup, 20, calculator);
+        if version >= 11 {
+            assert!(
+                matches!(outcome, Ok(KeyOutcome::Confirmed(_))),
+                "{outcome:?}"
+            );
+            assert_eq!(board.writes, [[0, 1, 4, 0, 0xB2, 0]]);
+        } else {
+            assert_eq!(outcome, Ok(KeyOutcome::Refused(NotChanged::NotPossible)));
+            assert_eq!(board.writes.len(), 0);
+        }
+    }
+}
+
+#[test]
 fn what_a_key_cannot_do_is_not_begun() {
     let mut board = Keyboard::new(KB03, 12, 4, 1, 5);
     let backup = back_up(&board.reading()).unwrap();
@@ -501,7 +527,7 @@ fn a_vial_keyboard_tells_its_own_size() {
     assert_eq!(reading.offers[4].name, "Layer 1, row 2, column 3: F");
     let action = |p| reading.map.action(KeyPosition(p));
     // Vial says 9 and has the codes of 12.
-    assert_eq!(action(7), Some(KeyAction::Other(OtherAction::Layer)));
+    assert_eq!(action(7), Some(does(LayerKey::Held(1))));
     assert_eq!(action(4), None);
     let backup = back_up(&reading).unwrap();
     let outcome = board.change(&backup, 8, types(0x05)).unwrap();

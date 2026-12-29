@@ -643,6 +643,7 @@ impl Page<'_> {
         if chosen.kinds.is_empty() {
             return asked;
         }
+        self.layer_notes(ui, view, svgs);
         let key = self.id.with(("kind", chosen.position));
         let kind = self.opened_kind(ui, chosen);
         if let Some(kind) = self.kinds(ui, &chosen.kinds, kind) {
@@ -658,6 +659,16 @@ impl Page<'_> {
         {
             let given = self.macro_chips(ui, core, chosen, macros, view.enabled, svgs);
             return given.or(asked);
+        }
+        if matches!(kind, ActionKind::Layers | ActionKind::TapHold) {
+            let change = self.layer_parts(ui, view, chosen, kind, svgs);
+            return change.map(|to| write(chosen.position, to)).or(asked);
+        }
+        if kind == ActionKind::Several {
+            let sent = self.together(ui, view, chosen, svgs);
+            return sent
+                .map(|requested| Intent::ChangeKeys(self.device, requested))
+                .or(asked);
         }
         let chips = view.chips(kind);
         let names: Vec<String> = chips
@@ -675,6 +686,9 @@ impl Page<'_> {
             })
             .collect();
         let picked = pick_specs(ui, &specs, &names, self.tone, pal);
+        if let Some(note) = view.chips_note(kind) {
+            note_line(ui, note, pal);
+        }
         picked
             .and_then(|i| chips.get(i))
             .filter(|c| !c.on)

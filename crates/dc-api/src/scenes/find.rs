@@ -844,7 +844,7 @@ fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
         Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LampShows,
-        LiftOff, Light, LightEffect, SensitivityCurve, WheelMode,
+        LiftOff, Light, LightEffect, SensitivityCurve, SensorMode, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -866,6 +866,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::StraightLines => I::StraightLines(false),
         F::MotionSync => I::MotionSync(false),
         F::RippleControl => I::RippleControl(false),
+        F::SensorMode => I::SensorMode(SensorMode::Performance),
         F::WheelRelease => I::WheelRelease(0),
         F::WheelForce => I::WheelForce(1),
         F::KeysLit => I::KeysLit(false),

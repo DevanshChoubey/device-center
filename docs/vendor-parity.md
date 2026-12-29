@@ -136,8 +136,8 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
-| Snap Tap (last key wins) | medium | yes; `protocol/input/wooting/change.rs` | device | never tried by us |
-| Other kinds of pairs, DKS, mod-tap, toggle | medium | no: shown as "other" and left alone | device | not built |
+| Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
+| DKS, mod-tap | medium | no: shown as "other" and left alone | device | not built |
 | What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
@@ -150,7 +150,8 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/mchose_he/change.rs` | device | never tried by us |
 | Snap Tap and other pairs, tap and hold, toggle, DKS | medium | no: shown as "other" and left alone | device | needs changes in three tables |
-| Dead zones, steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | the finest steps stop the keys of one model |
+| Dead zones at the top and at the bottom | low | yes, up to 0.5 mm; the top for one key at a time; `protocol/input/mchose_he/values.rs` | device | never tried by us |
+| Steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | they stop the keys of one model |
 | What the keys do, lights, profiles, polling rate, macros | high | no: what the keys do is only shown | device | not built |
 | Calibration, live depth, reset, firmware | low | no; `protocol/input/mchose_he/mod.rs` | device | on the never-sent list |
 
@@ -161,8 +162,8 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
-| Snap Tap (last key wins) and toggle | medium | yes; `protocol/input/via/he/change.rs` | device | never tried by us |
-| Other kinds of pairs, DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
+| Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
+| DKS, game controller | low to medium | no: shown as "other" and left alone | device | not built |
 | Calibration, resets, live depth, kind of switch | low | no; `protocol/input/via/never.rs` | device | on the never-sent list |
 
 ### MonsGeek and Akko driver
@@ -175,6 +176,8 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Lights that follow sound [AK3: named there as missing on Mac] | low | no; `protocol/input/rongyuan/never.rs` | app | not built |
 | Press depth [AK1] | high on magnetic keyboards | yes on about 120 models, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us |
 | Rapid Trigger on and off, and how fine [AK1, AK2] | high on magnetic keyboards | yes, with both distances, one key or several at once; `app/screens/input/depth.rs` | device | never tried by us |
+| Dead zones [AK1, AK2] | medium | the one at the bottom, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us, and nobody is known to have; the one at the top only after "Try it", one key at a time |
+| Release point [AK1, AK2] | medium | only after "Try it", one key at a time; `protocol/input/rongyuan/keymap/trial.rs` | device | the sources disagree on whether it counts from the top or from the bottom |
 | SOCD (Snap Key), mod-tap, toggle keys [AK1, AK2] | medium | yes on 2949, 2307, 4211 and 2268; the first two can be tried on the others; `protocol/input/rongyuan/keymap/jobs.rs` | device | never tried by us; nobody confirmed by hand what they do |
 | DKS [AK1, AK2] | medium | no | device | the sources differ on its second point (`docs/research/input/remapping.md`) |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |
@@ -195,7 +198,8 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 | Lift-off | medium | yes, two or three heights or 0.7 to 1.7 mm; `protocol/input/atk/settings/view.rs` | device | the sources disagree on the PAW3395 Ultra |
 | Buttons and keys on them | high | yes, not left and right; `protocol/input/atk/buttons.rs` | device | media keys of the second protocol have one source |
 | Light that shows the DPI stage, and its colours | medium | yes in the first protocol; `protocol/input/atk/settings/view.rs` | device | the second protocol's is not certain |
-| Motion Sync, ripple control, rotation, sensor mode | medium | no | device | no row in the app |
+| Motion Sync, ripple control | medium | yes; `protocol/input/atk/settings/view.rs` | device | not tried by us |
+| Rotation, sensor mode | medium | no | device | no row in the app |
 | Profiles, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
@@ -210,7 +214,7 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Lift-off | medium | partly; `protocol/input/mchose/models.rs` | device | the sources disagree on several models |
 | Buttons and keys on them | high | partly: L7, A7, A7 V2, K7 Ultra and A5 V3, not left and right; `protocol/input/mchose/buttons.rs` | device | on the G3 V2 and V3 one command writes the left and right button too |
 | Motion sync, ripple control | medium | yes, not on the G3 V2 and the first A5; `protocol/input/mchose/settings.rs` | device | not tried by us |
-| Rotation, performance mode | medium | no | device | no row in the app |
+| Rotation, performance mode | medium | yes, not on the G3 V2 and the first A5; `protocol/input/mchose/settings.rs` | device | not tried by us |
 | Profiles, macros | medium | no; `protocol/input/mchose/mod.rs` | device | not built |
 | Lights of the charging dock | low | no | device | the dock is a device of its own |
 | Pairing, firmware, factory reset | low | no; `protocol/input/mchose/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
@@ -296,13 +300,27 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Changing keys on every layer [VI1] | high | yes, versions 9 to 13; `protocol/input/via/keymap.rs` | device | never tried by us; on Linux the person must write an access rule first |
-| Layer keys and other QMK keys as a new action (not verified) | high | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
+| Layer keys, and tap and hold | high | yes, from version 11 and on Vial, always with a way back; `dc-core/src/layers.rs`, `protocol/input/via/keycode.rs` | device | never tried by us |
+| Other QMK keys as a new action (one-shot, to a layer for good, macros) | medium | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
 | Macros [VI1] | medium | no; `protocol/input/via/never.rs` | device | reading them can show passwords |
 | Lights: backlight and underglow [VI1] | medium | partly: from version 11, not the underglow; `protocol/input/via/light.rs` | device | "not verified" on our never-sent list although two sources agree: the owner decides |
 | Layout options [VI1] | low | read only; `protocol/input/via/never.rs` | device | no second source |
 | Knobs [VI2] | medium, where there is one | no; `protocol/input/via/never.rs` | device | one source |
 | Save to a file and load [VI1] | medium | partly: a copy kept by itself, put back on the same keyboard; `api/input_devices/backups.rs` | file | no export |
 | Key tester [VI3] | low | no | app | our promise not to read what is typed |
+
+### Keychron Launcher (Keychron and Lemokey keyboards, any switches)
+
+By cable, on Linux with a rule that the app shows. Which keyboard has what is in the firmware that Keychron published (`protocol/input/via/more.txt`), and the keyboard must say it, too. Sources: `docs/input-id-audit.md`, "What Keychron keyboards have beside VIA".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Polling rate | medium | yes, on 14 ids (the 8K models); `protocol/input/via/keychron.rs` | device | never tried by us |
+| Debounce | medium | yes, 0 to 50 ms, on 258 ids; the same file | device | its kind stays as it is: no row for it |
+| Sleep on battery | medium | yes, 1 minute to 4 hours, on 196 ids; the same file | device | the time until the light goes out stays as it is: no row for it |
+| Pairs of keys of which one counts (Snap Click) | medium | yes, by letter, where the firmware has it and we know the keys (86 ids); `protocol/input/via/letters.rs` | device | never tried by us |
+| All keys at once (N-key rollover) | low | no | device | the firmware refuses the change on every keyboard: `keychron_common.mk` line 1 sets `APDAPTIVE_NKRO_ENABLE` for all, and all keys always count |
+| Factory reset, firmware | low | no; `protocol/input/via/never.rs` | device, file from cloud | left out on purpose |
 
 ### Game controllers (Xbox Accessories, PlayStation Accessories, 8BitDo Ultimate Software, GameSir Connect, Flydigi Space Station)
 
@@ -404,8 +422,8 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, HearThrough [JA2] | high | yes on every model that has it, but the seven that speak another protocol; `protocol/jabra/models.rs` | device | nobody is known to have tried most of them |
-| Equalizer: five bands and presets [JA2] | high | yes, where the device reports the five bands we know; `protocol/jabra/messages.rs` | device | the same |
+| Noise cancelling, HearThrough [JA2] | high | yes on every model that has it; `protocol/jabra/models.rs`, and `gaia.rs` for the seven that speak another protocol | device | nobody is known to have tried most of them |
+| Equalizer: five bands and presets [JA2] | high | yes, where the device reports the five bands we know (`protocol/jabra/messages.rs`), and on the seven with another protocol the five that they report (`bands.rs`) | device | the same |
 | Buttons (MyControls) [JA3] | medium | partly: which noise control modes the button goes through; `protocol/jabra/extra.rs` | device | what each press does is known (`9A`) and on the never-sent list: the owner |
 | Moments: sets for the way to work, public, private [JA1] | medium | no | app `?` | our profiles would do it |
 | MySound hearing test [JA1] | low | no | app, then device | left out: hearing |
@@ -654,7 +672,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
-| Anything | Jabra, the seven models that speak GAIA | (a) the maker's app alone, and no answer of a real one | one recording of connecting, battery and one change of noise control | `jabra/models.rs` |
+| Equalizer, strength of noise cancelling and of the own voice | Jabra, the seven models that speak GAIA | (a) the maker's app alone; which end is stronger is not said | one recording of a real pair with each end of the slider | `jabra/gaia.rs` |
 | What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |
 | The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |

@@ -151,7 +151,7 @@ pub(crate) enum Kind {
     Huawei(&'static HuaweiModel),
     /// A Jabra device, recognised by its whole Bluetooth name. A session runs only for a model
     /// whose answers are known.
-    Jabra(&'static JabraModel),
+    Jabra(&'static JabraModel, Uuid128),
 }
 
 impl Kind {
@@ -225,7 +225,7 @@ impl Kind {
         // A Jabra model with a session: its name and the serial port. It wins over Fast Pair,
         // which has less to say; the models known by name only do not.
         // The same for the other earbuds, whose serial port is anyone's too: the name must match whole.
-        let jabra = jabra_of(device).map(Self::Jabra);
+        let jabra = jabra_of(device).map(|model| Self::jabra(model, device));
         if let Some(kind) = jabra.or_else(|| Self::earbuds(device)) {
             return kind;
         }
@@ -262,6 +262,12 @@ impl Kind {
             .map(Self::SennheiserOlder)
             .or_else(|| huawei_of(device).map(Self::Huawei))
             .or_else(|| Self::oppo_on_shared_service(device))
+    }
+
+    /// A Jabra model, with the service it is opened on.
+    fn jabra(model: &'static JabraModel, device: &PairedDevice) -> Self {
+        let service = dc_protocol::jabra::models::service(model, &device.uuids);
+        Self::Jabra(model, service.unwrap_or(dc_protocol::model::SPP_UUID))
     }
 
     /// An OPPO-family model on the shared service of its Bluetooth chip: the service and, letter for
@@ -304,7 +310,7 @@ impl Kind {
             Self::VivoListed(_) => "vivo, by name only",
             Self::Jbl { .. } => "jbl",
             Self::Huawei(_) => "huawei",
-            Self::Jabra(_) => "jabra",
+            Self::Jabra(..) => "jabra",
         }
     }
 
@@ -338,7 +344,7 @@ impl Kind {
             Self::Earbuds(model, _) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
             Self::Huawei(model) => Some(model.name),
-            Self::Jabra(model) => Some(model.name),
+            Self::Jabra(model, _) => Some(model.name),
         }
     }
 
@@ -355,7 +361,7 @@ impl Kind {
             Self::Soundcore(model, _) if nothing_sent(model).is_some() => return None,
             Self::Huawei(model) if model.nothing_sent().is_some() => return None,
             Self::Bose(model) if bose_nothing_sent(model).is_some() => return None,
-            Self::Jabra(model) if crate::jabra::nothing_sent(model).is_some() => return None,
+            Self::Jabra(model, _) if crate::jabra::nothing_sent(model).is_some() => return None,
             Self::Gfps(profile) => SessionKind::Gfps { profile },
             Self::Galaxy(model, profile) => SessionKind::Galaxy { model, profile },
             Self::Bose(model) => SessionKind::Bose { model },
@@ -382,7 +388,7 @@ impl Kind {
                 fast_pair,
             },
             Self::Huawei(model) => SessionKind::Huawei { model },
-            Self::Jabra(model) => SessionKind::Jabra { model },
+            Self::Jabra(model, profile) => SessionKind::Jabra { model, profile },
             Self::SonyV1 { model, profile } => SessionKind::SonyV1 { model, profile },
             Self::SonyV2 { model, profile } => SessionKind::SonyV2 { model, profile },
             Self::Pixel(model) => SessionKind::Pixel { model },
@@ -435,7 +441,7 @@ impl Kind {
                         return Self::CambridgeOther(model);
                     }
                     if let Some(model) = facts.name.and_then(crate::jabra::model_by_name) {
-                        return Self::Jabra(model);
+                        return Self::jabra(model, device);
                     }
                     maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
                 }
@@ -489,7 +495,7 @@ impl Kind {
             }
             Self::Jbl { model, .. } => jbl_unreadable(s, model, &ReadError::NotConnected),
             Self::Huawei(model) => huawei_unreadable(s, model, &ReadError::NotConnected),
-            Self::Jabra(model) => jabra_unreadable(s, model, &ReadError::NotConnected),
+            Self::Jabra(model, _) => jabra_unreadable(s, model, &ReadError::NotConnected),
         }
     }
 
@@ -570,7 +576,7 @@ impl Kind {
             }
             Self::Jbl { model, .. } => jbl_listed(id, name, model),
             Self::Huawei(model) => huawei_listed(id, name, model, link),
-            Self::Jabra(model) => jabra_listed(id, name, model, link),
+            Self::Jabra(model, _) => jabra_listed(id, name, model, link),
             Self::Galaxy(model, _) => galaxy_listed(id, name, model),
             // The brand, model and parts; the supervisor takes the link from here once the device
             // is connected. The CLI and the app read and write it (G134).

@@ -265,6 +265,7 @@ fn was_seen(board: Board, field: InputField) -> bool {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::SmartReel
         | InputField::Haptics
         | InputField::WheelForce
@@ -333,6 +334,7 @@ fn getter(commands: Commands, field: InputField) -> Option<u8> {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::SmartReel
         | InputField::Haptics
         | InputField::WheelForce
@@ -489,6 +491,7 @@ fn write_main(board: Board, setting: &InputSetting, now: &[u8]) -> Result<Option
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::SmartReel(_)
         | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)

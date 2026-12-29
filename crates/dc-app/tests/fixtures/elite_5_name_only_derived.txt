@@ -1,6 +1,0 @@
-# provenance: derived-doc
-# source: https://github.com/Omega-Destroyer/PairFree at 0ebba7871fb916dfbd3cf61c94c54fe7cfde4951, docs/jabra/MODELS.md L41 (the name), read 2026-12-21
-# model: Jabra Elite 5
-# address: 02:00:00:00:00:01
-# name: Jabra Elite 5
-# note: synthetic: a device that is known by name only, so nothing is sent

@@ -222,9 +222,15 @@ fn what_nobody_tried_on_this_model_is_said() {
     // The maker's app was recorded while it changed the others.
     assert!(said.contains("sleep") && !said.contains("rate"), "{said}");
     assert!(one.keys_not_tried().is_some());
-    // An L7 Pro: all of it, and its buttons.
+    // An L7 Pro: its buttons and all but the two that came on 2026-12-29.
     let one = rig(0x00B0).opened();
-    assert_eq!(one.settings_not_tried(), None);
+    let said = one.settings_not_tried().unwrap();
+    assert!(
+        said.contains("on this model yet: rotation of the sensor, performance mode."),
+        "{said}"
+    );
+    // An A7 V2 Ultra+: those, too.
+    assert_eq!(rig(0x4021).opened().settings_not_tried(), None);
     assert_eq!(one.keys_not_tried(), None);
 }
 

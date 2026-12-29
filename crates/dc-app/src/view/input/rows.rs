@@ -4,7 +4,7 @@ use super::trial::TrialRow;
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LampShows, LiftOff, Light,
     LightEffect, LightZone, LitWhile, NEVER_FREED, SensitivityCurve, WheelMode, key_light_words,
-    lift_word, lock_name, rotation_words, systems_words,
+    lift_word, lock_name, rotation_words, sensor_name, systems_words,
 };
 use dc_core::input::SleepTimer;
 
@@ -482,7 +482,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::RippleControl => "Ripple control",
         InputField::WheelRelease => "A fast turn frees the wheel",
         InputField::WheelForce => "Wheel force",
-        InputField::PerformanceMode => "Performance mode",
+        InputField::PerformanceMode | InputField::SensorMode => "Performance mode",
         InputField::WheelStage => "Wheel stage",
         InputField::KeyLight | InputField::KeysLit => "Light of the keys",
         InputField::ScrollReversed => "Scroll the other way",
@@ -587,6 +587,8 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::LiftOff(LiftOff::Medium) => "Medium".to_owned(),
         InputSetting::LiftOff(LiftOff::High) => "High".to_owned(),
         InputSetting::LiftOff(height @ LiftOff::Height(_)) => lift_word(*height),
+        // With a minus of its own, as on the slider.
+        InputSetting::SensorMode(mode) => sensor_name(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_name(*c)).collect();
             all.join(", ")

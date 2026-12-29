@@ -234,9 +234,11 @@ const SCROLL: Tried = 1 << 6;
 pub(super) const BUTTONS: Tried = 1 << 7;
 const SYNC: Tried = 1 << 8;
 const RIPPLE: Tried = 1 << 9;
+const ANGLE: Tried = 1 << 10;
+const MODE: Tried = 1 << 11;
 /// All that a G3 V2 has.
 const OF_G3: Tried = DPI | RATE | SLEEP | DEBOUNCE | STRAIGHT | SCROLL;
-/// All that a mouse of [`HUB`] has.
+/// All that a mouse of [`HUB`] has, but the angle and the mode of its sensor.
 const OF_HUB: Tried = DPI | RATE | LIFT | SLEEP | DEBOUNCE | STRAIGHT | SYNC | RIPPLE;
 
 /// The bit of `field`; 0 for one that these mice do not have.
@@ -250,6 +252,8 @@ fn bit(field: InputField) -> Tried {
         (InputField::StraightLines, STRAIGHT),
         (InputField::MotionSync, SYNC),
         (InputField::RippleControl, RIPPLE),
+        (InputField::Rotation, ANGLE),
+        (InputField::SensorMode, MODE),
         (InputField::ScrollReversed, SCROLL),
     ];
     let mut all = all.into_iter();
@@ -336,7 +340,7 @@ pub(super) const TRAITS: &[Traits] = &[
     // Whether its heights count from 0 or from 1 is not settled.
     row(0x4023, Some(26000), Lift::Unknown, 0, [V2_TABLE, NOTES]),
     row(0x4019, Some(42000), Lift::Three, OF_HUB, [A7_V2_ULTRA, V2_TABLE]),
-    row(0x4021, Some(42000), Lift::Three, OF_HUB | BUTTONS, [V2_TABLE, openmouse!("docs/mchose-protocol.md#L109")]),
+    row(0x4021, Some(42000), Lift::Three, OF_HUB | BUTTONS | ANGLE | MODE, [V2_TABLE, openmouse!("docs/mchose-protocol.md#L109")]),
     row(0x0011, Some(42000), Lift::Three, RATE, [openmouse!("docs/mchose-protocol.md#L239"), NOTES]),
     row(0x1011, Some(42000), Lift::Three, 0, [openmouse!("docs/mchose-protocol.md#L239"), NOTES]),
     row(0x4150, Some(42000), Lift::Three, DPI | RATE | LIFT | SLEEP | DEBOUNCE, [K7_ULTRA, NOTES]),

@@ -1231,7 +1231,11 @@ level, equalizer presets), one that is only read, and one known by its name alon
 
 **The other models** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra-7`, `jabra-old`, `jabra-old-wait`, `jabra-curve`, `jabra-headset`, `jabra-headset-failed`, with the kit's choices and switches: each model has the rows that the maker's
 app has for it. Older models have "HearThrough" or "Noise control" as a choice under "Noise control", as they do not have the newer modes. Headphones have their own words ("Wear detection", "Pause when taken off", "Mute by
-taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone, and `jabra-name` is an Elite 5.
+taking the headphones off"). An equalizer that this app does not know is one row with the reason. No model is only read any more, so `jabra-read` is gone.
+
+**Models that list what they have** (2026-12-29). Scenes `jabra-gaia` (Elite 5), `jabra-gaia-wait`, `jabra-gaia-few` (Elite 3), with the rows of the other models only: "Noise control" as a choice of three, or a switch "HearThrough" on a pair without
+noise cancelling, then the level. A row is there only for what the earbuds list. The equalizer has the presets and five sliders, as on the other models, with the names and the ends that the earbuds
+report (also `jabra-gaia-band-wait`); nothing says there that a preset turns it on, and the note says that Device Center cannot tell whether it is on. No model is known by name only any more, so `jabra-name` is gone; the app still has the state.
 
 **Own equalizer of the Elite 8 Active** (2026-12-29, approved 2026-12-29 by the coordinator, under the owner's delegation). Scenes `jabra` and `jabra-band-wait`: under the presets a slider for each of the five bands, as on other brands. A band is sent when the slider is let go, with
 the gains the other four have. The line about a change is under the band that was moved, or under the presets when a preset was chosen, never under both. The last band is called "Highest": the earbuds give it a
@@ -2149,6 +2153,23 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
+### The dead zone at the bottom, and letting go (approved 2026-12-29 by the coordinator, under the owner's delegation; `in-depth-ends-top` proposed the same day)
+
+Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the chosen keys, and `try-let*`. For the magnetic keyboards of MonsGeek, Akko and their relatives.
+
+- **"Dead zone at the bottom"** is there with rapid trigger and without, from none to 1.0 mm at most. With the number for letting go it is never more than 3.3 mm, which is what the maker's program keeps to: with 2.8 mm,
+  as they come, the slider ends at 0.5 mm, and the line under the title says why. It holds the other way round, too: the number for letting go ends where the dead zone begins, and a change that does not fit one of
+  several keys is refused for all of them. No value is lowered by itself. Several keys: the least of what each takes. Several keys with different values: the range in words, no thumb, as for the depth.
+- **"Number for letting go"** is on no page until the person has said yes in "Try it" (`in-depth-ends-open`), and then only for one key at a time and only while that key has no rapid trigger, because the keyboard uses it only then.
+  It is shown as the keyboard has it, and the row goes on saying that it is not known for certain from where it counts.
+- **The trial** (`try-let`, `-ask`, `-yes`, `-stuck`) changes the key F and no other. It says that the sources disagree, and that the key may repeat or stay pressed until the old value is back. Its buttons are for the mouse, and the
+  old value goes back by itself after 30 seconds. It goes back after a yes, too.
+- **A yes while F is still held** leaves nothing behind: the old value goes back first in every case.
+- **The dead zone at the top** is one more row in "Try it" (`try-ends-row`, `try-top`, `-ask`, `-yes`), with the same care, for firmware from 4.00. It can only be felt on a key that would react sooner, so F gets a depth of 0.3 mm together with it. Both old values
+  are saved first, and both go back.
+- **"Dead zone at the top"** has a group of its own above the other one, "At the top", once the person has said yes (`in-depth-ends-top`): one key at a time, 0 to 1.0 mm, with rapid trigger and without.
+- **"Put the original back"** and "Put every original back" include all of them.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
@@ -2177,6 +2198,19 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 - **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
 - **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
 - **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
+
+### One of two keys: which one counts (approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "last pressed" (Keychron and Lemokey with magnetic keys, Wooting) have the chip "One of two" in the place of "Last key wins"; the others keep theirs.
+
+- **Which one counts** is a row with one sentence about the chosen way, and the ways below it as chips: "Last pressed", "Always A", "Always D", "The deeper one", "Neither". "Always" has the names of the two keys, so nobody must know which one is the first.
+- **"Last pressed" is chosen at first**, as on the other keyboards. A click on a chip sends nothing; "Use it" does.
+- **A way that is in use** can be changed at once to another one of the same two keys with "Use it", without taking it off first.
+- **Below the key** in the drawing stands "last", "one", "deep" or "none".
+- **The warning about games** stays for all of them: they are one kind of thing (SOCD).
+- **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
+- **What a key does when the other one is let go** is said only where the source shows it: for Keychron and Lemokey, not for Wooting. There "The deeper one" has the line "What happens when both are all the way down is not known." instead.
+- **A key that stays on** lets go after a longer press on Wooting, as on the first keyboards with this page, and keeps on Keychron.
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2213,7 +2247,7 @@ A game is a scene with one difference: the values from before go back. So it has
 The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys come from VIA. Where the content differs:
 
 - The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
-- "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
+- "Second jobs" has "Nothing more", "One of two" (above) and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
 - The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.
 
 ## Analog keys of the Razer Huntsman V3 Pro (no page of its own)
@@ -2246,6 +2280,53 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
+
+Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboards that speak version 11 or newer, and for Vial.
+
+- **Layers** has "Another layer while it is held" and "A layer on and off", with the layers above the one on the page, and on layers above the first "Same as the layer below".
+- **There is always a way back.** A key can lead to a layer while it is held only when it is "Same as the layer below" on that layer, and switch one on and off only when it is so on every layer
+  above. As long as it leads there, it stays so on those layers, and the page says why. (Held, the other layers do not count: many Keychron keyboards have a first layer for Mac and one for Windows, and
+  the firmware remembers in which layer a key was pressed, so a held layer always goes off.) "On and off" is only on layer 1. What is chosen is stored key by key, and the whole map is read again before each change.
+- **A key that led to another layer before the first change** can be changed, as before. A note above the choices says what that can cost, and "Put the original back" always works for it (the coordinator,
+  2026-12-29, under the owner's delegation). The Fn key of the makers' own keyboards stays closed.
+- Going to a layer for good, another first layer, and "for the next key only" are not offered. A key that has one already is named as "does something else".
+- Which layer is on cannot be read. So before a key for "on and off" is changed, the page says to turn the layer off.
+- **Tap and hold** keeps what the key types now, for a tap. Held, it is a left Ctrl, Shift, Alt or Win, or a layer (with the same rule). A key that types no plain key has to get one first.
+- "Put every original back" writes layer 1 first, so that no key leads to a layer whose way back is gone.
+
+## "One of two" by letter (Keychron)
+
+- "All keys at once" was drawn and taken out again on 2026-12-29: the firmware refuses the change (`docs/vendor-parity.md`).
+- **"One of two"** on the page "Second jobs", as for magnetic keys, without "The deeper one" and "Stays on". It counts by letter, so the page says that every key that types it belongs to the pair. The keyboard has
+  room for a number of pairs that it says itself. When none is free, "Use it" is off. That a pair is kept when the keyboard is unplugged cannot be read, and the footnote says so.
+
+## Turning the sensor, and three performance modes (MCHOSE mice; `unblock.js`, scenes `unb-turn`)
+
+Two rows at the end of the group "Movement".
+
+- **Rotation of the sensor:** the row that some Razer mice have, here from -30 to 30 degrees. No source says to which side a positive angle turns, and the line says so.
+- **Performance mode:** three choices with the maker's names, "Performance", "eSports" and "Ultra". It is another row than the switch "Performance mode" of Logitech's office mice, which has only on and off.
+- The mouse takes about two seconds to say the new value, so "Waiting…" stays longer than for the other rows.
+
+## Several keys at once, and mouse buttons, on a key (MonsGeek, Akko and the like; `layer-keys.js`, scenes `in-several`)
+
+Two more kinds on the page about keys: "Mouse", with the same choices as for a mouse, and "Several keys".
+
+- **Several keys** has one or two of Ctrl, Shift, Alt and Win, the left ones, and one more key. Nothing is sent before "Use it", and the line beside the button says what the key will type.
+- In the drawing such a key has a plus and its last key, as "+Esc". The whole is in "Does now".
+- Fn is not among them.
+
+## By depth: one key, up to four things (`by-depth.js`, scenes `in-more-deep`)
+
+A choice "By depth" on the page "Second jobs", for magnetic keys whose maker calls it DKS (Keychron and Lemokey, MonsGeek and Akko, Wooting).
+
+- **Two depths** with a slider each, and below them up to four keys. "Add a key…" lets the person click the key in the drawing, as for the other second jobs.
+- **Four points for each key:** on the way down at the first and at the second depth, and on the way up at the same two. At each it does nothing, taps, presses or lets go. A click on a point opens these four below it.
+- **No key stays pressed.** "Use it" is off while a key is pressed and not let go at a later point, and the line says which.
+- Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.
+- A keyboard that cannot do some of these at some point does not offer them there. A job with something we do not know is shown as "another job" and left alone.
 
 ## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
 
