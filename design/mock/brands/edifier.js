@@ -41,6 +41,15 @@ KIT.brand({
       { title: "Sound", rows: [
         { type: "value", key: "sound", title: "Sound mode", value: "Music" },
         { type: "value", key: "eq", title: "Equalizer", value: "Dynamic" }] }] })
+  }, {
+    // The same chips with "Adaptive" first, from the maker's app alone.
+    id: "edifier-adaptive", name: "Walk Buds 3", model: "NeoBuds Pro 3", brand: "Edifier", cls: "earbuds", tone: "#8a9bd8",
+    parts: [{ key: "l", label: "Left", pct: 78 }, { key: "r", label: "Right", pct: 81 }, { key: "c", label: "Case", pct: 52 }],
+    about: {},
+    page: () => ({ groups: [
+      { title: "Noise control", rows: [{ type: "choice", key: "noise", title: "Noise control", value: "Adaptive",
+        options: [["Adaptive"], ["Deep"], ["Comfort"], ["Wind"], ["Ambient"], ["Off"]] }] }],
+      note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control. A change counts only when the earbuds confirm it." })
   }],
   scenes: {
     "edifier": ["Noise cancelling, model not known", { dev: "edifier" }],
@@ -57,6 +66,7 @@ KIT.brand({
     "edifier-hp": ["A named model", { dev: "edifier-hp" }],
     "edifier-hp-wait": ["Named model, sound mode waiting", { dev: "edifier-hp", f: { sound: "Music>Game" } }],
     "edifier-hp-failed": ["Named model, equalizer not confirmed", { dev: "edifier-hp", f: { eq: "Classic!Rock" } }],
-    "edifier-six": ["Six noise control modes", { dev: "edifier-six" }]
+    "edifier-six": ["Six noise control modes", { dev: "edifier-six" }],
+    "edifier-adaptive": ["Six modes with Adaptive", { dev: "edifier-adaptive" }]
   }
 });

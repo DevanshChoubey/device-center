@@ -93,7 +93,7 @@ fn a_known_name_names_the_model_and_its_link() {
             "EDIFIER NeoBuds Pro 3",
             "NeoBuds Pro 3",
             3,
-            SettingsSupport::ReadingsOnly,
+            SettingsSupport::CliOnly,
             true,
         ),
         (

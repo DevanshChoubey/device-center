@@ -129,6 +129,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the class and the address in classes4.dex that it names for each command",
     },
     Official {
+        starts: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/android/protocol/src/main/kotlin/io/github/omegadestroyer/pairfree/protocol/edifier/EdifierModeTables.kt",
+        app: "Edifier Connect 8.5.8",
+        place: "ProtocolConfigurations.getANC, one case for each groupIndex",
+    },
+    Official {
         starts: "https://github.com/michalzembron/MCHOSE-Tray/blob/3391b566ac0699c4bb032e49ef56c2110b5a2d11/docs/PROTOCOL.md",
         app: "MCHOSE M HUB (mchose.com.cn), main-*.js",
         place: "readMap$1, setMap$1, mouseAllReadParser and mouseDiffConfig$1",
