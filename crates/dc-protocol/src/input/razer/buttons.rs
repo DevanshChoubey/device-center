@@ -539,6 +539,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         stored: Vec::new(),
         name: String::new(),
     }

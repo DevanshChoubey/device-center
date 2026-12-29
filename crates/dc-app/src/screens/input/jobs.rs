@@ -235,7 +235,7 @@ fn inside(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 }
 
 /// `.in-foot`: buttons from the right.
-fn foot(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+pub(super) fn foot(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), FOOT), Sense::hover());
     not_a_row(ui);
     let row = area.shrink2(vec2(ROW_PAD_X, 0.0));

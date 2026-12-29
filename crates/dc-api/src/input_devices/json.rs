@@ -8,7 +8,7 @@ use super::{
     Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
     KeySystems, KeyWrite, LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere,
-    NEVER_FREED, Offer, SensorAngle, SensorMode, colour_word, effect_word, field_word,
+    MoreKeys, NEVER_FREED, Offer, SensorAngle, SensorMode, colour_word, effect_word, field_word,
     function_word, key_action_word, lift_word, lit_word, lock_word, sensor_word, timer_word,
     wheel_word, zone_word,
 };
@@ -380,6 +380,16 @@ pub fn counts_word(counts: Counts) -> &'static str {
     }
 }
 
+/// What a key can do besides, where that is something.
+fn more(more: MoreKeys, all: &mut Map<String, Value>) {
+    if more.mouse {
+        all.insert("mouse_buttons".to_owned(), json!(true));
+    }
+    if more.held > 0 {
+        all.insert("held_with_a_key".to_owned(), json!(more.held));
+    }
+}
+
 /// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
 fn keys(k: &InputKeys) -> Map<String, Value> {
     let does = |b: &KeyBinding| {
@@ -419,6 +429,7 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let words = k.functions.iter().map(|f| function_word(*f));
         all.insert("functions".to_owned(), words.collect());
     }
+    more(k.more, &mut all);
     all.insert("has_copy".to_owned(), json!(k.has_backup));
     if k.memory == KeyMemory::Working {
         all.insert("kept".to_owned(), json!(false));

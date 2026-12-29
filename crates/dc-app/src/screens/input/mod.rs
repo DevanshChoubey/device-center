@@ -15,6 +15,7 @@ pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+mod together;
 pub mod trial;
 pub(crate) mod unread;
 

@@ -12,8 +12,8 @@ mod rig;
 
 use dc_api::input_devices::{
     ComputerKey, DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange,
-    KeyCopyChoice, KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, MouseFunction,
-    OtherAction, PressDepth, RapidDistances,
+    KeyCopyChoice, KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, MoreKeys,
+    MouseButton, MouseFunction, OtherAction, PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
@@ -1469,6 +1469,99 @@ fn the_layer_of_the_fn_key_matches_its_snapshot() {
         rig.click("Layer 2");
         rig.advance_ms(300);
         rig.snapshot(&format!("input_keys_fn_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
+/// The FUN60 Ultra with all that a key of a newer board can do; Caps Lock does this.
+fn fun60_more(caps: KeyAction) -> InputSnapshot {
+    let mut s = fun60();
+    let keys = s.keys.as_mut().unwrap();
+    keys.more = MoreKeys {
+        mouse: true,
+        held: 2,
+        not_tried: true,
+    };
+    if let Reading::Value { value, .. } = &mut keys.map {
+        let mut all = value.keys.iter_mut();
+        all.find(|k| k.position == CAPS).unwrap().action = caps;
+    }
+    s
+}
+
+const CAPS: KeyPosition = KeyPosition(3);
+const CTRL_SHIFT_ESC: u8 = 3;
+
+fn stroke(held: u8, usage: u8) -> KeyStroke {
+    KeyStroke::new(held, usage).unwrap()
+}
+
+// `in-several`, `in-several-ready`: nothing goes out before "Use it", and what the key will type is said first.
+#[test]
+fn several_keys_are_put_together_and_sent_once() {
+    let (mut rig, fake) = keys_of(&fun60_more(KeyAction::Key(stroke(0, 0x39))));
+    rig.click("Several keys");
+    let nothing = "Choose what is held, and one more key.";
+    shows("nothing", &rig, &["Held", "Together with", nothing]);
+    rig.click("Use it");
+    rig.click("Caps Lock, together: Ctrl");
+    rig.click("Caps Lock, together: Shift");
+    shows("two held", &rig, &[nothing]);
+    // There is room for no third one.
+    rig.click("Caps Lock, together: Alt");
+    rig.click_last("Special keys");
+    rig.click("Caps Lock, together: Escape");
+    shows(
+        "ready",
+        &rig,
+        &["The key will type Left Ctrl + Left Shift + Escape."],
+    );
+    assert_eq!(fake.key_sets(), []);
+    rig.click("Use it");
+    let wanted = KeyChange::Key(stroke(CTRL_SHIFT_ESC, 0x29));
+    assert_eq!(fake.key_sets(), [KeyRequest::One(CAPS, wanted)]);
+}
+
+// `in-several-set`: it opens where the key is, and the cap says the last key.
+#[test]
+fn a_key_with_several_is_shown_as_it_is() {
+    let does = KeyAction::Key(stroke(CTRL_SHIFT_ESC, 0x29));
+    let (mut rig, fake) = keys_of(&fun60_more(does));
+    let texts = [
+        "Does now: Left Ctrl + Left Shift + Escape",
+        "Left Ctrl + Left Shift + Escape: in use.",
+        "+Esc",
+    ];
+    shows("in use", &rig, &texts);
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), []);
+    let nobody =
+        "nobody has tried several keys at once or a mouse button on a key of this model yet";
+    assert!(painted(&rig).iter().any(|t| t.contains(nobody)));
+}
+
+// `in-several-mouse`, and a keyboard that has none of it.
+#[test]
+fn a_key_clicks_only_where_the_keyboard_can() {
+    let middle = KeyAction::Mouse(MouseButton::Middle);
+    let (mut rig, fake) = keys_of(&fun60_more(middle));
+    shows("middle", &rig, &["Does now: Middle click", "Middle"]);
+    rig.click("Caps Lock: Scroll down");
+    let wheel = KeyChange::Mouse(MouseButton::WheelDown);
+    assert_eq!(fake.key_sets(), [KeyRequest::One(CAPS, wheel)]);
+    let (rig, _) = keys_of(&fun60());
+    hides("without", &rig, &["Mouse", "Several keys"]);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn keys_put_together_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let does = KeyAction::Key(stroke(CTRL_SHIFT_ESC, 0x29));
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let (mut rig, _) = open_in(&fun60_more(does), InputSub::Keys, mode);
+        rig.advance_ms(300);
+        rig.snapshot(&format!("input_keys_several_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
 }

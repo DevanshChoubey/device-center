@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use dc_api::input_devices::{
     ComputerKey, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState,
     KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition,
-    KeyRequest, KeyWrite, LightZone, MacroId, MacroThere, MouseFunction, PressDepth,
+    KeyRequest, KeyWrite, LightZone, MacroId, MacroThere, MoreKeys, MouseFunction, PressDepth,
     RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
@@ -69,6 +69,7 @@ pub struct OlderCopies {
 mod bottom;
 mod jobs;
 mod several;
+mod together;
 
 pub use bottom::LineAt;
 use bottom::zone_of;
@@ -79,6 +80,8 @@ pub use jobs::{
 };
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
+use together::is_several;
+pub use together::{Together, TogetherDraft};
 
 /// The page of the keys, or of their depths.
 #[derive(Debug, Clone, PartialEq)]
@@ -221,6 +224,8 @@ pub struct KeysView {
     waits: Option<KeyRequest>,
     /// What a button can do to the mouse itself.
     functions: Vec<MouseFunction>,
+    /// What a key can do besides.
+    more: MoreKeys,
     /// Whether anything can be changed now.
     pub enabled: bool,
 }
@@ -878,7 +883,8 @@ impl<'a> Told<'a> {
             let kept = with(kept, self.s.layer_unsure().map(str::to_owned));
             let not_tried = self.s.keys_not_tried();
             let not_tried = not_tried.or_else(|| self.s.layer_not_tried());
-            let kept = with(kept, not_tried.or_else(|| self.s.media_not_tried()));
+            let not_tried = not_tried.or_else(|| self.s.media_not_tried());
+            let kept = with(kept, not_tried.or_else(|| self.s.more_not_tried()));
             with(
                 kept,
                 self.s
@@ -905,6 +911,7 @@ impl<'a> Told<'a> {
             footnote,
             waits: self.waits,
             functions: self.keys.functions.clone(),
+            more: self.keys.more,
             enabled: self.enabled,
         }
     }
@@ -1000,7 +1007,12 @@ impl<'a> Told<'a> {
         let functions = &self.keys.functions;
         kinds.retain(|k| {
             let own = matches!(k, Kind::Computer | Kind::Profile);
-            !own || !k.changes(functions).is_empty()
+            let has = !own || !k.changes(functions).is_empty();
+            // A button always can.
+            let clicks = part(self.s) == "button" || self.keys.more.mouse;
+            let can =
+                (*k != Kind::Mouse || clicks) && (*k != Kind::Several || self.keys.more.held > 0);
+            has && can
         });
         if offer.read_only.is_none() && self.macro_chips(position).is_some() {
             // Beside what the app does itself.
@@ -1015,7 +1027,10 @@ impl<'a> Told<'a> {
             all.any(|a| Some(a) == does)
         };
         let kind = kinds.iter().find(has).or(kinds.first()).copied();
-        let kind = own.filter(|k| kinds.contains(k)).or(kind);
+        let several = matches!(does, Some(KeyAction::Key(key)) if is_several(key));
+        let several = several.then_some(Kind::Several);
+        let own = own.or(several).filter(|k| kinds.contains(k));
+        let kind = own.or(kind);
         ChosenKey {
             position,
             name: full_name(offer),

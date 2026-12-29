@@ -325,6 +325,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         stored: sector.to_vec(),
         name: held.name.clone(),
     }

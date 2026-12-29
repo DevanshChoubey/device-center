@@ -93,6 +93,17 @@ impl KeySet {
     }
 }
 
+/// What a key of a keyboard can do besides typing one key, playing media and what [`MouseFunction`] has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MoreKeys {
+    /// It can click and scroll as a mouse.
+    pub mouse: bool,
+    /// How many of Ctrl, Shift, Alt and Win one key can hold together with another one. 0 where that is not offered on the page.
+    pub held: u8,
+    /// Nobody is known to have tried these on the model.
+    pub not_tried: bool,
+}
+
 /// A button of a mouse, or a step of its wheel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum MouseButton {

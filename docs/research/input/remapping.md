@@ -315,7 +315,9 @@ started from the maker's software (`rongyuan-settings.md`).
   the bottom, PB from the top. Table FB, the dead zone at the top, is read and set only in and after its own trial. One reading of the maker's app has two bytes a key there (MA, `docs/PROTOCOL.md` L370), three have one; so a table in which every second byte is 0 and some other is
   not is left alone. Where all of it is 0 nobody can tell before the change: if F's value then stands where it is with two bytes a key, it goes back to 0 there and counts as not taken.
 - A keyboard that does not answer for the tables 1 and 6 is read and changed as before, without a dead zone.
-- **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.
+- **Mouse buttons on a key** (2026-12-29), newer boards only: `1, 0`, 240 to 244 for left, right, middle, back and forward, then 0; `1, 0, 245` with 1 for a step of the wheel up and 255 for one down. Three readings have the buttons (OF `docs/PROTOCOL.md` L57, HB `tests/test_keys.py` L81-L82, PB
+  `ui/PROTOCOLLO.md` L138), the last two the wheel. MA names the form without the numbers. Nobody is known to have tried one on a key.
+- **Several keys at once** (2026-12-29), newer boards only: `0` and up to three numbers; Ctrl+Shift+Esc is `0, E0, E1, 29` (PB L137, OF L56). Two of them are held, one is typed. What a tap types stays one key with one held at most.
 
 ### Where the keys are
 
@@ -419,7 +421,7 @@ and felt the change, with the release point at its factory value.
 | The old function is lost | As for the mice: a backup, and no change of a macro or an unknown function |
 | A write is lost | It is sent once, then every key is read and compared |
 
-A key takes one modifier at most here, and no mouse button.
+A key takes two modifiers at most here, on older boards one, and there no mouse button.
 
 **Opened on 2026-12-25:** the keys of 24 more boards (`rongyuan/keymap/listed.rs`), from sharkfin 5402ec28. Ten from the map in the board's own firmware, which is official: 391, 606, 768, 946, 957, 1151, 1259, 1549, 1768, 3098. Fourteen from the
 map of an owner's board, an ordinary source: 762, 840, 1087, 1265, 1721, 1855, 2045, 2303, 2379, 3288, 3391, 3488, 3489, 3813; the second is what the board itself says: a key is offered only where its first answer is the key of the list. 391 and 606 are

@@ -708,6 +708,65 @@ fn a_key_asks_the_computer_with_the_bytes_of_the_makers_app() {
     assert_eq!(board.keys[36..40], [3, 0, 138, 1]);
 }
 
+// derived-upstream: PlayerintheBUG e805f865 ui/PROTOCOLLO.md L137-L138 ("Ctrl+Shift+Esc = [0,0xE0,0xE1,0x29]", the buttons and the wheel); hallboard
+// e44694eb hallboard/tests/test_keys.py L77-L82; OpenFun60 3f2e28f1 docs/PROTOCOL.md L56-L57.
+#[test]
+fn a_key_clicks_and_types_several_keys_at_once() {
+    let stroke = |held, usage| KeyChange::Key(KeyStroke::new(held, usage).unwrap());
+    let all = [
+        (stroke(0x03, 0x29), [0, 0xE0, 0xE1, 0x29]),
+        (stroke(0x01, 0x06), [0, 0xE0, 0x06, 0]),
+        (KeyChange::Mouse(MouseButton::Left), [1, 0, 240, 0]),
+        (KeyChange::Mouse(MouseButton::Right), [1, 0, 241, 0]),
+        (KeyChange::Mouse(MouseButton::Middle), [1, 0, 242, 0]),
+        (KeyChange::Mouse(MouseButton::Back), [1, 0, 243, 0]),
+        (KeyChange::Mouse(MouseButton::Forward), [1, 0, 244, 0]),
+        (KeyChange::Mouse(MouseButton::WheelUp), [1, 0, 245, 1]),
+        (KeyChange::Mouse(MouseButton::WheelDown), [1, 0, 245, 255]),
+    ];
+    let mut board = Board::new();
+    let start = board.keys.clone();
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!((reading.more.mouse, reading.more.held), (true, 2));
+    assert!(reading.more.not_tried);
+    let mut backup = back_up(&reading).unwrap();
+    for (ms, (wanted, bytes)) in (0..).step_by(5000).zip(all) {
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_ok());
+        let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), wanted, at(ms)).unwrap();
+        let KeyOutcome::Confirmed(now) = board.talk(talk) else {
+            panic!("not confirmed");
+        };
+        assert_eq!(board.keys[36..40], bytes);
+        let does = match wanted {
+            KeyChange::Key(key) => KeyAction::Key(key),
+            KeyChange::Mouse(button) => KeyAction::Mouse(button),
+            KeyChange::Media(_) | KeyChange::Function(_) | KeyChange::Off | KeyChange::Original => {
+                panic!("not in the list")
+            }
+        };
+        assert_eq!(now.map.action(KeyPosition(9)), Some(does));
+    }
+    let original = KeyChange::Original;
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), original, at(90_000)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys, start);
+    // Three held keys are more than there is room for.
+    let three = change(
+        &CABLE,
+        0,
+        &mut backup,
+        KeyPosition(9),
+        stroke(7, 4),
+        at(99_000),
+    );
+    assert_eq!(three.err(), Some(NotChanged::NotPossible));
+    // What a tap types stays one key.
+    assert!(!super::jobs::is_tap([1, 0, 240, 0]) && !super::jobs::is_tap([0, 0xE0, 0xE1, 0x29]));
+    assert!(super::jobs::is_tap([0, 0xE0, 0x06, 0]));
+}
+
 #[test]
 fn an_older_board_is_offered_none_of_these() {
     let old = all_boards().find(|b| b.old && !b.listed).unwrap();
@@ -719,8 +778,13 @@ fn an_older_board_is_offered_none_of_these() {
     let mut backup = back_up(&reading).unwrap();
     let place = old.places[0][0].0;
     let mail = KeyChange::Function(MouseFunction::Computer(ComputerKey::Mail));
-    let refused = change(&CABLE, 0, &mut backup, place.into(), mail, at(0)).err();
-    assert_eq!(refused, Some(NotChanged::NotPossible));
+    let two = KeyChange::Key(KeyStroke::new(3, 4).unwrap());
+    let click = KeyChange::Mouse(MouseButton::Middle);
+    assert_eq!((reading.more.mouse, reading.more.held), (false, 0));
+    for wanted in [mail, two, click] {
+        let refused = change(&CABLE, 0, &mut backup, place.into(), wanted, at(0)).err();
+        assert_eq!(refused, Some(NotChanged::NotPossible));
+    }
 }
 
 #[test]
@@ -748,11 +812,18 @@ fn only_exact_changes_of_listed_keys_pass_the_guard() {
     for (id, firmware) in [(FUN60_ULTRA, 0x0600), (2949, 0x02FF), (4208, 0x0306)] {
         assert!(!may_send(id, firmware, write(9)));
     }
-    // A macro, Fn, a mouse button, the power key, two modifiers in the wrong place.
+    // A macro, Fn, what is no button or step of the wheel, the power key, two modifiers in the wrong place, three.
     for value in [
         [9, 0, 0, 0],
         [10, 1, 0, 0],
-        [1, 0, 240, 0],
+        [1, 0, 239, 0],
+        [1, 0, 240, 1],
+        [1, 1, 240, 0],
+        [1, 0, 245, 0],
+        [1, 0, 246, 1],
+        [0, 0xE0, 0xE1, 0xE2],
+        [0, 0xE0, 0xE0, 4],
+        [0, 0xE0, 0xE1, 0],
         [0, 0, 0x66, 0],
         [0, 4, 5, 0],
         [0, 0xE0, 4, 5],
@@ -843,10 +914,11 @@ fn what_a_keyboard_cannot_do_or_put_back_is_refused() {
             .err()
             .unwrap()
     };
-    let two = KeyChange::Key(KeyStroke::new(3, 4).unwrap());
-    let mouse = KeyChange::Mouse(dc_core::input_keys::MouseButton::Left);
-    assert_eq!(ask(9, two), NotChanged::NotPossible);
-    assert_eq!(ask(9, mouse), NotChanged::NotPossible);
+    // One more than there is room for. Two are possible since 2026-12-29.
+    let three = KeyChange::Key(KeyStroke::new(7, 4).unwrap());
+    let dpi = KeyChange::Function(MouseFunction::DpiUp);
+    assert_eq!(ask(9, three), NotChanged::NotPossible);
+    assert_eq!(ask(9, dpi), NotChanged::NotPossible);
     assert_eq!(ask(65, KeyChange::Off), NotChanged::ReadOnly(FN));
     for place in [0, 6, 10, 83, 126, 255] {
         assert_eq!(ask(place, KeyChange::Off), NotChanged::NoSuchKey);
@@ -1640,6 +1712,8 @@ proptest! {
             }
             None => prop_assert!(modifiers.count_ones() > 1),
         }
+        let two = modifiers.count_ones() == 2 && usage != 0;
+        prop_assert!(!two || encode(KeyChange::Key(key)).is_some());
     }
 
     #[test]

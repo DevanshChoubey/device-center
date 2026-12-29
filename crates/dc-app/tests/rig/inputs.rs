@@ -16,8 +16,9 @@ use dc_api::input_devices::{
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
     KeyEnds, KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke,
     KeyWrite, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd,
-    MacroId, MediaKey, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy, OtherAction,
-    PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored, WheelMode,
+    MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy,
+    OtherAction, PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored,
+    WheelMode,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -691,6 +692,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         rapid_needs_one: false,
         farthest_move: None,
         one_move: false,
+        more: MoreKeys::default(),
         media_not_tried: false,
         other_keys: None,
         functions: Vec::new(),

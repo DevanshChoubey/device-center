@@ -5,10 +5,10 @@ use std::fmt::Write as _;
 use dc_api::input_devices::{
     Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
     KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
-    KeyWrite, LiftOff, Light, LightEffect, Limits, LitWhile, NEVER_FREED, Offer, PressDepth,
-    SensorAngle, SensorMode, SleepTimer, angle_word, colour_word, distance_words, effect_word,
-    function_word, key_action_word, key_light_words, lift_word, lock_name, sensor_word,
-    systems_words, wheel_word, zone_word,
+    KeyWrite, LiftOff, Light, LightEffect, Limits, LitWhile, MoreKeys, NEVER_FREED, Offer,
+    PressDepth, SensorAngle, SensorMode, SleepTimer, angle_word, colour_word, distance_words,
+    effect_word, function_word, key_action_word, key_light_words, lift_word, lock_name,
+    sensor_word, systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -526,6 +526,15 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     })
 }
 
+/// How many keys one key can hold with another one.
+fn more_line(more: MoreKeys) -> Option<String> {
+    let text = format!(
+        "with up to {} of ctrl, shift, alt and win held, such as ctrl+shift+esc",
+        more.held
+    );
+    (more.held > 0).then(|| render::value_line("A key", &text))
+}
+
 /// The lines about the keys: how current they are, then one for each.
 pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     let copy = if keys.has_backup {
@@ -573,6 +582,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         let words: Vec<String> = keys.functions.iter().map(|f| function_word(*f)).collect();
         lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
+    lines.extend(more_line(keys.more));
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }

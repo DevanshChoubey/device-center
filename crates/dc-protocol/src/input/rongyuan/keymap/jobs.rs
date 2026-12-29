@@ -17,8 +17,7 @@ use dc_core::input_keys::{Counts, JobChange, KeyAction, KeyChange, KeyJob, KeyJo
 
 use super::trial;
 use super::{
-    BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_write, encode, magnetic,
-    place,
+    BY_PRESS, Board, Job, Keys, SET, Write, action, block, board, can_tap, encode, magnetic, place,
 };
 use crate::input::Model;
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RawDepth, RawJob};
@@ -167,7 +166,7 @@ pub(super) fn is_hold(value: u8) -> bool {
 
 /// Whether a tap may type these bytes: what a person can choose, or the nothing that is there at first.
 pub(super) fn is_tap(value: [u8; 4]) -> bool {
-    value == [0; 4] || can_write(value)
+    value == [0; 4] || can_tap(value)
 }
 
 /// The mode for a pair of another maker's keyboard.

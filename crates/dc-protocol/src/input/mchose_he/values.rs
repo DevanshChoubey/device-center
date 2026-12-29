@@ -399,6 +399,7 @@ pub(super) fn reading(
         top: true,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         layer_not_tried: false,
         layer_unsure: false,
         media_not_tried: false,

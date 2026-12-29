@@ -21,8 +21,8 @@ pub use keys::{
     DepthCell, DepthSlider, DepthView, Drawing, ForAll, JOBS_ROW, JOBS_TITLE, JobCell, JobClick,
     JobDraft, JobKind, JobsView, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, LineAt, MacroChips,
     OlderCopies, Opened, PairWay, Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target,
-    depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part,
-    put_back,
+    Together, TogetherDraft, depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page,
+    keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};

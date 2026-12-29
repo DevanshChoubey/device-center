@@ -656,6 +656,12 @@ impl Page<'_> {
             let given = self.macro_chips(ui, core, chosen, macros, view.enabled, svgs);
             return given.or(asked);
         }
+        if kind == ActionKind::Several {
+            let sent = self.together(ui, view, chosen, svgs);
+            return sent
+                .map(|requested| Intent::ChangeKeys(self.device, requested))
+                .or(asked);
+        }
         let chips = view.chips(kind);
         let names: Vec<String> = chips
             .iter()

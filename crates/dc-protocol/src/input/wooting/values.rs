@@ -704,6 +704,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         layer_not_tried: false,
         layer_unsure: false,
         media_not_tried: false,

@@ -107,6 +107,19 @@ impl InputSnapshot {
         (can && keys.media_not_tried).then(|| self.told(tried))
     }
 
+    /// The same for several keys at once and for a mouse button on a key of a keyboard.
+    #[must_use]
+    pub fn more_not_tried(&self) -> Option<String> {
+        let more = self.keys.as_ref()?.more;
+        let what = match (more.held > 0, more.mouse) {
+            (true, true) => "several keys at once or a mouse button on a key of this model yet",
+            (true, false) => "several keys at once on a key of this model yet",
+            (false, true) => "a mouse button on a key of this model yet",
+            (false, false) => return None,
+        };
+        more.not_tried.then(|| self.told(what))
+    }
+
     /// The same for how far its keys are pressed.
     #[must_use]
     pub fn depths_not_tried(&self) -> Option<String> {

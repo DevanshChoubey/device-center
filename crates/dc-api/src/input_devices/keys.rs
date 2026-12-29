@@ -24,8 +24,8 @@ use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
     DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
     KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances,
-    RapidMove, RapidMoves, Shared, Worker, exchange, hear,
+    KeyPosition, KeySet, Known, MoreKeys, MouseFunction, Order, OtherAction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -125,6 +125,8 @@ pub struct InputKeys {
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
+    /// What a key can do besides typing one key and media ([`InputSnapshot::more_not_tried`]).
+    pub more: MoreKeys,
     /// What a button can do to the mouse itself, in the order it is shown; empty for a keyboard. Where one of them is
     /// [`MouseFunction::DpiHeld`], another DPI may be asked for, too.
     pub functions: Vec<MouseFunction>,
@@ -512,6 +514,7 @@ impl InputSnapshot {
             rapid_needs_one: reading.rapid_needs_one,
             farthest_move: reading.farthest_move,
             one_move: reading.one_move,
+            more: reading.more,
             media_not_tried: reading.media_not_tried,
             other_keys: backup
                 .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))

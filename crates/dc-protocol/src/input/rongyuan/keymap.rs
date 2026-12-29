@@ -27,8 +27,8 @@ use std::time::Duration;
 use dc_core::ReadError;
 use dc_core::input_keys::{
     ComputerKey, DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs,
-    KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseFunction, OtherAction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves,
+    KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction,
+    OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 
 use super::wire::{
@@ -374,6 +374,30 @@ enum Page {
 /// L133-L139. What stands in the row between, 81, switches the computer off, and is never offered.
 const SLEEP: [(u8, ComputerKey); 2] = [(0x82, ComputerKey::Sleep), (0x83, ComputerKey::Wake)];
 
+/// The clicks and the steps of the wheel: `1, 0` and these two. The buttons are the same in three readings of the maker's web app, each made apart:
+/// `PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux` e805f865, `ui/PROTOCOLLO.md` L138, `GKihlstadius/hallboard` e44694eb,
+/// `hallboard/tests/test_keys.py` L81-L82, and `inarisound/OpenFun60` 3f2e28f1, `docs/PROTOCOL.md` L57. The wheel is in the first two.
+const MOUSE: [([u8; 2], MouseButton); 7] = [
+    ([240, 0], MouseButton::Left),
+    ([241, 0], MouseButton::Right),
+    ([242, 0], MouseButton::Middle),
+    ([243, 0], MouseButton::Back),
+    ([244, 0], MouseButton::Forward),
+    ([245, 1], MouseButton::WheelUp),
+    ([245, 0xFF], MouseButton::WheelDown),
+];
+/// How many keys a key can hold beside another one: `0` and three numbers (`PROTOCOLLO.md` L137, `OpenFun60` L56).
+const HELD: u8 = 2;
+
+/// Whether only the newer boards are given this: the tables of the maker's app that name it are theirs.
+fn is_newer(change: KeyChange) -> bool {
+    match change {
+        KeyChange::Function(_) | KeyChange::Mouse(_) => true,
+        KeyChange::Key(key) => key.modifiers().count_ones() > 1,
+        KeyChange::Media(_) | KeyChange::Off | KeyChange::Original => false,
+    }
+}
+
 /// What a key of these keyboards can do besides keys and media keys.
 fn functions() -> Vec<MouseFunction> {
     let of_media = ComputerKey::OF_MEDIA.into_iter();
@@ -405,6 +429,13 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
         [0, held @ 0xE0..=0xE7, usage, 0] | [0, 0, held @ 0xE0..=0xE7, usage] => {
             KeyStroke::new(modifier(held), usage).filter(|_| usage != 0)
         }
+        [0, one @ 0xE0..=0xE7, two @ 0xE0..=0xE7, usage] if one != two => {
+            KeyStroke::new(modifier(one) | modifier(two), usage).filter(|_| usage != 0)
+        }
+        [1, 0, button, step] => {
+            let found = MOUSE.iter().find(|(b, _)| *b == [button, step]);
+            return found.map_or(unknown, |(_, button)| KeyAction::Mouse(*button));
+        }
         [3, 0, low, high] => {
             let usage = u16::from_le_bytes([low, high]);
             let computer = || ComputerKey::from_usage(usage).map(MouseFunction::Computer);
@@ -421,14 +452,13 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
         }
         [9, ..] => return KeyAction::Other(OtherAction::Macro),
         [0x0A, 1, 0, 0] => return KeyAction::Other(OtherAction::Layer),
-        // A mouse button among them: the sources number those differently.
         _ => None,
     };
     stroke.map_or(unknown, KeyAction::Key)
 }
 
 /// The bytes for `change`; `None` when a key cannot do it, or for the original, which is in the backup. A key holds
-/// one modifier at most.
+/// two modifiers at most, with another key.
 fn encode(change: KeyChange) -> Option<[u8; 4]> {
     Some(match change {
         KeyChange::Off => [0; 4],
@@ -446,8 +476,21 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
                 [0, held, key.usage(), 0]
             }
         }
+        KeyChange::Key(key) if key.modifiers().count_ones() == 2 && key.usage() != 0 => {
+            let all = key.modifiers();
+            let held = |bit: u32| 0xE0_u8.checked_add(u8::try_from(bit).ok()?);
+            let (low, high) = (
+                all.trailing_zeros(),
+                7_u32.checked_sub(all.leading_zeros())?,
+            );
+            [0, held(low)?, held(high)?, key.usage()]
+        }
+        KeyChange::Mouse(button) => {
+            let ([code, step], _) = MOUSE.iter().find(|(_, b)| *b == button)?;
+            [1, 0, *code, *step]
+        }
         KeyChange::Function(MouseFunction::Computer(key)) => computer(key)?,
-        KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => {
+        KeyChange::Key(_) | KeyChange::Function(_) | KeyChange::Original => {
             return None;
         }
     })
@@ -459,9 +502,20 @@ fn can_write(value: [u8; 4]) -> bool {
         KeyAction::Off
         | KeyAction::Key(_)
         | KeyAction::Media(_)
+        | KeyAction::Mouse(_)
         | KeyAction::Function(MouseFunction::Computer(_)) => true,
-        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => false,
+        KeyAction::Function(_) | KeyAction::Other(_) => false,
     }
+}
+
+/// The same for what a tap types: no click, and one modifier at most.
+fn can_tap(value: [u8; 4]) -> bool {
+    let plain = match decode(value) {
+        KeyAction::Mouse(_) => false,
+        KeyAction::Key(key) => key.modifiers().count_ones() <= 1,
+        KeyAction::Off | KeyAction::Media(_) | KeyAction::Function(_) | KeyAction::Other(_) => true,
+    };
+    plain && can_write(value)
 }
 
 fn block([a, b, c, d]: [u8; 4]) -> Block {
@@ -1136,7 +1190,7 @@ impl Keys {
         }
         // The tables of the maker's app that name them are of a newer board.
         let old = id_of(backup.layout()).and_then(board).is_none_or(|b| b.old);
-        if old && matches!(change, KeyChange::Function(_)) {
+        if old && is_newer(change) {
             return Err(NotChanged::NotPossible);
         }
         let new = RawKey {
@@ -1939,6 +1993,11 @@ impl Keys {
             top: self.is_open(Trial::Top, id) && !self.tops.is_empty(),
             farthest_move: None,
             one_move: false,
+            more: MoreKeys {
+                mouse: !board.old,
+                held: if board.old { 0 } else { HELD },
+                not_tried: true,
+            },
             raw_depths,
             stored: Vec::new(),
             name: String::new(),

@@ -315,6 +315,7 @@ impl Values {
             top: false,
             farthest_move: None,
             one_move: true,
+            more: dc_core::input_keys::MoreKeys::default(),
             stored: to_store(&self.keys),
             name: String::new(),
         }

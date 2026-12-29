@@ -18,6 +18,8 @@ pub enum Kind {
     Macros,
     /// Sound and playback.
     Media,
+    /// Several keys at once (design/mock/layer-keys.js, `several`).
+    Several,
     /// What the computer does: its screen, its programs, its sleep.
     Computer,
     /// The profile of a keyboard.
@@ -61,6 +63,8 @@ pub(super) const OF_A_KEY: &[Kind] = &[
     Kind::FKeys,
     Kind::Media,
     Kind::Computer,
+    Kind::Mouse,
+    Kind::Several,
     Kind::Profile,
     Kind::Actions,
     Kind::Nothing,
@@ -123,6 +127,7 @@ impl Kind {
             Self::Own => "DPI and more",
             Self::Actions => "Actions",
             Self::Media => "Media",
+            Self::Several => "Several keys",
             Self::Computer => "Computer",
             Self::Profile => "Profile",
             Self::Special => "Special keys",
@@ -151,7 +156,8 @@ impl Kind {
             .map(KeyChange::Mouse)
             .to_vec(),
             // They are the person's, and the page of the button has them. A macro is given in its own way: it is read back first.
-            Self::Actions | Self::Macros => Vec::new(),
+            // Several keys are put together first.
+            Self::Actions | Self::Macros | Self::Several => Vec::new(),
             Self::Own | Self::Computer | Self::Profile => {
                 let of_it = functions.iter().copied().filter(|f| is_of(*f, self));
                 of_it.map(KeyChange::Function).collect()
@@ -194,6 +200,7 @@ fn is_of(function: MouseFunction, kind: Kind) -> bool {
         Kind::Own => !computer,
         Kind::Mouse
         | Kind::Actions
+        | Kind::Several
         | Kind::Macros
         | Kind::Media
         | Kind::Special
@@ -416,8 +423,12 @@ fn short(action: KeyAction) -> String {
             (LEFT_SHIFT | RIGHT_SHIFT, 0) => "Shift",
             (LEFT_ALT | RIGHT_ALT, 0) => "Alt",
             (LEFT_WIN | RIGHT_WIN, 0) => "Win",
+            (_, 0) => "\u{2026}",
             // With modifiers held: the card below the drawing says all of it.
-            (_, _) => "\u{2026}",
+            (_, usage) => {
+                let last = KeyStroke::new(0, usage).map(KeyAction::Key).map(short);
+                return last.map_or_else(|| "\u{2026}".to_owned(), |last| format!("+{last}"));
+            }
         },
         KeyAction::Media(key) => match key {
             MediaKey::VolumeUp => "Vol+",
@@ -429,7 +440,16 @@ fn short(action: KeyAction) -> String {
             MediaKey::Stop => "Stop",
         },
         KeyAction::Off => "None",
-        KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => "\u{2026}",
+        KeyAction::Mouse(button) => match button {
+            MouseButton::Left => "Left",
+            MouseButton::Right => "Right",
+            MouseButton::Middle => "Middle",
+            MouseButton::Back => "Back",
+            MouseButton::Forward => "Forward",
+            MouseButton::WheelUp => "Scroll\u{2191}",
+            MouseButton::WheelDown => "Scroll\u{2193}",
+        },
+        KeyAction::Function(_) | KeyAction::Other(_) => "\u{2026}",
     };
     name.to_owned()
 }

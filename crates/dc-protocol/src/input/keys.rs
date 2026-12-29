@@ -17,7 +17,7 @@
 use dc_core::input::InputField;
 use dc_core::input_keys::{
     DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
-    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMove,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MoreKeys, MouseFunction, PressDepth, RapidMove,
     RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
@@ -286,6 +286,8 @@ pub struct KeyReading {
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
+    /// What a key can do besides.
+    pub more: MoreKeys,
     /// The same for what the buttons of a mouse do in its second layer, when somebody was seen to change one in the
     /// first.
     pub layer_not_tried: bool,
