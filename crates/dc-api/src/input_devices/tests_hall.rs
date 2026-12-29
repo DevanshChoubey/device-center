@@ -365,7 +365,7 @@ fn a_key_that_does_several_things_is_changed_and_goes_back() {
         (job(points(300), &[walk, walk]), "twice"),
         (job(points(80), &[walk]), "below the first"),
         (job(points(300), &[]), "nothing would be typed"),
-        (job(None, &[walk]), "depth"),
+        (job(None, &[walk]), "two points"),
         (job(points(305), &[walk]), "depth"),
         (job(points(900), &[walk]), "depth"),
         (JobChange::Use(KeyJob::LastWins { with: OTHER }), "job"),

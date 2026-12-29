@@ -1,7 +1,7 @@
 //! What a key does by depth, in the words of `dcx` and its JSON.
 
-use dc_core::by_depth::{ByDepth, DepthDoes, DepthKey, Moment, NoDepth};
-use dc_core::input_keys::{KeyAction, KeyChange, KeyStroke};
+use dc_core::by_depth::{ByDepth, DepthDoes, DepthJobs, DepthKey, Moment, NoDepth};
+use dc_core::input_keys::{KeyAction, KeyChange, KeyStroke, PressDepth};
 
 use super::key_words::{key_action_word, key_change};
 
@@ -62,8 +62,24 @@ pub(super) fn no_depth(why: NoDepth) -> &'static str {
         NoDepth::Twice(_) => {
             "the same key is there twice, and one would let go what the other presses"
         }
+        NoDepth::NotKept(..) => {
+            "this keyboard cannot keep one of the keys as it was asked for: when the second point is passed again, it would do something else"
+        }
         NoDepth::Points => "the second point must be below the first",
     }
+}
+
+/// What a person should know before a job by depth is asked for, where the sources of the keyboard disagree on its second point.
+#[must_use]
+pub fn second_point_note(can: DepthJobs, job: &ByDepth) -> Option<String> {
+    let mm = |PressDepth(depth): PressDepth| format!("{}.{} mm", depth / 100, depth % 100 / 10);
+    let other = can.second_elsewhere(job)?;
+    let chosen = job.points?.second;
+    Some(format!(
+        "The second point may be at {} and not at {}: the sources disagree about this keyboard.",
+        mm(other),
+        mm(chosen)
+    ))
 }
 
 /// What is typed at each moment, in a sentence for `dcx`: "w: press at the first point down, let go at the first point up".

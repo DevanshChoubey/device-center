@@ -233,6 +233,7 @@ impl Values {
             steps: Some([key.down, key.up]),
             ends: None,
             top: None,
+            deep: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,

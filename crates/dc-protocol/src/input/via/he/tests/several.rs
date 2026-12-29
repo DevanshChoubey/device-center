@@ -70,7 +70,7 @@ fn it_is_written_in_one_message_read_back_and_stored() {
     let before = keyboard.ram.clone();
     let reading = keyboard.read();
     let can = reading.jobs.by_depth.unwrap();
-    assert_eq!(can.points, reading.limits);
+    assert_eq!(can.points, reading.limits.map(|limits| [limits, limits]));
     assert!(can.up_first_only_after_second);
     let mut backup = back_up(&reading).unwrap();
     let reading = confirmed(keyboard.job(&mut backup, W, wants(walk_and_run())));

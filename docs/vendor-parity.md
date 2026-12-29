@@ -137,7 +137,8 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 | Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
 | Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
-| DKS, mod-tap | medium | no: shown as "other" and left alone | device | not built |
+| DKS: up to four keys at four points | medium | no: shown as "other" and left alone. The messages, the page and their tests are there, closed by `OPEN`; `protocol/input/wooting/deep.rs` | device | the owner has not opened it; a second depth has a unit that is not known |
+| Mod-tap | medium | no: shown as "other" and left alone | device | not built |
 | What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |
 | The One, Two and first 60HE (older firmware) | medium | no | device | another protocol |
@@ -180,7 +181,7 @@ By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Ma
 | Dead zones [AK1, AK2] | medium | the one at the bottom, one key or several at once; `protocol/input/rongyuan/magnetic.rs` | device | never tried by us, and nobody is known to have; the one at the top only after "Try it", one key at a time |
 | Release point [AK1, AK2] | medium | only after "Try it", one key at a time; `protocol/input/rongyuan/keymap/trial.rs` | device | the sources disagree on whether it counts from the top or from the bottom |
 | SOCD (Snap Key), mod-tap, toggle keys [AK1, AK2] | medium | yes on 2949, 2307, 4211 and 2268; the first two can be tried on the others; `protocol/input/rongyuan/keymap/jobs.rs` | device | never tried by us; nobody confirmed by hand what they do |
-| DKS [AK1, AK2] | medium | no | device | the sources differ on its second point (`docs/research/input/remapping.md`) |
+| DKS ("By depth") [AK1, AK2] | medium | partly: the MonsGeek M1 V5 TMR (2949) and the Attack Shark X65HE (2268), up to three keys besides its own; `protocol/input/rongyuan/keymap/deep.rs` | device | never tried by us; on the others the sources differ on its second point (`docs/research/input/remapping.md`) |
 | Macros [AK1] | medium | no; `protocol/input/rongyuan/never.rs` | device | would overwrite stored ones; needs a copy first |
 | Profiles, debounce, sleep | medium | yes, sleep on newer boards only; `protocol/input/rongyuan/settings.rs` | device | the older boards' sleep command erases pictures on others |
 | Polling rate | medium | mice yes; keyboards read only; `protocol/input/rongyuan/mouse.rs` | device | one model stores it and does not use it |
@@ -768,7 +769,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Polling rate | Razer Viper Mini SE (009F), DeathAdder V4 Pro, two ids of the DeathAdder V3 Pro (00C2, 00C3) | (b) which command counts | change it in Synapse and measure the real rate with a mouse-rate page | [input-id-audit.md](input-id-audit.md), "Left out" |
 | Buttons; DPI steps | Razer DeathAdder V4 Pro, Naga Trinity | (e) accepted and not used | nothing | `input/razer/buttons.rs` |
 | Two buttons (`60`, `6A`) and the profile button (`0E`) | Razer Basilisk V3 35K, V3 Pro 35K, V3 Pro and others | (b); a V3 Pro stopped answering after a write to `6A` | press each and note what the map says | `input/razer/buttons/tables.rs` |
-| DKS | MonsGeek, Akko, newer magnetic | (a) for where its second point is | on a real one: table 0 at 1.00 mm and an action at the second point; it comes at 1.0 or at 3.2 mm | `input/rongyuan/magnetic.rs` |
+| DKS | MonsGeek, Akko, newer magnetic, but for the models 2949 and 2268 | (a) for where its second point is | on a real one: table 0 at 1.00 mm and an action at the second point; it comes at 1.0 or at 3.2 mm | `input/rongyuan/magnetic.rs` |
 | Any depth | the same, older magnetic boards | (a), another scale; some cannot be read back | the maker's driver changing one key, recorded | the same |
 | Macros | MonsGeek, Akko | (b) on the slots, and (e): a wrong slot can run code on the keyboard | nothing until the firmware checks it | `input/rongyuan/never.rs` |
 | Side light | MonsGeek, Akko | (a) | the maker's driver changing it once: `08` | the same |

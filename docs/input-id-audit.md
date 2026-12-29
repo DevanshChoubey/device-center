@@ -853,6 +853,7 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 | Number for letting go of a magnetic key (`65` with table 1) | only after "Try it" | none | G: from the bottom; PlayerintheBUG: from the top; O: not known. Lines: `docs/try-it.md` |
 | Dead zone at the top of a magnetic key (`65` with table FB) | only after "Try it", firmware 4.00 and up | none | G and PlayerintheBUG, from the maker's app; F: in the firmware of one model. Lines: `docs/try-it.md` |
 | Dead zone at the bottom of a magnetic key (`65` with table 6, 0 to 1.00 mm, counted from the bottom) | 118 | none | G, from the maker's app; O; PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865; F, from the firmware. Lines: `docs/research/input/remapping.md` |
+| A key that does several things by depth (`65` with table 4, 0.5 to 2.5 mm, and with table 8, four bytes that hold nothing at the last moment; `0A` and `8A` with the layers 2 and 3; `E5` with table 4 and with `0A`) | 2949 and 2268 | none | F, from the firmware of the 2268; echtzeit-solutions/monsgeek-akko-linux b9bce32b for the 2949; G and PlayerintheBUG e805f865 for the tables and the layers. Lines, and where they differ: `docs/research/input/remapping.md` |
 
 **Closed, and why:**
 
@@ -2664,6 +2665,7 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | SOCD, field 5 | the other key, which one counts, 0 | 1 "Neither", 2 "Primary Priority" (the key that has the job), 3 "Secondary Priority", 4 "Last Input Priority". 0 "Both", and any with "both on bottom out", are only shown |
 | Rappy Snappy, field 4 | the other key, 0 | the one that is further down. The 0 is as captured; it is also the number of "Both", so the app says that it is not known what happens when both are all the way down. Any other number is only shown |
 | Toggle Key, field 3 | the code of a key | the key that has the job holds itself. One that holds another key is only shown |
+| DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. One with a third field, a second depth, is only shown: its unit is not known. Closed until the owner opens it (`wooting/deep.rs`, `OPEN`): shown as another job, never sent |
 
 The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
 No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) and dynamic keystroke (field 1) are only shown.

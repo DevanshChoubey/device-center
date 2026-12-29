@@ -33,7 +33,13 @@ pub struct DeepDraft {
 impl DeepDraft {
     /// The first one for a key: with points and no key.
     pub(super) fn new(can: Option<DepthJobs>) -> Self {
-        let points = can.and_then(|can| can.points).map(|_| USUAL);
+        // Where the sources disagree on the second point, it begins where all of them have it.
+        let second = can.and_then(|can| can.second_may_be);
+        let usual = DepthPoints {
+            second: second.unwrap_or(USUAL.second),
+            ..USUAL
+        };
+        let points = can.and_then(|can| can.points).map(|_| usual);
         Self {
             points,
             ..Self::default()
@@ -49,11 +55,25 @@ impl DeepDraft {
         }
     }
 
-    pub(super) fn job(self) -> KeyJob {
-        KeyJob::ByDepth(ByDepth {
+    pub(super) fn job(self) -> ByDepth {
+        ByDepth {
             points: self.points,
             keys: self.keys,
-        })
+        }
+    }
+
+    /// The same as a keyboard that `can` do this keeps it.
+    pub(super) fn kept(self, can: Option<DepthJobs>) -> Result<ByDepth, NoDepth> {
+        can.map_or(Ok(self.job()), |can| can.as_kept(self.job()))
+    }
+
+    /// Whether this is what the key does now.
+    pub(super) fn is(self, has: KeyJob, can: Option<DepthJobs>) -> bool {
+        if let KeyJob::ByDepth(now) = has {
+            self.kept(can).is_ok_and(|kept| kept.is_like(&now))
+        } else {
+            false
+        }
     }
 
     fn rows(self) -> impl Iterator<Item = DepthKey> {
@@ -122,6 +142,8 @@ pub struct DeepPoint {
     points: DepthPoints,
     /// The draft, when it can be moved.
     draft: Option<JobDraft>,
+    /// Where it may be instead.
+    may_be: Option<PressDepth>,
     /// The first and the last place.
     pub ends: (i8, i8),
 }
@@ -138,12 +160,19 @@ impl DeepPoint {
 
     /// What it is for.
     #[must_use]
-    pub fn sub(self) -> &'static str {
-        match self.which {
+    pub fn sub(self) -> String {
+        let sub = match self.which {
             Which::First => {
                 "Where the first things happen on the way down, and on the way up a little above it"
             }
             Which::Second => "Further down. The first point is always above it.",
+        };
+        match self.may_be {
+            Some(other) => format!(
+                "{sub} It may be at {} whatever you choose: the sources disagree about this keyboard.",
+                super::mm(other)
+            ),
+            None => sub.to_owned(),
         }
     }
 
@@ -233,7 +262,7 @@ pub struct DeepRow {
 /// The part of the page for a job by depth.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeepView {
-    /// The sliders.
+    /// The sliders; none where the keyboard has its own points ([`DeepView::OWN_POINTS`]).
     pub points: Vec<DeepPoint>,
     /// What stands under "What is typed".
     pub sub: String,
@@ -243,6 +272,14 @@ pub struct DeepView {
     pub rows: Vec<DeepRow>,
     /// Whether anything can be chosen now.
     pub enabled: bool,
+}
+
+impl DeepView {
+    /// The row in place of the sliders: its title, and where the points are.
+    pub const OWN_POINTS: (&str, &str) = (
+        "Where the points are",
+        "The first is how deep the key must go. The second is all the way down.",
+    );
 }
 
 /// The four points as heads of the columns.
@@ -266,12 +303,18 @@ fn ends(limits: DepthLimits, (first, last): (i8, i8)) -> (i8, i8) {
 pub(super) fn deep_view(draft: JobDraft, can: Option<DepthJobs>, enabled: bool) -> DeepView {
     let deep = draft.deep;
     let sliders = can.and_then(|can| can.points).zip(deep.points);
-    let points = sliders.map_or_else(Vec::new, |(limits, points)| {
-        let both = [(Which::First, FIRST), (Which::Second, SECOND)];
-        let slider = |(which, usual)| DeepPoint {
+    let points = sliders.map_or_else(Vec::new, |([first, second], points)| {
+        let both = [
+            (Which::First, first, FIRST),
+            (Which::Second, second, SECOND),
+        ];
+        let slider = |(which, limits, usual)| DeepPoint {
             which,
             points,
             draft: enabled.then_some(draft),
+            may_be: can
+                .and_then(|can| can.second_may_be)
+                .filter(|_| which == Which::Second),
             ends: ends(limits, usual),
         };
         both.map(slider).to_vec()
@@ -344,12 +387,11 @@ fn key_name(key: KeyStroke) -> String {
 }
 
 /// Why "Use it" is off, by what is chosen alone, for the key that is called `of`.
-pub(super) fn why_not(draft: DeepDraft, of: &str) -> Option<String> {
-    let KeyJob::ByDepth(job) = draft.job() else {
-        return None;
-    };
+pub(super) fn why_not(draft: DeepDraft, can: Option<DepthJobs>, of: &str) -> Option<String> {
     let name = key_name;
-    Some(match job.can_be().err()? {
+    let whether = draft.job().can_be();
+    let why = whether.and_then(|()| draft.kept(can).map(|_| ())).err()?;
+    Some(match why {
         NoDepth::Empty => "Add a key first.".to_owned(),
         NoDepth::Nothing(key) => format!("{} does nothing yet. Choose a point.", name(key)),
         NoDepth::Stays(key, stuck) => {
@@ -362,6 +404,16 @@ pub(super) fn why_not(draft: DeepDraft, of: &str) -> Option<String> {
             let what = if key == of { "it" } else { of };
             format!(
                 "{key} can stay pressed when you press {what} {how}. Choose \"Let go\" for \"Up, first\"."
+            )
+        }
+        NoDepth::NotKept(key, moment) => {
+            let mut heads = Moment::ALL.into_iter().zip(DEEP_POINTS);
+            let head = heads
+                .find(|(m, _)| *m == moment)
+                .map_or("", |(_, head)| head);
+            format!(
+                "This keyboard can't keep what you chose for {} at \"{head}\". Choose something else there.",
+                name(key)
             )
         }
         NoDepth::Twice(key) => format!("{} is there twice. Remove one.", name(key)),

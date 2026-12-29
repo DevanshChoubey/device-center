@@ -67,6 +67,10 @@ const NO_LETTER: &str = "only a key that types one plain key can belong to a pai
 const SAME_LETTER: &str = "a pair needs two different letters";
 const NO_ROOM: &str = "the keyboard has no room for another pair; take one off first";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
+const NO_POINTS: &str = "on this keyboard such a key needs two points, one below the other";
+const ITS_OWN_POINTS: &str = "on this keyboard the points are not chosen: the first is the depth of the key, and the second is all the way down";
+const TOO_MANY_KEYS: &str =
+    "on this keyboard a key types three others at most besides its own; remove one";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
 const NO_DEEPER: &str = "it is not known that this key has a second press and a guard against slips, so nothing of that is changed";
 const NOT_BELOW: &str = "a second press starts further down than the first one";
@@ -985,7 +989,7 @@ impl InputKeys {
             self.jobs.one_of.is_some() && partner(position) == Some(with) && back
         });
         if let KeyJob::ByDepth(job) = job {
-            return self.can_act_by_depth(has, &job);
+            return self.can_act_by_depth(position, has, &job);
         }
         if !same && has != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
@@ -1009,13 +1013,30 @@ impl InputKeys {
         Ok(())
     }
 
-    /// The same for a job by depth: it can come in place of another one by depth.
-    fn can_act_by_depth(&self, has: Option<KeyJob>, job: &ByDepth) -> Result<(), ApiError> {
-        if !matches!(has, Some(KeyJob::None | KeyJob::ByDepth(_))) {
+    /// The same for a job by depth: on some keyboards it can come in place of another one by depth.
+    fn can_act_by_depth(
+        &self,
+        position: KeyPosition,
+        has: Option<KeyJob>,
+        job: &ByDepth,
+    ) -> Result<(), ApiError> {
+        let can = self.jobs.by_depth.ok_or(refused(NO_JOBS))?;
+        let in_place = can.at_once && matches!(has, Some(KeyJob::ByDepth(_)));
+        if !in_place && has != Some(KeyJob::None) {
             return Err(refused(HAS_JOB));
         }
         job.can_be().map_err(|why| refused(no_depth(why)))?;
-        let can = self.jobs.by_depth.ok_or(refused(NO_JOBS))?;
+        can.as_kept(*job).map_err(|why| refused(no_depth(why)))?;
+        let own = self.map.value().and_then(|map| map.action(position));
+        let others = job.typed().filter(|t| own != Some(KeyAction::Key(t.key)));
+        if others.count() > usize::from(can.besides) {
+            return Err(refused(TOO_MANY_KEYS));
+        }
+        match (can.points, job.points) {
+            (Some(_), None) => return Err(refused(NO_POINTS)),
+            (None, Some(_)) => return Err(refused(ITS_OWN_POINTS)),
+            (Some(_), Some(_)) | (None, None) => {}
+        }
         can.fits(job.points)
             .then_some(())
             .ok_or(ApiError::InvalidValue { what: "depth" })

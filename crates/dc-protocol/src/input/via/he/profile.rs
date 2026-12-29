@@ -466,6 +466,7 @@ impl Profile {
             steps: Some([press.into(), release.into()]),
             ends: None,
             top: None,
+            deep: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -515,7 +516,11 @@ impl Profile {
         reading.jobs = KeyJobs {
             by_letter: None,
             by_depth: reading.limits.map(|limits| DepthJobs {
-                points: Some(limits),
+                points: Some([limits, limits]),
+                besides: 4,
+                second_may_be: None,
+                by_state: false,
+                at_once: true,
                 up_first_only_after_second: true,
             }),
             last_wins: can,

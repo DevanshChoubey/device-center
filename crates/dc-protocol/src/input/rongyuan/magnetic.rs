@@ -44,6 +44,11 @@ pub(super) const MODE: (u8, u8) = (7, 2);
 pub(super) const HOLD: (u8, u8) = (5, 2);
 pub(super) const PARTNER: (u8, u8) = (9, 2);
 
+/// The tables of a key that does several things by depth: its first point, and what happens, which is read in one and set in another.
+pub(super) const FIRST: (u8, u8) = (4, 4);
+pub(super) const DOES: (u8, u8) = (0x0A, 8);
+const SET_DOES: u8 = 8;
+
 /// The tables of how far a key moves down and up for rapid trigger.
 pub(super) const STEPS: [(u8, u8); 2] = [(2, 4), (3, 4)];
 
@@ -79,7 +84,7 @@ pub(super) fn is_ours(table: u8, page: u8) -> bool {
     let [press, release] = STEPS;
     let [let_go, bottom] = ENDS;
     [
-        DEPTH, MODE, press, release, HOLD, PARTNER, let_go, bottom, TOP,
+        DEPTH, MODE, press, release, HOLD, PARTNER, let_go, bottom, TOP, FIRST, DOES,
     ]
     .iter()
     .any(|(t, pages)| *t == table && page < *pages)
@@ -116,6 +121,33 @@ pub(super) fn set_byte(table: u8, position: u8, store: bool, value: u8) -> Vec<u
     report.push(value);
     report.resize(REPORT, 0);
     report
+}
+
+/// The fewest and most counts of a first point that are ever set: 0.50 mm in hundredths, 2.50 mm in halves.
+const FIRST_POINT: std::ops::RangeInclusive<u16> = 50..=500;
+
+/// The report that sets the first point of a key that does several things by depth; `None` for one that is never set.
+pub(super) fn set_first(position: u8, store: bool, count: u16) -> Option<Vec<u8>> {
+    if !FIRST_POINT.contains(&count) {
+        return None;
+    }
+    let mut report = packet_with(SET, [FIRST.0, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.extend(count.to_le_bytes());
+    report.resize(REPORT, 0);
+    Some(report)
+}
+
+/// The report that sets what such a key does, one byte for each of four keys; `None` for one that is never set.
+pub(super) fn set_does(position: u8, store: bool, does: [u8; 4]) -> Option<Vec<u8>> {
+    if !does.iter().all(|byte| super::keymap::deep::can_be(*byte)) {
+        return None;
+    }
+    let mut report = packet_with(SET, [SET_DOES, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.extend(does);
+    report.resize(REPORT, 0);
+    Some(report)
 }
 
 /// The report that sets one of the two distances of one key, that of the first or the second of [`STEPS`]; `None` for one
@@ -278,6 +310,7 @@ pub(super) fn raw_depth(
         ends: both(ends),
         job: None,
         top: None,
+        deep: None,
     })
 }
 

@@ -90,11 +90,10 @@ fn the_reports_are_the_ones_of_the_sources() {
 #[test]
 fn nothing_near_them_passes_the_guard() {
     let passes = |r: Vec<u8>| Frame::new(Family::RongYuan, r).is_ok();
-    // Several actions by depth (2), what no source names (1, 6), and a time or a key that cannot be.
+    // What no source names (1, 6), and a time or a key that cannot be. Several actions by depth (2) are in `deep`.
     for (table, value) in [
         (7, 1),
-        (7, 2),
-        (7, 0x82),
+        (7, 0x81),
         (7, 6),
         (7, 8),
         (5, 101),
@@ -108,7 +107,7 @@ fn nothing_near_them_passes_the_guard() {
     }
     // The other tables, the live travel among them, and a place that is no key. Table 6 is the dead zone at the bottom:
     // `bottom::only_a_dead_zone_of_one_key_passes`.
-    for table in [1, 4, 8, 10, 0x0B, 0xFB, 0xFC, 0xFE] {
+    for table in [1, 4, 10, 0x0B, 0xFB, 0xFC, 0xFE] {
         assert!(!passes(magnetic::set_byte(table, A, true, 7)), "{table}");
     }
     assert!(!passes(magnetic::set_byte(9, 126, true, A)));
@@ -119,7 +118,7 @@ fn nothing_near_them_passes_the_guard() {
         true,
         [9, 0, 1, 0]
     )));
-    for layer in [2_u8, 3, 4, 0xFF] {
+    for layer in [4_u8, 5, 0xFF] {
         let mut report = super::super::jobs::set_tap(0, A, true, [0, 0, 0x29, 0]);
         report[6] = layer;
         report[7] = !report[..7].iter().fold(0_u8, |s, b| s.wrapping_add(*b));

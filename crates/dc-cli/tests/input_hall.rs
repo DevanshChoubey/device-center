@@ -252,10 +252,11 @@ fn a_key_does_several_things_by_depth() {
         NAME,
         "w",
         "by-depth",
-        "0.8",
-        "3",
         "w=press,nothing,nothing,let-go",
         "shift=nothing,press,let-go,nothing",
+        "--at",
+        "0.8",
+        "3",
     ];
     let (code, out, err) = dcx(dir.path(), &recording, &job);
     assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
@@ -276,9 +277,17 @@ fn what_could_stay_pressed_by_depth_is_not_sent() {
     let dir = tempfile::tempdir().unwrap();
     let recording = Keyboard::new().read().repeat(2);
     let ask = |typed| {
-        let job = ["job", NAME, "w", "by-depth", "0.8", "3", typed];
+        let job = ["job", NAME, "w", "by-depth", typed, "--at", "0.8", "3"];
         dcx(dir.path(), &recording, &job)
     };
+    let walk = "w=press,nothing,nothing,let-go";
+    let (code, _, err) = dcx(
+        dir.path(),
+        &recording,
+        &["job", NAME, "w", "by-depth", walk],
+    );
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("two points"), "{err}");
     // Pressed only a little, it never comes to the second point.
     let (code, out, err) = ask("w=press,nothing,let-go,nothing");
     assert_eq!((code, out.as_str()), (1, ""), "{err}");

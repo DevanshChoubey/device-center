@@ -38,8 +38,8 @@ impl Page<'_> {
         let pal = self.pal;
         let mut next = None;
         for point in &deep.points {
-            let words = point.words();
-            let spec = plain(point.title(), Some(point.sub()), Some(&words));
+            let (words, sub) = (point.words(), point.sub());
+            let spec = plain(point.title(), Some(&sub), Some(&words));
             row_with(ui, svgs, &spec, pal, |_| {});
             let said = format!("{name}, {}, {words}", point.title());
             let range = (point.at(), point.ends.0, point.ends.1);
@@ -49,6 +49,10 @@ impl Page<'_> {
             if let RangeOutcome::Released(place) = moved {
                 next = point.to(place).or(next);
             }
+        }
+        if deep.points.is_empty() {
+            let (title, sub) = DeepView::OWN_POINTS;
+            row_with(ui, svgs, &plain(title, Some(sub), None), pal, |_| {});
         }
         let (label, add) = &deep.add;
         let spec = plain("What is typed", Some(&deep.sub), None);

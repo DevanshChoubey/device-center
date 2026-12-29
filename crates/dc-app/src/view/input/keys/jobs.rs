@@ -4,7 +4,7 @@
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyOffer, KeyPosition, KeyRequest,
-    KeyStroke, PairWays, is_single,
+    KeyStroke, PairWays, is_single, second_point_note,
 };
 
 use super::by_depth::{DeepDraft, DeepView, deep_view, why_not};
@@ -429,7 +429,8 @@ impl Told<'_> {
         let has = self.job(key).unwrap_or(KeyJob::None);
         let now = self.kind_of(has).unwrap_or(JobKind::Nothing);
         let way = |d: &JobDraft| d.kind == JobKind::OneOfTwo && d.other.is_some();
-        let deep = |d: &JobDraft| d.kind == JobKind::ByDepth && now == JobKind::ByDepth;
+        let at_once = self.keys.jobs.by_depth.is_some_and(|can| can.at_once);
+        let deep = |d: &JobDraft| at_once && d.kind == JobKind::ByDepth && now == JobKind::ByDepth;
         let same = |d: &JobDraft| deep(d) || (way(d) && d.other == has.partner());
         match draft.filter(|d| d.key == key) {
             // Another job is chosen only once it has none; another way for the same two keys at once, and
@@ -539,6 +540,13 @@ impl Told<'_> {
         job.partner()
     }
 
+    /// What it does by depth. On some keyboards that is not changed while it is in use.
+    fn deep(&self, draft: JobDraft, is_set: bool, free: bool) -> DeepView {
+        let can = self.keys.jobs.by_depth;
+        let at_once = !is_set || can.is_some_and(|can| can.at_once);
+        deep_view(draft, can, free && at_once)
+    }
+
     fn chosen_job(&self, offer: &KeyOffer, draft: JobDraft) -> ChosenJob {
         let (key, name) = (offer.position, names::plain_name(offer));
         let has = self.job(key).unwrap_or(KeyJob::None);
@@ -571,7 +579,7 @@ impl Told<'_> {
         });
         let nothing = fixed.is_some();
         let is_deep = !nothing && draft.kind == JobKind::ByDepth;
-        let other_deep = is_deep && draft.deep.job() != has;
+        let other_deep = is_deep && !draft.deep.is(has, jobs.by_depth);
         let another =
             !nothing && is_set && (other_deep || Self::pair(draft).is_some_and(|job| job != has));
         ChosenJob {
@@ -590,7 +598,7 @@ impl Told<'_> {
             } else {
                 self.second(&name, draft, has, free)
             },
-            deep: is_deep.then(|| deep_view(draft, jobs.by_depth, free)),
+            deep: is_deep.then(|| self.deep(draft, is_set, free)),
             letters: (!nothing).then(|| self.letters(&name, draft)).flatten(),
             full: (!nothing && !is_set).then(|| self.full(draft)).flatten(),
             time: (!nothing && draft.kind == JobKind::TapHold).then(|| {
@@ -811,6 +819,14 @@ impl Told<'_> {
         })
     }
 
+    /// What to know before "Use it": that a point may be elsewhere than chosen.
+    fn second_point_note(&self, job: KeyJob) -> Option<String> {
+        let KeyJob::ByDepth(job) = job else {
+            return None;
+        };
+        second_point_note(self.keys.jobs.by_depth?, &job)
+    }
+
     /// What "Use it" asks for, or why not.
     fn use_it(&self, draft: JobDraft, free: bool) -> (Option<KeyRequest>, String) {
         let job = match draft.kind {
@@ -827,10 +843,11 @@ impl Told<'_> {
             }
             JobKind::Stays => Some(KeyJob::Stays { repeats: false }),
             JobKind::ByDepth => {
-                if let Some(why) = why_not(draft.deep, &self.switch(draft.key)) {
+                let can = self.keys.jobs.by_depth;
+                if let Some(why) = why_not(draft.deep, can, &self.switch(draft.key)) {
                     return (None, why);
                 }
-                Some(draft.deep.job())
+                draft.deep.kept(can).ok().map(KeyJob::ByDepth)
             }
         };
         let Some(job) = job else {
@@ -840,7 +857,7 @@ impl Told<'_> {
         match self.keys.can_get(draft.key, change) {
             Ok(()) => (
                 free.then_some(KeyRequest::Job(draft.key, change)),
-                String::new(),
+                self.second_point_note(job).unwrap_or_default(),
             ),
             Err(_)
                 if let Some(other) = draft.other

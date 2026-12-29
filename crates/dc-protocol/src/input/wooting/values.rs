@@ -7,9 +7,10 @@
 
 use dc_core::input_keys::{
     Counts, DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer,
-    KeyStroke, OtherAction, PairWays, PressDepth,
+    KeyPosition, KeyStroke, OtherAction, PairWays, PressDepth,
 };
 
+use super::deep::Dks;
 use super::proto::{Field, Value, fields, message, numbers};
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
 use crate::input::rongyuan::keymap;
@@ -25,7 +26,8 @@ const FULL_MM: u32 = 400;
 /// The most groups of keys for rapid trigger, and keys in one: Wootility 5.4.2.
 const MOST_GROUPS: usize = 30;
 const MOST_IN_GROUP: usize = 10;
-/// The kinds of a job of its own that are set here, by the number of the message in it: "Toggle Key", "Rappy Snappy", "SOCD".
+/// The kinds of a job of its own that are set here, by the number of the message in it: "DKS", "Toggle Key", "Rappy Snappy", "SOCD".
+const DKS: u32 = 1;
 const TOGGLE: u32 = 3;
 const RAPPY_SNAPPY: u32 = 4;
 const SOCD: u32 = 5;
@@ -144,6 +146,8 @@ pub(super) enum Kind {
     OneOf(Counts),
     /// A press stays; with the code of the key that is then held.
     Stays(u8),
+    /// Up to four things by how deep it is.
+    ByDepth(Dks),
     /// Something that is only shown.
     Other,
 }
@@ -161,6 +165,7 @@ impl Kind {
             (SOCD, LAST_WINS) => Self::LastWins,
             // As it was captured. What another number does there is not known.
             (RAPPY_SNAPPY, 0) => Self::OneOf(Counts::Deeper),
+            (DKS, _) => Dks::of(all).map_or(Self::Other, Self::ByDepth),
             (TOGGLE, _) => u8::try_from(value(1)).map_or(Self::Other, Self::Stays),
             _ => Self::Other,
         }
@@ -172,10 +177,10 @@ impl Kind {
             KeyJob::LastWins { .. } => Some(Self::LastWins),
             KeyJob::OneOf { counts, .. } => Some(Self::OneOf(counts)),
             KeyJob::Stays { repeats: false } => Some(Self::Stays(code)),
+            KeyJob::ByDepth(job) => Dks::wanted(&job).map(Self::ByDepth),
             KeyJob::Stays { repeats: true }
             | KeyJob::None
             | KeyJob::TapHold { .. }
-            | KeyJob::ByDepth(_)
             | KeyJob::Other => None,
         }
     }
@@ -200,6 +205,7 @@ impl Kind {
                 Some(Field::bytes(RAPPY_SNAPPY, message(&all)))
             }
             Self::Stays(code) => Some(Field::bytes(TOGGLE, message(&[Field::number(1, code)]))),
+            Self::ByDepth(dks) => Some(Field::bytes(DKS, dks.message())),
             Self::Other => None,
         }
     }
@@ -208,7 +214,7 @@ impl Kind {
     fn turned(self) -> Self {
         match self {
             Self::OneOf(counts) => Self::OneOf(counts.turned()),
-            Self::LastWins | Self::Stays(_) | Self::Other => self,
+            Self::LastWins | Self::Stays(_) | Self::ByDepth(_) | Self::Other => self,
         }
     }
 }
@@ -302,12 +308,13 @@ impl Values {
             let item = fields(item)?;
             let of = |number| item.iter().find_map(|f| f.is(number));
             let what = item.iter().find_map(|f| match &f.value {
-                Value::Bytes(what) if matches!(f.number, TOGGLE | RAPPY_SNAPPY | SOCD) => {
+                Value::Bytes(what) if matches!(f.number, DKS | TOGGLE | RAPPY_SNAPPY | SOCD) => {
                     Some((f.number, fields(what)?))
                 }
                 Value::Bytes(_) | Value::Number(_) => None,
             });
-            let pair = what.as_ref().filter(|(number, _)| *number != TOGGLE);
+            let single = |number: u32| matches!(number, DKS | TOGGLE);
+            let pair = what.as_ref().filter(|(number, _)| !single(*number));
             let other = pair.and_then(|(_, p)| place(p.iter().find_map(|f| f.is(1))?));
             let kind = what.map_or(Kind::Other, |(number, all)| Kind::of(number, &all));
             jobs.push(Job {
@@ -392,6 +399,7 @@ impl Values {
             steps: Some(steps),
             ends: None,
             top: None,
+            deep: None,
             job: Some(RawJob {
                 partner,
                 hold: 0,
@@ -516,6 +524,25 @@ impl Values {
         })
     }
 
+    /// What the key at `place` does by depth, when that is its only job.
+    pub(super) fn deep(&self, place: u8) -> Option<Dks> {
+        let jobs = self.jobs()?;
+        let mut mine = jobs
+            .iter()
+            .filter(|j| j.key == place || j.other == Some(place));
+        match (mine.next()?, mine.next()) {
+            (
+                Job {
+                    kind: Kind::ByDepth(dks),
+                    first_layer: true,
+                    ..
+                },
+                None,
+            ) => Some(*dks),
+            _ => None,
+        }
+    }
+
     /// Whether both say the same about every key. The keyboard writes some lists in another form than it was sent them.
     pub(super) fn differing(&self, now: &Self) -> Vec<u8> {
         let (asked, is) = (self.raw_depths(), now.raw_depths());
@@ -524,6 +551,7 @@ impl Values {
             at(&asked).is_some()
                 && at(&asked) == at(&is)
                 && self.rapid_of(*place) == now.rapid_of(*place)
+                && self.deep(*place) == now.deep(*place)
         };
         places().filter(|p| !same(p)).collect()
     }
@@ -545,7 +573,8 @@ impl Job {
             (Kind::LastWins, Some(with)) => (keymap::jobs::LAST_WINS, with, 0),
             (Kind::OneOf(counts), Some(with)) => (keymap::jobs::one_of(counts), with, 0),
             (Kind::Stays(code), _) => (keymap::jobs::STAYS, nobody, code),
-            (Kind::LastWins | Kind::OneOf(_), None) | (Kind::Other, _) => {
+            // What it does then is in [`Values::deep`].
+            (Kind::LastWins | Kind::OneOf(_), None) | (Kind::ByDepth(_) | Kind::Other, _) => {
                 (keymap::jobs::BY_DEPTH, nobody, 0)
             }
         }
@@ -613,6 +642,11 @@ pub(super) fn codes(body: &[u8]) -> Option<Vec<u8>> {
     (whole && types).then_some(codes)
 }
 
+/// The code that types `key`; `None` for several keys at once.
+pub(super) fn code_of(key: KeyStroke) -> Option<u8> {
+    (0..=u8::MAX).find(|code| action(*code) == KeyAction::Key(key))
+}
+
 /// What a code does (`crates/wooting-proto/src/keycode.rs` L10-L131 there).
 pub(super) fn action(code: u8) -> KeyAction {
     let (modifiers, usage) = match code {
@@ -642,7 +676,11 @@ fn raw_keys(codes: &[u8]) -> Vec<RawKey> {
 }
 
 /// The second job of a key, as it is shown. One that holds another key than its own stays as it is.
-fn shown_job(depth: &RawDepth, codes: &[u8]) -> Option<KeyJob> {
+fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8]) -> Option<KeyJob> {
+    let deep = values.deep(depth.position).filter(|_| super::deep::OPEN);
+    if let Some(job) = deep.and_then(Dks::job) {
+        return Some(KeyJob::ByDepth(job));
+    }
     let job = keymap::jobs::any(depth)?;
     let own = codes.get(usize::from(depth.position)).copied();
     let holds = depth.job.map(|j| j.tap[0]);
@@ -675,7 +713,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
         moves: keymap::moves(d),
         ends: None,
-        job: shown_job(d, codes),
+        job: shown_job(values, d, codes),
     });
     KeyReading {
         layout: Some(Layout::Wooting(product)),
@@ -721,6 +759,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
             lets_go: true,
             // Wootility showed the pair that the source read; nobody says how it worked.
             not_tried: true,
+            by_depth: super::deep::OPEN.then_some(super::deep::CAN),
             ..KeyJobs::default()
         },
         kept: true,
@@ -761,6 +800,27 @@ pub(in crate::input) fn is_whole(
                 .zip(depths)
                 .all(|(a, b)| a.is_but_for_the_job(b))
     })
+}
+
+/// The second jobs that differ between a copy and `now`, each as it was in the copy. `codes` is what the keys type.
+pub(in crate::input) fn changed_jobs(
+    copy: &[u8],
+    now: &[u8],
+    keys: &[RawKey],
+) -> Vec<(KeyPosition, KeyJob)> {
+    let Some((then, now)) = Values::stored(copy).zip(Values::stored(now)) else {
+        return Vec::new();
+    };
+    let codes: Vec<u8> = keys.iter().map(|k| k.block[0]).collect();
+    let all = |values: &Values| -> Vec<Option<KeyJob>> {
+        let depths = values.raw_depths();
+        let shown = depths.iter().map(|d| shown_job(values, d, &codes));
+        shown.collect()
+    };
+    let both = places().zip(all(&then).into_iter().zip(all(&now)));
+    both.filter(|(_, (then, now))| then != now)
+        .filter_map(|(place, (then, _))| Some((place.into(), then?)))
+        .collect()
 }
 
 /// How the keys react by the bytes of a copy; `None` without them.
