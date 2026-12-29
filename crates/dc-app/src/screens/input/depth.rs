@@ -20,8 +20,9 @@ use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
-    BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll,
-    KeepRow, KeysPage, LineAt, Picked, Picks, ProfileDepthView, RapidWay, Target, depth_mark,
+    BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthCell, DepthSlider, DepthView, Drawing,
+    ForAll, KeepRow, KeysPage, LineAt, Picked, Picks, ProfileDepthView, RapidWay, Target,
+    depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -150,6 +151,7 @@ impl Page<'_> {
             write = Some(KeyRequest::Keep);
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
+        let back = back.or(view.ready.then(|| self.ready_row(ui, svgs)).flatten());
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
@@ -233,25 +235,7 @@ impl Page<'_> {
     }
 
     fn depths(&self, ui: &mut Ui, view: &DepthView) -> Option<KeyPosition> {
-        let cells: Vec<Cell<'_>> = view
-            .keys
-            .iter()
-            .map(|k| Cell {
-                position: k.position,
-                label: format!(
-                    "{}, {} millimetres{}",
-                    k.name,
-                    k.depth,
-                    if k.changed { ", changed" } else { "" }
-                ),
-                cap: &k.cap,
-                below: Some(&k.depth),
-                under: None,
-                changed: k.changed,
-                pending: k.pending,
-                on: k.on,
-            })
-            .collect();
+        let cells: Vec<Cell<'_>> = view.keys.iter().map(cell).collect();
         match &view.drawing {
             Drawing::Board(board) => self.board(ui, board, &cells),
             // Only a mouse has a list, and no mouse has depths.
@@ -450,6 +434,25 @@ fn edit_default(ui: &mut Ui, profile: &ProfileDepthView, depth: &mut u16, pal: &
         })
         .inner
     })
+}
+
+/// One key with its depth.
+pub(super) fn cell(k: &DepthCell) -> Cell<'_> {
+    Cell {
+        position: k.position,
+        label: format!(
+            "{}, {} millimetres{}",
+            k.name,
+            k.depth,
+            if k.changed { ", changed" } else { "" }
+        ),
+        cap: &k.cap,
+        below: Some(&k.depth),
+        under: None,
+        changed: k.changed,
+        pending: k.pending,
+        on: k.on,
+    }
 }
 
 /// The place where the slider was let go, when that is another one.

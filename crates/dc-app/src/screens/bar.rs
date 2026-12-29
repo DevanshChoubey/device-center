@@ -65,6 +65,24 @@ fn games() -> Bar {
     }
 }
 
+/// What the page of a mouse or keyboard is called in the bar.
+fn title_of(page: InputSub, s: &input::Shown) -> &'static str {
+    match page {
+        InputSub::Depth => "Key depth",
+        InputSub::Access => input::access::ACCESS,
+        InputSub::Jobs => input::JOBS_ROW,
+        InputSub::Colours => crate::view::input::key_colours::COLOURS_HEAD,
+        InputSub::Ready(_) => input::READY,
+        InputSub::Try(_) => crate::view::input::trial::TRY,
+        InputSub::Knobs => crate::view::input::extras::KNOBS,
+        InputSub::Keys if input::part(s) == "button" => "Buttons",
+        InputSub::Keys | InputSub::OwnKeys => "Keys",
+        InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {
+            crate::view::input::macros::HEAD
+        }
+    }
+}
+
 pub(super) fn bar_of(core: &AppCore) -> Bar {
     match *core.route() {
         Route::Home => Bar::Empty,
@@ -87,26 +105,23 @@ pub(super) fn bar_of(core: &AppCore) -> Bar {
             };
             Bar::Under { to, name }
         }
-        Route::Input(id, page) => core.input_devices.get(id).map_or(Bar::Empty, |s| {
-            let title = match page {
-                InputSub::Depth => "Key depth",
-                InputSub::Access => input::access::ACCESS,
-                InputSub::Jobs => input::JOBS_ROW,
-                InputSub::Try(_) => crate::view::input::trial::TRY,
-                InputSub::Knobs => crate::view::input::extras::KNOBS,
-                InputSub::Colours => crate::view::input::key_colours::COLOURS_HEAD,
-                InputSub::Keys if input::part(s) == "button" => "Buttons",
-                InputSub::Keys | InputSub::OwnKeys => "Keys",
-                InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {
-                    crate::view::input::macros::HEAD
-                }
-            };
-            Bar::Input {
+        // Their titles stand on the page.
+        Route::Input(id, page @ InputSub::Ready(set)) => Bar::Under {
+            to: super::shell::back_of(core, Route::Input(id, page)),
+            name: if set.is_some() {
+                "Ready sets"
+            } else {
+                "Key depth"
+            },
+        },
+        Route::Input(id, page) => core
+            .input_devices
+            .get(id)
+            .map_or(Bar::Empty, |s| Bar::Input {
                 id,
                 name: input::name(s),
-                title: title.to_owned(),
-            }
-        }),
+                title: title_of(page, s).to_owned(),
+            }),
         // The device may be gone from the list since; the check keeps what it was called.
         Route::Check(Some(id)) => Bar::Both {
             to: Route::Device(id),

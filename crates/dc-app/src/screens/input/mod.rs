@@ -18,6 +18,7 @@ mod layers;
 pub(super) mod light;
 pub mod macros;
 mod older;
+pub mod ready;
 mod recorder;
 mod screen;
 mod together;
@@ -453,7 +454,7 @@ impl Page<'_> {
                 InputRow::Colour(r) => self.colour(ui, r, svgs),
                 InputRow::Open { title, sub, page } => {
                     let icon = match page {
-                        InputSub::Depth | InputSub::Jobs => Icon::Depth,
+                        InputSub::Depth | InputSub::Jobs | InputSub::Ready(_) => Icon::Depth,
                         InputSub::Keys
                         | InputSub::Macros
                         | InputSub::Macro(_)
