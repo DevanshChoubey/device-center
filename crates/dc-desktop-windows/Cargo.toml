@@ -30,6 +30,8 @@ windows = { version = "0.62.2", features = [
   # The programs that run (`src/running.rs`, `src/sys/running.rs`).
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Pipes",
+  # Whether the screen is off (`src/screen.rs`, `src/sys/screen.rs`).
+  "Win32_System_Power",
   "Win32_System_SystemServices",
   "Win32_System_Threading",
   "Win32_System_Com",

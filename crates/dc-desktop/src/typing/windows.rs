@@ -1,7 +1,8 @@
 //! Typing on Windows: `SendInput`, through `dc-desktop-windows`.
 
 use dc_core::input_keys::KeyStroke;
-use dc_desktop_windows::typing::{self, Input};
+use dc_core::pointer::{ClickButton, PointerStep, WheelWay};
+use dc_desktop_windows::typing::{self, Button, Input};
 
 use super::{Hands, TypeError};
 use crate::DesktopError;
@@ -31,6 +32,21 @@ impl Hands for Injected {
         typing::of_key(key.modifiers(), key.usage()).ok_or(TypeError::Layout)
     }
 
+    fn pointer(&mut self, step: PointerStep) -> Result<Self::Stroke, TypeError> {
+        Ok(vec![match step {
+            PointerStep::Click(button) => Input::Button(typing::as_set(match button {
+                ClickButton::Left => Button::Left,
+                ClickButton::Middle => Button::Middle,
+                ClickButton::Right => Button::Right,
+            })),
+            PointerStep::Wheel(WheelWay::Up) => Input::Wheel(typing::NOTCH),
+            PointerStep::Wheel(WheelWay::Down) => Input::Wheel(-typing::NOTCH),
+            PointerStep::Wheel(WheelWay::Left) => Input::SideWheel(-typing::NOTCH),
+            PointerStep::Wheel(WheelWay::Right) => Input::SideWheel(typing::NOTCH),
+            PointerStep::Move(right, down) => Input::Move(right.into(), down.into()),
+        }])
+    }
+
     fn held(&mut self) -> Result<bool, TypeError> {
         Ok(typing::modifier_held())
     }
@@ -41,15 +57,23 @@ impl Hands for Injected {
     }
 
     fn up(&mut self, stroke: &Self::Stroke) -> Result<(), TypeError> {
-        let back: Vec<Input> = stroke.iter().rev().copied().collect();
+        let back: Vec<Input> = stroke
+            .iter()
+            .rev()
+            .copied()
+            .filter(Input::is_held)
+            .collect();
         self.down.clear();
+        if back.is_empty() {
+            return Ok(());
+        }
         send(&back, true)
     }
 }
 
 impl Drop for Injected {
     fn drop(&mut self) {
-        let left: Vec<Input> = self.down.drain(..).rev().collect();
+        let left: Vec<Input> = self.down.drain(..).rev().filter(Input::is_held).collect();
         if !left.is_empty() {
             let _sent = typing::send(&left, true);
         }

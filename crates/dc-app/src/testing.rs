@@ -16,6 +16,7 @@ impl DcApp {
             core: crate::CoreSlot::Owned(Box::new(core)),
             tray_host: None,
             batteries: crate::tray_window::TrayWindow::default(),
+            note: crate::caps_note::CapsNote::default(),
             keys_host: None,
             close_mode: crate::CloseMode::Close,
             visibility: crate::Visibility::Shown,

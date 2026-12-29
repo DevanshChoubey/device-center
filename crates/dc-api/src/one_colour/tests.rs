@@ -60,6 +60,7 @@ pub(super) fn lamp(effects: &[LightEffect], colours: bool) -> Offer {
     let limits = Limits::Light {
         effects: effects.to_vec(),
         speeds: 0,
+        timed: Vec::new(),
         colours,
     };
     offer(InputField::Light(KEYS), limits, None)
@@ -78,6 +79,7 @@ pub(super) fn shows(effect: LightEffect, colour: Option<Colour>) -> InputSetting
     let light = Light {
         effect,
         colour,
+        second: None,
         speed: None,
     };
     InputSetting::Light(KEYS, light)

@@ -131,7 +131,8 @@ fn a_file_that_is_not_right_is_refused_whole() {
     assert_eq!(read(&local, Kind::ForOthers), FileError::Local);
     assert_eq!(read(&others, Kind::Local), FileError::NotOurs);
     assert_eq!(read("{}", Kind::ForOthers), FileError::NotOurs);
-    let newer = others.replace("\"version\": 1", "\"version\": 2");
+    let newer = format!("\"version\": {}", VERSION + 1);
+    let newer = others.replace("\"version\": 1", &newer);
     assert_eq!(read(&newer, Kind::ForOthers), FileError::Newer);
     let large = " ".repeat(MAX_BYTES + 1);
     assert_eq!(read(&large, Kind::ForOthers), FileError::TooLarge);
@@ -470,4 +471,52 @@ fn a_key_that_was_replaced_is_remembered_with_its_action() {
     assert!(other.replaced.is_empty());
     library.remove("Copy it");
     assert!(library.replaced.is_empty() && library.deleted.contains(&key("f18")));
+}
+
+fn mouse(work: PointerWork) -> Does {
+    Does::Mouse(work)
+}
+
+// What uses the mouse travels like the others: off, and only when it has an end.
+#[test]
+fn a_file_with_the_mouse_is_for_versions_that_know_it() {
+    let all = [
+        PointerWork::Click(ClickButton::Middle, 2),
+        PointerWork::Wheel(WheelWay::Left, 20),
+        PointerWork::Move {
+            right: -120,
+            down: 2_000,
+        },
+    ];
+    let mut library = Library::default();
+    library.keep(None, "Text", text("a")).unwrap();
+    assert!(library.to_text(Kind::ForOthers).contains("\"version\": 1"));
+    for (work, name) in all.into_iter().zip(["Click", "Wheel", "Move"]) {
+        library.keep(None, name, mouse(work)).unwrap();
+        library.get_mut(name).unwrap().on = true;
+    }
+    let file = library.to_text(Kind::ForOthers);
+    assert!(file.contains("\"version\": 2"));
+    let read = parse(file.as_bytes(), Kind::ForOthers).unwrap();
+    for (work, name) in all.into_iter().zip(["Click", "Wheel", "Move"]) {
+        let action = read.get(name).unwrap();
+        assert_eq!(action.does, mouse(work));
+        assert!(!action.on, "one from a file is off");
+    }
+    // One without an end in it, or that does nothing, is not taken; and neither is the rest of the file.
+    for (good, bad, why) in [
+        ("\"times\": 20", "\"times\": 21", Limit::Times),
+        ("\"times\": 2\n", "\"times\": 0\n", Limit::Times),
+        ("2000", "2001", Limit::Far),
+    ] {
+        assert!(file.contains(good), "{good}");
+        let file = file.replace(good, bad);
+        let taken = parse(file.as_bytes(), Kind::ForOthers);
+        assert!(
+            matches!(taken, Err(FileError::Action { why: w, .. }) if w == why),
+            "{bad}: {taken:?}"
+        );
+    }
+    let still = PointerWork::Move { right: 0, down: 0 };
+    assert_eq!(mouse(still).check(), Err(Limit::Empty));
 }

@@ -4,7 +4,7 @@
 //! A key is sent by its place (a scan code), a letter as itself (`KEYEVENTF_UNICODE`), which no keyboard layout changes.
 //! Windows does not hand input to a program that runs as administrator, and gives no sign of that.
 
-/// One key or part of a letter, as `SendInput` takes it.
+/// One key, part of a letter, or part of what a mouse does, as `SendInput` takes it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     /// A key by its place. `extended`: one of those that send E0 first.
@@ -16,6 +16,54 @@ pub enum Input {
     },
     /// A UTF-16 unit of a letter.
     Unit(u16),
+    /// A button of the mouse.
+    Button(Button),
+    /// The wheel, in parts of [`NOTCH`]: up, or down with a minus.
+    Wheel(i32),
+    /// The same to the right, or to the left with a minus.
+    SideWheel(i32),
+    /// A move of the pointer to the right and down.
+    Move(i32, i32),
+}
+
+/// One step of the wheel (`WHEEL_DELTA`).
+///
+/// derived-doc: <https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-mouseinput>, read 2026-12-29.
+pub const NOTCH: i32 = 120;
+
+/// A button of the mouse, by its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// The left one.
+    Left,
+    /// The wheel, pressed.
+    Middle,
+    /// The right one.
+    Right,
+}
+
+impl Button {
+    /// The place that does what this one is for: `SendInput` presses a button by its place, and a person can have the left and right one changed
+    /// (`MOUSEINPUT`, "`SwapMouseButton`").
+    #[must_use]
+    pub fn when_swapped(self, swapped: bool) -> Self {
+        match self {
+            Self::Left if swapped => Self::Right,
+            Self::Right if swapped => Self::Left,
+            Self::Left | Self::Middle | Self::Right => self,
+        }
+    }
+}
+
+impl Input {
+    /// Whether it is down until it is let go. The wheel and a move are over at once.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        match self {
+            Self::Key { .. } | Self::Unit(_) | Self::Button(_) => true,
+            Self::Wheel(_) | Self::SideWheel(_) | Self::Move(..) => false,
+        }
+    }
 }
 
 /// The scan codes of the keys from 04 on, by their numbers on the USB keyboard page; 0xE0 in the high byte for an extended
@@ -84,7 +132,7 @@ pub fn of_letter(letter: char) -> Vec<Input> {
 }
 
 #[cfg(windows)]
-pub use crate::sys::typing::{modifier_held, send};
+pub use crate::sys::typing::{as_set, modifier_held, send};
 
 #[cfg(test)]
 mod tests {
@@ -122,6 +170,18 @@ mod tests {
         assert!(of_key(0, 0x73) == Some(vec![named(0x76, false)]));
         assert!(of_key(0, 0x48) == Some(vec![named(0x45, false)]));
         assert!(of_key(0, 0x74).is_none());
+    }
+
+    #[test]
+    fn the_left_button_is_the_one_that_is_used_as_such() {
+        assert_eq!(Button::Left.when_swapped(true), Button::Right);
+        assert_eq!(Button::Right.when_swapped(true), Button::Left);
+        for button in [Button::Left, Button::Middle, Button::Right] {
+            assert_eq!(button.when_swapped(false), button);
+        }
+        assert_eq!(Button::Middle.when_swapped(true), Button::Middle);
+        assert!(Input::Button(Button::Left).is_held() && !Input::Wheel(NOTCH).is_held());
+        assert!(!Input::Move(1, 0).is_held());
     }
 
     #[test]

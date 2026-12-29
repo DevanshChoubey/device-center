@@ -84,6 +84,9 @@ fn key(id: u16, a: &[u8]) -> (u16, u8, u8) {
         | wire::SLEEP
         | wire::SLEEPS
         | wire::PROFILE
+        | plain::LAMP
+        | plain::LAMPS
+        | plain::SCREEN
         | wire::FIRMWARE => 0,
         _ => a[0],
     };
@@ -113,6 +116,11 @@ impl Mouse {
         says.insert((wire::SLEEP, 0, 0), vec![0x01, 0x2C]);
         says.insert((wire::SLEEPS, 0, 0), vec![0, 1]);
         says.insert((wire::RAPID_ALL, 0, 0), vec![0, 0]);
+        says.insert((plain::LAMP, 0, 0), vec![1]);
+        says.insert((plain::LAMPS, 0, 0), vec![1, 2, 0]);
+        says.insert((plain::SCREEN, 0, 0), vec![100]);
+        says.insert((plain::DIM, 0, 0), vec![0, 1, 1, 0x2C, 20]);
+        says.insert((plain::PRESSES, 0, 0), vec![0, 0, 0, 0]);
         for profile in 0..=5 {
             let mut put = |id, led, a: Vec<u8>| says.insert((id, profile, led), a);
             put(wire::DPI, 0, vec![profile, 0x06, 0x40, 0x06, 0x40]);
@@ -123,6 +131,11 @@ impl Mouse {
             put(wire::ACCELERATION, 0, vec![profile, 0]);
             put(wire::SMART_REEL, 0, vec![profile, 1]);
             put(wire::WHEEL_STAGE, 0, vec![profile, 2]);
+            put(plain::WHEEL_OF_THREE, 0, vec![profile, 0]);
+            put(plain::DIAL, 0, vec![profile, 0, 0, 0]);
+            put(plain::ROTATION, 0, vec![profile, 0, 0xF6]);
+            put(plain::DYNAMIC, 0, vec![profile, 0]);
+            put(plain::CURVE, 0, vec![profile, 0]);
             for led in [1, 4, 5, 0x0A] {
                 put(wire::BRIGHTNESS, led, vec![profile, led, 84]);
                 put(wire::LIGHT, led, vec![0, led, 3]);
@@ -276,6 +289,7 @@ pub(super) fn light(effect: LightEffect, colour: Option<Colour>) -> Light {
     Light {
         effect,
         colour,
+        second: None,
         speed: None,
     }
 }
@@ -586,10 +600,10 @@ fn real_answers_are_understood() {
 
     let spectrum = [0, 0x0A, 3, 1, 0x28, 1, 0, 255, 0, 0, 255, 0];
     let shown = light(LightEffect::Spectrum, None);
-    assert_eq!(lighting::light(&spectrum), Ok(shown));
+    assert_eq!(lighting::light(lighting::Glow::PLAIN, &spectrum), Ok(shown));
     let red = [0, 1, 1, 0, 0, 1, 255, 0, 0];
     let shown = light(LightEffect::Static, Some(RED));
-    assert_eq!(lighting::light(&red), Ok(shown));
+    assert_eq!(lighting::light(lighting::Glow::PLAIN, &red), Ok(shown));
 }
 
 // The effect numbers are those of the audit; the arguments are synthetic.
@@ -598,12 +612,23 @@ fn an_effect_that_cannot_be_told_in_full_is_an_error() {
     let of = |a: [u8; 6]| {
         let mut all = a.to_vec();
         all.extend([1, 2, 3, 4, 5, 6]);
-        lighting::light(&all)
+        lighting::light(lighting::Glow::PLAIN, &all)
     };
-    for unknown in [[0, 1, 8, 0, 0, 0], [0, 1, 2, 2, 0, 2], [0, 1, 2, 0, 0, 0]] {
+    // The last two: which byte stands for colours of its own choice is not known of this model.
+    for unknown in [
+        [0, 1, 8, 0, 0, 0],
+        [0, 1, 7, 0, 2, 1],
+        [0, 1, 2, 0, 0, 0],
+        [0, 1, 7, 0, 2, 0],
+    ] {
         assert!(of(unknown).is_err(), "{unknown:?}");
     }
     assert_eq!(of([0, 1, 4, 1, 40, 0]), Ok(light(LightEffect::Wave, None)));
+    let two = Light {
+        second: Some(Colour { r: 4, g: 5, b: 6 }),
+        ..light(LightEffect::BreathingTwo, Some(Colour { r: 1, g: 2, b: 3 }))
+    };
+    assert_eq!(of([0, 1, 2, 2, 0, 2]), Ok(two));
 }
 
 // derived-upstream: openrazer d2ef6275, driver/razerchromacommon.c L531-L544 and L639-L652, with the storage 1 and the light 5 that
@@ -629,6 +654,7 @@ fn a_wave_and_light_when_pressed_are_for_keys_alone() {
     }
     refused(0x0F02, 6, &[1, 4, 4, 1, 0x28]);
     refused(0x0F02, 6, &[1, 5, 4, 0, 0x28]);
+    refused(0x0F02, 6, &[1, 5, 4, 3, 0x28]);
     refused(0x0F02, 6, &[1, 5, 4, 1, 0x10]);
     refused(0x0F02, 9, &[1, 4, 5, 0, 2, 1, 255, 0, 0]);
     refused(0x0F02, 9, &[1, 5, 5, 0, 4, 1, 255, 0, 0]);
@@ -773,6 +799,7 @@ fn a_change_the_model_does_not_take_is_not_started() {
             Light {
                 effect: LightEffect::Off,
                 colour: None,
+                second: None,
                 speed: Some(0),
             },
         ),
@@ -825,6 +852,7 @@ fn any_setting() -> impl Strategy<Value = InputSetting> {
             let light = Light {
                 effect,
                 colour,
+                second: None,
                 speed,
             };
             InputSetting::Light(z, light)

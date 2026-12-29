@@ -156,6 +156,7 @@ impl Talk {
         let limits = Limits::Light {
             effects: glow::EFFECTS.to_vec(),
             speeds: 0,
+            timed: Vec::new(),
             colours: true,
         };
         let small = Small {

@@ -24,13 +24,14 @@ use super::item::{Item, Reach};
 use crate::bose::{BoseSetting, bose_highest_mode};
 use crate::headsets::{HeadsetSetting, equalizer_presets};
 use crate::input_devices::{
-    Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MouseFunction,
+    Dpi, InputSetting, KeyChange, KeyLight, Light, LightEffect, MOST_ROTATION, MouseFunction,
 };
 use crate::nothing::NothingSetting;
 use crate::oppo::OppoSetting;
 use crate::sennheiser::{EQ_LIMIT, SennheiserSetting};
 use crate::soundcore::{EQ_RANGE_DB, SoundcoreSetting};
 use crate::{GalaxySetting, Setting};
+use dc_core::more::MoreForm;
 
 /// Whether `model` is one of the family `setting` belongs to.
 pub(super) fn fits(model: &str, setting: &Setting) -> bool {
@@ -219,7 +220,15 @@ fn input(setting: &InputSetting) -> bool {
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
         InputSetting::Profile(n) => *n < 16,
-        InputSetting::Brightness(_, percent) | InputSetting::Haptics(percent) => *percent <= 100,
+        InputSetting::More(more, v) => match more.form() {
+            MoreForm::Switch => *v <= 1,
+            MoreForm::OneOf(all) => usize::from(*v) < all.len(),
+            MoreForm::Seconds => *v <= 7200,
+        },
+        InputSetting::Rotation(degrees) => degrees.unsigned_abs() <= MOST_ROTATION.unsigned_abs(),
+        InputSetting::Brightness(_, percent)
+        | InputSetting::Haptics(percent)
+        | InputSetting::ScreenBrightness(percent) => *percent <= 100,
         InputSetting::Light(_, Light { effect, speed, .. }) => {
             !matches!(effect, LightEffect::Other | LightEffect::Unknown(_))
                 && speed.is_none_or(|s| s <= 100)
@@ -231,6 +240,11 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
         | InputSetting::KeyOff(..)

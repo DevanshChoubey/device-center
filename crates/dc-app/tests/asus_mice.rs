@@ -19,6 +19,7 @@ fn keris() -> InputSnapshot {
     };
     let red = Colour { r: 255, g: 0, b: 0 };
     let light = Limits::Light {
+        timed: Vec::new(),
         effects: vec![
             LightEffect::Off,
             LightEffect::Static,
@@ -66,6 +67,7 @@ fn keris() -> InputSnapshot {
             InputSetting::Light(
                 LightZone::Logo,
                 Light {
+                    second: None,
                     effect: LightEffect::Static,
                     colour: Some(red),
                     speed: None,

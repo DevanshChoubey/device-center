@@ -137,7 +137,7 @@ impl Glance for Look {
             }
             Step::Setting(field) => {
                 let value = outcome.arguments();
-                let value = value.and_then(|a| wire::value(self.has.polling, field, &a));
+                let value = value.and_then(|a| wire::value(self.has.ways(), field, &a));
                 self.now.values.extend(value.ok());
             }
         }

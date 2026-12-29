@@ -60,6 +60,9 @@ const BY_PRESS: &str = "this key does different things depending on how it is pr
 const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
+const CANNOT_KEEP: &str = "this device does not take that: it stores a change by itself, or never";
+const IS_KEPT: &str = "the keys react as the keyboard has stored it, so there is nothing to keep";
+const NO_RAPID: &str = "this keyboard has no rapid trigger of its own. The maker's app does that on the computer, while it runs";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -121,7 +124,8 @@ pub struct InputKeys {
     pub fixed: Option<&'static str>,
     /// Whether rapid trigger is changed only while some key has it ([`InputKeys::rapid_refused`]).
     pub rapid_needs_one: bool,
-    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]).
+    /// The farthest a key can be set to move for rapid trigger, where that is less than usual ([`InputKeys::move_limits`]); 0 on a keyboard without
+    /// rapid trigger ([`InputKeys::has_rapid`]).
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
@@ -148,6 +152,11 @@ pub struct InputKeys {
     pub own: Vec<(KeyPosition, StoredMacro)>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
     pub has_backup: bool,
+    /// The keys that react otherwise now than what its stored profile has, on a keyboard that forgets a change without power and can keep it
+    /// ([`InputDevices::keep_keys`]); `None` on every other.
+    pub to_keep: Option<Vec<KeyPosition>>,
+    /// Whether the stored profile is not as in that copy.
+    pub kept_here: bool,
     /// The keys that do something else than in that copy, each with what it did then. Empty without a copy.
     pub changed: Vec<KeyBinding>,
     /// The keys that are pressed to another depth than in that copy, each with its depth then; `None` when that
@@ -220,6 +229,15 @@ impl InputDevices {
     #[must_use]
     pub fn restore_keys(&self, id: DeviceId) -> Ticket<WriteOutcome> {
         self.change_keys(id, KeyRequest::PutAllBack)
+    }
+
+    /// Writes how the keys react now into the stored profile in use, on a keyboard that otherwise forgets it without power
+    /// ([`InputKeys::to_keep`]). What the profile had goes back with [`Self::restore_keys`].
+    ///
+    /// Only when a person asks for it. Not confirmed when it stopped half way; [`KeyWrite::NotConfirmed`] says which keys are not kept.
+    #[must_use]
+    pub fn keep_keys(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Keep)
     }
 
     /// Changes how far one magnetic key is pressed when it counts as pressed, or whether it has rapid trigger;
@@ -310,6 +328,8 @@ pub enum KeyRequest {
     Macro(KeyPosition),
     /// Every key as in the copy, and how far it is pressed.
     PutAllBack,
+    /// How the keys react now is also stored in the keyboard.
+    Keep,
 }
 
 /// A change of the keys that the device has not confirmed. [`InputKeys::map`] is still what it last said.
@@ -476,6 +496,8 @@ impl InputSnapshot {
             no_original: backup.map_or_default(|b| b.unknown().to_vec()),
             own: Vec::new(),
             has_backup: backup.is_some(),
+            to_keep: keys::not_kept(reading),
+            kept_here: backup.is_some_and(|b| keys::stored_changed(b, reading)),
             changed: changed.unwrap_or_default(),
             changed_depths,
             changed_rapid,
@@ -618,7 +640,8 @@ impl InputKeys {
                 KeyRequest::One(..)
                 | KeyRequest::Macro(_)
                 | KeyRequest::Job(..)
-                | KeyRequest::PutAllBack => false,
+                | KeyRequest::PutAllBack
+                | KeyRequest::Keep => false,
             };
             if let Some(why) = self.rapid_refused(asked, on) {
                 return Err(refused(why));
@@ -626,6 +649,11 @@ impl InputKeys {
         }
         match requested {
             KeyRequest::PutAllBack => Ok(()),
+            KeyRequest::Keep => match &self.to_keep {
+                None => Err(refused(CANNOT_KEEP)),
+                Some(keys) if keys.is_empty() => Err(refused(IS_KEPT)),
+                Some(_) => Ok(()),
+            },
             KeyRequest::Macro(position) => {
                 let offer = self.offers.iter().find(|o| o.position == position);
                 let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
@@ -663,6 +691,12 @@ impl InputKeys {
                     .map_err(|error| self.naming(position, error))
             }),
         }
+    }
+
+    /// Whether the keyboard has rapid trigger: not one of whose keys none can move for it.
+    #[must_use]
+    pub fn has_rapid(&self) -> bool {
+        self.farthest_move != Some(PressDepth(0))
     }
 
     /// How far a key of this keyboard can be set to move for rapid trigger.
@@ -776,6 +810,9 @@ impl InputKeys {
         let depth = depth.ok_or(refused(NO_DEPTH))?;
         let does = self.map.value().and_then(|m| m.action(position));
         match change {
+            DepthChange::Rapid(_) | DepthChange::Distances(_) if !self.has_rapid() => {
+                Err(refused(NO_RAPID))
+            }
             DepthChange::To(_) | DepthChange::Rapid(_) | DepthChange::Distances(_)
                 if does == Some(KeyAction::Other(OtherAction::ByPress)) =>
             {
@@ -1232,7 +1269,8 @@ impl Desk<'_> {
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
             | KeyRequest::Job(..)
-            | KeyRequest::Macro(_) => true,
+            | KeyRequest::Macro(_)
+            | KeyRequest::Keep => true,
         };
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
@@ -1263,6 +1301,7 @@ impl Desk<'_> {
                 keys::change_job(model, &mut kept.backup, position, change, now)
             }
             KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
+            KeyRequest::Keep => keys::keep(model, &mut kept.backup, now),
             // Only what was read back goes on a button (`macros.rs`).
             KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
         };

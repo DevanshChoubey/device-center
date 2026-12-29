@@ -11,14 +11,17 @@ use serde::{Deserialize, Serialize};
 
 use super::library::{Action, Does, Library, Limit, Open};
 use crate::input_devices::{KeyAction, KeyChange, key_action_word, key_change};
+use dc_core::pointer::{ClickButton, PointerWork, WheelWay};
 use dc_core::sequence::{Private, Sequence, Step};
 
 /// What the file says it is.
 const FORMAT: &str = "device-center-actions";
 /// What the text this computer keeps says it is, so that one is never taken for the other.
 const LOCAL: &str = "device-center-actions-of-this-computer";
-/// The version this program writes, and the newest it reads.
-pub const VERSION: u32 = 1;
+/// The newest version this program reads. It is written only where an action uses the mouse, which older ones do not know.
+pub const VERSION: u32 = 2;
+/// The version of a file without such an action.
+const WITHOUT_MOUSE: u32 = 1;
 /// The largest file that is read.
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
 
@@ -107,6 +110,75 @@ enum RawDoes {
         times: u8,
     },
     Scene(String),
+    Click {
+        button: RawButton,
+        times: u8,
+    },
+    Wheel {
+        way: RawWay,
+        times: u8,
+    },
+    Move {
+        right: i16,
+        down: i16,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum RawButton {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum RawWay {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+fn raw_mouse(work: PointerWork) -> RawDoes {
+    match work {
+        PointerWork::Click(button, times) => RawDoes::Click {
+            button: match button {
+                ClickButton::Left => RawButton::Left,
+                ClickButton::Middle => RawButton::Middle,
+                ClickButton::Right => RawButton::Right,
+            },
+            times,
+        },
+        PointerWork::Wheel(way, times) => RawDoes::Wheel {
+            way: match way {
+                WheelWay::Up => RawWay::Up,
+                WheelWay::Down => RawWay::Down,
+                WheelWay::Left => RawWay::Left,
+                WheelWay::Right => RawWay::Right,
+            },
+            times,
+        },
+        PointerWork::Move { right, down } => RawDoes::Move { right, down },
+    }
+}
+
+fn button_of(raw: &RawButton) -> ClickButton {
+    match raw {
+        RawButton::Left => ClickButton::Left,
+        RawButton::Middle => ClickButton::Middle,
+        RawButton::Right => ClickButton::Right,
+    }
+}
+
+fn way_of(raw: &RawWay) -> WheelWay {
+    match raw {
+        RawWay::Up => WheelWay::Up,
+        RawWay::Down => WheelWay::Down,
+        RawWay::Left => WheelWay::Left,
+        RawWay::Right => WheelWay::Right,
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -135,6 +207,7 @@ fn raw_does(does: &Does) -> RawDoes {
             times: keys.times,
         },
         Does::Scene(name) => RawDoes::Scene(name.clone()),
+        Does::Mouse(work) => raw_mouse(*work),
     }
 }
 
@@ -177,6 +250,11 @@ fn does_of(raw: RawDoes) -> Option<Does> {
             times,
         }),
         RawDoes::Scene(name) => Does::Scene(name),
+        RawDoes::Click { button, times } => {
+            Does::Mouse(PointerWork::Click(button_of(&button), times))
+        }
+        RawDoes::Wheel { way, times } => Does::Mouse(PointerWork::Wheel(way_of(&way), times)),
+        RawDoes::Move { right, down } => Does::Mouse(PointerWork::Move { right, down }),
     })
 }
 
@@ -250,7 +328,15 @@ impl Library {
         });
         let file = RawFile {
             format: if local { LOCAL } else { FORMAT }.to_owned(),
-            version: VERSION,
+            version: if self
+                .actions
+                .iter()
+                .any(|a| matches!(a.does, Does::Mouse(_)))
+            {
+                VERSION
+            } else {
+                WITHOUT_MOUSE
+            },
             actions: actions.collect(),
             deleted: self
                 .deleted

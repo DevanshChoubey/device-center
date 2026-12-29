@@ -7,8 +7,8 @@ mod rig;
 
 use dc_api::connected_inputs::{ConnectedInput, Control, Way};
 use dc_api::input_devices::{
-    Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, LightEffect, LightZone,
-    Limits, NO_ACCESS,
+    Colour, Dpi, InputField, InputSetting, InputSnapshot, InputState, LiftOff, Light, LightEffect,
+    LightZone, Limits, NO_ACCESS,
 };
 use dc_api::peripherals::{Kind, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -678,6 +678,47 @@ fn a_keyboard_whose_colour_cannot_be_chosen_is_not_asked_for_one() {
             &["Colour", "It cannot be chosen on this keyboard yet."],
         );
     }
+}
+
+// derived-doc: design/mock/inputs.js, scenes in-lights-two and in-lights-stars.
+#[test]
+fn two_colours_have_a_row_each_and_only_some_effects_a_speed() {
+    use LightEffect::{BreathingTwo, Spectrum, Starlight, Static, Wave};
+    let (mut rig, fake) = page(many_effects(light(Static, Some(GREEN), None)));
+    hides("one", &rig, &["Second colour", "Speed"]);
+    rig.click("Effect: Breathing, two colours");
+    let two = |colour, second| Light {
+        second: Some(second),
+        ..light(BreathingTwo, Some(colour), None)
+    };
+    let keys = |light| InputSetting::Light(LightZone::Keys, light);
+    let blue = Colour {
+        r: 0x2F,
+        g: 0x6B,
+        b: 0xFF,
+    };
+    assert_eq!(fake.sets(), [keys(two(GREEN, blue))]);
+
+    let (mut rig, fake) = page(many_effects(two(GREEN, blue)));
+    shows("two", &rig, &["Colour", "Green", "Second colour", "Blue"]);
+    hides("two", &rig, &["Speed"]);
+    rig.click("Second colour: Red");
+    let red = Colour {
+        r: 0xFF,
+        g: 0x3B,
+        b: 0x30,
+    };
+    assert_eq!(fake.sets(), [keys(two(GREEN, red))]);
+
+    let (mut rig, fake) = page(many_effects(light(Starlight, None, Some(2))));
+    shows("stars", &rig, &["Speed"]);
+    hides("stars", &rig, &["Colour"]);
+    // One without a speed gets none.
+    rig.click("Effect: All colours");
+    assert_eq!(fake.sets(), [keys(light(Spectrum, None, None))]);
+    let (mut rig, fake) = page(many_effects(light(Spectrum, None, None)));
+    rig.click("Effect: Wave");
+    assert_eq!(fake.sets(), [keys(light(Wave, None, Some(1)))]);
 }
 
 #[test]

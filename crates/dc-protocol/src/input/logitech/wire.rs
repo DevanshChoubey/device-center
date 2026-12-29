@@ -43,6 +43,8 @@ pub(super) const ADJUSTABLE_DPI: u16 = 0x2201;
 pub(super) const EXTENDED_DPI: u16 = 0x2202;
 pub(super) const POINTER_SPEED: u16 = 0x2205;
 pub(super) const HAPTICS: u16 = 0x19B0;
+/// The big knob of a Craft keyboard.
+pub(super) const CROWN: u16 = 0x4600;
 pub(super) const DISABLE_KEYS: u16 = 0x4521;
 pub(super) const MULTI_PLATFORM: u16 = 0x4531;
 pub(super) const FN_KEYS: u16 = 0x40A0;
@@ -72,6 +74,7 @@ const LOOKED_UP: &[u16] = &[
     HAPTICS,
     DISABLE_KEYS,
     MULTI_PLATFORM,
+    CROWN,
     FN_KEYS,
     FN_KEYS_2,
     FN_KEYS_HOSTS,
@@ -248,6 +251,8 @@ const SYSTEM_PART: u16 = 0xF0D4;
 const SYSTEM_SET: u16 = 0xF0D5;
 const HAPTICS_GET: u16 = 0xF0D6;
 const HAPTICS_SET: u16 = 0xF0D7;
+const CROWN_GET: u16 = 0xF0D8;
+const CROWN_SET: u16 = 0xF0D9;
 
 macro_rules! dump {
     ($at:literal) => {
@@ -927,6 +932,22 @@ pub static SENT: &[Sent] = &[
         openmouse!("logitech/haptics.ts#L1-L60"),
         solaar!("settings_templates.py#L4369-L4408"),
     ),
+    official(
+        CROWN_GET,
+        "how the crown turns",
+        Purpose::Ask,
+        paper!("x4600_crown_v0.pdf"),
+        solaar!("settings_templates.py#L664-L669"),
+    ),
+    official(
+        CROWN_SET,
+        "set how the crown turns",
+        Purpose::Change {
+            read_back: CROWN_GET,
+        },
+        paper!("x4600_crown_v0.pdf"),
+        solaar!("settings_templates.py#L664-L669"),
+    ),
     ask(
         LIGHT_INFO,
         "lights",
@@ -1159,6 +1180,9 @@ fn office_more(feature: u16, number: u8, params: [u8; 3]) -> Option<u16> {
         (MULTI_PLATFORM, 0) if none => Some(SYSTEM_GET),
         (MULTI_PLATFORM, 1) if one && a < WAYS => Some(SYSTEM_PART),
         (MULTI_PLATFORM, 3) if HOSTS.contains(&a) && b < WAYS && c == 0 => Some(SYSTEM_SET),
+        (CROWN, 1) if none => Some(CROWN_GET),
+        // The first byte would send its turns to a program instead of the system: 0 leaves that as it is.
+        (CROWN, 2) if a == 0 && (1..=2).contains(&b) && c == 0 => Some(CROWN_SET),
         (HAPTICS, 1) if none => Some(HAPTICS_GET),
         (HAPTICS, 2) if a & !SHAKES == 0 && b <= 100 && c == 0 => Some(HAPTICS_SET),
         _ => None,

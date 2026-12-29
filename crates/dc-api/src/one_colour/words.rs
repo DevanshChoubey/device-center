@@ -80,13 +80,20 @@ pub(super) fn no_way_back(before: &Before) -> String {
     }
     let what = match before.was() {
         Some(InputSetting::Light(_, light)) => match light.effect {
-            LightEffect::Wave => "Shows a wave now, which Device Center cannot set",
-            LightEffect::Reactive => "Lights up when pressed now, which Device Center cannot set",
+            LightEffect::Wave | LightEffect::WaveBack => {
+                "Shows a wave now, which Device Center cannot set"
+            }
+            LightEffect::Reactive | LightEffect::Ripple => {
+                "Lights up when pressed now, which Device Center cannot set"
+            }
             LightEffect::Other
             | LightEffect::Unknown(_)
             | LightEffect::Off
             | LightEffect::Static
             | LightEffect::Breathing
+            | LightEffect::BreathingTwo
+            | LightEffect::BreathingRandom
+            | LightEffect::Starlight
             | LightEffect::Spectrum => "Shows an effect now that Device Center cannot set",
         },
         Some(_) => "Has a brightness now that Device Center cannot set",
@@ -125,13 +132,18 @@ pub(super) fn lost(all: &[&Before]) -> String {
             return shown(std::slice::from_ref(was)).to_lowercase();
         };
         match light.effect {
-            LightEffect::Wave => "a wave".to_owned(),
-            LightEffect::Reactive => "a light that follows the keys".to_owned(),
+            LightEffect::Wave | LightEffect::WaveBack => "a wave".to_owned(),
+            LightEffect::Reactive | LightEffect::Ripple => {
+                "a light that follows the keys".to_owned()
+            }
             LightEffect::Other
             | LightEffect::Unknown(_)
             | LightEffect::Off
             | LightEffect::Static
             | LightEffect::Breathing
+            | LightEffect::BreathingTwo
+            | LightEffect::BreathingRandom
+            | LightEffect::Starlight
             | LightEffect::Spectrum => "an effect that Device Center cannot set".to_owned(),
         }
     };

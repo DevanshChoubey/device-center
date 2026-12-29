@@ -540,6 +540,7 @@ fn nothing_goes_out_that_the_devices_own_pages_could_not_send() {
                                 Light {
                                     effect,
                                     colour,
+                                    second: None,
                                     speed,
                                 },
                             ));
@@ -593,6 +594,7 @@ fn what_was_before_the_first_colour_comes_back_and_a_change_in_between_is_told()
     let green = Light {
         effect: LightEffect::Breathing,
         colour: Some(Colour { r: 0, g: 255, b: 0 }),
+        second: None,
         speed: None,
     };
     let green = InputSetting::Light(LightZone::Wheel, green);
@@ -768,6 +770,7 @@ fn a_stored_profile_is_written_as_the_page_of_the_mouse_writes_it() {
                 let light = Light {
                     effect,
                     colour,
+                    second: None,
                     speed: None,
                 };
                 let setting = InputSetting::Light(zone, light);

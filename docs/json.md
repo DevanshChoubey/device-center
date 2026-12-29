@@ -301,7 +301,7 @@ Each of the `settings` has:
 | `brightness` | Percent | the same |
 | `layers` | How many layers its keys have. Read only | `one_of` or a range, without meaning |
 | `layout-options` | The firmware's own number; what a bit means differs per model. Read only | the same |
-| `wheel` | `steps` or `free` | `one_of` |
+| `wheel` | `steps`, `free`, or on some wheels `fine-steps` | `one_of` |
 | `wheel-acceleration`, `smart-reel`, `arrow-swap` | `true` or `false` | `one_of` |
 | `wheel-release` | How fast a turn must be to free the wheel, in quarter turns a second, or `"never"` | `one_of` |
 | `wheel-force` | How strongly the wheel holds between its steps, in percent of the most it can | `min`, `max` and `step` |
@@ -317,8 +317,18 @@ Each of the `settings` has:
 | `lit-for` | Seconds until the light of an office keyboard goes off by itself, for one `while` | `one_of` |
 | `haptics` | How strongly the mouse shakes, in percent of the most it can; 0 is not at all | `one_of` |
 | `rapid-all-the-way` | `true`: a key with rapid trigger goes on with it until it is let go all the way | `one_of` |
+| `rotation` | How far the sensor is turned, in degrees; 0 is not turned | `min`, `max` and `step` |
+| `dynamic-sensitivity` | `true`: the pointer goes further when the mouse is moved faster | `one_of` |
+| `sensitivity-curve` | How it does that: `classic`, `natural` or `jump` | `one_of` |
+| `receiver-lamp` | What the lamp of the receiver shows: `nothing`, `battery`, `low-battery`, `connection`, `polling-rate` or `dpi-stage` | `one_of` |
+| `receiver-lamps` | The same of a receiver with three lamps: a list of three, from left to right | `one_of`, for each lamp |
+| `screen-brightness` | How bright the small screen of a keyboard is, in percent | `min`, `max` and `step` |
+| `dial` | What the dial of a keyboard does: `volume`, `tracks`, `screen`, `light`, `programs`, `zoom`, `within-track`, `scroll`, `scroll-sideways` | `one_of` |
+| `typing-presses` | Whether a keyboard tells two presses apart as is best for typing | `one_of` |
+| `dim-on-battery` | After how many seconds without a key the light gets darker while the keyboard runs on its battery, or `never` | `one_of` |
+| `crown-smooth` | `true`: the crown of a keyboard turns smoothly. `false`: in steps | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
-| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
+| `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `breathing-two`, `breathing-random`, `wave-back`, `starlight`, `ripple`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`), `second_colour` for `breathing-two`, and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), `with_speed`, the effects that have one, where it is not all, and `colours`, whether a colour can be chosen |
 
 ```json
 {

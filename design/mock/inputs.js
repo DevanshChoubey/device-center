@@ -6,9 +6,9 @@
    keeps (the zone, the key that is chosen), which no device is asked about. "in.state": "reading" | "asleep" | "unplugged" | "noaccess" |
    "noanswer" | "failed", for the device of the scene. */
 const INP = (() => {
-  const EF = { off: "Off", static: "One colour", breathing: "Breathing", spectrum: "All colours", wave: "Wave", reactive: "When pressed", other: "Another effect" };
+  const EF = { off: "Off", static: "One colour", breathing: "Breathing", spectrum: "All colours", wave: "Wave", reactive: "When pressed", two: "Breathing, two colours", random: "Breathing, all colours", back: "Wave, other way", stars: "Stars", ring: "Ring when pressed", other: "Another effect" };
   const ZONE = { whole: "Whole device", logo: "Logo", dpi: "DPI lights", wheel: "Wheel", strip: "Strip", keys: "Keys", sides: "Sides", below: "Below the keys" };
-  const USES = { off: [], static: ["colour"], breathing: ["colour", "speed"], spectrum: ["speed"], wave: ["speed"], reactive: ["colour", "speed"], other: [] };
+  const USES = { off: [], static: ["colour"], breathing: ["colour", "speed"], spectrum: ["speed"], wave: ["speed"], reactive: ["colour", "speed"], two: ["colour", "second"], random: [], back: ["speed"], stars: ["speed"], ring: ["colour"], other: [] };
   const SWATCH = [["ff3b30", "Red"], ["ff9500", "Orange"], ["ffd60a", "Yellow"], ["34d058", "Green"], ["32d5e6", "Cyan"], ["2f6bff", "Blue"], ["a855f7", "Purple"], ["ff4fa3", "Pink"], ["ffffff", "White"]];
   const minutes = s => +s === 0 ? "Never" : +s < 60 ? `${s} seconds` : +s === 60 ? "1 minute" : `${s / 60} minutes`;
   const DEVICES = {
@@ -40,6 +40,9 @@ const INP = (() => {
     ...TRY.devices
   };
   Object.assign(DEVICES, POP.devices);   /* popular-mice.js */
+  /* The lights of a Razer Huntsman V2: every effect it is known to have. */
+  DEVICES.inhuntsv2 = { ...DEVICES.inkeys, id: "inhuntsv2", name: "Razer Huntsman V2", tone: "#4caf50", zones: { keys: ["two", "ff3b30", 1, "2f6bff"] }, speeds: 2, timed: ["wave", "back", "stars"],
+    effects: ["off", "static", "breathing", "spectrum", "wave", "reactive", "two", "random", "back", "stars"], vals: { profile: "1", poll: "1000", "bri.keys": "75" } };
   DEVICES.inhunts60 = { ...DEVICES.inkeys60, id: "inhunts60", name: "Razer Huntsman V3 Pro Mini", tone: "#4caf50" };   /* magnetic.js: a change that stays */
   Object.assign(DEVICES, ATK.devices);   /* atk-mice.js */
   const X = d => DEVICES[d.id];
@@ -156,11 +159,11 @@ const INP = (() => {
   };
 
   /* ---------- Lighting ---------- */
-  const lightOf = t => { const [e, colour, speed] = t.split("/"); return { e, colour, speed }; };
+  const lightOf = t => { const [e, colour, speed, second] = t.split("/"); return { e, colour, speed, second }; };
   const lightRows = (d, c) => {
     const x = X(d), zones = Object.keys(x.zones), z = zones.includes(fv("in.zone", "")) ? fv("in.zone") : zones[0];
     x.vals["light." + z] ??= x.zones[z].join("/");
-    const key = "light." + z, k = `${d.id}.${key}`, v = val(d, key), l = lightOf(v.now), uses = USES[l.e], enc = o => { const n = { ...l, ...o }; return `${n.e}/${n.colour}/${n.speed}`; };
+    const key = "light." + z, k = `${d.id}.${key}`, v = val(d, key), l = lightOf(v.now), uses = USES[l.e], enc = o => { const n = { ...l, ...o }; return `${n.e}/${n.colour}/${n.speed}${n.second ? "/" + n.second : ""}`; };
     const colourName = h => (SWATCH.find(s => s[0] === h) || [0, "#" + h])[1];
     const say = t => { const n = lightOf(t), was = lightOf(v.now); return v.wait === t || v.bad === t ? n.e !== was.e ? EF[n.e] : n.colour !== was.colour ? colourName(n.colour) : `speed ${n.speed} of ${x.speeds}` : (() => { const o = lightOf(v.wait || v.bad || t); return o.e !== n.e ? EF[n.e] : o.colour !== n.colour ? colourName(n.colour) : `speed ${n.speed} of ${x.speeds}`; })(); };
     const w = v.wait ? lightOf(v.wait) : {};
@@ -174,9 +177,13 @@ const INP = (() => {
       <div class="in-colours" role="group" aria-label="Colour">${SWATCH.map(([h, n]) => `<button class="in-sw ${w.colour === h && w.colour !== l.colour ? "pending" : ""}" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === l.colour}" ${c.lock ? "disabled" : h === l.colour ? "" : `data-fx="${fto(k, v.now, enc({ colour: h }))}"`}></button>`).join("")}
         <button class="btn small" aria-expanded="${!!own}" ${c.lock ? "disabled" : ""} data-fx="${own ? "in.colour:::" : ui("colour", unknown ? "ffffff" : l.colour)}">Other colour…</button></div>
       ${own ? `<div class="in-own"><span class="in-own-sw" style="background:#${own}" role="img" aria-label="The colour you are choosing"></span><div>${["Red", "Green", "Blue"].map((n, i) => { const p = own.match(/../g), dec = parseInt(p[i], 16); return `<label class="in-rgb"><span>${n}</span><input type="range" min="0" max="255" value="${dec}" aria-label="${n}" data-inhex="${i}"><b>${dec}</b></label>`; }).join("")}</div><div class="in-own-end"><span class="in-num" role="textbox" tabindex="0" aria-label="Colour as a code">#${own}</span><button class="btn small primary" data-insave="${k}:${v.now}:${enc({ colour: own })}">Use it</button></div></div>` : ""}`;
-    const speed = uses.includes("speed") && x.speeds ? fr("Speed", "", `<span class="row-value">${l.speed} of ${x.speeds}</span>`) + `<div class="slider-row"><input type="range" min="0" max="${x.speeds}" value="${l.speed}" aria-label="Speed" aria-valuetext="${l.speed} of ${x.speeds}" data-inslide="${k}:${v.now}:${l.e}/${l.colour}/@" ${c.lock ? "disabled" : ""}></div>` : "";
+    /* Only for two colours in turn: the same swatches once more. */
+    const second = !uses.includes("second") ? "" : `<div class="row noicon side"><span class="row-main"><span class="row-title">Second colour</span></span><span class="row-value">${colourName(l.second || "2f6bff")}</span></div>
+      <div class="in-colours" role="group" aria-label="Second colour">${SWATCH.map(([h, n]) => `<button class="in-sw" style="--sw:#${h}" aria-label="${n}" title="${n}" aria-pressed="${h === (l.second || "2f6bff")}" ${c.lock ? "disabled" : h === (l.second || "2f6bff") ? "" : `data-fx="${fto(k, v.now, enc({ second: h }))}"`}></button>`).join("")}
+        <button class="btn small" ${c.lock ? "disabled" : ""}>Other colour…</button></div>`;
+    const speed = uses.includes("speed") && x.speeds && (!x.timed || x.timed.includes(l.e)) ? fr("Speed", "", `<span class="row-value">${l.speed} of ${x.speeds}</span>`) + `<div class="slider-row"><input type="range" min="0" max="${x.speeds}" value="${l.speed}" aria-label="Speed" aria-valuetext="${l.speed} of ${x.speeds}" data-inslide="${k}:${v.now}:${l.e}/${l.colour}/@" ${c.lock ? "disabled" : ""}></div>` : "";
     return [tabs, `<div class="row noicon side"><span class="row-main"><span class="row-title">Effect</span></span></div><div class="f-pick"><span class="chips">${x.effects.map(e => `<button class="chip ${w.e === e && e !== l.e ? "pending" : ""}" aria-label="Effect: ${EF[e]}" aria-pressed="${e === l.e}" ${e === l.e ? "" : `data-fx="${fto(k, v.now, enc({ e, colour: l.colour || "34d058" }))}"`} ${c.lock ? "disabled" : ""}>${EF[e]}</button>`).join("")}</span></div>`, odd,
-      colour, speed, status(d, key, say, c), ...x.logi ? [] : kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
+      colour, second, speed, status(d, key, say, c), ...x.logi ? [] : kitRow(d, { type: "slider", key: "bri." + z, title: "Brightness", value: X(d).vals["bri." + z], min: 0, max: 100, words: b => b + "%" }, c)];
   };
 
   /* ---------- What a key or button does ---------- */
@@ -323,7 +330,7 @@ const INP = (() => {
     if (noValues(d)) return out("");
     const c = ctx(d), ro = fv("in.ro", ""), kr = r => kitRow(d, r, c);
     const poll = o => kr({ type: "choice", key: "poll", title: "Polling rate", sub: `How often the ${w} reports to the computer, in times a second`, value: x.vals.poll, options: [["125", "125"], ["500", "500"], ["1000", "1000"]], words: v => `${v} a second`, ...o });
-    const sleep = kr(w === "mouse" ? { type: "slider", key: "sleep", title: "Sleep when not used", sub: "Saves the battery. A touch wakes it.", value: x.vals.sleep, min: 60, max: 900, step: 60, words: minutes }
+    const sleep = d.id === "inhuntsv2" ? [] : kr(w === "mouse" ? { type: "slider", key: "sleep", title: "Sleep when not used", sub: "Saves the battery. A touch wakes it.", value: x.vals.sleep, min: 60, max: 900, step: 60, words: minutes }
       : { type: "choice", key: "sleep", title: "Sleep when not used", sub: "Minutes until it sleeps. A key wakes it.", value: x.vals.sleep, options: ["0", "60", "120", "300", "600", "1800"].map(s => [s, s === "0" ? "Never" : String(s / 60)]), words: minutes });
     /* One timer for each step and way of connecting (InputField::Sleep). */
     const timers = [["lr", "Lights go off, with the receiver", ["120", "180", "600"]], ["lb", "Lights go off, by Bluetooth", ["120", "180", "600"]], ["dr", "Sleeps, with the receiver", ["600", "1200", "1680", "1800"]], ["db", "Sleeps, by Bluetooth", ["600", "1200", "1680", "1800"]]]
@@ -350,7 +357,7 @@ const INP = (() => {
       ${UNB.movement(x, kr, fgrp)}${UNB.wheel(x, kr, fgrp)}${!x.vals.wheel ? "" : fgrp("Wheel", [...kr({ type: "choice", key: "wheel", title: "How the wheel turns", value: x.vals.wheel, options: [["steps", "In steps"], ["free", "Freely"]] }),
         ...kr({ type: "switch", key: "reel", title: "Smart reel", sub: "A fast turn frees the wheel until it stops", value: x.vals.reel }),
         ...kr({ type: "switch", key: "accel", title: "Acceleration", sub: "A fast turn scrolls further", value: x.vals.accel, ...(ro ? { readOnly: "Nobody has confirmed on a real Basilisk V3 Pro that a change is kept, so it can't be changed here." } : {}) })])}
-      ${light}${fgrp("Connection and power", [...poll(), ...sleep], fv("in.forgets", "") ? "A change here can be lost when it is switched off." : "")}<p class="footnote">${foot}</p>`);
+      ${light}${fgrp("Connection and power", [...poll(), ...sleep, ...UNB.lamps(x, kr)], fv("in.forgets", "") ? "A change here can be lost when it is switched off." : "")}<p class="footnote">${foot}</p>`);
     if (x.layers && x.zones.below) return out(`${fgrp("Keys", [more("in-map", I.hand, "What each key does", "Nothing is changed here")])}${light}<p class="footnote">${foot.replace("DPI stages, sleep", "brightness of the light below the keys, light below the keys")}</p>`);
     if (!x.vals.map) return out(`${light}${fgrp("Power", sleep)}<p class="footnote">${foot}</p>`);
     return out(`${fgrp("Profile", kr({ type: "choice", key: "profile", title: "Profile in use", sub: "The keyboard keeps its keys and lights per profile. This page shows the one in use.", value: x.vals.profile, options: [["0", "1"], ["1", "2"], ["2", "3"], ["3", "4"]], words: p => `profile ${+p + 1}` }))}
@@ -374,7 +381,7 @@ const INP = (() => {
   const alerts = () => ids().map(id => globalThis.INVIEW(id)).filter(d => isLiveish(d)).flatMap(d => { const p = d.parts[0], go = "dev:" + d.id;
     return [...(p && p.pct != null && p.pct <= 15 ? [{ icon: I.battery, title: `${d.name} battery is low (${p.pct}%)`, sub: "Read at 14:32", go }] : []),
       ...Object.keys(SAY).filter(k => X(d).vals && X(d).vals[k] && val(d, k).bad).map(k => ({ icon: I.warn, title: `${d.name} did not confirm a change`, sub: `${SAY[k][0]}: still ${SAY[k][1](val(d, k).now)}`, go }))]; });
-  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
+  const ids = () => !on() ? [] : (S.f["in.list"] || ["inmouse", "inkeys", "inother"].concat(["inkeysbatt", "inotherbatt", "inapex", "inkeys60", "inhunts60", "inhuntsv2", "invia", "inlogi", ...UNB.ids, ...TRY.ids, ...POP.ids, ...ATK.ids, ...Object.keys(OFFICE.devices)].filter(i => i === S.dev)).join()).split(",");
   /* One without a battery is not on the Batteries page. */
   const battery = () => ids().filter(id => D[id].parts.length || D[id].battLine).map(id => { const d = globalThis.INVIEW(id), x = X(d), st = state(id), p = d.parts[0], gone = d.link === "off";
     return { id, name: d.name, kind: x.kind, usb: true, page: id, fresh: gone ? "gone" : "read", parts: [p && p.pct != null ? { pct: p.pct, ...(gone ? { old: "14:29" } : {}) } : { why: st === "noaccess" ? "no access" : x.noBattery && !gone ? "battery can't be read by cable" : x.none && !p ? "no battery reported" : gone ? "not connected" : "not read yet" }] }; });
@@ -384,6 +391,7 @@ const INP = (() => {
   const M = "inmouse", KB = "inkeys", F6 = "inkeys60", G5 = "inlogi", mp = { sub: "in-map" }, rp = { sub: "in-depth" };
   const scenes = {
     "Mice and keyboards: mouse": {
+      "in-lights-two": ["Two colours in turn", sc("inhuntsv2")], "in-lights-stars": ["Stars, with a speed", sc("inhuntsv2", { "inhuntsv2.light.keys": "stars/ff3b30/1" })],
       "in-mouse": ["Basilisk V3 Pro", sc(M)], "in-mouse-reactive": ["Lighting: strip, colour and speed", sc(M, { "in.zone": "strip" })], "in-mouse-colour": ["Lighting: another colour", sc(M, { "in.zone": "strip", "in.colour": "2f6bff" })],
       "in-mouse-stages": ["Stages: add, change, remove", sc(M, { "in.edit": "400,800,1600,3200,6400@2" })], "in-mouse-axes": ["Two DPI values", sc(M, { [M + ".dpi"]: "1600x800" })],
       "in-mouse-profile": ["Profile 2 in use", sc(M, { [M + ".profile"]: "2", [M + ".dpi"]: "1200", [M + ".stages"]: "800,1200,1600,2400,3200@1" })], "in-mouse-profile-wait": ["Profile waiting", sc(M, { [M + ".profile"]: "1>2" })], "in-mouse-profile-failed": ["Profile not confirmed", sc(M, { [M + ".profile"]: "1!2" })],

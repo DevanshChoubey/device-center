@@ -348,6 +348,7 @@ fn lamp(zone: LightZone, effects: &[LightEffect]) -> Offer {
     let limits = Limits::Light {
         effects: effects.to_vec(),
         speeds: 0,
+        timed: Vec::new(),
         colours: true,
     };
     can(InputField::Light(zone), limits)

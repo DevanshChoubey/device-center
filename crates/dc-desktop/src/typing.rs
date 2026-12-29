@@ -1,4 +1,4 @@
-//! Typing for an action: a text, or keys one after the other, into the program in front.
+//! Typing for an action: a text, or keys one after the other, into the program in front; and a click, the wheel or a move of the pointer.
 //!
 //! - Linux on Wayland: the desktop's `RemoteDesktop` portal (`portal`). The desktop asks the person once, in its own window.
 //! - Linux on X11: the `XTest` extension (`x11`).
@@ -7,7 +7,8 @@
 //!
 //! [`play`] keeps the rules for all of them (they are [`Hands`]): nothing starts while the person holds Shift, Ctrl, Alt or
 //! the logo key, which would change what is typed; every key is let go, also when it is stopped or fails; what takes
-//! longer than [`LONGEST`] is not begun, and what has begun is finished unless it hangs; and a text is typed only when every letter of it can be. Nothing of what is typed is ever logged.
+//! longer than [`LONGEST`] is not begun, and what has begun is finished unless it hangs; and a text is typed only when every letter of it can be.
+//! They hold for the pointer, too: a click with Ctrl held is another one, and a button is let go like a key. Nothing of what is typed is ever logged.
 
 use std::fmt;
 use std::path::Path;
@@ -16,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use dc_core::input_keys::KeyStroke;
+use dc_core::pointer::{PointerStep, PointerWork};
 
 use crate::DesktopError;
 
@@ -46,6 +48,8 @@ const LET_GO: Duration = Duration::from_secs(5);
 /// How long a key is down, and the rest after a letter of a text.
 const DOWN: Duration = Duration::from_millis(10);
 const BETWEEN: Duration = Duration::from_millis(4);
+/// The rest after a click or a step of the wheel: two clicks are a double click, and every program sees both.
+const AFTER_CLICK: Duration = Duration::from_millis(60);
 /// How often a wait looks whether it is to stop.
 const LOOK: Duration = Duration::from_millis(10);
 
@@ -56,6 +60,8 @@ pub enum Job {
     Text(String),
     /// Keys, each with the wait after it, all of it so many times.
     Keys(Vec<(KeyStroke, Duration)>, u8),
+    /// Something with the pointer.
+    Pointer(PointerWork),
 }
 
 #[cfg(target_os = "linux")]
@@ -65,6 +71,7 @@ impl Job {
         match self {
             Self::Text(text) => text.chars().count(),
             Self::Keys(keys, times) => keys.len().saturating_mul((*times).into()),
+            Self::Pointer(work) => work.steps().map_or(0, |(_, times)| times.into()),
         }
     }
 }
@@ -74,6 +81,7 @@ impl fmt::Debug for Job {
         f.write_str(match self {
             Self::Text(_) => "<a text>",
             Self::Keys(..) => "<keys>",
+            Self::Pointer(_) => "<the pointer>",
         })
     }
 }
@@ -153,6 +161,12 @@ pub trait Hands {
     /// # Errors
     /// [`TypeError::Layout`] when there is no such key.
     fn key(&mut self, key: KeyStroke) -> Result<Self::Stroke, TypeError>;
+
+    /// The stroke for one step of the pointer. A step of the wheel and a move are done by [`Self::down`] alone.
+    ///
+    /// # Errors
+    /// When the system does not say what it needs.
+    fn pointer(&mut self, step: PointerStep) -> Result<Self::Stroke, TypeError>;
 
     /// Whether the person holds Shift, Ctrl, Alt or the logo key now.
     ///
@@ -257,6 +271,11 @@ fn play_by<H: Hands>(
             }
             (all, *times)
         }
+        Job::Pointer(work) => {
+            // The library keeps none that is too much.
+            let (part, times) = work.steps().ok_or(TypeError::TooLong)?;
+            (vec![(hands.pointer(part)?, AFTER_CLICK)], times)
+        }
     };
     let of = strokes.len().saturating_mul(times.into());
     let mut played = Played { done: 0, of };
@@ -283,13 +302,8 @@ fn play_by<H: Hands>(
             if at.saturating_sub(began) >= HARD_END {
                 return Err(TypeError::Hung(played));
             }
-            let down = hands.down(stroke);
-            if down.is_ok() {
-                // A stop waits these few milliseconds: the key goes up in any case.
-                clock.sleep(DOWN);
-            }
-            let up = hands.up(stroke);
-            down.and(up)?;
+            // A stop waits these few milliseconds: the key goes up in any case.
+            Pressed::press(hands, stroke, clock)?;
             played.done = played.done.saturating_add(1);
             if !rest(clock, *wait, stop) {
                 return Ok(played);
@@ -303,6 +317,44 @@ fn play_by<H: Hands>(
         }
     }
     Ok(played)
+}
+
+/// A key or button that is down. It goes up when this ends, also when the thread breaks in between.
+struct Pressed<'a, H: Hands> {
+    hands: &'a mut H,
+    stroke: &'a H::Stroke,
+    down: bool,
+}
+
+impl<'a, H: Hands> Pressed<'a, H> {
+    /// Presses `stroke`, and lets it go after a moment.
+    fn press(hands: &'a mut H, stroke: &'a H::Stroke, clock: &dyn Clock) -> Result<(), TypeError> {
+        // Before it is pressed: what the system did with one that failed is not known.
+        let mut pressed = Self {
+            hands,
+            stroke,
+            down: true,
+        };
+        let down = pressed.hands.down(stroke);
+        if down.is_ok() {
+            clock.sleep(DOWN);
+        }
+        down.and(pressed.let_go())
+    }
+
+    fn let_go(&mut self) -> Result<(), TypeError> {
+        self.down = false;
+        self.hands.up(self.stroke)
+    }
+}
+
+impl<H: Hands> Drop for Pressed<'_, H> {
+    fn drop(&mut self) {
+        if self.down {
+            // The thread breaks: nobody is there to hear how this went.
+            let _up = self.let_go();
+        }
+    }
 }
 
 /// Waits until the person holds nothing that would change the keys. Whether to go on.
@@ -340,9 +392,29 @@ pub enum Leave {
     NotOffered,
 }
 
+/// For what the person's leave is. A Linux desktop on Wayland is asked for each by itself; for the other systems it is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Typing.
+    Keys,
+    /// The pointer.
+    Pointer,
+}
+
+impl Job {
+    /// What it uses.
+    #[must_use]
+    pub fn uses(&self) -> Use {
+        match self {
+            Self::Text(_) | Self::Keys(..) => Use::Keys,
+            Self::Pointer(_) => Use::Pointer,
+        }
+    }
+}
+
 /// Whether an X11 desktop is in use: one on Wayland also has an X server, which only reaches old programs.
 #[cfg(target_os = "linux")]
-fn on_x11() -> bool {
+pub(crate) fn on_x11() -> bool {
     let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     !set("WAYLAND_DISPLAY") && set("DISPLAY")
 }
@@ -350,27 +422,27 @@ fn on_x11() -> bool {
 /// How typing stands here. `dir` is the app's data folder, where the leave of a Linux desktop is kept. It can wait for the
 /// desktop: not for the UI thread.
 #[must_use]
-pub fn leave(dir: &Path) -> Leave {
+pub fn leave(dir: &Path, of: Use) -> Leave {
     #[cfg(target_os = "linux")]
     {
         if on_x11() {
             return x11::Server::connect().map_or(Leave::NotOffered, |_| Leave::Given);
         }
-        portal::leave(dir)
+        portal::leave(dir, of)
     }
     #[cfg(windows)]
     {
-        let _ = dir;
+        let _ = (dir, of);
         Leave::Given
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = dir;
+        let _ = (dir, of);
         macos::Posted::new().map_or(Leave::ToAsk, |_| Leave::Given)
     }
     #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
-        let _ = dir;
+        let _ = (dir, of);
         Leave::NotOffered
     }
 }
@@ -380,14 +452,14 @@ pub fn leave(dir: &Path) -> Leave {
 ///
 /// # Errors
 /// [`TypeError::NotAllowed`] when it is not given.
-pub fn ask(dir: &Path) -> Result<(), TypeError> {
+pub fn ask(dir: &Path, of: Use) -> Result<(), TypeError> {
     #[cfg(target_os = "linux")]
     if !on_x11() {
-        return portal::ask(dir);
+        return portal::ask(dir, of);
     }
     #[cfg(target_os = "macos")]
     dc_desktop_macos::typing::ask();
-    match leave(dir) {
+    match leave(dir, of) {
         Leave::Given => Ok(()),
         Leave::ToAsk => Err(TypeError::NotAllowed),
         Leave::NotOffered => Err(TypeError::NotOffered),
@@ -403,7 +475,7 @@ pub fn can_forget() -> bool {
     false
 }
 
-/// Forgets the leave of a Linux desktop: without it the desktop asks the person again.
+/// Forgets the leaves of a Linux desktop, for typing and for the pointer: without them the desktop asks the person again.
 pub fn forget(dir: &Path) {
     #[cfg(target_os = "linux")]
     portal::forget(dir);
@@ -422,7 +494,7 @@ pub fn run(dir: &Path, job: &Job, stop: &Stop, tell: &dyn Fn(Stage)) -> Result<P
             return play(&mut x11::Server::connect()?, job, stop, tell);
         }
         let patience = crate::xdp::Patience::until(after(LONGEST), stop.clone());
-        match portal::Lent::take(dir, &patience) {
+        match portal::Lent::take(dir, job.uses(), &patience) {
             Ok(mut lent) => play(&mut lent, job, stop, tell),
             // Asked to stop while the desktop showed its window.
             Err(_) if stop.is_asked() => Ok(Played {

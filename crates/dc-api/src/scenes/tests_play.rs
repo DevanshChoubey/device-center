@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 
 use dc_core::{DeviceId, Timestamp};
 
-use super::play::{Act, Held, Play, Stands, load_held, save_held};
+use super::dark::SCREEN_OFF;
+use super::play::{Act, HELD_FILE, Held, Play, Stands, load_held, save_held};
 use super::{ForNow, Found, Group, Item, Library, Part, Place, Reach, Scene, Sign, title};
 use crate::input_devices::{Dpi, InputSetting, Light, LightEffect, LightZone};
 use crate::{ApiError, ListeningMode, NcAsmSetting, Setting, WriteOutcome};
@@ -26,6 +27,7 @@ fn light(effect: LightEffect) -> Item {
     let light = Light {
         effect,
         colour: None,
+        second: None,
         speed: None,
     };
     Item::Input(InputSetting::Light(LightZone::Logo, light))
@@ -478,18 +480,18 @@ fn turning_a_game_off_or_removing_it_puts_its_values_back() {
 #[test]
 fn what_is_held_is_read_back_whole_and_a_strange_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    assert_eq!(load_held(dir.path()), Ok(None));
+    assert_eq!(load_held(dir.path(), HELD_FILE), Ok(None));
     let mut w = World::new(vec![hades()]);
     w.runs(&["Hades"]);
-    save_held(dir.path(), w.disk.as_ref()).unwrap();
-    assert_eq!(load_held(dir.path()).unwrap(), w.disk);
+    save_held(dir.path(), HELD_FILE, w.disk.as_ref()).unwrap();
+    assert_eq!(load_held(dir.path(), HELD_FILE).unwrap(), w.disk);
     let file = dir.path().join(super::play::HELD_FILE);
     let text = std::fs::read_to_string(&file).unwrap();
     std::fs::write(&file, text.replace("800", "90000")).unwrap();
-    assert!(load_held(dir.path()).is_err());
-    save_held(dir.path(), None).unwrap();
-    save_held(dir.path(), None).unwrap();
-    assert_eq!(load_held(dir.path()), Ok(None));
+    assert!(load_held(dir.path(), HELD_FILE).is_err());
+    save_held(dir.path(), HELD_FILE, None).unwrap();
+    save_held(dir.path(), HELD_FILE, None).unwrap();
+    assert_eq!(load_held(dir.path(), HELD_FILE), Ok(None));
 }
 
 #[test]
@@ -501,4 +503,100 @@ fn a_change_that_is_refused_is_no_change() {
         w.play.answered(mouse(), &dpi(800), &answer, &w.places),
         None
     );
+}
+
+fn brightness(percent: u8) -> Item {
+    Item::Input(InputSetting::Brightness(LightZone::Keys, percent))
+}
+
+/// A keyboard at 60 %, whose light goes off with the screen.
+fn dark_world() -> World {
+    let off: &[Item] = &[brightness(0)];
+    let mut w = World::new(vec![game(SCREEN_OFF, &[(mouse(), Reach::Input, off)])]);
+    w.places = vec![place(mouse(), Reach::Input, "Keyboard", &[brightness(60)])];
+    w.play = Play::of_the_screen(None);
+    w
+}
+
+impl World {
+    fn screen(&mut self, off: bool) -> Vec<Item> {
+        if off {
+            self.play.looked(&[SCREEN_OFF.to_owned()]);
+        } else {
+            self.play.no_looks();
+        }
+        self.play.bring_back(&self.places);
+        self.settle()
+    }
+}
+
+#[test]
+fn the_lights_go_off_with_the_screen_and_come_back_at_once() {
+    let mut w = dark_world();
+    assert_eq!(w.screen(false), []);
+    assert_eq!(w.screen(true), [brightness(0)]);
+    assert_eq!(w.disk.as_ref().unwrap().items[0].before, brightness(60));
+    // Through the night: nothing is sent, and nothing read that keeps a keyboard awake.
+    for _ in 0..5 {
+        w.now += 3_600_000;
+        assert_eq!(w.screen(true), []);
+        assert_eq!(w.play.due_at(), None);
+    }
+    assert_eq!(w.screen(false), [brightness(60)]);
+    assert_eq!(w.disk, None);
+}
+
+#[test]
+fn nothing_goes_dark_without_the_disk() {
+    let mut w = dark_world();
+    w.writes = false;
+    assert_eq!(w.screen(true), []);
+    assert_eq!(w.screen(false), []);
+}
+
+#[test]
+fn a_keyboard_that_slept_gets_its_light_when_it_is_here_again() {
+    let mut w = dark_world();
+    w.screen(true);
+    w.away(mouse(), true);
+    assert_eq!(w.screen(false), []);
+    assert!(w.disk.is_some(), "it is not forgotten");
+    assert_eq!(w.screen(false), []);
+    w.away(mouse(), false);
+    assert_eq!(w.screen(false), [brightness(60)]);
+    assert_eq!(w.disk, None);
+}
+
+#[test]
+fn a_light_that_does_not_come_back_is_asked_once_for_each_time_it_is_here() {
+    let mut w = dark_world();
+    w.screen(true);
+    w.away(mouse(), true);
+    w.screen(false);
+    w.away(mouse(), false);
+    w.silent = true;
+    assert_eq!(w.screen(false), [brightness(60)]);
+    assert_eq!(w.screen(false), [], "no message again and again");
+    w.away(mouse(), true);
+    w.screen(false);
+    w.away(mouse(), false);
+    w.silent = false;
+    assert_eq!(w.screen(false), [brightness(60)]);
+}
+
+#[test]
+fn after_a_crash_the_lights_come_back_and_what_the_person_chose_stays() {
+    let mut w = dark_world();
+    w.screen(true);
+    w.play = Play::of_the_screen(w.disk.clone());
+    // The switch can be off by now: they come back all the same.
+    assert_eq!(w.screen(false), [brightness(60)]);
+    w.screen(true);
+    w.play = Play::of_the_screen(w.disk.clone());
+    w.set(mouse(), &brightness(30));
+    assert_eq!(w.screen(false), []);
+    // The next look of the app forgets the old value, and sends nothing either.
+    assert_eq!(w.screen(false), []);
+    assert_eq!(w.disk, None);
+    assert!(w.play.is_quiet());
 }
