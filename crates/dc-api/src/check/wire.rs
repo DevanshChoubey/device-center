@@ -406,16 +406,30 @@ fn gfps_message(to_device: bool, bytes: &[u8]) -> Option<Told> {
     Some(Told::new(role, key, code))
 }
 
+/// A command of the older Sennheiser headphones, with its vendor.
+fn older_code(vendor: u16, command: u16) -> String {
+    format!("{} {}", hex4(vendor), hex4(command))
+}
+
 fn gaia_message(bytes: &[u8]) -> Option<Told> {
     let frame = one(vivo::frame::Decoder::new().push(bytes))?;
-    let code = hex4(frame.command);
+    // The older Sennheiser headphones answer as vivo does, and their numbers mean other things than those of the newer ones.
+    let older = matches!(
+        frame.vendor,
+        sennheiser::older::VENDOR | sennheiser::older::CHIP_VENDOR
+    );
+    let code = if older {
+        older_code(frame.vendor, frame.command & 0x7FFF)
+    } else {
+        hex4(frame.command)
+    };
     // vivo answers with the top bit set. The others put two bits above the number: a question, a
     // report, an answer, an error.
     let vivo = matches!(
         frame.vendor,
         vivo::frame::VENDOR | vivo::frame::GREETING_VENDOR
     );
-    let (role, key) = if vivo {
+    let (role, key) = if vivo || older {
         let answer = frame.command & 0x8000 != 0;
         let role = if answer { Role::Answers } else { Role::Asks };
         (role, frame.command & 0x7FFF)
@@ -545,10 +559,13 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
                 .budslink
         }
         Family::Sennheiser => {
-            sennheiser::guard::SENT
+            let newer = sennheiser::guard::SENT
                 .iter()
-                .find(|s| hex4(s.command) == told.code)?
-                .what
+                .find(|s| hex4(s.command) == told.code);
+            let older = sennheiser::older::SENT
+                .iter()
+                .find(|s| older_code(s.vendor, s.command) == told.code);
+            newer.map(|s| s.what).or(older.map(|s| s.what))?
         }
         Family::Vivo => {
             vivo::guard::SENT

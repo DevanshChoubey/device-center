@@ -246,11 +246,32 @@ from the app of the newer headphones; no earbuds here use it. Nobody is known to
 **Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; the language of the prompts, which the app does not
 set; the room effect of the Momentum 5; health sensors of the Sport; the fit test and the hearing profile, which play sounds in the ear.
 
+### The older headphones (2026-12-29)
+
+CX 350BT, HD 250BT, HD 350BT, HD 450BT, HD 450SE, HD 458BT and IE 80S BT have a service of their own, `a2129ff3-081b-4c45-8afe-469d9c4842eb` (the newer ones end in `ec`), the same frame with version 1, the vendors `0494` and `000A`, and
+other numbers. An answer is the number of the question with the top bit set, and begins with a status, 0 for success. The source is the maker's app, Smart Control 4.9.4, whose product file for each model
+Omega-Destroyer/PairFree `67877f4` publishes as data: `data/sennheiser/gaia2.json` (L10, L165, L320, L506, L692, L878, L1064) and `docs/sennheiser/PROTOCOL.md` section 4.9. Official, and alone: nobody is known to have tried a
+change on one, and no recording of one was found. The commands are in `sennheiser/older.rs`, what each change rests on in `rests_on.rs`.
+
+| Setting | Question, change | Values | Models |
+| :--- | :--- | :--- | :--- |
+| Battery | `0182` | percent | all but the IE 80S BT, whose file has none |
+| Sound mode | `0786`, `0706 00 mode` | 1 equalizer, 2 speech clarity | all but the IE 80S BT |
+| Sidetone | `0787`, `0707` | 0 off, 1, 2 | HD 350BT, 450BT, 450SE, 458BT |
+| Smart pause, auto answer | `0682`/`0602`, `0684`/`0604` | 0, 1 | IE 80S BT |
+| Voice prompts | `0781`, `0701` | 0 off, 1 tones, 2 voice and tones | IE 80S BT |
+| Auto power off | `000A:0189 00`, `000A:0109 00` | seconds: 0, 900, 1800, 3600 | IE 80S BT |
+| Codec | `0184` | as on the newer ones | IE 80S BT, only read |
+
+They never say which model they are, so the whole Bluetooth name has to be the model's; with another name nothing is opened. **Left closed:** their equalizer (bass, middle, treble: the app computes a set of filters, `000A:021B`,
+which cannot be read back; only two numbers that the app stores beside it can), power off (`000A:0204`), the language of the prompts and the button of the IE 80S BT. CX 400BT, Momentum True Wireless 1 and 2 speak the
+same over Bluetooth Low Energy alone, after a step of pairing that no source saw working.
+
 Not supported, and not recognised:
 
 | Models | Why |
 | :--- | :--- |
-| CX 400BT, Momentum True Wireless 1 and 2, HD 350BT, 450BT, 458BT | An older protocol, GAIA vendor `0494` (isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
+| CX 400BT, Momentum True Wireless 1 and 2 | The older protocol over Bluetooth Low Energy (see above; isg32 `docs/devices/`; WhiteAls/bt-gaia-control `4caa872`) |
 | CX True Wireless, CX Plus True Wireless, Sport True Wireless | Bluetooth Low Energy only (xndbogdan `PROTOCOL.md` L590); no public capture |
 | Momentum 3 Wireless, PXC 550-II | An older protocol (xndbogdan `PROTOCOL.md`); no public capture |
 

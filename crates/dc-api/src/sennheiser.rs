@@ -343,6 +343,22 @@ pub(crate) fn batteries(
         .collect()
 }
 
+/// The same for `model`: one whose battery the maker's app does not read either has a reason.
+pub(crate) fn batteries_of(
+    model: Option<&SennheiserModel>,
+    why: &ReadError,
+) -> Vec<PartReading<dc_core::Battery>> {
+    let mut all = batteries(parts(model), why);
+    if model.is_some_and(|m| !m.has_battery()) {
+        for part in &mut all {
+            part.reading = Reading::Unsupported {
+                reason: "this model does not say how full its battery is".to_owned(),
+            };
+        }
+    }
+    all
+}
+
 impl SennheiserReadings {
     /// The readings of `model` when each is `why`. What is not read on the model is `Unsupported`;
     /// while the model is not known yet, every reading is `why`.
@@ -571,7 +587,7 @@ pub(crate) fn sennheiser_unreadable(s: &mut DeviceSnapshot, why: &ReadError) {
     let model = model_of(s);
     fill_sony_fields(s);
     s.parts = parts(model);
-    s.battery = batteries(s.parts, why);
+    s.battery = batteries_of(model, why);
     s.sennheiser = Some(SennheiserReadings::for_model(model, why));
 }
 

@@ -53,6 +53,7 @@ use dc_protocol::nothing::scrub::NothingScrubber;
 use dc_protocol::oppo::scrub::OppoScrubber;
 use dc_protocol::pixel::scrub::PixelScrubber;
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::sennheiser::older::OLDER_UUID;
 use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::{
@@ -531,7 +532,7 @@ impl Tap {
                 TapScrubber::Oppo(OppoScrubber::new(rules))
             }
             None if service == XIAOMI_UUID => TapScrubber::Xiaomi(XiaomiScrubber::new()),
-            None if service == SENNHEISER_UUID => {
+            None if service == SENNHEISER_UUID || service == OLDER_UUID => {
                 TapScrubber::Sennheiser(SennheiserScrubber::new())
             }
             // Only Edifier devices are opened on Edifier's serial service.

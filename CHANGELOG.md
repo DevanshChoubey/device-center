@@ -32,6 +32,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Samsung T1 as a new model. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
 - Google Pixel Buds 2a: everything that a Pixel Buds Pro 2 can change, such as multipoint, balance, mono, touch controls, press and hold, head gestures and the case sounds. The app says that nobody is known to have tried
   it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
+- Sennheiser HD 350BT, HD 450BT, HD 450SE, HD 458BT, HD 250BT, CX 350BT and IE 80S BT as new models: battery (not the IE 80S BT), sound mode, sidetone and what else the maker's app has for each, but not their equalizer. They
+  are recognised by their Bluetooth name. Nobody is known to have tried a change on one. Not checked on a real device.
 - Sennheiser Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: what each tap does on each earbud, with the choices that the maker's app has for it. Also as `dcx set <device> sennheiser tap`.
   Nobody is known to have tried it. Not checked on a real device.
 - 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and

@@ -76,6 +76,30 @@ macro_rules! noted {
     };
 }
 
+/// The older headphones, Smart Control 4.9.4: `$line` is where `PairFree`'s `gaia2.json` has the property. The command is the older one.
+macro_rules! older {
+    ($model:literal, $file:literal, $feature:expr, $command:literal, $property:literal, $line:literal) => {
+        Rests {
+            model: $model,
+            feature: $feature,
+            command: $command,
+            on: Basis::Official {
+                app: "Sennheiser Smart Control 4.9.4",
+                place: concat!($file, ", properties, ", $property),
+                read_in: Source::Command {
+                    name: $property,
+                    id: $command,
+                    url: concat!(
+                        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/sennheiser/gaia2.json#L",
+                        $line
+                    ),
+                    date: "2026-12-29",
+                },
+            },
+        }
+    };
+}
+
 const NOISE: Feature = Feature::NoiseCancelling;
 const TRANSPARENCY: Feature = Feature::Switch(Switch::Transparency);
 const PAUSE: Feature = Feature::Switch(Switch::PauseInTransparency);
@@ -166,6 +190,20 @@ pub const RESTS_ON: &[Rests] = &[
     noted!("MSPORT1", "msport1.json", PROMPTS, 0x0801, "Prompt mode", "388"),
     noted!("MSPORT1", "msport1.json", PROTECTION, 0x060A, "Battery protection", "397"),
     noted!("MSPORT1", "msport1.json", TAP, 0x2600, "Tap sensitivity", "400"),
+    older!("CX 350BT", "cx350.json", SOUND, 0x0706, "AudioMode", "61"),
+    older!("HD 250BT", "hd250.json", SOUND, 0x0706, "AudioMode", "216"),
+    older!("HD 350BT", "hd350.json", SOUND, 0x0706, "AudioMode", "371"),
+    older!("HD 350BT", "hd350.json", SIDETONE, 0x0707, "SidetoneState", "450"),
+    older!("HD 450BT", "hd450.json", SOUND, 0x0706, "AudioMode", "557"),
+    older!("HD 450BT", "hd450.json", SIDETONE, 0x0707, "SidetoneState", "636"),
+    older!("HD 450SE", "hd450se.json", SOUND, 0x0706, "AudioMode", "743"),
+    older!("HD 450SE", "hd450se.json", SIDETONE, 0x0707, "SidetoneState", "822"),
+    older!("HD 458BT", "hd458.json", SOUND, 0x0706, "AudioMode", "929"),
+    older!("HD 458BT", "hd458.json", SIDETONE, 0x0707, "SidetoneState", "1008"),
+    older!("IE 80S BT", "ie80.json", PROMPTS, 0x0701, "Setting_AudioPromptMode", "1074"),
+    older!("IE 80S BT", "ie80.json", ANSWER, 0x0604, "Setting_AutoCall", "1105"),
+    older!("IE 80S BT", "ie80.json", SMART_PAUSE, 0x0602, "Setting_SmartPause", "1135"),
+    older!("IE 80S BT", "ie80.json", POWER_OFF, 0x0109, "Config_SetTimer", "1191"),
 ];
 
 #[cfg(test)]
@@ -221,6 +259,11 @@ mod tests {
                 ("MTW4", 2),
                 ("M5AEBT", 4),
                 ("MSPORT1", 2),
+                // gaia2.json L450-L455 and the like: off 0, min 1, max 2
+                ("HD 350BT", 2),
+                ("HD 450BT", 2),
+                ("HD 450SE", 2),
+                ("HD 458BT", 2),
             ]
         );
     }

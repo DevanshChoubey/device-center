@@ -22,7 +22,8 @@ use dc_protocol::model::{
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
 use dc_protocol::oppo::models::{FAMILY_LABEL, on_shared_service};
 use dc_protocol::pixel::models::{PixelModel, match_pixel};
-use dc_protocol::sennheiser::models::is_sennheiser;
+use dc_protocol::sennheiser::models::{SennheiserModel, is_sennheiser};
+use dc_protocol::sennheiser::older;
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
 use dc_protocol::vivo::models::{Tested, VivoMatch, VivoModel, match_vivo};
@@ -113,6 +114,8 @@ pub(crate) enum Kind {
     /// A Sennheiser device, recognised by its control service alone and only when no other family
     /// claims the device. The model comes from the model id its session reads.
     Sennheiser,
+    /// One of the older Sennheiser headphones, recognised by their control service and the whole Bluetooth name.
+    SennheiserOlder(&'static SennheiserModel),
     /// AirPods or Beats, recognised by the Apple accessory service and the Apple product id in the
     /// modalias.
     Airpods(&'static AirpodsModel),
@@ -233,8 +236,9 @@ impl Kind {
             // The serial port service is anyone's, so every other brand is asked first. Like them,
             // it wins over Fast Pair. So does an older OPPO-family model on the service of its
             // Bluetooth chip, which many makers' devices have.
-            MatchResult::NotSupported => huawei_of(device)
-                .map(Self::Huawei)
+            MatchResult::NotSupported => older_sennheiser_of(device)
+                .map(Self::SennheiserOlder)
+                .or_else(|| huawei_of(device).map(Self::Huawei))
                 .or_else(|| Self::oppo_on_shared_service(device))
                 .unwrap_or_else(|| Self::not_recognised_or_gfps(device)),
             MatchResult::NeedsModalias => Self::NeedsModalias,
@@ -288,7 +292,7 @@ impl Kind {
             Self::Oppo { .. } => "oppo",
             Self::Cambridge => "cambridge audio",
             Self::Xiaomi => "xiaomi",
-            Self::Sennheiser => "sennheiser",
+            Self::Sennheiser | Self::SennheiserOlder(_) => "sennheiser",
             Self::Airpods(_) => "airpods",
             Self::CambridgeOther(_) => "cambridge audio, not supported yet",
             Self::Edifier | Self::EdifierModel(_) => "edifier",
@@ -318,6 +322,7 @@ impl Kind {
             Self::Galaxy(model, _) => Some(model.name),
             Self::GalaxyBudsOn => Some(buds_on::NAME),
             Self::Pixel(model) => Some(model.name),
+            Self::SennheiserOlder(model) => Some(model.name),
             Self::Nothing { by_name, .. } => by_name.map(|m| m.name),
             Self::Soundcore(model, _) => Some(model.name),
             Self::Bose(model) => Some(model.name),
@@ -357,7 +362,8 @@ impl Kind {
             Self::Oppo { profile } => SessionKind::Oppo { profile },
             Self::Cambridge => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
-            Self::Sennheiser => SessionKind::Sennheiser,
+            Self::Sennheiser => SessionKind::Sennheiser { older: None },
+            Self::SennheiserOlder(model) => SessionKind::Sennheiser { older: Some(model) },
             Self::Airpods(model) => SessionKind::Airpods { model },
             Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
             Self::EdifierModel(model) => SessionKind::Edifier { model },
@@ -463,7 +469,9 @@ impl Kind {
             Self::Oppo { .. } => oppo_unreadable(s, &ReadError::NotConnected),
             Self::Cambridge => cambridge_unreadable(s, &ReadError::NotConnected),
             Self::Xiaomi => xiaomi_unreadable(s, &ReadError::NotConnected),
-            Self::Sennheiser => sennheiser_unreadable(s, &ReadError::NotConnected),
+            Self::Sennheiser | Self::SennheiserOlder(_) => {
+                sennheiser_unreadable(s, &ReadError::NotConnected);
+            }
             Self::Airpods(model) => airpods_unreadable(s, model, &ReadError::NotConnected),
             Self::CambridgeOther(model) => other_unsupported(s, model),
             Self::Edifier => edifier_unreadable(s, &ReadError::NotConnected),
@@ -538,7 +546,8 @@ impl Kind {
             Self::Oppo { .. } => oppo_listed(id, name),
             Self::Cambridge => cambridge_listed(id, name),
             Self::Xiaomi => xiaomi_listed(id, name),
-            Self::Sennheiser => sennheiser_listed(id, name),
+            Self::Sennheiser => sennheiser_listed(id, name, None),
+            Self::SennheiserOlder(model) => sennheiser_listed(id, name, Some(model)),
             Self::Airpods(model) => airpods_listed(id, name, model),
             Self::CambridgeOther(model) => cambridge_other_listed(id, name, model, link),
             Self::Edifier => edifier_listed(id, name, &UNKNOWN),
@@ -610,14 +619,27 @@ fn xiaomi_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
     s
 }
 
+/// One of the older Sennheiser headphones: their service, and the whole name.
+fn older_sennheiser_of(device: &PairedDevice) -> Option<&'static SennheiserModel> {
+    let name = device.name.as_deref()?;
+    older::is_older(&device.uuids)
+        .then(|| older::model(name))
+        .flatten()
+}
+
 /// The snapshot of a Sennheiser device when it is first listed. The session fills in the model,
-/// its class and parts from the model id; until then the family label stands in.
-fn sennheiser_listed(id: DeviceId, name: Option<String>) -> DeviceSnapshot {
-    let mut s =
-        DeviceSnapshot::not_connected(id, name, Some(crate::sennheiser::FAMILY_LABEL), None);
+/// its class and parts from the model id; until then the family label stands in. The name of the older ones says it at once.
+fn sennheiser_listed(
+    id: DeviceId,
+    name: Option<String>,
+    older: Option<&'static SennheiserModel>,
+) -> DeviceSnapshot {
+    let label = older.map_or(crate::sennheiser::FAMILY_LABEL, |m| m.name);
+    let class = crate::sennheiser::class(older);
+    let mut s = DeviceSnapshot::not_connected(id, name, Some(label), class);
     s.brand = Some(Brand::Sennheiser);
     sennheiser_unreadable(&mut s, &ReadError::NotConnected);
-    s.settings = SettingsSupport::ReadingsOnly;
+    s.settings = crate::sennheiser::settings_support(older);
     s
 }
 

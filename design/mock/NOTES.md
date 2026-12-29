@@ -1098,6 +1098,8 @@ from around you"), "Head tracking" ("Immersive audio stays in its place when you
 (High, Medium, Low; "High takes a light tap"), "Battery protection" ("The battery charges more slowly and not to the full, so that it lasts longer"), and
 "Transparency level" as Low, Medium, High on the models with three steps. A sound mode this app does not set is "A mode of the Sennheiser app".
 
+**The older headphones** (2026-12-29). Scene `senn-hd450`: the page has only the rows that the maker's app has for the model.
+
 **What each tap does** (2026-12-29). Scenes `senn-buds`, `senn-tw3`, `senn-sport`, `senn-tap-wait`, `senn-tap-kept`, with the kit's choice rows under "Controls": "Left, one tap" to "Right, touch and hold". A tap has only the functions that the
 maker's app has for it on that model, so the volume is on "touch and hold" alone. A tap whose function this app could not put back is locked and says so.
 

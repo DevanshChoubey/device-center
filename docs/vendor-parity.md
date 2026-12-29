@@ -415,7 +415,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Noise cancelling, transparency [SE1] | high | yes on every model; `protocol/sennheiser/models.rs` | device | never tried by us |
-| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 has an older form |
+| Equalizer and presets [SE3] | high | partly: bands on every model but the Momentum True Wireless 3, no presets; the Accentum, Accentum True Wireless and Momentum Sport only when their firmware answers; `protocol/sennheiser/messages.rs` | device | the True Wireless 3 and the HD and CX headphones have an older form that cannot be read back |
 | Sound Check (finds a preset) [SE2] | low | no | app, with an account | not built |
 | Sound Zones: settings by place [SE2] | low | no | app | needs the phone's place; profiles would do most |
 | Paired devices: choose, disconnect [SE1: only from a review] | high | read only; `api/sennheiser.rs` | device | never sent: can cut our own link |

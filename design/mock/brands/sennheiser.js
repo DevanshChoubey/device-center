@@ -107,6 +107,11 @@ KIT.brand({
         { title: "Controls", rows: [SENN.smart(), SENN.answer(), SENN.prompts(), SENN.touch(), SENN.power(), ...SENN.taps(false)] }], note: SENN.nobody("noise cancelling, transparency, pause in transparency, smart pause, auto answer, auto power off, transparency level, sound mode, voice prompts, touch controls, low latency, taps") }
         : ({ readOnly: "Change them in the Sennheiser app.", groups: [{ title: "Settings", rows: [
         { type: "reason", text: "Settings are not confirmed on the Momentum True Wireless 3 yet, so Device Center only shows its battery." }] }] }) },
+    /* The older headphones, which have few settings. The name says which one it is, so the page has them at once. */
+    { id: "sennhd", name: "Bus Cans", model: "HD 450BT", brand: "Sennheiser", cls: "headphones", tone: "#8e8e93",
+      parts: [{ key: "one", label: "Headphones", pct: 85 }],
+      page: () => ({ groups: [{ title: "Sound", rows: [SENN.mode()] }, { title: "Controls", rows: [SENN.sidetone(2)] }],
+        note: "Every setting shows what the headphones last confirmed. As far as we know, nobody has tried these changes on this model yet: sound mode, sidetone. A change counts only when the headphones confirm it." }) },
     /* Listed before it said which model it is (kit.model: "reading", or "unknown" for an id no table has). */
     { id: "sennfam", name: "Desk Phones", model: "Sennheiser headphones or earbuds", brand: "Sennheiser", tone: "#8e8e93",
       parts: [{ key: "one", label: "Headphones", pct: null }],
@@ -134,6 +139,7 @@ KIT.brand({
     "senn-tap-wait": ["A tap waiting", { dev: "sennbuds", f: { Lefthold: "Volume down>Voice assistant" } }],
     "senn-tap-kept": ["A tap this app could not put back", { dev: "sennsport", f: { "kit.model": "kept" } }],
     "senn-5": ["Momentum 5: immersive audio", { dev: "senn5" }],
+    "senn-hd450": ["HD 450BT, an older one", { dev: "sennhd" }],
     "senn-none": ["Model without settings (none is left)", { dev: "sennold", f: { "kit.model": "none" } }],
     "senn-model-reading": ["Model being read", { dev: "sennfam", f: { "kit.model": "reading" } }],
     "senn-model-noanswer": ["Model not answered", { dev: "sennfam", f: { "model.read": "noanswer" } }],

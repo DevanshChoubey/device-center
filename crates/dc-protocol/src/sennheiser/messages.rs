@@ -202,7 +202,7 @@ impl PowerOff {
         }
     }
 
-    const fn seconds(self) -> [u8; 2] {
+    pub(super) const fn seconds(self) -> [u8; 2] {
         match self {
             Self::Never => [0, 0],
             Self::Minutes15 => [0x03, 0x84],
@@ -236,7 +236,7 @@ impl SoundMode {
         Self::Personal,
     ];
 
-    const fn raw(self) -> u8 {
+    pub(super) const fn raw(self) -> u8 {
         match self {
             Self::Off => 0,
             Self::Equalizer => 1,

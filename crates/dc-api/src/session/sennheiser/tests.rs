@@ -194,6 +194,17 @@ struct Device {
 
 /// Connects to a device that says `lines`: (milliseconds, frame).
 async fn connect(lines: &[(u32, &str)]) -> Device {
+    connect_to(None, lines).await
+}
+
+/// The same to one of the older headphones, whose name says which it is.
+async fn connect_to(older: Option<&'static str>, lines: &[(u32, &str)]) -> Device {
+    let older = older.map(|name| older::model(name).unwrap());
+    let service = if older.is_some() {
+        older::OLDER_UUID
+    } else {
+        SENNHEISER_UUID
+    };
     let mut text = format!("# provenance: derived-doc\n# model: {FAMILY_LABEL}\n");
     for (at, frame) in lines {
         writeln!(text, "{at} {frame}").unwrap();
@@ -202,14 +213,12 @@ async fn connect(lines: &[(u32, &str)]) -> Device {
         addr: ADDR,
         name: Some("MOMENTUM 4".to_owned()),
         modalias: None,
-        uuids: vec![SENNHEISER_UUID],
+        uuids: vec![service],
         connected: true,
         identity_known: true,
     };
     let transport = RecordedTransport::new(device, parse(&text).unwrap());
-    let profile = LinkProfile::Rfcomm {
-        service: SENNHEISER_UUID,
-    };
+    let profile = LinkProfile::Rfcomm { service };
     let link = transport.open(ADDR, profile).await.unwrap();
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
@@ -218,13 +227,13 @@ async fn connect(lines: &[(u32, &str)]) -> Device {
     let mut seed = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([7; 16]),
         None,
-        Some(FAMILY_LABEL),
+        Some(older.map_or(FAMILY_LABEL, |m| m.name)),
         None,
     );
     sennheiser_unreadable(&mut seed, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_sennheiser(link, clock, state_tx, rx));
+    tokio::spawn(run_sennheiser(link, clock, older, state_tx, rx));
     sleep(Duration::from_millis(100)).await;
     Device {
         transport,
@@ -1728,5 +1737,78 @@ async fn a_tap_that_could_not_be_put_back_is_not_changed() {
     assert_eq!(e.readings().taps.len(), 6, "it has no single tap");
     let set = e.set(tap(Press::RightTriple, TapAction::Next)).await;
     assert!(matches!(set, Err(ApiError::Refused { .. })), "{set:?}");
+    e.check();
+}
+
+// derived-doc: PairFree 67877f4, data/sennheiser/gaia2.json L506-L690 (the file of the HD 450BT) and docs/sennheiser/PROTOCOL.md L49 (the
+// frame, and the status that begins an answer). The answers are synthetic; nobody is known to have tried a change on one.
+#[tokio::test(start_paused = true)]
+async fn an_hd_450bt_takes_the_sound_mode_and_sidetone() {
+    let e = connect_to(
+        Some("HD 450BT"),
+        &[
+            (0, "out ff 01 00 00 04 94 01 82"),
+            (5, "in ff 01 00 02 04 94 81 82 00 55"),
+            (5, "out ff 01 00 00 04 94 07 86"),
+            (10, "in ff 01 00 03 04 94 87 86 00 00 01"),
+            (10, "out ff 01 00 00 04 94 07 87"),
+            (15, "in ff 01 00 02 04 94 87 87 00 00"),
+            (100, "out ff 01 00 01 04 94 07 07 02"),
+            (105, "in ff 01 00 01 04 94 87 07 00"),
+            (105, "out ff 01 00 00 04 94 07 87"),
+            (110, "in ff 01 00 02 04 94 87 87 00 02"),
+            (110, "out ff 01 00 02 04 94 07 06 00 02"),
+            // refused
+            (115, "in ff 01 00 01 04 94 87 06 01"),
+        ],
+    )
+    .await;
+    assert_eq!(e.state.borrow().model, Some("HD 450BT"));
+    assert_eq!(e.levels(), [(Part::Single, Some(85), None)]);
+    let r = e.readings();
+    assert_eq!(
+        r.sound_mode.value(),
+        Some(&WriteState::Confirmed(SoundMode::Equalizer))
+    );
+    assert!(matches!(r.noise_cancelling, Reading::Unsupported { .. }));
+    assert_eq!(e.set(sidetone(2)).await, CONFIRMED);
+    assert!(e.set(sidetone(3)).await.is_err());
+    assert!(e.set(SET_NOISE_OFF).await.is_err());
+    assert_eq!(e.set(sound(SoundMode::SpeechClarity)).await, NOT_CONFIRMED);
+    e.check();
+}
+
+// The same file L1064-L1240, the IE 80S BT: two vendors, and no battery.
+#[tokio::test(start_paused = true)]
+async fn an_ie_80s_has_no_battery_and_a_timer_of_its_chip() {
+    let e = connect_to(
+        Some("IE 80S BT"),
+        &[
+            (0, "out ff 01 00 00 04 94 06 82"),
+            (5, "in ff 01 00 02 04 94 86 82 00 01"),
+            (5, "out ff 01 00 00 04 94 06 84"),
+            (10, "in ff 01 00 02 04 94 86 84 00 00"),
+            (10, "out ff 01 00 00 04 94 07 81"),
+            (15, "in ff 01 00 02 04 94 87 81 00 02"),
+            (15, "out ff 01 00 01 00 0a 01 89 00"),
+            (20, "in ff 01 00 04 00 0a 81 89 00 00 07 08"),
+            (20, "out ff 01 00 00 04 94 01 84"),
+            (25, "in ff 01 00 02 04 94 81 84 00 05"),
+            (100, "out ff 01 00 03 00 0a 01 09 00 0e 10"),
+            (105, "in ff 01 00 01 00 0a 81 09 00"),
+            (105, "out ff 01 00 01 00 0a 01 89 00"),
+            (110, "in ff 01 00 04 00 0a 81 89 00 00 0e 10"),
+        ],
+    )
+    .await;
+    assert!(matches!(
+        e.state.borrow().battery[0].reading,
+        Reading::Unsupported { .. }
+    ));
+    let r = e.readings();
+    assert_eq!(r.smart_pause.value(), Some(&WriteState::Confirmed(true)));
+    assert_eq!(r.codec.value(), Some(&Codec::AptXHd));
+    let hour = Setting::Sennheiser(SennheiserSetting::AutoPowerOff(PowerOff::Minutes60));
+    assert_eq!(e.set(hour).await, CONFIRMED);
     e.check();
 }
