@@ -1554,6 +1554,26 @@ Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a num
 - **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
 - **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner.
 
+#### Picture on the screen: 1640, 1610, 1614, 1628 and 1642
+
+2026-12-29. 128 by 40 dots, each on or off, for 1, 10 or 60 minutes; then the keyboard gets its own screen back. Nothing is stored, and no question tells what the screen shows, so it is only ever "Sent". `protocol/input/steelseries/screen.rs`, `api/input_devices/screens.rs`.
+
+| Keyboard | Picture (feature report without a number) | Its own screen again (output report) | Order of the dots | Seen on a real one |
+|---|---|---|---|---|
+| 1640 Apex Pro Gen 3 | `61`, 640 bytes, `00` | `69`, no answer | columns | both |
+| 1610 Apex Pro | the same | the same | rows | the picture alone |
+| 1614 Apex Pro TKL | the same | the same | rows | **nobody** |
+| 1628 Apex Pro TKL (2023) | `1F 81`, 640 bytes, `00 00` | `1F 82`, answered with `1F 00 82` | rows | both |
+| 1642 Apex Pro TKL Gen 3 | the same | the same | columns | **nobody** |
+
+- **Official:** the description of the keyboards in the maker's app, SteelSeries GG, as Ven0m0/steelseriesgg-rs `15572915` has it, `docs/development/gg-keyboard-apis.md` L112, L113, L174 and L182, with the maker's own names of the four commands. **Seen:** steelmc
+  `c3555bcf` `apex-oled/README.md` L70-L89 (1640 and 1610) and Kaan88/mdapex `2d194462` `PROTOCOL.md` L168-L179 (1628, firmware 1.19.7). steelmc also read the order of the dots in each firmware. In the wrong order a picture is only noise.
+- "Rows": 16 bytes a row, the leftmost dot in the highest bit. "Columns": five strips of 128 bytes, each byte eight dots, the top one in the lowest bit.
+- `61` and `69` only with the firmware `0416`, as everything of these three. The guard lets nothing through but exactly these reports.
+- Before a picture is sent, a note with the id of the keyboard is saved on the computer, so that after a crash the page says that a picture may still be there. When the 1628 or 1642 does not say that it has its own screen back, that is said, and tried again each minute.
+- **Left out:** `38 83` stores a picture in the keyboard and is on the never-sent list. The Apex 7 family (1612, 1618, 1652) takes `61` too, as steelmc read its firmware, but Device Center does not know these keyboards yet and nobody tried it. The wireless Apex keyboards have a screen, too: no source read here has a whole way to show a picture there and take it away. After unplugging, the
+  picture is gone as far as we know; no source says so for all five. Nothing of this was tried on a real keyboard with Device Center.
+
 ### Never sent
 
 Restore defaults (`91`, `D1`, `FD`: they look like reads, and are said to wipe the settings and write the memory),

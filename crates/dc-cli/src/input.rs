@@ -22,6 +22,7 @@ use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
+use crate::input_screen::{self, ScreenCommand};
 use crate::input_send;
 use crate::input_try::{self, TryCommand};
 use crate::render_input::{allowed, line, setting_line};
@@ -92,6 +93,13 @@ pub(crate) enum InputCommand {
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+    },
+    /// A picture of yours on the small screen of a keyboard, for a while. Nothing is stored in the keyboard.
+    Screen {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ScreenCommand>,
     },
     /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
     /// back; with `use-copy`, says which older copy counts.
@@ -275,6 +283,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             lights_all::run(cli, &devices, *light, &options)
         }
         InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
+        InputCommand::Screen { device, command } => {
+            input_screen::run(&devices, device, command.as_ref())
+        }
         InputCommand::Set {
             device,
             keep,
@@ -345,6 +356,7 @@ fn change_of_a_key(
         | InputCommand::Macros { .. }
         | InputCommand::LightsAll { .. }
         | InputCommand::Try { .. }
+        | InputCommand::Screen { .. }
         | InputCommand::Set { .. }
         | InputCommand::More { .. }
         | InputCommand::Leave { .. }
@@ -424,7 +436,7 @@ pub(crate) fn start(cli: &Cli) -> Result<InputDevices, Failure> {
     if let Some(path) = cli.replay.first() {
         let recording = std::fs::read_to_string(path)
             .map_err(|e| Failure::new(USAGE, format!("Cannot read {}: {e}", path.display())))?;
-        return InputDevices::replay(&recording, key, Clock::system(), repaint)
+        return InputDevices::replay_with_screens_in(&app::data_dir()?, &recording, key, repaint)
             .map_err(|_| Failure::new(USAGE, "This is not a recording of a mouse or keyboard."));
     }
     #[cfg(not(feature = "replay"))]

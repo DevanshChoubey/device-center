@@ -33,9 +33,9 @@ const RDY = (() => {
       backfailed: `<div class="status-line err" role="status">${d.name} did not confirm that it has its own screen back. ${fbtn("Try again", "rdy::s-returning:")} Unplugging it brings it back, too.</div>` }[k] || "";
     return `${head("Picture on the screen")}${lead("Shows a picture of yours on the small screen of the keyboard for a while.")}
       ${k === "left" ? banner("warn", "A picture may still be on the screen.", "Device Center was not closed as usual while one was shown. Give the screen back, or unplug the keyboard.") : ""}
-      ${k === "unread" ? banner("warn", "This picture could not be opened.", "Choose a PNG or JPEG file.") : ""}
+      ${k === "unread" ? banner("warn", "This picture could not be opened.", "Choose a PNG file.") : ""}
       <div class="group-title">The picture</div><div class="group"><div style="padding:0 16px">${has ? dots(k === "swapped") : none}</div>
-        ${line(has ? "holiday.png" : "Choose a picture", has ? "Made to fit: black and white, 128 by 40 dots" : "PNG or JPEG. It is made to fit: black and white, 128 by 40 dots", go("s-ready", has ? "Another one…" : "Choose…", "small", busy))}
+        ${line(has ? "holiday.png" : "Choose a picture", has ? "Made to fit: black and white, 128 by 40 dots" : "PNG. It is made to fit: black and white, 128 by 40 dots", go("s-ready", has ? "Another one…" : "Choose…", "small", busy))}
         ${has ? line("Swap light and dark", "", `<button class="switch ${k === "swapped" ? "on" : ""}" role="switch" aria-checked="${k === "swapped"}" aria-label="Swap light and dark" ${busy ? "disabled" : ""} data-fx="rdy::${k === "swapped" ? "s-ready" : "s-swapped"}:"></button>`) : ""}</div>
       ${grp("For how long", [`<div class="row noicon side"><span class="row-main"><span class="row-title">The keyboard's own screen comes back after</span><span class="row-sub">A picture that stays for hours can leave a mark on such a screen</span></span></div><div class="f-pick">${chips(["1 minute", "10 minutes", "1 hour"], "10 minutes", "The keyboard's own screen comes back after", !has || busy || up)}</div>`])}
       ${told ? `<div class="group" style="margin-top:14px">${told}</div>` : ""}
