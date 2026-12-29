@@ -80,7 +80,7 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
 | SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless: sent, but it cannot be checked |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel, rapid trigger, second jobs. Mice by receiver: DPI, polling rate, sleep time |
-| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable: key travel, rapid trigger, last key wins. On Linux with a rule that the app shows |
+| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable, key travel, rapid trigger and last key wins by model. The Q1 HE 8K offers per-key travel and rapid trigger alongside its profile default. Linux needs a rule that the app shows |
 | Wooting with firmware 2.10 or later | [List](docs/input-id-audit.md#magnetic-keys-of-wooting) | By cable: key travel, rapid trigger, last key wins. On Linux with a rule that the app shows |
 | MCHOSE Ace 68 II, Air II, Air III, V2 III and Mix 87 III | 5 | By cable: key travel, rapid trigger. On Linux with a rule that the app shows |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux with [a rule](docs/input-id-audit.md#access-on-linux) that you install yourself; for keyboards it knows the app shows it |

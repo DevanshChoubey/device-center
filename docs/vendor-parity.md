@@ -158,11 +158,13 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 
 ### Keychron Launcher (magnetic keys)
 
-By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
+By cable on version 4, plus the five Q1 HE 8K variants on version 5 for travel settings only.
+See [Magnetic keys of Keychron and Lemokey](input-id-audit.md#magnetic-keys-of-keychron-and-lemokey).
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
+| Q1 HE 8K profile default and per-key depth, rapid trigger and distances | high | individual keys or a selection, with separate restoration of the default and each key's inherited fields. See `protocol/input/via/he/fine.rs` | device | ordinary magnetic keys in the active profile only. No hardware test by us |
 | Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
 | DKS ("By depth"): two points, up to four keys | medium | yes, but for the action "press again", and for points of the way up of their own: such a key is shown as "other" and left alone; `protocol/input/via/he/several.rs` | device | never tried by us |
 | Game controller | low to medium | no: shown as "other" and left alone | device | not built |
