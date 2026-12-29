@@ -21,6 +21,8 @@ use super::listed::answer_with_number;
 #[cfg(any(target_os = "macos", test))]
 use super::listed::keys_come_along;
 use super::listed::{is_the_listed_one, layout};
+#[cfg(target_os = "macos")]
+use super::unread::only_ours;
 use super::{HidError, Interface};
 #[cfg(target_os = "macos")]
 use super::{InputBus, InputLink};
@@ -73,9 +75,10 @@ fn purpose(model: &Model) -> HidUse {
         Channel::Commands { .. } if model.family == Family::MchoseHe => HidUse::UndefinedReports,
         Channel::Feature(_) | Channel::Numbered(_) => HidUse::Features,
         // Output reports can only be sent to a device that is listened to; what it sends is dropped.
-        Channel::Interrupt { .. } | Channel::Both { .. } | Channel::Commands { .. } => {
-            HidUse::Reports
-        }
+        Channel::Interrupt { .. }
+        | Channel::Both { .. }
+        | Channel::Commands { .. }
+        | Channel::Fetched { .. } => HidUse::Reports,
     }
 }
 
@@ -115,9 +118,14 @@ impl InputBus for MacInput {
             return Err(HidError::PermissionDenied);
         }
         let channel = interface.model.channel;
+        // Every mouse of this kind has keys beside its settings, so none came this far.
+        if let Channel::Fetched { .. } = channel {
+            return Err(HidError::PermissionDenied);
+        }
         let link = HidLink::open(entry, purpose(interface.model)).map_err(problem)?;
         Ok(Box::new(Device {
             link,
+            model: interface.model,
             channel,
             asked: 0,
         }))
@@ -128,6 +136,7 @@ impl InputBus for MacInput {
 #[cfg(target_os = "macos")]
 struct Device {
     link: HidLink,
+    model: &'static Model,
     channel: Channel,
     /// The number of the feature report that was last sent, for a channel that numbers them.
     asked: u8,
@@ -165,10 +174,12 @@ impl InputLink for Device {
                 self.link
                     .numbered_feature(self.asked, longest.saturating_add(1))
             }
+            Channel::Fetched { .. } => return Err(HidError::PermissionDenied),
             Channel::Interrupt { reports, limit } | Channel::Commands { reports, limit, .. } => {
-                self.link
-                    .read(limit)
-                    .map(|report| answer_with_number(reports, report))
+                let link = &mut self.link;
+                let next = |left| Ok(link.read(left)?.into_iter().collect());
+                only_ours(self.model, limit, next)
+                    .map(|mut came| answer_with_number(reports, came.pop()))
             }
         }
         .map_err(problem)

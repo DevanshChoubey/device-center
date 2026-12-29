@@ -228,7 +228,7 @@ VID/PID are not unique: many hobby boards reuse or invent ids. Ask the version t
 ## Ready, not ready, risky
 
 **Ready to build** (read only, if the 1R rows are accepted; see "Independence"):
-- Detection: FF60/61, then 01.
+- Detection: FF60/61, then 01. Not for the keyboards that speak something else there, ATK among them, which answers 01 with 9: `docs/input-id-audit.md`, "Keyboards that only look like it".
 - 11 layer count, 12 keymap read, 02 02 layout options, 0C/0D.
 - v3 RGB matrix get (channel 3) and v2 80-83 get, only where the definition says the board has it.
 - Battery: `Unsupported`.

@@ -51,7 +51,13 @@ pub(crate) fn read_by_another(family: Family) -> &'static str {
         | Family::CorsairNxp
         | Family::Via
         | Family::Atk
-        | Family::Mchose => {
+        | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => {
             "another program, such as Wootility, is reading this keyboard now. Close it, then try again"
         }
     }
@@ -65,6 +71,9 @@ pub(super) const A_COLOUR: &str = "this device takes no colour for this light ef
 /// How the model keeps a colour is not known for certain, so none is sent.
 pub(super) const OWN_COLOUR: &str = "the colour of this device cannot be chosen yet";
 pub(super) const A_SPEED: &str = "this device takes no speed for this light effect";
+/// No two sources say how another stage is chosen on it.
+const STAGE_BY_BUTTON: &str = "which DPI stage is used is changed with the button on this mouse. The values of the stages can be \
+     changed here";
 pub(super) const NOT_NOW: &str = "this device cannot be asked for this change";
 const FAILED: &str = "the system reported an error while the device was asked; try again";
 /// When the offer's own reason cannot be passed on.
@@ -197,7 +206,15 @@ fn can_have_nothing(family: Family) -> bool {
     match family {
         // An ATK receiver can carry a mouse that the maker's list does not name, and an MCHOSE one a mouse of which only the
         // battery is known.
-        Family::Logitech | Family::Atk | Family::Mchose => true,
+        // So can the Omni receiver of ASUS.
+        Family::Logitech
+        | Family::Atk
+        | Family::Mchose
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious | Family::Aula => true,
         Family::Razer
         | Family::RongYuan
         | Family::SteelSeries
@@ -840,6 +857,11 @@ impl Desk<'_> {
         if settings::is_stored(&read.settings, setting) {
             let settings = read.settings.clone();
             return Ok((self.stored_change(known, slot, &settings, setting)?, true));
+        }
+        if read.settings.moves_stage(setting) {
+            return Err(ApiError::Refused {
+                reason: STAGE_BY_BUTTON,
+            });
         }
         let dialog = (self.dialogs.change)(model, slot, &read.settings, setting);
         Ok((dialog.ok_or(not_taken(setting))?, false))

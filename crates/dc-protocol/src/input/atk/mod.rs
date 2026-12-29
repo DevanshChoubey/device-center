@@ -1,4 +1,4 @@
-//! ATK, VXE and VGN wireless mice, by their cable or their own receiver.
+//! ATK, VXE and VGN wireless mice, and the ones of Lamzu, Pulsar and Redragon in `series.rs`, by their cable or their own receiver.
 //!
 //! They speak one of two protocols, both on report 8 of a collection of the maker's own usage page:
 //! - the first ("Compx"): 16 bytes after the number, on usage page FF02 of interface 1; settings are bytes of the
@@ -27,6 +27,7 @@ pub mod buttons;
 mod dpi;
 mod identities;
 mod products;
+mod series;
 pub mod settings;
 mod talk;
 #[cfg(test)]
@@ -59,6 +60,7 @@ const V2_CLASS: u8 = 0x72;
 /// The longest wait for one answer.
 const LIMIT: Duration = Duration::from_millis(500);
 
+const HANDSHAKE: u8 = 0x01;
 const ONLINE: u8 = 0x03;
 const BATTERY_V1: u8 = 0x04;
 const WRITE: u8 = 0x07;
@@ -91,10 +93,16 @@ const AT_COLOURS: u16 = 0x2C;
 const AT_LIGHT: u16 = 0x4C;
 const AT_BUTTONS: u16 = 0x60;
 const AT_DEBOUNCE: u16 = 0xA9;
+/// Whether the sensor sends a position with each report, of a Lamzu or Pulsar mouse.
+const AT_MOTION: u16 = 0xAB;
 const AT_SLEEP: u16 = 0xAD;
 const AT_STRAIGHT: u16 = 0xAF;
+/// Whether it smooths the path, of a Lamzu or Pulsar mouse.
+const AT_RIPPLE: u16 = 0xB1;
 /// Whether the sensor sleeps after a time of its own, that time, and how it samples.
 const AT_SENSOR_SLEEP: u16 = 0xB5;
+/// That time, in tens of seconds; of a Pulsar mouse the one after which it sleeps.
+const AT_PULSAR_SLEEP: u16 = 0xB7;
 /// After how many seconds the radio sleeps. ATK HUB names the place (`rfTxTime`, `vxe-ctl`, `ref/PROTOCOL.md`) and does not show it.
 const AT_RADIO_SLEEP: u16 = 0xBB;
 /// The keys that buttons press, 32 bytes for each.
@@ -121,6 +129,8 @@ enum Sensor {
     Ultra,
     /// PAW3395SE.
     Se,
+    /// OM76, of a Redragon.
+    Om76,
     /// PAW3955 Master.
     P3955,
     Core26k,
@@ -140,6 +150,9 @@ struct Identity {
 impl Identity {
     /// What the maker's app lists for it in this protocol; `None` when it does not.
     fn row(self, model: &Model) -> Option<&'static identities::Row> {
+        if let Some(series) = series::of(model) {
+            return series.row(self);
+        }
         let key = (protocol(model) == V2, self.cid, self.mid);
         let found = identities::ROWS.binary_search_by_key(&key, |r| (r.0, r.1, r.2));
         found.ok().and_then(|at| identities::ROWS.get(at))
@@ -177,6 +190,12 @@ const V2_REPORTS: &[(u8, usize)] = &[(REPORT, V2_LENGTH - 1)];
 /// Source: `OpenMouse-Project/mouse-protocol` `da38edb5`, `captures/vxe-r1-nk/wired.json`, made on Linux from a real one;
 /// `randalthor17/hw-re-docs` `22f71ede`, `atk-vxe-r1-nk/PROTOCOL.md`, "USB Interfaces".
 const ALONE: (u16, u16) = (0x373B, 0x124C);
+
+/// Whether what the buttons of `model` do can be read: not of the mice of Lamzu and Pulsar.
+#[must_use]
+pub(crate) fn has_buttons(model: &Model) -> bool {
+    series::of(model).is_none()
+}
 
 /// Whether the interface with the settings of `model` also sends keys, or it is not known that it does not. Then it is
 /// not opened on a system that hands over all of it.
@@ -324,8 +343,29 @@ const fn changes(protocol: u8, command: u8, read_back: u8, name: &'static str) -
     }
 }
 
+/// A Lamzu Maya behind its receiver: the question and its answer, recorded.
+const MAYA: Proof = Proof {
+    url: at!(
+        "OpenMouse-Project/mouse-protocol",
+        "ef29e64d2cacd845c9a312715c67a10ecea59a43/captures/lamzu-maya/receiver-4k-handshake.json"
+    ),
+    real: true,
+};
+/// Pulsar Fusion itself, recorded while it asked an Xlite V3.
+const FUSION: Proof = Proof {
+    url: at!(
+        "packerlschupfer/pulsar-mouse-linux",
+        "7c7198d4b419eddbb7fef17ce00a9910d9a4998a/src/pulsar_mouse/drivers/nordic.py"
+    ),
+    real: true,
+};
+
 /// Every command we send. What a change rests on for each setting: `basis.rs`.
 pub static SENT: &[Sent] = &[
+    Sent {
+        proofs: [MAYA, FUSION],
+        ..asks(V1, HANDSHAKE, "which Lamzu or Pulsar mouse it is")
+    },
     asks(V1, ONLINE, "whether the receiver reaches its mouse"),
     asks(V1, BATTERY_V1, "battery"),
     asks(V1, IDENTITY_V1, "which mouse it is"),

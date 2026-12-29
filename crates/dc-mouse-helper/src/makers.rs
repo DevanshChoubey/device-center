@@ -3,7 +3,10 @@
 use std::time::Duration;
 
 use dc_protocol::headsets::descriptor::Collection;
-use dc_protocol::input::{Channel, Family, Kind, Model, Plug, atk, find, mchose, through_helper};
+use dc_protocol::input::{
+    Channel, Family, Kind, Model, Plug, asus, atk, aula, find, mchose, ninjutso, rapoo,
+    through_helper,
+};
 
 /// Usage pages from here on are the makers' own.
 pub(crate) const OWN_PAGES: u16 = 0xFF00;
@@ -15,7 +18,8 @@ struct Maker {
     family: Family,
     /// What shows that each id of the family that is no receiver is a mouse by its cable.
     cables: &'static str,
-    /// Each receiver, and what shows that no keyboard can use it. One that is not here is not opened.
+    /// Each receiver, and what shows that no keyboard can use it, or what keeps apart what a keyboard sends. One that is not here is not
+    /// opened.
     receivers: &'static [(u16, u16, &'static str)],
     /// What may be on the interface beside pages of the maker's own.
     beside: &'static [(u16, u16)],
@@ -30,11 +34,11 @@ struct Maker {
     is_answer: fn(&[u8], &[u8]) -> bool,
 }
 
-static MAKERS: [Maker; 2] = [
-    // ATK, VXE and VGN: `docs/input-id-audit.md`, "Linux: the helper program".
+static MAKERS: [Maker; 6] = [
+    // ATK, VXE and VGN, the first mice of Lamzu and Pulsar, and a Redragon: `docs/input-id-audit.md`, "Linux: the helper program".
     Maker {
         family: Family::Atk,
-        cables: "ATK HUB lists each as a mouse by its cable: the readings of its lists at the top of `atk/products.rs`",
+        cables: "ATK HUB lists each as a mouse by its cable: the readings of its lists at the top of `atk/products.rs`; the ones of Lamzu, Pulsar and Redragon: `atk/series.rs`",
         receivers: atk::RECEIVERS,
         // The mouse, a keyboard, the system keys and the media keys.
         beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
@@ -57,6 +61,52 @@ static MAKERS: [Maker; 2] = [
         longer: Duration::from_millis(700),
         speaks: mchose::speaks,
         is_answer: mchose::is_answer,
+    },
+    // Rapoo, whose answers are fetched one by one: `docs/input-id-audit.md`, "Rapoo".
+    Maker {
+        family: Family::Rapoo,
+        cables: "Rapoo's own lists have each as a mouse by its cable: the links beside them in `rapoo/models.rs`",
+        receivers: rapoo::RECEIVERS,
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(6, 32), (0xBA, 31)],
+        longer: Duration::ZERO,
+        speaks: |_, _| true,
+        is_answer: rapoo::is_answer,
+    },
+    // Ninjutso, in feature reports: `docs/input-id-audit.md`, "Ninjutso".
+    Maker {
+        family: Family::Ninjutso,
+        cables: "each used by its cable, or listed so in the maker's app: `ninjutso/models.rs` and `docs/input-id-audit.md`",
+        receivers: ninjutso::RECEIVERS,
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(6, 15)],
+        longer: Duration::ZERO,
+        speaks: |_, _| true,
+        is_answer: ninjutso::is_answer,
+    },
+    // AULA: `docs/input-id-audit.md`, "AULA".
+    Maker {
+        family: Family::Aula,
+        cables: "the maker's app lists each as a mouse by its cable: `docs/input-id-audit.md`, \"AULA\", and `aula/mod.rs`",
+        receivers: aula::RECEIVERS,
+        beside: &[(1, 2), (1, 6), (1, 0x80), (0x0C, 1)],
+        answers: &[(4, 63)],
+        longer: Duration::ZERO,
+        speaks: |_, _| true,
+        is_answer: aula::is_answer,
+    },
+    // The ROG Omni receiver of ASUS, and none of their mice: `docs/input-id-audit.md`, "ASUS ROG and TUF".
+    Maker {
+        family: Family::Asus,
+        cables: "the app opens them itself: `dc_protocol::input::through_helper` names the receiver alone",
+        receivers: asus::RECEIVERS,
+        // Three collections, all of the maker's own.
+        beside: &[],
+        answers: &[(1, 63), (3, 63)],
+        // Answers took up to 275 ms, and the app waits 600 where it asks by itself.
+        longer: Duration::from_millis(100),
+        speaks: |_, _| true,
+        is_answer: asus::is_answer,
     },
 ];
 
@@ -113,10 +163,11 @@ impl Mouse {
 
     /// The number of each report that has settings, out or in.
     pub(crate) fn numbers(self) -> impl Iterator<Item = u8> {
-        let (takes, answers): (&[_], &[_]) = match self.model.channel {
+        let (takes, answers): (&[_], &[_]) = match &self.model.channel {
             Channel::Interrupt { reports, .. } => (reports, self.maker.answers),
             // No mouse has the second kind.
             Channel::Numbered(reports) | Channel::Commands { reports, .. } => (reports, &[]),
+            Channel::Fetched { report, .. } => (std::slice::from_ref(report), &[]),
             // The reports of such an interface have no number.
             Channel::Feature(_) | Channel::Both { .. } => (&[(0, 0)], &[]),
         };
@@ -131,6 +182,11 @@ impl Mouse {
     /// Whether `report` answers `asked`.
     pub(crate) fn is_answer(self, asked: &[u8], report: &[u8]) -> bool {
         is_one_of(self.maker.answers, report) && (self.maker.is_answer)(asked, report)
+    }
+
+    /// The same of a report that was fetched: a mouse may give less than a whole one.
+    pub(crate) fn is_fetched_answer(self, asked: &[u8], report: &[u8]) -> bool {
+        (self.maker.is_answer)(asked, report)
     }
 
     /// The same of a feature report.

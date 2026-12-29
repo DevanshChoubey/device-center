@@ -24,6 +24,46 @@ pub struct Official {
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
     Official {
+        starts: "https://github.com/shDavlatbek/aulaar/blob/564ad4e8ac18fd79427c65a040eae4e947f39c29/docs/PROTOCOL.md",
+        app: "AULA HUB (hub.aulacn.com)",
+        place: "the module vision of its Evision SDK: its devices and commands",
+    },
+    Official {
+        starts: "https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/crates/lamzu-core/src/device_db.rs",
+        app: "Lamzu's web app, Aurora 1.0.40",
+        place: "env-models.json: the ids and limits of its 27 models",
+    },
+    Official {
+        starts: "https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md",
+        app: "Lamzu's web app, Aurora 1.0.40",
+        place: "the class sm of index.js, with the name of the function beside each command, and index-CG8bcIP7.js",
+    },
+    Official {
+        starts: "https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json",
+        app: "WLmouse's web app, WL MOUSE HUB 1.0.47",
+        place: "env-models.json, as it is",
+    },
+    Official {
+        starts: "https://github.com/hschraep/open-ahub/blob/5b87d0975706feaccf63984abdac507d9b177ded/device-models.json",
+        app: "Rapoo's web driver (hub.rapoo.com), AHUB_WEB, index-Cb1PF5vF.js",
+        place: "its manifests with type \"mouse\": name, ids, sensor and driver class of each",
+    },
+    Official {
+        starts: "https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/uno/RapooControl/Device/Catalog.g.cs",
+        app: "RapooDevice.dll of Rapoo A HUB 1.0.19",
+        place: "the device registry, and the class that DeviceFactory picks for each name",
+    },
+    Official {
+        starts: "https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md",
+        app: "libRapooDevice.dylib of Rapoo A HUB 1.0.19 for macOS, and Rapoo's web driver",
+        place: "MouseForNordic54 and MessageManager::getMessageList, and the ADDRESS table of VT_nrf54L",
+    },
+    Official {
+        starts: "https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md",
+        app: "ASUS Gear Link (gearlink.asus.com)",
+        place: "its page /view/6804 for the ROG Harpe Ace Aim Lab Edition: setDPI, switchDPI, setPollingRate, setProfile, setPowerConfig and setCalibration",
+    },
+    Official {
         starts: "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v3-analog/protocol.md",
         app: "Razer Synapse 4 and the firmware 1.03.00 of the Huntsman V3 Pro",
         place: "the module 678 (1532:02A6) of Synapse, and the handlers of class 02 in the firmware",

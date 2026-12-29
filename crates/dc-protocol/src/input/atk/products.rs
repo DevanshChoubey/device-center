@@ -8,6 +8,8 @@
 //! - receivers: [`RECEIVERS`] has the source of each, and why it is a mouse's own. Their highest rate: `atk-control`,
 //!   `atk_control/protocol.py`, `RECEIVER_CEILINGS`, and `atkctl` `1755d851`, `Sources/ATKKit/Catalog.swift` (3.2.27).
 //!
+//! - the mice and receivers of Lamzu and Pulsar: `series.rs`.
+//!
 //! Left out: 373B:12AF, a receiver in 3.2.27 and a mouse in 3.2.37; the receivers that only `RECEIVER_CEILINGS` has, a number
 //! with no name, place or mouse (373B:111B, 1159, 115E, 11A7, 11A9, 11C8, 11CD, 11CE, 11D8, 11FD, 1279, 127A, 12CC, 12E9
 //! and 1303, 3554:F400, F50B and F58D); and the mice of the maker that speak neither protocol (usage pages FF10, FFA0, FFB2).
@@ -20,6 +22,10 @@ use crate::input::Model;
 #[rustfmt::skip]
 pub static RECEIVERS: &[(u16, u16, &str)] = &[
     (0x3554, 0xF505, "its name, \"VGN Dragonfly 4K Receiver\", and an R1 Pro used behind it: `atk-control` `docs/PROTOCOL.md`, \"VXE 4K receiver\""),
+    (0x3554, 0xF508, "\"Pulsar 1K dongle\", an X2A Custom and an Xlite V3 used behind it: `Pulsar-X2A-Gnome-Ext` `43530a78`, `README.md`; `pulsar-mouse-linux` `7c7198d4`, `nordic.py`"),
+    (0x3554, 0xF509, "\"Pulsar 4K Wireless Receiver\", an X2H Mini used behind it: `OpenMouse` `ef29e64d`, `docs/pulsar-x2h-mini-testing.md`"),
+    (0x3554, 0xF50D, "a 1K receiver of mice in the maker's own table: `OpenMouse` `ef29e64d`, `docs/lamzu-atlantis-testing.md`; `Lamzu-Battery-Indicator`"),
+    (0x3554, 0xF510, "\"LAMZU 4K Receiver\", a Maya and a Thorn used behind it: `OpenMouse` `ef29e64d`, `docs/lamzu-maya-testing.md`, `docs/lamzu-thorn-testing.md`"),
     (0x3554, 0xF58A, "\"VXE NordicMouse 1K Dongle\": `vxe-mouse-battery` `7cc012f`, `PROTOCOL.md`; an R1 Pro recorded behind it: `OpenMouse`, `captures/vxe-r1-pro`"),
     (0x3554, 0xF58E, "\"VXE Mouse 1K Dongle\", an R1 SE+ behind it: `OpenMouse` `docs/atk-testing.md` 427-434; `ATK_tray` `7a5d9e3`, `models.py`"),
     (0x373B, 0x101A, "\"ATK Mouse 1K Dongle\", an A9 Ultra used behind it: `OpenMouse` `docs/atk-testing.md` 39; `atk-a9-driver` `a320060`"),
@@ -53,6 +59,7 @@ pub static RECEIVERS: &[(u16, u16, &str)] = &[
     (0x373B, 0x1347, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
     (0x373B, 0x1348, "ATK HUB 3.2.27 names it \"Wireless mouse 8k NANO dongle-M1\": `atkctl` `Catalog.swift`"),
     (0x373B, 0x134B, "ATK HUB 3.2.27 names it \"Wireless mouse 8k dongle\": `atkctl` `Catalog.swift`"),
+    (0x3554, 0xFB35, "\"2.4G Wireless 8K Receiver\", an M933-ULT used behind it: `OpenMouse` `ef29e64d`, `docs/redragon-m933-ult.md`; `m933-configurator` `a9fa26b2`"),
 ];
 
 /// Every mouse and receiver.
@@ -61,11 +68,19 @@ pub static MODELS: &[Model] = &[
     cable(0x3554, 0xF502, "ATK", "Dragonfly F1 PRO", super::V1),
     receiver(0x3554, 0xF505, "VGN", "mouse receiver", super::V1, 4000),
     cable(0x3554, 0xF506, "ATK", "mouse", super::V1),
+    cable(0x3554, 0xF507, "Pulsar", "wireless mouse", super::V1),
+    receiver(0x3554, 0xF508, "Pulsar", "mouse receiver", super::V1, 1000),
+    receiver(0x3554, 0xF509, "Pulsar", "mouse receiver", super::V1, 4000),
     cable(0x3554, 0xF50A, "ATK", "mouse", super::V1),
+    receiver(0x3554, 0xF50D, "Lamzu", "mouse receiver", super::V1, 1000),
+    cable(0x3554, 0xF50F, "Lamzu", "Atlantis series", super::V1),
+    receiver(0x3554, 0xF510, "Lamzu", "mouse receiver", super::V1, 4000),
     receiver(0x3554, 0xF58A, "VXE", "mouse receiver", super::V1, 1000),
     cable(0x3554, 0xF58C, "VXE", "mouse", super::V1),
     receiver(0x3554, 0xF58E, "VXE", "mouse receiver", super::V1, 1000),
     cable(0x3554, 0xF58F, "VXE", "mouse", super::V1),
+    receiver(0x3554, 0xFB35, "Redragon", "mouse receiver", super::V1, 8000),
+    cable(0x3554, 0xFB36, "Redragon", "M933-ULT", super::V1),
     cable(0x373B, 0x1014, "ATK", "F1 PRO", super::V1),
     cable(0x373B, 0x1015, "ATK", "F1 PRO MAX", super::V1),
     cable(0x373B, 0x1016, "ATK", "X1 PRO", super::V1),

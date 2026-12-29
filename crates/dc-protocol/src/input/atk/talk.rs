@@ -3,12 +3,13 @@
 use std::time::Duration;
 
 use super::{
-    AT_ACTIVE, AT_BUTTONS, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_RADIO_SLEEP,
-    AT_RATE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP, AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES,
-    BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE,
-    PROFILE_V1, READ, REPORT, SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_RATE, SET_SLEEP, SET_STAGE,
-    SET_STRAIGHT, STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE,
-    V2_TABLE, V2_TABLE_LENGTH, WRITE, number,
+    AT_ACTIVE, AT_BUTTONS, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION,
+    AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP,
+    AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, HANDSHAKE,
+    IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE, PROFILE_V1, READ, REPORT, SET_BUTTON,
+    SET_DEBOUNCE, SET_LIFT, SET_RATE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES, V1, V1_LENGTH,
+    V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, WRITE,
+    number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -19,6 +20,10 @@ const SENDS: u8 = 3;
 const READS: u8 = 8;
 /// How long a mouse gets to take a change before the next report.
 pub(super) const SETTLE: Duration = Duration::from_millis(150);
+
+/// Four bytes that the mouse answers with four others, and four that are 0. Any will do; these were sent to a real one
+/// (`OpenMouse-Project/mouse-protocol` `ef29e64d`, `captures/lamzu-maya/receiver-4k-handshake.json`).
+const KEY: [u8; 8] = [0x4F, 0x4D, 0x53, 0x01, 0, 0, 0, 0];
 
 /// The places of the buttons that may be written. The first two are the left and right button.
 pub(super) const WRITABLE_BUTTONS: std::ops::Range<u8> = 2..6;
@@ -54,8 +59,8 @@ fn writable(address: u16, data: &[u8]) -> bool {
         // Up to 3, or 11 on a sensor with a scale: `settings::view::heights`.
         (AT_LIFT, 2) => pairs && (1..=11).contains(&first),
         (AT_DEBOUNCE, 2) => pairs && first <= 20,
-        (AT_SLEEP | AT_RADIO_SLEEP, 2) => pairs && first > 0,
-        (AT_STRAIGHT, 2) => pairs && first <= 1,
+        (AT_SLEEP | AT_RADIO_SLEEP | AT_PULSAR_SLEEP, 2) => pairs && first > 0,
+        (AT_STRAIGHT | AT_MOTION | AT_RIPPLE, 2) => pairs && first <= 1,
         (AT_SENSOR_SLEEP, 4) => pairs && first == 1 && data.get(2) != Some(&0),
         // Off, as the maker's app writes it: no effect, and perhaps no brightness, both without a check byte.
         (AT_LIGHT, 8) => {
@@ -108,6 +113,8 @@ pub(super) fn unpair(bytes: &[u8], at: usize) -> Option<u8> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Ask {
     Online,
+    /// Which mouse of Lamzu or Pulsar it is.
+    Handshake,
     Identity,
     Battery,
     /// Which of its stored profiles the mouse uses.
@@ -182,6 +189,7 @@ impl Ask {
             | Self::SetDebounce { .. }
             | Self::SetButton { .. } => true,
             Self::Online
+            | Self::Handshake
             | Self::Identity
             | Self::Battery
             | Self::Profile
@@ -199,6 +207,7 @@ impl Ask {
     pub(super) fn bytes(&self) -> Vec<u8> {
         match self {
             Self::Online => first(ONLINE, 0, 0, &[]),
+            Self::Handshake => first(HANDSHAKE, 0, 8, &KEY),
             Self::Identity => first(IDENTITY_V1, 0, 0, &[]),
             Self::Battery => first(BATTERY_V1, 0, 0, &[]),
             Self::Profile => first(PROFILE_V1, 0, 0, &[]),
@@ -356,6 +365,7 @@ fn of_first(bytes: &[u8]) -> Option<Ask> {
     let length = *bytes.get(5)?;
     Some(match *bytes.get(1)? {
         ONLINE => Ask::Online,
+        HANDSHAKE => Ask::Handshake,
         IDENTITY_V1 => Ask::Identity,
         BATTERY_V1 => Ask::Battery,
         PROFILE_V1 => Ask::Profile,
