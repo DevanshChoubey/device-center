@@ -1965,7 +1965,7 @@ up to two seconds (O).
 | `12 67` | the configuration, 63 bytes | T, B, A, O, K |
 | `12 40` | DPI, up to six stages, the two directions apart | T, B, O (recorded) |
 | `11 41` | rate; 0 for the link that stays as it is | T, B, O (recorded) |
-| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off); the height goes along each time, all other fields stay 0 | T, B, O (recorded) |
+| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off), or the performance mode (1 to 3), or the angle (after a 1); the height goes along each time, all other fields stay 0 | T, B, O (recorded); mode and angle O |
 | `11 43` | delay, 0 to 20 ms | T, B, O (recorded) |
 | `11 0A` | sleep, 0 to 100 minutes | T, B, O |
 | `12 52` | one button; the left (0) and the right one (2) are refused | B (recorded), O |
@@ -1999,6 +1999,10 @@ up to two seconds (O).
   that number. Two different delays for the left and right button are only shown as "not reported".
 - **G3 V2 Pro**: `4042` in one list, `4242` in another. **G3 A and G7**: `A8A5:2255` and `A8A4:2255` are ids of the chip's maker YJX, and more than one model has
   them, so a mouse of another brand would be called MCHOSE.
+- **Turning the sensor and the performance mode** (2026-12-29): [O at ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/mchose-protocol.md#L437-L475), from M HUB, changed and put back on a real
+  A7 V2 Ultra+. The mode comes back in the upper two bits of byte 17 (0, 2 and 3; 1 is none), the angle in byte 49, -30 to 30 degrees. After 1.2 seconds the mouse still said the old value, so it gets 1.6 seconds and is then asked several times. V3: the
+  lower two bits of byte 5 and byte 6 of the settings (L650-L690 there); nobody is known to have tried it. No source says to which side a positive angle turns. A number that M HUB does not have is shown and not changed; on a V3 mouse nothing in that block
+  is changed then, because it is written whole.
 - **Motion sync and ripple control of the first A5**: W does not have them, and Klegus and O, which read the same program, ask for them with different commands (`09` and `89`). Of the G3 V2
   A says that only the Pro has them.
 - **The sensor's angle, performance modes, profiles**: the app has no rows for them (profiles: not built). **Macros**: not built; a

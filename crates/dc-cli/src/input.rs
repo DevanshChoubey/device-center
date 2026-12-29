@@ -659,6 +659,8 @@ fn word(offer: &Offer) -> String {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

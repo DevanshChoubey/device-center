@@ -17,8 +17,8 @@ use super::macros::Counted;
 use super::settings::NO_ANSWER;
 use super::{InputField, InputSetting, InputSnapshot, InputState, Light, NEVER_FREED, Worker};
 use super::{
-    KEYS_NOT_KNOWN, colour_word, effect_word, field_word, key_light_words, lift_word, lit_word,
-    lock_word, systems_words, timer_word, wheel_word, zone_word,
+    KEYS_NOT_KNOWN, angle_word, colour_word, effect_word, field_word, key_light_words, lift_word,
+    lit_word, lock_word, sensor_word, systems_words, timer_word, wheel_word, zone_word,
 };
 use crate::check::personal::Personal;
 use crate::check::words::{count, seconds};
@@ -126,6 +126,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::DpiShift(n)
         | InputSetting::DpiStart(n) => n.to_string(),
         InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::SensorAngle(angle) => angle_word(*angle),
+        InputSetting::SensorMode(mode) => sensor_word(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
             all.join(" ")
@@ -190,6 +192,8 @@ fn name(field: InputField) -> String {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

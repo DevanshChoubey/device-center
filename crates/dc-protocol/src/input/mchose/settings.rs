@@ -6,11 +6,14 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer};
+use dc_core::input::{
+    Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer, SensorAngle, SensorMode,
+};
 
 use super::super::settings::{Dialog, Settings};
 use super::super::{Exchange, Model, Plug};
 use super::battery::{first_question, identified};
+use super::hub::ANGLES;
 use super::models::{Lift, Traits, traits};
 use super::talk::{Ask, Got, Heard, Pending};
 use super::{A5, G3, HUB, V3, left_out};
@@ -29,6 +32,7 @@ const REST: Duration = Duration::from_millis(400);
 const NO_HIGHEST: &str = "no source says how high this model goes";
 const NO_MODEL: &str = "through its receiver this mouse does not say which model it is, and how high it goes depends on that; \
                         it can be changed with the cable";
+const NOT_IN_APP: &str = "the maker's app does not have, so it stays as it is";
 /// The most stages all of them have.
 const STAGES: u8 = 6;
 
@@ -88,6 +92,23 @@ fn heights(all: &[LiftOff]) -> Offer {
     offer(InputField::LiftOff, Limits::Choices(numbers))
 }
 
+/// The angle and the mode of the sensor: `angle` in degrees, and the mode by its bits, when they are ones that the maker's app has. What it does not
+/// have is said as it was read, and not changed.
+fn sensor(angle: i8, mode: Option<SensorMode>, bits: u8) -> [Offer; 2] {
+    let number = |degrees: i8| SensorAngle(degrees).number();
+    let (min, max) = (number(*ANGLES.start()), number(*ANGLES.end()));
+    let mut turned = offer(InputField::SensorAngle, range(min, max, 1));
+    if !ANGLES.contains(&angle) {
+        turned.read_only = Some(format!("the mouse says {angle}\u{b0}, which {NOT_IN_APP}"));
+    }
+    let all = SensorMode::ALL.map(SensorMode::number).to_vec();
+    let mut works = offer(InputField::SensorMode, Limits::Choices(all));
+    if mode.is_none() {
+        works.read_only = Some(format!("the mouse says number {bits}, which {NOT_IN_APP}"));
+    }
+    [turned, works]
+}
+
 /// The next question, by what is known; `None` when everything is.
 fn question(mouse: Mouse, got: &Got) -> Option<Ask> {
     match mouse.model.variant {
@@ -100,7 +121,7 @@ fn question(mouse: Mouse, got: &Got) -> Option<Ask> {
 
 fn offers(mouse: Mouse, got: &Got) -> Vec<Offer> {
     match mouse.model.variant {
-        HUB => hub::offers(mouse),
+        HUB => hub::offers(mouse, got),
         G3 => g3::offers(mouse),
         V3 => v3::offers(mouse, got),
         _ => a5::offers(mouse),

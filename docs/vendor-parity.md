@@ -211,7 +211,7 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Lift-off | medium | partly; `protocol/input/mchose/models.rs` | device | the sources disagree on several models |
 | Buttons and keys on them | high | partly: L7, A7, A7 V2, K7 Ultra and A5 V3, not left and right; `protocol/input/mchose/buttons.rs` | device | on the G3 V2 and V3 one command writes the left and right button too |
 | Motion sync, ripple control | medium | yes, not on the G3 V2 and the first A5; `protocol/input/mchose/settings.rs` | device | not tried by us |
-| Rotation, performance mode | medium | no | device | no row in the app |
+| Rotation, performance mode | medium | yes, not on the G3 V2 and the first A5; `protocol/input/mchose/settings.rs` | device | not tried by us |
 | Profiles, macros | medium | no; `protocol/input/mchose/mod.rs` | device | not built |
 | Lights of the charging dock | low | no | device | the dock is a device of its own |
 | Pairing, firmware, factory reset | low | no; `protocol/input/mchose/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |

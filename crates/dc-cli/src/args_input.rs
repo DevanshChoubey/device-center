@@ -4,8 +4,8 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, InputSettings, KeyLight, KeySystems, LiftOff,
-    Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, SleepTimer, WheelMode,
-    field_word, zone_word,
+    Light, LightEffect, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, SensorAngle, SensorMode,
+    SleepTimer, WheelMode, field_word, zone_word,
 };
 
 use crate::input::{current, light_of};
@@ -99,6 +99,17 @@ pub(crate) enum InputChange {
     RippleControl {
         /// On or off.
         state: Switch,
+    },
+    /// How far the sensor of the mouse is turned, for a hand that holds it at an angle.
+    SensorAngle {
+        /// Degrees, from -30 to 30; 0 is straight. No source says to which side a number above 0 turns, so try a small one first.
+        #[arg(allow_negative_numbers = true)]
+        degrees: i8,
+    },
+    /// How hard the sensor of the mouse works, by the maker's names. A faster one can use more battery.
+    SensorMode {
+        /// One of the maker's names.
+        mode: SensorArg,
     },
     /// How the wheel turns.
     Wheel {
@@ -309,6 +320,17 @@ impl TimerArg {
     }
 }
 
+/// How hard a sensor works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum SensorArg {
+    /// "Performance".
+    Performance,
+    /// "eSports".
+    Esports,
+    /// "Ultra".
+    Ultra,
+}
+
 /// How the wheel turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum WheelArg {
@@ -493,6 +515,8 @@ fn zone(
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
@@ -551,6 +575,12 @@ impl InputChange {
             Self::StraightLines { state } => InputSetting::StraightLines(*state == Switch::On),
             Self::MotionSync { state } => InputSetting::MotionSync(*state == Switch::On),
             Self::RippleControl { state } => InputSetting::RippleControl(*state == Switch::On),
+            Self::SensorAngle { degrees } => InputSetting::SensorAngle(SensorAngle(*degrees)),
+            Self::SensorMode { mode } => InputSetting::SensorMode(match mode {
+                SensorArg::Performance => SensorMode::Performance,
+                SensorArg::Esports => SensorMode::Esports,
+                SensorArg::Ultra => SensorMode::Ultra,
+            }),
             Self::Debounce { ms } => InputSetting::Debounce(*ms),
             Self::Wheel { mode } => InputSetting::Wheel(match mode {
                 WheelArg::Steps => WheelMode::Steps,

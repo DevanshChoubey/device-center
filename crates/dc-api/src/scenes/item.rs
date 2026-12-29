@@ -139,6 +139,8 @@ impl Item {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
+                | InputField::SensorAngle
+                | InputField::SensorMode
                 | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease
@@ -200,6 +202,8 @@ impl Item {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
+                | InputField::SensorAngle
+                | InputField::SensorMode
                 | InputField::Haptics
                 | InputField::WheelForce
                 | InputField::WheelRelease

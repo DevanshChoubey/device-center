@@ -8,8 +8,9 @@ use super::{
     Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
     InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
     KeySystems, KeyWrite, LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere,
-    NEVER_FREED, Offer, colour_word, effect_word, field_word, function_word, key_action_word,
-    lift_word, lit_word, lock_word, timer_word, wheel_word, zone_word,
+    NEVER_FREED, Offer, SensorAngle, SensorMode, colour_word, effect_word, field_word,
+    function_word, key_action_word, lift_word, lit_word, lock_word, sensor_word, timer_word,
+    wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -286,6 +287,9 @@ fn value(setting: &InputSetting) -> Value {
         // On a scale it is a number, in millimetres.
         InputSetting::LiftOff(LiftOff::Height(tenths)) => json!(millimetres((*tenths).into())),
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
+        // In degrees.
+        InputSetting::SensorAngle(angle) => json!(angle.0),
+        InputSetting::SensorMode(mode) => json!(sensor_word(*mode)),
         InputSetting::StageColours(all) => {
             let all = all.iter().map(|c| format!("#{}", colour_word(*c)));
             json!(all.collect::<Vec<_>>())
@@ -500,6 +504,14 @@ fn takes(offer: &Offer) -> Value {
         Limits::Range { min, max, step } if offer.field == InputField::LiftOff => {
             json!({ "min": millimetres(*min), "max": millimetres(*max), "step": millimetres(*step) })
         }
+        Limits::Range { min, max, step } if offer.field == InputField::SensorAngle => {
+            let degrees = |v: &u16| SensorAngle::of_number(*v).map(|a| a.0);
+            json!({ "min": degrees(min), "max": degrees(max), "step": step })
+        }
+        Limits::Choices(all) if offer.field == InputField::SensorMode => {
+            let modes = all.iter().filter_map(|v| SensorMode::of_number(*v));
+            json!({ "one_of": modes.map(sensor_word).collect::<Vec<_>>() })
+        }
         Limits::Choices(all) if offer.field == InputField::LiftOff => {
             let heights = all.iter().filter_map(|v| LiftOff::of_number(*v));
             json!({ "one_of": heights.map(lift_word).collect::<Vec<_>>() })
@@ -565,6 +577,11 @@ mod tests {
             Limits::Choices(vec![2, 49, never]),
         );
         assert_eq!(takes(&release), json!({ "one_of": [2, 49, "never"] }));
+        let (min, max) = (SensorAngle(-30).number(), SensorAngle(30).number());
+        let turned = offer(InputField::SensorAngle, Limits::Range { min, max, step: 1 });
+        assert_eq!(takes(&turned), json!({ "min": -30, "max": 30, "step": 1 }));
+        let works = offer(InputField::SensorMode, Limits::Choices(vec![0, 2]));
+        assert_eq!(takes(&works), json!({ "one_of": ["performance", "ultra"] }));
         let systems = offer(InputField::KeySystem, Limits::Choices(vec![0x0500, 0x2000]));
         assert_eq!(
             takes(&systems),
@@ -586,6 +603,11 @@ mod tests {
             (InputSetting::WheelRelease(16), json!(16)),
             (InputSetting::WheelRelease(NEVER_FREED), json!("never")),
             (InputSetting::WheelStage(3), json!(3)),
+            (InputSetting::SensorAngle(SensorAngle(-5)), json!(-5)),
+            (
+                InputSetting::SensorMode(SensorMode::Esports),
+                json!("esports"),
+            ),
             (
                 InputSetting::KeyLight(KeyLight::Automatic),
                 json!("automatic"),

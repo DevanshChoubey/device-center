@@ -11,7 +11,9 @@
 
 mod rig;
 
-use dc_api::input_devices::{InputField, InputSetting, InputSnapshot, LiftOff, Limits};
+use dc_api::input_devices::{
+    InputField, InputSetting, InputSnapshot, LiftOff, Limits, SensorAngle, SensorMode,
+};
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
 use rig::ThemeMode;
@@ -89,6 +91,61 @@ fn a7_v2() -> InputSnapshot {
         ),
     ];
     mchose("MCHOSE A7 V2 Ultra", first)
+}
+
+/// An A7 V2 Ultra+ with the two rows of 2026-12-29 (`unb-turn`), turned by this and in this mode.
+fn turned(degrees: i8, mode: SensorMode) -> InputSnapshot {
+    let mut s = a7_v2();
+    let (min, max) = (SensorAngle(-30).number(), SensorAngle(30).number());
+    let modes = SensorMode::ALL.map(SensorMode::number).to_vec();
+    s.peripheral.name = Some("MCHOSE A7 V2 Ultra+".to_owned());
+    let added = settings(&[
+        (
+            can(InputField::SensorAngle, Limits::Range { min, max, step: 1 }),
+            InputSetting::SensorAngle(SensorAngle(degrees)),
+        ),
+        (
+            can(InputField::SensorMode, Limits::Choices(modes)),
+            InputSetting::SensorMode(mode),
+        ),
+    ]);
+    let all = s.settings.as_mut().unwrap();
+    all.offers.extend(added.offers);
+    all.values.extend(added.values);
+    s
+}
+
+// `unb-turn`, `unb-turn-set`.
+#[test]
+fn the_sensor_can_be_turned_and_has_three_modes() {
+    let (mut rig, fake) = page(turned(-5, SensorMode::Esports));
+    let texts = [
+        "Turn the sensor",
+        "\u{2212}5\u{b0}",
+        "Performance mode",
+        "How hard the sensor works. The names are the maker's. A faster one can use more battery.",
+        "Performance",
+        "eSports",
+        "Ultra",
+    ];
+    shows("both", &rig, &texts);
+    let all = painted(&rig).join("\n");
+    assert!(
+        all.contains("No source says to which side + turns"),
+        "{all}"
+    );
+    rig.click("Performance mode: Ultra");
+    let ultra = InputSetting::SensorMode(SensorMode::Ultra);
+    assert_eq!(fake.sets(), [ultra]);
+
+    let (mut rig, fake) = page(turned(0, SensorMode::Performance));
+    shows("straight", &rig, &["0\u{b0}"]);
+    // After that of the debounce.
+    rig.resize(1140.0, 1500.0, 1.0);
+    let slider = rig.sliders()[1].0;
+    rig.click_at(slider.right_center() - egui::vec2(10.0, 0.0));
+    let most = InputSetting::SensorAngle(SensorAngle(30));
+    assert_eq!(fake.sets(), [most]);
 }
 
 /// A V3 mouse behind its receiver.
@@ -176,6 +233,11 @@ fn the_page_looks_like_the_mock() {
         let mut rig = page_in(&Fake::with(vec![a7_v2()]), mode);
         rig.resize(1140.0, 1300.0, 1.0);
         rig.snapshot(&format!("mchose_mouse_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        let turned = turned(-5, SensorMode::Esports);
+        let mut rig = page_in(&Fake::with(vec![turned]), mode);
+        rig.resize(1140.0, 1500.0, 1.0);
+        rig.snapshot(&format!("mchose_mouse_turned_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
 }

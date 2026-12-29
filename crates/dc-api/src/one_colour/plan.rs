@@ -178,6 +178,8 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::WheelRelease
         | InputField::Haptics
         | InputField::WheelForce

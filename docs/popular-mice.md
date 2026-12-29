@@ -234,6 +234,7 @@ Added 2026-12-28. Sources, ids and what is missing: [Redragon](input-id-audit.md
 
 Added 2026-12-26, for Linux, Windows and macOS. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md), "MCHOSE". By cable and by receiver it is the
 same unless a note says otherwise.
+Turning the sensor and the performance mode are there wherever motion sync is; others changed them on the A7 V2 Ultra+ only.
 
 | Mouse | Battery | DPI, stages | Polling rate | Sleep | Debounce | Straight lines | Motion sync, ripple control | Lift-off | Buttons |
 |---|---|---|---|---|---|---|---|---|---|

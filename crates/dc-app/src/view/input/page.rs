@@ -3,7 +3,7 @@
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight,
     KeySystems, KeyWrite, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile, LockKey, Offer,
-    WheelMode,
+    SensorAngle, SensorMode, WheelMode,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -390,6 +390,9 @@ const DEBOUNCE_MOUSE: &str = "How long a button must be quiet before it counts a
                  can click twice.";
 const DEBOUNCE_KEYS: &str = "How long a key must be quiet before it counts again. Too short, and one press can \
                  type twice.";
+const SENSOR_ANGLE: &str = "For a hand that holds the mouse at an angle: turns the way the pointer goes. 0\u{b0} is straight. No source says to which side + turns, so try a small angle first.";
+const SENSOR_MODE: &str =
+    "How hard the sensor works. The names are the maker's. A faster one can use more battery.";
 const PERFORMANCE: &str = "Reacts as fast as it can and uses more battery. Off saves the battery.";
 const WHEEL_STAGE: &str = "How the wheel feels when it turns. Which feel a number has, and how many there are, is set in the maker's app: a higher number may do nothing.";
 const SCROLL_REVERSED: &str =
@@ -488,6 +491,8 @@ impl Rows<'_> {
             InputField::StraightLines,
             InputField::MotionSync,
             InputField::RippleControl,
+            InputField::SensorAngle,
+            InputField::SensorMode,
         ];
         (all(&dpi), all(&movement))
     }
@@ -646,6 +651,8 @@ impl Rows<'_> {
             InputField::StraightLines => STRAIGHT_LINES,
             InputField::MotionSync => MOTION_SYNC,
             InputField::RippleControl => RIPPLE_CONTROL,
+            InputField::SensorAngle => SENSOR_ANGLE,
+            InputField::SensorMode => SENSOR_MODE,
             InputField::WheelRelease => {
                 "How fast it must be. The wheel then turns freely until it stops."
             }
@@ -784,6 +791,8 @@ impl Rows<'_> {
             | InputField::Haptics
             | InputField::WheelForce
             | InputField::KeyLight
+            | InputField::SensorAngle
+            | InputField::SensorMode
             | InputField::Brightness(_) => self.number(offer, title),
         }]
     }
@@ -848,6 +857,8 @@ impl Rows<'_> {
             | InputField::StraightLines
             | InputField::MotionSync
             | InputField::RippleControl
+            | InputField::SensorAngle
+            | InputField::SensorMode
             | InputField::ArrowSwap
             | InputField::OnboardProfiles
             | InputField::Layers
@@ -1455,6 +1466,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
         InputField::Haptics => small().map(InputSetting::Haptics),
         InputField::Debounce => small().map(InputSetting::Debounce),
         InputField::LiftOff => LiftOff::of_number(value).map(InputSetting::LiftOff),
+        InputField::SensorAngle => SensorAngle::of_number(value).map(InputSetting::SensorAngle),
+        InputField::SensorMode => SensorMode::of_number(value).map(InputSetting::SensorMode),
         InputField::WheelRelease => small().map(InputSetting::WheelRelease),
         InputField::WheelForce => small().map(InputSetting::WheelForce),
         InputField::WheelStage => small().map(InputSetting::WheelStage),
@@ -1490,6 +1503,8 @@ fn of_number(field: InputField, value: u16) -> Option<InputSetting> {
 fn number_of(setting: &InputSetting) -> Option<u16> {
     match setting {
         InputSetting::LiftOff(height) => Some(height.number()),
+        InputSetting::SensorAngle(angle) => Some(angle.number()),
+        InputSetting::SensorMode(mode) => Some(mode.number()),
         InputSetting::KeyLight(light) => light.number(),
         InputSetting::KeySystem(systems) => Some(systems.0),
         InputSetting::PollingRate(v)
@@ -1570,6 +1585,8 @@ fn label(setting: &InputSetting) -> String {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::SensorAngle(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::Debounce(_)
         | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)

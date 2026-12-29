@@ -14,6 +14,7 @@ use std::process::{Command, Output, Stdio};
 
 use dc_api::input_devices::{
     Colour, Dpi, InputField, InputSetting, LiftOff, Light, LightEffect, LightZone, Limits, Offer,
+    SensorAngle, SensorMode,
 };
 use dc_core::ReadError;
 
@@ -328,6 +329,46 @@ fn the_switches_of_a_sensor_are_shown_and_changed() {
     let change = format!("{read}{ASK}{ASK}{}", said(true));
     let (code, _, _) = dcx(&change, &["set", NAME, "motion-sync", "off"]);
     assert_ne!(code, 0);
+}
+
+// How far the sensor of an MCHOSE mouse is turned and how hard it works; made up, as above.
+#[test]
+fn the_angle_and_the_mode_of_a_sensor_are_shown_and_changed() {
+    let offer = |field, limits| Offer {
+        field,
+        limits,
+        read_only: None,
+        kept: true,
+    };
+    let number = |degrees| SensorAngle(degrees).number();
+    let (min, max) = (number(-30), number(30));
+    let turns = Limits::Range { min, max, step: 1 };
+    let modes = SensorMode::ALL.map(SensorMode::number).to_vec();
+    let offers = [
+        offer(InputField::SensorAngle, turns),
+        offer(InputField::SensorMode, Limits::Choices(modes)),
+    ];
+    let said = |degrees| {
+        let values = [
+            is(InputSetting::SensorAngle(SensorAngle(degrees))),
+            is(InputSetting::SensorMode(SensorMode::Esports)),
+        ];
+        line(&serde_json::to_vec(&(&offers, values)).unwrap())
+    };
+    let read = format!("{START}{ASK}{}", said(3));
+    let (code, out, _) = dcx(&read, &["status", NAME]);
+    assert_eq!(code, 0);
+    assert!(out.contains("+3\u{b0}") && out.contains("esports"), "{out}");
+    let (_, out, _) = dcx(&read, &["status", NAME, "--json"]);
+    let all = &json(&out)["device"]["settings"];
+    assert_eq!(all[0]["reading"]["value"], 3);
+    assert_eq!(all[1]["reading"]["value"], "esports");
+    let change = format!("{read}{ASK}{ASK}{}", said(-15));
+    let (code, out, err) = dcx(&change, &["set", NAME, "sensor-angle", "-15"]);
+    assert_eq!((code, out.as_str()), (0, "Confirmed\n"), "{err}");
+    let (code, _, err) = dcx(&read, &["set", NAME, "sensor-angle", "31"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("30\u{b0}"), "{err}");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::{
     Colour, InputField, KeyLight, KeySystems, LiftOff, LightEffect, LightZone, LitWhile, LockKey,
-    RapidMove, RapidMoves, SleepTimer, WheelMode,
+    RapidMove, RapidMoves, SensorAngle, SensorMode, SleepTimer, WheelMode,
 };
 
 /// The word for a setting. The zone of a light, which sleep timer, which key or which time is not in it.
@@ -15,6 +15,8 @@ pub const fn field_word(field: InputField) -> &'static str {
         InputField::DpiShift => "dpi-shift",
         InputField::DpiStart => "dpi-start",
         InputField::LiftOff => "lift-off",
+        InputField::SensorAngle => "sensor-angle",
+        InputField::SensorMode => "sensor-mode",
         InputField::PollingRate => "polling-rate",
         InputField::SleepAfter => "sleep-after",
         InputField::Sleep(_) => "sleep",
@@ -142,6 +144,33 @@ pub fn lift_word(height: LiftOff) -> String {
             let whole = tenths.checked_div(10).unwrap_or(0);
             format!("{whole}.{} mm", tenths.checked_rem(10).unwrap_or(0))
         }
+    }
+}
+
+/// How far a sensor is turned: "-5\u{b0}".
+#[must_use]
+pub fn angle_word(SensorAngle(degrees): SensorAngle) -> String {
+    let sign = if degrees > 0 { "+" } else { "" };
+    format!("{sign}{degrees}\u{b0}")
+}
+
+/// The word for how hard a sensor works.
+#[must_use]
+pub const fn sensor_word(mode: SensorMode) -> &'static str {
+    match mode {
+        SensorMode::Performance => "performance",
+        SensorMode::Esports => "esports",
+        SensorMode::Ultra => "ultra",
+    }
+}
+
+/// The maker's name of it.
+#[must_use]
+pub const fn sensor_name(mode: SensorMode) -> &'static str {
+    match mode {
+        SensorMode::Performance => "Performance",
+        SensorMode::Esports => "eSports",
+        SensorMode::Ultra => "Ultra",
     }
 }
 

@@ -72,6 +72,61 @@ impl LiftOff {
     }
 }
 
+/// How far the sensor of a mouse is turned, in degrees. No source says to which side a number above 0 turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SensorAngle(pub i8);
+
+impl SensorAngle {
+    /// What is added to the degrees for a number that is never below 0.
+    const STRAIGHT: i16 = 128;
+
+    /// Its number in [`Limits::Range`].
+    #[must_use]
+    pub fn number(self) -> u16 {
+        let number = i16::from(self.0).saturating_add(Self::STRAIGHT);
+        u16::try_from(number).unwrap_or(0)
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        let degrees = i16::try_from(number).ok()?.checked_sub(Self::STRAIGHT)?;
+        i8::try_from(degrees).ok().map(Self)
+    }
+}
+
+/// How hard the sensor of a mouse works, by the names that its maker gives to three choices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum SensorMode {
+    /// "Performance".
+    Performance,
+    /// "eSports".
+    Esports,
+    /// "Ultra".
+    Ultra,
+}
+
+impl SensorMode {
+    /// All of them, in the maker's order.
+    pub const ALL: [Self; 3] = [Self::Performance, Self::Esports, Self::Ultra];
+
+    /// Its number in [`Limits::Choices`].
+    #[must_use]
+    pub const fn number(self) -> u16 {
+        match self {
+            Self::Performance => 0,
+            Self::Esports => 1,
+            Self::Ultra => 2,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn of_number(number: u16) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.number() == number)
+    }
+}
+
 /// How bright the light of an office keyboard is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum KeyLight {
@@ -307,6 +362,10 @@ pub enum InputField {
     MotionSync,
     /// Whether it smooths the small trembling of the pointer at a high resolution.
     RippleControl,
+    /// How far its sensor is turned.
+    SensorAngle,
+    /// How hard its sensor works, where the maker has names for it. [`Self::PerformanceMode`] is on or off.
+    SensorMode,
     /// How fast a turn must be to free the wheel, in quarter turns a second; [`NEVER_FREED`] is never.
     WheelRelease,
     /// How strongly the wheel holds between its steps, in percent of the most it can.
@@ -389,6 +448,10 @@ pub enum InputSetting {
     MotionSync(bool),
     /// [`InputField::RippleControl`].
     RippleControl(bool),
+    /// [`InputField::SensorAngle`].
+    SensorAngle(SensorAngle),
+    /// [`InputField::SensorMode`].
+    SensorMode(SensorMode),
     /// [`InputField::WheelRelease`].
     WheelRelease(u8),
     /// [`InputField::WheelForce`].
@@ -540,6 +603,8 @@ impl InputSetting {
             Self::StraightLines(_) => InputField::StraightLines,
             Self::MotionSync(_) => InputField::MotionSync,
             Self::RippleControl(_) => InputField::RippleControl,
+            Self::SensorAngle(_) => InputField::SensorAngle,
+            Self::SensorMode(_) => InputField::SensorMode,
             Self::WheelRelease(_) => InputField::WheelRelease,
             Self::WheelStage(_) => InputField::WheelStage,
             Self::KeyLight(_) => InputField::KeyLight,
@@ -632,6 +697,8 @@ impl Offer {
             | InputSetting::FnKeysFirst(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::ArrowSwap(_) => self.limits == Limits::Fixed,
+            InputSetting::SensorAngle(angle) => self.number(angle.number()),
+            InputSetting::SensorMode(mode) => self.number(mode.number()),
             // `Fixed`: every height without a scale.
             InputSetting::LiftOff(height) => {
                 (self.limits == Limits::Fixed && LiftOff::ALL.contains(height))
@@ -670,6 +737,23 @@ mod tests {
             read_only: None,
             kept: true,
         }
+    }
+
+    #[test]
+    fn an_angle_and_a_mode_have_numbers() {
+        for degrees in i8::MIN..=i8::MAX {
+            let angle = SensorAngle(degrees);
+            assert_eq!(SensorAngle::of_number(angle.number()), Some(angle));
+        }
+        assert_eq!(SensorAngle::of_number(256), None);
+        let (min, max) = (SensorAngle(-30).number(), SensorAngle(30).number());
+        let turned = offer(InputField::SensorAngle, Limits::Range { min, max, step: 1 });
+        let takes = |d| turned.takes(&InputSetting::SensorAngle(SensorAngle(d)));
+        assert!(takes(-30) && takes(0) && takes(30) && !takes(-31) && !takes(31));
+        for mode in SensorMode::ALL {
+            assert_eq!(SensorMode::of_number(mode.number()), Some(mode));
+        }
+        assert_eq!(SensorMode::of_number(3), None);
     }
 
     #[test]

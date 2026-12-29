@@ -6,8 +6,9 @@ use dc_api::input_devices::{
     Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
     KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
     KeyWrite, LiftOff, Light, LightEffect, Limits, LitWhile, NEVER_FREED, Offer, PressDepth,
-    SleepTimer, colour_word, distance_words, effect_word, function_word, key_action_word,
-    key_light_words, lift_word, lock_name, systems_words, wheel_word, zone_word,
+    SensorAngle, SensorMode, SleepTimer, angle_word, colour_word, distance_words, effect_word,
+    function_word, key_action_word, key_light_words, lift_word, lock_name, sensor_word,
+    systems_words, wheel_word, zone_word,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 
@@ -124,6 +125,8 @@ fn label(field: InputField) -> String {
         InputField::StraightLines => "Straight lines".to_owned(),
         InputField::MotionSync => "Motion sync".to_owned(),
         InputField::RippleControl => "Ripple control".to_owned(),
+        InputField::SensorAngle => "Sensor turned by".to_owned(),
+        InputField::SensorMode => "Performance mode of the sensor".to_owned(),
         InputField::WheelRelease => "Wheel freed by a turn of".to_owned(),
         InputField::WheelStage => "Wheel stage".to_owned(),
         InputField::WheelForce => "Wheel force".to_owned(),
@@ -176,6 +179,12 @@ fn number(field: InputField, v: u16) -> String {
         InputField::Debounce => format!("{v} ms"),
         InputField::Profile => v.saturating_add(1).to_string(),
         InputField::LiftOff => LiftOff::of_number(v).map_or_else(|| v.to_string(), lift_word),
+        InputField::SensorAngle => {
+            SensorAngle::of_number(v).map_or_else(|| v.to_string(), angle_word)
+        }
+        InputField::SensorMode => {
+            SensorMode::of_number(v).map_or_else(|| v.to_string(), |m| sensor_word(m).to_owned())
+        }
         InputField::DpiShift | InputField::DpiStart => format!("stage {}", v.saturating_add(1)),
         InputField::Brightness(_)
         | InputField::PointerSpeed
@@ -240,6 +249,8 @@ fn value(setting: &InputSetting) -> String {
         | InputSetting::Brightness(_, v) => number(field, u16::from(*v)),
         InputSetting::KeySystem(systems) => systems_words(*systems),
         InputSetting::LiftOff(height) => lift_word(*height),
+        InputSetting::SensorAngle(angle) => angle_word(*angle),
+        InputSetting::SensorMode(mode) => sensor_word(*mode).to_owned(),
         InputSetting::StageColours(all) => {
             let all: Vec<String> = all.iter().map(|c| colour_word(*c)).collect();
             all.join(" ")
@@ -303,6 +314,14 @@ pub(crate) fn allowed(offer: &Offer) -> String {
 /// What is said of a change that the device does not keep.
 const FORGETS: &str = "a change can be lost when it is switched off or unplugged";
 
+/// How fast a turn can be that frees the wheel.
+fn release_words(all: &[u16]) -> String {
+    let speeds = || all.iter().filter(|v| **v != u16::from(NEVER_FREED));
+    let ends = speeds().min().zip(speeds().max());
+    let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
+    format!("{ends}never, in quarter turns a second")
+}
+
 /// The values a setting takes.
 fn takes(offer: &Offer) -> String {
     let shown = |v: u16| number(offer.field, v);
@@ -314,12 +333,7 @@ fn takes(offer: &Offer) -> String {
         }
         Limits::Fixed => "on or off".to_owned(),
         // 2 to 49, and never: too many to name each.
-        Limits::Choices(all) if offer.field == InputField::WheelRelease => {
-            let speeds = || all.iter().filter(|v| **v != u16::from(NEVER_FREED));
-            let ends = speeds().min().zip(speeds().max());
-            let ends = ends.map_or_else(String::new, |(low, high)| format!("{low} to {high}, or "));
-            format!("{ends}never, in quarter turns a second")
-        }
+        Limits::Choices(all) if offer.field == InputField::WheelRelease => release_words(all),
         // Each can be several systems, with a comma between them.
         Limits::Choices(all) if offer.field == InputField::KeySystem => {
             all.iter().map(|v| shown(*v)).collect::<Vec<_>>().join("; ")
@@ -352,6 +366,8 @@ fn takes(offer: &Offer) -> String {
                 | InputField::StraightLines
                 | InputField::MotionSync
                 | InputField::RippleControl
+                | InputField::SensorAngle
+                | InputField::SensorMode
                 | InputField::ArrowSwap
                 | InputField::OnboardProfiles
                 | InputField::Layers

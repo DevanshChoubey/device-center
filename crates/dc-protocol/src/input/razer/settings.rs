@@ -171,6 +171,8 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
@@ -213,6 +215,8 @@ pub(super) fn set(
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorAngle(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -295,6 +299,8 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorAngle(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
@@ -634,6 +640,8 @@ pub(super) fn value(
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorAngle
+        | InputField::SensorMode
         | InputField::DpiShift
         | InputField::DpiStart
         | InputField::LiftOff
