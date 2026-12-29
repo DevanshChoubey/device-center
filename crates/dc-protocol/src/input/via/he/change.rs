@@ -132,7 +132,7 @@ impl Change {
                     return Err(NotChanged::ReadOnly(SAME));
                 }
             }
-            To::Depth(DepthChange::Bottom(_))
+            To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_))
             | To::Job(JobChange::Use(
                 KeyJob::None
                 | KeyJob::Other
@@ -222,7 +222,7 @@ fn reacting(
             [mode, depth, or(down, press)?, or(up, release)?]
         }
         DepthChange::Original => return Ok(original),
-        DepthChange::Bottom(_) => return Err(NotChanged::NotPossible),
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) => return Err(NotChanged::NotPossible),
     };
     let new = Slot::new(new);
     // What all keys have can be a little more than one key can be set to.

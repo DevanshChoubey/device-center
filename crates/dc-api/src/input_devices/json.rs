@@ -437,6 +437,9 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let limits = json!({ "min": limits.min.0, "max": limits.max.0 });
         all.insert("depth_limits".to_owned(), limits);
     }
+    if k.let_go {
+        all.insert("letting_go_open".to_owned(), json!(true));
+    }
     if !k.depths.is_empty() {
         let depths: Vec<Value> = k.depths.iter().map(depth).collect();
         all.insert("depths".to_owned(), Value::Array(depths));

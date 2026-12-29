@@ -359,6 +359,7 @@ pub(super) fn reading(
         not_tried: false,
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
+        let_go: false,
         farthest_move: None,
         one_move: false,
         layer_not_tried: false,

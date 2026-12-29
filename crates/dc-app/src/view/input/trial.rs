@@ -169,6 +169,8 @@ pub(crate) struct About {
     /// The line under the question.
     pub(crate) only_you: &'static str,
     pub(crate) then: &'static str,
+    /// What to take care of; `None` when no harm is known and nothing else is to be said.
+    pub(crate) care: Option<&'static str>,
     /// What can fail in the middle.
     pub(crate) fails: &'static str,
     /// Whether the device is there.
@@ -226,7 +228,10 @@ pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) 
         change: words.change,
         value: words.value,
         question: words.question,
-        only_you: "The device says that it has the new value. Only you can see whether it does what it should.",
+        only_you: words.how.unwrap_or(
+            "The device says that it has the new value. Only you can see whether it does what it should.",
+        ),
+        care: words.care,
         then: words.then,
         fails: "the cable or the computer",
         ready: s.state == InputState::On,
@@ -294,8 +299,13 @@ fn before(about: &About, around: Around<'_>) -> TrialPage {
                     ANSWER_WITHIN.as_secs()
                 )
             } else {
+                let keys = if about.care.is_some() {
+                    ", and need no key for it"
+                } else {
+                    ""
+                };
                 format!(
-                    "You have {} seconds. The old value goes back in any case. A yes opens the setting for you.",
+                    "You have {} seconds{keys}. The old value goes back in any case. A yes opens the setting for you.",
                     ANSWER_WITHIN.as_secs()
                 )
             },
@@ -312,7 +322,11 @@ fn before(about: &About, around: Around<'_>) -> TrialPage {
     };
     TrialPage {
         lead: Some(format!(
-            "You can find out on your own {it} whether Device Center can set this. No harm from it is known on {like}."
+            "You can find out on your own {it} whether Device Center can set this. {}",
+            about.care.map_or_else(
+                || format!("No harm from it is known on {like}."),
+                str::to_owned
+            )
         )),
         unsure: Some(if way == first {
             about.unsure

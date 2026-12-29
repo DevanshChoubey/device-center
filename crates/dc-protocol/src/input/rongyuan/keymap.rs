@@ -41,7 +41,7 @@ use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
 };
 use crate::input::razer::buttons::{Block, add, differing, put};
-use crate::input::trial::{Opened, Trial};
+use crate::input::trial::{Opened, Permit, Trial};
 use crate::input::{Exchange, Family, Model};
 
 mod boards;
@@ -82,6 +82,7 @@ const NOT_SHOWN: &str = "this key did not do what is printed on it when it was f
                          key it is";
 const MOVED: &str = "this keyboard does not have its keys where they are expected";
 const BY_PRESS: &str = "this key does different things depending on how it is pressed";
+const NOT_WITH_RAPID: &str = "a key with rapid trigger does not use the number for letting go; turn rapid trigger off for it first";
 const FN: &str = "the Fn key always stays the Fn key";
 
 /// The places of a model.
@@ -223,6 +224,12 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
                 && zone.per_mm == magnetic::per_mm(firmware)
                 && zone.count <= most
         }
+        Write::LetGo(position, count) => {
+            board.can_change(position)
+                && board.limits(id).is_some()
+                && count.per_mm == magnetic::per_mm(firmware)
+                && (100..=3300).contains(&count.thousandths())
+        }
         Write::Mode(position, _)
         | Write::Partner(position, _)
         | Write::Hold(position, _)
@@ -236,6 +243,15 @@ fn can_change_somewhere(old: bool, position: u8) -> bool {
     all_boards().any(|b| b.old == old && b.can_change(position))
 }
 
+/// Whether the number for letting go can be tried on the model `id` with this firmware: the key of the trial must be there.
+pub(in crate::input::rongyuan) fn can_try_let_go(id: u32, firmware: u16) -> bool {
+    let has = |b: &Board| b.keys().any(|k| k.1 == trial::LET_GO);
+    let known = |b: &&Board| b.magnetic && b.has_known_units(firmware) && has(b);
+    board(id)
+        .filter(known)
+        .is_some_and(|b| b.limits(id).is_some())
+}
+
 /// The report that sets one key. Its value is not part of the checksum.
 fn set_key(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
     let sum = [profile, position, u8::from(store), LAYER]
@@ -246,6 +262,11 @@ fn set_key(profile: u8, position: u8, store: bool, value: [u8; 4]) -> Vec<u8> {
     report.extend(value);
     report.resize(REPORT, 0);
     report
+}
+
+/// Whether `bytes` sets the number for letting go of a key that exists. [`is_ours`] does not know it: it takes a permit.
+pub(super) fn is_let_go(bytes: &[u8]) -> bool {
+    magnetic::let_go_of(bytes).is_some_and(|position| can_change_somewhere(false, position))
 }
 
 /// Whether `bytes` is exactly a question for a page that exists, or a change of a key that may be changed.
@@ -479,6 +500,18 @@ pub(in crate::input) fn plan(
     // The key at place 0 is the one that says to store, so that no report is the command and nothing else.
     plan.writes.sort_by_key(|k| k.position == 0);
     for depth in backup.depths() {
+        let ours = backup.let_go().contains(&depth.position);
+        // The number for letting go is that of now, unless it was set from here.
+        let let_go = |then: KeyEnds, is: KeyEnds| {
+            if ours {
+                then
+            } else {
+                KeyEnds {
+                    bottom: then.bottom,
+                    ..is
+                }
+            }
+        };
         let now = depths.iter().find(|d| d.position == depth.position);
         let Some(now) = now else { continue };
         if let (Some(then), Some(is)) = (depth.mode, now.mode)
@@ -507,16 +540,9 @@ pub(in crate::input) fn plan(
             }
         }
         if let (Some(then), Some(is)) = (ends(depth), ends(now))
-            && then.bottom != is.bottom
+            && (then.bottom, let_go(then, is).release) != (is.bottom, is.release)
         {
-            // The number for letting go is that of now: it is never written.
-            let fits = same_unit
-                && KeyEnds {
-                    bottom: then.bottom,
-                    ..is
-                }
-                .most()
-                .is_some();
+            let fits = same_unit && let_go(then, is).most().is_some();
             if fits && changes(depth.position) {
                 plan.ends.push(*depth);
             } else {
@@ -571,6 +597,8 @@ enum Depth {
     Distances(RapidDistances),
     /// The same depth, with this dead zone at the bottom.
     Bottom(PressDepth),
+    /// The same depth, with this number for letting go.
+    LetGo(PressDepth),
     /// The one of the backup.
     Old,
 }
@@ -585,6 +613,8 @@ enum Write {
     Step(usize, u8, RapidMove),
     /// The dead zone at the bottom.
     Bottom(u8, RapidMove),
+    /// The number for letting go, which takes a permit.
+    LetGo(u8, RapidMove),
     /// The whole mode of a key: its second job, or none any more, and rapid trigger as it is.
     Mode(u8, u8),
     /// The other key of a pair.
@@ -622,13 +652,24 @@ fn bottom_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
     (then != is).then_some(Write::Bottom(to.position, then))
 }
 
+/// The same for the number for letting go.
+fn let_go_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
+    let (then, is) = (ends(to)?.release, ends(now)?.release);
+    (then != is).then_some(Write::LetGo(to.position, then))
+}
+
 /// Whether a key has rapid trigger.
 fn on(depth: &RawDepth) -> bool {
     depth.mode.is_some_and(magnetic::is_rapid)
 }
 
 /// What a key that says `before` should say after a change; `old` is what the backup has for it.
-fn depth_after(to: Depth, old: &RawDepth, before: &RawDepth) -> Result<RawDepth, NotChanged> {
+fn depth_after(
+    to: Depth,
+    ours: bool,
+    old: &RawDepth,
+    before: &RawDepth,
+) -> Result<RawDepth, NotChanged> {
     let mut after = *before;
     let count = |PressDepth(d): PressDepth| d.saturating_mul(before.per_mm) / 100;
     match to {
@@ -648,17 +689,26 @@ fn depth_after(to: Depth, old: &RawDepth, before: &RawDepth) -> Result<RawDepth,
             let [release, _] = before.ends.ok_or(NotChanged::NoWayBack)?;
             after.ends = Some([release, count(new)]);
         }
+        Depth::LetGo(new) => {
+            let [_, bottom] = before.ends.ok_or(NotChanged::NoWayBack)?;
+            after.ends = Some([count(new), bottom]);
+        }
         Depth::Old if old.per_mm == before.per_mm => {
             (after.count, after.mode) = (old.count, old.mode.or(before.mode));
             after.steps = old.steps.or(before.steps);
-            let bottom = old.ends.map(|[_, bottom]| bottom);
-            after.ends = before
-                .ends
-                .map(|[release, is]| [release, bottom.unwrap_or(is)]);
+            after.ends = ends_back(ours, old.ends, before.ends);
         }
         Depth::Old => return Err(NotChanged::OtherDevice),
     }
     Ok(after)
+}
+
+/// The numbers of the bottom of a key that has `now`, once it is as in `old`. The one for letting go goes back only when it was set from here
+/// (`ours`).
+fn ends_back(ours: bool, old: Option<[u16; 2]>, now: Option<[u16; 2]>) -> Option<[u16; 2]> {
+    let [is, bottom] = now?;
+    let [release, zone] = old.unwrap_or([is, bottom]);
+    Some([if ours { release } else { is }, zone])
 }
 
 /// Whether a key can go from `before` to `after`: it never has rapid trigger with a distance nobody knows, and one that
@@ -708,8 +758,13 @@ fn writes_back(backup: &KeyBackup, now: &KeyReading) -> (Vec<Write>, bool) {
     });
     let bottoms = plan.ends.iter().filter_map(|then| {
         let now = at(&now.raw_depths, then.position)?;
-        bottom_to(then, &now)
+        let ours = backup.let_go().contains(&then.position);
+        let release = let_go_to(then, &now).filter(|_| ours);
+        Some(bottom_to(then, &now).into_iter().chain(release))
     });
+    // Those of one kind stay together: the last of them says to store.
+    let mut bottoms: Vec<Write> = bottoms.flatten().collect();
+    bottoms.sort_by_key(|w| matches!(w, Write::LetGo(..)));
     let keys = plan.writes.iter().copied().map(Write::Key);
     let depths = plan.depths.iter().copied().map(Write::Depth);
     let all = keys.chain(depths).chain(rapid).chain(steps.flatten());
@@ -717,17 +772,16 @@ fn writes_back(backup: &KeyBackup, now: &KeyReading) -> (Vec<Write>, bool) {
     (all.collect(), turns_on)
 }
 
-/// The `depths` of a backup, with the numbers for letting go that a keyboard has `now`: those are never written.
-fn with_release_of(now: &KeyReading, depths: &[RawDepth]) -> Vec<RawDepth> {
+/// The depths of `backup`, with the numbers for letting go that a keyboard has `now` where they do not go back.
+fn depths_back(now: &KeyReading, backup: &KeyBackup) -> Vec<RawDepth> {
     let one = |then: &RawDepth| {
         let is = now.raw_depths.iter().find(|d| d.position == then.position);
-        let release = is.and_then(|d| d.ends).map(|[release, _]| release);
-        let ends = then
-            .ends
-            .map(|[old, bottom]| [release.unwrap_or(old), bottom]);
+        let ours = backup.let_go().contains(&then.position);
+        let ends = ends_back(ours, then.ends, is.and_then(|d| d.ends)).or(then.ends);
+        let ends = then.ends.and(ends);
         RawDepth { ends, ..*then }
     };
-    depths.iter().map(one).collect()
+    backup.depths().iter().map(one).collect()
 }
 
 /// Where the dialog stands.
@@ -782,6 +836,8 @@ pub struct Keys {
     /// What the person found out about second jobs, and the one that is tried now.
     opened: Vec<Opened>,
     trying: Option<Trial>,
+    /// The keys whose number for letting go was set from here.
+    let_go: Vec<u8>,
     /// What it did not answer a question about: nothing more is asked about that.
     silent: Silent,
     /// Every write that went out: none goes out twice.
@@ -868,10 +924,23 @@ fn changeable(
                 return Err(NotChanged::Depth);
             }
         }
+        DepthChange::LetGo(new) => {
+            let then = ends(&old).filter(|_| old.mode.is_some_and(magnetic::is_plain));
+            if then.and_then(KeyEnds::let_go).is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            // Whether it fits the dead zone of now is seen when that is read ([`keeps_working`]).
+            if !KeyEnds::LET_GO.contains(new) {
+                return Err(NotChanged::Depth);
+            }
+        }
         DepthChange::Bottom(new) => {
             let then = ends(&old).filter(|_| old.mode.is_some_and(magnetic::is_plain));
-            let most = then.and_then(KeyEnds::most);
-            if new > most.ok_or(NotChanged::NoWayBack)? {
+            if then.and_then(KeyEnds::most).is_none() {
+                return Err(NotChanged::NoWayBack);
+            }
+            // The same, next to the number for letting go of now.
+            if new > KeyEnds::MOST {
                 return Err(NotChanged::Depth);
             }
         }
@@ -903,6 +972,7 @@ impl Keys {
             seconds: [Vec::new(), Vec::new(), Vec::new()],
             opened: Vec::new(),
             trying: None,
+            let_go: backup.map_or_default(|b| b.let_go().to_vec()),
             ends: [Vec::new(), Vec::new()],
             silent: Silent::default(),
             sent: Vec::new(),
@@ -955,11 +1025,15 @@ impl Keys {
         if old.is_empty() {
             return Err(NotChanged::NoSuchKey);
         }
+        if matches!(change, DepthChange::LetGo(_)) && old.len() > 1 {
+            return Err(NotChanged::NotPossible);
+        }
         let to = match change {
             DepthChange::Original => Depth::Old,
             DepthChange::Rapid(on) => Depth::Rapid(on),
             DepthChange::Distances(new) => Depth::Distances(new),
             DepthChange::Bottom(new) => Depth::Bottom(new),
+            DepthChange::LetGo(new) => Depth::LetGo(new),
             DepthChange::To(depth) => Depth::New(depth),
         };
         Ok(Self::new(model, Job::Depths { to, old }, Some(backup)))
@@ -1058,9 +1132,10 @@ impl Keys {
     /// Whether what counts at the bottom is changed or can go back in this conversation, so that it has to be read.
     fn needs_ends(&self) -> bool {
         match &self.job {
-            Job::Read | Job::Change { .. } | Job::Second { .. } => false,
+            Job::Read => self.trying == Some(Trial::LetGo),
+            Job::Change { .. } | Job::Second { .. } => false,
             Job::Depths { to, old } => match to {
-                Depth::Bottom(_) => true,
+                Depth::Bottom(_) | Depth::LetGo(_) => true,
                 Depth::Old => old.iter().any(|d| d.ends.is_some()),
                 Depth::New(_) | Depth::Rapid(_) | Depth::Distances(_) => false,
             },
@@ -1087,6 +1162,10 @@ impl Keys {
             }
             Write::Bottom(position, zone) => {
                 magnetic::set_bottom(position, self.stores(index), zone.count)?
+            }
+            Write::LetGo(position, count) => {
+                return magnetic::set_let_go(position, self.stores(index), count.count)
+                    .filter(|report| is_let_go(report));
             }
             Write::Mode(position, mode) => {
                 magnetic::set_byte(magnetic::MODE.0, position, self.stores(index), mode)
@@ -1320,6 +1399,7 @@ impl Keys {
                 Write::Key(_)
                 | Write::Rapid(_, false)
                 | Write::Bottom(..)
+                | Write::LetGo(..)
                 | Write::Mode(..)
                 | Write::Partner(..)
                 | Write::Hold(..)
@@ -1336,6 +1416,7 @@ impl Keys {
             Write::Hold(..) => 6,
             Write::Mode(..) => 7,
             Write::Bottom(..) => 8,
+            Write::LetGo(..) => 9,
         };
         first.sort_by_key(order);
         later.sort_by_key(order);
@@ -1363,6 +1444,7 @@ impl Keys {
             | Write::Depth(_)
             | Write::Rapid(_, false)
             | Write::Bottom(..)
+            | Write::LetGo(..)
             | Write::Mode(..)
             | Write::Partner(..)
             | Write::Hold(..)
@@ -1436,6 +1518,7 @@ impl Keys {
                 }
             }
             Job::Depths { to, old } => {
+                self.may_let_go(id, to, now)?;
                 for old in &old {
                     self.decide_depth(board, id, to, old)?;
                 }
@@ -1450,7 +1533,7 @@ impl Keys {
                 let turns_on;
                 (self.writes, turns_on) = writes_back(&backup, now);
                 self.asked = backup.keys().to_vec();
-                self.asked_depths = with_release_of(now, backup.depths());
+                self.asked_depths = depths_back(now, &backup);
                 if turns_on && self.writes.is_empty() {
                     return Err(NotChanged::Steps);
                 }
@@ -1464,6 +1547,28 @@ impl Keys {
         } else {
             Err(NotChanged::OtherPlaces)
         }
+    }
+
+    /// Whether the number for letting go can be changed on this keyboard: the person opened that, or tries it now. With rapid trigger a key
+    /// does not use it.
+    fn may_let_go(&self, id: u32, to: Depth, now: &KeyReading) -> Result<(), NotChanged> {
+        let Depth::LetGo(_) = to else { return Ok(()) };
+        let Job::Depths { old, .. } = &self.job else {
+            return Ok(());
+        };
+        if !self.let_go_is_open(id) {
+            Err(NotChanged::Model)
+        } else if old.iter().any(|d| has_rapid(now, d.position)) {
+            Err(NotChanged::ReadOnly(NOT_WITH_RAPID))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn let_go_is_open(&self, id: u32) -> bool {
+        let ours = |o: &Opened| (o.trial, o.model, o.firmware) == (Trial::LetGo, id, self.firmware);
+        can_try_let_go(id, self.firmware)
+            && (self.trying == Some(Trial::LetGo) || self.opened.iter().any(ours))
     }
 
     /// After a change that was cut off: some depth is written again as it is, so that everything the keyboard holds is stored and in effect.
@@ -1491,7 +1596,7 @@ impl Keys {
         let depth = depths.find(|d| d.position == position);
         let depth = depth.ok_or(NotChanged::NoSuchKey)?;
         let before = *depth;
-        let after = depth_after(to, old, &before)?;
+        let after = depth_after(to, self.let_go.contains(&position), old, &before)?;
         *depth = after;
         if after != before {
             if !self.is_plain(position) || !after.mode.is_some_and(magnetic::is_plain) {
@@ -1510,6 +1615,7 @@ impl Keys {
         }
         self.writes.extend(steps_to(&after, &before));
         self.writes.extend(bottom_to(&after, &before));
+        self.writes.extend(let_go_to(&after, &before));
         Ok(())
     }
 
@@ -1604,6 +1710,7 @@ impl Keys {
             raw,
             fixed: None,
             rapid_needs_one: false,
+            let_go: self.let_go_is_open(id),
             farthest_move: None,
             one_move: false,
             raw_depths,
@@ -1639,7 +1746,13 @@ impl Keys {
 impl KeyDialog for Keys {
     fn next(&mut self) -> Option<Exchange> {
         let question = self.question()?;
-        let Ok(frame) = Frame::new(Family::RongYuan, question) else {
+        let frame = if is_let_go(&question) {
+            // Only what `question_of` made of a write that `may_let_go` or the copy allows gets here.
+            Permit::new(Trial::LetGo, question).frame(Family::RongYuan)
+        } else {
+            Frame::new(Family::RongYuan, question)
+        };
+        let Ok(frame) = frame else {
             self.fail(ReadError::FeatureNotOnModel);
             return None;
         };

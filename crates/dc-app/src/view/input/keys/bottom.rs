@@ -1,4 +1,4 @@
-//! The dead zone at the bottom of a magnetic key, or of several (design/mock/magnetic.js, `ends`).
+//! The dead zone at the bottom of a magnetic key, or of several, and the number for letting go of one (design/mock/magnetic.js, `ends`).
 
 use dc_api::input_devices::{
     DepthChange, DepthLimits, KeyDepth, KeyEnds, KeyRequest, KeySet, KeyWrite, PressDepth,
@@ -20,8 +20,8 @@ pub(super) fn zone_of(zone: PressDepth, these: &str) -> String {
 fn is_about_it(request: KeyRequest) -> bool {
     matches!(
         request,
-        KeyRequest::Depth(_, DepthChange::Bottom(_))
-            | KeyRequest::Depths(_, DepthChange::Bottom(_))
+        KeyRequest::Depth(_, DepthChange::Bottom(_) | DepthChange::LetGo(_))
+            | KeyRequest::Depths(_, DepthChange::Bottom(_) | DepthChange::LetGo(_))
     )
 }
 
@@ -42,6 +42,25 @@ impl Told<'_> {
             }
         };
         self.waits.or(last).is_some_and(is_about_it)
+    }
+
+    /// The row of the number for letting go of one key. It is shown as the keyboard has it.
+    pub(super) fn let_go(&self, depth: &KeyDepth) -> Option<BottomRow> {
+        const WHAT: &str = "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".";
+        let ends = depth.ends.filter(|_| self.keys.let_go && !depth.rapid)?;
+        let limits = ends.let_go()?;
+        let enabled = self.enabled && self.chose();
+        let mut changed = self.keys.changed_let_go.iter();
+        let was = changed.find(|(key, _)| *key == depth.position);
+        Some(BottomRow {
+            target: Target::One(depth.position),
+            sub: was.map_or_else(
+                || WHAT.to_owned(),
+                |(_, was)| format!("{WHAT} The original is {}.", distance_words(*was)),
+            ),
+            words: distance_words(ends.release),
+            slider: DepthSlider::new(hundredths(ends.release), limits, enabled, false),
+        })
     }
 
     /// The row for these keys; `None` when the keyboard does not say it.
@@ -76,6 +95,18 @@ impl Told<'_> {
             Target::One(key) => Some(key),
             Target::Several(_) => None,
         };
+        // Why it ends before the most there is.
+        let what = most.filter(|most| *most < KeyEnds::MOST).map(|most| {
+            let release = ready.first().and_then(|d| d.ends).filter(|_| all.len() == 1);
+            let release = release.map_or_else(String::new, |e| {
+                format!(" ({})", distance_words(e.release))
+            });
+            format!(
+                "{WHAT}. It ends at {}: with the number for letting go{release} it is never more than 3.3 mm",
+                mm(most)
+            )
+        });
+        let what = what.unwrap_or_else(|| WHAT.to_owned());
         let mut changed = self.keys.changed_bottoms.iter();
         let was = changed
             .find(|(key, _)| Some(*key) == one)
@@ -84,9 +115,9 @@ impl Told<'_> {
             (None, _) => format!(
                 "{WHAT}. It stays as it is: next to the other numbers the keyboard has here, Device Center knows no other that is safe."
             ),
-            (Some(_), _) if mixed => format!("{WHAT}. The slider gives them all the same."),
-            (Some(_), Some(was)) => format!("{WHAT}. The original is {}.", distance_words(was)),
-            (Some(_), None) => WHAT.to_owned(),
+            (Some(_), _) if mixed => format!("{what}. The slider gives them all the same."),
+            (Some(_), Some(was)) => format!("{what}. The original is {}.", distance_words(was)),
+            (Some(_), None) => what,
         };
         let sub = if ready.is_empty() || ready.len() == all.len() {
             sub

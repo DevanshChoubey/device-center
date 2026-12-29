@@ -311,7 +311,7 @@ started from the maker's software (`rongyuan-settings.md`).
   the bottom dead zone, and more than 3.40 mm becomes 0.30 ([PROTOCOL.md:681 and 712](https://github.com/dniminenn/sharkfin/blob/717b5fc3ddbe73aa04d1ce75c3608d7462f05b56/docs/PROTOCOL.md?plain=1#L681-L712)). Nobody says that they changed it on a real keyboard and felt it, so the app says that nobody is known to have tried it.
 - **It never meets the number for letting go.** The maker's app keeps that number to 3.3 mm less the dead zone (HB, [magnet.py:70 and 174-175](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L174-L175)). We keep the dead zone to 3.3 mm less that number: with 2.80 mm, as it comes, to 0.50 mm. A key whose numbers already
   break this stays as it is.
-- **Table 1** (the number for letting go) is read for that, and never set. OF says that its exact meaning is not known; hallboard's text counts it from
+- **Table 1** (the number for letting go) is read for that, and set only after a trial of the person (`docs/try-it.md`). OF says that its exact meaning is not known; hallboard's text counts it from
   the bottom, PB from the top. Table FB, the dead zone at the top, is neither read nor set.
 - A keyboard that does not answer for the tables 1 and 6 is read and changed as before, without a dead zone.
 - **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.

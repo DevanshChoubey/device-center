@@ -69,10 +69,10 @@ const TRY = (() => {
     ["No harm from it is known on this keyboard or one like it.", "Use the mouse for the buttons here."],
     ["On some keyboards the number 7 means one colour and 8 all colours in turn, on others it is the other way round. Which of the two this model uses is not known for certain.", "The number says where a key counts as let go on its way up. The sources disagree on whether it counts from the top or from the bottom."],
     ["All keys are to shine in one colour: blue, or red if they are blue already.", "F gets 1.0 mm. No other key changes. The key may repeat or stay pressed until the old value is back."],
-    ["You have 30 seconds. Without a yes", "You have 30 seconds, and need no key for it. Without a yes"],
+    ["You have 30 seconds. Without a yes the old value goes back, also when you leave this page or close Device Center.", "You have 30 seconds, and need no key for it. The old value goes back in any case. A yes opens the setting for you."],
     ["Do all keys shine in one colour, blue or red, without changing?", "Did F go on typing until it was nearly all the way up?"],
     ["The device says that it has the new value. Only you can see whether it does what it should.", "Open a place where you can type. Hold F all the way down until it repeats, then let it up slowly. If F stays pressed, choose No with the mouse, or wait."],
-    ["You can now choose a colour on the page of this keyboard.", "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["one colour. The device", "1.0 mm for F. The device"], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+    ["You can now choose a colour on the page of this keyboard.", "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\"."], ["one colour. The device", "1.0 mm for F. The device"], ["It works, and it stays.", "It works, and it is open now."], ["Yes, keep it", "Yes, it worked"], ["No, put it back", "No, it did not"]];
   /* The dead zone at the top. One can only feel it on a key that would react sooner, so F gets a light touch together with it; both go back. */
   const TOPZ = [["Try it: colour of the light", "Try it: dead zone at the top"], [T.old, "2.0 mm and a dead zone of 0 mm for F"],
     ["No harm from it is known on this keyboard or one like it.", "Use the mouse for the buttons here."],
@@ -80,7 +80,7 @@ const TRY = (() => {
     [LET[4][0], "F is to react at 0.3 mm and to ignore the first 1.0 mm. No other key changes. The key may repeat or stay pressed until the old values are back."],
     [LET[5][0], LET[5][1]], [LET[6][0], "Did F type nothing at a light touch, and only further down?"],
     [LET[7][0], "Open a place where you can type. Press F very slowly. Without the dead zone it would type at the lightest touch. If F stays pressed, choose No with the mouse, or wait."],
-    [LET[8][0], "F has its old values again. You can now change this for one key at a time on the page \"Key depth\"."], ["one colour. The device", "0.3 mm and a dead zone of 1.0 mm for F. The device"], ["It works, and it stays.", "It works."], ["Yes, keep it", "Yes, it did"]];
+    [LET[8][0], "F has its old values again. You can now change this for one key at a time on the page \"Key depth\"."], ["one colour. The device", "0.3 mm and a dead zone of 1.0 mm for F. The device"], ["It works, and it stays.", "It works, and it is open now."], ["Yes, keep it", "Yes, it worked"], ["No, put it back", "No, it did not"]];
   for (const [id, WORDS] of [["let", LET], ["top", TOPZ]]) for (const k of ["start", "sending", "ask", "back", "no", "late", "yes", "stuck"]) pages[id + k] = () => WORDS.reduce((s, [a, b]) => s.replaceAll(a, b), pages[k]()).replace(/<div class="group-title">Report[\s\S]*$/, "").replace(/<button class="btn[^"]*" data-fx="try:[^"]*">(Try the other number|Save report|Copy report)<\/button>/g, "").replaceAll('data-fx="try:sending:ask:', `data-fx="try:${id}sending:${id}ask:`).replaceAll('data-fx="try:back:no:', `data-fx="try:${id}back:${id}no:`).replaceAll('data-fx="try::', `data-fx="try::${id}`);
 
   /* A trial that was cut off: on Home and on the page of the device, until it is settled. */

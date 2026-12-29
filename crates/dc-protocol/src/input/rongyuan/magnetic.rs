@@ -15,7 +15,8 @@
 //! docs/PROTOCOL.md L79 and L107; `PlayerintheBUG` e805f865, ui/PROTOCOLLO.md L86 and L108; and dniminenn/sharkfin 717b5fc,
 //! docs/PROTOCOL.md L681 and L712, from the firmware.
 //!
-//! Table 1, the number for letting go, is read and never set: the sources differ on its meaning. It is read because the maker's app keeps
+//! Table 1, the number for letting go, is read, and set only where the person opened that with a trial: the sources differ on its meaning
+//! (`super::keymap::trial`). The guard takes such a report only with a permit. It is read everywhere because the maker's app keeps
 //! it and the dead zone together to the whole way of a key, 3.3 mm (hallboard, the same file, L70 and L174-L175). Setting the depth alone
 //! is what was done and felt on real keyboards.
 //! Sources, facts only: `docs/research/input/remapping.md`.
@@ -135,6 +136,31 @@ pub(super) fn set_bottom(position: u8, store: bool, count: u16) -> Option<Vec<u8
     report.extend(count.to_le_bytes());
     report.resize(REPORT, 0);
     Some(report)
+}
+
+/// The fewest and most counts of a number for letting go that are ever set: 0.10 mm in hundredths, 3.30 mm in halves.
+const LET_GO: std::ops::RangeInclusive<u16> = 10..=660;
+
+/// The report that sets the number for letting go of one key; `None` for one that is never set. The guard takes it only with a permit.
+pub(super) fn set_let_go(position: u8, store: bool, count: u16) -> Option<Vec<u8>> {
+    if !LET_GO.contains(&count) {
+        return None;
+    }
+    let [(table, _), _] = ENDS;
+    let mut report = packet_with(SET, [table, 0, position, u8::from(store)]);
+    report.truncate(8);
+    report.extend(count.to_le_bytes());
+    report.resize(REPORT, 0);
+    Some(report)
+}
+
+/// Whether `bytes` is exactly a report of [`set_let_go`], for which key ever.
+pub(super) fn let_go_of(bytes: &[u8]) -> Option<u8> {
+    let &[SET, _, _, position, store, _, _, _, low, high] = bytes.first_chunk()? else {
+        return None;
+    };
+    let built = set_let_go(position, store == 1, u16::from_le_bytes([low, high]))?;
+    (bytes == built).then_some(position)
 }
 
 /// What counts at the bottom of a raw depth; `None` when that was not read.

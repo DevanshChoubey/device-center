@@ -319,6 +319,7 @@ fn reading(held: &Held, sector: &[u8]) -> KeyReading {
         raw_depths: Vec::new(),
         fixed: None,
         rapid_needs_one: false,
+        let_go: false,
         farthest_move: None,
         one_move: false,
         stored: sector.to_vec(),

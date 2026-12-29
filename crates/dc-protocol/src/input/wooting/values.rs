@@ -699,6 +699,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         not_tried: false,
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
+        let_go: false,
         farthest_move: None,
         one_move: false,
         layer_not_tried: false,

@@ -393,3 +393,13 @@ fn a_dead_zone_at_the_bottom_is_set_and_goes_back_with_the_depth() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("can be 0 to 0.50 mm"), "{err}");
 }
+
+// The sources disagree on what it means: without a yes in a trial nothing goes out.
+#[test]
+fn the_number_for_letting_go_is_closed_before_a_trial() {
+    let dir = tempfile::tempdir().unwrap();
+    let was = Keyboard::new();
+    let (code, _, err) = dcx(dir.path(), &was.read(), &["let-go", NAME, "a", "1.5"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("only after a yes in \"Try it\""), "{err}");
+}

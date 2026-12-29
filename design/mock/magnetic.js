@@ -24,7 +24,7 @@ const MAG = (() => {
     const say = x => { const [what, v] = x.split(":"); return what === "rel" ? `that ${these} has ${v} mm for letting go` : `a dead zone of ${v} mm at the bottom of ${these}`; }, still = x => x.startsWith("rel") ? `${rel} mm` : `${bot} mm`;
     return `<div class="group-title">${rel && !fast ? "Letting go, and the bottom" : "At the bottom"}</div><div class="group">${w ? fwait(`Waiting for ${d.name} to confirm ${say(w)}…`) : bad ? `<div class="status-line err" role="status">${d.name} did not confirm ${say(bad)}. Still ${still(bad)}. ${fbtn("Try again", `in.endbad:::in.endwait:${bad}`)}</div>` : ""}
       ${fast || !rel ? "" : slider("Number for letting go", "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".", rel, .1, most, ["0.1 mm", `${most} mm`])}
-      ${slider("Dead zone at the bottom", "The last bit of the way, in which small movements do not count", bot, 0, zone, ["None", `${zone} mm`])}</div>`; };
+      ${slider("Dead zone at the bottom", `The last bit of the way, in which small movements do not count${zone < 1 ? `. It ends at ${zone} mm: with the number for letting go${bot.includes(" to ") ? "" : ` (${rel || "2.8"} mm)`} it is never more than 3.3 mm` : ""}`, bot, 0, zone, ["None", `${zone} mm`])}</div>`; };
 
   const page = (d, h) => {
     const { ctx, val, ui, parse, join, board, rowsOf, partsOf, banner, isOld, offNote, ICO } = h;

@@ -227,7 +227,7 @@ fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Key, NotChang
             original.moves_can_be_set()
         }
         DepthChange::Original => return Ok(original),
-        DepthChange::Bottom(_) => return Err(NotChanged::NotPossible),
+        DepthChange::Bottom(_) | DepthChange::LetGo(_) => return Err(NotChanged::NotPossible),
     };
     back.then_some(new).ok_or(NotChanged::NoWayBack)
 }

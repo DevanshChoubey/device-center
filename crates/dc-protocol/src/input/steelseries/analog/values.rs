@@ -310,6 +310,7 @@ impl Values {
             raw_depths,
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
             farthest_move: None,
             one_move: true,
             stored: to_store(&self.keys),

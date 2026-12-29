@@ -138,6 +138,17 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::distance_of)]
         zone: PressDepth,
     },
+    /// Change the number that says when a magnetic key counts as let go, one key at a time. The sources disagree on whether it counts from the top or
+    /// from the bottom, so it is closed until you said yes in `dcx input try <device> start let-go`. Waits for the device to confirm it.
+    LetGo {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// Millimetres, 0.1 to 3.3 less the dead zone at the bottom.
+        #[arg(value_parser = input_keys::distance_of)]
+        to: PressDepth,
+    },
     /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), one of two, tap and hold, stays on. Only where `dcx input keys
     /// <device>` lists "Second jobs"; waits for the device to confirm it. The copy kept before the first change is the same as for `key`.
     Job {
@@ -216,12 +227,19 @@ pub(crate) enum InputCommand {
     },
 }
 
-/// Runs the command.
-pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+fn start_with_copies(cli: &Cli) -> Result<InputDevices, Failure> {
     let devices = start(cli)?;
     // Where the app keeps them too: the first copy is of both.
     devices.keep_backups_in(&app::data_dir()?);
     devices.listed().wait().map_err(|e| failed(&e))?;
+    Ok(devices)
+}
+
+/// Runs the command.
+pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+    let devices = start_with_copies(cli)?;
+    let react =
+        |device: &str, key: &str, to| input_keys::react(&devices, device, key, to, cli.json);
     match command {
         InputCommand::List => list(cli, &devices),
         InputCommand::Status { device } => status(cli, &devices, device),
@@ -233,20 +251,19 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             key,
             action,
         } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
-        InputCommand::Depth { device, key, depth } => {
-            input_keys::react(&devices, device, key, *depth, cli.json)
-        }
+        InputCommand::Depth { device, key, depth } => react(device, key, *depth),
         InputCommand::Job {
             device,
             key,
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
         InputCommand::RapidTrigger { device, key, state } => {
-            input_keys::rapid(&devices, device, key, state.is_on(), cli.json)
+            react(device, key, DepthChange::Rapid(state.is_on()))
         }
         InputCommand::DeadZone { device, key, zone } => {
-            input_keys::react(&devices, device, key, DepthChange::Bottom(*zone), cli.json)
+            react(device, key, DepthChange::Bottom(*zone))
         }
+        InputCommand::LetGo { device, key, to } => react(device, key, DepthChange::LetGo(*to)),
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)
         }
@@ -255,10 +272,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             key,
             press,
             release,
-        } => {
-            let distances = input_keys::distances(*press, *release);
-            input_keys::react(&devices, device, key, distances, cli.json)
-        }
+        } => react(device, key, input_keys::distances(*press, *release)),
         InputCommand::LightsAll {
             light,
             dry_run,

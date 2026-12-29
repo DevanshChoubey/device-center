@@ -263,6 +263,8 @@ pub struct KeyReading {
     /// Whether rapid trigger is changed only while some key has it, and one always keeps it: such a keyboard has a switch for all
     /// keys, too, which it does not tell.
     pub rapid_needs_one: bool,
+    /// Whether the number for letting go can be changed: the person opened that with a trial.
+    pub let_go: bool,
     /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
@@ -370,6 +372,8 @@ pub struct KeyBackup {
     written: Vec<Timestamp>,
     /// The buttons whose original is not known: they played a macro of this app when the copy was made.
     unknown: Vec<KeyPosition>,
+    /// The keys whose number for letting go was set from here: only of those it goes back.
+    let_go: Vec<u8>,
     /// As [`KeyBackup::is_cut_off`].
     cut_off: bool,
 }
@@ -395,6 +399,8 @@ struct Stored {
     written: Vec<Timestamp>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unknown: Vec<KeyPosition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    let_go: Vec<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cut_off: bool,
 }
@@ -450,6 +456,7 @@ impl TryFrom<Stored> for KeyBackup {
             tried,
             written,
             unknown,
+            let_go,
             cut_off,
         } = stored;
         let whole = match family(layout) {
@@ -502,7 +509,7 @@ impl TryFrom<Stored> for KeyBackup {
         ) || matches!(layout, Layout::ApexPro(_));
         let whole = whole && (has_bytes || bytes.is_empty());
         let whole = whole && is_after(layout, &keys, &left, &tried);
-        if !whole || written.len() > MOST || unknown.len() > keys.len() {
+        if !whole || written.len() > MOST || unknown.len().max(let_go.len()) > keys.len() {
             return Err(NotChanged::BadBackup);
         }
         Ok(Self {
@@ -515,6 +522,7 @@ impl TryFrom<Stored> for KeyBackup {
             tried,
             written,
             unknown,
+            let_go,
             cut_off,
         })
     }
@@ -532,6 +540,7 @@ impl From<KeyBackup> for Stored {
             tried: backup.tried,
             written: backup.written,
             unknown: backup.unknown,
+            let_go: backup.let_go,
             cut_off: backup.cut_off,
         }
     }
@@ -600,6 +609,29 @@ impl KeyBackup {
             if let Some(depth) = depths.find(|d| d.position == *place) {
                 (depth.mode, depth.job) = (Some(*mode), Some(*job));
             }
+        }
+    }
+
+    /// The keys whose number for letting go was set from here.
+    pub(super) fn let_go(&self) -> &[u8] {
+        &self.let_go
+    }
+
+    /// Notes that the number for letting go of these keys is set from here.
+    fn lets_go(&mut self, positions: &[KeyPosition]) {
+        for position in positions {
+            let place = u8::try_from(position.0).ok();
+            let new = place.filter(|p| !self.let_go.contains(p));
+            self.let_go.extend(new);
+        }
+    }
+
+    /// Gives this place the number for letting go that a trial found there, to go back.
+    pub(super) fn with_release(&mut self, place: u8, count: u16) {
+        self.lets_go(&[place.into()]);
+        let mut depths = self.depths.iter_mut();
+        if let Some(depth) = depths.find(|d| d.position == place) {
+            depth.ends = depth.ends.map(|[_, bottom]| [count, bottom]);
         }
     }
 
@@ -995,6 +1027,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         tried: Vec::new(),
         written: Vec::new(),
         unknown: Vec::new(),
+        let_go: Vec::new(),
         cut_off: false,
     })
     .ok()
@@ -1137,6 +1170,9 @@ pub fn change_depths(
     let (dialog, stored_at_the_end): (Box<dyn KeyDialog>, bool) = match model.family {
         Family::RongYuan => {
             let dialog = keymap::Keys::change_depths(model, backup, positions, change)?;
+            if let DepthChange::LetGo(_) = change {
+                backup.lets_go(positions);
+            }
             (Box::new(dialog), positions.len() > 1)
         }
         Family::Via => {
@@ -1532,6 +1568,27 @@ pub fn changed_bottoms(
         differs.then_some((KeyPosition(then.position.into()), then_ends.bottom))
     };
     Ok(backup.depths.iter().filter_map(was).collect())
+}
+
+/// The keys whose number for letting go was set from here and is not as in `backup`, each with the one of then. Empty as for
+/// [`changed_bottoms`].
+///
+/// # Errors
+/// As [`changed`].
+pub fn changed_let_go(
+    backup: &KeyBackup,
+    current: &KeyReading,
+) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
+    changed(backup, current)?;
+    let was = |then: &RawDepth| {
+        let mut now = current.raw_depths.iter();
+        let now = now.find(|now| now.position == then.position)?;
+        let (then_ends, now_ends) = (keymap::ends(then)?, keymap::ends(now)?);
+        let differs = then_ends.release != now_ends.release;
+        differs.then_some((KeyPosition(then.position.into()), then_ends.release))
+    };
+    let ours = |d: &&RawDepth| backup.let_go.contains(&d.position);
+    Ok(backup.depths.iter().filter(ours).filter_map(was).collect())
 }
 
 /// The keys whose second job is not as in `backup`, each with the one of then. Empty when `current` has no depths, or no jobs.

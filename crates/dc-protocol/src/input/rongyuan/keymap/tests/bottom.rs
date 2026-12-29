@@ -113,17 +113,18 @@ fn a_dead_zone_is_changed_and_put_back_and_nothing_else_is_touched() {
 fn a_dead_zone_never_reaches_the_number_for_letting_go() {
     let mut board = Board::new();
     let mut backup = back_up_of(&mut board);
-    for (depth, why) in [(51, NotChanged::Depth), (101, NotChanged::Depth)] {
-        assert_eq!(ask(&mut board, &mut backup, zone(depth), 0), Err(why));
-    }
+    let refused = Ok(KeyOutcome::Refused(NotChanged::Depth));
+    assert_eq!(ask(&mut board, &mut backup, zone(51), 0), refused);
+    let far = ask(&mut board, &mut backup, zone(101), 0);
+    assert_eq!(far, Err(NotChanged::Depth));
     // Somebody lowered it since with another program.
     set_ends(&mut board, 27, 0, 300);
-    let refused = Ok(KeyOutcome::Refused(NotChanged::Depth));
-    assert_eq!(ask(&mut board, &mut backup, zone(50), 0), refused);
-    let deep = ask(&mut board, &mut backup, zone(20), 5000);
+    assert_eq!(ask(&mut board, &mut backup, zone(50), 5000), refused);
+    assert_eq!(board.sets, [0_u8; 0]);
+    let deep = ask(&mut board, &mut backup, zone(20), 10_000);
     assert!(matches!(deep, Ok(KeyOutcome::Confirmed(_))), "{deep:?}");
     // And what is there now does not decide what the copy says: 0.3 mm still fits.
-    let back = ask(&mut board, &mut backup, DepthChange::Original, 10_000);
+    let back = ask(&mut board, &mut backup, DepthChange::Original, 15_000);
     assert!(matches!(back, Ok(KeyOutcome::Confirmed(_))), "{back:?}");
     assert_eq!(zone_of(&board, 27), 30);
 

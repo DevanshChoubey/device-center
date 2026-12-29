@@ -28,6 +28,7 @@ static CABLE: Model = Model {
 
 mod bottom;
 mod jobs;
+mod letting_go;
 mod several;
 mod trying;
 
@@ -70,6 +71,8 @@ struct Board {
     ends: [Vec<u8>; 2],
     /// It answers no question about them; it takes a dead zone and does not keep it.
     no_ends: bool,
+    /// Only a test about the trial lets the number for letting go be written.
+    may_let_go: bool,
     deaf_ends: bool,
     /// Keeps this instead of what is written.
     stubborn: Option<[u8; 4]>,
@@ -136,6 +139,7 @@ impl Board {
             // The same table: 280 and 30.
             ends: [280_u16, 30].map(|n| n.to_le_bytes().repeat(128)),
             no_ends: false,
+            may_let_go: false,
             deaf_ends: false,
             stubborn: None,
             leaves: None,
@@ -231,20 +235,7 @@ impl Board {
         }
         assert_eq!(frame[2], 0);
         if matches!(frame[1], 5 | 9) {
-            self.waiting_bytes.push((frame[1], frame[3], frame[8]));
-            if frame[4] == 1 {
-                for (table, place, value) in self.waiting_bytes.split_off(0) {
-                    let at = usize::from(place);
-                    if table == 5 {
-                        self.holds[at] = value;
-                    } else if !self.deaf_partners {
-                        let snap = self.modes[at] & 0x7F == 7;
-                        assert!(!snap || value < 126, "a pair without the other key");
-                        self.partners[at] = value;
-                    }
-                }
-            }
-            return;
+            return self.set_byte(frame);
         }
         if frame[1] == 7 {
             self.waiting_modes.push((frame[3], frame[8]));
@@ -287,7 +278,9 @@ impl Board {
         if frame[1] == 6 {
             return self.set_bottom(frame);
         }
-        // Among others the number for letting go: it is never written.
+        if frame[1] == 1 {
+            return self.set_let_go(frame);
+        }
         assert_eq!(frame[1], 0);
         self.waiting_depths.push((frame[3], [frame[8], frame[9]]));
         if frame[4] == 1 {
@@ -297,6 +290,32 @@ impl Board {
                     depths[usize::from(place)] = value;
                 }
             }
+        }
+    }
+
+    /// The time of a tap, or the other key of a pair.
+    fn set_byte(&mut self, frame: &[u8]) {
+        self.waiting_bytes.push((frame[1], frame[3], frame[8]));
+        if frame[4] == 1 {
+            for (table, place, value) in self.waiting_bytes.split_off(0) {
+                let at = usize::from(place);
+                if table == 5 {
+                    self.holds[at] = value;
+                } else if !self.deaf_partners {
+                    let snap = self.modes[at] & 0x7F == 7;
+                    assert!(!snap || value < 126, "a pair without the other key");
+                    self.partners[at] = value;
+                }
+            }
+        }
+    }
+
+    /// The number for letting go: one key and one report at a time.
+    fn set_let_go(&mut self, frame: &[u8]) {
+        assert!(self.may_let_go && frame[4] == 1);
+        let (numbers, _) = self.ends[0].as_chunks_mut::<2>();
+        if !self.deaf_ends {
+            numbers[usize::from(frame[3])] = [frame[8], frame[9]];
         }
     }
 

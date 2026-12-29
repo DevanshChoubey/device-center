@@ -213,8 +213,11 @@ impl Frame {
         by: &super::trial::Permit,
     ) -> Result<Self, Refused> {
         // What is on no list but that of the trials.
-        let tried =
-            || rongyuan::settings::trial::listed(&bytes).filter(|_| family == Family::RongYuan);
+        let tried = || {
+            rongyuan::settings::trial::listed(&bytes)
+                .or_else(|| rongyuan::keymap::trial::listed(&bytes))
+                .filter(|_| family == Family::RongYuan)
+        };
         let never = |c: u16| never_sent(family).iter().any(|n| n.command == c);
         let listed = listed(family, &bytes).or_else(tried);
         let listed = listed.filter(|l| by.allows(family, l.command, &bytes) && !never(l.command));

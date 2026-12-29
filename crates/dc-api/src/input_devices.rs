@@ -1044,6 +1044,8 @@ mod tests_lamzu;
 #[cfg(test)]
 mod tests_leaving;
 #[cfg(test)]
+mod tests_let_go;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_logitech;

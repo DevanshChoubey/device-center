@@ -25,7 +25,11 @@ pub(super) struct State {
     /// How far each key moves for rapid trigger, down and up.
     steps: [[[u8; 2]; 128]; 2],
     /// The number for letting go and the dead zone at the bottom of each key.
-    ends: [[[u8; 2]; 128]; 2],
+    pub(super) ends: [[[u8; 2]; 128]; 2],
+    /// Every number for letting go that was written, with its key.
+    pub(super) let_go: Vec<(u8, u16)>,
+    /// It takes one and does not keep it.
+    pub(super) keeps_let_go: bool,
     /// What belongs to second jobs: the other key of a pair, the time of a tap, and what a tap types.
     pub(super) partners: [u8; 128],
     pub(super) holds: [u8; 128],
@@ -65,6 +69,8 @@ impl Keyboard {
             steps: [[[50, 0]; 128]; 2],
             // 2.80 and 0.30 mm.
             ends: [280_u16, 30].map(|n| [n.to_le_bytes(); 128]),
+            let_go: Vec::new(),
+            keeps_let_go: false,
             partners: [255; 128],
             holds: [0; 128],
             taps: [[0; 4]; 128],
@@ -125,12 +131,7 @@ impl State {
                     table[usize::from(frame[3])] = [frame[8], frame[9]];
                 }
             }
-            0x65 if frame[1] == 6 => {
-                self.writes = self.writes.saturating_add(1);
-                if !self.forgetful {
-                    self.ends[1][usize::from(frame[3])] = [frame[8], frame[9]];
-                }
-            }
+            0x65 if matches!(frame[1], 1 | 6) => self.set_end(frame),
             0x65 if frame[1] == 7 => {
                 self.writes = self.writes.saturating_add(1);
                 if !self.forgetful {
@@ -166,6 +167,26 @@ impl State {
             other => panic!("{other:02X}"),
         }
         answer
+    }
+}
+
+impl State {
+    /// The number for letting go, or the dead zone at the bottom.
+    fn set_end(&mut self, frame: &[u8]) {
+        self.writes = self.writes.saturating_add(1);
+        let value = [frame[8], frame[9]];
+        let is_let_go = frame[1] == 1;
+        if is_let_go {
+            self.let_go.push((frame[3], u16::from_le_bytes(value)));
+        }
+        let keeps = if is_let_go {
+            self.keeps_let_go
+        } else {
+            self.forgetful
+        };
+        if !keeps {
+            self.ends[usize::from(!is_let_go)][usize::from(frame[3])] = value;
+        }
     }
 }
 

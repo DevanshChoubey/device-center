@@ -308,6 +308,7 @@ impl Told<'_> {
             rapid,
             odd,
             bottom: self.bottom(&all, Target::Several(keys)),
+            let_go: None,
         }
     }
 
@@ -507,6 +508,8 @@ impl Told<'_> {
                 format!("rapid trigger of {these} with {}", asked_moves(new))
             }
             DepthChange::Bottom(zone) => zone_of(zone, &these),
+            // Never asked for several at once.
+            DepthChange::LetGo(number) => format!("{} for letting go of {these}", mm(number)),
             DepthChange::Original => format!("the originals of {these}"),
         }
     }
@@ -557,6 +560,7 @@ impl Told<'_> {
             DepthChange::Rapid(false) => "turned rapid trigger off".to_owned(),
             DepthChange::Distances(new) => format!("took {}", asked_moves(new)),
             DepthChange::Bottom(zone) => format!("took a dead zone of {}", mm(zone)),
+            DepthChange::LetGo(number) => format!("took {} for letting go", mm(number)),
             DepthChange::Original => "put the originals back".to_owned(),
         };
         format!(
@@ -581,7 +585,10 @@ impl Told<'_> {
             [] | [..] => "They are".to_owned(),
         };
         let at = match change {
-            DepthChange::To(_) | DepthChange::Bottom(_) | DepthChange::Original => "at ",
+            DepthChange::To(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::LetGo(_)
+            | DepthChange::Original => "at ",
             DepthChange::Rapid(_) | DepthChange::Distances(_) => "",
         };
         match has.as_slice() {

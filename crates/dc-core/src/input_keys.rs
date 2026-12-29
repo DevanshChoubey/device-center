@@ -440,6 +440,11 @@ impl KeyEnds {
     const WAY: u32 = 3300;
     /// The most a dead zone at the bottom can be.
     pub const MOST: PressDepth = PressDepth(100);
+    /// What a number for letting go can be at all.
+    pub const LET_GO: DepthLimits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(330),
+    };
 
     /// The most the dead zone can be on this key: with the number for letting go it is never more than the whole way, which is what
     /// the maker's program keeps to. `None` when these two numbers are already none that it would set.
@@ -451,6 +456,18 @@ impl KeyEnds {
         let fits = self.bottom.per_mm > 0 && self.bottom.thousandths() <= left.min(1000);
         let left = u16::try_from(left / 10).ok()?;
         fits.then_some(PressDepth(left.min(most)))
+    }
+
+    /// What the number for letting go can be on this key, so that it never meets the dead zone. `None` as for [`Self::most`].
+    #[must_use]
+    pub fn let_go(self) -> Option<DepthLimits> {
+        self.most()?;
+        let max = Self::WAY.checked_sub(self.bottom.thousandths())? / 10;
+        let max = PressDepth(u16::try_from(max).ok()?);
+        (self.release.thousandths() >= 100).then_some(DepthLimits {
+            max,
+            ..Self::LET_GO
+        })
     }
 }
 
@@ -669,6 +686,8 @@ pub enum DepthChange {
     Distances(RapidDistances),
     /// The dead zone at the bottom, at most [`KeyEnds::most`].
     Bottom(PressDepth),
+    /// The number for letting go, inside [`KeyEnds::let_go`]. Only for one key at a time, and only once the person opened it with a trial.
+    LetGo(PressDepth),
     /// Back to what it was in the backup.
     Original,
 }
@@ -756,6 +775,17 @@ mod tests {
         ] {
             assert_eq!(most(100, release, bottom), expected, "{release} {bottom}");
         }
+        let let_go = |release, bottom| {
+            let of = |count| RapidMove { count, per_mm: 100 };
+            let ends = KeyEnds {
+                release: of(release),
+                bottom: of(bottom),
+            };
+            ends.let_go().map(|l| (l.min.0, l.max.0))
+        };
+        assert_eq!(let_go(280, 30), Some((10, 300)));
+        assert_eq!(let_go(100, 0), Some((10, 330)));
+        assert_eq!((let_go(9, 30), let_go(280, 60)), (None, None));
         // Halves of a hundredth are not rounded up.
         assert_eq!(most(200, 561, 60), Some(49));
         assert_eq!(most(0, 280, 30), None);

@@ -172,6 +172,7 @@ pub(crate) fn page(
         change: words.change,
         value: view.map_or("another value", |v| v.value.word()),
         question: words.question,
+        care: None,
         only_you: "The device says that it has the new value. Only you can hear whether it does what it should.",
         then: words.then,
         fails: "the connection or the computer",

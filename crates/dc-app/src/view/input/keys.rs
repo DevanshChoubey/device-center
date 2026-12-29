@@ -305,6 +305,8 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
     let rapid = keys.changed_rapid.iter().map(|(position, _)| *position);
     let moves = keys.changed_moves.iter().map(|(position, _)| *position);
     let bottoms = keys.changed_bottoms.iter().map(|(position, _)| *position);
+    let let_go = keys.changed_let_go.iter().map(|(position, _)| *position);
+    let low = |p: &KeyPosition| keys.changed_bottoms.iter().any(|(d, _)| d == p);
     let deep = |p: &KeyPosition| keys.changed_depths.iter().any(|(d, _)| d == p);
     let quick = |p: &KeyPosition| keys.changed_rapid.iter().any(|(d, _)| d == p);
     let far = |p: &KeyPosition| keys.changed_moves.iter().any(|(d, _)| d == p);
@@ -312,6 +314,7 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
         .chain(rapid.filter(move |p| !deep(p)))
         .chain(moves.filter(move |p| !deep(p) && !quick(p)))
         .chain(bottoms.filter(move |p| !deep(p) && !quick(p) && !far(p)))
+        .chain(let_go.filter(move |p| !deep(p) && !quick(p) && !far(p) && !low(p)))
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -530,11 +533,13 @@ fn still_is(change: DepthChange, now: KeyDepth) -> String {
         (DepthChange::Distances(_), _) if let Some(moves) = now.moves => {
             format!("with {}", moves_in_words(moves))
         }
+        (DepthChange::LetGo(_), _) if let Some(ends) = now.ends => distance_words(ends.release),
         (DepthChange::Bottom(_), _) if let Some(ends) = now.ends => distance_words(ends.bottom),
         (
             DepthChange::To(_)
             | DepthChange::Distances(_)
             | DepthChange::Bottom(_)
+            | DepthChange::LetGo(_)
             | DepthChange::Original,
             _,
         ) => mm(now.press),
@@ -1033,6 +1038,9 @@ impl<'a> Told<'a> {
                         format!("rapid trigger of {key} with {}", asked_moves(new))
                     }
                     DepthChange::Bottom(zone) => zone_of(zone, &key),
+                    DepthChange::LetGo(number) => {
+                        format!("that {key} has {} for letting go", mm(number))
+                    }
                     DepthChange::Original => format!("the original depth of {key}"),
                 }
             }
@@ -1338,9 +1346,11 @@ pub struct ChosenDepth {
     pub odd: Option<String>,
     /// The dead zone at the bottom; `None` when that is not known.
     pub bottom: Option<BottomRow>,
+    /// The number for letting go, once the person opened it; `None` for several keys, and with rapid trigger, which does not use it.
+    pub let_go: Option<BottomRow>,
 }
 
-/// The row of the dead zone at the bottom.
+/// The row of the dead zone at the bottom, or of the number for letting go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BottomRow {
     /// Which keys it changes.
@@ -1646,6 +1656,9 @@ impl Told<'_> {
             bottom: depth
                 .filter(|_| limits.is_some())
                 .and_then(|d| self.bottom(&[*d], Target::One(position))),
+            let_go: depth
+                .filter(|_| limits.is_some())
+                .and_then(|d| self.let_go(d)),
         }
     }
 

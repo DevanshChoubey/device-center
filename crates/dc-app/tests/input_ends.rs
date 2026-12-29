@@ -1,4 +1,5 @@
-//! What counts at the bottom of a magnetic key: its dead zone (design/mock/magnetic.js, `ends`). What the keyboard says is made up. Not tested
+//! What counts at the bottom of a magnetic key: its dead zone, and the number for letting go once "Try it" opened it (design/mock/magnetic.js,
+//! `ends`, and design/mock/try-it.js). What the keyboard says is made up. Not tested
 //! on hardware.
 
 #![expect(
@@ -8,8 +9,11 @@
 
 mod rig;
 
+use std::time::{Duration, Instant};
+
 use dc_api::input_devices::{
     DepthChange, InputSnapshot, KeyPosition, KeyRequest, KeySet, KeyWrite, PressDepth, RapidMove,
+    StuckBy, Trial, TrialStage, TrialView, Trials,
 };
 use dc_app::route::{InputSub, Route};
 use rig::inputs::*;
@@ -17,6 +21,9 @@ use rig::{Rig, ThemeMode};
 
 const E: KeyPosition = KeyPosition(20);
 const WHAT: &str = "The last bit of the way, in which small movements do not count";
+/// Why the slider ends before 1.0 mm, on a key as it comes.
+const ENDS: &str =
+    " It ends at 0.5 mm: with the number for letting go (2.8 mm) it is never more than 3.3 mm";
 const TITLE: &str = "Dead zone at the bottom";
 
 fn open_in(s: &InputSnapshot, theme: ThemeMode) -> (Rig, Fake) {
@@ -71,7 +78,14 @@ fn the_dead_zone_of_one_key_is_set_where_its_slider_is_let_go() {
     shows(
         "one",
         &rig,
-        &["At the bottom", TITLE, WHAT, "0.3 mm", "None", "0.5 mm"],
+        &[
+            "At the bottom",
+            TITLE,
+            &format!("{WHAT}.{ENDS}"),
+            "0.3 mm",
+            "None",
+            "0.5 mm",
+        ],
     );
     assert!(says(&rig, "its dead zone") || says(&rig, "the dead zone at the bottom of a key"));
     let last = rig.sliders().last().unwrap().0;
@@ -123,7 +137,7 @@ fn a_changed_one_counts_as_changed_and_goes_back_with_the_key() {
     s.keys.as_mut().unwrap().changed_bottoms = vec![(E, was)];
     let (mut rig, fake) = open(&s);
     rig.click("E, 2.0 millimetres, changed");
-    let sub = format!("{WHAT}. The original is 0.3 mm.");
+    let sub = format!("{WHAT}.{ENDS}. The original is 0.3 mm.");
     shows("changed", &rig, &["5 changed", &sub]);
     rig.click("Put the original back");
     assert_eq!(
@@ -141,7 +155,9 @@ fn several_keys_get_the_same_and_no_more_than_each_takes() {
     let (mut rig, fake) = open(&s);
     rig.click("W A S D");
     rig.click("E, 2.0 millimetres");
-    let sub = format!("{WHAT}. The slider gives them all the same.");
+    let sub = format!(
+        "{WHAT}. It ends at 0.4 mm: with the number for letting go it is never more than 3.3 mm. The slider gives them all the same."
+    );
     shows("mixed", &rig, &["0.3 to 0.5 mm", &sub, "0.4 mm"]);
     let last = rig.sliders().last().unwrap().0;
     rig.click_at(last.right_center() - egui::vec2(10.0, 0.0));
@@ -176,6 +192,161 @@ fn one_nobody_knows_is_only_shown_and_a_keyboard_that_says_none_has_no_row() {
     assert!(!says(&rig, "dead zone"));
 }
 
+/// The same once the person said yes in "Try it".
+fn opened() -> InputSnapshot {
+    let mut s = fun60_ends();
+    s.keys.as_mut().unwrap().let_go = true;
+    s
+}
+
+fn failed_let_go() -> InputSnapshot {
+    let requested = KeyRequest::Depth(E, DepthChange::LetGo(PressDepth(150)));
+    let differing = vec![E];
+    told(
+        opened(),
+        KeyWrite::NotConfirmed {
+            requested,
+            differing,
+        },
+    )
+}
+
+const UNSURE: &str = "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".";
+
+// `in-depth-ends-open`: one key at a time, only after a yes, and only without rapid trigger.
+#[test]
+fn the_number_for_letting_go_is_there_only_once_it_was_opened() {
+    let title = "Number for letting go";
+    let (mut rig, _) = open(&fun60_ends());
+    rig.click("E, 2.0 millimetres");
+    hides("closed", &rig, &[title, "Letting go, and the bottom"]);
+
+    let (mut rig, fake) = open(&opened());
+    rig.click("E, 2.0 millimetres");
+    let rows = [
+        "Letting go, and the bottom",
+        title,
+        UNSURE,
+        "2.8 mm",
+        "0.1 mm",
+        "3.0 mm",
+        TITLE,
+    ];
+    shows("open", &rig, &rows);
+    let sliders = rig.sliders();
+    let number = sliders[sliders.len().saturating_sub(2)].0;
+    rig.click_at(number.left_center() + egui::vec2(10.0, 0.0));
+    let least = DepthChange::LetGo(PressDepth(10));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depth(E, least)]);
+    let waits =
+        "Waiting for MonsGeek FUN60 Ultra to confirm that E has 0.1 mm for letting go\u{2026}";
+    shows("waits", &rig, &[waits, "2.8 mm"]);
+
+    // Not for a key with rapid trigger, and not for several.
+    let (mut rig, _) = open(&opened());
+    rig.click("W, 0.4 millimetres, changed");
+    hides("rapid", &rig, &[title]);
+    rig.click("Q, 2.0 millimetres");
+    rig.click("Several");
+    rig.click("E, 2.0 millimetres");
+    hides("several", &rig, &[title]);
+    let (mut rig, _) = open(&failed_let_go());
+    rig.click("E, 2.0 millimetres");
+    let line =
+        "MonsGeek FUN60 Ultra did not confirm that E has 1.5 mm for letting go. Still 2.8 mm.";
+    shows("failed", &rig, &[line]);
+}
+
+#[test]
+fn a_number_set_from_here_counts_as_changed() {
+    let mut s = with(opened(), E, 150, 30);
+    let was = RapidMove {
+        count: 280,
+        per_mm: 100,
+    };
+    s.keys.as_mut().unwrap().changed_let_go = vec![(E, was)];
+    let (mut rig, fake) = open(&s);
+    rig.click("E, 2.0 millimetres, changed");
+    let sub = format!("{UNSURE} The original is 2.8 mm.");
+    shows("changed", &rig, &["5 changed", &sub, "1.5 mm"]);
+    rig.click("Put the original back");
+    let back = KeyRequest::Depth(E, DepthChange::Original);
+    assert_eq!(fake.key_sets(), [back]);
+}
+
+fn trial(stage: TrialStage) -> TrialView {
+    TrialView {
+        device: fun60_ends().peripheral.id,
+        name: "MonsGeek FUN60 Ultra".to_owned(),
+        trial: Trial::LetGo,
+        way: 1,
+        old: "2.8 mm for F".to_owned(),
+        stage,
+        report: None,
+    }
+}
+
+fn asking() -> TrialStage {
+    TrialStage::Asking {
+        until: Instant::now().checked_add(Duration::from_secs(25)).unwrap(),
+    }
+}
+
+/// The page of the trial, before it starts or at this stage.
+fn trying(stage: Option<TrialStage>, theme: ThemeMode) -> (Rig, Fake) {
+    let (mut rig, fake) = open_in(&fun60_ends(), theme);
+    rig.resize(1140.0, 900.0, 1.0);
+    let id = fun60_ends().peripheral.id;
+    fake.0.lock().unwrap().trials = Trials {
+        can: vec![Trial::LetGo],
+        opened: Vec::new(),
+    };
+    rig.go(Route::Input(id, InputSub::Try(Trial::LetGo)));
+    fake.0.lock().unwrap().trial = stage.map(trial);
+    rig.advance_ms(100);
+    (rig, fake)
+}
+
+// `try-let`, `-ask`, `-yes`, `-stuck`.
+#[test]
+fn the_trial_says_that_the_key_may_stay_pressed_and_needs_no_key() {
+    let (rig, _) = trying(None, ThemeMode::Dark);
+    for text in [
+        "Try it: number for letting go",
+        "Use the mouse for the buttons here.",
+        "The sources disagree on whether it counts from the top or from the bottom.",
+        "The keyboard says: 2.8 mm for F.",
+        "F gets 1.0 mm. No other key changes. The key may repeat or stay pressed until the old value is back.",
+        "and need no key for it. The old value goes back in any case.",
+    ] {
+        assert!(says(&rig, text), "{text}: {:#?}", painted(&rig));
+    }
+    assert!(!says(&rig, "No harm"));
+
+    let (rig, _) = trying(Some(asking()), ThemeMode::Dark);
+    let question = "Did F go on typing until it was nearly all the way up?";
+    shows("ask", &rig, &[question]);
+    assert!(says(
+        &rig,
+        "If F stays pressed, choose No with the mouse, or wait."
+    ));
+    let (rig, _) = trying(Some(TrialStage::Kept), ThemeMode::Dark);
+    assert!(says(&rig, "F has its old value again."));
+    let stuck = TrialStage::Stuck(StuckBy::Away);
+    let (rig, _) = trying(Some(stuck), ThemeMode::Dark);
+    assert!(says(&rig, "the value that was tried: 1.0 mm for F."));
+}
+
+// F itself, held or repeating, must not answer; neither does any other key alone.
+#[test]
+fn no_key_answers_the_trial() {
+    let (mut rig, fake) = trying(Some(asking()), ThemeMode::Dark);
+    for key in [egui::Key::F, egui::Key::Enter, egui::Key::Space] {
+        rig.press_keys(egui::Modifiers::NONE, key);
+    }
+    assert_eq!(fake.0.lock().unwrap().trial_asks, []);
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_dead_zone_matches_its_snapshots() {
@@ -188,6 +359,13 @@ fn the_dead_zone_matches_its_snapshots() {
             (
                 "failed",
                 change_of(zone(50)),
+                &["E, 2.0 millimetres"],
+                false,
+            ),
+            ("open", opened(), &["E, 2.0 millimetres"], false),
+            (
+                "let_failed",
+                failed_let_go(),
                 &["E, 2.0 millimetres"],
                 false,
             ),
@@ -212,6 +390,17 @@ fn the_dead_zone_matches_its_snapshots() {
                 rig.click_at(last.right_center() - egui::vec2(10.0, 0.0));
             }
             rig.snapshot(&format!("input_ends_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+        let stuck = TrialStage::Stuck(StuckBy::Away);
+        // Not while it asks: the seconds that are left are not the same in each run.
+        for (name, stage) in [
+            ("start", None),
+            ("yes", Some(TrialStage::Kept)),
+            ("stuck", Some(stuck)),
+        ] {
+            let (mut rig, _) = trying(stage, mode);
+            rig.snapshot(&format!("input_let_go_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
     }

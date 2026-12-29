@@ -1,9 +1,10 @@
 //! What the app and `dcx` say about a trial, the same in both.
 
 use dc_core::input::{InputField, InputSetting, LightEffect, LightZone};
+use dc_core::input_keys::RapidMove;
 use dc_protocol::input::trial::{Before, Trial, tried};
 
-use super::super::{InputSnapshot, effect_word};
+use super::super::{InputSnapshot, distance_words, effect_word};
 
 /// The words for one trial.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +23,10 @@ pub struct TrialWords {
     pub value: &'static str,
     /// What can be done once it is open.
     pub then: &'static str,
+    /// What to take care of, where that is more than usual; else no harm is known.
+    pub care: Option<&'static str>,
+    /// What to do for the answer, where that is not said before.
+    pub how: Option<&'static str>,
 }
 
 /// The words for `trial`.
@@ -36,6 +41,8 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             question: "Do all keys shine in one colour, blue or red, without changing?",
             value: "one colour",
             then: "You can now choose a colour on the page of this keyboard.",
+            care: None,
+            how: None,
         },
         Trial::SideLight => TrialWords {
             title: "Light at the sides",
@@ -45,6 +52,8 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             question: "Did the light at the sides go dark, or become bright if it was dark?",
             value: "another brightness of the light at the sides",
             then: "You can now choose the brightness of the light at the sides on the page of this keyboard.",
+            care: None,
+            how: None,
         },
         Trial::LogoBrightness => TrialWords {
             title: "Brightness of the logo",
@@ -54,6 +63,8 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             question: "Did the logo go dark, or become bright if it was dark?",
             value: "another brightness of the logo",
             then: "You can now choose the brightness of the logo on the page of this mouse.",
+            care: None,
+            how: None,
         },
         Trial::LogoLight => TrialWords {
             title: "Effect of the logo",
@@ -63,6 +74,8 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             question: "Does the logo shine in one colour, blue or red, without changing?",
             value: "one colour for the logo",
             then: "You can now choose the effect and colour of the logo on the page of this mouse.",
+            care: None,
+            how: None,
         },
         Trial::Profile => TrialWords {
             title: "Stored profile",
@@ -72,31 +85,65 @@ pub fn trial_words(trial: Trial) -> TrialWords {
             question: "Does the light for the profile on the mouse show another profile than before?",
             value: "another stored profile",
             then: "You can now choose the stored profile on the page of this mouse.",
+            care: None,
+            how: None,
         },
-        Trial::LastWins => TrialWords {
-            title: "Last key wins",
-            unsure: tried(trial).unsure,
-            other: tried(trial).unsure,
-            change: "A and D become a pair: while both are held, only the one pressed last counts. Open a place where you can type. Hold A, then hold D as \
+        Trial::LastWins => last_wins(tried(trial).unsure),
+        Trial::TapHold => tap_hold(tried(trial).unsure),
+        Trial::LetGo => let_go(tried(trial).unsure),
+    }
+}
+
+fn last_wins(unsure: &'static str) -> TrialWords {
+    TrialWords {
+        title: "Last key wins",
+        unsure,
+        other: unsure,
+        change: "A and D become a pair: while both are held, only the one pressed last counts. Open a place where you can type. Hold A, then hold D as \
                      well: the d comes. Let go of D and keep A: the a comes again. Let go of both when you are done.",
-            question: "Did the a come again when you let go of D and still held A?",
-            value: "A and D as a pair",
-            then: "A and D are ordinary keys again. You can now choose pairs of your own on the page \"Second jobs\" of this keyboard.",
-        },
-        Trial::TapHold => TrialWords {
-            title: "Tap and hold",
-            unsure: tried(trial).unsure,
-            other: tried(trial).unsure,
-            change: "F types b when it is only tapped, and f when it is held. Open a place where you can type. Tap F once, then hold it for a second.",
-            question: "Did a tap of F type b, and holding it f? With another layout of the letters: two different letters?",
-            value: "F with another letter when it is only tapped",
-            then: "F is an ordinary key again. You can now choose this for other keys on the page \"Second jobs\" of this keyboard.",
-        },
+        question: "Did the a come again when you let go of D and still held A?",
+        value: "A and D as a pair",
+        then: "A and D are ordinary keys again. You can now choose pairs of your own on the page \"Second jobs\" of this keyboard.",
+        care: None,
+        how: None,
+    }
+}
+
+fn tap_hold(unsure: &'static str) -> TrialWords {
+    TrialWords {
+        title: "Tap and hold",
+        unsure,
+        other: unsure,
+        change: "F types b when it is only tapped, and f when it is held. Open a place where you can type. Tap F once, then hold it for a second.",
+        question: "Did a tap of F type b, and holding it f? With another layout of the letters: two different letters?",
+        value: "F with another letter when it is only tapped",
+        then: "F is an ordinary key again. You can now choose this for other keys on the page \"Second jobs\" of this keyboard.",
+        care: None,
+        how: None,
+    }
+}
+
+fn let_go(unsure: &'static str) -> TrialWords {
+    TrialWords {
+        title: "Number for letting go",
+        unsure,
+        other: unsure,
+        change: "F gets 1.0 mm. No other key changes. The key may repeat or stay pressed until the old value is back.",
+        question: "Did F go on typing until it was nearly all the way up?",
+        value: "1.0 mm for F",
+        then: "On this keyboard it seems to count from the top. F has its old value again. You can now change the number for one key at a time on the page \"Key depth\".",
+        care: Some("Use the mouse for the buttons here."),
+        how: Some(
+            "Open a place where you can type. Hold F all the way down until it repeats, then let it up slowly. If F stays pressed, choose No with the mouse, or wait.",
+        ),
     }
 }
 
 /// The old value of `before`, in words.
 pub(super) fn old_value(before: &Before) -> Option<String> {
+    if let Some(number) = before.let_go() {
+        return Some(for_f(number));
+    }
     let setting = before.setting()?;
     if let InputSetting::Brightness(_, percent) = setting {
         Some(format!("brightness {percent}%"))
@@ -113,6 +160,11 @@ pub(super) fn old_value(before: &Before) -> Option<String> {
         // No trial is about another setting.
         None
     }
+}
+
+/// "2.8 mm for F".
+fn for_f(number: RapidMove) -> String {
+    format!("{} for F", distance_words(number))
 }
 
 /// What the device has now, in words; `None` while that is not known.
@@ -139,5 +191,12 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
         // Only such keys are tried.
         Trial::LastWins => Some("two ordinary keys".to_owned()),
         Trial::TapHold => Some("an ordinary key".to_owned()),
+        Trial::LetGo => {
+            let keys = snapshot.keys.as_ref()?;
+            let key = keys.offers.iter().find(|o| o.name == "F")?;
+            let mut depths = keys.depths.iter();
+            let ends = depths.find(|d| d.position == key.position)?.ends?;
+            Some(for_f(ends.release))
+        }
     }
 }

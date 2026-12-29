@@ -2072,7 +2072,8 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the chosen keys, and `try-let*`. For the magnetic keyboards of MonsGeek, Akko and their relatives.
 
 - **"Dead zone at the bottom"** is there with rapid trigger and without, from none to 1.0 mm at most. With the number for letting go it is never more than 3.3 mm, which is what the maker's program keeps to: with 2.8 mm,
-  as they come, the slider ends at 0.5 mm. Several keys: the least of what each takes. Several keys with different values: the range in words, no thumb, as for the depth.
+  as they come, the slider ends at 0.5 mm, and the line under the title says why. It holds the other way round, too: the number for letting go ends where the dead zone begins, and a change that does not fit one of
+  several keys is refused for all of them. No value is lowered by itself. Several keys: the least of what each takes. Several keys with different values: the range in words, no thumb, as for the depth.
 - **"Number for letting go"** is on no page until the person has said yes in "Try it" (`in-depth-ends-open`), and then only for one key at a time and only while that key has no rapid trigger, because the keyboard uses it only then.
   It is shown as the keyboard has it, and the row goes on saying that it is not known for certain from where it counts.
 - **The trial** (`try-let`, `-ask`, `-yes`, `-stuck`) changes the key F and no other. It says that the sources disagree, and that the key may repeat or stay pressed until the old value is back. Its buttons are for the mouse, and the

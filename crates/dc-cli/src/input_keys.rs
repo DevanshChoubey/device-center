@@ -358,17 +358,6 @@ pub(crate) fn react(
     change(devices, device, key, Asked::Depth(to), json)
 }
 
-/// `dcx input rapid-trigger`.
-pub(crate) fn rapid(
-    devices: &InputDevices,
-    device: &str,
-    key: &str,
-    on: bool,
-    json: bool,
-) -> Result<u8, Failure> {
-    react(devices, device, key, DepthChange::Rapid(on), json)
-}
-
 /// Both distances for rapid trigger.
 pub(crate) fn distances(press: PressDepth, release: PressDepth) -> DepthChange {
     let (press, release) = (Some(press), Some(release));

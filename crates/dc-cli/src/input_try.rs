@@ -32,6 +32,8 @@ pub(crate) enum Which {
     LastWins,
     /// A magnetic key that types another key when it is only tapped.
     TapHold,
+    /// The number that says when a magnetic key counts as let go.
+    LetGo,
 }
 
 impl Which {
@@ -44,6 +46,7 @@ impl Which {
             Self::Profile => Trial::Profile,
             Self::LastWins => Trial::LastWins,
             Self::TapHold => Trial::TapHold,
+            Self::LetGo => Trial::LetGo,
         }
     }
 
@@ -56,6 +59,7 @@ impl Which {
             Trial::Profile => Self::Profile,
             Trial::LastWins => Self::LastWins,
             Trial::TapHold => Self::TapHold,
+            Trial::LetGo => Self::LetGo,
         }
     }
 
@@ -208,8 +212,14 @@ fn before(trial: Trial, way: u8) -> String {
     } else {
         words.other
     };
+    // Typing yes needs none of the keys of a trial.
+    let care = if words.care.is_some() {
+        "If the key goes on typing, wait: the old value goes back by itself."
+    } else {
+        "No harm from it is known on this model or one like it."
+    };
     format!(
-        "Try it: {}\n\nWhat is not certain\n  {unsure}\n  No harm from it is known on this model or one like it.\n\nWhat will \
+        "Try it: {}\n\nWhat is not certain\n  {unsure}\n  {care}\n\nWhat will \
          happen\n  1. What the device has now is saved on this computer.\n  2. One change is sent. {}\n  3. The device is asked \
          whether it has it. If not, the old value goes back at once.\n  4. You say whether it worked, within {} seconds. {}\n\nIf this is cut off, `dcx input try <device> put-back` or the app puts it back.",
         words.title,
@@ -262,7 +272,11 @@ fn start(
         .map_err(|e| failed(&e))?;
     if let Some(TrialStage::Asking { until }) = devices.trial().map(|t| t.stage) {
         let left = until.saturating_duration_since(std::time::Instant::now());
-        let worked = ask(trial_words(trial).question, &typed, Some(left))?;
+        let words = trial_words(trial);
+        if let Some(how) = words.how {
+            say(&format!("\n{how}"))?;
+        }
+        let worked = ask(words.question, &typed, Some(left))?;
         let answered = devices.answer_trial(worked).wait();
         // Too late: the service has put it back by itself, and says so below.
         if let Err(error) = answered
@@ -278,8 +292,17 @@ fn start(
 }
 
 /// After a yes to a trial of which the old value goes back all the same.
-const OPEN: &str = "It works, and it is open now: `dcx input job` sets it. The keys of the trial are as before. This counts for every device of this model \
-                    with this firmware on this computer. After an update of the firmware it is closed again.";
+fn open(trial: Trial) -> String {
+    let command = if trial == Trial::LetGo {
+        "let-go"
+    } else {
+        "job"
+    };
+    format!(
+        "It works, and it is open now: `dcx input {command}` sets it. The keys of the trial are as before. This counts for every device of this model \
+         with this firmware on this computer. After an update of the firmware it is closed again."
+    )
+}
 
 /// How it ended, and the report.
 fn ended(devices: &InputDevices) -> Result<u8, Failure> {
@@ -288,7 +311,7 @@ fn ended(devices: &InputDevices) -> Result<u8, Failure> {
     };
     let (line, code) = end(trial.stage, &trial.old);
     let opened = trial.stage == TrialStage::Kept && trial_goes_back(trial.trial);
-    let line = if opened { OPEN.to_owned() } else { line };
+    let line = if opened { open(trial.trial) } else { line };
     say(&format!("\n{line}"))?;
     if let Some(report) = &trial.report {
         say(&format!("\n{report}"))?;

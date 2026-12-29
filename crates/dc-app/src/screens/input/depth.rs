@@ -42,6 +42,8 @@ const FITS: u16 = 400;
 const FOOT: f32 = 50.0;
 const SHALLOW: PressDepth = PressDepth(30);
 const BOTTOM: &str = "At the bottom";
+const LET_GO: &str = "Letting go, and the bottom";
+const LET_GO_ROW: &str = "Number for letting go";
 const BOTTOM_ROW: &str = "Dead zone at the bottom";
 /// What a key with distances nobody knows gets first ([`BOTH`]).
 const BACK_SEVERAL: &str = "Put the originals back";
@@ -124,16 +126,7 @@ impl Page<'_> {
                     check |= odd(ui, chosen, svgs, pal);
                 }
             });
-            if let Some(row) = &chosen.bottom {
-                group_title(ui, BOTTOM, pal);
-                group(ui, pal, |ui| {
-                    if view.line_at_the_bottom {
-                        let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
-                        write = again.or(write.take());
-                    }
-                    write = bottom(ui, &chosen.name, row, svgs, pal).or(write.take());
-                });
-            }
+            write = at_the_bottom(ui, view, chosen, svgs, pal).or(write.take());
         }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
@@ -370,6 +363,65 @@ fn ends(ui: &mut Ui, least: &str, most: &str, pal: &Palette) {
     ui.add_space(18.0);
 }
 
+/// The group of what counts at the bottom, with the line about the last change of it.
+fn at_the_bottom(
+    ui: &mut Ui,
+    view: &DepthView,
+    chosen: &ChosenDepth,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<KeyRequest> {
+    let row = chosen.bottom.as_ref()?;
+    let title = if chosen.let_go.is_some() {
+        LET_GO
+    } else {
+        BOTTOM
+    };
+    group_title(ui, title, pal);
+    let mut write = None;
+    group(ui, pal, |ui| {
+        if view.line_at_the_bottom {
+            write = write_line(ui, &view.line, view.retry.as_ref(), pal);
+        }
+        if let Some(row) = &chosen.let_go {
+            write = let_go(ui, &chosen.name, row, svgs, pal).or(write.take());
+        }
+        write = bottom(ui, &chosen.name, row, svgs, pal).or(write.take());
+    });
+    write
+}
+
+/// The number for letting go of the key called `name`.
+fn let_go(
+    ui: &mut Ui,
+    name: &str,
+    row: &BottomRow,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<KeyRequest> {
+    let (to, slider) = number_row(ui, (name, LET_GO_ROW), row, svgs, pal)?;
+    let [least, most] =
+        [slider.min, slider.max].map(|p| format!("{} mm", depth_mark(DepthSlider::depth(p))));
+    ends(ui, &least, &most, pal);
+    ui.add_space(8.0);
+    to.map(|to| row.target.ask(DepthChange::LetGo(DepthSlider::depth(to))))
+}
+
+/// A row with its slider, and the place where that was let go. `None` when it is only shown.
+fn number_row(
+    ui: &mut Ui,
+    (name, title): (&str, &str),
+    row: &BottomRow,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<(Option<i8>, DepthSlider)> {
+    let spec = plain(title, Some(&row.sub), Some(&row.words));
+    row_with(ui, svgs, &spec, pal, |_| {});
+    let slider = row.slider?;
+    let words = format!("{name}, {title}, {}", row.words);
+    Some((range(ui, slider, &words, pal), slider))
+}
+
 /// The dead zone at the bottom of the keys called `name`.
 fn bottom(
     ui: &mut Ui,
@@ -378,11 +430,7 @@ fn bottom(
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<KeyRequest> {
-    let spec = plain(BOTTOM_ROW, Some(&row.sub), Some(&row.words));
-    row_with(ui, svgs, &spec, pal, |_| {});
-    let slider = row.slider?;
-    let words = format!("{name}, {BOTTOM_ROW}, {}", row.words);
-    let to = range(ui, slider, &words, pal);
+    let (to, slider) = number_row(ui, (name, BOTTOM_ROW), row, svgs, pal)?;
     let most = format!("{} mm", depth_mark(DepthSlider::depth(slider.max)));
     ends(ui, "None", &most, pal);
     ui.add_space(8.0);
