@@ -60,92 +60,44 @@ const fn jbl(
     }
 }
 
+type Texts = &'static [&'static str];
+
+/// Headphones with the usual settings.
+const fn phones(protocol: Protocol, names: Texts, codes: Texts) -> Model {
+    jbl(protocol, names, codes, Body::Headphones, USUAL)
+}
+
+/// Earbuds with the usual settings.
+const fn buds(protocol: Protocol, names: Texts, codes: Texts) -> Model {
+    jbl(protocol, names, codes, Body::Earbuds, USUAL)
+}
+
 const COUNT: usize = 11;
 
-const fn all_in(protocol: Protocol) -> [Model; COUNT] {
+const fn all_in(p: Protocol) -> [Model; COUNT] {
     [
-        jbl(
-            protocol,
-            &["JBL Tune 670NC"],
-            &["20B5", "20B6"],
-            Body::Headphones,
-            USUAL,
-        ),
-        jbl(
-            protocol,
-            &["JBL Tune 770NC"],
-            &["20B7", "20B8"],
-            Body::Headphones,
-            USUAL,
-        ),
-        jbl(
-            protocol,
-            &["JBL Tune 775NC"],
-            &["2123"],
-            Body::Headphones,
-            USUAL,
-        ),
-        jbl(
-            protocol,
-            &["JBL Tune 777NC"],
-            &["215D"],
-            Body::Headphones,
-            USUAL,
-        ),
+        phones(p, &["JBL Tune 670NC"], &["20B5", "20B6"]),
+        phones(p, &["JBL Tune 770NC"], &["20B7", "20B8"]),
+        phones(p, &["JBL Tune 775NC"], &["2123"]),
+        phones(p, &["JBL Tune 777NC"], &["215D"]),
         // The time and the wearing are among the chip's settings only on the later chips, and a real one of each of these two has that.
-        jbl(
-            protocol,
-            &["JBL Live Buds 3"],
-            &["20F1"],
-            Body::Earbuds,
-            OF_LIVE_BUDS_3,
-        ),
-        jbl(
-            protocol,
-            &["JBL Tour Pro 3"],
-            &["20F2"],
-            Body::Earbuds,
-            OF_TOUR_PRO_3,
-        ),
-        jbl(
-            protocol,
-            &["JBL Endurance Race 2"],
-            &["2110"],
-            Body::Earbuds,
-            USUAL,
-        ),
+        Model {
+            groups: OF_LIVE_BUDS_3,
+            ..buds(p, &["JBL Live Buds 3"], &["20F1"])
+        },
+        Model {
+            groups: OF_TOUR_PRO_3,
+            ..buds(p, &["JBL Tour Pro 3"], &["20F2"])
+        },
+        buds(p, &["JBL Endurance Race 2"], &["2110"]),
         // A real one took noise control: PairFree 67877f47 data/jbl/reports/20FE_Wave_Beam_2_0.24.2.txt.
         Model {
             tried: &[What::Noise],
-            ..jbl(
-                protocol,
-                &["JBL Wave Beam 2"],
-                &["20FE"],
-                Body::Earbuds,
-                USUAL,
-            )
+            ..buds(p, &["JBL Wave Beam 2"], &["20FE"])
         },
-        jbl(
-            protocol,
-            &["JBL Vibe Beam 2"],
-            &["2102"],
-            Body::Earbuds,
-            USUAL,
-        ),
-        jbl(
-            protocol,
-            &["JBL LIVE FREE 2 TWS"],
-            &["2067", "2068"],
-            Body::Earbuds,
-            USUAL,
-        ),
-        jbl(
-            protocol,
-            &["JBL Reflect Aero"],
-            &["207B"],
-            Body::Earbuds,
-            USUAL,
-        ),
+        buds(p, &["JBL Vibe Beam 2"], &["2102"]),
+        buds(p, &["JBL LIVE FREE 2 TWS"], &["2067", "2068"]),
+        buds(p, &["JBL Reflect Aero"], &["207B"]),
     ]
 }
 

@@ -247,6 +247,11 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
 /// refused before anything is sent, a refresh asks for the state alone, and 10 quiet minutes ask for
 /// nothing and end in no verdict. An extra frame would be a mismatch.
 pub(super) async fn read_session(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
+    // The snapshot is large, and a test may hold several.
+    Box::pin(read_and_refused(model, capture)).await
+}
+
+async fn read_and_refused(model: &'static SoundcoreModel, capture: &str) -> DeviceSnapshot {
     let state = captured(capture);
     let text = format!(
         "# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n\

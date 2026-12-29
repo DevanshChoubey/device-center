@@ -834,7 +834,7 @@ fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
         Request::AncLevel | Request::Adaptive | Request::Compensation => assemble(NOISE, &[0x21]),
         Request::AutoPlay => assemble(STATUS_REQUEST, &[0x38]),
         Request::Touch => assemble(TOUCH, &[0x01, 0xFF]),
-        Request::SetTouch(ear, keys) => assemble(TOUCH, &[&[0x00], &keys.pairs(ear)[..]].concat()),
+        Request::SetTouch(ear, keys) => assemble(TOUCH, &keys.change(ear)),
         Request::SetAdaptive(on) => assemble(NOISE, &[0x20, ADAPTIVE, u8::from(on)]),
         Request::SetCompensation(on) => assemble(NOISE, &[0x20, COMPENSATION, u8::from(on)]),
         Request::SetAutoPlay(on) => assemble(AUTO_PLAY, &[u8::from(on)]),
@@ -848,19 +848,22 @@ fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
             let value = u8::try_from(i16::from(steps).saturating_add(100)).ok()?;
             assemble(BALANCE, &[0x00, 1, 1, 2, value])
         }
-        Request::SetPowerOff(when) => {
-            let (on, minutes) = match when {
-                // the minutes jbl-ctl sends with off
-                PowerOff::Never => (0, 120),
-                PowerOff::After(minutes) => (1, minutes),
-            };
-            let [low, high] = u16::to_le_bytes(minutes);
-            if feature {
-                assemble(FEATURE, &[0x00, 0, FEATURE_POWER_OFF, 3, on, low, high])
-            } else {
-                assemble(POWER_OFF, &[on, low, high])
-            }
-        }
+        Request::SetPowerOff(when) => power_off(feature, when),
+    }
+}
+
+/// The automatic power off, as a feature or as a command.
+fn power_off(feature: bool, when: PowerOff) -> Option<Vec<u8>> {
+    let (on, minutes) = match when {
+        // the minutes jbl-ctl sends with off
+        PowerOff::Never => (0, 120),
+        PowerOff::After(minutes) => (1, minutes),
+    };
+    let [low, high] = u16::to_le_bytes(minutes);
+    if feature {
+        assemble(FEATURE, &[0x00, 0, FEATURE_POWER_OFF, 3, on, low, high])
+    } else {
+        assemble(POWER_OFF, &[on, low, high])
     }
 }
 
@@ -1548,21 +1551,33 @@ mod tests {
         }
     }
 
+    /// What an answer about the touch controls says.
+    fn said(payload: &str) -> [Option<TouchKeys>; 2] {
+        let frame = Frame {
+            command: TOUCH,
+            payload: hex(payload),
+        };
+        let Message::Touch(ears) = decode(&frame) else {
+            panic!("not the touch controls");
+        };
+        ears
+    }
+
+    /// The bytes that put `set` on `ear` while the earbuds do `now`.
+    fn change(
+        ear: Ear,
+        set: TouchSet,
+        now: [Option<TouchKeys>; 2],
+        m: &JblModel,
+    ) -> Option<Vec<u8>> {
+        let keys = TouchKeys::of(set, now, m.touch.unwrap())?;
+        Some(encode(m, Request::SetTouch(ear, keys)).unwrap())
+    }
+
     // provenance: observed by others, PairFree 67877f47 `data/jbl/reports/2100_2.9.0_0.24.2.txt` (a real Wave Buds 2, firmware 2.9.0) and
     // `20B9_6.1.0.txt` (a real TUNE BUDS, firmware 6.1.0): what they answered. The changes are the maker's app's sets (PROTOCOL.md L272-L302).
     #[test]
     fn the_touch_controls_of_real_earbuds_and_a_change_of_one_earbud() {
-        let said = |payload: &str| {
-            let bytes = hex(payload);
-            let frame = Frame {
-                command: TOUCH,
-                payload: bytes,
-            };
-            let Message::Touch(ears) = decode(&frame) else {
-                panic!("not the touch controls");
-            };
-            ears
-        };
         let waves = said("02 06 0d 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1");
         let tune = said(
             "02 00 00 01 00 02 00 03 00 04 00 05 00 06 0d 07 04 08 00 09 0a 0a 05 0b 06 0c a1 0d 00 0e a1 0f 00",
@@ -1572,10 +1587,6 @@ mod tests {
         assert_eq!(sets, [TouchSet::NoiseControl, TouchSet::Playback]);
         let buds = model("JBL Wave Buds 2");
         assert_eq!(encode(buds, Request::Touch).unwrap(), hex("aa 77 02 01 ff"));
-        let change = |ear, set, now, m: &JblModel| {
-            let keys = TouchKeys::of(set, now, m.touch.unwrap())?;
-            Some(encode(m, Request::SetTouch(ear, keys)).unwrap())
-        };
         for (ear, set, bytes) in [
             (
                 Ear::Left,
@@ -1605,6 +1616,12 @@ mod tests {
                 "{set:?}"
             );
         }
+    }
+
+    // provenance: as above; the answers here are made up.
+    #[test]
+    fn the_touch_controls_keep_what_the_app_keeps() {
+        let buds = model("JBL Wave Buds 2");
         // Another assistant than the phone's was chosen: only the playback set has it.
         let google = said("02 06 0a 07 05 08 06 0c a4 09 01 0a 02 0b 00 0e 00");
         assert_eq!(

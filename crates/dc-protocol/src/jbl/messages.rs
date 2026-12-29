@@ -523,14 +523,14 @@ impl TouchKeys {
     #[must_use]
     pub fn set(self) -> TouchSet {
         let [one, two, three, hold] = self.0;
-        let held = hold == PHONES_ASSISTANT || OTHER_ASSISTANTS.contains(&hold);
+        let assists = hold == PHONES_ASSISTANT || OTHER_ASSISTANTS.contains(&hold);
         match (one, two, three) {
             (0, 0, 0) if hold == 0 => TouchSet::Nothing,
-            (one, 0x05, 0x06) if PLAY.contains(&one) && held => TouchSet::Playback,
-            (one, 0x04, 0) if CYCLES.contains(&one) && (held || hold == 0) => {
+            (one, 0x05, 0x06) if PLAY.contains(&one) && assists => TouchSet::Playback,
+            (one, 0x04, 0) if CYCLES.contains(&one) && (assists || hold == 0) => {
                 TouchSet::NoiseControl
             }
-            (0x01, 0x02, 0) if held || hold == 0 => TouchSet::Volume,
+            (0x01, 0x02, 0) if assists || hold == 0 => TouchSet::Volume,
             _ => TouchSet::Other,
         }
     }
@@ -562,6 +562,11 @@ impl TouchKeys {
             TouchSet::Nothing => [0; 4],
             TouchSet::Other => return None,
         }))
+    }
+
+    /// The payload of a change.
+    pub(super) fn change(self, ear: Ear) -> Vec<u8> {
+        [&[0x00], &self.pairs(ear)[..]].concat()
     }
 
     /// The functions, each behind its gesture.

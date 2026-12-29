@@ -4,6 +4,8 @@
 //! answers: observed by others, `data/jbl/reports`: a real Live Buds 3 (`20F1_v8.1.5_0.4.1.txt`), Tour Pro 3 (`20F2_v6.0.1.txt`) and Wave
 //! Beam 2 (`20FE_Wave_Beam_2_0.24.2.txt`); the ones of the chip and the model id are made up in the layout of the document.
 
+use std::fmt::Write as _;
+
 use dc_core::Part;
 
 use super::frame::{Decoder, Frame};
@@ -23,7 +25,11 @@ fn buds() -> &'static Model {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    let mut out = String::new();
+    for b in bytes {
+        write!(out, "{b:02x}").unwrap();
+    }
+    out
 }
 
 fn unhex(text: &str) -> Vec<u8> {

@@ -109,13 +109,13 @@ const CANCELLING_ONLY: &[NoiseMode] = &[NoiseMode::NoiseCancelling, NoiseMode::O
 
 /// The page of the older models (PairFree 67877f47 `docs/jbl/PROTOCOL.md` L291-L298). Where a model lets sound in and does not cancel noise, or
 /// the other way round, no source says which modes a tap goes through at first.
-const TOUCH: Option<TouchPage> = page(0x0A, Some(0x0B));
-const TOUCH_AMBIENT: Option<TouchPage> = page(0x0A, Some(0x0D));
-const TOUCH_NO_CYCLE: Option<TouchPage> = page(0x0A, None);
+const TOUCH: Option<TouchPage> = Some(page(0x0A, Some(0x0B)));
+const TOUCH_AMBIENT: Option<TouchPage> = Some(page(0x0A, Some(0x0D)));
+const TOUCH_NO_CYCLE: Option<TouchPage> = Some(page(0x0A, None));
 
 /// The page of the newer ones, from the file of each model (`gestureConfig`).
-const fn page(play: u8, cycle: Option<u8>) -> Option<TouchPage> {
-    Some(TouchPage { play, cycle })
+const fn page(play: u8, cycle: Option<u8>) -> TouchPage {
+    TouchPage { play, cycle }
 }
 
 /// The middle of the balance in the newest frames.
@@ -210,7 +210,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         voice_prompts: true,
         balance: true,
         power_off: true,
-        touch: page(0x0A, Some(0x0B)),
+        touch: Some(page(0x0A, Some(0x0B))),
         untried: Some("the balance, the automatic power off and the touch controls"),
         ..EARBUDS
     },
@@ -472,7 +472,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
-        touch: page(0x08, Some(0x0D)),
+        touch: Some(page(0x08, Some(0x0D))),
         ..EARBUDS
     },
     JblModel {
@@ -484,7 +484,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
-        touch: page(0x08, Some(0x0D)),
+        touch: Some(page(0x08, Some(0x0D))),
         ..EARBUDS
     },
     JblModel {
@@ -496,7 +496,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
-        touch: page(0x0A, Some(0x0B)),
+        touch: Some(page(0x0A, Some(0x0B))),
         ..EARBUDS
     },
     JblModel {
@@ -530,7 +530,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
-        touch: page(0x08, Some(0x0B)),
+        touch: Some(page(0x08, Some(0x0B))),
         ..EARBUDS
     },
     JblModel {
