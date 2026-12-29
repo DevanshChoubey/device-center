@@ -236,6 +236,60 @@ fn a_preset_waits_and_may_fail() {
     );
 }
 
+fn bands(rows: &[Row]) -> Vec<&Slider> {
+    let names = ["180 Hz", "750 Hz", "3 kHz", "12 kHz", "Highest"];
+    rows.iter()
+        .filter_map(|r| {
+            if let Row::Slider(s) = r {
+                names.contains(&s.title.as_str()).then_some(s)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+// `jabra-band` and `jabra-band-wait`: a band is changed in the curve the earbuds have, and its line is under it alone.
+#[test]
+fn a_band_is_changed_and_the_others_keep_theirs() {
+    let curve = |gains| Some(set(JabraSetting::Curve(gains)));
+    let mut r = all();
+    let bass = Equalizer::Preset(EqPreset::BassBoost);
+    r.equalizer = live(bass);
+    let shown = rows(&device(ELITE_8, r));
+    let b = bands(&shown);
+    let words: Vec<_> = b.iter().map(|s| s.words.as_str()).collect();
+    assert_eq!(words, ["+4.5 dB", "-2.0 dB", "0 dB", "0 dB", "0 dB"]);
+    assert_eq!(b[4].write(0), curve([270, -118, 0, 0, -450]));
+    assert_eq!(
+        (b[1].range.min, b[1].range.max, b[1].range.step),
+        (-360, 360, 30)
+    );
+
+    let mut r = all();
+    let own = Equalizer::Custom([270, -118, 0, 60, 0]);
+    r.equalizer = pending(own, bass);
+    let waiting = rows(&device(ELITE_8, r));
+    let b = bands(&waiting);
+    assert!(b.iter().all(|s| !s.enabled));
+    let with_line: Vec<_> = b.iter().filter(|s| s.line != WriteLine::None).collect();
+    assert_eq!(with_line.len(), 1);
+    assert_eq!(with_line[0].title, "12 kHz");
+    assert_eq!(choice(&waiting).line, WriteLine::None);
+
+    let mut r = all();
+    r.equalizer = failed(bass, own);
+    let not = rows(&device(ELITE_8, r));
+    assert!(bands(&not).iter().all(|s| s.line == WriteLine::None));
+    assert_eq!(
+        choice(&not).retry,
+        Some(set(JabraSetting::Equalizer(EqPreset::BassBoost)))
+    );
+
+    // An Elite 10 takes the presets; nobody has shown another curve on one.
+    assert_eq!(bands(&rows(&device("Jabra Elite 10", all()))).len(), 0);
+}
+
 // `jabra-custom`
 #[test]
 fn a_curve_that_is_no_preset_selects_none() {

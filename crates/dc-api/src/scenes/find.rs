@@ -334,7 +334,7 @@ fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
     });
     f.take(EQUALIZER, &j.equalizer, |e| match e {
         JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
-        // Only a preset can be set.
+        // Own gains can be set on one model only.
         JabraEqualizer::Custom(_) => None,
     });
     for (title, switch) in [

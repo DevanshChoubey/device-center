@@ -8,6 +8,9 @@ const JABRA = {
   eq: () => ({ type: "choice", key: "eq", title: "EQ preset", sub: "Choosing one also turns the equalizer on", value: fv("kit.model") === "custom" ? "custom" : "neutral",
     options: [["neutral", "Neutral"], ["bass", "Bass boost"], ["smooth", "Smooth"], ["speech", "Speech"], ["treble", "Treble boost"], ["energize", "Energize"]],
     words: v => ({ custom: "custom curve", neutral: "Neutral", bass: "Bass boost", smooth: "Smooth", speech: "Speech", treble: "Treble boost", energize: "Energize" })[v] }),
+  /* The five bands of the Elite 8 Active (2026-12-29): one step is half a decibel; the middle three go to 6 dB, the others to 7.5. */
+  bands: () => ["180 Hz", "750 Hz", "3 kHz", "12 kHz", "Highest"].map((title, i) => ({ type: "slider", key: `b${i}`, title, value: 0, min: i % 4 ? -12 : -15, max: i % 4 ? 12 : 15,
+    words: v => v ? `${v > 0 ? "+" : "-"}${(Math.abs(v) / 2).toFixed(1)} dB` : "0 dB" })),
   pause: () => ({ type: "switch", key: "pause", title: "Pause when taken out", sub: "Pauses the music when you take an earbud out. Needs in-ear detection", value: "off" }),
   /* The settings with a few values that a recording of a real Elite 8 Active has (2026-12-28). */
   pick: (key, title, value, options, sub) => ({ type: "choice", key, title, sub, value, options: options.map(o => [o]) }),
@@ -29,7 +32,7 @@ KIT.brand({
     { id: "jabra", name: "Peak Buds", model: "Jabra Elite 8 Active", brand: "Jabra", tone: "#8e8e93", parts: JABRA.buds, about: { firmware: "4.6.0" },
       page: () => ({ groups: [
         { title: "Noise control", rows: [JABRA.modes("nc"), JABRA.level(), { type: "switch", key: "wind", title: "Reduce wind", sub: "Less wind noise outdoors", value: "on" }] },
-        { title: "Sound", rows: [JABRA.eq()], note: JABRA.EQ_NOTE },
+        { title: "Sound", rows: [JABRA.eq(), ...JABRA.bands()], note: JABRA.EQ_NOTE },
         { title: "Controls", rows: [
           { type: "switch", key: "inear", title: "In-ear detection", sub: "Notices when you take an earbud out", value: "on" },
           JABRA.pause(), ...JABRA.press()] }, JABRA.calls(), JABRA.battery()] }) },
@@ -61,6 +64,7 @@ KIT.brand({
     "jabra-level-wait": ["Level waiting", { dev: "jabra", f: { level: "3>4" } }],
     "jabra-eq-wait": ["Preset waiting", { dev: "jabra", f: { eq: "neutral>bass" } }],
     "jabra-eq-failed": ["Preset not confirmed", { dev: "jabra", f: { eq: "neutral!bass" } }],
+    "jabra-band-wait": ["A band waiting", { dev: "jabra", f: { b0: "0>5" } }],
     "jabra-pause-wait": ["Pause waiting", { dev: "jabra", f: { pause: "off>on" } }],
     "jabra-custom": ["A curve that is no preset", { dev: "jabra", f: { "kit.model": "custom", eq: "custom" } }],
     "jabra-reading": ["First read in flight", { dev: "jabra", f: { "kit.state": "reading" } }],

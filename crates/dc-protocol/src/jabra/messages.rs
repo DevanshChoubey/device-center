@@ -192,8 +192,36 @@ pub enum Equalizer {
     Custom([i16; 5]),
 }
 
+/// The most each band can be raised or lowered, low band to high, in sixtieths of a decibel.
+///
+/// The lower of two limits: what the band itself reports as its highest gain (quarter decibels, the first number of `BANDS`), and
+/// what the widget "Music equalizer" of Jabra's app wrote at both ends of its slider on a real Elite 8 Active, 450 (one band
+/// was moved; notes L358). Sixtieths fit both: 7.5 decibels are 30 quarters and 450 sixtieths.
+// provenance: observed, kindleshard/unofficial-jabra-elite-8-active cb19218 jabra-protocol-notes.md L159-L181, L358.
+pub const GAIN_LIMITS: [i16; 5] = [450, 360, 360, 360, 450];
+
+/// Whether every gain is inside [`GAIN_LIMITS`].
+#[must_use]
+pub fn gains_fit(gains: [i16; 5]) -> bool {
+    gains
+        .into_iter()
+        .zip(GAIN_LIMITS)
+        .all(|(gain, limit)| gain.unsigned_abs() <= limit.unsigned_abs())
+}
+
 impl Equalizer {
-    fn of(gains: [i16; 5]) -> Self {
+    /// The gain of each band, low to high, in sixtieths of a decibel.
+    #[must_use]
+    pub const fn gains(self) -> [i16; 5] {
+        match self {
+            Self::Preset(preset) => preset.gains(),
+            Self::Custom(gains) => gains,
+        }
+    }
+
+    /// The preset with these gains, or the gains.
+    #[must_use]
+    pub fn of(gains: [i16; 5]) -> Self {
         EqPreset::ALL
             .into_iter()
             .find(|p| p.gains() == gains)
@@ -317,6 +345,8 @@ pub enum Request {
     EqualizerOn,
     /// Change the equalizer curve.
     SetEqualizer(EqPreset),
+    /// Change the equalizer to own gains, inside [`GAIN_LIMITS`].
+    SetCurve([i16; 5]),
 }
 
 impl Request {
@@ -361,16 +391,25 @@ impl Request {
             Self::SetMode(mode) => (Kind::Write, CONFIG, vec![NOISE, MODE, mode.byte()]),
             Self::SetLevel(level) => (Kind::Write, CONFIG, vec![NOISE, LEVEL, level.byte()]),
             Self::EqualizerOn => (Kind::Write, CONFIG, vec![CURVE_ON, 1]),
-            Self::SetEqualizer(preset) => (Kind::Write, CONFIG, curve(preset)),
+            Self::SetEqualizer(preset) => (Kind::Write, CONFIG, curve(preset.gains())),
+            // Outside the limits the payload is empty, which the guard refuses.
+            Self::SetCurve(gains) => {
+                let payload = if gains_fit(gains) {
+                    curve(gains)
+                } else {
+                    Vec::new()
+                };
+                (Kind::Write, CONFIG, payload)
+            }
         }
     }
 }
 
-/// The payload that writes a preset: five bands, all of them, no overall gain, then the centre,
+/// The payload that writes a curve: five bands, all of them, no overall gain, then the centre,
 /// gain and width of each.
-pub(super) fn curve(preset: EqPreset) -> Vec<u8> {
+pub(super) fn curve(gains: [i16; 5]) -> Vec<u8> {
     let mut out = vec![CURVE, 5, 0, 0, 0];
-    for ((_, centre, width), gain) in BANDS.into_iter().zip(preset.gains()) {
+    for ((_, centre, width), gain) in BANDS.into_iter().zip(gains) {
         out.extend(centre.to_be_bytes());
         out.extend(gain.to_be_bytes());
         out.extend(width.to_be_bytes());
@@ -509,7 +548,8 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_),
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_),
             _,
         ) => malformed,
     }

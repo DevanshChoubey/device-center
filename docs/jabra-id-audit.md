@@ -129,6 +129,10 @@ A value that is not in the table is shown as not recognised and is never written
   by sequence number.
 - The six presets' gains agree between K L188-L197 (captured) and P L99-L108 (percent of each band's highest gain).
   Only these six curves are written.
+- **Own gains (2026-12-29), Elite 8 Active only.** K (`cb19218`) recorded the maker's app writing curves with its widget "Music equalizer" to a real one, and its own programs write any curve and read it back
+  (notes L159-L181, L358). The app went to 450 and -450 in the lowest band, the only one that was moved to its ends. The earbuds report 7.5 decibels as the highest gain of that band, 6 of the next three and
+  10 of the last, so one step is a sixtieth of a decibel, and this app allows 450, 360, 360, 360 and 450 (`GAIN_LIMITS`): the lower of the two. The decibels were not measured by ear or instrument. The
+  other models that take presets keep to them: nobody has shown another curve on one.
 - `7E` cannot be read back (K L171), so the app says that the earbuds do not say whether the equalizer is on. EarCtl
   wrote `7D` on an Elite 10 without `7E`; that this model takes `7E` rests on the protocol generation it shares with the
   Elite 8 Active (the same frames, commands and firmware 4.6.0), not on a capture. So an Elite 10 that refuses `7E` is

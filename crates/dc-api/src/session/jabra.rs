@@ -359,7 +359,8 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_) => {}
         }
     }
 
@@ -608,7 +609,8 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_) => {}
         }
     }
 

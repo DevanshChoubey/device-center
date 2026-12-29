@@ -13,7 +13,9 @@ use std::collections::BTreeMap;
 use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
 pub use dc_protocol::jabra::extra::Extra;
-pub use dc_protocol::jabra::messages::{EqPreset, Equalizer, HearThroughLevel, NoiseMode, Switch};
+pub use dc_protocol::jabra::messages::{
+    EqPreset, Equalizer, GAIN_LIMITS, HearThroughLevel, NoiseMode, Switch,
+};
 use dc_protocol::jabra::models::{Access, NameOnly};
 pub use dc_protocol::jabra::models::{Body, JABRA_MODELS, JabraModel, model_by_name};
 
@@ -54,6 +56,8 @@ pub enum JabraSetting {
     HearThroughLevel(HearThroughLevel),
     /// The music equalizer, turned on and set to the curve of a preset.
     Equalizer(EqPreset),
+    /// The music equalizer, turned on and set to own gains, low band to high, in sixtieths of a decibel inside [`GAIN_LIMITS`].
+    Curve([i16; 5]),
     /// An on/off setting.
     Switch(Switch, bool),
     /// A setting with a few fixed values: the place in [`extra_choices`].
@@ -68,6 +72,7 @@ impl JabraSetting {
             Self::NoiseMode(_) => JabraFeature::NoiseMode,
             Self::HearThroughLevel(_) => JabraFeature::HearThroughLevel,
             Self::Equalizer(_) => JabraFeature::Equalizer,
+            Self::Curve(_) => JabraFeature::Curve,
             Self::Switch(switch, _) => JabraFeature::Switch(switch),
             Self::Extra(extra, _) => JabraFeature::Extra(extra),
         }
@@ -83,6 +88,8 @@ pub enum JabraFeature {
     HearThroughLevel,
     /// The music equalizer.
     Equalizer,
+    /// Own gains of the music equalizer.
+    Curve,
     /// An on/off setting.
     Switch(Switch),
     /// A setting with a few fixed values.
@@ -96,13 +103,34 @@ impl JabraFeature {
         match self {
             Self::NoiseMode => "noise control",
             Self::HearThroughLevel => "HearThrough level",
-            Self::Equalizer => "equalizer",
+            Self::Equalizer | Self::Curve => "equalizer",
             Self::Switch(Switch::InEarDetection) => "in-ear detection",
             Self::Switch(Switch::AutoPause) => "pause when taken out",
             Self::Switch(Switch::ReduceWind) => "wind noise reduction",
             Self::Extra(_) => "this setting",
         }
     }
+}
+
+/// The names of the bands, low to high. The earbuds give the last one a centre above what people hear.
+pub const BANDS: [&str; 5] = ["180 Hz", "750 Hz", "3 kHz", "12 kHz", "Highest"];
+/// One step of a band's slider: half a decibel.
+pub const GAIN_STEP: i16 = 30;
+
+/// A gain in words, such as "+2.0 dB".
+#[must_use]
+pub fn gain_words(sixtieths: i32) -> String {
+    if sixtieths == 0 {
+        return "0 dB".to_owned();
+    }
+    // Rounded to a tenth.
+    let tenths = sixtieths
+        .unsigned_abs()
+        .saturating_mul(10)
+        .saturating_add(30)
+        / 60;
+    let sign = if sixtieths < 0 { '-' } else { '+' };
+    format!("{sign}{}.{} dB", tenths / 10, tenths % 10)
 }
 
 /// The title of a setting with a few fixed values.
@@ -171,6 +199,8 @@ const CHANGE_NOT_SEEN: &str =
     "device-center only reads this model: it is not known how it takes a change";
 const EQ_NOT_SEEN: &str =
     "device-center only reads this setting: it is not known how this model takes a change of it";
+const CURVE_NOT_SEEN: &str =
+    "it is not known whether this model takes other gains than those of the presets";
 const EQ_NOT_READ: &str = "it is not known how this model reports its equalizer";
 /// Why a noise mode of a model is not set.
 pub(crate) const MODE_NOT_SEEN: &str = "it is not known whether this model has this noise mode";
@@ -201,7 +231,7 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             JabraFeature::Equalizer if equalizer => None,
             JabraFeature::NoiseMode => None,
             JabraFeature::HearThroughLevel => Some(LEVEL_NOT_SEEN),
-            JabraFeature::Equalizer => Some(EQ_NOT_SEEN),
+            JabraFeature::Equalizer | JabraFeature::Curve => Some(EQ_NOT_SEEN),
             JabraFeature::Switch(_) | JabraFeature::Extra(_) => Some(SWITCH_NOT_SEEN),
         },
         Access::Settings {
@@ -214,9 +244,12 @@ pub const fn change_refused(model: &JabraModel, feature: JabraFeature) -> Option
             JabraFeature::Switch(switch) if !reads(switches, switch) => Some(SWITCH_NOT_SEEN),
             // All of them, or none.
             JabraFeature::Extra(_) if extras.is_empty() => Some(SWITCH_NOT_SEEN),
+            // Own gains were seen on the same earbuds as those, and on no others.
+            JabraFeature::Curve if extras.is_empty() => Some(CURVE_NOT_SEEN),
             JabraFeature::NoiseMode
             | JabraFeature::HearThroughLevel
             | JabraFeature::Equalizer
+            | JabraFeature::Curve
             | JabraFeature::Switch(_)
             | JabraFeature::Extra(_) => None,
         },

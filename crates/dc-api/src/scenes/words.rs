@@ -272,6 +272,10 @@ fn jabra(setting: JabraSetting) -> Words {
         JabraSetting::NoiseMode(m) => of(NOISE, said(&m)),
         JabraSetting::HearThroughLevel(l) => of("HearThrough level", l.get().to_string()),
         JabraSetting::Equalizer(p) => of(EQUALIZER, said(&p)),
+        JabraSetting::Curve(gains) => {
+            let words = gains.map(|g| crate::jabra::gain_words(g.into()));
+            of(EQUALIZER, words.join(", "))
+        }
         JabraSetting::Switch(JabraSwitch::InEarDetection, on) => of("In-ear detection", on_off(on)),
         JabraSetting::Switch(JabraSwitch::AutoPause, on) => of("Pause when taken out", on_off(on)),
         JabraSetting::Switch(JabraSwitch::ReduceWind, on) => of("Reduce wind", on_off(on)),

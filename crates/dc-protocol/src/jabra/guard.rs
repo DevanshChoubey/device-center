@@ -14,8 +14,8 @@ use thiserror::Error;
 use super::extra::Extra;
 use super::frame::{Kind, assemble};
 use super::messages::{
-    AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, EqPreset, FIRMWARE,
-    IDENT, LEVEL, MODE, NOISE, PRODUCT, STATUS, WEAR, WIND, curve,
+    AUTO_PAUSE, BATTERY, CONFIG, CURVE, CURVE_ON, DEVICE, EVENT_MASK, EVENTS, FIRMWARE, IDENT,
+    LEVEL, MODE, NOISE, PRODUCT, STATUS, WEAR, WIND, curve, gains_fit,
 };
 use crate::wire::Source;
 
@@ -465,6 +465,17 @@ fn extra_may_carry(extra: Extra, kind: Kind, payload: &[u8]) -> bool {
     }
 }
 
+/// The gains in the bands of a curve that is written: each band is its centre, gain and width.
+fn gains_of(bands: &[u8]) -> Option<[i16; 5]> {
+    let (bands, []) = bands.as_chunks::<6>() else {
+        return None;
+    };
+    let gains = bands
+        .iter()
+        .map(|[_, _, high, low, _, _]| i16::from_be_bytes([*high, *low]));
+    gains.collect::<Vec<_>>().try_into().ok()
+}
+
 /// Whether this is a payload this app builds.
 fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
     match (kind, command, payload) {
@@ -481,9 +492,10 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
             | [WEAR, 0 | 1],
         ) => true,
         (Kind::Write, DEVICE, [EVENTS, mask @ ..]) => mask == EVENT_MASK,
-        // Only the curves of the presets: another gain was never checked on real earbuds here.
-        (Kind::Write, CONFIG, [CURVE, ..]) => {
-            EqPreset::ALL.into_iter().any(|p| curve(p) == payload)
+        // The bands of these earbuds, with gains inside the limits.
+        (Kind::Write, CONFIG, [CURVE, _, _, _, _, bands @ ..]) => {
+            let gains = gains_of(bands);
+            gains.is_some_and(|g| gains_fit(g) && curve(g) == payload)
         }
         _ => false,
     }
@@ -491,6 +503,7 @@ fn may_carry(kind: Kind, command: u8, payload: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::messages::EqPreset;
     use super::*;
 
     const KINDS: [Kind; 4] = [Kind::Event, Kind::Read, Kind::Write, Kind::Reply];
@@ -644,7 +657,7 @@ mod tests {
         assert!(write(DEVICE, &[EVENTS, 0, 0, 2, 0x96]).is_ok());
         assert!(write(DEVICE, &[EVENTS, 0xFF, 0xFF, 0xFF, 0xFF]).is_err());
         for preset in EqPreset::ALL {
-            let mut payload = curve(preset);
+            let mut payload = curve(preset.gains());
             assert!(write(CONFIG, &payload).is_ok());
             // Another gain in the first band.
             payload[7] = 0x7F;
@@ -652,6 +665,24 @@ mod tests {
                 write(CONFIG, &payload),
                 Err(Refusal::Payload(CONFIG, CURVE))
             );
+        }
+    }
+
+    // `GAIN_LIMITS`: nothing beyond the limit of a band.
+    #[test]
+    fn own_gains_pass_only_inside_the_limits() {
+        let write = |payload: &[u8]| encode(1, Kind::Write, CONFIG, payload);
+        for (band, limit) in (0..).zip(super::super::messages::GAIN_LIMITS) {
+            let mut gains = [0_i16; 5];
+            for (gain, fits) in [
+                (limit, true),
+                (-limit, true),
+                (limit + 1, false),
+                (-limit - 1, false),
+            ] {
+                gains[band] = gain;
+                assert_eq!(write(&curve(gains)).is_ok(), fits, "{band} {gain}");
+            }
         }
     }
 

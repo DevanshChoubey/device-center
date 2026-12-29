@@ -624,6 +624,52 @@ async fn a_preset_turns_the_equalizer_on_first() {
     e.check();
 }
 
+// synthetic: the captured write and answer of "Bass boost" with one more decibel in the last band
+#[tokio::test(start_paused = true)]
+async fn an_own_curve_is_written_whole_and_read_back() {
+    let (to_own, own) = (
+        TO_BASS.replace("59 10 00 00", "59 10 00 3c"),
+        BASS.replace("59 10 00 00", "59 10 00 3c"),
+    );
+    let script = Script::elite_8()
+        .change(100, EQ_ON)
+        .taken(110)
+        .change(110, &to_own)
+        .taken(120)
+        .ask(120, CURVE)
+        .answer(130, &own);
+    let e = connect(ELITE_8, script).await;
+    let gains = [270, -118, 0, 0, 60];
+    let curve = |gains| Setting::Jabra(JabraSetting::Curve(gains));
+    assert_eq!(
+        e.set(curve([0, 361, 0, 0, 0])).await,
+        Err(ApiError::InvalidValue { what: "gain" })
+    );
+    assert_eq!(e.set(curve(gains)).await, CONFIRMED);
+    assert_eq!(
+        e.readings().equalizer.value(),
+        Some(&WriteState::Confirmed(Equalizer::Custom(gains)))
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_own_curve_is_for_the_elite_8_active_alone() {
+    use crate::jabra::{JABRA_MODELS, JabraFeature, change_refused};
+    let takes = |name: &str| {
+        let model = JABRA_MODELS.iter().find(|m| m.name == name).unwrap();
+        change_refused(model, JabraFeature::Curve).is_none()
+    };
+    assert!(takes("Jabra Elite 8 Active"));
+    for other in [
+        "Jabra Elite 10",
+        "Jabra Elite 85t",
+        "Jabra Elite Active 75t",
+    ] {
+        assert!(!takes(other), "{other}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_refused_first_step_stops_the_preset() {
     let script = Script::elite_8().change(100, EQ_ON).refused(110);

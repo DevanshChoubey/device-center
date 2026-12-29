@@ -69,6 +69,9 @@ fn shows(rig: &Rig, texts: &[&str]) {
     }
 }
 
+/// The `HearThrough` level, and the gains of "Bass boost": 270 and -118 sixtieths of a decibel in the two lowest bands.
+const LEVEL_AND_BASS_BOOST: [&str; 6] = ["3 of 4", "+4.5 dB", "-2.0 dB", "0 dB", "0 dB", "0 dB"];
+
 // `jabra`
 #[test]
 fn an_elite_8_active_has_its_batteries_and_every_setting() {
@@ -93,7 +96,7 @@ fn an_elite_8_active_has_its_batteries_and_every_setting() {
         rig.drawn_mode_status(),
         line("Noise Cancelling \u{b7} confirmed by the device")
     );
-    assert_eq!(rig.slider_words(), ["3 of 4"]);
+    assert_eq!(rig.slider_words(), LEVEL_AND_BASS_BOOST);
     assert_eq!(rig.selected("EQ preset: Bass boost"), Some(true));
     assert_eq!(rig.selected("EQ preset: Neutral"), Some(false));
 }
@@ -151,7 +154,7 @@ fn a_mode_the_earbuds_kept_is_not_confirmed_and_the_old_one_stays() {
 #[test]
 fn a_lost_link_dates_the_values_and_turns_the_controls_off() {
     let mut rig = page_in(ELITE_8, GONE, ThemeMode::Dark);
-    assert_eq!(rig.slider_words(), ["3 of 4"]);
+    assert_eq!(rig.slider_words(), LEVEL_AND_BASS_BOOST);
     assert!(!rig.disabled("EQ preset: Neutral"));
     rig.advance_ms(2000);
     shows(

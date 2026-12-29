@@ -5,11 +5,12 @@
 //! `dc_api::jabra::change_refused`; no model is named here.
 
 use dc_api::jabra::{
-    EqPreset, Equalizer, Extra, HearThroughLevel, JabraFeature, JabraModel, JabraReadings,
-    JabraSetting, NoiseMode, Switch, change_refused, extra_choices, extra_title, model_of,
-    not_tried, nothing_sent,
+    BANDS, EqPreset, Equalizer, Extra, GAIN_LIMITS, GAIN_STEP, HearThroughLevel, JabraFeature,
+    JabraModel, JabraReadings, JabraSetting, NoiseMode, Switch, change_refused, extra_choices,
+    extra_title, gain_words, model_of, not_tried, nothing_sent,
 };
 use dc_api::{DeviceSnapshot, Setting};
+use dc_core::WriteState;
 
 use crate::view::kit::{
     CONFIRMED_NOTE, Face, Field, Kit, Page, Range, SETTINGS_GROUP, Segment, has, unrecognised,
@@ -146,18 +147,21 @@ fn sound(k: &mut Kit<'_>, model: &JabraModel, r: &JabraReadings) {
     if refused.is_none() {
         k.choice(
             "EQ preset",
-            &r.equalizer,
+            preset_field(r),
             &EqPreset::ALL.map(|p| (preset(p), Equalizer::Preset(p))),
             curve,
             |c| {
                 Setting::Jabra(JabraSetting::Equalizer(match c {
                     Equalizer::Preset(p) => p,
-                    // Never an option of the row above.
+                    // Never an option of the row above, and never what it asked for (`preset_field`).
                     Equalizer::Custom(_) => EqPreset::Neutral,
                 }))
             },
         )
         .sub("Choosing one also turns the equalizer on");
+        if change_refused(model, JabraFeature::Curve).is_none() {
+            own_bands(k, r);
+        }
     } else {
         let row = k.value("EQ preset", &r.equalizer, curve);
         // a model that takes no change at all says so once, under the page
@@ -239,6 +243,58 @@ fn level(step: i32) -> HearThroughLevel {
     HearThroughLevel::new(step).unwrap_or(HearThroughLevel::LEAST)
 }
 
+/// The last write of the equalizer was an own curve, so its line belongs to the bands and not to the presets.
+fn asked_by_a_band(r: &JabraReadings) -> bool {
+    let asked = r.equalizer.value().and_then(|write| match write {
+        WriteState::Pending { requested, .. } | WriteState::NotConfirmed { requested, .. } => {
+            Some(requested)
+        }
+        WriteState::Confirmed(_) => None,
+    });
+    matches!(asked, Some(Equalizer::Custom(_)))
+}
+
+/// The curve the earbuds have, for every row a write is not about: that row stays confirmed.
+fn unchanged(r: &JabraReadings) -> Field<Equalizer> {
+    let shown = r.equalizer.value().map(|write| *write.shown());
+    Field::from(&r.equalizer).map(move |e| shown.unwrap_or(e))
+}
+
+fn preset_field(r: &JabraReadings) -> Field<Equalizer> {
+    if asked_by_a_band(r) {
+        unchanged(r)
+    } else {
+        Field::from(&r.equalizer)
+    }
+}
+
+/// A slider for each band. A change keeps the gains of the others and turns the equalizer on.
+fn own_bands(k: &mut Kit<'_>, r: &JabraReadings) {
+    let now = r.equalizer.value().map(|write| write.shown().gains());
+    for (at, (title, limit)) in BANDS.into_iter().zip(GAIN_LIMITS).enumerate() {
+        let range = Range::new(i32::from(limit).saturating_neg(), i32::from(limit))
+            .step(i32::from(GAIN_STEP));
+        let field = if asked_by_a_band(r) {
+            Field::from(&r.equalizer)
+        } else {
+            unchanged(r)
+        };
+        k.slider(
+            title,
+            field.map(move |e: Equalizer| e.gains().get(at).copied().unwrap_or(0)),
+            range,
+            |v| gain_words(*v),
+            move |v| {
+                let mut gains = now.unwrap_or_default();
+                if let Some(own) = gains.get_mut(at) {
+                    *own = i16::try_from(v).unwrap_or(0);
+                }
+                Setting::Jabra(JabraSetting::Curve(gains))
+            },
+        );
+    }
+}
+
 const fn mode(m: NoiseMode) -> &'static str {
     match m {
         NoiseMode::Off => "Off",
@@ -261,7 +317,7 @@ const fn preset(p: EqPreset) -> &'static str {
 fn curve(c: &Equalizer) -> String {
     match c {
         Equalizer::Preset(p) => preset(*p),
-        // Made in the maker's app: no preset has these gains.
+        // No preset has these gains.
         Equalizer::Custom(_) => "custom curve",
     }
     .to_owned()

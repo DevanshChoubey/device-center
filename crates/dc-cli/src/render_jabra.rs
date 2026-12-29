@@ -2,7 +2,7 @@
 
 use dc_api::jabra::{
     EqPreset, Equalizer, Extra, HearThroughLevel, JabraReadings, JabraSetting, NoiseMode,
-    extra_choices, extra_title,
+    extra_choices, extra_title, gain_words,
 };
 use dc_core::Freshness;
 
@@ -57,7 +57,9 @@ pub(crate) fn confirmed_value(
     match setting {
         JabraSetting::NoiseMode(_) => crate::confirmed(&j.noise_mode, |v| mode(*v).to_owned()),
         JabraSetting::HearThroughLevel(_) => crate::confirmed(&j.hear_through_level, |v| level(*v)),
-        JabraSetting::Equalizer(_) => crate::confirmed(&j.equalizer, curve),
+        JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => {
+            crate::confirmed(&j.equalizer, curve)
+        }
         JabraSetting::Switch(which, _) => crate::confirmed(j.switch(which), |v| switch(*v)),
         JabraSetting::Extra(extra, _) => match j.extras.get(&extra) {
             Some(r) => crate::confirmed(r, |v| choice(extra, *v)),
@@ -86,7 +88,10 @@ fn curve(v: &Equalizer) -> String {
         Equalizer::Preset(EqPreset::Speech) => "Speech",
         Equalizer::Preset(EqPreset::TrebleBoost) => "Treble boost",
         Equalizer::Preset(EqPreset::Energize) => "Energize",
-        Equalizer::Custom(_) => "Custom",
+        Equalizer::Custom(gains) => {
+            let words = gains.map(|g| gain_words(g.into()));
+            return format!("Custom ({})", words.join(", "));
+        }
     };
     name.to_owned()
 }

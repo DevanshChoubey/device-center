@@ -10,7 +10,7 @@
 //! asked after the acknowledgement, and again a second after an answer with another value. A
 //! refused or unanswered change ends as not confirmed, and nothing more of it is sent.
 //!
-//! An equalizer preset is two changes, the equalizer turned on and then the curve. Only the curve
+//! An equalizer preset or own curve is two changes, the equalizer turned on and then the curve. Only the curve
 //! can be read back. An Elite 10 that refuses the first is sent the curve all the same, because a real
 //! one took the curve alone (undone37/EarCtl, 8ea6751); what is read back still decides.
 
@@ -18,7 +18,9 @@ use std::time::Duration;
 
 use dc_core::{Freshness, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jabra::extra::{Extra, Unknown};
-use dc_protocol::jabra::messages::{Equalizer, HearThroughLevel, NoiseMode, Request, Switch};
+use dc_protocol::jabra::messages::{
+    Equalizer, HearThroughLevel, NoiseMode, Request, Switch, gains_fit,
+};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -65,7 +67,7 @@ impl Write {
         match self.setting {
             JabraSetting::NoiseMode(_) => Request::Mode,
             JabraSetting::HearThroughLevel(_) => Request::Level,
-            JabraSetting::Equalizer(_) => Request::Equalizer,
+            JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => Request::Equalizer,
             JabraSetting::Switch(switch, _) => Request::Switch(switch),
             JabraSetting::Extra(extra, _) => Request::Extra(extra),
         }
@@ -77,7 +79,7 @@ const fn first(setting: JabraSetting, level: Option<u8>) -> Request {
     match setting {
         JabraSetting::NoiseMode(mode) => Request::SetMode(mode),
         JabraSetting::HearThroughLevel(level) => Request::SetLevel(level),
-        JabraSetting::Equalizer(_) => Request::EqualizerOn,
+        JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => Request::EqualizerOn,
         JabraSetting::Switch(switch, on) => Request::SetSwitch(switch, on),
         JabraSetting::Extra(extra, place) => Request::SetExtra {
             extra,
@@ -93,10 +95,12 @@ const fn after(setting: JabraSetting, done: Request) -> Option<Request> {
         (JabraSetting::Equalizer(preset), Request::EqualizerOn) => {
             Some(Request::SetEqualizer(preset))
         }
+        (JabraSetting::Curve(gains), Request::EqualizerOn) => Some(Request::SetCurve(gains)),
         (
             JabraSetting::NoiseMode(_)
             | JabraSetting::HearThroughLevel(_)
             | JabraSetting::Equalizer(_)
+            | JabraSetting::Curve(_)
             | JabraSetting::Switch(..)
             | JabraSetting::Extra(..),
             _,
@@ -164,6 +168,11 @@ impl Session {
         {
             return Err(ApiError::InvalidValue { what: "setting" });
         }
+        if let JabraSetting::Curve(gains) = setting
+            && !gains_fit(gains)
+        {
+            return Err(ApiError::InvalidValue { what: "gain" });
+        }
         let now = self.clock.now();
         let mut begun = false;
         if self.identity == Identity::Confirmed {
@@ -173,6 +182,9 @@ impl Session {
                     JabraSetting::HearThroughLevel(l) => start(&mut j.hear_through_level, l, now),
                     JabraSetting::Equalizer(preset) => {
                         start(&mut j.equalizer, Equalizer::Preset(preset), now)
+                    }
+                    JabraSetting::Curve(gains) => {
+                        start(&mut j.equalizer, Equalizer::of(gains), now)
                     }
                     JabraSetting::Switch(switch, on) => start(j.switch_mut(switch), on, now),
                     JabraSetting::Extra(extra, place) => j
@@ -290,7 +302,8 @@ impl Session {
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_) => {}
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_) => {}
         });
     }
 
@@ -327,6 +340,9 @@ impl Session {
         let wanted = matches!(
             self.write.as_ref().map(|w| w.setting),
             Some(JabraSetting::Equalizer(want)) if curve == Equalizer::Preset(want)
+        ) || matches!(
+            self.write.as_ref().map(|w| w.setting),
+            Some(JabraSetting::Curve(want)) if curve == Equalizer::of(want)
         );
         self.known(Request::Equalizer, wanted, curve, freshness, |j| {
             &mut j.equalizer
@@ -449,7 +465,7 @@ impl Session {
         self.readings(|j| match setting {
             JabraSetting::NoiseMode(_) => give_up(&mut j.noise_mode),
             JabraSetting::HearThroughLevel(_) => give_up(&mut j.hear_through_level),
-            JabraSetting::Equalizer(_) => give_up(&mut j.equalizer),
+            JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => give_up(&mut j.equalizer),
             JabraSetting::Switch(switch, _) => give_up(j.switch_mut(switch)),
             JabraSetting::Extra(extra, _) => {
                 if let Some(reading) = j.extras.get_mut(&extra) {
