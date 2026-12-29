@@ -18,6 +18,7 @@ pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+mod screen;
 mod together;
 pub mod trial;
 pub(crate) mod unread;
@@ -125,6 +126,7 @@ pub fn show(
     let sent = sent.map(|step| Intent::Unread(id, step));
     let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
     let sent = draw.extras(ui, core, svgs).or(sent);
+    let sent = draw.screen(ui, core, device, svgs).or(sent);
     // Below everything, also what is not of the page.
     let footnote = sends.as_ref().map(|s| s.footnote.as_str());
     if let Some(footnote) = footnote.or_else(|| page.footnote()) {
