@@ -63,7 +63,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[InEarDetection, GameMode],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-60; owner line PN-OPPO-83 (its case level shows 0).
@@ -76,7 +75,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[GameMode, SpatialAudio],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-61; owner line PN-OPPO-84.
@@ -95,7 +93,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
             GameMode,
             SpatialAudio,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-62; owner line PN-OPPO-85; noise bytes PN-OPPO-426. Its `28` and `37` switches read and
@@ -109,7 +106,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::ULTIMATE_VOCALS_BASS,
         features: &[InEarDetection, DualConnection, SpatialAudio],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-63; owner line PN-OPPO-86.
@@ -128,7 +124,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-64; owner line PN-OPPO-87. Game mode `06` is left out: this model's game-mode push
@@ -142,7 +137,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &[],
         features: &[],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-65; owner line PN-OPPO-88.
@@ -155,7 +149,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::NATURE_BASS_VOCALS,
         features: &[GameMode],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-66; owner line PN-OPPO-89.
@@ -168,7 +161,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_1,
         features: &[GameMode],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-67; owner line PN-OPPO-90. `1B` is hidden: no 3D audio is heard (PN-OPPO-99).
@@ -181,7 +173,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::NATURE_VOCALS_BASS,
         features: &[DualConnection],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-68; owner line PN-OPPO-91.
@@ -194,7 +185,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::CLASSIC,
         features: &[InEarDetection, DualConnection, GameMode],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-69; owner line PN-OPPO-92.
@@ -213,7 +203,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
             GameMode,
             SpatialAudio,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-70; owner line PN-OPPO-93.
@@ -232,7 +221,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-71; owner line PN-OPPO-94.
@@ -245,7 +233,6 @@ pub const ENCO_MODELS: [OppoModel; 13] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::X,
         features: &[InEarDetection, HighRes],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
 ];

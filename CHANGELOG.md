@@ -18,6 +18,13 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Center is closed, the keyboard gets its own screen back. Also `dcx input screen`. The app says on which of them nobody is known to have tried it. Not checked on a real device by us.
 - SteelSeries Arctis GameBuds and GameBuds X: choose what one and two taps on each earbud do, in the app and with `dcx headset set <headset> tap`. Not checked on a real device.
 - SteelSeries Arctis Nova Elite: how loud you hear your own voice through the microphone in the ear cup can be sent. The headset does not say what it has. Not checked on a real device.
+- Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. On 12 models
+  you can also set how strong noise cancelling is, while it is on and the earbuds do not set it themselves. The earbuds confirm it, but on one model, the Redmi Buds 6 Lite, the sound did not change, so it is not offered there and the page says so. The type of transparency is shown; Device Center
+  can't change it yet. In `dcx`: `auto-noise`, `auto-answer` and `noise-level`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.
+- OnePlus, OPPO and realme: the bass level on 30 more models, among them the Nord Buds 4, Buds Pro 4, Buds 3, Enco X4 and realme Buds Air6, and three levels for low, middle and high tones on 16 realme models, among them the Buds Air 7, Air 7 Pro,
+  Air 8 and T310. They change while dynamic bass is on and one of the EQ presets is in use: the earbuds keep the bass together with the equalizer, so your own equalizer keeps its own. A change of the preset changes the bass, too, and the page reads it
+  again. In `dcx`: `bass-level` and `bass-tone low|middle|high`. realme Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Wireless 3, Wireless 3 Neo and N1 Pro: dynamic bass can be switched. The app says where nobody is known to have tried a change on your model.
+  Not checked on a real device by us.
 - SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
 - "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
 - SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
@@ -105,6 +112,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Haylou S40, 133 QCY models and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, spatial audio, in-ear detection, two devices and gestures, in
   the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
   connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- realme: auto answer on 14 more models: Buds Air 3, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T500 Pro, T500 Pro Harry Potter Edition, TechLife Buds T500 Pro, N1 Pro, Wireless 3 Neo, Wireless 6, Wireless 6 Neo and Wireless 6 ANC. On every model that has it
+  the page now says what it does: the earbuds answer calls without a press, and the caller can hear you at once. It is never part of a scene. Not checked on a real device by us.
 - HONOR Earbuds 3 Pro: batteries, noise control with its four levels, AI awareness and how long it lasts, double tap on each earbud, what press and hold does and which modes it steps through, and
   wearing detection, in the app and `dcx set <device> huawei …`. They tell their level only while noise cancelling is on; if they have not told it since connecting, a change of the mode sets it to Intelligent, and the app says so
   before. Two other people used these settings on real pairs with other programs. Not checked on a real device by us.
@@ -154,6 +163,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - A click that leads to a button or key of layer 2, such as from a macro, opened its page with layer 1.
 - Linux: the rule for a magnetic Keychron or Lemokey keyboard now says that every program you run can then see how deep each key is pressed, and so what you type; if you built Device Center yourself, you may have seen milder words. Also in `dcx input access`.
+- OnePlus Buds 4: the bass level is changed only while an EQ preset is in use. The earbuds keep the bass together with the equalizer, so your own equalizer now keeps its own bass, and the page says so. After you change the preset
+  its bass is read again. Nothing is known to have gone wrong before. Not checked on a real device by us.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
 - Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit

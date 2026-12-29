@@ -84,7 +84,10 @@ async fn a_late_change_is_confirmed_by_asking_again() {
 async fn old_values_and_other_settings_do_not_end_a_write() {
     let mut late = step(0x010F, &[], &[0, 2]);
     late.delay = 600;
-    let mut script = change(0x0406, &[2], &[0]).push_step(late);
+    let mut script = change(0x0406, &[2], &[0])
+        .push_step(late)
+        // The new preset has levels of its own.
+        .push_step(step(0x012C, &[], &BASS_THREE));
     // the old equalizer, the old noise mode, and a switch someone else changed
     script.pushes.push((1100, raw(0x0504, 9, &[1])));
     script.pushes.push((1200, raw(0x0204, 10, &[3, 1, 1, 8])));
@@ -157,8 +160,8 @@ fn quiet() -> Script {
 
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_never_answered_a_probe_stay_connected() {
-    // The init's last frame is the gesture table reply at 170, so the probe goes out at 60 170.
-    let script = quiet().push_step(unanswered(60_170));
+    // The init's last frame is the gesture table reply at 190, so the probe goes out at 60 190.
+    let script = quiet().push_step(unanswered(60_190));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(300_000).await;
@@ -170,8 +173,8 @@ async fn earbuds_that_never_answered_a_probe_stay_connected() {
 #[tokio::test(start_paused = true)]
 async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding() {
     let mut script = quiet()
-        .push_step(at(switches(0), 60_170))
-        .push_step(unanswered(120_180));
+        .push_step(at(switches(0), 60_190))
+        .push_step(unanswered(120_200));
     script
         .pushes
         .push((200_000, raw(0x0204, 1, &[1, 1, 1, 0x47])));
@@ -180,7 +183,7 @@ async fn earbuds_that_answered_one_probe_and_ignore_the_next_are_not_responding(
     h.at(125_000).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);
     h.at(126_000).await;
-    let last_frame = ms(60_180);
+    let last_frame = ms(60_200);
     assert_eq!(h.state.borrow().silence, Silence::Silent { last_frame });
     h.at(200_100).await;
     assert_eq!(h.state.borrow().silence, Silence::Answering);

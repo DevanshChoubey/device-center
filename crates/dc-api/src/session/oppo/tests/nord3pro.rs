@@ -126,7 +126,8 @@ async fn a_level_is_confirmed_by_the_push_not_by_the_read() {
 async fn presets_3_to_5_are_changed_and_preset_4_has_no_name() {
     let script = reading(0x01, 0x04)
         .push_step(at(0x0406, &[5], &[0], 1000))
-        .push_step(step(0x010F, &[], &[0, 5]));
+        .push_step(step(0x010F, &[], &[0, 5]))
+        .push_step(step(0x0124, &[], &BASS_ONE));
     let mut h = start(&script.text(), None).await;
     let s = h.init_done().await;
     assert_eq!(
@@ -146,7 +147,8 @@ async fn presets_3_to_5_are_changed_and_preset_4_has_no_name() {
 async fn preset_4_is_changed_by_its_number_and_an_unlisted_one_is_refused() {
     let script = reading(0x01, 0x03)
         .push_step(at(0x0406, &[4], &[0], 1000))
-        .push_step(step(0x010F, &[], &[0, 4]));
+        .push_step(step(0x010F, &[], &[0, 4]))
+        .push_step(step(0x0124, &[], &BASS_ONE));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(1000).await;

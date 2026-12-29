@@ -338,6 +338,9 @@ fn xiaomi_settled(s: &DeviceSnapshot) -> bool {
         return true;
     };
     !(waiting(&x.noise_control)
+        || waiting(&x.noise_level)
+        || waiting(&x.auto_noise)
+        || waiting(&x.auto_answer)
         || waiting(&x.eq_preset)
         || waiting(&x.low_latency)
         || waiting(&x.gestures))
@@ -410,6 +413,7 @@ fn oppo_settled(s: &DeviceSnapshot) -> bool {
     !(waiting(&o.noise_control)
         || waiting(&o.eq_preset)
         || waiting(&o.bass_level)
+        || waiting(&o.bass_tones)
         || waiting(&o.in_ear_detection)
         || waiting(&o.game_mode)
         || waiting(&o.dual_connection)
@@ -431,6 +435,7 @@ fn oppo_pending(s: &DeviceSnapshot) -> bool {
         pending(&o.noise_control)
             || pending(&o.eq_preset)
             || pending(&o.bass_level)
+            || pending(&o.bass_tones)
             || pending(&o.in_ear_detection)
             || pending(&o.game_mode)
             || pending(&o.dual_connection)
@@ -576,9 +581,15 @@ fn jabra_pending(s: &DeviceSnapshot) -> bool {
 
 /// Whether a write to a Xiaomi or Redmi setting waits for the device.
 fn xiaomi_pending(s: &DeviceSnapshot) -> bool {
-    s.xiaomi
-        .as_ref()
-        .is_some_and(|x| pending(&x.eq_preset) || pending(&x.low_latency) || pending(&x.gestures))
+    s.xiaomi.as_ref().is_some_and(|x| {
+        pending(&x.noise_control)
+            || pending(&x.noise_level)
+            || pending(&x.auto_noise)
+            || pending(&x.auto_answer)
+            || pending(&x.eq_preset)
+            || pending(&x.low_latency)
+            || pending(&x.gestures)
+    })
 }
 
 /// Whether a write to a Pixel Buds setting waits for the device.
@@ -721,6 +732,8 @@ mod tests {
             noise_control: no(),
             eq_preset: no(),
             bass_level: no(),
+            bass_tones: no(),
+            bass_range: None,
             in_ear_detection: no(),
             game_mode: no(),
             dual_connection: no(),

@@ -134,10 +134,10 @@ async fn find_earbuds_needs_a_confirmation_for_this_device_and_find() {
 const WITH_BITMAP: &str = "10 in aa 09 00 00 00 81 01 02 00 00 28\n";
 /// The start and the stop with their acknowledgements (derived-private: PN-OPPO-420; see
 /// `session/oppo/tests/find.rs`), numbered after the init's nine requests.
-const START_AND_STOP: &str = "1000 out aa 08 00 00 00 04 0a 01 00 01\n\
-1010 in aa 08 00 00 00 84 0a 01 00 00\n\
-2000 out aa 08 00 00 00 04 0b 01 00 00\n\
-2100 in aa 08 00 00 00 84 0b 01 00 00\n";
+const START_AND_STOP: &str = "1000 out aa 08 00 00 00 04 0b 01 00 01\n\
+1010 in aa 08 00 00 00 84 0b 01 00 00\n\
+2000 out aa 08 00 00 00 04 0c 01 00 00\n\
+2100 in aa 08 00 00 00 84 0c 01 00 00\n";
 
 /// Those earbuds on a transport that says what the manager asked the OS for.
 fn earbuds() -> Arc<Scripted> {
@@ -236,8 +236,8 @@ async fn a_shutdown_stops_the_sound_first() {
 async fn a_stop_that_was_not_confirmed_is_sent_once_more_before_the_link_goes() {
     for action in ["disconnect", "forget", "quit"] {
         let t = earbuds_that(&START_AND_STOP.replace(
-            "2100 in aa 08 00 00 00 84 0b 01 00 00",
-            "10000 out aa 08 00 00 00 04 0c 01 00 00\n10100 in aa 08 00 00 00 84 0c 01 00 00",
+            "2100 in aa 08 00 00 00 84 0c 01 00 00",
+            "10000 out aa 08 00 00 00 04 0d 01 00 00\n10100 in aa 08 00 00 00 84 0d 01 00 00",
         ));
         let (mut h, s) = ringing(&t).await;
         let stop = h

@@ -26,9 +26,10 @@ const INFO_6_PRO_REAL: &str = "in fe dc ba 04 02 00 3e 00 03 11 00 52 65 64 6d 6
                                03 02 0f 01 ef";
 // provenance: derived-upstream, `READ_6_PRO` with our next number: the 6 Pro reads its gestures too
 // (`CAPS_6_PRO`, whose table test names the upstream files and commit)
-const READ_4: &str = "out fe dc ba c4 f3 00 09 04 00 02 00 07 00 0b 00 2f ef";
+const READ_4: &str = "out fe dc ba c4 f3 00 0d 04 00 02 00 03 00 07 00 0b 00 25 00 2f ef";
 // provenance: derived-doc, the same log's three answers (`03000700`, `04000b0100`, `03002f00`) in
-// one frame, as our one request asks for them; none of the three is about the gestures
+// one frame, as our one request asks for them; none of the three is about the gestures, auto answer or
+// automatic noise cancelling
 const SETTINGS_4: &str = "in fe dc ba 04 f3 00 0f 00 04 03 00 07 00 04 00 0b 01 00 03 00 2f 00 ef";
 
 fn unanswered_once(more: &[(u32, &'static str)]) -> Lines {

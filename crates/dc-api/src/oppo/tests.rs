@@ -155,8 +155,7 @@ fn the_parts_carried_only_grow() {
 // derived-private: a setting the source lists for a model and this app leaves out on purpose reads
 // "not supported yet", never "not on" the model: game mode with game sound (Buds Ace 3, PN-OPPO-168,
 // PN-OPPO-18) or the byte-3 push (Enco Air Lite, PN-OPPO-183, PN-OPPO-102), high-res `18` with
-// `hiRes` (Enco X2, PN-OPPO-187, PN-OPPO-101), auto answer with `autoAnswer` (Buds Wireless 6 ANC,
-// PN-OPPO-221, PN-OPPO-145) and the bass level with `bassEngine` (Buds Ace 3, PN-OPPO-244). A
+// `hiRes` (Enco X2, PN-OPPO-187, PN-OPPO-101). The bass level was one of them until 2026-12-29. A
 // setting the entry does not list keeps "not on" (the Buds Ace 3 has no `1A` and no `windMode`),
 // and a row with no data keeps "no data" for the rest.
 #[test]
@@ -169,7 +168,11 @@ fn a_setting_left_out_on_purpose_is_not_ported_yet() {
     let not_ported = Some("not supported yet");
     let ace3 = reasons(dc_core::Brand::OnePlus, "Buds Ace 3");
     assert_eq!(reason(&ace3.game_mode), not_ported);
-    assert_eq!(reason(&ace3.bass_level), not_ported);
+    assert_eq!(
+        ace3.bass_level,
+        Reading::Error(ReadError::NotConnected),
+        "read"
+    );
     assert_eq!(reason(&ace3.wind_noise), Some("not on Buds Ace 3"));
     let air_lite = reasons(dc_core::Brand::Oppo, "Enco Air Lite");
     assert_eq!(reason(&air_lite.game_mode), not_ported);
@@ -180,7 +183,12 @@ fn a_setting_left_out_on_purpose_is_not_ported_yet() {
     let x2 = reasons(dc_core::Brand::Oppo, "Enco X2");
     assert_eq!(reason(&x2.high_res), not_ported);
     let w6 = reasons(dc_core::Brand::Realme, "Buds Wireless 6 ANC");
-    assert_eq!(reason(&w6.auto_answer), not_ported);
+    // Auto answer was on this list until 2026-12-29: now it is read.
+    assert_eq!(
+        w6.auto_answer,
+        Reading::Error(ReadError::NotConnected),
+        "auto answer"
+    );
 }
 
 #[test]
@@ -265,7 +273,15 @@ fn every_change_of_a_read_only_model_is_off() {
     let deep = OppoSetting::EqPreset(OppoEqPreset::DeepBass);
     assert!(!changes(buds4, deep), "not in the model's list");
     let nord = model(dc_core::Brand::OnePlus, "Nord Buds 4");
-    assert!(!changes(nord, OppoSetting::BassLevel(0)), "no bass level");
+    // Both makers' lists give a bass, in one form each (`models::bass`); the Buds T300 has none.
+    let three = OppoSetting::BassTone(Tone::High, 0);
+    assert!(changes(nord, OppoSetting::BassLevel(0)));
+    assert!(!changes(nord, three), "one level");
+    let air7 = model(dc_core::Brand::Realme, "Buds Air 7");
+    assert!(changes(air7, three));
+    assert!(!changes(air7, OppoSetting::BassLevel(0)), "three levels");
+    let t300 = model(dc_core::Brand::Realme, "Buds T300");
+    assert!(!changes(t300, OppoSetting::BassLevel(0)) && !changes(t300, three));
     assert!(!changes(nord, adaptive));
 }
 
@@ -339,7 +355,7 @@ fn an_unconfirmed_model_only_reads() {
 
 // What nobody is known to have tried is said, in other words than what an owner confirmed. On the Buds Pro
 // two noise modes are new (docs/oppo-id-audit.md, "Opened by the maker's own list") and the others were seen; the
-// Buds Clip has two new presets; the Nord Buds 4 Pro has nothing new.
+// Buds Clip has two new presets; the Nord Buds 4 Pro has the bass level alone.
 #[test]
 fn what_only_the_makers_list_opens_is_said_to_be_untried() {
     let model = |id| dc_protocol::oppo::models::model_by_product_id(id).unwrap();
@@ -366,13 +382,20 @@ fn what_only_the_makers_list_opens_is_said_to_be_untried() {
         (0x06_E410, &["some EQ presets"]),
         (
             0x06_7052,
-            &["noise control", "dual connection", "spatial audio"],
+            &[
+                "noise control",
+                "the dynamic bass levels",
+                "dual connection",
+                "spatial audio",
+            ],
         ),
-        (0x06_6814, &[]),
+        (0x06_6814, &["the bass level"]),
     ] {
         assert_eq!(not_tried(model(id)), what, "{id:06X}");
     }
-    assert_eq!(settings_not_tried(model(0x06_6814)), None);
+    // An owner changed the bass of the Buds 4, the maker's app did on a real Buds Air 7 Pro.
+    assert_eq!(not_tried(model(0x06_5414)), [""; 0]);
+    assert_eq!(settings_not_tried(model(0x06_5414)), None);
     assert_eq!(
         settings_not_tried(model(0x06_F010)).as_deref(),
         Some(
@@ -583,4 +606,32 @@ fn only_gestures_nobody_is_known_to_have_tried_are_said_to_be() {
     for name in ["Enco Free4", "Buds 4", "Buds T200 Lite", "Enco X4"] {
         assert!(!said.contains(&name), "{name}");
     }
+}
+
+// A model whose table has a preset by its number alone (the Nord Buds 3 Pro's 4): it is one of its own presets, unless the
+// earbuds list that number as the person's own equalizer.
+#[test]
+fn a_preset_known_by_its_number_locks_the_bass_only_as_a_persons_own() {
+    let freshness = dc_core::Freshness::Snapshot {
+        read_at: dc_core::Timestamp::from_millis(1),
+    };
+    let model = dc_protocol::oppo::models::model_by_product_id(0x06_4414);
+    let mut o = OppoReadings::for_model(model, &ReadError::NotReadYet);
+    o.eq_preset = Reading::Value {
+        value: WriteState::Confirmed(OppoEqPreset::Unknown(4)),
+        freshness,
+    };
+    assert_eq!(bass_locked(&o), None);
+    o.custom_eq = Reading::Value {
+        value: vec![CustomPreset {
+            id: 4,
+            name: "Mine".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: Vec::new(),
+        }],
+        freshness,
+    };
+    assert_eq!(bass_locked(&o), Some(BASS_OWN_EQUALIZER));
 }

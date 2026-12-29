@@ -849,7 +849,7 @@ mod tests {
     }
 
     // provenance: derived-doc docs/xiaomi-id-audit.md "Opened since 2026-12-25": nobody is known to have
-    // tried touch and hold on the Redmi Buds 8, and somebody to have tried everything on the Buds 6.
+    // tried touch and hold on the Redmi Buds 8, and somebody to have tried everything on the Buds 8 Active.
     #[test]
     fn xiaomi_earbuds_say_what_nobody_tried() {
         let said = |model| {
@@ -857,6 +857,9 @@ mod tests {
             s.model = Some(model);
             s.xiaomi = Some(dc_api::xiaomi::XiaomiReadings {
                 noise_control: Reading::Error(dc_core::ReadError::NoReply),
+                noise_level: Reading::Error(dc_core::ReadError::NoReply),
+                auto_noise: Reading::Error(dc_core::ReadError::NoReply),
+                auto_answer: Reading::Error(dc_core::ReadError::NoReply),
                 eq_preset: Reading::Error(dc_core::ReadError::NoReply),
                 low_latency: Reading::Error(dc_core::ReadError::NoReply),
                 gestures: Reading::Error(dc_core::ReadError::NoReply),
@@ -870,11 +873,11 @@ mod tests {
             said("Redmi Buds 8").as_deref(),
             Some(
                 "As far as we know, nobody has tried these changes on this model yet: touch and \
-                 hold. They come from Xiaomi's own list for this model. A change counts only when the \
+                 hold, auto answer, noise cancelling level. They come from Xiaomi's own list for this model. A change counts only when the \
                  earbuds confirm it."
             )
         );
-        assert_eq!(said("Redmi Buds 6"), None);
+        assert_eq!(said("Redmi Buds 8 Active"), None);
     }
 
     // A connected device that stopped answering reads "not responding" with its last frame time,

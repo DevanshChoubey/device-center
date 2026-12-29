@@ -158,16 +158,81 @@ fn the_frames_of_the_makers_app_are_the_ones_the_guard_builds() {
     }
 }
 
-// provenance: derived-doc, realme-buds-control buds/protocol.py L301-303 at e095201: its write has the
-// band as a fourth byte, the three-band form; no model we write has three bands, so it never leaves.
+/// A change of the bass, in the range all but one source gives (-5 to 5).
+fn set_bass(level: i8, tone: Option<Tone>) -> Request {
+    let range = BassRange::new(-5, 5).unwrap();
+    Request::SetBass { range, level, tone }
+}
+
+// provenance: derived-doc, realme-buds-control buds/protocol.py L301-303 at e095201 and PairFree 629c134
+// `docs/oneplus/PROTOCOL.md` L255: a fourth byte, 1 to 3, says which of three levels. The range is the earbuds' own: an owner's
+// Nord Buds 3 Pro reports -10 to 10 (GazzasaurusRex/oneplus-buds-omarchy b85229d). Until 2026-12-29 no fourth byte left.
 #[test]
-fn the_three_band_bass_write_is_refused() {
-    assert_eq!(refusal(0x041B, &[0xFB, 5, 3]), None);
-    for band in 1..=3 {
+fn a_bass_change_needs_a_range_that_makes_sense_and_one_of_three_tones() {
+    for payload in [
+        &[0xFB, 5, 3][..],
+        &[0xF6, 10, 0xF6],
+        &[0xFB, 5, 3, 1],
+        &[0xFB, 5, 0xFB, 2],
+        &[0xFB, 5, 5, 3],
+    ] {
+        assert_eq!(refusal(0x041B, payload), None, "{payload:?}");
+    }
+    for payload in [
+        // no such tone, a level outside, a range upside down, empty, without 0 or wider than anybody has seen
+        &[0xFB, 5, 3, 0][..],
+        &[0xFB, 5, 3, 4],
+        &[0xFB, 5, 6, 1],
+        &[0xFB, 5, 0xFA],
+        &[5, 0xFB, 0],
+        &[0, 0, 0],
+        &[1, 5, 3],
+        &[0xFB, 0xFF, 0xFE],
+        &[0xF5, 10, 0],
+        &[0xF6, 11, 0],
+        &[0x80, 0x7F, 0],
+        &[0xFB, 5],
+        &[0xFB, 5, 1, 1, 1],
+    ] {
         assert_eq!(
-            refusal(0x041B, &[0xFB, 5, 3, band]),
-            Some(Refusal::Payload(0x041B))
+            refusal(0x041B, payload),
+            Some(Refusal::Payload(0x041B)),
+            "{payload:?}"
         );
+    }
+}
+
+// A change goes out in the form the model has, and to no model whose maker's list does not name a bass.
+#[test]
+fn the_bass_is_changed_in_the_form_of_the_model() {
+    for m in crate::oppo::models::all_models() {
+        let one = write_off(m, &set_bass(1, None)).is_none();
+        let three = write_off(m, &set_bass(1, Some(Tone::Low))).is_none();
+        let want = match m.bass() {
+            // The Buds Wireless 3 of `200005` are only read.
+            Some(Bass::Level) => (m.product_id != 0x20_0005, false),
+            Some(Bass::Tones) => (false, true),
+            None => (false, false),
+        };
+        assert_eq!((one, three), want, "{} {:06X}", m.name, m.product_id);
+    }
+}
+
+// Bit 38 of the earbuds' own list. An answer that ends before it says nothing: a real Buds Air 5's ends at bit 31.
+#[test]
+fn the_bass_is_not_changed_where_the_earbuds_do_not_list_it() {
+    for id in [0x06_5414, 0x06_3C12] {
+        let m = crate::oppo::models::model_by_product_id(id).unwrap();
+        let tone = (m.bass() == Some(Bass::Tones)).then_some(Tone::High);
+        let set = set_bass(1, tone);
+        assert_eq!(write_off_on_link(m, &set, None), None);
+        assert_eq!(write_off_on_link(m, &set, Some(&caps(&[38]))), None);
+        assert_eq!(
+            write_off_on_link(m, &set, Some(&caps(&[7, 41]))),
+            Some(NOT_LISTED)
+        );
+        let short = Capabilities::from_reply(&[0x00, 0xBF, 0x0F, 0x5A, 0x00]).unwrap();
+        assert_eq!(write_off_on_link(m, &set, Some(&short)), None);
     }
 }
 
@@ -181,13 +246,13 @@ fn the_three_band_bass_write_is_refused() {
 // after the dual connection switch (`0x0413`) has one source for its payload, so it is never sent.
 // The time answer (`0x8500`) is an answer, not a request: it is on `ANSWERED` only.
 #[test]
-fn only_eighteen_commands_pass_and_never_one_of_the_denylist() {
+fn only_nineteen_commands_pass_and_never_one_of_the_denylist() {
     let sent: Vec<u16> = SENT.iter().map(|s| s.command).collect();
     assert_eq!(
         sent,
         [
             0x0100, 0x0103, 0x0105, 0x0106, 0x0108, 0x010C, 0x010D, 0x010F, 0x0112, 0x0122, 0x0124,
-            0x0205, 0x0400, 0x0401, 0x0403, 0x0404, 0x0406, 0x041B
+            0x012C, 0x0205, 0x0400, 0x0401, 0x0403, 0x0404, 0x0406, 0x041B
         ]
     );
     let payloads: [&[u8]; 6] = [&[], &[0], &[1], &[1, 1], &[1, 1, 1], &[3, 1, 2, 3]];
@@ -247,7 +312,7 @@ fn a_known_command_with_another_payload_is_refused() {
         (0x0404, &[1, 1]),
         (0x0406, &[4]),
         (0x041B, &[0xfb, 5, 6]),
-        (0x041B, &[0xfb, 5, 1, 1]),
+        (0x041B, &[0xfb, 5, 1, 4]),
         // events that carry addresses and names of other devices
         (0x0205, &[2, 0xf1, 0xf2]),
         (0x010C, &[2, 1]),
@@ -276,7 +341,7 @@ fn every_request_of_the_session_passes() {
         requests.extend(m.noise.iter().map(|n| Request::SetNoiseControl(n.set)));
         requests.extend(m.eq_presets.iter().map(|(_, id)| Request::SetEqPreset(*id)));
     }
-    requests.extend((-5..=5).map(Request::SetBassLevel));
+    requests.extend((-5..=5).map(|level| set_bass(level, None)));
     requests.extend(
         SWITCHES
             .iter()
@@ -433,7 +498,7 @@ fn an_equalizer_row_turns_off_only_the_equalizer() {
     }];
     assert_eq!(off_in(&rows, m, &Request::SetEqPreset(0)), Some("eq"));
     assert_eq!(off_in(&rows, m, &Request::SetNoiseControl(&[0x01])), None);
-    assert_eq!(off_in(&rows, m, &Request::SetBassLevel(0)), None);
+    assert_eq!(off_in(&rows, m, &set_bass(0, None)), None);
     assert_eq!(
         off_in(
             &rows,
@@ -448,7 +513,7 @@ fn an_equalizer_row_turns_off_only_the_equalizer() {
         reason: "all",
     }];
     assert_eq!(off_in(&every, m, &Request::SetEqPreset(0)), Some("all"));
-    assert_eq!(off_in(&every, m, &Request::SetBassLevel(0)), Some("all"));
+    assert_eq!(off_in(&every, m, &set_bass(0, None)), Some("all"));
     let switch = [Off {
         models: &[],
         what: Target::Switch(Feature::SpatialAudio),
@@ -489,7 +554,7 @@ fn a_noise_control_row_turns_off_only_noise_control() {
         Some("noise")
     );
     assert_eq!(off_in(&rows, m, &Request::SetEqPreset(0)), None);
-    assert_eq!(off_in(&rows, m, &Request::SetBassLevel(0)), None);
+    assert_eq!(off_in(&rows, m, &set_bass(0, None)), None);
     assert_eq!(
         off_in(
             &rows,
@@ -795,20 +860,31 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 #[test]
 fn realme_writes_that_are_off() {
     use Feature::{
-        DynamicBass as Bass, InEarDetection as Wear, SpatialAudio as Spatial,
+        AutoAnswer as Answer, DynamicBass as Bass, InEarDetection as Wear, SpatialAudio as Spatial,
         VocalEnhancement as Voice, WindNoise as Wind,
     };
+    // Auto answer: the maker's own list, 2026-12-29, and on the Air 5 also an owner's recording.
     assert_writes(&[
         (0x06_1812, false, false, &[]),
         (0x06_1012, false, true, &[]),
-        (0x06_2012, true, true, &[Wear, Voice, Wind]),
-        (0x06_1C12, true, true, &[Voice, Spatial, Wear, Wind]),
+        (0x06_2012, true, true, &[Wear, Voice, Wind, Answer, Bass]),
+        (
+            0x06_1C12,
+            true,
+            true,
+            &[Voice, Spatial, Wear, Wind, Answer, Bass],
+        ),
         // Voice boost, the Air8 Pro's wind noise reduction and the T500's 3D audio: the maker's own list, 2026-12-26.
-        (0x06_3412, true, true, &[Wear, Voice, Wind]),
-        (0x06_3012, true, true, &[Spatial, Wear, Voice, Wind]),
+        (0x06_3412, true, true, &[Wear, Voice, Wind, Answer, Bass]),
+        (
+            0x06_3012,
+            true,
+            true,
+            &[Spatial, Wear, Voice, Wind, Answer, Bass],
+        ),
         // The Air8 Pro's equalizer and the T500's noise control since 2026-12-25, by the maker's own list
         // (`official`).
-        (0x06_6C12, true, true, &[Wear, Spatial, Voice, Wind]),
+        (0x06_6C12, true, true, &[Wear, Spatial, Voice, Wind, Answer]),
         (0x06_5C12, false, true, &[Spatial]),
         (0x06_4412, false, false, &[]),
         (0x06_0020, false, false, &[]),
@@ -820,8 +896,8 @@ fn realme_writes_that_are_off() {
         (0x06_2412, true, true, &[Spatial]),
         (0x06_3C12, true, true, &[Voice, Spatial, Bass, Wind]),
         (0x06_7052, true, true, &[Spatial]),
-        (0x06_6452, true, true, &[Wear, Spatial, Voice, Wind]),
-        (0x05_0812, true, true, &[Spatial]),
+        (0x06_6452, true, true, &[Wear, Spatial, Voice, Wind, Answer]),
+        (0x05_0812, true, true, &[Spatial, Bass]),
     ]);
     // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404
     // [01 01 10] (PN-OPPO-121, PN-OPPO-12), and wind noise reduction on is 0403 [1A 01]
@@ -851,7 +927,7 @@ fn every_change(m: &OppoModel) -> Vec<Request> {
         .map(|n| Request::SetNoiseControl(n.set))
         .collect();
     all.extend(m.eq_presets.iter().map(|(_, id)| Request::SetEqPreset(*id)));
-    all.push(Request::SetBassLevel(0));
+    all.push(set_bass(0, None));
     for f in m.features {
         all.push(Request::SetFeatureSwitch(*f, true));
         all.push(Request::SetFeatureSwitch(*f, false));
@@ -936,6 +1012,9 @@ fn an_unconfirmed_model_takes_no_change() {
                 r,
                 Request::SetFeatureSwitch(Feature::GameMode | Feature::DualConnection, _)
             );
+            // One level, by the maker's list (`models::BASS`, whose tests type the models out).
+            let sent =
+                sent || matches!(r, Request::SetBass { .. }) && m.bass() == Some(Bass::Level);
             let expected = match (sent, typed(m, &r)) {
                 (_, true) if by_link => Some(CAPS_NOT_READ),
                 (true, _) | (_, true) => None,
@@ -1327,6 +1406,8 @@ fn the_bitmap_opens_nothing_else() {
                 Request::SetFeatureSwitch(Feature::SpatialAudio, _)
                     if SPATIAL_BY_LINK.contains(&m.product_id)
             );
+            // The bass needs bit 38: see `the_bass_is_not_changed_where_the_earbuds_do_not_list_it`.
+            let gated = gated || matches!(r, Request::SetBass { .. }) && m.bass().is_some();
             // What only the maker's list opens needs the command in the bitmap: see
             // `earbuds_that_leave_the_command_out_are_not_written`.
             if gated || listed_by_maker(m, &r) {

@@ -24,8 +24,8 @@ use crate::view::headphones::hero_tone;
 use crate::view::oppo::extras::{ExtraRow, groups};
 use crate::view::oppo::sections::{Section, sections};
 use crate::view::oppo::{
-    BASS_RANGE, BASS_ROW, BassRow, Control, EQ_ROW, EqChips, LEVEL_ROW, Levels, NOISE_GROUP, Noise,
-    NoiseStrip, OppoPage, SwitchRow, bass_words, by_name_banner, page,
+    BassRow, Control, EQ_ROW, EqChips, LEVEL_ROW, Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage,
+    SwitchRow, bass_words, by_name_banner, page,
 };
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
@@ -239,6 +239,10 @@ fn control(
         Control::Eq(eq) => eq_rows(ui, eq, tone, svgs, pal),
         Control::Bass(bass) => bass_rows(ui, bass, svgs, pal),
         Control::Switch(s) => switch_rows(ui, s, svgs, pal),
+        Control::Heading { title, line } => {
+            row(ui, svgs, &spec(title, line.as_deref(), None), pal);
+            None
+        }
         Control::ReadOnly { title, line, value } => {
             row(
                 ui,
@@ -278,7 +282,12 @@ fn eq_rows(
 /// write is made when the slider is let go, never mid-drag.
 fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {
     let words = bass_words(bass.level);
-    row(ui, svgs, &spec(BASS_ROW, bass.note, Some(&words)), pal);
+    row(
+        ui,
+        svgs,
+        &spec(bass.title, bass.note.as_deref(), Some(&words)),
+        pal,
+    );
     let mut write = match bass_slider(ui, bass, pal) {
         RangeOutcome::Released(level) => bass.write(level),
         RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,
@@ -290,7 +299,7 @@ fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Opt
 }
 
 fn bass_slider(ui: &mut Ui, bass: &BassRow, pal: &Palette) -> RangeOutcome {
-    let (min, max) = BASS_RANGE;
+    let (min, max) = bass.range;
     let (level, enabled) = (bass.level, bass.enabled);
     slider_under_row(ui, |ui| range(ui, level, min, max, false, enabled, pal))
 }

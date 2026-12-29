@@ -72,7 +72,7 @@ fn enco_rows_are_the_thirteen_confirmed_models() {
         assert_eq!(all_models().filter(|o| o.product_id == id).count(), 1);
         // No entry has `oneButton` (PN-OPPO-59 to PN-OPPO-71, PN-OPPO-100); no owner line names
         // the bass level (PN-OPPO-82 to PN-OPPO-94).
-        assert!(m.left_right_case && !m.bass_level, "{name}");
+        assert!(m.left_right_case, "{name}");
         assert_eq!(m.noise_report, NoiseReport::Value, "{name}");
     }
 }

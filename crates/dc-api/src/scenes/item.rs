@@ -362,7 +362,15 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Oppo(s) => oppo(s),
         // Its noise control is never reported, so it cannot be read into a scene.
         Setting::Cambridge(s) => matches!(s, CambridgeSetting::Mono(_)),
-        Setting::Xiaomi(s) => !matches!(s, XiaomiSetting::Gesture { .. }),
+        // Auto answer lets a caller hear the room, so a scene never sets it. Automatic noise cancelling is not read into one,
+        // nor the level, which the earbuds put back to the first when the mode changes.
+        Setting::Xiaomi(s) => !matches!(
+            s,
+            XiaomiSetting::Gesture { .. }
+                | XiaomiSetting::AutoAnswer(_)
+                | XiaomiSetting::AutoNoise(_)
+                | XiaomiSetting::Strength(_)
+        ),
         Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Vivo(s) => !matches!(s, crate::vivo::VivoSetting::WearDetection(_)),
         Setting::Earbuds(s) => scene_setting(s.what),
@@ -508,7 +516,10 @@ fn bose(setting: BoseSetting) -> bool {
 
 fn oppo(setting: &OppoSetting) -> bool {
     match setting {
-        OppoSetting::NoiseControl(_) | OppoSetting::EqPreset(_) | OppoSetting::BassLevel(_) => true,
+        OppoSetting::NoiseControl(_)
+        | OppoSetting::EqPreset(_)
+        | OppoSetting::BassLevel(_)
+        | OppoSetting::BassTone(..) => true,
         OppoSetting::Switch(feature, _) => match feature {
             Feature::GameMode
             | Feature::WindNoise

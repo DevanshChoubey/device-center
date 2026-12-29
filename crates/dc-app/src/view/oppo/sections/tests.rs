@@ -73,6 +73,7 @@ fn empty_lists(mut s: DeviceSnapshot) -> DeviceSnapshot {
 const NORD_SOUND: &[&str] = &[
     "EQ preset",
     "Custom presets",
+    "Bass level",
     "Spatial audio",
     "Dynamic bass",
     "Hearing profile",
@@ -91,7 +92,7 @@ fn sound_holds_the_custom_presets_and_the_hearing_profile() {
     );
     let notes: Vec<_> = all.iter().map(|s| s.note.as_deref()).collect();
     // The Nord Buds 4's dynamic bass: the maker's own list, tried by nobody we know of.
-    let new = "As far as we know, nobody has tried these changes on this model yet: dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.";
+    let new = "As far as we know, nobody has tried these changes on this model yet: the bass level and dynamic bass. They come from the maker's own list for this model. A change counts only when the earbuds confirm it.";
     let note = format!("{CONFIRMED_NOTE} {new}");
     assert_eq!(notes, [None, Some(note.as_str()), None]);
 }
@@ -122,6 +123,7 @@ fn custom_presets_stand_under_their_name_and_reason() {
         "Custom presets",
         "Custom1",
         "Late night",
+        "Bass level",
         "Spatial audio",
         "Dynamic bass",
         "Hearing profile",
@@ -164,10 +166,12 @@ fn a_page_without_values_has_all_its_rows_in_settings() {
     o.dual_connection = Reading::Error(ReadError::NoReply);
     o.spatial_audio = Reading::Error(ReadError::NoReply);
     o.dynamic_bass = Reading::Error(ReadError::NoReply);
+    o.bass_level = Reading::Error(ReadError::NoReply);
     let rows = [
         "Noise control",
         "EQ preset",
         "Custom presets",
+        "Bass level",
         "Spatial audio",
         "In-ear detection",
         "Dual connection",

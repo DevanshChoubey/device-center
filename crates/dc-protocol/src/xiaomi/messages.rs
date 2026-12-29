@@ -45,20 +45,26 @@ pub const OP_PUSH: u8 = 0xF4;
 pub enum Config {
     /// The touch gestures (`0x0002`).
     Gestures,
+    /// Auto answer (`0x0003`).
+    AutoAnswer,
     /// The equalizer preset (`0x0007`).
     EqPreset,
     /// The noise control mode and its level (`0x000B`).
     NoiseControl,
+    /// Automatic noise cancelling (`0x0025`).
+    AutoNoise,
     /// Low latency (`0x002F`).
     LowLatency,
 }
 
 impl Config {
     /// Every one, in id order.
-    pub const ALL: [Config; 4] = [
+    pub const ALL: [Config; 6] = [
         Config::Gestures,
+        Config::AutoAnswer,
         Config::EqPreset,
         Config::NoiseControl,
+        Config::AutoNoise,
         Config::LowLatency,
     ];
 
@@ -67,8 +73,10 @@ impl Config {
     pub fn id(self) -> u16 {
         match self {
             Config::Gestures => 0x0002,
+            Config::AutoAnswer => 0x0003,
             Config::EqPreset => 0x0007,
             Config::NoiseControl => 0x000B,
+            Config::AutoNoise => 0x0025,
             Config::LowLatency => 0x002F,
         }
     }
@@ -131,6 +139,12 @@ pub enum ConfigSet {
     EqPreset(u8),
     /// Low latency on or off.
     LowLatency(bool),
+    /// How strong noise cancelling is, while it is the mode in use ([`super::levels`]).
+    Strength(u8),
+    /// Automatic noise cancelling on or off.
+    AutoNoise(bool),
+    /// Auto answer on or off.
+    AutoAnswer(bool),
     /// One gesture of one earbud: `left` and `right` are actions, `0xFF` leaves that side alone.
     Gesture {
         /// The slot.
@@ -147,9 +161,11 @@ impl ConfigSet {
     #[must_use]
     pub fn config(&self) -> Config {
         match self {
-            ConfigSet::NoiseControl(_) => Config::NoiseControl,
+            ConfigSet::NoiseControl(_) | ConfigSet::Strength(_) => Config::NoiseControl,
             ConfigSet::EqPreset(_) => Config::EqPreset,
             ConfigSet::LowLatency(_) => Config::LowLatency,
+            ConfigSet::AutoNoise(_) => Config::AutoNoise,
+            ConfigSet::AutoAnswer(_) => Config::AutoAnswer,
             ConfigSet::Gesture { .. } => Config::Gestures,
         }
     }
@@ -157,7 +173,11 @@ impl ConfigSet {
     fn value(self) -> Vec<u8> {
         match self {
             ConfigSet::NoiseControl(value) | ConfigSet::EqPreset(value) => vec![value],
-            ConfigSet::LowLatency(on) => vec![u8::from(on)],
+            // The mode in use, 1, and its level.
+            ConfigSet::Strength(level) => vec![0x01, level],
+            ConfigSet::LowLatency(on) | ConfigSet::AutoNoise(on) | ConfigSet::AutoAnswer(on) => {
+                vec![u8::from(on)]
+            }
             ConfigSet::Gesture { kind, left, right } => vec![kind.wire(), left, right],
         }
     }
