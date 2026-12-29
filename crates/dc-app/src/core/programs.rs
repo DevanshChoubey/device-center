@@ -84,7 +84,10 @@ impl AppCore {
         self.drop_what_nobody_waits_for();
         // One that the person put on comes first, to its end.
         // While a game is on, what its devices do is the game's.
-        if on && !self.games.is_on() && self.scenes.running().is_none_or(|r| r.by() == By::Program)
+        if on
+            && !self.games.is_on()
+            && !self.dark.is_on()
+            && self.scenes.running().is_none_or(|r| r.by() == By::Program)
         {
             let due = self.programs.switcher.due(now);
             changed |=

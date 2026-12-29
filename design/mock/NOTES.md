@@ -2129,13 +2129,15 @@ The page "Depth" as for Wooting, without "Second jobs". The line while another p
 
 ## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
 
-`key-notes.js`, states `kn-*`, group "Keys and lights (proposed)"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
+`key-notes.js`, states `kn-*`, group "Keys and lights"; `actions.js`, states `ac-mouse-*`. Pictures `review/kn-*.png`, `review/ac-mouse-*.png`.
 
 - **Settings, "Keyboards and lights"**, two switches, both off at first (`kn-off`, `kn-on`). "Say when Caps Lock goes on or off": a small note at the bottom of the screen for a moment (`kn-caps`, `kn-nocaps`). Only the state of
   Caps Lock is looked at, never a key. "Lights go off with the screen": only on devices that are known not to store it, and the line says how many of them there are. The old value is on the disk first, as for a game.
 - Where the desktop does not allow it, the row says so and has no switch (`kn-nonote`, `kn-noscreen`).
 - **A fifth kind of action, "Use the mouse"** (built 2026-12-29): a click, turning the wheel, or a move of the pointer. It is safe in the same way as "Press keys": the same limits, "Stop", off when it comes from a file.
   Where a Linux desktop has a leave of its own for it, the group "Typing" has a second row, "Allow using the mouse" (`ac-type-mouse`), only while an action uses the mouse.
+- **Built 2026-12-29.** Two lines came with it (`kn-linux`, `kn-windows`). On Linux the app has no window while it is in the tray, so the note is shown only while the window is open, and on Wayland not at all: a window there cannot be put in a place and takes the focus. Windows
+  tells a program whether Caps Lock is on only from the keys it hears itself, so the row says "Not here". A light whose keyboard slept when the screen came on comes back when the keyboard does.
 - **Conditions of the yes.** Caps Lock: only the state of the lamp is read, on Linux that of the LED and never an input device; no udev rule and no new permission in the packages. Where only listening to keys would tell it, the row says "Not here".
   The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
   goes to the computer only: what the left and right button of a device do is never written.

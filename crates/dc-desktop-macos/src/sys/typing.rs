@@ -82,6 +82,17 @@ pub fn modifier_held() -> bool {
     flags & (SHIFT | CONTROL | OPTION | COMMAND) != 0
 }
 
+/// `kCGEventFlagMaskAlphaShift`: Caps Lock is on.
+const CAPS_LOCK: u64 = 0x0001_0000;
+
+/// Whether Caps Lock is on. No key is looked at.
+#[must_use]
+pub fn caps_lock() -> bool {
+    // SAFETY: a plain number; it reads the flags of the keyboards.
+    let flags = unsafe { CGEventSourceFlagsState(HID_STATE) };
+    flags & CAPS_LOCK != 0
+}
+
 /// Hands one event to macOS. Whether it could be made; what a program makes of it is not known.
 #[must_use]
 pub fn post(input: &Input, down: bool) -> bool {

@@ -381,7 +381,7 @@ impl Job {
 
 /// Whether an X11 desktop is in use: one on Wayland also has an X server, which only reaches old programs.
 #[cfg(target_os = "linux")]
-fn on_x11() -> bool {
+pub(crate) fn on_x11() -> bool {
     let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     !set("WAYLAND_DISPLAY") && set("DISPLAY")
 }

@@ -64,13 +64,13 @@ pub struct Held {
     pub items: Vec<HeldItem>,
 }
 
-/// What is held in `dir`; `None` when nothing is.
+/// What `file` in `dir` holds, [`HELD_FILE`] or [`super::DARK_FILE`]; `None` when nothing is held.
 ///
 /// # Errors
 /// [`StoreError`].
-pub fn load_held(dir: &Path) -> Result<Option<Held>, StoreError> {
+pub fn load_held(dir: &Path, file: &str) -> Result<Option<Held>, StoreError> {
     crate::ui_guard::may_block("scenes::load_held");
-    let bytes = match disk::read(&dir.join(HELD_FILE), MAX_BYTES) {
+    let bytes = match disk::read(&dir.join(file), MAX_BYTES) {
         Ok(bytes) => bytes.ok_or(FileError::NotOurs)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -86,20 +86,20 @@ pub fn load_held(dir: &Path) -> Result<Option<Held>, StoreError> {
     Ok(Some(held).filter(|h| !h.items.is_empty()))
 }
 
-/// Keeps `held` in `dir`, or that nothing is held.
+/// Keeps `held` in `file` of `dir`, or that nothing is held.
 ///
 /// # Errors
 /// [`StoreError::Io`].
-pub fn save_held(dir: &Path, held: Option<&Held>) -> Result<(), StoreError> {
+pub fn save_held(dir: &Path, file: &str, held: Option<&Held>) -> Result<(), StoreError> {
     crate::ui_guard::may_block("scenes::save_held");
     let Some(held) = held.filter(|h| !h.items.is_empty()) else {
-        return match std::fs::remove_file(dir.join(HELD_FILE)) {
+        return match std::fs::remove_file(dir.join(file)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             Ok(()) | Err(_) => Ok(()),
         };
     };
     let text = serde_json::to_string_pretty(held).map_err(|_| FileError::NotOurs)?;
-    Ok(disk::replace(dir, HELD_FILE, &text)?)
+    Ok(disk::replace(dir, file, &text)?)
 }
 
 /// What to do now.
@@ -207,6 +207,14 @@ struct Watched {
     again: Vec<i64>,
 }
 
+/// Whether the devices are read meanwhile, to notice that they forgot their values.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Care {
+    #[default]
+    Looks,
+    Rests,
+}
+
 /// The games in the app's state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Play {
@@ -233,6 +241,10 @@ pub struct Play {
     /// What the person changed here during the game.
     by_hand: BTreeSet<(DeviceId, String)>,
     closing: bool,
+    /// See [`Play::of_the_screen`].
+    care: Care,
+    /// The devices that got back what was left once they were here again.
+    returned: BTreeSet<DeviceId>,
 }
 
 /// What the device says now of the setting of `item`.
@@ -260,6 +272,34 @@ impl Play {
             },
             held,
             ..Self::default()
+        }
+    }
+
+    /// The lights of the screen ([`super::dark`]) with what the disk still holds. No device is read meanwhile: that could keep it awake all night.
+    #[must_use]
+    pub fn of_the_screen(held: Option<Held>) -> Self {
+        Self {
+            care: Care::Rests,
+            ..Self::new(held)
+        }
+    }
+
+    /// A light that did not come back, as of a keyboard that slept when the screen came on, gets it when its device is here again, once for each
+    /// time. Nobody is asked: a dark keyboard says nothing of why.
+    pub fn bring_back(&mut self, places: &[Place]) {
+        let here = |id: &DeviceId| places.iter().any(|p| p.id == *id && p.away.is_none());
+        self.returned.retain(here);
+        if !matches!(self.phase, Phase::Ended(_) | Phase::Idle) || self.closing {
+            return;
+        }
+        let waits = self.held.iter().flat_map(|h| &h.items);
+        let waits = waits.filter(|i| i.waits).map(|i| i.id);
+        let back: BTreeSet<DeviceId> = waits
+            .filter(|id| here(id) && !self.returned.contains(id))
+            .collect();
+        if !back.is_empty() {
+            self.returned.extend(back);
+            self.put_back(places);
         }
     }
 
@@ -737,7 +777,7 @@ impl Play {
         let (Phase::On(run), Some(held)) = (&self.phase, &self.held) else {
             return Vec::new();
         };
-        if !run.done() || self.not_kept {
+        if !run.done() || self.not_kept || self.care == Care::Rests {
             return Vec::new();
         }
         if self.again.as_ref().is_some_and(Run::done) {

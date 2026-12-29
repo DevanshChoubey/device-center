@@ -152,7 +152,7 @@ pub fn of_letter(letter: char) -> Input {
 }
 
 #[cfg(target_os = "macos")]
-pub use crate::sys::typing::{ask, is_allowed, modifier_held, post, post_mouse};
+pub use crate::sys::typing::{ask, caps_lock, is_allowed, modifier_held, post, post_mouse};
 
 #[cfg(test)]
 mod tests {

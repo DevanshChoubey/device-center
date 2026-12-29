@@ -15,6 +15,7 @@ pub mod hotkey;
 pub mod output;
 mod pick;
 pub mod running;
+pub mod screen;
 pub mod typing;
 
 #[cfg(target_os = "macos")]

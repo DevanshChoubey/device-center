@@ -175,6 +175,10 @@ pub enum Intent {
     SetTrayClick(bool),
     /// The switch for the mark on the tray icon on Settings: applies at once.
     SetTrayMark(bool),
+    /// Say when Caps Lock goes on or off, or not.
+    SetCapsNote(bool),
+    /// Have lights go off with the screen, or not.
+    SetDarkWithScreen(bool),
     /// The low-battery alerts switch on Settings: applies at once.
     SetAlerts(bool),
     /// The "Check for updates automatically" switch.

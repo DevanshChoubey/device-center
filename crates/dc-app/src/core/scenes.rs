@@ -86,6 +86,7 @@ impl AppCore {
             run.changed_by_hand(id, item);
         }
         self.games.changed_by_hand(id, item);
+        self.dark.changed_by_hand(id, item);
         if is_light(item) {
             self.leave_lights_of(id);
         }
@@ -117,6 +118,7 @@ impl AppCore {
                         self.sent_by_program(id, &item);
                     } else {
                         self.games.changed_by_hand(id, &item);
+                        self.dark.changed_by_hand(id, &item);
                     }
                     // The scene is the newer wish: a run that waits for it does not go on with this device.
                     if is_light(&item) {
