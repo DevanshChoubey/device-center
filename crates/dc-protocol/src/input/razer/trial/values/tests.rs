@@ -25,12 +25,6 @@ fn cases() -> Vec<(Value, u16, Vec<u8>, InputSetting)> {
             InputSetting::ReceiverLamp(LampShows::Connection),
         ),
         (
-            Value::LiftOff,
-            0x00C1,
-            vec![0, 4, 1, 2],
-            InputSetting::LiftOff(LiftOff::Height(10)),
-        ),
-        (
             Value::DimOnBattery,
             0x025C,
             vec![0, 1, 0, 60, 20],
@@ -107,9 +101,8 @@ fn only_after_a_yes_it_is_a_setting_of_this_firmware() {
 
 #[test]
 fn a_value_that_nobody_knows_is_not_touched() {
-    // Two distances, which another command has; a light that gets as dark as nobody named; numbers for no way of pressing.
+    // A light that gets as dark as nobody named; numbers for no way of pressing.
     for (value, product, id, says) in [
-        (Value::LiftOff, 0x00C0, plain::LIFT, vec![0, 4, 4, 0]),
         (
             Value::DimOnBattery,
             0x025A,
@@ -241,4 +234,23 @@ fn a_keyboard_changes_its_profile_only_when_it_has_a_second_one() {
     keyboard.has = vec![1];
     let heard = look_at(0x02B0, trial, &mut keyboard);
     assert_eq!(heard.refused, Some(NotSent::OnlyOne));
+}
+
+// It waits for the owner: a trial or a setting of a mouse must not let it through by any way.
+#[test]
+fn the_lift_off_distance_is_never_sent() {
+    let sets = Command::new(0x0B0B, 4, vec![0, 4, 1, 2]);
+    let asks = Command::new(0x0B8B, 4, vec![0, 4]);
+    for command in [sets, asks] {
+        assert!(!wire::within(&command));
+        let bytes = report(0x1F, &command);
+        assert!(listed(&bytes).is_none());
+        assert!(Frame::new(Family::Razer, bytes).is_err());
+    }
+    let never = lists::NEVER_SENT;
+    assert!(never.iter().any(|n| n.command == 0x0B0B));
+    for product in [0x00C0, 0x00C1, 0x00E5, 0x00E6] {
+        let has = has::of(product).unwrap();
+        assert!(!has.fields().contains(&InputField::LiftOff));
+    }
 }

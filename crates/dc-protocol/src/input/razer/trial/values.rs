@@ -6,7 +6,7 @@
 use std::sync::LazyLock;
 
 use dc_core::ReadError;
-use dc_core::input::{InputField, InputSetting, LampShows, LiftOff, WheelMode};
+use dc_core::input::{InputField, InputSetting, LampShows, WheelMode};
 use dc_core::more::More;
 
 use super::super::QUESTIONS;
@@ -40,7 +40,6 @@ macro_rules! openrazer {
         )
     };
 }
-const FREENAPSE_LIFT: &str = "https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/src/sensor.rs#L1-L112";
 const FREENAPSE_LAMP: &str = "https://github.com/MatthewSaintBull/freenapse/blob/295771690dba4a7ab078297b9306d871a56f403c/FEATURES.md?plain=1#L275";
 const UNCOIL_DIAL: &str = "https://github.com/justinthevoid/uncoil/blob/46055f5e474ec2ab33c024f2aa760932bd495eb4/docs/PROTOCOL.md?plain=1#L341-L371";
 
@@ -58,11 +57,6 @@ static MODELS: &[(Trial, &[u16])] = &[
     (Trial::Value(Value::WheelModes), &[0x00E2, 0x00E3]),
     // The receivers of the Viper Mini Signature Edition and Viper V3 Pro.
     (Trial::Value(Value::ReceiverLamp), &[0x009F, 0x00C1]),
-    // Viper V3 Pro and Viper V4 Pro.
-    (
-        Trial::Value(Value::LiftOff),
-        &[0x00C0, 0x00C1, 0x00E5, 0x00E6],
-    ),
     // BlackWidow V3 Pro (seen on a real one), V3 Mini HyperSpeed, V4 Mini HyperSpeed, V4 Low-profile HyperSpeed and its Tenkeyless, V4 Tenkeyless
     // HyperSpeed; DeathStalker V2 Pro and its Tenkeyless; Joro; BlackWidow V4 Pro 75%.
     (
@@ -145,7 +139,6 @@ const fn field(value: Value) -> InputField {
     match value {
         Value::WheelModes => InputField::Wheel,
         Value::ReceiverLamp => InputField::ReceiverLamp,
-        Value::LiftOff => InputField::LiftOff,
         Value::DimOnBattery => InputField::More(More::DimOnBattery),
         Value::TunedPresses => InputField::More(More::TunedPresses),
         Value::Dial => InputField::More(More::Dial),
@@ -185,15 +178,6 @@ pub(in crate::input) static RECEIVER_LAMP: Tried = entry(
     ],
     "Two programs say that the receiver of this mouse has one lamp, and a third says it has three. Nobody wrote down that the lamp changed.",
 );
-pub(in crate::input) static LIFT_OFF: Tried = entry(
-    Value::LiftOff,
-    [plain::LIFT, plain::SET_LIFT],
-    &[
-        seen(FREENAPSE_LIFT),
-        seen(rztray!("docs/protocol.md?plain=1#L328-L349")),
-    ],
-    "Two programs change this, each with a real mouse, but they do not agree on what has to be sent before it. Device Center sends only what both have.",
-);
 pub(in crate::input) static DIM_ON_BATTERY: Tried = entry(
     Value::DimOnBattery,
     [plain::DIM, plain::SET_DIM],
@@ -218,7 +202,6 @@ pub(in crate::input) const fn tried(value: Value) -> &'static Tried {
     match value {
         Value::WheelModes => &WHEEL_MODES,
         Value::ReceiverLamp => &RECEIVER_LAMP,
-        Value::LiftOff => &LIFT_OFF,
         Value::DimOnBattery => &DIM_ON_BATTERY,
         Value::TunedPresses => &TUNED_PRESSES,
         Value::Dial => &DIAL,
@@ -237,10 +220,6 @@ const fn only(command: u16, name: &'static str, purpose: Purpose, proofs: [Proof
 /// The commands that are sent only for what is tried here. Beside the one source of some of them stands the place in the code of the same project.
 static ONLY_HERE: &[Sent] = {
     const LAMP: [Proof; 2] = [told(openrazer!("L1642-L1668")), told(FREENAPSE_LAMP)];
-    const LIFT: [Proof; 2] = [
-        seen(FREENAPSE_LIFT),
-        seen(rztray!("docs/protocol.md?plain=1#L328-L349")),
-    ];
     const DIM: [Proof; 2] = [
         seen(rztray!("docs/protocol.md?plain=1#L271-L301")),
         told(rztray!("crates/rzproto/src/cap/power.rs")),
@@ -261,15 +240,6 @@ static ONLY_HERE: &[Sent] = {
                 read_back: plain::LAMP,
             },
             LAMP,
-        ),
-        only(plain::LIFT, "lift-off distance", Purpose::Ask, LIFT),
-        only(
-            plain::SET_LIFT,
-            "set the lift-off distance",
-            Purpose::Change {
-                read_back: plain::LIFT,
-            },
-            LIFT,
         ),
         only(plain::DIM, "when the light gets darker", Purpose::Ask, DIM),
         only(
@@ -346,13 +316,6 @@ fn other(now: &InputSetting) -> Option<InputSetting> {
         } else {
             LampShows::Battery
         }))
-    } else if let InputSetting::LiftOff(height) = now {
-        let high = *height == LiftOff::Height(30);
-        Some(InputSetting::LiftOff(LiftOff::Height(if high {
-            10
-        } else {
-            30
-        })))
     } else if let InputSetting::More(more, value) = now {
         let value = match more {
             More::DimOnBattery if *value == 60 => 120,

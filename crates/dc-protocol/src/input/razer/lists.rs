@@ -823,6 +823,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x0B05, "sensor calibration", "a wrong value spoils the tracking"),
     never(0x0B08, "sensor calibration", "a wrong value spoils the tracking"),
     never(0x0B09, "sensor calibration", "the pointer stops while it runs"),
+    never(0x0B0B, "lift-off distance", "waits for the owner: it belongs to the calibration, and the sources disagree on its bytes"),
     never(0x0B0C, "sensor calibration", "a wrong value spoils the tracking"),
     never(0x0B0D, "sensor calibration", "a wrong value spoils the tracking"),
     never(0x0F05, "light calibration", "it changes the colours for good"),

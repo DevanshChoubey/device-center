@@ -161,7 +161,6 @@ pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Opti
         InputField::ReceiverLamp => plain(Plain::Lamp),
         InputField::ReceiverLamps => plain(Plain::Lamps),
         InputField::ScreenBrightness => plain(Plain::Screen),
-        InputField::LiftOff => plain(Plain::Lift),
         InputField::More(more) => plain(plain::of_more(more)),
         InputField::WheelAcceleration => of(ACCELERATION, 2),
         InputField::SmartReel => of(SMART_REEL, 2),
@@ -186,6 +185,7 @@ pub(super) fn ask(ways: impl Into<Ways>, field: InputField, profile: u8) -> Opti
         | InputField::RippleControl
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LitFor(_)
@@ -307,7 +307,6 @@ fn set_one(ways: Ways, setting: &InputSetting, profile: u8, first: u8) -> Option
         InputSetting::SensitivityCurve(curve) => plain::set_curve(*curve),
         InputSetting::ReceiverLamp(shows) => plain::set_lamp(*shows),
         InputSetting::ReceiverLamps(all) => plain::set_lamps(*all),
-        InputSetting::LiftOff(height) => plain::set_lift(*height),
         InputSetting::More(more, value) => plain::set_more(*more, *value),
         InputSetting::ScreenBrightness(percent) => Some(plain::set_screen(*percent)),
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
@@ -331,6 +330,7 @@ fn set_one(ways: Ways, setting: &InputSetting, profile: u8, first: u8) -> Option
         | InputSetting::RippleControl(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
         | InputSetting::LitFor(..)
@@ -652,7 +652,6 @@ pub(super) fn value(
         InputField::ReceiverLamp => plain(Plain::Lamp),
         InputField::ReceiverLamps => plain(Plain::Lamps),
         InputField::ScreenBrightness => plain(Plain::Screen),
-        InputField::LiftOff => plain(Plain::Lift),
         InputField::More(more) => plain(plain::of_more(more)),
         InputField::Wheel if ways.wheel_of_three => plain(Plain::Wheel),
         InputField::Wheel => switch("scroll wheel mode", answer).map(|free| {
@@ -692,6 +691,7 @@ pub(super) fn value(
         | InputField::RippleControl
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
         | InputField::LitFor(_)

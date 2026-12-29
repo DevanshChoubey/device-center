@@ -45,8 +45,6 @@ pub enum Value {
     WheelModes,
     /// What the lamp of the receiver shows.
     ReceiverLamp,
-    /// At which height a lifted mouse stops.
-    LiftOff,
     /// After how long the light of a keyboard gets darker on its battery.
     DimOnBattery,
     /// How a keyboard tells two presses apart.
@@ -57,10 +55,9 @@ pub enum Value {
 
 impl Value {
     /// Every one of them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 5] = [
         Self::WheelModes,
         Self::ReceiverLamp,
-        Self::LiftOff,
         Self::DimOnBattery,
         Self::TunedPresses,
         Self::Dial,
@@ -102,7 +99,6 @@ pub static TRIED: &[&Tried] = &[
     &KEYBOARD_PROFILE,
     &razer::trial::values::WHEEL_MODES,
     &razer::trial::values::RECEIVER_LAMP,
-    &razer::trial::values::LIFT_OFF,
     &razer::trial::values::DIM_ON_BATTERY,
     &razer::trial::values::TUNED_PRESSES,
     &razer::trial::values::DIAL,

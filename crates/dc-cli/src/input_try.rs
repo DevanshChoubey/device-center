@@ -34,8 +34,6 @@ pub(crate) enum Which {
     WheelModes,
     /// What the lamp of the receiver shows.
     ReceiverLamp,
-    /// At which height a lifted mouse stops.
-    LiftOff,
     /// When the light of a keyboard gets darker on its battery.
     DimOnBattery,
     /// Whether a keyboard tells presses apart as is best for typing.
@@ -59,7 +57,6 @@ impl Which {
             Self::KeyboardProfile => Trial::KeyboardProfile,
             Self::WheelModes => Trial::Value(TrialValue::WheelModes),
             Self::ReceiverLamp => Trial::Value(TrialValue::ReceiverLamp),
-            Self::LiftOff => Trial::Value(TrialValue::LiftOff),
             Self::DimOnBattery => Trial::Value(TrialValue::DimOnBattery),
             Self::TypingPresses => Trial::Value(TrialValue::TunedPresses),
             Self::Dial => Trial::Value(TrialValue::Dial),
@@ -79,7 +76,6 @@ impl Which {
             Trial::Value(value) => match value {
                 TrialValue::WheelModes => Self::WheelModes,
                 TrialValue::ReceiverLamp => Self::ReceiverLamp,
-                TrialValue::LiftOff => Self::LiftOff,
                 TrialValue::DimOnBattery => Self::DimOnBattery,
                 TrialValue::TunedPresses => Self::TypingPresses,
                 TrialValue::Dial => Self::Dial,

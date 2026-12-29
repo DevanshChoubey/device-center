@@ -10,16 +10,12 @@
 //!
 //! Only tried by a person on their own device ([`super::trial`]), each from one source or from sources that differ:
 //!
-//! - `0B/8B`, `0B/0B`: at which height a lifted mouse stops, for the one distance that the maker's app calls smart tracking. freenapse `src/sensor.rs` L7-L12
-//!   and rztray L337-L338 have the same bytes; before it one sends `0B/03` with 0 and the other with 1, so that is left as it is.
 //! - `07/8B`, `07/0B`: when the light of a keyboard gets darker on its battery. rztray L287-L288, with a real `BlackWidow` V3 Pro.
 //! - `02/82`, `02/02`: how the keyboard tells two presses apart. openrazer `razerchromacommon.c` L917-L978.
 //! - `17/80`, `17/00`: what a dial does. uncoil L341-L371.
 
 use dc_core::ReadError;
-use dc_core::input::{
-    InputSetting, LampShows, LiftOff, MOST_ROTATION, SensitivityCurve, WheelMode,
-};
+use dc_core::input::{InputSetting, LampShows, MOST_ROTATION, SensitivityCurve, WheelMode};
 use dc_core::more::More;
 
 use super::settings::{Command, FIRST};
@@ -39,8 +35,6 @@ pub(super) const LAMPS: u16 = 0x0795;
 pub(super) const SET_LAMPS: u16 = 0x0715;
 pub(super) const SCREEN: u16 = 0x1783;
 pub(super) const SET_SCREEN: u16 = 0x1703;
-pub(super) const LIFT: u16 = 0x0B8B;
-pub(super) const SET_LIFT: u16 = 0x0B0B;
 pub(super) const DIM: u16 = 0x078B;
 pub(super) const SET_DIM: u16 = 0x070B;
 pub(super) const PRESSES: u16 = 0x0282;
@@ -48,10 +42,6 @@ pub(super) const SET_PRESSES: u16 = 0x0202;
 pub(super) const DIAL: u16 = 0x1780;
 pub(super) const SET_DIAL: u16 = 0x1700;
 
-/// The kind of calibration and the sensor, in front of everything about the sensor.
-const SENSOR: [u8; 2] = [0, 4];
-/// One distance for lifting and putting down.
-const ONE_DISTANCE: u8 = 1;
 /// How bright the light still is once it got darker, in percent: the only one that the maker's app has for these keyboards.
 const DIMMED: u8 = 20;
 /// A minute: what the maker's app sends together with "never", too.
@@ -125,7 +115,6 @@ pub(super) enum Plain {
     Lamp,
     Lamps,
     Screen,
-    Lift,
     Dim,
     Presses,
     Dial,
@@ -141,7 +130,6 @@ pub(super) fn ask(what: Plain, profile: u8) -> Command {
         Plain::Lamp => Command::new(LAMP, 1, Vec::new()),
         Plain::Lamps => Command::new(LAMPS, 3, Vec::new()),
         Plain::Screen => Command::new(SCREEN, 1, Vec::new()),
-        Plain::Lift => Command::new(LIFT, 4, SENSOR.to_vec()),
         Plain::Dim => Command::new(DIM, 5, Vec::new()),
         Plain::Presses => Command::new(PRESSES, 4, Vec::new()),
         Plain::Dial => Command::new(DIAL, 4, vec![FIRST]),
@@ -182,15 +170,6 @@ pub(super) fn set_lamps(all: [LampShows; 3]) -> Option<Command> {
 
 pub(super) fn set_screen(percent: u8) -> Command {
     Command::new(SET_SCREEN, 1, vec![percent])
-}
-
-pub(super) fn set_lift(height: LiftOff) -> Option<Command> {
-    let LiftOff::Height(tenths @ (10 | 20 | 30)) = height else {
-        return None;
-    };
-    let number = tenths.div_euclid(10).saturating_sub(1);
-    let arguments = [&SENSOR[..], &[ONE_DISTANCE, number]].concat();
-    Some(Command::new(SET_LIFT, 4, arguments))
 }
 
 /// One of those that only a few models have.
@@ -247,8 +226,6 @@ pub(super) fn within(command: &Command) -> Option<bool> {
         (SET_LAMP, 1) => (1..=3).contains(&at(0)) && end(1),
         (SET_LAMPS, 3) => a.iter().take(3).all(|n| *n <= 4) && end(3),
         (SET_SCREEN, 1) => at(0) <= 100 && end(1),
-        (LIFT, 4) => a.starts_with(&SENSOR) && end(2),
-        (SET_LIFT, 4) => a.starts_with(&SENSOR) && at(2) == ONE_DISTANCE && at(3) <= 2 && end(4),
         (SET_DIM, 5) => {
             let time = u16::from_be_bytes([at(2), at(3)]);
             at(0) == 0
@@ -265,7 +242,7 @@ pub(super) fn within(command: &Command) -> Option<bool> {
         (
             ROTATION | DYNAMIC | CURVE | WHEEL_OF_THREE | LAMP | SCREEN | LAMPS | SET_ROTATION
             | SET_DYNAMIC | SET_CURVE | SET_WHEEL_OF_THREE | SET_LAMP | SET_LAMPS | SET_SCREEN
-            | LIFT | SET_LIFT | DIM | SET_DIM | PRESSES | SET_PRESSES | DIAL | SET_DIAL,
+            | DIM | SET_DIM | PRESSES | SET_PRESSES | DIAL | SET_DIAL,
             _,
         ) => false,
         // An open list: the commands of the other modules.
@@ -324,15 +301,6 @@ pub(super) fn value(what: Plain, answer: &[u8]) -> Result<InputSetting, ReadErro
         Plain::Screen => match at(0)? {
             percent @ 0..=100 => Ok(InputSetting::ScreenBrightness(percent)),
             other => Err(invalid("brightness of the screen", other)),
-        },
-        // With two distances, or a calibration, another command has the height.
-        Plain::Lift => match (at(2)?, at(3)?) {
-            (ONE_DISTANCE, n @ 0..=2) => {
-                let tenths = n.saturating_add(1).saturating_mul(10);
-                Ok(InputSetting::LiftOff(LiftOff::Height(tenths)))
-            }
-            (ONE_DISTANCE, n) => Err(invalid("lift-off distance", n)),
-            (mode, _) => Err(invalid("way of tracking", mode)),
         },
         Plain::Dim => {
             let time = u16::from_be_bytes([at(2)?, at(3)?]);

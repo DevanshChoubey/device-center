@@ -119,7 +119,6 @@ impl Mouse {
         says.insert((plain::LAMP, 0, 0), vec![1]);
         says.insert((plain::LAMPS, 0, 0), vec![1, 2, 0]);
         says.insert((plain::SCREEN, 0, 0), vec![100]);
-        says.insert((plain::LIFT, 0, 0), vec![0, 4, 1, 0]);
         says.insert((plain::DIM, 0, 0), vec![0, 1, 1, 0x2C, 20]);
         says.insert((plain::PRESSES, 0, 0), vec![0, 0, 0, 0]);
         for profile in 0..=5 {

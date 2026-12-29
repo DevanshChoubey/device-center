@@ -45,15 +45,6 @@ fn value_words(trial: Trial, value: Value) -> TrialWords {
             value: "something else for the lamp",
             then: "You can now choose what the lamp shows on the page of this mouse.",
         },
-        Value::LiftOff => TrialWords {
-            title: "Lift-off distance",
-            unsure: tried(trial).unsure,
-            other: tried(trial).unsure,
-            change: "The mouse is to notice the table from higher up: 3 mm, or 1 mm if it is 3 mm already. Lift it a little and move it.",
-            question: "Does the pointer stop at another height than before?",
-            value: "another height",
-            then: "You can now choose 1, 2 or 3 mm on the page of this mouse.",
-        },
         Value::DimOnBattery => TrialWords {
             title: "Light gets darker, on the battery",
             unsure: tried(trial).unsure,

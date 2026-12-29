@@ -604,7 +604,6 @@ impl Has {
             InputField::ReceiverLamp => Limits::Choices(plain::lamp_choices(1)),
             InputField::ReceiverLamps => Limits::Choices(plain::lamp_choices(3)),
             InputField::ScreenBrightness => range((0, 100, 1)),
-            InputField::LiftOff => Limits::Choices(vec![10, 20, 30]),
             InputField::More(More::DimOnBattery) => Limits::Choices(plain::DIM_OFFERED.to_vec()),
             InputField::More(More::Dial) => {
                 Limits::Choices((0..u16::from(plain::DIAL_MODES)).collect())
@@ -620,6 +619,7 @@ impl Has {
             | InputField::RippleControl
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::LiftOff
             | InputField::OnboardProfiles
             | InputField::Layers
             | InputField::LitFor(_)

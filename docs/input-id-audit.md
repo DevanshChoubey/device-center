@@ -296,7 +296,10 @@ O is counted as program code only. S, H, U, A, M and I took the layout of the re
   - **Rotation and dynamic sensitivity**: FN `FEATURES.md` L253-L254 with a real Viper V3 Pro, RT `docs/protocol.md` L342-L349 with a real Viper V4 Pro. `01 00 F6` was read: off, with -10 degrees kept; it is shown as "not turned", and 0 is sent as `01 00 00`. A curve of one's own (mode 3,
     `0B:13`) is not made and not chosen: with one, the row says that the value is not known. Not on other mice: FN saw many refuse the questions (00AA among them), also some that RT lists.
   - **Wheel with three modes**: UN `docs/PROTOCOL.md` L128, written to and put back on a real 00E8 (firmware 1.01), read on both. RT (L497, from data) would first send `15:0B`, the modes its button goes through; UN did not, and it worked. The Basilisk V4 Pro (00E2, 00E3) is only on RT's list.
-  - **Three lamps of a receiver**: O `razerchromacommon.c` L1711-L1734 (there for 00BF), RT L481-L482 through the receiver of a real Viper V4 Pro, so on 00E6 alone. **One lamp** (`07:90`, `07:10`, transaction id FF): O L1642-L1668 and FN L275, but neither says that it was seen on a real one: only to try ([try-it.md](try-it.md)), as are the lift-off distance, dimming on the battery, tuned presses, the dial, the wheel of the Basilisk V4 Pro and the profile of 38 more keyboards.
+  - **Three lamps of a receiver**: O `razerchromacommon.c` L1711-L1734 (there for 00BF), RT L481-L482 through the receiver of a real Viper V4 Pro, so on 00E6 alone. **One lamp** (`07:90`, `07:10`, transaction id FF): O L1642-L1668 and FN L275, but neither says that it was seen on a real one: only to try ([try-it.md](try-it.md)), as are dimming on the battery, tuned presses, the dial, the wheel of the Basilisk V4 Pro and the profile of 38 more keyboards.
+  - **Lift-off distance: closed, waits for the owner** (coordinator, 2026-12-29). `0B:8B` asks and `0B:0B` sets: kind of calibration (0), sensor (4), 1 for one distance, then 0, 1 or 2 for 1, 2 or 3 mm. FN `src/sensor.rs` L7-L12 with a real Viper V3 Pro and RT
+    L328-L349 with a real Viper V4 Pro have these bytes. Before them FN sends `0B:03` with 0 and RT with 1, and MV gives the third byte another meaning ([popular-mice.md](popular-mice.md), note 11). It is in the family of the calibration, which stays closed, so `0B:0B` is on
+    `NEVER_SENT`, and no list has `0B:8B`.
   - **Small screen**: UN L391 has `17:03` from the log of the maker's app, and read 100 with `17:83` from its own keyboard; RT L524 the same. Nobody says whether it stays without power, so the page says that it can be lost.
   - **Profile of a keyboard** (05:81, 05:84, 05:04): 026C by xp3z41x/OpenRazerProfiler d7ac6710 `docs/PROTOCOLO.md` L60-L61, which also saw the lights and keys follow; 0266 by easyrazer 695830eb `huntsman-v2-analog/protocol.md` L51-L60; 025A and 025C by RT L400-L412. All on real ones. The
     list of a keyboard begins with how many profiles there are, not how many there can be. No profile is made, deleted or reset. The V3 Pro family lists six; its source only reads the one in use: not changed.
@@ -579,7 +582,8 @@ sources are in [unblock.md](research/unblock.md). Nothing was tried by us.
   0266, 026B, 0282, 0287, 028D, 0293, 0294, 0295, 02A5, 02A6, 02A7, 02E3, 02EA, 0A24. 02F0 (BlackWidow V4 75% Xbox edition, 2026-12-28) by RT alone: only read. RT has its number and
   no descriptor, and its interface 3 and usage 01:00 are taken from its sister 02A5. So no Linux rule comes with Device Center for it: the page shows one to copy, only when Linux shows
   the settings alone on that interface. An 0287 or 028D with firmware from 1.5 on has
-  another usage (000C:0001) and is not found.
+  another usage (000C:0001) and is not found. No source read here has the report descriptor of 0287, 028D or 02A5 either. Their Linux rules came with earlier releases and stay until the owner
+  decides (coordinator, 2026-12-29).
 
 ### Left out
 
