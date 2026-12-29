@@ -284,6 +284,8 @@ fn jbl(setting: JblSetting) -> Words {
         JblSetting::AdaptiveNoiseCancelling(on) => of("Adaptive noise cancelling", on_off(on)),
         JblSetting::AutoCompensation(on) => of("Automatic compensation", on_off(on)),
         JblSetting::AutoPlay(on) => of("Pause when taken off", on_off(on)),
+        JblSetting::LeftTouch(set) => of("Touch controls, left", said(&set)),
+        JblSetting::RightTouch(set) => of("Touch controls, right", said(&set)),
     }
 }
 

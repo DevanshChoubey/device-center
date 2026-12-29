@@ -169,11 +169,27 @@ The other reading of the app (`REA.md` section 4) has `F0 DC` as the first bytes
 
 Live 460NC and 660NC (an older form of noise control), Tour One (another one), Club One, Live Pro+, Tour Pro+, UA Project Rock and older: other classes. Junior 320BT and 470NC: limits for children. Soundgear Frames: glasses.
 
+### Touch controls
+
+Since 2026-12-29, on the 27 earbuds of the older frames whose file has the card `GestureCard`, `GestureLeAudioCard` or `GestureUi4Card` (`jbl/bases.rs` names the line of each). The app has four sets for each earbud: playback,
+noise control, volume, nothing.
+
+- **Command**: `77`, asked with `01 FF`, answered with `02` and pairs of a gesture and a function, changed with `00` and the four pairs of one earbud. Two readings of the maker's app that do not know each other have it: earshot `jbl.md` L345 (5.37.10)
+  and PairFree `67877f47` `docs/jbl/PROTOCOL.md` L272-L302.
+- **Gestures**: 06, 07, 08, 0C on the left and 09, 0A, 0B, 0E on the right are one tap, two taps, three taps and holding. A **real** Wave Buds 2 (firmware 2.9.0) and a **real** TUNE BUDS (6.1.0) answered with exactly these and with two of the sets
+  (`data/jbl/reports/2100_2.9.0_0.24.2.txt`, `20B9_6.1.0.txt`).
+- **Sent**: always all four of one earbud, and only one of the four sets. Which noise control modes a tap goes through (09, 0B, 0C, 0D), the kind of play or pause (0A or 08) and an assistant chosen in the JBL app (A4, A6, A8) are kept as the
+  earbuds have them, as the app does. Where neither the earbuds nor a source say which modes a tap goes through, noise control is refused with the reason.
+- An earbud that does something no set has is shown as "Something else" and is not changed, because it could not be put back.
+- Nobody is known to have tried a change.
+
 ### Not built
 
 - **Models on Airoha's chips**: 11 of them (Tune 670NC, 770NC, 775NC, 777NC, Live Buds 3, Tour Pro 3, Endurance Race 2, Wave Beam 2, Vibe Beam 2, Live Free 2, Reflect Aero) are supported since 2026-12-29 over another link and with other
   commands: [earbuds-id-audit.md](earbuds-id-audit.md), "JBL with Airoha's chips". The Club Pro+, Reflect Mini NC, Live Free NC+ and the Quantum models are not.
-- **Touch controls** (`77`): the gestures differ per model, and the list of the app is in no source we could read.
+- **Touch controls of the newest frames** (Endurance Peak 4, Endurance Zone, Soundgear Clips, Sense Lite and Pro, Tour One M3, and the page with a function for each button of the others): there each gesture is a tag of its own, so a set takes up to
+  four changes, and a link that drops between them leaves half a set. Not built.
+- **Touch controls of headphones** (Live 670NC, 675NC, 770NC, 775NC, Tour One M2): other cards. Not built.
 - **An own equalizer**: the readings differ on its number (103, 230) and on the calibration that goes with it.
 
 ## Not supported
@@ -288,8 +304,8 @@ One official source is enough (H2 in `engineering-rules.md`). The files of the m
 
 ## Left out
 
-Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). Touch controls `77` and the serial
-number `94` are not read.
+Possible later, with two sources for the Live 770NC (jbl-ctl and PairFree): the volume limiter `A5` (a hearing safety feature, so it would need a confirmation). The serial number `94` is not
+read.
 
 ## Captures
 

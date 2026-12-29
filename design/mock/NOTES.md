@@ -1187,6 +1187,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - **No control link and no Fast Pair:** one row with the reason.
 - **2026-12-29**, 60 more models on the same rows (scenes `jbl-three`, `jbl-new`, `jbl-plain`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Adaptive noise cancelling", "Automatic compensation" ("Makes up for how they sit"), "Pause when taken off" ("Playback
   goes on when you put them on again"). A strip has only the modes of the model. A mode that can only be read is a line above settings that can be changed, without the footnote of a model that only shows.
+- **2026-12-29**, touch controls (scenes `jbl-buds`, `jbl-modes`, `jbl-touch-wait`, `jbl-touch-other`): a group "Touch controls" before "More settings" with a row of choices for each earbud, "Playback", "Noise control", "Volume", "Nothing". Under the title stands what each gesture does with the set in
+  use. An earbud that does something no set has is locked and says why.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with

@@ -586,6 +586,8 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
         adaptive_noise_cancelling,
         auto_compensation,
         auto_play,
+        left_touch,
+        right_touch,
         link_refused: _,
     } = r;
     one(noise_control, reason);
@@ -600,6 +602,8 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
     one(adaptive_noise_cancelling, reason);
     one(auto_compensation, reason);
     one(auto_play, reason);
+    one(left_touch, reason);
+    one(right_touch, reason);
 }
 
 fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {

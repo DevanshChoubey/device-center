@@ -2,7 +2,7 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::jbl::{
-    Equalizer, JblReadings, JblSetting, NoiseMode, PowerOff, SpatialSound, VoiceAware,
+    Equalizer, JblReadings, JblSetting, NoiseMode, PowerOff, SpatialSound, TouchSet, VoiceAware,
     balance_words,
 };
 use dc_core::{Freshness, Reading, WriteState};
@@ -43,6 +43,8 @@ pub(crate) fn lines(j: &JblReadings) -> Vec<(String, String)> {
             switch(*v)
         }),
         line("Pause when taken off", &j.auto_play, |v| switch(*v)),
+        line("Touch, left", &j.left_touch, |v| touch(*v).to_owned()),
+        line("Touch, right", &j.right_touch, |v| touch(*v).to_owned()),
     ]
 }
 
@@ -80,6 +82,8 @@ pub(crate) fn confirmed_value(
         }
         JblSetting::AutoCompensation(_) => crate::confirmed(&j.auto_compensation, |v| switch(*v)),
         JblSetting::AutoPlay(_) => crate::confirmed(&j.auto_play, |v| switch(*v)),
+        JblSetting::LeftTouch(_) => crate::confirmed(&j.left_touch, |v| touch(*v).to_owned()),
+        JblSetting::RightTouch(_) => crate::confirmed(&j.right_touch, |v| touch(*v).to_owned()),
     }
 }
 
@@ -127,5 +131,15 @@ const fn sound(v: SpatialSound) -> &'static str {
         SpatialSound::Music => "Music",
         SpatialSound::Movie => "Movie",
         SpatialSound::Game => "Game",
+    }
+}
+
+const fn touch(set: TouchSet) -> &'static str {
+    match set {
+        TouchSet::Playback => "Playback",
+        TouchSet::NoiseControl => "Noise control",
+        TouchSet::Volume => "Volume",
+        TouchSet::Nothing => "Nothing",
+        TouchSet::Other => "Something else",
     }
 }

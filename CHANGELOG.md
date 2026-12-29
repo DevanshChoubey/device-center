@@ -49,6 +49,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
   has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
   earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- 27 JBL earbuds, on Linux: what the touch controls of each earbud are for: playback, noise control, volume or nothing. Also as `dcx set <device> jbl touch left volume`. Nobody is known to have tried a change, and the app says so. Not checked on a real device.
 - 11 JBL models with another kind of chip, on Linux, Windows and macOS: Tune 670NC, 770NC, 775NC and 777NC, Live Buds 3, Tour Pro 3, Endurance Race 2, Wave Beam 2, Vibe Beam 2, Live Free 2 and Reflect Aero. Battery, noise control, VoiceAware and voice prompts; on
   the Live Buds 3 and Tour Pro 3 also in-ear detection and automatic power off, on the Live Buds 3 spatial audio. The app asks for the chip first and changes nothing on one it does not know. An owner changed the noise control of a Wave Beam 2 with another app; otherwise
   nobody is known to have tried a change, and the app says so. Not checked on a real device.

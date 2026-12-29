@@ -395,7 +395,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Equalizer presets | high | partly: 11 models; `protocol/jbl/messages.rs` | device | the same |
 | Own equalizer (not verified for the ordinary app) | medium | no; `protocol/jbl/guard.rs` | device | not built |
 | Personi-Fi, with a hearing test [JB1, JB2] | low | no | app, then device | left out: hearing |
-| Gestures [JB1] | medium | no; `protocol/jbl/guard.rs` | device | not read yet |
+| Gestures [JB1] | medium | yes on 27 earbuds, a set for each earbud; `protocol/jbl/models.rs` | device | headphones and the newest frames: not built |
 | Audio or video mode [JB1] | low | no; `protocol/jbl/guard.rs` | device | drops the link |
 | Find My Buds, fit test [JB3] | low | no; `protocol/jbl/guard.rs` | device | never sent: a loud sound |
 | Voice messages, power-off time, balance | low | yes, by model, on most of the 65; `protocol/jbl/models.rs` | device | |
@@ -654,7 +654,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Making and changing modes | Bose | (g) on the never-sent list with deleting modes; BudsLink changed its way since | a new look at the sources, then the owner | the same |
 | VoiceAware; the equalizer | JBL TUNE BUDS and others of its class | (b) two forms in the readings of the app; its own curves are not published | the usual recording | `jbl/models.rs` |
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
-| Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
 | Equalizer, strength of noise cancelling and of the own voice | Jabra, the seven models that speak GAIA | (a) the maker's app alone; which end is stronger is not said | one recording of a real pair with each end of the slider | `jabra/gaia.rs` |
 | What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |

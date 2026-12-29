@@ -671,6 +671,7 @@ Only the settings that the model has are there, each under its own name. A value
 | `auto_power_off` | `off`, or `after_minutes` |
 | `adaptive_noise_cancelling`, `auto_compensation` | On or off |
 | `auto_play_pause` | On or off: pause when taken off, play again when put on |
+| `left_touch`, `right_touch` | What the touch controls of the earbud are for: `playback`, `noise-control`, `volume`, `nothing`, or `other` for something this version does not know. Added 2026-12-29 |
 
 Which model has which is in [jbl-id-audit.md](jbl-id-audit.md). What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.
