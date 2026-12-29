@@ -166,6 +166,7 @@ HEADSET_NOTES = [
 # A part that only one headset of the row has: how it starts, whose it is, and what the page adds for that one.
 HEADSET_ONLY = {
     "on the V3 Pro also ": ("BlackShark V3 Pro", ""),
+    "on the V3 also the ": ("BlackShark V3", ""),
     "with the newer receiver of the Barracuda (0584) also ": ("Barracuda", "; changes only with the newer receiver, 0584"),
 }
 
