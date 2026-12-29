@@ -246,6 +246,26 @@ fn put_back(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Op
 fn keep_in_mouse(ctx: &Context, device: &Shown, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let (name, model) = (input::name(device), input::model_line(device));
     let keep = Intent::Unread(device.peripheral.id, UnreadIntent::Keep);
+    if let Some(words) = dc_api::input_devices::keep_words(device) {
+        let facts = [
+            ("Device", name.as_str()),
+            ("Model", model.as_str()),
+            ("Part", "All of the profile in use"),
+            ("Effect", words.effect),
+            ("Way back", "Change a value again, then keep it again"),
+        ];
+        let spec = DialogSpec {
+            icon: Icon::Warn,
+            icon_color: pal.orange,
+            title: "Keep what the mouse has now?",
+            body: &[(words.ask, false)],
+            facts: &facts,
+            cancel: "Cancel",
+            confirm: "Keep",
+            confirm_kind: BtnKind::Primary,
+        };
+        return outcome(ctx, &spec, keep, svgs, pal);
+    }
     keep_in(ctx, "mouse", (&name, &model), keep, svgs, pal)
 }
 

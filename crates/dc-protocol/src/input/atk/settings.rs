@@ -253,6 +253,7 @@ impl Talk {
             Ask::Battery
             | Ask::Profile
             | Ask::Write { .. }
+            | Ask::SetProfile { .. }
             | Ask::SetRange { .. }
             | Ask::BatteryAt { .. }
             | Ask::Charging { .. }

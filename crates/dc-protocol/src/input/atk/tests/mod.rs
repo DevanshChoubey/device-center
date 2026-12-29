@@ -11,6 +11,7 @@ use crate::input::guard::{self, Frame};
 use crate::input::settings::{self, Dialog, Settings};
 use crate::input::{Conversation, Found, Presence, find};
 
+mod keep;
 mod keys;
 mod more;
 mod mouse;

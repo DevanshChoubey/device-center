@@ -12,7 +12,7 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Colour, InputField, InputSetting, InputSnapshot, InputState, LiftOff, Limits,
+    Colour, InputField, InputSetting, InputSnapshot, InputState, LiftOff, Limits, Sending, SentNote,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -191,6 +191,44 @@ fn the_page_says_who_asks_the_mouse_and_what_happens_to_its_keys() {
     assert!(!said(rig::inputs::fun60()));
 }
 
+/// A VXE R1 Pro with a change that it was not told to keep.
+fn keeps() -> InputSnapshot {
+    let mut s = atk("VXE R1 PRO", Vec::new());
+    s.ids = (0x373B, 0x1085);
+    s
+}
+
+// `atk-keep`, `atk-keep-ask`, `atk-keep-done`.
+#[test]
+fn it_says_that_the_profile_changes_before_it_keeps_anything() {
+    let (mut rig, fake) = page(keeps());
+    assert!(!rig.says("Keep in the mouse"));
+    fake.0.lock().unwrap().can_keep = true;
+    rig.advance_ms(1100);
+    let sub = "This mouse can forget your changes when it is switched off. It stores them when it changes to another profile.";
+    shows("the row", &rig, &["Keep in the mouse", sub]);
+    rig.click("Keep\u{2026}");
+    rig.advance_ms(300);
+    let ask = "The mouse changes to another profile for a moment and then back. The DPI can jump meanwhile. Nothing is written into the other profile.";
+    assert!(rig.says(ask), "{:#?}", painted(&rig));
+    assert_eq!(fake.0.lock().unwrap().sent, []);
+    rig.click("Keep");
+    assert_eq!(fake.0.lock().unwrap().sent, [Sending::Keep]);
+    let (mut rig, fake) = page(keeps());
+    fake.0.lock().unwrap().last_sent = Some(kept());
+    rig.advance_ms(1100);
+    // Never that it is proven.
+    assert!(rig.says("Done at 14:32. The mouse uses the same profile again"));
+    assert!(rig.says("It does not say whether it keeps them"));
+}
+
+fn kept() -> SentNote {
+    SentNote {
+        what: Sending::Keep,
+        at: at("14:32"),
+    }
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_pages_match_their_snapshots() {
@@ -218,6 +256,18 @@ fn the_pages_match_their_snapshots() {
         rig.click("Change\u{2026}");
         rig.advance_ms(50);
         save(rig, "atk_stages_fixed", 1000.0);
+        let fake = Fake::with(vec![keeps()]);
+        fake.0.lock().unwrap().can_keep = true;
+        rig = page_in(&fake, mode);
+        rig.advance_ms(1100);
+        rig.click("Keep\u{2026}");
+        rig.advance_ms(300);
+        save(rig, "atk_keep_ask", 1000.0);
+        let fake = Fake::with(vec![keeps()]);
+        fake.0.lock().unwrap().last_sent = Some(kept());
+        rig = page_in(&fake, mode);
+        rig.advance_ms(1100);
+        save(rig, "atk_keep_done", 1000.0);
         #[cfg(target_os = "linux")]
         {
             save(

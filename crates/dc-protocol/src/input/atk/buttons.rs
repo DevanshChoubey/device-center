@@ -26,7 +26,7 @@ use super::battery::{first_identity, first_question, second_identity};
 use super::talk::{
     Ask, Heard, Pending, SETTLE, SHORTCUT, WRITABLE_BUTTONS, check, shortcut_at, sums,
 };
-use super::{AT_BUTTONS, Identity, V2, V2_BUTTONS, V2_PIECE, identities, protocol};
+use super::{AT_BUTTONS, Identity, PROFILES, V2, V2_BUTTONS, V2_PIECE, identities, protocol};
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
@@ -44,7 +44,6 @@ pub(in crate::input) use bytes::{decode_first, decode_second, is_whole, plan};
 /// These mice have one layer.
 const LAYER: u8 = 0;
 /// How many stored profiles they have.
-const PROFILES: u8 = 4;
 /// How often the buttons are read after a change, until the mouse says the new ones.
 const ROUNDS: u8 = 3;
 /// What the dialog is for.
@@ -493,6 +492,7 @@ impl Buttons {
             Ask::Battery
             | Ask::Firmware
             | Ask::Range
+            | Ask::SetProfile { .. }
             | Ask::SetRange { .. }
             | Ask::Write { .. }
             | Ask::BatteryAt { .. }

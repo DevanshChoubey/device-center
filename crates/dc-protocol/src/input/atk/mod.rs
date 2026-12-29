@@ -26,6 +26,7 @@ mod battery;
 pub mod buttons;
 mod dpi;
 mod identities;
+pub mod keep;
 mod products;
 mod series;
 pub mod settings;
@@ -66,10 +67,14 @@ const BATTERY_V1: u8 = 0x04;
 const WRITE: u8 = 0x07;
 const READ: u8 = 0x08;
 const PROFILE_V1: u8 = 0x0E;
+const SET_PROFILE: u8 = 0x0F;
 const IDENTITY_V1: u8 = 0x10;
 const FIRMWARE_V1: u8 = 0x12;
 const SET_RANGE: u8 = 0x16;
 const RANGE: u8 = 0x17;
+
+/// How many stored profiles the mice of both protocols have.
+const PROFILES: u8 = 4;
 
 const SET_RATE: u8 = 0x01;
 const SET_STAGE: u8 = 0x02;
@@ -384,6 +389,23 @@ const FUSION: Proof = Proof {
     real: true,
 };
 
+/// All four profiles of a VXE R1 chosen one after the other, and the first one again.
+const PROFILE_CHECK: Proof = Proof {
+    url: at!(
+        "OpenMouse-Project/mouse-protocol",
+        "ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/atk-testing.md#L485-L496"
+    ),
+    real: true,
+};
+/// The same to keep a change, on two more mice: `keep.rs`.
+const PROFILE_BOUNCE: Proof = Proof {
+    url: at!(
+        "NasirA1991/atk-control",
+        "a976598af2d13d278e64f6c38a1022a527a361e8/docs/PROTOCOL.md#L91-L106"
+    ),
+    real: true,
+};
+
 /// Every command we send. What a change rests on for each setting: `basis.rs`.
 pub static SENT: &[Sent] = &[
     Sent {
@@ -394,6 +416,15 @@ pub static SENT: &[Sent] = &[
     asks(V1, BATTERY_V1, "battery"),
     asks(V1, IDENTITY_V1, "which mouse it is"),
     asks(V1, PROFILE_V1, "which of its profiles it uses"),
+    Sent {
+        proofs: [PROFILE_CHECK, PROFILE_BOUNCE],
+        ..changes(
+            V1,
+            SET_PROFILE,
+            PROFILE_V1,
+            "use another profile and the first one again, which keeps it",
+        )
+    },
     asks(V1, READ, "a setting in the mouse's memory"),
     changes(V1, WRITE, READ, "set a setting in the mouse's memory"),
     asks(V1, FIRMWARE_V1, "which firmware it has"),

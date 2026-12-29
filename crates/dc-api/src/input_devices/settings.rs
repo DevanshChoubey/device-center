@@ -644,6 +644,7 @@ impl Worker {
         self.changes.insert(id, note);
         if outcome == Ok(WriteOutcome::Confirmed) {
             self.shared.was_changed(id);
+            self.can_it_turn(id);
         }
         outcome
     }

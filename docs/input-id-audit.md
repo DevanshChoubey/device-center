@@ -1844,7 +1844,7 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `07`, `16` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
-`83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
+`83` (pairing). Macros are not in the list of what can be built either. The change of the profile (`0F` of the first protocol) is there only to keep a change (below); choosing a profile is not built. The guard also checks the
 address, length and check bytes of each write, and refuses the left and the right button.
 
 ### Settings
@@ -1873,6 +1873,11 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 **Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
 **Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
 **Colours:** only of a mouse with the light that shows the stage, and only when every colour has its right check byte. The colour beside one that changes goes back byte for byte.
+**Keeping a change (`0F`, read back with `0E`):** some mice store a change only when another profile comes into use. Seen on a VXE R1 Pro (2,8) and a MAD R+ (2,54): `atk-control` a976598a, `docs/PROTOCOL.md` 91-106, a DPI of 1200 was still there after the
+power was off; and on an A9 Ultimate (1,3): `OpenMouse` ef29e64d, `docs/atk-testing.md` 366-371. An F1 Pro Max (2,37) kept four changes without it (the same file, 146-151). So only those three have the button "Keep in the mouse" (`atk/keep.rs`); the first
+profile and what is in it are read right before, the profile is on the disk before the first `0F`, and it is put back at every end, at the next start, or when the mouse is there again, unless the person chose another one meanwhile. Done means: the same profile, and every byte from `00` to
+`C0` as before. Whether it lasts without power cannot be seen, and the app says so. Only `0` to `3` pass the guard.
+
 **Lift-off on a scale:** the PAW3950 Ultra and the PAW3955 have numbers 1 to 11 for 0.7 to 1.7 mm. AC has two heights for them. Real mice settle it: an A9 Ultimate, an A9 Ultra Max 2.0, an
 A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
 **Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device

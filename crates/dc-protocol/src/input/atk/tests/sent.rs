@@ -9,7 +9,7 @@ fn sealed(start: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn nothing_that_pairs_resets_updates_or_changes_the_profile_can_be_built() {
+fn nothing_that_pairs_resets_or_updates_can_be_built() {
     for command in 0..=u8::MAX {
         let asked = [
             ONLINE,
@@ -33,6 +33,18 @@ fn nothing_that_pairs_resets_updates_or_changes_the_profile_can_be_built() {
     }
     for never in NEVER_SENT {
         assert!(SENT.iter().all(|s| s.command != never.command));
+    }
+}
+
+// Only to one of the four profiles, in its one form.
+#[test]
+fn only_a_profile_that_the_mouse_has_can_be_chosen() {
+    for to in 0..=u8::MAX {
+        let allowed = |start: &[u8]| Frame::new(Family::Atk, sealed(start)).is_ok();
+        let known = to < 4;
+        assert_eq!(allowed(&[8, SET_PROFILE, 0, 0, 0, 1, to]), known, "{to}");
+        assert!(!allowed(&[8, SET_PROFILE, 0, 0, 0, 2, to, 1]));
+        assert!(!allowed(&[8, SET_PROFILE, 0, 0, 1, 1, to]));
     }
 }
 

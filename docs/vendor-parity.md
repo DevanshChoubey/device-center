@@ -202,6 +202,7 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 | Light that shows the DPI stage, and its colours | medium | yes in the first protocol; `protocol/input/atk/settings/view.rs` | device | the second protocol's is not certain |
 | Motion Sync, ripple control | medium | yes; `protocol/input/atk/settings/view.rs` | device | not tried by us |
 | Rotation, performance mode, long range | medium | yes in the first protocol, each where the app has it; `protocol/input/atk/settings/view.rs` | device | not tried by us; the second protocol has no rotation, and one source for the mode |
+| Keeping a change without power | medium | yes, on the three mice that need it; `protocol/input/atk/keep.rs` | device | not tried by us |
 | Profiles, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 

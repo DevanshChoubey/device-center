@@ -5,7 +5,7 @@
 //! was sent.
 
 use dc_api::input_devices::{
-    InputState, Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line,
+    InputState, Sending, SentNote, Unread, UnreadOffer, keep_words, not_tried_to_send, unread_line,
     unread_offers, unread_title, unread_value,
 };
 
@@ -187,12 +187,23 @@ pub fn unread_page(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<Unrea
 pub fn keep_row(s: &Shown, state: UnreadState<'_>, now: &Now) -> Option<(bool, UnreadLine)> {
     let can = state.can_keep && s.state == InputState::On;
     let line = line_of(state, |w| w == Sending::Keep, now, word(s));
+    // One that comes back to its profile says more than that something was sent.
+    let line = match (line, keep_words(s), state.last) {
+        (UnreadLine::Sent(_), Some(words), Some(note)) => {
+            let time = clock_time(note.at, &now.tz);
+            UnreadLine::Sent(format!("Done at {time}. {}", words.done))
+        }
+        (line, _, _) => line,
+    };
     (can || line != UnreadLine::None).then_some((can && state.waits.is_none(), line))
 }
 
 /// What the row that keeps says under its title.
 #[must_use]
 pub fn keep_sub(s: &Shown) -> String {
+    if let Some(words) = keep_words(s) {
+        return words.sub.to_owned();
+    }
     let it = word(s);
     format!(
         "This {it} forgets them when it is unplugged or switched off. Everything it has now is kept, also what another program set."

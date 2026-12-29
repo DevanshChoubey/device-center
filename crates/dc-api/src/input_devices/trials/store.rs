@@ -62,6 +62,10 @@ impl Store {
         Self(dir.to_owned())
     }
 
+    pub(super) fn dir(&self) -> &Path {
+        &self.0
+    }
+
     /// The right to change the file, until it is dropped. `None` while another Device Center has it.
     pub(super) fn lock(&self) -> Result<Option<File>, Failure> {
         whole::lock(&self.0, LOCK)

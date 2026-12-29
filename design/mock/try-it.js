@@ -4,7 +4,7 @@
    S.f.try: "row" | "start" | "none" | "sending" | "ask" | "back" | "no" | "late" | "yes" | "nottaken" | "stuck" | "other" | "crash" | "crashback" | "crashstuck" | "open" | "close"
    S.f.send: "" | "chosen" | "wait" | "sent" | "failed"        S.f.nine: which part of the third list a page shows. */
 const TRY = (() => {
-  const KEYS = "trykeys", MOUSE = "trysend", VIAL = "ninevial", SIDE = "nineside", SAVE = "ninesave", OFF = "nineoffice", GLIGHT = "ninelights";
+  const KEYS = "trykeys", MOUSE = "trysend", VIAL = "ninevial", SIDE = "nineside", SAVE = "ninesave", TURN = "nineturn", OFF = "nineoffice", GLIGHT = "ninelights";
   const kb = { kind: "keyboard", by: "cable", tone: "#3a9fd0", noBattery: "The battery can't be read by cable.", zones: {}, effects: [], speeds: 0 };
   const FULL = ["static", "breathing", "spectrum", "wave", "reactive"];
   const devices = {
@@ -17,6 +17,8 @@ const TRY = (() => {
       vals: { "bri.keys": "75", "bri.sides": "75", sleep: "600" } },
     [SAVE]: { name: "SteelSeries Rival 3 Gen 2", kind: "mouse", by: "cable", tone: "#ff6a3d", dpi: { min: 200, max: 8500, step: 100, stages: 5 }, zones: {}, effects: [], speeds: 0,
       vals: { dpi: "1600", stages: "800,1600,3200@1", poll: "500", sleep: "300", map: "-" } },
+    [TURN]: { name: "VXE R1 PRO", kind: "mouse", by: "receiver", tone: "#ff6a3d", pct: 80, dpi: { min: 50, max: 26000, step: 50, stages: 8 }, zones: {}, effects: [], speeds: 0,
+      vals: { dpi: "1600", stages: "400,800,1600,3200@2", poll: "1000", sleep: "300", map: "-" } },
     [OFF]: { name: "Logitech MX Keys S", kind: "keyboard", by: "receiver", tone: "#3a9fd0", pct: 75, office: true, zones: {}, effects: [], speeds: 0, vals: { fn: "off", keylight: "automatic" } },
     [GLIGHT]: { ...kb, name: "Logitech G PRO X TKL", tone: "#5b8def", zones: {}, vals: { sleep: "600" } }
   };
@@ -194,6 +196,8 @@ const TRY = (() => {
       + fgrp("Tapping and holding", [slide("Tap or hold", "A key held longer than this counts as held", 200, "ms", 100, 500), fr("Hold sooner", "A key counts as held when another one is pressed and let go meanwhile", fsw(false, "", "Hold sooner")), back("It was 175 ms.", true)]),
     [SAVE]: () => fgrp("Keep in the mouse", [fr("Keep these changes", "This mouse forgets them when it is unplugged. Everything it has now is kept, also what another program set.", nine() === "saved" ? "" : `<button class="btn small" data-act="nine-save">Keep…</button>`),
       nine() === "saved" ? `<div class="status-line" role="status">Sent at 14:32. The mouse does not say whether it kept them: unplug it once and look.</div>` : ""]),
+    [TURN]: () => fgrp("Keep in the mouse", [fr("Keep these changes", "This mouse can forget your changes when it is switched off. It stores them when it changes to another profile.", nine() === "saved" ? "" : `<button class="btn small" data-act="nine-turn">Keep…</button>`),
+      nine() === "saved" ? `<div class="status-line" role="status">Done at 14:32. The mouse uses the same profile again, and its settings are as before. It does not say whether it keeps them: switch it off once and look.</div>` : ""]),
     [OFF]: () => fgrp("Keys", [link("What its keys do", "Kept in the keyboard, also on another computer. 1 changed", "sub:nine-office")])
       + fgrp("Other computers", [fr("Computer 1", "This one", `<span class="row-value">In use</span>`), fr("Computer 2", "Another one was connected here", `<button class="btn small" data-act="nine-host">Switch…</button>`), fr("Computer 3", "Nothing was connected here", "")]),
     [GLIGHT]: () => fgrp("Lighting", [chips("Effect", "While this is on, Device Center has the lights and the effect that the keyboard stores waits.", ["Its own", "Off", "One colour", "Breathing"], "Its own")], "Its own gives the lights back to the keyboard. They go back by themselves when Device Center closes.")
@@ -216,6 +220,7 @@ const TRY = (() => {
   const facts = l => `<div class="facts">${l.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
   const ask2 = (t, p, f, b) => `<div class="scrim"><div class="dialog" role="dialog" aria-label="${t}"><div class="dialog-icon">${I.warn}</div><h2>${t}</h2><p>${p}</p>${facts(f)}<div class="dialog-actions"><button class="btn" data-close="1">Cancel</button><button class="btn primary" data-close="1" ${b[1] ? `data-fx="${b[1]}"` : ""}>${b[0]}</button></div></div></div>`;
   const dialog = () => S.dialog.kind === "nine-host" ? ask2("Switch to computer 2?", "The keyboard leaves this computer at once, and you can't type here with it. To bring it back, press the key for computer 1 on the keyboard.", [["Device", "Logitech MX Keys S"], ["Part", "The whole keyboard"], ["Effect", "Connects to computer 2"], ["Way back", "The key 1 on the keyboard, or Device Center on the other computer"]], ["Switch", ""])
+    : S.dialog.kind === "nine-turn" ? ask2("Keep what the mouse has now?", "The mouse changes to another profile for a moment and then back. The DPI can jump meanwhile. Nothing is written into the other profile.", [["Device", "VXE R1 PRO"], ["Part", "All of the profile in use"], ["Effect", "Another profile, then this one"], ["Way back", "Change a value again, then keep it again"]], ["Keep", "nine::saved"])
     : ask2("Keep what the mouse has now?", "The mouse writes everything it has now into its memory: your changes, and also what another program set since it was plugged in.", [["Device", "SteelSeries Rival 3 Gen 2"], ["Part", "DPI, polling rate, lights and buttons"], ["Effect", "Kept when it is unplugged"], ["Way back", "Change a value again, then keep it again"]], ["Keep", "nine::saved"]);
 
   /* ---------- Hooks ---------- */
@@ -260,6 +265,7 @@ const TRY = (() => {
       "nine-vial": ["Knobs, layout, tapping and holding", n(VIAL)], "nine-knob": ["What each knob does", n(VIAL, {}, { sub: "nine-knob" })],
       "nine-side": ["The light at the sides", n(SIDE, { "in.zone": "sides" })], "nine-colours": ["Colour of each key", n(SIDE, {}, { sub: "nine-colours" })],
       "nine-save": ["Keep in the mouse", n(SAVE)], "nine-save-ask": ["Keep: before it is sent", n(SAVE, {}, { dialog: "nine-save" })], "nine-saved": ["Keep: sent", n(SAVE, { nine: "saved" })],
+      "atk-keep": ["Keep, by another profile and back", n(TURN)], "atk-keep-ask": ["The same: before it is done", n(TURN, {}, { dialog: "nine-turn" })], "atk-keep-done": ["The same: done", n(TURN, { nine: "saved" })],
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };

@@ -2,8 +2,8 @@
 
 use clap::ValueEnum;
 use dc_api::input_devices::{
-    InputDevices, Sending, Unread, not_tried_to_send, unread_line, unread_offers, unread_title,
-    unread_value,
+    InputDevices, Sending, Unread, keep_words, not_tried_to_send, unread_line, unread_offers,
+    unread_title, unread_value,
 };
 
 use crate::input::{failed, find};
@@ -107,13 +107,21 @@ fn sent(what: Unread, value: u16) -> String {
 
 /// After a change: the mouse keeps everything it has now.
 pub(crate) fn keep(devices: &InputDevices, query: &str) -> Result<(), Failure> {
-    let id = find(devices, query)?.peripheral.id;
+    let device = find(devices, query)?;
+    let id = device.peripheral.id;
     if !devices.can_keep(id) {
         let text = "Nothing was sent to keep it: Device Center knows no way for this device, or it keeps its changes by itself.";
         return Err(Failure::new(1, text));
     }
+    let words = keep_words(&device);
+    if let Some(words) = words {
+        say(words.ask)?;
+    }
     let ticket = devices.send_unread(id, Sending::Keep);
     ticket.wait().map_err(|e| failed(&e))?;
+    if let Some(words) = words {
+        return say(words.done);
+    }
     say(
         "Sent: keep everything it has now, also what another program set. The mouse does not say whether it did: unplug it once and look.",
     )

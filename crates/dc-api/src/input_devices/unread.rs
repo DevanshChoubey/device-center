@@ -16,12 +16,12 @@ use super::settings::Desk;
 use super::{InputDevices, InputSnapshot, Known, Order, Shared, Worker, exchange, hear};
 use crate::{ApiError, Ticket};
 
-const NOT_HERE: &str = "this cannot be sent to this device";
+pub(super) const NOT_HERE: &str = "this cannot be sent to this device";
 const ASLEEP: &str =
     "the device sleeps or is out of reach, so it did not get this. Move it and send it again";
 const SILENT: &str =
     "it was sent, and the device did not say that it came. Nobody can say whether it took it";
-const NOTHING_CHANGED: &str =
+pub(super) const NOTHING_CHANGED: &str =
     "nothing was changed here since it was connected, so there is nothing to keep";
 
 /// What is sent.
@@ -48,6 +48,8 @@ pub(super) struct Notes {
     last: Option<SentNote>,
     /// Something was changed or sent that is not kept yet.
     changed: bool,
+    /// Whether it keeps its settings by another profile and back (`turning.rs`); `None` until it said which model it is.
+    turns: Option<bool>,
 }
 
 /// What can be sent to a device that never says how it is set. Empty for every other one.
@@ -123,6 +125,19 @@ impl Shared {
         self.unread().entry(id).or_default().changed = true;
     }
 
+    /// Whether something was changed that it was not told to keep.
+    pub(super) fn has_changes(&self, id: DeviceId) -> bool {
+        self.unread().get(&id).is_some_and(|n| n.changed)
+    }
+
+    pub(super) fn turns(&self, id: DeviceId) -> Option<bool> {
+        self.unread().get(&id)?.turns
+    }
+
+    pub(super) fn it_turns(&self, id: DeviceId, turns: bool) {
+        self.unread().entry(id).or_default().turns = Some(turns);
+    }
+
     /// It was unplugged: what was not kept is gone.
     pub(super) fn forget_sent(&self, known: &Known) {
         let mut notes = self.unread();
@@ -150,7 +165,8 @@ impl InputDevices {
             .get(&id)
             .map(|s| s.ids);
         let model = ids.and_then(|(vendor, product)| find(vendor, product));
-        changed && model.is_some_and(unread::can_keep)
+        let turns = self.shared.turns(id) == Some(true);
+        changed && (turns || model.is_some_and(unread::can_keep))
     }
 
     /// Sends something that nothing can confirm, once. The answer says that the device got it, never that it took it.
@@ -175,6 +191,17 @@ impl Worker {
     ) -> Result<SentNote, ApiError> {
         let shared = Arc::clone(&self.shared);
         shared.no_other_trial_on(id)?;
+        if what == Sending::Keep && shared.turns(id) == Some(true) {
+            self.keep_by_turning(id)?;
+            let note = SentNote {
+                what,
+                at: self.clock.now(),
+            };
+            let mut notes = shared.unread();
+            let notes = notes.entry(id).or_default();
+            (notes.changed, notes.last) = (false, Some(note));
+            return Ok(note);
+        }
         let (desk, known) = self.at(id)?;
         let model = known.interface.model;
         let delivery = match what {

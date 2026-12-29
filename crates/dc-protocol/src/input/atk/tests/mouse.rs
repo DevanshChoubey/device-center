@@ -91,6 +91,8 @@ pub(super) struct First {
     pub(super) firmware: Option<[u8; 2]>,
     /// The same for its long range.
     pub(super) range: Option<u8>,
+    /// The profiles it was told to use.
+    pub(super) turns: Vec<u8>,
 }
 
 impl First {
@@ -111,6 +113,7 @@ impl First {
             written: Vec::new(),
             firmware: None,
             range: None,
+            turns: Vec::new(),
         }
     }
 
@@ -142,6 +145,14 @@ impl First {
             IDENTITY_V1 => v1(IDENTITY_V1, 0, &[self.numbers[0], self.numbers[1], 0]),
             BATTERY_V1 => v1(BATTERY_V1, 0, &[20, 0, 0x0D, 0xF6]),
             PROFILE_V1 => v1(PROFILE_V1, 0, &[self.profile]),
+            SET_PROFILE => {
+                assert_eq!(frame[5], 1);
+                self.turns.push(frame[6]);
+                if !self.stubborn {
+                    self.profile = frame[6];
+                }
+                frame.to_vec()
+            }
             FIRMWARE_V1 => self
                 .firmware
                 .map_or_else(Vec::new, |v| v1(FIRMWARE_V1, 0, &v)),

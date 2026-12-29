@@ -2348,3 +2348,8 @@ For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
 - **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
 - **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect. Saving colours never changes the effect by itself.
 - The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.
+
+## Keep, by another profile and back (built under the coordinator's conditions of 2026-12-29)
+
+`try-it.js`, `atk-keep`, `atk-keep-ask`, `atk-keep-done`: the approved row "Keep in the mouse" and its question, with other words. For three mice of ATK and VXE that store a change only when another profile comes into use.
+The question says before the press that the profile changes for a moment and that the DPI can jump. Afterwards the page says what was seen, and that the mouse does not say whether it keeps the changes. Pictures: `review/atk-keep*.png`.

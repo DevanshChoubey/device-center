@@ -64,6 +64,10 @@ struct State {
     unplugged: bool,
     way: Way,
     writes: usize,
+    profile: u8,
+    /// The profiles it was told to use, and after how many of them it says nothing any more.
+    turns: Vec<u8>,
+    dies_after: usize,
 }
 
 #[derive(Clone)]
@@ -82,6 +86,9 @@ impl Mouse {
             unplugged: false,
             way: Way::Open,
             writes: 0,
+            profile: 0,
+            turns: Vec::new(),
+            dies_after: usize::MAX,
         })))
     }
 
@@ -109,7 +116,15 @@ impl State {
             3 => sealed(3, [0; 2], &[self.awake.into(), 0, 0, 0]),
             _ if !self.awake => Vec::new(),
             4 => sealed(4, [0; 2], &[80, 0, 0x0F, 0xA0]),
-            0x0E => sealed(0x0E, [0; 2], &[0]),
+            0x0E => sealed(0x0E, [0; 2], &[self.profile]),
+            0x0F => {
+                self.profile = frame[6];
+                self.turns.push(self.profile);
+                if self.turns.len() == self.dies_after {
+                    self.awake = false;
+                }
+                frame.to_vec()
+            }
             // Not in the captures: a firmware and a long range that is off.
             0x12 => sealed(0x12, [0; 2], &[1, 0]),
             0x17 => sealed(0x17, [0; 2], &[0; 10]),
@@ -178,12 +193,15 @@ struct Rig {
     mouse: Mouse,
     clock: Clock,
     service: InputDevices,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 fn rig(mouse: Mouse) -> Rig {
-    let dir = tempfile::tempdir().unwrap();
     let clock = Clock::fixed(Timestamp::from_millis(0));
+    started(mouse, clock, tempfile::tempdir().unwrap())
+}
+
+fn started(mouse: Mouse, clock: Clock, dir: tempfile::TempDir) -> Rig {
     let bus = Box::new(mouse.clone());
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     service.keep_backups_in(dir.path());
@@ -192,7 +210,7 @@ fn rig(mouse: Mouse) -> Rig {
         mouse,
         clock,
         service,
-        _dir: dir,
+        dir,
     }
 }
 
@@ -344,4 +362,113 @@ fn a_mouse_that_is_left_alone_says_why_and_what_is_on_its_interface() {
     assert!(report.first_line.starts_with(SENDS_KEYS_TOO));
     // No rule file would help, so none is named.
     assert!(!report.text.contains("rule"));
+}
+
+fn rate(hertz: u16) -> InputSetting {
+    InputSetting::PollingRate(hertz)
+}
+
+impl Rig {
+    fn keep(&self) -> Result<SentNote, ApiError> {
+        let id = self.one().peripheral.id;
+        self.service.send_unread(id, Sending::Keep).wait()
+    }
+
+    fn can_keep(&self) -> bool {
+        self.service.can_keep(self.one().peripheral.id)
+    }
+
+    /// The program is started again, with the same mouse and folder.
+    fn again(self) -> Self {
+        let Self {
+            mouse,
+            clock,
+            service,
+            dir,
+        } = self;
+        drop(service);
+        started(mouse, clock, dir)
+    }
+}
+
+#[test]
+fn a_change_is_kept_by_another_profile_and_back_and_only_when_asked() {
+    let rig = rig(Mouse::new([2, 8]));
+    rig.mouse.with(|m| m.profile = 2);
+    assert!(!rig.can_keep() && rig.keep().is_err());
+    assert_eq!(rig.set(rate(500)), Ok(WriteOutcome::Confirmed));
+    assert!(rig.can_keep());
+    assert_eq!(rig.mouse.with(|m| m.turns.clone()), [] as [u8; 0]);
+    let before = rig.mouse.with(|m| m.memory.clone());
+    assert_eq!(rig.keep().unwrap().what, Sending::Keep);
+    assert_eq!(
+        rig.mouse.with(|m| (m.turns.clone(), m.profile)),
+        (vec![0, 2], 2)
+    );
+    assert_eq!(rig.mouse.with(|m| m.memory.clone()), before);
+    assert_eq!(turning::left_in(rig.dir.path()), 0);
+    // Until the next change there is nothing to keep.
+    assert!(!rig.can_keep());
+}
+
+#[test]
+fn a_mouse_that_does_not_need_it_or_does_not_say_its_profile_has_no_button() {
+    // An F1 Pro Max keeps its changes by itself.
+    for (numbers, profile) in [([2, 37], 0), ([2, 8], 7)] {
+        let rig = rig(Mouse::new(numbers));
+        rig.mouse.with(|m| m.profile = profile);
+        assert_eq!(rig.set(rate(500)), Ok(WriteOutcome::Confirmed));
+        assert!(!rig.can_keep() && rig.keep().is_err(), "{numbers:?}");
+        assert_eq!(rig.mouse.with(|m| m.turns.clone()), [] as [u8; 0]);
+    }
+}
+
+// It is written down before it is sent, and put right when the mouse is there again: by the same program, or by the next one.
+#[test]
+fn a_mouse_that_was_cut_off_in_between_gets_its_profile_back() {
+    let rig = rig(Mouse::new([2, 8]));
+    assert_eq!(rig.set(rate(500)), Ok(WriteOutcome::Confirmed));
+    rig.mouse.with(|m| m.dies_after = 1);
+    let end = rig.keep();
+    let Err(ApiError::Refused { reason }) = &end else {
+        panic!("{end:?}");
+    };
+    assert!(reason.contains("can still use another profile"), "{reason}");
+    assert_eq!(turning::left_in(rig.dir.path()), 1);
+    rig.mouse.with(|m| m.awake = true);
+    assert_eq!(rig.mouse.with(|m| m.profile), 1);
+    let rig = rig.again();
+    rig.service.refresh();
+    tests::settle(&rig.service);
+    assert_eq!(rig.mouse.with(|m| m.profile), 0);
+    assert_eq!(turning::left_in(rig.dir.path()), 0);
+}
+
+#[test]
+fn a_profile_that_the_person_chose_meanwhile_stays() {
+    let rig = rig(Mouse::new([2, 8]));
+    assert_eq!(rig.set(rate(500)), Ok(WriteOutcome::Confirmed));
+    rig.mouse.with(|m| m.dies_after = 1);
+    assert!(rig.keep().is_err());
+    rig.mouse.with(|m| (m.awake, m.profile) = (true, 3));
+    let rig = rig.again();
+    rig.service.refresh();
+    tests::settle(&rig.service);
+    assert_eq!(rig.mouse.with(|m| (m.profile, m.turns.len())), (3, 1));
+    assert_eq!(turning::left_in(rig.dir.path()), 0);
+}
+
+#[test]
+fn without_a_place_to_write_it_down_nothing_is_sent() {
+    let clock = Clock::fixed(Timestamp::from_millis(0));
+    let mouse = Mouse::new([2, 8]);
+    let bus = Box::new(mouse.clone());
+    let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
+    service.listed().wait().unwrap();
+    let id = service.snapshots().remove(0).peripheral.id;
+    clock.advance(2_000);
+    let _ = service.set(id, rate(500)).wait();
+    assert!(!service.can_keep(id));
+    assert!(service.send_unread(id, Sending::Keep).wait().is_err());
+    assert_eq!(mouse.with(|m| m.turns.clone()), [] as [u8; 0]);
 }

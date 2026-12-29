@@ -7,9 +7,10 @@ use super::{
     AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_ROTATION, AT_SENSOR_SLEEP,
     AT_SHORTCUTS, AT_SLEEP, AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2,
     CHARGING, CONFIG, FIRMWARE_V1, HANDSHAKE, IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE,
-    PROFILE_V1, RANGE, READ, REPORT, SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_MOTION, SET_RANGE,
-    SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES, V1, V1_LENGTH, V1_SUM, V2,
-    V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, WRITE, number,
+    PROFILE_V1, PROFILES, RANGE, READ, REPORT, SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_MOTION,
+    SET_PROFILE, SET_RANGE, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES, V1,
+    V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH,
+    WRITE, number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -20,6 +21,8 @@ const SENDS: u8 = 3;
 const READS: u8 = 8;
 /// How long a mouse gets to take a change before the next report.
 pub(super) const SETTLE: Duration = Duration::from_millis(150);
+/// How long it gets to use another profile: `atk-control` waits 180 and 220 ms (`atk_control/controller.py` L1324-L1339).
+const TURN: Duration = Duration::from_millis(250);
 
 /// Four bytes that the mouse answers with four others, and four that are 0. Any will do; these were sent to a real one
 /// (`OpenMouse-Project/mouse-protocol` `ef29e64d`, `captures/lamzu-maya/receiver-4k-handshake.json`).
@@ -130,6 +133,10 @@ pub(super) enum Ask {
     Battery,
     /// Which of its stored profiles the mouse uses.
     Profile,
+    /// Only to keep what was changed: `keep.rs`.
+    SetProfile {
+        to: u8,
+    },
     Firmware,
     /// Whether its radio reaches further.
     Range,
@@ -206,6 +213,7 @@ impl Ask {
     pub(super) fn is_change(&self) -> bool {
         match self {
             Self::Write { .. }
+            | Self::SetProfile { .. }
             | Self::SetRange { .. }
             | Self::SetRate { .. }
             | Self::SetStage { .. }
@@ -241,6 +249,7 @@ impl Ask {
             Self::Identity => first(IDENTITY_V1, 0, 0, &[]),
             Self::Battery => first(BATTERY_V1, 0, 0, &[]),
             Self::Profile => first(PROFILE_V1, 0, 0, &[]),
+            Self::SetProfile { to } => first(SET_PROFILE, 0, 1, &[*to]),
             Self::Firmware => first(FIRMWARE_V1, 0, 0, &[]),
             Self::Range => first(RANGE, 0, 0, &[]),
             Self::SetRange { on } => first(SET_RANGE, 0, 10, &[u8::from(*on)]),
@@ -404,6 +413,9 @@ fn of_first(bytes: &[u8]) -> Option<Ask> {
         IDENTITY_V1 => Ask::Identity,
         BATTERY_V1 => Ask::Battery,
         PROFILE_V1 => Ask::Profile,
+        SET_PROFILE => Ask::SetProfile {
+            to: Some(*bytes.get(6)?).filter(|to| *to < PROFILES)?,
+        },
         FIRMWARE_V1 => Ask::Firmware,
         RANGE => Ask::Range,
         SET_RANGE => Ask::SetRange {
@@ -547,7 +559,13 @@ impl Pending {
         self.done = change;
         Some(Exchange {
             frame,
-            wait: if change { SETTLE } else { Duration::ZERO },
+            wait: if matches!(self.ask, Ask::SetProfile { .. }) {
+                TURN
+            } else if change {
+                SETTLE
+            } else {
+                Duration::ZERO
+            },
             read: !change,
         })
     }

@@ -85,6 +85,7 @@ pub use trials::{
     Trials, trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways,
     trial_words,
 };
+pub use turning::{KeepWords, keep_words};
 pub use unread::{
     Sending, SentNote, Unread, UnreadOffer, not_tried_to_send, unread_line, unread_offers,
     unread_title, unread_value,
@@ -120,6 +121,7 @@ pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
 mod told_lights;
 mod trials;
+mod turning;
 mod turns;
 mod unread;
 pub(crate) mod whole;
@@ -504,6 +506,7 @@ impl InputDevices {
             follow: None,
             trial: None,
             turn: None,
+            looks: turning::Looks::default(),
         };
         #[cfg(any(test, feature = "testing"))]
         let (quick, patient) = (talk::QUICK.get(), talk::PATIENT.get());
@@ -745,6 +748,8 @@ struct Worker {
     trial: Option<trials::Going>,
     /// The turn that the order that is done now holds, for a device that needs one (`turns.rs`).
     turn: Option<turns::Turn>,
+    /// Of a mouse that can still use another profile (`turning.rs`).
+    looks: turning::Looks,
 }
 
 impl Worker {
@@ -753,6 +758,7 @@ impl Worker {
             self.end_late_trial();
             self.rescan();
             self.ask_due(false);
+            self.turn_back();
             let rest = if self.open { RESCAN } else { POLL_OFF };
             // A test that needs no waits says itself when to look.
             #[cfg(any(test, feature = "testing"))]
@@ -773,6 +779,7 @@ impl Worker {
                 match inbox.recv_timeout(wait) {
                     Ok(order) => {
                         self.shared.waiting.fetch_sub(1, Ordering::Relaxed);
+                        self.turn_back();
                         let look_again = self.serve(order);
                         self.turn = None;
                         if look_again {

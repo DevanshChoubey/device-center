@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -216,6 +216,14 @@ impl Shared {
         self.trials().can.insert(id, Trials { can, opened });
     }
 
+    /// Where the files of what is not over are.
+    pub(super) fn trials_dir(&self) -> Option<PathBuf> {
+        self.trials()
+            .store
+            .as_ref()
+            .map(|store| store.dir().to_owned())
+    }
+
     pub(super) fn opened(&self) -> Vec<Opened> {
         self.trials().opened.clone()
     }
@@ -304,7 +312,7 @@ impl InputDevices {
 
 /// What is said to a trial cannot be cut short: a value that was sent has to be put back also while the service stops. Every
 /// conversation ends by itself.
-static GOES_ON: AtomicBool = AtomicBool::new(false);
+pub(super) static GOES_ON: AtomicBool = AtomicBool::new(false);
 
 impl Desk<'_> {
     fn try_talk(&self, interface: &Interface, mut talk: Box<dyn trial::Talk>) -> Heard {
