@@ -33,9 +33,9 @@ const NOT_SAID: &str = "the mouse did not say which profile it uses, so nothing 
 const CHOSEN: &str = "the mouse uses another profile than a moment ago, so nothing was sent";
 const NOT_TURNED: &str = "the mouse did not change to another profile, so it was not told to keep anything. It is as before";
 const NOT_THE_SAME: &str = "the mouse uses its first profile again, but not every setting is as before. Look at them, and change them again";
-const CUT_OFF: &str = "this was cut off. The mouse uses the same profile as before again; whether it keeps its settings is not known";
-const LEFT: &str = "this was cut off, and the mouse uses a profile that Device Center did not choose. It is left as it is";
-const STUCK: &str = "this was cut off, and the mouse can still use another profile than before. Device Center puts the first one back as soon as the mouse \
+const CUT_OFF: &str = "not confirmed: this was cut off. The mouse uses the same profile as before again; whether it keeps its settings is not known";
+const LEFT: &str = "not confirmed: this was cut off, and the mouse uses a profile that Device Center did not choose. It is left as it is";
+const STUCK: &str = "not confirmed: this was cut off, and the mouse can still use another profile than before. Device Center puts the first one back as soon as the mouse \
                      answers";
 
 /// What a person reads about it.
@@ -104,9 +104,16 @@ impl Store {
     }
 }
 
-/// When to look next for a mouse that did not come back.
+/// When to look next for a mouse that did not come back; at once when something was plugged in.
 #[derive(Debug, Default)]
 pub(super) struct Looks(Option<Instant>);
+
+impl Looks {
+    /// Something was plugged in: it can be that mouse.
+    pub(super) fn at_once(&mut self) {
+        self.0 = None;
+    }
+}
 
 impl Shared {
     fn turning_store(&self) -> Option<Store> {

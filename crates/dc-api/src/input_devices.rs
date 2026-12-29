@@ -932,6 +932,9 @@ impl Worker {
                 });
             }
         }
+        if !changed.is_empty() {
+            self.looks.at_once();
+        }
         for known in &mut self.known {
             known.twins = twins.contains(&known.interface.identity);
         }

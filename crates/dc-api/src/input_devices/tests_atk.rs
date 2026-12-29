@@ -68,6 +68,8 @@ struct State {
     /// The profiles it was told to use, and after how many of them it says nothing any more.
     turns: Vec<u8>,
     dies_after: usize,
+    /// The receiver is pulled then, and not only the mouse is silent.
+    is_pulled: bool,
 }
 
 #[derive(Clone)]
@@ -89,6 +91,7 @@ impl Mouse {
             profile: 0,
             turns: Vec::new(),
             dies_after: usize::MAX,
+            is_pulled: false,
         })))
     }
 
@@ -121,7 +124,8 @@ impl State {
                 self.profile = frame[6];
                 self.turns.push(self.profile);
                 if self.turns.len() == self.dies_after {
-                    self.awake = false;
+                    self.awake = self.is_pulled;
+                    self.unplugged = self.is_pulled;
                 }
                 frame.to_vec()
             }
@@ -441,6 +445,34 @@ fn a_mouse_that_was_cut_off_in_between_gets_its_profile_back() {
     rig.service.refresh();
     tests::settle(&rig.service);
     assert_eq!(rig.mouse.with(|m| m.profile), 0);
+    assert_eq!(turning::left_in(rig.dir.path()), 0);
+}
+
+// The link drops between the two changes of the profile, and the mouse comes back after a minute, to the same program.
+#[test]
+fn a_receiver_that_was_pulled_in_between_is_put_right_when_it_is_back() {
+    let rig = rig(Mouse::new([2, 8]));
+    assert_eq!(rig.set(rate(500)), Ok(WriteOutcome::Confirmed));
+    rig.mouse.with(|m| (m.dies_after, m.is_pulled) = (1, true));
+    let id = rig.one().peripheral.id;
+    let end = rig.service.send_unread(id, Sending::Keep).wait();
+    let Err(ApiError::Refused { reason }) = &end else {
+        panic!("{end:?}");
+    };
+    assert!(reason.starts_with("not confirmed: "), "{reason}");
+    // It is never told as done.
+    assert_eq!(rig.service.last_sent(id), None);
+    assert_eq!(turning::left_in(rig.dir.path()), 1);
+    rig.service.refresh();
+    tests::settle(&rig.service);
+    assert_eq!(rig.mouse.with(|m| (m.profile, m.turns.len())), (1, 1));
+
+    rig.clock.advance(60_000);
+    rig.mouse.with(|m| m.unplugged = false);
+    rig.service.refresh();
+    tests::settle(&rig.service);
+    rig.service.listed().wait().unwrap();
+    assert_eq!(rig.mouse.with(|m| (m.profile, m.turns.len())), (0, 2));
     assert_eq!(turning::left_in(rig.dir.path()), 0);
 }
 
