@@ -1313,7 +1313,7 @@ fn h9(noise: Reading<WriteState<u8>>) -> HeadsetSnapshot {
     let mut s = charged(model("054c 0fa8"), percent(74), false);
     s.sidetone = read(WriteState::Confirmed(3));
     s.power_off = read(WriteState::Confirmed(30));
-    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1]) {
+    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1, 0]) {
         extra.reading = read(WriteState::Confirmed(value));
     }
     s.extras[0].reading = noise;
@@ -1588,8 +1588,20 @@ fn v3_x() -> HeadsetSnapshot {
     let mut s = charged(model("1532 057d"), percent(92), false);
     s.sidetone = read(WriteState::Confirmed(5));
     s.power_off = read(WriteState::Confirmed(60));
-    for (extra, value) in s.extras.iter_mut().zip([1, 0]) {
+    for (extra, value) in s
+        .extras
+        .iter_mut()
+        .zip([1, 0, 7, 3, 6, 6, 6, 6, 6, 6, 6, 12])
+    {
         extra.reading = read(WriteState::Confirmed(value));
+    }
+    for (extra, hertz) in s
+        .extras
+        .iter_mut()
+        .skip(2)
+        .zip([31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000])
+    {
+        extra.hertz = Some(hertz);
     }
     s
 }
@@ -1600,7 +1612,14 @@ fn a_v3_x_has_the_rows_of_its_mock() {
     shows(
         "headset-razer-v3x",
         &rig,
-        &["5 of 15", "Noise filter", "Power saving"],
+        &[
+            "5 of 15",
+            "Noise filter",
+            "Power saving",
+            "31 Hz",
+            "+1 dB",
+            "-3 dB",
+        ],
     );
 }
 

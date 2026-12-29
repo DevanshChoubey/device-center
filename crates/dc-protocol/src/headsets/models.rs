@@ -200,6 +200,11 @@ const G733_CURVES: Curves = Curves {
     a: [3500, 3675, 3850],
     b: [3671, 3734, 3859],
 };
+/// Of the third G733 the maker's app has a battery model (`battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L133-L142: G HUB, `battery.xml` of `g733_0b1f`).
+const G733_THIRD_CURVES: Curves = Curves {
+    a: [3681, 3734, 3837],
+    b: [3681, 3734, 3837],
+};
 const G535_CURVES: Curves = Curves {
     a: [3686, 3748, 3889],
     b: [3671, 3734, 3859],
@@ -608,6 +613,20 @@ pub static MODELS: &[Model] = &[
             &[0x0AB5, 0x0AFE],
             "G733",
             G733_CURVES,
+            HIDPP_LONG,
+            Offer::Change,
+        )
+    },
+    // `HeadsetControl` 17fc34f, `logitech_g633_g933_935.hpp` L38; `OpenRGB` 04aeccb4, `LogitechControllerDetect.cpp` L105. Its timer: `g-lite` c73c2212,
+    // `app/FoundDevice.cs` L145-L153.
+    Model {
+        // Nobody is on record who changed something on one.
+        tried: Tried::ByNobody,
+        extras: &G733,
+        ..logitech(
+            &[0x0B1F],
+            "G733",
+            G733_THIRD_CURVES,
             HIDPP_LONG,
             Offer::Change,
         )

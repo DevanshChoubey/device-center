@@ -131,9 +131,14 @@ pub(crate) enum HeadsetChange {
         /// `off`, `on` or `as-it-was`.
         state: String,
     },
+    /// The language of the spoken messages.
+    VoiceLanguage {
+        /// `english`, `japanese` or `chinese`.
+        language: String,
+    },
     /// Spoken messages of the headset.
     VoicePrompts {
-        /// `on` or `off`.
+        /// `on` or `off`; on an Audeze Maxwell how loud, 0 (off) to 15.
         state: String,
     },
     /// Whether calls over Bluetooth are kept out.
@@ -460,6 +465,9 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
         HeadsetChange::Balance { place } => extra_setting(s, Extra::Balance, place)?,
         HeadsetChange::StartNoise { mode } => extra_setting(s, Extra::StartNoise, mode)?,
         HeadsetChange::StartBluetooth { state } => extra_setting(s, Extra::StartBluetooth, state)?,
+        HeadsetChange::VoiceLanguage { language } => {
+            extra_setting(s, Extra::VoiceLanguage, language)?
+        }
         HeadsetChange::VoicePrompts { state } => extra_setting(s, Extra::VoicePrompts, state)?,
         HeadsetChange::Band { band: n, decibels } => {
             extra_setting(s, Extra::Band(band(n)), decibels)?

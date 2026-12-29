@@ -110,7 +110,10 @@ const LATER_GROUPS: [(&str, &[Extra]); 5] = [
         &[Extra::ScreenBrightness, Extra::ScreenOff, Extra::HomeScreen],
     ),
     ("Lights", &[Extra::SideLight, Extra::LogoLight]),
-    ("Voice prompts", &[Extra::VoicePrompts]),
+    (
+        "Voice prompts",
+        &[Extra::VoicePrompts, Extra::VoiceLanguage],
+    ),
 ];
 /// The group of a base whose line-out can carry a stream. Its shares are in it, not in a group of their own.
 const LINE_OUT: (&str, &[Extra]) = (
@@ -1086,6 +1089,7 @@ impl Rows<'_> {
             | Extra::StartNoise
             | Extra::StartBluetooth
             | Extra::VoicePrompts
+            | Extra::VoiceLanguage
             | Extra::Preset
             | Extra::BlockCalls
             | Extra::DongleLight
@@ -1346,6 +1350,7 @@ fn extra_title(what: Extra) -> &'static str {
     match what {
         Extra::StartNoise => "Noise control",
         Extra::StartBluetooth => "Bluetooth",
+        Extra::VoiceLanguage => "Language",
         Extra::DongleLight | Extra::HomeScreen => "Shows",
         Extra::NoiseFilter
         | Extra::NoiseControl
@@ -1409,6 +1414,7 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::StartNoise
         | Extra::StartBluetooth
         | Extra::VoicePrompts
+        | Extra::VoiceLanguage
         | Extra::DongleLight
         | Extra::NoiseLevel
         | Extra::FunctionKey

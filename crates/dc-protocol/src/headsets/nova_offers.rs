@@ -221,6 +221,23 @@ pub(super) static PRO_X_2: [ExtraOffer; 5] = [
     offer_of(Extra::Band(4), WHOLE_DECIBELS),
 ];
 
+/// Of a `BlackShark` V3 X: the bands, up to 6 dB as in Synapse.
+pub(super) static V3_X: [ExtraOffer; 12] = joined(&[
+    &[
+        offer_of(Extra::NoiseFilter, Values::Switch),
+        offer_of(Extra::PowerSaving, Values::Switch),
+    ],
+    &ten_bands!(
+        Extra::Band,
+        Values::Decibels {
+            min: -6,
+            max: 6,
+            per: 1,
+            every: 1,
+        }
+    ),
+]);
+
 /// Up to 6, told in steps of 0.05 and offered in halves.
 const SIX_DECIBELS: Values = Values::Decibels {
     min: -6,

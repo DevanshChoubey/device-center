@@ -141,6 +141,7 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::StartNoise
             | Extra::StartBluetooth
             | Extra::VoicePrompts
+            | Extra::VoiceLanguage
             | Extra::BlockCalls
             | Extra::DongleLight
             | Extra::NoiseLevel

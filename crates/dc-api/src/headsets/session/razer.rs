@@ -223,6 +223,7 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::StartNoise
         | Extra::StartBluetooth
         | Extra::VoicePrompts
+        | Extra::VoiceLanguage
         | Extra::PowerSaving
         | Extra::MicrophoneLevel
         | Extra::NoiseGate

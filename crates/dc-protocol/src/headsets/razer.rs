@@ -141,16 +141,7 @@ pub(super) const V3_X: Model = Model {
     sidetone_max: razer_x::SIDETONE_MAX,
     power_off_choices: razer_x::MINUTES,
     linux_rule: LinuxRule::Interface(0),
-    extras: &[
-        ExtraOffer {
-            what: Extra::NoiseFilter,
-            values: Values::Switch,
-        },
-        ExtraOffer {
-            what: Extra::PowerSaving,
-            values: Values::Switch,
-        },
-    ],
+    extras: &super::nova_offers::V3_X,
     ..HYPERSPEED
 };
 

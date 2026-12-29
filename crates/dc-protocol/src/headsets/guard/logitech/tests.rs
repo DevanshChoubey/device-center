@@ -135,5 +135,5 @@ fn nothing_else_makes_a_report() {
         has.map(|m| m.name).collect::<Vec<_>>()
     };
     assert_eq!(with(Extra::Band(0)), ["G933", "G935"]);
-    assert_eq!(with(Extra::LogoLight), ["G733", "G933", "G935"]);
+    assert_eq!(with(Extra::LogoLight), ["G733", "G733", "G933", "G935"]);
 }

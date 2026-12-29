@@ -3,7 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use dc_protocol::headsets::guard::razer_x::{Ask, SIDETONE_MAX, encode};
+use dc_protocol::headsets::guard::razer_x::{Ask, BANDS, GAIN, HERTZ, SIDETONE_MAX, encode, gains};
 use dc_protocol::headsets::models::Extra;
 use dc_protocol::headsets::razer::{XReply, x_reply};
 use dc_protocol::headsets::{BatteryReport, Invalid, percent};
@@ -86,7 +86,29 @@ impl Talk<'_> {
             }))
     }
 
+    /// The gains of the equalizer. All come in one answer, so they are asked for once.
+    fn razer_x_gains(&mut self) -> Result<[i8; BANDS], Fault> {
+        if let Some(gains) = self.said.gains {
+            return Ok(gains);
+        }
+        let values = self.razer_x(Ask::Bands)?;
+        if values.iter().take(12).all(|v| *v == 0xFF) {
+            return Err(Fault::Off);
+        }
+        let said = gains(&values).ok_or(Fault::Missing)?;
+        self.said.gains = Some(said);
+        Ok(said)
+    }
+
     pub(super) fn razer_x_extra(&mut self, what: Extra) -> Result<u8, Fault> {
+        if let Extra::Band(band) = what {
+            let band = usize::from(band);
+            self.said.hertz = HERTZ.get(band).copied();
+            let gain = self.razer_x_gains()?.get(band).copied();
+            let above = gain.and_then(|g| g.checked_add(GAIN));
+            let value = above.and_then(|v| u8::try_from(v).ok());
+            return value.ok_or(Fault::Missing);
+        }
         let ask = if what == Extra::PowerSaving {
             Ask::PowerSaving
         } else if what == Extra::NoiseFilter {
@@ -109,6 +131,16 @@ impl Talk<'_> {
             HeadsetSetting::PowerOff(minutes) => Ask::SetSleep(minutes),
             HeadsetSetting::Extra(Extra::PowerSaving, on) => Ask::SetPowerSaving(on == 1),
             HeadsetSetting::Extra(Extra::NoiseFilter, on) => Ask::SetNoiseFilter(on == 1),
+            HeadsetSetting::Extra(Extra::Band(band), value) => {
+                // What the other bands are now.
+                self.said.gains = None;
+                let mut gains = self.razer_x_gains()?;
+                let gain = i8::try_from(value).ok().and_then(|v| v.checked_sub(GAIN));
+                *gains.get_mut(usize::from(band)).ok_or(Fault::Missing)? =
+                    gain.ok_or(Fault::Missing)?;
+                self.said.gains = None;
+                Ask::SetBands(gains)
+            }
             HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => {
                 return Err(Fault::Missing);
             }

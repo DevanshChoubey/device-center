@@ -207,6 +207,7 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x1290), arctis_pro_frames()),
         ((0x046D, 0x0AF7), pro_x_2_frames()),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
+        ((0x046D, 0x0B1F), logitech_timer.clone()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
         ((0x046D, 0x0A87), logitech_timer.clone()),
         ((0x046D, 0x0AC4), logitech_timer.clone()),

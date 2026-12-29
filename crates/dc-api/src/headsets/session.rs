@@ -148,7 +148,7 @@ struct Said {
     hertz: Option<u16>,
     /// An Arctis 9 has the known firmware.
     nine_known: bool,
-    /// The gains that were read, until one is changed: of an Arctis 9, a G933 and a PRO X 2.
+    /// The gains that were read, until one is changed: of an Arctis 9, a G933 or a `BlackShark` V3 X, and a PRO X 2.
     nine_gains: Option<[u8; 10]>,
     gains: Option<[i8; 10]>,
     few_gains: Option<[i8; 5]>,
@@ -483,8 +483,8 @@ impl Talk<'_> {
         if self.model.family == Family::RazerRemote {
             return self.remote_extra(what);
         }
-        if self.model.family == Family::AudezeMaxwell && what == Extra::NoiseFilter {
-            return self.maxwell_filter();
+        if self.model.family == Family::AudezeMaxwell {
+            return self.maxwell_extra(what);
         }
         Err(Fault::Missing)
     }
@@ -781,7 +781,7 @@ fn out_of_range(what: &'static str, raw: u8) -> Fault {
 pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
     let screen = [Extra::ScreenBrightness, Extra::ScreenOff, Extra::HomeScreen].contains(&what);
     match model.family {
-        Family::NovaPercent => what.band().is_some(),
+        Family::NovaPercent | Family::RazerFeature => what.band().is_some(),
         Family::NovaFive => matches!(what, Extra::BluetoothBand(_)),
         Family::NovaPro | Family::NovaElite => screen,
         Family::ArctisNine | Family::HidPp | Family::Centurion | Family::CenturionLater => true,
@@ -802,7 +802,6 @@ pub(super) fn asked_once(model: &Model, what: Extra) -> bool {
         | Family::InzoneBuds
         | Family::Razer
         | Family::RazerListening
-        | Family::RazerFeature
         | Family::RazerRemote
         | Family::RazerTells
         | Family::AstroThree

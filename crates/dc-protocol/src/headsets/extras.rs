@@ -21,6 +21,8 @@ pub enum Extra {
     StartBluetooth,
     /// Spoken messages of the headset.
     VoicePrompts,
+    /// The language of those messages.
+    VoiceLanguage,
     /// The sound preset, of a headset that has its own numbers for them.
     Preset,
     /// Calls over Bluetooth are kept out.
@@ -116,6 +118,7 @@ impl Extra {
             Self::StartNoise => "Noise control when switched on",
             Self::StartBluetooth => "Bluetooth when switched on",
             Self::VoicePrompts => "Voice prompts",
+            Self::VoiceLanguage => "Language of the voice prompts",
             Self::Preset => "Equalizer",
             Self::BlockCalls => "Block Bluetooth calls",
             Self::DongleLight => "Light on the dongle",
@@ -159,6 +162,7 @@ impl Extra {
             | Self::StartNoise
             | Self::StartBluetooth
             | Self::VoicePrompts
+            | Self::VoiceLanguage
             | Self::Preset
             | Self::BlockCalls
             | Self::DongleLight

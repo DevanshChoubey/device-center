@@ -28,16 +28,32 @@ fn the_changes_have_the_values_of_the_sources() {
     assert_eq!(values(Ask::SetSleep(60)), [2, 7, 3, 0x0E, 0x10]);
     assert_eq!(values(Ask::SetPowerSaving(true)), [2, 7, 8, 0, 1]);
     assert_eq!(values(Ask::SetNoiseFilter(false)), [2, 0x18, 0x0F, 0, 0]);
+    // L68-L93 there: bit 7 is minus.
+    let gains_in = [1, -1, -3, -6, 6, 0, 0, 0, 0, 2];
+    let sent = values(Ask::SetBands(gains_in));
+    assert_eq!(
+        sent,
+        [12, 0x18, 1, 0, 1, 1, 0x81, 0x83, 0x86, 6, 0, 0, 0, 0, 2]
+    );
+    assert_eq!(gains(&sent[3..]), Some(gains_in));
+    assert_eq!(gains(&[0, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0]), None);
+    assert_eq!(gains(&sent[3..14]), None);
 }
 
 #[test]
 fn nothing_else_makes_a_frame() {
     let model = find(0x1532, 0x057D).unwrap();
-    for ask in [Ask::SetSidetone(16), Ask::SetSleep(0), Ask::SetSleep(15)] {
+    let loud = Ask::SetBands([0, 0, 0, 0, 7, 0, 0, 0, 0, 0]);
+    for ask in [
+        Ask::SetSidetone(16),
+        Ask::SetSleep(0),
+        Ask::SetSleep(15),
+        loud,
+    ] {
         assert!(encode(model, ask, 0).is_err(), "{ask:?}");
     }
     assert!(encode(find(0x1532, 0x0565).unwrap(), Ask::Battery, 0).is_err());
-    // The presets, whose names differ between the sources; the bands; another report; a wrong sum; bytes behind the values.
+    // The presets, whose names differ between the sources; the bands with the values of a switch; another report; a wrong sum; bytes behind the values.
     let good = bytes(Ask::SetNoiseFilter(true), 0);
     for (at, value) in [
         (8, 0x00),

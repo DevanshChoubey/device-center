@@ -201,6 +201,8 @@ out 06 08 80 05 5a 04 00 01 09 28 00
 in 07 0a 80 05 5b 06 00 01 09 28 00 00 88
 out 06 08 80 05 5a 04 00 01 09 24 00
 in 07 0a 80 05 5b 06 00 01 09 24 00 00 02
+out 06 08 80 05 5a 04 00 01 09 20 00
+in 07 0a 80 05 5b 06 00 01 09 20 00 00 07
 ";
 
 #[test]
@@ -216,6 +218,7 @@ fn a_maxwell_shows_its_presets_and_selects_one() {
         "on  read ",
         "high  read ",
         "off, low, high",
+        "7 of 15  read ",
     ] {
         assert!(out.contains(text), "{text}: {out}");
     }

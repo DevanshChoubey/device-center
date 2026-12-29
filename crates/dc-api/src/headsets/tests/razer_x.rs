@@ -7,6 +7,9 @@ use super::*;
 
 const X: &str = "dongle 1532 057d\n";
 
+/// 31 Hz is 1 dB stronger, 63 Hz 3 dB weaker.
+const BANDS: [u8; 12] = [0, 1, 1, 0x83, 0, 0, 0, 0, 0, 0, 0, 6];
+
 struct Script {
     text: String,
     tid: u16,
@@ -54,6 +57,7 @@ impl Script {
             .says(7, 0x83, &[0x0E, 0x10])
             .says(0x18, 0x8F, &[0, 1])
             .says(7, 0x88, &[0, 0])
+            .says(0x18, 0x81, &BANDS)
     }
 
     fn on(self) -> String {
@@ -70,12 +74,31 @@ fn a_v3_x_is_read_in_full() {
     assert_eq!(s.sidetone, read(WriteState::Confirmed(5), 0));
     assert_eq!(s.power_off, read(WriteState::Confirmed(60), 0));
     let shown: Vec<_> = s.extras.iter().map(|e| e.reading.clone()).collect();
+    let expected = [1, 0, 7, 3, 6, 6, 6, 6, 6, 6, 6, 12].map(|v| read(WriteState::Confirmed(v), 0));
+    assert_eq!(shown, expected);
+    let words = s.extras[3].reading.value().map(|v| *v.shown()).unwrap();
+    assert_eq!(s.extras[3].offer.words(words), "-3 dB");
+    assert_eq!(s.extras[3].hertz, Some(63));
+    assert!(rig.recorded.finished());
+}
+
+// The equalizer is asked for once, and not again with the battery. A change sends all bands, the others as they are at that moment.
+#[test]
+fn one_band_is_changed_and_the_others_stay() {
+    let rig = Rig::new(&Script::at(0).all().on());
+    let (mut now, mut after) = (BANDS, BANDS);
+    now[5] = 0x82;
+    after[5] = 0x82;
+    after[2] = 0x86;
+    let change = Script::at(0)
+        .there()
+        .says(0x18, 0x81, &now)
+        .out(0x18, 0x01, &after)
+        .line("in", 2, 0x18, 0x01, &[0; 12])
+        .says(0x18, 0x81, &after);
     assert_eq!(
-        shown,
-        [
-            read(WriteState::Confirmed(1), 0),
-            read(WriteState::Confirmed(0), 0)
-        ]
+        rig.set(&change.on(), HeadsetSetting::Extra(Extra::Band(0), 0)),
+        Ok(WriteOutcome::Confirmed)
     );
     assert!(rig.recorded.finished());
 }

@@ -127,6 +127,7 @@ impl Talk<'_> {
             Extra::StartNoise => self.sony_value(Ask::StartNoise, "noise control", 3),
             Extra::StartBluetooth => self.sony_value(Ask::StartBluetooth, "Bluetooth", 2),
             Extra::VoicePrompts => self.sony_value(Ask::Prompts, "voice prompts", 1),
+            Extra::VoiceLanguage => self.sony_value(Ask::Language, "language", 2),
         }
     }
 
@@ -212,6 +213,7 @@ impl Talk<'_> {
             Extra::StartNoise => Ask::SetStartNoise(v),
             Extra::StartBluetooth => Ask::SetStartBluetooth(v),
             Extra::VoicePrompts => Ask::SetPrompts(v == 1),
+            Extra::VoiceLanguage => Ask::SetLanguage(v),
         })
     }
 }
