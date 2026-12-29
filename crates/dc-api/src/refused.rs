@@ -76,6 +76,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         airpods,
         edifier,
         vivo,
+        earbuds,
         jbl,
         huawei,
         jabra,
@@ -136,6 +137,11 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     }
     if let Some(r) = vivo {
         vivo_readings(r, reason);
+    }
+    if let Some(r) = earbuds {
+        for setting in &mut r.settings {
+            one(&mut setting.reading, reason);
+        }
     }
     if let Some(r) = jbl {
         jbl_readings(r, reason);

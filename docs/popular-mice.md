@@ -21,6 +21,8 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
 | G502 X Plus, cable (C095) | no [2] | no [2] | no | no | no | no | no | no | no | – | no |
 | G502 X, cable only (C099) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | – | – | – | **yes** |
 | G502 Hero, cable only (C08B) | – | **yes** [3] | **yes** | **yes** | **yes** | **yes** | **yes** | **yes** [4] | – | – | **yes** |
+| G502 Proteus Spectrum, cable only (C332) | – | **yes\*** [3] | **yes\*** | **yes\*** | **yes\*** | **yes\*** | **yes\*** | no [4] | – | – | **yes\*** |
+| G102, G203 Lightsync, cable only (C092) | – | **yes\*** [3] | **yes\*** | **yes\*** | **yes\*** | **yes\*** | **yes\*** | no [4] | – | – | – |
 | G502 Lightspeed, receiver and cable (C08D) | Linux [7] | yes | **yes** | yes | yes | **yes** | **yes** | **yes** [4] | no [5] | – | yes |
 | G Pro Wireless, receiver and cable (C088) | Linux [7] | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | no [4] | no [5] | – | yes |
 | G Pro X Superlight, receiver and cable (C094) | yes | yes\* | **yes\*** | yes\* | yes\* | **yes\*** | **yes\*** | – | no [5] | – | yes |
@@ -41,7 +43,7 @@ All settings are those of the profile in the mouse's memory that is in use. A mo
 3. **C08B and C099:** interface 1, collection FF00:0001. C08B: S [descriptors.py L419](https://github.com/pwr-Solaar/Solaar/blob/e7304c4c451cc9bb4f206a914844525e67856a28/lib/logitech_receiver/descriptors.py#L419),
    MO (real) [STATUS.md L184-L187](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L184-L187). C099: OA (real)
    [hardware-tests.md L151-L156](https://github.com/elberacasa/omalogi/blob/d722f076253bf2541d0d191c24ead3df78acd233/docs/hardware-tests.md?plain=1#L151-L156). The audit left interface 1 out because "what is typed can arrive there too". That is so for
-   keyboards. On a mouse it carries only the keys that its own buttons send.
+   keyboards. On a mouse it carries only the keys that its own buttons send. C092 and C332, since 2026-12-28: S L424, L429 and OpenRGB; [input-id-audit.md](input-id-audit.md), "Cabled devices".
 4. **Lights are stored in the profile** as blocks of 11 bytes from byte 208. Which block is which light was open. It is settled for two mice: the first is the logo, the second the lights
    that show the DPI. MO saw it on a G502 Hero ([STATUS.md L341-L346](https://github.com/Blue-Sky-Bandit/mousey/blob/19c6dbe43f4b2ded2928c805bc3578fabbe33f36/STATUS.md?plain=1#L341-L346)), P on another
    ([logitech-onboard-profiles.md L363-L370](https://github.com/hex-dump/perihub/blob/809041bf0780a997fee3afd35d97f734661effb7/docs/protocols/logitech-onboard-profiles.md?plain=1#L363-L370)) and on a G502 Lightspeed; KI has the same for its
@@ -110,8 +112,8 @@ Until then: G HUB or Onboard Memory Manager sets such a mouse up once; after tha
 buttons are there for all four in 0.1.25.
 
 10. The light of the logo and the wheel, by their own numbers. Number 05 makes a DeathAdder V2 drop off the bus: never sent.
-11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. All of it is on `NEVER_SENT`
-    ("a wrong value spoils the tracking"), which stays as it is.
+11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. `NEVER_SENT` has 0B02, 0B04, 0B05, 0B08, 0B09, 0B0C and 0B0D
+    ("a wrong value spoils the tracking"), which stays as it is; 0B03, 0B0B, 0B10, 0B11, 0B13 and 0B14 are not on it.
 12. **Profiles:** RT gives these mice four places. Nobody was seen to choose one on them, and only RT says it for these models.
 13. **Polling rate of 00C2 and 00C3: the sources still disagree.** 00C2: O has `00:05`, RT `00:0E`. 00C3: O and RT have `00:40`; M changed and read back `00:05`; on the older receiver (00B7) OM measured that
     `00:40` is stored and changes nothing. MV uses `00:05` for both ids without having seen one. Most signs are for `00:05`; none was measured on a 00C3.
@@ -162,6 +164,71 @@ by its cable needs none. **macOS:** only the VXE R1 NK by its cable. Nothing of 
 4. Not with a PAW3311 or PAW3315.
 5. The number of stages stays as it is, and there is no button to change it.
 6. The time after which its radio sleeps, 10 seconds to 4 minutes. The A9 Ultimate+ with the numbers 1,39 shows no sleep time.
+
+## ASUS ROG and TUF
+
+Added 2026-12-28, for Linux, Windows and macOS, by cable, by their own receiver and by the ROG Omni receiver. Behind the Omni receiver Linux needs the helper program that the `.deb` installs. Lift-off is closed
+on all of them: the command that sets it also calibrates. Sources, ids and what else is closed: [input-id-audit.md](input-id-audit.md#asus-rog-and-tuf). Not tried by us.
+
+| Mouse | Can Armoury Crate go? |
+| --- | --- |
+| ROG Keris II Origin | Mostly: battery, DPI, rate, sleep, lights, profiles. Not lift-off and the buttons |
+| ROG Harpe Ace Aim Lab Edition | The same, and debounce |
+| ROG Harpe Ace Mini | DPI, rate, sleep, profiles. Not the light, the buttons and lift-off |
+| ROG Harpe II Ace | With the cable: DPI, rate to 8000 Hz, sleep, light. By its receiver only the battery: the receiver does not say which of two mice it has |
+| ROG Gladius III Wireless AimPoint, Chakram X, Keris Wireless AimPoint | DPI, rate, debounce, lights, profiles. Not sleep, buttons and lift-off |
+| ROG Keris II Ace | Battery, rate, sleep, light. Not the DPI |
+| Older ROG and TUF mice | Rate, debounce and lights on most, DPI on about half |
+| TUF M4 Wireless, Harpe Ace Extreme, ProArt MD301 and others | Battery only |
+
+## Rapoo
+
+Added 2026-12-28, for Windows and Linux, by cable and by receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#rapoo). Not tried by us.
+
+| Mouse | Can Rapoo's program go? |
+| --- | --- |
+| VT7 MAX | For battery, DPI, rate to 8000 Hz, motion sync, sleep and lift-off. Others changed all of these on one. Not for debounce, straight lines, buttons and macros |
+| VT2, VT3 | The same without lift-off |
+| Every other VT mouse with an nRF54 chip (VT0 to VT9, MAX, Air, V2, Pro V2, MASTER, Gen 3) | The same by Rapoo's own list; nobody is known to have tried it |
+| VT9 Pro 4K, VT3 Pro HSDM and the others of that line | Battery, DPI, rate to 4000 Hz by receiver, motion sync, sleep. These mice lose some questions: a change can fail, and the app then says so |
+| VT9 Pro (nRF52), MT760 | Battery only |
+
+## Lamzu, WLmouse and Pulsar
+
+Added 2026-12-28, by cable and by receiver. Sources, ids and what is closed: [input-id-audit.md](input-id-audit.md#lamzu-and-wlmouse) and [the section after it](input-id-audit.md#first-lamzu-mice-and-pulsar). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Lamzu Thorn V2, WLmouse HUAN | On Linux, Windows and macOS for battery, profile, DPI, rate, lift-off, straight lines, motion sync, ripple control, sleep and debounce. Others changed all of these on one. Not for buttons, macros and the angle of the sensor |
+| Lamzu Maya X, WLmouse Beast Max | The same; others tried a part of it |
+| The other newer Lamzu and WLmouse mice | The same by the makers' own lists; nobody is known to have tried it |
+| Lamzu Atlantis, Thorn, Maya, Paro of the first generation | On Windows and Linux for the same without the profile. Others changed all of it on an Atlantis Mini |
+| Pulsar Xlite, Xlite V3, X2, X2V2, X2A, X2H | On Windows and Linux for the same without the profile; the DPI stage in use only with the button on the mouse. Others changed all but sleep on an X2H Mini |
+| Newer Pulsar mice (X2 CrazyLight, X3, Xlite V4, Feinmann) | Not listed yet |
+
+## Ninjutso and Glorious
+
+Added 2026-12-28, by cable and by receiver. Sources, ids and what is closed: [Ninjutso](input-id-audit.md#ninjutso), [Glorious](input-id-audit.md#glorious). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Ninjutso TEN | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off and motion sync, which another owner changed. Not for sleep, which is only shown, buttons and the light of the receiver |
+| Ninjutso Sora V3 | On Windows and Linux for battery, DPI, rate and sleep; nobody is known to have tried it |
+| Ninjutso TEN AIR | No: battery and settings are shown, and cannot be changed, because only one source has it |
+| Ninjutso Sora V2, Sora V1 | Not listed yet: a fact or a source is missing |
+| Glorious Model O 3, Model D 3 Wireless | On Linux, Windows and macOS for battery, DPI, rate to 8000 Hz, lift-off, motion sync and sleep. Others changed all of these. Not for debounce, light and buttons |
+| Glorious Model O, O-, D, D- Wireless, O Pro, O 2 Pro, D 2 Pro, their 4K/8K editions, Series One Pro, Series Two Pro | Battery only: these mice do not say what their settings are |
+| Glorious Model O 2 Wireless, Model I 2 Wireless | No: they can not be asked for anything |
+
+## Redragon and AULA
+
+Added 2026-12-28. Sources, ids and what is missing: [Redragon](input-id-audit.md#redragon), [AULA](input-id-audit.md#aula). Not tried by us.
+
+| Mouse | Can the maker's program go? |
+| --- | --- |
+| Redragon M933-ULT | On Windows and Linux for battery, DPI, rate to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. Two others changed these. Not for the number of stages, buttons and macros |
+| AULA V9 and X9 series | Battery only |
+| AULA SC380 Pro; Redragon M612, M724, M808, M901, M908; and the others of both makers | Not listed yet |
 
 ## MCHOSE
 

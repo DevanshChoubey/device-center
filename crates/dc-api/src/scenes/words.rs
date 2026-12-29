@@ -6,12 +6,14 @@ use serde_json::Value;
 use super::item::Item;
 use crate::bose::BoseSetting;
 use crate::cambridge::CambridgeSetting;
+use crate::earbuds::What;
 use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
-    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
+    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
     SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
+    lock_name, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -146,6 +148,8 @@ fn gains(all: impl IntoIterator<Item = i8>) -> String {
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
+    } else if minutes >= 120 && minutes.is_multiple_of(60) {
+        format!("After {} hours", minutes.div_euclid(60))
     } else {
         format!("After {minutes} minutes")
     }
@@ -219,6 +223,7 @@ fn bluetooth(setting: &Setting) -> Words {
             VivoSetting::GameMode(on) => of(GAME, on_off(*on)),
             VivoSetting::WearDetection(on) => of("In-ear detection", on_off(*on)),
         },
+        Setting::Earbuds(s) => of(earbuds(s.what), s.choice.label()),
         Setting::Jbl(s) => jbl(*s),
         Setting::Huawei(s) => match s {
             HuaweiSetting::NoiseControl(m) => of(NOISE, said(m)),
@@ -415,6 +420,31 @@ pub(super) fn sennheiser_band(band: u8) -> String {
     format!("Equalizer band {}", u32::from(band).saturating_add(1))
 }
 
+/// The name of a setting of [`crate::earbuds`]; the ones every brand has are called the same.
+pub(super) const fn earbuds(what: What) -> &'static str {
+    match what {
+        What::Noise => NOISE,
+        What::Cancelling => "Noise cancelling",
+        What::Ambient => TRANSPARENCY,
+        What::GameMode => GAME,
+        What::Equalizer => EQUALIZER,
+        What::Connection => "Connection",
+        What::AdaptiveCancelling => "Adaptive noise cancelling",
+        What::Delay => "Audio delay",
+        What::WindNoise => "Wind noise reduction",
+        What::TakenOut => "When an earbud is taken out",
+        What::MovieMode => "Movie mode",
+        What::SpatialAudio => "Spatial audio",
+        What::DynamicEq => "Dynamic equalizer",
+        What::Bass => "Bass boost",
+        What::TwoDevices => "Two devices at once",
+        What::InEar => "In-ear detection",
+        What::Touch | What::Key(_) => TOUCH,
+        What::Microphone => "Microphone",
+        What::AutoOff => "Automatic power off",
+    }
+}
+
 fn sennheiser(setting: SennheiserSetting) -> Words {
     match setting {
         SennheiserSetting::NoiseCancelling(on) => of("Noise cancelling", on_off(on)),
@@ -541,6 +571,18 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
         InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),
         InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
+        InputSetting::KeyOff(key, on) => (format!("Switch off {}", lock_name(*key)), on_off(*on)),
+        InputSetting::KeySystem(systems) => of("Keys are for", systems_words(*systems)),
+        InputSetting::LitFor(state, s) => {
+            let title = match state {
+                LitWhile::HandsAway => "Light stays on, hands away",
+                LitWhile::HandsNear => "Light stays on, hands near",
+                LitWhile::Charging => "Light stays on, on the cable",
+            };
+            of(title, seconds(*s))
+        }
+        InputSetting::Haptics(percent) => of("Vibration", format!("{percent}%")),
+        InputSetting::RapidAllTheWay(on) => of("Rapid trigger all the way", on_off(*on)),
         InputSetting::Profile(n) => of(
             "Profile in use",
             u32::from(*n).saturating_add(1).to_string(),

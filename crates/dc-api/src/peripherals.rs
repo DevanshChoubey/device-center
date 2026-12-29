@@ -13,6 +13,8 @@ use dc_core::{DeviceId, Freshness, LinkState, PartReading, ReadError, Reading, T
 pub use dc_core::peripheral::{Charge, Kind, Level, PeripheralBattery};
 
 #[cfg(feature = "desktop")]
+mod controllers;
+#[cfg(feature = "desktop")]
 mod system;
 #[cfg(feature = "desktop")]
 pub use system::{SystemBatteries, SystemView};
@@ -31,7 +33,7 @@ pub enum SystemStatus {
     ServiceMissing,
     /// The service is there and did not answer. The devices shown are the last ones, stale.
     NotAnswering,
-    /// Not available on this system yet (Windows and macOS).
+    /// Not available on this system yet (Windows and macOS). Game controllers are listed there: this app reads them itself.
     NotOnThisSystem,
 }
 
@@ -55,12 +57,12 @@ impl SystemStatus {
             ),
             Self::NotOnThisSystem if cfg!(windows) => Some(
                 "The system's own list of batteries is not read on this system yet, only on Linux. \
-                 Of the other wireless devices, only some mice, keyboards and gaming headsets on USB \
-                 are listed.",
+                 Of the other wireless devices, only game controllers and some mice, keyboards and \
+                 gaming headsets on USB are listed.",
             ),
             Self::NotOnThisSystem => Some(
                 "The batteries of other wireless devices are not available on this system yet, \
-                 only on Linux.",
+                 only on Linux. Game controllers are listed.",
             ),
         }
     }
@@ -77,6 +79,8 @@ pub enum Source {
     HeadsetDongle,
     /// A mouse or keyboard, by its own receiver or cable, read by this app.
     InputDevice,
+    /// A game controller, read by this app where the system's own list is not (Windows and macOS).
+    GameController,
 }
 
 /// Whether a device that is connected is known to be on. The base of some headsets answers the same while its headset is off.
@@ -191,6 +195,7 @@ pub fn peripheral_id(key: &[u8; 32], source: Source, identity: &[u8]) -> DeviceI
         Source::System => b"peripheral/system\0",
         Source::HeadsetDongle => b"peripheral/headset-dongle\0",
         Source::InputDevice => b"peripheral/input-device\0",
+        Source::GameController => b"peripheral/game-controller\0",
     };
     let mut hasher = blake3::Hasher::new_keyed(key);
     hasher.update(domain).update(identity);

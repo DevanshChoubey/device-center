@@ -74,7 +74,8 @@ fn every_function_is_stored_in_either_layer_and_the_original_comes_back() {
         let before = mouse.memory.clone();
         let mut copy = copy_of(&mut mouse);
         let all = read_of(&mut mouse).functions;
-        assert_eq!(all.len(), 8, "{all:?}");
+        // Eight of the mouse itself, and five keys of the computer.
+        assert_eq!(all.len(), 13, "{all:?}");
         for (place, at) in [(4, first), (0x104, second)] {
             for f in all.clone() {
                 let done = change(&mut mouse, &mut copy, place, function(f));

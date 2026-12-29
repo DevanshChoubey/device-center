@@ -42,8 +42,8 @@ use windows::Win32::System::Threading::{
 use windows::core::{Error, GUID, HRESULT, PCWSTR};
 
 use crate::hid::{
-    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, device,
-    feature_data, from_win32, padded, strings, wait_ms,
+    GET_FEATURE, GET_INPUT, HidCaps, HidCollection, HidFailure, HidIds, SET_FEATURE, SET_OUTPUT,
+    device, feature_data, from_win32, padded, strings, wait_ms,
 };
 
 /// The interface class of HID collections.
@@ -56,6 +56,8 @@ const TRANSFER: Duration = Duration::from_secs(5);
 const TRIES: usize = 5;
 /// How far above a collection its USB device is looked for: the interface, the device, and what a driver adds.
 const PARENTS: usize = 4;
+/// The same for a controller on Bluetooth: Windows' driver for `XInput` can add one more.
+pub(super) const MORE_PARENTS: usize = 6;
 
 /// The Win32 code of an error, taken out of its `HRESULT` (`0x8007xxxx`).
 fn failure(e: &Error) -> HidFailure {
@@ -115,7 +117,7 @@ pub fn hid_collections(wanted: &dyn Fn(HidIds) -> bool) -> Result<Vec<HidCollect
 }
 
 /// The paths of all collections that are plugged in.
-fn paths() -> Result<Vec<String>, HidFailure> {
+pub(super) fn paths() -> Result<Vec<String>, HidFailure> {
     let mut result = CR_BUFFER_SMALL;
     for _ in 0..TRIES {
         let mut length = 0u32;
@@ -161,6 +163,15 @@ fn collection(path: String) -> Result<HidCollection, HidFailure> {
 
 /// The instance ids of the devices above a collection, nearest first.
 fn parents(path: &str) -> Result<Vec<String>, HidFailure> {
+    Ok(nodes(path, PARENTS)?
+        .into_iter()
+        .skip(1)
+        .filter_map(|(_, id)| id)
+        .collect())
+}
+
+/// The device of a collection and those above it, `most` at most, nearest first, with their instance ids.
+pub(super) fn nodes(path: &str, most: usize) -> Result<Vec<(u32, Option<String>)>, HidFailure> {
     let path = wide(path);
     let mut id = [0u16; MAX_DEVICE_ID_LEN as usize + 1];
     let mut size = u32::try_from(size_of_val(&id)).unwrap_or(0);
@@ -184,8 +195,8 @@ fn parents(path: &str) -> Result<Vec<String>, HidFailure> {
     listed(unsafe {
         CM_Locate_DevNodeW(&raw mut node, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL)
     })?;
-    let mut above = Vec::new();
-    for _ in 0..PARENTS {
+    let mut found = vec![(node, strings(&id).into_iter().next())];
+    for _ in 0..most {
         let mut parent = 0u32;
         // SAFETY: `parent` is a live, writable `u32`; `node` came from the configuration manager.
         if unsafe { CM_Get_Parent(&raw mut parent, node, 0) } != CR_SUCCESS {
@@ -195,12 +206,17 @@ fn parents(path: &str) -> Result<Vec<String>, HidFailure> {
         let mut id = [0u16; MAX_DEVICE_ID_LEN as usize + 1];
         // SAFETY: the binding passes the length of `id` with it.
         listed(unsafe { CM_Get_Device_IDW(node, &mut id, 0) })?;
-        above.extend(strings(&id).into_iter().next());
+        found.push((node, strings(&id).into_iter().next()));
     }
-    Ok(above)
+    Ok(found)
 }
 
 // ---- One collection
+
+/// What the collection at `path` of the device `named` declares. It is opened for a moment, without any right.
+pub(super) fn declared(path: &str, named: HidIds) -> Result<HidCaps, HidFailure> {
+    inspect(&open(path, 0)?, named)
+}
 
 /// Opens a path with `access` and nothing more; others may keep reading and writing.
 fn open(path: &str, access: u32) -> Result<OwnedHandle, HidFailure> {
@@ -438,7 +454,7 @@ fn request(
     let length = u32::try_from(buffer.len()).map_err(|_| HidFailure::WrongLength)?;
     let start = |handle: HANDLE, memory: &mut Memory| {
         let bytes: *mut c_void = memory.buffer.as_mut_ptr().cast();
-        let (input, output) = if code == SET_FEATURE {
+        let (input, output) = if code == SET_FEATURE || code == SET_OUTPUT {
             ((Some(bytes.cast_const()), length), (None, 0))
         } else {
             ((None, 0), (Some(bytes), length))
@@ -549,6 +565,22 @@ impl ReportLink {
         Self::open_listed(listed)
     }
 
+    /// Opens a game controller to listen to what it sends anyway. The right to write is not asked for, so nothing can be sent.
+    ///
+    /// # Errors
+    /// As [`Self::open`], for anything that is not a joystick or a gamepad.
+    pub fn listen(listed: &HidCollection) -> Result<Self, HidFailure> {
+        if !crate::pads::is_for_games(&listed.caps) {
+            return Err(HidFailure::NotTheMakersOwn);
+        }
+        drop(reopen(listed, 0)?);
+        Ok(Self {
+            handle: reopen(listed, GENERIC_READ.0)?,
+            input: listed.caps.input,
+            output: 0,
+        })
+    }
+
     fn open_listed(listed: &HidCollection) -> Result<Self, HidFailure> {
         // Looked at first without the right to read: the path could lead to another collection by now.
         drop(reopen(listed, 0)?);
@@ -582,6 +614,16 @@ impl ReportLink {
             .wait(TRANSFER)?
             .map(|_| ())
             .ok_or(HidFailure::TimedOut)
+    }
+
+    /// Sends an output report, which starts with its number, as a request to the device and not through its pipe. Some devices take it
+    /// only this way.
+    ///
+    /// # Errors
+    /// [`HidFailure`].
+    pub fn set(&self, report: &[u8]) -> Result<(), HidFailure> {
+        let report = padded(report, self.output).ok_or(HidFailure::WrongLength)?;
+        request(&self.handle, SET_OUTPUT, report).map(|_| ())
     }
 
     /// Asks for the input report `number`, and gives it with its number in front.

@@ -8,7 +8,8 @@
 
 use dc_core::input::LiftOff;
 use dc_core::input_keys::{
-    KeyAction, KeyChange, KeyPosition, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyPosition, KeyStroke, MediaKey, MouseButton,
+    MouseFunction, OtherAction,
 };
 
 use super::line::word;
@@ -408,7 +409,12 @@ fn special(function: MouseFunction) -> Option<Binding> {
         MouseFunction::DpiShift => 0x07,
         MouseFunction::ProfileNext => 0x0A,
         MouseFunction::LayerHeld => 0x0B,
-        MouseFunction::DpiHeld(_) => return None,
+        // As a media key.
+        MouseFunction::Computer(key) => {
+            let [high, low] = key.usage()?.to_be_bytes();
+            return Some([0x80, 3, high, low]);
+        }
+        MouseFunction::DpiHeld(_) | MouseFunction::ProfilePrevious => return None,
     };
     Some([0x90, number, 0, 0])
 }
@@ -452,7 +458,12 @@ pub(super) fn decode(binding: Binding) -> KeyAction {
         }
         [0x80, 3, high, low] => {
             let usage = u16::from_be_bytes([high, low]);
-            MediaKey::from_usage(usage).map_or(unknown, KeyAction::Media)
+            let media = MediaKey::from_usage(usage).map(KeyAction::Media);
+            let computer = || {
+                let key = ComputerKey::from_usage(usage)?;
+                Some(KeyAction::Function(MouseFunction::Computer(key)))
+            };
+            media.or_else(computer).unwrap_or(unknown)
         }
         // The last two bytes of these say nothing.
         [0x90, 0x01, ..] => KeyAction::Function(MouseFunction::ScrollLeft),

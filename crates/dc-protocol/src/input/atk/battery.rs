@@ -2,8 +2,9 @@
 
 use std::borrow::Cow;
 
+use super::series::Series;
 use super::talk::{Ask, Heard, Pending};
-use super::{Identity, V1, protocol};
+use super::{Identity, V1, protocol, series};
 use crate::input::{Conversation, Exchange, Found, Kind, Model, Plug, Presence};
 
 /// Asks one mouse, or the one behind a receiver, who it is and how full it is.
@@ -61,7 +62,7 @@ impl Battery {
         let behind = self.behind();
         match asked {
             Ask::Online | Ask::Link => match value.first() {
-                Some(1) if *asked == Ask::Online => Some(Ask::Identity),
+                Some(1) if *asked == Ask::Online => Some(who(self.model)),
                 Some(1) => Some(Ask::IdentityAt { behind }),
                 Some(0) => {
                     self.presence = Presence::Off;
@@ -71,6 +72,11 @@ impl Battery {
             },
             Ask::Identity => {
                 self.identity = first_identity(value);
+                self.identity?;
+                self.unless_known(Ask::Battery)
+            }
+            Ask::Handshake => {
+                self.identity = series::identity(value);
                 self.identity?;
                 self.unless_known(Ask::Battery)
             }
@@ -115,9 +121,18 @@ impl Battery {
 pub(super) fn first_question(model: &Model) -> Ask {
     match (protocol(model), model.plug) {
         (V1, Plug::Receiver) => Ask::Online,
-        (V1, Plug::Cable | Plug::Bluetooth) => Ask::Identity,
+        (V1, Plug::Cable | Plug::Bluetooth) => who(model),
         (_, Plug::Receiver) => Ask::Link,
         (_, Plug::Cable | Plug::Bluetooth) => Ask::IdentityAt { behind: false },
+    }
+}
+
+/// Which mouse it is, in the first protocol.
+pub(super) fn who(model: &Model) -> Ask {
+    if series::of(model).is_some() {
+        Ask::Handshake
+    } else {
+        Ask::Identity
     }
 }
 
@@ -170,6 +185,11 @@ impl Conversation for Battery {
         self.pending = match pending.answer(report) {
             Heard::NotYet => Some(pending),
             Heard::Value(value) => self.take(pending.ask(), &value).map(Pending::new),
+            // It speaks the protocol and does not say which mouse it is: it is one of its series.
+            Heard::Refused if *pending.ask() == Ask::Handshake => {
+                self.identity = series::of(self.model).map(Series::unnamed);
+                self.unless_known(Ask::Battery).map(Pending::new)
+            }
             Heard::Refused | Heard::Silence => None,
         };
     }

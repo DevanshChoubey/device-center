@@ -605,7 +605,9 @@ fn question(channel: Channel, command: u8) -> Vec<u8> {
         (Channel::Interrupt { .. }, BATTERY_PLAIN) => packet(&[command, 1]),
         (Channel::Interrupt { .. }, _) => packet(&[command]),
         // No model of this family numbers its feature reports.
-        (Channel::Numbered(_) | Channel::Commands { .. }, _) => Vec::new(),
+        (Channel::Numbered(_) | Channel::Commands { .. } | Channel::Fetched { .. }, _) => {
+            Vec::new()
+        }
     }
 }
 
@@ -685,7 +687,7 @@ fn body(channel: Channel, report: &[u8]) -> Option<&[u8]> {
             Some((0, body)) if body.len() == REPORT => Some(body),
             Some(_) | None => None,
         },
-        Channel::Numbered(_) | Channel::Commands { .. } => None,
+        Channel::Numbered(_) | Channel::Commands { .. } | Channel::Fetched { .. } => None,
     }
 }
 

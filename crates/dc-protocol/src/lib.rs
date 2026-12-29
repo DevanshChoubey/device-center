@@ -3,10 +3,13 @@
 //! This crate does no I/O, has no async code, reads no clock and uses no OS crates. The
 //! transport that moves the bytes lives elsewhere (rule on `Transport`, `docs/engineering-rules.md`).
 
+pub mod address;
 pub mod airpods;
 pub mod bose;
 pub mod buds_trial;
 pub mod cambridge;
+pub mod controllers;
+pub mod earbuds;
 pub mod edifier;
 pub mod gaia;
 pub mod galaxy;

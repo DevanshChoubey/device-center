@@ -39,6 +39,9 @@ pub(super) const SET_SMART_REEL: u16 = 0x0217;
 /// Which of its numbered stages the wheel of a Naga V2 Pro is at.
 pub(super) const WHEEL_STAGE: u16 = 0x1580;
 pub(super) const SET_WHEEL_STAGE: u16 = 0x1500;
+/// Whether rapid trigger goes on until a key is let go all the way, for all keys of a Huntsman V3 with analog ones.
+pub(super) const RAPID_ALL: u16 = 0x02A0;
+pub(super) const SET_RAPID_ALL: u16 = 0x0220;
 pub(super) const BRIGHTNESS: u16 = 0x0F84;
 pub(super) const SET_BRIGHTNESS: u16 = 0x0F04;
 pub(super) const LIGHT: u16 = 0x0F82;
@@ -95,9 +98,8 @@ impl Command {
     pub(super) fn repeated_in(&self, answer: &[u8]) -> bool {
         let same = |i: usize| self.arguments.get(i) == answer.get(i);
         match self.id {
-            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING => {
-                same(0)
-            }
+            DPI | STAGES | WHEEL | ACCELERATION | SMART_REEL | WHEEL_STAGE | PROFILE_POLLING
+            | RAPID_ALL => same(0),
             BRIGHTNESS => same(0) && same(1),
             // Its first byte is 0 whatever profile was asked.
             LIGHT => same(1),
@@ -159,6 +161,8 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
             let led = lighting::led(zone)?;
             Some(Command::new(LIGHT, 0x0C, vec![profile, led]))
         }
+        // What it does now, as its other values for keys ([`super::hall`]).
+        InputField::RapidAllTheWay => Some(Command::new(RAPID_ALL, 2, vec![LIVE])),
         InputField::Profile => Some(ask_profile()),
         InputField::Debounce
         | InputField::Sleep(_)
@@ -172,15 +176,19 @@ pub(super) fn ask(polling: Polling, field: InputField, profile: u8) -> Option<Co
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::LitFor(_)
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
+        | InputField::KeySystem
         | InputField::LayoutOptions => None,
     }
 }
@@ -197,6 +205,7 @@ pub(super) fn set(
         InputSetting::PollingRate(rate) => set_polling(polling, *rate, profile)?,
         InputSetting::Dpi(_)
         | InputSetting::DpiStages(_)
+        | InputSetting::LitFor(..)
         | InputSetting::SleepAfter(_)
         | InputSetting::Sleep(..)
         | InputSetting::StageColours(_)
@@ -209,16 +218,20 @@ pub(super) fn set(
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::WheelStage(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_)
         | InputSetting::Debounce(_)
         | InputSetting::Wheel(_)
@@ -266,6 +279,9 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         InputSetting::WheelAcceleration(value) => on(SET_ACCELERATION, u8::from(*value)),
         InputSetting::SmartReel(value) => on(SET_SMART_REEL, u8::from(*value)),
         InputSetting::WheelStage(stage) => on(SET_WHEEL_STAGE, *stage),
+        InputSetting::RapidAllTheWay(value) => {
+            Some(Command::new(SET_RAPID_ALL, 2, vec![LIVE, u8::from(*value)]))
+        }
         InputSetting::Brightness(zone, percent) => {
             lighting::set_brightness(profile, *zone, *percent)
         }
@@ -284,15 +300,19 @@ fn set_one(setting: &InputSetting, profile: u8, first: u8) -> Option<Command> {
         | InputSetting::LiftOff(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
+        | InputSetting::LitFor(..)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::FnKeysFirst(_)
+        | InputSetting::KeySystem(_)
         | InputSetting::LayoutOptions(_) => None,
     }
 }
@@ -352,6 +372,8 @@ pub(super) fn within(command: &Command) -> bool {
         (SET_PROFILE_POLLING, 2) => at(0) == FIRST && rate(Polling::PerProfile, at(1)) && end(2),
         (SET_SLEEP, 2) => sleeps_within(SLEEP_RANGE, u16::from_be_bytes([at(0), at(1)])) && end(2),
         (SET_WHEEL | SET_ACCELERATION | SET_SMART_REEL, 2) => stored && at(1) <= 1 && end(2),
+        (RAPID_ALL, 2) => at(0) == LIVE && end(1),
+        (SET_RAPID_ALL, 2) => at(0) == LIVE && at(1) <= 1 && end(2),
         (SET_WHEEL_STAGE, 2) => at(0) == FIRST && is_wheel_stage(at(1)) && end(2),
         (SET_BRIGHTNESS, 3) => {
             stored && lighting::is_led(at(1)) && lighting::is_level(at(2)) && end(3)
@@ -588,6 +610,9 @@ pub(super) fn value(
             switch("wheel acceleration", answer).map(InputSetting::WheelAcceleration)
         }
         InputField::SmartReel => switch("smart reel", answer).map(InputSetting::SmartReel),
+        InputField::RapidAllTheWay => {
+            switch("rapid trigger all the way", answer).map(InputSetting::RapidAllTheWay)
+        }
         InputField::WheelStage => match byte(answer, 1)? {
             stage if is_wheel_stage(stage) => Ok(InputSetting::WheelStage(stage)),
             other => Err(invalid("wheel stage", other)),
@@ -614,15 +639,19 @@ pub(super) fn value(
         | InputField::LiftOff
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::LitFor(_)
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::KeysLit
+        | InputField::KeyOff(_)
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
         | InputField::FnKeysFirst
+        | InputField::KeySystem
         | InputField::LayoutOptions => Err(ReadError::FeatureNotOnModel),
     }
 }

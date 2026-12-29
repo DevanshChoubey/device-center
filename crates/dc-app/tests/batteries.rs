@@ -174,11 +174,11 @@ fn every_state_says_what_the_mock_says() {
                 "2 connected",
                 if cfg!(windows) {
                     "! Not every wireless device is listed. The system's own list of batteries is not \
-                     read on this system yet, only on Linux. Some mice, keyboards and gaming headsets \
-                     on USB are read directly."
+                     read on this system yet, only on Linux. Game controllers and some mice, keyboards \
+                     and gaming headsets on USB are read directly."
                 } else {
-                    "! Only headphones and earbuds are listed. The batteries of other wireless \
-                     devices are not available on this system yet, only on Linux."
+                    "! Only headphones, earbuds and game controllers are listed. The batteries of \
+                     other wireless devices are not available on this system yet, only on Linux."
                 },
                 OWN,
                 CANS,
@@ -624,11 +624,36 @@ fn the_note_does_not_deny_a_usb_mouse_that_is_listed() {
         (on_windows, on_windows)
     } else {
         (
-            "Only headphones and earbuds are listed.",
-            "Only headphones, earbuds and some mice and keyboards on USB are listed.",
+            "Only headphones, earbuds and game controllers are listed.",
+            "Only headphones, earbuds, game controllers and some mice and keyboards on USB are listed.",
         )
     };
     assert_eq!(bold(&mouse), without);
     mouse.source = dc_api::peripherals::Source::InputDevice;
     assert_eq!(bold(&mouse), with);
+}
+
+// A controller that is there and does not tell its level is listed with the words of every unknown battery, and says why.
+#[test]
+fn a_controller_that_does_not_tell_its_level_says_why() {
+    use dc_api::peripherals::{Kind, Source};
+    let mut pad = other(9, "Sony DualSense", Kind::GameController, pct(40));
+    pad.source = Source::GameController;
+    pad.batteries[0].reading = dc_core::Reading::Unsupported {
+        reason: "it tells its battery only while a game runs".to_owned(),
+    };
+    let list = [pad];
+    let page = batteries_page(&[], &list, SystemStatus::NotOnThisSystem, true, &now());
+    let row = page
+        .groups
+        .iter()
+        .flat_map(|g| &g.rows)
+        .find(|r| r.name == "Sony DualSense")
+        .unwrap();
+    assert_eq!(row.sub, "Game controller · battery level not reported");
+    assert_eq!(row.charges[0].text, "—");
+    assert_eq!(
+        row.charges[0].name,
+        "Battery: it tells its battery only while a game runs"
+    );
 }

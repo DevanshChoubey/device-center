@@ -65,6 +65,7 @@ pub(super) fn fits(model: &str, setting: &Setting) -> bool {
         Setting::Airpods(_) => AIRPODS_MODELS.iter().any(|m| m.name == model),
         Setting::Edifier(_) => EDIFIER.iter().any(|m| m.name == model),
         Setting::Vivo(_) => VIVO_MODELS.iter().any(|m| m.name == model),
+        Setting::Earbuds(_) => crate::earbuds::models().any(|m| m.name == model),
         Setting::Huawei(_) => HUAWEI_MODELS.iter().any(|m| m.name == model),
         Setting::Jabra(_) => JABRA_MODELS.iter().any(|m| m.name == model),
     }
@@ -96,6 +97,7 @@ pub(super) fn known(reach: Reach, model: &str) -> bool {
                 .chain(VIVO_MODELS.iter().map(|m| m.name))
                 .chain(HUAWEI_MODELS.iter().map(|m| m.name))
                 .chain(JABRA_MODELS.iter().map(|m| m.name))
+                .chain(crate::earbuds::models().map(|m| m.name))
                 .any(|name| name == model)
         }
     }
@@ -173,6 +175,7 @@ fn bluetooth(setting: &Setting) -> bool {
         | Setting::Airpods(_)
         | Setting::Edifier(_)
         | Setting::Vivo(_)
+        | Setting::Earbuds(_)
         | Setting::Jbl(_)
         | Setting::Huawei(_)
         | Setting::Jabra(_) => true,
@@ -205,12 +208,14 @@ fn input(setting: &InputSetting) -> bool {
             KeyLight::ByHand(_) | KeyLight::SwitchedOff => false,
         },
         InputSetting::PointerSpeed(percent) => (1..=1000).contains(percent),
+        InputSetting::KeySystem(systems) => systems.is_known(),
+        InputSetting::LitFor(_, s) => (5..=7200).contains(s),
         InputSetting::StageColours(all) => (1..=16).contains(&all.len()),
         InputSetting::PollingRate(hz) => (125..=8000).contains(hz),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => *s <= 7200,
         InputSetting::Debounce(ms) => *ms <= 50,
         InputSetting::Profile(n) => *n < 16,
-        InputSetting::Brightness(_, percent) => *percent <= 100,
+        InputSetting::Brightness(_, percent) | InputSetting::Haptics(percent) => *percent <= 100,
         InputSetting::Light(_, Light { effect, speed, .. }) => {
             !matches!(effect, LightEffect::Other | LightEffect::Unknown(_))
                 && speed.is_none_or(|s| s <= 100)
@@ -224,8 +229,10 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::RippleControl(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::ArrowSwap(_) => true,

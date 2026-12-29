@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/moondrop/reports/SpaceTravel2_1.6.0.txt; https://github.com/herikk04/moondrop-pc at 4198d9a (noise control), both real ones; read 2026-12-28
+# model: Moondrop Space Travel 2
+# address: 02:00:00:00:00:01
+# name: Moondrop Space Travel 2
+# note: the times are ours
+0 out ff 01 00 00 00 0a 03 00
+10 in ff 04 00 04 00 0a 83 00 00 04 03 01
+10 out ff 04 00 00 00 1d 00 05
+20 in ff 04 00 05 00 1d 01 05 31 2e 36 2e 30
+20 out ff 04 00 02 00 1d 1a 01 01 02
+30 in ff 04 00 04 00 1d 1b 01 01 32 02 32
+30 out ff 04 00 00 00 1d 10 03
+40 in ff 04 00 04 00 1d 11 03 02 01 00 00
+40 out ff 04 00 00 00 1d 0a 02
+50 in ff 04 00 01 00 1d 0b 02 3f

@@ -21,6 +21,7 @@ use dc_transport::LinkProfile;
 use super::journal::{Content, Journal, Masker, Pen, Reader};
 use super::wire::{Family, plain};
 use crate::frames::{FrameDirection, readers};
+use dc_protocol::earbuds::Protocol as Earbuds;
 
 const ADDRESS: [u8; 6] = [0x02, 0x00, 0x00, 0x5A, 0xC3, 0x1D];
 /// The device's own name, and that of another device paired with this computer.
@@ -126,6 +127,7 @@ fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<
         Family::Cambridge => with(&[0xFF, 3, 0, len, 0x0B, 0x9E, high, low]),
         Family::Sennheiser => with(&[0xFF, 3, 0, len, 0x04, 0x95, high, low]),
         Family::Vivo => with(&[0xFF, 3, 0, len, 0x00, 0x1B, high, low]),
+        Family::Earbuds(protocol) => earbuds_frame(protocol, to_device, n, payload)?,
         Family::Xiaomi => {
             let kind = *[0x04, 0x07, 0xC0, 0xC4, 0xC7].get(usize::from(high))?;
             let status: &[u8] = if kind & 0x80 == 0 { &[0] } else { &[] };
@@ -156,6 +158,78 @@ fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<
             with(&[&ends[..], &[1, kind | size, low]].concat())
         }
         Family::Pixel | Family::Jbl | Family::Unknown => return None,
+    })
+}
+
+/// [`frame`] of the brands that share one module.
+fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let [high, low] = n.to_be_bytes();
+    let len = u8::try_from(payload.len()).unwrap();
+    let with = |head: &[u8]| [head, payload].concat();
+    Some(match protocol {
+        Earbuds::Soundpeats | Earbuds::EarfunGaia => {
+            with(&[0xFF, 4, 0, len, 0x00, 0x0A, high, low])
+        }
+        Earbuds::Moondrop => with(&[0xFF, 4, 0, len, 0x00, 0x1D, high, low]),
+        Earbuds::Baseus => {
+            let number = u8::try_from(n).ok()?;
+            with(&[if to_device { 0xBA } else { 0xAA }, number])
+        }
+        Earbuds::Motorola => {
+            let kind = if to_device { 0x80 } else { 0x20 };
+            let body = [high, low, kind, 0, len, 0, 0, 0];
+            let mut out = with(&[b"HEAD", &[len + 8, 0][..], &body].concat());
+            out.extend(dc_protocol::pixel::hdlc::crc32(&out).to_le_bytes());
+            out.extend(b"TAIL");
+            out
+        }
+        Earbuds::Technics => with(&[
+            5,
+            if to_device { 0x5A } else { 0x5B },
+            len + 2,
+            0,
+            low,
+            high,
+        ]),
+        Earbuds::OneMore => {
+            let head = [0x01, 0x00, high, low, 0, len, 0, 3];
+            let xor = head.iter().fold(0, |x, b| x ^ b);
+            with(&[&head[..], &[xor]].concat())
+        }
+        Earbuds::Haylou => {
+            let kind = if to_device { 0xC0 } else { 0x00 };
+            let status: &[u8] = if to_device { &[] } else { &[0] };
+            let counted = len + 3 + status.len() as u8;
+            let head = [0xAA, 0xBB, 0xCC, kind, high, 0, counted];
+            let mut out = with(&[&head[..], status, &[7, len + 1, low]].concat());
+            out.extend([0xDD, 0xEE, 0xFF]);
+            out
+        }
+        Earbuds::Qcy | Earbuds::QcyNew => {
+            let (kind, operation, item) = match high {
+                0xFE => (0x00, 0xFF, true),
+                0xFF => (0xC0, 0xFF, true),
+                0xC1 | 0x03 => (0x00, high, false),
+                _ => return None,
+            };
+            let status: &[u8] = if kind == 0 { &[0] } else { &[] };
+            let counted = len + 3 + status.len() as u8;
+            let value = if item { [low, len] } else { [len + 1, low] };
+            let head = [0xFE, 0xDC, 0xBA, kind, operation, 0, counted];
+            let mut out = with(&[&head[..], status, &[7], &value].concat());
+            out.push(0xEF);
+            out
+        }
+        Earbuds::Tozo => {
+            let mut out = with(&[high, low, len]);
+            out.push(sum(payload));
+            out
+        }
+        Earbuds::Earfun => {
+            let mut out = with(&[0xEF, high, low, len]);
+            out.extend([sum(&out[3..]), 0xFE]);
+            out
+        }
     })
 }
 
@@ -255,7 +329,16 @@ fn no_message_of_any_family_brings_a_name_an_address_or_a_serial_number() {
                 }
                 // The frames above are frames to the family's own decoder, or this shows nothing.
                 let unread = matches!(family, Family::Pixel | Family::Unknown);
-                assert!(unread || whole > 200, "{family:?}: {whole} whole messages");
+                // Baseus' messages do not say how long they are, so only the eight numbers we read are messages.
+                let least = if family == Family::Earbuds(Earbuds::Baseus) {
+                    4
+                } else {
+                    200
+                };
+                assert!(
+                    unread || whole > least,
+                    "{family:?}: {whole} whole messages"
+                );
             });
         }
     });
@@ -265,7 +348,11 @@ fn no_message_of_any_family_brings_a_name_an_address_or_a_serial_number() {
 fn read_numbers(family: Family) -> Vec<u16> {
     match family {
         Family::Sony => (0..=0x01FF).collect(),
-        Family::Galaxy(_) | Family::Airpods | Family::Edifier | Family::Jbl => (0..=0xFF).collect(),
+        Family::Galaxy(_)
+        | Family::Airpods
+        | Family::Edifier
+        | Family::Jbl
+        | Family::Earbuds(Earbuds::OneMore | Earbuds::Baseus) => (0..=0xFF).collect(),
         Family::Nothing => numbers().filter(|n| n >> 12 >= 4).collect(),
         Family::Soundcore => (0x0000..=0x12FF).collect(),
         Family::Bose => (0..=0x07FF).chain(0x1F00..=0x1FFF).collect(),
@@ -274,7 +361,7 @@ fn read_numbers(family: Family) -> Vec<u16> {
             .chain(0x8200..=0x8205)
             .chain(0x0200..=0x0205)
             .collect(),
-        Family::Xiaomi => (0..=0x04FF).collect(),
+        Family::Xiaomi | Family::Earbuds(Earbuds::Motorola) => (0..=0x04FF).collect(),
         Family::Huawei => (0x0100..=0x01FF)
             .chain(0x2B00..=0x2BFF)
             .chain([0x0C01])
@@ -282,6 +369,22 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Jabra => (0..=0x03FF).collect(),
         Family::Cambridge | Family::Sennheiser => numbers().filter(|n| *n < 0x2000).collect(),
         Family::Vivo => numbers().filter(|n| *n >= 0x8000).collect(),
+        Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => (0x8300..=0x83FF).collect(),
+        Family::Earbuds(Earbuds::Moondrop) => (0..=0x20FF).collect(),
+        Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
+            .chain(0x0900..=0x0901)
+            .chain(0x0CD0..=0x0CDF)
+            .collect(),
+        Family::Earbuds(Earbuds::Haylou) => (0x0200..=0x02FF).chain(0x0900..=0x09FF).collect(),
+        Family::Earbuds(Earbuds::Qcy | Earbuds::QcyNew) => (0x0300..=0x03FF)
+            .chain(0xC100..=0xC1FF)
+            .chain(0xFE00..=0xFEFF)
+            .collect(),
+        Family::Earbuds(Earbuds::Tozo) => (0..=0xFF)
+            .chain(0x1000..=0x10FF)
+            .chain(0x2000..=0x20FF)
+            .collect(),
+        Family::Earbuds(Earbuds::Earfun) => (0x1000..=0x10FF).chain(0x2000..=0x24FF).collect(),
         Family::Pixel | Family::Unknown => Vec::new(),
     }
 }

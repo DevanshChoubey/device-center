@@ -653,15 +653,19 @@ impl Has {
             | InputSetting::Wheel(_)
             | InputSetting::WheelAcceleration(_)
             | InputSetting::SmartReel(_)
+            | InputSetting::LitFor(..)
+            | InputSetting::Haptics(_)
             | InputSetting::WheelForce(_)
             | InputSetting::WheelRelease(_)
             | InputSetting::WheelStage(_)
             | InputSetting::KeyLight(_)
             | InputSetting::ScrollReversed(_)
             | InputSetting::KeysLit(_)
+            | InputSetting::KeyOff(..)
             | InputSetting::PerformanceMode(_)
             | InputSetting::ThumbWheelReversed(_)
             | InputSetting::PointerSpeed(_)
+            | InputSetting::RapidAllTheWay(_)
             | InputSetting::FnKeysFirst(_)
             | InputSetting::Profile(_)
             | InputSetting::StageColours(_)
@@ -675,6 +679,7 @@ impl Has {
             | InputSetting::DpiShift(_)
             | InputSetting::DpiStart(_)
             | InputSetting::OnboardProfiles(_)
+            | InputSetting::KeySystem(_)
             | InputSetting::LayoutOptions(_) => return None,
         };
         let mut report = vec![self.set()];
@@ -931,7 +936,10 @@ impl Talk {
     fn listens(&self) -> bool {
         match self.model.channel {
             Channel::Interrupt { .. } | Channel::Commands { .. } => true,
-            Channel::Feature(_) | Channel::Both { .. } | Channel::Numbered(_) => false,
+            Channel::Feature(_)
+            | Channel::Both { .. }
+            | Channel::Numbered(_)
+            | Channel::Fetched { .. } => false,
         }
     }
 
@@ -1080,6 +1088,7 @@ impl Dialog for Talk {
             not_tried: not_tried(self.model, &self.all),
             stored: None,
             unstored: Vec::new(),
+            stage_by_button: false,
         }
     }
 }

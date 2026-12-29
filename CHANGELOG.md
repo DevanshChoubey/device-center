@@ -7,6 +7,46 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
+- Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
+  has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.
+- Logitech MX Master 4: how strongly it shakes, or not at all. Not checked on a real device by us.
+- Razer Huntsman V3 Pro family: rapid trigger all the way, until the keyboard is unplugged. Not checked on a real device.
+- Keys and buttons of Razer devices and of Logitech mice can do more: screen brighter and darker, browser, mail and calculator. On Razer mice and keyboards with several profiles also the next and the previous profile, on Razer keyboards also
+  that the computer sleeps or wakes up. More steps for "DPI while held". Not checked on a real device.
+- Razer BlackWidow V4 Pro 75% and Huntsman V2: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
+- The same in `dcx input`.
+- ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
+  straight lines, sleep, lights and the profile in use. The colour of a stage and the low battery warning stay as they are. The lift-off distance is left out: the command that sets it also calibrates the sensor. Where the sources disagree a setting is left out; which mouse has what is in
+  [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. The Omni receiver has no rule there, because it can carry a
+  keyboard, too: the helper program of the `.deb` asks it, and what the keyboard sends is overwritten, unread. Not checked on a real device.
+- Rapoo mice, by cable and by their own receiver, on Windows and Linux: 89 models with their battery and whether it charges. On 87 of them DPI stages, polling rate up to 8000 Hz, motion sync and sleep can be changed, and on 64 the lift-off distance.
+  Everything is read twice before it counts, because the answers of these mice do not say what they answer. Debounce and straight lines are left out: the sources disagree on them. On Linux the helper program of the `.deb` asks them. On macOS they are not opened,
+  because their settings come together with the keys of their buttons. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Lamzu and WLmouse mice, by cable and by receiver, on Linux, Windows and macOS: 27 Lamzu mice from the Maya X on and 13 of WLmouse, with battery, profile in use, DPI stages, polling rate up to 8000 Hz, lift-off, straight lines, motion sync, ripple control, sleep and
+  debounce. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. On Linux the rule file must be installed again. Not checked on a real device.
+- The first Lamzu mice (Atlantis, Thorn, Maya, Paro) and the first wireless Pulsar mice (Xlite, X2, X2A, X2H and their variants), by cable and by receiver, on Windows and Linux: battery, DPI stages, polling rate up to 4000 Hz, lift-off, debounce, straight lines, motion sync,
+  ripple control and sleep. On a Pulsar the DPI stage in use changes only with the button on the mouse. On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- Ninjutso TEN, TEN AIR and Sora V3, by cable and by receiver, on Windows and Linux: battery on all three. On the TEN DPI stages, polling rate up to 8000 Hz, lift-off and motion sync can be changed, on the Sora V3 DPI stages, polling rate and sleep. The settings of the TEN AIR are only shown: just one source has it. On Linux the helper program of the `.deb` asks them; on macOS they are not opened.
+  The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- Glorious mice, by cable and by receiver, on Linux, Windows and macOS: Model O 3 and Model D 3 Wireless with battery, DPI stages, polling rate up to 8000 Hz, lift-off, motion sync and sleep, and 11 older wireless models with their battery. On Linux the rule file must be installed again. Not
+  checked on a real device.
+- The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
+  On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- SOUNDPEATS, TRUEFREE and EarFun earbuds and headphones: 69 SOUNDPEATS and TRUEFREE models and 17 EarFun models tell their batteries and firmware, and what each has of noise control and its kind,
+  transparency, game mode, movie mode, spatial audio, dynamic equalizer, bass boost, in-ear detection, touch controls, gestures, microphone and automatic power off can be changed, in the app and with
+  `dcx set <device> earbuds <setting> <value>`. A change counts only when the earbuds tell the new value. The equalizer is not offered, because these earbuds cannot be asked for it. It comes from a public
+  reading of the makers' own apps; on all but two models nobody that we know of has tried a change, and the page says so. Which model has what: `docs/earbuds-id-audit.md`. Not checked on a real device.
+- 1MORE (46 models), Technics (9), Moondrop (7), Motorola (8) and the Baseus Bowie MH1: batteries, and what each has of noise control, equalizer presets, game mode, spatial audio, bass boost, in-ear detection,
+  gestures and more, in the app and `dcx set <device> earbuds …`. On the 1MORE PistonBuds PRO Q30, Technics EAH-AZ100 and Moondrop Space Travel, Space Travel 2 and EDGE other people changed settings with other
+  programs; on the rest nobody that we know of has. Moondrop's own names of the presets of its newer earbuds are only on its server, so they are "Preset 1" to "Preset 5". Not checked on a real device.
+- Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
+  the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
+  connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
+  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
+  itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
+  reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
 - More settings of gaming headsets we already had. Not checked on a real device by us.
   - SteelSeries Arctis Nova Pro Wireless: microphone level, the presets, your own equalizer (ten bands), the line-out and its mix, the screen of the base, Bluetooth when switched on, what the game does during a call, and the
     light of the muted microphone. It also shows the battery in the base, noise control and whether the microphone is muted.
@@ -38,6 +78,16 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 - Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
 - Razer BlackShark V3 Pro: what the function key does is only shown. We offered to change it because it works on a BlackShark V3, but nobody is known to have tried it on the V3 Pro. On the V3 it can still be changed.
+
+### Fixed
+
+- Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
+  their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
+- Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit
+  S3, S5 and S10, NeoBuds Pro, Pro 2 and Planar, NeoDots, LolliClip, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN and W320TN. They are now asked for batteries and firmware as the list says; all but the
+  W800BT Plus on Windows and macOS too. Worked out from the maker's list, not seen on a real device.
+- Linux: an Xbox controller with the older Bluetooth firmware, without the xpadneo driver, showed about 52% whether its batteries were full or empty. The controller sends flags that the kernel takes for a
+  number. It now shows "not reported", or the real level where the Bluetooth service has it. Copies with the same ids are covered, too. Found in the code, not checked on a real device.
 
 ## 0.1.31
 

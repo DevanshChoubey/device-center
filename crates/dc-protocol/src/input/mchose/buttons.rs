@@ -149,6 +149,8 @@ fn encode(place: u8, change: KeyChange) -> Option<Block> {
             MouseFunction::DpiShift
             | MouseFunction::DpiHeld(_)
             | MouseFunction::ProfileNext
+            | MouseFunction::ProfilePrevious
+            | MouseFunction::Computer(_)
             | MouseFunction::ScrollLeft
             | MouseFunction::ScrollRight
             | MouseFunction::LayerHeld,

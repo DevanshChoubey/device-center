@@ -1080,6 +1080,18 @@ control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelli
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
 
+## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (approved 2026-12-28 by the coordinator, under the owner's delegation)
+
+`brands/earbuds.js`, drawn with the page kit, no new component and no new state. Three demo devices: a SOUNDPEATS H3 with every group, a POP Clip without noise
+control that nobody has tried, an EarFun Air Pro 4. The page is drawn from the list of the model: Noise control, Sound, Controls, Left earbud, Right earbud, Device; a group without rows is
+left out. The words are those of the Xiaomi and vivo pages; new are "Movie mode", "Dynamic equalizer", "Bass boost", "Microphone", the kinds "Indoor",
+"Outdoor", "Traffic", "Balanced", "Adapts to your ear", "Against wind", the actions "Noise cancelling on or off" and "Call again", and the reasons that begin with "Only shown:".
+For 1MORE, Technics, Moondrop, Motorola and Baseus the same page has the rows "Equalizer preset", "Connection", "Audio delay", "Adaptive noise cancelling" and "When an earbud is taken out", all chips or
+switches. Noise control with more than five modes (1MORE, the Bowie MH1) is a row of chips instead of the strip.
+Haylou, QCY and TOZO have the same page; new is the short word "Transp." on a strip with five modes, where "Transparency" was cut (not in the approval yet), and the switch "Wind noise reduction" (Haylou S40, two QCY models), under noise control. No scene of its own. Approved 2026-12-28 by the
+coordinator, under the owner's delegation.
+Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.pop-clip.light.png`, `earbuds.failed.dark.png`, `earbuds.q30.light.png`, `earbuds.az100.dark.png`.
+
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
@@ -1263,6 +1275,10 @@ changes. What each state means is dc-api's (`dc_api::peripherals`, `docs/json.md
 - **None:** "No wireless devices" with the button to add headphones.
 - **The system's battery service:** missing with the kernel's list in its place (a note), missing (a warning), not answering (a warning), and
   Windows and macOS, where this is not available yet (a note). The app's own devices are listed in every case.
+  Since 2026-12-28 the app reads game controllers there itself; they are rows like any other. One that does not tell its level has the dash and
+  "battery level not reported" of every unknown battery, and the tooltip says why. This and the two sentences "Only headphones, earbuds
+  and game controllers are listed." and "Only headphones, earbuds, game controllers and some mice and keyboards on USB are listed.": approved 2026-12-28 by the
+  coordinator, under the owner's delegation.
 - **Tray popover:** the approved cards of the app's own devices, then "Other devices": one line each, connected ones only, the low ones
   first, five at most and then "2 more". "All batteries" and "2 more" open the page. With no other device the section is not there; when they cannot
   be read it says so in one line. On Windows and macOS there is no section.
@@ -1278,7 +1294,7 @@ reported", "values from 14:29"; "Looking for other devices…"; "No wireless dev
 appear here when they are connected." or "Headphones and earbuds appear here once they are paired."; "Add headphones or earbuds"; "Some Bluetooth devices may
 be missing here. The system's battery service (UPower) is not running."; "The batteries of other wireless devices cannot be read. The system's battery
 service (UPower) is not installed or not running."; "The batteries of other wireless devices are not current. The system's battery service (UPower) did
-not answer."; "Only headphones and earbuds are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
+not answer."; "Only headphones, earbuds and game controllers are listed. The batteries of other wireless devices are not available on this system yet, only on Linux."; in
 the tray "All batteries", "2 more", "Other batteries cannot be read", "Other batteries are not current".
 
 **A headset on a dongle has a page (approved 2026-12-22 by the coordinator, under the owner's delegation, G152).** Its row on the Batteries page has
@@ -1470,6 +1486,7 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   800 DPI while held (Razer), Next profile (Logitech), Scroll left, Scroll right, Layer 2 while held. Only what the device takes is there; a device that takes none has no such kind.
 - **Second layer.** The strip "Layer 1 | Layer 2" of the keyboards, with a line under it: what layer 2 is, and whether a button leads there. The main buttons cannot be changed
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
+  On a Razer keyboard with a second layer (approved 2026-12-28 by the coordinator, under the owner's delegation) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
 - **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
@@ -1494,6 +1511,13 @@ Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in
 - **Lighting:** "Light of the keys", a switch, on a keyboard whose light has no level that can be chosen. One with levels keeps its row of levels.
 - **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
 Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
+
+**More rows of Logitech (approved 2026-12-28 by the coordinator, under the owner's delegation).** Rows of the kit in groups that are there already, each only for a device that says it has the setting. Nothing here looks new:
+- **Keys:** "The keys are for", a choice of the systems the keyboard itself names; "Switch off Caps Lock", "… Insert", "… the Windows key" and so on, one switch for each key the keyboard
+  names, with "On: the key does nothing." The group says that a change can be lost when the keyboard is switched off.
+- **Lighting:** "Light stays on, hands away", "… hands near" and "… on the cable", each a choice of times. The usual time of the keyboard and the one it has are among them.
+- **Buttons:** "Vibration" of an MX Master 4: Off, Subtle, Low, Medium, High, as in the maker's app.
+Scenes `in-office-off`, `-off-wait`, `-off-failed`, `in-office-shakes`.
 
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
@@ -2118,6 +2142,11 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - Rapid trigger has no switch while no key has it, or while it is the only key that has it. The line under "Rapid trigger" says why, and what to do.
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
+
+**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
+button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
+what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
+"Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
 
 ## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
 

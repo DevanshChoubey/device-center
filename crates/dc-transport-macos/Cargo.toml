@@ -44,6 +44,8 @@ objc2-core-foundation = { version = "0.3.2", default-features = false, features 
 ] }
 # USB mice and keyboards: the IO registry and IOHIDDevice. `libc` is what gates the registry calls.
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "hid", "hidsystem", "libc"] }
+# The battery of game controllers. Zlib OR Apache-2.0 OR MIT.
+objc2-game-controller = { version = "0.3.2", default-features = false, features = ["std", "GCController", "GCDevice", "GCDeviceBattery"] }
 objc2-io-bluetooth = { version = "0.3.2", default-features = false, features = [
   "std",
   "objc2",

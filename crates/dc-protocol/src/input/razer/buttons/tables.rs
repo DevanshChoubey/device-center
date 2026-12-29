@@ -118,7 +118,7 @@ impl Mouse {
     }
 
     /// The same, for one whose second layer is changed.
-    const fn with_second(mut self, second: Second) -> Self {
+    pub(super) const fn with_second(mut self, second: Second) -> Self {
         self.second = second;
         self
     }

@@ -2,9 +2,9 @@
 //! [`LinkProfile::GattNamed`](crate::LinkProfile::GattNamed) on BlueZ.
 //!
 //! Some earbuds (Edifier's) put their control channel on a second, LE address next to the classic
-//! one that carries audio. That address advertises manufacturer data that starts with the classic
-//! address, and only an address that does so is used ([`claims_address`]). The steps, each with a
-//! deadline:
+//! one that carries audio. That address advertises manufacturer data that names the classic
+//! address, each maker in its own way, and only an address that does so is used
+//! ([`AddressClaim`]). The steps, each with a deadline:
 //!
 //! 1. The classic device must be paired and connected.
 //! 2. An LE device BlueZ already knows (and still hears, or is connected to) that claims the
@@ -35,6 +35,7 @@ use std::time::Duration;
 use bluer::gatt::WriteOp;
 use bluer::gatt::remote::{Characteristic, CharacteristicWriteRequest};
 use bluer::{Adapter, AdapterEvent, Address, Device, DiscoveryFilter, DiscoveryTransport, Uuid};
+use dc_protocol::address::AddressClaim;
 use dc_protocol::model::Uuid128;
 use futures_util::stream::StreamExt;
 use tokio::sync::mpsc;
@@ -42,7 +43,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::bluez::{Stage, map_bluer_error};
 use crate::redact::sanitize;
-use crate::{BtAddr, Link, TransportError, claims_address, named_after};
+use crate::{BtAddr, Link, TransportError, named_after};
 
 /// How long the LE scan for the second address may run.
 pub(crate) const SCAN_LIMIT: Duration = Duration::from_secs(30);
@@ -54,9 +55,8 @@ const LINK_CAPACITY: usize = 64;
 /// How the second address is told from others, and how it is written to.
 #[derive(Clone)]
 pub(crate) enum Peer {
-    /// Its manufacturer data for this company starts with the classic address; written without
-    /// response.
-    Claims(u16),
+    /// Its manufacturer data names the classic address in this way; written without response.
+    Claims(AddressClaim),
     /// It is named after the classic device, called `classic`, with `suffix`; written with
     /// response.
     Named {
@@ -80,6 +80,7 @@ impl std::fmt::Debug for Peer {
 pub(crate) struct GattTarget {
     pub(crate) classic: BtAddr,
     pub(crate) peer: Peer,
+    pub(crate) service: Option<Uuid128>,
     pub(crate) notify: Uuid128,
     pub(crate) write: Uuid128,
     pub(crate) discover: bool,
@@ -188,8 +189,8 @@ pub(crate) async fn open(
 #[derive(Debug, Clone, Copy)]
 struct Seen<'a> {
     address: BtAddr,
-    /// The manufacturer data of the company in [`Peer::Claims`].
-    data: Option<&'a [u8]>,
+    /// The manufacturer data, by company.
+    data: &'a [(u16, &'a [u8])],
     /// The signal strength; `None` when BlueZ does not hear the device.
     rssi: Option<i16>,
     connected: bool,
@@ -198,10 +199,9 @@ struct Seen<'a> {
 /// Whether to connect to `seen` as the second address of `classic`: it is another address, it claims
 /// the classic one, and BlueZ hears or holds it. BlueZ remembers a device it stopped hearing, without
 /// an RSSI, and connecting to that waits for the whole timeout.
-fn is_peer(seen: Seen<'_>, classic: BtAddr) -> bool {
-    seen.address != classic
-        && seen.data.is_some_and(|d| claims_address(d, classic))
-        && in_reach(seen)
+fn is_peer(seen: Seen<'_>, claim: AddressClaim, classic: BtAddr) -> bool {
+    let named = |(company, data): &(u16, &[u8])| claim.names(*company, data, classic.0);
+    seen.address != classic && seen.data.iter().any(named) && in_reach(seen)
 }
 
 /// [`is_peer`] for a second address that is only named after the classic device: `named` says
@@ -220,18 +220,26 @@ fn in_reach(seen: Seen<'_>) -> bool {
 async fn usable(device: &Device, target: &GattTarget) -> bool {
     let seen = Seen {
         address: BtAddr(device.address().0),
-        data: None,
+        data: &[],
         rssi: device.rssi().await.ok().flatten(),
         connected: device.is_connected().await.unwrap_or(false),
     };
     match &target.peer {
-        Peer::Claims(manufacturer) => {
+        Peer::Claims(claim) => {
             let data = device.manufacturer_data().await.ok().flatten();
-            let data = data
-                .as_ref()
-                .and_then(|m| m.get(manufacturer))
-                .map(Vec::as_slice);
-            is_peer(Seen { data, ..seen }, target.classic)
+            let data: Vec<_> = data
+                .iter()
+                .flatten()
+                .map(|(company, data)| (*company, data.as_slice()))
+                .collect();
+            is_peer(
+                Seen {
+                    data: &data,
+                    ..seen
+                },
+                *claim,
+                target.classic,
+            )
         }
         Peer::Named { classic, suffix } => {
             let name = device.name().await.ok().flatten();
@@ -333,6 +341,11 @@ async fn characteristics(
     let mut notify = None;
     let mut write = None;
     for service in peer.services().await.map_err(|e| os(&e))? {
+        if let Some(only) = target.service
+            && !service.uuid().await.is_ok_and(|uuid| same(uuid, only))
+        {
+            continue;
+        }
         for c in service.characteristics().await.map_err(|e| os(&e))? {
             let Ok(uuid) = c.uuid().await else { continue };
             if notify.is_none() && same(uuid, target.notify) {
@@ -389,11 +402,12 @@ mod tests {
     /// Manufacturer data that starts with the classic address (`claims_address`; BudsLink
     /// `socketByGatt.js` `_isCandidate` :183-212, c7d169b). The rest is ours.
     const CLAIM: &[u8] = &[2, 0, 0, 0, 0, 1, 0x64];
+    const EDIFIER: AddressClaim = AddressClaim::Starts(0x07E0);
 
     fn seen(rssi: Option<i16>, connected: bool) -> Seen<'static> {
         Seen {
             address: LE,
-            data: Some(CLAIM),
+            data: &[(0x07E0, CLAIM)],
             rssi,
             connected,
         }
@@ -403,37 +417,45 @@ mod tests {
     // connected to and used up the attempt (BudsLink pull request 76, read 2026-12-21).
     #[test]
     fn a_remembered_address_that_is_not_heard_is_not_used() {
-        assert!(!is_peer(seen(None, false), CLASSIC));
+        assert!(!is_peer(seen(None, false), EDIFIER, CLASSIC));
     }
 
     #[test]
     fn an_address_that_is_heard_or_connected_is_used() {
-        assert!(is_peer(seen(Some(-60), false), CLASSIC));
+        assert!(is_peer(seen(Some(-60), false), EDIFIER, CLASSIC));
         // A connected device stops advertising, so it has no RSSI.
-        assert!(is_peer(seen(None, true), CLASSIC));
-        assert!(is_peer(seen(Some(-60), true), CLASSIC));
+        assert!(is_peer(seen(None, true), EDIFIER, CLASSIC));
+        assert!(is_peer(seen(Some(-60), true), EDIFIER, CLASSIC));
     }
 
     #[test]
     fn only_an_address_that_claims_the_classic_one_is_used() {
         let heard = seen(Some(-60), true);
-        assert!(!is_peer(
-            Seen {
-                data: None,
-                ..heard
-            },
-            CLASSIC
-        ));
+        assert!(!is_peer(Seen { data: &[], ..heard }, EDIFIER, CLASSIC));
         let other = Seen {
-            data: Some(&[2, 0, 0, 0, 0, 9, 0x64]),
+            data: &[(0x07E0, &[2, 0, 0, 0, 0, 9, 0x64])],
             ..heard
         };
-        assert!(!is_peer(other, CLASSIC));
+        assert!(!is_peer(other, EDIFIER, CLASSIC));
         let itself = Seen {
             address: CLASSIC,
             ..heard
         };
-        assert!(!is_peer(itself, CLASSIC));
+        assert!(!is_peer(itself, EDIFIER, CLASSIC));
+    }
+
+    // The manufacturer data may hold several companies' parts: any one that names the paired address counts, each in its
+    // maker's way (`dc_protocol::address` has the layouts).
+    #[test]
+    fn an_address_is_claimed_in_the_makers_own_way() {
+        let tozo: &[u8] = &[0, 0, 0, 1, 0xB3, b'W', b'R', 0x0E];
+        let heard = Seen {
+            data: &[(0x004C, CLAIM), (0x0002, tozo)],
+            ..seen(Some(-60), false)
+        };
+        assert!(is_peer(heard, AddressClaim::Tozo, CLASSIC));
+        assert!(!is_peer(heard, AddressClaim::Qcy, CLASSIC));
+        assert!(!is_peer(heard, EDIFIER, CLASSIC));
     }
 
     // Owner ruling on #156 (one discovery per connection) and the coordinator's decision of

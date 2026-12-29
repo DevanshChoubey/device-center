@@ -1428,3 +1428,47 @@ fn keys_of_in(mode: ThemeMode) -> (Rig, Fake) {
     rig.resize(1140.0, 850.0, 1.0);
     (rig, fake)
 }
+
+const OF_FN: &str = "Layer 2 is what the keys do while the Fn key is held.";
+
+#[test]
+fn what_the_keys_do_while_fn_is_held_has_the_same_keys() {
+    let (mut rig, fake) = keys_of(&with_fn_layer());
+    shows("first", &rig, &["Layer 1", "Layer 2", OF_FN, "1 changed"]);
+    hides("first", &rig, &["D: Volume down, changed"]);
+    let minus = rig.count("Minus");
+    rig.click("Layer 2");
+    rig.advance_ms(100);
+    let second = [
+        "Does now: Volume down",
+        "The original: nothing.",
+        "As far as we know, nobody has tried to change layer 2 of this model yet.",
+    ];
+    for text in second {
+        let there = painted(&rig).iter().any(|t| t.contains(text));
+        assert!(there, "{text}");
+    }
+    // The keys have the same names as in the first layer.
+    assert_eq!((rig.count("Minus"), minus), (1, 1));
+    let back = ["Put the original back", "Put every original back\u{2026}"];
+    assert!(back.iter().all(|b| !rig.disabled(b)));
+    rig.click("Media");
+    rig.click("D: Mute");
+    let mute = KeyChange::Media(MediaKey::Mute);
+    let d = with_fn_layer().keys.unwrap().changed[0].position;
+    assert_eq!(fake.key_sets(), [KeyRequest::One(d, mute)]);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_layer_of_the_fn_key_matches_its_snapshot() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let (mut rig, _) = open_in(&with_fn_layer(), InputSub::Keys, mode);
+        rig.resize(1140.0, 960.0, 1.0);
+        rig.click("Layer 2");
+        rig.advance_ms(300);
+        rig.snapshot(&format!("input_keys_fn_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}

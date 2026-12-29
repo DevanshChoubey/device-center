@@ -211,7 +211,59 @@ impl From<KeyStroke> for (u8, u8) {
     }
 }
 
-/// Something a button does to the mouse itself, and that can be chosen where the mouse has it.
+/// Something the computer does, asked for with a key of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum ComputerKey {
+    /// The screen gets brighter.
+    ScreenBrighter,
+    /// The screen gets darker.
+    ScreenDarker,
+    /// The browser, with its start page.
+    Browser,
+    /// The program for mail.
+    Mail,
+    /// The calculator.
+    Calculator,
+    /// It goes to sleep.
+    Sleep,
+    /// It wakes up.
+    Wake,
+}
+
+impl ComputerKey {
+    /// Those with a number on the consumer page (0C) of the USB HID usage tables, as media keys have. The other two are of another
+    /// page.
+    pub const OF_MEDIA: [Self; 5] = [
+        Self::ScreenBrighter,
+        Self::ScreenDarker,
+        Self::Browser,
+        Self::Mail,
+        Self::Calculator,
+    ];
+
+    /// Its number on the consumer page; `None` for one that has none there.
+    #[must_use]
+    pub fn usage(self) -> Option<u16> {
+        match self {
+            Self::ScreenBrighter => Some(0x6F),
+            Self::ScreenDarker => Some(0x70),
+            Self::Browser => Some(0x0223),
+            Self::Mail => Some(0x018A),
+            Self::Calculator => Some(0x0192),
+            Self::Sleep | Self::Wake => None,
+        }
+    }
+
+    /// The one with this number.
+    #[must_use]
+    pub fn from_usage(usage: u16) -> Option<Self> {
+        let mut all = Self::OF_MEDIA.into_iter();
+        all.find(|k| k.usage() == Some(usage))
+    }
+}
+
+/// Something a button does to the mouse itself, or to the computer without being a key for text or sound, and that can be chosen where
+/// the device has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum MouseFunction {
     /// The next higher DPI stage.
@@ -227,6 +279,10 @@ pub enum MouseFunction {
     DpiHeld(u16),
     /// The next profile, and after the last one the first.
     ProfileNext,
+    /// The profile before, and before the first one the last.
+    ProfilePrevious,
+    /// Something the computer does.
+    Computer(ComputerKey),
     /// The wheel's tilt to the left.
     ScrollLeft,
     /// The wheel's tilt to the right.
@@ -579,6 +635,14 @@ mod tests {
             assert_eq!(MediaKey::from_usage(key.usage()), Some(key));
         }
         assert_eq!(MediaKey::from_usage(0x30), None);
+        // derived-doc: USB HID usage tables 1.5, consumer page: Display Brightness Increment and Decrement, AC Home, AL Email Reader, AL
+        // Calculator.
+        let numbers = ComputerKey::OF_MEDIA.map(|k| k.usage().unwrap());
+        assert_eq!(numbers, [0x6F, 0x70, 0x0223, 0x018A, 0x0192]);
+        for key in ComputerKey::OF_MEDIA {
+            assert_eq!(ComputerKey::from_usage(key.usage().unwrap()), Some(key));
+        }
+        assert_eq!(ComputerKey::from_usage(0xE9), None);
     }
 
     #[test]

@@ -31,6 +31,9 @@ pub(crate) fn maker(kind: Kind) -> &'static str {
         Kind::Airpods(_) => "AirPods and Beats",
         Kind::Edifier | Kind::EdifierModel(_) => "Edifier",
         Kind::Vivo(..) | Kind::VivoListed(_) => "vivo and iQOO",
+        Kind::Earbuds(..) => {
+            "SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO"
+        }
         Kind::Jbl { .. } => "JBL",
         Kind::Huawei(_) => "Huawei and Honor",
         Kind::Jabra(_) => "Jabra",

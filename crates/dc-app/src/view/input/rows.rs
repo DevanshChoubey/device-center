@@ -3,7 +3,8 @@
 use super::trial::TrialRow;
 use dc_api::input_devices::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightZone, NEVER_FREED, WheelMode, key_light_words, lift_word,
+    LightZone, LitWhile, NEVER_FREED, WheelMode, key_light_words, lift_word, lock_name,
+    systems_words,
 };
 use dc_core::input::SleepTimer;
 
@@ -469,6 +470,13 @@ pub(super) fn title(field: InputField) -> String {
         InputField::ThumbWheelReversed => "Thumb wheel the other way",
         InputField::PointerSpeed => "Pointer speed",
         InputField::FnKeysFirst => "F1 to F12 without Fn",
+        InputField::KeyOff(key) => return format!("Switch off {}", lock_name(key)),
+        InputField::KeySystem => "The keys are for",
+        InputField::LitFor(LitWhile::HandsAway) => "Light stays on, hands away",
+        InputField::LitFor(LitWhile::HandsNear) => "Light stays on, hands near",
+        InputField::LitFor(LitWhile::Charging) => "Light stays on, on the cable",
+        InputField::Haptics => "Vibration",
+        InputField::RapidAllTheWay => "Rapid trigger all the way",
         InputField::Profile => "Profile in use",
         InputField::OnboardProfiles => "Onboard profiles",
         InputField::ArrowSwap => "Swap W A S D and the arrow keys",
@@ -485,6 +493,9 @@ pub(super) fn time_words(seconds: u16) -> String {
     match (seconds.checked_div(60), seconds.checked_rem(60)) {
         _ if seconds == 0 => "Never".to_owned(),
         (Some(1), Some(0)) => "1 minute".to_owned(),
+        (Some(minutes), Some(0)) if minutes >= 120 && minutes.is_multiple_of(60) => {
+            format!("{} hours", minutes.div_euclid(60))
+        }
         (Some(minutes), Some(0)) => format!("{minutes} minutes"),
         (_, _) => format!("{seconds} seconds"),
     }
@@ -542,7 +553,11 @@ pub(super) fn words(setting: &InputSetting) -> String {
             all.join(", ")
         }
         InputSetting::PollingRate(rate) => format!("{rate} a second"),
-        InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) => time_words(*s),
+        InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) | InputSetting::LitFor(_, s) => {
+            time_words(*s)
+        }
+        InputSetting::KeySystem(systems) => systems_words(*systems),
+        InputSetting::Haptics(0) => "Off".to_owned(),
         InputSetting::Debounce(ms) => format!("{ms} ms"),
         InputSetting::WheelRelease(NEVER_FREED) => "Never".to_owned(),
         InputSetting::WheelRelease(speed) => format!("{speed} quarter turns a second"),
@@ -560,8 +575,10 @@ pub(super) fn words(setting: &InputSetting) -> String {
         | InputSetting::RippleControl(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
+        | InputSetting::KeyOff(_, on)
         | InputSetting::PerformanceMode(on)
         | InputSetting::ThumbWheelReversed(on)
+        | InputSetting::RapidAllTheWay(on)
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => on_off(*on),
@@ -569,7 +586,9 @@ pub(super) fn words(setting: &InputSetting) -> String {
         InputSetting::Layers(n) => n.to_string(),
         InputSetting::LayoutOptions(bits) => format!("0x{bits:X}"),
         InputSetting::Light(_, light) => effect_name(light.effect).to_owned(),
-        InputSetting::Brightness(_, percent) | InputSetting::WheelForce(percent) => {
+        InputSetting::Brightness(_, percent)
+        | InputSetting::WheelForce(percent)
+        | InputSetting::Haptics(percent) => {
             format!("{percent}%")
         }
     }

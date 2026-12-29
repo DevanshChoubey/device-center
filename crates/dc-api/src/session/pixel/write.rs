@@ -492,6 +492,7 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Earbuds(_)
             | Setting::Huawei(_)
             | Setting::Jbl(_)
             | Setting::Jabra(_) => {

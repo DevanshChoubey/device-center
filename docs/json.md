@@ -23,7 +23,7 @@ fields can appear without it, so ignore what you do not know.
 | `id` | An id for this computer, which `dcx` accepts as `<device>`. It is not the Bluetooth address, which is never printed |
 | `name`, `model` | Text, left out when not known |
 | `identified` | `false` while the system has not read what identifies the device: its model is not known yet, which is not the same as not recognised. Left out otherwise |
-| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, `jbl`, `jabra`, left out when not known |
+| `maker` | `sony`, `samsung`, `google`, `nothing`, `soundcore`, `bose`, `oneplus`, `realme`, `cambridge-audio`, `xiaomi`, `sennheiser`, `apple`, `edifier`, `oppo`, `dizo`, `vivo`, `iqoo`, `huawei`, `honor`, `jbl`, `jabra`, `soundpeats`, `truefree`, `earfun`, `1more`, `technics`, `moondrop`, `motorola`, `baseus`, left out when not known |
 | `kind` | `headphones`, `earbuds`, `watch`, `band`, `ring`, `mic`, `other`, left out when not known |
 | `link` | `state` is `connecting`, `connected`, `not-responding`, `reconnecting`, `lost` or `not-connected`. `at_ms` is since when, or when it was last heard |
 | `readings` | Every reading the device can have, by name |
@@ -65,9 +65,9 @@ dongle reports, and the mice and keyboards this app reads over USB. A device thi
 | `id` | An opaque id for this computer. It holds no serial number and no address. `dcx` accepts it as `<device>` only when `source` is `bluetooth` |
 | `name` | Text, left out when not known |
 | `kind` | `mouse`, `keyboard`, `headset`, `game-controller`, `tablet`, `stylus`, `speaker`, `phone` or `other`. With `source` `bluetooth`, the kinds of [a device](#a-device), left out when not known |
-| `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle` or `input-device` (a mouse or keyboard, by its own receiver or cable) |
+| `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle`, `input-device` (a mouse or keyboard, by its own receiver or cable) or `game-controller` (one this app reads itself, on Windows and macOS; on Linux they are `system`) |
 | `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
-| `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. Left out otherwise |
+| `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. The same for a `game-controller` whose receiver may answer for a controller that is off. Left out otherwise |
 | `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
 | `noise` | [A reading](#a-reading) of the noise control mode, with `source` `bluetooth` only: `noise-cancelling`, `ambient`, `transparency`, `adaptive`, `wind` or `off`. It is the mode the device reported, never one being changed to. Left out when the model has none, and in a mode none of the words fits |
 
@@ -95,13 +95,20 @@ unless the list is complete. It is left out with `--replay`. States can be added
 | `without-service` | The system's battery service (UPower) is missing. The kernel's list is used, and some Bluetooth devices may be missing |
 | `service-missing` | The battery service is missing and there is no other list |
 | `not-answering` | The battery service did not answer. Its devices are the last known, `stale` |
-| `not-on-this-system` | Not available yet on Windows and macOS |
+| `not-on-this-system` | Not available yet on Windows and macOS. Game controllers are in `devices` all the same: this app reads them itself |
 
 An empty list with `state` `listed` means there is no such device. When the other devices cannot be read
 (no system service, or a system this is not available on yet: Windows and macOS), stderr says so and only this
 app's own devices are listed; without Bluetooth, only the other ones. When neither can be read, the exit code
 is 1 and nothing is printed. With `--watch`, a value that is read again unchanged from the system is not
 printed again.
+
+### Game controllers
+
+`kind` `game-controller`: only the battery is read ([controller-id-audit.md](controller-id-audit.md)). On Linux they come from the system. On Windows and
+macOS their `source` is `game-controller`, and they are looked at once a minute. One that is there and does not tell its level is `connected` with an
+`unsupported` reading whose `reason` says why: for example a PlayStation controller on Bluetooth that no game has switched to its full reports.
+One that says nothing is not listed, or `not-connected` with `stale` values if it was there before. On Windows an Xbox controller on its cable is not listed: Windows gives no level for it then.
 
 ### Mice and keyboards on USB
 
@@ -264,6 +271,8 @@ Each of the `settings` has:
 | Field | Meaning |
 | --- | --- |
 | `setting` | Its name, as `dcx input set` takes it |
+| `key` | For `key-off`: `caps-lock`, `num-lock`, `scroll-lock`, `insert` or `windows` |
+| `while` | For `lit-for`: `hands-away`, `hands-near` or `charging` |
 | `timer` | For `sleep`: `lights-receiver`, `lights-bluetooth` (its lights go off), `deep-receiver` or `deep-bluetooth` (it sleeps) |
 | `zone` | For `light` and `brightness`: `whole`, `logo`, `wheel`, `strip`, `keys`, `sides`, `below` or `dpi-lights` |
 | `reading` | [A reading](#a-reading), with `change` when the last change was not confirmed |
@@ -303,6 +312,11 @@ Each of the `settings` has:
 | `scroll-reversed`, `thumb-wheel-reversed` | `true`: that wheel scrolls the other way round | `one_of` |
 | `pointer-speed` | Percent of the usual speed | `min`, `max` and `step` |
 | `fn-keys-first` | `true`: F1 to F12 are those keys without Fn. `false`: they do what is printed beside it | `one_of` |
+| `key-off` | `true`: that `key` of an office keyboard does nothing | `one_of` |
+| `key-system` | The systems the keys are for, a list such as `["Windows", "Linux"]` | `one_of`: each way of the keys as a list like that |
+| `lit-for` | Seconds until the light of an office keyboard goes off by itself, for one `while` | `one_of` |
+| `haptics` | How strongly the mouse shakes, in percent of the most it can; 0 is not at all | `one_of` |
+| `rapid-all-the-way` | `true`: a key with rapid trigger goes on with it until it is let go all the way | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`) and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), and `colours`, whether a colour can be chosen |
 
@@ -372,8 +386,9 @@ starts with `Layer 2, `. The actions are:
 - `off`
 - `mouse-left`, `mouse-right`, `mouse-middle`, `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`
 - `volume-up`, `volume-down`, `mute`, `play-pause`, `next-track`, `previous-track`, `stop`
-- `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
+- `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `previous-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
   second layer while it is held), and `dpi-400` for another DPI while held: only those in `functions`
+- `screen-brighter`, `screen-darker`, `browser`, `mail`, `calculator`, and on keyboards `computer-sleep` and `computer-wake`: only those in `functions`
 - a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
   (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
 
@@ -594,6 +609,25 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | `equalizer` | `standard`, `vocal`, `bass`, `treble`, `audiobook`, `master-hi-fi`, or `{"unknown": n}` |
 | `game_mode`, `wear_detection` | On or off |
 | `wear` | `left` and `right`: `worn`, `in-case`, `out` |
+
+### SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO
+
+Only the settings that the model has are there, each under its own name. A value this app does not know is `{"unknown": n}`.
+
+| Name | Value |
+| --- | --- |
+| `noise_control` | `off`, `noise-cancelling`, `transparency`, and on some models also `adaptive`, `wind`, `level-1`, `level-2` (EarFun), `strong`, `mild`, `voice`, `full` (1MORE), `indoor`, `outdoor`, `commuting`, `travelling` (Baseus) |
+| `noise_cancelling` | The kind: `standard`, `balanced`, `adaptive`, `ear-adaptive`, `indoor`, `outdoor`, `traffic`, `wind`, `level-1` to `level-4` |
+| `transparency` | `standard`, `voice`, `full`, `natural`, `attention` |
+| `equalizer` | The preset, such as `studio`, `more-bass`, `vocal`, `balanced`, `preset-1` or `custom`; `off` on some Technics models |
+| `adaptive_noise_cancelling` | `on` or `off` |
+| `connection` | `standard`, `game-mode`, `high-quality` (LDAC) |
+| `audio_delay` | `automatic`, `music`, `video` |
+| `taken_out` | What an earbud taken out does: `pause`, `pause-and-play`, `nothing` |
+| `game_mode`, `movie_mode`, `spatial_audio`, `dynamic_equalizer`, `bass_boost`, `two_devices`, `wind_noise_reduction`, `in_ear_detection`, `touch_controls` | `on` or `off` |
+| `microphone` | `automatic`, `left`, `right` |
+| `auto_power_off` | `never`, or the minutes as text: `5` to `120` |
+| `left_single`, `left_double`, `left_triple`, `left_hold`, and the same with `right` | `nothing`, `play-pause`, `next`, `previous`, `volume-up`, `volume-down`, `assistant`, `game-mode`, `noise-control`, `noise-switch`, `spatial-audio`, `redial` |
 
 ### JBL
 

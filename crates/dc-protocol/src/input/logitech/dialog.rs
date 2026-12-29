@@ -288,13 +288,17 @@ impl Talk {
         match field {
             InputField::OnboardProfiles
             | InputField::Brightness(_)
+            | InputField::LitFor(_)
+            | InputField::KeySystem
             | InputField::WheelForce
             | InputField::WheelRelease
             | InputField::ScrollReversed
             | InputField::KeysLit
+            | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
             | InputField::PointerSpeed
+            | InputField::RapidAllTheWay
             | InputField::FnKeysFirst => true,
             InputField::Dpi if name.is_none() && lacks(ADJUSTABLE_DPI) => true,
             InputField::PollingRate if name.is_none() && lacks(REPORT_RATE) => true,
@@ -305,7 +309,9 @@ impl Talk {
             InputField::LiftOff => unseen(Part::LiftOff),
             InputField::PollingRate => unseen(Part::Rate),
             InputField::Light(_) => unseen(Part::Lights),
-            InputField::SleepAfter
+            // Seen on a real MX Master 4 through its receiver, the only mouse that has it: `docs/input-id-audit.md`.
+            InputField::Haptics
+            | InputField::SleepAfter
             | InputField::Sleep(_)
             | InputField::StageColours
             | InputField::ArrowSwap
@@ -969,14 +975,19 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
         | InputSetting::LiftOff(_)
+        | InputSetting::LitFor(..)
+        | InputSetting::KeySystem(_)
+        | InputSetting::Haptics(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::KeyLight(_)
         | InputSetting::ScrollReversed(_)
         | InputSetting::KeysLit(_)
+        | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
         | InputSetting::PointerSpeed(_)
+        | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
         | InputSetting::Brightness(..) => true,
         InputSetting::SleepAfter(_)
