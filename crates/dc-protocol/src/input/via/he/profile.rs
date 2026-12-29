@@ -17,9 +17,9 @@ use crate::input::rongyuan::keymap;
 /// How many bytes one key has.
 pub(super) const SLOT: usize = 4;
 /// How many a pair has.
-const PAIR: usize = 3;
+pub(super) const PAIR: usize = 3;
 /// The name and the checksum.
-const END: usize = 32;
+pub(super) const END: usize = 32;
 
 /// The basic way a key reacts.
 const FIXED: u8 = 1;
@@ -494,8 +494,8 @@ impl Profile {
         Some(places.map(|p| KeyPosition(p.into())).collect())
     }
 
-    /// Adds how the keys react to what is known of what they do.
-    pub(super) fn tell(&self, ids: (u16, u16), reading: &mut KeyReading) {
+    /// How the keys react, as it is shown.
+    pub(super) fn shown(&self, ids: (u16, u16)) -> Vec<KeyDepth> {
         let board = boards::find(ids);
         let has = |p: u8| board.as_ref().is_some_and(|b| b.has(p.into()));
         let depths = self.all_depths();
@@ -508,7 +508,12 @@ impl Profile {
             ends: None,
             job: Some(self.job(d.position)),
         });
-        reading.depths = shown.collect();
+        shown.collect()
+    }
+
+    /// Adds how the keys react to what is known of what they do.
+    pub(super) fn tell(&self, ids: (u16, u16), reading: &mut KeyReading) {
+        reading.depths = self.shown(ids);
         reading.limits = limits(ids);
         reading.depths_not_tried = true;
         reading.rapid_not_tried = true;
@@ -533,7 +538,7 @@ impl Profile {
         };
         reading.map.profile = self.head.profile;
         reading.stored = self.to_store();
-        reading.raw_depths = depths;
+        reading.raw_depths = self.all_depths();
     }
 }
 

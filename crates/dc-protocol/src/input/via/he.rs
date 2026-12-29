@@ -8,10 +8,10 @@
 //! and is lost without power until the whole profile is stored. So the order is: read the whole profile, change the keys, read the whole
 //! profile again, and store it only when every byte is what it should be. Calibration is not part of a profile and stays as it is.
 //!
-//! The answer to the version decides. 4 is the one whose firmware is published. 5 counts otherwise, and is not spoken.
+//! The answer to the version decides. 4 is the one whose firmware is published. 5 counts otherwise and is only read ([`five`]).
 
 use dc_core::ReadError;
-use dc_core::input_keys::KeyPosition;
+use dc_core::input_keys::{KeyDepth, KeyPosition};
 
 use super::keymap::Keys;
 use super::{Ask, Outcome, Question, boards, version};
@@ -19,6 +19,7 @@ use crate::input::Exchange;
 use crate::input::keys::{KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 
 mod change;
+mod five;
 mod profile;
 mod several;
 
@@ -201,6 +202,9 @@ enum Step {
     Version,
     Profiles,
     Bytes,
+    /// The same two of version 5.
+    ProfilesOfFive,
+    BytesOfFive,
     /// The other conversation, about what the keys do.
     Keys,
     Write(usize),
@@ -219,6 +223,9 @@ pub(in crate::input) struct Magnetic {
     step: Step,
     question: Option<Question>,
     head: Option<Head>,
+    /// The same of version 5, and how its keys react, which is only shown.
+    five: Option<five::Head>,
+    shown: Vec<KeyDepth>,
     bytes: Vec<u8>,
     /// The profile before the change, and as it should be then.
     before: Option<Profile>,
@@ -242,6 +249,8 @@ impl Magnetic {
             step: Step::Via,
             question: Some(Question::new(Ask::Version)),
             head: None,
+            five: None,
+            shown: Vec::new(),
             bytes: Vec::new(),
             before: None,
             asked: None,
@@ -320,6 +329,9 @@ impl Magnetic {
             Step::Version if values.and_then(<[u8]>::first) == Some(&VERSION) => {
                 self.ask(Step::Profiles, Hall::Profiles);
             }
+            Step::Version if values.and_then(<[u8]>::first) == Some(&five::VERSION) => {
+                self.ask(Step::ProfilesOfFive, Hall::Profiles);
+            }
             // It does not speak VIA, which the other conversation finds out again and says; or it has another firmware, and then only what
             // every keyboard with VIA has.
             Step::Via | Step::Version => self.go_on(),
@@ -344,6 +356,22 @@ impl Magnetic {
                 }
                 None => self.fail(no_answer),
             },
+            Step::ProfilesOfFive => {
+                let board = boards::find(self.ids);
+                let head = values.zip(board);
+                self.five = head.and_then(|(values, board)| five::Head::of(values, &board));
+                self.piece_of_five();
+            }
+            Step::BytesOfFive => {
+                if let Some(values) = values {
+                    let size = self.five.map_or(0, |head| head.size.into());
+                    self.bytes.extend(values.iter().take(PIECE.into()));
+                    self.bytes.truncate(size);
+                } else {
+                    self.five = None;
+                }
+                self.piece_of_five();
+            }
             Step::Write(index) => {
                 // Whatever it says to a change, only the profile counts.
                 self.write(index.saturating_add(1));
@@ -352,6 +380,24 @@ impl Magnetic {
             Step::Store => self.fail(no_answer),
             Step::Keys | Step::Over => {}
         }
+    }
+
+    /// The next part of a profile of version 5. When it does not fit together, only what its keys do is known, as for any keyboard with VIA.
+    fn piece_of_five(&mut self) {
+        let Some(head) = self.five else {
+            return self.go_on();
+        };
+        let left = usize::from(head.size).saturating_sub(self.bytes.len());
+        if left == 0 {
+            let bytes = std::mem::take(&mut self.bytes);
+            let board = boards::find(self.ids);
+            let shown = board.and_then(|board| five::depths(head, &bytes, &board));
+            self.shown = shown.unwrap_or_default();
+            return self.go_on();
+        }
+        let from = u16::try_from(self.bytes.len()).unwrap_or(u16::MAX);
+        let count = u8::try_from(left).unwrap_or(PIECE).min(PIECE);
+        self.ask(Step::BytesOfFive, Hall::Bytes(head.profile, from, count));
     }
 
     fn read_bytes(&mut self) {
@@ -409,6 +455,7 @@ impl Magnetic {
             if let Some(before) = &self.before {
                 before.tell(self.ids, reading);
             }
+            reading.depths.extend(&self.shown);
             self.reading = Some(reading.clone());
         }
         let plan = match &self.job {
@@ -418,6 +465,10 @@ impl Magnetic {
             Job::Restore => self.plan_restore(),
         };
         match plan {
+            None if whole => {
+                self.left_out = self.not_back();
+                self.over(outcome);
+            }
             None => self.end(outcome),
             Some(Err(why)) => self.end(KeyOutcome::Refused(why)),
             Some(Ok(asked)) => {
@@ -439,6 +490,21 @@ impl Magnetic {
         let backup = self.backup.as_ref().ok_or(NotChanged::BadBackup)?;
         let reading = self.reading.as_ref().ok_or(NotChanged::Model)?;
         change.plan(self.ids, before, backup, reading)
+    }
+
+    /// The keys whose way to react is in the copy and does not go back, because the keyboard has another firmware now that is not written to.
+    fn not_back(&self) -> Vec<KeyPosition> {
+        let copy = self
+            .backup
+            .as_ref()
+            .filter(|_| matches!(self.job, Job::Restore));
+        let old = copy.and_then(|copy| Profile::stored(copy.stored()));
+        let old = old.map_or_else(Vec::new, |old| old.shown(self.ids));
+        let differs = old.iter().filter(|old| {
+            let now = self.shown.iter().find(|now| now.position == old.position);
+            now.is_none_or(|now| !five::is_same(old, now))
+        });
+        differs.map(|d| d.position).collect()
     }
 
     /// `None` when neither has anything to go back to.
@@ -513,6 +579,8 @@ impl KeyDialog for Magnetic {
                 | Step::Version
                 | Step::Profiles
                 | Step::Bytes
+                | Step::ProfilesOfFive
+                | Step::BytesOfFive
                 | Step::Write(_)
                 | Step::Store => {
                     if let Some(exchange) = self.question.as_mut()?.next() {

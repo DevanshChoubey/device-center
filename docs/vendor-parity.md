@@ -158,7 +158,7 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 
 ### Keychron Launcher (magnetic keys)
 
-By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
+By cable, on keyboards that answer with version 4, (with version 5 the depths are only shown); `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|

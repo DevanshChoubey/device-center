@@ -2612,7 +2612,7 @@ The keyboard stores each change at once. **Never sent:** the factory reset (`A7 
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
-version it answers is 4. No keyboard was read. Two official sources, which agree bit for bit:
+version it answers is 4 or 5. No keyboard was read. Two official sources, which agree bit for bit on version 4:
 
 - **The firmware the maker published:** [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/analog_matrix.c#L862-L978),
   branch `2025q3`, with `profile.c`, `analog_matrix_type.h` and `action_socd.c` beside it: the K2, K4, K6, K8, K10, Q0 to Q6, Q12 HE and the Lemokey L1, P1, P2, P3 HE.
@@ -2621,7 +2621,7 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 
 | Bytes | What | Read back by |
 |---|---|---|
-| `A9 01` | version; 4 is spoken, all others end it here | |
+| `A9 01` | version; 4 is spoken, 5 is only read, all others end it here | |
 | `A9 10` | profile in use, how many, length of one, how many keys by depth and pairs | |
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
@@ -2638,7 +2638,14 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
 - **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
-- **Version 5** counts in finer steps, with 7 bytes for a key instead of 4. It is only in Launcher, its places for pairs are not in the reading, and it stays closed.
+- **Version 5** is only read. It has larger numbers, and says how many of them are a millimetre: 10, 100 or 1000 (byte 8 of the answer to `A9 10`). No published firmware has it; the source is the reading of Launcher alone
+  ([src/keychron/index.ts](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/src/keychron/index.ts#L253-L620) L253-L262, L475-L488, L516-L525, L589-L620). A key has 7 bytes instead of 4 (mode 2 bits, three depths of 14, its job 4, a number 8), a key by depth 21 instead of 19.
+  The depths are shown only when the length of the profile is exactly the one worked out and no key is deeper than 5 mm; otherwise only what the keys do is read and changed, as before. **Open points, each of which keeps a change closed:**
+  - **Single keys** (`A9 14`): the reading puts the keys behind three depths of two bytes each. With its own 24 bytes for the keys the message is three bytes too long, and its function refuses to build it (L291-L309). A shorter one would be our guess.
+  - **All keys at once** (`A9 14` with "all") is explained, but in the firmware of version 4 it sets only what keys have that have nothing of their own, and this app has no such change.
+  - **By depth and "Stays on"** (`A9 15`): the places in the message are there (L313-L332), but not what the numbers of the actions mean in version 5, nor which number a press that stays has in a change.
+  - **Pairs** (`A9 16`): the reading gives column and row the other way round than the firmware of version 4, and nothing says which is right for 5. A key in a pair is shown as one with a job that is not known here.
+  - A copy made with version 4 is never written to version 5; when the originals are put back, the keys that differ are named.
 - **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
 
 ### Magnetic keys of Wooting

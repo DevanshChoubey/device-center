@@ -5,6 +5,7 @@
     reason = "small numbers of a made-up keyboard"
 )]
 
+mod five;
 mod several;
 
 use dc_core::Timestamp;
@@ -319,8 +320,8 @@ fn it_tells_how_every_key_reacts_and_what_it_does() {
 
 #[test]
 fn another_firmware_has_only_its_keys() {
-    // 5 counts otherwise; an older one does not know the command.
-    for hall in [0, 1, 3, 5] {
+    // Nobody knows a 6; an older one does not know the command.
+    for hall in [0, 1, 3, 6] {
         let mut keyboard = Keyboard::new();
         keyboard.hall = hall;
         let reading = keyboard.read();
