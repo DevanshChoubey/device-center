@@ -860,7 +860,7 @@ fn the_bass_level_needs_dynamic_bass_on() {
     let mut s = of(Brand::OnePlus, "Buds 4");
     let p = page_of(&s);
     let row = bass(groups(&p));
-    assert_eq!((row.level, row.enabled, row.note), (2, true, None));
+    assert_eq!((row.level, row.enabled, &row.note), (2, true, &None));
     assert_eq!(row.write(-3), oppo(OppoSetting::BassLevel(-3)));
     assert_eq!(row.write(2), None);
     assert_eq!(bass_words(2), "+2");
@@ -870,7 +870,7 @@ fn the_bass_level_needs_dynamic_bass_on() {
     let p = page_of(&s);
     let row = bass(groups(&p));
     assert!(!row.enabled);
-    assert_eq!(row.note, Some(BASS_NOTE));
+    assert_eq!(row.note.as_deref(), Some(BASS_NOTE));
     assert_eq!(row.write(-3), None);
     readings(&mut s).dynamic_bass = live(true);
     readings(&mut s).bass_level = pending(4, 2);
@@ -888,6 +888,43 @@ fn the_bass_level_needs_dynamic_bass_on() {
         WriteLine::NotConfirmed {
             text: "Trail Buds did not confirm the change. Still +2.".to_owned()
         }
+    );
+}
+
+// The earbuds keep the bass with the equalizer in use (`oppo-buds4-bass-own`, `oppo-buds4-bass-noeq`): with a person's own one,
+// or a number the app does not know, the level is shown and its slider is off, and the row says why.
+#[test]
+fn the_bass_level_is_only_shown_while_no_known_preset_is_in_use() {
+    let mut s = of(Brand::OnePlus, "Buds 4");
+    readings(&mut s).eq_preset = Reading::Error(ReadError::InvalidValue {
+        what: "equalizer preset",
+        raw: 4,
+    });
+    let why = |s: &DeviceSnapshot| {
+        let p = page_of(s);
+        let row = bass(groups(&p));
+        assert_eq!((row.level, row.enabled), (2, false));
+        assert_eq!(row.write(-3), None);
+        row.note.clone().unwrap()
+    };
+    assert_eq!(
+        why(&s),
+        "Device Center does not know which EQ preset is in use, so it only shows the bass."
+    );
+    readings(&mut s).custom_eq = Reading::Value {
+        value: vec![dc_api::oppo::CustomPreset {
+            id: 4,
+            name: "Mine".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: Vec::new(),
+        }],
+        freshness: live_at("2026-12-29T10:00:00Z"),
+    };
+    assert_eq!(
+        why(&s),
+        "Your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it."
     );
 }
 

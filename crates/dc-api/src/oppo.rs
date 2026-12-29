@@ -541,6 +541,35 @@ pub fn changes(model: &OppoModel, setting: OppoSetting) -> bool {
     sent && write_off(model, &request).is_none()
 }
 
+/// Why the bass is not changed while a person's own equalizer is in use: the earbuds keep the bass with the equalizer in
+/// use, so a change would go to theirs (`docs/oppo-id-audit.md`, "The bass level").
+pub const BASS_OWN_EQUALIZER: &str =
+    "your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it";
+/// Why the bass is not changed while the preset in use has a number this app does not know, or was not read.
+pub const BASS_PRESET_NOT_KNOWN: &str =
+    "Device Center does not know which EQ preset is in use, so it only shows the bass";
+
+/// Why the bass is only shown while the earbuds report these readings; `None` while a ready-made preset of the model is
+/// in use. The session asks the earbuds for the preset right before a change and again after it.
+#[must_use]
+pub fn bass_locked(o: &OppoReadings) -> Option<&'static str> {
+    let raw = match &o.eq_preset {
+        // A preset is a value only where the model's table lists it (its own ones are never there).
+        Reading::Value { .. } => return None,
+        Reading::Error(ReadError::InvalidValue { raw, .. }) => Some(*raw),
+        Reading::Error(_) | Reading::Unsupported { .. } => None,
+    };
+    let own = o
+        .custom_eq
+        .value()
+        .is_some_and(|list| list.iter().any(|preset| raw == Some(u32::from(preset.id))));
+    Some(if own {
+        BASS_OWN_EQUALIZER
+    } else {
+        BASS_PRESET_NOT_KNOWN
+    })
+}
+
 /// Whether this app changes `setting` on `model` on some link: at once ([`changes`]), or once the
 /// earbuds' capabilities read on the link allow it.
 #[must_use]

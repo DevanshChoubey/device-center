@@ -88,6 +88,16 @@ while BudsLink and this app always send `FB 05`. So since 2026-12-21 a bass writ
 earbuds report a range other than -5 to 5 on the link. The bytes themselves did not change. No Buds 4 is known to report
 another range; no captured `0124` answer of theirs is cited here.
 
+**The bass belongs to the equalizer in use** (2026-12-29). A recording of realme Link with a real realme Buds Air 5 (rorcoder999/budtune
+`3c1c12f` `docs/protocol-vectors/air5-realmelink-capture1.jsonl`) has the level after every change of the equalizer: +4 with the owner's own
+equalizer 4 (lines 37, 131, 737), 0 with a new own one, 5 (lines 124, 746), -1 with each of the four ready-made presets (lines 716 to 733), and +4 again
+back on the first. All five writes of `041B` in it went out while the own equalizer 4 was in use (lines 853 to 862). Its curve, read with `0122`, does not
+hold the level and was the same before and after; it was not read between the writes. TheMridul/LeyMelody `4f88c54` `reference/docs/OPPO-PROTOCOL.md`
+section 17 says the same of the three bands of a realme Buds T310: the preset Bass Boost set them to +3, -2 and +2. That is a document that calls it a recording; the
+frames are not published. So a write of `041B` while a person's own equalizer is in use changes what the earbuds keep with it, which is the ground of `0418`, never sent.
+The app asks `010F` right before the write and refuses where the answer is not a preset of the model's table; it asks again after the write, and another answer
+means "not confirmed". After a change of the preset the level is read again and never carried over. No harm is known: this is care.
+
 **The models.** The set bytes of every noise mode, the preset ids and the switches of our rows were compared, by a script
 on 2026-12-21, with `oneplus_models.json` (18 OnePlus rows) and PairFree's `devices.json` and `realme.json` (all confirmed rows
 but the realme Buds Wireless 3 `200005` and the Buds T100, which PairFree lists only by its second id `061412`). They

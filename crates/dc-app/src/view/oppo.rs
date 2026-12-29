@@ -22,7 +22,7 @@
 //! they confirm it (rule A5). One write at a time: while one waits, every other control is off.
 
 use dc_api::oppo::{
-    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting,
+    AncLevel, Feature, NoiseMode, OppoEqPreset, OppoModel, OppoReadings, OppoSetting, bass_locked,
 };
 use dc_api::{ApiError, DeviceSnapshot, ListeningMode, Setting};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
@@ -583,8 +583,8 @@ pub struct BassRow {
     pub pending: bool,
     /// Whether the slider can be moved: dynamic bass is confirmed on and nothing waits.
     pub enabled: bool,
-    /// Why it cannot be moved while dynamic bass is not confirmed on.
-    pub note: Option<&'static str>,
+    /// Why it cannot be moved: an own equalizer or an unknown preset is in use, or dynamic bass is not confirmed on.
+    pub note: Option<String>,
     /// The line about a write.
     pub line: WriteLine,
     /// What "Try again" sends, when the line offers it.
@@ -1038,7 +1038,14 @@ fn bass_control(
             ..
         }
     );
-    let enabled = ctx.free && can_write(s, r) && dynamic_on;
+    // The bass belongs to the equalizer in use: a person's own one keeps its own (dc-api refuses the change too).
+    let note = s
+        .oppo
+        .as_ref()
+        .and_then(bass_locked)
+        .map(sentence)
+        .or_else(|| (!dynamic_on).then(|| BASS_NEEDS_DYNAMIC.to_owned()));
+    let enabled = ctx.free && can_write(s, r) && note.is_none();
     let level = *value.shown();
     let refused = refused_write(s, ctx.writes, |o| matches!(o, OppoSetting::BassLevel(_)));
     let (line, retry) = refused.unwrap_or_else(|| match value {
@@ -1064,7 +1071,7 @@ fn bass_control(
         level,
         pending: waits(r),
         enabled,
-        note: (!dynamic_on).then_some(BASS_NEEDS_DYNAMIC),
+        note,
         line,
         retry,
     })

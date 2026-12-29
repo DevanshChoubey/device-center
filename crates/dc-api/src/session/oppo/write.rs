@@ -42,7 +42,7 @@ use super::identity::refuse_change;
 use super::{Identity, Session, Stop};
 use crate::oppo::{
     CUSTOM_EQ_NOT_NAMED, CustomCurve, FindAction, GestureGap, OppoReadings, OppoSetting,
-    gesture_gap, gesture_request, offered,
+    bass_locked, gesture_gap, gesture_request, offered,
 };
 use crate::session::SessionCommand;
 use crate::session::reading::{time_out, update};
@@ -259,6 +259,9 @@ pub(crate) fn request_for(
             }
             let request = Request::SetBassLevel(level);
             allowed(model, &request, link)?;
+            if let Some(reason) = bass_locked(current) {
+                return Err(ApiError::NotSupported { reason });
+            }
             usable(&current.bass_level, BASS_LEVEL)?;
             dynamic_bass_on(current)?;
             Ok(request)
@@ -572,6 +575,13 @@ impl Session {
         if let OppoSetting::Find(action) = setting {
             return self.find(action, reply).await;
         }
+        let preset = match self.preset_for_bass(setting).await? {
+            Ok(preset) => preset,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
         let (model, request) = match self.begin(setting) {
             Ok(begun) => begun,
             Err(error) => {
@@ -592,6 +602,31 @@ impl Session {
             }));
             return Ok(());
         }
+        self.read_back_until(setting, model, due).await?;
+        if self.preset_changed_since(preset).await? {
+            self.forget_bass();
+            self.not_confirmed();
+            return Ok(());
+        }
+        self.conclude(None);
+        // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
+        // read again where this link reads it (bit 29), after the write is answered.
+        if let OppoSetting::Switch(Feature::DualConnection, _) = setting
+            && self.changed_as() == Some(model)
+            && self.caps.as_ref().is_some_and(|c| c.has_bit(DUAL_HOSTS))
+        {
+            self.ask(Request::Hosts, REPLY_WAIT).await?;
+        }
+        Ok(())
+    }
+
+    /// Reads the setting back until the device reported it, or `due`.
+    async fn read_back_until(
+        &mut self,
+        setting: OppoSetting,
+        model: &'static OppoModel,
+        due: Instant,
+    ) -> Result<(), Stop> {
         while let Some(back) = read_back(setting, model)
             && !self.settled()
             && Instant::now() < due
@@ -608,16 +643,44 @@ impl Session {
             self.pump_until(again.min(due), |s| s.settled() || s.stop_held().is_some())
                 .await?;
         }
-        self.conclude(None);
-        // Dual connection changed: the earbuds may have dropped or taken a device, so their list is
-        // read again where this link reads it (bit 29), after the write is answered.
-        if let OppoSetting::Switch(Feature::DualConnection, _) = setting
-            && self.changed_as() == Some(model)
-            && self.caps.as_ref().is_some_and(|c| c.has_bit(DUAL_HOSTS))
-        {
-            self.ask(Request::Hosts, REPLY_WAIT).await?;
-        }
         Ok(())
+    }
+
+    /// Before a change of the bass: asks the earbuds which equalizer is in use, once everything else allows the change. The bass
+    /// belongs to it, a person's own one too ([`bass_locked`]). `None` for every other setting.
+    async fn preset_for_bass(
+        &mut self,
+        setting: OppoSetting,
+    ) -> Result<Result<Option<u8>, ApiError>, Stop> {
+        if !matches!(setting, OppoSetting::BassLevel(_)) {
+            return Ok(Ok(None));
+        }
+        if let Err(error) = self.checked(setting) {
+            return Ok(Err(error));
+        }
+        // An older answer is not the equalizer in use now.
+        let shown_for = self.eq_id.take();
+        let answered = self.ask(Request::EqPreset, REPLY_WAIT).await?;
+        let Some(id) = self.eq_id.filter(|_| answered) else {
+            return Ok(Err(ApiError::StateUnknown { feature: EQUALIZER }));
+        };
+        if shown_for.is_some_and(|old| old != id) {
+            // The level on the page was that of another equalizer: `begin` finds none, and it is read again.
+            self.forget_bass();
+        }
+        Ok(Ok(Some(id)))
+    }
+
+    /// After a confirmed change of the bass: whether another equalizer than `before` is in use now, or none was reported.
+    async fn preset_changed_since(&mut self, before: Option<u8>) -> Result<bool, Stop> {
+        if before.is_none() || self.write.is_none() {
+            return Ok(false);
+        }
+        let same = self
+            .exchange_until(Request::EqPreset, REPLY_WAIT, |_| false)
+            .await?
+            && self.eq_id == before;
+        Ok(!same)
     }
 
     /// Find my earbuds: refused before any byte where it may not be sent, else sent once. Only the
@@ -734,6 +797,21 @@ impl Session {
         }
     }
 
+    /// Whether a write of `setting` could begin now; nothing is marked.
+    fn checked(&self, setting: OppoSetting) -> Result<(), ApiError> {
+        let Some(model) = self.changed_as() else {
+            return Err(self.no_model());
+        };
+        let state = self.state.borrow();
+        let Some(o) = state.oppo.as_ref() else {
+            return Err(ApiError::StateUnknown {
+                feature: "settings",
+            });
+        };
+        let request = request_for(setting, model, o, self.caps.as_ref(), self.table.as_deref())?;
+        self.bass_range_fits(&request)
+    }
+
     /// Checks the setting and, if it can be written, marks it pending, in one step.
     fn begin(&self, setting: OppoSetting) -> Result<(&'static OppoModel, Request), ApiError> {
         let Some(model) = self.changed_as() else {
@@ -820,6 +898,14 @@ impl Session {
         };
         debug!(?outcome, "write finished");
         let _ = write.reply.send(outcome);
+    }
+
+    /// The write in flight ends as not confirmed, whatever the earbuds reported.
+    fn not_confirmed(&mut self) {
+        if let Some(write) = self.write.take() {
+            debug!("write finished: another equalizer is in use now");
+            let _ = write.reply.send(Ok(WriteOutcome::NotConfirmed));
+        }
     }
 
     /// The write in flight ends as not confirmed, now.

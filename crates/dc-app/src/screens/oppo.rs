@@ -278,7 +278,12 @@ fn eq_rows(
 /// write is made when the slider is let go, never mid-drag.
 fn bass_rows(ui: &mut Ui, bass: &BassRow, svgs: &mut Svgs, pal: &Palette) -> Option<Setting> {
     let words = bass_words(bass.level);
-    row(ui, svgs, &spec(BASS_ROW, bass.note, Some(&words)), pal);
+    row(
+        ui,
+        svgs,
+        &spec(BASS_ROW, bass.note.as_deref(), Some(&words)),
+        pal,
+    );
     let mut write = match bass_slider(ui, bass, pal) {
         RangeOutcome::Released(level) => bass.write(level),
         RangeOutcome::Dragging(_) | RangeOutcome::Idle => None,

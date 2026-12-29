@@ -4,6 +4,7 @@ use dc_core::ReadError;
 use dc_protocol::oppo::models::{AncLevel, Feature, NoiseMode, OppoEqPreset};
 use tokio::sync::oneshot;
 
+use super::nord3::BUDS4_BITMAP;
 use super::*;
 use crate::oppo::OppoSetting;
 
@@ -499,11 +500,106 @@ async fn eq_preset_write_confirms() {
 async fn bass_level_write_confirms() {
     // derived-upstream: opoBudsSocket.js `setBassLevel` :625-640: [fb 05 level]
     let script = Script::buds4()
-        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(1000)))
-        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
-    let (_h, outcome, s) = write(&script, OppoSetting::BassLevel(3)).await;
+        .push_step(preset_read(2, Some(1000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(2, None));
+    let (h, outcome, s) = write(&script, OppoSetting::BassLevel(3)).await;
     assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
-    assert_eq!(oppo(&s).bass_level, confirmed(3i8, snapshot_at(1030)));
+    assert_eq!(oppo(&s).bass_level, confirmed(3i8, snapshot_at(1050)));
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+/// The read of the equalizer preset in use (`010F`), answered with `id`.
+fn preset_read(id: u8, at: Option<u64>) -> Step {
+    set_step(0x010F, &[], &[0, id], at)
+}
+
+// The earbuds keep the bass with the equalizer in use, a person's own one too. provenance: observed by others on a realme Buds
+// Air 5 (rorcoder999/budtune 3c1c12f, `docs/protocol-vectors/air5-realmelink-capture1.jsonl` lines 124, 131 and 716): with the own
+// equalizer 5 they report `FB 05 00`, with 4 `FB 05 04`, with a ready-made preset `FB 05 FF`. The Buds 4's own ones are 4 to 6
+// (TheMridul/LeyMelody 4f88c54, `reference/docs/OPPO-PROTOCOL.md` L1183).
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_not_changed_while_an_own_equalizer_is_in_use() {
+    // Known as the person's own by the earbuds' list, or a number nothing names: no change goes out.
+    for (list, why) in [
+        (true, crate::oppo::BASS_OWN_EQUALIZER),
+        (false, crate::oppo::BASS_PRESET_NOT_KNOWN),
+    ] {
+        let mut script = Script::buds4();
+        if list {
+            script.reply(0x0100, &BUDS4_BITMAP);
+        }
+        // The one preset of `CUSTOM_LIST` has the number 4.
+        // Its bass is read then: the page shows it, and does not change it.
+        let script = script.push_step(preset_read(4, Some(1000))).push_step(step(
+            0x0124,
+            &[],
+            &[0, 0xfb, 5, 4],
+        ));
+        let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+        assert_eq!(outcome, Err(ApiError::NotSupported { reason: why }));
+        h.at(3000).await;
+        let s = h.state.borrow().clone();
+        assert_eq!(oppo(&s).bass_level.value(), Some(&WriteState::Confirmed(4)));
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+// No answer to the question which preset is in use: no change goes out.
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_not_changed_while_the_preset_is_not_read() {
+    let mut asked = preset_read(2, Some(1000));
+    asked.reply = None;
+    let script = Script::buds4().push_step(asked);
+    let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+    assert_eq!(
+        outcome,
+        Err(ApiError::StateUnknown {
+            feature: "equalizer"
+        })
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// The preset is another one right after the change: nobody knows which of them the level went to.
+#[tokio::test(start_paused = true)]
+async fn a_bass_change_during_which_the_preset_changed_is_not_confirmed() {
+    let script = Script::buds4()
+        .push_step(preset_read(2, Some(1000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(1, None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 0xff]));
+    let (h, outcome, _) = write(&script, OppoSetting::BassLevel(3)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::NotConfirmed));
+    h.at(3000).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).bass_level.value(),
+        Some(&WriteState::Confirmed(-1))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Another preset has a bass of its own: the old one's is not shown for it, and the earbuds are asked.
+#[tokio::test(start_paused = true)]
+async fn the_bass_is_read_again_when_the_preset_changed() {
+    let script = Script::buds4()
+        .push_step(set_step(0x0406, &[1], &[0], Some(1000)))
+        .push_step(preset_read(1, None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 0xff]));
+    let (h, outcome, s) = write(&script, OppoSetting::EqPreset(OppoEqPreset::Vocal)).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).bass_level, Reading::Error(ReadError::NotReadYet));
+    h.at(3000).await;
+    let s = h.state.borrow().clone();
+    assert_eq!(
+        oppo(&s).bass_level.value(),
+        Some(&WriteState::Confirmed(-1))
+    );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]
@@ -548,8 +644,10 @@ async fn bass_refused_while_dynamic_bass_is_unknown() {
 async fn bass_follows_the_last_reported_dynamic_bass_after_a_failed_change() {
     let script = Script::buds4()
         .push_step(set_step(0x0403, &[0x1d, 0], &[1], Some(1000)))
-        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], Some(2000)))
-        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]));
+        .push_step(preset_read(2, Some(2000)))
+        .push_step(set_step(0x041B, &[0xfb, 5, 3], &[0], None))
+        .push_step(step(0x0124, &[], &[0, 0xfb, 5, 3]))
+        .push_step(preset_read(2, None));
     let mut h = start(&script.text(), None).await;
     h.init_done().await;
     h.at(1000).await;

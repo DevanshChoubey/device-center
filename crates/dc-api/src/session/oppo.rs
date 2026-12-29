@@ -223,6 +223,10 @@ struct Session {
     /// The lowest and highest bass level the earbuds last reported on this link; `None` until they
     /// did. A bass write carries a fixed range, so it is refused where theirs is another.
     bass_range: Option<(i8, i8)>,
+    /// The number of the equalizer in use, as the earbuds last reported it on this link. The bass belongs to it.
+    eq_id: Option<u8>,
+    /// The equalizer in use changed, so the bass is read again once the session is idle.
+    bass_due: bool,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -313,6 +317,8 @@ impl Session {
             caps: None,
             table: None,
             bass_range: None,
+            eq_id: None,
+            bass_due: false,
             deferred: VecDeque::new(),
             refresh_due: false,
             named,
@@ -464,6 +470,11 @@ impl Session {
             self.expire_held();
             if let Some(held) = self.deferred.pop_front() {
                 self.command(held.command).await?;
+                continue;
+            }
+            if self.bass_due {
+                self.bass_due = false;
+                self.ask(Request::BassLevel, REPLY_WAIT).await?;
                 continue;
             }
             if self.refresh_due {
@@ -790,7 +801,7 @@ impl Session {
                     // A reply with no entry is no table: nothing is written from it.
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
-                self.note_bass_range(&message);
+                self.note_bass(&message);
                 let freshness = Freshness::Snapshot { read_at: now };
                 if let Some(mode) = self.level_auto_may_hide(&message) {
                     self.state.send_modify(|s| noise_seen(s, mode, freshness));
@@ -846,11 +857,26 @@ impl Session {
         }))
     }
 
-    /// Keeps the bass range a reply or push reports, for the next bass write.
-    fn note_bass_range(&mut self, message: &Message) {
+    /// Keeps the bass range a reply or push reports, for the next bass write, and the equalizer in use.
+    fn note_bass(&mut self, message: &Message) {
         if let Message::BassLevel { min, max, .. } = message {
             self.bass_range = Some((*min, *max));
         }
+        if let Message::EqPreset(id) = message
+            && self.eq_id.replace(*id).is_some_and(|old| old != *id)
+        {
+            self.forget_bass();
+        }
+    }
+
+    /// The bass the earbuds reported was that of another equalizer: it is not shown for the one in use, and is read again.
+    pub(super) fn forget_bass(&mut self) {
+        if !self.model.or(self.by_name).is_some_and(|m| m.bass_level) {
+            return;
+        }
+        self.bass_due = true;
+        self.state
+            .send_modify(|s| fail(s, Target::Bass, &ReadError::NotReadYet));
     }
 
     /// A push: the earbuds report a value on their own.
@@ -859,7 +885,7 @@ impl Session {
         let model = self.model.or(self.by_name);
         match decode(frame) {
             Ok(message) => {
-                self.note_bass_range(&message);
+                self.note_bass(&message);
                 if let (Message::NoiseControl { event }, Some(model)) = (&message, model) {
                     self.noise_pushed = model.mode_of_event(event);
                 }
