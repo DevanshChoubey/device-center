@@ -430,14 +430,7 @@ impl Session {
                 seq,
                 status,
                 values,
-            } => {
-                if self.read.as_ref().is_some_and(|a| a.seq == seq) {
-                    self.settings_reply(status, &values);
-                    self.ask_next_alone().await?;
-                } else {
-                    self.config_during_write(seq, status, &values);
-                }
-            }
+            } => self.config(seq, status, &values).await?,
             Message::Pushed(values) => self.pushed(&values),
             Message::SetAck { seq, status } => self.set_ack(seq, status).await?,
             Message::Malformed { opcode } => debug!(opcode, "malformed message"),
@@ -445,6 +438,16 @@ impl Session {
             Message::Other => debug!(opcode, "ignored"),
         }
         Ok(())
+    }
+
+    /// The reply to a settings read: of the page, or of the write in flight.
+    async fn config(&mut self, seq: u8, status: u8, values: &[ConfigValue]) -> Result<(), Stop> {
+        if self.read.as_ref().is_some_and(|a| a.seq == seq) {
+            self.settings_reply(status, values);
+            self.ask_next_alone().await
+        } else {
+            self.config_during_write(seq, status, values).await
+        }
     }
 
     /// Settings the earbuds sent unasked: each is shown unless the write in flight takes it.

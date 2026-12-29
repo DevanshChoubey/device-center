@@ -126,11 +126,11 @@ impl Session {
     }
 
     /// The level in a report of the noise control mode; nothing in any other.
-    pub(super) fn level(&self, value: &ConfigValue, freshness: Freshness) {
+    pub(super) fn level(&self, value: &ConfigValue, freshness: Freshness, waits: bool) {
         if value.id == Config::NoiseControl.id()
             && let Some(model) = self.model
         {
-            self.readings(|x| x.level_said(model, &value.value, freshness));
+            self.readings(|x| x.level_said(model, &value.value, freshness, waits));
         }
     }
 
@@ -142,14 +142,14 @@ impl Session {
         if !self.reads(config) {
             return;
         }
-        self.level(value, freshness);
+        self.level(value, freshness, false);
         self.readings(|x| match parse(config, &value.value) {
             Ok(Parsed::EqPreset(p)) => observe(&mut x.eq_preset, p, freshness),
             Ok(Parsed::LowLatency(on)) => observe(&mut x.low_latency, on, freshness),
             Ok(Parsed::AutoNoise(on)) => observe(&mut x.auto_noise, on, freshness),
             Ok(Parsed::AutoAnswer(on)) => observe(&mut x.auto_answer, on, freshness),
             Ok(Parsed::Gestures(g)) => observe(&mut x.gestures, g, freshness),
-            Ok(Parsed::NoiseControl(mode)) => observe(&mut x.noise_control, mode, freshness),
+            Ok(Parsed::NoiseControl(mode, _)) => observe(&mut x.noise_control, mode, freshness),
             Err(why) => set_error(x, config, &why),
         });
     }

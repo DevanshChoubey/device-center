@@ -605,6 +605,9 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
     match answer {
         Ok(WriteOutcome::Confirmed) => {
             say("Confirmed")?;
+            if let Some(note) = xiaomi_strength_note(&s, setting) {
+                say(&note)?;
+            }
             Ok(0)
         }
         Ok(WriteOutcome::NotConfirmed) => {
@@ -614,6 +617,14 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         }
         Err(e) => Err(Failure::new(1, api_error(&s, &e))),
     }
+}
+
+/// What is known of the strength of noise cancelling on Xiaomi earbuds: their word is no proof of the sound.
+fn xiaomi_strength_note(s: &DeviceSnapshot, setting: Setting) -> Option<String> {
+    let Setting::Xiaomi(dc_api::xiaomi::XiaomiSetting::Strength(_)) = setting else {
+        return None;
+    };
+    dc_api::xiaomi::model_of(s).and_then(dc_api::xiaomi::strength_note)
 }
 
 /// Waits for the answer to a write. "Waiting for ... to confirm" is printed only once a write is
@@ -693,7 +704,7 @@ fn setting(s: &DeviceSnapshot, change: &Change) -> Result<Setting, Failure> {
         Change::FastPair { change } => change.setting(),
         Change::Oppo { change } => change.setting().map_err(|e| Failure::new(USAGE, e)),
         Change::Cambridge { change } => Ok(change.setting()),
-        Change::Xiaomi { change } => Ok(change.setting()),
+        Change::Xiaomi { change } => Ok(change.setting(s)),
         Change::Sennheiser { change } => Ok(change.setting()),
         Change::Airpods { change } => Ok(change.setting()),
         Change::Edifier { change } => Ok(change.setting()),

@@ -117,6 +117,22 @@ macro_rules! pair_free {
     };
 }
 
+/// The maker's app changes the level with this setting while its mode is in force.
+macro_rules! strength {
+    () => {
+        Source::Command {
+            name: "Noise state and level",
+            id: 0x000B,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
+                "docs/xiaomi/PROTOCOL.md#L56"
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
 /// The app's own frame, from its log with a real Redmi Buds 8 Pro.
 macro_rules! frame_of_the_app {
     () => {
@@ -319,6 +335,14 @@ pub static SENT: &[Sent] = &[
         second: pair_free!("Automatic noise cancellation", 0x0025),
         third: None,
     },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x000B),
+        budslink: "SET_CONFIG ANC",
+        second: strength!(),
+        third: None,
+    },
 ];
 
 /// Our answers to the reports the earbuds send on their own (`0E` status, `F4` a changed setting): status `0`,
@@ -395,8 +419,10 @@ pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
         opcode: 0xF2,
         config: Some(0x000B),
+        // Narrowed on 2026-12-29 by the owner, asked "Should I open noise strength for Xiaomi and Redmi earbuds, leaving out the Redmi
+        // Buds 6 Lite?": "Open noise strength". Only `is_strength` passes; the mode and the type of transparency stay here.
         name: "SET_CONFIG ANC",
-        why: "a Redmi Buds 6 Lite stores it and reads it back but does not switch the sound",
+        why: "a Redmi Buds 6 Lite stores the mode and reads it back but does not switch the sound",
     },
     NeverSent {
         opcode: 0xF2,
@@ -448,6 +474,17 @@ fn config_ids(frame: &Frame) -> Option<Vec<u16>> {
     }
 }
 
+/// The one change of `0x000B` that may go out: how strong noise cancelling is, `04 00 0B 01 level`, with a level some model's list has.
+/// Which model takes which level is checked before (`dc-api`), because a frame does not say its model.
+#[must_use]
+pub fn is_strength(frame: &Frame) -> bool {
+    frame.opcode == 0xF2
+        && matches!(frame.payload.as_slice(), [0x04, 0x00, 0x0B, 0x01, level] if *level < STRENGTHS)
+}
+
+/// The most steps a model's list has.
+const STRENGTHS: u8 = 20;
+
 fn never(opcode: u8, config: Option<u16>) -> Option<&'static NeverSent> {
     let ota = (0xE1..=0xE7).contains(&opcode);
     NEVER_SENT.iter().find(|n| {
@@ -494,6 +531,7 @@ fn payload_ok(frame: &Frame) -> bool {
             [0x03, 0x00, 0x07, preset] => {
                 [0, 1, 5, 6, 7, 10, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x15].contains(preset)
             }
+            [0x04, 0x00, 0x0B, ..] => is_strength(frame),
             [0x03, 0x00, 0x03 | 0x25 | 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
@@ -519,7 +557,7 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, Refusal> {
         _ => vec![None],
     };
     for config in &configs {
-        if let Some(n) = never(frame.opcode, *config) {
+        if let Some(n) = never(frame.opcode, *config).filter(|_| !is_strength(frame)) {
             return Err(Refusal::NeverSent(n.name));
         }
         let listed = SENT
@@ -549,7 +587,8 @@ mod tests {
     fn every_sent_id_has_a_second_source_that_agrees() {
         for s in SENT {
             assert_ne!(s.budslink, "");
-            let new = matches!(s.config, Some(0x03 | 0x25));
+            let new =
+                matches!(s.config, Some(0x03 | 0x25)) || (s.opcode, s.config) == (0xF2, Some(0x0B));
             let second = match (s.opcode, s.config) {
                 (0xF2, Some(0x03)) => "xiaomi-buds-watch-control",
                 _ if new => "Omega-Destroyer/PairFree",
@@ -749,7 +788,7 @@ mod tests {
     #[test]
     fn never_sent_wins() {
         assert_eq!(
-            encode(&frame(REQ, 0xF2, vec![4, 0, 0x0B, 1, 0])),
+            encode(&frame(REQ, 0xF2, vec![4, 0, 0x0B, 0, 0])),
             Err(Refusal::NeverSent("SET_CONFIG ANC"))
         );
         assert_eq!(
@@ -768,6 +807,36 @@ mod tests {
                 let ok = encode(&frame(kind, opcode, vec![0xFF; 4])).is_ok();
                 assert_eq!(ok, kind == REQ && opcode == 0x02, "{kind:#x} {opcode:#x}");
             }
+        }
+    }
+
+    // The owner, 2026-12-29: "Open noise strength". Every other change of 000B stays closed: another mode, transparency, a level no list
+    // has, a shorter or longer value.
+    #[test]
+    fn only_the_strength_of_noise_cancelling_passes_with_000b() {
+        let mut passed = Vec::new();
+        for len in 0..=0xFFu8 {
+            let mode = |mode, level| vec![len, 0, 0x0B, mode, level];
+            for m in 0..=0xFFu8 {
+                for level in 0..=0xFFu8 {
+                    if encode(&frame(REQ, 0xF2, mode(m, level))).is_ok() {
+                        passed.push((len, m, level));
+                    }
+                }
+            }
+        }
+        let want: Vec<(u8, u8, u8)> = (0..20).map(|level| (4, 1, level)).collect();
+        assert_eq!(passed, want);
+        for payload in [
+            vec![3, 0, 0x0B, 1],
+            vec![4, 0, 0x0B, 1, 0, 0],
+            vec![5, 0, 0x0B, 1, 0, 0],
+            vec![4, 0, 0x0B, 1, 0, 3, 0, 0x07, 0],
+        ] {
+            assert_eq!(
+                encode(&frame(REQ, 0xF2, payload)),
+                Err(Refusal::NeverSent("SET_CONFIG ANC"))
+            );
         }
     }
 

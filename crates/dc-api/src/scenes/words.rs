@@ -206,6 +206,7 @@ fn bluetooth(setting: &Setting) -> Words {
             XiaomiSetting::NoiseControl(m) => of(NOISE, said(m)),
             XiaomiSetting::EqPreset(p) => of(EQUALIZER, said(p)),
             XiaomiSetting::LowLatency(on) => of(LOW_LATENCY, on_off(*on)),
+            XiaomiSetting::Strength(level) => of(LEVEL, said(level)),
             XiaomiSetting::AutoNoise(on) => of("Automatic noise cancelling", on_off(*on)),
             XiaomiSetting::AutoAnswer(on) => of("Auto answer", on_off(*on)),
             XiaomiSetting::Gesture { action, .. } => of(TOUCH, said(action)),

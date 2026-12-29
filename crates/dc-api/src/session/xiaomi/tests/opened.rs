@@ -4,7 +4,7 @@
 //! are the ones of the vendor's list its entry names, read 2026-12-25. The order and the numbers are ours.
 
 use super::*;
-use crate::xiaomi::NoiseLevel;
+use crate::xiaomi::{NoiseLevel, STRENGTH_IS_AUTOMATIC, STRENGTH_NEEDS_CANCELLING};
 
 const SET_HARMAN: &str = "out fe dc ba c4 f2 00 05 04 03 00 07 0e ef";
 const EQ_HARMAN: &str = "in fe dc ba 04 f3 00 06 00 05 03 00 07 0e ef";
@@ -262,7 +262,7 @@ async fn a_model_without_the_two_switches_is_not_asked_and_not_changed() {
     assert!(matches!(x.auto_answer, Reading::Unsupported { .. }));
     assert!(matches!(x.auto_noise, Reading::Unsupported { .. }));
     assert!(matches!(x.noise_level, Reading::Unsupported { .. }));
-    for setting in [ANSWER, AUTO] {
+    for setting in [ANSWER, AUTO, DEEP] {
         let refused = e.set(setting).await;
         assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
     }
@@ -271,7 +271,7 @@ async fn a_model_without_the_two_switches_is_not_asked_and_not_changed() {
 
 /// The level the page shows now.
 fn level(e: &Earbuds) -> Option<NoiseLevel> {
-    e.readings().noise_level.value().copied()
+    e.readings().noise_level.value().map(|w| *w.shown())
 }
 
 // The level comes with the mode, in the read and in a report, and belongs to that mode.
@@ -298,5 +298,143 @@ async fn the_level_is_that_of_the_mode_in_the_same_report() {
     ));
     sleep(Duration::from_millis(100)).await;
     assert_eq!(level(&e), Some(NoiseLevel::Unknown(3)));
+    e.check();
+}
+
+// How strong noise cancelling is. provenance: the change is `[mode, level]` of setting 000B (PairFree docs/xiaomi/PROTOCOL.md:56, 629c134); the
+// frames, their numbers and answers are laid out here. The mode in use and automatic noise cancelling are asked right before it.
+const DEEP: Setting = Setting::Xiaomi(XiaomiSetting::Strength(NoiseLevel::Deep));
+const ASK_FIRST: &str = "out fe dc ba c4 f3 00 05 04 00 0b 00 25 ef";
+const CANCELLING_NOW: &str = "in fe dc ba 04 f3 00 0b 00 04 04 00 0b 01 01 03 00 25 00 ef";
+const SET_DEEP: &str = "out fe dc ba c4 f2 00 06 05 04 00 0b 01 02 ef";
+const ACK_5: &str = "in fe dc ba 04 f2 00 02 00 05 ef";
+const DEEP_NOW: &str = "in fe dc ba 04 f3 00 07 00 06 04 00 0b 01 02 ef";
+const LIGHT_STILL: &str = "in fe dc ba 04 f3 00 07 00 06 04 00 0b 01 01 ef";
+
+fn buds_5(more: &[(u32, &'static str)]) -> Lines {
+    let mut all = lines(&[(10, INFO_5), (10, READ_5), (20, SETTINGS_5)]);
+    all.extend_from_slice(more);
+    all
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_strength_is_changed_with_the_mode_read_right_before() {
+    let e = connect(&buds_5(&[
+        (60, ASK_FIRST),
+        (70, CANCELLING_NOW),
+        (70, SET_DEEP),
+        (80, ACK_5),
+        (80, ASK_NOISE_AGAIN),
+        (90, DEEP_NOW),
+    ]))
+    .await;
+    assert_eq!(e.set(DEEP).await, CONFIRMED);
+    let x = e.readings();
+    assert_eq!(confirmed(&x.noise_level), Some(&NoiseLevel::Deep));
+    assert_eq!(
+        confirmed(&x.noise_control),
+        Some(&NoiseControl::NoiseCancelling)
+    );
+    e.check();
+}
+
+// The earbuds take it and go on reporting the old level: not confirmed, and the level they reported stays shown.
+#[tokio::test(start_paused = true)]
+async fn a_strength_that_is_only_acknowledged_is_not_confirmed() {
+    let e = connect(&buds_5(&[
+        (60, ASK_FIRST),
+        (70, CANCELLING_NOW),
+        (70, SET_DEEP),
+        (80, ACK_5),
+        (80, ASK_NOISE_AGAIN),
+        (90, LIGHT_STILL),
+    ]))
+    .await;
+    assert_ne!(e.set(DEEP).await, CONFIRMED);
+    assert_eq!(level(&e), Some(NoiseLevel::Light));
+}
+
+// Another mode, automatic noise cancelling, or a level this app could not set again, found by the question right before: nothing goes
+// out, and the page shows what the earbuds said.
+#[tokio::test(start_paused = true)]
+async fn a_strength_is_not_sent_when_the_question_before_it_says_no() {
+    for (said, why) in [
+        (
+            "in fe dc ba 04 f3 00 0b 00 04 04 00 0b 02 01 03 00 25 00 ef",
+            Some(STRENGTH_NEEDS_CANCELLING),
+        ),
+        (
+            "in fe dc ba 04 f3 00 0b 00 04 04 00 0b 00 00 03 00 25 00 ef",
+            Some(STRENGTH_NEEDS_CANCELLING),
+        ),
+        (
+            "in fe dc ba 04 f3 00 0b 00 04 04 00 0b 01 01 03 00 25 01 ef",
+            Some(STRENGTH_IS_AUTOMATIC),
+        ),
+        // The level is 3, which no list has.
+        (
+            "in fe dc ba 04 f3 00 0b 00 04 04 00 0b 01 03 03 00 25 00 ef",
+            None,
+        ),
+        // The answer leaves automatic noise cancelling out, or is a refusal.
+        ("in fe dc ba 04 f3 00 07 00 04 04 00 0b 01 01 ef", None),
+        ("in fe dc ba 04 f3 00 02 01 04 ef", None),
+    ] {
+        let e = connect(&buds_5(&[(60, ASK_FIRST), (70, said)])).await;
+        let refused = e.set(DEEP).await;
+        match why {
+            Some(reason) => assert_eq!(refused, Err(ApiError::NotSupported { reason })),
+            None => assert!(refused.is_err(), "{said}: {refused:?}"),
+        }
+        let pending = matches!(
+            e.readings().noise_level,
+            Reading::Value {
+                value: WriteState::Pending { .. },
+                ..
+            }
+        );
+        assert!(!pending, "{said}");
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_strength_is_not_sent_when_the_mode_is_not_answered() {
+    let e = connect(&buds_5(&[(60, ASK_FIRST)])).await;
+    let refused = e.set(DEEP).await;
+    assert!(matches!(refused, Err(ApiError::StateUnknown { .. })));
+    assert_eq!(level(&e), Some(NoiseLevel::Balanced));
+    e.check();
+}
+
+// No answer to the change at all: it is sent once and not confirmed.
+#[tokio::test(start_paused = true)]
+async fn a_strength_without_an_answer_is_not_confirmed() {
+    let e = connect(&buds_5(&[
+        (60, ASK_FIRST),
+        (70, CANCELLING_NOW),
+        (70, SET_DEEP),
+    ]))
+    .await;
+    assert_eq!(e.set(DEEP).await, NOT_CONFIRMED);
+    assert_eq!(level(&e), Some(NoiseLevel::Light));
+    e.check();
+}
+
+// The Redmi Buds 6 Lite, by name: a real one stored a level and its sound stayed. Its page shows none, and nothing is asked.
+#[tokio::test(start_paused = true)]
+async fn the_strength_of_a_redmi_buds_6_lite_is_never_sent() {
+    let e = connect(&lines(&[
+        (10, INFO_6_LITE),
+        (10, READ_NOISE),
+        (20, SETTINGS_NOISE),
+    ]))
+    .await;
+    assert_eq!(e.state.borrow().model, Some("Redmi Buds 6 Lite"));
+    for level in [NoiseLevel::Light, NoiseLevel::Balanced, NoiseLevel::Deep] {
+        let setting = Setting::Xiaomi(XiaomiSetting::Strength(level));
+        let refused = e.set(setting).await;
+        assert!(matches!(refused, Err(ApiError::NotSupported { .. })));
+    }
     e.check();
 }

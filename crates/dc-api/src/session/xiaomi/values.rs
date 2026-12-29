@@ -21,7 +21,8 @@ pub(super) enum Parsed {
     LowLatency(bool),
     AutoNoise(bool),
     AutoAnswer(bool),
-    NoiseControl(NoiseControl),
+    /// The mode, and the raw byte of its level if the earbuds sent one.
+    NoiseControl(NoiseControl, Option<u8>),
     Gestures(Vec<Gesture>),
 }
 
@@ -40,7 +41,10 @@ pub(super) fn parse(config: Config, value: &[u8]) -> Result<Parsed, ReadError> {
         (Config::AutoNoise, other) => Err(invalid("automatic noise cancelling", other.first())),
         (Config::AutoAnswer, [on @ (0 | 1)]) => Ok(Parsed::AutoAnswer(*on == 1)),
         (Config::AutoAnswer, other) => Err(invalid("auto answer setting", other.first())),
-        (Config::NoiseControl, [mode, ..]) => Ok(Parsed::NoiseControl(NoiseControl::of(*mode))),
+        (Config::NoiseControl, [mode, rest @ ..]) => Ok(Parsed::NoiseControl(
+            NoiseControl::of(*mode),
+            rest.first().copied(),
+        )),
         (Config::NoiseControl, []) => Err(invalid("noise control mode", None)),
         (Config::Gestures, groups) if groups.len() % 3 == 0 => {
             let gestures = groups

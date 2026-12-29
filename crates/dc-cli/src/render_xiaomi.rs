@@ -18,7 +18,7 @@ pub(crate) fn lines(x: &XiaomiReadings) -> Vec<(String, String)> {
         ),
         (
             "Noise control level".to_owned(),
-            reading(&x.noise_level, |l| noise_level(*l)),
+            reading(&x.noise_level, |w| write_state(w, |l| noise_level(*l))),
         ),
         (
             "Automatic noise cancelling".to_owned(),
@@ -54,6 +54,7 @@ pub(crate) fn confirmed_value(
         XiaomiSetting::NoiseControl(_) => confirmed(&x.noise_control, |v| noise_control(*v)),
         XiaomiSetting::EqPreset(_) => confirmed(&x.eq_preset, |v| eq_preset(*v)),
         XiaomiSetting::LowLatency(_) => confirmed(&x.low_latency, |v| switch(*v)),
+        XiaomiSetting::Strength(_) => confirmed(&x.noise_level, |l| noise_level(*l)),
         XiaomiSetting::AutoNoise(_) => confirmed(&x.auto_noise, |v| switch(*v)),
         XiaomiSetting::AutoAnswer(_) => confirmed(&x.auto_answer, |v| switch(*v)),
         XiaomiSetting::Gesture { kind, side, .. } => confirmed(&x.gestures, |g| {

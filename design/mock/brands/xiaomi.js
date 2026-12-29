@@ -21,14 +21,17 @@
   const STRIP = [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]];
   const NOISE = { off: "Off", nc: "Noise cancelling", transparency: "Transparency" };
   const noise = { title: "Noise control", rows: [{ type: "modes", key: "noise", title: "Noise control", value: "nc", options: STRIP, words: v => NOISE[v] || v }] };
-  /* The level belongs to the mode in use, so only its row is drawn, as a value: Device Center can't change it yet (the owner decides; approved 2026-12-29 by
-     the coordinator, under the owner's delegation, like the two switches). `level`: that of noise cancelling, `own`: the type of transparency. */
-  const NOT_YET = "Device Center can't change it yet.";
-  const strong = (f, level, own) => {
-    const mode = f("noise").replace(/[>!].*/, "") || "nc", row = (title, value) => ({ type: "value", title, value, sub: NOT_YET });
+  /* The level belongs to the mode in use, so only its row is drawn. That of noise cancelling can be changed (the owner, 2026-12-29: "Open noise strength"; drawing approved
+     by the coordinator, under the owner's delegation); the type of transparency is a value. `steps`: how many levels, where they have no names. */
+  const LEVELS = [["light", "Light"], ["balanced", "Balanced"], ["deep", "Deep"]];
+  const STRENGTH = "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours.";
+  const AUTO_ON = "The level can be changed only while automatic noise cancelling is off.";
+  const strong = (f, steps, own) => {
+    const mode = f("noise").replace(/[>!].*/, "") || "nc", locked = f("auto") === "on" ? AUTO_ON : "", row = { key: "level", title: "Noise cancelling level", sub: STRENGTH, locked };
     return { title: "Noise control", rows: [noise.rows[0],
       { type: "switch", key: "auto", title: "Automatic noise cancelling", sub: "The earbuds set the level by the noise around you", value: "off" },
-      ...(mode === "nc" ? [row("Noise cancelling level", level)] : mode === "transparency" ? [row("Transparency type", own)] : [])] };
+      ...(mode === "nc" ? [steps ? { ...row, type: "slider", value: 12, min: 1, max: steps, words: v => `${v} of ${steps}` } : { ...row, type: "choice", value: "balanced", options: LEVELS }]
+        : mode === "transparency" ? [{ type: "value", title: "Transparency type", value: own, sub: "Device Center can't change it yet." }] : [])] };
   };
   const calls = { title: "On calls", rows: [{ type: "switch", key: "answer", title: "Auto answer", sub: "The earbuds answer calls without a press. The caller can hear you at once.", value: "off" }] };
   const eq = (options, value) => ({ type: "choice", key: "eq", title: "EQ preset", value, options, words: EQ_WORDS });
@@ -46,8 +49,8 @@
       { id: P, name: "Metro Buds", model: "Redmi Buds 6 Play", brand: "Xiaomi", cls: "earbuds", tone: "#ff8a3d", parts: parts(80, 75, 60), about: { firmware: "1.0.5.2" },
         page: () => ({ groups: [{ title: "Sound", rows: [eq(EQ_PLAY, "standard"), latency("")] }, ear("Left", "l"), ear("Right", "r")] }) },
       { id: R, name: "Loft Buds", model: "Redmi Buds 6 Pro", brand: "Xiaomi", cls: "earbuds", tone: "#4fb0e8", parts: parts(90, 85, 40), about: { firmware: "2.0.1.7" },
-        page: (d, f) => ({ groups: [strong(f, "12 of 20", "Regular"), { title: "Sound", rows: [eq(EQ_PRO, "bass"), latency(WHY)] }, calls, ear("Left", "l", SIX), ear("Right", "r", SIX)],
-          note: NOBODY("nothing on the double tap, touch and hold, automatic noise cancelling, auto answer") }) },
+        page: (d, f) => ({ groups: [strong(f, 20, "Regular"), { title: "Sound", rows: [eq(EQ_PRO, "bass"), latency(WHY)] }, calls, ear("Left", "l", SIX), ear("Right", "r", SIX)],
+          note: NOBODY("nothing on the double tap, touch and hold, automatic noise cancelling, auto answer, noise cancelling level") }) },
       { id: L, name: "Quay Buds", model: "Redmi Buds 3 Pro", brand: "Xiaomi", cls: "earbuds", tone: "#2fc9b4", parts: parts(65, 70, 55), about: { firmware: "1.1.0.4" },
         /* The footnote says it once; old values and a lost link have a footnote of their own, so the cards say it then. */
         page: d => { const once = isLiveish(d) && fv("kit.state") !== "earlier"; return { note: once ? ONLY_SHOWN : undefined, groups: [noise, ear("Left", "l", { fixed: true, note: once ? "" : WHY }), ear("Right", "r", { fixed: true, note: once ? "" : WHY })] }; } },
@@ -57,8 +60,8 @@
       { id: L6, name: "Pond Buds", model: "Redmi Buds 6 Lite", brand: "Xiaomi", cls: "earbuds", tone: "#2fc9b4", parts: parts(65, 70, 55), about: { firmware: "1.1.0.4" },
         page: () => ({ groups: [noise, { title: "Sound", rows: [eq(EQ_PRO, "standard")] }, ear("Left", "l", SIX), ear("Right", "r", SIX)], note: NOBODY("taps, touch and hold") }) },
       { id: V5, name: "Brook Buds", model: "Redmi Buds 5", brand: "Xiaomi", cls: "earbuds", tone: "#b67cff", parts: parts(95, 90, 35), about: { firmware: "1.0.2.9" },
-        page: (d, f) => ({ groups: [strong(f, "Balanced", "Voices"), { title: "Sound", rows: [eq(EQ, "standard")] }, calls, ear("Left", "l", FIVE), ear("Right", "r", FIVE)],
-          note: NOBODY("taps, touch and hold, automatic noise cancelling, auto answer") }) }],
+        page: (d, f) => ({ groups: [strong(f, 0, "Voices"), { title: "Sound", rows: [eq(EQ, "standard")] }, calls, ear("Left", "l", FIVE), ear("Right", "r", FIVE)],
+          note: NOBODY("taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level") }) }],
     scenes: {
       "xiaomi": ["Settings", { dev: P }],
       "xiaomi-eq-wait": ["EQ preset waiting", { dev: P, f: { eq: "standard>bass" } }],
@@ -87,9 +90,11 @@
       "xiaomi-read": ["Values only", { dev: V }],
       "xiaomi-read-noanswer": ["Values only: no answer", { dev: V, f: { "kit.state": "noanswer" } }],
       "xiaomi-6lite": ["Redmi Buds 6 Lite", { dev: L6 }],
-      "xiaomi-5": ["Redmi Buds 5: the level is shown", { dev: V5 }],
+      "xiaomi-5": ["Redmi Buds 5: three levels", { dev: V5 }],
       "xiaomi-5-transparency": ["Transparency type", { dev: V5, f: { noise: "transparency" } }],
       "xiaomi-5-off": ["Noise control off: no level", { dev: V5, f: { noise: "off" } }],
+      "xiaomi-level-wait": ["Level waiting", { dev: V5, f: { level: "balanced>deep" } }],
+      "xiaomi-level-failed": ["Level not confirmed", { dev: V5, f: { level: "balanced!deep" } }],
       "xiaomi-answer-wait": ["Auto answer waiting", { dev: V5, f: { answer: "off>on" } }],
       "xiaomi-auto-failed": ["Automatic noise cancelling not confirmed", { dev: V5, f: { auto: "off!on" } }],
       "xiaomi-auto": ["Automatic noise cancelling on", { dev: R, f: { auto: "on" } }],

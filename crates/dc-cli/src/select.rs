@@ -560,6 +560,7 @@ fn jabra_pending(s: &DeviceSnapshot) -> bool {
 fn xiaomi_pending(s: &DeviceSnapshot) -> bool {
     s.xiaomi.as_ref().is_some_and(|x| {
         pending(&x.noise_control)
+            || pending(&x.noise_level)
             || pending(&x.auto_noise)
             || pending(&x.auto_answer)
             || pending(&x.eq_preset)

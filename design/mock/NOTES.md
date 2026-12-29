@@ -1117,8 +1117,9 @@ gesture only shown) and **Mill Buds** (Xiaomi Buds 5 Pro, values only). Which mo
 - Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
   without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
   says that, and the reason is under each earbud's card.
-- Since 2026-12-29 (approved by the coordinator, under the owner's delegation): under the strip a switch "Automatic noise cancelling" ("The earbuds set the level by the noise around you") and the level
-  as a value, "Noise cancelling level" ("Light", "Balanced", "Deep" or "12 of 20") or "Transparency type" ("Regular", "Voices", "Surroundings"), with "Device Center can't change it yet."; after Sound a group "On calls"
+- Since 2026-12-29 (approved by the coordinator, under the owner's delegation): under the strip a switch "Automatic noise cancelling" ("The earbuds set the level by the noise around you") and the row
+  "Noise cancelling level" ("Light", "Balanced", "Deep", or a slider "12 of 20") with "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours." or, while the earbuds set it, "The level can be
+  changed only while automatic noise cancelling is off."; in transparency the value "Transparency type" ("Regular", "Voices", "Surroundings") with "Device Center can't change it yet."; after Sound a group "On calls"
   with "Auto answer" and the line of the OPPO page. No level row while noise control is off (`xiaomi-5`, `xiaomi-5-transparency`, `xiaomi-5-off`, `xiaomi-auto`, `xiaomi-answer-wait`).
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
 

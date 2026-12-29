@@ -26,6 +26,8 @@ pub enum Change {
     Hold,
     /// Low latency, config `0x2F`.
     LowLatency,
+    /// How strong noise cancelling is, config `0x0B`.
+    Strength,
     /// Automatic noise cancelling, config `0x25`.
     AutoNoise,
     /// Auto answer, config `0x03`.
@@ -41,6 +43,7 @@ impl Change {
             Self::EqPreset => 0x07,
             Self::Taps | Self::NothingOnDouble | Self::Hold => 0x02,
             Self::LowLatency => 0x2F,
+            Self::Strength => 0x0B,
             Self::AutoNoise => 0x25,
             Self::AutoAnswer => 0x03,
         }
@@ -93,7 +96,8 @@ macro_rules! list {
 }
 
 use Change::{
-    AutoAnswer, AutoNoise, EqPreset, Hold, LowLatency, NoiseControl, NothingOnDouble, Taps,
+    AutoAnswer, AutoNoise, EqPreset, Hold, LowLatency, NoiseControl, NothingOnDouble, Strength,
+    Taps,
 };
 
 /// Everything opened that way.
@@ -914,6 +918,84 @@ pub static OPENED: &[Opened] = &[
         basis: list!("p75g, function 3008", "1600", "auto answer", 0x03),
         tried: None,
     },
+    Opened {
+        model: "Redmi Buds 4",
+        change: Strength,
+        basis: list!("l77g, function 1002", "73", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 4 Pro",
+        change: Strength,
+        basis: list!("l76g, function 1002", "11", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5",
+        change: Strength,
+        basis: list!("n77g, function 1002", "342", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 5 Pro",
+        change: Strength,
+        basis: list!("n76g, function 1002", "527", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6",
+        change: Strength,
+        basis: list!("o77g, function 1002", "846", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 6 Pro",
+        change: Strength,
+        basis: list!("o76gl, function 1003", "1169", "levels 0 to 19", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 8",
+        change: Strength,
+        basis: list!("p77g, function 1002", "1824", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Redmi Buds 8 Pro",
+        change: Strength,
+        basis: list!("p76gl, function 1002", "1328", "levels 0 to 19", 0x0B),
+        tried: Some(source!(
+            "Sam11112222/xiaomi-buds-watch-control",
+            "9bd48654e445a0627b4b3a98f59525f21b832d0e",
+            "README.md#L20",
+            "noise cancelling strength, written and read back",
+            0x0B
+        )),
+    },
+    Opened {
+        model: "Xiaomi Buds 3T Pro",
+        change: Strength,
+        basis: list!("k73ag, function 1002", "180", "levels 1, 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 4 Pro",
+        change: Strength,
+        basis: list!("l71g, function 1003", "222", "levels 0 to 5", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 5",
+        change: Strength,
+        basis: list!("n75g, function 1002", "418", "levels 0, 2", 0x0B),
+        tried: None,
+    },
+    Opened {
+        model: "Xiaomi Buds 6",
+        change: Strength,
+        basis: list!("p75g, function 1002", "1534", "levels 0, 2", 0x0B),
+        tried: None,
+    },
 ];
 
 /// The entry for `change` of the model of this name, if it was opened that way.
@@ -926,9 +1008,24 @@ pub fn opened(model: &str, change: Change) -> Option<&'static Opened> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::levels::levels;
     use super::super::messages::{ConfigSet, GestureKind, Request};
     use super::super::models::XIAOMI_MODELS;
     use super::*;
+
+    /// The switches of one byte, on and off.
+    fn switches(written: &impl Fn(ConfigSet) -> String) {
+        for (change, bytes) in [
+            (ConfigSet::LowLatency(true), "FEDCBAC4F200050403002F01EF"),
+            (ConfigSet::LowLatency(false), "FEDCBAC4F200050403002F00EF"),
+            (ConfigSet::AutoNoise(true), "FEDCBAC4F200050403002501EF"),
+            (ConfigSet::AutoNoise(false), "FEDCBAC4F200050403002500EF"),
+            (ConfigSet::AutoAnswer(true), "FEDCBAC4F200050403000301EF"),
+            (ConfigSet::AutoAnswer(false), "FEDCBAC4F200050403000300EF"),
+        ] {
+            assert_eq!(written(change), bytes);
+        }
+    }
 
     // Every value an entry opens, as this app writes it, against the bytes its sources write. Typed out:
     // the start `FE DC BA`, the kind and the opcode, the length, our number 4, the payload, `EF`.
@@ -983,21 +1080,14 @@ mod tests {
                         assert_eq!(written(ConfigSet::EqPreset(*preset)), *bytes);
                     }
                 }
-                Change::LowLatency => {
-                    let bytes = |on| written(ConfigSet::LowLatency(on));
-                    assert_eq!(bytes(true), "FEDCBAC4F200050403002F01EF");
-                    assert_eq!(bytes(false), "FEDCBAC4F200050403002F00EF");
+                Change::Strength => {
+                    let of = levels(a.model).and_then(|l| l.cancelling).unwrap();
+                    for level in of.values() {
+                        let bytes = format!("FEDCBAC4F200060404000B01{level:02X}EF");
+                        assert_eq!(written(ConfigSet::Strength(level)), bytes);
+                    }
                 }
-                Change::AutoNoise => {
-                    let bytes = |on| written(ConfigSet::AutoNoise(on));
-                    assert_eq!(bytes(true), "FEDCBAC4F200050403002501EF");
-                    assert_eq!(bytes(false), "FEDCBAC4F200050403002500EF");
-                }
-                Change::AutoAnswer => {
-                    let bytes = |on| written(ConfigSet::AutoAnswer(on));
-                    assert_eq!(bytes(true), "FEDCBAC4F200050403000301EF");
-                    assert_eq!(bytes(false), "FEDCBAC4F200050403000300EF");
-                }
+                Change::LowLatency | Change::AutoNoise | Change::AutoAnswer => switches(&written),
                 Change::Taps | Change::NothingOnDouble | Change::Hold => {
                     for (kind, start) in [
                         (GestureKind::Single, "FEDCBAC4F200070405000204"),

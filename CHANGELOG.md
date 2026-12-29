@@ -7,8 +7,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
-- Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. 13 models
-  also show the level of noise cancelling or the type of transparency; Device Center can't change it yet. In `dcx`: `auto-noise` and `auto-answer`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.
+- Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. On 12 models
+  you can also set how strong noise cancelling is, while it is on and the earbuds do not set it themselves. The earbuds confirm it, but on one model, the Redmi Buds 6 Lite, the sound did not change, so it is not offered there and the page says so. The type of transparency is shown; Device Center
+  can't change it yet. In `dcx`: `auto-noise`, `auto-answer` and `noise-level`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.
 - OnePlus, OPPO and realme: the bass level on 30 more models, among them the Nord Buds 4, Buds Pro 4, Buds 3, Enco X4 and realme Buds Air6, and three levels for low, middle and high tones on 16 realme models, among them the Buds Air 7, Air 7 Pro,
   Air 8 and T310. They change while dynamic bass is on and one of the EQ presets is in use: the earbuds keep the bass together with the equalizer, so your own equalizer keeps its own. A change of the preset changes the bass, too, and the page reads it
   again. In `dcx`: `bass-level` and `bass-tone low|middle|high`. realme Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Wireless 3, Wireless 3 Neo and N1 Pro: dynamic bass can be switched. The app says where nobody is known to have tried a change on your model.

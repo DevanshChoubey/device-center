@@ -532,6 +532,7 @@ pub fn is_xiaomi(facts: &DeviceFacts<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::evidence::OPENED;
+    use super::super::levels::levels;
     use super::*;
     use crate::wire::Basis;
 
@@ -793,12 +794,15 @@ mod tests {
         }
     }
 
-    const ALL_CHANGES: [Change; 5] = [
+    const ALL_CHANGES: [Change; 8] = [
         Change::NoiseControl,
         Change::EqPreset,
         Change::Taps,
         Change::Hold,
         Change::LowLatency,
+        Change::Strength,
+        Change::AutoNoise,
+        Change::AutoAnswer,
     ];
 
     fn offers(model: &str, change: Change) -> bool {
@@ -811,6 +815,7 @@ mod tests {
             Change::NothingOnDouble => g.double.contains(&8),
             Change::Hold => !g.hold.is_empty(),
             Change::LowLatency => c.low_latency,
+            Change::Strength => levels(model).is_some_and(|l| l.cancelling.is_some()),
             Change::AutoNoise => by_name(model).unwrap().auto_noise(),
             Change::AutoAnswer => by_name(model).unwrap().auto_answer(),
         }
@@ -852,6 +857,19 @@ mod tests {
                 let offered = offers(m.name, change);
                 assert_eq!(offered, argued || new, "{} {change:?}", m.name);
             }
+        }
+    }
+
+    // The owner opened noise strength without the Redmi Buds 6 Lite, by name (2026-12-29): a real one stored it and the sound stayed.
+    #[test]
+    fn the_strength_of_the_6_lite_stays_closed() {
+        for name in [
+            "Redmi Buds 6 Lite",
+            "Redmi Buds 8 Lite",
+            "Xiaomi Buds 5 Pro",
+        ] {
+            assert!(!offers(name, Change::Strength), "{name}");
+            assert!(opened(name, Change::Strength).is_none(), "{name}");
         }
     }
 

@@ -70,7 +70,8 @@ impl NoiseControl {
     }
 }
 
-/// The level inside the noise control mode in use (config `0x0B`, second byte). It is shown and never changed.
+/// The level inside the noise control mode in use (config `0x0B`, second byte). Of noise cancelling it can be changed; the type of
+/// transparency is only shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NoiseLevel {
     /// Noise cancelling, light (`1`).
@@ -103,14 +104,14 @@ impl NoiseLevel {
         let levels = levels(model.name)?;
         match mode {
             NoiseControl::NoiseCancelling => Some(match (levels.cancelling?, raw) {
-                (Cancelling::Named, 0) => NoiseLevel::Balanced,
-                (Cancelling::Named, 1) => NoiseLevel::Light,
-                (Cancelling::Named, 2) => NoiseLevel::Deep,
+                (Cancelling::Named(_), 0) => NoiseLevel::Balanced,
+                (Cancelling::Named(_), 1) => NoiseLevel::Light,
+                (Cancelling::Named(_), 2) => NoiseLevel::Deep,
                 (Cancelling::Steps(of), step) if step < of => NoiseLevel::Step {
                     step: step.saturating_add(1),
                     of,
                 },
-                (Cancelling::Named | Cancelling::Steps(_), other) => NoiseLevel::Unknown(other),
+                (Cancelling::Named(_) | Cancelling::Steps(_), other) => NoiseLevel::Unknown(other),
             }),
             NoiseControl::Transparency => levels.transparency.then_some(match raw {
                 0 => NoiseLevel::Regular,
@@ -121,9 +122,56 @@ impl NoiseLevel {
             NoiseControl::Off | NoiseControl::Unknown(_) => None,
         }
     }
+
+    /// The wire byte of a level of noise cancelling; `None` for a type of transparency, which is not changed, and for
+    /// [`NoiseLevel::Unknown`].
+    #[must_use]
+    pub fn wire(self) -> Option<u8> {
+        match self {
+            NoiseLevel::Balanced => Some(0),
+            NoiseLevel::Light => Some(1),
+            NoiseLevel::Deep => Some(2),
+            NoiseLevel::Step { step, .. } => step.checked_sub(1),
+            NoiseLevel::Regular
+            | NoiseLevel::Voices
+            | NoiseLevel::Surroundings
+            | NoiseLevel::Unknown(_) => None,
+        }
+    }
 }
 
-/// Why the level is only shown (`docs/xiaomi-id-audit.md`, "Never sent": the setting that carries it).
+/// The levels of noise cancelling the session accepts on `model`, from the lightest: those the maker's list gives.
+#[must_use]
+pub fn strengths(model: &XiaomiModel) -> Vec<NoiseLevel> {
+    let Some(of) = levels(model.name).and_then(|l| l.cancelling) else {
+        return Vec::new();
+    };
+    let named = |raw| NoiseLevel::of(model, NoiseControl::NoiseCancelling, raw);
+    of.values().into_iter().filter_map(named).collect()
+}
+
+/// What is said beside the strength of noise cancelling: a real Redmi Buds 6 Lite stored a value and sounded the same (it is not
+/// offered there), so the earbuds' word is no proof of the sound. The second sentence where nobody is known to have tried it.
+#[must_use]
+pub fn strength_note(model: &XiaomiModel) -> Option<String> {
+    let entry = opened(model.name, Change::Strength)?;
+    let first = "The earbuds confirm this, but on one model the sound did not change.";
+    Some(if entry.tried.is_some() {
+        first.to_owned()
+    } else {
+        format!("{first} As far as we know nobody has tried it on yours.")
+    })
+}
+
+/// Why the strength is not changed in another mode: the change carries the mode in use.
+pub const STRENGTH_NEEDS_CANCELLING: &str =
+    "the level can be changed only while noise cancelling is on";
+/// Why it is not changed while the earbuds set it themselves.
+pub const STRENGTH_IS_AUTOMATIC: &str =
+    "the level can be changed only while automatic noise cancelling is off";
+
+/// Why the type of transparency is only shown: the owner opened the strength of noise cancelling and nothing else of the setting that
+/// carries both (`docs/xiaomi-id-audit.md`, "Never sent").
 pub const LEVEL_ONLY_SHOWN: &str = "Device Center can't change it yet";
 /// Why there is no level.
 const NO_LEVEL: &str = "the noise control mode in use has no level";
@@ -295,8 +343,8 @@ impl Gesture {
 pub struct XiaomiReadings {
     /// The noise control mode.
     pub noise_control: Reading<WriteState<NoiseControl>>,
-    /// The level of the mode in use; `Unsupported` where it has none. Read only.
-    pub noise_level: Reading<NoiseLevel>,
+    /// The level of the mode in use; `Unsupported` where it has none.
+    pub noise_level: Reading<WriteState<NoiseLevel>>,
     /// Automatic noise cancelling on or off: the earbuds set the level themselves.
     pub auto_noise: Reading<WriteState<bool>>,
     /// Auto answer on or off.
@@ -318,6 +366,8 @@ pub enum XiaomiSetting {
     EqPreset(EqPreset),
     /// Turn low latency on or off.
     LowLatency(bool),
+    /// Set how strong noise cancelling is, while it is the mode in use.
+    Strength(NoiseLevel),
     /// Turn automatic noise cancelling on or off.
     AutoNoise(bool),
     /// Turn auto answer on or off: the earbuds take a call without a press.
@@ -342,6 +392,8 @@ pub enum XiaomiFeature {
     EqPreset,
     /// Low latency.
     LowLatency,
+    /// How strong noise cancelling is.
+    Strength,
     /// Automatic noise cancelling.
     AutoNoise,
     /// Auto answer.
@@ -375,6 +427,7 @@ pub fn read_only_reason(model: &XiaomiModel, feature: XiaomiFeature) -> Option<&
         XiaomiFeature::NoiseControl => !changes.noise_modes.is_empty(),
         XiaomiFeature::EqPreset => !changes.eq_presets.is_empty(),
         XiaomiFeature::LowLatency => changes.low_latency,
+        XiaomiFeature::Strength => !strengths(model).is_empty(),
         XiaomiFeature::AutoNoise => model.auto_noise(),
         XiaomiFeature::AutoAnswer => model.auto_answer(),
         XiaomiFeature::Gesture(kind) => !changes.gestures.of(kind).is_empty(),
@@ -409,6 +462,10 @@ pub fn no_way_back(
             settled(&readings.eq_preset)
                 .map(|p| p.wire().unwrap_or(0xFF))
                 .is_none_or(|p| changes.eq_presets.contains(&p)),
+        ),
+        XiaomiFeature::Strength => (
+            Change::Strength,
+            settled(&readings.noise_level).is_none_or(|l| strengths(model).contains(l)),
         ),
         // On and off are both there.
         XiaomiFeature::LowLatency | XiaomiFeature::AutoNoise | XiaomiFeature::AutoAnswer => {
@@ -445,6 +502,7 @@ pub fn settings_not_tried(model: &XiaomiModel) -> Option<String> {
             Change::NothingOnDouble => "nothing on the double tap",
             Change::Hold => "touch and hold",
             Change::LowLatency => "low latency",
+            Change::Strength => "noise cancelling level",
             Change::AutoNoise => "automatic noise cancelling",
             Change::AutoAnswer => "auto answer",
         })
@@ -600,12 +658,14 @@ impl XiaomiReadings {
         }
     }
 
-    /// Keeps the level that came with the mode, `bytes` of config `0x0B`: both are of the same report.
+    /// Keeps the level that came with the mode, `bytes` of config `0x0B`: both are of the same report. `waits`: a
+    /// change of the level goes on waiting, whatever the earbuds report now.
     pub(crate) fn level_said(
         &mut self,
         model: &XiaomiModel,
         bytes: &[u8],
         freshness: dc_core::Freshness,
+        waits: bool,
     ) {
         if levels(model.name).is_none() {
             return;
@@ -613,10 +673,28 @@ impl XiaomiReadings {
         let Some((mode, rest)) = bytes.split_first() else {
             return;
         };
+        let mode = NoiseControl::of(*mode);
+        let said = rest
+            .first()
+            .and_then(|raw| NoiseLevel::of(model, mode, *raw));
+        if waits
+            && let Some(reported) = said
+            && let Reading::Value {
+                value: WriteState::Pending { last_confirmed, .. },
+                freshness: at,
+            } = &mut self.noise_level
+        {
+            *last_confirmed = reported;
+            *at = freshness;
+            return;
+        }
         self.noise_level = match rest.first() {
             None => Reading::Error(ReadError::NotReported),
-            Some(raw) => match NoiseLevel::of(model, NoiseControl::of(*mode), *raw) {
-                Some(value) => Reading::Value { value, freshness },
+            Some(_) => match said {
+                Some(level) => Reading::Value {
+                    value: WriteState::Confirmed(level),
+                    freshness,
+                },
                 None => Reading::Unsupported {
                     reason: NO_LEVEL.to_owned(),
                 },
@@ -627,7 +705,7 @@ impl XiaomiReadings {
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
         stale_write(&mut self.noise_control, since, end_writes);
-        update(&mut self.noise_level, |old| old.make_stale(since));
+        stale_write(&mut self.noise_level, since, end_writes);
         stale_write(&mut self.auto_noise, since, end_writes);
         stale_write(&mut self.auto_answer, since, end_writes);
         stale_write(&mut self.eq_preset, since, end_writes);

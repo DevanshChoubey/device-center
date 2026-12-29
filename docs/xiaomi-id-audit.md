@@ -124,6 +124,7 @@ that does not ask for an answer gets none. Not tested on our own hardware.
 | `C4 F2` | `002F` | Change low latency | `LOW_LATENCY` | `feature-capture-findings.md` L98 | `PROTOCOL.md` L380 |
 
 | `C4 F2` | `0003` | Change auto answer | `AUTO_ANSWER` | none; the official app's frame, xiaomi-buds-watch-control `ProtocolSelfTest.java` L42 (`9bd4865`) | |
+| `C4 F2` | `000B` | Change the strength of noise cancelling | `ANC` | none; PairFree `PROTOCOL.md` L56 | |
 | `C4 F2` | `0025` | Change automatic noise cancelling | `ADAPTIVE_ANC` | none; PairFree `PROTOCOL.md` L59 | |
 
 Beside these, two answers to reports: `04 0E` and `04 F4` (`REPORT_ANSWERS` in `guard.rs`, "Answering the earbuds'
@@ -138,6 +139,7 @@ values:
 - **Equalizer preset:** `00` Standard, `01` Voice, `05` Bass, `06` Treble, `07` Boost volume (6 Play,
   `RedmiBuds6Play.js`), `0A` Custom, the curve set in the Xiaomi app (Komimi `docs/PROTOCOL.md` L267 and the vendor's
   list), and on the OpenWear Pro `0E` Harman, `0F` Harman Master and `15` Balanced. Which of them a model takes is in "Changes per model".
+- **Strength of noise cancelling:** `01` (the mode in use) and `00` to `13`.
 - **Low latency, auto answer, automatic noise cancelling:** `00` or `01`.
 - **Gesture:** `kind left right`, kind `04` single tap, `01` double tap, `02` triple tap, `03` touch and hold. One side
   is the new action and the other is `FF`, which leaves that earbud as it is (OpenXia's captured triple tap change,
@@ -233,17 +235,25 @@ models that read their battery only.
 
 ## Auto answer, automatic noise cancelling and the level
 
-Since 2026-12-29, all three from the vendor's list (PairFree `629c134`, `data/xiaomi/products.json`; the line of each is in `xiaomi/evidence.rs` and
+Since 2026-12-29, all from the vendor's list (PairFree `629c134`, `data/xiaomi/products.json`; the line of each is in `xiaomi/evidence.rs` and
 `xiaomi/levels.rs`).
 
 - **Automatic noise cancelling** (`0025`, function 1001), changed on 11 models: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6 and 6 Pro, Xiaomi Buds 3, 3T Pro, 4 Pro, 5 and 6. While it is on, the
   earbuds set the level themselves. Nobody that we know of has tried it: Redmibuds6proComputer-Control-Center has a control for it and says that not every one was tried.
 - **Auto answer** (`0003`, function 3008), changed on 10: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6, 6 Pro, 8 and 8 Pro, Xiaomi Buds 5 and 6. Tried on a real Redmi Buds 8 Pro, written and read back
   (xiaomi-buds-watch-control `README.md` L24, `9bd4865`). The caller can hear the room at once, so the row says so. It is never part of a scene, and the app never turns it on by itself.
-- **The level** (second byte of `000B`) is read on 13 models and shown, with the line that Device Center can't change it yet. Noise cancelling: `00` balanced, `01` light, `02` deep, or 6 steps (Xiaomi
-  Buds 4 Pro) or 20 (Redmi Buds 6 Pro, 8 Pro). Transparency: `00` regular, `01` voices, `02` surroundings. It belongs to the mode in the same report, and there is none while noise control is off.
-  The change is `F2` of `000B`, which is on the never-sent list, so it waits for the owner. For that question: the vendor's app changes the level so, while the mode is in force (PairFree
-  `docs/xiaomi/PROTOCOL.md` L56), and a real Redmi Buds 8 Pro took it (xiaomi-buds-watch-control `README.md`); on a real 6 Lite, whose list has one level, writing `000B` changed no sound.
+- **How strong noise cancelling is** (`F2` of `000B`, `01 level`), changed on 12 models: Redmi Buds 4, 4 Pro, 5, 5 Pro, 6 and 8 and Xiaomi Buds 3T Pro (`01` light, `00` balanced, `02` deep), Xiaomi Buds 5 and 6
+  (`00`, `02`), Xiaomi Buds 4 Pro (6 steps), Redmi Buds 6 Pro and 8 Pro (20 steps). `000B` was on the never-sent list as a whole. The coordinator told the owner so, and that a real Redmi Buds 6 Lite stored a
+  value and sounded the same, that no harm is known and that Xiaomi's app uses this command, and asked on 2026-12-29: "Should I open noise strength for Xiaomi and Redmi earbuds, leaving out the Redmi Buds 6 Lite?" The
+  owner: **"Open noise strength"** (as the coordinator passed it on). It covers this and nothing more: the guard lets `04 00 0B 01` and a level below 20 through and refuses every other value of `000B`; `dc-api` sends a model
+  only the levels of its own list, and the Redmi Buds 6 Lite none.
+  - The mode in use and automatic noise cancelling are read right before. Another mode, automatic noise cancelling on, a level no list has, or no answer: nothing is sent.
+  - It counts when `000B` reads back the mode and the new level. That is no proof of the sound (the 6 Lite), and the page and `dcx` say so.
+  - The vendor's app changes the level so while the mode is in force (PairFree `docs/xiaomi/PROTOCOL.md` L56, `629c134`). Tried on a real Redmi Buds 8 Pro, written and read back (xiaomi-buds-watch-control
+    `README.md` L20, `9bd4865`). On the other 11 nobody that we know of has.
+- **The type of transparency** (`02 type` of the same setting: `00` regular, `01` voices, `02` surroundings) is read and shown on 11 models, with the line that Device Center can't change it yet. The owner was
+  asked about the strength only. By the vendor's list: `00 01` on the Redmi Buds 4, 4 Pro and Xiaomi Buds 3, 3T Pro; `00 01 02` on the Redmi Buds 5, 5 Pro, 6, 6 Pro, 8, 8 Pro and Xiaomi Buds 4 Pro.
+- There is no level while noise control is off.
 - **Closed.** *Adaptive sound* (`0029`): changed on a real 8 Pro, but no source says whether the earbuds measure with a sound in the ear when it goes on. *Adaptive volume* (`0048`): it changes the volume by
   itself, as on the OPPO models. *Two devices* (`0004`): it can end the connection. *Spatial audio, head tracking and scene sound* (`001D` or `001E`, `0036`): the readings disagree on the number.
 
@@ -257,7 +267,7 @@ Since 2026-12-29, all three from the vendor's list (PairFree `629c134`, `data/xi
 | `42` | | Find the earbuds | Rings them |
 | `E1` to `E7` | | Firmware update | Firmware |
 | `F2` | `0009` | Ring my buds | Rings them |
-| `F2` | `000B` | Store the noise control mode and level | A Redmi Buds 6 Lite stores it and reads it back, but the sound does not change (redmi-buds-linux `PROTOCOL.md` L311-L360, Komimi `docs/PROTOCOL.md` L175-L177). BudsLink sends it; we send `08` |
+| `F2` | `000B`, all but the strength of noise cancelling (above) | Store the noise control mode and level | A Redmi Buds 6 Lite stores it and reads it back, but the sound does not change (redmi-buds-linux `PROTOCOL.md` L311-L360, Komimi `docs/PROTOCOL.md` L175-L177). BudsLink sends it; we send `08` |
 | `F2` | `0037` | Equalizer curve | The sources disagree on what config `0x37` is |
 | `F3` | `0027` | Serial number | The serial number is never read |
 
@@ -297,7 +307,7 @@ Buds 3, 6s, 7s, 8S and SE, Xiaomi Air SE and Air 5, Xiaomi Buds 3 Pro and 4, Red
 
 | Setting | Confirmed by | Limits |
 | :--- | :--- | :--- |
-| Noise control | The same: after the acknowledgement of `08`, config `000B` reads back, or the earbuds report, the new mode within 5 s | We never write `000B`, so a new mode there is the earbuds' own doing (Komimi `docs/PROTOCOL.md` L164-L173). The old mode stays shown until then. Noise cancelling with one earbud worn is refused with status `09` on a Redmi Buds 3 Pro |
+| Noise control | The same: after the acknowledgement of `08`, config `000B` reads back, or the earbuds report, the new mode within 5 s | We never write a new mode to `000B`, so one there is the earbuds' own doing (Komimi `docs/PROTOCOL.md` L164-L173). The old mode stays shown until then. Noise cancelling with one earbud worn is refused with status `09` on a Redmi Buds 3 Pro |
 | Equalizer preset, low latency, a gesture | After the acknowledgement, reading the setting back (`F3`) shows the new value, or the earbuds report it (`F4`), within 5 s | The acknowledgement alone confirms nothing: the earbuds acknowledge a change to a setting they do not have too, and an unknown setting reads back as `00` (redmi-buds-linux `PROTOCOL.md` L366-L370) |
 
 A read-back with the old value is asked again a second later, until the 5 s are up; the write is then not confirmed and

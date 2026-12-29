@@ -217,35 +217,35 @@ fn what_nobody_tried_is_said() {
         .filter_map(|m| Some((m.name, settings_not_tried(m)?)))
         .collect();
     let want = [
-        ("Redmi Buds 4", "noise control, taps, touch and hold, automatic noise cancelling, auto answer"),
+        ("Redmi Buds 4", "noise control, taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level"),
         ("Redmi Buds 4 Active", "low latency"),
         (
             "Redmi Buds 4 Pro",
-            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer",
+            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level",
         ),
-        ("Redmi Buds 5", "taps, touch and hold, automatic noise cancelling, auto answer"),
-        ("Redmi Buds 5 Pro", "touch and hold, automatic noise cancelling, auto answer"),
-        ("Redmi Buds 6", "automatic noise cancelling, auto answer"),
+        ("Redmi Buds 5", "taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level"),
+        ("Redmi Buds 5 Pro", "touch and hold, automatic noise cancelling, auto answer, noise cancelling level"),
+        ("Redmi Buds 6", "automatic noise cancelling, auto answer, noise cancelling level"),
         ("Redmi Buds 6 Active", "EQ preset, taps"),
         ("Redmi Buds 6 Lite", "taps, touch and hold"),
         (
             "Redmi Buds 6 Pro",
-            "nothing on the double tap, touch and hold, automatic noise cancelling, auto answer",
+            "nothing on the double tap, touch and hold, automatic noise cancelling, auto answer, noise cancelling level",
         ),
-        ("Redmi Buds 8", "touch and hold, auto answer"),
+        ("Redmi Buds 8", "touch and hold, auto answer, noise cancelling level"),
         ("Xiaomi Buds 3", "noise control, taps, touch and hold, automatic noise cancelling"),
-        ("Xiaomi Buds 3T Pro", "noise control, taps, touch and hold, automatic noise cancelling"),
+        ("Xiaomi Buds 3T Pro", "noise control, taps, touch and hold, automatic noise cancelling, noise cancelling level"),
         (
             "Xiaomi Buds 4 Pro",
-            "noise control, taps, touch and hold, automatic noise cancelling",
+            "noise control, taps, touch and hold, automatic noise cancelling, noise cancelling level",
         ),
         (
             "Xiaomi Buds 5",
-            "noise control, taps, touch and hold, automatic noise cancelling, auto answer",
+            "noise control, taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level",
         ),
         (
             "Xiaomi Buds 6",
-            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer",
+            "noise control, EQ preset, taps, touch and hold, automatic noise cancelling, auto answer, noise cancelling level",
         ),
     ]
     .map(|(name, what)| {
@@ -256,4 +256,21 @@ fn what_nobody_tried_is_said() {
         (name, text)
     });
     assert_eq!(said, want);
+}
+
+// The coordinator's words of 2026-12-29 for the page and `dcx`; somebody tried it on a Redmi Buds 8 Pro (xiaomi-buds-watch-control README.md:20).
+#[test]
+fn the_strength_has_its_warning() {
+    let note = |name| strength_note(XIAOMI_MODELS.iter().find(|m| m.name == name).unwrap());
+    assert_eq!(
+        note("Redmi Buds 5").as_deref(),
+        Some(
+            "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours."
+        )
+    );
+    assert_eq!(
+        note("Redmi Buds 8 Pro").as_deref(),
+        Some("The earbuds confirm this, but on one model the sound did not change.")
+    );
+    assert_eq!(note("Redmi Buds 6 Lite"), None);
 }

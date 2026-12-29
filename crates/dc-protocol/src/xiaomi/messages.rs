@@ -139,6 +139,8 @@ pub enum ConfigSet {
     EqPreset(u8),
     /// Low latency on or off.
     LowLatency(bool),
+    /// How strong noise cancelling is, while it is the mode in use ([`super::levels`]).
+    Strength(u8),
     /// Automatic noise cancelling on or off.
     AutoNoise(bool),
     /// Auto answer on or off.
@@ -159,7 +161,7 @@ impl ConfigSet {
     #[must_use]
     pub fn config(&self) -> Config {
         match self {
-            ConfigSet::NoiseControl(_) => Config::NoiseControl,
+            ConfigSet::NoiseControl(_) | ConfigSet::Strength(_) => Config::NoiseControl,
             ConfigSet::EqPreset(_) => Config::EqPreset,
             ConfigSet::LowLatency(_) => Config::LowLatency,
             ConfigSet::AutoNoise(_) => Config::AutoNoise,
@@ -171,6 +173,8 @@ impl ConfigSet {
     fn value(self) -> Vec<u8> {
         match self {
             ConfigSet::NoiseControl(value) | ConfigSet::EqPreset(value) => vec![value],
+            // The mode in use, 1, and its level.
+            ConfigSet::Strength(level) => vec![0x01, level],
             ConfigSet::LowLatency(on) | ConfigSet::AutoNoise(on) | ConfigSet::AutoAnswer(on) => {
                 vec![u8::from(on)]
             }

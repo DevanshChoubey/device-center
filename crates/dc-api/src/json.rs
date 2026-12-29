@@ -980,7 +980,7 @@ fn cambridge(r: &mut Readings, c: &CambridgeReadings) {
 fn xiaomi(r: &mut Readings, x: &XiaomiReadings) {
     r.setting("noise_control", &x.noise_control);
     r.setting("equalizer", &x.eq_preset);
-    r.value("noise_level", &x.noise_level);
+    r.setting("noise_level", &x.noise_level);
     r.setting("automatic_noise_cancelling", &x.auto_noise);
     r.setting("auto_answer", &x.auto_answer);
     r.setting("low_latency", &x.low_latency);

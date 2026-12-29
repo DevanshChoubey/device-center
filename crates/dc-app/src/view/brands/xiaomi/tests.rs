@@ -9,7 +9,7 @@ use dc_core::{Brand, DeviceClass, DeviceId, Freshness, LinkState, Timestamp};
 use super::*;
 use crate::view::fixtures::{at, live_at, now};
 use crate::view::galaxy::WriteLine;
-use crate::view::kit::{CONFIRMED_NOTE, Choice, Group, Row, Switch, Value};
+use crate::view::kit::{CONFIRMED_NOTE, Choice, Group, Row, Slider, Switch, Value};
 
 const NAME: &str = "Metro Buds";
 /// provenance: derived-doc docs/xiaomi-id-audit.md "Result" ("24 also read some settings").
@@ -73,7 +73,7 @@ fn buds(model: &'static str) -> DeviceSnapshot {
         } else {
             no()
         },
-        noise_level: level.map_or_else(no, read),
+        noise_level: level.map_or_else(no, live),
         auto_noise: if buds.auto_noise() { live(false) } else { no() },
         auto_answer: if buds.auto_answer() {
             live(false)
@@ -615,6 +615,41 @@ fn a_value_that_could_not_be_put_back_keeps_its_row_off() {
     assert!(choice(&s, "Right double tap").enabled);
 }
 
+/// provenance: the coordinator's words of 2026-12-29, after the owner's "Open noise strength".
+const STRENGTH_LINE: &str = "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours.";
+
+fn slider(s: &DeviceSnapshot) -> Slider {
+    rows(s)
+        .into_iter()
+        .find_map(|r| match r {
+            Row::Slider(l) => Some(l),
+            Row::Switch(_)
+            | Row::ModeStrip(_)
+            | Row::Choice(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        })
+        .expect("the slider")
+}
+
+// `xiaomi-auto`: while the earbuds set the level themselves it cannot be moved, and one no list has is not replaced.
+#[test]
+fn the_level_is_off_while_the_earbuds_set_it() {
+    let mut s = buds("Redmi Buds 5");
+    readings(&mut s).auto_noise = live(true);
+    let level = choice(&s, "Noise cancelling level");
+    assert!(!level.enabled);
+    assert_eq!(
+        level.sub.as_deref(),
+        Some("The level can be changed only while automatic noise cancelling is off.")
+    );
+    let x = readings(&mut s);
+    x.auto_noise = live(false);
+    x.noise_level = live(NoiseLevel::Unknown(3));
+    let level = choice(&s, "Noise cancelling level");
+    assert!(!level.enabled && on(&level).is_empty());
+}
+
 fn switch_of(s: &DeviceSnapshot, title: &str) -> Switch {
     rows(s)
         .into_iter()
@@ -630,16 +665,15 @@ fn switch_of(s: &DeviceSnapshot, title: &str) -> Switch {
         .unwrap_or_else(|| panic!("the {title} switch"))
 }
 
-// `xiaomi-5`, `xiaomi-pro`: the level is a value, with why it has no control; the two switches; auto answer says what it means.
+// `xiaomi-5`, `xiaomi-pro`: the level of noise cancelling with what is known of it, the type of transparency as a value; the two
+// switches; auto answer says what it means.
 #[test]
 fn the_buds_5_show_their_level_and_have_two_more_switches() {
     let mut s = buds("Redmi Buds 5");
-    let level = value(&s, "Noise cancelling level");
-    assert_eq!(level.value.as_deref(), Some("Balanced"));
-    assert_eq!(
-        level.sub.as_deref(),
-        Some("Device Center can't change it yet.")
-    );
+    let level = choice(&s, "Noise cancelling level");
+    assert_eq!(labels(&level), ["Light", "Balanced", "Deep"]);
+    assert_eq!((on(&level), level.enabled), (vec!["Balanced"], true));
+    assert_eq!(level.sub.as_deref(), Some(STRENGTH_LINE));
     let auto = switch_of(&s, "Automatic noise cancelling");
     assert_eq!(
         auto.sub.as_deref(),
@@ -662,16 +696,22 @@ fn the_buds_5_show_their_level_and_have_two_more_switches() {
             "Right earbud"
         ]
     );
-    assert!(note.contains("automatic noise cancelling, auto answer"));
-    let steps = value(&buds("Redmi Buds 6 Pro"), "Noise cancelling level");
-    assert_eq!(steps.value.as_deref(), Some("1 of 20"));
+    assert!(note.contains("automatic noise cancelling, auto answer, noise cancelling level"));
+    let steps = slider(&buds("Redmi Buds 6 Pro"));
+    assert_eq!((steps.range.min, steps.range.max, steps.value), (1, 20, 1));
+    let two = choice(&buds("Xiaomi Buds 5"), "Noise cancelling level");
+    assert_eq!(labels(&two), ["Balanced", "Deep"]);
 
     // The row is the level of the mode in use, or gone.
     let x = readings(&mut s);
     x.noise_control = live(NoiseControl::Transparency);
-    x.noise_level = read(NoiseLevel::Voices);
+    x.noise_level = live(NoiseLevel::Voices);
     let kind = value(&s, "Transparency type");
     assert_eq!(kind.value.as_deref(), Some("Voices"));
+    assert_eq!(
+        kind.sub.as_deref(),
+        Some("Device Center can't change it yet.")
+    );
     let x = readings(&mut s);
     x.noise_control = live(NoiseControl::Off);
     x.noise_level = no();

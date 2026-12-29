@@ -868,7 +868,7 @@ mod tests {
             said("Redmi Buds 8").as_deref(),
             Some(
                 "As far as we know, nobody has tried these changes on this model yet: touch and \
-                 hold, auto answer. They come from Xiaomi's own list for this model. A change counts only when the \
+                 hold, auto answer, noise cancelling level. They come from Xiaomi's own list for this model. A change counts only when the \
                  earbuds confirm it."
             )
         );

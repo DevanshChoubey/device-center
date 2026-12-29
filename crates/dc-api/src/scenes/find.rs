@@ -672,6 +672,7 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
                 XiaomiFeature::EqPreset
             }
             XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::Strength(_) => XiaomiFeature::Strength,
             XiaomiSetting::AutoNoise(_) => XiaomiFeature::AutoNoise,
             XiaomiSetting::AutoAnswer(_) => XiaomiFeature::AutoAnswer,
             XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
