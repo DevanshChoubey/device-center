@@ -30,6 +30,7 @@ pub mod ninjutso;
 pub mod rapoo;
 pub mod razer;
 pub mod rongyuan;
+pub mod screen;
 pub mod settings;
 pub mod steelseries;
 pub mod trial;

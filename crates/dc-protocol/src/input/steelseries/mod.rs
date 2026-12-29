@@ -20,6 +20,7 @@ pub(in crate::input) mod analog;
 pub mod apex;
 pub mod buttons;
 pub mod models;
+pub(super) mod screen;
 pub mod settings;
 pub(super) mod unread;
 

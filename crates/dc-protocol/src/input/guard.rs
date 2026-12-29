@@ -303,6 +303,22 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a picture for the screen of a keyboard, or the report that gives the screen back ([`super::screen`]). Nothing can confirm a picture.
+    /// [`Self::new`] and [`Self::unread`] refuse both.
+    ///
+    /// # Errors
+    /// [`Refused`] for another model, and for everything else.
+    pub fn screen(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let ours = model.family == Family::SteelSeries;
+        let command = ours.then(|| steelseries::screen::command_of(model.product, &bytes));
+        let never = |c: u16| never_sent(model.family).iter().any(|n| n.command == c);
+        let mut all = steelseries::screen::SENT.iter();
+        let listed = command
+            .flatten()
+            .and_then(|c| all.find(|s| s.command == c && !never(c)));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// The command it is, with what it is for.
     #[must_use]
     pub fn command(&self) -> &'static Sent {

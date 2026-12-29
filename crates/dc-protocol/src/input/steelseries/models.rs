@@ -152,6 +152,19 @@ const fn analog(product: u16, name: &'static str) -> Model {
     }
 }
 
+/// How one with these keys is opened for a picture on its screen: a feature report without a number, of `length` bytes.
+pub(super) const fn pictures(product: u16, name: &'static str, length: usize) -> Model {
+    Model {
+        channel: Channel::Feature(length),
+        ..analog(product, name)
+    }
+}
+
+/// How an Apex Pro TKL is opened that gives its own screen back: an output report, and its answer.
+pub(super) const fn answers(product: u16, name: &'static str) -> Model {
+    analog(product, name)
+}
+
 /// The devices and receivers that are known.
 pub static MODELS: &[Model] = &[
     receiver(0x1838, "Aerox 3 Wireless"),
