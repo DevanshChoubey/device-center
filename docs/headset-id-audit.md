@@ -382,6 +382,10 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
 | Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
+| Corsair Virtuoso RGB Wireless XT, SE | 1B1C:0A64; 0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real XT and a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
+| Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
+| Corsair Void Wireless v2 | 1B1C:2A08 | read, % | not offered, same | not offered, same | – | HC; battery-hub: a real one on Windows |
+| Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | not offered, same | not offered, same | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
@@ -439,6 +443,7 @@ the first byte, the node's device number must be the one `sysfs` has for it, and
 | Logitech (not G535) | 3 | FF43:0202 | 11 | HC, S |
 | Logitech G535 | 3 | 000C:0001 | 11 | HC, S |
 | Corsair | 3 | FFC5:0001 | C9 | HC, O |
+| Corsair Virtuoso, HS80 RGB; Void Wireless v2, Virtuoso MAX, HS80 MAX | 3; 4 | FF42:0001 | 02 | HC; battery-hub `src/main/hid/drivers/table.js` L1077-L1093 for the second group. That the MAX ones have the usage of the Void v2 is its reading, not a scan of each |
 | Audeze Maxwell, Maxwell 2 | any: its number changes | FF13:0001 | 06 | AC, AL on real ones |
 | Sony INZONE | 5 | FF04:0001 (H5: any usage of the page, because two sources differ) | 02 | IS, OI; HaloBattery |
 | Razer | 3 (0565, 0574), 4 (0568), 5 (0577, 057A) | FF14, any usage | 02 | SL, KD, SY; HaloBattery |
@@ -485,6 +490,8 @@ beside it in `SENT`.
 | | sidetone (`0604`, versions 0 and 1) | `0D`; `1D 01 0..100` | `01 01 level`; then the question again |
 | | timer (`0108`, versions 0 to 2) | `0D`; `1D minutes` | `minutes`; then the question again |
 | Corsair | status | `-> C9 64` | `<- 64 buttons level connection state`: connection 177 on; the level's top bit is the microphone arm |
+| Corsair, newer | battery, charging, which headset | `-> 02 09 02 0F`, `10`, `12`; 9 is the headset, 8 its receiver | `<- 01 f 02 s value`, low byte first: `f` 1 from the headset, 0 from the receiver; `s` 5 is "no such number", so no headset. Battery in tenths of a percent, charging 1 yes, 2 no. The answer does not name the number, so a level below 1 % is not taken |
+| | before that, on interface 4 | `-> 02 08 02 13`, `02 08 02 12` | what HC asks to wake the receiver without the software mode; the answers are not used |
 | Cloud II | battery, charging, timer | `-> 06 FF BB 02`, `03`, `07` | `<- 06 FF BB 02 . . . level`; `<- 06 FF BB 03 state`; `<- 06 FF BB 07 minutes` |
 | | set timer | `-> 06 FF BB 22 minutes` | an echo; then the read above |
 | | sidetone | `-> 06 FF BB 06`, `-> 06 FF BB 21 0..1` | the same command back; then the question |
@@ -559,8 +566,10 @@ headsets. That level is used and the headset is not asked for it again. Six trap
 | Logitech G533 | HC and G send different sidetone commands |
 | SteelSeries Arctis Nova 7X `2258`, `22A4` | The sources disagree on which firmware these ids mean |
 | SteelSeries Arctis 9: battery level | The transmitter gives a voltage, and the two that make a percentage of it do not say how |
-| SteelSeries Arctis 7X, 7P (first ones); Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
-| Corsair Virtuoso, HS80, HS70 | One source each for what we would send |
+| SteelSeries Arctis 1 Cyberpunk; Arctis Pro | One source for each of their ids |
+| Corsair Virtuoso, HS80 and Void v2: sidetone, timer, lights | Taken only in "software mode" (`01 03 00 02`), which is on the list of what is never sent |
+| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
+| Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | The same source or a sister model only; the computer charges them then |
 
 ## Never sent
 

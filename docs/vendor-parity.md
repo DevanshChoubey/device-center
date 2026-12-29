@@ -121,7 +121,7 @@ search. So on Linux and Macs we compete with little.
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
 | FlashTap, Rapid Trigger (not verified) | medium | no | device `?` | no source |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
-| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite; `protocol/headsets/corsair.rs` | app `?` | the sources disagree on sidetone |
+| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode |
 
 ### Wootility (magnetic keys)
 
