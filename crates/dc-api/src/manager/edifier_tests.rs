@@ -97,11 +97,26 @@ fn a_known_name_names_the_model_and_its_link() {
             true,
         ),
         (
-            "EDIFIER WH950NB",
-            "WH950NB",
+            "EDIFIER WH700NB Pro",
+            "WH700NB Pro",
             3,
             SettingsSupport::CliOnly,
             false,
+        ),
+        // the maker's list: the serial service, and one battery
+        (
+            "EDIFIER WH950NB",
+            "WH950NB",
+            1,
+            SettingsSupport::ReadingsOnly,
+            true,
+        ),
+        (
+            "EDIFIER X3 Pro",
+            "X3 Pro",
+            3,
+            SettingsSupport::ReadingsOnly,
+            true,
         ),
     ] {
         let kind = named(name);

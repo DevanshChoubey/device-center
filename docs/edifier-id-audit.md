@@ -185,11 +185,24 @@ New commands, sent only to a model listed with them:
 | FitClip Ultra | V2 XOR | batteries, game mode | nothing. Noise control is never asked for: the earbuds drop the link at `CC` (EncoDeck `EdifierProfiles.cs` L86) |
 | NeoBuds Pro 3 | V2 XOR | batteries | nothing: they report noise control group `20`, which nobody explains |
 
-**Named only.** WH950NB, WH700NB, WH700NB Pro, WH500, W800BT Plus, Pro and SE, ES850NB, Stax Spirit S3, S5 and S10,
-NeoBuds Pro, Pro 2, Plus and Planar, NeoDots, LolliClip, Comfo C and Flex, X1 Lite, X2s, X3 Lite, X3 Pro, X5 Lite,
-XS3, W240TN, W260NC and W320TN: no public source says how they frame messages (the XS3 has one, earlink, and needs a
-greeting). They are named and treated like a device whose model is not known. Missing for each: a capture of the
-app reading the battery and changing noise control.
+**From the maker's list, not seen (2026-12-28).** Until 0.1.31 these 19 were spoken to like the X5 Pro, over Bluetooth LE with the XOR. The product list in Edifier Connect 8.5.8, as PairFree
+`67877f47` reads it (`data/edifier/commands.json`, `EdifierDevices.kt` L10 and L13, `docs/edifier/PROTOCOL.md` sections 1, 2 and 4; **official**), says otherwise, so they probably
+never answered. Nobody reported that. Now they are asked as the list says, for batteries and firmware only:
+
+| Link, frames | Headphones, battery `D0` | Earbuds, device state `F2` |
+| :--- | :--- | :--- |
+| Serial, V2 plain | WH950NB, WH700NB, WH500 | NeoBuds Pro 2, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN, W320TN |
+| Serial, V2 XOR | Stax Spirit S3, S5 | Stax Spirit S10, NeoBuds Planar, NeoDots, LolliClip |
+| Serial, V1 | | NeoBuds Pro |
+| Bluetooth LE, V2 plain | W800BT Plus | |
+
+- They are not asked for noise control: a FitClip Ultra drops the link at that question, and the list does not say which mode group each has.
+- **Weak point:** the same list calls the X5 Pro serial and plain, and the W820NB Plus plain, while real ones use the XOR, and a real X5 Pro was seen on Bluetooth LE. Those keep what was recorded. So the
+  list can be wrong for one of the 19, too. That shows no false value: a question carries no payload, and in the wrong reading a percentage is over 100, which is an error.
+- The XS3 may need a greeting first (earlink), which we do not send.
+
+**Named only.** WH700NB Pro, W800BT Pro and SE, ES850NB, NeoBuds Plus, Comfo C and Flex, X1 Lite and W260NC: the list does not have them by these names. They are treated like a device whose
+model is not known. Missing for each: a capture of the app reading the battery and changing noise control.
 
 **What confirms a change.** Noise control as above. The sound mode and the equalizer are confirmed by the answer to a
 question (`08`, `D5`) with the value asked for; the answer to the change makes the session ask once. The battery of

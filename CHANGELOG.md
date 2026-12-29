@@ -24,6 +24,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit
+  S3, S5 and S10, NeoBuds Pro, Pro 2 and Planar, NeoDots, LolliClip, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN and W320TN. They are now asked for batteries and firmware as the list says; all but the
+  W800BT Plus on Windows and macOS too. Worked out from the maker's list, not seen on a real device.
 - Linux: an Xbox controller with the older Bluetooth firmware, without the xpadneo driver, showed about 52% whether its batteries were full or empty. The controller sends flags that the kernel takes for a
   number. It now shows "not reported", or the real level where the Bluetooth service has it. Copies with the same ids are covered, too. Found in the code, not checked on a real device.
 
