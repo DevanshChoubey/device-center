@@ -46,6 +46,9 @@ pub struct RawHid {
     pub location: Option<u32>,
     /// Its serial number. Personal data (rule D7).
     pub serial: Option<String>,
+    /// Its version, on USB the `bcdDevice` (`VersionNumber`). derived-doc: `apple-oss-distributions/IOHIDFamily` 777ccd96,
+    /// `IOHIDFamily/IOHIDKeys.h`, `kIOHIDVersionNumberKey`.
+    pub version: Option<u16>,
     /// Its report descriptor.
     pub descriptor: Vec<u8>,
     /// Page and usage of its collections (`DeviceUsagePairs`).
@@ -315,6 +318,7 @@ mod tests {
             interface: Some(0),
             location: Some(0x0142_0000),
             serial: Some("MADE-UP".to_owned()),
+            version: None,
             descriptor: Vec::new(),
             usages: vec![MOUSE],
         };

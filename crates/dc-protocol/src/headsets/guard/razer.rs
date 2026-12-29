@@ -56,6 +56,9 @@ pub const NOISE_LEVELS: u8 = 4;
 
 /// The loudest sidetone.
 pub const SIDETONE_MAX: u8 = 15;
+/// The loudest that Razer Synapse offers on a `BlackShark` V2 `HyperSpeed`, although the headset takes [`SIDETONE_MAX`]:
+/// `justik13/razer-blackshark-v2-hyperspeed-webhid` aeb0d90, `README.md` L144. We go no further.
+pub const HYPERSPEED_SIDETONE_MAX: u8 = 10;
 /// The power-off times, in minutes; 0 is never.
 pub const MINUTES: &[u8] = &[0, 15, 30, 45, 60];
 
@@ -131,6 +134,8 @@ pub struct Sent {
 }
 
 const ON_OFF: &[u8] = &[0, 1];
+/// Up to [`HYPERSPEED_SIDETONE_MAX`].
+const SYNAPSE_LEVELS: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const LEVELS: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
 macro_rules! at {
@@ -248,7 +253,7 @@ static HYPERSPEED: &[Sent] = &[
     sent(
         SIDETONE,
         "sidetone level",
-        LEVELS,
+        SYNAPSE_LEVELS,
         hyperspeed!(
             SIDETONE,
             "sidetone level",
@@ -487,7 +492,11 @@ static V3_PRO: &[Sent] = &[
         ),
     ),
     V3_CALL,
-    V3_KEY,
+    // Read only: the four values were tried on a V3, and nobody says so of this one (`driver/razerkraken_driver.h` L90 there).
+    Sent {
+        values: &[],
+        ..V3_KEY
+    },
     V3_WAKE,
     V3_WAKE_CHARGING,
 ];
@@ -562,6 +571,12 @@ fn list(model: &Model) -> &'static [Sent] {
 #[must_use]
 pub fn has(model: &Model, id: u8) -> bool {
     list(model).iter().any(|s| s.id == id)
+}
+
+/// Whether `model` is asked for what its function key does and not told another: nobody is known to have tried it there.
+pub(super) fn is_key_only_shown(model: &Model) -> bool {
+    let mut keys = list(model).iter().filter(|s| s.id == FUNCTION_KEY);
+    keys.any(|s| s.values.is_empty())
 }
 
 /// Makes the whole report for `ask`.

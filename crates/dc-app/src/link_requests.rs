@@ -98,6 +98,7 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
         | ApiError::Refused { .. }
+        | ApiError::ChangedMore { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

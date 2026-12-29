@@ -14,7 +14,7 @@ pub const SIDETONES: [u8; 4] = [0xC0, 0xEE, 0xF8, 0xFD];
 const LONGEST: u16 = 90;
 
 /// Whether all after the first `n` bytes is 0.
-fn alone(bytes: &[u8], n: usize) -> bool {
+pub(super) fn alone(bytes: &[u8], n: usize) -> bool {
     bytes.len() > n && bytes.iter().skip(n).all(|b| *b == 0)
 }
 

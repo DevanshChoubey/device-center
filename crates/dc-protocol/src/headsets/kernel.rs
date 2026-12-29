@@ -64,8 +64,12 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         // It makes a percentage out of the voltage of an Arctis 9, and has no step of a Nova Pro.
         Family::NovaFive
         | Family::Centurion
+        | Family::CenturionLater
         | Family::ArctisNine
         | Family::NovaPro
+        // No driver is known for these.
+        | Family::NovaElite
+        | Family::GameBuds
         | Family::AudezeMaxwell
         | Family::Inzone
         | Family::InzoneBuds
@@ -79,6 +83,7 @@ pub fn battery(family: Family, supply: PowerSupply<'_>) -> Option<BatteryReport>
         | Family::RazerTells => return None,
         Family::NovaPercent
         | Family::CorsairVoid
+        | Family::CorsairNew
         | Family::ArctisOne
         | Family::ArctisSeven
         | Family::CloudTwo

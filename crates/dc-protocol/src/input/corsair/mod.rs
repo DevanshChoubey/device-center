@@ -88,6 +88,8 @@ pub static MODELS: &[Model] = &[
     receiver(0x1B7F, Kind::Mouse),
     // Sold with the M65 RGB Ultra Wireless, among others.
     receiver(0x1BA6, Kind::Mouse),
+    // Sold with the Scimitar Elite Wireless SE.
+    receiver(0x2B00, Kind::Mouse),
     // Sold with the K57 RGB Wireless.
     receiver(0x1B62, Kind::Keyboard),
 ];

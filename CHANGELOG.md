@@ -47,6 +47,37 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
   itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
   reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
+- More settings of gaming headsets we already had. Not checked on a real device by us.
+  - SteelSeries Arctis Nova Pro Wireless: microphone level, the presets, your own equalizer (ten bands), the line-out and its mix, the screen of the base, Bluetooth when switched on, what the game does during a call, and the
+    light of the muted microphone. It also shows the battery in the base, noise control and whether the microphone is muted.
+  - Arctis Nova 7 (newer firmware), Nova 5 and Nova 3 Wireless: microphone level and the equalizer in the headset; on the Nova 7 and 5 also the light of the muted microphone; on the Nova 7 and 3 also the equalizer for Bluetooth, which the Nova 5 only shows; on the Nova 7 also the equalizer of the
+    microphone, Bluetooth when switched on and what the game does during a call.
+  - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
+  - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
+  - The same in `dcx headset set`: `band`, `bluetooth-band`, `microphone-band`, `microphone-level`, `surround`, `mute-light`, `line-out`, `stream-main`, `screen-brightness`, `screen-off`, `home-screen`, `strips`, `logo`.
+- New gaming headsets: SteelSeries Arctis Nova Elite, Nova Pro Omni, GameBuds and GameBuds X (battery, noise control and its levels, power-off timer and more; what they do not say, such as the sidetone, can be sent), Arctis Nova 7P with newer firmware (as the
+  Nova 7), Nova 4 and 4X (battery and balance; the rest can be sent), and the battery of the first Arctis 7P and 7X. An Arctis Pro Wireless now says its sidetone, its timer, its lights and its Bluetooth, so they are changed and checked, no longer only sent.
+  Not checked on a real device by us; on most we know of nobody who tried the changes.
+- SteelSeries Arctis Nova 7, 7X and 7P with the first firmware: the microphone level, the light of the muted microphone, Bluetooth when switched on and what the game does during a call can be sent. Also as `dcx headset send`.
+- New gaming headsets: Logitech G522, G325 and PRO X 3 LIGHTSPEED, with battery, sidetone, power-off timer and the equalizer in the headset; the microphone level on the G522 and PRO X 3, and the noise filter of the microphone on the G325. Also the
+  battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
+- SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
+  says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
+- Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
+  G733 is recognised. Not checked on a real device by us.
+- Battery of the Corsair Scimitar Elite Wireless SE by its receiver. Not checked on a real device by us.
+- Battery of more Corsair headsets: Virtuoso RGB Wireless XT and SE, Virtuoso MAX, HS80 RGB, HS80 MAX and Void Wireless v2. Their settings stay in iCUE: they take changes only in a mode in which their own buttons stop working. On Linux the
+  two MAX ones need access that you give yourself. Not checked on a real device by us.
+- New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
+  Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
+
+### Changed
+
+- Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
+- Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
+- Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
+- Razer BlackShark V3 Pro: what the function key does is only shown. We offered to change it because it works on a BlackShark V3, but nobody is known to have tried it on the V3 Pro. On the V3 it can still be changed.
 
 ### Fixed
 

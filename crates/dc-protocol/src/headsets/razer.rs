@@ -1,7 +1,9 @@
 //! Razer's newer headsets, over their USB receiver: which there are, and their answers. What may be sent is in
 //! [`super::guard::razer`]. Sources: `docs/headset-id-audit.md`, "Razer".
 
-use super::guard::razer::{Ask, LENGTH, MINUTES, REPORT, SIDETONE_MAX, xor};
+use super::guard::razer::{
+    Ask, HYPERSPEED_SIDETONE_MAX, LENGTH, MINUTES, REPORT, SIDETONE_MAX, xor,
+};
 use super::guard::razer_x;
 use super::models::{
     Extra, ExtraOffer, Family, LinuxRule, Model, NO_READ_BACK, NOT_KNOWN, Offer, Tried, Values,
@@ -28,7 +30,7 @@ pub(super) const HYPERSPEED: Model = Model {
     usage: (0xFF14, 0),
     report: REPORT,
     sidetone: Offer::Change,
-    sidetone_max: SIDETONE_MAX,
+    sidetone_max: HYPERSPEED_SIDETONE_MAX,
     power_off: Offer::Change,
     power_off_choices: MINUTES,
     balance: false,
@@ -64,6 +66,8 @@ pub(super) const HYPERSPEED: Model = Model {
 pub(super) const CHROMA: Model = Model {
     products: &[0x0574],
     name: "Barracuda X Chroma",
+    // How far Synapse goes here no source says.
+    sidetone_max: SIDETONE_MAX,
     extras: &[PRESETS, CALLS],
     ..HYPERSPEED
 };
@@ -87,6 +91,7 @@ pub(super) const KRAKEN: Model = Model {
 pub(super) const V3_PRO: Model = Model {
     products: &[0x0577],
     name: "BlackShark V3 Pro",
+    sidetone_max: SIDETONE_MAX,
     family: Family::RazerListening,
     interface: Some(5),
     linux_rule: LinuxRule::Interface(5),
@@ -141,16 +146,7 @@ pub(super) const V3_X: Model = Model {
     sidetone_max: razer_x::SIDETONE_MAX,
     power_off_choices: razer_x::MINUTES,
     linux_rule: LinuxRule::Interface(0),
-    extras: &[
-        ExtraOffer {
-            what: Extra::NoiseFilter,
-            values: Values::Switch,
-        },
-        ExtraOffer {
-            what: Extra::PowerSaving,
-            values: Values::Switch,
-        },
-    ],
+    extras: &super::nova_offers::V3_X,
     ..HYPERSPEED
 };
 

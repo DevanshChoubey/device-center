@@ -145,6 +145,9 @@ impl Entry {
                     .or_else(|| i32::try_from(n).ok().map(i32::cast_unsigned))
             }),
             serial: text("SerialNumber"),
+            version: self
+                .number("VersionNumber")
+                .and_then(|n| u16::try_from(n).ok()),
             descriptor: self
                 .property("ReportDescriptor")?
                 .downcast_ref::<CFData>()?

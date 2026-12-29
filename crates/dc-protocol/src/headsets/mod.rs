@@ -11,6 +11,7 @@ pub mod astro;
 pub mod centurion;
 pub mod corsair;
 pub mod descriptor;
+pub mod extras;
 pub mod guard;
 pub mod hidpp;
 pub mod hyperx;
@@ -19,9 +20,11 @@ pub mod kernel;
 pub mod maxwell;
 pub mod models;
 pub mod nova;
+pub mod nova_offers;
 pub mod nova_pro;
 pub mod razer;
 pub mod razer_pa;
+pub mod told;
 pub mod unread;
 
 /// How full a battery is, in the words of a headset that does not report a percentage.
