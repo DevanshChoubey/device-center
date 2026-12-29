@@ -2135,6 +2135,18 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
 
+## A short visit in Corsair's special mode (proposed 2026-12-29, not approved yet)
+
+`visit.js`, scenes `vis-mouse-*` (Ironclaw RGB Wireless by its cable, 1B4C) and `vis-head-*` (Virtuoso RGB Wireless XT through its receiver, 0A64). The owner opened the visit for these two alone ("Allow for these two", 2026-12-29, told by the coordinator). Values are made up.
+
+- **Before the first change** the banner under the hero says what happens. It stays there as long as nothing else is to be said.
+- **During:** every control waits. The line says that the value and the way back are both waited for.
+- **Not confirmed:** the usual red line, and that the device is back in its own mode.
+- **It did not come back:** a warning, "Try now", and every control locked. By cable it says "Unplug it and plug it in again", because this mouse has no other way to be switched off there. Once it is back the page says so.
+- **Another program has it, just after sleep, the note cannot be saved:** nothing is sent, and the page says why.
+- **Only shown on the mouse:** the polling rate, because a change makes the mouse leave USB in the middle of the visit. Lift-off is not there: what its numbers mean on this mouse is not known.
+- **Stages:** only those the mouse says are switched on. If it does not say them in its own mode, the stage is only shown.
+
 ## A picture on the keyboard's screen (proposed 2026-12-29, not approved yet)
 
 `ready.js`, group "Mice and keyboards: a picture on the screen", scenes `scr-*`. For the Apex keyboards with a screen that Device Center knows by cable: 1640, 1610 and 1614 (`61`, back with `69`), 1628 and 1642 (`1F 81`, back with `1F 82`).

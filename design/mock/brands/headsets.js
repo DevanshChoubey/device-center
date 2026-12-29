@@ -82,6 +82,9 @@ KIT.brand({
           { type: "choice", key: "homescreen", title: "Shows", value: "1", options: [["0", "Detailed"], ["1", "Simple"]] }] },
         { title: "Power", rows: [HEADSET.timer("10", ["0", "1", "5", "10", "15", "30", "60"]), { type: "value", title: "Battery in the base", value: "64 %" }] },
         { title: "Set on the headset", rows: [{ type: "value", title: "Microphone", value: "On" }] }] }) },
+    /* visit.js draws its settings. */
+    { id: "hsxt", name: "Corsair Virtuoso RGB Wireless XT", model: "Headset with a USB dongle", brand: "Corsair", cls: "headphones", dongle: true, tone: "#d9b62c",
+      parts: HEADSET.one(65), page: () => ({ groups: [{ title: "Power", rows: [HEADSET.timer("15", ["0", "5", "10", "15", "30", "60", "90"])] }] }) },
     /* The same page; below it one row more than on an Omni. */
     { id: "hselitetwo", name: "SteelSeries Arctis Nova Elite", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
       parts: HEADSET.one(87), page: (d, f) => KIT.pages.hselite(d, f) },
