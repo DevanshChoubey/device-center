@@ -7,6 +7,7 @@
 pub mod addr;
 pub mod audio_rule;
 pub mod bridge;
+pub mod controllers;
 pub mod error;
 pub mod fanout;
 pub mod hid_rule;
@@ -26,13 +27,14 @@ pub mod sys;
 
 #[cfg(target_os = "macos")]
 pub use sys::{
-    HidLink, MacBluetooth, hid_device, hid_devices, input_access, request_input_access,
-    run_with_main_loop,
+    HidLink, MacBluetooth, controllers, hid_device, hid_devices, input_access,
+    request_input_access, run_with_main_loop,
 };
 
 pub use addr::*;
 pub use audio_rule::*;
 pub use bridge::*;
+pub use controllers::RawController;
 pub use error::*;
 pub use fanout::*;
 pub use hid_rule::*;

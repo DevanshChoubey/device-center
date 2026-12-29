@@ -1,0 +1,334 @@
+//! The guard: what may be sent to these earbuds, and what never.
+//!
+//! [`ask`] and [`change`] are the only ways to bytes. A question must be one of the opening or belong to a setting of the
+//! model; a change must be to a value that the model's list has. The bytes are then checked against [`NEVER_SENT`] once more.
+
+use thiserror::Error;
+
+use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
+use super::models::Model;
+use super::{Ask, Choice, Protocol, What, frame};
+
+/// Why something is not sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum Refused {
+    /// The command is on no list, or on the one of what is never sent.
+    #[error("device-center does not send this command")]
+    Command,
+    /// The model does not have the setting, or its value.
+    #[error("this model does not have the setting or the value")]
+    NotOnModel,
+    /// The setting is only shown.
+    #[error("{0}")]
+    OnlyShown(&'static str),
+    /// The change carries other settings with it, and the earbuds have not told those yet.
+    #[error("the earbuds have not told what the change would carry with it")]
+    NotReadYet,
+}
+
+/// A command that is never sent, whatever is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Never {
+    /// Whose.
+    pub protocol: Protocol,
+    /// The command.
+    pub command: u16,
+    /// What it does.
+    pub what: &'static str,
+}
+
+const fn never(protocol: Protocol, command: u16, what: &'static str) -> Never {
+    Never {
+        protocol,
+        command,
+        what,
+    }
+}
+
+/// From the documents named at [`super::commands::basis`]. Opening one needs a new yes from the owner.
+#[rustfmt::skip]
+pub static NEVER_SENT: &[Never] = &[
+    never(Protocol::Soundpeats, 0x0305, "factory reset"),
+    never(Protocol::Soundpeats, 0x0316, "restart"),
+    never(Protocol::Soundpeats, 0x0317, "connects the classic link"),
+    never(Protocol::Soundpeats, 0x0322, "voice prompt language: a T3 Pro restarted for ever after it"),
+    never(Protocol::Soundpeats, 0x0334, "LE Audio: restarts the earbuds"),
+    never(Protocol::Soundpeats, 0x0336, "LE Audio broadcast"),
+    never(Protocol::Soundpeats, 0x0339, "LDAC: drops the link and switches two devices"),
+    never(Protocol::Soundpeats, 0x033A, "sound in the left earbud"),
+    never(Protocol::Soundpeats, 0x033B, "sound in the right earbud"),
+    never(Protocol::Soundpeats, 0x033E, "plays sounds to drain water"),
+    never(Protocol::Soundpeats, 0x034F, "volume limit"),
+    never(Protocol::Soundpeats, 0x0351, "sends an address"),
+    never(Protocol::Soundpeats, 0x0352, "names and addresses of the paired phones"),
+    never(Protocol::Soundpeats, 0x0353, "connects another phone"),
+    never(Protocol::Soundpeats, 0x0363, "fit test: plays a sound in the ear"),
+    never(Protocol::Soundpeats, 0x0368, "reset state"),
+    never(Protocol::Soundpeats, 0x0378, "Auracast"),
+    never(Protocol::Soundpeats, 0x03AC, "resets the gestures"),
+    never(Protocol::EarfunGaia, 0x0308, "restart"),
+    never(Protocol::EarfunGaia, 0x0316, "renames the earbuds"),
+    never(Protocol::EarfunGaia, 0x0329, "connects another device"),
+    never(Protocol::EarfunGaia, 0x032A, "disconnects a device"),
+    never(Protocol::EarfunGaia, 0x032B, "pairs a new device"),
+    never(Protocol::EarfunGaia, 0x032C, "names and addresses of the paired devices"),
+    never(Protocol::EarfunGaia, 0x032E, "codecs: restarts the earbuds"),
+    never(Protocol::EarfunGaia, 0x0332, "sound in the earbuds"),
+    never(Protocol::EarfunGaia, 0x0336, "factory reset"),
+    never(Protocol::EarfunGaia, 0x0351, "switches the earbuds off, and the player's keys"),
+    never(Protocol::EarfunGaia, 0x0353, "volume limit"),
+    never(Protocol::EarfunGaia, 0x0357, "plays on another phone"),
+    never(Protocol::EarfunGaia, 0x0358, "names of the paired phones"),
+    never(Protocol::EarfunGaia, 0x0359, "serial number"),
+    never(Protocol::Earfun, 0x1000, "factory reset"),
+    never(Protocol::Earfun, 0x2015, "renames the earbuds"),
+    never(Protocol::Earfun, 0x2025, "switches the earbuds off, and the player's keys"),
+    never(Protocol::Earfun, 0x2055, "sound in the earbuds"),
+    never(Protocol::Earfun, 0x2105, "codecs: restarts the earbuds"),
+    never(Protocol::Earfun, 0x2115, "voice prompt language: restarts some models"),
+    never(Protocol::Earfun, 0x2150, "names and addresses of the paired devices"),
+    never(Protocol::Earfun, 0x2165, "connects another device"),
+    never(Protocol::Earfun, 0x2175, "disconnects a device"),
+    never(Protocol::Earfun, 0x2185, "pairs a new device"),
+    never(Protocol::Earfun, 0x2325, "volume limit"),
+    never(Protocol::OneMore, 0x0038, "music on the earbuds"),
+    never(Protocol::OneMore, 0x0039, "music on the earbuds"),
+    never(Protocol::OneMore, 0x003A, "music on the earbuds"),
+    never(Protocol::OneMore, 0x0049, "deletes music on the earbuds"),
+    never(Protocol::OneMore, 0x004C, "volume"),
+    never(Protocol::OneMore, 0x004F, "a licence with a serial number"),
+    never(Protocol::OneMore, 0x005A, "sound in the earbuds"),
+    never(Protocol::OneMore, 0x005B, "starts finding the earbuds"),
+    never(Protocol::OneMore, 0x0071, "uploads music"),
+    never(Protocol::OneMore, 0x0072, "uploads music"),
+    never(Protocol::OneMore, 0x0073, "uploads music"),
+    never(Protocol::OneMore, 0x0094, "volume limit"),
+    never(Protocol::Moondrop, 0x0201, "the gestures, with a serial number on some models"),
+    never(Protocol::Moondrop, 0x0202, "the gestures, with a serial number on some models"),
+    never(Protocol::Moondrop, 0x0203, "sets all gestures at once"),
+    never(Protocol::Moondrop, 0x0C00, "firmware update"),
+    never(Protocol::Moondrop, 0x0C01, "firmware update"),
+    never(Protocol::Moondrop, 0x0C02, "firmware update"),
+    never(Protocol::Moondrop, 0x1E02, "raises or lowers the output"),
+    never(Protocol::Moondrop, 0x2003, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2004, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2006, "codec: restarts the earbuds"),
+    never(Protocol::Moondrop, 0x2805, "name and address of a phone"),
+    never(Protocol::Moondrop, 0x2806, "name and address of a phone"),
+    never(Protocol::Moondrop, 0x2807, "disconnects a phone"),
+    never(Protocol::Moondrop, 0x2A00, "Bluetooth address"),
+    never(Protocol::Moondrop, 0x2A01, "Bluetooth address"),
+    never(Protocol::Moondrop, 0x3001, "power"),
+    never(Protocol::Moondrop, 0x4401, "sound in an earbud"),
+    never(Protocol::Moondrop, 0x4402, "sound in an earbud"),
+    never(Protocol::Moondrop, 0x0A06, "writes an equalizer curve"),
+    never(Protocol::Moondrop, 0x0A07, "writes an equalizer curve"),
+    never(Protocol::Moondrop, 0x0A08, "prepares an equalizer curve"),
+    never(Protocol::Motorola, 0x0004, "the serial numbers"),
+    never(Protocol::Motorola, 0x0006, "Bluetooth addresses"),
+    never(Protocol::Motorola, 0x0007, "renames the earbuds"),
+    never(Protocol::Motorola, 0x000F, "pairing keys"),
+    never(Protocol::Motorola, 0x0010, "pairing keys"),
+    never(Protocol::Motorola, 0x0102, "gestures"),
+    never(Protocol::Motorola, 0x0104, "demo mode"),
+    never(Protocol::Motorola, 0x0203, "starts a hearing measurement"),
+    never(Protocol::Motorola, 0x0206, "ear canal measurement"),
+    never(Protocol::Motorola, 0x020C, "volume protection"),
+    never(Protocol::Motorola, 0x030D, "codec"),
+    never(Protocol::Motorola, 0x0314, "raises the volume"),
+    never(Protocol::Motorola, 0x0317, "changes the volume by itself"),
+    never(Protocol::Motorola, 0x0400, "fit test: plays a sound in the ear"),
+    never(Protocol::Motorola, 0x0405, "sound in the earbuds"),
+    never(Protocol::Motorola, 0x0407, "two devices"),
+    never(Protocol::Motorola, 0x040B, "LE Audio"),
+    never(Protocol::Motorola, 0x0500, "usage record"),
+    never(Protocol::Motorola, 0x0502, "usage record"),
+    never(Protocol::Motorola, 0x0503, "usage record"),
+    never(Protocol::Motorola, 0x0601, "finding by other phones"),
+    never(Protocol::Motorola, 0x0700, "log"),
+    never(Protocol::Motorola, 0x0701, "log"),
+    never(Protocol::Motorola, 0x0A00, "shares the sound with others"),
+    never(Protocol::Baseus, 0x01, "asks for everything, with Bluetooth addresses"),
+    never(Protocol::Baseus, 0x22, "buttons"),
+    never(Protocol::Baseus, 0x31, "writes an equalizer curve, which cannot be read back"),
+    never(Protocol::Baseus, 0x75, "codec: drops the link"),
+    never(Protocol::Baseus, 0x79, "sleep mode"),
+    never(Protocol::Baseus, 0x80, "Bluetooth addresses"),
+    never(Protocol::Baseus, 0x94, "volume limit"),
+    never(Protocol::Baseus, 0x97, "two devices"),
+    never(Protocol::Technics, 0x0001, "provisions the model id"),
+    never(Protocol::Technics, 0x0003, "writes the colour"),
+    never(Protocol::Technics, 0x0005, "voice prompt language"),
+    never(Protocol::Technics, 0x0011, "codec: drops the link"),
+    never(Protocol::Technics, 0x001A, "gestures"),
+    never(Protocol::Technics, 0x001B, "resets the gestures"),
+    never(Protocol::Technics, 0x0029, "erases the log"),
+    never(Protocol::Technics, 0x002F, "plays the own voice"),
+    never(Protocol::Technics, 0x0030, "stores noise control for good"),
+    never(Protocol::Technics, 0x0033, "two devices"),
+    never(Protocol::Technics, 0x0039, "adjusts noise cancelling"),
+    never(Protocol::Technics, 0x0041, "factory reset"),
+    never(Protocol::Technics, 0x0042, "power off"),
+    never(Protocol::Technics, 0x0049, "names of the connected devices"),
+    never(Protocol::Technics, 0x004A, "demo mode"),
+    never(Protocol::Technics, 0x004B, "demo mode"),
+    never(Protocol::Technics, 0x004F, "fit test: plays a sound in the ear"),
+    never(Protocol::Technics, 0x0050, "fit test"),
+    never(Protocol::Technics, 0x0051, "fit test"),
+    never(Protocol::Technics, 0x0054, "clears the record of charging faults"),
+    never(Protocol::Technics, 0x005A, "LE Audio: clears all pairings"),
+    never(Protocol::Technics, 0x005D, "volume limit"),
+    never(Protocol::Technics, 0x006B, "pairs another device"),
+    never(Protocol::Technics, 0x006D, "registered devices"),
+    never(Protocol::Technics, 0x0A01, "writes the memory"),
+    never(Protocol::Technics, 0x0A03, "reserves memory"),
+    never(Protocol::Technics, 0x1C00, "firmware update"),
+    never(Protocol::Technics, 0x1C01, "firmware update"),
+    never(Protocol::Technics, 0x2C01, "sound in the earbuds"),
+    never(Protocol::Haylou, 0x0200, "the name"),
+    never(Protocol::Haylou, 0x0900, "the Bluetooth address"),
+    never(Protocol::Haylou, 0x0808, "codec: restarts the headphones"),
+    never(Protocol::Qcy, 0xFF01, "reset"),
+    never(Protocol::Qcy, 0xFF02, "clears the pairings"),
+    never(Protocol::Qcy, 0xFF03, "factory reset"),
+    never(Protocol::Qcy, 0xFF08, "volume"),
+    never(Protocol::Qcy, 0xFF0D, "test mode"),
+    never(Protocol::Qcy, 0xFF11, "fit test: plays a sound in the ear"),
+    never(Protocol::Qcy, 0xFF14, "power off after a time: 0 switches off at once"),
+    never(Protocol::Qcy, 0xFF18, "renames the earbuds"),
+    never(Protocol::Qcy, 0xFF1D, "volume of the prompts"),
+    never(Protocol::Qcy, 0xFF1E, "takes a photo"),
+    never(Protocol::Qcy, 0xFF1F, "power off"),
+    never(Protocol::Qcy, 0xFF23, "codec: restarts the earbuds"),
+    never(Protocol::Qcy, 0xFF25, "restart"),
+    never(Protocol::Qcy, 0xFF26, "resets the gestures"),
+    never(Protocol::Qcy, 0xFF34, "pairs the earbuds with each other"),
+    never(Protocol::Qcy, 0xFF3E, "clock"),
+    never(Protocol::Qcy, 0xFF3F, "alarm"),
+    never(Protocol::Qcy, 0xFF45, "hearing test"),
+    never(Protocol::Qcy, 0xFF46, "hearing test"),
+    never(Protocol::Qcy, 0xFF47, "hearing test"),
+    never(Protocol::Qcy, 0xFF4B, "sound in the earbuds"),
+    never(Protocol::Qcy, 0xFE4D, "names and addresses of the paired phones"),
+    never(Protocol::Qcy, 0xFF4D, "connects or deletes a phone"),
+    never(Protocol::Qcy, 0xFE4F, "address of a phone"),
+    never(Protocol::Qcy, 0xFF4F, "connects or deletes a phone"),
+    never(Protocol::Qcy, 0xFF66, "pairs a new phone"),
+    never(Protocol::Qcy, 0xC001, "renames the earbuds"),
+    never(Protocol::QcyNew, 0xFF01, "reset"),
+    never(Protocol::QcyNew, 0xFF02, "clears the pairings"),
+    never(Protocol::QcyNew, 0xFF03, "factory reset"),
+    never(Protocol::QcyNew, 0xFF08, "volume"),
+    never(Protocol::QcyNew, 0xFF0D, "test mode"),
+    never(Protocol::QcyNew, 0xFF11, "fit test: plays a sound in the ear"),
+    never(Protocol::QcyNew, 0xFF14, "power off after a time: 0 switches off at once"),
+    never(Protocol::QcyNew, 0xFF18, "renames the earbuds"),
+    never(Protocol::QcyNew, 0xFF1D, "volume of the prompts"),
+    never(Protocol::QcyNew, 0xFF1E, "takes a photo"),
+    never(Protocol::QcyNew, 0xFF1F, "power off"),
+    never(Protocol::QcyNew, 0xFF23, "codec: restarts the earbuds"),
+    never(Protocol::QcyNew, 0xFF25, "restart"),
+    never(Protocol::QcyNew, 0xFF26, "resets the gestures"),
+    never(Protocol::QcyNew, 0xFF34, "pairs the earbuds with each other"),
+    never(Protocol::QcyNew, 0xFF3E, "clock"),
+    never(Protocol::QcyNew, 0xFF3F, "alarm"),
+    never(Protocol::QcyNew, 0xFF45, "hearing test"),
+    never(Protocol::QcyNew, 0xFF46, "hearing test"),
+    never(Protocol::QcyNew, 0xFF47, "hearing test"),
+    never(Protocol::QcyNew, 0xFF4B, "sound in the earbuds"),
+    never(Protocol::QcyNew, 0xFE4D, "names and addresses of the paired phones"),
+    never(Protocol::QcyNew, 0xFF4D, "connects or deletes a phone"),
+    never(Protocol::QcyNew, 0xFE4F, "address of a phone"),
+    never(Protocol::QcyNew, 0xFF4F, "connects or deletes a phone"),
+    never(Protocol::QcyNew, 0xFF66, "pairs a new phone"),
+    never(Protocol::QcyNew, 0xC001, "renames the earbuds"),
+    never(Protocol::Tozo, 0x1010, "switches the earbuds off"),
+    never(Protocol::Tozo, 0x0020, "the case's Bluetooth address"),
+    never(Protocol::Tozo, 0x0109, "the Bluetooth address"),
+    never(Protocol::Tozo, 0x1009, "adjusts a noise cancelling microphone"),
+    never(Protocol::Tozo, 0x100A, "adjusts a noise cancelling microphone"),
+    never(Protocol::Tozo, 0x1013, "spatial audio: may restart the earbuds, and resets the equalizer"),
+    never(Protocol::Tozo, 0x1014, "calibration"),
+    never(Protocol::Tozo, 0x1021, "talks to the charging case"),
+    never(Protocol::Tozo, 0x1027, "the player's keys"),
+    never(Protocol::Tozo, 0x1028, "volume"),
+    never(Protocol::Tozo, 0x1029, "codec: restarts the earbuds"),
+    never(Protocol::Tozo, 0x102D, "fit test: plays a sound in the ear"),
+    never(Protocol::Tozo, 0x102E, "fit test"),
+    never(Protocol::Tozo, 0x102C, "posture monitoring"),
+];
+
+/// What the command is for, in our words, if it is one that is sent.
+#[must_use]
+pub fn name_of(protocol: Protocol, id: u16) -> Option<&'static str> {
+    let more = QUESTIONS.iter().chain(MORE_CHANGES);
+    more.clone()
+        .find(|(p, q, _)| *p == protocol && *q == id)
+        .map(|(_, _, name)| *name)
+        .or_else(|| {
+            let of = |c: &&super::commands::Command| c.protocol == protocol;
+            let command = COMMANDS.iter().filter(of);
+            command.clone().find(|c| c.read == id).map_or_else(
+                || {
+                    command
+                        .clone()
+                        .find(|c| c.write == id)
+                        .map(|_| "changes a setting")
+                },
+                |_| Some("reads a setting"),
+            )
+        })
+}
+
+fn encode(protocol: Protocol, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let never = NEVER_SENT
+        .iter()
+        .any(|n| n.protocol == protocol && n.command == ask.command);
+    if never || name_of(protocol, ask.command).is_none() {
+        return Err(Refused::Command);
+    }
+    frame::assemble(protocol, ask.command, &ask.payload, sequence).ok_or(Refused::Command)
+}
+
+/// The bytes of a question to `model`. `sequence` counts what was sent on this link, for the makers whose frames have it.
+///
+/// # Errors
+/// [`Refused`].
+pub fn ask(model: &Model, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let opening = super::opening(model).contains(ask) || super::batteries(model).contains(ask);
+    let setting = model
+        .offers()
+        .any(|o| super::question(model.protocol, o.what).as_ref() == Some(ask));
+    if !(opening || setting) {
+        return Err(Refused::NotOnModel);
+    }
+    encode(model.protocol, ask, sequence)
+}
+
+/// The bytes that change `what` of `model` to `choice`. `last` is the payload that the earbuds last answered with to the
+/// question for it.
+///
+/// # Errors
+/// [`Refused`].
+pub fn change(
+    model: &Model,
+    what: What,
+    choice: Choice,
+    last: Option<&[u8]>,
+    sequence: u16,
+) -> Result<Vec<u8>, Refused> {
+    let offer = model.offer(what).ok_or(Refused::NotOnModel)?;
+    if let Some(why) = offer.only_shown {
+        return Err(Refused::OnlyShown(why));
+    }
+    let byte = offer.byte(choice).ok_or(Refused::NotOnModel)?;
+    let ask = super::change(model.protocol, offer, byte, last).ok_or(Refused::NotReadYet)?;
+    let length = of(model.protocol, what).map(|c| c.length);
+    if length != Some(ask.payload.len()) {
+        return Err(Refused::Command);
+    }
+    encode(model.protocol, &ask, sequence)
+}
+
+#[cfg(test)]
+mod tests;

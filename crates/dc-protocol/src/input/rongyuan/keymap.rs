@@ -178,6 +178,8 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::RivalPro
         | Layout::Rival3Gen2
         | Layout::ApexProTkl2023
+        | Layout::ApexProTklGen3
+        | Layout::ApexPro(_)
         | Layout::Via { .. }
         | Layout::Logitech { .. }
         | Layout::Atk { .. }
@@ -1603,6 +1605,7 @@ impl Keys {
             fixed: None,
             rapid_needs_one: false,
             farthest_move: None,
+            one_move: false,
             raw_depths,
             stored: Vec::new(),
             name: String::new(),

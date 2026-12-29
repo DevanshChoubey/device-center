@@ -700,6 +700,7 @@ pub(super) fn reading(product: u16, tried: bool, values: &Values, codes: &[u8]) 
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
         farthest_move: None,
+        one_move: false,
         layer_not_tried: false,
         layer_unsure: false,
         media_not_tried: false,

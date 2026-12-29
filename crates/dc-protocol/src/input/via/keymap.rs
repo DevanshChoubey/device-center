@@ -759,6 +759,7 @@ impl Keys {
             fixed: None,
             rapid_needs_one: false,
             farthest_move: None,
+            one_move: false,
             stored: Vec::new(),
             name: String::new(),
         }

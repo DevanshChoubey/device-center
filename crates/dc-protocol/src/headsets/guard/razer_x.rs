@@ -18,6 +18,34 @@ pub const SIDETONE_MAX: u8 = 15;
 /// The power-off times that were seen, in minutes.
 pub const MINUTES: &[u8] = &[30, 45, 60];
 
+/// How many bands its equalizer has, and their frequencies in Hz.
+pub const BANDS: usize = 10;
+/// The frequencies of the bands, in Hz.
+pub const HERTZ: [u16; BANDS] = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000];
+/// The strongest change of a band, in dB, up or down: that of the maker's app.
+pub const GAIN: i8 = 6;
+/// In a band, the bit that makes it weaker.
+const MINUS: u8 = 0x80;
+
+/// The gains in the answer to [`Ask::Bands`], in dB; `None` when one is not in the known range.
+#[must_use]
+pub fn gains(values: &[u8]) -> Option<[i8; BANDS]> {
+    let [_, _, bands @ ..] = values else {
+        return None;
+    };
+    let bands: &[u8; BANDS] = bands.first_chunk()?;
+    let mut out = [0; BANDS];
+    for (gain, raw) in out.iter_mut().zip(bands) {
+        let size = i8::try_from(raw & !MINUS).ok().filter(|s| *s <= GAIN)?;
+        *gain = if raw & MINUS == 0 {
+            size
+        } else {
+            size.checked_neg()?
+        };
+    }
+    Some(out)
+}
+
 /// What can be asked. Nothing else makes a frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
@@ -33,6 +61,8 @@ pub enum Ask {
     PowerSaving,
     /// The noise filter of the microphone.
     NoiseFilter,
+    /// The ten bands of the equalizer.
+    Bands,
     /// Sets the sidetone level, 0 to [`SIDETONE_MAX`].
     SetSidetone(u8),
     /// Sets the power-off timer, in minutes.
@@ -41,6 +71,8 @@ pub enum Ask {
     SetPowerSaving(bool),
     /// Switches the noise filter.
     SetNoiseFilter(bool),
+    /// Sets all bands, in dB up to [`GAIN`]. They always go together.
+    SetBands([i8; BANDS]),
 }
 
 impl Ask {
@@ -54,10 +86,12 @@ impl Ask {
             Self::Sleep => (0x07, 0x83),
             Self::PowerSaving => (0x07, 0x88),
             Self::NoiseFilter => (0x18, 0x8F),
+            Self::Bands => (0x18, 0x81),
             Self::SetSidetone(_) => (0x18, 0x03),
             Self::SetSleep(_) => (0x07, 0x03),
             Self::SetPowerSaving(_) => (0x07, 0x08),
             Self::SetNoiseFilter(_) => (0x18, 0x0F),
+            Self::SetBands(_) => (0x18, 0x01),
         }
     }
 
@@ -69,11 +103,16 @@ impl Ask {
             | Self::Sidetone
             | Self::Sleep
             | Self::PowerSaving
+            | Self::Bands
             | Self::NoiseFilter => vec![0, 0],
             Self::SetSidetone(level) => vec![0, 3, level],
             // Seconds, the high byte first.
             Self::SetSleep(minutes) => u16::from(minutes).checked_mul(60)?.to_be_bytes().to_vec(),
             Self::SetPowerSaving(on) | Self::SetNoiseFilter(on) => vec![0, u8::from(on)],
+            Self::SetBands(gains) => {
+                let bands = gains.map(|g| g.unsigned_abs() | if g < 0 { MINUS } else { 0 });
+                [&[0, 1][..], &bands].concat()
+            }
         })
     }
 }
@@ -166,6 +205,8 @@ pub static SENT: &[Sent] = &[
     capture!(0x07, 0x03, "power-off timer", "L122-L131"),
     capture!(0x07, 0x08, "power saving", "L115-L120"),
     capture!(0x18, 0x0F, "noise filter", "L107-L113"),
+    read!(0x18, 0x81, "equalizer bands", "L627-L654"),
+    capture!(0x18, 0x01, "equalizer bands", "L68-L93"),
 ];
 
 /// Makes the whole report for `ask`.
@@ -205,6 +246,7 @@ fn check(bytes: &[u8]) -> Result<(), Refusal> {
     let fits = match (command, values) {
         ((_, 0x80..), [0, 0]) | ((0x07, 0x08) | (0x18, 0x0F), [0, 0 | 1]) => true,
         ((0x18, 0x03), [0, 3, level]) => *level <= SIDETONE_MAX,
+        ((0x18, 0x01), [0, 1, bands @ ..]) => bands.len() == BANDS && gains(values).is_some(),
         ((0x07, 0x03), [high, low]) => {
             let seconds = u16::from_be_bytes([*high, *low]);
             MINUTES

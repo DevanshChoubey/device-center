@@ -73,6 +73,11 @@ pub fn headset_unread_line(offers: &HeadsetOffers, what: HeadsetUnread) -> Strin
         }
         HeadsetUnread::PowerOff(0) => "never switch off by itself".to_owned(),
         HeadsetUnread::PowerOff(minutes) => format!("switch off after {minutes} minutes"),
+        HeadsetUnread::Extra(what, value) => {
+            let offer = offers.extras.iter().find(|o| o.what == what);
+            let words = offer.map_or_else(String::new, |o| o.words(value));
+            format!("{}: {}", what.title().to_lowercase(), words.to_lowercase())
+        }
         HeadsetUnread::Keep => "what it has now is to be kept".to_owned(),
     }
 }

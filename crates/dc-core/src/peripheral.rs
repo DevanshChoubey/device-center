@@ -46,6 +46,21 @@ pub fn is_mouse_with_keys(receiver: (u16, u16), device: u16) -> bool {
         && !KEYBOARDS_WITH_TOUCHPAD.contains(&device)
 }
 
+/// Whether the kernel's own percentage of this Bluetooth device is not one: the ids are those of an Xbox controller, whose
+/// "battery strength" is a byte of flags (two bits of level, two for the kind of battery, one for charging, one for being
+/// on). The kernel's HID driver takes it for a number from 0 to 255, so a full and an empty battery both come out near 52%.
+/// Copies with the same ids (some of 8BitDo, `GuliKit` and `GameSir`) send the same byte.
+///
+/// derived-upstream: atar-axis/xpadneo b4af7636, `docs/reports/xb1s_battery_event.md` (the byte),
+/// `docs/descriptors/xb1s_linux.md` (0 to 255) and `src/xpadneo/core.c` (the ids); torvalds/linux ec4bfec8,
+/// `drivers/hid/hid-input.c`, `hidinput_scale_battery_capacity`. Read 2026-12-28.
+#[must_use]
+pub fn is_battery_flags(vendor: u16, product: u16) -> bool {
+    const MICROSOFT: u16 = 0x045E;
+    const XBOX_ON_BLUETOOTH: [u16; 7] = [0x02E0, 0x02FD, 0x0B05, 0x0B13, 0x0B20, 0x0B21, 0x0B22];
+    vendor == MICROSOFT && XBOX_ON_BLUETOOTH.contains(&product)
+}
+
 /// A coarse battery level, for a device that reports a word and no percentage.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,

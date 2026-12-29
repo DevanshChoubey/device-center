@@ -1,0 +1,28 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/soundpeats/reports/S5_0.4.9.txt (a real H3, firmware S5 0.4.9); read 2026-12-28
+# model: SOUNDPEATS H3
+# address: 02:00:00:00:00:01
+# name: SOUNDPEATS H3
+# note: the times are ours
+0 out ff 04 00 00 00 0a 03 09
+10 in ff 04 00 13 00 0a 83 09 00 53 35 5f 32 30 32 35 30 36 30 35 5f 56 30 2e 34 2e 39
+10 out ff 04 00 00 00 0a 03 06
+20 in ff 04 00 02 00 0a 83 06 00 64
+20 out ff 04 00 00 00 0a 03 07
+30 in ff 04 00 02 00 0a 83 07 00 64
+30 out ff 04 00 00 00 0a 03 23
+40 in ff 04 00 02 00 0a 83 23 00 2f
+40 out ff 04 00 00 00 0a 03 10
+50 in ff 04 00 02 00 0a 83 10 00 00
+50 out ff 04 00 00 00 0a 03 24
+60 in ff 04 00 09 00 0a 83 24 00 11 01 12 00 13 00 14 00
+60 out ff 04 00 00 00 0a 03 4c
+70 in ff 04 00 05 00 0a 83 4c 00 01 00 02 01
+70 out ff 04 00 00 00 0a 03 0e
+80 in ff 04 00 02 00 0a 83 0e 00 00
+80 out ff 04 00 00 00 0a 03 14
+90 in ff 04 00 02 00 0a 83 14 00 00
+90 out ff 04 00 00 00 0a 03 12
+100 in ff 04 00 02 00 0a 83 12 00 00
+100 out ff 04 00 00 00 0a 03 aa
+110 in ff 04 00 11 00 0a 83 aa 00 01 02 02 01 03 03 04 03 05 05 06 06 07 07 08 06

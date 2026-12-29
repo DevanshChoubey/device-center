@@ -28,6 +28,7 @@ fn the_frames_are_those_of_the_sources() {
     };
     assert_eq!(values(h9(), Ask::SetSidetone(3)), [3, 0xFF]);
     assert_eq!(values(h9(), Ask::SetSleep(30)), [30, 30]);
+    assert_eq!(values(buds(), Ask::SetLanguage(2)), [2]);
     assert_eq!(values(buds(), Ask::SetSleep(15)), [15]);
     let noise = Noise {
         mode: 2,
@@ -53,6 +54,7 @@ fn values_and_settings_that_are_not_listed_make_no_frame() {
         Ask::SetSleep(1),
         Ask::SetStartNoise(4),
         Ask::SetStartBluetooth(3),
+        Ask::SetLanguage(3),
         noise(3, 1),
         noise(1, 0),
         noise(2, 21),

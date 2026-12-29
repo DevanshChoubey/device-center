@@ -3,12 +3,12 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use dc_protocol::headsets::guard::razer_x::{Ask, SIDETONE_MAX, encode};
+use dc_protocol::headsets::guard::razer_x::{Ask, BANDS, GAIN, HERTZ, SIDETONE_MAX, encode, gains};
 use dc_protocol::headsets::models::Extra;
 use dc_protocol::headsets::razer::{XReply, x_reply};
 use dc_protocol::headsets::{BatteryReport, Invalid, percent};
 
-use super::{Battery, Fault, HeadsetSetting, Talk, with_charging};
+use super::{Battery, Fault, Features, HeadsetSetting, Talk, with_charging};
 
 /// The pause before the answer is fetched, and how often it is (openrazer pull request 2899, 4afe386,
 /// `driver/razerblackshark_driver.c` L123-L205).
@@ -16,6 +16,14 @@ const WAIT: Duration = Duration::from_millis(50);
 const TRIES: u32 = 4;
 /// After a change the old value is read for a quarter of a second (the same file, L73-L78).
 const SETTLE_SLICES: u32 = 3;
+
+/// A gain in dB as its setting counts it, and the other way round.
+pub(super) fn value_of(gain: i8) -> Option<u8> {
+    u8::try_from(gain.checked_add(GAIN)?).ok()
+}
+pub(super) fn gain_of(value: u8) -> Option<i8> {
+    i8::try_from(value).ok()?.checked_sub(GAIN)
+}
 
 impl Talk<'_> {
     /// Asks and fetches the answer: what follows the command.
@@ -86,7 +94,27 @@ impl Talk<'_> {
             }))
     }
 
+    /// The gains of the equalizer. All come in one answer, so they are asked for once.
+    pub(super) fn razer_x_gains(&mut self) -> Result<[i8; BANDS], Fault> {
+        if let Some(gains) = self.said.gains {
+            return Ok(gains);
+        }
+        let values = self.razer_x(Ask::Bands)?;
+        if values.iter().take(12).all(|v| *v == 0xFF) {
+            return Err(Fault::Off);
+        }
+        let said = gains(&values).ok_or(Fault::Missing)?;
+        self.said.gains = Some(said);
+        Ok(said)
+    }
+
     pub(super) fn razer_x_extra(&mut self, what: Extra) -> Result<u8, Fault> {
+        if let Extra::Band(band) = what {
+            let band = usize::from(band);
+            self.said.hertz = HERTZ.get(band).copied();
+            let gain = self.razer_x_gains()?.get(band).copied();
+            return gain.and_then(value_of).ok_or(Fault::Missing);
+        }
         let ask = if what == Extra::PowerSaving {
             Ask::PowerSaving
         } else if what == Extra::NoiseFilter {
@@ -98,7 +126,27 @@ impl Talk<'_> {
         up_to(state, 1, what.title())
     }
 
-    pub(super) fn razer_x_change(&mut self, setting: HeadsetSetting) -> Result<u8, Fault> {
+    /// Sends a change once, and waits until the headset says what it has.
+    fn razer_x_send(&mut self, ask: Ask) -> Result<(), Fault> {
+        self.tid = self.tid.wrapping_add(1);
+        let [counter, _] = self.tid.to_le_bytes();
+        let frame = encode(self.model, ask, counter)?;
+        self.sent = true;
+        self.link.set_feature(&frame)?;
+        self.pause(SETTLE_SLICES)
+    }
+
+    /// Sends all ten gains.
+    pub(super) fn send_shark(&mut self, gains: [i8; BANDS]) -> Result<(), Fault> {
+        self.said.gains = None;
+        self.razer_x_send(Ask::SetBands(gains))
+    }
+
+    pub(super) fn razer_x_change(
+        &mut self,
+        known: &mut Features,
+        setting: HeadsetSetting,
+    ) -> Result<u8, Fault> {
         // The headset must answer before anything is written to it.
         match self.razer_x_battery()? {
             Ok(BatteryReport::HeadsetOff) => return Err(Fault::Off),
@@ -109,16 +157,14 @@ impl Talk<'_> {
             HeadsetSetting::PowerOff(minutes) => Ask::SetSleep(minutes),
             HeadsetSetting::Extra(Extra::PowerSaving, on) => Ask::SetPowerSaving(on == 1),
             HeadsetSetting::Extra(Extra::NoiseFilter, on) => Ask::SetNoiseFilter(on == 1),
+            HeadsetSetting::Extra(what @ Extra::Band(_), value) => {
+                return self.change_band(known, what, value);
+            }
             HeadsetSetting::Equalizer(_) | HeadsetSetting::Extra(..) => {
                 return Err(Fault::Missing);
             }
         };
-        self.tid = self.tid.wrapping_add(1);
-        let [counter, _] = self.tid.to_le_bytes();
-        let frame = encode(self.model, ask, counter)?;
-        self.sent = true;
-        self.link.set_feature(&frame)?;
-        self.pause(SETTLE_SLICES)?;
+        self.razer_x_send(ask)?;
         match setting {
             HeadsetSetting::Sidetone(_) => self.razer_x_sidetone(),
             HeadsetSetting::PowerOff(_) => self.razer_x_power_off(),

@@ -241,13 +241,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             key,
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
-        InputCommand::RapidTrigger { device, key, state } => input_keys::react(
-            &devices,
-            device,
-            key,
-            DepthChange::Rapid(state.is_on()),
-            cli.json,
-        ),
+        InputCommand::RapidTrigger { device, key, state } => {
+            input_keys::rapid(&devices, device, key, state.is_on(), cli.json)
+        }
         InputCommand::DeadZone { device, key, zone } => {
             input_keys::react(&devices, device, key, DepthChange::Bottom(*zone), cli.json)
         }
@@ -699,6 +695,7 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
         | ApiError::Refused { .. }
+        | ApiError::ChangedMore { .. }
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

@@ -49,6 +49,7 @@ const FEATURE_SENNHEISER: &str = "Sennheiser settings";
 const FEATURE_AIRPODS: &str = "AirPods and Beats settings";
 const FEATURE_EDIFIER: &str = "Edifier settings";
 const FEATURE_VIVO: &str = "vivo and iQOO settings";
+const FEATURE_EARBUDS: &str = "settings of another brand";
 const FEATURE_JBL: &str = "JBL settings";
 const FEATURE_HUAWEI: &str = "Huawei and Honor settings";
 const FEATURE_JABRA: &str = "Jabra settings";
@@ -97,6 +98,7 @@ fn state_name(setting: Setting) -> &'static str {
         Setting::Airpods(_) => FEATURE_AIRPODS,
         Setting::Edifier(_) => FEATURE_EDIFIER,
         Setting::Vivo(_) => FEATURE_VIVO,
+        Setting::Earbuds(_) => FEATURE_EARBUDS,
         Setting::Jbl(_) => FEATURE_JBL,
         Setting::Huawei(_) => FEATURE_HUAWEI,
         Setting::Jabra(_) => FEATURE_JABRA,
@@ -314,6 +316,7 @@ impl Session {
             | Setting::Airpods(_)
             | Setting::Edifier(_)
             | Setting::Vivo(_)
+            | Setting::Earbuds(_)
             | Setting::Huawei(_)
             | Setting::Jbl(_)
             | Setting::Jabra(_) => Err(self.not_on_model(state_name(setting))),

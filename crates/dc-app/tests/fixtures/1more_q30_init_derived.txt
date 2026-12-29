@@ -1,0 +1,22 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, docs/1more/PROTOCOL.md (the layout of each answer); read 2026-12-28
+# model: 1MORE PistonBuds PRO Q30
+# address: 02:00:00:00:00:01
+# name: 1MORE PistonBuds PRO Q30
+# note: the values and times are ours
+0 out 11 01 00 4d 00 01 00 00 5c 01
+10 in 01 00 00 4d 00 01 00 00 4d 01
+10 out 11 01 00 4e 00 00 00 01 5f
+20 in 01 00 00 4e 00 0a 00 01 44 00 01 00 02 50 01 00 02 5a 28
+20 out 11 01 00 5f 00 00 00 02 4d
+30 in 01 00 00 5f 00 01 00 02 5d 07
+30 out 11 01 00 6a 00 00 00 03 79
+40 in 01 00 00 6a 00 01 00 03 69 00
+40 out 11 01 00 6c 00 00 00 04 78
+50 in 01 00 00 6c 00 01 00 04 68 01
+50 out 11 01 00 83 00 00 00 05 96
+60 in 01 00 00 83 00 01 00 05 86 00
+60 out 11 01 00 77 00 00 00 06 61
+70 in 01 00 00 77 00 01 00 06 71 01
+70 out 11 01 00 87 00 00 00 07 90
+80 in 01 00 00 87 00 04 00 07 85 05 06 02 01

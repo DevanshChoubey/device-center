@@ -247,6 +247,9 @@ pub struct DeviceSnapshot {
     /// the batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`.
     pub vivo: Option<crate::vivo::VivoReadings>,
+    /// The settings of the devices in `crate::earbuds`, as a list; `None` on every other device. On such a
+    /// device the batteries and firmware are in the generic fields above, and every Sony-only field is `Unsupported`.
+    pub earbuds: Option<crate::earbuds::EarbudsReadings>,
     /// The readings only JBL devices have; `None` on every other device. On such a device the
     /// batteries and firmware are in the generic fields above, and every Sony-only field is
     /// `Unsupported`. A JBL device whose own control link is not used is read over Fast Pair: then
@@ -365,6 +368,9 @@ impl DeviceSnapshot {
         if let Some(v) = self.vivo.as_mut() {
             v.make_stale(since, end_writes);
         }
+        if let Some(e) = self.earbuds.as_mut() {
+            e.make_stale(since, end_writes);
+        }
         if let Some(j) = self.jbl.as_mut() {
             j.make_stale(since, end_writes);
         }
@@ -438,6 +444,7 @@ impl DeviceSnapshot {
             airpods: None,
             edifier: None,
             vivo: None,
+            earbuds: None,
             jbl: None,
             huawei: None,
             jabra: None,
@@ -542,6 +549,8 @@ pub enum Setting {
     Edifier(crate::edifier::EdifierSetting),
     /// A vivo or iQOO setting; only a vivo session accepts it.
     Vivo(crate::vivo::VivoSetting),
+    /// A setting of `crate::earbuds`; only an earbuds session accepts it.
+    Earbuds(crate::earbuds::EarbudsSetting),
     /// A JBL setting; only a JBL session accepts it.
     Jbl(crate::jbl::JblSetting),
     /// A Huawei or Honor setting; only a Huawei session accepts it.

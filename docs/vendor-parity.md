@@ -48,7 +48,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | yes, on mice with profiles in memory; `protocol/input/logitech/buttons.rs` | device | not tried by us |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
 | Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
-| Headset: equalizer | medium | no; `protocol/headsets/guard.rs` | device or app `?` | no source checked by us; G HUB's side not verified |
+| Headset: equalizer, lights | medium | partly: equalizer on the G933, G935 and PRO X 2, lights on the G733, G933 and G935; `protocol/headsets/guard/logitech.rs`, `pro_x_2.rs` | device | G HUB's list has the equalizer in the headset for no other model; there the app does it |
 | Headset: sidetone, power-off time | low | yes: both on six models; `protocol/headsets/models.rs` | device | G HUB's side not verified |
 | Microphone effects (Blue VO!CE): noise reduction, gate, equalizer [GH4] | medium | no; `desktop/mic.rs` only mutes | app | not built; a sound engine of its own |
 | Store a profile in the mouse [GH5] | medium | partly: the profile in use is changed; no new one is made; `protocol/input/logitech/sector.rs` | device | writing the list of profiles is not allowed |
@@ -88,7 +88,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (calibration never sent: `0B 02`, `04`, `05`, `08`, `09`, `0C`, `0D`; the rest of class `0B` is not on that list) | device | not built; no second source looked for |
 | Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
-| Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
+| Headset sound: THX Spatial, equalizer [RZ9] | medium | partly: the stored presets of some models, and the ten bands of the BlackShark V3 X; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
 Synapse for Mac needs an Apple Silicon Mac and knows few devices; Synapse Web is for Windows 11 [RZ10, RZ11]. No version for Linux turned up in the
@@ -98,16 +98,16 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Rival 3 Gen 2, Prime Mini (polling rate), Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5 and Prime Wireless cannot be asked what is set, so no change can be confirmed |
+| DPI, polling rate, sleep | high | partly: Aerox 9, Rival Pro, Rival 3 Wireless, Rival 3 Gen 2, Prime Mini (polling rate), Aerox 3 Gen 2 and a few more; `protocol/input/steelseries/models.rs` | device | Aerox 3 and 5, with a cable and without, Prime Wireless and Rival 3 cannot be asked what is set, so theirs can only be sent. Rival 5: the polling rate is read, the DPI sent; on Windows only |
 | Buttons and key bindings [SS1] | high | partly: Aerox 9, Rival Pro, Rival 3 Gen 2, Aerox 3 Gen 2; `protocol/input/steelseries/buttons.rs` | device | the same |
 | Macros [SS1, SS3] | medium | no | app `?` | not built |
 | Another set of settings for each program [SS3] | medium | no | app | not built |
 | Lights, on all devices together (PrismSync) [SS2] | medium | partly: one colour or off on the devices of all makers (`api/one_colour`), but these have only brightness here, on two models; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
 | Lights that follow a game (GameSense) [SS2] | low | no | app | not built |
-| Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | no; `protocol/input/steelseries/mod.rs` | device | the changes have no question that reads them back |
+| Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | partly: press depth and Rapid Trigger on the Apex Pro Gen 3, Apex Pro and Apex Pro TKL, until unplugged; `protocol/input/steelseries/analog.rs` | device | Rapid Tap needs a command that is never sent to this family; the TKL (2023) and TKL Gen 3 take depths only for all keys at once, Fn among them, which is never written to |
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
-| Headset: sidetone, power-off time | medium | partly: Nova 7 (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Arctis 9; `protocol/headsets/models.rs` | device | the other models give no answer after a change |
+| Headset: sidetone, power-off time, microphone level, equalizer in the headset, lights, Bluetooth | medium | partly: Nova 7 and 7P (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Nova Elite and Nova Pro Omni (also their bases), GameBuds, Arctis Pro Wireless, Arctis 9; `protocol/headsets/nova_offers.rs` | device | the other models give no answer after a change |
 | Moments: record games [SS1] | medium | no | app | left out on purpose |
 | Copy in the cloud (CloudSync; from an old page) [SS5] | low | no | cloud | rule |
 
@@ -121,9 +121,9 @@ search. So on Linux and Macs we compete with little.
 | Lights: Murals from a picture, a film, sound or the screen [CO1] | high | no; `protocol/input/corsair/never.rs` | app; simple ones in the device | needs software mode |
 | Settings stored in the device [CO1] | medium | no; `protocol/input/corsair/never.rs` | device | opened only in software mode |
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
-| FlashTap, Rapid Trigger (not verified) | medium | no | device `?` | no source |
+| FlashTap, Rapid Trigger, press depth | medium | no | device `?` | OpenLinkHub alone has them for the K70 PRO TKL, K70 MAX and Vanguard Pro 96, and only in software mode, which is never sent |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
-| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite; `protocol/headsets/corsair.rs` | app `?` | the sources disagree on sidetone |
+| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX; `protocol/headsets/corsair.rs` | app `?` | Void Elite: the sources disagree on sidetone. The others take changes only in software mode |
 
 ### Wootility (magnetic keys)
 
@@ -314,6 +314,11 @@ By cable, on Linux with a rule that the app shows. Which keyboard has what is in
 | Sleep on battery | medium | yes, 1 minute to 4 hours, on 196 ids; the same file | device | the time until the light goes out stays as it is: no row for it |
 | All keys at once (N-key rollover), pairs of keys (Snap Click) | low | no | device | no row yet |
 | Factory reset, firmware | low | no; `protocol/input/via/never.rs` | device, file from cloud | left out on purpose |
+
+### Game controllers (Xbox Accessories, PlayStation Accessories, 8BitDo Ultimate Software, GameSir Connect, Flydigi Space Station)
+
+We read the battery and nothing else ([controller-id-audit.md](controller-id-audit.md)). Button assignment, stick and trigger curves, vibration, lights, profiles and
+firmware need the maker's app. Untested.
 
 ## Headphones
 
@@ -716,7 +721,23 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier NeoBuds Pro 3; FitClip Ultra | (g) modes nobody explains; (e) the question drops the link | each mode once; nothing for the FitClip | the same |
-| Everything | Edifier, 28 models by name only | (a) or none | battery and one change of noise control | the same |
+| Noise control, equalizer, sound mode | Edifier, 19 models from the maker's list | (g) which group of modes each has is told by the device (`D8`), which we do not ask yet | building; then one owner | `edifier/catalog.rs` |
+| Everything | Edifier, 9 models by name only | (a) or none | battery and one change of noise control | the same |
+| Noise control | Moondrop Pudding, MIRAGE | (b) two projects give two of the values opposite meanings | an owner who listens to each once | `earbuds/models/moondrop.rs` |
+| Gestures | Technics, Moondrop, Motorola, Baseus; for both earbuds at once: 1MORE | (g) not built | building | the models' files there |
+| Two devices, LDAC, LE Audio | 1MORE, Technics, Moondrop, Motorola, Baseus | (e) a change drops the link, restarts the earbuds or clears pairings | a page that says so first | `earbuds/guard.rs` |
+| Equalizer, spatial audio, LDAC | Haylou S40 | (b) for the equalizer and spatial audio; (e) LDAC restarts the headphones | an owner who reads each preset back and says what "dynamic" and "static" do | `earbuds/models/haylou.rs` |
+| Everything | QCY, 99 models with other chips, and those of whose name some have one | (g) our Bluetooth LE link carries one pair of characteristics, their battery has its own | building | `docs/earbuds-id-audit.md` |
+| Two devices, LDAC, sleep mode, equalizer, gestures of the older models | QCY | (e) the first two restart the earbuds; (b) for sleep mode; (g) the rest is not built | for sleep mode a listener; else building | `earbuds/models/qcy.rs` |
+| Everything | TOZO on Airoha's and JuXin's protocols | (g) not built | building | `earbuds/models/tozo.rs` |
+| Noise control | TOZO NC9 Pro, Open X2 Pro | (g) a mark of theirs is explained nowhere | an owner who says which modes the maker's app shows | the same |
+| Spatial audio, LDAC, equalizer | TOZO | (e) the first two may restart the earbuds; (g) the equalizer is not built | a page that says so first | the same |
+| Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |
+| Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
+| Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
+| Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |
+| Touch controls | Some older SOUNDPEATS models | (a) that the switch is written the other way round is inferred | the app switching it once | the same |
+| Everything | EarFun Air, Air 2, Air Pro 2, Air Pro SV, Free 1S, Free Pro 2, Wave Pro | (a) other chips; nobody has read their protocols | a published reading of them | `earbuds/models/earfun.rs` |
 | Mode in use, equalizer, gaming mode | Cambridge Audio A100 | (a), or one origin | `00 0D` answered in all three modes; the usual recording for the others | `cambridge/guard.rs` |
 | Noise control | any other device with Fast Pair | (g) the device must list its modes; only Pixel Buds were seen answering | a device's answer to `08 11` | `gfps/guard/lists.rs` |
 
@@ -755,7 +776,8 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Lights | Corsair, older cabled mice | (g) every source takes the lights over first | nothing | the same |
 | Battery | Corsair M75, Scimitar SE, Sabre v3 Pro, VANGUARD 96 | (a) OpenLinkHub; each has users who confirm it | whether a user's record counts as the second source: the owner | [input-id-audit.md](input-id-audit.md) |
 | Any change | SteelSeries Aerox 3 and 5 Wireless, Prime Wireless, Prime Mini Wireless | (f) two sources agree on nine changes, nothing reads them | the owner: a "Send" button that shows no state (`docs/research/input/steelseries.md`) | `input/steelseries/models.rs` |
-| Everything | SteelSeries Rival 5 | the page of its interface is not known | its report descriptors | the same |
+| Everything on Linux and macOS | SteelSeries Rival 5 | no source shows whether its buttons type over the same interface | its report descriptors | the same |
+| Everything | SteelSeries Rival 100 to 710, Sensei, Prime with a cable | the usage of their interface is not known | their report descriptors | the same |
 | DPI | SteelSeries Rival 3 Wireless Gen 2 | (e) a wrong write made the mouse unusable | nothing | the same |
 | Press depth, Rapid Trigger, keys | SteelSeries Apex Pro Mini Wireless, TKL Wireless Gen 3 | (f) | GG changing one key's depth, recorded with every answer | the same |
 | Keys, colours | SteelSeries Apex 3 TKL | (a); (f) | a second program that writes one key, and a reading after it | the same |
@@ -763,14 +785,14 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Knobs | VIA, not Vial | (a) one program, on a DOIO KB03-01 | read with `14`, set with `15`, read again, turn it, on another keyboard | the same |
 | Layout options | VIA | (a) | the VIA app changing one, recorded: `03 02` | the same |
 | Any change | Razer Huntsman V3 Pro and other analog keyboards | (a), another command (`02 12`) | Synapse changing one key's depth, recorded | not in our list |
-| Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7P with their first firmware; Arctis 7+, 7P+, 7X+; Arctis 1, 7, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
+| Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7P with their first firmware; Arctis 7+, 7P+, 7X+; Arctis 1, 7; Nova 4 | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
 | Sidetone | Corsair Void; Logitech G533 | (b), the Void also (f) | the maker's app moving the slider once, recorded | `headsets/guard.rs` |
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
 | Anything | HyperX Cloud Alpha, Cloud Flight, Cloud III; Corsair Virtuoso, HS80, HS70 | (a), or the interface is not named | the dongle's report descriptor, and one battery answer | [headset-id-audit.md](headset-id-audit.md) |
 
 | Access on Linux | Audeze Maxwell, Xbox dongle | (g) whether typed keys pass its interface is not known | the report descriptor of its interface 0 | `packaging/linux/60-device-center-headsets.rules` |
 | Volume limiter, balance of the earcups | Audeze Maxwell | (d) it can raise the volume limit | nothing | `headsets/guard/maxwell.rs` |
-| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts are not built yet | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
+| Balance of game and chat; voice prompts | Audeze Maxwell, Maxwell 2 | (b) which end of the balance is game; the voice prompts: nobody was seen to change them on a Maxwell 2 (on the first they are built) | the balance moved once on a real one, and heard | [headset-id-audit.md](headset-id-audit.md) |
 | Access on Linux | Sony INZONE H5 | (g) what else passes its interface is not known | the report descriptor of its interface 5 | `headsets/inzone.rs` |
 | Settings | Sony INZONE H5 | (a), with guessed ranges | INZONE Hub changing each once, recorded | the same |
 | Everything | Sony INZONE H9 and H7 of the first generation | (g) their control channel is a serial port | a way to a serial port | [headset-id-audit.md](headset-id-audit.md) |

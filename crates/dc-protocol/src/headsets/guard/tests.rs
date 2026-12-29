@@ -22,6 +22,9 @@ fn requests() -> Vec<Request> {
         Request::Status,
         Request::Charging,
         Request::Connection,
+        Request::Wake(0),
+        Request::Wake(1),
+        Request::Wake(2),
         Request::Sidetone,
         Request::PowerOff,
         Request::Save,
@@ -199,27 +202,28 @@ fn each_model_takes_exactly_these_frames() {
         ((0x1038, 0x22A1), nova_settings),
         ((0x1038, 0x2232), nova_five.clone()),
         ((0x1038, 0x2269), nova_five),
-        ((0x1038, 0x2212), nova.clone()),
-        ((0x1038, 0x220A), nova.clone()),
-        ((0x1038, 0x2202), nova.clone()),
-        ((0x1038, 0x220E), nova),
         ((0x1038, 0x12B3), vec![vec![6, 0x12]]),
         ((0x1038, 0x12AD), vec![vec![6, 0x14], vec![6, 0x18]]),
-        (
-            (0x1038, 0x1290),
-            vec![vec![0, 0x41, 0xAA], vec![0, 0x40, 0xAA]],
-        ),
+        ((0x1038, 0x1290), arctis_pro_frames()),
         ((0x046D, 0x0AF7), pro_x_2_frames()),
         ((0x046D, 0x0AB5), logitech_timer.clone()),
+        ((0x046D, 0x0B1F), logitech_timer.clone()),
         ((0x046D, 0x0A5B), logitech_timer.clone()),
         ((0x046D, 0x0A87), logitech_timer.clone()),
         ((0x046D, 0x0AC4), logitech_timer.clone()),
         ((0x046D, 0x0ABA), logitech_timer),
-        ((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]]),
     ];
     let expected: Vec<_> = expected
         .into_iter()
+        .chain(
+            [0x0A64, 0x0A3E, 0x0A6B, 0x2A08, 0x2A02, 0x0A97]
+                .map(|p| ((0x1B1C, p), newer_corsair_frames())),
+        )
         .chain(hyperx_frames())
+        .chain([0x2212, 0x220A, 0x2202, 0x220E].map(|p| ((0x1038, p), nova.clone())))
+        .chain([((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]])])
+        .chain(latest_arctis_frames())
+        .chain([0x0B18, 0x0B21, 0x0B45, 0x0B35].map(|p| ((0x046D, p), later_logitech_frames())))
         // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
         // `guard/razer/tests.rs`.
         .chain(OTHER_FRAMES.map(|ids| (ids, vec![])))
@@ -229,6 +233,51 @@ fn each_model_takes_exactly_these_frames() {
         let m = model(vendor, product);
         assert_eq!(sorted(accepted(m)), sorted(frames), "{}", m.name);
     }
+}
+
+/// Sapd/HeadsetControl 17fc34f, `corsair_virtuoso_xt.hpp` L401-L444, `corsair_void_v2w.hpp` L309-L344, L434-L436. Nothing changes anything.
+fn newer_corsair_frames() -> Vec<Vec<u8>> {
+    [[9, 0x0F], [9, 0x10], [9, 0x12], [8, 0x12], [8, 0x13]]
+        .map(|[whom, number]| vec![2, whom, 2, number])
+        .to_vec()
+}
+
+/// Linux-Arctis-Manager 1ccd4e4, `base_arctis_pro_wireless.yaml` L17-L39 and L139-L143: a check byte `AA`, the timer in tens of minutes.
+fn arctis_pro_frames() -> Vec<Vec<u8>> {
+    [
+        [0x41, 0x40, 0x12].map(|c| vec![0, c, 0xAA]).to_vec(),
+        each(&[0, 0x39, 0xAA], 0..=9),
+        each(&[0, 0x3C, 0xAA], [0, 1, 2, 3, 6, 9, 12]),
+    ]
+    .concat()
+}
+
+/// A product and every report it takes.
+type Frames = ((u16, u16), Vec<Vec<u8>>);
+
+/// The same project, `base_arctis_nova_elite.yaml`, `base_arctis_gamebuds_dongle.yaml`, `base_arctis_nova_4.yaml`, `nova_7_gen2.yaml`. What
+/// else they take: `guard/nova/tests.rs` and `unread.rs`.
+fn latest_arctis_frames() -> Vec<Frames> {
+    let elite = [vec![vec![1, 0xB0], vec![1, 0x09]], each(&[1, 0xC1], 0..=6)].concat();
+    let minutes = [0, 1, 5, 10, 15, 30, 45, 60, 75, 90];
+    let buds = [
+        vec![vec![0, 0xB0], vec![0, 0x09]],
+        each(&[0, 0xC1], minutes),
+    ]
+    .concat();
+    let seven_p = [
+        vec![vec![0, 0xB0], vec![0, 0x20], vec![0, 0xA0], vec![0, 0x09]],
+        each(&[0, 0xA3], minutes),
+    ]
+    .concat();
+    vec![
+        ((0x1038, 0x2244), elite.clone()),
+        ((0x1038, 0x2290), elite),
+        ((0x1038, 0x230A), buds),
+        ((0x1038, 0x12F2), vec![vec![0, 0xB0]]),
+        ((0x1038, 0x12D5), vec![vec![6, 0x12]]),
+        ((0x1038, 0x2298), seven_p),
+    ]
 }
 
 // The layout: csmarvz/g-lite 584433c docs/research/prox2.md L16 and L22-L23, and HeadsetControl 580e62d
@@ -251,6 +300,17 @@ fn pro_x_2_frames() -> Vec<Vec<u8>> {
     let levels = (0..=100).map(|level| passed_on(&[0, 7, 0x1D, 1, level]));
     let minutes = [0, 1, 2, 5, 10, 15, 30].map(|m| passed_on(&[0, 6, 0x1D, m]));
     questions.into_iter().chain(levels).chain(minutes).collect()
+}
+
+// HeadsetControl 17fc34f `tests/test_protocols.cpp`, L1996 and L2202, and the lookups before them. The rest of theirs:
+// `guard/addressed/tests.rs`.
+fn later_logitech_frames() -> Vec<Vec<u8>> {
+    vec![
+        vec![0x50, 0x23, 5, 0, 0, 0x0D, 0, 3],
+        vec![0x50, 0x23, 3, 0, 3, 0x0D],
+        vec![0x50, 0x23, 10, 0, 3, 0x1D, 0, 5, 0, 0, 0x0D, 1, 4],
+        vec![0x50, 0x23, 8, 0, 3, 0x1D, 0, 3, 0, 4, 0x0D],
+    ]
 }
 
 // The owner, 2026-12-25: one official source is enough. Without one: two independent ones, at least one from a real headset.
@@ -306,6 +366,17 @@ fn bytes_that_are_denied_or_unknown_are_refused() {
         never(Family::CorsairVoid, &[0xCA, 0x02, 0]),
         Refusal::NeverSent("alert sound")
     );
+    for whom in [8, 9] {
+        assert!(matches!(
+            never(Family::CorsairNew, &[2, whom, 1, 3, 0, 2]),
+            Refusal::NeverSent(_)
+        ));
+        // The sidetone, which needs that mode.
+        assert!(matches!(
+            never(Family::CorsairNew, &[2, whom, 1, 0x47, 0, 1]),
+            Refusal::NotListed(_)
+        ));
+    }
     assert_eq!(
         never(Family::CloudTwo, &[6, 0xFF, 0xBB, 1]),
         Refusal::NeverSent("connection")
@@ -478,12 +549,14 @@ fn linux_opens_only_what_a_source_lists() {
     for m in MODELS {
         let expected = match m.products {
             // Nor does one list all of the interface of an INZONE H5, a Kraken V4 Pro, an A50 of generation 5 or an A50 X.
-            // Nor of the Razer receivers with remote mode, but for the 0552.
+            // Nor of the Razer receivers with remote mode, but for the 0552. Nor of a Virtuoso MAX or an HS80 MAX.
             [
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
-                | 0x0555 | 0x1014,
+                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35 | 0x2A02 | 0x0A97,
             ]
-            | [0x0583, 0x0A49] => LinuxRule::Without,
+            // Nor of a Nova 4.
+            | [0x0583, 0x0A49]
+            | [0x12F2, 0x12F6] => LinuxRule::Without,
             // The `BlackShark` V3 and V3 Pro: `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md` L3029-L3045.
             // `slauzinho/inzone-settings` 3806a2a, `PROTOCOL.md` L38-L47; `penguinwokrs/openinzone` 4dccfde, `docs/PROTOCOL.md`
             // L26-L34.
@@ -491,12 +564,20 @@ fn linux_opens_only_what_a_source_lists() {
             // `bbesli/Synapse-for-Linux` 89fac49, `docs/PROTOCOL.md` L15-L30.
             // `HeyOkay/HaloBattery` ee15d11, `docs/protocols.md`, "Razer Barracuda X Chroma".
             // The other: `leag/razer-barracuda` ba3c537, `docs/FIRMWARE_ANALYSIS.md` L100-L116.
-            [0x0565 | 0x0574 | 0x0552] => LinuxRule::Interface(3),
+            // `loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_pro_omni.yaml` L21-L25, `devices/nova_elite.yaml` L255-L275 and
+            // `devices/gamebuds.yaml` L23-L32.
+            // `ST1CKEL/HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25; `Sapd/HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp` L20-L58.
+            [0x0565 | 0x0574 | 0x0552 | 0x2290 | 0x0A64 | 0x0A6B]
+            | [0x0A3E, 0x0A40]
+            | [0x2244, 0x2270]
+            | [0x230A, 0x2317] => LinuxRule::Interface(3),
             // `evyrx/blackshark-linux` a5bb564, `PROTOCOL.md` L6-L11.
             [0x057D, 0x0A5B] => LinuxRule::Interface(0),
             // `demoriaan/astro-a50-control` 97312e5, `docs/PROTOCOL.md` L9-L11; `BenStein1/OpenAstroCC` 0d5857f,
             // `evidence/hid-report-descriptor.hex`.
             [0x002C | 0x0015] => LinuxRule::Interface(6),
+            // `battery-hub/battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1077-L1081.
+            [0x2A08] => LinuxRule::Interface(4),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);
@@ -541,4 +622,75 @@ fn the_udev_rules_name_exactly_the_listed_dongles() {
         .collect();
     lines.sort();
     assert_eq!(lines, expected);
+}
+
+/// Every command of these tables with what it rests on: which headsets, the command, and whether it changes something.
+fn rests_on() -> Vec<(&'static str, u16, bool, crate::wire::Basis)> {
+    let mut all = Vec::new();
+    for s in (nova::SETTINGS.iter()).chain(nova::FIVE).chain(nova::THREE) {
+        all.push(("nova", u16::from(s.command), true, s.basis));
+    }
+    for s in nova::SENT {
+        let asks = [0x80, 0x32, 0x22].contains(&s.command);
+        all.push(("nova", u16::from(s.command), !asks, s.basis));
+    }
+    for s in addressed::SENT {
+        let sets = s.name.contains("set the ");
+        all.push(("later Logitech", s.feature, sets, s.basis));
+    }
+    for (_, list) in astro::LISTS {
+        for s in *list {
+            let asks = [0x54, 0x7C, 0x72, 0x68].contains(&s.id);
+            all.push(("astro", u16::from(s.id), !asks, s.basis));
+        }
+    }
+    for (product, list) in razer::LISTS {
+        for s in *list {
+            let name = match product {
+                0x0565 => "BlackShark V2 HyperSpeed",
+                0x0574 => "Barracuda X Chroma",
+                0x057A => "BlackShark V3",
+                _ => "razer",
+            };
+            all.push((name, u16::from(s.id), !s.values.is_empty(), s.basis));
+        }
+    }
+    for list in razer_pa::LISTS {
+        for s in list.sent {
+            all.push(("razer_pa", u16::from(s.id), !s.values.is_empty(), s.basis));
+        }
+    }
+    for s in razer_x::SENT {
+        let (class, number) = s.command;
+        let id = u16::from_be_bytes([class, number]);
+        all.push(("razer_x", id, number < 0x80, s.basis));
+    }
+    all
+}
+
+/// What one project saw on a real headset is enough for a question. A change needs the maker's own app, recorded or read, or two
+/// separate sources (H2).
+#[test]
+fn a_change_never_rests_on_one_run_alone() {
+    // Released with 0.1.29 and older, each seen on a real one of the model: they stay until the owner says otherwise. No more come here.
+    let released = [
+        (
+            "BlackShark V2 HyperSpeed",
+            vec![0x13, 0x18, 0x19, 0x27, 0x2C, 0x66],
+        ),
+        ("Barracuda X Chroma", vec![0x13, 0x18, 0x19, 0x27, 0x2C]),
+        // What the function key does.
+        ("BlackShark V3", vec![0x6A]),
+    ];
+    let mut found = released.clone().map(|(name, _)| (name, Vec::new()));
+    for (name, id, changes, basis) in rests_on() {
+        if !(changes && matches!(basis, crate::wire::Basis::Seen(_))) {
+            continue;
+        }
+        let Some((_, ids)) = found.iter_mut().find(|(known, _)| *known == name) else {
+            panic!("{name} {id:X} is changed on the word of one project");
+        };
+        ids.push(id);
+    }
+    assert_eq!(found, released);
 }

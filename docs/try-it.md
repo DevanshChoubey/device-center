@@ -92,7 +92,9 @@ a Send button, and shows no state. What was sent last is a note with its time, i
 |---|---|---|---|---|
 | Polling rate | `6B` | `2B` | Aerox 3 Wireless (1838, 183A, 187A), Aerox 5 Wireless (1852, 1854, 185C, 185E, 1860, 1862), Prime Wireless (1840, 1842) | 125, 250, 500, 1000 |
 | DPI | `6D` | `2D` | the same | one step, which takes the place of all stored ones |
-| Sleep | `69` | `29` | the same | minutes, or never |
+| Polling rate | | `2B`; `04` | Aerox 3 (1836), Aerox 5 (1850); Rival 3 (1824, 184C) | 125, 250, 500, 1000 |
+| DPI | | `2D`; `0B` | the same, and Rival 5 (183C, 183E), which tells its polling rate | one step, as above |
+| Sleep | `69` | `29` | the wireless ones | minutes, or never |
 | Lights get dark | `63` | `23` | the same | seconds, or never. The same report holds the brightness and the smart mode, so it also sets full brightness and turns that mode off; the page says so |
 
 Each product has two places of its own in `steelseries/unread.rs` (`MODELS`), and a test fails without: a recording of the maker's app with a real Aerox 3 Wireless (gort818), OpenMouse with a real one by cable, rivalcfg 189ff05f, and
@@ -100,9 +102,12 @@ steelmc 7f97b20b, which says that it checked every command against the firmware 
 For the Aerox 5 Wireless and Prime Wireless nobody is on record by name who saw each command work. **Not** the Dragon Lore by its
 receiver (1878): its firmware was not read. Not the colours of the zones, which are lost whenever the mouse sleeps, and not the buttons, among which are left and right click.
 
+**Not sent to the Apex Pro TKL (2023) and Gen 3:** depth and rapid trigger of their magnetic keys (`38 61`, `38 62`). The maker's app sends them for all 68 keys at once, Fn among them, and one source calls that number fixed (Kaan88/mdapex `2d194462` `PROTOCOL.md` L62). No source shows
+that the keyboard takes a report without Fn, and Device Center never writes to Fn. A capture of a shorter report that works, or a word of the owner, opens it.
+
 ## Headsets
 
-The Arctis headsets that never say what they are set to (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
+The Arctis headsets that never say what they are set to, or do not say all of it (`crates/dc-protocol/src/headsets/unread.rs`, with the sources of each command). `dcx headset send` says the same. Nothing is sent while the
 dongle says that the headset is off.
 
 | Models | Hear your own voice | Turn off when not used | Keep |
@@ -111,17 +116,24 @@ dongle says that the headset is off.
 | Arctis Nova 7P (220A) | it has none | `A3` | closed, the same |
 | Arctis 7+ and 7X+ (220E, 2236, 2216) | `39` | `A3` | `09` |
 | Arctis 7P+ (2212) | it has none | `A3` | `09` |
-| Arctis 1 Wireless (12B3, 12B6) | `35`: off, 6, 12, 18 | `53` | `09` |
+| Arctis 1 Wireless (12B3, 12B6, 12D0, 12D2) | `35`: off, 6, 12, 18 | `53` | `09` |
 | Arctis 7 (1260, 12AD) | the same | `51` | `09` |
-| Arctis Pro Wireless (1290) | `39 AA`: 0, 3, 6, 9 | `3C AA`, in steps of 10 minutes | not offered: only HeadsetControl has the command (`90 AA`) |
+| Arctis Nova 4 and 4X (12F2, 12F6) | `39` | `A3` | `09` |
+| Arctis Nova Elite, Nova Pro Omni (2244, 2270, 2290) | `38`: off, 3, 6, 10 | can be read | `09` |
+| Arctis GameBuds, GameBuds X (230A, 2317) | `39`: 0, 3, 6, 10 | can be read | `09` |
 
 All rest on HeadsetControl 580e62d, whose settings were added by owners of the headsets, and on Linux-Arctis-Manager 1ccd4e4. For the Arctis 1 and 7 the two
-have another scale for the level (18 and 100): only levels up to 18 are sent. The equalizer, the volume limiter, the microphone level and the lights are not offered.
+have another scale for the level (18 and 100): only levels up to 18 are sent. The four later ones rest on SteelSeries' own descriptions, as Linux-Arctis-Manager retells them.
+
+Since 2026-12-28 these are sent, too: the microphone level (`37`; not 0, which is silence) and the light of the muted microphone (`AE`) on the Nova 7, 7X, 7P and Nova 4; Bluetooth when switched on (`B2`) and what the game does
+during a call (`B3`) on the Nova 7, 7X and 7P; the microphone level and the line-out (`43`) on the Nova Elite and Omni; the noise filter (`3C`) on the Omni; the microphone level on the GameBuds. What a headset does say stays on the page above.
+An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The equalizer and the volume limiter are not offered.
 
 # Keep in the mouse
 
 What a SteelSeries mouse is told can be lost when it is switched off. "Keep in the mouse" sends the maker's save command once: `51 00` by receiver, `11 00` by cable, `09` on the Rival 3
 Wireless (1830). It is offered only after a change in this session that the mouse confirmed or that the person sent, and it asks first: the mouse keeps everything it has now, also what another program set.
+Since 2026-12-28 also the older mice with a cable: `11 00` on the Aerox 3, Aerox 5 and Rival 5, `09 00` on the Rival 3.
 The mouse does not say whether it kept it, and the app says so. Each product has two places of its own (`KEEPS`). Not for the Rival 3 Wireless Gen 2 (1872; known harm in the same part of its memory), and not
 for the Aerox 3 Wireless Gen 2 behind its receiver (1890): steelmc has `11 00` there; OpenMouse, from SteelSeries' files, and the rivalcfg in dms-aerox3-battery-widget 49cfdc4b have `51 00`. By its cable (1892) all have `11 00`.
 

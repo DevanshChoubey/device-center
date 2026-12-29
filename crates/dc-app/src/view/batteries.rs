@@ -264,15 +264,15 @@ fn service_note(status: SystemStatus, usb: bool) -> Option<ServiceNote> {
         SystemStatus::NotOnThisSystem if cfg!(windows) => (
             false,
             "Not every wireless device is listed.",
-            "The system's own list of batteries is not read on this system yet, only on Linux. Some \
-             mice, keyboards and gaming headsets on USB are read directly.",
+            "The system's own list of batteries is not read on this system yet, only on Linux. Game \
+             controllers and some mice, keyboards and gaming headsets on USB are read directly.",
         ),
         SystemStatus::NotOnThisSystem => (
             false,
             if usb {
-                "Only headphones, earbuds and some mice and keyboards on USB are listed."
+                "Only headphones, earbuds, game controllers and some mice and keyboards on USB are listed."
             } else {
-                "Only headphones and earbuds are listed."
+                "Only headphones, earbuds and game controllers are listed."
             },
             "The batteries of other wireless devices are not available on this system yet, only on \
              Linux.",
@@ -446,7 +446,10 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         .iter()
         .map(|b| match &b.reading {
             Reading::Unsupported { reason } if says_no_access(reason) => {
-                no_access(b.part, several, reason)
+                said_in_tooltip(b.part, several, NO_ACCESS_SHORT, reason)
+            }
+            Reading::Unsupported { reason } if p.source == Source::GameController => {
+                said_in_tooltip(b.part, several, NOT_REPORTED, reason)
             }
             reading @ (Reading::Value { .. } | Reading::Unsupported { .. } | Reading::Error(_)) => {
                 other_charge(b.part, reading, several, now)
@@ -469,7 +472,7 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
     };
     let mut bits = vec![kind.to_owned()];
     match p.source {
-        Source::System => {}
+        Source::System | Source::GameController => {}
         Source::HeadsetDongle => bits.push("USB dongle".to_owned()),
         Source::InputDevice => bits.push("USB".to_owned()),
     }
@@ -486,7 +489,7 @@ pub(super) fn other_row(p: &Peripheral, now: &Now) -> BatteryRow {
         page: match p.source {
             Source::HeadsetDongle => Some(p.id),
             // `BatteriesPage::with_inputs` knows which of them have one.
-            Source::System | Source::InputDevice => None,
+            Source::System | Source::InputDevice | Source::GameController => None,
         },
         name: other_name(p),
         icon,
@@ -570,10 +573,10 @@ fn other_charge(
     known_charge(part, charge, charging, old, since.as_deref())
 }
 
-/// The system does not let this user open a mouse or keyboard, or it is left alone: the line is short, and the tooltip
-/// says `why`.
-fn no_access(part: Part, several: bool, why: &str) -> ChargeView {
-    let mut charge = unknown_charge(part_name(part).filter(|_| several), NO_ACCESS_SHORT);
+/// The system does not let this user open a mouse or keyboard, or it is left alone, or a game controller does not tell its
+/// level: the line is `short`, and the tooltip says `why`.
+fn said_in_tooltip(part: Part, several: bool, short: &'static str, why: &str) -> ChargeView {
+    let mut charge = unknown_charge(part_name(part).filter(|_| several), short);
     charge.name = format!("{}: {why}", battery_of(charge.part));
     charge
 }

@@ -18,7 +18,7 @@ use dc_desktop::DesktopError;
 use dc_desktop::power::{self, Changed, Listed, Supplies, Via, changes};
 use dc_transport::BtAddr;
 
-use super::{Peripheral, Source, SystemStatus, peripheral_id};
+use super::{Peripheral, Presence, Source, SystemStatus, peripheral_id};
 use crate::{DeviceSnapshot, Repaint};
 
 /// Changes come in bursts (one signal per property and battery): the list is read once after one.
@@ -165,7 +165,11 @@ impl SystemView {
     fn after_list(&self, listed: Listed, key: &[u8; 32], now: Timestamp) -> Self {
         let mut entries = self.all_gone(now);
         for supply in listed.supplies {
-            let id = peripheral_id(key, Source::System, supply.identity.key());
+            let source = match listed.via {
+                Via::Service | Via::Kernel => Source::System,
+                Via::Controllers => Source::GameController,
+            };
+            let id = peripheral_id(key, source, supply.identity.key());
             let since = match self.entries.get(&id).map(|e| e.peripheral.link) {
                 Some(LinkState::Connected { since }) => since,
                 Some(
@@ -182,11 +186,15 @@ impl SystemView {
                     .address()
                     .map(|a| crate::device_id::device_id(key, BtAddr(a))),
                 peripheral: Peripheral {
-                    presence: crate::peripherals::Presence::Told,
+                    presence: if supply.may_be_off {
+                        Presence::MayBeOff
+                    } else {
+                        Presence::Told
+                    },
                     id,
                     name: supply.name,
                     kind: supply.kind,
-                    source: Source::System,
+                    source,
                     link: LinkState::Connected { since },
                     batteries: vec![PartReading {
                         part: Part::Single,
@@ -200,6 +208,7 @@ impl SystemView {
             status: match listed.via {
                 Via::Service => SystemStatus::Listed,
                 Via::Kernel => SystemStatus::WithoutService,
+                Via::Controllers => SystemStatus::NotOnThisSystem,
             },
             entries,
         }
@@ -299,7 +308,8 @@ impl SystemBatteries {
         clock: Clock,
         repaint: Repaint,
     ) -> Self {
-        Self::follow(power::for_this_system(), key, clock, repaint)
+        let supplies = power::for_this_system().or_else(super::controllers::for_this_system);
+        Self::follow(supplies, key, clock, repaint)
     }
 
     /// Shows `view` and follows no system, for front-end tests.
@@ -393,4 +403,4 @@ impl Drop for SystemBatteries {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

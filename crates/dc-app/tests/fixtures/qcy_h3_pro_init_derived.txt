@@ -1,0 +1,14 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/qcy/reports/H3Pro_4177_0.5.3.3.txt (the values of a real H3 Pro) and QcyJieliTest.kt lines 46 to 56 (the frame); read 2026-12-28
+# model: QCY H3 Pro
+# address: 02:00:00:00:00:01
+# name: QCY H3 Pro
+# note: the times are ours
+0 out fe dc ba c0 03 00 06 00 00 00 00 20 00 ef
+10 in fe dc ba 00 03 00 06 00 00 03 05 05 33 ef
+10 out fe dc ba c0 c1 00 05 01 00 00 00 01 ef
+20 in fe dc ba 00 c1 00 07 00 01 04 00 64 00 00 ef
+20 out fe dc ba c0 ff 00 04 02 fe 01 17 ef
+30 in fe dc ba 00 ff 00 07 00 02 17 03 01 05 00 ef
+30 out fe dc ba c0 c1 00 05 03 00 00 00 20 ef
+40 in fe dc ba 00 c1 00 05 00 03 02 05 01 ef

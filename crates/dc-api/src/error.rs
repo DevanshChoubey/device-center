@@ -51,6 +51,15 @@ pub enum ApiError {
         #[serde(deserialize_with = "dc_core::constants::text")]
         reason: dc_core::constants::Text,
     },
+    /// The device took the change and moved something else with it, so the change does not count.
+    #[error(
+        "the headset changed more than was asked. {}",
+        if *put_back { "The old equalizer was put back" } else { "The old equalizer could not be put back" }
+    )]
+    ChangedMore {
+        /// Whether the old values were sent again and read back.
+        put_back: bool,
+    },
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
     ControlChannelBusy,

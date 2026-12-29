@@ -17,13 +17,16 @@ mod rig;
 
 use std::sync::Arc;
 
+use dc_api::ApiError;
 use dc_api::headsets::{
-    Balance, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
+    Balance, Extra, HeadsetSetting, HeadsetSnapshot, HeadsetState, Headsets, LEVEL_WHILE_CHARGING,
 };
 use dc_api::peripherals::{Charge, Level, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
 use dc_app::headsets::HeadsetHub;
 use dc_app::route::Route;
+use dc_app::view::headset::{Ask, page as page_of_settings};
+use dc_app::view::kit::{Page, Row};
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
 };
@@ -90,13 +93,99 @@ fn nova() -> HeadsetSnapshot {
         chat: 60,
     });
     s.power_off = read(WriteState::Confirmed(30));
+    // Microphone, light, Bluetooth, calls, and the three equalizers in tenths of a decibel from -12.
+    let own = [150, 140, 120, 120, 105, 120, 120, 130, 140, 120];
+    for (at, extra) in s.extras.iter_mut().enumerate() {
+        let gain = own.get(at.wrapping_sub(4)).copied().unwrap_or(120);
+        let value = [7, 3, 0, 0].get(at).copied().unwrap_or(gain);
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
+    s.told[0].reading = read(0);
     s
+}
+
+/// The frequencies of ten bands, as a real Nova 7P Gen 2 has them.
+fn hertz(band: u8) -> u16 {
+    [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000][usize::from(band)]
 }
 
 fn g733(level: Level) -> HeadsetSnapshot {
     let mut s = charged(model(G733), Charge::Level(level), false);
     s.sidetone = read(WriteState::Confirmed(30));
     s.power_off = read(WriteState::Confirmed(30));
+    for (extra, value) in s.extras.iter_mut().zip([7, 1]) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+/// A Nova Pro Wireless as in the mock: on this preset, whose bands are heard only on "Custom" (4).
+fn nova_pro(preset: u8) -> HeadsetSnapshot {
+    let mut s = charged(model("1038 12e0"), Charge::Level(Level::High), false);
+    s.sidetone = read(WriteState::Confirmed(1));
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [
+        8, 10, preset, 26, 24, 20, 20, 17, 20, 20, 22, 24, 20, 1, 0, 2, 100, 40, 0, 8, 2, 0,
+    ];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(|n| match n {
+            0 => 31,
+            1 => 62,
+            n => hertz(n),
+        });
+    }
+    for (told, value) in s.told.iter_mut().zip([2, 5, 0, 8]) {
+        told.reading = read(value);
+    }
+    s
+}
+
+/// A Nova Pro Omni as in the mock, `headset-nova-omni`.
+fn nova_omni() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 2290"), percent(87), false);
+    s.power_off = read(WriteState::Confirmed(10));
+    let values = [2, 2, 5, 10, 1, 0, 10, 5, 1];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    for (told, value) in s.told.iter_mut().zip([0, 64]) {
+        told.reading = read(value);
+    }
+    s
+}
+
+/// The `GameBuds` as in the mock, `headset-gamebuds`.
+fn game_buds() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 230a"), percent(80), false);
+    let right = PeripheralBattery {
+        charge: percent(78),
+        charging: None,
+    };
+    s.peripheral.batteries[1].reading = read(right);
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [2, 2, 6, 1];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+    }
+    s
+}
+
+/// A G933 as in the mock.
+fn g933() -> HeadsetSnapshot {
+    let mut s = charged(model("046d 0a5b"), Charge::Level(Level::High), false);
+    s.sidetone = read(WriteState::Confirmed(30));
+    s.power_off = read(WriteState::Confirmed(30));
+    let values = [12, 12, 13, 14, 16, 17, 16, 16, 14, 13, 7, 9];
+    assert_eq!(s.extras.len(), values.len());
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
     s
 }
 
@@ -117,6 +206,12 @@ fn away(mut s: HeadsetSnapshot, state: HeadsetState) -> HeadsetSnapshot {
     s.sidetone = s.sidetone.make_stale(since);
     s.power_off = s.power_off.make_stale(since);
     s.balance = s.balance.make_stale(since);
+    for extra in &mut s.extras {
+        extra.reading = extra.reading.clone().make_stale(since);
+    }
+    for told in &mut s.told {
+        told.reading = told.reading.clone().make_stale(since);
+    }
     s
 }
 
@@ -129,6 +224,13 @@ fn unread(state: HeadsetState, battery: ReadError, error: &ReadError) -> Headset
     s.sidetone = Reading::Error(error.clone());
     s.power_off = Reading::Error(error.clone());
     s.balance = Reading::Error(error.clone());
+    for extra in &mut s.extras {
+        extra.reading = Reading::Error(error.clone());
+        extra.hertz = None;
+    }
+    for told in &mut s.told {
+        told.reading = Reading::Error(error.clone());
+    }
     s
 }
 
@@ -275,7 +377,7 @@ fn page(name: &str) -> Rig {
 fn tall(headset: HeadsetSnapshot, theme: ThemeMode) -> Rig {
     let id = headset.peripheral.id;
     let mut rig = page_of(scene("headset"), theme);
-    rig.resize(1140.0, 1000.0, 1.0);
+    rig.resize(1140.0, 1500.0, 1.0);
     rig.use_headsets(HeadsetHub::showing(vec![headset]));
     rig.go(Route::Device(id));
     rig
@@ -298,6 +400,9 @@ fn shows(name: &str, rig: &Rig, texts: &[&str]) {
 
 const CONFIRMED: &str =
     "Every setting shows what the headset last confirmed. It is read once a minute.";
+/// The same where a group says that it is read at another time.
+const CONFIRMED_ELSE: &str =
+    "Every setting shows what the headset last confirmed. Everything else is read once a minute.";
 
 #[test]
 fn every_scene_says_what_the_mock_says() {
@@ -419,11 +524,11 @@ fn every_scene_says_what_the_mock_says() {
         ),
         (
             "headset-logitech",
-            &["Logitech G733", "High", "30 of 100", CONFIRMED],
+            &["Logitech G733", "High", "30 of 100", CONFIRMED_ELSE],
         ),
         (
             "headset-logitech-low",
-            &["Low", "Headset \u{b7} battery", CONFIRMED],
+            &["Low", "Headset \u{b7} battery", CONFIRMED_ELSE],
         ),
         (
             "headset-logitech-charging",
@@ -618,7 +723,7 @@ fn a_change_that_waits_or_failed_keeps_the_confirmed_value() {
                 &rig,
                 &[
                     "SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still 30 minutes.",
-                    CONFIRMED,
+                    CONFIRMED_ELSE,
                 ],
             );
         }
@@ -810,6 +915,9 @@ out 00 20
 in 20 07 01 00
 out 00 a0
 in a0 1e 03 00
+out 00 32 00
+out 00 32 01
+out 00 32 02
 ";
 /// The question whether it is on, before and after a change.
 const IS_ON: &str = "out 00 b0\nin b0 03 50 03 64 3c 00\n";
@@ -845,7 +953,7 @@ fn the_id(rig: &Rig) -> DeviceId {
 
 #[test]
 fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
-    let change = format!("{IS_ON}out 00 39 03\nout 00 09\n{IS_ON}out 00 20\nin 20 07 03 00\n");
+    let change = format!("{IS_ON}out 00 39 03\n{IS_ON}out 00 20\nin 20 07 03 00\nout 00 09\n");
     let mut rig = played(&format!("{READ}{change}"));
     assert_eq!(selected(&rig, VOICE, &LEVELS), ["Low"]);
     rig.click("Hear your own voice: High");
@@ -858,8 +966,10 @@ fn a_click_changes_the_headset_and_its_answer_moves_the_choice() {
 // The open point of docs/headset-id-audit.md: a Nova 7 Gen 2 that takes the timer and never says it.
 #[test]
 fn a_timer_whose_read_back_stays_silent_ends_as_not_confirmed() {
-    let change = format!("{IS_ON}out 00 a3 3c\nout 00 09\n{IS_ON}out 00 a0\n");
+    let change = format!("{IS_ON}out 00 a3 3c\n{IS_ON}out 00 a0\n");
     let mut rig = played(&format!("{READ}{change}"));
+    // The row is below the first screenful.
+    rig.resize(1140.0, 1400.0, 1.0);
     rig.click("Turn off when not used: 60");
     let id = the_id(&rig);
     answered(&mut rig, id);
@@ -973,6 +1083,224 @@ fn every_scene_matches_its_snapshot() {
     }
 }
 
+// design/mock/brands/headsets.js, `headset-nova-pro`, `headset-nova-pro-preset` and `headset-g933`.
+#[test]
+fn the_further_settings_have_the_rows_of_their_mocks() {
+    let mut rig = tall(nova_pro(4), ThemeMode::Dark);
+    rig.resize(1140.0, 3600.0, 1.0);
+    shows(
+        "headset-nova-pro",
+        &rig,
+        &[
+            "Microphone level",
+            "8 of 10",
+            "Light of the muted microphone",
+            "Overwatch 2",
+            "Line-out",
+            "Speakers, or a mix for a stream",
+            "Computer",
+            "Screen of the base",
+            "Goes dark after",
+            "Battery in the base",
+            "Full",
+            "Set on the headset",
+            "Noise cancelling",
+            "Equalizer in the headset",
+            "31 Hz",
+            "+3 dB",
+            "-1.5 dB",
+            "Read when the headset is switched on, and after a change.",
+        ],
+    );
+    let texts = painted(&rig);
+    assert!(texts.iter().any(|t| t.starts_with(CONFIRMED_ELSE)));
+    assert_eq!(rig.selected("Equalizer: Custom"), Some(true));
+    let locked = "Only while the equalizer is on Custom.";
+    let has = |rig: &Rig, text: &str| painted(rig).iter().any(|t| t == text);
+    assert!(!has(&rig, locked));
+    let mut rig = tall(nova_pro(1), ThemeMode::Dark);
+    rig.resize(1140.0, 3600.0, 1.0);
+    assert!(has(&rig, locked));
+
+    let mut rig = tall(g933(), ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    shows(
+        "headset-g933",
+        &rig,
+        &[
+            "Lights",
+            "Strips",
+            "Logo",
+            "All colours in turn",
+            "+5 dB",
+            "16 kHz",
+        ],
+    );
+    assert_eq!(rig.selected("Strips: Blue"), Some(true));
+}
+
+/// A Nova 5 as in the mock, `headset-nova5`.
+fn nova_five() -> HeadsetSnapshot {
+    let mut s = charged(model("1038 2232"), percent(76), false);
+    s.sidetone = read(WriteState::Confirmed(2));
+    s.power_off = read(WriteState::Confirmed(30));
+    let bands = [10, 13, 18, 13, 15, 28, 32, 13, 20, 20];
+    let values = [15, 4].into_iter().chain(bands).chain([20; 10]);
+    assert_eq!(s.extras.len(), 22);
+    for (extra, value) in s.extras.iter_mut().zip(values) {
+        extra.reading = read(WriteState::Confirmed(value));
+        extra.hertz = extra.offer.what.band().map(hertz);
+    }
+    s
+}
+
+// design/mock/brands/headsets.js, `headset-nova5`: one source alone says how its Bluetooth equalizer is changed.
+#[test]
+fn the_bluetooth_equalizer_of_a_nova_5_is_only_shown() {
+    let mut rig = tall(nova_five(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    shows(
+        "headset-nova5",
+        &rig,
+        &[
+            "Equalizer for Bluetooth",
+            "+6 dB",
+            "Read when the headset is switched on. It is only shown on this headset, because one source alone says how it is changed.",
+            CONFIRMED_ELSE,
+        ],
+    );
+    let s = nova_five();
+    let now = dc_app::view::time::Now {
+        at: now(),
+        tz: jiff::tz::TimeZone::UTC,
+    };
+    let of = |s: &HeadsetSnapshot, ask: Ask<'_>, title: &str| {
+        let Page::Groups { groups, .. } = page_of_settings(s, ask, &now) else {
+            panic!("no groups");
+        };
+        groups.into_iter().find(|g| g.title == title).unwrap()
+    };
+    let bluetooth = of(&s, Ask::Nothing, "Equalizer for Bluetooth").rows;
+    assert_eq!(bluetooth.len(), 10);
+    assert!(bluetooth.iter().all(|r| matches!(r, Row::Value(_))));
+
+    // A change moved more bands, and after that the headset did not say what it has: the page says so in place of the bands.
+    let mut s = nova_five();
+    for extra in &mut s.extras {
+        extra.reading = Reading::Error(ReadError::NotReadYet);
+    }
+    let answer = Err(ApiError::ChangedMore { put_back: false });
+    let ask = Ask::Ended(HeadsetSetting::Extra(Extra::Band(3), 0), &answer);
+    let rows = of(&s, ask, "Equalizer in the headset").rows;
+    let [Row::Value(row)] = &rows[..] else {
+        panic!("{rows:?}");
+    };
+    assert_eq!(
+        row.sub.as_deref(),
+        Some("The headset changed more than was asked. The old equalizer could not be put back.")
+    );
+}
+
+// An earlier band waited to be stored when this change failed.
+#[test]
+fn a_failed_change_says_that_an_earlier_one_may_be_lost_only_when_one_waited() {
+    let failed = "SteelSeries Arctis Nova 7 Gen 2 did not confirm the change. Still Low.";
+    let earlier = "An earlier change may be lost when the headset is switched off.";
+    let mut s = scene("headset-side-failed");
+    s.may_lose = true;
+    let rig = tall(s, ThemeMode::Dark);
+    shows("waited", &rig, &[&format!("{failed} {earlier}")]);
+    let rig = tall(scene("headset-side-failed"), ThemeMode::Dark);
+    shows("nothing waited", &rig, &[failed]);
+    assert!(!painted(&rig).iter().any(|t| t.contains("earlier")));
+}
+
+// design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.
+#[test]
+fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
+    let below = [
+        "This headset does not say everything it is set to. Choose a value and send it. Device Center can't check whether the \
+         headset took it, and shows no value as the one it has.",
+        "Hear your own voice",
+        "Microphone level",
+    ];
+    let mut rig = tall(nova_omni(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    let own = [
+        "87",
+        "Noise cancelling level",
+        "Ambient sound level",
+        "Only while ambient sound is on.",
+        "5 of 10",
+        "Game sound during a call",
+        "Screen of the base",
+        "64 %",
+        "Noise filter",
+        "Speakers, or a mix for a stream",
+    ];
+    shows("headset-nova-omni", &rig, &[&own[..], &below].concat());
+    assert_eq!(rig.selected("Noise cancelling level: Medium"), Some(true));
+    // What it does not say is never marked, and stands there once.
+    for value in ["Off", "Low", "Medium", "High"] {
+        let name = format!("Hear your own voice: {value}");
+        assert_eq!(rig.selected(&name), Some(false), "{name}");
+    }
+    let count = |rig: &Rig, text: &str| painted(rig).iter().filter(|t| *t == text).count();
+    assert_eq!(count(&rig, "Hear your own voice"), 1);
+    // Its page is read, so nothing says that a change could not be checked.
+    assert!(
+        !painted(&rig)
+            .iter()
+            .any(|t| t.contains("could not be checked"))
+    );
+
+    let mut rig = tall(game_buds(), ThemeMode::Dark);
+    rig.resize(1140.0, 2400.0, 1.0);
+    let own = [
+        "80",
+        "78",
+        "Left",
+        "Right",
+        "In-ear detection",
+        "Over Bluetooth, what plays is paused when you take an earbud out",
+    ];
+    shows("headset-gamebuds", &rig, &[&own[..], &below].concat());
+    assert_eq!(rig.selected("Ambient sound level: Medium"), Some(true));
+    // It has no level of its case.
+    assert!(!painted(&rig).iter().any(|t| t.contains("case")));
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_later_arctis_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, shown, height) in [
+            ("nova_omni", nova_omni(), 2600.0),
+            ("gamebuds", game_buds(), 1500.0),
+        ] {
+            let mut rig = tall(shown, mode);
+            rig.resize(1140.0, height, 1.0);
+            rig.snapshot(&format!("headset_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+// Nothing was read of its equalizers: one line for each, not ten.
+#[test]
+fn an_equalizer_that_is_not_known_is_one_line() {
+    let shown = painted(&page("headset-off-new"));
+    for title in [
+        "Equalizer in the headset",
+        "Equalizer for Bluetooth",
+        "Equalizer of the microphone",
+    ] {
+        assert_eq!(shown.iter().filter(|t| *t == title).count(), 1, "{title}");
+    }
+    assert!(!shown.iter().any(|t| t == "Band 1"));
+}
+
 // A Maxwell has presets to choose from and a limiter that is only shown; no other headset has either.
 #[test]
 fn a_maxwell_offers_its_presets_and_shows_its_limiter() {
@@ -1069,7 +1397,7 @@ fn h9(noise: Reading<WriteState<u8>>) -> HeadsetSnapshot {
     let mut s = charged(model("054c 0fa8"), percent(74), false);
     s.sidetone = read(WriteState::Confirmed(3));
     s.power_off = read(WriteState::Confirmed(30));
-    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1]) {
+    for (extra, value) in s.extras.iter_mut().zip([1, 10, 0, 50, 3, 2, 1, 0]) {
         extra.reading = read(WriteState::Confirmed(value));
     }
     s.extras[0].reading = noise;
@@ -1181,13 +1509,20 @@ fn the_pages_of_the_later_makers_match_their_snapshots() {
         ("headset_razer_ps", v2_pro_ps()),
         ("headset_astro_a50", a50()),
         ("headset_astro_a50_gen5", a50_newest()),
+        ("headset_nova_pro", nova_pro(4)),
+        ("headset_g933", g933()),
     ];
     let mut results = egui_kittest::SnapshotResults::new();
     for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
         for (name, headset) in &scenes {
             let id = headset.peripheral.id;
             let mut rig = page_of(headset.clone(), mode);
-            rig.resize(1140.0, 1500.0, 1.0);
+            let height = match *name {
+                "headset_nova_pro" => 3300.0,
+                "headset_g933" => 2000.0,
+                _ => 1500.0,
+            };
+            rig.resize(1140.0, height, 1.0);
             rig.go(Route::Device(id));
             rig.snapshot(&format!("{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
@@ -1213,7 +1548,7 @@ fn a_razer_headset_has_the_rows_of_its_mock() {
         "headset-razer",
         &rig,
         &[
-            "6 of 15",
+            "6 of 10",
             "Block Bluetooth calls",
             "Light on the dongle",
             "Shows",
@@ -1222,6 +1557,11 @@ fn a_razer_headset_has_the_rows_of_its_mock() {
     );
     assert_eq!(rig.selected("Equalizer: Game"), Some(true));
     assert_eq!(rig.selected("Shows: Connection"), Some(true));
+    // Another program set more than Razer's app offers: that number is shown as it is.
+    let mut loud = blackshark();
+    loud.sidetone = read(WriteState::Confirmed(13));
+    let shown = painted(&tall(loud, ThemeMode::Dark));
+    assert!(shown.iter().any(|t| t == "13"), "{shown:?}");
 }
 
 // It has presets, so it is no "battery only" page, and it says why the other two are not there.
@@ -1337,8 +1677,20 @@ fn v3_x() -> HeadsetSnapshot {
     let mut s = charged(model("1532 057d"), percent(92), false);
     s.sidetone = read(WriteState::Confirmed(5));
     s.power_off = read(WriteState::Confirmed(60));
-    for (extra, value) in s.extras.iter_mut().zip([1, 0]) {
+    for (extra, value) in s
+        .extras
+        .iter_mut()
+        .zip([1, 0, 7, 3, 6, 6, 6, 6, 6, 6, 6, 12])
+    {
         extra.reading = read(WriteState::Confirmed(value));
+    }
+    for (extra, hertz) in s
+        .extras
+        .iter_mut()
+        .skip(2)
+        .zip([31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000])
+    {
+        extra.hertz = Some(hertz);
     }
     s
 }
@@ -1349,7 +1701,14 @@ fn a_v3_x_has_the_rows_of_its_mock() {
     shows(
         "headset-razer-v3x",
         &rig,
-        &["5 of 15", "Noise filter", "Power saving"],
+        &[
+            "5 of 15",
+            "Noise filter",
+            "Power saving",
+            "31 Hz",
+            "+1 dB",
+            "-3 dB",
+        ],
     );
 }
 
@@ -1358,7 +1717,7 @@ fn v3_pro() -> HeadsetSnapshot {
     let mut s = charged(model("1532 0577"), percent(70), false);
     s.sidetone = read(WriteState::Confirmed(4));
     s.power_off = read(WriteState::Confirmed(30));
-    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 0]) {
+    for (extra, value) in s.extras.iter_mut().zip([0x50, 3, 10, 1, 1]) {
         extra.reading = read(WriteState::Confirmed(value));
     }
     s
@@ -1374,11 +1733,14 @@ fn a_v3_pro_has_the_rows_of_its_mock_and_says_why_it_is_not_asked_often() {
         "3 of 4",
         "Game sound during a call",
         "Function key",
+        "Sidetone",
+        "It is only shown on this headset, because nobody is known to have changed it on this model.",
         "asking often breaks its radio link",
     ] {
         assert!(shown.contains(text), "{text}: {shown}");
     }
     assert!(!shown.contains("once a minute"), "{shown}");
+    assert!(!rig.has("Function key: Sidetone"));
     let mut off = v3_pro();
     off.extras[0].reading = read(WriteState::Confirmed(0));
     let shown = painted(&tall(off, ThemeMode::Dark)).join(" ");

@@ -553,6 +553,46 @@ const NEOBUDS_EVO: Protocol = Protocol {
     ..EVO_PRO
 };
 
+/// Models of the maker's own list that nobody recorded: how each is reached and framed. Only the batteries and the firmware
+/// are asked for. Noise control is not: `FitClip` earbuds drop the link when they are asked, and the list does not say which
+/// group a model has.
+///
+/// derived-upstream: PairFree 67877f47, `data/edifier/commands.json` (`models`), `EdifierDevices.kt` L10 and L13, and
+/// `docs/edifier/PROTOCOL.md` sections 1, 2 and 4: a reading of Edifier Connect 8.5.8 and its product list. The list calls the
+/// `X5` Pro and the W820NB Plus plain, and real ones XOR; what a real one sends decides, so those stay as they are.
+const LISTED_EARBUDS: Protocol = Protocol {
+    dialect: Dialect::V2Plain,
+    link: ControlLink::Serial,
+    battery: BatterySource::DeviceState,
+    version: true,
+    noise: None,
+    sound_modes: None,
+    equalizer: None,
+    ldac: false,
+};
+const LISTED_HEADPHONES: Protocol = Protocol {
+    battery: BatterySource::Percent,
+    ..LISTED_EARBUDS
+};
+const LISTED_EARBUDS_XOR: Protocol = Protocol {
+    dialect: Dialect::V2Xor,
+    ..LISTED_EARBUDS
+};
+const LISTED_HEADPHONES_XOR: Protocol = Protocol {
+    dialect: Dialect::V2Xor,
+    ..LISTED_HEADPHONES
+};
+/// The `NeoBuds` Pro: the older frame.
+const LISTED_EARBUDS_V1: Protocol = Protocol {
+    dialect: Dialect::V1,
+    ..LISTED_EARBUDS
+};
+/// The W800BT Plus: no serial link in the list, and the two characteristics that we use.
+const LISTED_LOW_ENERGY: Protocol = Protocol {
+    link: ControlLink::LowEnergy,
+    ..LISTED_HEADPHONES
+};
+
 const fn headphones(
     name: &'static str,
     keys: &'static [&'static str],
@@ -581,7 +621,7 @@ const fn earbuds(
 
 /// Every model with a name of its own.
 ///
-/// Those that speak [`FAMILY`] are named only: no public source says how they frame their messages
+/// Those with `LISTED_…` are from the maker's list. Those that speak [`FAMILY`] are named only: no source says how they frame their messages
 /// (their names and kinds are in remEDIFIER `Assets/products.json`; the XS3 is in earlink). They are
 /// spoken to like a device whose model is not known. An X5 Pro is not here: it is that device.
 pub static MODELS: &[EdifierModel] = &[
@@ -604,34 +644,34 @@ pub static MODELS: &[EdifierModel] = &[
     earbuds("NeoBuds Pro 3", &["neobudspro3"], &NEOBUDS_PRO_3),
     earbuds("NeoBuds Evo", &["neobudsevo"], &NEOBUDS_EVO),
     // Named only.
-    headphones("WH950NB", &["wh950nb"], &FAMILY),
-    headphones("WH700NB", &["wh700nb"], &FAMILY),
+    headphones("WH950NB", &["wh950nb"], &LISTED_HEADPHONES),
+    headphones("WH700NB", &["wh700nb"], &LISTED_HEADPHONES),
     headphones("WH700NB Pro", &["wh700nbpro"], &FAMILY),
-    headphones("WH500", &["wh500"], &FAMILY),
-    headphones("W800BT Plus", &["w800btplus"], &FAMILY),
+    headphones("WH500", &["wh500"], &LISTED_HEADPHONES),
+    headphones("W800BT Plus", &["w800btplus"], &LISTED_LOW_ENERGY),
     headphones("W800BT Pro", &["w800btpro"], &FAMILY),
     headphones("W800BT SE", &["w800btse"], &FAMILY),
     headphones("ES850NB", &["es850nb"], &FAMILY),
-    headphones("Stax Spirit S3", &["staxspirits3"], &FAMILY),
-    headphones("Stax Spirit S5", &["staxspirits5"], &FAMILY),
-    earbuds("Stax Spirit S10", &["staxspirits10"], &FAMILY),
-    earbuds("NeoBuds Pro", &["neobudspro"], &FAMILY),
-    earbuds("NeoBuds Pro 2", &["neobudspro2"], &FAMILY),
+    headphones("Stax Spirit S3", &["staxspirits3"], &LISTED_HEADPHONES_XOR),
+    headphones("Stax Spirit S5", &["staxspirits5"], &LISTED_HEADPHONES_XOR),
+    earbuds("Stax Spirit S10", &["staxspirits10"], &LISTED_EARBUDS_XOR),
+    earbuds("NeoBuds Pro", &["neobudspro"], &LISTED_EARBUDS_V1),
+    earbuds("NeoBuds Pro 2", &["neobudspro2"], &LISTED_EARBUDS),
     earbuds("NeoBuds Plus", &["neobudsplus"], &FAMILY),
-    earbuds("NeoBuds Planar", &["neobudsplanar"], &FAMILY),
-    earbuds("NeoDots", &["neodots"], &FAMILY),
-    earbuds("LolliClip", &["lolliclip"], &FAMILY),
+    earbuds("NeoBuds Planar", &["neobudsplanar"], &LISTED_EARBUDS_XOR),
+    earbuds("NeoDots", &["neodots"], &LISTED_EARBUDS_XOR),
+    earbuds("LolliClip", &["lolliclip"], &LISTED_EARBUDS_XOR),
     earbuds("Comfo C", &["comfoc"], &FAMILY),
     earbuds("Comfo Flex", &["comfoflex"], &FAMILY),
     earbuds("X1 Lite", &["x1lite"], &FAMILY),
-    earbuds("X2s", &["x2s"], &FAMILY),
-    earbuds("X3 Lite", &["x3lite"], &FAMILY),
-    earbuds("X3 Pro", &["x3pro"], &FAMILY),
-    earbuds("X5 Lite", &["x5lite"], &FAMILY),
-    earbuds("XS3", &["xs3"], &FAMILY),
-    earbuds("W240TN", &["w240tn"], &FAMILY),
+    earbuds("X2s", &["x2s"], &LISTED_EARBUDS),
+    earbuds("X3 Lite", &["x3lite"], &LISTED_EARBUDS),
+    earbuds("X3 Pro", &["x3pro"], &LISTED_EARBUDS),
+    earbuds("X5 Lite", &["x5lite"], &LISTED_EARBUDS),
+    earbuds("XS3", &["xs3"], &LISTED_EARBUDS),
+    earbuds("W240TN", &["w240tn"], &LISTED_EARBUDS),
     earbuds("W260NC", &["w260nc"], &FAMILY),
-    earbuds("W320TN", &["w320tn"], &FAMILY),
+    earbuds("W320TN", &["w320tn"], &LISTED_EARBUDS),
 ];
 
 /// A Bluetooth name as the table has it: small letters and digits only, without the maker.
@@ -727,6 +767,64 @@ mod tests {
             }
             for preset in p.equalizer.map_or(&[][..], |c| c.settable) {
                 assert!(p.equalizer.unwrap().settable_byte(*preset).is_some());
+            }
+        }
+    }
+
+    // derived-upstream: PairFree 67877f47, `data/edifier/commands.json` (`models`: the service) and `EdifierDevices.kt` L10 and
+    // L13 (`V1`, `ENCRYPTED`), from the product list in Edifier Connect 8.5.8. Not seen on a real device.
+    #[test]
+    fn the_makers_list_says_how_a_model_is_reached_and_framed() {
+        use BatterySource::{DeviceState, Percent};
+        use ControlLink::{LowEnergy, Serial};
+        use Dialect::{V1, V2Plain, V2Xor};
+        for (names, link, dialect, battery) in [
+            (
+                &["WH950NB", "WH700NB", "WH500"][..],
+                Serial,
+                V2Plain,
+                Percent,
+            ),
+            (
+                &[
+                    "NeoBuds Pro 2",
+                    "X2s",
+                    "X3 Lite",
+                    "X3 Pro",
+                    "X5 Lite",
+                    "XS3",
+                    "W240TN",
+                    "W320TN",
+                ],
+                Serial,
+                V2Plain,
+                DeviceState,
+            ),
+            (
+                &["Stax Spirit S3", "Stax Spirit S5"],
+                Serial,
+                V2Xor,
+                Percent,
+            ),
+            (
+                &["Stax Spirit S10", "NeoBuds Planar", "NeoDots", "LolliClip"],
+                Serial,
+                V2Xor,
+                DeviceState,
+            ),
+            (&["NeoBuds Pro"], Serial, V1, DeviceState),
+            (&["W800BT Plus"], LowEnergy, V2Plain, Percent),
+        ] {
+            for name in names {
+                let p = by_name(Some(name)).unwrap().protocol;
+                assert_eq!(
+                    (p.link, p.dialect, p.battery),
+                    (link, dialect, battery),
+                    "{name}"
+                );
+                // FitClip earbuds drop the link when they are asked for noise control, and nobody knows the group of these.
+                assert_eq!(p.noise, None, "{name}");
+                assert!(!p.has_settings());
             }
         }
     }

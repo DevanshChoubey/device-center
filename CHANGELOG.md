@@ -39,17 +39,63 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   checked on a real device.
 - The Redragon M933-ULT, by cable and by receiver, on Windows and Linux: battery, DPI, polling rate up to 8000 Hz, lift-off, debounce, sleep, straight lines, motion sync and ripple control. AULA mice of the V9 and X9 series, on Windows and Linux: their battery.
   On Linux the helper program of the `.deb` asks them; on macOS they are not opened. Not checked on a real device.
+- SOUNDPEATS, TRUEFREE and EarFun earbuds and headphones: 69 SOUNDPEATS and TRUEFREE models and 17 EarFun models tell their batteries and firmware, and what each has of noise control and its kind,
+  transparency, game mode, movie mode, spatial audio, dynamic equalizer, bass boost, in-ear detection, touch controls, gestures, microphone and automatic power off can be changed, in the app and with
+  `dcx set <device> earbuds <setting> <value>`. A change counts only when the earbuds tell the new value. The equalizer is not offered, because these earbuds cannot be asked for it. It comes from a public
+  reading of the makers' own apps; on all but two models nobody that we know of has tried a change, and the page says so. Which model has what: `docs/earbuds-id-audit.md`. Not checked on a real device.
+- 1MORE (46 models), Technics (9), Moondrop (7), Motorola (8) and the Baseus Bowie MH1: batteries, and what each has of noise control, equalizer presets, game mode, spatial audio, bass boost, in-ear detection,
+  gestures and more, in the app and `dcx set <device> earbuds …`. On the 1MORE PistonBuds PRO Q30, Technics EAH-AZ100 and Moondrop Space Travel, Space Travel 2 and EDGE other people changed settings with other
+  programs; on the rest nobody that we know of has. Moondrop's own names of the presets of its newer earbuds are only on its server, so they are "Preset 1" to "Preset 5". Not checked on a real device.
+- Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
+  the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
+  connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
+  firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
+  itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
+  reports; the row says so. Which controller and why not another: `docs/controller-id-audit.md`. Not checked on a real device.
+- More settings of gaming headsets we already had. Not checked on a real device by us.
+  - SteelSeries Arctis Nova Pro Wireless: microphone level, the presets, your own equalizer (ten bands), the line-out and its mix, the screen of the base, Bluetooth when switched on, what the game does during a call, and the
+    light of the muted microphone. It also shows the battery in the base, noise control and whether the microphone is muted.
+  - Arctis Nova 7 (newer firmware), Nova 5 and Nova 3 Wireless: microphone level and the equalizer in the headset; on the Nova 7 and 5 also the light of the muted microphone; on the Nova 7 and 3 also the equalizer for Bluetooth, which the Nova 5 only shows; on the Nova 7 also the equalizer of the
+    microphone, Bluetooth when switched on and what the game does during a call.
+  - Arctis 9: the presets and your own equalizer, microphone level and surround sound. It forgets them when its transmitter loses power, and the app says so.
+  - Logitech G933 and G935: the equalizer and the lights; G733: the lights; PRO X 2 LIGHTSPEED: the equalizer.
+  - The same in `dcx headset set`: `band`, `bluetooth-band`, `microphone-band`, `microphone-level`, `surround`, `mute-light`, `line-out`, `stream-main`, `screen-brightness`, `screen-off`, `home-screen`, `strips`, `logo`.
+- New gaming headsets: SteelSeries Arctis Nova Elite, Nova Pro Omni, GameBuds and GameBuds X (battery, noise control and its levels, power-off timer and more; what they do not say, such as the sidetone, can be sent), Arctis Nova 7P with newer firmware (as the
+  Nova 7), Nova 4 and 4X (battery and balance; the rest can be sent), and the battery of the first Arctis 7P and 7X. An Arctis Pro Wireless now says its sidetone, its timer, its lights and its Bluetooth, so they are changed and checked, no longer only sent.
+  Not checked on a real device by us; on most we know of nobody who tried the changes.
+- SteelSeries Arctis Nova 7, 7X and 7P with the first firmware: the microphone level, the light of the muted microphone, Bluetooth when switched on and what the game does during a call can be sent. Also as `dcx headset send`.
+- New gaming headsets: Logitech G522, G325 and PRO X 3 LIGHTSPEED, with battery, sidetone, power-off timer and the equalizer in the headset; the microphone level on the G522 and PRO X 3, and the noise filter of the microphone on the G325. Also the
+  battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
+- SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
+  says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
+- Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
+  G733 is recognised. Not checked on a real device by us.
+- Battery of the Corsair Scimitar Elite Wireless SE by its receiver. Not checked on a real device by us.
+- Battery of more Corsair headsets: Virtuoso RGB Wireless XT and SE, Virtuoso MAX, HS80 RGB, HS80 MAX and Void Wireless v2. Their settings stay in iCUE: they take changes only in a mode in which their own buttons stop working. On Linux the
+  two MAX ones need access that you give yourself. Not checked on a real device by us.
+- New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
+  Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
 
 ### Changed
 
+- Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
+- Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
+- Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
+- Razer BlackShark V3 Pro: what the function key does is only shown. We offered to change it because it works on a BlackShark V3, but nobody is known to have tried it on the V3 Pro. On the V3 it can still be changed.
 - Wooting keyboards: for "Last pressed" (before: "Last key wins") the app no longer says what happens when one of the two keys is let go. No source tells that for these keyboards.
 
 ### Fixed
 
-- Linux: the rule for a magnetic Keychron or Lemokey keyboard now says its whole price: every program you run can then see how deep each key is pressed, and so what you type. Until now it said only that such a program can change what the keys do. If you installed
-  such a rule and don't want that, delete its file. `dcx input access` says the same.
+- Linux: the rule for a magnetic Keychron or Lemokey keyboard now says that every program you run can then see how deep each key is pressed, and so what you type; if you built Device Center yourself, you may have seen milder words. Also in `dcx input access`.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
+- Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit
+  S3, S5 and S10, NeoBuds Pro, Pro 2 and Planar, NeoDots, LolliClip, X2s, X3 Lite, X3 Pro, X5 Lite, XS3, W240TN and W320TN. They are now asked for batteries and firmware as the list says; all but the
+  W800BT Plus on Windows and macOS too. Worked out from the maker's list, not seen on a real device.
+- Linux: an Xbox controller with the older Bluetooth firmware, without the xpadneo driver, showed about 52% whether its batteries were full or empty. The controller sends flags that the kernel takes for a
+  number. It now shows "not reported", or the real level where the Bluetooth service has it. Copies with the same ids are covered, too. Found in the code, not checked on a real device.
 
 ## 0.1.31
 

@@ -637,14 +637,16 @@ impl Transport for BluezTransport {
                 LinkProfile::Rfcomm { service } => service,
                 LinkProfile::L2cap { psm } => return self.open_l2cap(Address(addr.0), psm).await,
                 LinkProfile::Gatt {
-                    manufacturer,
+                    claim,
+                    service,
                     notify,
                     write,
                     discover,
                 } => {
                     let target = bluez_gatt::GattTarget {
                         classic: addr,
-                        peer: bluez_gatt::Peer::Claims(manufacturer),
+                        peer: bluez_gatt::Peer::Claims(claim),
+                        service,
                         notify,
                         write,
                         discover,
@@ -663,6 +665,7 @@ impl Transport for BluezTransport {
                             classic: self.name_of(Address(addr.0)).await?,
                             suffix,
                         },
+                        service: None,
                         notify,
                         write,
                         discover,

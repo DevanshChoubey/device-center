@@ -10,6 +10,7 @@ pub mod hid;
 pub mod link;
 pub mod listing;
 pub mod lookup;
+pub mod pads;
 pub mod pending;
 pub mod raw;
 pub mod sdp;
@@ -32,5 +33,5 @@ mod sys;
 #[cfg(windows)]
 pub use sys::{
     FeatureLink, ReportLink, WinBluetooth, attach_parent_console, hid_collections, next_reports,
-    system_version,
+    pads, slots, system_version,
 };

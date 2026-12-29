@@ -718,8 +718,8 @@ fn only_these_have_settings() {
     assert_eq!(
         products,
         [
-            0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1830, 0x1872, 0x1870, 0x184D, 0x1880,
-            0x1622
+            0x1858, 0x185A, 0x1874, 0x1876, 0x1890, 0x1892, 0x1830, 0x1872, 0x1870, 0x184D, 0x183C,
+            0x183E, 0x1880, 0x1622
         ]
     );
 }
@@ -945,10 +945,25 @@ fn what_nobody_was_seen_to_change_says_so() {
         let settings = talk.settings();
         let expected = match model.product {
             0x1872 | 0x1874 | 0x1876 => settings.offers.iter().map(|o| o.field).collect(),
-            0x1892 | 0x184D => vec![InputField::PollingRate],
+            0x1892 | 0x184D | 0x183C | 0x183E => vec![InputField::PollingRate],
             0x1870 => vec![InputField::Brightness(LightZone::Whole)],
             _ => Vec::new(),
         };
         assert_eq!(settings.not_tried, expected, "{:04X}", model.product);
     }
+}
+
+// derived-upstream: OpenMouse-Project/mouse-protocol ef29e64d, `src/steelseries/rival-5.ts` L31, L67-L82 (SteelSeries GG 121.0.0). The answer is made up, in
+// the way of the Rival 3 Gen 2 beside it.
+#[test]
+fn a_rival_5_tells_its_rate_and_takes_another() {
+    let settings = asked(0x183C, &[input(&[RATE, 1])]);
+    assert_eq!(only(&settings), Ok(InputSetting::PollingRate(1000)));
+    confirms(
+        0x183C,
+        &[input(&[RATE, 1])],
+        &InputSetting::PollingRate(500),
+        &[0x2B, 2],
+        &[input(&[0x2B, 2]), input(&[RATE, 2])],
+    );
 }

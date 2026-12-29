@@ -117,6 +117,7 @@ SAYS = {
         r"|transparency|bass boost|low latency|detection|out|wind noise|voice prompts|game mode|Double Gold|settings) in the app \(G\d+\)",
         r"if the device reports it, noise control",
         r"what is refused is in the Samsung notes",
+        r"what the model has of noise control\b.* in the app and `dcx`",
     ],
 }
 
@@ -147,7 +148,7 @@ HEADSET_READS = [
     "the volume limiter only read",
 ]
 HEADSET_CHANGES = [
-    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "noise filter of the microphone",
+    "sidetone on or off", "sidetone", "power-off timer", "equalizer preset", "equalizer", "noise filter of the microphone",
     "noise control with ambient level", "noise control", "what it does when switched on", "voice prompts", "block Bluetooth calls",
     "light of the dongle", "power saving", "microphone level", "noise gate", "levels of the stream port", "game sound during a call",
     "function key",
@@ -166,6 +167,7 @@ HEADSET_NOTES = [
 # A part that only one headset of the row has: how it starts, whose it is, and what the page adds for that one.
 HEADSET_ONLY = {
     "on the V3 Pro also ": ("BlackShark V3 Pro", ""),
+    "on the V3 also the ": ("BlackShark V3", ""),
     "with the newer receiver of the Barracuda (0584) also ": ("Barracuda", "; changes only with the newer receiver, 0584"),
 }
 
@@ -180,6 +182,14 @@ NAMES = {
     "Huawei": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HUAWEI [^"]+)"', ("HUAWEI",)),
     "Honor": ("huawei/models.rs", r'(?:\b(?:named|honor)\(\s*|\bname: )"(HONOR [^"]+)"', ("HONOR",)),
     "Jabra": ("jabra/models.rs", r'(?:\b(?:named|known|gaia|changes)\(\s*|\bname: )"(Jabra [^"]+)"', ("Jabra",)),
+    "SOUNDPEATS and TRUEFREE": ("earbuds/models/soundpeats.rs", r'\b(?:peats|tried|truefree)\(&\["([^"]+)"', ("SOUNDPEATS", "TRUEFREE")),
+    "EarFun": ("earbuds/models/earfun.rs", r'\bown\(&\["([^"]+)"', ("EarFun",)),
+    "1MORE": ("earbuds/models/onemore.rs", r'\bonemore\(&\["([^"]+)"', ("1MORE",)),
+    "Technics": ("earbuds/models/technics.rs", r'\btechnics\("([^"]+)"', ("Technics",)),
+    "Moondrop": ("earbuds/models/moondrop.rs", r'\bmoondrop\("([^"]+)"', ("Moondrop",)),
+    "Motorola": ("earbuds/models/motorola.rs", r'\bmoto\("([^"]+)"', ()),
+    "QCY": ("earbuds/models/qcy.rs", r'\bqcy\("([^"]+)"', ("QCY",)),
+    "TOZO": ("earbuds/models/tozo.rs", r'\btozo\("([^"]+)"', ("TOZO",)),
     "Edifier": ("edifier/catalog.rs", r'\b(?:headphones|earbuds)\(\s*"([^"]+)"', ()),
     "Cambridge Audio": ("cambridge/models.rs", r'"(Melomania [^"]+)"', ("Melomania",)),
     "Sennheiser": ("sennheiser/models.rs", r'"([^"]+)"', ()),
@@ -348,7 +358,7 @@ def headphones(root):
         if len(left) != count:
             raise Unreadable(f"{where}: {len(left)} names are left in {NAMES[brand][0]}: {', '.join(left)}")
         out += [(brand, name, state, systems) for name in left]
-        said[NAMES[brand][0]].update(left)
+        said.setdefault(NAMES[brand][0], set()).update(left)
     # Whatever the code names must have a row.
     for brand in NAMES.keys() - NOT_WHOLE:
         missing = set(names_in_code(root, brand)) - said.get(NAMES[brand][0], set())
@@ -369,7 +379,7 @@ def branded(brand, name, state, systems):
         brand = "Beats" if "beats" in name.lower() else "Apple"
     elif brand == "Xiaomi" and name.startswith("Redmi "):
         brand = "Redmi"
-    elif brand in ("vivo", "vivo and iQOO"):
+    elif brand in ("vivo", "vivo and iQOO", "SOUNDPEATS and TRUEFREE"):
         brand = name.split()[0]
     elif brand == "Realme":
         brand = "realme"
@@ -460,9 +470,10 @@ def steelseries(root):
     if not apex:
         raise Unreadable("input/steelseries/apex.rs: no product id")
     body = re.sub(r"//.*$", "", text, flags=re.M).split("pub static MODELS: &[Model] = &[")[-1].split("\n];")[0]
-    body = body.replace("apex::PRODUCT", apex[1])
-    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
-    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard)\(", body)):
+    third = re.search(r"pub(?:\(\w+\))? const GEN_3: u16 = (0x[0-9A-F]{4});", read(root, f"{PROTOCOL}/input/steelseries/apex.rs"))
+    body = body.replace("apex::PRODUCT", apex[1]).replace("apex::GEN_3", third[1] if third else "apex::GEN_3")
+    names = [(int(i, 16), n) for i, n in re.findall(r'\b(?:receiver|cable|model|keyboard|analog|rival_5)\(\s*(0x[0-9A-F]{4}),\s*"([^"]+)"', body)]
+    if not names or len(names) != len(re.findall(r"\b(?:receiver|cable|model|keyboard|analog|rival_5)\(", body)):
         raise Unreadable(f"{path}: not every entry could be read")
     states = {}
     for row in table(section(read(root, AUDIT), "## SteelSeries", AUDIT), ("USB ids (receiver, cable)", "Model"), AUDIT):

@@ -7,6 +7,7 @@
 //! This is a hint, never a recognition: the name can be anything, so the app words it as "likely"
 //! and confirms the model from the UUIDs and modalias once the device is paired.
 
+use crate::earbuds;
 use crate::galaxy::buds_on;
 use crate::galaxy::models::{GALAXY_MODELS, GalaxyModel, model_for_name};
 use crate::huawei::models::{self as huawei, HuaweiModel};
@@ -33,6 +34,8 @@ pub enum NameMatch {
     Huawei(&'static HuaweiModel),
     /// A Jabra model, by its whole name.
     Jabra(&'static JabraModel),
+    /// A SOUNDPEATS, TRUEFREE or `EarFun` model, by its whole name.
+    Earbuds(&'static earbuds::models::Model),
 }
 
 /// Sony models that upstream advertises on the protocol v2 UUID (the "advertises v2 upstream" mark
@@ -72,7 +75,7 @@ pub fn sony_family_by_model(model: &ModelEntry) -> Family {
 /// The model a device name points at, or `None`. Galaxy is tried first, and only for a name that
 /// contains "galaxy" (so "Pixel Buds Pro" is not a Galaxy Buds Pro), then the Sony table in order,
 /// then the Nothing and CMF table, then the vivo and iQOO table, then the Huawei and Honor one, then
-/// the Jabra one.
+/// the Jabra one, then those of [`crate::earbuds`].
 #[must_use]
 pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
     if buds_on::is_name(name) {
@@ -96,6 +99,7 @@ pub fn likely_model_by_name(name: &str) -> Option<NameMatch> {
         .or_else(|| vivo::models::model_by_name(name).map(NameMatch::Vivo))
         .or_else(|| huawei::model_by_name(name).map(NameMatch::Huawei))
         .or_else(|| jabra::models::model_by_name(name).map(NameMatch::Jabra))
+        .or_else(|| earbuds::models::model_by_name(name).map(NameMatch::Earbuds))
 }
 
 #[cfg(test)]
@@ -111,6 +115,7 @@ mod tests {
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Earbuds(_)
                 | NameMatch::Huawei(_)
                 | NameMatch::Jabra(_),
             )
@@ -202,6 +207,7 @@ mod tests {
                 | NameMatch::GalaxyBudsOn
                 | NameMatch::Sony(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Earbuds(_)
                 | NameMatch::Huawei(_)
                 | NameMatch::Jabra(_),
             )
@@ -226,6 +232,7 @@ mod tests {
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Earbuds(_)
                 | NameMatch::Huawei(_),
             )
             | None => None,
@@ -259,6 +266,7 @@ mod tests {
                 | NameMatch::Sony(_)
                 | NameMatch::Nothing(_)
                 | NameMatch::Vivo(_)
+                | NameMatch::Earbuds(_)
                 | NameMatch::Jabra(_),
             )
             | None => None,

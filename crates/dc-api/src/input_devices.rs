@@ -1018,6 +1018,8 @@ mod check_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_analog;
+#[cfg(test)]
 mod tests_apex;
 #[cfg(test)]
 mod tests_asus;

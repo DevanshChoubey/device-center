@@ -471,9 +471,16 @@ impl Told<'_> {
                     Some(_) | None => words,
                 },
                 up,
+                both: false,
                 slider: DepthSlider { mixed, ..slider },
             })
         };
+        if self.keys.one_move {
+            let (title, what) = super::BOTH_WAYS;
+            let one = row(title, what, false, moves().map(|m| m.press).collect());
+            let one = one.map(|one| vec![DistanceRow { both: true, ..one }]);
+            return one.unwrap_or_default();
+        }
         let down = row(
             "Presses again after",
             "How far down a key must move again",

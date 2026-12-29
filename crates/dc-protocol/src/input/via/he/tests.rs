@@ -857,3 +857,22 @@ proptest! {
         }
     }
 }
+
+// The other list has the keyboards of the VIA project. None of Keychron or Lemokey in it is built with magnetic keys, on any branch of the maker's
+// firmware (`Keychron/qmk_firmware`: the folders with `common/analog_matrix/analog_matrix.mk`).
+#[test]
+fn every_magnetic_keyboard_is_known_to_tell_how_deep_its_keys_are() {
+    let ids = |list: &str| -> Vec<(u16, u16)> {
+        let lines = list.lines().filter(|l| !l.starts_with('#'));
+        let number = |text| u16::from_str_radix(text, 16).unwrap();
+        lines.map(|l| (number(&l[..4]), number(&l[5..9]))).collect()
+    };
+    let magnetic = ids(include_str!("../keychron.txt"));
+    assert_eq!(magnetic.len(), 175);
+    for ids in magnetic {
+        assert!(crate::input::via::tells_how_deep(ids), "{ids:04X?}");
+    }
+    for ids in ids(include_str!("../boards.txt")) {
+        assert!(!crate::input::via::tells_how_deep(ids), "{ids:04X?}");
+    }
+}

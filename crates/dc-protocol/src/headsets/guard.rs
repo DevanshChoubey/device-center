@@ -10,9 +10,14 @@ use super::arctis_nine::SIDETONES;
 use super::centurion::BRIDGE;
 use super::models::{Family, Model};
 
+pub mod addressed;
 pub mod astro;
 pub mod inzone;
+pub mod logitech;
 pub mod maxwell;
+pub mod nine;
+pub mod nova;
+pub mod pro_x_2;
 pub mod razer;
 pub mod razer_pa;
 pub mod razer_x;
@@ -42,6 +47,8 @@ pub enum Request {
     Charging,
     /// Whether the headset is connected, where that is a question of its own.
     Connection,
+    /// What a receiver is asked first, so that it passes questions on: 0 and 1 (Corsair).
+    Wake(u8),
     /// The current sidetone level.
     Sidetone,
     /// Change the sidetone level.
@@ -160,9 +167,15 @@ const OLDER_ARCTIS: &[Family] = &[Family::ArctisOne, Family::ArctisSeven];
 const ARCTIS_PRO: &[Family] = &[Family::ArctisPro];
 const ARCTIS_NINE: &[Family] = &[Family::ArctisNine];
 const NOVA_PRO: &[Family] = &[Family::NovaPro];
+const NOVA_ELITE: &[Family] = &[Family::NovaElite];
+const GAME_BUDS: &[Family] = &[Family::GameBuds];
+const LATEST: &[Family] = &[Family::NovaElite, Family::GameBuds];
 const HIDPP: &[Family] = &[Family::HidPp];
 const CENTURION: &[Family] = &[Family::Centurion];
+const CENTURION_LATER: &[Family] = &[Family::CenturionLater];
+const BOTH_CENTURIONS: &[Family] = &[Family::Centurion, Family::CenturionLater];
 const VOID: &[Family] = &[Family::CorsairVoid];
+const CORSAIR_NEW: &[Family] = &[Family::CorsairNew];
 const CLOUD_TWO: &[Family] = &[Family::CloudTwo];
 const CLOUD_THREE: &[Family] = &[Family::CloudThreeS];
 const CLOUD_THREE_WIRELESS: &[Family] = &[Family::CloudThree];
@@ -241,6 +254,15 @@ macro_rules! hyper {
     };
 }
 
+/// `Sapd/HeadsetControl` again, 17fc34f: its tests, with answers of real later Logitech headsets.
+macro_rules! hc_test {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/17fc34ffe23904e6396646e036d8133670608d3e/tests/test_protocols.cpp#",
+            $at
+        )
+    };
+}
 /// `Sapd/HeadsetControl` again, 580e62d, with the Arctis Nova 5 read-back.
 macro_rules! hc_later {
     ($at:literal) => {
@@ -273,6 +295,24 @@ macro_rules! lam_pro {
     ($at:literal) => {
         concat!(
             "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/base_arctis_nova_pro_wireless.yaml#",
+            $at
+        )
+    };
+}
+/// `Sapd/HeadsetControl`, 17fc34f: headsets it did not have before.
+macro_rules! hc_new {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/Sapd/HeadsetControl/blob/17fc34ffe23904e6396646e036d8133670608d3e/lib/devices/",
+            $at
+        )
+    };
+}
+/// `loteran/Arctis-Sound-Manager`, cf5ece8: the same.
+macro_rules! asm_new {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/loteran/Arctis-Sound-Manager/blob/cf5ece805f6ddc3077c94ff961bba224980d6bff/src/arctis_sound_manager/devices/",
             $at
         )
     };
@@ -320,6 +360,19 @@ macro_rules! monitor {
 }
 /// `FedeltaMedia/hyperx-cloud-alpha-battery`, 4ceafb2, MIT.
 const FEDELTA: &str = "https://github.com/FedeltaMedia/hyperx-cloud-alpha-battery/blob/4ceafb2ea2aa6a6d7335ff07f3636e2e9011abca/index.js#L65-L69";
+
+macro_rules! hs80 {
+    ($at:literal) => {
+        concat!(
+            "https://github.com/ST1CKEL/HS80_Control/blob/7164ead8fee4175f911589d83920daec78eb1254/src/hs80_control/protocol.py#",
+            $at
+        )
+    };
+}
+const HS80_LEVEL: &str = hs80!("L40-L40");
+const HS80_CHARGING: &str = hs80!("L131-L141");
+const HS80_ID: &str = hs80!("L45-L45");
+const HS80_VERSION: &str = hs80!("L39-L39");
 
 const fn real(url: &'static str) -> Proof {
     Proof { url, real: true }
@@ -560,6 +613,95 @@ pub static SENT: &[Sent] = &[
         ],
     },
     read(
+        NOVA_ELITE,
+        0xB0,
+        "wireless settings",
+        [
+            told(lam_older!("base_arctis_nova_elite.yaml#L206-L227")),
+            real(hc_new!("steelseries_arctis_nova_pro_omni.hpp#L15-L37")),
+        ],
+    ),
+    change(
+        NOVA_ELITE,
+        0xC1,
+        "power-off timer",
+        (0, 6),
+        [
+            told(lam_older!("base_arctis_nova_elite.yaml#L132-L135")),
+            real(asm_new!("nova_pro_omni.yaml#L133")),
+        ],
+    ),
+    Sent {
+        families: NOVA_ELITE,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            told(lam_older!("base_arctis_nova_elite.yaml#L65-L73")),
+            told(asm_new!("nova_pro_omni.yaml#L103-L107")),
+        ],
+    },
+    read(
+        GAME_BUDS,
+        0xB0,
+        "settings",
+        [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L164-L201")),
+            real(hc_new!("steelseries_arctis_gamebuds.hpp#L15-L30")),
+        ],
+    ),
+    change(
+        GAME_BUDS,
+        0xC1,
+        "power-off timer",
+        (0, POWER_OFF_MAX),
+        [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L97-L101")),
+            told(asm_new!("gamebuds.yaml#L391-L406")),
+        ],
+    ),
+    Sent {
+        families: GAME_BUDS,
+        command: 0x09,
+        name: "save",
+        changes: true,
+        values: None,
+        proofs: [
+            told(lam_older!("base_arctis_gamebuds_dongle.yaml#L154-L156")),
+            told(asm_new!("gamebuds.yaml#L188")),
+        ],
+    },
+    read(
+        ARCTIS_PRO,
+        0x12,
+        "settings",
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L139-L160")),
+            real(lam_older!("arctis_pro_wireless.yaml#L21-L24")),
+        ],
+    ),
+    change(
+        ARCTIS_PRO,
+        0x39,
+        "sidetone",
+        (0, 9),
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L17-L21")),
+            real(hc_later!("steelseries_arctis_pro_wireless.hpp#L101-L120")),
+        ],
+    ),
+    change(
+        ARCTIS_PRO,
+        0x3C,
+        "power-off timer",
+        (0, 12),
+        [
+            told(lam_older!("base_arctis_pro_wireless.yaml#L35-L39")),
+            real(hc_later!("steelseries_arctis_pro_wireless.hpp#L122-L138")),
+        ],
+    ),
+    read(
         HIDPP,
         call(0x0000, 0),
         "find a feature",
@@ -637,6 +779,33 @@ pub static SENT: &[Sent] = &[
         [
             real(lam_older!("arctis_pro_wireless.yaml#L21-L24")),
             told(hc_later!("steelseries_arctis_pro_wireless.hpp#L80-L98")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0000, 0),
+        "find a feature",
+        [
+            real(hc_test!("L1784-L1791")),
+            told(solaar!("lib/logitech_receiver/base.py#L95-L110")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0003, 0),
+        "connection",
+        [
+            real(hc_test!("L2050-L2055")),
+            told(solaar!("lib/logitech_receiver/centurion.py#L437-L470")),
+        ],
+    ),
+    read(
+        CENTURION_LATER,
+        call(0x0104, 0),
+        "battery",
+        [
+            real(hc_test!("L1985-L1996")),
+            told(solaar!("lib/logitech_receiver/centurion.py#L212-L230")),
         ],
     ),
     read(
@@ -719,6 +888,51 @@ pub static SENT: &[Sent] = &[
         [
             real(linux!("hid-corsair-void.c#L488-L503")),
             real(hc!("corsair_void_rich.hpp#L79-L97")),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0009_020F,
+        "battery of a newer Corsair",
+        [
+            real(hc_new!("corsair_virtuoso_xt.hpp#L401-L408")),
+            real(HS80_LEVEL),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0009_0210,
+        "whether a newer Corsair charges",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L434-L436")),
+            real(HS80_CHARGING),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0009_0212,
+        "which Corsair headset is there",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L324-L343")),
+            real(HS80_ID),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0008_0212,
+        "which Corsair receiver it is",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L324-L329")),
+            real(HS80_ID),
+        ],
+    ),
+    read(
+        CORSAIR_NEW,
+        0x0008_0213,
+        "the version of a Corsair receiver",
+        [
+            real(hc_new!("corsair_void_v2w.hpp#L316-L321")),
+            real(HS80_VERSION),
         ],
     ),
     read(
@@ -1016,6 +1230,12 @@ pub static NEVER_SENT: &[NeverSent] = &[
     },
     NeverSent {
         families: NOVA_FIVE,
+        command: 0x27,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: NOVA_FIVE,
         command: 0x35,
         name: "radio mode",
         why: "it changes how the headset and its dongle talk to each other",
@@ -1051,6 +1271,30 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "they are for the maker",
     },
     NeverSent {
+        families: LATEST,
+        command: 0xFD,
+        name: "factory reset",
+        why: "it wipes every setting",
+    },
+    NeverSent {
+        families: LATEST,
+        command: 0x27,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
+        families: NOVA_ELITE,
+        command: 0xC3,
+        name: "radio mode",
+        why: "it changes how the headset and its base talk to each other",
+    },
+    NeverSent {
+        families: ARCTIS_PRO,
+        command: 0x27,
+        name: "volume limiter",
+        why: "it is a hearing protection setting",
+    },
+    NeverSent {
         families: NOVA_PRO,
         command: 0xFD,
         name: "factory reset",
@@ -1069,7 +1313,7 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it resets the headset",
     },
     NeverSent {
-        families: CENTURION,
+        families: BOTH_CENTURIONS,
         command: call(0x010A, 0),
         name: "firmware update",
         why: "firmware is not changed here",
@@ -1121,6 +1365,18 @@ pub static NEVER_SENT: &[NeverSent] = &[
         command: call(0x1E00, 0),
         name: "hidden features",
         why: "it opens the maker's test commands",
+    },
+    NeverSent {
+        families: CORSAIR_NEW,
+        command: 0x0009_0103,
+        name: "software mode",
+        why: "its own buttons stop working, and it makes a sound in the ear",
+    },
+    NeverSent {
+        families: CORSAIR_NEW,
+        command: 0x0008_0103,
+        name: "software mode of the receiver",
+        why: "the headset's own buttons stop working",
     },
     NeverSent {
         families: VOID,
@@ -1207,6 +1463,20 @@ pub enum Refusal {
     Value(u32),
 }
 
+/// Why a setting is read on `model` and not changed; `None` for one that is changed, or that it does not have.
+#[must_use]
+pub fn only_shown(model: &Model, what: super::models::Extra) -> Option<&'static str> {
+    if nova::is_only_shown(model, what) {
+        Some("it is only shown on this headset, because one source alone says how it is changed")
+    } else if what == super::models::Extra::FunctionKey && razer::is_key_only_shown(model) {
+        Some(
+            "it is only shown on this headset, because nobody is known to have changed it on this model",
+        )
+    } else {
+        None
+    }
+}
+
 const NO_QUESTION: &str = "this headset has no such question";
 
 /// The report of a request, if this model may be sent it. `feature` is the HID++ feature the request
@@ -1217,6 +1487,10 @@ const NO_QUESTION: &str = "this headset has no such question";
 pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Result<Frame, Refusal> {
     use super::models::Offer;
     let offered = match request {
+        // A Nova 7P has no sidetone, and its microphone level is in the same answer.
+        Request::Sidetone if model.extra(super::models::Extra::MicrophoneLevel).is_some() => {
+            Offer::Change
+        }
         Request::Sidetone | Request::SetSidetone(_) => model.sidetone,
         Request::PowerOff | Request::SetPowerOff(_) => model.power_off,
         Request::Save if !model.sidetone.is_change() => model.power_off,
@@ -1224,6 +1498,7 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         | Request::Status
         | Request::Charging
         | Request::Connection
+        | Request::Wake(_)
         | Request::FindFeature(_) => Offer::Change,
     };
     if let Offer::No(why) = offered {
@@ -1246,9 +1521,12 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         Family::ArctisSeven => arctis_seven(request),
         Family::ArctisPro => arctis_pro(request),
         Family::ArctisNine => arctis_nine(request),
-        Family::NovaPro => nova_pro(request),
+        Family::NovaPro => nova_pro(6, request),
+        Family::NovaElite => nova_pro(1, request).filter(|_| !sidetone_of(request)),
+        Family::GameBuds => game_buds(request),
         Family::HidPp => hidpp(request, feature),
-        Family::Centurion => centurion(request, feature),
+        Family::Centurion => centurion(&[0x51], request, feature),
+        Family::CenturionLater => centurion(&addressed::START, request, feature),
         // Their own frames and lists: [`maxwell::encode`], [`inzone::encode`], [`razer::encode`],
         // [`razer_x::encode`], [`astro::encode`],
         // [`razer_pa::encode`].
@@ -1263,9 +1541,11 @@ pub fn encode(model: &Model, request: Request, feature: Option<Feature>) -> Resu
         | Family::AstroFive
         | Family::RazerRemote
         | Family::RazerTells => None,
+        Family::CorsairNew => newer_corsair(request),
         Family::CorsairVoid => match request {
             Request::Status => Some(vec![0xC9, 0x64]),
             Request::Charging
+            | Request::Wake(_)
             | Request::Connection
             | Request::Sidetone
             | Request::SetSidetone(_)
@@ -1292,7 +1572,9 @@ fn nova(request: Request) -> Option<Vec<u8>> {
         Request::PowerOff => vec![0, 0xA0],
         Request::SetPowerOff(minutes) => vec![0, 0xA3, minutes],
         Request::Save => vec![0, 0x09],
-        Request::Charging | Request::Connection | Request::FindFeature(_) => return None,
+        Request::Charging | Request::Connection | Request::Wake(_) | Request::FindFeature(_) => {
+            return None;
+        }
     })
 }
 
@@ -1306,6 +1588,7 @@ fn arctis_one(request: Request) -> Option<Vec<u8>> {
         | Request::PowerOff
         | Request::SetPowerOff(_)
         | Request::Save
+        | Request::Wake(_)
         | Request::FindFeature(_) => None,
     }
 }
@@ -1320,6 +1603,7 @@ fn arctis_seven(request: Request) -> Option<Vec<u8>> {
         | Request::PowerOff
         | Request::SetPowerOff(_)
         | Request::Save
+        | Request::Wake(_)
         | Request::FindFeature(_) => None,
     }
 }
@@ -1328,13 +1612,13 @@ fn arctis_pro(request: Request) -> Option<Vec<u8>> {
     match request {
         Request::Status => Some(vec![0, 0x40, 0xAA]),
         Request::Connection => Some(vec![0, 0x41, 0xAA]),
-        Request::Charging
-        | Request::Sidetone
-        | Request::SetSidetone(_)
-        | Request::PowerOff
-        | Request::SetPowerOff(_)
-        | Request::Save
-        | Request::FindFeature(_) => None,
+        // One answer has all its settings.
+        Request::Sidetone | Request::PowerOff => Some(vec![0, 0x12, 0xAA]),
+        Request::SetSidetone(level) => Some(vec![0, 0x39, 0xAA, level]),
+        // In tens of minutes; every time that is offered is a full number of them.
+        Request::SetPowerOff(minutes) => Some(vec![0, 0x3C, 0xAA, minutes.checked_div(10)?]),
+        // The sources disagree on the command (`09` and `90`).
+        Request::Charging | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1354,27 +1638,49 @@ fn arctis_nine(request: Request) -> Option<Vec<u8>> {
             let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
             Some(vec![0, 0x04, 0, high, low])
         }
-        Request::Charging | Request::Save | Request::FindFeature(_) => None,
+        Request::Charging | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
-fn nova_pro(request: Request) -> Option<Vec<u8>> {
+const fn sidetone_of(request: Request) -> bool {
+    matches!(request, Request::Sidetone | Request::SetSidetone(_))
+}
+
+fn game_buds(request: Request) -> Option<Vec<u8>> {
+    match request {
+        Request::Status | Request::PowerOff => Some(vec![0, 0xB0]),
+        Request::SetPowerOff(minutes) => Some(vec![0, 0xC1, minutes]),
+        Request::Save => Some(vec![0, 0x09]),
+        Request::Charging
+        | Request::Connection
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::Wake(_)
+        | Request::FindFeature(_) => None,
+    }
+}
+
+/// `id` is the number of its report.
+fn nova_pro(id: u8, request: Request) -> Option<Vec<u8>> {
     match request {
         // The timer is in the same answer.
-        Request::Status | Request::PowerOff => Some(vec![6, 0xB0]),
-        Request::Sidetone => Some(vec![6, 0x20]),
-        Request::SetSidetone(level) => Some(vec![6, 0x39, level]),
-        Request::SetPowerOff(minutes) => Some(vec![6, 0xC1, super::nova_pro::number(minutes)?]),
-        Request::Save => Some(vec![6, 0x09]),
-        Request::Charging | Request::Connection | Request::FindFeature(_) => None,
+        Request::Status | Request::PowerOff => Some(vec![id, 0xB0]),
+        Request::Sidetone => Some(vec![id, 0x20]),
+        Request::SetSidetone(level) => Some(vec![id, 0x39, level]),
+        Request::SetPowerOff(minutes) => Some(vec![id, 0xC1, super::nova_pro::number(minutes)?]),
+        Request::Save => Some(vec![id, 0x09]),
+        Request::Charging | Request::Connection | Request::Wake(_) | Request::FindFeature(_) => {
+            None
+        }
     }
 }
 
-fn centurion(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
+/// `start` is what comes before the length.
+fn centurion(start: &[u8], request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
     // The length counts itself out and the byte after it in.
     let frame = |message: &[u8]| {
         let length = u8::try_from(message.len()).ok()?.checked_add(1)?;
-        Some([&[0x51, length, 0][..], message].concat())
+        Some([start, &[length, 0], message].concat())
     };
     // Passed on to the headset: the bridge, its function 1, a length of 12 bits, and 0 for the headset.
     let behind = |index: u8, function: u8, arguments: &[u8]| {
@@ -1400,7 +1706,7 @@ fn centurion(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
             frame(&[0, SOFTWARE_ID, high, low])
         }
         Request::FindFeature(id) => behind(0, 0, &id.to_be_bytes()),
-        Request::Charging | Request::Save => None,
+        Request::Charging | Request::Save | Request::Wake(_) => None,
     }
 }
 
@@ -1421,7 +1727,7 @@ fn hidpp(request: Request, feature: Option<Feature>) -> Option<Vec<u8>> {
             let [high, low] = id.to_be_bytes();
             Some(vec![0x11, 0xFF, 0, SOFTWARE_ID, high, low])
         }
-        Request::Charging | Request::Connection | Request::Save => None,
+        Request::Charging | Request::Connection | Request::Save | Request::Wake(_) => None,
     }
 }
 
@@ -1435,7 +1741,7 @@ fn cloud_two(request: Request) -> Option<Vec<u8>> {
         Request::Sidetone => ask(0x06),
         Request::SetSidetone(on) => Some(vec![0x06, 0xFF, 0xBB, 0x21, on]),
         // Asking whether it is connected has a side effect ([`NEVER_SENT`]).
-        Request::Connection | Request::Save | Request::FindFeature(_) => None,
+        Request::Connection | Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1452,7 +1758,25 @@ fn cloud_three(request: Request) -> Option<Vec<u8>> {
             let [high, low] = u16::from(minutes).checked_mul(60)?.to_be_bytes();
             Some(vec![0x0C, 0x02, 0x03, 0x00, 0x00, 0x4A, high, low])
         }
-        Request::Save | Request::FindFeature(_) => None,
+        Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
+    }
+}
+
+fn newer_corsair(request: Request) -> Option<Vec<u8>> {
+    let ask = |whom, number| Some(vec![0x02, whom, 0x02, number]);
+    match request {
+        Request::Status => ask(9, 0x0F),
+        Request::Charging => ask(9, 0x10),
+        Request::Connection => ask(9, 0x12),
+        Request::Wake(0) => ask(8, 0x13),
+        Request::Wake(1) => ask(8, 0x12),
+        Request::Wake(_)
+        | Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::PowerOff
+        | Request::SetPowerOff(_)
+        | Request::Save
+        | Request::FindFeature(_) => None,
     }
 }
 
@@ -1465,7 +1789,7 @@ fn cloud_three_wireless(request: Request) -> Option<Vec<u8>> {
         Request::SetSidetone(on) => Some(vec![0x66, 0x01, on]),
         Request::PowerOff => Some(vec![0x66, 0x85]),
         Request::SetPowerOff(minutes) => Some(vec![0x66, 0x02, minutes]),
-        Request::Save | Request::FindFeature(_) => None,
+        Request::Save | Request::Wake(_) | Request::FindFeature(_) => None,
     }
 }
 
@@ -1476,20 +1800,27 @@ fn cloud_alpha(request: Request) -> Option<Vec<u8>> {
         Request::Connection => Some(vec![0x21, 0xBB, 0x03]),
         Request::PowerOff => Some(vec![0x21, 0xBB, 0x07]),
         Request::SetPowerOff(minutes) => Some(vec![0x21, 0xBB, 0x12, minutes]),
-        Request::Sidetone | Request::SetSidetone(_) | Request::Save | Request::FindFeature(_) => {
-            None
-        }
+        Request::Sidetone
+        | Request::SetSidetone(_)
+        | Request::Save
+        | Request::Wake(_)
+        | Request::FindFeature(_) => None,
     }
 }
 
 /// The command in finished bytes, and the bytes after it. `SteelSeries` and `HyperX`: the command byte.
-/// Corsair: the first two bytes. HID++: the feature id and, in the last two hex digits, the function.
+/// Corsair: the first two bytes, or who is asked, what is done and the number. HID++: the feature id and, in the last two hex digits, the function.
 fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<(u32, &[u8])> {
     match (family, bytes) {
         (
-            Family::NovaPercent | Family::NovaSteps | Family::NovaFive | Family::ArctisNine,
+            Family::NovaPercent
+            | Family::NovaSteps
+            | Family::NovaFive
+            | Family::ArctisNine
+            | Family::GameBuds,
             [0, command, rest @ ..],
         )
+        | (Family::NovaElite, [1, command, rest @ ..])
         | (Family::ArctisOne | Family::ArctisSeven | Family::NovaPro, [0x06, command, rest @ ..])
         | (Family::CloudThree, [0x66, command, rest @ ..])
         | (Family::CloudAlpha, [0x21, 0xBB, command, rest @ ..])
@@ -1498,9 +1829,13 @@ fn command_of(family: Family, bytes: &[u8], feature: Option<Feature>) -> Option<
             Some((u32::from(*command), rest))
         }
         (Family::ArctisPro, [0, command, 0xAA, rest @ ..]) => Some((u32::from(*command), rest)),
-        (Family::Centurion, [0x51, length, 0, message @ ..]) => {
+        (Family::Centurion, [0x51, length, 0, message @ ..])
+        | (Family::CenturionLater, [0x50, 0x23, length, 0, message @ ..]) => {
             let whole = usize::from(*length) == message.len().saturating_add(1);
             centurion_command(message, feature).filter(|_| whole)
+        }
+        (Family::CorsairNew, [0x02, whom, what, number, rest @ ..]) => {
+            Some((u32::from_be_bytes([0, *whom, *what, *number]), rest))
         }
         (Family::CorsairVoid, [first, second, rest @ ..]) => {
             Some((u32::from(u16::from_be_bytes([*first, *second])), rest))
@@ -1558,9 +1893,12 @@ pub(super) fn denied(family: Family, command: u32) -> Option<&'static str> {
 fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), Refusal> {
     let (command, rest) = command_of(family, bytes, feature).ok_or(Refusal::NotListed(u32::MAX))?;
     // A question about a feature counts as the feature: not even its place is asked for.
-    let by_feature = matches!(family, Family::HidPp | Family::Centurion);
+    let by_feature = matches!(
+        family,
+        Family::HidPp | Family::Centurion | Family::CenturionLater
+    );
     let asked = match (family, command, rest) {
-        (Family::HidPp | Family::Centurion, 0, [high, low]) => {
+        (Family::HidPp | Family::Centurion | Family::CenturionLater, 0, [high, low]) => {
             u32::from(u16::from_be_bytes([*high, *low])) << 8
         }
         _ => command,
@@ -1584,7 +1922,9 @@ fn check(family: Family, bytes: &[u8], feature: Option<Feature>) -> Result<(), R
         // Only the features we use may be looked for.
         return match (family, asked >> 8) {
             (Family::HidPp, 0x8300 | 0x1F20)
-            | (Family::Centurion, 0x0003 | 0x0104 | 0x0108 | 0x0604) => Ok(()),
+            | (Family::Centurion, 0x0003 | 0x0104 | 0x0108 | 0x0604)
+            // The others are for [`addressed`].
+            | (Family::CenturionLater, 0x0003 | 0x0104) => Ok(()),
             _ => Err(Refusal::NotListed(asked)),
         };
     }
