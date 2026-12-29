@@ -247,6 +247,12 @@ struct Seen {
 }
 
 impl Shared {
+    /// How long the person has to answer; a test can give less.
+    fn trial_limit(&self) -> Duration {
+        let set = *self.limit.lock().unwrap_or_else(PoisonError::into_inner);
+        set.unwrap_or(ANSWER_WITHIN)
+    }
+
     fn show_trial(&self, view: Option<HeadsetTrialView>) {
         *self.trial.lock().unwrap_or_else(PoisonError::into_inner) = view;
         (self.repaint)();
@@ -398,7 +404,7 @@ impl Worker {
             after: after.map(|b| b.to_vec()),
             said: None,
         };
-        let until = Instant::now().checked_add(self.trial_limit());
+        let until = Instant::now().checked_add(self.shared.trial_limit());
         let Some(until) = until.filter(|_| after == Some(new)) else {
             self.goes_back(&store, &running, Because::NotTaken, &seen);
             return Ok(());
@@ -412,19 +418,6 @@ impl Worker {
             _lock: lock,
         });
         Ok(())
-    }
-
-    #[cfg(not(any(test, feature = "testing")))]
-    const fn trial_limit(&self) -> Duration {
-        ANSWER_WITHIN
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    fn trial_limit(&self) -> Duration {
-        let limit = self.shared.limit.lock();
-        limit
-            .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or(ANSWER_WITHIN)
     }
 
     fn answer_trial(&mut self, worked: bool) -> Result<(), ApiError> {

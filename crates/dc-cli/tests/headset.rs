@@ -362,7 +362,7 @@ fn send_never_says_that_the_headset_has_it() {
     assert!(err.contains("status"), "{err}");
 }
 
-// derived-doc: `33` and 24 plus two for each decibel, `dc_protocol::headsets::unread`.
+// derived-doc: `33` and 24 plus two for each decibel, the sources in the audit.
 #[test]
 fn ten_bands_are_sent_together_and_never_called_what_the_headset_has() {
     let is_on = "out 00 b0\nin b0 03 02 03 64 64\n";

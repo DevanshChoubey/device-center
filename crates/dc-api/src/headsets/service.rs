@@ -76,8 +76,7 @@ pub(super) struct Shared {
     snapshots: Mutex<BTreeMap<DeviceId, HeadsetSnapshot>>,
     /// The trial that runs, how the last one ended, or one that was cut off.
     pub(super) trial: Mutex<Option<HeadsetTrialView>>,
-    /// How long a test gives the person.
-    #[cfg(any(test, feature = "testing"))]
+    /// How long the person has to answer a trial, where a test gives less than usual.
     pub(super) limit: Mutex<Option<Duration>>,
     pub(super) stop: AtomicBool,
     pub(super) repaint: Repaint,
@@ -171,7 +170,6 @@ impl Headsets {
         let shared = Arc::new(Shared {
             snapshots: Mutex::default(),
             trial: Mutex::default(),
-            #[cfg(any(test, feature = "testing"))]
             limit: Mutex::default(),
             stop: AtomicBool::new(false),
             repaint,
