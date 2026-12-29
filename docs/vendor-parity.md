@@ -90,7 +90,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
 | Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | distance: to try on the Viper V3 Pro and V4 Pro; `protocol/input/razer/trial/values.rs`. Calibration: no; `protocol/input/razer/lists.rs` (calibration never sent: `0B 02`, `04`, `05`, `08`, `09`, `0C`, `0D`; the rest of class `0B` is not on that list) | device | the sources do not agree on what goes before the distance ([try-it.md](try-it.md)) |
-| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged; Huntsman V2 Analog and Mini Analog: press depth, the same way; `protocol/input/razer/hall.rs` | device or app | never tried by us; its stored profiles are not changed |
+| Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged. A click keeps them in the profile in use, but not rapid trigger all the way. Huntsman V2 Analog and Mini Analog: press depth, the same way; `protocol/input/razer/hall.rs` | device or app | never tried by us |
 | Headset sound: THX Spatial, equalizer [RZ9] | medium | no: we have no Razer headset; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
 | Settings follow the account; can also be used as a guest [RZ10] | low | no | cloud | rule: no accounts |
 
@@ -675,7 +675,7 @@ What a real device showed to do harm or not to work stays closed whatever the so
 | Macros | VIA | (g) reading them can show passwords | the owner, with a page that hides them | `input/via/never.rs` |
 | Knobs | VIA, not Vial | (a) one program, on a DOIO KB03-01 | read with `14`, set with `15`, read again, turn it, on another keyboard | the same |
 | Layout options | VIA | (a) | the VIA app changing one, recorded: `03 02` | the same |
-| Changes that stay after the keyboard is unplugged | Razer Huntsman V3 Pro family, Huntsman V2 Analog, Huntsman Mini Analog | (a) | Synapse storing one key's depth, recorded | `input/razer/hall.rs` |
+| Changes that stay after the keyboard is unplugged | Razer Huntsman V2 Analog, Huntsman Mini Analog | (a) | Synapse storing one key's depth, recorded | `input/razer/hall.rs` |
 | Sidetone, power-off time | SteelSeries Arctis Nova 7, 7X, 7P with their first firmware; Arctis 7+, 7P+, 7X+; Arctis 1, 7, Pro | (f) no answer after a change | `20` or `A0` answered by one of them after a change | `headsets/models.rs` |
 | Sidetone | Corsair Void; Logitech G533 | (b), the Void also (f) | the maker's app moving the slider once, recorded | `headsets/guard.rs` |
 | Power-off time | Logitech G535, G935; PRO X Wireless | (a); (b) | G HUB changing it once, recorded | `headsets/models.rs` |
