@@ -31,10 +31,21 @@ const LAY = (() => {
       + (up.length ? (t.length ? `<div class="status-line err" role="status">${busy(t)}</div>` : "") + chips("Held, another layer", up.map(n => [when(tap, `Layer ${n}`), `Layer ${n}`]), now, want, set, no) : ""); };
   /* Which layer is on cannot be read, so this is said before such a key is changed. */
   const note = now => isFlip(now) ? `<div class="banner info" role="note" style="margin:0 16px 12px">${I.info}<span class="grow"><b>Turn ${now.replace(" on and off", "").toLowerCase()} off before you change this key.</b> Device Center can't see whether it is on. If it stays on, switch the keyboard off or unplug it once.</span></div>` : "";
+  /* Up to three keys at once, as Ctrl + Shift + Escape. Nothing is sent before "Use it". State: in.held the keys that are held, in.with the last one, in.withcat where it is chosen. */
+  const more = () => fv("in.several", "") === "1", HELD = { "Left Ctrl": "Ctrl", "Left Shift": "Shift", "Left Alt": "Alt", "Left Win": "Win" };
+  const several = (now, want, set, off, { ui, LISTS }) => { const m = now.includes(" + ") ? now.split(" + ") : [], kept = fv("in.held", m.slice(0, -1).join(",")).split(",").filter(Boolean), key = fv("in.with", m.at(-1) || ""), cat = fv("in.withcat", "letters"), most = 2;
+    const flipKey = h => (kept.includes(h) ? kept.filter(x => x !== h) : Object.values(HELD).filter(x => x === h || kept.includes(x))).join(","), all = [...kept, key].filter(Boolean).join(" + "), ready = kept.length && key;
+    const pick = (label, items, sel, k, small) => `<div class="f-pick" style="padding-top:0"><span class="chips ${small ? "in-small" : ""}" role="group" aria-label="${label}">${items.map(([id, l, to, no]) => `<button class="chip" aria-pressed="${sel(id)}" ${off || no ? "disabled" : ""} data-fx="${ui(k, to)}">${l}</button>`).join("")}</span></div>`;
+    return fr("Held", "One or two of these. They are the left ones.", "") + pick("Held", Object.values(HELD).map(h => [h, h, flipKey(h), !kept.includes(h) && kept.length >= most]), h => kept.includes(h), "held")
+      + fr("Together with", "", "") + `<div class="in-cats" style="padding-top:0"><span class="seg g wrap" role="group" aria-label="Together with">${["letters", "keys", "fkeys"].map(q => `<button class="${q === cat ? "on" : ""}" aria-pressed="${q === cat}" ${q === cat ? "" : `data-fx="${ui("withcat", q)}"`}>${LISTS[q][0]}</button>`).join("")}</span></div>`
+      + pick("Together with", LISTS[cat][1].filter(t => !/^(Left|Right) (Ctrl|Shift|Alt|Win)$/.test(t)).map(t => [t, t, t]), t => t === key, "with", cat !== "keys")
+      + `<div class="in-foot" style="padding:0 16px 14px"><span>${ready ? all === now ? `${all}: in use.` : `The key will type ${all}.` : "Choose what is held, and one more key."}</span><button class="btn small primary" ${ready && !off && all !== now ? `data-fx="${set(all)}"` : "disabled"}>Use it</button></div>`; };
+  const brief = t => t.includes(" + ") ? "+" + ({ Escape: "Esc", Delete: "Del" }[t.split(" + ").at(-1)] || t.split(" + ").at(-1)) : t.endsWith(" click") && more() ? t.slice(0, -6) : null;
+  const NEW = () => more() ? " As far as we know, nobody has tried several keys at once or a mouse button on a key of this model yet. A change counts only when the keyboard confirms it." : "";
   const FOOT = " As far as we know, nobody has tried layer keys or tap and hold on this model yet. A change counts only when the keyboard confirms that it has stored it.";
   const nkey = (x, kr) => !x.nkey ? [] : kr({ type: "switch", key: "nkro", title: "All keys at once", sub: "Also called N-key rollover. Every key you hold counts, not only six. Switch it off if a computer or its start menu does not take the keyboard.", value: x.vals.nkro,
     ...(fv("in.nkfix", "") ? { readOnly: "The keyboard says that it decides this itself, so it can only be read here." } : {}) });
-  const scenes = sc => { const HB = "invia", s = (f, dev = HB) => sc(dev, { "in.lay": "1", [dev + ".map"]: "-", "in.key": "k10", ...f }, { sub: "in-map" }), m = "k10=" ;
+  const scenes = sc => { const HB = "invia", s = (f, dev = HB) => sc(dev, { "in.lay": "1", [dev + ".map"]: "-", "in.key": "k10", ...f }, { sub: "in-map" }), m = "k10=", sev = f => sc("inkeys60", { "in.several": "1", "in.key": "caps", "in.cat": "several", "inkeys60.map": "-", ...f }, { sub: "in-map" });
     return { "Mice and keyboards: layer keys, tap and hold": {
       "in-layer": ["Layers: nothing chosen yet", s({ "in.cat": "layer" })],
       "in-layer-wait": ["Layers: waiting", s({ "in.cat": "layer", [HB + ".map"]: `->${m}Layer 2 while held` })],
@@ -47,10 +58,16 @@ const LAY = (() => {
       "in-hold-on": ["Tap and hold, in use", s({ "in.cat": "hold", [HB + ".map"]: `${m}A, Left Ctrl when held` })],
       "in-hold-failed": ["Tap and hold: not confirmed", s({ "in.cat": "hold", [HB + ".map"]: `-!${m}A, Left Ctrl when held` })],
       "in-hold-none": ["Tap and hold: a key that types nothing", s({ "in.cat": "hold", [HB + ".map"]: `${m}Mute` })] },
+    "Mice and keyboards: several keys at once": {
+      "in-several": ["Nothing chosen yet", sev({})],
+      "in-several-ready": ["Ready to be used", sev({ "in.held": "Ctrl,Shift", "in.with": "Escape", "in.withcat": "keys" })],
+      "in-several-set": ["In use", sev({ "inkeys60.map": "caps=Ctrl + Shift + Escape", "in.withcat": "keys" })],
+      "in-several-failed": ["Not confirmed", sev({ "inkeys60.map": "-!caps=Ctrl + C", "in.held": "Ctrl", "in.with": "C" })],
+      "in-several-mouse": ["A key as a mouse button", sev({ "in.cat": "mouse", "inkeys60.map": "caps=Middle click" })] },
     "Mice and keyboards: more for a Keychron keyboard": {
       "in-nkey": ["All keys at once", sc(ID, {})], "in-nkey-wait": ["Waiting", sc(ID, { [ID + ".nkro"]: "on>off" })], "in-nkey-failed": ["Not confirmed", sc(ID, { [ID + ".nkro"]: "on!off" })], "in-nkey-read": ["The keyboard decides it", sc(ID, { "in.nkfix": "1" })],
       "in-snap-click": ["One of two: ready to be used", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12" }, { sub: "in-more" })],
       "in-snap-click-set": ["One of two, in use", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.jobs": "k10=snap+k12+last,k12=snap+k10+last" }, { sub: "in-more" })],
       "in-snap-click-full": ["No room for another pair", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12", "in.full": "20" }, { sub: "in-more" })] } }; };
-  return { devices, on, short, part, body, note, nkey, scenes, FOOT, ID };
+  return { devices, on, NEW, more, several, brief, short, part, body, note, nkey, scenes, FOOT, ID };
 })();

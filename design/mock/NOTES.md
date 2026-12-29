@@ -2220,3 +2220,11 @@ Two rows at the end of the group "Movement".
 - **Turn the sensor:** a slider from −30° to +30°, 0° is straight. No source says to which side a positive angle turns, and the line says so.
 - **Performance mode:** three choices with the maker's names, "Performance", "eSports" and "Ultra". It is another row than the switch "Performance mode" of Logitech's office mice, which has only on and off.
 - The mouse takes about two seconds to say the new value, so "Waiting…" stays longer than for the other rows.
+
+## Several keys at once, and mouse buttons, on a key (MonsGeek, Akko and the like; `layer-keys.js`, scenes `in-several`)
+
+Two more kinds on the page about keys: "Mouse", with the same choices as for a mouse, and "Several keys".
+
+- **Several keys** has one or two of Ctrl, Shift, Alt and Win, the left ones, and one more key. Nothing is sent before "Use it", and the line beside the button says what the key will type.
+- In the drawing such a key has a plus and its last key, as "+Esc". The whole is in "Does now".
+- Fn is not among them.
