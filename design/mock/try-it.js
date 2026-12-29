@@ -100,6 +100,17 @@ const TRY = (() => {
   const hnote = t => note("info", `<b>${t}</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.`);
   const HEND = `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`;
   const besidePage = (d, was) => was + hnote("This headset does not say everything it is set to.") + hrows(BESIDE[d.id]) + HEND;
+  /* Ten bands for a headset that never tells them: all in one frame, one button for the ten. */
+  const FOUR4 = "hsnova4", HZ = ["31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
+  const bandsAt = () => FX() && S.f ? S.f.bands || "" : "";
+  const sendBands = () => { const st = bandsAt(), set = st ? [3, 2, 1, 0, 0, 0, -1, 0, 1, 2] : HZ.map(() => 0), db = v => `${v > 0 ? "+" : ""}${v} dB`;
+    const line = st === "wait" ? fwait("Sending ten bands…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${set.map(v => (v > 0 ? "+" : "") + v).join(", ")} dB. The headset does not say whether it took them.</div>`
+      : st === "failed" ? `<div class="status-line err" role="status">Could not be sent: the headset is off. ${fbtn("Try again", "bands:wait:sent:")}</div>` : "";
+    return fgrp("Equalizer in the headset", [`<div class="row noicon"><span class="row-main"><span class="row-title">Ten bands, sent together</span><span class="row-sub">They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.</span></span><button class="btn small primary" aria-label="Send the ten bands" ${st === "wait" ? "disabled" : ""} data-fx="bands:wait:sent:">Send</button></div>${line}`,
+      ...HZ.map((h, i) => fr(h, "", `<span class="row-value">${db(set[i])}</span>`) + `<div class="slider-row"><input type="range" min="-12" max="12" step="0.5" value="${set[i]}" aria-label="${h}" aria-valuetext="${db(set[i])}" ${st === "wait" ? "disabled" : ""}></div>`)]); };
+  const FROWS = [VOICE(FOUR), MICL(10), ["Microphone", "Light of the muted microphone", "", FOUR], ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
+  const fourPage = was => { const a = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
+    return was.slice(0, a) + hnote("This headset never says what it is set to.") + hrows(FROWS) + was.slice(a, end) + sendBands() + HEND; };
   const headPage = was => { const at = was.indexOf('<div class="group-title">'), end = was.lastIndexOf('<p class="footnote">');
     return was.slice(0, at) + hnote("This headset never says what it is set to.") + hrows(HROWS) + was.slice(at, end) + HEND; };
 
@@ -223,6 +234,8 @@ const TRY = (() => {
       "try-headset-no": ["No: the old value is back", h("no", 1)], "try-headset-yes": ["Yes: open on this headset", h("yes", 1)], "try-headset-open": ["The setting is open", h("open")] },
     "Send: a device that never answers": {
       "send-none": ["Nothing chosen", sc(MOUSE, { send: "" })], "send-chosen": ["A value chosen", sc(MOUSE, { send: "chosen" })], "send-wait": ["Sending", sc(MOUSE, { send: "wait" })], "send-sent": ["Sent, and not checked", sc(MOUSE, { send: "sent" })], "send-failed": ["Could not be sent", sc(MOUSE, { send: "failed" })] },
+    "Send: ten bands": Object.fromEntries([["", "Nothing sent"], ["chosen", "Bands moved, not sent"], ["wait", "Sending"], ["sent", "Sent, and not checked"], ["failed", "Could not be sent"]].map(([k, n]) =>
+      ["send-bands" + (k && "-" + k), [n, { view: "device", dev: FOUR4, f: { send: "", bands: k } }]])),
     "Nine settings": {
       "nine-vial": ["Knobs, layout, tapping and holding", n(VIAL)], "nine-knob": ["What each knob does", n(VIAL, {}, { sub: "nine-knob" })],
       "nine-side": ["The light at the sides", n(SIDE, { "in.zone": "sides" })], "nine-colours": ["Colour of each key", n(SIDE, {}, { sub: "nine-colours" })],
@@ -230,5 +243,5 @@ const TRY = (() => {
       "nine-office": ["Keys kept in the keyboard, other computers", n(OFF)], "nine-office-keys": ["What its keys do", n(OFF, {}, { sub: "nine-office" })], "nine-host": ["Before it leaves this computer", n(OFF, {}, { dialog: "nine-host" })],
       "nine-lights": ["Lights of a newer G keyboard", n(GLIGHT)] }
   };
-  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : BESIDE[d.id] ? besidePage(d, was) : d.id === BUDS ? budsPage(was) : d.id === NOVA ? novaPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
+  return { devices, ids: Object.keys(devices), on: mine, page, headset: (d, was) => d.id === HEAD ? headPage(was) : d.id === FOUR4 ? fourPage(was) : BESIDE[d.id] ? besidePage(d, was) : d.id === BUDS ? budsPage(was) : d.id === NOVA ? novaPage(was) : was, open, sub, bar, dialog, asks: k => /^nine-/.test(k), home: () => crash(), scenes };
 })();

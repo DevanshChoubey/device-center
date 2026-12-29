@@ -108,6 +108,10 @@ KIT.brand({
       parts: HEADSET.one(null, { word: "Normal" }),
       page: () => ({ readOnly: "This headset does not say what it is set to, so a change could not be checked. Change it in the maker's app.", groups: [
         { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 100%" }] }] }) },
+    { id: "hsnova4", name: "SteelSeries Arctis Nova 4 or 4X", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
+      parts: HEADSET.one(null, { word: "Normal" }),
+      page: () => ({ readOnly: "This headset does not say what it is set to, so a change could not be checked. Change it in the maker's app.", groups: [
+        { title: "Game and chat", rows: [{ type: "value", key: "balance", title: "Balance", value: "Game 100% · Chat 100%" }] }] }) },
     { id: "hslogi", name: "Logitech G733", model: "Headset with a USB dongle", brand: "Logitech", cls: "headphones", dongle: true, tone: "#2f9bd6",
       parts: HEADSET.one(null, { word: "High" }),
       page: () => ({ groups: [
