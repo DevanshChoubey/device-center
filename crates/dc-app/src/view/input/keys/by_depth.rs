@@ -169,7 +169,7 @@ impl DeepPoint {
         };
         match self.may_be {
             Some(other) => format!(
-                "{sub} It may be at {} whatever you choose: the sources disagree about this keyboard.",
+                "Further down than the first point. On this keyboard it may stay at {} whatever you choose: the sources disagree.",
                 super::mm(other)
             ),
             None => sub.to_owned(),
