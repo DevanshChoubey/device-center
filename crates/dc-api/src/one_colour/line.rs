@@ -279,6 +279,8 @@ pub(super) fn ended(error: &ApiError, gone: bool) -> End {
         | ApiError::NotSupported { .. }
         | ApiError::IdKey(_)
         | ApiError::Startup(_)
+        | ApiError::CorsairCoolingDown { .. }
+        | ApiError::CorsairWakeUnavailable
         | ApiError::Shutdown => false,
     };
     if silent {

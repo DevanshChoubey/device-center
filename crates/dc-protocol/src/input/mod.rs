@@ -351,12 +351,12 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
+        Family::Corsair => !corsair::ironclaw::is_wired(model),
         Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Asus => asus::has_battery(model),
         Family::Logitech => logitech::has_battery(model),
         Family::RongYuan
-        | Family::Corsair
         | Family::Atk
         | Family::Mchose
         | Family::Rapoo
@@ -382,6 +382,7 @@ pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> Option<&'static Mo
 pub fn sends_keys_too(model: &Model) -> bool {
     match model.family {
         Family::Atk => atk::is_shared(model),
+        Family::Corsair => corsair::ironclaw::is_wired(model),
         Family::Mchose => mchose::keys_not_known(model),
         Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Asus => asus::carries_a_keyboard(model),
@@ -390,7 +391,6 @@ pub fn sends_keys_too(model: &Model) -> bool {
         | Family::Glorious
         | Family::RongYuan
         | Family::Logitech
-        | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
         | Family::Lamzu
@@ -440,6 +440,7 @@ pub fn is_left_unread(model: &Model, number: u8) -> bool {
 pub fn keys_not_known(model: &Model) -> bool {
     match model.family {
         Family::Mchose => mchose::keys_not_known(model),
+        Family::Corsair => corsair::ironclaw::is_wired(model),
         Family::SteelSeries => steelseries::keys_not_known(model),
         Family::Asus => asus::carries_a_keyboard(model),
         Family::Rapoo => rapoo::keys_not_known(model),
@@ -451,7 +452,6 @@ pub fn keys_not_known(model: &Model) -> bool {
         | Family::Razer
         | Family::RongYuan
         | Family::Logitech
-        | Family::Corsair
         | Family::CorsairNxp
         | Family::Via
         | Family::Lamzu
@@ -513,7 +513,8 @@ pub fn tells_how_deep(model: &Model) -> bool {
 /// install one once its descriptor shows that nothing else is there.
 #[must_use]
 pub fn interface_not_shown(model: &Model) -> bool {
-    model.family == Family::Razer && razer::interface_not_shown(model.product)
+    (model.family == Family::Razer && razer::interface_not_shown(model.product))
+        || corsair::ironclaw::is_wired(model)
 }
 
 /// Whether the rules for Linux that come with Device Center may have `model`: not one whose [`interface_not_shown`], and not one that [`tells_how_deep`] its keys are, unless a release opened it before

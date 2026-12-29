@@ -34,6 +34,9 @@ mod service;
 mod session;
 mod trials;
 mod unread;
+mod virtuoso;
+
+pub use virtuoso::{VIRTUOSO_WARNING, VirtuosoSetting, VirtuosoState};
 
 pub use service::Headsets;
 pub use trials::{

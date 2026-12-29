@@ -109,7 +109,7 @@ Receiver `2B2A`, vendor interface 1, report id `08`, 17 bytes. Request `08 04 00
 
 ## Settings (writes)
 
-All Bragi writes are `TT 01 PP 00 value(LE)`. Software mode is needed (hardware mode answered status 3 on the tested mouse, [OpenMouse README.md 29-30](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-ironclaw-rgb-wireless/README.md?plain=1#L29-L30)). So **do not offer them** without an owner decision on mode switching.
+All Bragi writes are `TT 01 PP 00 value(LE)`. Software mode is needed (hardware mode answered status 3 on the tested mouse, [OpenMouse README.md 29-30](https://github.com/OpenMouse-Project/mouse-protocol/blob/da38edb512abda0cabde626f6f60c0aab914e8ae/captures/corsair-ironclaw-rgb-wireless/README.md?plain=1#L29-L30)). The owner subsequently approved a temporary mode switch only on the cabled Ironclaw RGB Wireless, for brightness and active DPI step. Other mouse paths stay read only. [Current Ironclaw audit](../../input-id-audit.md#cabled-settings).
 
 | Setting | Property | Status | Sources |
 |---|---|---|---|
@@ -142,7 +142,7 @@ Bragi firmware update commands: none found; ckb-next turns firmware update off f
 **Ready to build (battery, read only)**
 - Sabre v2 Pro `2B2A`: level.
 - Bragi level through receivers 1B7F (Dark Core RGB Pro SE) and 1BA6 (M65 RGB Ultra, slot 1).
-- Ironclaw RGB Wireless on its cable 1B4C (but check the stuck 100 % report).
+- Ironclaw RGB Wireless on cable 1B4C can report 100% regardless of charge. The cabled settings omit its battery reading.
 
 **Not ready**
 - M75, Scimitar SE, Sabre v3, VANGUARD 96 (one origin each; see owner decision).

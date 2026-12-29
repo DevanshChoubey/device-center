@@ -11,7 +11,7 @@ use std::time::Duration;
 use dc_core::ReadError;
 use dc_core::input::{Dpi, InputField, InputSetting, LightZone, Limits, Offer};
 
-use super::{FIRST, PAUSE, READS, Reply, SETTLE, packet, reply};
+use super::{FIRST, PAUSE, READS, RECEIVER, Reply, SETTLE, ironclaw, packet, reply};
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Family, Frame};
 
@@ -49,6 +49,13 @@ enum Outcome {
     Silent,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    Receiver,
+    Wired,
+    WiredInHardwareMode,
+}
+
 /// Reads the settings, one property after the other.
 #[derive(Debug)]
 pub struct Read {
@@ -61,12 +68,18 @@ pub struct Read {
     last: Option<u16>,
     dpi_x: Option<Result<u16, ReadError>>,
     settings: Settings,
+    connection: Connection,
 }
 
 impl Read {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(wired: bool) -> Self {
+        let mut open = VecDeque::from([POLLING, BRIGHTNESS, DPI_X, DPI_Y]);
+        if wired {
+            open.push_front(ironclaw::MODE);
+            open.push_back(ironclaw::STAGE);
+        }
         Self {
-            open: VecDeque::from([POLLING, BRIGHTNESS, DPI_X, DPI_Y]),
+            open,
             asks: 0,
             reads: 0,
             waiting: false,
@@ -75,14 +88,41 @@ impl Read {
             last: None,
             dpi_x: None,
             settings: Settings::default(),
+            connection: if wired {
+                Connection::Wired
+            } else {
+                Connection::Receiver
+            },
         }
     }
 
     fn put(&mut self, field: InputField, limits: Limits, value: Result<InputSetting, ReadError>) {
+        let changeable = self.connection == Connection::WiredInHardwareMode
+            && value.is_ok()
+            && matches!(
+                field,
+                InputField::Brightness(LightZone::Whole) | InputField::DpiActive
+            );
+        if changeable {
+            self.settings.not_tried.push(field);
+        }
         self.settings.offers.push(Offer {
             field,
             limits,
-            read_only: Some(READ_ONLY.to_owned()),
+            read_only: if changeable {
+                None
+            } else if self.connection != Connection::Receiver {
+                let why = if field == InputField::PollingRate {
+                    "Changing the polling rate reconnects this mouse."
+                } else if field == InputField::Dpi {
+                    "Choose a DPI stage to change the current DPI."
+                } else {
+                    "Reconnect the mouse and close iCUE before changing this setting."
+                };
+                Some(why.to_owned())
+            } else {
+                Some(READ_ONLY.to_owned())
+            },
             kept: true,
         });
         self.settings.values.push((field, value));
@@ -111,6 +151,20 @@ impl Read {
 
     fn take(&mut self, property: u8, value: Option<Result<u16, ReadError>>) {
         match (property, value) {
+            (ironclaw::MODE, Some(Ok(ironclaw::HARDWARE))) => {
+                self.connection = Connection::WiredInHardwareMode;
+            }
+            (ironclaw::STAGE, Some(value)) => self.put(
+                InputField::DpiActive,
+                Limits::Choices(vec![0, 1, 2]),
+                value.and_then(|slot| {
+                    let stage = u8::try_from(slot)
+                        .ok()
+                        .filter(|stage| *stage < 3)
+                        .ok_or_else(|| invalid("active DPI stage", slot))?;
+                    Ok(InputSetting::DpiActive(stage))
+                }),
+            ),
             (POLLING, Some(value)) => self.put(
                 InputField::PollingRate,
                 Limits::Choices(RATES.to_vec()),
@@ -223,7 +277,12 @@ impl Dialog for Read {
         } else {
             (self.asks, self.reads) = (self.asks.saturating_add(1), 0);
             self.waiting = true;
-            let frame = Frame::new(Family::Corsair, packet(property)).ok()?;
+            let bytes = if self.connection == Connection::Receiver {
+                packet(property)
+            } else {
+                ironclaw::get(property)
+            };
+            let frame = Frame::new(Family::Corsair, bytes).ok()?;
             (Some(frame), SETTLE)
         };
         Some(Exchange {
@@ -241,7 +300,12 @@ impl Dialog for Read {
             self.silent(property);
             return;
         }
-        match reply(report, FIRST) {
+        let target = if self.connection == Connection::Receiver {
+            FIRST
+        } else {
+            RECEIVER
+        };
+        match reply(report, target) {
             Some(Reply::Value(value)) => self.said(property, value),
             Some(Reply::Refused) => self.finish(property, Outcome::Without),
             None => {

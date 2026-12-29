@@ -168,6 +168,7 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::PollingRate
         | InputField::LitFor(_)
@@ -504,6 +505,9 @@ pub(super) fn away(state: &InputState) -> Option<&'static str> {
 /// Whether `device` is on and has a light that can be set: by its settings once they were read, and else by its model.
 #[must_use]
 pub fn has_light(device: &InputSnapshot) -> bool {
+    if device.is_wired_ironclaw() {
+        return false;
+    }
     let of = |o: &Offer| {
         let light = matches!(
             o.field,
@@ -571,6 +575,9 @@ fn told(device: &InputSnapshot, wish: Wish) -> Option<Plan> {
 /// own brightness again.
 #[must_use]
 pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
+    if device.is_wired_ironclaw() {
+        return Plan::LeftOut("Change brightness from the mouse's own page".to_owned());
+    }
     if let Some(why) = away(&device.state) {
         return Plan::LeftOut(why.to_owned());
     }

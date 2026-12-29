@@ -136,6 +136,7 @@ impl Item {
                 | InputField::StageColours
                 | InputField::DpiShift
                 | InputField::DpiStart
+                | InputField::DpiActive
                 | InputField::LiftOff
                 | InputField::StraightLines
                 | InputField::MotionSync
@@ -206,6 +207,7 @@ impl Item {
                 InputField::StageColours
                 | InputField::DpiShift
                 | InputField::DpiStart
+                | InputField::DpiActive
                 | InputField::LiftOff
                 | InputField::StraightLines
                 | InputField::MotionSync

@@ -466,6 +466,7 @@ pub(super) fn title(field: InputField) -> String {
         InputField::StageColours => "Colours of the stages",
         InputField::DpiShift => "Shift DPI",
         InputField::DpiStart => "DPI at the start",
+        InputField::DpiActive => "DPI stage in use",
         InputField::LiftOff => "Lift-off distance",
         InputField::PollingRate => "Polling rate",
         InputField::SleepAfter => "Sleep when not used",
@@ -580,7 +581,9 @@ pub(super) fn words(setting: &InputSetting) -> String {
     match setting {
         InputSetting::Dpi(d) => format!("{} DPI", dpi_words(*d)),
         InputSetting::DpiStages(s) => list_words(&s.stages),
-        InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => {
+        InputSetting::DpiShift(stage)
+        | InputSetting::DpiStart(stage)
+        | InputSetting::DpiActive(stage) => {
             format!("stage {}", u16::from(*stage).saturating_add(1))
         }
         InputSetting::LiftOff(LiftOff::Low) => "Low".to_owned(),

@@ -201,7 +201,9 @@ fn input(setting: &InputSetting) -> bool {
                 && usize::from(s.active) < s.stages.len()
                 && s.stages.iter().all(|d| resolution(*d))
         }
-        InputSetting::DpiShift(stage) | InputSetting::DpiStart(stage) => *stage < 10,
+        InputSetting::DpiShift(stage)
+        | InputSetting::DpiStart(stage)
+        | InputSetting::DpiActive(stage) => *stage < 10,
         // 0 is not a speed (`dc_protocol`'s Logitech module).
         InputSetting::WheelRelease(speed) => *speed != 0,
         InputSetting::WheelForce(percent) => (1..=100).contains(percent),

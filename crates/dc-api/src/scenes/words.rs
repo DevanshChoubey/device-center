@@ -678,6 +678,7 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::SmartReel(on) => of("Smart reel", on_off(*on)),
         InputSetting::DpiShift(stage) => of("Shift DPI", stage_words(*stage)),
         InputSetting::DpiStart(stage) => of("DPI at the start", stage_words(*stage)),
+        InputSetting::DpiActive(stage) => of("DPI stage in use", stage_words(*stage)),
         InputSetting::LiftOff(l) => of("Lift-off distance", plain(&lift_word(*l))),
         InputSetting::StraightLines(on) => of("Straight lines", on_off(*on)),
         InputSetting::MotionSync(on) => of("Motion sync", on_off(*on)),

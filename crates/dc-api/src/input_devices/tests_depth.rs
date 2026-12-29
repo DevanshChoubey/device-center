@@ -418,6 +418,7 @@ fn one_that_starts_while_the_other_talks_says_so_and_asks_later() {
     let asked = r.keyboard.with(|k| k.asked);
     let bus = Box::new(r.keyboard.clone());
     let begin = Begin {
+        recorded: true,
         open: true,
         dialogs: Dialogs::REAL,
         data_dir: Some(r.dir.path()),
@@ -461,6 +462,7 @@ fn several_keyboards_wait_for_the_other_device_center_once() {
     let other = std::fs::File::create(dir.path().join("input-devices.lock")).unwrap();
     other.lock().unwrap();
     let begin = Begin {
+        recorded: true,
         open: true,
         dialogs: Dialogs::REAL,
         data_dir: Some(dir.path()),

@@ -1151,6 +1151,7 @@ dependencies = [
  "dc-api",
  "dc-core",
  "dc-desktop",
+ "dc-desktop-macos",
  "dc-desktop-windows",
  "dc-protocol",
  "dc-transport",

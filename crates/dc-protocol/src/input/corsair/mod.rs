@@ -18,6 +18,7 @@ use super::settings::Dialog;
 use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
 
 mod dialog;
+pub mod ironclaw;
 mod never;
 pub mod nxp;
 mod products;
@@ -92,6 +93,7 @@ pub static MODELS: &[Model] = &[
     receiver(0x2B00, Kind::Mouse),
     // Sold with the K57 RGB Wireless.
     receiver(0x1B62, Kind::Keyboard),
+    ironclaw::MODEL,
 ];
 
 macro_rules! ckb {
@@ -144,6 +146,8 @@ const fn number(property: u8) -> u16 {
 
 /// Every command we send.
 pub static SENT: &[Sent] = &[
+    ironclaw::READ_MODE,
+    ironclaw::READ_STAGE,
     sent(
         LEVEL,
         "battery level",
@@ -190,8 +194,8 @@ pub static SENT: &[Sent] = &[
 
 /// Asks the device in a receiver's first place for its settings.
 #[must_use]
-pub fn read_settings() -> Box<dyn Dialog> {
-    Box::new(Read::new())
+pub fn read_settings(model: &Model) -> Box<dyn Dialog> {
+    Box::new(Read::new(ironclaw::is_wired(model)))
 }
 
 /// The report that reads `property`, with its number in front.
@@ -205,7 +209,13 @@ fn packet(property: u8) -> Vec<u8> {
 /// The command of `bytes`, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
+    if let Some(command) = ironclaw::read_command(bytes) {
+        return Some(command);
+    }
     let property = *bytes.get(3)?;
+    if matches!(property, ironclaw::MODE | ironclaw::STAGE) {
+        return None;
+    }
     if !SENT.iter().any(|s| s.command == number(property)) {
         return None;
     }
@@ -299,6 +309,7 @@ impl Battery {
 
     fn silent(&mut self) {
         match self.step {
+            Step::Product if ironclaw::is_wired(self.model) => self.end(Presence::NoAnswer, None),
             Step::Product => self.go_to(Step::Links),
             Step::Level | Step::Links => self.end(Presence::NoAnswer, None),
             Step::Done => {}
@@ -309,9 +320,18 @@ impl Battery {
         match (self.step, reply) {
             (Step::Product, Reply::Value(id)) => {
                 self.product = Some(id);
-                self.go_to(Step::Level);
+                if ironclaw::is_wired(self.model) {
+                    let presence = if id == self.model.product {
+                        Presence::On
+                    } else {
+                        Presence::NoAnswer
+                    };
+                    self.end(presence, None);
+                } else {
+                    self.go_to(Step::Level);
+                }
             }
-            (Step::Product, Reply::Refused) => self.go_to(Step::Links),
+            (Step::Product, Reply::Refused) => self.silent(),
             (Step::Level, Reply::Value(level)) => self.take_level(level),
             (Step::Level, Reply::Refused) => self.end(Presence::On, None),
             (Step::Links, Reply::Value(links)) if links & FIRST_LINKED == 0 => {
@@ -356,7 +376,12 @@ impl Conversation for Battery {
         } else {
             self.reads = 0;
             self.waiting = true;
-            let frame = Frame::new(Family::Corsair, packet(property)).ok()?;
+            let bytes = if ironclaw::is_wired(self.model) {
+                ironclaw::get(property)
+            } else {
+                packet(property)
+            };
+            let frame = Frame::new(Family::Corsair, bytes).ok()?;
             (Some(frame), self.model.wait)
         };
         Some(Exchange {
@@ -374,7 +399,7 @@ impl Conversation for Battery {
             self.silent();
             return;
         }
-        let target = if self.step == Step::Links {
+        let target = if ironclaw::is_wired(self.model) || self.step == Step::Links {
             RECEIVER
         } else {
             FIRST

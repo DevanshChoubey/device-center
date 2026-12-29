@@ -99,6 +99,13 @@ class Models(Copy):
                 found = next(e for e in sm.models(self.root) if e[:2] == [brand, model])
                 self.assertEqual((found[2], found[3]), (state, limit))
 
+    def test_corsair_changes_keep_their_connection_limits(self):
+        corsair = {e[1]: e[2:4] for e in sm.models(self.root) if e[0] == "Corsair"}
+        self.assertEqual(corsair["Virtuoso RGB Wireless XT"], ["change", "Linux and Windows; changes only with receiver 0A64"])
+        self.assertEqual(corsair["Virtuoso RGB Wireless SE"], ["shown", "Linux and Windows"])
+        self.assertEqual(corsair["Ironclaw RGB Wireless"], ["change", "Windows over USB cable. macOS requires a vendor-only HID collection."])
+        self.assertEqual(corsair["Ironclaw RGB"], ["change", ""])
+
     def test_one_row_of_two_headsets_says_what_only_one_of_them_has(self):
         found = {e[1]: e[2:4] for e in sm.models(self.root) if e[0] == "Razer" and e[1].startswith("Barracuda")}
         by_hand = "Windows; Linux only with access you give yourself"

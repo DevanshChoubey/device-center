@@ -11,6 +11,7 @@
 //!
 //! Which models: `docs/input-id-audit.md`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
@@ -23,6 +24,7 @@ use dc_protocol::input::{Family, Model, Plug};
 use dc_transport::input::{InputBus, InputLink, Interface, system_input};
 
 use crate::check::Report;
+use crate::corsair_wake::WakeGuard;
 use crate::headsets::SystemEntryIds;
 use crate::peripherals::Peripheral;
 use crate::ticket::Completer;
@@ -101,6 +103,7 @@ mod check;
 mod deep_words;
 mod extra_words;
 mod extras;
+mod ironclaw;
 mod json;
 mod key_words;
 mod keys;
@@ -302,6 +305,7 @@ struct Begin<'a> {
     /// Whether devices may be opened.
     open: bool,
     dialogs: Dialogs,
+    recorded: bool,
     /// The app's data folder, in which one Device Center takes turns with the other from the first question on.
     data_dir: Option<&'a std::path::Path>,
 }
@@ -400,6 +404,7 @@ impl InputDevices {
         let begin = Begin {
             open,
             dialogs: Dialogs::REAL,
+            recorded: false,
             data_dir,
         };
         Self::begin(system()?, key, clock, repaint, &begin)
@@ -460,6 +465,7 @@ impl InputDevices {
         let begin = Begin {
             open,
             dialogs,
+            recorded: true,
             data_dir: None,
         };
         Self::begin(bus, key, clock, repaint, &begin)
@@ -500,6 +506,7 @@ impl InputDevices {
             known: Vec::new(),
             open: begin.open,
             dialogs: begin.dialogs,
+            corsair_wake: RefCell::new(WakeGuard::for_service(begin.recorded)),
             changes: BTreeMap::new(),
             follow: None,
             trial: None,
@@ -738,6 +745,7 @@ struct Worker {
     known: Vec<Known>,
     open: bool,
     dialogs: Dialogs,
+    corsair_wake: RefCell<WakeGuard>,
     /// The last change asked of each device, for [`InputDevices::check`].
     changes: BTreeMap<DeviceId, ChangeNote>,
     follow: Option<Follow>,
@@ -750,6 +758,7 @@ struct Worker {
 impl Worker {
     fn run(mut self, inbox: &Receiver<Order>) {
         loop {
+            self.corsair_wake.get_mut().observe();
             self.end_late_trial();
             self.rescan();
             self.ask_due(false);

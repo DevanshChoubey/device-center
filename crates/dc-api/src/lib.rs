@@ -71,6 +71,7 @@ pub mod desktop {
     }
 }
 pub mod connected_inputs;
+mod corsair_wake;
 mod device_id;
 mod disk;
 pub mod earbuds;

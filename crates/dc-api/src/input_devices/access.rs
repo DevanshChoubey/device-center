@@ -144,6 +144,13 @@ pub const KEYS_NOT_KNOWN: &str = "Device Center does not open this mouse on this
 
 /// What to say of a `model` that this user's system does not let us open, or that is left alone.
 pub(crate) fn why_no_access(model: &Model) -> &'static str {
+    if dc_protocol::input::corsair::ironclaw::is_wired(model) {
+        return if cfg!(windows) {
+            NO_ACCESS
+        } else {
+            KEYS_NOT_KNOWN
+        };
+    }
     match (sends_keys_too(model), keys_not_known(model)) {
         _ if interface_not_shown(model) => NOT_SHOWN_NO_ACCESS,
         _ if !rule_comes_along(model) => TELLS_NO_ACCESS,

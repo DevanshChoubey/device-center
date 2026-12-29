@@ -1566,8 +1566,7 @@ save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), recei
 
 ## Corsair
 
-Vendor `1B1C`. Wireless mice and keyboards by a receiver that speaks "Bragi": battery and settings, read only. Read 2026-12-23; nothing
-was tried on hardware by us. Research: `docs/research/input/corsair.md`.
+Vendor `1B1C`. Mice and keyboards over a Bragi receiver have battery and settings reads. The Ironclaw RGB Wireless also has two settings over its USB cable. Nothing was tried on hardware by us. Research: `docs/research/input/corsair.md`.
 
 Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
 HeyOkay/HaloBattery `ee15d11b` (GPL-3.0, user reports from real devices). W = itayavra/batterywatch `6defd151`
@@ -1602,7 +1601,7 @@ answers, a status (0 is a value) and the value, low byte first. It does not name
 The level is taken when two readings are within 1 percent, at most three readings. Under 1 percent and above 100 is
 no level. No charging state: it was not seen through 1B7F, and these receivers were not seen to say "charging".
 
-### Settings, all read only
+### Settings, read only over a receiver
 
 Asked as `09 02 PP`, each until two answers agree, at most three times. A status other than 0 means the device
 does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wireless-se/sweeps.txt` of P; I =
@@ -1617,11 +1616,9 @@ does not have it, and it is not shown. M = `captures/corsair-scimitar-elite-wire
 **Why nothing is changed:** two sources agree on the writes, but the rule at the top does not open them, because they are known not to work
 as the device is: every write a source shows is made in software mode, in which the device no longer
 behaves as set on board and its buttons can stop working. On the one mouse where it was tried, hardware mode
-refused a write with status 3 (I 29-30). The mode is never switched; whether it may be is the owner's decision. It would open the report
-rate (`01`), brightness (`02`), DPI and its stages (`21`, `22`), sleep (`0E`, `37`, one origin so far), lights, and the buttons and keys, which
-the program would then have to play itself for as long as the mode lasts.
+refused a write with status 3 (I 29-30). The receiver path keeps software mode closed.
 
-Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
+DPI stage values and light effects are stored in device memory and are outside this read path.
 The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
 
 ### Product ids
@@ -1636,19 +1633,42 @@ The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have
 | 1BB5 | M65 RGB Ultra Wireless | O, H (622; real) |
 | 2B22 | Scimitar Elite Wireless SE | O, P (`captures/corsair-scimitar-elite-wireless-se`; real) |
 
+### Cabled settings
+
+| Id | Setting access |
+| --- | --- |
+| 1B4C | Windows over USB cable. macOS requires a vendor-only HID collection. |
+
+The owner's software-mode approval covers only the cabled Ironclaw RGB Wireless, USB `1B1C:1B4C`, on the
+`FF42:0001` vendor collection. Windows is supported through that collection. On macOS the descriptor must show
+that the collection carries vendor-only data. Linux direct access is closed until a descriptor establishes that
+opening the interface cannot expose keystrokes or mouse clicks. No udev rule is installed for it.
+
+| Property | Access | Values |
+| --- | --- | --- |
+| `03` | Temporary mode switch | 1 hardware, 2 software |
+| `02` | Read and change brightness | 0–100%, sent in tenths of a percent |
+| `4F` | Read and select active DPI step | 1–3 on screen, 0–2 on wire |
+| `01`, `21`, `22` | Read report rate and live DPI | USB report rate and separate X/Y DPI |
+
+The app and `dcx` wait at least 30 seconds after wake before sending changes, record recovery before entering
+software mode and read the setting back. The brief switch can interrupt the mouse's normal controls. The wired
+battery reading is omitted because it can report 100% regardless of charge. Device Center hardware testing is
+pending. OpenMouse recorded these properties on Windows with wired firmware 5.1.135 and iCUE closed.
+[OpenMouse capture and Bragi codec](https://github.com/OpenMouse-Project/mouse-protocol/commit/1fc5be739666a968ad08e1dcdb0b353ed0ee5e75).
+
 ### Never sent
 
-Mode switch (`01 03`), any other set (`01 ..`), opening, writing and closing the device's memory (`0D`, `06`, `07`,
-`05`: profiles, lights, pairing keys). No firmware update command is known. The guard lets through only the
-reads above.
+The generic guard allows only the reads above. The model-specific wired encoder allows the three writes listed in
+Cabled settings. Report-rate writes can make the mouse disconnect during the change and stay closed. Opening or
+writing device memory, pairing commands and firmware writes also stay closed.
 
 ### Not supported
 
 - **Sabre v2 Pro (2B2A).** Two sources agree on its level. Its interface 1 also carries media and system keys
   (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
 - **Places 2 to 7** of a receiver: no record of a real device in one on these four.
-- **Cables.** Ironclaw RGB Wireless (1B4C) is reported to say 100 percent whatever its charge (H 633). The other
-  cables have one origin or no record from a real device.
+- **Other cables.** One origin or no record from a real device.
 - **Other receivers** (1BDC, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.

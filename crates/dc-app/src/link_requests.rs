@@ -108,6 +108,8 @@ pub fn outcome(connect: bool, answer: &Result<LinkChange, ApiError>) -> Option<L
         | ApiError::LinkNotConfirmed { .. }
         | ApiError::TooManyRequests
         | ApiError::IdKey(_)
+        | ApiError::CorsairCoolingDown { .. }
+        | ApiError::CorsairWakeUnavailable
         | ApiError::Startup(_) => Some(failed),
     }
 }

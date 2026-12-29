@@ -39,7 +39,10 @@ rustix = { version = "1", features = ["process", "system"] }
 
 # `passive`: waits for the app's socket (inotify) without a timer.
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["process", "system", "fs", "event"] }
+rustix = { version = "1", features = ["process", "system", "fs", "event", "time"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dc-desktop-macos.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 tokio = { workspace = true, features = ["io-util", "net"] }

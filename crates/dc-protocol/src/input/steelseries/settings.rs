@@ -687,6 +687,7 @@ impl Has {
             | InputSetting::Layers(_)
             | InputSetting::DpiShift(_)
             | InputSetting::DpiStart(_)
+            | InputSetting::DpiActive(_)
             | InputSetting::OnboardProfiles(_)
             | InputSetting::KeySystem(_)
             | InputSetting::LayoutOptions(_) => return None,

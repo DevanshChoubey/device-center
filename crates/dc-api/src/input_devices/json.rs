@@ -109,6 +109,9 @@ fn whole(s: &InputSnapshot) -> Value {
         let list = settings.offers.iter().filter_map(|o| setting(settings, o));
         let list: Vec<Value> = list.collect();
         o.insert("settings".to_owned(), Value::Array(list));
+        if let Some(notice) = s.settings_change_notice() {
+            o.insert("settings_change_notice".to_owned(), json!(notice));
+        }
         if let Some(why) = settings.left_out {
             o.insert("left_out".to_owned(), json!(why));
         }
@@ -322,9 +325,10 @@ fn value(setting: &InputSetting) -> Value {
         | InputSetting::FnKeysFirst(on)
         | InputSetting::ArrowSwap(on)
         | InputSetting::OnboardProfiles(on) => json!(on),
-        InputSetting::Profile(p) | InputSetting::DpiShift(p) | InputSetting::DpiStart(p) => {
-            json!(counted(*p))
-        }
+        InputSetting::Profile(p)
+        | InputSetting::DpiShift(p)
+        | InputSetting::DpiStart(p)
+        | InputSetting::DpiActive(p) => json!(counted(*p)),
         // On a scale it is a number, in millimetres.
         InputSetting::LiftOff(LiftOff::Height(tenths)) => json!(millimetres((*tenths).into())),
         InputSetting::LiftOff(height) => json!(lift_word(*height)),
@@ -614,7 +618,7 @@ fn takes(offer: &Offer) -> Value {
     // A profile and a stage are counted from 1.
     let first = u16::from(matches!(
         offer.field,
-        InputField::Profile | InputField::DpiShift | InputField::DpiStart
+        InputField::Profile | InputField::DpiShift | InputField::DpiStart | InputField::DpiActive
     ));
     let shown = |v: u16| v.saturating_add(first);
     match &offer.limits {

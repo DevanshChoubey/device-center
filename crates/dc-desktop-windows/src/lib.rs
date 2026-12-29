@@ -32,3 +32,6 @@ pub use matching::{BluetoothDevice, CaptureEndpoint, Guid, HeadsetMic, Matched, 
 pub use bluetooth::bluetooth_devices;
 #[cfg(windows)]
 pub use sys::{capture_endpoints, set_mute};
+
+#[cfg(target_os = "windows")]
+pub use sys::wake::wake_age;

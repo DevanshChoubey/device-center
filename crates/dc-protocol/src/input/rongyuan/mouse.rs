@@ -230,6 +230,7 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::Layers(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
@@ -658,6 +659,7 @@ impl Talk {
             | InputField::Layers
             | InputField::DpiShift
             | InputField::DpiStart
+            | InputField::DpiActive
             | InputField::OnboardProfiles
             | InputField::MotionSync
             | InputField::RippleControl

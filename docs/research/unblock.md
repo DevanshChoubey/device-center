@@ -81,9 +81,10 @@ its issues), FN MatthewSaintBull/freenapse 29577169 (MIT).
 | Sidetone, timer | Arctis 9 | steelmc 7f97b20b: a real transmitter on interface 0, each setting changed and read back | **Open** since 2026-12-25. Its battery is a voltage: closed |
 | Read-back | Nova 7 first firmware, 7P | nobody shows an answer | Closed. Opens: the answers to `20` and `A0` of a 2202 |
 | 2258, 22A4 | Nova 7X | percentage against five steps | Closed. Opens: one `B0` answer with the headset more than half full |
-| Timer | Corsair HS80 RGB Wireless, Virtuoso XT | sources agree | Closed: a change needs software mode |
+| Timer | Corsair HS80 RGB Wireless | sources agree | Closed: a change needs software mode |
+| Stored sidetone gain, timer, light brightness | Corsair Virtuoso XT receiver 0A64 | HeadsetControl 17fc34f, `lib/devices/corsair_virtuoso_xt.hpp` | **Open** with the owner-approved temporary mode switch, recovery note, fresh read-back, pop warning and 30-second wake hold. Device Center hardware testing is pending |
 | Sidetone, timer | Void Elite, HS70 | no read-back, no timer command | Closed. Opens: a capture of iCUE moving the slider |
-| Sidetone | Virtuoso XT | on and off are contradictory | Closed. Opens: listening once with `46` = 0 and once with 1 |
+| Sidetone enable switch | Virtuoso XT | Separate from the stored gain | Closed. No write to `46` |
 | Cloud II (Kingston), Cloud Flight | | known "strange sound"; only a voltage | Closed. Opens: a capture of NGENUITY |
 
 ## SteelSeries mice and keyboards

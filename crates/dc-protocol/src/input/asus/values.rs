@@ -418,6 +418,7 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
         | InputSetting::LiftOff(_)
         | InputSetting::DpiShift(_)
         | InputSetting::DpiStart(_)
+        | InputSetting::DpiActive(_)
         | InputSetting::Sleep(..)
         | InputSetting::Wheel(_)
         | InputSetting::WheelAcceleration(_)

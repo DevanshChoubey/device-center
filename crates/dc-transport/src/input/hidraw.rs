@@ -233,6 +233,9 @@ impl InputBus for HidrawInput {
     }
 
     fn may_open(&self, interface: &Interface) -> Result<(), HidError> {
+        if dc_protocol::input::corsair::ironclaw::is_wired(interface.model) {
+            return Err(HidError::PermissionDenied);
+        }
         let both = rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK;
         // Nobody else's either: a sandbox does not show the node at all.
         rustix::fs::access(self.dev.join(&interface.node), both)
@@ -240,6 +243,9 @@ impl InputBus for HidrawInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        if dc_protocol::input::corsair::ironclaw::is_wired(interface.model) {
+            return Err(HidError::PermissionDenied);
+        }
         if interface.model.plug == Plug::Bluetooth {
             return BluetoothInput::at(&self.sys).open(interface);
         }

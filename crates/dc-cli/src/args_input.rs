@@ -45,6 +45,11 @@ pub(crate) enum InputChange {
         /// Its number, from 1.
         stage: u8,
     },
+    /// Choose which of the existing DPI stages is in use.
+    DpiActive {
+        /// Its number, from 1.
+        stage: u8,
+    },
     /// How far above the pad the mouse still follows, in every stage.
     LiftOff {
         /// `low`, `medium` or `high`; on a mouse with a scale, millimetres such as `1.2`.
@@ -622,6 +627,7 @@ fn zone(
         | InputField::StageColours
         | InputField::DpiShift
         | InputField::DpiStart
+        | InputField::DpiActive
         | InputField::LiftOff
         | InputField::PollingRate
         | InputField::LitFor(_)
@@ -688,6 +694,7 @@ impl InputChange {
             Self::StageColours { colours } => InputSetting::StageColours(colours.clone()),
             Self::DpiShift { stage } => InputSetting::DpiShift(index(*stage, "stage")?),
             Self::DpiStart { stage } => InputSetting::DpiStart(index(*stage, "stage")?),
+            Self::DpiActive { stage } => InputSetting::DpiActive(index(*stage, "stage")?),
             Self::LiftOff { height } => InputSetting::LiftOff(*height),
             Self::PollingRate { hertz } => InputSetting::PollingRate(*hertz),
             Self::SleepAfter { time } => InputSetting::SleepAfter(*time),
@@ -859,6 +866,17 @@ mod tests {
         for wrong in ["", "ff80", "+f8000", "ff80000", "gggggg"] {
             assert!(colour(wrong).is_err(), "{wrong}");
         }
+    }
+
+    // The CLI counts the active stage from 1, as it does for all DPI stages.
+    #[test]
+    fn the_active_stage_can_be_changed_on_its_own() {
+        let has = lights(&[]);
+        assert_eq!(
+            InputChange::DpiActive { stage: 3 }.setting(&has),
+            Ok(InputSetting::DpiActive(2))
+        );
+        assert!(InputChange::DpiActive { stage: 0 }.setting(&has).is_err());
     }
 
     // What `status` and the JSON say can be given back.

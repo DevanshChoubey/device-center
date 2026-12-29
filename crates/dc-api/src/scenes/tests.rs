@@ -920,6 +920,7 @@ fn the_newer_settings_are_set_after_the_stages_they_count() {
     let newer = [
         (InputSetting::DpiShift(1), "Shift DPI", "Stage 2"),
         (InputSetting::DpiStart(0), "DPI at the start", "Stage 1"),
+        (InputSetting::DpiActive(2), "DPI stage in use", "Stage 3"),
         (
             InputSetting::LiftOff(LiftOff::Medium),
             "Lift-off distance",
@@ -960,6 +961,7 @@ fn the_newer_settings_are_set_after_the_stages_they_count() {
     }
     for odd in [
         InputSetting::DpiShift(10),
+        InputSetting::DpiActive(10),
         InputSetting::WheelRelease(0),
         InputSetting::PointerSpeed(0),
     ] {
