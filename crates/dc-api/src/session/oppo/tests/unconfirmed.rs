@@ -46,7 +46,7 @@ async fn takes(
         let mut set = step(command, payload, &[0]);
         set.at = Some(1000);
         let script = script().push_step(set).push_step(read);
-        let (_h, outcome) = write(&script, setting).await;
+        let (_h, outcome) = Box::pin(write(&script, setting)).await;
         assert_eq!(outcome, Ok(want), "{setting:?}");
     }
 }

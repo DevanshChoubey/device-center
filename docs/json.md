@@ -688,6 +688,7 @@ A reading the model lacks is `unsupported` with the reason.
 | `double_tap_left`, `double_tap_right` | `play-pause`, `next-track`, `previous-track`, `voice-assistant`, `none` |
 | `press_and_hold` | `noise-control`, `none` |
 | `press_and_hold_modes` | `all`, `noise-cancelling-awareness`, `noise-cancelling-off`, `off-awareness` |
+| `gesture_` and the gesture: `double_tap`, `triple_tap`, `press_and_hold`, `press_and_hold_modes`, `swipe`, `pinch_hold`, each with `_left` or `_right` where every earbud has its own; `pinch_once`, `pinch_twice`, `pinch_three_times` | On Huawei models that have it: `play-pause`, `next-track`, `previous-track`, `voice-assistant`, `noise-control`, `volume-up`, `volume-down`, `game-mode`, `volume`, `track`, `none`; the modes are `all-modes`, `noise-cancelling-awareness`, `noise-cancelling-off`, `off-awareness`. `left` and `right` when one setting for both earbuds has two values. Added 2026-12-29 |
 
 ### Jabra
 

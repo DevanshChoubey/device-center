@@ -384,7 +384,8 @@ fn bluetooth(setting: &Setting) -> bool {
             | HuaweiSetting::AwarenessTime(_)
             | HuaweiSetting::DoubleTap(..)
             | HuaweiSetting::Hold(_)
-            | HuaweiSetting::HoldModes(_) => false,
+            | HuaweiSetting::HoldModes(_)
+            | HuaweiSetting::Gesture(..) => false,
         },
     }
 }

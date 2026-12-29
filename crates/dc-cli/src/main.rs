@@ -22,6 +22,7 @@ mod args_edifier;
 mod args_galaxy;
 mod args_gfps;
 mod args_huawei;
+mod args_huawei_gestures;
 mod args_input;
 mod args_jabra;
 mod args_jbl;

@@ -623,7 +623,11 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
                 hold,
                 hold_modes,
             },
+        gestures,
     } = r;
+    for gesture in gestures {
+        one(&mut gesture.reading, reason);
+    }
     one(noise_control, reason);
     one(cancelling_level, reason);
     parts(in_ear, reason);

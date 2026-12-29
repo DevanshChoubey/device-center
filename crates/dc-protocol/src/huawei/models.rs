@@ -60,10 +60,12 @@ pub enum Feature {
     Hold,
     /// The noise control modes press and hold steps through.
     HoldModes,
+    /// The gestures of Huawei earbuds, each a setting ([`super::gestures`]).
+    Gestures,
 }
 
 /// The features that are settings.
-const SETTINGS: [Feature; 10] = [
+const SETTINGS: [Feature; 11] = [
     Feature::NoiseControl,
     Feature::CancellingLevel,
     Feature::WearDetection,
@@ -74,6 +76,7 @@ const SETTINGS: [Feature; 10] = [
     Feature::DoubleTap,
     Feature::Hold,
     Feature::HoldModes,
+    Feature::Gestures,
 ];
 
 /// The second byte of a noise control change.
@@ -194,6 +197,7 @@ impl HuaweiModel {
             Feature::NoiseControl => self.noise.is_some(),
             Feature::CancellingLevel => !self.levels.is_empty(),
             Feature::Equalizer => !self.presets.is_empty(),
+            Feature::Gestures => self.gestures().is_some(),
             Feature::InEar
             | Feature::WearDetection
             | Feature::LowLatency
@@ -750,6 +754,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::super::evidence::{self, AGREED, What, agreed};
+    use super::Feature::Gestures;
     use super::*;
 
     fn recognise(name: Option<&str>, spp: bool) -> Option<&'static str> {
@@ -835,6 +840,8 @@ mod tests {
                 assert!(
                     m.evidence == Evidence::Recorded
                         || agreed(m.name, What::Has(feature)).is_some()
+                        // Huawei's own list, a line for each (`gestures::GESTURES`).
+                        || feature == Gestures && m.gestures().is_some()
                         || m.name == "HUAWEI FreeBuds 4i",
                     "{} {feature:?}",
                     m.name
@@ -869,7 +876,7 @@ mod tests {
         assert_eq!(m.level(4), CancellingLevel::Unknown(4));
         assert_eq!(m.level_byte(General), None);
         for feature in SETTINGS {
-            let open = !matches!(feature, Equalizer | LowLatency);
+            let open = !matches!(feature, Equalizer | LowLatency | Gestures);
             assert_eq!(m.never_changes(feature).is_none(), open, "{feature:?}");
         }
         for (reported, same) in [
@@ -979,32 +986,42 @@ mod tests {
                 .filter(|f| m.never_changes(*f).is_none())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(changed("HUAWEI FreeBuds SE 2"), [WearDetection, LowLatency]);
-        assert_eq!(changed("HUAWEI FreeBuds SE"), [WearDetection]);
-        assert_eq!(changed("HUAWEI FreeBuds SE 3"), [LowLatency]);
+        assert_eq!(
+            changed("HUAWEI FreeBuds SE 2"),
+            [WearDetection, LowLatency, Gestures]
+        );
+        assert_eq!(changed("HUAWEI FreeBuds SE"), [WearDetection, Gestures]);
+        assert_eq!(changed("HUAWEI FreeBuds SE 3"), [LowLatency, Gestures]);
         assert_eq!(
             changed("HUAWEI FreeBuds 4"),
-            [NoiseControl, Level, WearDetection]
+            [NoiseControl, Level, WearDetection, Gestures]
         );
         assert_eq!(
             changed("HUAWEI FreeBuds Pro 2+"),
-            [NoiseControl, Level, WearDetection, LowLatency]
+            [NoiseControl, Level, WearDetection, LowLatency, Gestures]
         );
         assert_eq!(
             changed("HUAWEI FreeBuds SE 5 MAX"),
-            [NoiseControl, Level, LowLatency]
+            [NoiseControl, Level, LowLatency, Gestures]
         );
         assert_eq!(
             changed("HUAWEI FreeBuds Neo"),
-            [NoiseControl, Level, WearDetection, LowLatency, Equalizer]
+            [
+                NoiseControl,
+                Level,
+                WearDetection,
+                LowLatency,
+                Equalizer,
+                Gestures
+            ]
         );
         assert_eq!(
             changed("HUAWEI FreeBuds Lipstick"),
-            [NoiseControl, Level, WearDetection]
+            [NoiseControl, Level, WearDetection, Gestures]
         );
         assert_eq!(
             changed("HUAWEI FreeBuds Lipstick 2"),
-            [NoiseControl, Level, WearDetection, LowLatency]
+            [NoiseControl, Level, WearDetection, LowLatency, Gestures]
         );
         // The app gives awareness to neither of these three, and ultra to none of them.
         for name in [
@@ -1024,11 +1041,14 @@ mod tests {
             presets("HUAWEI FreeBuds Neo"),
             presets("HUAWEI FreeBuds Pro 3")
         );
-        assert_eq!(changed("HUAWEI FreeClip"), [WearDetection, LowLatency]);
-        assert_eq!(changed("HUAWEI FreeArc"), [LowLatency, Equalizer]);
+        assert_eq!(
+            changed("HUAWEI FreeClip"),
+            [WearDetection, LowLatency, Gestures]
+        );
+        assert_eq!(changed("HUAWEI FreeArc"), [LowLatency, Equalizer, Gestures]);
         assert_eq!(
             changed("HUAWEI FreeLace Pro 2"),
-            [NoiseControl, Level, LowLatency]
+            [NoiseControl, Level, LowLatency, Gestures]
         );
         // Off, on and the byte after them are one source's on the FreeLace Pro.
         assert!(!row("HUAWEI FreeLace Pro").has_settings());

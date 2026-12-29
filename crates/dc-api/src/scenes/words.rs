@@ -267,6 +267,10 @@ fn huawei(setting: HuaweiSetting) -> Words {
         ),
         HuaweiSetting::Hold(action) => of("Press and hold", said(&action)),
         HuaweiSetting::HoldModes(modes) => of("Noise modes to step through", said(&modes)),
+        HuaweiSetting::Gesture(slot, action) => of(
+            crate::huawei::gesture_title(slot),
+            crate::huawei::gesture_words(action),
+        ),
     }
 }
 

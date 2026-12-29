@@ -7,6 +7,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- Huawei: what the taps, press and hold, the swipe and the pinch do, on 26 models, among them the FreeBuds 4i to 7i, Pro 2 to Pro 5, SE to SE 5 MAX, FreeClip, FreeClip 2 and FreeArc; also which noise modes press and
+  hold steps through. Each model has what Huawei's own app has for it, for each earbud where the app does. What only Huawei's app can use, such as quick play, is shown and not replaced. In `dcx`: `gesture`. The app says
+  where nobody is known to have tried a change on your model. Not checked on a real device by us.
 - Xiaomi and Redmi: automatic noise cancelling on 11 models and auto answer on 10, among them the Redmi Buds 5, 6 and 6 Pro and the Xiaomi Buds 5 and 6. With auto answer the earbuds take a call without a press, and the caller can hear you at once: the row says so. On 12 models
   you can also set how strong noise cancelling is, while it is on and the earbuds do not set it themselves. The earbuds confirm it, but on one model, the Redmi Buds 6 Lite, the sound did not change, so it is not offered there and the page says so. The type of transparency is shown; Device Center
   can't change it yet. In `dcx`: `auto-noise`, `auto-answer` and `noise-level`. The app says where nobody is known to have tried a change on your model. Not checked on a real device by us.

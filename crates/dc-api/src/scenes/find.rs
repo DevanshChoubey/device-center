@@ -660,7 +660,8 @@ fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
             | HuaweiSetting::AwarenessTime(_)
             | HuaweiSetting::DoubleTap(..)
             | HuaweiSetting::Hold(_)
-            | HuaweiSetting::HoldModes(_) => true,
+            | HuaweiSetting::HoldModes(_)
+            | HuaweiSetting::Gesture(..) => true,
         };
         mode && crate::huawei::refuses(m, setting.feature()).is_none()
     })
