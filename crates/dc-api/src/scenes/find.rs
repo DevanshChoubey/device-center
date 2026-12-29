@@ -323,6 +323,17 @@ fn jbl(f: &mut Finder<'_>, j: &crate::jbl::JblReadings) {
     f.take("Automatic power off", &j.power_off, |v| {
         to(JblSetting::PowerOff(*v))
     });
+    f.take(
+        "Adaptive noise cancelling",
+        &j.adaptive_noise_cancelling,
+        |on| to(JblSetting::AdaptiveNoiseCancelling(*on)),
+    );
+    f.take("Automatic compensation", &j.auto_compensation, |on| {
+        to(JblSetting::AutoCompensation(*on))
+    });
+    f.take("Pause when taken off", &j.auto_play, |on| {
+        to(JblSetting::AutoPlay(*on))
+    });
 }
 
 fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
@@ -333,7 +344,7 @@ fn jabra(f: &mut Finder<'_>, j: &crate::jabra::JabraReadings) {
     });
     f.take(EQUALIZER, &j.equalizer, |e| match e {
         JabraEqualizer::Preset(p) => to(JabraSetting::Equalizer(*p)),
-        // Only a preset can be set.
+        // Own gains can be set on one model only.
         JabraEqualizer::Custom(_) => None,
     });
     for (title, switch) in [
@@ -570,6 +581,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
         | Setting::VoiceNotifications(_)
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_) => !sony_reads_only(s),
+        Setting::Listed(setting, _) => s.listed.contains_key(setting) && !sony_reads_only(s),
         Setting::Galaxy(x) => galaxy_can_set(s, x).is_ok(),
         Setting::Pixel(x) => crate::pixel::refusal(s, *x).is_none(),
         Setting::Gfps(x) => gfps_can_set(s, *x).is_ok(),
@@ -595,11 +607,7 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             crate::airpods::model_of(s)
                 .is_some_and(|a| crate::airpods::settable_modes(a).contains(m))
         }
-        Setting::Edifier(x) => s.edifier.as_ref().is_some_and(|e| match x {
-            EdifierSetting::NoiseControl(m) => e.noise_modes.contains(m),
-            EdifierSetting::SoundMode(m) => e.sound_modes.contains(m),
-            EdifierSetting::Equalizer(p) => e.eq_presets.contains(p),
-        }),
+        Setting::Edifier(x) => edifier_changes(s, *x),
         Setting::Vivo(x) => vivo_changes(s, *x),
         Setting::Earbuds(x) => crate::earbuds::model_of(s)
             .and_then(|m| m.offer(x.what))
@@ -615,22 +623,42 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::VoicePrompts(_)
                     | JblSetting::VoiceAware(_)
                     | JblSetting::Balance(_)
-                    | JblSetting::PowerOff(_) => true,
+                    | JblSetting::PowerOff(_)
+                    | JblSetting::AdaptiveNoiseCancelling(_)
+                    | JblSetting::AutoCompensation(_)
+                    | JblSetting::AutoPlay(_) => true,
                 }
         }
-        Setting::Huawei(x) => crate::huawei::model_of(s).is_some_and(|m| {
-            let mode = match x {
-                HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(mode),
-                HuaweiSetting::CancellingLevel(_)
-                | HuaweiSetting::WearDetection(_)
-                | HuaweiSetting::LowLatency(_)
-                | HuaweiSetting::Equalizer(_) => true,
-            };
-            mode && crate::huawei::refuses(m, x.feature()).is_none()
-        }),
+        Setting::Huawei(x) => huawei_changes(s, *x),
         Setting::Jabra(x) => crate::jabra::model_of(s)
             .is_some_and(|m| crate::jabra::change_refused(m, x.feature()).is_none()),
     }
+}
+
+fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
+    s.edifier.as_ref().is_some_and(|e| match setting {
+        EdifierSetting::NoiseControl(m) => e.noise_modes.contains(&m),
+        EdifierSetting::SoundMode(m) => e.sound_modes.contains(&m),
+        EdifierSetting::Equalizer(p) => e.eq_presets.contains(&p),
+    })
+}
+
+fn huawei_changes(s: &DeviceSnapshot, setting: HuaweiSetting) -> bool {
+    crate::huawei::model_of(s).is_some_and(|m| {
+        let mode = match setting {
+            HuaweiSetting::NoiseControl(mode) => huawei_modes(m).contains(&mode),
+            HuaweiSetting::CancellingLevel(_)
+            | HuaweiSetting::WearDetection(_)
+            | HuaweiSetting::LowLatency(_)
+            | HuaweiSetting::Equalizer(_)
+            | HuaweiSetting::AiAwareness(_)
+            | HuaweiSetting::AwarenessTime(_)
+            | HuaweiSetting::DoubleTap(..)
+            | HuaweiSetting::Hold(_)
+            | HuaweiSetting::HoldModes(_) => true,
+        };
+        mode && crate::huawei::refuses(m, setting.feature()).is_none()
+    })
 }
 
 fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {
@@ -664,7 +692,7 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
 }
 
 fn sony_reads_only(s: &DeviceSnapshot) -> bool {
-    s.model.is_none_or(crate::sony::reads_only)
+    s.model.is_none() || s.settings == crate::SettingsSupport::ReadingsOnly
 }
 
 fn nothing_feature(setting: NothingSetting) -> Option<NothingFeature> {
@@ -742,7 +770,7 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     let extras = s
         .extras
         .iter()
-        .filter(|e| e.only_shown.is_none())
+        .filter(|e| e.only_shown.is_none() && !e.opened)
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }
@@ -806,13 +834,14 @@ fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LiftOff, Light,
-        LightEffect, SensorAngle, SensorMode, WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LampShows,
+        LiftOff, Light, LightEffect, SensitivityCurve, SensorAngle, SensorMode, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
         effect: LightEffect::Off,
         colour: None,
+        second: None,
         speed: None,
     };
     let example = match field {
@@ -852,6 +881,14 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::Wheel => I::Wheel(WheelMode::Steps),
         F::WheelAcceleration => I::WheelAcceleration(false),
         F::SmartReel => I::SmartReel(false),
+        F::Rotation => I::Rotation(0),
+        F::DynamicSensitivity => I::DynamicSensitivity(false),
+        F::SensitivityCurve => I::SensitivityCurve(SensitivityCurve::Classic),
+        F::ReceiverLamp => I::ReceiverLamp(LampShows::Battery),
+        F::ReceiverLamps => I::ReceiverLamps([LampShows::Nothing; 3]),
+        F::ScreenBrightness => I::ScreenBrightness(0),
+        F::More(more) => I::More(more, 0),
+        F::CrownSmooth => I::CrownSmooth(false),
         F::Profile => I::Profile(0),
         F::OnboardProfiles => I::OnboardProfiles(false),
         F::ArrowSwap => I::ArrowSwap(false),

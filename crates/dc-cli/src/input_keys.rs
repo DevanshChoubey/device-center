@@ -1,10 +1,12 @@
 //! `dcx input keys`, `key` and `depth`: what the keys of a mouse or keyboard do and how far they are pressed.
 
+use std::io::Write as _;
+
 use clap::Subcommand;
 use dc_api::input_devices::{
-    self, Counts, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange, KeyChange,
-    KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy, PressDepth,
-    RapidDistances,
+    self, Counts, DeeperChange, DepthChange, InputDevices, InputKeys, InputSnapshot, JobChange,
+    KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition, KeySet, KeyStroke, OlderCopy,
+    PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -22,6 +24,9 @@ pub(crate) enum KeysCommand {
         #[arg(long, value_name = "COPY")]
         copy: Option<String>,
     },
+    /// Store how the keys react now in the keyboard, in the profile in use. For a keyboard that forgets it when it is unplugged; nothing else is
+    /// stored. `restore` puts back what the profile had.
+    Keep,
     /// Say which copy the device goes back to, when `dcx input keys <device>` shows an older one: the device was at
     /// another USB port or connected in another way, or it is another one of the same model. Changes nothing on it.
     UseCopy {
@@ -37,6 +42,49 @@ pub(crate) enum Asked {
     Does(KeyChange),
     /// How far it is pressed.
     Depth(DepthChange),
+    /// Its second press, or its guard against slips.
+    Deeper(DeeperChange),
+}
+
+/// The guard of a key against slips.
+#[derive(Debug, Clone, Subcommand)]
+pub(crate) enum GuardCommand {
+    /// Guard it.
+    On,
+    /// Guard it no more.
+    Off,
+    /// How much deeper it must go then, in millimetres: 0.1 to 4.0.
+    Deeper {
+        /// Millimetres such as 2.0.
+        #[arg(value_parser = distance_of)]
+        millimetres: PressDepth,
+    },
+    /// How long a guard lasts, in milliseconds: 1 to 1000. That is for every key.
+    Lasts {
+        /// Milliseconds such as 500.
+        milliseconds: u32,
+    },
+}
+
+impl GuardCommand {
+    pub(crate) fn change(&self) -> DeeperChange {
+        match self {
+            Self::On => DeeperChange::Guard(true),
+            Self::Off => DeeperChange::Guard(false),
+            Self::Deeper { millimetres } => DeeperChange::By(*millimetres),
+            Self::Lasts { milliseconds } => DeeperChange::Lasts(*milliseconds),
+        }
+    }
+}
+
+/// `bottom`, or millimetres with at most two decimals.
+pub(crate) fn second_of(text: &str) -> Result<DeeperChange, String> {
+    if text == "bottom" {
+        return Ok(DeeperChange::Second(None));
+    }
+    hundredths(text)
+        .map(|depth| DeeperChange::Second(Some(depth)))
+        .ok_or_else(|| "give \"bottom\" or millimetres such as 3.0".to_owned())
 }
 
 /// The second job of a magnetic key, beside what it does.
@@ -203,6 +251,17 @@ pub(crate) fn keys(
             choose_copy(devices, device, copy)?;
             show(devices, device, json)
         }
+        Some(KeysCommand::Keep) => {
+            let device = find(devices, device)?;
+            // What is said of it is known once its keys were read. When that fails, so does the rest, and that says why.
+            let _ = devices.read_keys(device.peripheral.id).wait();
+            let device = now(devices, device);
+            if let Some(text) = device.keep_not_tried() {
+                writeln!(std::io::stderr().lock(), "{text}")?;
+            }
+            let outcome = devices.keep_keys(device.peripheral.id).wait();
+            tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
+        }
         Some(KeysCommand::Restore { copy }) => {
             if let Some(copy) = copy {
                 choose_copy(devices, device, copy)?;
@@ -234,6 +293,8 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.depths_not_tried(),
             device.rapid_not_tried(),
             device.bottoms_not_tried(),
+            device.deeper_not_tried(),
+            device.keep_not_tried(),
             device.jobs_not_tried(),
         ];
         for text in not_tried.iter().flatten() {
@@ -347,17 +408,6 @@ fn choose_copy(devices: &InputDevices, device: &str, query: &str) -> Result<(), 
     chosen.wait().map_err(|e| failed(&e))
 }
 
-/// `dcx input depth`, `rapid-trigger`, `rapid-distances` and `dead-zone`.
-pub(crate) fn react(
-    devices: &InputDevices,
-    device: &str,
-    key: &str,
-    to: DepthChange,
-    json: bool,
-) -> Result<u8, Failure> {
-    change(devices, device, key, Asked::Depth(to), json)
-}
-
 /// A dead zone at one end.
 pub(crate) fn zone(zone: PressDepth, top: bool) -> DepthChange {
     if top {
@@ -386,6 +436,10 @@ pub(crate) fn change(
     let has = read(devices, &device)?;
     let outcome = match asked {
         Asked::Does(action) => devices.set_key(id, key_of(&has, key)?, action).wait(),
+        Asked::Deeper(change) => {
+            let key = key_of(&has, key)?;
+            devices.set_deeper(id, key, change).wait()
+        }
         Asked::Depth(depth) => {
             let (keys, left) = keys_of(&has, key, depth)?;
             if keys.is_empty() {
@@ -458,6 +512,10 @@ mod tests {
             );
         }
         assert_eq!(depth_of("original"), Ok(DepthChange::Original));
+        assert_eq!(second_of("bottom"), Ok(DeeperChange::Second(None)));
+        let three = DeeperChange::Second(Some(PressDepth(300)));
+        assert_eq!(second_of("3.0"), Ok(three));
+        assert!(second_of("original").is_err());
         for wrong in [
             "", ".", "1.", ".5", "1.505", "-1", "+1", "1,5", "700", "1.5mm",
         ] {

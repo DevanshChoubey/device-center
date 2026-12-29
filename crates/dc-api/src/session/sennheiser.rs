@@ -22,8 +22,8 @@ use std::time::Duration;
 use dc_core::{Battery, Clock, Freshness, LinkState, PartReading, Percent, ReadError, Reading};
 use dc_protocol::sennheiser::frame::Decoder;
 use dc_protocol::sennheiser::messages::{
-    BadGains, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Raw, Reports,
-    Request, Switch, decode,
+    BadGains, Codec, Gains, Level, MAX_PAIRED, Message, Modes, Origin, Paired, PowerOff, Raw,
+    Reports, Request, Switch, decode,
 };
 use dc_protocol::sennheiser::models::{Body, Feature, ModelId, SennheiserModel};
 use dc_transport::Link;
@@ -47,6 +47,9 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT};
 const NOISE: &str = "noise cancelling setting";
 /// What an invalid adaptive value is called.
 const ADAPTIVE: &str = "adaptive noise cancelling setting";
+/// Why the equalizer is not there on older firmware.
+const OLDER_EQUALIZER: &str =
+    "this firmware has an older equalizer that device-center does not know";
 /// How long an answer may still come after its question went unanswered.
 const FORGET: Duration = Duration::from_secs(30);
 
@@ -73,6 +76,7 @@ pub(crate) async fn run_sennheiser(
         charging: [None; 2],
         paired: Vec::new(),
         paired_count: 0,
+        has_equalizer: false,
         write: None,
         initialised: false,
     };
@@ -126,6 +130,8 @@ struct Session {
     /// The paired devices read so far; shown once all [`Self::paired_count`] are in.
     paired: Vec<SennheiserHost>,
     paired_count: u8,
+    /// The device said that it has the equalizer this app knows ([`SennheiserModel::asks_for_equalizer`]).
+    has_equalizer: bool,
     /// The write in flight.
     write: Option<Write>,
     /// The device sent something we read.
@@ -194,6 +200,9 @@ impl Session {
                 not_read_yet(&mut h.sound_mode);
                 not_read_yet(&mut h.equalizer);
                 not_read_yet(&mut h.paired_devices);
+                not_read_yet(&mut h.voice_prompts);
+                not_read_yet(&mut h.tap_sensitivity);
+                not_read_yet(&mut h.codec);
             }
         });
         self.queue.push_back(Request::ModelId);
@@ -252,7 +261,10 @@ impl Session {
             | Feature::Sidetone
             | Feature::SoundMode
             | Feature::Equalizer
-            | Feature::PairedDevices => None,
+            | Feature::PairedDevices
+            | Feature::Prompts
+            | Feature::TapSensitivity
+            | Feature::Codec => None,
         }));
         out
     }
@@ -262,6 +274,9 @@ impl Session {
         model.readable.iter().filter_map(|f| match f {
             Feature::NoiseCancelling | Feature::Adaptive | Feature::AntiWind => None,
             Feature::Switch(Switch::Transparency) if model.transparency_wins() => None,
+            // Asked for once the device says how its equalizer is built.
+            Feature::Switch(Switch::BassBoost) if model.asks_for_equalizer() => None,
+            Feature::Equalizer if model.asks_for_equalizer() => Some(Request::EqConfig),
             Feature::Switch(switch) => Some(Request::Switch(*switch)),
             Feature::TransparencyLevel(dial) => Some(Request::Dial(*dial)),
             Feature::PowerOff => Some(Request::PowerOff),
@@ -270,6 +285,9 @@ impl Session {
             // On the others the device tells it once its reports are asked for.
             Feature::Equalizer => (!model.eq_by_report).then_some(Request::Equalizer),
             Feature::PairedDevices => Some(Request::PairedCount),
+            Feature::Prompts => Some(Request::Prompts),
+            Feature::TapSensitivity => Some(Request::TapSensitivity),
+            Feature::Codec => Some(Request::Codec),
         })
     }
 
@@ -278,8 +296,8 @@ impl Session {
     fn more_reports(model: &SennheiserModel) -> impl Iterator<Item = Request> {
         let noise = !model.noise_control && model.reads(Feature::NoiseCancelling);
         let transparency = model.reads(Feature::Switch(Switch::Transparency));
-        let equalizer =
-            model.reads(Feature::Equalizer) || model.reads(Feature::Switch(Switch::BassBoost));
+        let equalizer = !model.asks_for_equalizer()
+            && (model.reads(Feature::Equalizer) || model.reads(Feature::Switch(Switch::BassBoost)));
         [
             (noise, Reports::NoiseControl),
             (transparency, Reports::Transparency),
@@ -351,6 +369,13 @@ impl Session {
             Request::PairedCount | Request::Paired(_) => {
                 self.readings(|h| no_reply(&mut h.paired_devices));
             }
+            Request::EqConfig => self.readings(|h| {
+                no_reply(&mut h.equalizer);
+                no_reply(&mut h.bass_boost);
+            }),
+            Request::Prompts => self.readings(|h| no_reply(&mut h.voice_prompts)),
+            Request::TapSensitivity => self.readings(|h| no_reply(&mut h.tap_sensitivity)),
+            Request::Codec => self.readings(|h| no_reply(&mut h.codec)),
             // Charging is left unknown; a subscription is not a value.
             Request::Charging
             | Request::Subscribe(_)
@@ -362,6 +387,8 @@ impl Session {
             | Request::SetPowerOff(_)
             | Request::SetSidetone(_)
             | Request::SetSoundMode(_)
+            | Request::SetPrompts(_)
+            | Request::SetTapSensitivity(_)
             | Request::SetBand { .. } => {}
         }
     }
@@ -400,6 +427,7 @@ impl Session {
                 | Message::Dial(Origin::Report, ..)
                 | Message::Sidetone(Origin::Report, _)
                 | Message::SoundMode(Origin::Report, _)
+                | Message::Codec(Origin::Report, _)
                 | Message::Equalizer(Origin::Report, _) => Fit::Report,
                 Message::ModelId(_)
                 | Message::Subscribed
@@ -412,6 +440,10 @@ impl Session {
                 | Message::Sidetone(Origin::Answer, _)
                 | Message::SoundMode(Origin::Answer, _)
                 | Message::Equalizer(Origin::Answer, _)
+                | Message::Codec(Origin::Answer, _)
+                | Message::EqConfig(_)
+                | Message::Prompts(_)
+                | Message::TapSensitivity(_)
                 | Message::PowerOff(_)
                 | Message::PairedCount(_)
                 | Message::Paired(_) => self.fit(question),
@@ -457,6 +489,22 @@ impl Session {
                 freshness,
             ),
             Message::Equalizer(_, gains) => self.equalizer(gains, fit, freshness),
+            Message::EqConfig(bands) => self.equalizer_built(bands),
+            Message::Prompts(prompts) => self.value(
+                Feature::Prompts,
+                |h| &mut h.voice_prompts,
+                prompts.map_err(|raw| invalid("voice prompts", u32::from(raw))),
+                fit,
+                freshness,
+            ),
+            Message::TapSensitivity(tap) => self.value(
+                Feature::TapSensitivity,
+                |h| &mut h.tap_sensitivity,
+                tap.map_err(|raw| invalid("tap sensitivity", u32::from(raw))),
+                fit,
+                freshness,
+            ),
+            Message::Codec(_, codec) => self.codec(codec, freshness),
             Message::PairedCount(count) => self.paired_count(count, freshness),
             Message::Paired(paired) => self.paired(paired, freshness),
             Message::Modes(_, modes) => self.modes(modes, fit, freshness),
@@ -685,6 +733,9 @@ impl Session {
     }
 
     fn equalizer(&mut self, gains: Result<Gains, BadGains>, fit: Fit, freshness: Freshness) {
+        if self.model.is_some_and(SennheiserModel::asks_for_equalizer) && !self.has_equalizer {
+            return;
+        }
         let bands = self.model.map_or(0, |m| m.eq_bands);
         let gains = gains.and_then(|gains| {
             if gains.len() == bands {
@@ -706,6 +757,44 @@ impl Session {
             fit,
             freshness,
         );
+    }
+
+    /// The device said how its equalizer is built. One this app knows is read: its curve comes with the reports.
+    fn equalizer_built(&mut self, bands: Option<usize>) {
+        let Some(model) = self.model.filter(|m| m.asks_for_equalizer()) else {
+            return;
+        };
+        if bands != Some(model.eq_bands) {
+            self.older_equalizer();
+            return;
+        }
+        self.has_equalizer = true;
+        self.ask(Request::Subscribe(Reports::Equalizer));
+        self.ask(Request::Switch(Switch::BassBoost));
+    }
+
+    /// The firmware has an equalizer this app does not know, so nothing of it is read or changed.
+    fn older_equalizer(&mut self) {
+        self.has_equalizer = false;
+        self.readings(|h| {
+            h.equalizer = Reading::Unsupported {
+                reason: OLDER_EQUALIZER.to_owned(),
+            };
+            h.bass_boost = Reading::Unsupported {
+                reason: OLDER_EQUALIZER.to_owned(),
+            };
+        });
+    }
+
+    fn codec(&self, codec: Raw<Codec>, freshness: Freshness) {
+        if self.reads_feature(Feature::Codec) {
+            self.readings(|h| {
+                h.codec = match codec {
+                    Ok(value) => Reading::Value { value, freshness },
+                    Err(raw) => Reading::Error(invalid("codec", u32::from(raw))),
+                };
+            });
+        }
     }
 
     /// Everything was asked and the curve that the device tells by itself has not come.

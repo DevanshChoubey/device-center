@@ -393,6 +393,7 @@ fn a_new_keyboard_tells_its_light_layers_and_layout() {
     let light = Light {
         effect: LightEffect::Unknown(7),
         colour: Some(Colour { r: 255, g: 0, b: 0 }),
+        second: None,
         speed: Some(90),
     };
     let expected = [
@@ -502,6 +503,7 @@ fn a_keyboard_with_a_backlight_only_tells_that_one() {
     let light = Light {
         effect: LightEffect::Breathing,
         colour: None,
+        second: None,
         speed: None,
     };
     let light =

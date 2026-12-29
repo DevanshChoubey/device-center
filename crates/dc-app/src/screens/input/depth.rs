@@ -21,7 +21,7 @@ use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
     BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll,
-    KeysPage, LineAt, Picked, Picks, RapidWay, Target, depth_mark,
+    KeepRow, KeysPage, LineAt, Picked, Picks, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
@@ -62,6 +62,15 @@ const MARK: TextSpec = TextSpec {
     ..ROW_TITLE
 };
 
+/// Above depths that are only shown.
+fn only_read() -> Banner {
+    Banner {
+        warn: false,
+        title: "Key depth can be seen here and not changed yet.".to_owned(),
+        text: "Device Center does not know a safe way to set it on this keyboard.".to_owned(),
+    }
+}
+
 impl Page<'_> {
     pub(super) fn depth(
         &self,
@@ -83,13 +92,8 @@ impl Page<'_> {
             KeysPage::Shown(view) => view,
         };
         let asked = self.older(ui, view.older.as_ref(), svgs);
-        let only_read = Banner {
-            warn: false,
-            title: "Key depth can be seen here and not changed yet.".to_owned(),
-            text: "Device Center does not know a safe way to set it on this keyboard.".to_owned(),
-        };
         if view.only_read {
-            notice(ui, &only_read, svgs, pal);
+            notice(ui, &only_read(), svgs, pal);
         }
         group_title(ui, DEPTH_TITLE, pal);
         group(ui, pal, |ui| {
@@ -137,13 +141,41 @@ impl Page<'_> {
             write = at_the_top(ui, view, chosen, svgs, pal).or(write.take());
             write = at_the_bottom(ui, view, chosen, svgs, pal).or(write.take());
         }
+        let deeper = view.deeper.as_ref();
+        let deeper = deeper.and_then(|deeper| self.deeper(ui, deeper, svgs));
+        if let Some(keep) = &view.keep
+            && self.keep_row(ui, keep, svgs)
+        {
+            write = Some(KeyRequest::Keep);
+        }
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
             .or(check.then_some(Intent::Check(CheckIntent::Open(self.device))))
+            .or(deeper)
             .or(back)
             .or(asked)
+    }
+
+    /// "When it is unplugged"; whether "Keep it" was clicked.
+    fn keep_row(&self, ui: &mut Ui, keep: &KeepRow, svgs: &mut Svgs) -> bool {
+        let pal = self.pal;
+        let mut asked = false;
+        group_title(ui, "When it is unplugged", pal);
+        group(ui, pal, |ui| {
+            let spec = plain(keep.title, Some(&keep.sub), None);
+            row_with(ui, svgs, &spec, pal, |ui| {
+                if let Some(can) = keep.button {
+                    asked = btn(ui, "Keep it", BtnKind::Plain, true, can, pal).clicked();
+                }
+            });
+            write_line::<KeyRequest>(ui, &keep.line, None, pal);
+        });
+        if let Some(note) = &keep.note {
+            footnote_of(ui, note, pal);
+        }
+        asked
     }
 
     /// The row of choices above the keyboard; what a click opens.

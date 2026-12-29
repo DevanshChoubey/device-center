@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 
 use dc_api::WriteOutcome;
 use dc_api::actions::{
-    ActionKey, Does, Installed, Kind as FileKind, Leave, Library, NoList, Open, Private, Sequence,
-    Step, parse,
+    ActionKey, ClickButton, Does, Installed, Kind as FileKind, Leave, Library, NoList, Open,
+    PointerWork, Private, Sequence, Step, WheelWay, parse,
 };
 use dc_api::desktop::fake::Remote;
 use dc_api::desktop::service::{Command, Event};
@@ -460,6 +460,60 @@ fn a_button_is_not_called_working_while_typing_is_not_allowed() {
     scene.show(|hub| *hub.leave = Some(Leave::ToAsk));
     let sub = scene.sub("On");
     assert_eq!(sub, "It can't type here, so its button does nothing.");
+}
+
+#[test]
+fn what_the_mouse_does_is_chosen_with_few_clicks_and_has_an_end() {
+    let mut scene = Scene::new();
+    scene.rig.go(LIST);
+    scene.rig.click("New action");
+    scene.rig.click("What it does: Use the mouse");
+    let does = |scene: &Scene| scene.rig.core().actions.draft().unwrap().does();
+    scene.sees(&["It clicks where the pointer is at that moment."]);
+    scene.rig.click("How many times: more");
+    let twice = PointerWork::Click(ClickButton::Left, 2);
+    assert_eq!(does(&scene), Does::Mouse(twice));
+    scene.rig.click("Which button: Right");
+    let right = PointerWork::Click(ClickButton::Right, 2);
+    assert_eq!(does(&scene), Does::Mouse(right));
+    scene.rig.click("What to do: Turn the wheel");
+    scene.rig.click("Which way: Up");
+    let up = PointerWork::Wheel(WheelWay::Up, 1);
+    assert_eq!(does(&scene), Does::Mouse(up));
+    assert!(scene.rig.disabled("How many times: less"));
+    scene.show(|hub| hub.draft.as_mut().unwrap().wheel.1 = 20);
+    assert!(scene.rig.disabled("How many times: more"));
+    scene.rig.click("What to do: Move the pointer");
+    scene.sees(&["To save it, say how far the pointer goes."]);
+    assert!(scene.rig.disabled("Save"));
+    scene.rig.click("To the right: less");
+    let left = PointerWork::Move {
+        right: -10,
+        down: 0,
+    };
+    assert_eq!(does(&scene), Does::Mouse(left));
+}
+
+#[test]
+fn the_mouse_has_a_leave_of_its_own() {
+    let mut library = library();
+    let twice = Does::Mouse(PointerWork::Click(ClickButton::Left, 2));
+    library.keep(None, "Double click", twice).unwrap();
+    library.give_key("Double click", key("f18"));
+    let mut scene = Scene::with(library, mouse(), ThemeMode::Dark);
+    scene.show(|hub| *hub.mouse_leave = Some(Leave::ToAsk));
+    scene.open("Double click");
+    scene.sees(&[
+        "Clicks with the left button, 2 times",
+        "Your system has not allowed using the mouse yet.",
+    ]);
+    assert!(scene.rig.disabled("Try it"));
+    // Typing is allowed all the same.
+    scene.open("Sign-off");
+    assert!(!scene.rig.disabled("Try it"));
+    scene.rig.go(LIST);
+    let row = scene.rig.has("Allow using the mouse");
+    assert_eq!(row, cfg!(target_os = "linux"));
 }
 
 #[test]

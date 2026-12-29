@@ -4,8 +4,8 @@ Every function the Bose port sends, checked against a second source: the id, the
 after it. Written 2026-12-05, more models added 2026-12-21. The lists are in `crates/dc-protocol/src/bose/guard/lists.rs` (`SENT`,
 `NEVER_SENT`, `OFF`, `NOT_READ`); that file is the authority and `bose/guard/tests.rs` checks it.
 
-**Result.** 21 models are recognised and 17 are read. 18 functions are sent, all with a second source; most are off
-or read-only on some models. No function was added for the new models, only the change of `0x0105`. 15
+**Result.** 21 models are recognised and 17 are read. 26 functions are sent, all with a source besides BudsLink; some are off
+or read-only on some models. Eight came on 2026-12-28, for what a device has when it answers for it. 15
 functions or ranges are never sent, and any function or operator that is on no list is refused. No device of
 ours has answered any of this: the owner has no Bose hardware.
 
@@ -62,6 +62,15 @@ rebuilds the writes the QC35 II accepted.
 | `0x050F` | `SPATIAL_AUDIO` | SpatialAudioMode | [L178](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L178) | GET, SETGET | one byte, 0 to 2: BudsLink, and the owner of a pair who reports that it works |
 | `0x0902` | `NOTIFICATION_BY_BLOCK` | ByFblock | [L221](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L221) | SETGET | 1, then the four-byte list of blocks: captures (4075), and the vendor's layout |
 | `0x1F03` | `AUDIOMODE_CURRENT` | CurrentMode | [L424](https://github.com/HellzYeahh/earshot/blob/2da98aa09abc8e7ec567e91097d1ee654168202e/docs/bmap-tables/functions-bose-app-13.3.4.json#L424) | GET, START | mode, 0: capture (4075), and the vendor's layout |
+
+| `0x0108` | not sent | Alerts | L56 of the same table | GET, SETGET | bit 0 ring, bit 1 vibrate: the vendor's app |
+| `0x0109` | `BUTTONS`, not sent | Buttons | L57 | GET, SETGET | button, press, action: the vendor's app, and bosectl changed it on an NC 700, a QC35 II and a QC Ultra Headphones 2 |
+| `0x010E` | not sent | CncPersistence | L62 | GET, SETGET | one byte, 0 or 1: the vendor's app, and bosectl on an NC 700 |
+| `0x0110` | `INEAR_SETTINGS`, not sent | OnHeadDetection | L64 | GET, SETGET | on, then bits 0 to 2 pause, answer, let sound in: the vendor's app |
+| `0x0114` | not sent | MotionInactivityAutoOff | L66 | GET, SETGET | one byte, 0 or 1: the vendor's app |
+| `0x0116` | not sent | FlipToOff | L67 | GET, SETGET | the same |
+| `0x0120` | not sent | AutoVolumeLevel | L74 | GET, SETGET | the same |
+| `0x0122` | not sent | DisableCaptouch | L76 | GET, SETGET | one byte, 1 is touch on, against its name: the vendor's app, and earshot on its own QC Ultra Headphones 2 |
 
 The subscription (`0x0902`) asks for blocks 0, 1, 2, 5 and 9, and 31 on models with modes. BudsLink leaves block 2
 out, which carries the battery, and an owner reports that its battery level then never updates
@@ -141,9 +150,38 @@ Our bytes are compared in `crates/dc-protocol/src/bose/guard/tests.rs`. Nothing 
   ask before anything is sent; on the 4075 with what happened there (`bose_asks_first`, `crates/dc-api/src/bose_offer.rs`).
 - **Seen and left closed:** auto power off on the QC Headphones (4075). Two owners changed it, but 38 seconds after a short time was set and taken
   back one pair went away (mzbali/quietcontrol `docs/HARDWARE_CHECK.md` L244-252); its author asks not to repeat it. Equalizer and self voice on the
-  4083: one real source. QC45 auto power off: not shown by Bose's app, and the second source does not log a change.
+  4083 had one real source; open since 2026-12-28 by the app. QC45 auto power off: not shown by Bose's app, and the second source does not log a change.
 - **In doubt:** that the QC Earbuds of 2020 have no serial port rests on PairFree issue 69, whose services are those of the 2024
   model. If so a real 2020 pair is not read. An owner's list of services settles it.
+
+## What Bose's app writes, 2026-12-28
+
+Bose's app has no list of settings by model: it asks for each and shows the row of what is answered, and writes it the same way everywhere. So for a model the app supports, the app is the
+source of the command and its values (earshot `docs/bmap-from-bose-app-13.3.4.md`, L135 to L158, a published reading of 13.3.4), and a valid answer of the device says that this one has it. That an
+answer counts so is the coordinator's ruling of 2026-12-28, under the owner's delegation. Nothing is offered before the answer. **Nobody is known to have tried these on the model**, and the
+app and `dcx` say so.
+
+| Setting | Models |
+| :--- | :--- |
+| Equalizer `0x0107` | QC Earbuds II, QC Earbuds of 2020, Sport Earbuds, QC Headphones 2 |
+| Sidetone `0x010B` | QC Earbuds II, QC Ultra Earbuds (both), QC Earbuds of 2020, QC Headphones 2 |
+| Auto pause `0x0118`, auto answer `0x011B` | QC Earbuds II, QC Ultra Earbuds 2 |
+| Auto transparency `0x011D` | QC Earbuds II |
+| Voice prompts `0x0103` | QC Earbuds II, QC Ultra Earbuds (both), QC Earbuds of 2020, Sport Earbuds, Ultra Open Earbuds. On and off only where bit 7 of the answer lets the user, as in the app |
+
+**Left closed:** multipoint on the QC Ultra Earbuds (two forms of the byte), the prompts of the QC45 and QC Headphones (never answered) and of the QC Ultra Headphones 2 (the device says no), auto power off of
+the QC Headphones (a pair went away), and choosing a mode on the QC Earbuds II, which the ruling does not name.
+
+### What the device answers for
+
+Twelve models (those read, less the QC35 family and three open earbuds) are asked for seven more functions and for the shortcut (`bose/own.rs`): `0x0108`, `0x010E`, `0x0110`, `0x0114`, `0x0116`, `0x0120`,
+`0x0122` and `0x0109`. One that answers with an error has no row. Only the shortcut is asked of the QC35 II, where bosectl changed it.
+
+- **Shortcut.** The answer has the button, how it is pressed, the action and two masks, highest byte first: what it can do and what it cannot do now. Only what the first has and the second has not is offered. Never offered, though a
+  device may list it: 8 (switches to another device), 15, 21 and 25 to 27 (need the maker's app), 20 and 22 to 24 (no source explains them).
+- **Not on the NC 700: `0x0114`.** The app calls it "off when still", an owner's notes "auto play/pause" (bosectl `NOTES.md` L112).
+- **Two functions are left out:** ConversationMode (`0x010D`) and HeadGesture (`0x0127`). The app has their code and never uses it (earshot, section 8), so it does not show that a device takes them.
+- LE Audio (`0x0125`) is left out: the headphones restart.
 
 ## What confirms a write
 
@@ -184,12 +222,10 @@ corrects the value shown.
 | Changing multipoint; it is still shown | NC 700 | It reports `03`: the bit for "can be turned off" is clear (bosectl) |
 | Changing voice prompts; they are still shown | QC Ultra Headphones 2 | It reports `41`: the bit for "the user may switch them" is clear (PairFree's report, bosectl) |
 | Changing multipoint; it is still shown | QC Ultra Earbuds, both generations | No source shows a form of the write that the first generation accepts, and the sources disagree on the second (see "Not settled") |
-| Changing sidetone and voice prompts; they are still shown | QC Ultra Earbuds | BudsLink and the vendor's app agree on the bytes, and no source shows a pair accepting them: their owner's report (issue 36) names other settings |
 | Changing voice prompts; they are still shown | QC45, QC Headphones | The change is applied and never answered, so it cannot be confirmed (xinutec/volume, mzbali/quietcontrol). On the QC45 the first one also cleared bit 6 for good |
 | Changing auto power off; it is still shown | QC Headphones | See "Opened on 2026-12-25": one pair went away after it |
-| Changing the equalizer; it is still shown | QC Earbuds of 2020 | bosectl's file says that settings writes work in general and names no equalizer change |
 | Switching noise cancelling on or off | QC Earbuds of 2020 | In no source; bosectl only sends a level with "on" |
-| Every other change not named under "Models"; the value is still shown | 4024, 4039, 402D, 402F, 4062, 4064, 4068 | No source shows it on that model |
+| Choosing the mode; it is still shown | QC Earbuds II | No source shows it on that model |
 | Charging (`0x0205`) | QC35, QC35 II | Both refuse it with error 4 (captures) |
 | Charging (`0x0205`) | every earbuds model | BudsLink shows it as the case charging. It follows both earbuds being in the case, and did not change when a charger was connected (bosectl, QC Ultra Earbuds 2nd Gen; bose-rfcomm, Sport Earbuds) |
 | In-ear (`0x0209`) | Sport Earbuds | It follows the right earbud being in the case, not in the ear (bose-rfcomm, thirteen labelled moves) |

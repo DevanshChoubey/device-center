@@ -9,7 +9,7 @@ use super::kept::{Before, Kept, Whose};
 use super::words;
 use crate::input_devices::{
     Colour, InputField, InputSetting, InputSettings, InputSnapshot, InputState, KeyLight, Light,
-    LightEffect, LightZone, Limits, Offer,
+    LightEffect, LightZone, Limits, Offer, ToldLights,
 };
 
 /// What every light is to do.
@@ -124,6 +124,8 @@ pub enum Plan {
     },
     /// It is changed.
     Does(Deed),
+    /// It is told what to show, and never says whether it does: it has no more than one change, and that counts as sent.
+    Tells(Deed),
 }
 
 /// What a light, or the light of an office keyboard, does for the wish.
@@ -190,6 +192,14 @@ fn zones(settings: &InputSettings) -> Vec<LightZone> {
         | InputField::KeyLight
         | InputField::ScrollReversed
         | InputField::ThumbWheelReversed
+        | InputField::Rotation
+        | InputField::DynamicSensitivity
+        | InputField::SensitivityCurve
+        | InputField::ReceiverLamp
+        | InputField::ReceiverLamps
+        | InputField::ScreenBrightness
+        | InputField::More(_)
+        | InputField::CrownSmooth
         | InputField::PointerSpeed
         | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
@@ -248,6 +258,7 @@ const fn light(effect: LightEffect, colour: Option<Colour>) -> Light {
     Light {
         effect,
         colour,
+        second: None,
         speed: None,
     }
 }
@@ -271,8 +282,17 @@ impl Desk<'_> {
             return self.offer(now.field()).is_some_and(|o| o.takes(now));
         };
         let needs_colour = match light.effect {
-            LightEffect::Static | LightEffect::Breathing | LightEffect::Reactive => true,
-            LightEffect::Off | LightEffect::Spectrum | LightEffect::Wave => false,
+            LightEffect::Static
+            | LightEffect::Breathing
+            | LightEffect::BreathingTwo
+            | LightEffect::Ripple
+            | LightEffect::Reactive => true,
+            LightEffect::Off
+            | LightEffect::Spectrum
+            | LightEffect::BreathingRandom
+            | LightEffect::WaveBack
+            | LightEffect::Starlight
+            | LightEffect::Wave => false,
             // A number is offered only while the light has it.
             LightEffect::Other | LightEffect::Unknown(_) => return false,
         };
@@ -492,11 +512,60 @@ pub fn has_light(device: &InputSnapshot) -> bool {
         );
         light && o.read_only.is_none()
     };
-    device.state == InputState::On
+    let told = match device.told_lights {
+        ToldLights::NotLooked | ToldLights::Can { .. } => return device.state == InputState::On,
+        ToldLights::Cannot(_) => false,
+        ToldLights::No => true,
+    };
+    told && device.state == InputState::On
         && match &device.settings {
             Some(settings) if !settings.offers.is_empty() => settings.offers.iter().any(of),
             Some(_) | None => device.known_lit,
         }
+}
+
+/// The lights that a keyboard shows by itself, which is all that is known of them.
+pub(super) const OWN_LIGHTS: InputSetting =
+    InputSetting::Light(LightZone::Keys, light(LightEffect::Other, None));
+
+/// What a keyboard does that never says which colours it has; `None` for every other device.
+fn told(device: &InputSnapshot, wish: Wish) -> Option<Plan> {
+    let own_tried = match device.told_lights {
+        ToldLights::No => return None,
+        ToldLights::NotLooked => return Some(Plan::NotRead),
+        ToldLights::Cannot(why) => return Some(Plan::LeftOut(words::capitalised(why))),
+        ToldLights::Can { own_tried } => own_tried,
+    };
+    let (shows, light, line) = match wish {
+        Wish::Colour(c) => (
+            Shows::Colour(c),
+            light(LightEffect::Static, Some(c)),
+            words::TOLD,
+        ),
+        Wish::Off => (Shows::Off, light(LightEffect::Off, None), words::TOLD_OFF),
+    };
+    let becomes = InputSetting::Light(LightZone::Keys, light);
+    let line = if own_tried {
+        line.to_owned()
+    } else {
+        format!("{line}{}", words::OWN_NOT_TRIED)
+    };
+    Some(Plan::Tells(Deed {
+        changes: vec![Change {
+            sends: becomes.clone(),
+            becomes,
+            before: Some(Before::Kept {
+                sets: OWN_LIGHTS,
+                was: OWN_LIGHTS,
+            }),
+            saw: None,
+        }],
+        targets: Vec::new(),
+        line,
+        shows,
+        no_way_back: None,
+        loses: Losses::default(),
+    }))
 }
 
 /// What `device` does for `wish`. `kept`: what devices had before, so that a light that was switched off here gets its
@@ -505,6 +574,9 @@ pub fn has_light(device: &InputSnapshot) -> bool {
 pub fn plan(device: &InputSnapshot, wish: Wish, kept: &Kept) -> Plan {
     if let Some(why) = away(&device.state) {
         return Plan::LeftOut(why.to_owned());
+    }
+    if let Some(told) = told(device, wish) {
+        return told;
     }
     let Some(settings) = &device.settings else {
         return Plan::NotRead;

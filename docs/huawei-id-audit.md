@@ -4,8 +4,9 @@ Every frame the Huawei and Honor module sends or reads, with its sources. Writte
 `crates/dc-protocol/src/huawei/guard.rs` (`SENT_HUAWEI`, `SENT_HONOR`, `NEVER_SENT`) and the models in `huawei/models.rs`; those
 files are the authority and their tests check them.
 
-**Result.** Of 45 models (32 Huawei, 13 Honor), 28 change settings, 8 show the batteries and the firmware version, and 9 are
-known by name only and are sent nothing. Honor earbuds have their own list of commands and one setting, the noise control mode.
+**Result.** Of 45 models (32 Huawei, 13 Honor), 29 change settings, 8 show the batteries and the firmware version, and 8 are
+known by name only and are sent nothing. Honor earbuds have their own list of commands: the noise control mode on two models, and more
+on the Earbuds 3 Pro.
 The owner has none of these devices, and nothing here has been tried on a real device by us.
 
 BudsLink does not have these brands. As the owner agreed (rule G6), only facts are taken from the projects below: numbers,
@@ -49,12 +50,22 @@ open the app ourselves.
 | LibreBuds, `test-vectors/round2/equalizer.jsonl` L3 | `c7b0833` | A reply captured from a real FreeBuds Pro 3: the earbuds themselves list 2, 3, 5 and 9, so these numbers are from the device, not from an app or another project. The longer list of names in its profile is Huawei's app's and is not used |
 | ncr/omarchy-headphones, `docs/captures/huawei-freebuds-se-3.txt` | `beb14a2` | Questions and replies captured from a real FreeBuds SE 3 |
 
+### Read on 2026-12-29
+
+| Source | Commit | Licence | Kind |
+| :--- | :--- | :--- | :--- |
+| OpenFreebuds, `test/test_honor_3_pro.py` and `driver/per_model/honor_earbuds_3_pro.py` | `d362277` | GPL-3.0 | Frames recorded between Honor's app and a real pair of HONOR Earbuds 3 Pro (`IRO-T10`, firmware 6.0.0.178) |
+| PairFree, `docs/honor/PROTOCOL.md`, `data/honor/devices.json` | `67877f4` | GPL-3.0 | Honor's own app, AI Space 10.63.11.300, read: commands from its class package `mbbconnect`, and the product's own file for the models of its server |
+| PairFree, `data/honor/reports/IRO-T10_6.0.0.178_issue513.txt` | `67877f4` | GPL-3.0 | The owner of a real pair changed each setting named there and saw the earbuds follow |
+| HyperEars, `docs/honor-x5s-protocol.md` | `28bb760` | GPL-3.0 | A real X5s Pro; its numbers of the strengths are not those of the others, see "Left out" |
+
 ## Link
 
 RFCOMM on the serial port service. Any maker may use that service, so the whole Bluetooth name must be in the model table too,
 and every other brand is asked first. The user can change the name, so no setting is read or changed until the earbuds report a
 model number of the same model (`BTFT0013-000141` ends in the FreeBuds 5's `000141`). Another number makes every setting
-unsupported.
+unsupported. Of the HONOR Earbuds 3 Pro only the model code `IRO-T10` is published, not the field it is in: it is accepted in fields `0A`,
+`0F` and `11`, alone or before a `-`. If a real pair has it elsewhere, its settings stay closed.
 
 A frame is `5A`, a two-byte length, `00`, the group and command, fields (tag, length, value) and a CRC-16/XMODEM of all before it.
 
@@ -67,7 +78,12 @@ A frame is `5A`, a two-byte length, `00`, the group and command, fields (tag, le
 | `2B 2A` | Noise control | Tag 1, empty | HuaweiPods L276; PairFree L145 | MFBuds L37; my-x5s-pro L69 |
 | `2B 04` | Change noise control | Tag 1: mode, second byte | HuaweiPods L24; PairFree L145 | HyperEars L21-23; my-x5s-pro L157-159 |
 | `2B 11` | Wearing detection | Tag 1, empty | HuaweiPods `HuaweiWearDetectionControllerTest.kt` L25; PairFree L159 | MFBuds L47; PairFree L401 |
-| `2B 10` | Change wearing detection | Tag 1: 0 or 1 | The same test, L30; PairFree L159 | Never |
+| `2B 10` | Change wearing detection | Tag 1: 0 or 1 | The same test, L30; PairFree L159 | Earbuds 3 Pro: OpenFreebuds `honor_earbuds_3_pro.py` L130; PairFree Honor L40 |
+| `2B 68`, `2B 69` | AI awareness | Tag 1, empty; to change it tag 1: 0 or 1 | Never | Earbuds 3 Pro: OpenFreebuds test L141-154; PairFree Honor L41 |
+| `2B 63`, `2B 64` | How long AI awareness lasts | Tag 1, empty; to change it tag 1: 5, 10 or 30 seconds | Never | Earbuds 3 Pro: PairFree Honor L41 (official), used by the owner of its report. No frame is published |
+| `01 20`, `01 1F` | Double tap | Tags 1 and 2, empty; to change it tag 1 (left) or 2 (right): 1 play or pause, 2 next, 7 previous, 0 assistant, `FF` nothing | Never | Earbuds 3 Pro: OpenFreebuds test L161-168; PairFree Honor L36 |
+| `2B 17`, `2B 16` | Press and hold, for both earbuds | Tags 1 and 2, empty; to change it tag 1: `0A` noise control or `FF` nothing, tag 2: `FF` | Never | Earbuds 3 Pro: OpenFreebuds test L173-187; PairFree Honor L37 |
+| `2B 19`, `2B 18` | The modes it steps through, for both | Tags 1 and 2, empty; to change it both tags: 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awareness | Never | Earbuds 3 Pro: OpenFreebuds test L174-181; PairFree Honor L38 |
 | `2B 6C` | Low latency | Tag 2, empty; to change it tag 1: 0 or 1 | HuaweiPods `HuaweiLowLatencyControllerTest.kt` L25-29; PairFree L159 | Never: on the X5s Pro it changes dual connection |
 | `2B 4A` | Equalizer | Tag 2, empty | LibreBuds `equalizer.jsonl`; PairFree L151 | Never |
 | `2B 49` | Change the preset | Tag 1: the preset's number on that model | HuaweiPods `HuaweiEqualizerCodecTest.kt` L58; PairFree L151 | Never |
@@ -75,6 +91,11 @@ A frame is `5A`, a two-byte length, `00`, the group and command, fields (tag, le
 The second byte of a noise control change depends on the model: `00` for off everywhere; `FF` (the level used last) or a level
 (3 dynamic, 1 cozy, 0 general, 2 ultra) for noise cancelling; `FF` or `02` for awareness. Honor earbuds are told the level byte
 they last reported, up to 3, as Honor's app does. The report has the two bytes the other way round: level, mode.
+
+The Earbuds 3 Pro are different in two ways. Their levels are 0 cozy, 1 moderate, 2 ultra and 3 intelligent. And they report level 0 while
+noise cancelling is off or awareness is on, but keep whatever level a change of the mode carries, off too. So each change repeats the level
+last reported while noise cancelling was on. If there was none since connecting it carries 3, intelligent, as OpenFreebuds does; the app and
+`dcx` say so beforehand. The other Honor earbuds report their level in every mode.
 
 The info reply also carries serial numbers and an address. They are not kept, not logged, and masked in recordings.
 
@@ -107,10 +128,11 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeClip 2 | OpenFreebuds, HuaweiPods | Equalizer, wearing detection, low latency |
 | FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
 | HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
+| HONOR Earbuds 3 Pro | OpenFreebuds (frames of a real pair with Honor's app); PairFree (the app, and a report from another real pair) | Three modes, four levels, AI awareness and its time, double tap on each earbud, press and hold and its modes, wearing detection. Charging is shown: PairFree's report names the field |
 | FreeBuds Pro, Studio, FreeLace Pro, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | None: batteries and firmware only |
 | FreeBuds 3i, HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZA02, ZB02 and ZB04. Not tried. Asked for the batteries as that app does, by tag 1 alone | None: batteries and firmware only |
-| FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, 3 Pro, S2, X10 Pro, X9 | A name | Nothing is sent |
+| FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, S2, X10 Pro, X9 | A name | Nothing is sent |
 
 ## What confirms a change
 
@@ -120,7 +142,7 @@ answer. The answer (`7F 04 00 01 86 A0`) proves nothing: the X5 Pro sends it for
 
 Batteries, noise control and which earbud is worn are pushed, so they are live. The rest is read when connecting and on a
 refresh. Which earbud is worn is never asked for, so it is not reported until it changes. A battery at 0 is a part that is not
-there. Charging is shown only for Huawei: on Honor the third battery field does not mean charging (my-x5s-pro).
+there. Charging is shown for Huawei and the Earbuds 3 Pro: on the other Honor earbuds the third battery field does not mean charging (my-x5s-pro).
 
 ## Never sent
 
@@ -133,7 +155,13 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
 
 - **Presets of the FreeBuds 4**: two readings of Huawei's app disagree. HuaweiPods has 1, 2 and 3 for product ZA09, PairFree
   (`devices.json`, `presets`) has fifteen. One capture of the earbuds' own list decides it.
-- **Levels of the FreeBuds Pro 3 and of Honor earbuds**: the sources give the numbers different meanings. For the Pro 3's presets
+- **Levels of the HONOR CHOICE X5 Pro and X5s Pro**: Honor's file of the product (USFY; PairFree `data/honor/devices.json`) has 0 intelligent, 1 cozy,
+  2 moderate, 3 ultra. my-x5s-pro `085240f` (`README.md` 3.3) has the same from a real X5s Pro: its owner chose intelligent, light and deep in
+  Honor's app and read back 0, 1 and 3. HyperEars `28bb760`, another real X5s Pro, has 1 intelligent, 2 light, 3 medium, 0 deep. It also takes the two
+  bytes of the report in the other order: `01 02` is "cancelling, light" there, and awareness at level 1 for MFBuds, my-x5s-pro and Honor's app. That may
+  explain its words, but no frame of it proves it, so the levels stay closed (coordinator for the owner, 2026-12-29). Nor can they be tried: a trial only ever
+  makes it quieter and starts with noise cancelling off, and one strength alone does not tell the two lists apart (`docs/try-it.md`).
+- **Levels of the FreeBuds Pro 3**: the sources give the numbers different meanings. For the Pro 3's presets
   OpenFreebuds has other numbers (5, 1, 2, 9) in a list it marks as maybe working; the reply captured from a real pair offers 2, 3, 5
   and 9, so its list is wrong and not a source.
 - **Noise control of the FreeLace Pro**: OpenFreebuds changes it with `FF` after the mode. Huawei's app has the mode and a level there
@@ -145,15 +173,16 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
   them that can be followed: none for two, and for the SE 2 the one it had before. On the SE 2 and the FreeLace Pro 2 a person can try it (`docs/try-it.md`).
 - **Presets the earbuds do not list**: only those a pair lists itself are offered. On the models of `huawei/evidence.rs` a pair that
   lists none gets no choice, since nothing shows then what it takes.
-- **FreeLace**: in Huawei's catalogue only, without a file in either app. **HONOR Earbuds 3 Pro**: one recording (PairFree issue 443)
-  and nothing official.
+- **FreeLace**: in Huawei's catalogue only, without a file in either app.
+- **HONOR Earbuds 3 Pro**: ringing an earbud, the ear tip test, two devices, the paired devices, the preferred device (all never sent), and the level that
+  "intelligent" chose (`2B 2C`). Whether an earbud is worn is told when it changes and not asked for (`2B 25`).
 - **HONOR Earbuds 2 Lite**: OpenFreebuds has it from the owner of a 2 SE, a sister model. PairFree adds the battery to it by itself.
 - **A value the app cannot set** (a curve of the user's own, for example): on the models opened this way no other preset or level is set
   while it is in use, because it could not be put back.
 - **Level of the FreeBuds 5i**: HyperEars tried it on the earbuds and it failed (L102-111).
 - **Low latency of the FreeBuds Pro 4**: freebuddies' log shows `2B 6C` changing head control there; others call it low latency.
-- **Wearing detection on Honor**: read, never changed (above).
+- **Wearing detection on the HONOR CHOICE X5 Pro and X5s Pro**: read, never changed (above).
 - **Find my earbuds**: Huawei and Honor use different commands, and no source shows a stop confirmed on the earbuds. It would also
   need the confirmation dialog.
-- **Dual connection, sound quality, gestures, the user's own presets**: not read. The first two can drop the link.
+- **Dual connection, sound quality, the gestures of the other models, the user's own presets**: not read. The first two can drop the link.
 - **Glasses** (Eyewear, W Buds): not earbuds this app lists.

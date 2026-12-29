@@ -294,3 +294,75 @@ fn every_setting_has_a_command_with_a_source_and_none_is_on_a_list_of_never() {
     // The old way knows none of them.
     assert!(ask_the_old_way(model(0x12E0), Request::Charging, None).is_err());
 }
+
+// derived-upstream: elegos/Linux-Arctis-Manager 1ccd4e4, base_arctis_nova_5.yaml L162-L169: 34 and the ten bands. The bands are those of a real one.
+#[test]
+fn a_trial_turns_the_lowest_three_bands_down_and_nothing_else() {
+    let five = model(0x2232);
+    let old = bands(five, Curve::Dongle, &FIVE_FOCUS).unwrap();
+    let new = lower(five, &old).unwrap();
+    let (before, after) = (gains(&old), gains(&new));
+    for n in 0..10 {
+        let expected = if n < 3 {
+            before[n].saturating_sub(12)
+        } else {
+            before[n]
+        };
+        assert_eq!(after[n], expected, "never louder");
+        assert!(after[n] <= before[n]);
+    }
+    let mut back = new;
+    for n in 0..3 {
+        back[n * 6 + 3] = old[n * 6 + 3];
+    }
+    assert_eq!(back, old, "only gains were touched");
+    let frame = encode_tried(five, &new).unwrap();
+    assert_eq!(frame.bytes()[..2], [0, 0x34]);
+    assert_eq!(frame.bytes()[2..], new);
+    // At -10 dB there is nothing to turn down.
+    let mut low = old;
+    for n in 0..3 {
+        low[n * 6 + 3] = 0;
+    }
+    assert_eq!(lower(five, &low), None);
+}
+
+#[test]
+fn the_tried_command_goes_only_to_a_nova_5_and_never_on_the_ordinary_way() {
+    let old = bands(model(0x2232), Curve::Dongle, &FIVE_FOCUS).unwrap();
+    for m in MODELS {
+        let five = m.products.contains(&0x2232);
+        assert_eq!(encode_tried(m, &old).is_ok(), five, "{}", m.name);
+        assert_eq!(lower(m, &old).is_some(), five, "{}", m.name);
+    }
+    let mut loud = old;
+    loud[3] = 41;
+    assert!(
+        encode_tried(model(0x2232), &loud).is_err(),
+        "+10 dB is the most"
+    );
+    assert!(bytes(0x2232, Ask::Bands(Curve::Bluetooth, old)).is_err());
+    assert_eq!(denied(Family::NovaFive, u32::from(TRIED.command)), None);
+    // One source, at a commit, for this command: that is what a trial needs.
+    let id = u16::from(TRIED.command);
+    assert_eq!(Basis::Seen(TRIED.source).lacks(id), None);
+}
+
+// observed: a real 1038:2232 (loteran/Arctis-Sound-Manager 86ab0ef, tests/test_nova_5_probe_queries.py).
+#[test]
+fn the_firmware_is_two_texts_and_none_while_the_headset_is_off() {
+    assert_eq!(bytes(0x2232, Ask::Versions).unwrap(), [0, 0x10]);
+    assert!(bytes(0x2269, Ask::Versions).is_err() && bytes(0x227E, Ask::Versions).is_err());
+    let mut answer = vec![0x10];
+    answer.extend_from_slice(b"0.01.022.000");
+    answer.extend_from_slice(&[0; 12]);
+    answer.extend_from_slice(b"000000001.07");
+    let said = versions(&answer).unwrap();
+    assert_eq!(
+        (said.headset.as_str(), said.dongle.as_str()),
+        ("1.7", "0.1.22.0")
+    );
+    answer[25..].fill(0);
+    assert_eq!(versions(&answer), None);
+    assert_eq!(versions(&answer[..20]), None);
+}

@@ -22,6 +22,48 @@ pub struct Input {
     pub units: Vec<u16>,
 }
 
+/// What a mouse does. The numbers are those of the system.
+///
+/// derived-doc: `CoreGraphics` `CGEventTypes.h` and <https://developer.apple.com/documentation/coregraphics/cgevent>, read 2026-12-29: `CGEventType` 1 to
+/// 5, 25 and 26, `CGMouseButton` 0 to 2, and "positive values ... scroll up", "positive ... scroll left" of the two wheels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mouse {
+    /// A button.
+    Button(Button),
+    /// The wheel by one line: up and to the left, or with a minus down and to the right.
+    Wheel {
+        /// Up.
+        up: i32,
+        /// To the left.
+        left: i32,
+    },
+    /// A move of the pointer from where it is, to the right and down.
+    Move(i16, i16),
+}
+
+/// A button of the mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+    /// The wheel, pressed.
+    Middle,
+}
+
+impl Button {
+    /// Its number, and the kind of event in which it goes down and up.
+    #[must_use]
+    pub const fn numbers(self) -> (u32, [u32; 2]) {
+        match self {
+            Self::Left => (0, [1, 2]),
+            Self::Right => (1, [3, 4]),
+            Self::Middle => (2, [25, 26]),
+        }
+    }
+}
+
 /// No key of a Mac.
 const NONE: u16 = 0xFFFF;
 
@@ -110,7 +152,7 @@ pub fn of_letter(letter: char) -> Input {
 }
 
 #[cfg(target_os = "macos")]
-pub use crate::sys::typing::{ask, is_allowed, modifier_held, post};
+pub use crate::sys::typing::{ask, caps_lock, is_allowed, modifier_held, post, post_mouse};
 
 #[cfg(test)]
 mod tests {

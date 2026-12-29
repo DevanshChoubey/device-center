@@ -238,6 +238,17 @@ pub mod cloud_alpha {
     pub fn power_off(bytes: &[u8]) -> Option<u8> {
         value(0x07, bytes)
     }
+
+    /// Whether the voice prompts are on. The inner error is a value that is neither.
+    #[must_use]
+    pub fn voice_prompts(bytes: &[u8]) -> Option<Result<u8, Invalid>> {
+        value(0x09, bytes).map(|v| {
+            (v <= 1).then_some(v).ok_or(Invalid {
+                what: "voice prompts",
+                raw: u16::from(v),
+            })
+        })
+    }
 }
 
 #[cfg(test)]
@@ -316,6 +327,11 @@ mod tests {
         assert_eq!(cloud_alpha::charging(&r(0x0C, 1)), Some(Some(true)));
         assert_eq!(cloud_alpha::power_off(&r(7, 20)), Some(20));
         assert_eq!(cloud_alpha::power_off(&r(0x12, 20)), None);
+        // observed: the answer of a real one, firmware 41.8 (omarafifi-1/Ungenuity 6004b73, CloudAlphaWirelessDriverTests.cs L20).
+        assert_eq!(cloud_alpha::voice_prompts(&r(9, 1)), Some(Ok(1)));
+        assert_eq!(cloud_alpha::voice_prompts(&r(9, 0)), Some(Ok(0)));
+        assert!(cloud_alpha::voice_prompts(&r(9, 2)).unwrap().is_err());
+        assert_eq!(cloud_alpha::voice_prompts(&r(0x13, 1)), None);
     }
 
     // derived-upstream: LennardKittner/HyperHeadset 4575766 src/devices/cloud_ii_wireless_dts.rs

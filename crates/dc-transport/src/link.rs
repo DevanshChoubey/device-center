@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use crate::Listing;
 use dc_core::steps::{LinkNotes, Permission, Radio, RadioHealth};
-use dc_protocol::address::AddressClaim;
+use dc_protocol::address::{AddressClaim, Aside};
 use dc_protocol::model::Uuid128;
 use tokio::sync::mpsc;
 
@@ -103,6 +103,9 @@ pub enum LinkProfile {
         notify: Uuid128,
         /// The characteristic written to.
         write: Uuid128,
+        /// Characteristics that carry a value of their own, in the same service. What each tells, and what is asked of it,
+        /// goes through the link's one stream in the form of [`Aside`].
+        asides: &'static [Aside],
         /// Whether the open may run LE discovery when BlueZ does not already hear the LE address.
         /// `false` uses an address BlueZ hears, or else, once, the one the last open for this
         /// device used, and answers [`TransportError::ServiceNotFound`] at once without either.

@@ -353,6 +353,15 @@ pub(crate) enum Change {
         /// The modes in the cycle.
         cycle: CycleArg,
     },
+    /// A setting that the headphones list themselves (Sony): head-gestures, touch-controls, adaptive-volume and others.
+    /// `dcx status` shows which ones they have.
+    Listed {
+        /// The setting.
+        #[arg(value_parser = crate::listed::setting)]
+        setting: dc_api::Listed,
+        /// The value: on or off; small, medium or large; low or high.
+        value: String,
+    },
     /// Galaxy Buds settings.
     #[command(flatten)]
     Galaxy(GalaxyChange),
@@ -454,17 +463,14 @@ pub(crate) enum Change {
     },
     /// Settings of Huawei and Honor earbuds.
     #[command(
-        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro)"
+        about = "Settings of Huawei and Honor earbuds (FreeBuds 4 to 7i, SE to SE 5 MAX, Neo, Lipstick, Lipstick 2 and Pro 2 to Pro 5, FreeClip, FreeClip 2, FreeArc, FreeLace Pro 2, HONOR CHOICE Earbuds X5 Pro and X5s Pro, HONOR Earbuds 3 Pro)"
     )]
     Huawei {
         /// The setting to change.
         #[command(subcommand)]
         change: HuaweiChange,
     },
-    /// Settings of Jabra earbuds.
-    #[command(
-        about = "Settings of Jabra earbuds (Elite 8 Active and Elite 10; noise control also on the Elite Active 75t, Elite 85t and Evolve2 55, the equalizer also on the Elite 85t)"
-    )]
+    /// Settings of Jabra earbuds and headphones.
     Jabra {
         /// The setting to change.
         #[command(subcommand)]
@@ -528,6 +534,14 @@ pub(crate) enum TouchArg {
     Volume,
     /// Playback.
     Playback,
+    /// The next and the previous track.
+    Tracks,
+    /// Quick Access.
+    QuickAccess,
+    /// The listening mode and Quick Access.
+    ListeningModeQuickAccess,
+    /// Noise control and the listening mode.
+    NoiseControlListeningMode,
     /// Nothing.
     Nothing,
 }
@@ -539,6 +553,10 @@ impl TouchArg {
             Self::NoiseControlQuickAccess => TouchFunction::NoiseControlQuickAccess,
             Self::Volume => TouchFunction::Volume,
             Self::Playback => TouchFunction::Playback,
+            Self::Tracks => TouchFunction::Tracks,
+            Self::QuickAccess => TouchFunction::QuickAccess,
+            Self::ListeningModeQuickAccess => TouchFunction::ListeningModeQuickAccess,
+            Self::NoiseControlListeningMode => TouchFunction::NoiseControlListeningMode,
             Self::Nothing => TouchFunction::Nothing,
         }
     }

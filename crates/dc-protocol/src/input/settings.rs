@@ -238,7 +238,13 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
         // The direction belongs to the effect (`rongyuan/parse.rs`).
         Family::RongYuan => vec![LightEffect::Wave],
         // The direction and the speed are not read (`razer/lighting.rs`).
-        Family::Razer => vec![LightEffect::Wave, LightEffect::Reactive],
+        Family::Razer => vec![
+            LightEffect::Wave,
+            LightEffect::Reactive,
+            LightEffect::WaveBack,
+            LightEffect::Starlight,
+            LightEffect::Ripple,
+        ],
         Family::SteelSeries
         | Family::Corsair
         | Family::CorsairNxp

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::model::{NcCycle, SonyCaps, TouchFunction};
 use crate::sony::frame::{Frame, FrameError, encode};
+use crate::sony::listed::{GENERAL_SLOTS, Listed, ListedSettings};
 use crate::sony::v1::{
     self, AutoPowerOff, BatteryKind, EqPreset, ListeningMode, MessageError, NcAsmSetting,
     PowerOffTime, Request, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
@@ -220,9 +221,14 @@ kinds!(
     SetVoiceNotifications,
     PairedHosts,
     TouchFunctions,
+    TouchChoices,
     SetTouchFunctions,
     NcCycle,
     SetNcCycle,
+    Listed,
+    SetListed,
+    GeneralName,
+    ListedAvailable,
 );
 
 fn kind_of(request: &Request) -> Kind {
@@ -253,9 +259,14 @@ fn kind_of(request: &Request) -> Kind {
         Request::SetVoiceNotifications(_) => Kind::SetVoiceNotifications,
         Request::PairedHosts => Kind::PairedHosts,
         Request::TouchFunctions => Kind::TouchFunctions,
+        Request::TouchChoices => Kind::TouchChoices,
         Request::SetTouchFunctions { .. } => Kind::SetTouchFunctions,
         Request::NcCycle => Kind::NcCycle,
         Request::SetNcCycle(_) => Kind::SetNcCycle,
+        Request::Listed(_) => Kind::Listed,
+        Request::SetListed(..) => Kind::SetListed,
+        Request::GeneralName(_) => Kind::GeneralName,
+        Request::ListedAvailable(_) => Kind::ListedAvailable,
     }
 }
 
@@ -275,13 +286,17 @@ const PRESETS: [EqPreset; 13] = [
     EqPreset::Unknown(0x77),
 ];
 
-const TOUCH: [TouchFunction; 6] = [
+const TOUCH: [TouchFunction; 10] = [
     TouchFunction::NoiseControl,
     TouchFunction::NoiseControlQuickAccess,
     TouchFunction::Volume,
     TouchFunction::Playback,
     TouchFunction::Nothing,
-    TouchFunction::Unknown(0x47),
+    TouchFunction::Tracks,
+    TouchFunction::QuickAccess,
+    TouchFunction::ListeningModeQuickAccess,
+    TouchFunction::NoiseControlListeningMode,
+    TouchFunction::Unknown(0x45),
 ];
 
 fn bools(make: fn(bool) -> Request) -> Vec<Request> {
@@ -401,6 +416,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::SetVoiceNotifications => bools(Request::SetVoiceNotifications),
         Kind::PairedHosts => vec![Request::PairedHosts],
         Kind::TouchFunctions => vec![Request::TouchFunctions],
+        Kind::TouchChoices => vec![Request::TouchChoices],
         Kind::SetTouchFunctions => {
             let mut all = Vec::new();
             for left in TOUCH {
@@ -421,6 +437,19 @@ fn values_of(kind: Kind) -> Vec<Request> {
         .into_iter()
         .map(Request::SetNcCycle)
         .collect(),
+        Kind::Listed => Listed::ALL.into_iter().map(Request::Listed).collect(),
+        Kind::SetListed => Listed::ALL
+            .into_iter()
+            .flat_map(|setting| (0..4).map(move |value| Request::SetListed(setting, value)))
+            .collect(),
+        Kind::GeneralName => GENERAL_SLOTS
+            .into_iter()
+            .map(Request::GeneralName)
+            .collect(),
+        Kind::ListedAvailable => Listed::ALL
+            .into_iter()
+            .map(Request::ListedAvailable)
+            .collect(),
     }
 }
 
@@ -485,6 +514,44 @@ fn adaptive_reported(context: &mut Context) {
     );
 }
 
+/// Every setting a device can list itself, in each of the four places a general setting can have, with the background
+/// music reported.
+// provenance: derived-doc, the layouts of mos9527 ProtocolV2T1.hpp (GsRetCapability, AudioRetParamBGMMode), 04fedecb.
+fn own_listings() -> Vec<ListedSettings> {
+    let functions = [0x12, 0x26, 0x2C, 0xE5, 0xE6, 0xE8, 0xE9, 0xF0, 0xFA, 0xFF];
+    let mut all = Vec::new();
+    for background in [0xE4, 0xEB] {
+        for (at, slot) in GENERAL_SLOTS.into_iter().enumerate() {
+            let mut t1 = functions.to_vec();
+            t1.push(background);
+            t1.extend(GENERAL_SLOTS);
+            let mut own = ListedSettings::from_support(&t1);
+            let settings = [
+                Listed::TouchPanel,
+                Listed::VoiceInCalls,
+                Listed::TapSensitivity,
+            ];
+            let slots = GENERAL_SLOTS.into_iter().cycle().skip(at);
+            for (place, setting) in slots.zip(settings) {
+                let message = v1::Message::GeneralNamed {
+                    slot: place,
+                    setting: Some(setting),
+                };
+                own.note(&message, &[]);
+            }
+            let report = v1::Message::Listed {
+                setting: Listed::BackgroundMusic,
+                value: 0,
+                room: Some(0),
+                pushed: false,
+            };
+            own.note(&report, &[0xE7, 0x03, 0x01, slot & 1]);
+            all.push(own);
+        }
+    }
+    all
+}
+
 /// Contexts the support list can actually produce: each field takes every value
 /// [`Context::from_support`] can give it, one field at a time.
 fn reachable_contexts() -> Vec<Context> {
@@ -493,6 +560,11 @@ fn reachable_contexts() -> Vec<Context> {
         .collect();
     let mut all = vec![Context::default()];
     let base = Context::from_support(&[]);
+    for own in own_listings() {
+        let mut c = base.clone();
+        c.own = own;
+        all.push(c);
+    }
     // The paired-host type comes from the T2 list ([`Context::learn_t2`]).
     for id in 0..=u8::MAX {
         let mut c = base.clone();
@@ -545,6 +617,7 @@ fn context_variants() -> Vec<Context> {
         asm_type: Some(0x15),
         connection_type: 0x02,
         touch: TouchListing::Listed,
+        touch_choices: None,
         power_off: PowerOffListing::Wearing,
         equalizer: v2::Listing::Listed,
         dsee: v2::Listing::Listed,
@@ -552,8 +625,25 @@ fn context_variants() -> Vec<Context> {
         ten_bands: false,
         voice: VoiceListing::Listed,
         adaptive: None,
+        own: ListedSettings::default(),
     };
     let mut all = vec![Context::default(), base.clone()];
+    for own in own_listings() {
+        all.push(Context {
+            own,
+            ..base.clone()
+        });
+    }
+    for touch in [TouchListing::Listed, TouchListing::LimitedOnly] {
+        all.push(Context {
+            touch,
+            touch_choices: Some(v2::TouchChoices {
+                left: TOUCH.to_vec(),
+                right: TOUCH.to_vec(),
+            }),
+            ..base.clone()
+        });
+    }
     for power_off in [PowerOffListing::Timer, PowerOffListing::NotListed] {
         all.push(Context {
             power_off,

@@ -11,7 +11,7 @@ use dc_core::DeviceClass;
 
 use super::device::link_is_connected;
 use super::galaxy::WriteLine;
-use super::input::trial::{About, Around, Ran, TrialPage, Which, page_of};
+use super::input::trial::{ASKS, About, Around, Ran, STARTS, TrialPage, Which, page_of};
 use super::kit::{Choice, Opt, Page, Row, sentence};
 use crate::buds_trials::Change;
 
@@ -176,10 +176,18 @@ pub(crate) fn page(
         only_you: "The device says that it has the new value. Only you can hear whether it does what it should.",
         then: words.then,
         fails: "the connection or the computer",
+        finds: STARTS,
         ready: link_is_connected(s) && trials.can.is_some(),
         now: None,
+        saved: None,
+        asks: ASKS,
         ways: &[0],
         stays: true,
+        every: if it(s) == "earbuds" {
+            "all earbuds"
+        } else {
+            "all headphones"
+        },
     };
     let ran = view.zip(old).map(|(view, old)| Ran {
         stage: view.stage,

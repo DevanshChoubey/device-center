@@ -68,6 +68,10 @@ const V2_NTFY_VOICE: u8 = 0x49;
 const V2_SUB_PAUSE: u8 = 0x01;
 /// The touch sensor functions (`_parseButtonModesLeftRight`, :1181-1187).
 const V2_SUB_TOUCH: u8 = 0x03;
+/// The same on a device that lists them with a limitation.
+const V2_SUB_TOUCH_LIMITED: u8 = 0x0E;
+/// Which functions they can have.
+const V2_RET_SYSTEM_CAPABILITY: u8 = 0xF1;
 const V2_SUB_SPEAK_TO_CHAT: u8 = 0x0C;
 const V2_SUB_DSEE: u8 = 0x01;
 const V2_SUBS_VOICE: [u8; 2] = [0x01, 0x03];
@@ -166,6 +170,16 @@ impl Protocol {
         }
     }
 
+    /// Keeps what a decoded message says of the settings the device lists itself (v2).
+    pub(super) fn note_listed(&mut self, message: &Message, payload: &[u8]) {
+        match self {
+            Self::V1 | Self::V2 { context: None } => {}
+            Self::V2 {
+                context: Some(context),
+            } => context.own.note(message, payload),
+        }
+    }
+
     /// Completes the context with the T2 support list `ids` (v2). Without a T1 list there is no
     /// context to complete.
     pub(super) fn learn_t2(&mut self, ids: &[u8]) {
@@ -174,6 +188,20 @@ impl Protocol {
             Self::V2 {
                 context: Some(context),
             } => context.learn_t2(ids),
+        }
+    }
+
+    /// Keeps which functions the touch sensors can have, as the device listed them (v2). Returns whether there is a support list
+    /// to keep it with.
+    pub(super) fn keep_touch_choices(&mut self, choices: &v2::TouchChoices) -> bool {
+        match self {
+            Self::V1 | Self::V2 { context: None } => false,
+            Self::V2 {
+                context: Some(context),
+            } => {
+                context.touch_choices = Some(choices.clone());
+                true
+            }
         }
     }
 
@@ -268,6 +296,10 @@ impl Protocol {
         let Some(opcode) = payload.first().copied() else {
             return false;
         };
+        let listed = self.context().and_then(|c| c.own.about(kind, payload));
+        if let Some((_, pushed)) = listed {
+            return pushed;
+        }
         match (self, kind) {
             (Self::V1, MessageType::Command1) => matches!(
                 opcode,
@@ -305,7 +337,11 @@ impl Protocol {
         let param = payload.get(1).copied();
         match self {
             Self::V1 => failed_v1(kind, payload, opcode, param),
-            Self::V2 { .. } => failed_v2(kind, opcode, param),
+            Self::V2 { context } => context
+                .as_ref()
+                .and_then(|c| c.own.about(kind, payload))
+                .map(|(setting, _)| Failed::Setting(Want::Listed(setting)))
+                .or_else(|| failed_v2(kind, opcode, param)),
         }
     }
 }
@@ -367,9 +403,13 @@ fn failed_v2(kind: MessageType, opcode: u8, param: Option<u8>) -> Option<Failed>
             (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_PAUSE)) => {
                 Some(Failed::Setting(Want::PauseWhenTakenOff))
             }
-            (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_TOUCH)) => {
-                Some(Failed::Setting(Want::TouchFunctions))
+            (V2_RET_SYSTEM_CAPABILITY, Some(V2_SUB_TOUCH | V2_SUB_TOUCH_LIMITED)) => {
+                Some(Failed::Setting(Want::TouchChoices))
             }
+            (
+                V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM,
+                Some(V2_SUB_TOUCH | V2_SUB_TOUCH_LIMITED),
+            ) => Some(Failed::Setting(Want::TouchFunctions)),
             (V2_RET_SYSTEM_PARAM | V2_NTFY_SYSTEM_PARAM, Some(V2_SUB_SPEAK_TO_CHAT)) => {
                 Some(Failed::Setting(Want::SpeakToChat))
             }

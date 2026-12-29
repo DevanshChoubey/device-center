@@ -175,7 +175,7 @@ fn the_equalizer_is_off_except_on_the_models_it_is_shown_to_work_on() {
         let expected = match model.name {
             "Galaxy Buds2" | "Galaxy Buds2 Pro" | "Galaxy Buds3 Pro" | "Galaxy Buds4"
             | "Galaxy Buds4 Pro" | "Galaxy Buds Core" | "Galaxy Buds3" | "Galaxy Buds FE"
-            | "Galaxy Buds Pro" | "Galaxy Buds Live" | "Galaxy Buds+" => Ok(()),
+            | "Galaxy Buds Pro" | "Galaxy Buds Live" | "Galaxy Buds+" | "Samsung T1" => Ok(()),
             _ => Err(GalaxyRefusal::EqualizerOff),
         };
         let s = snapshot_of(Some(model.name));

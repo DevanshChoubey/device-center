@@ -341,7 +341,10 @@ async fn hint_support_by_family() {
             assert_eq!(hint.support, Support::InApp, "{}", m.name);
         }
         // ... and every Galaxy model's snapshot says its settings are read and set by the CLI.
-        let text = format!("# address: 02:00:00:00:00:01\n# model: {}\n", m.name);
+        let text = format!(
+            "# address: 02:00:00:00:00:01\n# name: {0}\n# model: {0}\n",
+            m.name
+        );
         let transport = testing::recorded(&text, ReplayOptions::default()).unwrap();
         let mut h = start(transport);
         let listed = h.manager.listed();

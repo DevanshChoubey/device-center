@@ -121,6 +121,7 @@ pub fn light(effect: LightEffect, colour: Option<Colour>, speed: Option<u8>) -> 
     Light {
         effect,
         colour,
+        second: None,
         speed,
     }
 }
@@ -158,6 +159,7 @@ pub fn mouse() -> InputSnapshot {
             Limits::Light {
                 effects,
                 speeds: 4,
+                timed: Vec::new(),
                 colours: true,
             },
         )
@@ -289,6 +291,7 @@ pub fn keyboard() -> InputSnapshot {
                 Limits::Light {
                     effects,
                     speeds: 4,
+                    timed: Vec::new(),
                     colours: true,
                 },
             ),
@@ -701,6 +704,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         letter_jobs: Vec::new(),
         jobs: dc_api::input_devices::KeyJobs::default(),
         changed_jobs: Vec::new(),
+        deeper: None,
+        deeper_before: None,
         older: Vec::new(),
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
@@ -711,6 +716,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         top: false,
         changed_tops: Vec::new(),
         changed_settings: Vec::new(),
+        to_keep: None,
+        kept_here: false,
         cut_off: false,
         read_by_another: None,
         no_original: Vec::new(),
@@ -904,6 +911,7 @@ pub fn g502_hero() -> InputSnapshot {
             LightEffect::Spectrum,
         ],
         speeds: 0,
+        timed: Vec::new(),
         colours: true,
     };
     let blue = Colour {
@@ -1203,6 +1211,42 @@ pub fn other_places() -> InputSnapshot {
     s
 }
 
+/// The lights of a Razer Huntsman V2 (`inhuntsv2`), which now show `now`.
+pub fn many_effects(now: Light) -> InputSnapshot {
+    use LightEffect::{
+        Breathing, BreathingRandom, BreathingTwo, Off, Reactive, Spectrum, Starlight, Static, Wave,
+        WaveBack,
+    };
+    let mut s = keyboard();
+    s.peripheral.name = Some("Razer Huntsman V2".to_owned());
+    let keys = LightZone::Keys;
+    let limits = Limits::Light {
+        effects: vec![
+            Off,
+            Static,
+            Breathing,
+            Spectrum,
+            Wave,
+            Reactive,
+            BreathingTwo,
+            BreathingRandom,
+            WaveBack,
+            Starlight,
+        ],
+        speeds: 2,
+        timed: vec![Wave, WaveBack, Starlight],
+        colours: true,
+    };
+    s.settings = Some(settings(&[
+        (
+            can(InputField::Light(keys), limits),
+            InputSetting::Light(keys, now),
+        ),
+        (percent_offer(keys, 1), InputSetting::Brightness(keys, 75)),
+    ]));
+    s
+}
+
 /// A Razer keyboard with what its keys do while Fn is held: there D turns the volume down, and was changed here to do so.
 pub fn with_fn_layer() -> InputSnapshot {
     let mut s = other_places();
@@ -1459,6 +1503,24 @@ pub fn wooting() -> InputSnapshot {
     keys.rapid_needs_one = false;
     keys.farthest_move = None;
     keys.memory = KeyMemory::Stored;
+    s
+}
+
+/// A Razer Huntsman V2 Analog, as far as its letters: only how deep a key must go is changed. It has no rapid trigger of its own.
+pub fn huntsman_v2() -> InputSnapshot {
+    let mut s = huntsman();
+    s.peripheral.name = Some("Razer Huntsman V2 Analog".to_owned());
+    let keys = s.keys.as_mut().unwrap();
+    keys.limits = Some(DepthLimits {
+        min: PressDepth(160),
+        max: PressDepth(350),
+    });
+    for depth in &mut keys.depths {
+        (depth.press, depth.rapid, depth.moves, depth.job) = (PressDepth(162), false, None, None);
+    }
+    keys.jobs = KeyJobs::default();
+    keys.rapid_needs_one = false;
+    keys.farthest_move = Some(PressDepth(0));
     s
 }
 

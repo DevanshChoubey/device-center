@@ -190,6 +190,27 @@ impl Frame {
         listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
     }
 
+    /// Checks a question about how the keys of a Razer keyboard react in a stored profile. Only one that can keep it there is asked; [`Self::new`] refuses it.
+    ///
+    /// # Errors
+    /// [`Refused`] for another keyboard, or when it is no such question.
+    pub(super) fn razer_at_rest(product: u16, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let command = razer::hall::stored_question(product, &bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
+    /// Checks a change of how the keys of a Razer keyboard react in a stored profile, which a person asked to keep, or which goes back.
+    /// [`Self::new`] refuses these: every other change is of what the keyboard does now.
+    ///
+    /// # Errors
+    /// [`Refused`] when `by` was not made for exactly these bytes.
+    pub(super) fn razer_kept(bytes: Vec<u8>, by: &razer::hall::Permit) -> Result<Self, Refused> {
+        let command = by.allows(&bytes);
+        let listed = command.and_then(|c| on_list(Family::Razer, c));
+        listed.map(|listed| Self { bytes, listed }).ok_or(Refused)
+    }
+
     /// Checks a write about a macro of a Razer mouse against what allows it: a new macro under a free number, a button that
     /// plays a macro of ours, or deleting one of ours that nothing plays. The owner allowed these on 2026-12-25, and only
     /// these. [`Self::new`] refuses all of them.
@@ -213,10 +234,25 @@ impl Frame {
         by: &super::trial::Permit,
     ) -> Result<Self, Refused> {
         // What is on no list but that of the trials.
-        let tried = || {
-            rongyuan::settings::trial::listed(&bytes)
-                .or_else(|| rongyuan::keymap::trial::listed(&bytes))
-                .filter(|_| family == Family::RongYuan)
+        let tried = || match family {
+            Family::RongYuan => rongyuan::settings::trial::listed(&bytes)
+                .or_else(|| rongyuan::keymap::trial::listed(&bytes)),
+            Family::Razer => razer::trial::values::listed(&bytes),
+            Family::Logitech
+            | Family::SteelSeries
+            | Family::Corsair
+            | Family::CorsairNxp
+            | Family::Atk
+            | Family::Mchose
+            | Family::Asus
+            | Family::Rapoo
+            | Family::Ninjutso
+            | Family::Glorious
+            | Family::Aula
+            | Family::Lamzu
+            | Family::Wooting
+            | Family::MchoseHe
+            | Family::Via => None,
         };
         let never = |c: u16| never_sent(family).iter().any(|n| n.command == c);
         let listed = listed(family, &bytes).or_else(tried);
@@ -231,7 +267,7 @@ impl Frame {
     /// [`Refused`] for another model or value, and for every command that is never sent.
     pub fn unread(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
         let command = match model.family {
-            Family::SteelSeries => steelseries::unread::command_of(model, &bytes).map(u16::from),
+            Family::SteelSeries => steelseries::unread::command_of(model, &bytes),
             Family::Razer
             | Family::RongYuan
             | Family::Logitech

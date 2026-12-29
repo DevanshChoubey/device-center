@@ -82,6 +82,14 @@ impl Part {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::More(_)
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst

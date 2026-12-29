@@ -174,6 +174,7 @@ pub(super) fn effect(form: LightForm, light: &[[u8; 2]]) -> Option<InputSetting>
     let plain = |effect| Light {
         effect,
         colour: None,
+        second: None,
         speed: None,
     };
     let tint = value(LightValue::Colour).map(|[hue, saturation]| colour(hue, saturation));
@@ -189,6 +190,7 @@ pub(super) fn effect(form: LightForm, light: &[[u8; 2]]) -> Option<InputSetting>
         (_, number) => Light {
             effect: LightEffect::Unknown(number),
             colour: tint,
+            second: None,
             // It is kept for the light below the keys, and none of its effects uses it.
             speed: value(LightValue::Speed)
                 .map(|[speed, _]| speed)
@@ -237,6 +239,7 @@ fn light(form: LightForm, light: &[[u8; 2]]) -> Vec<Offered> {
         limits: Limits::Light {
             effects,
             speeds,
+            timed: Vec::new(),
             // The others have one colour of their own.
             colours: form.values().contains(&LightValue::Colour),
         },

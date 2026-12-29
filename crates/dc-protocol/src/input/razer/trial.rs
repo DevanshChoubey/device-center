@@ -12,7 +12,7 @@ use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, Light
 use super::QUESTIONS;
 use super::dialog::{Outcome, Turn, Used};
 use super::has;
-use super::lighting;
+use super::lighting::{self, Glow};
 use super::offers::{Banks, Has, Profiles};
 use super::settings::{self as wire, Command, FIRST};
 use crate::input::trial::{Before, Heard, NotSent, Opened, Send, Talk, Trial};
@@ -23,6 +23,8 @@ use InputField::{
     WheelAcceleration, WheelStage,
 };
 use LightZone::{Keys, Logo, Strip, Wheel as WheelLight};
+
+pub(in crate::input) mod values;
 
 pub(super) const NOT_OPEN: &str =
     "This was opened for another firmware than the one it has now. Try it again.";
@@ -96,7 +98,8 @@ fn of_product(product: u16) -> impl Iterator<Item = &'static (&'static [Trial], 
 
 /// Everything that can be tried on this model.
 fn all(product: u16) -> &'static [Trial] {
-    of_product(product).next().map_or(&[], |(trials, _)| trials)
+    let ours = of_product(product).next().map(|(trials, _)| *trials);
+    ours.unwrap_or_else(|| values::of_product(product))
 }
 
 /// What can be tried on this model and is not open yet.
@@ -120,14 +123,15 @@ pub(super) fn of_firmware(opened: &[Opened], firmware: Option<u16>) -> Vec<Opene
 /// What this model has with everything in `opened`; `None` when that is nothing more than usual.
 pub(super) fn with_opened(product: u16, opened: &[Opened]) -> Option<&'static Has> {
     let open = |t: &Trial| opened.iter().any(|o| o.trial == *t);
-    of_product(product)
-        .find(|(trials, _)| trials.iter().all(open))
-        .map(|(_, has)| has)
+    let ours = of_product(product).find(|(trials, _)| trials.iter().all(open));
+    ours.map(|(_, has)| has)
+        .or_else(|| values::with(product, open))
 }
 
 /// What it has once every trial worked.
 pub(super) fn with_all(product: u16) -> Option<&'static Has> {
-    of_product(product).next().map(|(_, has)| has)
+    let ours = of_product(product).next().map(|(_, has)| has);
+    ours.or_else(|| values::with(product, |_| true))
 }
 
 /// What an old value is: the arguments of the command that puts it back.
@@ -141,10 +145,11 @@ pub(in crate::input) fn setting(trial: Trial, old: &[u8]) -> Option<InputSetting
             // An answer has as many bytes whatever the effect is.
             let mut whole = old.to_vec();
             whole.resize(9, 0);
-            let light = lighting::light(&whole).ok()?;
+            let light = lighting::light(Glow::PLAIN, &whole).ok()?;
             Some(InputSetting::Light(Logo, light))
         }
-        Trial::Profile => {
+        Trial::Value(value) => values::setting(value, old),
+        Trial::Profile | Trial::KeyboardProfile => {
             let profile = wire::profile(old).ok()?;
             Some(InputSetting::Profile(profile.saturating_sub(FIRST)))
         }
@@ -201,6 +206,8 @@ fn questions(trial: Trial) -> VecDeque<Question> {
         Trial::LogoBrightness => &[Firmware, Profile, Light, Brightness],
         Trial::LogoLight => &[Firmware, Profile, Brightness, Light],
         Trial::Profile
+        | Trial::KeyboardProfile
+        | Trial::Value(_)
         | Trial::LightColour
         | Trial::SideLight
         | Trial::LastWins
@@ -218,6 +225,9 @@ fn start(
 ) -> Option<Box<dyn Talk>> {
     if !all(model.product).contains(&trial) {
         return None;
+    }
+    if let Trial::Value(value) = trial {
+        return values::start(model, value, wanted);
     }
     Some(Box::new(Tryout {
         model,
@@ -258,6 +268,8 @@ impl Tryout {
             Trial::LogoBrightness => InputSetting::Brightness(Logo, self.brightness?),
             Trial::LogoLight => InputSetting::Light(Logo, self.light?),
             Trial::Profile
+            | Trial::KeyboardProfile
+            | Trial::Value(_)
             | Trial::LightColour
             | Trial::SideLight
             | Trial::LastWins
@@ -294,11 +306,14 @@ impl Tryout {
                 let light = Light {
                     effect: LightEffect::Static,
                     colour: Some(if is_blue { RED } else { BLUE }),
+                    second: None,
                     speed: None,
                 };
                 self.set(&InputSetting::Light(Logo, light)).ok_or(None)
             }
             Trial::Profile
+            | Trial::KeyboardProfile
+            | Trial::Value(_)
             | Trial::LightColour
             | Trial::SideLight
             | Trial::LastWins
@@ -323,6 +338,8 @@ impl Tryout {
             Trial::LogoBrightness => wire::SET_BRIGHTNESS,
             Trial::LogoLight => wire::SET_LIGHT,
             Trial::Profile
+            | Trial::KeyboardProfile
+            | Trial::Value(_)
             | Trial::LightColour
             | Trial::SideLight
             | Trial::LastWins
@@ -336,7 +353,7 @@ impl Tryout {
 
     /// Everything was asked: what is sent, if anything.
     fn decide(&mut self) -> Option<()> {
-        let is_profile = self.trial == Trial::Profile;
+        let is_profile = matches!(self.trial, Trial::Profile | Trial::KeyboardProfile);
         let known = |p: &u8| self.profiles.as_ref().is_some_and(|all| all.contains(p));
         // A profile that is not on its list is not understood.
         let profile = self.profile.filter(|p| !is_profile || known(p))?;
@@ -399,6 +416,8 @@ impl Tryout {
                 Trial::LogoBrightness => Question::Brightness,
                 Trial::LogoLight => Question::Light,
                 Trial::Profile
+                | Trial::KeyboardProfile
+                | Trial::Value(_)
                 | Trial::LightColour
                 | Trial::SideLight
                 | Trial::LastWins
@@ -409,11 +428,14 @@ impl Tryout {
             Stage::Still => Question::Profile,
             Stage::Over => return None,
         };
-        let of = |field| wire::ask(self.has.polling, field, self.profile?);
+        let of = |field| wire::ask(self.has.ways(), field, self.profile?);
         match question {
             Question::Firmware => Some(wire::ask_firmware()),
             Question::Profile => Some(wire::ask_profile()),
-            Question::Profiles => Some(wire::ask_profiles(LIST)),
+            Question::Profiles => {
+                let length = with_all(self.model.product).and_then(|h| h.choose);
+                Some(wire::ask_profiles(length.unwrap_or(LIST)))
+            }
             Question::Brightness => of(Brightness(Logo)),
             Question::Light => of(LightOf(Logo)),
         }
@@ -437,7 +459,7 @@ impl Tryout {
                 return raw.is_some();
             }
             Question::Light => {
-                self.light = lighting::light(&said).ok();
+                self.light = lighting::light(Glow::PLAIN, &said).ok();
                 return self.light.is_some();
             }
             Question::Profile => {}
@@ -455,6 +477,8 @@ impl Tryout {
             Trial::LogoBrightness => Question::Brightness,
             Trial::LogoLight => Question::Light,
             Trial::Profile
+            | Trial::KeyboardProfile
+            | Trial::Value(_)
             | Trial::LightColour
             | Trial::SideLight
             | Trial::LastWins

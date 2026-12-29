@@ -19,7 +19,8 @@ use dc_api::check::Report;
 use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, InputField, InputSetting, InputSnapshot, InputState, KeyCopyChoice, KeyPosition,
-    KeyRequest, LightEffect, LightZone, Limits, Macro, MacroEnd, MacroId, Offer,
+    KeyRequest, LightEffect, LightZone, Lights, Limits, Macro, MacroEnd, MacroId, Offer,
+    ToldLights,
 };
 use dc_api::one_colour::KeptError;
 use dc_api::peripherals::{Kind, Peripheral};
@@ -30,7 +31,7 @@ use dc_app::one_colour::OneColour;
 use dc_app::route::Route;
 use dc_app::scenes::ScenesPage;
 use dc_app::screens::one_colour as words;
-use dc_core::{DeviceId, WriteState};
+use dc_core::{DeviceId, Timestamp, WriteState};
 use rig::inputs::{
     BLUE, GREEN, away, can, device, hides, light, painted, percent_offer, read, settings,
 };
@@ -61,6 +62,10 @@ struct State {
     how: BTreeMap<DeviceId, How>,
     /// It has no answer to a question for its settings before the test says so.
     reads_wait: bool,
+    /// What a keyboard was told that never says which colours it has.
+    told: Vec<Lights>,
+    /// When it says that this went out.
+    now: Option<Timestamp>,
 }
 
 /// Devices that keep what they are told.
@@ -162,6 +167,13 @@ impl InputService for Desk {
         Box::new(move || state.lock().unwrap().change(id, &setting))
     }
 
+    fn tell_lights(&self, _id: DeviceId, lights: Lights) -> Answer<Timestamp> {
+        let mut state = self.0.lock().unwrap();
+        state.told.push(lights);
+        let at = state.now.unwrap();
+        Box::new(move || Some(Ok(at)))
+    }
+
     fn read_keys(&self, _id: DeviceId) -> Answer<()> {
         Box::new(|| Some(Ok(())))
     }
@@ -209,6 +221,7 @@ fn lamp(zone: LightZone, effects: &[LightEffect], colours: bool) -> Offer {
     let limits = Limits::Light {
         effects: effects.to_vec(),
         speeds: 0,
+        timed: Vec::new(),
         colours,
     };
     can(InputField::Light(zone), limits)
@@ -311,6 +324,20 @@ fn m1() -> InputSnapshot {
         (percent_offer(KEYS, 25), InputSetting::Brightness(KEYS, 100)),
     ];
     lit(7, "MonsGeek M1 V5 TMR", Kind::Keyboard, &all)
+}
+
+/// It never says which colours it has.
+fn mute() -> InputSnapshot {
+    let mut s = device(10, "Apex Pro Gen 3", Kind::Keyboard, true);
+    s.settings = None;
+    s.told_lights = ToldLights::Can { own_tried: true };
+    s
+}
+
+/// It is 14:32, and what is told goes out then.
+fn at_two(desk: &Desk, rig: &mut Rig) {
+    rig.at("14:32:00");
+    desk.0.lock().unwrap().now = Some(rig.now());
 }
 
 fn asleep() -> InputSnapshot {
@@ -538,6 +565,57 @@ fn it_is_sent_confirmed_and_put_back() {
     rig.go(Route::OneColour);
     settle(&mut rig, 2);
     hides("put back", &rig, &[words::PUT_BACK]);
+}
+
+#[test]
+fn a_keyboard_that_never_says_its_colours_is_told_and_marked_as_sent() {
+    let desk = Desk::of(vec![basilisk(), hero(), keychron(), mute()]);
+    let mut rig = page(&desk, ThemeMode::Dark);
+    let name = "Apex Pro Gen 3";
+    assert_eq!(sub(&rig, name), words::BOTH);
+    blue(&mut rig);
+    let line = "Gets this colour: all keys, until it is unplugged. It can't say whether it has it";
+    assert_eq!(sub(&rig, name), line);
+    rig.click("Off");
+    settle(&mut rig, 1);
+    let dark = "Goes dark: all keys, until it is unplugged. It can't say whether it is dark";
+    assert_eq!(sub(&rig, name), dark);
+    blue(&mut rig);
+    at_two(&desk, &mut rig);
+    rig.click("Set on 4 devices");
+    settle(&mut rig, 60);
+    let shown = painted(&rig);
+    let said = "Sent at 14:32. It does not say whether it took it";
+    assert_eq!(sub(&rig, name), said, "{shown:#?}");
+    for text in [
+        "Blue: 3 of 4 devices confirmed it.",
+        "Apex Pro Gen 3 can't say which colours it has, so it is only sent to it.",
+        "Apex Pro Gen 3 goes back to its own lights.",
+        words::KEEP_SCENE,
+    ] {
+        assert!(has(&rig, text), "{text}: {shown:#?}");
+    }
+    assert!(!has(&rig, "Try again"));
+    rig.click(words::PUT_BACK);
+    settle(&mut rig, 60);
+    let shown = painted(&rig);
+    let back = "Its own lights again. Sent at 14:32";
+    assert_eq!(sub(&rig, name), back, "{shown:#?}");
+    for text in [
+        "Put back: 3 of 4 devices confirmed it.",
+        "Apex Pro Gen 3 was told to show its own lights again. It can't say whether it does.",
+        words::OWN_IF_NOT,
+    ] {
+        assert!(has(&rig, text), "{text}: {shown:#?}");
+    }
+    for part in [line, dark, words::OWN_IF_NOT] {
+        assert!(MOCK.contains(part), "{part}");
+    }
+    let told = desk.0.lock().unwrap().told.clone();
+    assert!(
+        matches!(told[..], [Lights::One(_), Lights::Own]),
+        "{told:?}"
+    );
 }
 
 #[test]
@@ -782,6 +860,26 @@ fn it_looks_like_the_mock() {
         rig.click(words::PUT_BACK);
         settle(&mut rig, 3);
         rig.snapshot(&format!("one_colour_same_{word}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn a_keyboard_that_never_says_its_colours_looks_like_the_mock() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, word) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let desk = Desk::of(vec![basilisk(), hero(), keychron(), mute()]);
+        let mut rig = page(&desk, theme);
+        blue(&mut rig);
+        rig.snapshot(&format!("one_colour_mute_{word}"));
+        at_two(&desk, &mut rig);
+        rig.click("Set on 4 devices");
+        settle(&mut rig, 60);
+        rig.snapshot(&format!("one_colour_mute_done_{word}"));
+        rig.click(words::PUT_BACK);
+        settle(&mut rig, 60);
+        rig.snapshot(&format!("one_colour_mute_back_{word}"));
         results.extend(rig.take_snapshot_results());
     }
 }

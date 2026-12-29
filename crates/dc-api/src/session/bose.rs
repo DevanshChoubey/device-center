@@ -40,6 +40,7 @@ use dc_protocol::bose::messages::{
     Message, MessageError, Request, decode, encode_request, request_function,
 };
 use dc_protocol::bose::models::BoseModel;
+use dc_protocol::bose::own::{FUNCTIONS, asked};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -142,6 +143,10 @@ fn reads(model: &BoseModel) -> Vec<Request> {
     out.extend(optional.into_iter().filter(|(on, _)| *on).map(|(_, r)| r));
     // What the wire guard turns off on this model is not asked for (its reading says why).
     out.retain(|r| read_off(model, request_function(r)).is_none());
+    // What the device has if it answers.
+    let own = FUNCTIONS.into_iter().map(Request::GetOwn);
+    let by_answer = own.chain([Request::GetShortcut]);
+    out.extend(by_answer.filter(|r| asked(model, request_function(r))));
     out
 }
 
@@ -456,7 +461,9 @@ impl Session {
             | Message::AutoPause(_)
             | Message::AutoTransparency(_)
             | Message::VoicePrompts(_)
-            | Message::AutoPowerOff(_) => {
+            | Message::AutoPowerOff(_)
+            | Message::Shortcut(_)
+            | Message::Own(_) => {
                 trace!(function, "reading applied");
                 self.initialised = true;
                 self.apply_report(message, freshness, late);

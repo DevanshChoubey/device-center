@@ -641,6 +641,7 @@ impl Transport for BluezTransport {
                     service,
                     notify,
                     write,
+                    asides,
                     discover,
                 } => {
                     let target = bluez_gatt::GattTarget {
@@ -649,6 +650,7 @@ impl Transport for BluezTransport {
                         service,
                         notify,
                         write,
+                        asides,
                         discover,
                     };
                     return self.open_gatt(target).await;
@@ -668,6 +670,7 @@ impl Transport for BluezTransport {
                         service: None,
                         notify,
                         write,
+                        asides: &[],
                         discover,
                     };
                     return self.open_gatt(target).await;

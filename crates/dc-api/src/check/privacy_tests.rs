@@ -220,6 +220,12 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             out.push(0xEF);
             out
         }
+        Earbuds::QcyItems | Earbuds::QcyItemsOld => match (high, low) {
+            (0xFE | 0xFF, _) => with(&[0xFF, len + 2, low, len]),
+            // the characteristics of their own
+            (0, 0x07 | 0x08 | 0x0D) => with(&[low, len]),
+            _ => return None,
+        },
         Earbuds::Tozo => {
             let mut out = with(&[high, low, len]);
             out.push(sum(payload));
@@ -380,6 +386,9 @@ fn read_numbers(family: Family) -> Vec<u16> {
             .chain(0xC100..=0xC1FF)
             .chain(0xFE00..=0xFEFF)
             .collect(),
+        Family::Earbuds(Earbuds::QcyItems | Earbuds::QcyItemsOld) => {
+            (0..=0xFF).chain(0xFE00..=0xFEFF).collect()
+        }
         Family::Earbuds(Earbuds::Tozo) => (0..=0xFF)
             .chain(0x1000..=0x10FF)
             .chain(0x2000..=0x20FF)

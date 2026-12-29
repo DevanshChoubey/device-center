@@ -292,6 +292,7 @@ pub(super) fn value(mouse: Said<'_>, item: Item) -> Option<InputSetting> {
                 Light {
                     effect,
                     colour,
+                    second: None,
                     speed,
                 },
             )
@@ -341,6 +342,7 @@ pub(super) fn offer_of(mouse: Said<'_>, item: Item) -> Offer {
         Item::Light(_) => Limits::Light {
             effects: traits.lights.effects.iter().map(|(e, _)| *e).collect(),
             speeds: 0,
+            timed: Vec::new(),
             colours: true,
         },
         Item::Brightness(_) => Limits::Range {
@@ -441,6 +443,14 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
         | InputSetting::KeySystem(_)
         | InputSetting::LitFor(..)
         | InputSetting::Haptics(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::LayoutOptions(_) => None,
     }

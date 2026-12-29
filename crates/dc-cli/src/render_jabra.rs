@@ -1,15 +1,19 @@
 //! What `dcx` prints for the readings of Jabra headphones and earbuds.
 
+use dc_api::DeviceSnapshot;
 use dc_api::jabra::{
-    EqPreset, Equalizer, HearThroughLevel, JabraReadings, JabraSetting, NoiseMode,
+    Body, EqPreset, Equalizer, Extra, HearThroughLevel, JabraReadings, JabraSetting, NoiseMode,
+    extra_choices, extra_title_on, gain_words, model_of, not_tried,
 };
 use dc_core::Freshness;
 
-use crate::render::{reading, switch, write_state};
+use crate::render::{reading, switch, unrecognised, write_state};
 
 /// The lines of a status block, as (label, text).
-pub(crate) fn lines(j: &JabraReadings) -> Vec<(String, String)> {
-    vec![
+pub(crate) fn lines(s: &DeviceSnapshot, j: &JabraReadings) -> Vec<(String, String)> {
+    let model = model_of(s);
+    let body = model.map_or(Body::Earbuds, |m| m.body);
+    let mut lines = vec![
         (
             "Noise control".to_owned(),
             reading(&j.noise_mode, |w| write_state(w, |v| mode(*v).to_owned())),
@@ -34,7 +38,20 @@ pub(crate) fn lines(j: &JabraReadings) -> Vec<(String, String)> {
             "Wind noise reduction".to_owned(),
             reading(&j.reduce_wind, |w| write_state(w, |v| switch(*v))),
         ),
-    ]
+    ];
+    for (extra, r) in &j.extras {
+        let value = reading(r, |w| write_state(w, |v| choice(*extra, *v)));
+        lines.push((extra_title_on(*extra, body).to_owned(), value));
+    }
+    let untried = model.and_then(not_tried);
+    lines.extend(untried.map(|text| ("Note".to_owned(), text)));
+    lines
+}
+
+fn choice(extra: Extra, place: u8) -> String {
+    extra_choices(extra)
+        .get(usize::from(place))
+        .map_or_else(|| unrecognised(place), |word| (*word).to_owned())
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -45,8 +62,14 @@ pub(crate) fn confirmed_value(
     match setting {
         JabraSetting::NoiseMode(_) => crate::confirmed(&j.noise_mode, |v| mode(*v).to_owned()),
         JabraSetting::HearThroughLevel(_) => crate::confirmed(&j.hear_through_level, |v| level(*v)),
-        JabraSetting::Equalizer(_) => crate::confirmed(&j.equalizer, curve),
+        JabraSetting::Equalizer(_) | JabraSetting::Curve(_) => {
+            crate::confirmed(&j.equalizer, curve)
+        }
         JabraSetting::Switch(which, _) => crate::confirmed(j.switch(which), |v| switch(*v)),
+        JabraSetting::Extra(extra, _) => match j.extras.get(&extra) {
+            Some(r) => crate::confirmed(r, |v| choice(extra, *v)),
+            None => Err("this model does not have this setting".to_owned()),
+        },
     }
 }
 
@@ -70,7 +93,10 @@ fn curve(v: &Equalizer) -> String {
         Equalizer::Preset(EqPreset::Speech) => "Speech",
         Equalizer::Preset(EqPreset::TrebleBoost) => "Treble boost",
         Equalizer::Preset(EqPreset::Energize) => "Energize",
-        Equalizer::Custom(_) => "Custom",
+        Equalizer::Custom(gains) => {
+            let words = gains.map(|g| gain_words(g.into()));
+            return format!("Custom ({})", words.join(", "));
+        }
     };
     name.to_owned()
 }

@@ -113,7 +113,7 @@ buttons are there for all four in 0.1.25.
 
 10. The light of the logo and the wheel, by their own numbers. Number 05 makes a DeathAdder V2 drop off the bus: never sent.
 11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. `NEVER_SENT` has 0B02, 0B04, 0B05, 0B08, 0B09, 0B0C and 0B0D
-    ("a wrong value spoils the tracking"), which stays as it is; 0B03, 0B0B, 0B10, 0B11, 0B13 and 0B14 are not on it.
+    ("a wrong value spoils the tracking"), which stays as it is, and since 2026-12-29 0B0B, which waits for the owner; 0B03, 0B10, 0B11, 0B13 and 0B14 are not on it.
 12. **Profiles:** RT gives these mice four places. Nobody was seen to choose one on them, and only RT says it for these models.
 13. **Polling rate of 00C2 and 00C3: the sources still disagree.** 00C2: O has `00:05`, RT `00:0E`. 00C3: O and RT have `00:40`; M changed and read back `00:05`; on the older receiver (00B7) OM measured that
     `00:40` is stored and changes nothing. MV uses `00:05` for both ids without having seen one. Most signs are for `00:05`; none was measured on a 00C3.
@@ -293,8 +293,8 @@ G HUB's list is from GH's inventory, which cites Logitech's own manual and suppo
 | Several profiles in the mouse | up to 5 (6.2) | up to 5, by model | partly: choose one that is there | the mouse | switching one on or off writes the list of profiles, making or deleting one is on `NEVER_SENT` (Razer) |
 | Copy, share and import of settings | yes; local backup since 2026.2 (6.1, 8.1) | cloud | partly: a copy is made before the first change and can be put back; no file to give away | the app | not built. A copy fits the same model only |
 | Different DPI for left-right and forward-back | HERO 2 mice only (1) | yes | Razer: shown and set. Logitech format 7: shown only when they are equal | the mouse | Logitech: a page for two values per step |
-| Lift-off distance, surface tuning | HERO 2 mice (8.4) | yes ("Smart tracking") | Logitech format 7: have it. Razer: missing | the mouse | note 11; surface tuning (2240): no source for these mice |
-| Sensor rotation, dynamic sensitivity (acceleration) | – | yes | missing | the mouse | class 0B: `NEVER_SENT` holds its neighbours. Not everyday |
+| Lift-off distance, surface tuning | HERO 2 mice (8.4) | yes ("Smart tracking") | Logitech format 7: have it. Razer: waits for the owner | the mouse | note 11; surface tuning (2240): no source for these mice |
+| Sensor rotation, dynamic sensitivity (acceleration) | – | yes | Viper V3 Pro and V4 Pro: have it (2026-12-28) | the mouse | not tried by us |
 | Low power mode below a battery level | – | yes | missing | the mouse | `07/01` is on `NEVER_SENT`: the sources disagree on its values |
 | Performance or endurance mode (8090) | some mice | – | missing | the mouse | FE read it; no two sources for these mice |
 | Bunny hop filter of the wheel | Superlight 2, PRO 2 (8.4) | – | missing | the mouse | byte 37 of format 7: only R says what the values mean |

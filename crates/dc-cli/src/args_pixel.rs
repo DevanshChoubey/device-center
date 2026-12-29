@@ -32,8 +32,8 @@ pub(crate) enum PixelChange {
         /// The preset.
         preset: PresetArg,
     },
-    /// Set the five equalizer bands, in whole dB, -6 to 6: low bass, bass, mid, treble, upper
-    /// treble, separated by commas (for example 5,3,0,0,-2).
+    /// Set the five equalizer bands, in dB, -6 to 6 in steps of 0.5: low bass, bass, mid, treble, upper
+    /// treble, separated by commas (for example 5,2.5,0,0,-2).
     EqBands {
         /// Five gains, separated by commas.
         #[arg(
@@ -125,19 +125,33 @@ pub(crate) enum HoldArg {
     VoiceAssistant,
 }
 
-/// The bands of `5,3,0,0,-2`: exactly five whole gains, each -6 to 6.
+/// A gain such as `-1.5` as half decibels: a whole number, with `.0` or `.5` or nothing after it.
+fn halves(text: &str) -> Option<i8> {
+    let (whole, half) = match text.split_once('.') {
+        None | Some((_, "0")) => (text.split('.').next()?, 0),
+        Some((whole, "5")) => (whole, 1),
+        Some(_) => return None,
+    };
+    let (digits, below) = whole
+        .strip_prefix('-')
+        .map_or((whole, false), |digits| (digits, true));
+    let size: u8 = digits.parse().ok()?;
+    let twice = i8::try_from(size.checked_mul(2)?.checked_add(half)?).ok()?;
+    Some(if below { twice.saturating_neg() } else { twice })
+}
+
+/// The bands of `5,2.5,0,0,-2`: exactly five gains in half decibels, each -6 to 6.
 fn parse_bands(text: &str) -> Result<EqBands, String> {
     let gains = text
         .split(',')
         .map(|part| {
-            part.trim()
-                .parse::<i8>()
-                .map_err(|_| format!("`{part}` is not a whole number of dB"))
+            halves(part.trim())
+                .ok_or_else(|| format!("`{part}` is not a number of dB in steps of 0.5"))
         })
         .collect::<Result<Vec<i8>, String>>()?;
     let five = <[i8; 5]>::try_from(gains.as_slice())
         .map_err(|_| format!("five gains are needed, {} given", gains.len()))?;
-    EqBands::new(five).ok_or_else(|| "every gain must be -6 to 6 dB".to_owned())
+    EqBands::halves(five).ok_or_else(|| "every gain must be -6 to 6 dB".to_owned())
 }
 
 /// A noise mode on the command line.
@@ -315,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn eq_bands_takes_five_whole_gains_from_minus_six_to_six() {
+    fn eq_bands_takes_five_gains_from_minus_six_to_six() {
         let change = pixel(&["eq-bands", "5,3,0,0,-2"]).unwrap();
         let Ok(Setting::Pixel(PixelSetting::EqBands(bands))) = change.setting() else {
             panic!("refused");
@@ -329,7 +343,16 @@ mod tests {
         assert!(pixel(&["eq-bands", "1,2,3,4,5,6"]).is_err());
         assert!(pixel(&["eq-bands", "1,2,3,4,7"]).is_err());
         assert!(pixel(&["eq-bands", "1,2,3,4,-7"]).is_err());
-        assert!(pixel(&["eq-bands", "1,2,3,4,0.5"]).is_err());
+        for wrong in ["0.3", "0.55", "1.5.0", "6.5", "--1", "", "1."] {
+            let bands = format!("1,2,3,4,{wrong}");
+            assert!(pixel(&["eq-bands", &bands]).is_err(), "{wrong}");
+        }
+        // half decibels, the step of Google's own app
+        let change = pixel(&["eq-bands", "-0.5,1.5,2.0,-3.5,0"]).unwrap();
+        let Ok(Setting::Pixel(PixelSetting::EqBands(bands))) = change.setting() else {
+            panic!("refused");
+        };
+        assert_eq!(bands.tenths(), [-5, 15, 20, -35, 0]);
     }
 
     #[test]

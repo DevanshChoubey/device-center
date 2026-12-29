@@ -5,7 +5,7 @@
 //! The Galaxy Buds session, for every model: init, reads, pushes, confirmed writes, stale on drop.
 //!
 //! Every layout is decoded (`dc_protocol::galaxy::messages::decode`), so the session is the same
-//! for all 13 models; what differs is what the model's status carries (a field it does not carry
+//! for all 14 models; what differs is what the model's status carries (a field it does not carry
 //! is `Unsupported`, see `values`) and which form of noise control it has (the mode byte, ambient
 //! sound on/off, or noise cancelling on/off, see below). Not tested on hardware except the Buds Pro.
 //!
@@ -111,11 +111,11 @@ pub(crate) use self::values::{Stale, StaleKeepingWrites, visit_galaxy};
 use self::find::{Beeping, overdue};
 use self::pushes::{is_held_push, pushed_setting};
 use self::values::{
-    NoReply, NotBusy, apply_ambient_level, apply_extended, apply_firmware, apply_noise_control,
-    apply_status_update, apply_touch, apply_touch_lock, pushed_mode, revision_of, trusted_charging,
-    visit,
+    NoReply, NotBusy, apply_ambient_level, apply_curve, apply_extended, apply_firmware,
+    apply_noise_control, apply_status_update, apply_touch, apply_touch_lock, pushed_mode,
+    revision_of, trusted_charging, visit,
 };
-use self::write::{PendingWrite, keep_slot};
+use self::write::{PendingWrite, keep_slot, same_reading};
 use super::reading::first_read_over;
 use super::sony_v1::SessionEnd;
 use super::{COMMAND_CAPACITY, SessionCommand};
@@ -547,6 +547,8 @@ impl Session {
             // Not sent to a model whose reply is not decoded (`Request::frame` refuses it). With
             // no reply the firmware stays "not reported".
             self.send(&Request::AllData).await?;
+            // The own equalizer curve, on the models that have one.
+            self.send(&Request::Curves).await?;
         }
         Ok(())
     }
@@ -585,8 +587,7 @@ impl Session {
 
     /// Notes that the device reported the setting `request` writes (only its kind matters).
     fn note_newer(&mut self, request: Request) {
-        let kind = std::mem::discriminant(&request);
-        self.newer.retain(|r| std::mem::discriminant(r) != kind);
+        self.newer.retain(|r| !same_reading(r, &request));
         self.newer.push(request);
     }
 
@@ -685,6 +686,12 @@ impl Session {
                     read_at: self.clock.now(),
                 };
                 self.state.send_modify(|s| apply_firmware(s, version, read));
+            }
+            Message::Curve(curve) => {
+                let read = Freshness::Snapshot {
+                    read_at: self.clock.now(),
+                };
+                self.state.send_modify(|s| apply_curve(s, curve, read));
             }
             Message::AmbientOn(_) | Message::NoiseReduction(_) => {
                 self.apply_on_off_push(pushed, keep, freshness);

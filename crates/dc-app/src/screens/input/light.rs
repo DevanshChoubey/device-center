@@ -190,23 +190,27 @@ impl Page<'_> {
         r: &ColourRow,
         svgs: &mut Svgs,
     ) -> Option<InputSetting> {
-        let now = r.light.colour.map(colour_name);
+        let now = r.now().map(colour_name);
+        let title = if r.second { "Second colour" } else { "Colour" };
         let value = now.as_deref().unwrap_or("\u{2014}");
         row(
             ui,
             svgs,
-            &plain("Colour", r.sub.as_deref(), Some(value)),
+            &plain(title, r.sub.as_deref(), Some(value)),
             self.pal,
         );
         let picker = Picker {
             tone: self.tone,
             pal: self.pal,
-            now: r.light.colour,
+            title,
+            now: r.now(),
             waits: r.waits,
             off: None,
             enabled: r.enabled,
         };
-        match picker.show(ui, self.own_colour(r.zone))? {
+        let id = self.own_colour(r.zone);
+        let id = if r.second { id.with("second") } else { id };
+        match picker.show(ui, id)? {
             Picked::Colour(colour) => r.write(colour),
             Picked::Off => None,
         }
@@ -217,6 +221,8 @@ impl Page<'_> {
 pub(in crate::screens) struct Picker<'a> {
     pub(in crate::screens) tone: Color32,
     pub(in crate::screens) pal: &'a Palette,
+    /// What the colour is of, for the name of each swatch.
+    pub(in crate::screens) title: &'static str,
     /// The colour that is marked.
     pub(in crate::screens) now: Option<Colour>,
     /// The one a change that waits asks for.
@@ -323,7 +329,7 @@ impl Picker<'_> {
             Sense::hover()
         };
         let (rect, response) = ui.allocate_exact_size(square(SWATCH), sense);
-        let label = format!("Colour: {name}");
+        let label = format!("{}: {name}", self.title);
         response.widget_info(|| {
             WidgetInfo::selected(WidgetType::Checkbox, self.enabled, on, label.clone())
         });

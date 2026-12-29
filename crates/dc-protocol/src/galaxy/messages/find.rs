@@ -52,7 +52,8 @@ pub(super) fn id(model: GalaxyModelId, start: bool) -> Result<u8, MessageError> 
         | GalaxyModelId::Buds3Pro
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => Err(MessageError::Unproven {
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::T1 => Err(MessageError::Unproven {
             what: "find my earbuds",
             reason: FIND_ONLY_WHILE_WORN,
         }),

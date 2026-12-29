@@ -101,6 +101,12 @@ pub struct JblReadings {
     pub balance: Reading<WriteState<i8>>,
     /// When it turns itself off.
     pub power_off: Reading<WriteState<PowerOff>>,
+    /// Whether noise cancelling adapts by itself.
+    pub adaptive_noise_cancelling: Reading<WriteState<bool>>,
+    /// Whether noise cancelling makes up for how the device sits.
+    pub auto_compensation: Reading<WriteState<bool>>,
+    /// Whether playback pauses when the device is taken off, and goes on when it is put on.
+    pub auto_play: Reading<WriteState<bool>>,
     /// Why the device's own control link is not used, if it was tried on this connection and is
     /// not. While [`DeviceSnapshot::gfps`] has readings the device is read over Fast Pair
     /// instead, and none of the readings here has a value.
@@ -128,6 +134,12 @@ pub enum JblSetting {
     Balance(i8),
     /// Never, or one of [`POWER_OFF_MINUTES`].
     PowerOff(PowerOff),
+    /// Turn adaptive noise cancelling on or off.
+    AdaptiveNoiseCancelling(bool),
+    /// Turn the automatic compensation of noise cancelling on or off.
+    AutoCompensation(bool),
+    /// Turn playing and pausing by wearing on or off.
+    AutoPlay(bool),
 }
 
 /// Runs `$body` with the reading `$setting` is about and the value it holds.
@@ -170,6 +182,18 @@ macro_rules! for_setting {
                 let $reading = &mut $readings.power_off;
                 $body
             }
+            $crate::jbl::JblSetting::AdaptiveNoiseCancelling($value) => {
+                let $reading = &mut $readings.adaptive_noise_cancelling;
+                $body
+            }
+            $crate::jbl::JblSetting::AutoCompensation($value) => {
+                let $reading = &mut $readings.auto_compensation;
+                $body
+            }
+            $crate::jbl::JblSetting::AutoPlay($value) => {
+                let $reading = &mut $readings.auto_play;
+                $body
+            }
         }
     };
 }
@@ -188,7 +212,7 @@ impl JblReadings {
             }
         }
         Self {
-            noise_control: Reading::Error(why.clone()),
+            noise_control: read(model.noise_control, why),
             noise_cancelling_level: read(model.anc_level, why),
             equalizer: read(model.equalizer, why),
             spatial_sound: read(model.spatial, why),
@@ -197,6 +221,9 @@ impl JblReadings {
             voice_aware: read(model.voice_aware, why),
             balance: read(model.balance, why),
             power_off: read(model.power_off, why),
+            adaptive_noise_cancelling: read(model.adaptive, why),
+            auto_compensation: read(model.compensation, why),
+            auto_play: read(model.auto_play, why),
             link_refused: None,
         }
     }
@@ -218,6 +245,9 @@ impl JblReadings {
             voice_aware: no(reason),
             balance: no(reason),
             power_off: no(reason),
+            adaptive_noise_cancelling: no(reason),
+            auto_compensation: no(reason),
+            auto_play: no(reason),
             link_refused: Some(reason.to_owned()),
         }
     }
@@ -239,6 +269,9 @@ impl JblReadings {
             voice_aware,
             balance,
             power_off,
+            adaptive_noise_cancelling,
+            auto_compensation,
+            auto_play,
             link_refused: _,
         } = self;
         one(noise_control, since, end_writes);
@@ -250,6 +283,9 @@ impl JblReadings {
         one(voice_aware, since, end_writes);
         one(balance, since, end_writes);
         one(power_off, since, end_writes);
+        one(adaptive_noise_cancelling, since, end_writes);
+        one(auto_compensation, since, end_writes);
+        one(auto_play, since, end_writes);
     }
 }
 
@@ -269,6 +305,12 @@ fn model_of(s: &DeviceSnapshot) -> Option<&'static JblModel> {
     JBL_MODELS.iter().find(|m| s.model == Some(m.name))
 }
 
+/// Whether anything can be changed on this device over its own control link.
+#[must_use]
+pub fn takes_changes(s: &DeviceSnapshot) -> bool {
+    model_of(s).is_some_and(JblModel::has_settings)
+}
+
 /// The noise control modes that can be set on this device, in the order to show them. Empty for a
 /// model whose modes are only read, and for a device that is not JBL's.
 #[must_use]
@@ -283,10 +325,16 @@ pub fn not_tried(s: &DeviceSnapshot) -> Option<String> {
     if s.jbl.as_ref()?.link_refused.is_some() {
         return None;
     }
-    let what = model_of(s)?.untried?;
+    let model = model_of(s)?;
+    let what = model.untried?;
+    let who = if model.class == dc_core::DeviceClass::Headphones {
+        "headphones"
+    } else {
+        "earbuds"
+    };
     let verb = if what == "a change" { "" } else { "to change " };
     Some(format!(
-        "{NOT_TRIED_START} {verb}{what} on this model yet. A change counts only when the earbuds confirm it."
+        "{NOT_TRIED_START} {verb}{what} on this model yet. A change counts only when the {who} confirm it."
     ))
 }
 

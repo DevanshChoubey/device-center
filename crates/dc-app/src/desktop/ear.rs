@@ -88,8 +88,7 @@ impl Ears {
         // A pause that is over (the earbuds are back in, or the link went) says nothing more.
         let before = self.outcomes.len();
         let logic = &self.logic;
-        self.outcomes
-            .retain(|device, _| !logic.came_out(*device).is_empty());
+        self.outcomes.retain(|device, _| logic.is_out(*device));
         changed | (self.outcomes.len() != before)
     }
 
@@ -117,11 +116,11 @@ impl Ears {
                 .insert(device, Outcome::Failed { out_at: now });
             return;
         }
-        let parts = self.logic.came_out(device);
+        let (parts, unnamed) = (self.logic.came_out(device), self.logic.unnamed_out(device));
         let notice = devices
             .iter()
             .find(|d| d.id == device)
-            .and_then(|d| notice::music_paused(d, &parts));
+            .and_then(|d| notice::music_paused(d, &parts, unnamed));
         self.asked.insert(
             request,
             Asked {
@@ -144,8 +143,7 @@ impl Ears {
     ) -> Option<Notice> {
         let asked = self.asked.remove(&request)?;
         let device = asked.device;
-        let current =
-            self.newest.get(&device) == Some(&request) && !self.logic.came_out(device).is_empty();
+        let current = self.newest.get(&device) == Some(&request) && self.logic.is_out(device);
         if self.newest.get(&device) == Some(&request) {
             self.newest.remove(&device);
         }

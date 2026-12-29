@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use dc_api::actions::{self, Action, Does, Leave, Open, Sequence, seconds};
+use dc_api::actions::{self, Action, Does, Leave, Open, PointerWork, Sequence, Use, seconds};
 use egui::{Label, Margin, Ui, text::LayoutJob};
 
 use super::Intent;
@@ -31,16 +31,16 @@ pub mod button;
 pub mod import;
 pub mod make;
 mod play;
+mod pointer;
 pub(crate) mod record;
 
 /// The page's head, and the row's title in Settings.
 pub const HEAD: &str = "Actions";
 /// The row's line in Settings.
-pub const ROW_SUB: &str =
-    "What a mouse button or a key can do: open something, type a text, press keys, put a scene on";
+pub const ROW_SUB: &str = "What a mouse button or a key can do: open something, type a text, press keys, put a scene on, use the mouse";
 /// Under the head.
-pub const LEAD: &str = "An action opens something, types a text, presses keys or puts a scene on. You give it to a button \
-                        of a mouse or a key of a keyboard.";
+pub const LEAD: &str = "An action opens something, types a text, presses keys, puts a scene on or uses the mouse. You give it \
+                        to a button of a mouse or a key of a keyboard.";
 /// Under the head where no button can have one.
 pub const LEAD_NO_KEYS: &str =
     "You can still make actions and start them yourself, with Try it or with dcx action run.";
@@ -79,7 +79,15 @@ const ALLOW_MAC: &str = "macOS lets an app type only when you allow it: System S
                          Accessibility, Device Center. Actions that open something work without it.";
 const NO_TYPING: &str = "Not possible on this desktop: it does not let apps type. Actions that open something or put a \
                          scene on work.";
-/// Takes the leave to type back.
+/// The row for the mouse.
+pub const ALLOW_MOUSE: &str = "Allow using the mouse";
+const ALLOW_ASK_MOUSE: &str = "Your desktop asks for this by itself, in the same window called Remote Desktop. Turn on Allow Remote Interaction, leave \
+     Remember This Selection on, and click Share. Device Center uses it only while an action plays, and never sees your screen.";
+const ALLOW_NO_MOUSE: &str = "Your desktop did not allow it, so no action can use the mouse.";
+const ALLOWED_MOUSE: &str =
+    "Device Center uses the mouse only while an action plays. Take back, above, is for this, too.";
+const NO_MOUSE: &str = "Not possible on this desktop: it does not let apps use the mouse.";
+/// Takes the leaves to type and to use the mouse back.
 pub const TAKE_BACK: &str = "Take back";
 /// The group of the file.
 pub const FILE: &str = "File";
@@ -313,63 +321,89 @@ fn tick(ui: &mut Ui, name: &str, on: bool, pal: &Palette) -> bool {
     drawn.clicked()
 }
 
-/// The group "Typing"; nothing where every app can type.
+/// The group "Typing"; nothing where every app can type. Where the mouse has a leave of its own, and an action uses it, that has a row, too.
 fn typing(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
-    let hub = &core.actions;
-    let waiting = hub.asks_for_leave();
-    let mac = cfg!(target_os = "macos");
-    let (sub, label, intent) = match hub.leave()? {
-        _ if waiting => (ALLOW_WAIT, None, None),
-        Leave::Given if actions::can_forget() => {
-            (ALLOWED, Some(TAKE_BACK), Some(ActionIntent::TakeLeaveBack))
-        }
-        Leave::Given => return None,
-        Leave::ToAsk if mac => (
-            ALLOW_MAC,
-            Some("Open settings\u{2026}"),
-            Some(ActionIntent::Leave),
-        ),
-        Leave::ToAsk if hub.was_denied() => (
-            ALLOW_NO,
-            Some("Ask again\u{2026}"),
-            Some(ActionIntent::Leave),
-        ),
-        Leave::ToAsk => (ALLOW_ASK, Some("Allow\u{2026}"), Some(ActionIntent::Leave)),
-        Leave::NotOffered => (NO_TYPING, None, None),
-    };
-    let not_offered = !waiting && hub.leave() == Some(Leave::NotOffered);
-    let given = !waiting && hub.leave() == Some(Leave::Given);
+    let mut all = core.actions.library().actions.iter();
+    let mouse = actions::can_forget() && all.any(|a| a.does.uses() == Some(Use::Pointer));
+    let mut rows: Vec<Allow> = allow(core, Use::Keys).into_iter().collect();
+    rows.extend(mouse.then(|| allow(core, Use::Pointer)).flatten());
+    if rows.is_empty() {
+        return None;
+    }
     let mut asked = None;
     group_title(ui, TYPING, pal);
     group(ui, pal, |ui| {
-        let title = if not_offered {
-            "Typing and pressing keys"
-        } else {
-            ALLOW
-        };
-        let line = RowSpec {
-            value: match (not_offered, given) {
-                (true, _) => Some("\u{2014}"),
-                (false, true) => Some("Allowed"),
-                (false, false) => None,
-            },
-            ..spec(title, Some(sub))
-        };
-        // Each text has a height of its own.
-        ui.push_id(sub, |ui| {
-            row_with(ui, svgs, &line, pal, |ui| {
-                if let Some(label) = label
-                    && btn(ui, label, BtnKind::Plain, true, true, pal).clicked()
-                {
-                    asked = intent;
-                }
+        for row in rows {
+            let line = RowSpec {
+                value: row.value,
+                ..spec(row.title, Some(row.sub))
+            };
+            // Each text has a height of its own.
+            ui.push_id(row.sub, |ui| {
+                row_with(ui, svgs, &line, pal, |ui| {
+                    if let Some((label, intent)) = row.button
+                        && btn(ui, label, BtnKind::Plain, true, true, pal).clicked()
+                    {
+                        asked = Some(intent);
+                    }
+                });
             });
-        });
-        if waiting {
-            waits(ui, "Waiting for your desktop\u{2026}", pal);
+            if row.waits {
+                waits(ui, "Waiting for your desktop\u{2026}", pal);
+            }
         }
     });
     asked.map(ask)
+}
+
+/// One row about a leave.
+struct Allow {
+    title: &'static str,
+    sub: &'static str,
+    value: Option<&'static str>,
+    button: Option<(&'static str, ActionIntent)>,
+    waits: bool,
+}
+
+/// `None` before it was looked at, and where every app has it.
+fn allow(core: &AppCore, of: Use) -> Option<Allow> {
+    let hub = &core.actions;
+    let mouse = of == Use::Pointer;
+    let two = |keys, pointer| if mouse { pointer } else { keys };
+    let title = two(ALLOW, ALLOW_MOUSE);
+    let row = |sub, button| Allow {
+        title,
+        sub,
+        value: None,
+        button,
+        waits: false,
+    };
+    let asks = |label| Some((label, ActionIntent::Leave(of)));
+    Some(match hub.leave_of(of)? {
+        _ if hub.asks_for_leave(of) => Allow {
+            waits: true,
+            ..row(ALLOW_WAIT, None)
+        },
+        Leave::Given if actions::can_forget() => Allow {
+            value: Some("Allowed"),
+            ..row(
+                two(ALLOWED, ALLOWED_MOUSE),
+                // One button takes both back.
+                (!mouse).then_some((TAKE_BACK, ActionIntent::TakeLeaveBack)),
+            )
+        },
+        Leave::Given => return None,
+        Leave::ToAsk if cfg!(target_os = "macos") => row(ALLOW_MAC, asks("Open settings\u{2026}")),
+        Leave::ToAsk if hub.was_denied(of) => {
+            row(two(ALLOW_NO, ALLOW_NO_MOUSE), asks("Ask again\u{2026}"))
+        }
+        Leave::ToAsk => row(two(ALLOW_ASK, ALLOW_ASK_MOUSE), asks("Allow\u{2026}")),
+        Leave::NotOffered => Allow {
+            title: two("Typing and pressing keys", "Using the mouse"),
+            value: Some("\u{2014}"),
+            ..row(two(NO_TYPING, NO_MOUSE), None)
+        },
+    })
 }
 
 fn file(ui: &mut Ui, any: bool, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
@@ -413,7 +447,7 @@ fn one(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
     let playing = core.actions.done().filter(|d| d.name == action.name);
     let deleting = core.actions.deleting();
     if let Some(done) = playing {
-        intent = play::now(ui, done.now(), Instant::now(), pal).or(intent);
+        intent = play::now(ui, done.now(), Instant::now(), done.uses_mouse(), pal).or(intent);
     } else if let Deleting::PutsBack(left) = deleting {
         if let Some(place) = left.first() {
             let text = format!(
@@ -465,7 +499,11 @@ fn on_words(core: &AppCore, action: &Action, places: &[Place]) -> &'static str {
         }
         KeyState::NotSaid => "Your desktop has not said yet whether its button works.",
         KeyState::Works if play::cannot(core, action) => {
-            "It can't type here, so its button does nothing."
+            if action.does.uses() == Some(Use::Pointer) {
+                "It can't use the mouse here, so its button does nothing."
+            } else {
+                "It can't type here, so its button does nothing."
+            }
         }
         KeyState::Works if places.iter().all(|p| p.as_of.is_some()) => {
             "Its button works, if the device still does what it did when it was last read."
@@ -488,8 +526,14 @@ fn foot(does: &Does) -> String {
     if matches!(does, Does::Text(_)) {
         parts.push(PLAIN);
     }
-    if does.types() && cfg!(windows) {
-        parts.push("Windows does not let it type into a program that runs as administrator.");
+    match does.uses() {
+        Some(Use::Keys) if cfg!(windows) => {
+            parts.push("Windows does not let it type into a program that runs as administrator.");
+        }
+        Some(Use::Pointer) if cfg!(windows) => {
+            parts.push("Windows does not let it click in a program that runs as administrator.");
+        }
+        Some(Use::Keys | Use::Pointer) | None => {}
     }
     parts.join(" ")
 }
@@ -619,12 +663,22 @@ fn what(
             };
             row(ui, svgs, &line, pal);
         }
+        Does::Mouse(_) => {
+            row(ui, svgs, &spec(&does.summary(), None), pal);
+        }
     });
     let note = match does {
         Does::Open(Open::Program { .. }) => {
             Some("Each line is handed over as it is. No command line reads it.")
         }
         Does::Keys(_) => Some("Keys are the places on a US keyboard."),
+        Does::Mouse(PointerWork::Click(..)) => {
+            Some("It clicks where the pointer is at that moment.")
+        }
+        Does::Mouse(PointerWork::Wheel(..)) => Some("What is under the pointer scrolls."),
+        Does::Mouse(PointerWork::Move { .. }) => {
+            Some("From where the pointer is. Your system can make the way longer or shorter.")
+        }
         Does::Open(_) | Does::Text(_) | Does::Scene(_) => None,
     };
     if let Some(note) = note {

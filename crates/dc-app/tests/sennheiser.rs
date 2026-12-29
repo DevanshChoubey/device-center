@@ -45,7 +45,7 @@ fn battery_and_the_settings() {
 }
 
 // observed: the fixture's frames (`1B05` 01, `1B01` 01 02 02 00 03 01, `1905` 01, `1901` 00,
-// `0501` 01, `090D` 00, `090B` 00, `0915` 01, `1109` 01, `0701` 900 s); the layouts are those of
+// `0501` 01, `090D` 00, `090B` 00, `0915` 01, `1109` 01, `0701` 900 s, `1707` 00, `0902` 02, `0904` 1); the layouts are those of
 // docs/sennheiser-id-audit.md, "Read".
 #[test]
 fn every_control_shows_what_the_headphones_said() {
@@ -60,11 +60,14 @@ fn every_control_shows_what_the_headphones_said() {
         ("Smart pause", false),
         ("Auto answer", false),
         ("Comfort call", true),
+        ("Touch controls", true),
     ] {
         assert_eq!(rig.switch_on(title), on, "{title}");
     }
     assert_eq!(rig.selected("Anti-wind: Auto"), Some(true));
     assert_eq!(rig.selected("Auto power off: 15 minutes"), Some(true));
+    assert_eq!(rig.selected("Voice prompts: Voice and tones"), Some(true));
+    assert_eq!(rig.selected("Sound mode: Equalizer"), Some(true));
     assert_eq!(rig.sliders().len(), 6, "the level and five bands");
     // The headphones ignore the level while adaptive is on.
     assert_eq!(

@@ -3,8 +3,8 @@
 
 use dc_api::input_devices::{Colour, InputState};
 use dc_api::one_colour::{
-    End, Goal, Kept, Line, Losses, MayBeSame, Plan, Shows, State, Wish, not_read, plan, plan_back,
-    what_is_kept,
+    End, Goal, Kept, Line, Losses, MayBeSame, Plan, Run, Shows, State, Wish, not_read,
+    own_by_itself, plan, plan_back, what_is_kept,
 };
 use dc_core::DeviceId;
 use egui::{Color32, Sense, Stroke, Ui, WidgetInfo, WidgetType, vec2};
@@ -103,6 +103,8 @@ pub const FORGET_NOW: &str = "Forget";
 pub const CANCEL: &str = "Cancel";
 /// Before the time that Put back goes to.
 pub const BACK_TO: &str = "Put back goes to what each device had before the first colour, read";
+/// For a keyboard that was told to show its own lights again and never says whether it does.
+pub const OWN_IF_NOT: &str = "If it does not show its own lights, unplug it and plug it in again.";
 /// Before the names of those that are away.
 pub const WHEN_BACK: &str = "It can be tried again when it is back.";
 
@@ -163,7 +165,7 @@ impl Device<'_> {
 
     /// Whether it is changed, as the switches stand.
     fn goes(&self, core: &AppCore) -> bool {
-        matches!(&self.plan, Plan::Does(d) if core.one_colour.is_on(self.id, &d.loses))
+        matches!(&self.plan, Plan::Does(d) | Plan::Tells(d) if core.one_colour.is_on(self.id, &d.loses))
     }
 }
 
@@ -177,7 +179,9 @@ fn devices<'a>(core: &'a AppCore, wish: Wish, kept: &Kept) -> Vec<Device<'a>> {
                     .look_failed(id)
                     .map_or_else(|| "Has not been read yet".to_owned(), not_read),
             ),
-            told @ (Plan::LeftOut(_) | Plan::Nothing { .. } | Plan::Does(_)) => told,
+            told @ (Plan::LeftOut(_) | Plan::Nothing { .. } | Plan::Does(_) | Plan::Tells(_)) => {
+                told
+            }
         };
         Device { id, shown, plan }
     };
@@ -203,6 +207,7 @@ fn picker(
         let swatches = Picker {
             tone: pal.accent,
             pal,
+            title: "Colour",
             now: match wish {
                 Some(Wish::Colour(colour)) => Some(colour),
                 Some(Wish::Off) | None => None,
@@ -336,10 +341,14 @@ fn choose(
     });
     let (coloured, dark) = (devices(core, any, kept), devices(core, Wish::Off, kept));
     let can = |one: &Device<'_>, off: &Device<'_>| match (&one.plan, &off.plan) {
+        (Plan::Tells(_), _) => Some(BOTH),
         (Plan::Does(d), _) if d.shows != Shows::Same => Some(BOTH),
         (Plan::Nothing { shows, .. }, _) if *shows != Shows::Same => Some(BOTH),
         (Plan::Does(_) | Plan::Nothing { .. }, _) => Some(ONLY_BRIGHTNESS),
-        (Plan::LeftOut(_) | Plan::NotRead, Plan::Does(_) | Plan::Nothing { .. }) => Some(ONLY_OFF),
+        (
+            Plan::LeftOut(_) | Plan::NotRead,
+            Plan::Does(_) | Plan::Nothing { .. } | Plan::Tells(_),
+        ) => Some(ONLY_OFF),
         (Plan::LeftOut(_) | Plan::NotRead, Plan::LeftOut(_) | Plan::NotRead) => None,
     };
     let rows: Vec<(String, &str)> = coloured
@@ -372,7 +381,7 @@ fn left_out(ui: &mut Ui, all: &[Device<'_>], svgs: &mut Svgs, pal: &Palette) {
         .iter()
         .filter_map(|d| match &d.plan {
             Plan::LeftOut(why) => Some((d.name(), why.as_str())),
-            Plan::NotRead | Plan::Nothing { .. } | Plan::Does(_) => None,
+            Plan::NotRead | Plan::Nothing { .. } | Plan::Does(_) | Plan::Tells(_) => None,
         })
         .collect();
     if left.is_empty() {
@@ -397,7 +406,7 @@ fn will(
     let on = device.goes(core);
     let mut loses = Losses::default();
     let (text, shows, turns) = match &device.plan {
-        Plan::Does(deed) => {
+        Plan::Does(deed) | Plan::Tells(deed) => {
             let text = match &deed.no_way_back {
                 None => deed.line.clone(),
                 Some(why) if on || deed.loses.is_empty() => format!("{}. {why}", deed.line),
@@ -469,12 +478,17 @@ fn waits(ui: &mut Ui, pal: &Palette) {
 }
 
 /// A device while it is sent, and after it.
-fn progress(ui: &mut Ui, l: &Line, goal: Goal, svgs: &mut Svgs, pal: &Palette) {
+fn progress(ui: &mut Ui, core: &AppCore, l: &Line, goal: Goal, svgs: &mut Svgs, pal: &Palette) {
     let text = match &l.state {
         State::Waiting => LATER.to_owned(),
         State::Preparing => READS.to_owned(),
         State::Sending(_) => WAITS.to_owned(),
-        State::Ended(_) => l.outcome(goal).unwrap_or_default(),
+        State::Ended(_) => {
+            let (at, tz) = core.now();
+            let now = Now { at, tz };
+            let time = |sent| at_phrase(sent, &now);
+            l.outcome_at(goal, time).unwrap_or_default()
+        }
     };
     row_with(ui, svgs, &spec(&l.name, Some(&text)), pal, |ui| {
         match &l.state {
@@ -483,7 +497,7 @@ fn progress(ui: &mut Ui, l: &Line, goal: Goal, svgs: &mut Svgs, pal: &Palette) {
             State::Ended(end) => {
                 let ink = match end {
                     End::Confirmed => pal.green_text,
-                    End::Already | End::Stopped | End::LeftOut(_) => pal.text_2a,
+                    End::Already | End::Sent(_) | End::Stopped | End::LeftOut(_) => pal.text_2a,
                     // It may have it all the same.
                     End::NotConfirmed => pal.orange_text,
                     End::Refused(_) | End::NoAnswer | End::Unplugged => pal.red_text,
@@ -503,6 +517,25 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+/// What a run could not hear of these: they never say which colours they have.
+fn only_told(names: &[String], goal: Goal) -> String {
+    let (names, many) = (listed(names), names.len() > 1);
+    match (goal, many) {
+        (Goal::Set(_), false) => {
+            format!("{names} can't say which colours it has, so it is only sent to it.")
+        }
+        (Goal::Set(_), true) => {
+            format!("{names} can't say which colours they have, so it is only sent to them.")
+        }
+        (Goal::Back, false) => {
+            format!("{names} was told to show its own lights again. It can't say whether it does.")
+        }
+        (Goal::Back, true) => format!(
+            "{names} were told to show their own lights again. They can't say whether they do."
+        ),
+    }
+}
+
 /// The banner over a run that ended: its name, how many, and what was left as it is.
 fn ended(ui: &mut Ui, core: &AppCore, goal: Goal, svgs: &mut Svgs, pal: &Palette) {
     let Some(run) = core.one_colour.run() else {
@@ -514,11 +547,19 @@ fn ended(ui: &mut Ui, core: &AppCore, goal: Goal, svgs: &mut Svgs, pal: &Palette
         Goal::Back => PUT_BACK.to_owned(),
     };
     let bold = format!("{what}: {well} of {} confirmed it.", counted(of));
-    if well < of {
+    let told = |l: &&Line| l.sent_at().is_some();
+    let told: Vec<String> = run
+        .lines()
+        .iter()
+        .filter(told)
+        .map(|l| l.name.clone())
+        .collect();
+    if well.saturating_add(told.len()) < of {
         banner(ui, BannerKind::Warn, &bold, NOT_AGAIN, svgs, pal);
         return;
     }
     let rest = match goal {
+        Goal::Set(_) | Goal::Back if !told.is_empty() => only_told(&told, goal),
         Goal::Back => String::new(),
         Goal::Set(wish) => {
             let same = devices(core, wish, run.kept())
@@ -545,6 +586,27 @@ fn ended(ui: &mut Ui, core: &AppCore, goal: Goal, svgs: &mut Svgs, pal: &Palette
     banner(ui, BannerKind::Info, &bold, &rest, svgs, pal);
 }
 
+/// Under the buttons: what the ones that were only told go back to, and what helps if they did not.
+fn told_note(run: &Run, goal: Goal) -> Option<String> {
+    let told = |l: &&Line| l.sent_at().is_some();
+    let told: Vec<String> = run
+        .lines()
+        .iter()
+        .filter(told)
+        .map(|l| l.name.clone())
+        .collect();
+    if told.is_empty() {
+        return None;
+    }
+    Some(match goal {
+        Goal::Set(_) if told.len() > 1 => {
+            format!("{} go back to their own lights.", listed(&told))
+        }
+        Goal::Set(_) => format!("{} goes back to its own lights.", listed(&told)),
+        Goal::Back => OWN_IF_NOT.to_owned(),
+    })
+}
+
 fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
     let run = core.one_colour.run()?;
     let goal = run.goal();
@@ -560,7 +622,7 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
     group_title(ui, if back { PUT_BACK } else { DEVICES }, pal);
     group(ui, pal, |ui| {
         for line in run.lines() {
-            progress(ui, line, goal, svgs, pal);
+            progress(ui, core, line, goal, svgs, pal);
         }
     });
     if !back {
@@ -593,8 +655,9 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
         };
         all.push(((PUT_BACK, kind, true), OneIntent::PutBack));
     }
-    let (well, of) = run.count();
-    if !back && well == of && well > 0 {
+    let (well, _) = run.count();
+    let nobody_failed = here.is_empty() && away.is_empty() && !run.lines().iter().any(left);
+    if !back && nobody_failed && well > 0 {
         all.push(((KEEP_SCENE, BtnKind::Plain, true), OneIntent::KeepScene));
     }
     let specs: Vec<_> = all.iter().map(|(s, _)| *s).collect();
@@ -609,7 +672,11 @@ fn running(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Optio
         .filter(|l| away.contains(&l.id))
         .map(|l| format!("{} is not plugged in. {WHEN_BACK}", l.name))
         .collect();
-    let note: Vec<String> = gone.into_iter().chain(kept).collect();
+    let note: Vec<String> = gone
+        .into_iter()
+        .chain(kept)
+        .chain(told_note(run, goal))
+        .collect();
     if !note.is_empty() {
         note_in(ui, &note.join(" "), pal.text_2a);
     }
@@ -635,10 +702,12 @@ fn ask_back(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             let told = changed.iter().find(|(of, _)| *of == id);
             let text = told.map_or_else(
                 || match shown.map(|s| plan_back(s, kept)) {
-                    Some(Plan::Does(deed)) => deed.line,
+                    Some(Plan::Does(deed) | Plan::Tells(deed)) => deed.line,
                     Some(Plan::Nothing { line, .. } | Plan::LeftOut(line)) => line,
                     Some(Plan::NotRead) => "Has not been read yet".to_owned(),
-                    None => "Is not plugged in".to_owned(),
+                    None => own_by_itself(kept, id)
+                        .unwrap_or("Is not plugged in")
+                        .to_owned(),
                 },
                 |(_, text)| text.clone(),
             );

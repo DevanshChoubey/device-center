@@ -38,11 +38,16 @@
       sub: f("two") === "off" ? "The headphones keep one connection at a time." : "Turning it off disconnects the other device." }] },
     { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "60", options: SLEEP }] }] });
   /* The Noise Cancelling Headphones 700 has no modes: its level is a setting, and changes only while noise cancelling is on. */
+  /* What the device answers for (2026-12-28): small switches, and what its shortcut does. Only what it lists itself can be chosen. */
+  const press = "Press and hold";
+  const sw = (key, title, value, sub) => ({ type: "switch", key, title, value, sub });
   const nc700 = (d, f) => ({ groups: [
     { title: "Noise control", rows: [{ type: "switch", key: "anc", title: "Noise cancelling", value: "on" },
-      { type: "slider", key: "level", title: "Noise cancelling level", value: "6", min: 0, max: 10, words: v => `${v}`, locked: f("anc") === "off" && "The level changes only while noise cancelling is on." }] },
+      { type: "slider", key: "level", title: "Noise cancelling level", value: "6", min: 0, max: 10, words: v => `${v}`, locked: f("anc") === "off" && "The level changes only while noise cancelling is on." },
+      sw("keep", "Remember the noise cancelling level", "on")] },
     { title: "Sound", rows: eq(f, 10) },
     { title: "On calls", rows: [sidetone("medium")] },
+    { title: "Controls", rows: [{ type: "choice", key: "short", title: "Shortcut", sub: press, value: "Battery level", options: [["Battery level"], ["Wind block"], ["Spotify"]] }] },
     { title: "Connected devices", rows: [only("two", "Connect to two devices", "On", "This model does not let multipoint be switched.")] },
     { title: "Power", rows: [{ type: "choice", key: "sleep", title: "Auto power off", value: "180", options: SLEEP }] }] });
   const ultra = (d, f) => { const g = PRESET[f("eq")] || PRESET.flat; return { groups: [
@@ -54,12 +59,11 @@
         words: v => ({ flat: "Flat", bass: "Bass boost", "bass-less": "Bass reducer", treble: "Treble boost", "treble-less": "Treble reducer" })[v] || "Custom" },
       band("low", "Bass", g[0]), band("mid", "Mid", g[1]), band("high", "Treble", g[2]),
       { type: "choice", key: "spatial", title: "Spatial audio", value: "Off", options: [["Off"], ["Still"], ["Motion"]] }] },
-    { title: "On calls", rows: [only("side", "Sidetone", "Medium", SHOWN), { type: "switch", key: "answer", title: "Auto answer", sub: "Answers calls while you wear the earbuds", value: "off" }] },
+    { title: "On calls", rows: [sidetone("medium"), { type: "switch", key: "answer", title: "Auto answer", sub: "Answers calls while you wear the earbuds", value: "off" }] },
     { title: "Wearing", rows: [...worn,
       { type: "switch", key: "pause", title: "Auto pause", sub: "The earbuds pause music when one comes out", value: "on" },
       { type: "switch", key: "transp", title: "Auto transparency", sub: "The earbuds switch to transparency when one comes out", value: "on" }] },
-    { title: "Voice prompts", rows: [only("prompts", "Voice prompts", "On", SHOWN), only("lang", "Prompt language", "English (US)"),
-      answered() && only("battery", "Announce battery level", "Off")] },
+    prompts(LANG, true),
     { title: "Connected devices", rows: [only("two", "Connect to two devices", "On", SHOWN)] }] }; };
   const qc35 = hasSidetone => () => ({ groups: [
     { title: "Noise control", rows: [{ type: "choice", key: "anr", title: "Noise cancelling", value: "high", options: [["off", "Off"], ["low", "Low"], ["high", "High"]] }] },
@@ -69,6 +73,17 @@
   const NOTHING = "Settings for this model aren't supported yet; what it reports is shown.";
   const reads = d => ({ readOnly: NOTHING, groups: [{ title: "Readings", rows: [{ type: "value", key: "fw", title: "Firmware", value: d.about.firmware }] }] });
   /* Most rows are only shown for the same reason, so the footnote says it and the rows are bare values. */
+  const most = (d, f) => ({ groups: [
+    { title: "Noise control", rows: [only("mode", "Mode", "Quiet", SHOWN), only("nc", "Noise cancelling level", "10", "The mode sets the noise cancelling level on this model.")] },
+    { title: "Sound", rows: [...eq(f, 10), sw("autovol", "Adaptive volume", "off", "The volume follows the noise around you, so it can get louder by itself.")] },
+    { title: "On calls", rows: [sidetone("medium"), sw("answer", "Auto answer", "off", "Answers calls while you wear the earbuds")] },
+    { title: "Wearing", rows: [sw("pause", "Auto pause", "on", "The earbuds pause music when one comes out"),
+      sw("transp", "Auto transparency", "on", "The earbuds switch to transparency when one comes out"), sw("worn", "Notice when worn", "on", "The next settings need this.")] },
+    { title: "Controls", rows: [sw("touch", "Touch controls", "on", "When this is off, touching does nothing."),
+      { type: "choice", key: "sl", title: "Left shortcut", sub: press, value: "Next mode", options: [["Voice assistant"], ["Nothing"], ["Next mode"]] },
+      { type: "choice", key: "sr", title: "Right shortcut", sub: press, value: "Voice assistant", options: [["Voice assistant"], ["Nothing"], ["Next mode"]] }] },
+    prompts(LANG, true),
+    { title: "Power", rows: [sw("flip", "Turn off when upside down", "off"), sw("still", "Turn off when lying still", "on")] }] });
   const shows = () => ({ readOnly: ONLY, groups: [
     { title: "Noise control", rows: [only("mode", "Mode", "Quiet"), only("nc", "Noise cancelling level", "10", "The mode sets the noise cancelling level on this model.")] },
     { title: "Sound", rows: [only("eq", "EQ preset", "Flat"), only("low", "Bass", "0"), only("mid", "Mid", "0"), only("high", "Treble", "0")] },
@@ -83,11 +98,12 @@
       { ...B, id: "bose", name: "Harbour Buds", model: "Bose QuietComfort Ultra Earbuds", cls: "earbuds", parts: buds, about: { firmware: "1.2.3" }, page: ultra },
       { ...B, id: "bose35", name: "Old Cans", model: "Bose QuietComfort 35 II", cls: "headphones", parts: one, about: { firmware: "4.8.1" }, page: qc35(true) },
       { ...B, id: "bose35a", name: "Older Cans", model: "Bose QuietComfort 35", cls: "headphones", parts: one, about: { firmware: "2.0.0" }, page: qc35(false) },
-      { ...B, id: "bosebuds", name: "Pier Buds", model: "Bose QuietComfort Earbuds II", cls: "earbuds", parts: buds, about: { firmware: "2.0.0" }, page: shows },
+      { ...B, id: "bosebuds", name: "Pier Buds", model: "Bose QuietComfort Earbuds II", cls: "earbuds", parts: buds, about: { firmware: "2.0.0" }, page: (d, f) => fv("kit.model") === "shown" ? shows() : most(d, f) },
       { ...B, id: "bosehead", name: "Harbour Cans", model: "Bose QuietComfort Ultra Headphones", cls: "headphones", parts: one, about: { firmware: "1.2.3" }, page: cans },
       { ...B, id: "bose700", name: "Desk Cans", model: "Bose Noise Cancelling Headphones 700", cls: "headphones", parts: one, about: { firmware: "1.2.3" }, page: nc700 },
       { ...B, id: "boseqc2", name: "Pier Cans", model: "Bose QuietComfort Headphones (2nd Gen)", cls: "headphones", parts: one, about: { firmware: "7.8.9" },
-        page: () => ({ groups: [{ title: "Noise control", rows: [{ type: "choice", key: "mode", title: "Mode", value: "Quiet", options: [["Quiet"], ["Aware"], ["Immersion"]] }] }] }) },
+        page: (d, f) => ({ groups: [{ title: "Noise control", rows: [{ type: "choice", key: "mode", title: "Mode", value: "Quiet", options: [["Quiet"], ["Aware"], ["Immersion"]] }] },
+          { title: "Sound", rows: eq(f, 10) }, { title: "On calls", rows: [sidetone("medium")] }] }) },
       { ...B, id: "bosesport", name: "Track Buds", model: "Bose Sport Open Earbuds", cls: "earbuds", parts: buds, about: { firmware: "7.8.9" }, page: reads }],
     scenes: {
       "bose": ["QuietComfort Ultra Earbuds", { dev: "bose" }],
@@ -107,7 +123,9 @@
       "bose-lost": ["Connection lost", { dev: "bose", f: { "kit.link": "stale" } }],
       "bose-qc35ii": ["QuietComfort 35 II", { dev: "bose35" }],
       "bose-qc35": ["QuietComfort 35", { dev: "bose35a" }],
-      "bose-reads": ["Read only: QuietComfort Earbuds II", { dev: "bosebuds" }],
+      "bose-reads": ["Read only (no model is left)", { dev: "bosebuds", f: { "kit.model": "shown" } }],
+      "bose-own": ["What the device answers for: QuietComfort Earbuds II", { dev: "bosebuds" }],
+      "bose-own-wait": ["A shortcut waiting", { dev: "bosebuds", f: { sl: "Next mode>Nothing" } }],
       "bose-reads-headphones": ["Read only: Sport Open Earbuds", { dev: "bosesport" }],
       "bose-qc2": ["QuietComfort Headphones (2nd Gen)", { dev: "boseqc2" }],
       "bose-left-out": ["Left earbud not reported", { dev: "bose", f: { "left.read": "none:The earbuds do not reliably report when this one is out." } }],

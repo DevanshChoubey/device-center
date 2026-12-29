@@ -2,8 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use dc_core::pointer::PointerWork;
 use dc_core::sequence::{Private, Sequence};
 use dc_desktop::shortcuts::ActionKey;
+use dc_desktop::typing::Use;
 
 /// The most actions.
 pub const MAX_ACTIONS: usize = 50;
@@ -59,15 +61,27 @@ pub enum Does {
     Keys(Sequence),
     /// It puts the scene of this name on.
     Scene(String),
+    /// It clicks, turns the wheel or moves the pointer, on this computer only.
+    Mouse(PointerWork),
 }
 
 impl Does {
-    /// Whether it types or presses keys, for which most systems ask the person first.
+    /// Whether it types or presses keys.
     #[must_use]
     pub fn types(&self) -> bool {
         match self {
             Self::Text(_) | Self::Keys(_) => true,
-            Self::Open(_) | Self::Scene(_) => false,
+            Self::Open(_) | Self::Scene(_) | Self::Mouse(_) => false,
+        }
+    }
+
+    /// What it uses for which most systems ask the person first; `None` when it is nothing of that.
+    #[must_use]
+    pub fn uses(&self) -> Option<Use> {
+        match self {
+            Self::Text(_) | Self::Keys(_) => Some(Use::Keys),
+            Self::Mouse(_) => Some(Use::Pointer),
+            Self::Open(_) | Self::Scene(_) => None,
         }
     }
 }
@@ -139,6 +153,9 @@ pub enum Limit {
     /// Not 1 to [`MAX_TIMES`].
     #[error("It can be played 1 to 20 times.")]
     Times,
+    /// The pointer goes further than [`super::FARTHEST`].
+    #[error("The pointer can go 2,000 at most, each way.")]
+    Far,
     /// It lasts longer than [`TOTAL_MS`].
     #[error("It lasts longer than 30 seconds.")]
     Lasts,
@@ -245,6 +262,10 @@ impl Does {
             }
             Self::Keys(keys) => check_keys(keys),
             Self::Scene(name) => valid_name(name).then_some(()).ok_or(Limit::Empty),
+            Self::Mouse(PointerWork::Move { right: 0, down: 0 }) => Err(Limit::Empty),
+            Self::Mouse(work) if work.is_allowed() => Ok(()),
+            Self::Mouse(PointerWork::Move { .. }) => Err(Limit::Far),
+            Self::Mouse(PointerWork::Click(..) | PointerWork::Wheel(..)) => Err(Limit::Times),
         }
     }
 }

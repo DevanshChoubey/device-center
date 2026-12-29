@@ -279,9 +279,12 @@ async fn changes_without_evidence_are_refused_before_a_byte_is_sent() {
     let unsupported = |e: &ApiError| matches!(e, ApiError::NotSupported { .. });
     let invalid = |e: &ApiError| matches!(e, ApiError::InvalidValue { .. });
     for (name, setting) in [
-        // nobody published a write to a 2a
-        ("Pixel Buds 2a", switch(PixelSwitch::Multipoint, false)),
-        ("Pixel Buds 2a", PixelSetting::Balance(10)),
+        // these buds refused to report it: a 2a is changed only in what it answers
+        ("Pixel Buds 2a", switch(PixelSwitch::HeadGestures, true)),
+        (
+            "Pixel Buds 2a",
+            switch(PixelSwitch::VolumeNotifications, false),
+        ),
         // its firmware does not know this one, or was not seen to take it
         ("Pixel Buds Pro", switch(PixelSwitch::HeadGestures, true)),
         ("Pixel Buds Pro", PixelSetting::HoldModes(two_modes)),

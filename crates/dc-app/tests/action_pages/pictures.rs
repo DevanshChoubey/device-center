@@ -51,6 +51,17 @@ fn the_list() {
         });
         drawn(scene, "failed", word);
     });
+    let with_mouse = || {
+        let mut library = library();
+        let twice = Does::Mouse(PointerWork::Click(ClickButton::Left, 2));
+        library.keep(None, "Double click", twice).unwrap();
+        library
+    };
+    both(&mut results, &with_mouse, &mouse, &|scene, word| {
+        scene.rig.go(LIST);
+        scene.show(|hub| *hub.mouse_leave = Some(Leave::ToAsk));
+        drawn(scene, "type_mouse", word);
+    });
     both(
         &mut results,
         &Library::default,
@@ -336,6 +347,18 @@ fn making_one_that_types() {
         });
         draft(scene, "new_noscene", word, &|d| {
             *d = of("Office 2", Kind::Scene);
+        });
+        draft(scene, "new_click", word, &|d| {
+            *d = of("Double click", Kind::Click);
+            d.click = (ClickButton::Left, 2);
+        });
+        draft(scene, "new_wheel", word, &|d| {
+            *d = of("Scroll down", Kind::Wheel);
+            d.wheel = (WheelWay::Down, 5);
+        });
+        draft(scene, "new_move", word, &|d| {
+            *d = of("Nudge", Kind::Move);
+            d.way = (120, 0);
         });
     });
 }

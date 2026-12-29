@@ -109,6 +109,7 @@ fn answer_untried(values: &[Value], not_tried: Option<&[InputField]>) -> String 
             Limits::Light {
                 effects: vec![LightEffect::Off, LightEffect::Static],
                 speeds: 0,
+                timed: Vec::new(),
                 colours: true,
             },
         ),
@@ -144,6 +145,7 @@ fn reads() -> String {
             g: 128,
             b: 0,
         }),
+        second: None,
         speed: None,
     };
     let values = [
@@ -575,6 +577,7 @@ fn lamp(zone: LightZone, effect: LightEffect, colour: Option<Colour>) -> Value {
     let light = Light {
         effect,
         colour,
+        second: None,
         speed: None,
     };
     (
@@ -588,6 +591,7 @@ fn lit(values: &[Value]) -> String {
     let limits = Limits::Light {
         effects: vec![LightEffect::Off, LightEffect::Static, LightEffect::Spectrum],
         speeds: 0,
+        timed: Vec::new(),
         colours: true,
     };
     let offers = LIGHTS.map(|zone| Offer {
@@ -684,6 +688,13 @@ fn one_colour_is_only_sent_with_a_yes() {
         "{out}"
     );
 
+    // A recording does not say the firmware of the USB device, so a keyboard that needs it gets nothing.
+    let (code, out, _) = dcx("device 1038 1640\n", &["lights-all", "off", "--yes"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("Left out: The way this keyboard is changed"),
+        "{out}"
+    );
     let (code, _, err) = dcx(START, &["lights-all", "put-back"]);
     assert_eq!(code, 1);
     assert!(err.contains("nothing to put back"), "{err}");

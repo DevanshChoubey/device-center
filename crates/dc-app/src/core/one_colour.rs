@@ -157,6 +157,12 @@ impl AppCore {
                     changed = true;
                 }
             }
+            Some(Do::Tell(id, _)) => {
+                if let Some(end) = self.input_devices.take_told(id) {
+                    run.was_told(id, &end, self.input_devices.list());
+                    changed = true;
+                }
+            }
             Some(Do::Read(_) | Do::Keep(_)) | None => {}
         }
         let busy = run.turn().is_some_and(|id| self.input_devices.busy(id));
@@ -168,6 +174,7 @@ impl AppCore {
             match next {
                 Do::Read(id) => self.input_devices.read_aside(id, false),
                 Do::Set(id, setting) => self.input_devices.request(id, setting),
+                Do::Tell(id, lights) => self.input_devices.tell_lights(id, lights),
                 Do::Keep(edits) => self.one_colour.edit(edits),
             }
             // Without a disk that is done already.

@@ -1,5 +1,5 @@
 //! The dialogs of the sensitive actions: Forget, find my earbuds on a Galaxy device, and two devices at once turned off on
-//! a Bose device.
+//! a Bose device, or siren detection turned off on Galaxy Buds.
 //!
 //! The Forget dialog (design/mock/index.html `dialogHtml`, the final branch, :891-894 at ad7aa27;
 //! the Part fact is :893).
@@ -12,7 +12,7 @@
 //! "Unrecognised device".
 
 use dc_api::headsets::HeadsetSnapshot;
-use dc_api::{DeviceSnapshot, FORGET_EFFECT};
+use dc_api::{DeviceSnapshot, FORGET_EFFECT, Setting};
 use egui::Context;
 
 use super::{FindIntent, Intent};
@@ -68,8 +68,12 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     if let Some(device) = core.keep_dialog() {
         return keep(ctx, device, svgs, pal);
     }
-    if let Some((device, effect)) = core.two_devices_dialog() {
-        return two_devices(ctx, device, effect, svgs, pal);
+    if let Some((device, setting, effect)) = core.two_devices_dialog() {
+        return if matches!(setting, Setting::Galaxy(_)) {
+            siren(ctx, device, effect, svgs, pal)
+        } else {
+            two_devices(ctx, device, effect, svgs, pal)
+        };
     }
     let device = core.forget_dialog()?;
     let name = display_name(device);
@@ -147,6 +151,36 @@ fn two_devices(
         ("Model", model.as_str()),
         ("Part", "Connect to two devices"),
         ("Effect", "Disconnects the other device"),
+    ];
+    let spec = DialogSpec {
+        icon: Icon::Warn,
+        icon_color: pal.red_text,
+        title: &title,
+        body: &[(effect, false)],
+        facts: &facts,
+        cancel: "Cancel",
+        confirm: "Turn Off",
+        confirm_kind: BtnKind::Red,
+    };
+    outcome(ctx, &spec, Intent::ConfirmTwoDevices, svgs, pal)
+}
+
+/// Siren detection of Galaxy Buds, turned off (design/mock/brands/galaxy-more.js `galaxy-siren`).
+fn siren(
+    ctx: &Context,
+    device: &DeviceSnapshot,
+    effect: &str,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let name = display_name(device);
+    let model = model_label(device);
+    let title = format!("Stop listening for sirens on {name}?");
+    let facts = [
+        ("Device", name.as_str()),
+        ("Model", model.as_str()),
+        ("Part", "Both earbuds"),
+        ("Effect", "Sirens do not bring ambient sound"),
     ];
     let spec = DialogSpec {
         icon: Icon::Warn,

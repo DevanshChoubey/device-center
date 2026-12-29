@@ -19,7 +19,7 @@ use crate::cambridge::CambridgeReadings;
 use crate::edifier::EdifierReadings;
 use crate::galaxy_snapshot::GalaxyReadings;
 use crate::gfps_snapshot::GfpsReadings;
-use crate::huawei::HuaweiReadings;
+use crate::huawei::{HonorReadings, HuaweiReadings};
 use crate::jabra::JabraReadings;
 use crate::jbl::JblReadings;
 use crate::nothing::NothingReadings;
@@ -42,6 +42,8 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         name: _,
         model: _,
         identified: _,
+        listed_unnamed: _,
+        touch_choices: _,
         class: _,
         brand: _,
         listening_modes: _,
@@ -63,6 +65,7 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
         paired_hosts,
         touch_functions,
         nc_cycle,
+        listed,
         galaxy,
         pixel,
         nothing,
@@ -99,6 +102,9 @@ pub(crate) fn errors_to_refusal(s: &mut DeviceSnapshot, reason: &str) {
     one(paired_hosts, reason);
     one(touch_functions, reason);
     one(nc_cycle, reason);
+    for reading in listed.values_mut() {
+        one(reading, reason);
+    }
     if let Some(r) = galaxy {
         galaxy_readings(r, reason);
     }
@@ -190,6 +196,7 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        more,
         find: _,
     } = r;
     parts(wear, reason);
@@ -208,6 +215,12 @@ fn galaxy_readings(r: &mut GalaxyReadings, reason: &str) {
     one(outside_double_tap, reason);
     one(ambient_custom, reason);
     one(low_latency, reason);
+    for reading in more.switches.values_mut() {
+        one(reading, reason);
+    }
+    if let Some(curve) = more.curve.as_mut() {
+        one(curve, reason);
+    }
 }
 
 fn pixel_readings(r: &mut PixelReadings, reason: &str) {
@@ -347,6 +360,8 @@ fn bose_readings(r: &mut BoseReadings, reason: &str) {
         sidetone,
         voice_prompts,
         auto_power_off,
+        own,
+        shortcuts,
     } = r;
     parts(in_ear, reason);
     one(anr, reason);
@@ -361,6 +376,12 @@ fn bose_readings(r: &mut BoseReadings, reason: &str) {
     one(sidetone, reason);
     one(voice_prompts, reason);
     one(auto_power_off, reason);
+    for reading in own.values_mut() {
+        one(reading, reason);
+    }
+    for shortcut in shortcuts {
+        one(&mut shortcut.action, reason);
+    }
 }
 
 fn gfps_readings(r: &mut GfpsReadings, reason: &str) {
@@ -462,7 +483,23 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         sound_mode,
         equalizer,
         paired_devices,
+        touch_controls,
+        battery_protection,
+        low_latency,
+        immersive_audio,
+        head_tracking,
+        voice_prompts,
+        tap_sensitivity,
+        codec,
     } = r;
+    one(touch_controls, reason);
+    one(battery_protection, reason);
+    one(low_latency, reason);
+    one(immersive_audio, reason);
+    one(head_tracking, reason);
+    one(voice_prompts, reason);
+    one(tap_sensitivity, reason);
+    one(codec, reason);
     one(noise_cancelling, reason);
     one(adaptive, reason);
     one(anti_wind, reason);
@@ -538,6 +575,9 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
         voice_aware,
         balance,
         power_off,
+        adaptive_noise_cancelling,
+        auto_compensation,
+        auto_play,
         link_refused: _,
     } = r;
     one(noise_control, reason);
@@ -549,6 +589,9 @@ fn jbl_readings(r: &mut JblReadings, reason: &str) {
     one(voice_aware, reason);
     one(balance, reason);
     one(power_off, reason);
+    one(adaptive_noise_cancelling, reason);
+    one(auto_compensation, reason);
+    one(auto_play, reason);
 }
 
 fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
@@ -560,6 +603,16 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
         low_latency,
         eq_preset,
         eq_offered: _,
+        honor:
+            HonorReadings {
+                ai_awareness,
+                awareness_time,
+                double_tap_left,
+                double_tap_right,
+                taps_offered: _,
+                hold,
+                hold_modes,
+            },
     } = r;
     one(noise_control, reason);
     one(cancelling_level, reason);
@@ -567,6 +620,12 @@ fn huawei_readings(r: &mut HuaweiReadings, reason: &str) {
     one(wear_detection, reason);
     one(low_latency, reason);
     one(eq_preset, reason);
+    one(ai_awareness, reason);
+    one(awareness_time, reason);
+    one(double_tap_left, reason);
+    one(double_tap_right, reason);
+    one(hold, reason);
+    one(hold_modes, reason);
 }
 
 fn jabra_readings(r: &mut JabraReadings, reason: &str) {
@@ -577,6 +636,7 @@ fn jabra_readings(r: &mut JabraReadings, reason: &str) {
         in_ear_detection,
         auto_pause,
         reduce_wind,
+        extras,
     } = r;
     one(noise_mode, reason);
     one(hear_through_level, reason);
@@ -584,4 +644,7 @@ fn jabra_readings(r: &mut JabraReadings, reason: &str) {
     one(in_ear_detection, reason);
     one(auto_pause, reason);
     one(reduce_wind, reason);
+    for reading in extras.values_mut() {
+        one(reading, reason);
+    }
 }

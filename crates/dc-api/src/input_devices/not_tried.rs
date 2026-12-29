@@ -13,6 +13,10 @@ use crate::peripherals::Kind;
 /// How each of these sentences starts.
 pub(crate) const NOT_TRIED_START: &str = "As far as we know, nobody has tried";
 
+/// Said beside "Keep it in the keyboard" and by `dcx` before it does so. Only the Huntsman V3 Pro family has it.
+const KEEP_WRITES: &str = "This writes the keyboard's own memory, and as far as we know nobody has tried it on this model. \
+                           It counts only when the keyboard confirms it.";
+
 /// Said in the app and by `dcx`.
 const LAYER_UNSURE: &str = "Layer 2 is not shown and not changed: some mice of this kind answer for layer 1 when they are asked about \
                             layer 2.";
@@ -131,6 +135,13 @@ impl InputSnapshot {
             .then(|| self.told("to change how deep a key of this model must go yet"))
     }
 
+    /// The same for storing how the keys react in the keyboard, and that this writes its memory. Said before the first time.
+    #[must_use]
+    pub fn keep_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        keys.to_keep.is_some().then(|| KEEP_WRITES.to_owned())
+    }
+
     /// The same for rapid trigger.
     #[must_use]
     pub fn rapid_not_tried(&self) -> Option<String> {
@@ -149,6 +160,17 @@ impl InputSnapshot {
     fn has_bottoms(&self) -> bool {
         let keys = self.keys.as_ref();
         keys.is_some_and(|k| k.limits.is_some() && k.depths.iter().any(|d| d.ends.is_some()))
+    }
+
+    /// The same for the second press of its keys and the guard against slips; where these were seen, for how much deeper and how long.
+    #[must_use]
+    pub fn deeper_not_tried(&self) -> Option<String> {
+        let deeper = self.keys.as_ref()?.deeper.as_ref()?;
+        Some(self.told(if deeper.not_tried {
+            "to change a second press or a guard against slips on this model yet"
+        } else {
+            "to change how much deeper a guarded key must go, or for how long, on this model yet"
+        }))
     }
 
     /// The same for the second jobs of a key: how they work when somebody types.
@@ -183,6 +205,15 @@ impl InputSnapshot {
     /// One sentence for all of them, for a page that has them all.
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
+        let deeper = self.keys.as_ref().and_then(|k| k.deeper.as_ref());
+        if deeper.is_some_and(|d| d.not_tried) && self.depths_not_tried().is_some() {
+            return Some(self.told(
+                "to change how deep a key of this model must go, its rapid trigger, a second press or a guard against slips, yet",
+            ));
+        }
+        if deeper.is_some() {
+            return self.deeper_not_tried();
+        }
         let bottoms = self.has_bottoms();
         if let Some(keys) = self
             .keys
@@ -250,6 +281,11 @@ fn effect(effect: LightEffect) -> String {
     match effect {
         LightEffect::Wave => "light as a wave".to_owned(),
         LightEffect::Reactive => "light when a key is pressed".to_owned(),
+        LightEffect::BreathingTwo => "light that breathes in two colours".to_owned(),
+        LightEffect::BreathingRandom => "light that breathes in all colours".to_owned(),
+        LightEffect::WaveBack => "light as a wave the other way".to_owned(),
+        LightEffect::Starlight => "light as stars".to_owned(),
+        LightEffect::Ripple => "light as a ring around a key".to_owned(),
         LightEffect::Off
         | LightEffect::Static
         | LightEffect::Breathing
@@ -325,6 +361,14 @@ fn name(field: InputField) -> String {
         InputField::LitFor(LitWhile::Charging) => "how long the light stays on, on the cable",
         InputField::Haptics => "vibration",
         InputField::RapidAllTheWay => "rapid trigger all the way",
+        InputField::Rotation => "rotation of the sensor",
+        InputField::DynamicSensitivity => "dynamic sensitivity",
+        InputField::SensitivityCurve => "the curve of dynamic sensitivity",
+        InputField::ReceiverLamp => "lamp of the receiver",
+        InputField::ReceiverLamps => "lamps of the receiver",
+        InputField::ScreenBrightness => "brightness of the screen",
+        InputField::More(more) => more.within(),
+        InputField::CrownSmooth => "how the crown turns",
         InputField::Profile => "profile",
         InputField::OnboardProfiles => "onboard profiles",
         InputField::Light(LightZone::Below) => "light below the keys",

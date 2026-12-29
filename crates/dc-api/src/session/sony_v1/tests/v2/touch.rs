@@ -10,9 +10,9 @@
 //! auto power off with wearing detection (see `streams.rs`).
 //!
 //! Our deviation (rule A1): upstream reads both settings on the model flags alone; we also need
-//! the device's T1 list to name them (0xF3, 0x69), as mos9527 `Headphones.cpp` L484-488 does. A
-//! list that names only the limited form (0xFE) is not read: mos9527 asks it with inquiry type
-//! 0x0E, BudsLink never does.
+//! the device's T1 list to name them (0xF3, 0x69), as mos9527 `Headphones.cpp` L484-488 does. Last of all the device is asked
+//! which functions each side can have (`F0 03`, synthetic answers), as Sony's app does. A list that names only the limited form
+//! (0xFE) is asked with 0E, and is read only when it answers that.
 
 use super::*;
 use crate::session::sony_v1::{Protocol, Session};
@@ -86,7 +86,11 @@ const WF_TOUCH: &str = "# provenance: derived-upstream\n\
 300 out 3e 01 01 00 00 00 00 02 3c\n\
 310 in 3e 01 00 00 00 00 00 01 3c\n\
 320 in 3e 0c 01 00 00 00 05 f7 03 02 35 20 63 3c\n\
-320 out 3e 01 00 00 00 00 00 01 3c\n";
+320 out 3e 01 00 00 00 00 00 01 3c\n\
+320 out 3e 0c 00 00 00 00 02 f0 03 01 3c\n\
+330 in 3e 01 01 00 00 00 00 02 3c\n\
+340 in 3e 0c 00 00 00 00 29 f1 03 02 00 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 01 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 8e 3c\n\
+340 out 3e 01 01 00 00 00 00 02 3c\n";
 
 // derived-upstream: WF_TOUCH, then `setButtonModesLeftRight` (:715-724, `F8 03 02 left right`)
 // with left FF (nothing) and right 20, our read-back GET `F6 03` (rule A5) and its reply showing
@@ -148,12 +152,16 @@ const WF_TOUCH_WRITE: &str = "# provenance: derived-upstream\n\
 310 in 3e 01 00 00 00 00 00 01 3c\n\
 320 in 3e 0c 01 00 00 00 05 f7 03 02 35 20 63 3c\n\
 320 out 3e 01 00 00 00 00 00 01 3c\n\
-1000 out 3e 0c 00 00 00 00 05 f8 03 02 ff 20 2d 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 03 08 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 05 f7 03 02 ff 20 2c 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+320 out 3e 0c 00 00 00 00 02 f0 03 01 3c\n\
+330 in 3e 01 01 00 00 00 00 02 3c\n\
+340 in 3e 0c 00 00 00 00 29 f1 03 02 00 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 01 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 8e 3c\n\
+340 out 3e 01 01 00 00 00 00 02 3c\n\
+1000 out 3e 0c 01 00 00 00 05 f8 03 02 ff 20 2e 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 05 f7 03 02 ff 20 2d 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: as WF_TOUCH_WRITE, the reply still showing left 35: the device did not
 // change.
@@ -214,12 +222,16 @@ const WF_TOUCH_WRITE_UNCHANGED: &str = "# provenance: derived-upstream\n\
 310 in 3e 01 00 00 00 00 00 01 3c\n\
 320 in 3e 0c 01 00 00 00 05 f7 03 02 35 20 63 3c\n\
 320 out 3e 01 00 00 00 00 00 01 3c\n\
-1000 out 3e 0c 00 00 00 00 05 f8 03 02 ff 20 2d 3c\n\
-1010 in 3e 01 01 00 00 00 00 02 3c\n\
-1010 out 3e 0c 01 00 00 00 02 f6 03 08 3c\n\
-1020 in 3e 01 00 00 00 00 00 01 3c\n\
-1030 in 3e 0c 00 00 00 00 05 f7 03 02 35 20 62 3c\n\
-1030 out 3e 01 01 00 00 00 00 02 3c\n";
+320 out 3e 0c 00 00 00 00 02 f0 03 01 3c\n\
+330 in 3e 01 01 00 00 00 00 02 3c\n\
+340 in 3e 0c 00 00 00 00 29 f1 03 02 00 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 01 00 35 03 35 01 00 00 02 20 01 00 00 20 ff 01 00 00 00 8e 3c\n\
+340 out 3e 01 01 00 00 00 00 02 3c\n\
+1000 out 3e 0c 01 00 00 00 05 f8 03 02 ff 20 2e 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 05 f7 03 02 35 20 63 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
 
 // derived-upstream: wf_xm5_init_derived.txt with T1 `29 22 51 68 FE` (FE =
 // ASSIGNABLE_SETTING_WITH_LIMITATION, sonyConfig.js :507), no touch GET, then a pushed
@@ -277,8 +289,144 @@ const WF_LIMITED: &str = "# provenance: derived-upstream\n\
 290 in 3e 01 01 00 00 00 00 02 3c\n\
 300 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
 300 out 3e 01 01 00 00 00 00 02 3c\n\
+300 out 3e 0c 01 00 00 00 02 f0 0e 0d 3c\n\
+310 in 3e 01 00 00 00 00 00 01 3c\n\
 1000 in 3e 0c 01 00 00 00 05 f9 03 02 20 20 50 3c\n\
 1000 out 3e 01 00 00 00 00 00 01 3c\n";
+
+// synthetic: WF_TOUCH with another answer to our question which functions each side can have (`F0 03`, `F1 03`, laid out as
+// `AssignableSettingsKey` in mos9527 04fedec `ProtocolV2T1.hpp` L10943): the left side has the tracks (21) as well, the right one
+// only playback and nothing. Then a change of the left side to the tracks and its read-back.
+const WF_OWN_LIST: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+30 in 3e 01 00 00 00 00 00 01 3c\n\
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
+40 out 3e 01 00 00 00 00 00 01 3c\n\
+50 in 3e 01 01 00 00 00 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 f3 00 25 00 44 3c\n\
+60 out 3e 01 01 00 00 00 00 02 3c\n\
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
+70 in 3e 01 00 00 00 00 00 01 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
+80 out 3e 01 00 00 00 00 00 01 3c\n\
+80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
+90 in 3e 01 01 00 00 00 00 02 3c\n\
+90 out 3e 0c 01 00 00 00 02 22 02 33 3c\n\
+100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c\n\
+100 out 3e 01 01 00 00 00 00 02 3c\n\
+110 in 3e 01 00 00 00 00 00 01 3c\n\
+130 out 3e 0c 00 00 00 00 02 66 15 89 3c\n\
+120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c\n\
+120 out 3e 01 00 00 00 00 00 01 3c\n\
+150 in 3e 01 01 00 00 00 00 02 3c\n\
+160 in 3e 0c 00 00 00 00 08 67 15 01 01 00 03 00 00 95 3c\n\
+160 out 3e 01 01 00 00 00 00 02 3c\n\
+170 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+190 in 3e 01 00 00 00 00 00 01 3c\n\
+190 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+200 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c\n\
+200 out 3e 01 00 00 00 00 00 01 3c\n\
+210 in 3e 01 01 00 00 00 00 02 3c\n\
+210 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
+220 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
+220 out 3e 01 01 00 00 00 00 02 3c\n\
+230 in 3e 01 00 00 00 00 00 01 3c\n\
+230 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+240 in 3e 0c 01 00 00 00 04 27 05 11 00 4e 3c\n\
+240 out 3e 01 00 00 00 00 00 01 3c\n\
+250 in 3e 01 01 00 00 00 00 02 3c\n\
+250 out 3e 0c 01 00 00 00 02 fa 0c 15 3c\n\
+260 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c\n\
+260 out 3e 01 01 00 00 00 00 02 3c\n\
+270 in 3e 01 00 00 00 00 00 01 3c\n\
+270 out 3e 0e 00 00 00 00 02 36 02 48 3c\n\
+280 in 3e 0c 01 00 00 00 04 fb 0c 00 01 19 3c\n\
+280 out 3e 01 00 00 00 00 00 01 3c\n\
+290 in 3e 01 01 00 00 00 00 02 3c\n\
+290 out 3e 0c 01 00 00 00 02 f6 03 08 3c\n\
+300 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
+300 out 3e 01 01 00 00 00 00 02 3c\n\
+310 in 3e 01 00 00 00 00 00 01 3c\n\
+320 in 3e 0c 01 00 00 00 05 f7 03 02 35 20 63 3c\n\
+320 out 3e 01 00 00 00 00 00 01 3c\n\
+320 out 3e 0c 00 00 00 00 02 f0 03 01 3c\n\
+330 in 3e 01 01 00 00 00 00 02 3c\n\
+340 in 3e 0c 00 00 00 00 29 f1 03 02 00 00 35 04 35 01 00 00 02 20 01 00 00 20 21 01 00 00 21 ff 01 00 00 00 01 00 20 02 20 01 00 00 20 ff 01 00 00 00 84 3c\n\
+340 out 3e 01 01 00 00 00 00 02 3c\n\
+1000 out 3e 0c 01 00 00 00 05 f8 03 02 21 20 50 3c\n\
+1010 in 3e 01 00 00 00 00 00 01 3c\n\
+1010 out 3e 0c 00 00 00 00 02 f6 03 07 3c\n\
+1020 in 3e 01 01 00 00 00 00 02 3c\n\
+1030 in 3e 0c 01 00 00 00 05 f7 03 02 21 20 4f 3c\n\
+1030 out 3e 01 00 00 00 00 00 01 3c\n";
+
+// synthetic: WF_LIMITED without the push, and with an answer to `F0 0E`; then the functions are read with 0E.
+const WF_LIMITED_ANSWERS: &str = "# provenance: derived-upstream\n\
+0 out 3e 0c 00 00 00 00 02 00 00 0e 3c\n\
+10 in 3e 01 01 00 00 00 00 02 3c\n\
+20 in 3e 0c 00 00 00 00 05 01 00 02 00 00 14 3c\n\
+20 out 3e 01 01 00 00 00 00 02 3c\n\
+20 out 3e 0c 01 00 00 00 02 04 02 15 3c\n\
+30 in 3e 01 00 00 00 00 00 01 3c\n\
+30 out 3e 0c 00 00 00 00 02 06 00 14 3c\n\
+40 in 3e 0c 01 00 00 00 08 05 02 05 32 2e 30 2e 31 10 3c\n\
+40 out 3e 01 00 00 00 00 00 01 3c\n\
+50 in 3e 01 01 00 00 00 00 02 3c\n\
+60 in 3e 0c 00 00 00 00 0f 07 00 06 29 00 22 00 51 00 68 00 fe 00 25 00 4f 3c\n\
+60 out 3e 01 01 00 00 00 00 02 3c\n\
+60 out 3e 0e 01 00 00 00 02 06 00 17 3c\n\
+70 in 3e 01 00 00 00 00 00 01 3c\n\
+80 in 3e 0e 01 00 00 00 05 07 00 01 32 00 4e 3c\n\
+80 out 3e 01 00 00 00 00 00 01 3c\n\
+80 out 3e 0c 00 00 00 00 02 22 09 39 3c\n\
+90 in 3e 01 01 00 00 00 00 02 3c\n\
+90 out 3e 0c 01 00 00 00 02 22 02 33 3c\n\
+100 in 3e 0c 00 00 00 00 06 23 09 46 00 00 00 84 3c\n\
+100 out 3e 01 01 00 00 00 00 02 3c\n\
+110 in 3e 01 00 00 00 00 00 01 3c\n\
+130 out 3e 0c 00 00 00 00 02 66 15 89 3c\n\
+120 in 3e 0c 01 00 00 00 04 23 02 32 01 69 3c\n\
+120 out 3e 01 00 00 00 00 00 01 3c\n\
+150 in 3e 01 01 00 00 00 00 02 3c\n\
+160 in 3e 0c 00 00 00 00 08 67 15 01 01 00 03 00 00 95 3c\n\
+160 out 3e 01 01 00 00 00 00 02 3c\n\
+170 out 3e 0c 01 00 00 00 02 e6 01 f6 3c\n\
+190 in 3e 01 00 00 00 00 00 01 3c\n\
+190 out 3e 0c 00 00 00 00 02 f6 01 05 3c\n\
+200 in 3e 0c 01 00 00 00 03 e7 01 00 f8 3c\n\
+200 out 3e 01 00 00 00 00 00 01 3c\n\
+210 in 3e 01 01 00 00 00 00 02 3c\n\
+210 out 3e 0c 01 00 00 00 02 26 05 3a 3c\n\
+220 in 3e 0c 00 00 00 00 03 f7 01 01 08 3c\n\
+220 out 3e 01 01 00 00 00 00 02 3c\n\
+230 in 3e 01 00 00 00 00 00 01 3c\n\
+230 out 3e 0c 00 00 00 00 02 f6 0c 10 3c\n\
+240 in 3e 0c 01 00 00 00 04 27 05 11 00 4e 3c\n\
+240 out 3e 01 00 00 00 00 00 01 3c\n\
+250 in 3e 01 01 00 00 00 00 02 3c\n\
+250 out 3e 0c 01 00 00 00 02 fa 0c 15 3c\n\
+260 in 3e 0c 00 00 00 00 04 f7 0c 00 01 14 3c\n\
+260 out 3e 01 01 00 00 00 00 02 3c\n\
+270 in 3e 01 00 00 00 00 00 01 3c\n\
+270 out 3e 0e 00 00 00 00 02 36 02 48 3c\n\
+280 in 3e 0c 01 00 00 00 04 fb 0c 00 01 19 3c\n\
+280 out 3e 01 00 00 00 00 00 01 3c\n\
+290 in 3e 01 01 00 00 00 00 02 3c\n\
+300 in 3e 0e 00 00 00 00 04 37 02 00 00 4b 3c\n\
+300 out 3e 01 01 00 00 00 00 02 3c\n\
+300 out 3e 0c 01 00 00 00 02 f0 0e 0d 3c\n\
+310 in 3e 01 00 00 00 00 00 01 3c\n\
+320 in 3e 0c 01 00 00 00 1f f1 0e 02 00 00 00 02 00 01 00 00 02 20 01 00 00 20 01 00 00 02 00 01 00 00 02 20 01 00 00 20 ba 3c\n\
+320 out 3e 01 00 00 00 00 00 01 3c\n\
+320 out 3e 0c 00 00 00 00 02 f6 0e 12 3c\n\
+330 in 3e 01 01 00 00 00 00 02 3c\n\
+340 in 3e 0c 00 00 00 00 05 f7 0e 02 00 20 38 3c\n\
+340 out 3e 01 01 00 00 00 00 02 3c\n";
 
 // derived-upstream: xm5_init_derived.txt with T1 `28 50 6B 69` (69 =
 // AMBIENT_SOUND_CONTROL_MODE_SELECT, sonyConfig.js :445), then our GET `66 30`
@@ -468,7 +616,7 @@ async fn settings_the_list_leaves_out_are_never_asked() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn only_the_limited_form_listed_is_not_read_and_not_written() {
+async fn a_limited_form_that_does_not_say_its_functions_is_not_read_and_not_written() {
     let mut h = start_v2(WF_LIMITED, wf(), None).await;
     let s = hosts_done(&mut h).await;
     assert_eq!(s.touch_functions, unsupported(LIMITED_TOUCH));
@@ -488,6 +636,67 @@ async fn only_the_limited_form_listed_is_not_read_and_not_written() {
         })
     );
     quiet_after(&h, 5_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_limited_form_that_says_its_functions_is_read() {
+    let mut h = start_v2(WF_LIMITED_ANSWERS, wf(), None).await;
+    let s = h
+        .until("touch functions", |s| {
+            matches!(s.touch_functions, Reading::Value { .. })
+        })
+        .await;
+    assert_eq!(
+        s.touch_functions,
+        value(
+            touch(TouchFunction::NoiseControl, TouchFunction::Playback),
+            340
+        )
+    );
+    quiet_after(&h, 5_000).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_device_lists_for_a_side_can_be_chosen_there_alone() {
+    let mut h = start_v2(WF_OWN_LIST, wf(), None).await;
+    let s = h.until("choices", |s| s.touch_choices.is_some()).await;
+    let own = s.touch_choices.unwrap();
+    assert!(own.left.contains(&TouchFunction::Tracks));
+    assert_eq!(own.right, [TouchFunction::Playback, TouchFunction::Nothing]);
+    h.at(1000).await;
+    let refused = touch(TouchFunction::Playback, TouchFunction::Tracks);
+    let outcome = h.set(Setting::TouchFunctions(refused)).await;
+    assert!(matches!(
+        outcome.await.unwrap(),
+        Err(ApiError::FeatureNotOnModel { .. })
+    ));
+    let requested = touch(TouchFunction::Tracks, TouchFunction::Playback);
+    let outcome = h.set(Setting::TouchFunctions(requested)).await;
+    assert_eq!(outcome.await.unwrap(), Ok(WriteOutcome::Confirmed));
+    assert_eq!(h.state.borrow().touch_functions, value(requested, 1030));
+    quiet_after(&h, 30_000).await;
+}
+
+#[test]
+fn a_model_without_a_table_goes_by_the_devices_list() {
+    // The WF-1000XM6 has no touch functions in BudsLink's table; a real one has them (mos9527 docs/device-support/WF-1000XM6.md).
+    let (mut session, watch) = bare(model("WF-1000XM6"), Protocol::V2 { context: None });
+    session.start();
+    session.learn_support(&[0x21, 0xF3]);
+    let set = Setting::TouchFunctions(touch(TouchFunction::Nothing, TouchFunction::Playback));
+    assert!(session.prepare(set).is_err());
+    let both = vec![TouchFunction::Nothing, TouchFunction::Playback];
+    session.learn_touch_choices(crate::TouchChoices {
+        left: both.clone(),
+        right: both,
+    });
+    session.state.send_modify(|s| {
+        s.touch_functions = value(touch(TouchFunction::Playback, TouchFunction::Playback), 1);
+    });
+    assert!(session.prepare(set).is_ok());
+    // The next link starts without it.
+    session.start();
+    assert_eq!(watch.borrow().touch_choices, None);
 }
 
 #[tokio::test(start_paused = true)]

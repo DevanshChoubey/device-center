@@ -16,9 +16,9 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
-    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MoreKeys, MouseFunction, PressDepth, RapidMove,
-    RapidMoves,
+    DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding,
+    KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MoreKeys,
+    MouseFunction, PressDepth, RapidMove, RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -283,7 +283,8 @@ pub struct KeyReading {
     pub let_go: bool,
     /// The same for the dead zone at the top.
     pub top: bool,
-    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows.
+    /// The farthest a key can be set to move for rapid trigger, where that is less than the rest of this program knows; 0 on a keyboard without
+    /// rapid trigger.
     pub farthest_move: Option<PressDepth>,
     /// Whether there is one distance for rapid trigger, the same down and up.
     pub one_move: bool,
@@ -605,6 +606,9 @@ impl KeyBackup {
             Family::Via => via::position(self.layout, key),
             Family::Razer => buttons::place(self.layout, key),
             Family::Logitech => KeyPosition::in_layer(key.layer, key.position),
+            Family::SteelSeries if matches!(self.layout, Layout::ApexPro(_)) => {
+                KeyPosition::in_layer(key.layer, key.position)
+            }
             Family::RongYuan
             | Family::SteelSeries
             | Family::Corsair
@@ -697,7 +701,10 @@ impl KeyBackup {
         let layer = || buttons::second_layer(self.layout, &self.keys, &reading.raw, &[]);
         let razer = family(self.layout) == Family::Razer;
         let pairs = self.stored.is_empty() && !reading.stored.is_empty();
-        (razer && !layer().is_empty())
+        let apex = matches!(self.layout, Layout::ApexPro(_));
+        let rest = || hall::completed(self.layout, &self.stored, &reading.stored).is_some();
+        (razer && (!layer().is_empty() || rest()))
+            || (apex && analog::adds(&self.stored, &reading.stored, &[]).is_some())
             || self.depths.iter().any(lacks)
             || ((none || pairs) && family(self.layout) == Family::Via)
     }
@@ -719,6 +726,26 @@ impl KeyBackup {
                 self.keys.extend(&new);
                 return true;
             }
+            // Whether an app of ours wrote the stored profile of this keyboard under another name, such a copy knows: then nobody can say what it had.
+            let written = others.is_empty();
+            let whole = hall::completed(self.layout, &self.stored, &reading.stored);
+            if let Some(whole) = whole.filter(|_| written) {
+                self.stored = whole;
+                return true;
+            }
+        }
+        if let Layout::ApexPro(_) = self.layout {
+            // It did not answer about the second press and the guard when the copy was made, so they were never changed from here with this one.
+            // With another one they can have been.
+            let told = others.iter().filter(|o| o.layout == self.layout);
+            let same = |o: &Self| deeper_before(o).is_none_or(|had| Some(had) == deeper(reading));
+            let adds = analog::adds(&self.stored, &reading.stored, &reading.raw);
+            if let Some((stored, keys)) = adds.filter(|_| told.copied().all(same)) {
+                self.stored = stored;
+                self.keys.extend(keys);
+                return true;
+            }
+            return false;
         }
         if family(self.layout) == Family::Via && self.depths.is_empty() && self.stored.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
@@ -1290,6 +1317,47 @@ pub fn change_depths(
     Ok(dialog)
 }
 
+/// The second press and the guard against slips of the keys in `reading`; `None` for a keyboard that has none, or did not answer about them.
+#[must_use]
+pub fn deeper(reading: &KeyReading) -> Option<DeeperKeys> {
+    let Some(Layout::ApexPro(product)) = reading.layout else {
+        return None;
+    };
+    analog::deeper_of(product, &reading.stored)
+}
+
+/// The same as `backup` has it.
+#[must_use]
+pub fn deeper_before(backup: &KeyBackup) -> Option<DeeperKeys> {
+    let Layout::ApexPro(product) = backup.layout else {
+        return None;
+    };
+    analog::deeper_of(product, &backup.stored)
+}
+
+/// Changes the second press of one key of `model`, or its guard against slips, in the profile of `backup`.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn change_deeper(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    position: KeyPosition,
+    change: DeeperChange,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    if !analog::is(model) {
+        return Err(NotChanged::Model);
+    }
+    let change = analog::Change::deeper(position, change)?;
+    let dialog = analog::Keyboard::change(model, backup, change)?;
+    backup.count(now)?;
+    Ok(Box::new(dialog))
+}
+
 /// Gives one magnetic key of `model` a second job, or takes it off, in the profile of `backup`, which must be the one in use. Of two
 /// keys that belong together both are changed.
 ///
@@ -1346,6 +1414,39 @@ fn magnetic(backup: &KeyBackup, change: he::Change) -> Result<Box<dyn KeyDialog>
     Ok(Box::new(dialog))
 }
 
+/// Writes how the keys of `model` react now into the stored profile in use, which must be that of `backup`. Only a Razer keyboard of the Huntsman V3 Pro
+/// family does not keep a change by itself.
+///
+/// It counts against the same limit as [`change`], and `backup` is stored again before the dialog runs.
+///
+/// # Errors
+/// [`NotChanged`]: then nothing is sent. The dialog can still refuse, once it has read the device.
+pub fn keep(
+    model: &'static Model,
+    backup: &mut KeyBackup,
+    now: Timestamp,
+) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    check(model, backup)?;
+    if model.family != Family::Razer {
+        return Err(NotChanged::NotPossible);
+    }
+    let dialog = hall::Magnetic::keep(model, backup)?;
+    backup.count(now)?;
+    Ok(Box::new(dialog))
+}
+
+/// The keys that react otherwise now than what is stored in the keyboard, where that is not the same and can be kept ([`keep`]); `None` elsewhere.
+#[must_use]
+pub fn not_kept(reading: &KeyReading) -> Option<Vec<KeyPosition>> {
+    hall::not_kept(reading.layout?, &reading.stored)
+}
+
+/// Whether the stored profile was changed since the copy was made.
+#[must_use]
+pub fn stored_changed(backup: &KeyBackup, reading: &KeyReading) -> bool {
+    hall::other_at_rest(backup.layout, &backup.stored, &reading.stored)
+}
+
 /// What [`restore`] would write to a device that holds `current`.
 ///
 /// # Errors
@@ -1363,7 +1464,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
     Ok(match family(backup.layout) {
         Family::Razer => {
             let mut plan = buttons::plan(backup.layout, &backup.keys, &current.raw);
-            hall::add_to(&mut plan, &backup.stored, &current.stored);
+            hall::add_to(&mut plan, backup.layout, &backup.stored, &current.stored);
             plan
         }
         Family::RongYuan => keymap::plan(backup, &current.raw, &current.raw_depths),

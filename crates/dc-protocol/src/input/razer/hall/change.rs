@@ -5,8 +5,8 @@ use dc_core::input_keys::{
 };
 
 use super::values::{FARTHEST, Key, Values, limits, pair_can_be_set};
-use super::{Ask, Hall, MANY, TENTH};
-use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
+use super::{Ask, Form, Hall, MANY, TENTH, assigned};
+use crate::input::keys::{KeyBackup, KeyReading, Layout, NotChanged, RestorePlan};
 
 const TENTHS: &str = "this keyboard is set in steps of 0.1 mm";
 const NONE_HAS_IT: &str = "no key has rapid trigger, and this keyboard has another switch for all keys that it does not tell";
@@ -80,10 +80,22 @@ impl Change {
         })
     }
 
+    /// Whether it is about no more than how deep a key must go.
+    fn is_a_depth(&self) -> bool {
+        matches!(
+            self.to,
+            To::Depth(DepthChange::To(_) | DepthChange::Original)
+        )
+    }
+
     /// What can be said before the keyboard is asked anything.
     pub(super) fn check(&self, hall: &Hall, backup: &KeyBackup) -> Result<(), NotChanged> {
-        let old = Values::stored(backup.stored()).ok_or(NotChanged::NoWayBack)?;
+        if hall.form == Form::Assigned && !self.is_a_depth() {
+            return Err(NotChanged::NotPossible);
+        }
+        let old = Values::stored(hall.form, backup.stored()).ok_or(NotChanged::NoWayBack)?;
         for key in &self.keys {
+            let pair = old.pair;
             let old = old.key(*key).ok_or(NotChanged::NoSuchKey)?;
             let back = match self.to {
                 To::Depth(DepthChange::To(_)) => old.depth_can_be_set(),
@@ -94,7 +106,7 @@ impl Change {
                 To::Depth(DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_)) => {
                     return Err(NotChanged::NotPossible);
                 }
-                To::Job(_) => pair_can_be_set(old_pair(backup)?),
+                To::Job(_) => pair_can_be_set(pair),
             };
             if !back {
                 return Err(NotChanged::NoWayBack);
@@ -148,7 +160,7 @@ impl Change {
             return Err(NotChanged::OtherDevice);
         }
         self.check(hall, backup)?;
-        let old = Values::stored(backup.stored()).ok_or(NotChanged::NoWayBack)?;
+        let old = Values::stored(hall.form, backup.stored()).ok_or(NotChanged::NoWayBack)?;
         let back = self.to == To::Depth(DepthChange::Original);
         let open = |key: &u8| {
             let mut offers = reading.offers.iter();
@@ -185,16 +197,13 @@ impl Change {
     }
 }
 
-fn old_pair(backup: &KeyBackup) -> Result<[u8; 3], NotChanged> {
-    Values::stored(backup.stored())
-        .map(|v| v.pair)
-        .ok_or(NotChanged::NoWayBack)
-}
-
 /// How the key `is` reacts after `change`.
 pub(super) fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Key, NotChanged> {
     let mut new = is;
     match change {
+        DepthChange::To(depth) if is.form == Form::Assigned => {
+            (new.press, new.release) = assigned::deep(is, depth)?;
+        }
         DepthChange::To(depth) => {
             // It is let go as far above as before, but never above the half of its new way: at 0 the least noise of the sensor would keep it down.
             // The source has no more on this than the least distance.
@@ -212,7 +221,12 @@ pub(super) fn reacting(is: Key, change: DepthChange, original: Key) -> Result<Ke
                 new.up = units(up)?;
             }
         }
-        DepthChange::Original => return Ok(original),
+        DepthChange::Original => {
+            return Ok(Key {
+                does: is.does,
+                ..original
+            });
+        }
         DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
             return Err(NotChanged::NotPossible);
         }
@@ -273,7 +287,8 @@ pub(super) fn plan(to: &Values, now: &Values) -> Asked {
             continue;
         };
         let mut new = *is;
-        if (then.release, then.press) != (is.release, is.press) && then.depth_can_be_set() {
+        let settable = then.depth_can_be_set() && assigned::does_stay(is);
+        if (then.release, then.press) != (is.release, is.press) && settable {
             (new.release, new.press) = (then.release, then.press);
             depths.push(new);
         }
@@ -289,7 +304,13 @@ pub(super) fn plan(to: &Values, now: &Values) -> Asked {
         asked.set(new);
     }
     let mut writes: Vec<Ask> = Vec::new();
-    writes.extend(depths.chunks(MANY).map(|k| Ask::SetDepths(k.to_vec())));
+    let (one_by_one, many): (Vec<Key>, Vec<Key>) =
+        depths.iter().partition(|k| k.form == Form::Assigned);
+    let assigned = one_by_one
+        .iter()
+        .filter_map(|k| Some(Ask::SetAssigned(*k, k.does?)));
+    writes.extend(assigned);
+    writes.extend(many.chunks(MANY).map(|k| Ask::SetDepths(k.to_vec())));
     on.append(&mut off);
     writes.extend(on.chunks(MANY).map(|k| Ask::SetRapids(k.to_vec())));
     if to.pair != now.pair && pair_can_be_set(to.pair) {
@@ -304,8 +325,14 @@ pub(super) fn plan(to: &Values, now: &Values) -> Asked {
 }
 
 /// Adds to a plan for the keys what goes back of how they react.
-pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) {
-    let Some((old, now)) = Values::stored(copy).zip(Values::stored(now)) else {
+pub(in crate::input) fn add_to(plan: &mut RestorePlan, layout: Layout, copy: &[u8], now: &[u8]) {
+    let hall = if let Layout::Razer(product) = layout {
+        super::of(product)
+    } else {
+        None
+    };
+    let read = |copy| Values::stored(hall?.form, copy);
+    let Some((old, now)) = read(copy).zip(read(now)) else {
         return;
     };
     let back = self::plan(&old, &now);

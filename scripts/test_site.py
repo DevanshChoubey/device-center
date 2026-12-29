@@ -61,8 +61,8 @@ class Models(Copy):
     def test_every_source_can_be_read_and_each_state_is_there(self):
         # Made up here from the documents by hand, not copied from the script's output.
         for brand, model, state in [
-            ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "shown"),
-            ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "name"), ("Edifier", "XS3", "shown"), ("Edifier", "X1 Lite", "name"),
+            ("Sony", "WH-1000XM4", "tried"), ("Sony", "WH-1000XM5", "change"), ("Sony", "LinkBuds Clip", "change"),
+            ("Jabra", "Elite 85t", "change"), ("Jabra", "Elite 75t", "change"), ("Jabra", "Elite 5", "name"), ("Edifier", "XS3", "shown"), ("Edifier", "X1 Lite", "name"),
             ("Edifier", "X5 Pro", "change"), ("Apple", "AirPods Max 2", "change"),
             ("Apple", "AirPods 3rd Gen", "shown"), ("Beats", "Fit Pro", "change"),
             ("Redmi", "Buds 4 Active", "change"), ("Redmi", "Buds 3", "shown"), ("Redmi", "Buds 6 Play", "change"),
@@ -154,8 +154,8 @@ class Models(Copy):
         self.refused("both fit")
 
     def test_a_wrong_number_of_other_models_is_refused(self):
-        self.change("docs/devices.md", "the other 27 models", "the other 26 models")
-        self.refused("27 names are left")
+        self.change("docs/devices.md", "the other 45 models", "the other 44 models")
+        self.refused("45 names are left")
 
     def test_a_name_the_code_does_not_have_is_refused(self):
         self.change("docs/devices.md", "| Redmi Buds 4 Active |", "| Redmi Buds 4 Aktive |")

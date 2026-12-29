@@ -2,8 +2,9 @@
 //! reason it has none (rules A1, A2). Labels are stable so `watch` can print only what changed.
 
 use dc_api::{
-    AmbientCustom, ConversationTimeout, CycleSet, GalaxyEq, GalaxyReadings, GalaxySetting,
-    NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
+    AmbientCustom, ConversationTimeout, CycleSet, GalaxyCurve, GalaxyEq, GalaxyReadings,
+    GalaxySetting, GalaxySwitch, NoiseControl, NoiseCycle, TouchAction, TouchHold, WearState,
+    galaxy_switch_key,
 };
 use dc_core::{Freshness, Part, PartReading, Reading, WriteState};
 
@@ -15,7 +16,7 @@ pub(crate) fn lines(g: &GalaxyReadings) -> Vec<(String, String)> {
     let switch_line =
         |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
     let level = |r: &Reading<WriteState<u8>>| reading(r, |w| write_state(w, ToString::to_string));
-    vec![
+    let mut lines = vec![
         setting("Wear", wear(&g.wear)),
         setting(
             "Noise control",
@@ -56,7 +57,33 @@ pub(crate) fn lines(g: &GalaxyReadings) -> Vec<(String, String)> {
             }),
         ),
         setting("Low latency", switch_line(&g.low_latency)),
-    ]
+    ];
+    for (which, state) in &g.more.switches {
+        lines.push((switch_label(*which), switch_line(state)));
+    }
+    if let Some(own) = &g.more.curve {
+        let text = reading(own, |w| write_state(w, |v| curve(*v)));
+        lines.push(setting("Own equalizer curve", text));
+    }
+    lines
+}
+
+/// The label of a setting of the newer models: the words of its key.
+fn switch_label(which: GalaxySwitch) -> String {
+    let words = galaxy_switch_key(which).replace('_', " ");
+    let mut letters = words.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// The nine gains, "+3, 0, -2, ...", lowest band first.
+fn curve(own: GalaxyCurve) -> String {
+    let gains = own.0.iter().map(|gain| match gain {
+        1.. => format!("+{gain}"),
+        ..=0 => gain.to_string(),
+    });
+    gains.collect::<Vec<_>>().join(", ")
 }
 
 /// The last value the device confirmed for the setting asked for, as `dcx set` words it, with its
@@ -84,9 +111,20 @@ pub(crate) fn confirmed_value(
         GalaxySetting::OutsideDoubleTap(_) => confirmed(&g.outside_double_tap, |v| switch(*v)),
         GalaxySetting::AmbientCustom(_) => confirmed(&g.ambient_custom, |v| ambient_custom(*v)),
         GalaxySetting::LowLatency(_) => confirmed(&g.low_latency, |v| switch(*v)),
+        GalaxySetting::Switch(which, _) => match g.more.switches.get(&which) {
+            Some(state) => confirmed(state, |v| switch(*v)),
+            None => Err(NOT_ON_MODEL.to_owned()),
+        },
+        GalaxySetting::Curve(_) => match &g.more.curve {
+            Some(own) => confirmed(own, |v| curve(*v)),
+            None => Err(NOT_ON_MODEL.to_owned()),
+        },
         GalaxySetting::Find(_) => Err(FIND_NO_READING.to_owned()),
     }
 }
+
+/// Why there is no value of a setting the model does not have.
+const NOT_ON_MODEL: &str = "this model does not have the setting";
 
 /// Why `dcx set` cannot show a value of find my earbuds after a stop that was not confirmed.
 const FIND_NO_READING: &str =
@@ -141,6 +179,7 @@ fn eq(e: GalaxyEq) -> String {
         GalaxyEq::Dynamic => "Dynamic".to_owned(),
         GalaxyEq::Clear => "Clear".to_owned(),
         GalaxyEq::TrebleBoost => "Treble Boost".to_owned(),
+        GalaxyEq::Custom => "Own curve".to_owned(),
         GalaxyEq::Unknown(raw) => unrecognised(raw),
     }
 }

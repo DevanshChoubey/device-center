@@ -3,7 +3,7 @@
 use super::super::frame::{Framing, decode_frame, encode};
 use super::super::models::{GALAXY_MODELS, GalaxyModelId};
 use super::*;
-use crate::galaxy::guard::{NEVER_SENT_IDS, OTHER_SENT_IDS, SENT_IDS};
+use crate::galaxy::guard::{NEVER_SENT_IDS, OFFICIAL_SENT_IDS, OTHER_SENT_IDS, SENT_IDS};
 
 fn model(id: GalaxyModelId) -> &'static GalaxyModel {
     GALAXY_MODELS.iter().find(|m| m.id == id).unwrap()
@@ -680,6 +680,9 @@ fn no_ring_request_but_find_exists() {
         | Request::SetOutsideDoubleTap(_)
         | Request::SetAmbientCustom(_)
         | Request::SetLowLatency(_)
+        | Request::SetCurve(_)
+        | Request::Curves
+        | Request::SetBeside(..)
         | Request::Find(_) => true,
     };
     for r in &samples {
@@ -922,6 +925,9 @@ kinds!(
     AmbientCustom,
     LowLatency,
     Find,
+    Curve,
+    Curves,
+    Beside,
 );
 
 fn kind_of(r: &Request) -> Kind {
@@ -945,6 +951,9 @@ fn kind_of(r: &Request) -> Kind {
         Request::SetAmbientCustom(_) => Kind::AmbientCustom,
         Request::SetLowLatency(_) => Kind::LowLatency,
         Request::Find(_) => Kind::Find,
+        Request::SetCurve(_) => Kind::Curve,
+        Request::Curves => Kind::Curves,
+        Request::SetBeside(..) => Kind::Beside,
     }
 }
 
@@ -1007,6 +1016,25 @@ fn ambient_custom_values() -> Vec<Request> {
     all
 }
 
+/// Every change of a message with several settings, beside a state that is all known.
+fn beside_values() -> Vec<Request> {
+    let mut all: Vec<Change> = GalaxySwitch::ALL
+        .into_iter()
+        .flat_map(|s| [Change::Switch(s, false), Change::Switch(s, true)])
+        .collect();
+    all.extend([Change::TouchOn(false), Change::TouchOn(true)]);
+    for request in touch_values().into_iter().chain(ambient_custom_values()) {
+        if let Request::SetTouch(touch) = request {
+            all.push(Change::Touch(touch));
+        } else if let Request::SetAmbientCustom(custom) = request {
+            all.push(Change::AmbientCustom(custom));
+        }
+    }
+    all.into_iter()
+        .map(|change| Request::SetBeside(change, Beside::all_known()))
+        .collect()
+}
+
 /// Every value of one kind of request (all 256 raw values where the value is a byte).
 fn values_of(kind: Kind) -> Vec<Request> {
     let bytes = |make: fn(u8) -> Request| (0..=u8::MAX).map(make).collect::<Vec<_>>();
@@ -1033,6 +1061,7 @@ fn values_of(kind: Kind) -> Vec<Request> {
             GalaxyEq::Dynamic,
             GalaxyEq::Clear,
             GalaxyEq::TrebleBoost,
+            GalaxyEq::Custom,
         ]
         .into_iter()
         .chain((0..=u8::MAX).map(GalaxyEq::Unknown))
@@ -1058,6 +1087,11 @@ fn values_of(kind: Kind) -> Vec<Request> {
         Kind::AmbientCustom => ambient_custom_values(),
         Kind::LowLatency => bools(Request::SetLowLatency),
         Kind::Find => bools(Request::Find),
+        Kind::Curve => (i8::MIN..=i8::MAX)
+            .map(|gain| Request::SetCurve(GalaxyCurve([gain; CURVE_BANDS])))
+            .collect(),
+        Kind::Curves => vec![Request::Curves],
+        Kind::Beside => beside_values(),
     }
 }
 
@@ -1099,14 +1133,20 @@ fn guard_lists_do_not_overlap() {
             other.id
         );
     }
+    for (id, what) in OFFICIAL_SENT_IDS {
+        assert!(!NEVER_SENT_IDS.iter().any(|(d, _)| *d == id), "{what}");
+        assert!(SENT_IDS.iter().all(|sent| sent.id != id), "{what}");
+        assert!(OTHER_SENT_IDS.iter().all(|sent| sent.id != id), "{what}");
+    }
 }
 
-/// Every id on either allowlist.
+/// Every id on an allowlist.
 fn listed_ids() -> std::collections::BTreeSet<u8> {
     SENT_IDS
         .iter()
         .map(|sent| sent.id)
         .chain(OTHER_SENT_IDS.iter().map(|other| other.id))
+        .chain(OFFICIAL_SENT_IDS.iter().map(|(id, _)| *id))
         .collect()
 }
 
@@ -1170,7 +1210,9 @@ fn no_encoded_request_uses_a_denied_id() {
 // provenance: observed for the Buds2 and Buds4 Pro (galaxy/captures/*_equalizer.txt); derived-doc for
 // the Buds2 Pro (Gadgetbridge 84e452b), the Buds3 Pro (two owners' reports) and the Buds4 (PairFree
 // PROTOCOL.md:321-323, 0ebba78, from Samsung's plugin): docs/galaxy-id-audit.md, "0x86".
-const EQ_MODELS: [GalaxyModelId; 11] = [
+const EQ_MODELS: [GalaxyModelId; 12] = [
+    // Samsung's own app alone (PairFree 67877f4, docs/samsung/PROTOCOL.md L271-L285, L330).
+    GalaxyModelId::T1,
     // The first three since 2026-12-24: `send_gate::equalizer` names the owners.
     GalaxyModelId::BudsCore,
     GalaxyModelId::Buds3,
@@ -1581,7 +1623,7 @@ fn all_data_is_asked_only_where_its_reply_is_decoded() {
             | M::Buds2Pro
             | M::BudsFe
             | M::BudsCore => true,
-            M::Buds | M::Buds3 | M::Buds3Pro | M::Buds3Fe | M::Buds4 | M::Buds4Pro => false,
+            M::Buds | M::Buds3 | M::Buds3Pro | M::Buds3Fe | M::Buds4 | M::Buds4Pro | M::T1 => false,
         };
         let frame = Request::AllData.frame(m);
         assert_eq!(frame.is_ok(), decoded, "{}: {frame:?}", m.name);

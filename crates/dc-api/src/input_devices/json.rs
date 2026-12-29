@@ -6,11 +6,12 @@ use serde_json::{Map, Value, json};
 
 use super::{
     Counts, Dpi, InputField, InputKeys, InputMacros, InputSetting, InputSettings, InputSnapshot,
-    InputState, KeyAction, KeyBinding, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory, KeyPosition,
-    KeySystems, KeyWrite, LiftOff, Light, LightEffect, Limits, MacroEnd, MacroPlay, MacroThere,
-    MoreKeys, NEVER_FREED, Offer, SensorAngle, SensorMode, colour_word, effect_word, field_word,
-    function_word, key_action_word, lift_word, lit_word, lock_word, sensor_word, timer_word,
-    wheel_word, zone_word,
+    InputState, KeyAction, KeyBinding, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyLight, KeyMemory,
+    KeyPosition, KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits,
+    MOST_ROTATION, MacroEnd, MacroPlay, MacroThere, More, MoreForm, MoreKeys, NEVER_FREED, Offer,
+    SecondPress, SensitivityCurve, SensorAngle, SensorMode, WheelMode, colour_word, curve_word,
+    effect_word, field_word, function_word, key_action_word, lamp_word, lift_word, lit_word,
+    lock_word, sensor_word, timer_word, wheel_word, zone_word,
 };
 use crate::WriteOutcome;
 use crate::json::{FORMAT, peripheral_batteries, reading, written};
@@ -132,6 +133,16 @@ fn whole(s: &InputSnapshot) -> Value {
         if s.cut_off().is_some() {
             all.insert("cut_off".to_owned(), json!(true));
         }
+        if s.deeper_not_tried().is_some() {
+            // `true`: none of it; else what of it.
+            let all_of_it = k.deeper.as_ref().is_some_and(|d| d.not_tried);
+            let what = if all_of_it {
+                json!(true)
+            } else {
+                json!(["guard_deeper", "guard_ms"])
+            };
+            all.insert("deeper_not_tried".to_owned(), what);
+        }
         second_jobs(k.jobs, &mut all);
         if k.jobs.by_letter.is_some() {
             let one = |(at, job): &(KeyPosition, KeyJob)| json!({ "position": at.0, "job": second_job(*job) });
@@ -233,6 +244,11 @@ fn effect(e: LightEffect) -> Value {
         | LightEffect::Spectrum
         | LightEffect::Wave
         | LightEffect::Reactive
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
         | LightEffect::Other => json!(effect_word(e)),
     }
 }
@@ -244,10 +260,22 @@ fn light(l: Light) -> Value {
         let text = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
         o.insert("colour".to_owned(), json!(text));
     }
+    if let Some(c) = l.second {
+        let text = format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b);
+        o.insert("second_colour".to_owned(), json!(text));
+    }
     if let Some(speed) = l.speed {
         o.insert("speed".to_owned(), json!(speed));
     }
     Value::Object(o)
+}
+
+fn more_value(more: More, value: u16) -> Value {
+    match more.form() {
+        MoreForm::Switch => json!(value != 0),
+        MoreForm::Seconds if value != 0 => json!(value),
+        MoreForm::Seconds | MoreForm::OneOf(_) => json!(more.value_word(value)),
+    }
 }
 
 fn value(setting: &InputSetting) -> Value {
@@ -261,8 +289,13 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::WheelRelease(NEVER_FREED) => json!("never"),
+        InputSetting::Rotation(degrees) => json!(degrees),
+        InputSetting::SensitivityCurve(curve) => json!(curve_word(*curve)),
+        InputSetting::ReceiverLamp(shows) => json!(lamp_word(*shows)),
+        InputSetting::ReceiverLamps(all) => json!(all.map(lamp_word)),
         InputSetting::WheelRelease(v)
         | InputSetting::Haptics(v)
+        | InputSetting::ScreenBrightness(v)
         | InputSetting::WheelForce(v)
         | InputSetting::WheelStage(v) => json!(v),
         InputSetting::PointerSpeed(v) | InputSetting::LitFor(_, v) => json!(v),
@@ -271,12 +304,15 @@ fn value(setting: &InputSetting) -> Value {
             json!(v)
         }
         InputSetting::LayoutOptions(v) => json!(v),
+        InputSetting::More(more, v) => more_value(*more, *v),
         InputSetting::Wheel(mode) => json!(wheel_word(*mode)),
         InputSetting::WheelAcceleration(on)
         | InputSetting::SmartReel(on)
         | InputSetting::StraightLines(on)
         | InputSetting::MotionSync(on)
         | InputSetting::RippleControl(on)
+        | InputSetting::DynamicSensitivity(on)
+        | InputSetting::CrownSmooth(on)
         | InputSetting::ScrollReversed(on)
         | InputSetting::KeysLit(on)
         | InputSetting::KeyOff(_, on)
@@ -405,24 +441,26 @@ fn more(more: MoreKeys, all: &mut Map<String, Value>) {
     }
 }
 
+/// What one key does. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
+fn binding(b: KeyBinding) -> Value {
+    let word = key_action_word(b.action);
+    let does = match b.action {
+        KeyAction::Other(_) => json!({ "other": word }),
+        KeyAction::Key(_)
+        | KeyAction::Mouse(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(_)
+        | KeyAction::Off => {
+            json!(word)
+        }
+    };
+    json!({ "position": b.position.0, "does": does })
+}
+
 /// What the keys do. A thing that cannot be chosen is told apart from the words `dcx input key` takes.
 fn keys(k: &InputKeys) -> Map<String, Value> {
-    let does = |b: &KeyBinding| {
-        let word = key_action_word(b.action);
-        let does = match b.action {
-            KeyAction::Other(_) => json!({ "other": word }),
-            KeyAction::Key(_)
-            | KeyAction::Mouse(_)
-            | KeyAction::Media(_)
-            | KeyAction::Function(_)
-            | KeyAction::Off => {
-                json!(word)
-            }
-        };
-        json!({ "position": b.position.0, "does": does })
-    };
     let map = reading(&k.map, |m| {
-        let keys: Vec<Value> = m.keys.iter().map(does).collect();
+        let keys: Vec<Value> = m.keys.iter().copied().map(binding).collect();
         (json!({ "profile": m.profile, "keys": keys }), None)
     });
     let places: Vec<Value> = k
@@ -446,6 +484,10 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
     }
     more(k.more, &mut all);
     all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if let Some(keys) = &k.to_keep {
+        let keys: Vec<u16> = keys.iter().map(|p| p.0).collect();
+        all.insert("not_kept".to_owned(), json!(keys));
+    }
     if k.memory == KeyMemory::Working {
         all.insert("kept".to_owned(), json!(false));
     }
@@ -481,10 +523,29 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         let depths: Vec<Value> = k.depths.iter().map(depth).collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }
+    deeper(k, &mut all);
     if let Some(change) = k.change.as_ref().map(key_write) {
         all.insert("change".to_owned(), change);
     }
     all
+}
+
+/// The second press of each key, and its guard against slips.
+fn deeper(k: &InputKeys, all: &mut Map<String, Value>) {
+    if let Some(all_deeper) = &k.deeper {
+        let one = |d: &KeyDeeper| {
+            let second = match d.second {
+                SecondPress::Bottom => json!("bottom"),
+                SecondPress::At(depth) => json!(depth.0),
+                SecondPress::Other => json!("other"),
+            };
+            let by = d.by.map(|by| by.0);
+            json!({ "position": d.position.0, "second_press": second, "guarded": d.guarded, "guard_deeper": by })
+        };
+        let list: Vec<Value> = all_deeper.keys.iter().map(one).collect();
+        all.insert("deeper".to_owned(), Value::Array(list));
+        all.insert("guard_ms".to_owned(), json!(all_deeper.lasts));
+    }
 }
 
 /// The last change of the keys, unless it was confirmed.
@@ -510,6 +571,35 @@ fn millimetres(tenths: u16) -> f64 {
     f64::from(tenths) / 10.0
 }
 
+/// The values of a setting that takes the same ones wherever it is.
+fn fixed(field: InputField) -> Value {
+    if field == InputField::Wheel {
+        json!({ "one_of": ["steps", "free"] })
+    } else if field == InputField::LiftOff {
+        json!({ "one_of": ["low", "medium", "high"] })
+    } else if field == InputField::StageColours {
+        json!({ "colours": true })
+    } else if field == InputField::SensitivityCurve {
+        json!({ "one_of": SensitivityCurve::ALL.map(curve_word) })
+    } else if field == InputField::Rotation {
+        json!({ "min": -MOST_ROTATION, "max": MOST_ROTATION, "step": 1 })
+    } else {
+        json!({ "one_of": [true, false] })
+    }
+}
+
+fn light_takes(effects: &[LightEffect], speeds: u8, timed: &[LightEffect], colours: bool) -> Value {
+    let words = |all: &[LightEffect]| all.iter().map(|e| effect(*e)).collect::<Vec<_>>();
+    let mut can = Map::new();
+    can.insert("effects".to_owned(), json!(words(effects)));
+    can.insert("speeds".to_owned(), json!(speeds));
+    if speeds > 0 && !timed.is_empty() {
+        can.insert("with_speed".to_owned(), json!(words(timed)));
+    }
+    can.insert("colours".to_owned(), json!(colours));
+    Value::Object(can)
+}
+
 /// The values an offer takes.
 fn takes(offer: &Offer) -> Value {
     // A profile and a stage are counted from 1.
@@ -519,14 +609,22 @@ fn takes(offer: &Offer) -> Value {
     ));
     let shown = |v: u16| v.saturating_add(first);
     match &offer.limits {
-        Limits::Fixed if offer.field == InputField::Wheel => {
-            json!({ "one_of": ["steps", "free"] })
+        Limits::Fixed => fixed(offer.field),
+        Limits::Choices(all) if offer.field == InputField::Wheel => {
+            let modes = WheelMode::ALL.into_iter();
+            let modes = modes.filter(|m| all.contains(&m.number()));
+            json!({ "one_of": modes.map(wheel_word).collect::<Vec<_>>() })
         }
-        Limits::Fixed if offer.field == InputField::LiftOff => {
-            json!({ "one_of": ["low", "medium", "high"] })
+        Limits::Choices(all)
+            if matches!(
+                offer.field,
+                InputField::ReceiverLamp | InputField::ReceiverLamps
+            ) =>
+        {
+            let lamps = LampShows::ALL.into_iter();
+            let lamps = lamps.filter(|l| all.contains(&l.number()));
+            json!({ "one_of": lamps.map(lamp_word).collect::<Vec<_>>() })
         }
-        Limits::Fixed if offer.field == InputField::StageColours => json!({ "colours": true }),
-        Limits::Fixed => json!({ "one_of": [true, false] }),
         Limits::Range { min, max, step } if offer.field == InputField::LiftOff => {
             json!({ "min": millimetres(*min), "max": millimetres(*max), "step": millimetres(*step) })
         }
@@ -547,6 +645,9 @@ fn takes(offer: &Offer) -> Value {
             let all = all.iter().filter_map(|v| u8::try_from(*v).ok());
             let all = all.map(|v| value(&InputSetting::WheelRelease(v)));
             json!({ "one_of": all.collect::<Vec<_>>() })
+        }
+        Limits::Choices(all) if let InputField::More(more) = offer.field => {
+            json!({ "one_of": all.iter().map(|v| more_value(more, *v)).collect::<Vec<_>>() })
         }
         Limits::Choices(all) if offer.field == InputField::KeyLight => {
             let all = all.iter().filter_map(|v| KeyLight::of_number(*v));
@@ -575,11 +676,9 @@ fn takes(offer: &Offer) -> Value {
         Limits::Light {
             effects,
             speeds,
+            timed,
             colours,
-        } => {
-            let effects: Vec<Value> = effects.iter().map(|e| effect(*e)).collect();
-            json!({ "effects": effects, "speeds": speeds, "colours": colours })
-        }
+        } => light_takes(effects, *speeds, timed, *colours),
     }
 }
 
@@ -613,6 +712,15 @@ mod tests {
             takes(&systems),
             json!({ "one_of": [["Windows", "Linux"], ["macOS"]] })
         );
+        let wheel = offer(InputField::Wheel, Limits::Choices(vec![0, 1, 2]));
+        let modes = json!({ "one_of": ["steps", "free", "fine-steps"] });
+        assert_eq!(takes(&wheel), modes);
+        let lamps = offer(InputField::ReceiverLamps, Limits::Choices(vec![0, 1, 5]));
+        let shows = json!({ "one_of": ["nothing", "battery", "dpi-stage"] });
+        assert_eq!(takes(&lamps), shows);
+        let turned = offer(InputField::Rotation, Limits::Fixed);
+        let degrees = json!({ "min": -44, "max": 44, "step": 1 });
+        assert_eq!(takes(&turned), degrees);
         let now = InputSetting::KeySystem(KeySystems(0x0500));
         assert_eq!(value(&now), json!(["Windows", "Linux"]));
         for (setting, shown) in [
@@ -644,6 +752,19 @@ mod tests {
                 json!({ "by_hand": 5 }),
             ),
             (InputSetting::PointerSpeed(105), json!(105)),
+            (InputSetting::Rotation(-10), json!(-10)),
+            (
+                InputSetting::SensitivityCurve(SensitivityCurve::Natural),
+                json!("natural"),
+            ),
+            (
+                InputSetting::ReceiverLamps([
+                    LampShows::Battery,
+                    LampShows::Nothing,
+                    LampShows::DpiStage,
+                ]),
+                json!(["battery", "nothing", "dpi-stage"]),
+            ),
             (InputSetting::ScrollReversed(true), json!(true)),
             (InputSetting::FnKeysFirst(false), json!(false)),
         ] {

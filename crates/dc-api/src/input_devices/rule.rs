@@ -3,13 +3,14 @@
 //!
 //! No rule of ours covers these keyboards: the ids of those that speak VIA are reused by others ("Access on Linux" in `docs/input-id-audit.md`), and a
 //! magnetic keyboard of Wooting, MCHOSE, Razer, `SteelSeries`, Keychron or Lemokey can tell every program that may open it how deep each key is, and so what is typed ("Magnetic keys of Wooting" there).
+//! Of one Razer keyboard no source shows what else its interface sends.
 //!
 //! The rule is installed with `sudo`, so nothing a device says goes into it as text: the two ids and the number of the interface are numbers
 //! ([`digits`]), and its name is not in it.
 
 use std::path::Path;
 
-use dc_protocol::input::{Family, rule_comes_along, tells_how_deep};
+use dc_protocol::input::{Family, interface_not_shown, rule_comes_along, tells_how_deep};
 use dc_transport::input::Interface;
 
 use super::{InputSnapshot, InputState};
@@ -130,7 +131,7 @@ impl AccessRule {
 }
 
 /// The keyboards for which there is such a rule: those that speak VIA and whose keys or settings Device Center knows, and the magnetic ones of which every program can ask how
-/// deep their keys are. For any other the rule would give access for nothing, or one of ours covers it.
+/// deep their keys are, or of which no source shows what else comes there. For any other the rule would give access for nothing, or one of ours covers it.
 fn is_for(interface: &Interface) -> bool {
     match interface.model.family {
         Family::Via => {
@@ -173,6 +174,8 @@ fn of(interface: &Interface, twins: bool, flatpak: bool) -> Option<Access> {
     let alone = |place| layout.collections == [place];
     let named = match interface.model.family {
         Family::MchoseHe => alone((0x01, 0x00)),
+        // Of one that no source describes, what Linux shows must be the settings alone.
+        Family::Razer if interface_not_shown(interface.model) => alone(interface.model.usage),
         Family::Razer => alone((0x0C, 0x01)),
         Family::Via
         | Family::Wooting
@@ -338,6 +341,17 @@ SUBSYSTEM==\"hidraw\", KERNEL==\"hidraw*\", ENV{DEVICE_CENTER_KEYBOARD}==\"01\",
             assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
         }
         assert_eq!(of(&razer(0x02A6, &[(0x0C, 1)]), false, false), None);
+        // One whose interface no source describes: only when Linux shows the settings alone there.
+        let plain = rule(of(&razer(0x02F0, &[(1, 0)]), false, false));
+        assert!(!plain.shows_what_is_typed() && plain.price() != wooting.price());
+        for all in [
+            &[(1, 0), (1, 6)],
+            &[(1, 0), (0x0C, 1)],
+            &[(1, 0), (1, 0x80)],
+        ] {
+            let typed = of(&razer(0x02F0, all), false, false);
+            assert_eq!(typed, Some(Access::No(NoRule::TypedKeys)));
+        }
         // An Apex Pro has a place of its own for its settings; one that a rule comes along for has none to copy.
         let apex = |product, collections| Interface {
             model: dc_protocol::input::find(0x1038, product).unwrap(),

@@ -1,5 +1,5 @@
-//! Actions: what a mouse button or a key does while the app runs. An action opens something, types a text, presses keys or
-//! puts a scene on.
+//! Actions: what a mouse button or a key does while the app runs. An action opens something, types a text, presses keys, puts
+//! a scene on or uses the mouse.
 //!
 //! The device stores a key that usual keyboards do not have ([`ActionKey`]); the system gives that key to the app, and the
 //! app does the action when it comes. The key belongs to the action, so two buttons can have the same one.
@@ -15,13 +15,14 @@ mod seen;
 mod store;
 mod words;
 
+pub use dc_core::pointer::{ClickButton, FARTHEST, MOST_TIMES, PointerWork, WheelWay};
 pub use dc_core::sequence::{Private, Sequence, Step};
 pub use dc_desktop::open::{
     CAN_CHOOSE, OpenError, choose_file, is_a_program, is_on_a_network, is_there, may_run,
 };
 pub use dc_desktop::programs::{Installed, NoList, installed};
 pub use dc_desktop::shortcuts::ActionKey;
-pub use dc_desktop::typing::{Leave, Played, TypeError, ask, can_forget, leave};
+pub use dc_desktop::typing::{Leave, Played, TypeError, Use, ask, can_forget, leave};
 pub use file::{FileError, Kind, MAX_BYTES, VERSION, parse};
 pub use library::{
     Action, Does, Library, Limit, MAX_ACTIONS, MAX_KEYS, MAX_LETTERS, MAX_NAME, MAX_TIMES,

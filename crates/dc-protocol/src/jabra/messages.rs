@@ -8,6 +8,7 @@
 //! An answer to a noise question does not say which question it answers, so an answer is read
 //! together with its request ([`answer`]); the session matches the two by sequence number.
 
+use super::extra::{Extra, Unknown};
 use super::frame::{Frame, Kind};
 use super::guard::{Refusal, encode};
 
@@ -191,8 +192,36 @@ pub enum Equalizer {
     Custom([i16; 5]),
 }
 
+/// The most each band can be raised or lowered, low band to high, in sixtieths of a decibel.
+///
+/// The lower of two limits: what the band itself reports as its highest gain (quarter decibels, the first number of `BANDS`), and
+/// what the widget "Music equalizer" of Jabra's app wrote at both ends of its slider on a real Elite 8 Active, 450 (one band
+/// was moved; notes L358). Sixtieths fit both: 7.5 decibels are 30 quarters and 450 sixtieths.
+// provenance: observed, kindleshard/unofficial-jabra-elite-8-active cb19218 jabra-protocol-notes.md L159-L181, L358.
+pub const GAIN_LIMITS: [i16; 5] = [450, 360, 360, 360, 450];
+
+/// Whether every gain is inside [`GAIN_LIMITS`].
+#[must_use]
+pub fn gains_fit(gains: [i16; 5]) -> bool {
+    gains
+        .into_iter()
+        .zip(GAIN_LIMITS)
+        .all(|(gain, limit)| gain.unsigned_abs() <= limit.unsigned_abs())
+}
+
 impl Equalizer {
-    fn of(gains: [i16; 5]) -> Self {
+    /// The gain of each band, low to high, in sixtieths of a decibel.
+    #[must_use]
+    pub const fn gains(self) -> [i16; 5] {
+        match self {
+            Self::Preset(preset) => preset.gains(),
+            Self::Custom(gains) => gains,
+        }
+    }
+
+    /// The preset with these gains, or the gains.
+    #[must_use]
+    pub fn of(gains: [i16; 5]) -> Self {
         EqPreset::ALL
             .into_iter()
             .find(|p| p.gains() == gains)
@@ -200,7 +229,7 @@ impl Equalizer {
     }
 }
 
-/// An on/off setting of the Elite 8 Active.
+/// An on/off setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Switch {
     /// Whether an earbud that is taken out is noticed.
@@ -216,7 +245,7 @@ impl Switch {
     pub const ALL: [Self; 3] = [Self::InEarDetection, Self::AutoPause, Self::ReduceWind];
 
     /// The setting byte.
-    const fn byte(self) -> u8 {
+    pub(super) const fn byte(self) -> u8 {
         match self {
             Self::InEarDetection => WEAR,
             Self::AutoPause => AUTO_PAUSE,
@@ -297,6 +326,17 @@ pub enum Request {
     Switch(Switch),
     /// Change an on/off setting.
     SetSwitch(Switch, bool),
+    /// Ask a setting with a few fixed values.
+    Extra(Extra),
+    /// Change it to the value at this place.
+    SetExtra {
+        /// The setting.
+        extra: Extra,
+        /// The place of the value.
+        place: u8,
+        /// The second byte of its value as last reported, for a setting that keeps it ([`Extra::keeps_a_byte`]).
+        kept: Option<u8>,
+    },
     /// Change the noise mode.
     SetMode(NoiseMode),
     /// Change the `HearThrough` level.
@@ -305,6 +345,8 @@ pub enum Request {
     EqualizerOn,
     /// Change the equalizer curve.
     SetEqualizer(EqPreset),
+    /// Change the equalizer to own gains, inside [`GAIN_LIMITS`].
+    SetCurve([i16; 5]),
 }
 
 impl Request {
@@ -332,19 +374,35 @@ impl Request {
             Self::Equalizer => (Kind::Read, CONFIG, vec![CURVE, 0]),
             Self::Switch(switch) => (Kind::Read, CONFIG, switch.question()),
             Self::SetSwitch(switch, on) => (Kind::Write, CONFIG, switch.change(on)),
+            Self::Extra(extra) => (Kind::Read, CONFIG, extra.question().to_vec()),
+            // Without the bytes it needs the payload is empty, which the guard refuses.
+            Self::SetExtra { extra, place, kept } => {
+                let kept = kept.map_or_else(Vec::new, |byte| vec![0, byte]);
+                let payload = extra.change(place, &kept).unwrap_or_default();
+                (Kind::Write, CONFIG, payload)
+            }
             Self::SetMode(mode) => (Kind::Write, CONFIG, vec![NOISE, MODE, mode.byte()]),
             Self::SetLevel(level) => (Kind::Write, CONFIG, vec![NOISE, LEVEL, level.byte()]),
             Self::EqualizerOn => (Kind::Write, CONFIG, vec![CURVE_ON, 1]),
-            Self::SetEqualizer(preset) => (Kind::Write, CONFIG, curve(preset)),
+            Self::SetEqualizer(preset) => (Kind::Write, CONFIG, curve(preset.gains())),
+            // Outside the limits the payload is empty, which the guard refuses.
+            Self::SetCurve(gains) => {
+                let payload = if gains_fit(gains) {
+                    curve(gains)
+                } else {
+                    Vec::new()
+                };
+                (Kind::Write, CONFIG, payload)
+            }
         }
     }
 }
 
-/// The payload that writes a preset: five bands, all of them, no overall gain, then the centre,
+/// The payload that writes a curve: five bands, all of them, no overall gain, then the centre,
 /// gain and width of each.
-pub(super) fn curve(preset: EqPreset) -> Vec<u8> {
+pub(super) fn curve(gains: [i16; 5]) -> Vec<u8> {
     let mut out = vec![CURVE, 5, 0, 0, 0];
-    for ((_, centre, width), gain) in BANDS.into_iter().zip(preset.gains()) {
+    for ((_, centre, width), gain) in BANDS.into_iter().zip(gains) {
         out.extend(centre.to_be_bytes());
         out.extend(gain.to_be_bytes());
         out.extend(width.to_be_bytes());
@@ -397,8 +455,19 @@ pub enum Value {
     Level(Result<HearThroughLevel, u8>),
     /// The equalizer curve.
     Equalizer(Equalizer),
+    /// An equalizer with other bands than the five this app knows, or with an overall gain.
+    OtherCurve,
     /// An on/off setting.
     Switch(Switch, Result<bool, u8>),
+    /// A setting with a few fixed values.
+    Extra {
+        /// Which one.
+        extra: Extra,
+        /// The place of its value, or what the answer had instead.
+        place: Result<u8, Unknown>,
+        /// The last byte of the answer: what [`Extra::keeps_a_byte`] keeps.
+        last: Option<u8>,
+    },
     /// An answer of another length or layout; the length of its payload.
     Malformed(usize),
 }
@@ -455,9 +524,16 @@ fn value(request: Request, rest: &[u8]) -> Value {
         (Request::Mode, [byte]) => Value::Mode(NoiseMode::of(*byte).ok_or(*byte)),
         (Request::Level, [byte]) => Value::Level(HearThroughLevel::of(*byte).ok_or(*byte)),
         (Request::Switch(switch), _) => switch.value(rest),
-        (Request::Equalizer, _) => {
-            gains(rest).map_or(malformed, |g| Value::Equalizer(Equalizer::of(g)))
-        }
+        (Request::Extra(extra), _) => Value::Extra {
+            extra,
+            place: extra.place(rest),
+            last: rest.last().copied(),
+        },
+        (Request::Equalizer, _) => match gains(rest) {
+            Some(g) => Value::Equalizer(Equalizer::of(g)),
+            None if is_a_curve(rest) => Value::OtherCurve,
+            None => malformed,
+        },
         (
             Request::ProductId
             | Request::Firmware
@@ -465,10 +541,12 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::Mode
             | Request::Level
             | Request::SetSwitch(..)
+            | Request::SetExtra { .. }
             | Request::SetMode(_)
             | Request::SetLevel(_)
             | Request::EqualizerOn
-            | Request::SetEqualizer(_),
+            | Request::SetEqualizer(_)
+            | Request::SetCurve(_),
             _,
         ) => malformed,
     }
@@ -543,6 +621,14 @@ fn gains(rest: &[u8]) -> Option<[i16; 5]> {
         *slot = i16::from_be_bytes([*g1, *g0]);
     }
     Some(out)
+}
+
+/// Whether this is a curve at all: a count, the overall gain, and that many bands.
+fn is_a_curve(rest: &[u8]) -> bool {
+    let [count, _, _, bands @ ..] = rest else {
+        return false;
+    };
+    *count > 0 && bands.len() == usize::from(*count).saturating_mul(7)
 }
 
 /// Something the earbuds said without being asked.

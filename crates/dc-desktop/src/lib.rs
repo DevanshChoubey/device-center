@@ -19,6 +19,7 @@
 
 #[cfg(target_os = "linux")]
 mod bus;
+pub mod caps;
 pub mod codec;
 mod error;
 #[cfg(feature = "fake")]
@@ -31,10 +32,12 @@ pub mod notify;
 pub mod open;
 pub mod output;
 pub mod player;
+pub mod polled;
 pub mod power;
 pub mod programs;
 pub mod running;
 pub mod sandbox;
+pub mod screen;
 pub mod service;
 pub mod shortcuts;
 pub mod soundfix;

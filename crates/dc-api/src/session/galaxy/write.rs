@@ -31,7 +31,9 @@
 //! keeps its own 0x61 owed for 5 s more (a dropped reply costs one `NotConfirmed`).
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::galaxy::messages::{MessageError, Request, TouchAndHold};
+use dc_protocol::galaxy::messages::{
+    Change, GalaxyEq, MessageError, Request, TouchAndHold, curve_first, has_curve,
+};
 use dc_protocol::galaxy::models::{GalaxyModel, TouchAction};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
@@ -99,6 +101,7 @@ const ONE_EARBUD: &str = "noise control with one earbud";
 const OUTSIDE_DOUBLE_TAP: &str = "double tap for volume";
 const AMBIENT_CUSTOM: &str = "custom ambient sound";
 const LOW_LATENCY: &str = "low latency";
+const CURVE: &str = "own equalizer curve";
 
 /// The write in flight.
 #[derive(Debug)]
@@ -149,7 +152,37 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
         }
         Request::SetAmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
         Request::SetLowLatency(_) => now.low_latency = before.low_latency.clone(),
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {}
+        Request::SetCurve(_) => now.more.curve.clone_from(&before.more.curve),
+        Request::SetBeside(change, _) => match change {
+            Change::Switch(switch, _) => {
+                if let (Some(now), Some(before)) = (
+                    now.more.switches.get_mut(switch),
+                    before.more.switches.get(switch),
+                ) {
+                    *now = before.clone();
+                }
+            }
+            Change::TouchOn(_) => now.touch_lock = before.touch_lock.clone(),
+            Change::AmbientCustom(_) => now.ambient_custom = before.ambient_custom.clone(),
+            Change::Touch(_) => now.touch_and_hold = before.touch_and_hold.clone(),
+        },
+        Request::ExtendedStatus
+        | Request::ManagerInfo
+        | Request::AllData
+        | Request::Curves
+        | Request::Find(_) => {}
+    }
+}
+
+/// Whether both requests write the same reading.
+pub(super) fn same_reading(a: &Request, b: &Request) -> bool {
+    use std::mem::discriminant;
+    match (a, b) {
+        (Request::SetBeside(a, _), Request::SetBeside(b, _)) => match (a, b) {
+            (Change::Switch(a, _), Change::Switch(b, _)) => a == b,
+            (a, b) => discriminant(a) == discriminant(b),
+        },
+        (a, b) => discriminant(a) == discriminant(b),
     }
 }
 
@@ -168,10 +201,6 @@ pub(super) fn keep_slot(now: &mut GalaxyReadings, before: &GalaxyReadings, reque
 /// - [`ApiError::StateUnknown`] when the reading is stale or has no value, and a touch side is
 ///   to be kept or the write is to be built on it.
 /// - [`ApiError::WritePending`] when a write to this setting waits for the device.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "the signature the plan fixes for callers"
-)]
 pub(crate) fn request_for(
     setting: &GalaxySetting,
     current: &GalaxyReadings,
@@ -193,8 +222,13 @@ pub(crate) fn request_for(
         GalaxySetting::OutsideDoubleTap(on) => Request::SetOutsideDoubleTap(on),
         GalaxySetting::AmbientCustom(custom) => Request::SetAmbientCustom(custom),
         GalaxySetting::LowLatency(on) => Request::SetLowLatency(on),
+        GalaxySetting::Switch(switch, on) => {
+            Request::SetBeside(Change::Switch(switch, on), current.beside())
+        }
+        GalaxySetting::Curve(curve) => Request::SetCurve(curve),
         GalaxySetting::Find(action) => Request::Find(action == FindAction::Start),
     };
+    let request = request.beside(model, current.beside());
     // The model's table and ranges are the protocol's to judge; the frame is not kept.
     request
         .frame(model)
@@ -257,6 +291,7 @@ pub(super) fn refusal(error: &MessageError, model: &'static str) -> ApiError {
         MessageError::Disabled { what: "equalizer" } => ApiError::NotSupported {
             reason: GALAXY_EQ_OFF,
         },
+        MessageError::NotRead { what } => ApiError::StateUnknown { feature: what },
         // `NotSent` is the wire guard refusing an id; a request this module builds never gets
         // there, and if one ever did it must read as turned off.
         MessageError::Disabled { .. } | MessageError::NotSent { .. } => {
@@ -325,10 +360,25 @@ fn ready(request: &Request, g: &GalaxyReadings) -> Result<(), ApiError> {
         }
         Request::SetAmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
         Request::SetLowLatency(_) => usable(&g.low_latency, LOW_LATENCY).map(drop),
+        Request::SetCurve(_) => match &g.more.curve {
+            Some(curve) => usable(curve, CURVE).map(drop),
+            None => Err(ApiError::StateUnknown { feature: CURVE }),
+        },
+        Request::SetBeside(change, _) => match change {
+            Change::Switch(switch, _) => match g.more.switches.get(switch) {
+                Some(reading) => usable(reading, switch.name()).map(drop),
+                None => Err(ApiError::StateUnknown {
+                    feature: switch.name(),
+                }),
+            },
+            Change::TouchOn(_) => usable(&g.touch_lock, TOUCH_LOCK).map(drop),
+            Change::AmbientCustom(_) => usable(&g.ambient_custom, AMBIENT_CUSTOM).map(drop),
+            Change::Touch(_) => usable(&g.touch_and_hold, TOUCH_AND_HOLD).map(drop),
+        },
         Request::Find(true) => not_worn(&g.wear),
         Request::Find(false) => Ok(()),
         // Not settings: never built by `request_for`.
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData => {
+        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Curves => {
             Err(ApiError::InvalidValue { what: "setting" })
         }
     }
@@ -439,8 +489,25 @@ fn slot<'a>(
         Request::SetOutsideDoubleTap(v) => target(&mut g.outside_double_tap, v, OUTSIDE_DOUBLE_TAP),
         Request::SetAmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
         Request::SetLowLatency(v) => target(&mut g.low_latency, v, LOW_LATENCY),
+        Request::SetCurve(v) => target(g.more.curve.as_mut()?, v, CURVE),
+        Request::SetBeside(change, _) => match change {
+            Change::Switch(switch, on) => {
+                target(g.more.switches.get_mut(&switch)?, on, switch.name())
+            }
+            Change::TouchOn(on) => target(&mut g.touch_lock, !on, TOUCH_LOCK),
+            Change::AmbientCustom(v) => target(&mut g.ambient_custom, v, AMBIENT_CUSTOM),
+            Change::Touch(raw) => target(
+                &mut g.touch_and_hold,
+                touch_hold(model, raw),
+                TOUCH_AND_HOLD,
+            ),
+        },
         // Find my earbuds has no reading: `Session::find` sends it.
-        Request::ExtendedStatus | Request::ManagerInfo | Request::AllData | Request::Find(_) => {
+        Request::ExtendedStatus
+        | Request::ManagerInfo
+        | Request::AllData
+        | Request::Curves
+        | Request::Find(_) => {
             return None;
         }
     };
@@ -485,11 +552,28 @@ impl Session {
             reply,
         });
         self.unacknowledged = Some(request.clone());
-        self.send(&request).await?;
+        self.send_change(&request).await?;
         let deadline = self.request_status().await?;
         let reported = self.pump_until(deadline, Self::settled).await?;
         self.conclude(reported);
         Ok(())
+    }
+
+    /// Sends the frame of a change. The own curve goes out with the choice of its preset, in the order the model's app has, and
+    /// is asked for again: its acknowledgement may not name the gains.
+    async fn send_change(&mut self, request: &Request) -> Result<(), Stop> {
+        if !matches!(request, Request::SetCurve(_)) {
+            return self.send(request).await;
+        }
+        let choose = Request::SetEq(GalaxyEq::Custom);
+        let (first, then) = if curve_first(self.model.id) {
+            (request, &choose)
+        } else {
+            (&choose, request)
+        };
+        self.send(first).await?;
+        self.send(then).await?;
+        self.send(&Request::Curves).await
     }
 
     /// Checks the setting and, if it can be written, marks it pending, in one step.
@@ -523,6 +607,7 @@ impl Session {
             | Setting::SpeakToChatConfig(_)
             | Setting::TouchFunctions(_)
             | Setting::NcCycle(_)
+            | Setting::Listed(..)
             | Setting::Dsee(_)
             | Setting::PauseWhenTakenOff(_)
             | Setting::AutoPowerOff(_)
@@ -565,6 +650,7 @@ impl Session {
             .unacknowledged
             .take_if(|r| r.acknowledged_by(model, id, value))
         else {
+            self.curve_chosen(id, value, freshness);
             return false;
         };
         self.state.send_modify(|s| {
@@ -574,6 +660,19 @@ impl Session {
         });
         self.note_newer(request);
         true
+    }
+
+    /// The earbuds took the preset of the own curve, which goes out beside a change of the curve.
+    fn curve_chosen(&self, id: u8, value: &[u8], freshness: Freshness) {
+        let chosen = Request::SetEq(GalaxyEq::Custom);
+        if !has_curve(self.model.id) || !chosen.acknowledged_by(self.model, id, value) {
+            return;
+        }
+        self.state.send_modify(|s| {
+            if let Some(g) = s.galaxy.as_mut() {
+                observe(&mut g.eq, GalaxyEq::Custom, freshness);
+            }
+        });
     }
 
     /// Whether the write in flight no longer waits: the device reported on its reading.

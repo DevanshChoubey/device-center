@@ -182,6 +182,7 @@ fn light(effect: LightEffect, colour: Option<Colour>, speed: Option<u8>) -> Inpu
     let light = Light {
         effect,
         colour,
+        second: None,
         speed,
     };
     InputSetting::Light(KEYS, light)
@@ -490,6 +491,7 @@ fn every_effect_a_keyboard_offers_is_sent_and_confirmed() {
             effects,
             speeds,
             colours,
+            ..
         } = offer.unwrap().limits.clone()
         else {
             panic!("the limits of a light are of another kind");
@@ -548,6 +550,7 @@ fn values_that_were_not_seen_to_work_are_refused() {
             Light {
                 effect: LightEffect::Static,
                 colour: None,
+                second: None,
                 speed: None,
             },
         ),
@@ -660,6 +663,7 @@ fn what_no_two_sources_agree_on_stays_as_it_is_and_says_why() {
             effects,
             speeds,
             colours,
+            ..
         } = light
         else {
             panic!("the limits of a light are of another kind");
@@ -782,7 +786,7 @@ proptest! {
             let effect = *effects.iter().cycle().nth(effect).unwrap();
             let still = effect == LightEffect::Static;
             let colour = (!rainbow).then_some(Colour { r, g, b });
-            let wanted = Light { effect, colour, speed: (!still).then_some(speed) };
+            let wanted = Light { effect, colour, second: None, speed: (!still).then_some(speed) };
             let now = wire::RawLight { effect: 5, speed: 2, brightness: 3, kind: 7, rgb: [1, 2, 3] };
             let raw = parse::with_light(board, now, wanted).unwrap();
             let report = wire::set_light(raw).unwrap();

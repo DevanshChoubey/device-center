@@ -40,6 +40,7 @@ pub(super) fn pushed_setting(model: &GalaxyModel, message: &Message) -> Option<R
         | Message::Status(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
+        | Message::Curve(_)
         | Message::FindStopped
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,

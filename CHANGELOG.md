@@ -28,6 +28,43 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
   `dcx input set <device> sensor-angle` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
+- SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
+- "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
+- SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
+- AirPods, and Beats that say where their earbuds are: pause the music on this computer when an earbud comes out, and play it again when it is back, as with Galaxy Buds. The page is "Ear Detection" on the
+  page of the device. These earbuds do not say which one is left, and they say where they are only after one was moved: until then nothing is paused. Linux only, like everything of AirPods. Not checked on a real device.
+- Newer Sony headphones and earbuds (protocol v2): the codec in use, touch controls on and off, your own voice in calls, how light a tap counts, head gestures, adaptive volume, vibration, battery care, power
+  saving, and the ways of listening: background music, cinema, voice boost, less leakage. Each is there only when the device itself lists it, and the app names those that nobody is known to have tried on the model.
+  Also as `dcx set <device> listed`. Not checked on a real device.
+- Sony LinkBuds Clip: the ten bands and the presets of its equalizer, DSEE and voice messages can be changed; until now they were only shown. Not checked on a real device.
+- Newer Sony earbuds (protocol v2): the touch controls offer what the earbuds themselves list for each side, among them the next and previous track, and also on models where they could not be changed until now, such as
+  the WF-1000XM6. Not checked on a real device.
+- Sony LinkBuds Open as a new model, and noise control of the WH-XB910N can be changed. Others did both on real ones; not checked by us.
+- Bose: what the shortcut or action button does, and the small switches the headphones or earbuds answer for, such as adaptive volume, touch controls, noticing when they are worn, ringing or vibrating for calls, turning off when upside
+  down or lying still, and keeping the noise cancelling level. Only what the device itself lists is offered. Also as `dcx set <device> bose shortcut` and `bose other`. Not checked on a real device.
+- Bose QuietComfort Earbuds II, QuietComfort Ultra Earbuds (both generations), QuietComfort Earbuds (2020), Sport Earbuds, Ultra Open Earbuds and QuietComfort Headphones (2nd Gen): more can be changed, such as the equalizer, sidetone, auto pause, auto
+  answer and voice prompts, once the device has answered for it. The app says what nobody is known to have tried. Not checked on a real device.
+- Sennheiser Momentum 4 and 5: sound mode, voice prompts, touch controls on and off, and the codec in use; on the Momentum 5 also immersive audio, head tracking and battery protection. Others
+  changed these on real ones; not checked by us.
+- Sennheiser Accentum, Accentum Plus, Accentum True Wireless, Momentum True Wireless 3 and 4 and Momentum Sport: sound mode, voice prompts, touch controls (not the Sport), low latency, battery protection, tap sensitivity
+  and the steps of the transparency level, each where the maker's app has it. The equalizer and bass boost of the Accentum, the Accentum True Wireless and the Momentum Sport, when their firmware answers for it. The
+  app says that nobody is known to have tried these. Not checked on a real device.
+- Newer Samsung Galaxy Buds: what until now only Samsung's own app could change. The earbuds' own pause, calls that move to the earbuds, clearer calls, siren detection, adaptive volume, sound fitted to the ear, voice
+  boost, even volume and conversation boost, each on the models whose app has it; every touch gesture on or off on all models from the Buds2 on but the Buds3 and Buds3 FE; what touch and hold does on the Buds3, Buds3
+  FE, Buds4 and Buds4 Pro; the custom ambient sound on the Buds Core, Buds3 Pro and Buds4 Pro; and an own equalizer curve of nine bands on the Buds3 Pro, Buds4 and Buds4 Pro. Turning siren detection off asks first.
+  Also as `dcx set <device> galaxy-setting` and `galaxy-curve`. The app says what nobody is known to have tried. Not checked on a real device.
+- Samsung T1 as a new model. Its noise control and noise cancelling level are only shown, because Samsung's app does not offer them. Charging is shown sooner on the Buds Core, Buds3, Buds3 Pro, Buds3 FE and Buds4. Not checked on a real device.
+- Google Pixel Buds 2a: everything that a Pixel Buds Pro 2 can change, such as multipoint, balance, mono, touch controls, press and hold, head gestures and the case sounds. The app says that nobody is known to have tried
+  it. The equalizer of all Pixel Buds moves in steps of half a decibel, as in Google's app, also in `dcx`. Not checked on a real device.
+- 21 more Jabra models can be changed, among them the Elite 7 Pro, 7 Active and 7 Sport, 75t, 65t, 85h, 45h, 10 Gen 2 and 8 Active Gen 2, and the Evolve and Evolve2 headsets: noise control, the equalizer with its five bands, and
+  the settings that Jabra's own app has for each. The Elite 10, 85t, Active 75t and Evolve2 55 have theirs too, such as your own voice in calls, the noise control button and the sleep timer. The app says what nobody is
+  known to have tried. "Try it" of the Elite 7 Active is gone, as the model needs no trial any more. Not checked on a real device.
+- 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
+  has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
+  earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
+  HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
+- Jabra Elite 8 Active: the five bands of the equalizer, beside its presets. Also as `dcx set <device> jabra eq-band`. Others changed the curve on real ones; not checked by us.
 - Logitech G102 and G203 Lightsync and G502 Proteus Spectrum, by their cable: DPI stages, polling rate and buttons in the profile that the mouse stores. Not checked on a real device.
 - Logitech office keyboards (such as MX Keys, MX Mechanical, POP Keys, K780, K850, Craft): switch off Caps Lock, Num Lock, Scroll Lock, Insert or the Windows key, and choose the system the keys are for. MX Keys S and others whose light
   has levels: how long the light stays on. Only what the keyboard says it has is shown. Not checked on a real device.
@@ -36,7 +73,17 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Keys and buttons of Razer devices and of Logitech mice can do more: screen brighter and darker, browser, mail and calculator. On Razer mice and keyboards with several profiles also the next and the previous profile, on Razer keyboards also
   that the computer sleeps or wakes up. More steps for "DPI while held". Not checked on a real device.
 - Razer BlackWidow V4 Pro 75% and Huntsman V2: what a key does while the Fn key is held, as "Layer 2". The Fn key itself stays. Not checked on a real device by us.
+- Razer Viper V3 Pro and V4 Pro: the rotation of the sensor, and dynamic sensitivity with its three curves. Viper V4 Pro by its receiver: what the three lamps of the receiver show. Naga V3 Pro: how the wheel turns, with fine steps. Not checked on a real device by us.
+- Razer Huntsman V2, Huntsman V2 Analog and BlackWidow V3 Pro: choose the stored profile. BlackWidow V3 Pro: after how long it sleeps. BlackWidow V4 Pro 75%: how bright its small screen is. Not checked on a real device by us.
+- Razer Huntsman V2 Analog and Huntsman Mini Analog: how deep a key must go, 1.6 to 3.5 mm, for one key or several. The keyboard forgets it when it is unplugged, and the app says so. Not checked on a real device by us.
+- Razer Huntsman V3 Pro family: "Keep it in the keyboard" stores how the keys react now in the profile in use, so that it is still there after the keyboard was unplugged. Only on a click. "Put every original back" also puts back what the profile had. Also as `dcx input keys <device> keep`. Nobody is known to have tried it.
+- Lights of Razer keyboards: breathing in two colours, and a wave the other way. On the Huntsman V2, Huntsman V2 Analog, BlackWidow V3 Pro and Huntsman V3 Pro family also breathing in all colours, stars, and how fast a wave and the stars are; on the last three also a ring around a key that is pressed. Not checked on a real device by us.
+- To try on your own device, with the old value put back unless you say that it works: the stored profile of 38 more Razer keyboards; the lamp of the receiver of the Viper V3 Pro and Viper Mini Signature Edition; fine steps of the wheel of the Basilisk V4 Pro; when the light of a wireless keyboard gets darker on its battery; key presses made for typing on the Huntsman V2; what the dial of the BlackWidow V4 Pro 75% does. Not tried by us.
+- Logitech Craft: the crown turns smoothly or in steps. Not checked on a real device.
 - The same in `dcx input`.
+- Settings, "Keyboards and lights", both off at first. Lights go off with the screen and come back with it, only on devices that are known not to store the light (Windows, macOS, X11, GNOME). A short note when Caps Lock goes on or off (macOS, and X11 while the window is open).
+  Not tried on a real device.
+- Actions can use the mouse: click, turn the wheel, or move the pointer. A Linux desktop on Wayland asks you for that by itself (`dcx action allow --mouse`). Tried on X11 only.
 - ASUS ROG and TUF mice, by cable, by their own receiver and by the ROG Omni receiver: 42 models with their name, and with their battery where they have one. On 33 of them settings can be changed, by model: DPI stages and their colours, polling rate, debounce,
   straight lines, sleep, lights and the profile in use. The colour of a stage and the low battery warning stay as they are. The lift-off distance is left out: the command that sets it also calibrates the sensor. Where the sources disagree a setting is left out; which mouse has what is in
   [the list](docs/input-id-audit.md#asus-rog-and-tuf). Also in `dcx input`. The app says where nobody is known to have tried a change on your model. What the buttons do cannot be changed yet. On Linux the rule file must be installed again. The Omni receiver has no rule there, because it can carry a
@@ -61,9 +108,14 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 1MORE (46 models), Technics (9), Moondrop (7), Motorola (8) and the Baseus Bowie MH1: batteries, and what each has of noise control, equalizer presets, game mode, spatial audio, bass boost, in-ear detection,
   gestures and more, in the app and `dcx set <device> earbuds …`. On the 1MORE PistonBuds PRO Q30, Technics EAH-AZ100 and Moondrop Space Travel, Space Travel 2 and EDGE other people changed settings with other
   programs; on the rest nobody that we know of has. Moondrop's own names of the presets of its newer earbuds are only on its server, so they are "Preset 1" to "Preset 5". Not checked on a real device.
-- Haylou S40, 61 QCY models with JieLi's chips and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, in-ear detection, two devices and gestures, in
+- Haylou S40, 133 QCY models and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, spatial audio, in-ear detection, two devices and gestures, in
   the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
   connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- HONOR Earbuds 3 Pro: batteries, noise control with its four levels, AI awareness and how long it lasts, double tap on each earbud, what press and hold does and which modes it steps through, and
+  wearing detection, in the app and `dcx set <device> huawei …`. They tell their level only while noise cancelling is on; if they have not told it since connecting, a change of the mode sets it to Intelligent, and the app says so
+  before. Two other people used these settings on real pairs with other programs. Not checked on a real device by us.
+- Edifier NeoBuds Pro 3: noise control (adaptive, deep, comfort, wind, ambient and off), in the app and `dcx`. The modes are from Edifier's own app; nobody that we know of has changed them another way, and the page
+  says so. Not checked on a real device.
 - Windows and macOS: the battery of game controllers, on the Batteries page, in the tray, in the low-battery alerts and in `dcx batteries`. On Windows: Xbox controllers (a percentage on Bluetooth with newer
   firmware, else a word such as "Low"), DualShock 4 and DualSense, 8BitDo Ultimate 2 and Ultimate 3, and Flydigi Vader 5 Pro, Apex 5 and Apex 6 by their receivers. On macOS: what macOS
   itself says. Only the battery is kept; for some controllers it comes in the same report as the buttons, and the rest is dropped at once. No controller is switched to another mode. On Bluetooth a PlayStation controller tells its battery only while a game or Steam uses its full
@@ -84,6 +136,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
 - SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
   says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- The same three keyboards: a second press further down, with a job of its own, and a guard against slips ("Protection Mode"): for a moment after a key next to it was pressed, a guarded key must go deeper to count. Offered only when the keyboard answers about them. The first press
+  never goes below the second. Also `dcx input second-press` and `dcx input guard`. Not checked on a real device by us; nobody is known to have tried how much deeper and for how long, and none of it on the Apex Pro and Apex Pro TKL.
 - SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
 - Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
   G733 is recognised. Not checked on a real device by us.
@@ -92,9 +146,11 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   two MAX ones need access that you give yourself. Not checked on a real device by us.
 - New mice: SteelSeries Rival 3, Aerox 3 and Aerox 5 with a cable: the polling rate and the DPI can be sent and kept in the mouse; the mouse never says how it is set. Rival 5: the polling rate is read and changed, the DPI can be sent; on
   Windows only. Not checked on a real device, and we know of nobody who tried it with these commands on each of them.
+- HyperX Cloud Alpha Wireless: voice prompts on or off. Logitech G533: its battery, in words. Not checked on a real device by us.
 
 ### Changed
 
+- SteelSeries Arctis Nova 5: its settings are asked for when it is switched on and after a change, and only its battery and the balance every minute. Asking a real one often made it crackle.
 - Sidetone and power-off timer of an Arctis Nova 7 with newer firmware: the headset is told to keep a change only after it said that it has it. Before, it was told so at once. The new order was not tried on a real headset.
 - Gaming headsets: when a change fails while an earlier one still waits to be stored in the headset, the app and `dcx` say that the earlier one may be lost when the headset is switched off.
 - Razer BlackShark V2 HyperSpeed: how loud you hear your own voice goes up to 10, as in Razer Synapse, and no longer to 15. A headset that has more now is not changed by itself, and the app shows its number.
@@ -103,6 +159,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- A click that leads to a button or key of layer 2, such as from a macro, opened its page with layer 1.
 - Linux: the rule for a magnetic Keychron or Lemokey keyboard now says that every program you run can then see how deep each key is pressed, and so what you type; if you built Device Center yourself, you may have seen milder words. Also in `dcx input access`.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.

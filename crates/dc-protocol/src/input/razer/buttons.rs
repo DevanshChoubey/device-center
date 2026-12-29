@@ -39,10 +39,9 @@ use crate::input::keys::{
 use crate::input::macros::{ButtonTo, MacroCopy};
 use crate::input::{Exchange, Family, Model, Plug, find};
 
+pub(super) use blocks::can_write_key;
 pub(in crate::input) use blocks::decode;
-use blocks::{
-    FUNCTIONS, HOLD, PROFILE_FUNCTIONS, SYSTEM, can_write, can_write_key, decode_key, encode,
-};
+use blocks::{FUNCTIONS, HOLD, PROFILE_FUNCTIONS, SYSTEM, can_write, decode_key, encode};
 use keyboards::KEYBOARDS;
 use macros::MacroUse;
 use tables::{Button, Kind, MICE, Mouse, Profile, Second, Slots};

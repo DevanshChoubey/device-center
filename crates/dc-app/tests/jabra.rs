@@ -1,7 +1,7 @@
 //! Jabra earbuds through the app's pages (gap G146): their batteries and settings page.
 //! `fixtures/elite_8_active_init_derived.txt` is a copy of the dc-api fixture; the `hear_through` and
-//! `kept` ones add one noise mode change, made or not. The others are an Elite 7 Active, which is
-//! only read, an Elite Active 75t, which takes the noise mode alone, and an Evolve2 85, which is known by name only. Every expected text is the mock's
+//! `kept` ones add one noise mode change, made or not. The others are an Elite 7 Active and an
+//! Elite Active 75t, which are not asked for events, an Evolve2 85, a headset, and an Elite 5, which is known by name only. Every expected text is the mock's
 //! (design/mock/brands/jabra.js) or a value of the fixture; the rest is our rules A1, A2 and A5.
 
 mod rig;
@@ -17,6 +17,7 @@ const KEPT: &str = "elite_8_active_kept_derived.txt";
 const ELITE_7: &str = "elite_7_active_read_derived.txt";
 const ELITE_75T: &str = "elite_active_75t_read_derived.txt";
 const EVOLVE2_85: &str = "evolve2_85_derived.txt";
+const ELITE_5: &str = "elite_5_name_only_derived.txt";
 
 const NOTICE: &str = "Settings for this model aren't in the app yet; use the `dcx` CLI";
 const MODES: [&str; 3] = ["Off", "HearThrough", "Noise Cancelling"];
@@ -69,6 +70,9 @@ fn shows(rig: &Rig, texts: &[&str]) {
     }
 }
 
+/// The `HearThrough` level, and the gains of "Bass boost": 270 and -118 sixtieths of a decibel in the two lowest bands.
+const LEVEL_AND_BASS_BOOST: [&str; 6] = ["3 of 4", "+4.5 dB", "-2.0 dB", "0 dB", "0 dB", "0 dB"];
+
 // `jabra`
 #[test]
 fn an_elite_8_active_has_its_batteries_and_every_setting() {
@@ -93,7 +97,7 @@ fn an_elite_8_active_has_its_batteries_and_every_setting() {
         rig.drawn_mode_status(),
         line("Noise Cancelling \u{b7} confirmed by the device")
     );
-    assert_eq!(rig.slider_words(), ["3 of 4"]);
+    assert_eq!(rig.slider_words(), LEVEL_AND_BASS_BOOST);
     assert_eq!(rig.selected("EQ preset: Bass boost"), Some(true));
     assert_eq!(rig.selected("EQ preset: Neutral"), Some(false));
 }
@@ -151,7 +155,7 @@ fn a_mode_the_earbuds_kept_is_not_confirmed_and_the_old_one_stays() {
 #[test]
 fn a_lost_link_dates_the_values_and_turns_the_controls_off() {
     let mut rig = page_in(ELITE_8, GONE, ThemeMode::Dark);
-    assert_eq!(rig.slider_words(), ["3 of 4"]);
+    assert_eq!(rig.slider_words(), LEVEL_AND_BASS_BOOST);
     assert!(!rig.disabled("EQ preset: Neutral"));
     rig.advance_ms(2000);
     shows(
@@ -170,36 +174,23 @@ fn a_lost_link_dates_the_values_and_turns_the_controls_off() {
     }
 }
 
-// `jabra-read`: no control, and the footnote says where to change them.
+// `jabra-7`: what the maker's own list has for this model (docs/jabra-id-audit.md).
 #[test]
-fn an_elite_7_active_is_only_read() {
+fn an_elite_7_active_has_the_settings_of_its_form() {
     let rig = page(ELITE_7);
-    for text in [
-        "Jabra Elite 7 Active",
-        "Device Center only reads this model. Change these in the Jabra Sound+ app.",
-    ] {
-        assert!(rig.has(text), "{text}");
-    }
+    shows(&rig, &["Jabra Elite 7 Active", "Case", "100"]);
     assert!(!rig.has(NOTICE) && !rig.has("HearThrough level"));
-    shows(
-        &rig,
-        &[
-            "Case",
-            "100",
-            "Noise control",
-            "Noise Cancelling",
-            "EQ preset",
-            "Neutral",
-        ],
-    );
-    assert_eq!(rig.drawn_mode_status(), None);
-    assert!(rig.sliders().is_empty() && rig.drawn_switches().is_empty());
-    assert!(!rig.has("Bass boost"), "no preset to choose");
+    assert_eq!(selected(&rig), ["Noise Cancelling"]);
+    for control in MODES {
+        assert!(!rig.disabled(control), "{control}");
+    }
+    assert_eq!(rig.selected("EQ preset: Neutral"), Some(true));
+    assert_eq!(rig.sliders().len(), 5, "the bands");
 }
 
-// Two separate sources have the noise mode of this model and nothing else (docs/jabra-id-audit.md), and neither shows someone trying it.
+// Its mode was recorded, its other settings are in the maker's list (docs/jabra-id-audit.md), and nobody was seen trying one.
 #[test]
-fn an_elite_active_75t_takes_the_noise_mode_and_says_nobody_tried() {
+fn an_elite_active_75t_says_that_nobody_tried() {
     let rig = page(ELITE_75T);
     assert!(rig.has(
         "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried a change on this model yet. A change counts \
@@ -210,18 +201,31 @@ fn an_elite_active_75t_takes_the_noise_mode_and_says_nobody_tried() {
     for mode in MODES {
         assert!(!rig.disabled(mode), "{mode}");
     }
-    shows(&rig, &["Case", "100", "EQ preset", "Neutral"]);
-    assert!(!rig.has("Bass boost"), "no preset to choose");
-    assert!(rig.sliders().is_empty() && rig.drawn_switches().is_empty());
+    shows(&rig, &["Case", "100"]);
+    assert_eq!(rig.selected("EQ preset: Neutral"), Some(true));
+}
+
+// `jabra-headset`
+#[test]
+fn an_evolve2_85_has_one_battery_and_the_older_noise_control() {
+    let rig = page(EVOLVE2_85);
+    shows(&rig, &["Jabra Evolve2 85", "75"]);
+    assert_eq!(
+        rig.selected("Noise control: Noise cancelling"),
+        Some(true),
+        "{:?}",
+        painted(&rig)
+    );
+    assert!(!rig.has(NOTICE));
 }
 
 // `jabra-name`: nothing is sent, and no value is shown.
 #[test]
-fn an_evolve2_85_is_known_by_name_only() {
-    let rig = page(EVOLVE2_85);
+fn an_elite_5_is_known_by_name_only() {
+    let rig = page(ELITE_5);
     for text in [
-        "Jabra Evolve2 85",
-        "Device Center knows the Jabra Evolve2 85 by name only, so it sends it nothing and shows \
+        "Jabra Elite 5",
+        "Device Center knows the Jabra Elite 5 by name only, so it sends it nothing and shows \
          neither its battery nor its settings.",
         "Change its settings in the Jabra Sound+ app.",
     ] {
@@ -247,6 +251,7 @@ fn device_pages_match_their_snapshots() {
         ("elite_active_75t", ELITE_75T, live, false, 0),
         ("elite_7_active", ELITE_7, live, false, 0),
         ("evolve2_85", EVOLVE2_85, live, false, 0),
+        ("elite_5", ELITE_5, live, false, 0),
     ] {
         for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
             let mut rig = page_in(fixture, opts, mode);

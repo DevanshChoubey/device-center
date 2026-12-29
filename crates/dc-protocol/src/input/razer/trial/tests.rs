@@ -39,15 +39,15 @@ fn run(mut talk: Box<dyn Talk>, mouse: &mut Mouse) -> Heard {
     panic!("it never ends");
 }
 
-fn look_at(product: u16, trial: Trial, mouse: &mut Mouse) -> Heard {
+pub(super) fn look_at(product: u16, trial: Trial, mouse: &mut Mouse) -> Heard {
     run(trial::look(model(product), 0, trial).unwrap(), mouse)
 }
 
-fn send_to(product: u16, before: &Before, what: Send, mouse: &mut Mouse) -> Heard {
+pub(super) fn send_to(product: u16, before: &Before, what: Send, mouse: &mut Mouse) -> Heard {
     run(trial::send(model(product), 0, before, what).unwrap(), mouse)
 }
 
-fn changes(mouse: &Mouse) -> Vec<u16> {
+pub(super) fn changes(mouse: &Mouse) -> Vec<u16> {
     mouse
         .got
         .iter()
@@ -64,14 +64,18 @@ fn opened(product: u16, trial: Trial) -> Opened {
         .opened(1)
 }
 
-fn settings(product: u16, opened: &[Opened], mouse: &mut Mouse) -> (Settings, Vec<Trial>) {
+pub(super) fn settings(
+    product: u16,
+    opened: &[Opened],
+    mouse: &mut Mouse,
+) -> (Settings, Vec<Trial>) {
     let mut dialog = read(model(product), 0).unwrap();
     dialog.open(opened);
     let trials = dialog.trials();
     (talk(dialog, mouse), trials)
 }
 
-fn has(settings: &Settings, field: InputField) -> bool {
+pub(super) fn has(settings: &Settings, field: InputField) -> bool {
     settings.offers.iter().any(|o| o.field == field)
 }
 
@@ -329,6 +333,7 @@ fn what_a_model_has_after_a_trial_is_what_it_had_and_what_was_tried() {
                     Trial::LogoBrightness => Brightness(Logo),
                     Trial::LogoLight => LightOf(Logo),
                     Trial::Profile => InputField::Profile,
+                    Trial::KeyboardProfile | Trial::Value(_) => panic!("on the other list"),
                     Trial::LightColour
                     | Trial::SideLight
                     | Trial::LastWins

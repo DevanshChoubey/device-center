@@ -139,7 +139,7 @@ fn refs(names: &[String]) -> Vec<&str> {
 }
 
 /// These names, with a number for what goes beyond four.
-fn few(names: &[String]) -> String {
+pub(super) fn few(names: &[String]) -> String {
     match names.split_at_checked(3) {
         Some((first, rest)) if rest.len() > 1 => {
             format!("{} and {} more", first.join(", "), rest.len())
@@ -215,7 +215,8 @@ impl Told<'_> {
     fn takes_depths(&self, offer: &KeyOffer) -> bool {
         let limits = self.keys.limits;
         limits.is_some_and(|l| {
-            let any = DepthChange::To(l.max);
+            // The least one: a key with a second press takes no depth below that.
+            let any = DepthChange::To(l.min);
             self.keys.can_react(offer.position, any).is_ok()
         })
     }
@@ -352,6 +353,9 @@ impl Told<'_> {
 
     /// Rapid trigger of these keys, and the sentence about those it does nothing for.
     fn rapid_of(&self, all: &[KeyDepth]) -> (Option<RapidRow>, Option<String>) {
+        if !self.keys.has_rapid() {
+            return (None, None);
+        }
         let Kinds { ready, zero, odd } = Kinds::of(all);
         let kept = (!odd.is_empty()).then(|| {
             let their = if odd.len() == 1 {
@@ -517,7 +521,7 @@ impl Told<'_> {
     }
 
     /// The names of `keys`, in the order they are shown.
-    fn names_of(&self, keys: impl Fn(KeyPosition) -> bool) -> Vec<String> {
+    pub(super) fn names_of(&self, keys: impl Fn(KeyPosition) -> bool) -> Vec<String> {
         let shown = self.keys.physical().filter(|o| keys(o.position));
         shown.map(super::names::plain_name).collect()
     }

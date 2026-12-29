@@ -47,9 +47,7 @@ use dc_protocol::bose::models::BoseModel;
 use dc_protocol::edifier::catalog::EdifierModel;
 use dc_protocol::galaxy::models::GalaxyModel;
 use dc_protocol::jabra::models::JabraModel;
-use dc_protocol::jbl::models::{
-    JblModel, NOTIFY as JBL_NOTIFY, PEER_NAME_SUFFIX, WRITE as JBL_WRITE,
-};
+use dc_protocol::jbl::models::{JblModel, NOTIFY as JBL_NOTIFY, WRITE as JBL_WRITE};
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
@@ -274,8 +272,8 @@ impl SessionKind {
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
             Self::Edifier { model } => edifier_profile(model),
-            Self::Jbl { .. } => LinkProfile::GattNamed {
-                suffix: PEER_NAME_SUFFIX,
+            Self::Jbl { model, .. } => LinkProfile::GattNamed {
+                suffix: model.peer_suffix(),
                 notify: JBL_NOTIFY,
                 write: JBL_WRITE,
                 discover: true,

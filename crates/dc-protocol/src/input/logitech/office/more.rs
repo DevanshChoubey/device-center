@@ -1,5 +1,5 @@
 //! What else an office keyboard and an MX Master 4 have: keys that are switched off, the system the keys are for, how long the light stays on,
-//! and how strongly the mouse shakes. Sources: Logitech's papers, and for the shaking `docs/input-id-audit.md`, "Settings".
+//! how strongly the mouse shakes, and how the crown of a Craft turns. Sources: Logitech's papers, and for the shaking `docs/input-id-audit.md`, "Settings".
 
 use dc_core::ReadError;
 use dc_core::input::{
@@ -11,7 +11,8 @@ use crate::input::logitech::dialog::{Talk, push};
 use crate::input::logitech::line::{Walk, first, word};
 use crate::input::logitech::stored::AFTER;
 use crate::input::logitech::wire::{
-    BACKLIGHT, DISABLE_KEYS, DISABLED, HAPTICS, LAST_HOST, MULTI_PLATFORM, SHAKES, SHAKING, WAYS,
+    BACKLIGHT, CROWN, DISABLE_KEYS, DISABLED, HAPTICS, LAST_HOST, MULTI_PLATFORM, SHAKES, SHAKING,
+    WAYS,
 };
 use crate::input::settings::Settings;
 
@@ -90,6 +91,9 @@ impl Talk {
         }
         if self.wants(InputField::Haptics) {
             self.haptics(out)?;
+        }
+        if self.wants(InputField::CrownSmooth) {
+            self.crown(out)?;
         }
         Ok(())
     }
@@ -234,6 +238,33 @@ impl Talk {
             });
         }
         push(out, offer, value.map(InputSetting::KeySystem));
+        Ok(())
+    }
+
+    fn crown(&self, out: &mut Settings) -> Walk<()> {
+        if !self.line.has(CROWN)? {
+            return Ok(());
+        }
+        // Whether a program gets its turns, then 1 for smoothly and 2 for steps.
+        let read = |p: Vec<u8>| match byte(&p, 1) {
+            1 => Ok(true),
+            2 => Ok(false),
+            other => Err(ReadError::InvalidValue {
+                what: "mode of the crown",
+                raw: other.into(),
+            }),
+        };
+        let offer = offer(InputField::CrownSmooth, Limits::Fixed);
+        let mut value = self.line.call(CROWN, 1, vec![0; 3])?.and_then(read);
+        if value.is_ok()
+            && let Some(InputSetting::CrownSmooth(smooth)) = self.wanted_of(&offer)
+        {
+            let mode = if *smooth { 1 } else { 2 };
+            let _ = self.line.call(CROWN, 2, vec![0, mode, 0])?;
+            let now = self.line.call_in(AFTER, CROWN, 1, vec![0; 3])?;
+            value = now.and_then(read);
+        }
+        push(out, offer, value.map(InputSetting::CrownSmooth));
         Ok(())
     }
 

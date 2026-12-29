@@ -7,10 +7,10 @@
 use std::collections::BTreeSet;
 
 use dc_api::input_devices::{
-    ComputerKey, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState,
-    KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition,
-    KeyRequest, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys, MouseFunction,
-    PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
+    ComputerKey, DeeperChange, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot,
+    InputState, KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer,
+    KeyPosition, KeyRequest, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys,
+    MouseFunction, PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -67,6 +67,7 @@ pub struct OlderCopies {
 }
 
 mod bottom;
+mod deeper;
 mod jobs;
 mod layers;
 mod several;
@@ -74,6 +75,8 @@ mod together;
 
 pub use bottom::LineAt;
 use bottom::zone_of;
+pub use deeper::{DOES_TITLE, DeeperRow, DeeperView, GUARD_TITLE, PRESSES, Slides};
+use deeper::{changed_deeper, time_before};
 pub(in crate::view::input) use jobs::jobs_sub;
 pub use jobs::{
     ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, PairWay,
@@ -208,6 +211,8 @@ pub struct KeysView {
     pub older: Option<OlderCopies>,
     /// The layers, when there are several, and the one that is shown.
     pub layers: Option<(Vec<u16>, u16)>,
+    /// The two layers are the two presses of a key.
+    pub presses: bool,
     /// What the second layer of a mouse is, and whether a button leads there.
     pub layer_note: Option<String>,
     /// Its keys, in the order of the offers.
@@ -324,6 +329,12 @@ fn all_changed(keys: &InputKeys) -> usize {
     let mut all: Vec<KeyPosition> = keys.changed.iter().map(|b| b.position).collect();
     let jobs = keys.changed_jobs.iter().map(|(position, _)| *position);
     all.extend(changed_in_depth(keys).chain(jobs));
+    if keys.deeper.is_some() {
+        // What its second press does is of the same key.
+        for position in &mut all {
+            *position = position.of_layer().1.into();
+        }
+    }
     all.sort_unstable();
     all.dedup();
     all.len()
@@ -341,6 +352,7 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
     let deep = |p: &KeyPosition| keys.changed_depths.iter().any(|(d, _)| d == p);
     let quick = |p: &KeyPosition| keys.changed_rapid.iter().any(|(d, _)| d == p);
     let far = |p: &KeyPosition| keys.changed_moves.iter().any(|(d, _)| d == p);
+    let farther = |p: &KeyPosition| keys.changed_moves.iter().any(|(d, _)| d == p);
     depths
         .chain(rapid.filter(move |p| !deep(p)))
         .chain(moves.filter(move |p| !deep(p) && !quick(p)))
@@ -349,6 +361,7 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
             ends.into_iter()
                 .filter(move |p| !deep(p) && !quick(p) && !far(p) && !low(p)),
         )
+        .chain(changed_deeper(keys).filter(move |p| !deep(p) && !quick(p) && !farther(p)))
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -401,7 +414,8 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     let keys = s.keys.as_ref()?;
     let (n, part) = (all_changed(keys), part(s));
     let settings = changed_settings(keys);
-    if (n == 0 && settings.is_none()) || !keys.has_backup || is_old(s, &keys.map) {
+    if (n == 0 && settings.is_none() && !keys.kept_here) || !keys.has_backup || is_old(s, &keys.map)
+    {
         return None;
     }
     if let Some(settings) = settings {
@@ -436,6 +450,14 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
     } else {
         ("", format!("All {part}s, in the profile in use"))
     };
+    if n == 0 {
+        return Some(PutBack {
+            text: "The profile in the keyboard gets back what it had before the first change made here."
+                .to_owned(),
+            part: all,
+            effect: "What the profile had is stored again".to_owned(),
+        });
+    }
     let changes = some(n, "change");
     Some(PutBack {
         text: format!(
@@ -515,6 +537,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
     };
     Some(match requested {
         KeyRequest::PutAllBack => format!("Not every {} has its original back", part(s)),
+        KeyRequest::Keep => "How the keys react was not stored whole".to_owned(),
         KeyRequest::One(position, _) | KeyRequest::Macro(position) => {
             let still = told.sentence(*position).filter(|_| !told.old);
             let still = still.map_or_else(
@@ -524,6 +547,11 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
             format!("{}: {still}", told.named(*position))
         }
         KeyRequest::Job(position, _) => jobs::failed_job(&told, *position),
+        KeyRequest::Deeper(position, change) => {
+            let still = deeper::still(keys, *position, *change).filter(|_| !told.old);
+            let still = still.unwrap_or_else(|| "what it has now is not known".to_owned());
+            format!("{}: {still}", told.switch(*position))
+        }
         KeyRequest::Depths(..) => "Not every key took the change of its depth".to_owned(),
         KeyRequest::Depth(position, change) => {
             let depth = told.depth(*position).filter(|_| !told.old);
@@ -756,7 +784,13 @@ impl<'a> Told<'a> {
             (n, None) if let Some(settings) = &settings => {
                 format!("Changed: {}, {settings}", some(n, part))
             }
+            (0, _) if time_before(self.keys).is_some() => {
+                "Changed: how long a guard against slips lasts".to_owned()
+            }
             (0, _) if self.keys.cut_off => "The last change was cut off".to_owned(),
+            (0, _) if self.keys.kept_here => {
+                "The profile in the keyboard is not as it was at first".to_owned()
+            }
             (0, _) => count(0).text,
             (1, Some(_)) => format!(
                 "{} changed: what it does, or how deep it goes",
@@ -770,7 +804,8 @@ impl<'a> Told<'a> {
             }
             (n, None) => format!("{} changed", some(n, part)),
         };
-        (self.can_go_back(n > 0 || settings.is_some()), sub)
+        let more = time_before(self.keys).is_some() || self.keys.kept_here;
+        (self.can_go_back(n > 0 || settings.is_some() || more), sub)
     }
 
     fn does(&self, position: KeyPosition) -> Option<KeyAction> {
@@ -842,6 +877,9 @@ impl<'a> Told<'a> {
         let offer = self.keys.offers.iter().find(|o| o.position == position);
         // With its layer: it need not be the one that is shown.
         let named = |o: &KeyOffer| match names::layer(o) {
+            Some(2) if self.keys.deeper.is_some() => {
+                format!("{}, second press", names::plain_name(o))
+            }
             Some(_) => o.name.clone(),
             None => full_name(o),
         };
@@ -912,6 +950,7 @@ impl<'a> Told<'a> {
             title,
             older: self.older(copy, now),
             layers,
+            presses: self.keys.deeper.is_some(),
             layer_note: self.layer_note(),
             keys: offers.iter().map(|o| self.cell(o)).collect(),
             hint: hint(&drawing, offers.len(), part),
@@ -935,6 +974,10 @@ impl<'a> Told<'a> {
     /// The line under the layers of a mouse, and of a keyboard whose second one is that of its Fn key: others have their own ways
     /// to them.
     fn layer_note(&self) -> Option<String> {
+        if self.keys.deeper.is_some() {
+            // Its second layer is that of the second press, and its name says so.
+            return None;
+        }
         let offers = || self.keys.offers.iter().map(names::layer);
         let of_fn = offers().any(|l| l.is_none()) && offers().any(|l| l == Some(2));
         if of_fn && word(self.s) == "keyboard" {
@@ -971,6 +1014,10 @@ impl<'a> Told<'a> {
             .or_else(|| offers().next())
     }
 
+    fn is_second_press(&self, offer: &KeyOffer) -> bool {
+        self.keys.deeper.is_some() && names::layer(offer) == Some(2)
+    }
+
     fn cell(&self, offer: &KeyOffer) -> KeyCell {
         let position = offer.position;
         let does = self.does(position);
@@ -978,7 +1025,11 @@ impl<'a> Told<'a> {
         KeyCell {
             position,
             name: full_name(offer),
-            cap: names::on_cap(offer, does),
+            // A second press that does nothing says which key it is of.
+            cap: match does {
+                Some(KeyAction::Off) if self.is_second_press(offer) => names::cap_of(offer, None),
+                _ => names::on_cap(offer, does),
+            },
             now: does,
             does: self
                 .listed(position)
@@ -993,7 +1044,13 @@ impl<'a> Told<'a> {
             pending: match self.waits {
                 Some(KeyRequest::One(of, _) | KeyRequest::Macro(of)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::Depth(..) | KeyRequest::Depths(..) | KeyRequest::Job(..))
+                Some(
+                    KeyRequest::Depth(..)
+                    | KeyRequest::Depths(..)
+                    | KeyRequest::Job(..)
+                    | KeyRequest::Deeper(..)
+                    | KeyRequest::Keep,
+                )
                 | None => false,
             },
         }
@@ -1105,6 +1162,7 @@ impl<'a> Told<'a> {
                 }
             }
             KeyRequest::Job(position, change) => self.say_job(position, change),
+            KeyRequest::Deeper(position, change) => self.say_deeper(position, change),
             KeyRequest::Depths(keys, change) => self.say_several(keys, change),
             KeyRequest::Depth(position, change) => {
                 let key = self.switch(position);
@@ -1124,6 +1182,7 @@ impl<'a> Told<'a> {
                 }
             }
             KeyRequest::PutAllBack => "the originals".to_owned(),
+            KeyRequest::Keep => "that it keeps how its keys react".to_owned(),
             KeyRequest::Macro(position) => {
                 let given = match self.macros {
                     MacroState::Waiting(MacroAsk::Give(_, which))
@@ -1206,6 +1265,8 @@ impl<'a> Told<'a> {
         }
         let still = match requested {
             KeyRequest::Depths(..) | KeyRequest::Job(..) => String::new(),
+            KeyRequest::Deeper(..) if self.old => " What it has now is not known.".to_owned(),
+            KeyRequest::Deeper(..) => " It still has what is shown here.".to_owned(),
             KeyRequest::Depth(..) if self.old => " How deep it goes now is not known.".to_owned(),
             _ if self.old => " What it does now is not known.".to_owned(),
             KeyRequest::One(position, _) | KeyRequest::Macro(position) => self
@@ -1215,6 +1276,7 @@ impl<'a> Told<'a> {
                 .depth(position)
                 .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, *d))),
             KeyRequest::PutAllBack => self.not_back(differing),
+            KeyRequest::Keep => self.keep_failed(differing),
         };
         let text = format!("{name} did not confirm {}.{still}", self.say(requested));
         if matches!(requested, KeyRequest::Macro(_)) {
@@ -1554,16 +1616,35 @@ pub struct DepthView {
     pub hint: &'static str,
     /// The one that is chosen.
     pub chosen: Option<ChosenDepth>,
+    /// The second press and the guard of that one, on a keyboard that has them.
+    pub deeper: Option<DeeperView>,
     /// The line about the last change.
     pub line: WriteLine,
     /// Which group that was about.
     pub line_at: LineAt,
     /// What "Try again" asks for, when the line offers it.
     pub retry: Option<KeyRequest>,
+    /// Whether the keyboard keeps this without power, where it does not do so by itself.
+    pub keep: Option<KeepRow>,
     /// "Put every original back"; `None` when no depth can be changed.
     pub back_all: Option<(bool, String)>,
     /// The footnote.
     pub footnote: String,
+}
+
+/// "Keep it in the keyboard" (design/mock/magnetic.js, approved 2026-12-28 by the coordinator, under the owner's delegation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeepRow {
+    /// Its title.
+    pub title: &'static str,
+    /// The line under it.
+    pub sub: String,
+    /// The button: whether it can be used. `None` when everything is kept.
+    pub button: Option<bool>,
+    /// How keeping it goes.
+    pub line: WriteLine,
+    /// That nobody is known to have tried it.
+    pub note: Option<String>,
 }
 
 /// What a depth was before the first change here.
@@ -1604,12 +1685,19 @@ impl Told<'_> {
         let keys = self.keys;
         let offers: Vec<&KeyOffer> = keys.physical().collect();
         let drawing = drawing(self.s, &offers);
-        let picked = offers.iter().find(|o| Some(o.position) == opened.key);
+        // Coming back from what a second press does, it is the same key.
+        let open = opened.key.map(|key| match &keys.deeper {
+            Some(_) => key.of_layer().1.into(),
+            None => key,
+        });
+        let picked = offers.iter().find(|o| Some(o.position) == open);
         let can = keys.limits.is_some();
-        let (line, retry) = self.line();
+        let (mut line, mut retry) = self.line();
+        let keep = self.keep(&mut line, &mut retry);
         let from = from_words(&keys.map, now);
         let one = picked.or(offers.first()).copied();
         let choice = (can && self.chose()).then(|| self.choice(opened.picks, one));
+        let of_deeper = self.is_of_deeper();
         let several = choice.filter(|c| c.now != Picked::One).map(|c| c.keys);
         let on = |p: KeyPosition| {
             several.map_or_else(|| one.is_some_and(|o| o.position == p), |s| s.contains(p))
@@ -1636,8 +1724,18 @@ impl Told<'_> {
                 (Some(_) | None, _) => one.map(|o| self.chosen_depth(o)),
             },
             line_at: self.line_at(),
-            line: if can { line } else { WriteLine::None },
-            retry: retry.filter(|_| can),
+            // The other groups have their own.
+            line: if can && !(of_deeper && several.is_none()) {
+                line
+            } else {
+                WriteLine::None
+            },
+            retry: retry.filter(|_| can && !(of_deeper && several.is_none())),
+            deeper: match several {
+                Some(_) => None,
+                None => one.filter(|_| can).and_then(|o| self.deeper(o)),
+            },
+            keep: keep.filter(|_| can && !self.old),
             back_all: can.then(|| self.back_all()),
             footnote: match (self.old, can) {
                 (true, true) => format!("{from}{}", off_note(self.s)),
@@ -1653,9 +1751,74 @@ impl Told<'_> {
         }
     }
 
+    /// The row about keeping it. A line about that belongs there, and not to a key.
+    fn keep(&self, line: &mut WriteLine, retry: &mut Option<KeyRequest>) -> Option<KeepRow> {
+        let to_keep = self.keys.to_keep.as_ref()?;
+        let failed = matches!(
+            (&self.keys.change, self.ask),
+            (
+                Some(KeyWrite::NotConfirmed {
+                    requested: KeyRequest::Keep,
+                    ..
+                }),
+                _
+            ) | (_, Ask::Ended(KeyRequest::Keep, _))
+        );
+        let about = self.waits == Some(KeyRequest::Keep) || (self.waits.is_none() && failed);
+        let own = if about {
+            *retry = None;
+            std::mem::replace(line, WriteLine::None)
+        } else {
+            WriteLine::None
+        };
+        let kept = to_keep.is_empty() && self.keys.kept_here;
+        let sub = match to_keep.len() {
+            0 if kept => {
+                "Its keys react like this also after it was unplugged, and on another computer."
+                    .to_owned()
+            }
+            0 => {
+                "There is nothing to keep: the keys react as the keyboard has stored it.".to_owned()
+            }
+            n => format!(
+                "{} differently from what the keyboard has stored. Without this, that is gone when it {}.",
+                if n == 1 {
+                    "1 key reacts".to_owned()
+                } else {
+                    format!("{n} keys react")
+                },
+                loses_power(self.s)
+            ),
+        };
+        Some(KeepRow {
+            title: if kept {
+                "The keyboard has kept it"
+            } else {
+                "Keep it in the keyboard"
+            },
+            sub,
+            button: (!kept).then(|| self.enabled && self.chose() && !to_keep.is_empty()),
+            line: own,
+            note: self.s.keep_not_tried(),
+        })
+    }
+
+    /// Which keys the stored profile does not have, after it stopped half way.
+    fn keep_failed(&self, differing: &[KeyPosition]) -> String {
+        if differing.is_empty() {
+            return " How much of it is stored is not known.".to_owned();
+        }
+        let names = self.names_of(|k| differing.contains(&k));
+        format!(
+            " Not stored: {}. The other keys are stored, and how the keys react now has not changed.",
+            several::few(&names)
+        )
+    }
+
     /// Where a change of how the keys react is, and for how long. `does`: what the keyboard does with it.
     pub(super) fn keeps(&self, does: &str) -> String {
-        if self.keys.memory == KeyMemory::Stored {
+        let all_kept = self.keys.to_keep.as_ref().is_some_and(Vec::is_empty) && self.keys.kept_here;
+        if self.keys.memory == KeyMemory::Stored || all_kept {
             format!(
                 "The keyboard {does} this itself, in the profile in use, also on another computer."
             )
@@ -1692,9 +1855,16 @@ impl Told<'_> {
                 Some(KeyRequest::Depth(of, _)) => of == position,
                 Some(KeyRequest::Depths(all, _)) => all.contains(position),
                 Some(KeyRequest::PutAllBack) => changed,
-                Some(KeyRequest::One(..) | KeyRequest::Macro(_) | KeyRequest::Job(..)) | None => {
-                    false
+                Some(KeyRequest::Deeper(of, change)) => {
+                    of == position && !matches!(change, DeeperChange::Lasts(_))
                 }
+                Some(
+                    KeyRequest::One(..)
+                    | KeyRequest::Macro(_)
+                    | KeyRequest::Job(..)
+                    | KeyRequest::Keep,
+                )
+                | None => false,
             },
         }
     }
@@ -1733,7 +1903,9 @@ impl Told<'_> {
             slider: depth
                 .zip(limits)
                 .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
-            rapid: depth.map(|d| self.rapid(*d, limits.is_some())),
+            rapid: depth
+                .filter(|_| self.keys.has_rapid())
+                .map(|d| self.rapid(*d, limits.is_some())),
             bottom: depth
                 .filter(|_| limits.is_some())
                 .and_then(|d| self.bottom(&[*d], Target::One(position))),

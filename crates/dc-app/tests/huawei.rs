@@ -1,6 +1,7 @@
 //! Huawei and Honor earbuds through the app's pages (gap G144). The recordings are
-//! `fixtures/huawei_freebuds_5_derived.txt`, a model with every setting, and
-//! `fixtures/honor_x5_pro_derived.txt`, where the noise control mode is all that can be changed;
+//! `fixtures/huawei_freebuds_5_derived.txt`, a model with every setting of Huawei's,
+//! `fixtures/honor_x5_pro_derived.txt`, where the noise control mode is all that can be changed, and
+//! `fixtures/honor_earbuds_3_pro_derived.txt`, with AI awareness and gestures;
 //! each says where its bytes come from. Every expected text is the mock's (design/mock/brands/huawei.js)
 //! or the page kit's; the values are those in the recordings.
 
@@ -13,6 +14,7 @@ use rig::{Rig, Screen, ThemeMode};
 
 const FREEBUDS_5: &str = "huawei_freebuds_5_derived.txt";
 const X5_PRO: &str = "honor_x5_pro_derived.txt";
+const EARBUDS_3: &str = "honor_earbuds_3_pro_derived.txt";
 const LEVEL: &str = "Noise cancelling level";
 const LEVEL_OFF: &str = "Available while noise cancelling is on.";
 const WEAR: &str = "Wearing detection";
@@ -202,6 +204,41 @@ fn honor_earbuds_change_the_mode_and_only_show_wearing_detection() {
     );
 }
 
+#[test]
+fn the_earbuds_3_pro_have_their_own_words_and_gestures() {
+    let mut rig = live(EARBUDS_3);
+    for text in [
+        "75",
+        "77",
+        "66",
+        "Intelligent",
+        "Moderate",
+        "AI awareness",
+        "Goes back after",
+        "Gestures",
+        "Double tap, left",
+        "Press and hold",
+        "Noise modes to step through",
+        "Noise cancelling, awareness and off",
+        "Left earbud in your ear",
+        "Every setting shows what the earbuds last confirmed.",
+    ] {
+        assert!(rig.has(text), "{text}");
+    }
+    for text in ["Dynamic", "General", "Equalizer", "Low latency"] {
+        assert!(!rig.has(text), "{text}");
+    }
+    assert!(rig.switch_on("AI awareness"));
+    rig.scroll(300.0);
+    rig.click("AI awareness");
+    rig.advance_ms(1000);
+    assert!(!rig.switch_on("AI awareness"));
+    assert_eq!(
+        rig.sub_of("Goes back after").as_deref(),
+        Some("Available while AI awareness is on.")
+    );
+}
+
 /// A picture's name, recording, options, and what is done on the page first.
 #[cfg(feature = "snapshots")]
 type State = (&'static str, &'static str, ReplayOptions, fn(&mut Rig));
@@ -211,7 +248,7 @@ type State = (&'static str, &'static str, ReplayOptions, fn(&mut Rig));
 #[test]
 fn device_pages_match_their_snapshots() {
     let mut results = egui_kittest::SnapshotResults::new();
-    let states: [State; 6] = [
+    let states: [State; 8] = [
         ("live", FREEBUDS_5, ReplayOptions::default(), |_| {}),
         ("off", FREEBUDS_5, ReplayOptions::default(), turn_off),
         ("wait", FREEBUDS_5, ReplayOptions::default(), |rig| {
@@ -226,6 +263,13 @@ fn device_pages_match_their_snapshots() {
         ),
         ("stale", FREEBUDS_5, gone(), |_| {}),
         ("honor", X5_PRO, ReplayOptions::default(), |_| {}),
+        ("honor_3", EARBUDS_3, ReplayOptions::default(), |_| {}),
+        (
+            "honor_3_gestures",
+            EARBUDS_3,
+            ReplayOptions::default(),
+            |rig| rig.scroll(500.0),
+        ),
     ];
     for (state, fixture, options, act) in states {
         for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {

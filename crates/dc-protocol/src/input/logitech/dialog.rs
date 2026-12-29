@@ -182,6 +182,11 @@ fn coloured(effect: LightEffect) -> bool {
         | LightEffect::Spectrum
         | LightEffect::Wave
         | LightEffect::Reactive
+        | LightEffect::BreathingTwo
+        | LightEffect::BreathingRandom
+        | LightEffect::WaveBack
+        | LightEffect::Starlight
+        | LightEffect::Ripple
         | LightEffect::Other
         | LightEffect::Unknown(_) => false,
     }
@@ -297,6 +302,14 @@ impl Talk {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::More(_)
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst => true,
@@ -742,7 +755,8 @@ impl Talk {
         if let Some(InputSetting::Wheel(mode)) = self.wanted_of(&offer) {
             let mode = match mode {
                 WheelMode::Free => 1,
-                WheelMode::Steps => 2,
+                // The offer has no fine steps.
+                WheelMode::Steps | WheelMode::FineSteps => 2,
             };
             let _ = self
                 .line
@@ -796,6 +810,7 @@ impl Talk {
             limits: Limits::Light {
                 effects: effects.iter().map(|e| e.kind).collect(),
                 speeds: 0,
+                timed: Vec::new(),
                 colours: true,
             },
             read_only: profiles.then(|| PROFILE_LIGHTS.to_owned()),
@@ -829,6 +844,7 @@ impl Talk {
                 let light = Light {
                     effect,
                     colour,
+                    second: None,
                     speed: None,
                 };
                 Ok(InputSetting::Light(at, light))
@@ -988,6 +1004,14 @@ fn sendable(setting: &InputSetting) -> bool {
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)

@@ -9,10 +9,12 @@
 //! [`Scrubbed::masked`]. Bytes that are no whole frame become `00` and count once in
 //! [`Scrubbed::unmasked`]. Each chunk stands alone, as frames do.
 
+use super::four;
 use super::frame::{Piece, pieces};
 use super::messages::{
-    ACK, BALANCE, BATTERY, EQUALIZER, INFO, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, POWER_OFF, REFUSED,
-    SPATIAL, STATUS, STATUS_REQUEST, VOICE_AWARE, VOICE_PROMPTS,
+    ACK, AUTO_PLAY, BALANCE, BATTERY, EQUALIZER, FEATURE, FEATURE_POWER_OFF, FEATURE_SPATIAL, INFO,
+    INFO_REQUEST, LOW_VOLUME_EQ, NOISE, POWER_OFF, REFUSED, SPATIAL, STATUS, STATUS_REQUEST,
+    VOICE_AWARE, VOICE_PROMPTS,
 };
 use crate::sony::scrub::Scrubbed;
 
@@ -39,6 +41,19 @@ impl JblScrubber {
     /// Takes the next chunk.
     pub fn push(&mut self, chunk: &[u8]) -> Scrubbed {
         let mut out = Scrubbed::default();
+        if four::is_one(chunk) {
+            // These have the address the way it is written.
+            let written = |mut address: [u8; 6]| {
+                address.reverse();
+                address
+            };
+            let (bytes, masked, unmasked) =
+                four::scrub(chunk, written(self.own), written(RECORDED));
+            out.bytes = bytes;
+            out.masked = masked;
+            out.unmasked = unmasked;
+            return out;
+        }
         for piece in pieces(chunk) {
             match piece {
                 Piece::Frame(head, payload) => {
@@ -69,10 +84,12 @@ impl JblScrubber {
         match command {
             ACK | INFO_REQUEST | BATTERY | NOISE | SPATIAL | LOW_VOLUME_EQ | REFUSED
             | STATUS_REQUEST | STATUS | POWER_OFF | VOICE_PROMPTS | VOICE_AWARE | BALANCE
+            | AUTO_PLAY
                 if payload.len() <= 16 =>
             {
                 payload.to_vec()
             }
+            FEATURE if known_feature(payload) => payload.to_vec(),
             EQUALIZER => equalizer(payload),
             INFO => self.info(payload),
             _ => vec![0; payload.len()],
@@ -99,6 +116,16 @@ impl JblScrubber {
             })
             .collect()
     }
+}
+
+/// The two features this app asks for, alone in their frame. Others are the name and the address.
+fn known_feature(payload: &[u8]) -> bool {
+    matches!(
+        payload,
+        [_, 0, FEATURE_POWER_OFF | FEATURE_SPATIAL]
+            | [_, 0, FEATURE_POWER_OFF, 3, _, _, _]
+            | [_, 0, FEATURE_SPATIAL, 2, _, _]
+    )
 }
 
 /// An equalizer frame; what the device left after a curve that is off is zeroed.

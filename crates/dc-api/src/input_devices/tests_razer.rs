@@ -210,6 +210,7 @@ fn light(effect: LightEffect, colour: Option<Colour>, speed: Option<u8>) -> Inpu
     let light = Light {
         effect,
         colour,
+        second: None,
         speed,
     };
     InputSetting::Light(LightZone::Wheel, light)

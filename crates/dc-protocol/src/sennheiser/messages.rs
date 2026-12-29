@@ -12,6 +12,7 @@
 //! The answer to a request has the request's number plus `0100`, an error plus `0180`; a report
 //! the device sends on its own has the number of the question plus `0080`.
 
+pub use super::extras::{Codec, Prompts, TapSensitivity};
 use super::frame::{Frame, VENDOR};
 use super::guard::{Refusal, encode};
 use super::models::{ModelId, model_id};
@@ -50,11 +51,21 @@ pub enum Switch {
     ComfortCall,
     /// Bass boost.
     BassBoost,
+    /// The touch controls take taps. The device keeps the opposite, "locked".
+    Touch,
+    /// The battery is charged more slowly and not to the full, so that it lasts longer.
+    BatteryProtection,
+    /// Less delay between picture and sound.
+    LowLatency,
+    /// Sound comes from around you.
+    Immersive,
+    /// That sound stays in its place when you turn your head.
+    HeadTracking,
 }
 
 impl Switch {
     /// Every switch.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 12] = [
         Self::Transparency,
         Self::PauseInTransparency,
         Self::OnHead,
@@ -62,6 +73,11 @@ impl Switch {
         Self::AutoAnswer,
         Self::ComfortCall,
         Self::BassBoost,
+        Self::Touch,
+        Self::BatteryProtection,
+        Self::LowLatency,
+        Self::Immersive,
+        Self::HeadTracking,
     ];
 
     /// What it is called in a message.
@@ -75,6 +91,11 @@ impl Switch {
             Self::AutoAnswer => "auto answer",
             Self::ComfortCall => "comfort call",
             Self::BassBoost => "bass boost",
+            Self::Touch => "touch controls",
+            Self::BatteryProtection => "battery protection",
+            Self::LowLatency => "low latency",
+            Self::Immersive => "immersive audio",
+            Self::HeadTracking => "head tracking",
         }
     }
 
@@ -89,6 +110,11 @@ impl Switch {
             Self::AutoAnswer => 0x080A,
             Self::ComfortCall => 0x0814,
             Self::BassBoost => 0x1008,
+            Self::Touch => 0x1606,
+            Self::BatteryProtection => 0x060A,
+            Self::LowLatency => 0x0817,
+            Self::Immersive => 0x3604,
+            Self::HeadTracking => 0x3602,
         }
     }
 
@@ -103,7 +129,17 @@ impl Switch {
             Self::AutoAnswer => 0x080B,
             Self::ComfortCall => 0x0815,
             Self::BassBoost => 0x1009,
+            Self::Touch => 0x1607,
+            Self::BatteryProtection => 0x060B,
+            Self::LowLatency => 0x0818,
+            Self::Immersive => 0x3605,
+            Self::HeadTracking => 0x3603,
         }
+    }
+
+    /// Whether the device says 1 for "off".
+    const fn inverted(self) -> bool {
+        matches!(self, Self::Touch)
     }
 }
 
@@ -300,6 +336,18 @@ pub enum Request {
         /// The gain in tenths of a decibel.
         gain: i8,
     },
+    /// Ask how the equalizer is built. Older firmware has another equalizer and does not answer.
+    EqConfig,
+    /// Ask what the device says and plays by itself.
+    Prompts,
+    /// Change what the device says and plays by itself.
+    SetPrompts(Prompts),
+    /// Ask how light a tap may be.
+    TapSensitivity,
+    /// Change how light a tap may be.
+    SetTapSensitivity(TapSensitivity),
+    /// Ask which codec is in use.
+    Codec,
     /// Ask how many devices it is paired with.
     PairedCount,
     /// Ask about one paired device.
@@ -331,6 +379,12 @@ impl Request {
             Self::SetSoundMode(_) => 0x0803,
             Self::Equalizer => 0x1003,
             Self::SetBand { .. } => 0x1001,
+            Self::EqConfig => 0x1000,
+            Self::Prompts => 0x0802,
+            Self::SetPrompts(_) => 0x0801,
+            Self::TapSensitivity => 0x2601,
+            Self::SetTapSensitivity(_) => 0x2600,
+            Self::Codec => 0x0800,
             Self::PairedCount => 0x1400,
             Self::Paired(_) => 0x1401,
         }
@@ -352,6 +406,10 @@ impl Request {
             | Self::Dial(_)
             | Self::Sidetone
             | Self::SoundMode
+            | Self::EqConfig
+            | Self::Prompts
+            | Self::TapSensitivity
+            | Self::Codec
             | Self::PairedCount => encode(command, &[]),
             // The first timer; and "any byte" for the equalizer, which refuses an empty question.
             Self::PowerOff | Self::Equalizer => encode(command, &[0]),
@@ -361,9 +419,10 @@ impl Request {
             Self::Subscribe(Reports::Equalizer) => encode(command, &[0x08]),
             Self::SetAdaptive(on) => encode(command, &[ADAPTIVE, u8::from(on)]),
             Self::SetAntiWind(wind) => encode(command, &[ANTI_WIND, wind.raw()]),
-            Self::SetNoiseCancelling(on) | Self::SetSwitch(_, on) => {
-                encode(command, &[u8::from(on)])
-            }
+            Self::SetNoiseCancelling(on) => encode(command, &[u8::from(on)]),
+            Self::SetSwitch(switch, on) => encode(command, &[u8::from(on != switch.inverted())]),
+            Self::SetPrompts(prompts) => encode(command, &[prompts.raw()]),
+            Self::SetTapSensitivity(tap) => encode(command, &[tap.raw()]),
             Self::SetDial(_, level) | Self::SetSidetone(level) => encode(command, &[level]),
             Self::SetSoundMode(mode) => encode(command, &[0, mode.raw()]),
             Self::SetPowerOff(after) => {
@@ -471,6 +530,15 @@ pub enum Message {
     SoundMode(Origin, Result<SoundMode, u16>),
     /// The gains of the equalizer; `Err` with the number of bands, or a gain out of range.
     Equalizer(Origin, Result<Gains, BadGains>),
+    /// How many bands the equalizer has; `None` when it is not one this app can change: another range than
+    /// [`EQ_LIMIT`] either way, or another layout.
+    EqConfig(Option<usize>),
+    /// What the device says and plays by itself.
+    Prompts(Raw<Prompts>),
+    /// How light a tap may be.
+    TapSensitivity(Raw<TapSensitivity>),
+    /// The codec in use.
+    Codec(Origin, Raw<Codec>),
     /// How many devices it is paired with.
     PairedCount(u16),
     /// One paired device; `Err` with the length when the answer cannot be read.
@@ -516,13 +584,17 @@ pub fn decode(frame: &Frame) -> Message {
         (Origin::Answer, 0x1003, _) | (Origin::Report, 0x1002, _) => {
             Message::Equalizer(origin, gains(payload))
         }
+        (Origin::Answer, 0x1000, _) => Message::EqConfig(eq_bands(payload)),
+        (Origin::Answer, 0x0802, [raw]) => Message::Prompts(Prompts::read(*raw)),
+        (Origin::Answer, 0x2601, [raw]) => Message::TapSensitivity(TapSensitivity::read(*raw)),
+        (_, 0x0800, [raw]) => Message::Codec(origin, Codec::read(*raw)),
         (Origin::Answer, 0x1400, [high, low]) => {
             Message::PairedCount(u16::from_be_bytes([*high, *low]))
         }
         (Origin::Answer, 0x1401, _) => Message::Paired(paired(payload)),
         (
             Origin::Answer,
-            0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001 | 0x0805 | 0x0803,
+            0x1A04 | 0x1A00 | 0x1A02 | 0x1802 | 0x0600 | 0x1001 | 0x0805 | 0x0803 | 0x0801 | 0x2600,
             [],
         ) => Message::Acknowledged(question),
         (_, _, _) => switch(origin, question, payload),
@@ -535,7 +607,8 @@ fn switch(origin: Origin, question: u16, payload: &[u8]) -> Message {
         if question == s.question()
             && let [raw] = payload
         {
-            return Message::Switch(origin, s, flag(*raw));
+            let on = flag(*raw).map(|on| on != s.inverted());
+            return Message::Switch(origin, s, on);
         }
         if question == s.change() && origin == Origin::Answer && payload.is_empty() {
             return Message::Acknowledged(question);
@@ -570,6 +643,18 @@ fn power_off(seconds: u16) -> Result<PowerOff, u16> {
         .into_iter()
         .find(|p| p.seconds() == seconds.to_be_bytes())
         .ok_or(seconds)
+}
+
+/// The bands, the lowest and the highest gain, and two numbers of presets.
+const fn eq_bands(payload: &[u8]) -> Option<usize> {
+    let [bands, low, high, _, _] = payload else {
+        return None;
+    };
+    if i8::from_be_bytes([*low]) == -EQ_LIMIT && i8::from_be_bytes([*high]) == EQ_LIMIT {
+        Some(*bands as usize)
+    } else {
+        None
+    }
 }
 
 fn gains(payload: &[u8]) -> Result<Gains, BadGains> {
@@ -673,6 +758,87 @@ mod tests {
             vendor: VENDOR,
             command,
             payload: payload.to_vec(),
+        }
+    }
+
+    // provenance: observed, Ariazonaa/momentum-control d838ebb tests/CapturedPackets, real ones, read 2026-12-29:
+    // 2026-09-19_fw3.37.3_prompts-set.json L13-L57 and _touch-wear-podcast.json L29-L58, _fw3.38.3_codec.json L13-L18 and
+    // _stage4-state.json L62 (a Momentum 4); M5/m5-6.21.5-battery-protection.json and _immersive.json (a Momentum 5).
+    #[test]
+    fn the_smaller_settings_are_built_and_read_as_captured() {
+        let sent = |r: Request| r.encode().unwrap().get(4..).unwrap().to_vec();
+        for (request, bytes) in [
+            (Request::SetPrompts(Prompts::Tones), &[4, 0x95, 8, 1, 1][..]),
+            (Request::SetPrompts(Prompts::Off), &[4, 0x95, 8, 1, 0]),
+            (Request::SetPrompts(Prompts::Voice), &[4, 0x95, 8, 1, 2]),
+            // Off is a lock that is on.
+            (
+                Request::SetSwitch(Switch::Touch, false),
+                &[4, 0x95, 0x16, 6, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::Touch, true),
+                &[4, 0x95, 0x16, 6, 0],
+            ),
+            (
+                Request::SetSwitch(Switch::BatteryProtection, true),
+                &[4, 0x95, 6, 0x0A, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::Immersive, true),
+                &[4, 0x95, 0x36, 4, 1],
+            ),
+            (
+                Request::SetSwitch(Switch::HeadTracking, true),
+                &[4, 0x95, 0x36, 2, 1],
+            ),
+            (Request::EqConfig, &[4, 0x95, 0x10, 0]),
+            (Request::Codec, &[4, 0x95, 8, 0]),
+        ] {
+            assert_eq!(sent(request), bytes, "{request:?}");
+        }
+        let answer = Origin::Answer;
+        for (command, payload, message) in [
+            (0x0902, &[1][..], Message::Prompts(Ok(Prompts::Tones))),
+            (0x0902, &[3], Message::Prompts(Err(3))),
+            (
+                0x1707,
+                &[1],
+                Message::Switch(answer, Switch::Touch, Ok(false)),
+            ),
+            (
+                0x1687,
+                &[0],
+                Message::Switch(Origin::Report, Switch::Touch, Ok(true)),
+            ),
+            (0x1707, &[2], Message::Switch(answer, Switch::Touch, Err(2))),
+            (0x0900, &[5], Message::Codec(answer, Ok(Codec::AptXHd))),
+            // No codec has the number 4.
+            (0x0900, &[4], Message::Codec(answer, Err(4))),
+            (0x0900, &[0xFF], Message::Codec(answer, Ok(Codec::None))),
+            (
+                0x070B,
+                &[1],
+                Message::Switch(answer, Switch::BatteryProtection, Ok(true)),
+            ),
+            (
+                0x3705,
+                &[1],
+                Message::Switch(answer, Switch::Immersive, Ok(true)),
+            ),
+            (
+                0x3703,
+                &[0],
+                Message::Switch(answer, Switch::HeadTracking, Ok(false)),
+            ),
+            (0x1706, &[], Message::Acknowledged(0x1606)),
+            (0x0901, &[], Message::Acknowledged(0x0801)),
+            (0x1100, &[5, 0xC4, 0x3C, 0, 0], Message::EqConfig(Some(5))),
+            // Another range, or another layout: not an equalizer this app changes.
+            (0x1100, &[5, 0xE2, 0x1E, 0, 0], Message::EqConfig(None)),
+            (0x1100, &[5], Message::EqConfig(None)),
+        ] {
+            assert_eq!(decode(&frame(command, payload)), message, "{command:#x}");
         }
     }
 

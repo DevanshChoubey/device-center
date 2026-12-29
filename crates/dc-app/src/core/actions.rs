@@ -766,7 +766,7 @@ impl AppCore {
                 return page;
             }
             ActionIntent::Stop => self.stop_action(),
-            ActionIntent::Leave => self.actions.ask_leave(),
+            ActionIntent::Leave(of) => self.actions.ask_leave(of),
             ActionIntent::TakeLeaveBack => self.actions.take_leave_back(),
             ActionIntent::ChooseFile => self.actions.choose_file(),
             ActionIntent::File(intent) => return self.apply_file(intent),

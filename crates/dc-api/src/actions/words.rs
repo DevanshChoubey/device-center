@@ -4,6 +4,7 @@ use super::library::{Does, Open};
 use super::marked;
 use crate::input_devices::{KeyAction, key_action_word};
 use dc_core::input_keys::KeyStroke;
+use dc_core::pointer::{ClickButton, PointerWork, WheelWay};
 use dc_desktop::open::is_a_program;
 
 /// Beside a file that is a program.
@@ -38,6 +39,42 @@ fn some(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// What an action does with the pointer: "Clicks with the left button, 2 times".
+fn mouse_words(work: PointerWork) -> String {
+    let times = |n: u8| some(n.into(), "time", "times");
+    match work {
+        PointerWork::Click(button, n) => {
+            let button = match button {
+                ClickButton::Left => "left",
+                ClickButton::Middle => "middle",
+                ClickButton::Right => "right",
+            };
+            format!("Clicks with the {button} button, {}", times(n))
+        }
+        PointerWork::Wheel(way, n) => {
+            let way = match way {
+                WheelWay::Up => "up",
+                WheelWay::Down => "down",
+                WheelWay::Left => "to the left",
+                WheelWay::Right => "to the right",
+            };
+            format!("Turns the wheel {way}, {}", times(n))
+        }
+        PointerWork::Move { right, down } => {
+            let way = |n: i16, plus: &str, minus: &str| {
+                let words = if n < 0 { minus } else { plus };
+                (n != 0).then(|| format!("{} {words}", n.unsigned_abs()))
+            };
+            let ways = [
+                way(right, "to the right", "to the left"),
+                way(down, "down", "up"),
+            ];
+            let ways: Vec<String> = ways.into_iter().flatten().collect();
+            format!("Moves the pointer {}", ways.join(" and "))
+        }
+    }
+}
+
 impl Does {
     /// What it does in a line, without what is private in it: a text and what a program is started with are only counted.
     #[must_use]
@@ -67,6 +104,7 @@ impl Does {
                 some(keys.times.into(), "time", "times")
             ),
             Self::Scene(name) => format!("Puts the scene {name} on"),
+            Self::Mouse(work) => mouse_words(*work),
         }
     }
 
@@ -90,7 +128,7 @@ impl Does {
                     has(&is_like_enter).then_some(LIKE_ENTER)
                 }
             }
-            Self::Open(_) | Self::Scene(_) => None,
+            Self::Open(_) | Self::Scene(_) | Self::Mouse(_) => None,
         }
     }
 
@@ -146,6 +184,7 @@ impl Does {
                 std::iter::once(head).chain(steps).collect()
             }
             Self::Scene(name) => vec![format!("Puts the scene on: {name}")],
+            Self::Mouse(work) => vec![mouse_words(*work)],
         }
     }
 }
@@ -179,6 +218,34 @@ mod tests {
         assert_eq!(file.summary(), "Opens the file list.ods");
         // In full it has all of it.
         assert_eq!(program.in_full()[1], "Started with: hunter2");
+    }
+
+    #[test]
+    fn what_the_mouse_does_is_told_in_words() {
+        for (work, words) in [
+            (
+                PointerWork::Click(ClickButton::Left, 2),
+                "Clicks with the left button, 2 times",
+            ),
+            (
+                PointerWork::Wheel(WheelWay::Down, 1),
+                "Turns the wheel down, 1 time",
+            ),
+            (
+                PointerWork::Move {
+                    right: -120,
+                    down: 0,
+                },
+                "Moves the pointer 120 to the left",
+            ),
+            (
+                PointerWork::Move { right: 3, down: -4 },
+                "Moves the pointer 3 to the right and 4 up",
+            ),
+        ] {
+            assert_eq!(Does::Mouse(work).summary(), words);
+            assert_eq!(Does::Mouse(work).in_full(), [words]);
+        }
     }
 
     #[test]

@@ -365,6 +365,7 @@ impl Page<'_> {
         let picker = Picker {
             tone: self.tone,
             pal: self.pal,
+            title: "Colour",
             now: Some(now),
             waits: r.waiting(open),
             off: None,

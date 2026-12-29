@@ -53,7 +53,9 @@ pub(crate) fn is_get(request: Request) -> bool {
         | Request::GetAutoPause
         | Request::GetAutoTransparency
         | Request::GetVoicePrompts
-        | Request::GetAutoPowerOff => true,
+        | Request::GetAutoPowerOff
+        | Request::GetShortcut
+        | Request::GetOwn(_) => true,
         Request::SetAnr(_)
         | Request::SetCnc { .. }
         | Request::SetEqBand { .. }
@@ -65,7 +67,9 @@ pub(crate) fn is_get(request: Request) -> bool {
         | Request::SetAutoPause(_)
         | Request::SetAutoTransparency(_)
         | Request::SetVoicePrompts { .. }
-        | Request::SetAutoPowerOff(_) => false,
+        | Request::SetAutoPowerOff(_)
+        | Request::SetShortcut { .. }
+        | Request::SetOwn { .. } => false,
     }
 }
 

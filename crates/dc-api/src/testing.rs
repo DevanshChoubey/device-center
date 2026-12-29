@@ -633,21 +633,34 @@ const PIXEL_MODEL: &str = dc_protocol::pixel::models::PIXEL_BUDS.name;
 /// resolves to that model (found by asking the detector itself, so there is no second table).
 fn galaxy_uuids(model: &str) -> Option<Vec<Uuid128>> {
     let prefix = "d908aab5-7a90-4cbe-8641-86a553db";
-    (0..=u16::MAX).find_map(|id| {
-        let uuids = vec![
-            GALAXY_MEP_UUID,
-            SPP_UUID,
-            Uuid128::parse(&format!("{prefix}{id:04x}"))?,
-        ];
-        let facts = DeviceFacts {
-            name: None,
-            modalias: None,
-            uuids: &uuids,
-        };
-        match_galaxy(&facts)
-            .is_some_and(|m| m.model.name == model)
-            .then_some(uuids)
-    })
+    (0..=u16::MAX)
+        .find_map(|id| {
+            let uuids = vec![
+                GALAXY_MEP_UUID,
+                SPP_UUID,
+                Uuid128::parse(&format!("{prefix}{id:04x}"))?,
+            ];
+            let facts = DeviceFacts {
+                name: None,
+                modalias: None,
+                uuids: &uuids,
+            };
+            match_galaxy(&facts)
+                .is_some_and(|m| m.model.name == model)
+                .then_some(uuids)
+        })
+        // The T1 has no colour id we know: its name decides, so a fixture's `name` header has to be the model's.
+        .or_else(|| {
+            let uuids = vec![GALAXY_MEP_UUID, SPP_UUID];
+            let facts = DeviceFacts {
+                name: Some(model),
+                modalias: None,
+                uuids: &uuids,
+            };
+            match_galaxy(&facts)
+                .is_some_and(|m| m.model.name == model)
+                .then_some(uuids)
+        })
 }
 
 fn first_addr(device: &Replayed) -> Option<BtAddr> {

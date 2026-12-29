@@ -26,13 +26,15 @@ use dc_core::{
     Battery, Freshness, Part, PartReading, Percent, ReadError, Reading, Timestamp, WriteState,
 };
 use dc_protocol::galaxy::messages::{
-    Charging, ExtendedStatus, Field, Message, NoiseControl, StatusUpdate, TouchAndHold, Wear,
-    WearState,
+    Charging, ExtendedStatus, Field, GalaxyCurve, Message, NoiseControl, StatusUpdate,
+    TouchAndHold, Wear, WearState,
 };
 use dc_protocol::galaxy::models::{GalaxyModel, GalaxyModelId};
 
 use crate::DeviceSnapshot;
-use crate::galaxy_snapshot::{GalaxyReadings, Has, TouchHold, parts, touch_lock_ported};
+use crate::galaxy_snapshot::{
+    GalaxyMore, GalaxyReadings, Has, TouchHold, parts, touch_lock_ported,
+};
 use crate::session::reading::{observe, time_out, update};
 
 /// Why a field has no reading when the firmware does not send it.
@@ -261,6 +263,8 @@ pub(super) fn apply_extended(
         sidetone,
         low_latency,
         charging,
+        switches,
+        kept,
     } = *status;
     let charging = ChargingOf::of_field(charging);
     // observed: hmarquez-solutions/omarchy-buds 74fde21, buds4pro-capture-2.log: a Buds4 Pro pushes
@@ -364,7 +368,7 @@ pub(super) fn apply_extended(
     );
     setting(
         &mut g.touch_lock,
-        touch_lock_ported(&model.caps),
+        touch_lock_ported(model),
         touch_lock,
         "touch lock",
         freshness,
@@ -418,6 +422,30 @@ pub(super) fn apply_extended(
         freshness,
         |v| v,
     );
+    for (switch, reading) in &mut g.more.switches {
+        let field = switches.get(*switch);
+        setting(reading, true, field, switch.name(), freshness, |v| v);
+    }
+    g.more.kept = kept;
+    // The curve comes in a message of its own, asked for once: until then it was not reported.
+    if let Some(curve) = g.more.curve.as_mut()
+        && !matches!(
+            curve,
+            Reading::Value {
+                freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+                ..
+            }
+        )
+    {
+        *curve = Reading::Error(ReadError::NotReported);
+    }
+}
+
+/// The own equalizer curve, in the reply to our 0x69.
+pub(super) fn apply_curve(s: &mut DeviceSnapshot, curve: GalaxyCurve, freshness: Freshness) {
+    if let Some(reading) = s.galaxy.as_mut().and_then(|g| g.more.curve.as_mut()) {
+        observe(reading, curve, freshness);
+    }
 }
 
 /// The raw touch-and-hold options of both buds, through the model's touch table. A number the
@@ -461,7 +489,8 @@ pub(super) fn trusted_charging(
         | GalaxyModelId::Buds3Fe
         | GalaxyModelId::BudsCore
         | GalaxyModelId::Buds4
-        | GalaxyModelId::Buds4Pro => None,
+        | GalaxyModelId::Buds4Pro
+        | GalaxyModelId::T1 => None,
     };
     match first {
         Some(first) if revision.is_none_or(|r| r < first) => StatusUpdate {
@@ -552,6 +581,7 @@ pub(super) fn pushed_mode(model: &GalaxyModel, message: &Message) -> Option<Nois
         | Message::Touch(_)
         | Message::Firmware(_)
         | Message::FirmwareRead(_)
+        | Message::Curve(_)
         | Message::FindStopped
         | Message::Ack { .. }
         | Message::Unknown { .. } => None,
@@ -577,7 +607,7 @@ pub(super) fn apply_touch_lock(
     locked: bool,
     freshness: Freshness,
 ) {
-    if let Some(g) = s.galaxy.as_mut().filter(|_| touch_lock_ported(&model.caps)) {
+    if let Some(g) = s.galaxy.as_mut().filter(|_| touch_lock_ported(model)) {
         observe(&mut g.touch_lock, locked, freshness);
     }
 }
@@ -646,6 +676,7 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
         outside_double_tap,
         ambient_custom,
         low_latency,
+        more,
         // What this app sent, not a reading: `find` keeps it.
         find: _,
     } = g;
@@ -667,6 +698,17 @@ pub(crate) fn visit_galaxy(g: &mut GalaxyReadings, v: &mut impl Visitor) {
     v.write(outside_double_tap);
     v.write(ambient_custom);
     v.write(low_latency);
+    let GalaxyMore {
+        switches,
+        curve,
+        kept: _,
+    } = more;
+    for reading in switches.values_mut() {
+        v.write(reading);
+    }
+    if let Some(curve) = curve {
+        v.write(curve);
+    }
 }
 
 /// The link dropped at `.0`: a pending write is not confirmed and every value is stale.

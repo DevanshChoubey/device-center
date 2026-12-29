@@ -56,6 +56,11 @@ pub enum Protocol {
     Qcy,
     /// QCY's newer ones: the same frames, with QCY's own items for everything.
     QcyNew,
+    /// QCY's models with other chips: `FF`, a length and QCY's own items; the batteries, the firmware and the gestures on
+    /// characteristics of their own.
+    QcyItems,
+    /// The oldest of those with noise control: the same, with one byte for it.
+    QcyItemsOld,
     /// TOZO: a command, a length, a payload and its sum.
     Tozo,
 }
@@ -173,7 +178,9 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Baseus => baseus::opening(),
         Protocol::Technics => vec![Ask::read(technics::MODEL)],
         Protocol::Haylou => haylou::opening(),
-        Protocol::Qcy | Protocol::QcyNew => qcy::opening(model.protocol),
+        Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
+            qcy::opening(model.protocol)
+        }
         Protocol::Tozo => tozo::opening(),
     }
 }
@@ -192,6 +199,8 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::Haylou
         | Protocol::Qcy
         | Protocol::QcyNew
+        | Protocol::QcyItems
+        | Protocol::QcyItemsOld
         | Protocol::Tozo => Vec::new(),
         Protocol::Technics => technics::batteries(model),
     }
@@ -210,6 +219,8 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::Baseus
         | Protocol::Qcy
         | Protocol::QcyNew
+        | Protocol::QcyItems
+        | Protocol::QcyItemsOld
         | Protocol::Tozo => true,
         Protocol::Motorola | Protocol::Technics | Protocol::Haylou => false,
     }
@@ -228,7 +239,9 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Baseus => baseus::heard(frame),
         Protocol::Technics => technics::heard(model, frame),
         Protocol::Haylou => haylou::heard(frame),
-        Protocol::Qcy | Protocol::QcyNew => qcy::heard(model, frame),
+        Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
+            qcy::heard(model, frame)
+        }
         Protocol::Tozo => tozo::heard(model, frame),
     }
 }
@@ -253,7 +266,11 @@ pub(crate) fn change(
         Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou => Some(vec![byte]),
-        Protocol::Qcy | Protocol::QcyNew => qcy::change(offer.what, byte, last),
+        Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
+            qcy::change(offer.what, byte, last)
+        }
+        Protocol::QcyItemsOld if offer.what == What::Noise => qcy::old_change(byte, last),
+        Protocol::QcyItemsOld => qcy::change(offer.what, byte, last),
         Protocol::Tozo => return tozo::change(command, offer.what, byte, last),
     }?;
     Some(Ask { command, payload })
@@ -288,7 +305,11 @@ pub fn carried<'a>(
 
 fn is_qcy_noise(protocol: Protocol, command: u16) -> bool {
     let noise = commands::of(protocol, What::Noise).map(|c| c.read);
-    matches!(protocol, Protocol::Qcy | Protocol::QcyNew) && noise == Some(command)
+    let qcy = matches!(
+        protocol,
+        Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld
+    );
+    qcy && noise == Some(command)
 }
 
 /// A percentage, or not known for 0 and for anything above 100.

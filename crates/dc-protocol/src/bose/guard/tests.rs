@@ -8,6 +8,7 @@ use crate::bose::messages::{
     AnrMode, Language, MessageError, Request, Sidetone, SpatialMode, encode_request,
 };
 use crate::bose::models::{BOSE_MODELS, model_by_id};
+use crate::wire::Basis;
 
 const OPERATORS: [Operator; 8] = [
     Operator::Set,
@@ -37,7 +38,7 @@ fn every_sent_function_has_a_second_source_that_agrees() {
         assert!(!name.is_empty(), "{label}");
         assert!(url.starts_with("https://") && url.contains("/blob/"));
         assert!(url.contains("#L") && !url.contains("BudsLink"), "{label}");
-        assert_eq!(date, "2026-12-05", "{label}");
+        assert!(["2026-12-05", "2026-12-28"].contains(&date), "{label}");
     }
 }
 
@@ -236,7 +237,16 @@ fn each_model_accepts_exactly_the_listed_changes() {
         let want: &[&str] = match m.id {
             M::Qc35 => &["voice", "auto off", "anr"],
             M::Qc35Ii => &["sidetone", "voice", "auto off", "anr"],
-            M::QcUltraEarbuds => &["eq", "mode", "spatial", "answer", "pause", "transparency"],
+            M::QcUltraEarbuds => &[
+                "eq",
+                "mode",
+                "spatial",
+                "sidetone",
+                "answer",
+                "pause",
+                "transparency",
+                "voice",
+            ],
             M::QcUltraHeadphones => &[
                 "eq",
                 "mode",
@@ -251,12 +261,13 @@ fn each_model_accepts_exactly_the_listed_changes() {
             M::QcUltraHeadphones2 => &["eq", "mode", "multipoint", "sidetone", "answer", "pause"],
             M::Nc700 => &["cnc", "eq", "sidetone", "auto off"],
             M::Qc45 | M::QcHeadphones => &["eq", "mode", "multipoint", "sidetone"],
-            M::QcEarbuds => &["cnc", "mode"],
-            M::UltraOpen | M::QcUltraEarbuds2 => &["eq", "mode"],
-            M::QcHeadphones2 => &["mode"],
-            M::QcEarbudsIi
-            | M::SportEarbuds
-            | M::SportOpen
+            M::QcEarbuds => &["cnc", "eq", "mode", "sidetone", "voice"],
+            M::UltraOpen => &["eq", "mode", "voice"],
+            M::QcUltraEarbuds2 => &["eq", "mode", "sidetone", "answer", "pause", "voice"],
+            M::QcHeadphones2 => &["eq", "mode", "sidetone"],
+            M::QcEarbudsIi => &["eq", "sidetone", "answer", "pause", "transparency", "voice"],
+            M::SportEarbuds => &["eq", "voice"],
+            M::SportOpen
             | M::UltraOpen2
             | M::SportOpen2
             | M::SoundSport
@@ -354,6 +365,93 @@ const OPENED: [(BoseModelId, Request, &[u8]); 15] = [
     ),
 ];
 
+// provenance: derived-doc, the layouts of the vendor's app 13.3.4 (HellzYeahh/earshot 2da98aa
+// `docs/bmap-from-bose-app-13.3.4.md` L135, L139, L143, L151, L153, L155), read 2026-12-28. Which model has which is typed out.
+#[test]
+fn what_the_app_writes_is_sent_as_the_app_does() {
+    use BoseModelId as M;
+    let prompts = Request::SetVoicePrompts {
+        enabled: true,
+        language: Language::German,
+        battery_announce: Some(true),
+    };
+    let rows: [(Request, &[u8], &[M]); 6] = [
+        (
+            Request::SetEqBand { band: 1, gain: -3 },
+            &[0x01, 0x07, 0x02, 0x02, 0xFD, 0x01],
+            &[
+                M::QcEarbudsIi,
+                M::QcEarbuds,
+                M::SportEarbuds,
+                M::QcHeadphones2,
+            ],
+        ),
+        (
+            Request::SetSidetone(Sidetone::Medium),
+            &[0x01, 0x0B, 0x02, 0x02, 0x01, 0x02],
+            &[
+                M::QcEarbudsIi,
+                M::QcUltraEarbuds2,
+                M::QcUltraEarbuds,
+                M::QcEarbuds,
+                M::QcHeadphones2,
+            ],
+        ),
+        (
+            Request::SetAutoPause(false),
+            &[0x01, 0x18, 0x02, 0x01, 0x00],
+            &[M::QcEarbudsIi, M::QcUltraEarbuds2],
+        ),
+        (
+            Request::SetAutoAnswer(true),
+            &[0x01, 0x1B, 0x02, 0x01, 0x01],
+            &[M::QcEarbudsIi, M::QcUltraEarbuds2],
+        ),
+        (
+            Request::SetAutoTransparency(true),
+            &[0x01, 0x1D, 0x02, 0x01, 0x01],
+            &[M::QcEarbudsIi],
+        ),
+        (
+            prompts,
+            &[0x01, 0x03, 0x02, 0x02, 0x24, 0x01],
+            &[
+                M::QcEarbudsIi,
+                M::QcUltraEarbuds2,
+                M::QcUltraEarbuds,
+                M::QcEarbuds,
+                M::SportEarbuds,
+                M::UltraOpen,
+            ],
+        ),
+    ];
+    let mut typed = BTreeSet::new();
+    for (request, bytes, models) in rows {
+        let function = u16::from_be_bytes([bytes[0], bytes[1]]);
+        for id in models {
+            let model = model_by_id(*id);
+            assert_eq!(encode_request(&request, model).unwrap(), bytes, "{id:?}");
+            typed.insert((model.product_id, function));
+        }
+    }
+    let opened: BTreeSet<(u16, u16)> = RESTS_ON
+        .iter()
+        .filter(|r| matches!(r.on, Basis::Official { .. }))
+        .map(|r| (model_by_id(r.model).product_id, r.function))
+        .collect();
+    assert_eq!(opened, typed);
+    // The exceptions of the ruling stay closed.
+    for id in [M::Qc45, M::QcHeadphones, M::QcUltraHeadphones2] {
+        assert!(refused(prompts, id), "{id:?}");
+    }
+    assert!(refused(Request::SetAutoPowerOff(20), M::QcHeadphones));
+    for id in [M::QcUltraEarbuds, M::QcUltraEarbuds2] {
+        assert!(refused(Request::SetMultipoint(true), id), "{id:?}");
+    }
+    assert_eq!(not_tried(M::SportEarbuds), ["equalizer", "voice prompts"]);
+    assert_eq!(not_tried(M::QcUltraHeadphones), [""; 0]);
+}
+
 // Rule H2 of 2026-12-25: a change opened without a source fails, and so does a source that opens nothing.
 #[test]
 fn what_was_opened_in_december_has_its_sources() {
@@ -366,6 +464,7 @@ fn what_was_opened_in_december_has_its_sources() {
         .collect();
     let rows: BTreeSet<(u16, u16)> = RESTS_ON
         .iter()
+        .filter(|r| matches!(r.on, Basis::Separate(_)))
         .map(|r| (model_by_id(r.model).product_id, r.function))
         .collect();
     assert_eq!(rows, opened);

@@ -6,9 +6,10 @@
 //! model it is: its page has one "Model" row until then.
 
 use dc_api::sennheiser::{
-    AntiWind, Body, EQ_LIMIT, Gains, NoiseMode, PowerOff, SennheiserHost, SennheiserModel,
-    SennheiserReadings, SennheiserSetting, SoundMode, Switch, has_settings, model_of,
-    noise_cancelling_covered, refused, sound_mode_kept, transparency_level_ignored,
+    AntiWind, Body, EQ_LIMIT, Gains, LEVEL_STEPS, NoiseMode, PowerOff, Prompts, SennheiserHost,
+    SennheiserModel, SennheiserReadings, SennheiserSetting, SoundMode, Switch, TapSensitivity,
+    has_settings, model_of, noise_cancelling_covered, refused, sound_mode_kept,
+    transparency_level_ignored,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::Reading;
@@ -32,7 +33,7 @@ pub const LEVEL_LOCK: &str = "Turn off Adaptive noise cancelling to change this"
 pub const NOT_HEARD: &str = "Not heard: Transparency is on";
 /// Why noise cancelling cannot be turned on now.
 pub const COVERED_LOCK: &str = "Turn off Transparency to change this";
-/// The equalizer is one of the headphones' sound modes; this app reads and sets them on the Momentum 5 alone.
+/// The equalizer is one of the headphones' sound modes.
 pub const EQ_NOTE: &str = "The equalizer and bass boost are heard only while the headphones' sound mode is the equalizer.";
 
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
@@ -169,6 +170,17 @@ fn level(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     if !has(&h.transparency_level) {
         return;
     }
+    if model.level_steps() {
+        k.choice(
+            "Transparency level",
+            &h.transparency_level,
+            &LEVEL_STEPS.map(|l| (level_step(l), l)),
+            |l| level_step(*l),
+            |l| Setting::Sennheiser(SennheiserSetting::TransparencyLevel(l)),
+        )
+        .read_only(refused(model, SennheiserSetting::TransparencyLevel(1)));
+        return;
+    }
     let row = k.slider(
         "Transparency level",
         &h.transparency_level,
@@ -194,6 +206,19 @@ fn sound(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     k.group("Sound");
     sound_mode(k, model, h);
     switch(k, model, h, Switch::BassBoost, "Bass boost", "");
+    equalizer(k, model, h);
+    let sub = "Sound comes from around you";
+    switch(k, model, h, Switch::Immersive, "Immersive audio", sub);
+    let sub = "Immersive audio stays in its place when you turn your head";
+    switch(k, model, h, Switch::HeadTracking, "Head tracking", sub);
+    let sub = "Less delay between picture and sound";
+    switch(k, model, h, Switch::LowLatency, "Low latency", sub);
+    if has(&h.codec) {
+        k.value("Codec", Field::reported(&h.codec), |c| c.name().to_owned());
+    }
+}
+
+fn equalizer(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     if !has(&h.equalizer) {
         return;
     }
@@ -271,6 +296,36 @@ fn sidetone(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     }
 }
 
+fn prompts_and_taps(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
+    if has(&h.voice_prompts) {
+        k.choice(
+            "Voice prompts",
+            &h.voice_prompts,
+            &Prompts::ALL.map(|p| (prompts(p), p)),
+            |p| prompts(*p).to_owned(),
+            |p| Setting::Sennheiser(SennheiserSetting::Prompts(p)),
+        )
+        .sub("What you hear when something changes")
+        .read_only(refused(model, SennheiserSetting::Prompts(Prompts::Off)));
+    }
+    let sub = "Off, taps do nothing";
+    switch(k, model, h, Switch::Touch, "Touch controls", sub);
+    if has(&h.tap_sensitivity) {
+        k.choice(
+            "Tap sensitivity",
+            &h.tap_sensitivity,
+            &TapSensitivity::ALL.map(|t| (tap(t), t)),
+            |t| tap(*t).to_owned(),
+            |t| Setting::Sennheiser(SennheiserSetting::TapSensitivity(t)),
+        )
+        .sub("High takes a light tap")
+        .read_only(refused(
+            model,
+            SennheiserSetting::TapSensitivity(TapSensitivity::High),
+        ));
+    }
+}
+
 fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
     let (worn, them) = match model.body {
         Body::Headband => ("On-head detection", "the headphones"),
@@ -298,6 +353,7 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
         "Some outside sound comes through during calls",
     );
     sidetone(k, model, h);
+    prompts_and_taps(k, model, h);
     if has(&h.auto_power_off) {
         k.choice(
             "Auto power off",
@@ -318,6 +374,15 @@ fn controls(k: &mut Kit<'_>, model: &SennheiserModel, h: &SennheiserReadings) {
             SennheiserSetting::AutoPowerOff(PowerOff::Never),
         ));
     }
+    let sub = "The battery charges more slowly and not to the full, so that it lasts longer";
+    switch(
+        k,
+        model,
+        h,
+        Switch::BatteryProtection,
+        "Battery protection",
+        sub,
+    );
 }
 
 /// The phones and computers the device lists, in the words of the approved Connection page.
@@ -382,6 +447,33 @@ const fn noise_mode(m: NoiseMode) -> &'static str {
     }
 }
 
+/// The maker's app calls the steps low, middle and high; another level is a number.
+fn level_step(level: u8) -> String {
+    let [low, middle, high] = LEVEL_STEPS;
+    match level {
+        l if l == low => "Low".to_owned(),
+        l if l == middle => "Medium".to_owned(),
+        l if l == high => "High".to_owned(),
+        l => format!("{l}%"),
+    }
+}
+
+const fn prompts(p: Prompts) -> &'static str {
+    match p {
+        Prompts::Off => "Off",
+        Prompts::Tones => "Tones",
+        Prompts::Voice => "Voice and tones",
+    }
+}
+
+const fn tap(t: TapSensitivity) -> &'static str {
+    match t {
+        TapSensitivity::High => "High",
+        TapSensitivity::Medium => "Medium",
+        TapSensitivity::Low => "Low",
+    }
+}
+
 const fn wind(w: AntiWind) -> &'static str {
     match w {
         AntiWind::Off => "Off",
@@ -395,7 +487,7 @@ const fn sound_mode_name(m: SoundMode) -> &'static str {
         SoundMode::Off => "Off",
         SoundMode::Equalizer => "Equalizer",
         SoundMode::SpeechClarity => "Speech clarity",
-        SoundMode::Personal => "Sound personalization",
+        SoundMode::Personal => "A mode of the Sennheiser app",
     }
 }
 

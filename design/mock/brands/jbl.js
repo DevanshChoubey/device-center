@@ -15,6 +15,12 @@
   const balance = v => v == 0 ? "Middle" : v < 0 ? `${-v} to the left` : `${v} to the right`;
   const bal = { type: "slider", key: "balance", title: "Balance", value: 0, min: -15, max: 15, words: balance };
   const prompts = { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" };
+  const spatial = value => ({ type: "choice", key: "spatial", title: "Spatial sound", value, options: SPATIAL });
+  const adaptive = { type: "switch", key: "adaptive", title: "Adaptive noise cancelling", value: "on" };
+  const compensation = { type: "switch", key: "comp", title: "Automatic compensation", sub: "Makes up for how they sit", value: "on" };
+  const worn = { type: "switch", key: "worn", title: "Pause when taken off", sub: "Playback goes on when you put them on again", value: "on" };
+  const voice = { type: "choice", key: "voice", title: "VoiceAware", sub: "How much of your own voice you hear in a call", value: "Off", options: ["Off", "Low", "Medium", "High"].map(p => [p, p]) };
+  const poweroff = { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) };
   const untried = what => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried ${what} on this model yet. A change counts only when the earbuds confirm it.`;
   /* The Fast Pair page (fastpair.js) with one more group. */
   const fastPair = d => ({ groups: [
@@ -42,15 +48,27 @@
           { type: "choice", key: "spatial", title: "Spatial sound", value: "Music", options: SPATIAL },
           { type: "switch", key: "low", title: "Low-volume equalizer", sub: "Changes the sound at low volume", value: "off" },
           { type: "slider", key: "balance", title: "Balance", value: 0, min: -15, max: 15, words: balance }]), { title: "More settings", rows: [
-          { type: "choice", key: "voice", title: "VoiceAware", sub: "How much of your own voice you hear in a call", value: "Off", options: ["Off", "Low", "Medium", "High"].map(p => [p, p]) },
+          { type: "choice", key: "voice", title: "VoiceAware", sub: "How much of your own voice you hear in a call", value: "Off", options: ["Off", "Low", "Medium", "High"].map(p => [p, p]) }, worn,
           { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" },
-          { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) }] }] })) },
+          { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) }] }], note: untried("to change the automatic play and pause").replaceAll("the earbuds", "the headphones") })) },
       { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
-        page: page(() => ({ groups: [noise(MODES, [level]), sound([bal]), { title: "More settings", rows: [prompts] }], note: untried("to change the voice prompts and the balance") })) },
+        page: page(() => ({ groups: [noise(MODES, [level, adaptive, compensation]), sound([spatial("Off"), bal]), { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the voice prompts, the balance, spatial sound, the automatic power off, adaptive noise cancelling and automatic compensation") })) },
       { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
-        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("to change the balance") })) },
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the balance and the automatic power off") })) },
       { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
-        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("a change") })) }],
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("a change") })) },
+      /* No noise cancelling: the strip has three modes. */
+      { id: "jflat", name: "Gym Buds", model: "JBL WAVE FLEX", brand: "JBL", cls: "earbuds", tone: "#e88b4f", about: { firmware: "2.2.0" }, parts: buds(90, 80, 70),
+        page: page(() => ({ groups: [noise(MODES.slice(1))], note: untried("a change") })) },
+      /* The newest frames: the modes can only be read, the rest is changed. */
+      { id: "jnew", name: "Office Cans", model: "JBL Live 780NC", brand: "JBL", cls: "headphones", tone: "#6c7bd9", about: { firmware: "1.4.0" },
+        parts: [{ key: "main", label: "Headphones", pct: 70 }],
+        page: page(() => ({ groups: [{ title: "Noise control", rows: [{ type: "value", title: "Noise control", value: "Ambient Aware" }, adaptive, compensation] },
+          { title: "Sound", rows: [spatial("Movie")] }, { title: "More settings", rows: [voice, prompts, poweroff] }], note: untried("a change").replaceAll("the earbuds", "the headphones") })) },
+      /* Headphones without noise control. */
+      { id: "jplain", name: "Hall Cans", model: "JBL Tune 520BT", brand: "JBL", cls: "headphones", tone: "#93a0b8", about: { firmware: "1.2.0" },
+        parts: [{ key: "main", label: "Headphones", pct: 55 }],
+        page: page(() => ({ groups: [{ title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts, poweroff] }], note: untried("a change").replaceAll("the earbuds", "the headphones") })) }],
     scenes: {
       "jbl": ["Headphones, all read", { dev: "jlive" }],
       "jbl-wait": ["Mode waiting", { dev: "jlive", f: { noise: "nc>talk" } }],
@@ -65,6 +83,9 @@
       "jbl-level-wait": ["Level waiting", { dev: "jflex", f: { level: "6>3" } }],
       "jbl-modes": ["Only the modes", { dev: "jwave" }],
       "jbl-modes-off": ["Only the modes, and it is off", { dev: "jwave", f: { noise: "off" } }],
+      "jbl-three": ["Three modes, no noise cancelling", { dev: "jflat" }],
+      "jbl-new": ["Mode shown only, the rest changed", { dev: "jnew" }],
+      "jbl-plain": ["No noise control", { dev: "jplain" }],
       "jbl-readonly": ["A change nobody has tried", { dev: "jtune" }],
       "jbl-fastpair": ["Read over Fast Pair", { dev: "jwave", f: { "kit.model": "fastpair" } }],
       "jbl-nolink": ["No control link, no Fast Pair", { dev: "jlive", f: { "kit.model": "nolink" } }],

@@ -212,6 +212,7 @@ pub(crate) fn earbuds_profile(model: &Model) -> LinkProfile {
             service: le.service,
             notify: le.notify,
             write: le.write,
+            asides: le.asides,
             discover: true,
         },
     }

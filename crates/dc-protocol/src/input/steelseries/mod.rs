@@ -316,6 +316,39 @@ pub static SENT: &[Sent] = &[
         proof(analog!("commands.rs#L38"), true),
         proof(analog_readme!("467"), true),
     ]),
+    asks_own(analog::START[0], "where a second press starts, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L20"), true),
+        proof(analog_readme!("449"), true),
+    ]),
+    changes_own(analog::START, "set where a second press starts, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L37"), true),
+        proof(analog_readme!("427"), true),
+    ]),
+    asks_own(analog::GUARD[0], "the guard against slips, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L26"), true),
+        proof(analog_readme!("452"), true),
+    ]),
+    changes_own(analog::GUARD, "set the guard against slips, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L41"), true),
+        proof(analog_readme!("470"), true),
+    ]),
+    asks_own(analog::BY[0], "how much deeper a guarded key must go, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L27"), true),
+        proof(analog_readme!("453"), true),
+    ]),
+    // Read in the firmware, and tried by nobody: L426 of the same README.
+    changes_own(analog::BY, "set how much deeper a guarded key must go, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L42"), false),
+        proof(analog_readme!("471"), false),
+    ]),
+    asks_own(analog::LASTS[0], "how long a guard lasts, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L28"), true),
+        proof(analog_readme!("454"), true),
+    ]),
+    changes_own(analog::LASTS, "set how long a guard lasts, Apex Pro Gen 3 and Apex Pro", [
+        proof(analog!("commands.rs#L43"), false),
+        proof(analog_readme!("472"), false),
+    ]),
     asks(BATTERY, "battery, by receiver", [
         proof("https://github.com/gort818/aerox3-wireless/blob/aa1020d493bfcb451438a5cd5e00aed249d9bc29/aerox3-wireless.txt#L151", true),
         proof("https://github.com/flozz/rivalcfg/blob/189ff05f4022d58b9bac5cf388ad4a4b4892fc7f/rivalcfg/devices/aerox3_wireless_wireless.py#L7-L34", false),

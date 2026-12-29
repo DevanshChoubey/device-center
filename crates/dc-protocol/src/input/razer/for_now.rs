@@ -113,7 +113,7 @@ impl ForNow {
     }
 
     fn turn_for(&self, step: Step) -> Option<Turn> {
-        let ask = |profile| wire::ask(self.has.polling, self.field(), profile);
+        let ask = |profile| wire::ask(self.has.ways(), self.field(), profile);
         let asked = match step {
             Step::Profile => wire::ask_profile(),
             Step::Stored | Step::StoredAfter => ask(self.profile)?,
@@ -142,7 +142,7 @@ impl ForNow {
     fn heard(&mut self, step: Step, outcome: Outcome) {
         let said = outcome.arguments();
         let value = |said: Result<Vec<u8>, ReadError>| {
-            said.and_then(|a| wire::value(self.has.polling, self.field(), &a))
+            said.and_then(|a| wire::value(self.has.ways(), self.field(), &a))
         };
         match step {
             Step::Profile => match said.and_then(|a| wire::profile(&a)) {

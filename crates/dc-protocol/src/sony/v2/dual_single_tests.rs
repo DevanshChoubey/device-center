@@ -83,10 +83,11 @@ fn noise_cancelling_with_an_undecoded_byte_is_not_guessed() {
     assert!(read(&[0x67, 0x16, 0x01, 0x01, 0x00, 0x00, 0x0A]).is_err());
 }
 
-// provenance: ours (rule H2). A WH-XB910N lists the type too, and one source has its write
-// (docs/sony-id-audit.md). Until 2026-12-25 the command was on `DISABLED_COMMANDS` for every model.
+// provenance: ours (rule H2). A real WH-XB910N took these bytes for each mode (sonyctl 2c24bf3, docs/protocol.md L63-L88), which are the message class of Sony's app
+// (mos9527 04fedec `ProtocolV2T1.hpp` L6066, read 2026-12-29; docs/sony-id-audit.md). Until 2026-12-25 the command was on
+// `DISABLED_COMMANDS` for every model.
 #[test]
-fn it_is_not_written_without_two_sources() {
+fn it_is_written_only_on_the_models_with_a_source() {
     let set = Request::SetNcAsm(NcAsmSetting {
         mode: ListeningMode::Ambient,
         focus_on_voice: false,
@@ -97,7 +98,7 @@ fn it_is_not_written_without_two_sources() {
         .filter(|m| payload(&set, &m.caps, &listed()).is_ok())
         .map(|m| m.name)
         .collect();
-    assert_eq!(written, ["WH-1000XM4C"]);
+    assert_eq!(written, ["WH-1000XM4C", "WH-XB910N"]);
     assert_eq!(
         payload(&set, &SonyCaps::NONE, &listed()),
         Err(MessageError::NotPorted {

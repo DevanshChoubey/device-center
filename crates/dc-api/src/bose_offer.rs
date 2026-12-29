@@ -4,9 +4,10 @@
 //! Nothing here looks at the link: whether a value is current is in its [`dc_core::Reading`].
 
 use dc_core::{Freshness, Reading, Timestamp};
-use dc_protocol::bose::guard::{cnc_switch_off, read_off, write_off};
+use dc_protocol::bose::guard::{cnc_switch_off, prompts_go_by_the_device, read_off, write_off};
 use dc_protocol::bose::messages::{Language, VoicePrompts, function as f};
 use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId};
+use dc_protocol::bose::own::Own;
 
 use crate::DeviceSnapshot;
 use crate::bose_snapshot::{AudioMode, BoseSetting, Has, audio_mode};
@@ -42,6 +43,10 @@ pub enum BoseFeature {
     VoicePrompts,
     /// Auto power off.
     AutoPowerOff,
+    /// One of the switches the device answered for.
+    Own(Own),
+    /// What a button does.
+    Shortcut,
 }
 
 /// What this app does with a feature on one model.
@@ -56,7 +61,7 @@ pub enum BoseSupport {
 }
 
 impl BoseFeature {
-    /// Every feature.
+    /// Every feature that the table of models has.
     pub const ALL: [Self; 13] = [
         Self::Anr,
         Self::NoiseCancelling,
@@ -88,6 +93,8 @@ impl BoseFeature {
             Self::AutoTransparency => f::AUTO_TRANSPARENCY,
             Self::VoicePrompts => f::VOICE_PROMPTS,
             Self::AutoPowerOff => f::AUTO_POWER_OFF,
+            Self::Own(own) => own.function(),
+            Self::Shortcut => f::BUTTONS,
         }
     }
 
@@ -105,6 +112,8 @@ impl BoseFeature {
             Self::AutoTransparency => has.auto_transparency,
             Self::VoicePrompts => has.voice_prompts,
             Self::AutoPowerOff => has.auto_power_off,
+            // The device says it, not the table.
+            Self::Own(_) | Self::Shortcut => false,
         }
     }
 }
@@ -130,6 +139,8 @@ impl BoseSetting {
             Self::AutoTransparency(_) => BoseFeature::AutoTransparency,
             Self::VoicePrompts { .. } => BoseFeature::VoicePrompts,
             Self::AutoPowerOff(_) => BoseFeature::AutoPowerOff,
+            Self::Own(own, _) => BoseFeature::Own(own),
+            Self::Shortcut(..) => BoseFeature::Shortcut,
         }
     }
 }
@@ -150,7 +161,9 @@ pub(crate) fn change_off(model: &BoseModel, feature: BoseFeature) -> Option<&'st
         | BoseFeature::AutoPause
         | BoseFeature::AutoTransparency
         | BoseFeature::VoicePrompts
-        | BoseFeature::AutoPowerOff => None,
+        | BoseFeature::AutoPowerOff
+        | BoseFeature::Own(_)
+        | BoseFeature::Shortcut => None,
     })
 }
 
@@ -219,7 +232,9 @@ pub fn bose_asks_first(s: &DeviceSnapshot, setting: BoseSetting) -> Option<&'sta
         | BoseSetting::AutoPause(_)
         | BoseSetting::AutoTransparency(_)
         | BoseSetting::VoicePrompts { .. }
-        | BoseSetting::AutoPowerOff(_) => return None,
+        | BoseSetting::AutoPowerOff(_)
+        | BoseSetting::Own(..)
+        | BoseSetting::Shortcut(..) => return None,
     }
     let model = model_of(s)?;
     (support(model, BoseFeature::Multipoint) == BoseSupport::Changeable).then_some(
@@ -300,6 +315,19 @@ pub fn bose_auto_power_off_minutes(s: &DeviceSnapshot) -> &'static [u8] {
     model_of(s)
         .and_then(|m| m.caps.auto_power_off)
         .unwrap_or_default()
+}
+
+/// Why the voice prompts cannot be switched on and off on `model`, by what the device said in `prompts`.
+pub(crate) fn prompt_switch_off(model: &BoseModel, prompts: &VoicePrompts) -> Option<&'static str> {
+    (prompts_go_by_the_device(model.id) && !prompts.may_switch)
+        .then_some("this model does not let its voice prompts be switched on or off")
+}
+
+/// The same for a front end; `None` while there is no value.
+#[must_use]
+pub fn bose_prompt_switch_off(s: &DeviceSnapshot) -> Option<&'static str> {
+    let prompts = s.bose.as_ref()?.voice_prompts.value()?.shown();
+    prompt_switch_off(model_of(s)?, prompts)
 }
 
 /// The languages the device says it has, in the order of its own codes: the ones a change is
@@ -402,9 +430,11 @@ mod tests {
                 F::AudioMode,
                 F::Eq,
                 F::Spatial,
+                F::Sidetone,
                 F::AutoAnswer,
                 F::AutoPause,
                 F::AutoTransparency,
+                F::VoicePrompts,
             ]
         );
         assert_eq!(
@@ -434,7 +464,14 @@ mod tests {
         );
         assert_eq!(
             changeable("QuietComfort Ultra Earbuds (2nd Gen)"),
-            [F::AudioMode, F::Eq]
+            [
+                F::AudioMode,
+                F::Eq,
+                F::Sidetone,
+                F::AutoAnswer,
+                F::AutoPause,
+                F::VoicePrompts
+            ]
         );
         assert_eq!(
             changeable("Noise Cancelling Headphones 700"),
@@ -456,17 +493,37 @@ mod tests {
         );
         assert_eq!(
             changeable("QuietComfort Earbuds"),
-            [F::NoiseCancelling, F::AudioMode]
+            [
+                F::NoiseCancelling,
+                F::AudioMode,
+                F::Eq,
+                F::Sidetone,
+                F::VoicePrompts
+            ]
         );
-        assert_eq!(changeable("Ultra Open Earbuds"), [F::AudioMode, F::Eq]);
+        assert_eq!(
+            changeable("Ultra Open Earbuds"),
+            [F::AudioMode, F::Eq, F::VoicePrompts]
+        );
+        // Since 2026-12-28, by the vendor's app (`dc_protocol::bose::guard::RESTS_ON`).
+        assert_eq!(
+            changeable("QuietComfort Earbuds II"),
+            [
+                F::Eq,
+                F::Sidetone,
+                F::AutoAnswer,
+                F::AutoPause,
+                F::AutoTransparency,
+                F::VoicePrompts
+            ]
+        );
+        assert_eq!(changeable("Sport Earbuds"), [F::Eq, F::VoicePrompts]);
         // Since 2026-12-25; the sources are at the rows of `dc_protocol::bose::models`.
         assert_eq!(
             changeable("QuietComfort Headphones (2nd Gen)"),
-            [F::AudioMode]
+            [F::AudioMode, F::Eq, F::Sidetone]
         );
         for name in [
-            "QuietComfort Earbuds II",
-            "Sport Earbuds",
             "Sport Open Earbuds",
             "Ultra Open Earbuds (2nd Gen)",
             "Sport Open Earbuds (2025)",
@@ -604,6 +661,7 @@ mod tests {
             enabled: true,
             language: Language::EnglishUs,
             supported: 0x8000_0013,
+            may_switch: false,
             battery_announce: None,
         };
         assert_eq!(

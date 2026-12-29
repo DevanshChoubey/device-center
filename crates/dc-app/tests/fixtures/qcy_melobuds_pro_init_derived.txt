@@ -1,0 +1,16 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/qcy/reports/MeloBudsPro_4D4A_2.0.6.txt (what a real QCY MeloBuds Pro, firmware 2.0.6, has on each characteristic and in each item) and docs/qcy/PROTOCOL.md section 3 there (how they are asked)
+# model: QCY MeloBuds Pro
+# address: 02:00:00:00:00:06
+# name: QCY MeloBuds Pro
+# note: 07, 08 and 0d are characteristics of their own, carried as number, length and value (dc_protocol::address::Aside). The order and the times are ours
+0 out 07 00
+10 in 07 06 02 00 06 02 00 06
+10 out 08 00
+20 in 08 03 5f 5f 00
+20 out ff 03 fe 01 17
+30 in ff 05 17 03 02 00 00
+30 out ff 03 fe 01 09
+40 in ff 03 09 01 02
+40 out 0d 00
+50 in 0d 14 01 06 02 05 03 01 04 01 05 02 06 03 07 00 08 00 00 00 00 00

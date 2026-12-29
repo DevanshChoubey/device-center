@@ -11,6 +11,7 @@ use crate::core::AppCore;
 use crate::paint::svg::Svgs;
 use crate::screens::Intent;
 use crate::theme::tokens::Palette;
+use crate::view::galaxy::more::Place;
 use crate::view::galaxy::noise::{
     EARBUDS_GROUP, FOOTNOTE, SwitchRow, TIMEOUT_SEGMENTS, TIMEOUT_TITLE, TIMEOUTS, TimeoutRow,
     VOICE_GROUP, page,
@@ -195,5 +196,5 @@ pub fn show(
             intent = Some(write(*setting));
         }
     });
-    intent
+    intent.or(super::more(ui, core, device, Place::Noise, svgs, pal))
 }

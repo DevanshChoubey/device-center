@@ -4,7 +4,7 @@
 use dc_protocol::bose::messages::Request;
 
 use super::*;
-use crate::bose_snapshot::{BoseSetting, Cnc};
+use crate::bose_snapshot::{BoseSetting, Cnc, Own};
 use crate::session::bose::plan::plan_write;
 
 // observed: every reply payload but the battery, charging and firmware ones is bosectl's
@@ -31,7 +31,21 @@ const NC700: &str = "# provenance: derived-doc\n\
 147 out 01 0b 01 00\n\
 167 in 01 0b 03 03 01 02 0f\n\
 168 out 01 04 01 00\n\
-188 in 01 04 03 01 b4\n";
+188 in 01 04 03 01 b4\n\
+189 out 01 08 01 00\n\
+190 in 01 08 04 01 04\n\
+190 out 01 0e 01 00\n\
+191 in 01 0e 03 01 01\n\
+191 out 01 10 01 00\n\
+192 in 01 10 04 01 04\n\
+192 out 01 16 01 00\n\
+193 in 01 16 04 01 04\n\
+193 out 01 20 01 00\n\
+194 in 01 20 04 01 04\n\
+194 out 01 22 01 00\n\
+195 in 01 22 04 01 04\n\
+195 out 01 09 01 00\n\
+196 in 01 09 03 0b 80 05 03 00 01 20 88 00 00 00 80\n";
 
 fn cnc(level: u8, enabled: bool) -> Cnc {
     Cnc { level, enabled }
@@ -178,4 +192,52 @@ fn the_2020_earbuds_take_a_level_and_no_switch() {
     assert!(refused(plan(&b, None, Some(false))));
     b.noise_cancelling = confirmed(cnc(6, false), snapshot_at(1));
     assert!(refused(plan(&b, None, Some(true))));
+}
+
+// observed: bosectl NOTES.md :87-89 (`01` to `00` and back, answered with the new value) and :98-105 (the shortcut, its list and
+// a change of it), 67386bf, read 2026-12-28; which action is chosen is ours.
+#[tokio::test(start_paused = true)]
+async fn what_the_headphones_answered_for_is_read_and_changed() {
+    let h = started(
+        "1000 out 01 0e 02 01 00\n\
+1020 in 01 0e 03 01 00\n\
+1021 out 01 09 02 03 80 05 10\n\
+1041 in 01 09 03 0b 80 05 10 00 01 20 88 00 00 00 80\n",
+    )
+    .await;
+    h.at(900).await;
+    let s = h.state.borrow().clone();
+    let b = s.bose.as_ref().unwrap();
+    // Seven were asked, and one is there.
+    assert_eq!(b.own.keys().collect::<Vec<_>>(), [&Own::KeepLevel]);
+    assert_eq!(b.own[&Own::KeepLevel], confirmed(true, snapshot_at(191)));
+    let shortcut = &b.shortcuts[0];
+    assert_eq!((shortcut.button, shortcut.press), (0x80, 5));
+    assert_eq!(shortcut.offered, [3, 13, 16]);
+    assert_eq!(shortcut.action, confirmed(3, snapshot_at(196)));
+    // Both were changed on a real one of this model.
+    assert_eq!(s.settings_not_tried(), None);
+
+    let send = async |at, setting| {
+        h.at(at).await;
+        let rx = h.set(Setting::Bose(setting)).await;
+        timeout(Duration::from_secs(60), rx).await.unwrap().unwrap()
+    };
+    // What the headphones do not have, or do not offer now, is not sent.
+    for setting in [
+        BoseSetting::Own(Own::AutoVolume, true),
+        BoseSetting::Shortcut(0x80, 1),
+        BoseSetting::Shortcut(0x80, 7),
+        BoseSetting::Shortcut(3, 3),
+    ] {
+        assert!(send(950, setting).await.is_err(), "{setting:?}");
+    }
+    let off = BoseSetting::Own(Own::KeepLevel, false);
+    assert_eq!(send(1000, off).await, Ok(WriteOutcome::Confirmed));
+    let spotify = BoseSetting::Shortcut(0x80, 16);
+    assert_eq!(send(1020, spotify).await, Ok(WriteOutcome::Confirmed));
+    let b = h.state.borrow().bose.clone().unwrap();
+    assert_eq!(b.own[&Own::KeepLevel].value().unwrap().shown(), &false);
+    assert_eq!(b.shortcuts[0].action.value().unwrap().shown(), &16);
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

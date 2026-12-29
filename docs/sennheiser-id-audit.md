@@ -157,14 +157,11 @@ Momentum 4, Momentum 5, Accentum and Momentum True Wireless 4 ids were seen on r
 Why something is off:
 
 - **HDB 630 transparency switch** (`1804`): in no source for this model.
-- **Momentum Sport.** Its level is set to 1, 50 or 100 by both sources, and we have a dial, so it is only shown. Its equalizer was
-  read back with `1002` only. For the touch lock the sources disagree.
+- **Momentum Sport.** For the touch lock the sources disagree.
 - **Momentum 5 anti-wind "auto".** It is acknowledged and reads back as "max" (Ariazonaa `m5-6.21.5-hardware.json`).
-- **Accentum equalizer and bass boost.** The first uses the older equalizer
-  commands (onlyilkr L169); the other is not in the maker's file.
 - **Momentum True Wireless 4.** Its on-head detection was read and never changed, and the maker's file for it does not have it. Its list of
   paired devices has two readings of the count.
-- **Prompts, touch lock, finding an earbud (`2C02`).** Not offered. The equalizer and bass
+- **Finding an earbud (`2C02`).** Not offered. The equalizer and bass
   boost are heard only while the sound mode is the equalizer.
 
 ### Opened on 2026-12-25
@@ -213,9 +210,35 @@ and Scharkenberg/Momentum5 `0f02671`, `frames.json` L2968-3121, each level with 
 Asfax03L L270-271; Ariazonaa `48e6dee`, `m5-6.21.5-hardware.json` L725-740). Modes: 1 the equalizer, 2 speech clarity. 0 (nothing) and 3 (a profile of
 the maker's app) are shown; from those the mode is not changed, because this app could not put it back.
 
-**In the files and left closed:** the equalizer of the Accentum and Accentum True Wireless (its form depends on the firmware, and `1003` is not shown to
-answer there), the touch lock (a real Momentum Sport does it otherwise), the anti-wind and level of the two models nobody has shown, low
-latency, prompts, finding an earbud.
+**In the files and left closed on that day:** the touch lock of the Momentum Sport (a real one does it otherwise), the anti-wind of the Accentum True Wireless and
+the Momentum True Wireless 3, which nobody has shown, and finding an earbud. The rest was opened on 2026-12-29:
+
+### The smaller settings, 2026-12-29
+
+Two kinds of source, read 2026-12-29. **Captures** of real ones: Ariazonaa/momentum-control `d838ebb` (MIT), `tests/CapturedPackets`, a Momentum 4 on 3.37.3 and 3.38.3 and
+a Momentum 5 on 6.21.5; Scharkenberg/momentum5 `212e009` (a Momentum 5). **The maker's app**: hellzyeahh/earshot `2da98aa` (MIT), `docs/research/research_notes/Top brand
+headset protocols/sennheiser.md`, notes of Smart Control 4.9.3 that name the file of each model; the table is L371-L410. Facts only.
+
+| Setting | Request | Models by capture | Models by the app (nobody is known to have tried it) |
+| :--- | :--- | :--- | :--- |
+| Voice prompts | `0801 0..2`, read with `0802` | Momentum 4 (`prompts-set.json`, each listened to), Momentum 5 (`m5-6.21.5-hardware.json` L193-L215) | Accentum, Plus, True Wireless; Momentum True Wireless 3, 4; Sport (L388) |
+| Touch controls | `1606`, read with `1607`; 1 is **off** | Momentum 4 (`touch-wear-podcast.json` L29-L58), Momentum 5 (hardware L93-L118) | the same but the Sport (L398) |
+| Sound mode 1 or 2 | `0803 00 mode` | Momentum 4 (`touch-wear-podcast.json` L61-L91), Momentum 5 | the same six (L390). Mode 3 is a flat sound on older firmware and a profile on newer: only shown |
+| Codec, only read | `0800` | Momentum 4 (`codec.json`: `05`, aptX HD), Momentum 5 (`frames.json` L989-L999: `FF`, nothing in use) | the same six (L391) |
+| Battery protection | `060A`, read with `060B` | Momentum 5 (`m5-6.21.5-battery-protection.json`) | Accentum True Wireless, Momentum True Wireless 4, Sport (L397) |
+| Immersive audio, head tracking | `3604`/`3605`, `3602`/`3603` | Momentum 5 (`m5-6.21.5-immersive.json`) | none |
+| Low latency | `0817`, read with `0818` | none | Accentum, Accentum True Wireless, Momentum True Wireless 3, 4 (L393). The app hides it on the Momentum 4, Accentum Plus and Sport, and momentum-control never sends it: closed there |
+| Tap sensitivity | `2600 0..2`, read with `2601` | none | Sport (L400) |
+| Transparency level in three steps | `1802` 1, 50, 100 | none | Accentum True Wireless, Momentum True Wireless 3, Sport (L377) |
+| Equalizer and bass boost | first `1000`; then `1001`, `1008` | none | Accentum, Accentum True Wireless, Sport (L451-L460) |
+
+**`1000` first.** The older equalizer has the same numbers for other things (L472-L480), and firmware tells them apart: 3.16.4 on the Accentum and the Sport, 5.0.26 on the Accentum True
+Wireless. So nothing of the equalizer is asked for or changed there before the device has answered `1000` with five bands of 6 dB either way (a Momentum 4: `05 C4 3C 00 00`). Refused, another
+answer or none: no equalizer. The curve is known from `1082` alone, and only the report of the whole wanted curve confirms a change.
+
+**Left closed:** aptX Lossless (`0407`), the compatibility mode (`0405`) and the eco mode (`0608`), which change the link itself or what it can carry; what a tap does (`1600`): the source
+lists the functions of every model together, two of them power the device off or disconnect it, and not which taps a model takes; the language of the prompts, which the app does not
+set; the room effect of the Momentum 5; health sensors of the Sport; the fit test and the hearing profile, which play sounds in the ear.
 
 Not supported, and not recognised:
 

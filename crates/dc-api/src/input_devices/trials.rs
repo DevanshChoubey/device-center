@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use dc_core::DeviceId;
 use dc_protocol::input::trial::{self, Heard, NotSent, Send};
 pub use dc_protocol::input::trial::{
-    Opened, Trial, always_goes_back as trial_goes_back, version as trial_version,
+    Opened, Trial, Value as TrialValue, always_goes_back as trial_goes_back,
+    version as trial_version,
 };
 use dc_transport::input::Interface;
 

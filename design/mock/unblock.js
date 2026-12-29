@@ -30,7 +30,14 @@ const UNB = (() => {
   const MODES = [["performance", "Performance"], ["esports", "eSports"], ["ultra", "Ultra"]], degrees = v => +v < 0 ? `−${-v}°` : +v > 0 ? `+${v}°` : "0°";
   const HEIGHT = { low: "Low", medium: "Medium", high: "High" };
   /* Its own group, between the buttons and the wheel. */
-  const movement = (x, kr, fgrp) => !x.vals.lift ? "" : fgrp("Movement", [
+  /* Turned sensor and dynamic sensitivity of a few Razer mice, 2026-12-28. */
+  const turned = (x, kr, fgrp) => !x.vals.turn ? "" : fgrp("Movement", [
+    ...kr({ type: "slider", key: "turn", title: "Rotation of the sensor", sub: "Turns the way the pointer goes, for a hand that holds the mouse at an angle", value: x.vals.turn, min: -44, max: 44, words: v => +v ? `${v} ${Math.abs(v) === 1 ? "degree" : "degrees"}` : "Not turned" }),
+    ...kr({ type: "switch", key: "dynamic", title: "Dynamic sensitivity", sub: "The pointer goes further when you move the mouse faster", value: x.vals.dynamic }),
+    ...kr({ type: "choice", key: "curve", title: "Curve of dynamic sensitivity", sub: "Counts only while dynamic sensitivity is on", value: x.vals.curve, options: [["classic", "Classic"], ["natural", "Natural"], ["jump", "Jump"]] })]);
+  const lamps = (x, kr) => !x.vals.lamp1 ? [] : ["Left", "Middle", "Right"].flatMap((side, i) => kr({ type: "choice", key: `lamp${i + 1}`, title: `${side} lamp of the receiver`, sub: i ? "" : "What the small light on the receiver tells you", value: x.vals[`lamp${i + 1}`],
+    options: [["off", "Off"], ["battery", "Battery"], ["link", "Connection"], ["rate", "Polling rate"], ["stage", "DPI stage"]] }));
+  const movement = (x, kr, fgrp) => x.vals.turn ? turned(x, kr, fgrp) : !x.vals.lift ? "" : fgrp("Movement", [
     ...x.heights ? ATK.heightRow(x, kr, "Lift-off distance", "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.") : kr({ type: "choice", key: "lift", title: "Lift-off distance", sub: "How high the mouse can be lifted before the pointer stops. Low suits a hard mat.", value: x.vals.lift,
       options: ["low", ...(x.three ? ["medium"] : []), "high"].map(h => [h, HEIGHT[h]]), words: h => HEIGHT[h] }),
     ...kr({ type: "switch", key: "straight", title: "Straight lines", sub: "Makes an almost straight movement straight. Good for drawing lines, less so for aiming.", value: x.vals.straight }),
@@ -91,5 +98,5 @@ const UNB = (() => {
       "unb-below-failed": ["The light below did not confirm", sc(BELOW, { [BELOW + ".bri.below"]: "60!80", "in.untried": "1" })]
     }
   });
-  return { devices, ids: Object.keys(devices), movement, wheel, keyLight, rapid, scenes };
+  return { devices, ids: Object.keys(devices), movement, lamps, wheel, keyLight, rapid, scenes };
 })();

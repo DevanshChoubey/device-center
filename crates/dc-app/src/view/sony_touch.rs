@@ -5,7 +5,7 @@
 //! Every text is the approved mock's (`design/mock/index.html` `pageSonyTouch`, `stSub`, `ST_FN`,
 //! `ST_CYCLE`, `ST_LINE`, `ST_LIMITED` and `pageWalk`, approved 2026-12-06 as drawn in 4376cc1,
 //! with the `stouch-limited` scene added by ruling the same day). The groups and chips a model
-//! has come from the model table ([`dc_api::touch_controls`]); a reason text is never read, only
+//! has come from the device's own list, or from the model table until it has given one ([`dc_api::touch_controls_of`]); a reason text is never read, only
 //! asked about through [`dc_api::not_reported_by_device`].
 //!
 //! The two settings are separate readings, so each group is built from its own (the mock has one
@@ -15,8 +15,8 @@
 //! has a function this app does not know.
 
 use dc_api::{
-    ApiError, DeviceSnapshot, NcCycle, Setting, SettingsSupport, TouchControls, TouchFunction,
-    TouchFunctions, not_reported_by_device, touch_controls,
+    ApiError, DeviceSnapshot, DeviceTouchControls, NcCycle, Setting, SettingsSupport,
+    TouchFunction, TouchFunctions, not_reported_by_device, touch_controls_of,
 };
 use dc_core::{DeviceClass, ReadError, Reading, WriteState};
 
@@ -58,18 +58,20 @@ pub const READING: &str = "Reading\u{2026}";
 pub const READING_WIDTHS: (f32, f32, f32) = (110.0, 90.0, 200.0);
 
 /// The touch controls of a device whose page has the Touch Controls row: a Sony protocol v2
-/// device (its other settings are on the device page, `view::brands::sonyv2`) whose model has a
-/// function per earbud or a noise control cycle. `None` for every other device.
-pub fn controls_of(s: &DeviceSnapshot) -> Option<TouchControls> {
+/// device (its other settings are on the device page, `view::brands::sonyv2`) with functions to choose from
+/// per earbud or a noise control cycle. `None` for every other device.
+pub fn controls_of(s: &DeviceSnapshot) -> Option<DeviceTouchControls> {
     match s.settings {
         SettingsSupport::CliOnly => {}
         SettingsSupport::Full | SettingsSupport::ReadingsOnly | SettingsSupport::NotSupported => {
             return None;
         }
     }
-    s.model
-        .and_then(touch_controls)
-        .filter(|c| !c.functions.is_empty() || c.cycle)
+    touch_controls_of(s).filter(|c| c.left.len() > 1 || c.right.len() > 1 || c.cycle)
+}
+
+fn has_touch(c: &DeviceTouchControls) -> bool {
+    !c.left.is_empty() || !c.right.is_empty()
 }
 
 /// Whether the device's page has the Touch Controls row and page.
@@ -85,6 +87,10 @@ pub fn function_label(f: TouchFunction) -> Option<&'static str> {
         TouchFunction::NoiseControlQuickAccess => Some("Noise control and Quick Access"),
         TouchFunction::Volume => Some("Volume"),
         TouchFunction::Playback => Some("Playback"),
+        TouchFunction::Tracks => Some("Next and previous track"),
+        TouchFunction::QuickAccess => Some("Quick Access"),
+        TouchFunction::ListeningModeQuickAccess => Some("Listening mode and Quick Access"),
+        TouchFunction::NoiseControlListeningMode => Some("Noise control and listening mode"),
         TouchFunction::Nothing => Some("Nothing"),
         TouchFunction::Unknown(_) => None,
     }
@@ -138,7 +144,7 @@ fn of_side(f: TouchFunctions, side: Side) -> TouchFunction {
     }
 }
 
-/// "unrecognised value (0x47)" (mock `stouch-unrec`).
+/// "unrecognised value (0x45)" (mock `stouch-unrec`).
 fn unrecognised_value(n: u8) -> String {
     format!("unrecognised value (0x{n:02X})")
 }
@@ -174,7 +180,7 @@ pub struct SideRow {
     pub side: Side,
     /// "Left earbud" or "Right earbud".
     pub title: &'static str,
-    /// The model's functions, in its order.
+    /// The functions this side can have, in the order of the device or of the model.
     pub chips: Vec<Chip<TouchFunction>>,
     /// The chips' accessible names, which tell the earbuds apart: "Left earbud: Volume".
     pub names: Vec<String>,
@@ -358,6 +364,10 @@ fn still_on(side: Side, f: TouchFunction) -> String {
             | TouchFunction::NoiseControlQuickAccess
             | TouchFunction::Volume
             | TouchFunction::Playback
+            | TouchFunction::Tracks
+            | TouchFunction::QuickAccess
+            | TouchFunction::ListeningModeQuickAccess
+            | TouchFunction::NoiseControlListeningMode
             | TouchFunction::Nothing,
         ) => String::new(),
     };
@@ -451,6 +461,10 @@ fn side_row(
         | TouchFunction::NoiseControlQuickAccess
         | TouchFunction::Volume
         | TouchFunction::Playback
+        | TouchFunction::Tracks
+        | TouchFunction::QuickAccess
+        | TouchFunction::ListeningModeQuickAccess
+        | TouchFunction::NoiseControlListeningMode
         | TouchFunction::Nothing => None,
     };
     let unrecognised = match own {
@@ -463,6 +477,10 @@ fn side_row(
         | TouchFunction::NoiseControlQuickAccess
         | TouchFunction::Volume
         | TouchFunction::Playback
+        | TouchFunction::Tracks
+        | TouchFunction::QuickAccess
+        | TouchFunction::ListeningModeQuickAccess
+        | TouchFunction::NoiseControlListeningMode
         | TouchFunction::Nothing => None,
     };
     let (line, retry) = side_line(s, side, value, enabled);
@@ -481,7 +499,7 @@ fn side_row(
 
 fn touch_group(
     s: &DeviceSnapshot,
-    functions: &[TouchFunction],
+    controls: &DeviceTouchControls,
     writes: &Writes,
     now: &Now,
 ) -> Body<TouchChips> {
@@ -501,8 +519,8 @@ fn touch_group(
     };
     Body::Chips(TouchChips {
         sides: [
-            side_row(s, functions, Side::Left, value, enabled),
-            side_row(s, functions, Side::Right, value, enabled),
+            side_row(s, &controls.left, Side::Left, value, enabled),
+            side_row(s, &controls.right, Side::Right, value, enabled),
         ],
         refused,
         shown: *value.shown(),
@@ -582,8 +600,7 @@ fn cycle_group(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Body<CycleChip
 /// The Touch Controls page of `s`, or `None` for a device without it ([`has_page`]).
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<TouchPage> {
     let controls = controls_of(s)?;
-    let touch =
-        (!controls.functions.is_empty()).then(|| touch_group(s, controls.functions, writes, now));
+    let touch = has_touch(&controls).then(|| touch_group(s, &controls, writes, now));
     let cycle = controls.cycle.then(|| cycle_group(s, writes, now));
     let touch_note = matches!(touch, Some(Body::Chips(_))).then_some(TOUCH_NOTE);
     let cycle_note = match &cycle {
@@ -621,18 +638,7 @@ pub fn row_sub(s: &DeviceSnapshot, now: &Now) -> Option<String> {
     let controls = controls_of(s)?;
     let lower =
         |f: TouchFunction| function_label(f).map_or("unrecognised".to_owned(), str::to_lowercase);
-    let line = if controls.functions.is_empty() {
-        match no_value(s, &s.nc_cycle, now) {
-            Some(NoValue::Reading) => READING.to_owned(),
-            Some(NoValue::Dash(line)) => line,
-            None => match &s.nc_cycle {
-                Reading::Value { value, .. } => cycle_label(*value.shown())
-                    .unwrap_or("Unrecognised")
-                    .to_owned(),
-                Reading::Unsupported { .. } | Reading::Error(_) => NOT_ON_MODEL.to_owned(),
-            },
-        }
-    } else {
+    let line = if has_touch(&controls) {
         match no_value(s, &s.touch_functions, now) {
             Some(NoValue::Reading) => READING.to_owned(),
             Some(NoValue::Dash(line)) => line,
@@ -645,6 +651,17 @@ pub fn row_sub(s: &DeviceSnapshot, now: &Now) -> Option<String> {
                         lower(shown.right)
                     )
                 }
+                Reading::Unsupported { .. } | Reading::Error(_) => NOT_ON_MODEL.to_owned(),
+            },
+        }
+    } else {
+        match no_value(s, &s.nc_cycle, now) {
+            Some(NoValue::Reading) => READING.to_owned(),
+            Some(NoValue::Dash(line)) => line,
+            None => match &s.nc_cycle {
+                Reading::Value { value, .. } => cycle_label(*value.shown())
+                    .unwrap_or("Unrecognised")
+                    .to_owned(),
                 Reading::Unsupported { .. } | Reading::Error(_) => NOT_ON_MODEL.to_owned(),
             },
         }

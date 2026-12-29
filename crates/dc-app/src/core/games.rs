@@ -49,6 +49,11 @@ impl Games {
         }
     }
 
+    /// Whether a change of this device is on its way.
+    pub(super) fn sent_to(&self, id: DeviceId) -> bool {
+        self.sent.contains_key(&id)
+    }
+
     pub(super) fn is_on(&self) -> bool {
         self.play.as_ref().is_some_and(Play::is_on)
     }
@@ -182,7 +187,8 @@ impl AppCore {
 
     /// The part of a tick for games: which run, and what is due.
     pub(super) fn tick_games(&mut self) -> bool {
-        if *self.scenes.kept() != Kept::Ready {
+        // While the screen is off, a game neither begins nor ends: the lights come back to what it left first.
+        if *self.scenes.kept() != Kept::Ready || self.dark.is_on() {
             return false;
         }
         let Some(mut play) = self.games.play.take() else {

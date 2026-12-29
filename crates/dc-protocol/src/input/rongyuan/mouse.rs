@@ -212,6 +212,14 @@ fn with_option(now: &Block, setting: &InputSetting, heights: &[LiftOff]) -> Opti
         | InputSetting::KeyOff(..)
         | InputSetting::PerformanceMode(_)
         | InputSetting::ThumbWheelReversed(_)
+        | InputSetting::Rotation(_)
+        | InputSetting::DynamicSensitivity(_)
+        | InputSetting::SensitivityCurve(_)
+        | InputSetting::ReceiverLamp(_)
+        | InputSetting::ReceiverLamps(_)
+        | InputSetting::ScreenBrightness(_)
+        | InputSetting::More(..)
+        | InputSetting::CrownSmooth(_)
         | InputSetting::PointerSpeed(_)
         | InputSetting::RapidAllTheWay(_)
         | InputSetting::FnKeysFirst(_)
@@ -575,6 +583,16 @@ impl Talk {
         }))
     }
 
+    fn height(&self, raw: u8) -> Result<InputSetting, ReadError> {
+        let heights = self.mouse.map_or(&[][..], |m| m.heights);
+        let height = heights.get(usize::from(raw)).copied();
+        let height = height.ok_or(ReadError::InvalidValue {
+            what: "lift-off distance",
+            raw: raw.into(),
+        })?;
+        Ok(InputSetting::LiftOff(height))
+    }
+
     fn value(&self, field: InputField) -> Result<InputSetting, ReadError> {
         if self.open {
             return Err(ReadError::NoReply);
@@ -601,16 +619,7 @@ impl Talk {
                 };
                 Ok(InputSetting::Sleep(timer, word(options?, at)))
             }
-            InputField::LiftOff => {
-                let raw = byte(options?, LIFT_OFF);
-                let heights = self.mouse.map_or(&[][..], |m| m.heights);
-                let height = heights.get(usize::from(raw)).copied();
-                let height = height.ok_or(ReadError::InvalidValue {
-                    what: "lift-off distance",
-                    raw: raw.into(),
-                })?;
-                Ok(InputSetting::LiftOff(height))
-            }
+            InputField::LiftOff => self.height(byte(options?, LIFT_OFF)),
             InputField::StraightLines => {
                 Ok(InputSetting::StraightLines(byte(options?, STRAIGHT) == 1))
             }
@@ -632,6 +641,14 @@ impl Talk {
             | InputField::KeyOff(_)
             | InputField::PerformanceMode
             | InputField::ThumbWheelReversed
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::More(_)
+            | InputField::CrownSmooth
             | InputField::PointerSpeed
             | InputField::RapidAllTheWay
             | InputField::FnKeysFirst

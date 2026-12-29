@@ -261,6 +261,14 @@ impl Item {
             | InputField::KeySystem
             | InputField::LitFor(_)
             | InputField::Haptics
+            | InputField::Rotation
+            | InputField::DynamicSensitivity
+            | InputField::SensitivityCurve
+            | InputField::ReceiverLamp
+            | InputField::ReceiverLamps
+            | InputField::ScreenBrightness
+            | InputField::More(_)
+            | InputField::CrownSmooth
             | InputField::RapidAllTheWay
             | InputField::LayoutOptions => return None,
         })

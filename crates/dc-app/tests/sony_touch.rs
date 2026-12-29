@@ -178,11 +178,25 @@ fn a_cycle_change_waits_and_is_confirmed() {
     );
 }
 
+// stouch-own: each side has the chips that the device listed for it.
+#[test]
+fn each_earbud_has_the_functions_the_device_lists_for_it() {
+    let rig = touch_page("sony_v2_walk_touch_own_derived.txt");
+    assert_eq!(
+        rig.selected("Left earbud: Next and previous track"),
+        Some(false)
+    );
+    assert_eq!(rig.selected("Right earbud: Playback"), Some(true));
+    assert_eq!(rig.selected("Right earbud: Nothing"), Some(false));
+    assert!(!rig.has("Right earbud: Volume"));
+    assert!(!rig.has("Right earbud: Next and previous track"));
+}
+
 // stouch-unrec.
 #[test]
 fn an_unrecognised_function_locks_the_other_earbud() {
     let rig = touch_page("sony_v2_walk_touch_unrec_derived.txt");
-    assert!(rig.has("Right earbud: unrecognised value (0x47). No option is selected."));
+    assert!(rig.has("Right earbud: unrecognised value (0x45). No option is selected."));
     assert!(rig.has("Device Center sets both earbuds in one change, so the left earbud cannot change until the right earbud has a function Device Center knows."));
     for f in FUNCTIONS {
         assert_eq!(rig.selected(&format!("Right earbud: {f}")), Some(false));
@@ -359,6 +373,16 @@ mod snapshots {
                 rig.click("Left earbud: Volume");
                 rig.advance_ms(5);
             },
+        );
+    }
+
+    #[test]
+    fn stouch_own() {
+        pair(
+            "stouch_own",
+            "sony_v2_walk_touch_own_derived.txt",
+            Screen::Sub(SubPage::SonyTouch),
+            |_| {},
         );
     }
 

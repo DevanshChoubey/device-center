@@ -728,6 +728,72 @@ pub enum DepthChange {
     Original,
 }
 
+/// Where a second press of a magnetic key starts, further down than the first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SecondPress {
+    /// At the very bottom, as the keyboard comes.
+    Bottom,
+    /// At this depth.
+    At(PressDepth),
+    /// At a depth that this program does not know in millimetres.
+    Other,
+}
+
+/// What a magnetic key has besides, on a keyboard with a second press and a guard against slips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyDeeper {
+    /// Which one.
+    pub position: KeyPosition,
+    /// Where its second press starts.
+    pub second: SecondPress,
+    /// The least depth at which it can start now, below the first press; `None` when only the bottom is left.
+    pub least: Option<PressDepth>,
+    /// Whether it must go deeper for a moment after a key next to it was pressed.
+    pub guarded: bool,
+    /// How much deeper; `None` for something that is none of the values a person can choose.
+    pub by: Option<PressDepth>,
+}
+
+/// The same of all keys, and what they have in common.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeeperKeys {
+    /// Each key that has it.
+    pub keys: Vec<KeyDeeper>,
+    /// How long a guard lasts, in milliseconds: one time for the whole keyboard.
+    pub lasts: u32,
+    /// Nobody is known to have changed any of it on this model.
+    pub not_tried: bool,
+}
+
+impl DeeperKeys {
+    /// How much deeper a guarded key can be told to go.
+    pub const BY: DepthLimits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(400),
+    };
+    /// How long a guard can be told to last, in milliseconds.
+    pub const LASTS: std::ops::RangeInclusive<u32> = 1..=1000;
+
+    /// What the key at `position` has.
+    #[must_use]
+    pub fn of(&self, position: KeyPosition) -> Option<&KeyDeeper> {
+        self.keys.iter().find(|k| k.position == position)
+    }
+}
+
+/// A change of that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeeperChange {
+    /// The second press of the key starts here; `None` is the very bottom.
+    Second(Option<PressDepth>),
+    /// Whether the key has a guard.
+    Guard(bool),
+    /// How much deeper it must go then.
+    By(PressDepth),
+    /// How long a guard lasts, in milliseconds. That is for every key, not only for the one that is named with it.
+    Lasts(u32),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

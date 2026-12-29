@@ -6,12 +6,15 @@
 //! `Unsupported`, and every Bose-only reading of any other device is absent
 //! ([`DeviceSnapshot::bose`] is `None`).
 
+use std::collections::BTreeMap;
+
 use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::bose::guard::{nothing_sent, read_off};
 use dc_protocol::bose::messages::function as f;
 use dc_protocol::bose::models::{BOSE_MODELS, BoseModel, BoseModelId, model_by_id};
 
 pub use dc_protocol::bose::models::EqPreset as BoseEqPreset;
+pub use dc_protocol::bose::own::Own;
 
 pub use dc_protocol::bose::messages::{
     AnrMode, Cnc, EqBand, Language, Sidetone, SpatialMode, VoicePrompts,
@@ -73,6 +76,25 @@ pub struct BoseReadings {
     pub voice_prompts: Reading<WriteState<VoicePrompts>>,
     /// Auto power off, in minutes (0 is never).
     pub auto_power_off: Reading<WriteState<u8>>,
+    /// The switches the device answered for; one it does not have is not here.
+    #[serde(default)]
+    pub own: BTreeMap<Own, Reading<WriteState<bool>>>,
+    /// The buttons whose job can be chosen, once the device told of them.
+    #[serde(default)]
+    pub shortcuts: Vec<BoseShortcut>,
+}
+
+/// A button whose job can be chosen.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BoseShortcut {
+    /// The maker's number of the button.
+    pub button: u8,
+    /// The maker's number of the way it is pressed.
+    pub press: u8,
+    /// What can be chosen, by the maker's number.
+    pub offered: Vec<u8>,
+    /// What it does.
+    pub action: Reading<WriteState<u8>>,
 }
 
 /// A Bose setting a front end can ask the device to change. One variant per writable reading of
@@ -119,6 +141,10 @@ pub enum BoseSetting {
     },
     /// Set auto power off, in minutes (0 is never).
     AutoPowerOff(u8),
+    /// Turn one of [`BoseReadings::own`] on or off.
+    Own(Own, bool),
+    /// Choose what a button does: its number and one of the actions it offers.
+    Shortcut(u8, u8),
 }
 
 /// The highest audio mode number any Bose model has. A model may have fewer: a number it lacks is
@@ -250,6 +276,8 @@ impl BoseReadings {
             sidetone: gated(has.sidetone, model, f::SIDETONE, error),
             voice_prompts: gated(has.voice_prompts, model, f::VOICE_PROMPTS, error),
             auto_power_off: gated(has.auto_power_off, model, f::AUTO_POWER_OFF, error),
+            own: BTreeMap::new(),
+            shortcuts: Vec::new(),
         }
     }
 
@@ -275,6 +303,8 @@ impl BoseReadings {
             sidetone,
             voice_prompts,
             auto_power_off,
+            own,
+            shortcuts,
         } = self;
         for part in in_ear {
             reading(&mut part.reading, since);
@@ -291,6 +321,12 @@ impl BoseReadings {
         write.apply(sidetone);
         write.apply(voice_prompts);
         write.apply(auto_power_off);
+        for switch in own.values_mut() {
+            write.apply(switch);
+        }
+        for shortcut in shortcuts {
+            write.apply(&mut shortcut.action);
+        }
     }
 }
 
@@ -402,15 +438,15 @@ mod tests {
         assert_eq!(b.in_ear, Vec::new());
         assert_eq!(b.anr, want());
         assert_eq!(b.noise_cancelling, want());
-        // The one setting of these headphones since 2026-12-25.
+        // The three settings of these headphones, since 2026-12-25 and 2026-12-28.
         assert_eq!(b.audio_mode, Reading::Error(ReadError::NotConnected));
-        assert_eq!(b.eq, want());
+        assert_eq!(b.eq, Reading::Error(ReadError::NotConnected));
         assert_eq!(b.spatial, want());
         assert_eq!(b.multipoint, want());
         assert_eq!(b.auto_answer, want());
         assert_eq!(b.auto_pause, want());
         assert_eq!(b.auto_transparency, want());
-        assert_eq!(b.sidetone, want());
+        assert_eq!(b.sidetone, Reading::Error(ReadError::NotConnected));
         assert_eq!(b.voice_prompts, want());
         assert_eq!(b.auto_power_off, want());
         assert_eq!(s.parts, &[Part::Single]);
@@ -464,12 +500,8 @@ mod tests {
                 .iter()
                 .all(|p| matches!(p.reading, Reading::Unsupported { .. }))
         );
-        assert_eq!(
-            b.eq,
-            Reading::Error(ReadError::NotConnected),
-            "read, not changed"
-        );
-        assert!(!has_settings(m));
+        assert_eq!(b.eq, Reading::Error(ReadError::NotConnected), "read");
+        assert!(has_settings(m), "since 2026-12-28");
     }
 
     // derived-doc: docs/bose-id-audit.md, "Models".

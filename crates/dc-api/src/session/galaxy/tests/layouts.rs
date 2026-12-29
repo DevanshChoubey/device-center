@@ -18,6 +18,8 @@ use dc_protocol::galaxy::messages::{GalaxyEq, NoiseControl, Request};
 
 use super::*;
 
+mod more;
+
 // derived-doc: PairFree data/samsung/test_vectors.json (46e760b), `SM-R170`, revision 3.
 // L70 R95, no case, ambient sound off.
 const BUDS: &str = "fe0112610300465f0100000000020107002201a575ee";
@@ -71,15 +73,20 @@ fn wire(model: &GalaxyModel, id: u8, payload: &[u8]) -> String {
 
 /// The init exchange of `model`: our 0x61, its recorded status at 40 ms, our manager info and, for
 /// a model whose reply is decoded, our 0x26 (not for the first Buds and the Buds3 and later, whose
-/// reply is not decoded), then `tail`.
+/// reply is not decoded), our 0x69 for a model with an own equalizer curve, then `tail`.
 fn script(model: &GalaxyModel, status: &str, tail: &str) -> String {
     let all_data = if Request::AllData.frame(model).is_ok() {
         format!("41 out {}\n", wire(model, 0x26, &[]))
     } else {
         String::new()
     };
+    let curves = if Request::Curves.frame(model).is_ok() {
+        format!("41 out {}\n", wire(model, 0x69, &[]))
+    } else {
+        String::new()
+    };
     format!(
-        "# provenance: derived-doc\n0 out {}\n40 in {}\n41 out {}\n{all_data}{tail}",
+        "# provenance: derived-doc\n0 out {}\n40 in {}\n41 out {}\n{all_data}{curves}{tail}",
         wire(model, 0x61, &[]),
         hex_of(&unhex(status)),
         wire(model, 0x88, &[0x01, 0x01, 0x22]),
@@ -262,17 +269,15 @@ async fn the_fe_case_at_0_is_not_reported() {
     quiet(&h, 5_000).await;
 }
 
-// Later layout: the bytes of the Buds FE recording up to 33 are the layout's too, but the sources
-// disagree on the place of the charging byte after them, so nothing says what is charging. These
-// are the FE's bytes read as a Buds3's, not a Buds3 recording (none exists): the test pins what
-// the session does with a status that carries no charging, and that the Buds3, which does not
-// answer 0x26, is not sent it (the script has no such line).
+// Later layout: the bytes of the Buds FE recording read as a Buds3's, not a Buds3 recording (none exists). The charging byte is 43 on
+// both in Samsung's own apps (PairFree 67877f4, docs/samsung/PROTOCOL.md L412, L441), and the recording has 0 there. The Buds3,
+// which does not answer 0x26, is not sent it (the script has no such line).
 #[tokio::test(start_paused = true)]
-async fn the_later_layout_has_batteries_and_unknown_charging() {
+async fn the_later_layout_has_batteries_and_charging() {
     let mut h = session(GalaxyModelId::Buds3, FE, "").await;
     let s = h.until("the first status", has_left_battery).await;
-    assert_eq!(level(&s, Part::Left), Some(battery(58)));
-    assert_eq!(level(&s, Part::Right), Some(battery(89)));
+    assert_eq!(level(&s, Part::Left), Some(charged(58, false)));
+    assert_eq!(level(&s, Part::Right), Some(charged(89, false)));
     assert_eq!(part_battery(&s, Part::Case), Some(&no_reading()));
     // the firmware is not read: no 0x26 is sent to a model that does not answer it
     assert_eq!(s.firmware, Reading::Error(ReadError::NotReported));
@@ -616,12 +621,12 @@ async fn the_first_buds_refuse_noise_cancelling() {
     quiet(&h, 5_000).await;
 }
 
-// A write the protocol does not encode is an honest `NotSupported`, with nothing sent: the touch
-// lock of the Buds2 has the advanced form, whose wire form is not ported.
+// A write the protocol does not encode is an honest `NotSupported`, with nothing sent: only one source has the form of the Buds3's
+// touch lock. (Moved from the Buds2, whose form a real pair has shown.)
 #[tokio::test(start_paused = true)]
 async fn a_write_the_protocol_refuses_is_not_supported() {
-    let mut h = session(GalaxyModelId::Buds2, BUDS2, "").await;
-    h.init_done().await;
+    let mut h = session(GalaxyModelId::Buds3, FE, "").await;
+    h.until("the first status", has_left_battery).await;
     let lock = h.set(Setting::Galaxy(GalaxySetting::TouchLock(true))).await;
     assert_eq!(
         lock.await.unwrap(),

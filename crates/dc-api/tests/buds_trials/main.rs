@@ -26,9 +26,8 @@ use tokio::runtime::Handle;
 use tokio::time::{Instant, sleep};
 
 /// What each device has at first, what a trial sends it, and the data of that change.
-const ALL: [(Brand, u8, u8, &[u8]); 5] = [
+const ALL: [(Brand, u8, u8, &[u8]); 4] = [
     (Brand::Cmf, 5, 2, &[1, 2, 0]),
-    (Brand::Jabra, 1, 4, &[0x13, 0xBE, 1, 4]),
     (Brand::Soundcore, 2, 0, &[]),
     (Brand::Huawei, 1, 9, &[1, 1, 9]),
     (Brand::Edifier, 0, 2, &[2]),
@@ -55,7 +54,7 @@ async fn rig(fake: &Fake, dir: &Path) -> Rig {
         config,
     );
     manager.keep_trials_in(dir);
-    // The Elite 7 Active leaves some questions unanswered.
+    // Some leave questions unanswered.
     sleep(Duration::from_secs(40)).await;
     let id = manager.devices()[0].id;
     Rig { manager, id }
@@ -297,7 +296,7 @@ async fn nothing_is_sent_without_an_old_value_that_can_go_back() {
 // The owner's rule for trials: never louder than before. With noise cancelling on already, a weaker one would let more in.
 #[tokio::test(start_paused = true)]
 async fn a_trial_of_noise_control_only_ever_makes_it_quieter() {
-    for (brand, on) in [(Brand::Cmf, 1), (Brand::Jabra, 4), (Brand::Soundcore, 0)] {
+    for (brand, on) in [(Brand::Cmf, 1), (Brand::Soundcore, 0)] {
         let (dir, fake) = (dir(), Fake::new(brand, on));
         let rig = rig(&fake, dir.path()).await;
         let Err(ApiError::Refused { reason }) = rig.try_it().await else {

@@ -4,6 +4,7 @@
 # address: 02:00:00:00:00:01
 # name: Pocket Buds
 # note: values and the bytes upstream does not read are synthetic, not observed; reply layouts follow the parse functions; our init omits serial, audio-mode lists, buttons, routing and pairing mode, subscribes notification block 2 and not block 4, and does not ask for charging (docs/bose-id-audit.md)
+# answers: the questions 01 08 to 01 22 and 01 09 are answered with error 4, as a QC35 refuses what it has not (bose/captures/qc35_3.0.3.txt)
 0 out 09 02 02 05 01 80 00 02 27
 20 in 09 02 03 04 80 00 02 27
 21 out 00 05 01 00
@@ -32,3 +33,19 @@
 293 in 01 1d 03 01 01
 294 out 01 03 01 00
 314 in 01 03 03 07 21 00 00 00 03 01 00
+315 out 01 08 01 00
+316 in 01 08 04 01 04
+316 out 01 0e 01 00
+317 in 01 0e 04 01 04
+317 out 01 10 01 00
+318 in 01 10 04 01 04
+318 out 01 14 01 00
+319 in 01 14 04 01 04
+319 out 01 16 01 00
+320 in 01 16 04 01 04
+320 out 01 20 01 00
+321 in 01 20 04 01 04
+321 out 01 22 01 00
+322 in 01 22 04 01 04
+322 out 01 09 01 00
+323 in 01 09 04 01 04

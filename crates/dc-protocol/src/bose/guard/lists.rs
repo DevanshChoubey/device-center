@@ -48,6 +48,21 @@ const fn sent(
     }
 }
 
+/// A function that `BudsLink` does not change, or not know: the vendor's app is the source ([`crate::bose::own`]).
+const fn app(function: u16, name: &'static str, theirs: [u8; 2], url: &'static str) -> Sent {
+    Sent {
+        function,
+        operators: READ_AND_CHANGE,
+        budslink: "not sent",
+        second: Source::Command {
+            name,
+            id: u16::from_be_bytes(theirs),
+            url,
+            date: "2026-12-28",
+        },
+    }
+}
+
 const fn never(first: u16, last: u16, name: &'static str, what: &'static str) -> NeverSentRange {
     NeverSentRange {
         first,
@@ -176,6 +191,14 @@ pub static SENT: &[Sent] = &[
         [31, 3],
         earshot!(424),
     ),
+    app(0x0108, "Alerts", [1, 8], earshot!(56)),
+    app(0x0109, "Buttons", [1, 9], earshot!(57)),
+    app(0x010E, "CncPersistence", [1, 14], earshot!(62)),
+    app(0x0110, "OnHeadDetection", [1, 16], earshot!(64)),
+    app(0x0114, "MotionInactivityAutoOff", [1, 20], earshot!(66)),
+    app(0x0116, "FlipToOff", [1, 22], earshot!(67)),
+    app(0x0120, "AutoVolumeLevel", [1, 32], earshot!(74)),
+    app(0x0122, "DisableCaptouch", [1, 34], earshot!(76)),
 ];
 
 /// Functions that must never be sent, by any request. A function on no list is refused too.
@@ -318,87 +341,12 @@ pub static OFF: &[Off] = &[
         reason: NOT_CONFIRMED,
     },
     Off {
-        function: 0x0107,
-        // Read 2026-12-25, `value band`, both ends of the range or several values, read back. Not the QC45: xinutec/volume
-        // f4b8631 `docs/bose-settings.md` L25-41, airvzxf/audiovek e8ec809 `docs/protocol.md` L564 (the error 6 bosectl met was its
-        // own two bytes the other way round). Not the QC Ultra Earbuds of the second generation: guilleml/BoseMenuBar 1c4dd40
-        // `docs/protocol.md` L140-156 (a capture of the vendor's app, then its own), depau/bosectl-android 1ece0cd `README.md` L39, L54.
-        models: &[
-            BoseModelId::QcEarbudsIi,
-            BoseModelId::QcEarbuds,
-            BoseModelId::SportEarbuds,
-        ],
-        read_only: true,
-        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x010B,
-        models: &[
-            BoseModelId::QcEarbudsIi,
-            BoseModelId::QcUltraEarbuds2,
-            BoseModelId::QcEarbuds,
-        ],
-        read_only: true,
-        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x010B,
-        models: &[BoseModelId::QcUltraEarbuds],
-        read_only: true,
-        others: "BudsLink and the vendor's app agree on the bytes. No source shows a pair accepting them: \
-                 an owner's report names other settings only (BudsLink issue 36).",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x0118,
-        models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
-        read_only: true,
-        others: "As sidetone.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x011B,
-        models: &[BoseModelId::QcEarbudsIi, BoseModelId::QcUltraEarbuds2],
-        read_only: true,
-        others: "As sidetone.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x011D,
-        models: &[BoseModelId::QcEarbudsIi],
-        read_only: true,
-        others: "Read by bose-rfcomm. No source changed it on this model.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
         function: 0x0103,
         models: &[BoseModelId::QcUltraHeadphones2],
         read_only: true,
         others: "It reports 41, with the bit for 'the user may switch them' clear (PairFree's report and \
                  bosectl).",
         reason: "this model does not let its voice prompts be changed",
-    },
-    Off {
-        function: 0x0103,
-        models: &[
-            BoseModelId::QcEarbudsIi,
-            BoseModelId::QcUltraEarbuds2,
-            BoseModelId::QcEarbuds,
-            BoseModelId::SportEarbuds,
-            BoseModelId::UltraOpen,
-        ],
-        read_only: true,
-        others: "Read on real devices (bose-rfcomm, bosectl). No source changed it on these models.",
-        reason: NOT_CONFIRMED,
-    },
-    Off {
-        function: 0x0103,
-        models: &[BoseModelId::QcUltraEarbuds],
-        read_only: true,
-        others: "As sidetone on this model. A QC45 and a 4075 apply such a change without answering it.",
-        reason: NOT_CONFIRMED,
     },
     Off {
         function: 0x0103,

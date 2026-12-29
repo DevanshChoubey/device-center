@@ -3173,12 +3173,15 @@ fn edifier_headphones_with_a_known_name_show_what_they_have() {
 // cancelling and adaptive (Buds4Pro/ExtendedStatusUpdateTests.cs:160-191).
 const GALAXY_BUDS4_PRO_STATUS: &str = "fd 41 10 61 04 0d 46 59 01 01 11 00 00 00 ff 22 01 00 67 01 67 01 07 00 04 9a 00 02 04 10 00 00 00 00 11 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 01 00 00 00 ff 01 01 00 00 00 0c 00 01 38 25 dd";
 
+/// The question for the own equalizer curve, which this model has (0x69, no payload).
+const GALAXY_OUT_CURVES: &str = "fd 03 00 69 8f fd dd";
+
 fn buds4_pro_init() -> String {
     format!(
         "# provenance: derived-doc\n# model: Galaxy Buds4 Pro\n\
          # address: 02:00:00:00:00:02\n# name: Pocket Four\n\
          0 out {GALAXY_OUT_STATUS}\n40 in {GALAXY_BUDS4_PRO_STATUS}\n\
-         41 out {GALAXY_OUT_MANAGER_INFO}\n"
+         41 out {GALAXY_OUT_MANAGER_INFO}\n41 out {GALAXY_OUT_CURVES}\n"
     )
 }
 
@@ -3384,6 +3387,55 @@ fn freebuds_status_and_a_change_confirmed_by_reading_it_back() {
     }
 }
 
+const EARBUDS_3_PRO: &str =
+    include_str!("../../dc-app/tests/fixtures/honor_earbuds_3_pro_derived.txt");
+
+// provenance: the fixture's own header; the double tap is OpenFreebuds d362277 test_honor_3_pro.py:161-168
+#[test]
+fn honor_earbuds_3_pro_status_and_gestures() {
+    let env = Env::new();
+    let device = "HONOR Earbuds 3 Pro";
+    // Without the change that the app's test makes.
+    let mut start: Vec<_> = EARBUDS_3_PRO
+        .lines()
+        .filter(|l| !l.starts_with('5'))
+        .collect();
+    start.push("");
+    let start = start.join("\n");
+    let fixture = env.fixture("honor.txt", &start);
+    let out = env.run(&["--replay", path(&fixture), "status", device]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    for (label, value) in [
+        ("Battery, case", "66%"),
+        ("Noise cancelling level", "Intelligent  live, "),
+        ("AI awareness", "On  read "),
+        ("AI awareness goes back after", "10 seconds  read "),
+        ("Double tap, right", "Play or pause  read "),
+        ("Press and hold", "Noise control  read "),
+        (
+            "Press and hold steps through",
+            "Noise cancelling, awareness and off  read ",
+        ),
+        ("Equalizer", "\u{2014}  this model has no equalizer"),
+    ] {
+        let shown = galaxy_line(&text, label);
+        assert!(shown.starts_with(value), "{label}: {shown}");
+    }
+    // The earbuds answer, and then say what they have.
+    for (tap, code) in [("next-track", 0), ("play-pause", 0), ("sleep", 2)] {
+        let tail = "300 out 5a 00 06 00 01 1f 02 01 02 5a 91\n\
+                    310 in 5a 00 06 00 01 1f 03 01 02 6d a1\n\
+                    310 out 5a 00 07 00 01 20 01 00 02 00 e8 97\n\
+                    320 in 5a 00 10 00 01 20 01 01 01 02 01 02 03 05 01 02 07 00 ff 83 b0\n";
+        let fixture = env.fixture("tap.txt", &format!("{start}{tail}"));
+        let args = ["--replay", path(&fixture), "set", device, "huawei"];
+        let out = env.run(&[&args[..], &["double-tap", "right", tap]].concat());
+        let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(out.status.code(), Some(code), "{text}");
+    }
+}
+
 const ELITE_8_ACTIVE: &str =
     include_str!("../../dc-api/tests/fixtures/elite_8_active_init_derived.txt");
 
@@ -3409,14 +3461,16 @@ fn jabra_status_and_noise_control() {
         ("In-ear detection", "On  read "),
         ("Pause when taken out", "Off  read "),
         ("Wind noise reduction", "On  read "),
+        ("Hear your own voice in calls", "4  read "),
+        ("Turn off when not used", "30 minutes  read "),
     ] {
         let shown = galaxy_line(&text, label);
         assert!(shown.starts_with(value), "{label}: {shown}");
     }
     assert!(!text.contains("Listening mode"), "{text}");
 
-    let change = "301 out 04 09 0c 88 13 be 01 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
-                  310 out 04 09 0d 47 13 be 01\n320 in 09 04 0d c7 13 be 01\n";
+    let change = "301 out 04 09 17 88 13 be 01 01\n310 in 09 04 17 ca ff 04 09 17 88 13\n\
+                  310 out 04 09 18 47 13 be 01\n320 in 09 04 18 c7 13 be 01\n";
     let fixture = env.fixture("set.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let set = ["set", name, "jabra", "noise-control", "off"];
     let mut args = vec!["--replay", path(&fixture)];
@@ -3427,8 +3481,8 @@ fn jabra_status_and_noise_control() {
     assert!(text.contains("Confirmed"), "{text}");
 
     // the same notes, L339-L346: the pause, written and read back
-    let change = "301 out 04 09 0c 88 13 8e 00 01\n310 in 09 04 0c ca ff 04 09 0c 88 13\n\
-                  310 out 04 09 0d 46 13 8e\n320 in 09 04 0d c8 13 8e 00 01\n";
+    let change = "301 out 04 09 17 88 13 8e 00 01\n310 in 09 04 17 ca ff 04 09 17 88 13\n\
+                  310 out 04 09 18 46 13 8e\n320 in 09 04 18 c8 13 8e 00 01\n";
     let fixture = env.fixture("pause.txt", &format!("{ELITE_8_ACTIVE}{change}"));
     let out = env.run(&[
         "--replay",
