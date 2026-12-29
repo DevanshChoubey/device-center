@@ -445,6 +445,10 @@ fn gaia_message(bytes: &[u8]) -> Option<Told> {
 }
 
 fn jabra_message(to_device: bool, bytes: &[u8]) -> Option<Told> {
+    // Seven models have Qualcomm's frames. No address in Jabra's own has this byte.
+    if bytes.first() == Some(&0xFF) {
+        return gaia_message(bytes);
+    }
     // Its decoder takes only what is addressed to the app. Ours are written by the guard:
     // address, address, number, kind and length, command, setting.
     let (role, number, command, setting) = if to_device {
@@ -589,8 +593,12 @@ pub(crate) fn asked(family: Family, told: &Told) -> Option<String> {
             let sent = jabra::guard::SENT
                 .iter()
                 .find(|s| code(s.command, s.setting) == told.code);
+            let gaia = jabra::gaia::SENT
+                .iter()
+                .find(|s| hex4(s.command()) == told.code);
             sent.map(|s| s.what)
-                .or(extra.map(jabra::extra::Extra::what))?
+                .or(extra.map(jabra::extra::Extra::what))
+                .or(gaia.map(|s| s.what))?
         }
         Family::Edifier => {
             edifier::guard::SENT

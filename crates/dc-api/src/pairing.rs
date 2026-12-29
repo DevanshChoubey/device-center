@@ -935,7 +935,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         | Kind::VivoListed(_)
         | Kind::Jbl { .. }
         | Kind::Huawei(_)
-        | Kind::Jabra(_)
+        | Kind::Jabra(..)
         | Kind::Gfps(_)
         | Kind::Cambridge => recognise(kind),
     }
@@ -1022,7 +1022,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             crate::huawei::support(model),
         )),
         // As for Bose: a model that is only read, or not at all, pairs as a plain audio device.
-        Kind::Jabra(model) => Some(known(model.name, Brand::Jabra, jabra_support(model))),
+        Kind::Jabra(model, _) => Some(known(model.name, Brand::Jabra, jabra_support(model))),
         Kind::Galaxy(model, _) => Some(known(model.name, Brand::Samsung, galaxy_support())),
         // No session: it pairs as a plain audio device.
         Kind::GalaxyBudsOn => Some(known(buds_on::NAME, Brand::Samsung, Support::NotPorted)),

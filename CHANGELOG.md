@@ -42,6 +42,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
   has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
   earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- Jabra Elite 2, 3, 3 Active, 4, 4 Active and 5 and Connect 5t: batteries, and what the earbuds say they have of noise control, HearThrough and its level, the button's modes, your own voice in calls, in-ear detection and
+  what taking an earbud out does. Until now they were known by name only. Their equalizer is not shown yet. From Jabra's own app; nobody is known to have tried it, and the app says so. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during
   HearThrough, HearThrough with one earbud, when the earbuds turn off and what they say. Also as `dcx set <device> jabra other`. Not checked on a real device.
 - Jabra Elite 8 Active: the five bands of the equalizer, beside its presets. Also as `dcx set <device> jabra eq-band`. Others changed the curve on real ones; not checked by us.

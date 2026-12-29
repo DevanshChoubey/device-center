@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Generates the fixtures of the Jabra earbuds with Qualcomm's frames (elite_5_derived.txt, elite_3_derived.txt) in this directory.
+
+Run from anywhere:
+    python3 crates/dc-app/tests/fixtures/gen_jabra_gaia.py            # rewrite the fixtures
+    python3 crates/dc-app/tests/fixtures/gen_jabra_gaia.py --check    # fail if a committed fixture differs
+
+Layouts and values (derived-doc: Omega-Destroyer/PairFree 67877f47ebce79ce2893799384f36ee48eb0e36e, docs/jabra/PROTOCOL.md L135-L168 and L222-L226,
+read 2026-12-29; from Jabra's own app, tried on no real pair):
+    FF 03 00 length  00 67  command (feature << 9 | kind << 7 | operation; kind 0 a command, 2 an answer)  payload
+The features and the values are made up; they are the mock's (design/mock/brands/jabra.js, Gym Buds and Bus Buds). The order of the questions is
+the session's. Written from the layout, never by our encoder.
+"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def frame(feature, kind, operation, payload):
+    command = feature << 9 | kind << 7 | operation
+    return bytes([0xFF, 3, 0, len(payload), 0x00, 0x67, command >> 8, command & 0xFF, *payload])
+
+
+def hexed(data):
+    return ' '.join(f'{b:02x}' for b in data)
+
+
+def stream(exchanges):
+    lines, t = [], 0
+    for feature, operation, asked, answer in exchanges:
+        lines.append(f'{t} out {hexed(frame(feature, 0, operation, asked))}')
+        t += 10
+        lines.append(f'{t} in {hexed(frame(feature, 2, operation, answer))}')
+    return '\n'.join(lines) + '\n'
+
+
+def told(feature):
+    return (2, 1, [feature], [])
+
+
+ELITE_5 = [
+    (1, 1, [], [0, 3, 1, 4, 1, 5, 1, 7, 1, 9, 1, 10, 1, 12, 1, 13, 1, 16, 1]),
+    (5, 1, [], [80, 85, 90]),
+    (4, 7, [0], [4]),
+    (16, 1, [], [1]), (16, 7, [], [2]),
+    (10, 4, [], [1]), (10, 6, [], [2, 1, 0]), (4, 5, [0], [1]), (3, 1, [], [1]), (16, 3, [], [2]), (16, 5, [], [2]),
+    told(5), told(10), told(4), told(3), told(16),
+    (4, 3, [0], [1]),
+]
+# No noise cancelling, and nothing that notices whether an earbud is worn.
+ELITE_3 = [
+    (1, 1, [], [0, 3, 1, 4, 1, 5, 1, 7, 1, 13, 1]),
+    (5, 1, [], [60, 65, 70]),
+    (4, 7, [0], [4]),
+    (4, 1, [0], [1]), (4, 5, [0], [2]), (3, 1, [], [2]),
+    told(5), told(4), told(3),
+    (4, 3, [0], [0]),
+]
+FIXTURES = {
+    'elite_5_derived.txt': ('Jabra Elite 5', ELITE_5, 'every feature this app reads'),
+    'elite_3_derived.txt': ('Jabra Elite 3', ELITE_3, 'HearThrough, the own voice and the batteries only'),
+}
+
+
+def main():
+    bad = []
+    for name, (model, exchanges, note) in FIXTURES.items():
+        head = '\n'.join([
+            '# provenance: derived-doc',
+            '# source: Omega-Destroyer/PairFree docs/jabra/PROTOCOL.md L135-L168, L222-L226, commit 67877f47ebce79ce2893799384f36ee48eb0e36e, read 2026-12-29',
+            f'# model: {model}',
+            '# address: 02:00:00:00:00:01',
+            f'# name: {model}',
+            '# derived-from: none, by gen_jabra_gaia.py',
+            f'# note: {note}; the features and values are synthetic inputs, not observed',
+        ]) + '\n'
+        body, path = head + stream(exchanges), os.path.join(HERE, name)
+        if '--check' in sys.argv[1:]:
+            if not os.path.exists(path) or open(path).read() != body:
+                bad.append(name)
+        else:
+            open(path, 'w').write(body)
+    if bad:
+        sys.exit('differs: ' + ', '.join(bad))
+
+
+main()

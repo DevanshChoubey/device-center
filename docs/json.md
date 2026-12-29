@@ -699,14 +699,14 @@ A reading the model lacks is `unsupported` with the reason.
 | `one_earbud_hear_through`, `call_volume`, `answer_by_wearing`, `mute_by_taking_out`, `mute_reminder` | On or off. These and all below are there only on a model that has them. Added 2026-12-28 |
 | `hear_through_music` | `plays on` or `muted` |
 | `button_modes` | `all three`, `hearthrough and off` or `hearthrough and noise cancelling` |
-| `sidetone` | `off`, or `1` to `6` |
+| `sidetone` | `off`, or `1` to `6`; `off` or `on` on the Elite 2 to 5 and Connect 5t |
 | `call_sound` | `neutral`, `bass` or `treble` |
 | `sleep_timer` | `never`, `15 minutes`, `30 minutes`, `1 hour` or `2 hours`, on some also `4 hours`, `6 hours` or `8 hours` |
 | `announcements` | `voice`, `tones` or `none` |
-| `older_noise_control` | `off`, `noise cancelling`, `hearthrough` or `hearthrough with music`, on a model without `noise_control`. This and all below added 2026-12-29 |
+| `older_noise_control` | `off`, `noise cancelling`, `hearthrough` or `hearthrough with music`, on a model without `noise_control`; the Elite 2 to 5 and Connect 5t have the first three. This and all below added 2026-12-29 |
 | `noise_cancelling` | On or off, on a model without HearThrough |
 | `noise_cancelling_level` | `1` to `5`, 5 the strongest |
-| `older_hear_through` | `off`, `with music` or `without music` |
+| `older_hear_through` | `off`, `with music` or `without music`; `off` or `on` on the Elite 2 to 5 and Connect 5t |
 | `older_hear_through_level` | `1` to `6` or `7` |
 | `pause_when_apart`, `voice_prompts`, `caller_name`, `vibration`, `button_sounds`, `busy_light`, `ringtone` | On or off |
 

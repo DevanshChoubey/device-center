@@ -297,6 +297,9 @@ impl Session {
                 j.extras.insert(extra, Reading::Error(why));
             }
             Request::ProductId
+            | Request::Features
+            | Request::Reports(_)
+            | Request::HighestLevel
             | Request::Firmware
             | Request::Subscribe
             | Request::Battery

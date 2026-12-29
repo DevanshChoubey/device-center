@@ -347,6 +347,12 @@ pub enum Request {
     SetEqualizer(EqPreset),
     /// Change the equalizer to own gains, inside [`GAIN_LIMITS`].
     SetCurve([i16; 5]),
+    /// Ask which features there are. This and the next two are only for the models of `super::gaia`.
+    Features,
+    /// Ask to be told about changes of this feature.
+    Reports(u8),
+    /// Ask for the highest `HearThrough` level.
+    HighestLevel,
 }
 
 impl Request {
@@ -393,6 +399,10 @@ impl Request {
                     Vec::new()
                 };
                 (Kind::Write, CONFIG, payload)
+            }
+            // Not in this protocol: the payload is empty, which the guard refuses.
+            Self::Features | Self::Reports(_) | Self::HighestLevel => {
+                (Kind::Read, IDENT, Vec::new())
             }
         }
     }
@@ -468,6 +478,12 @@ pub enum Value {
         /// The last byte of the answer: what [`Extra::keeps_a_byte`] keeps.
         last: Option<u8>,
     },
+    /// The features there are.
+    Features(Vec<u8>),
+    /// The highest `HearThrough` level.
+    HighestLevel(u8),
+    /// The earbuds do not have this setting.
+    Missing,
     /// An answer of another length or layout; the length of its payload.
     Malformed(usize),
 }
@@ -546,7 +562,10 @@ fn value(request: Request, rest: &[u8]) -> Value {
             | Request::SetLevel(_)
             | Request::EqualizerOn
             | Request::SetEqualizer(_)
-            | Request::SetCurve(_),
+            | Request::SetCurve(_)
+            | Request::Features
+            | Request::Reports(_)
+            | Request::HighestLevel,
             _,
         ) => malformed,
     }

@@ -68,8 +68,12 @@ fn name_only(mut k: Kit<'_>, model: &JabraModel) -> Page {
 
 // The settings with a few fixed values, by the group they are shown in. A model has some of them.
 const NOISE: &[Extra] = &[
+    Extra::NoiseModes,
+    Extra::HearThroughAlone,
     Extra::OlderNoiseControl,
     Extra::NoiseCancelling,
+];
+const NOISE_LEVELS: &[Extra] = &[
     Extra::NoiseCancellingLevel,
     Extra::OlderHearThrough,
     Extra::SixHearThroughLevels,
@@ -87,6 +91,7 @@ const CONTROLS: &[Extra] = &[
 ];
 const CALLS: &[Extra] = &[
     Extra::Sidetone,
+    Extra::OwnVoice,
     Extra::SmallSidetone,
     Extra::CallSound,
     Extra::CallVolume,
@@ -114,6 +119,8 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
             |m| Setting::Jabra(JabraSetting::NoiseMode(m)),
         );
     }
+    // The mode comes first, whichever of the two a model has.
+    extras(&mut k, model, r, NOISE);
     if has(&r.hear_through_level) {
         k.slider(
             "HearThrough level",
@@ -125,8 +132,7 @@ fn settings(mut k: Kit<'_>, model: &JabraModel, r: &JabraReadings) -> Page {
         .sub("How much outside sound HearThrough lets in")
         .read_only(change_refused(model, JabraFeature::HearThroughLevel));
     }
-
-    extras(&mut k, model, r, NOISE);
+    extras(&mut k, model, r, NOISE_LEVELS);
     switch(&mut k, model, r, Switch::ReduceWind);
     sound(&mut k, model, r);
     k.group("Controls");
@@ -260,7 +266,10 @@ const fn extra_sub(extra: Extra, body: Body) -> Option<&'static str> {
         | Extra::CallerName
         | Extra::Vibration
         | Extra::ButtonSounds
-        | Extra::Ringtone => None,
+        | Extra::Ringtone
+        | Extra::NoiseModes
+        | Extra::HearThroughAlone
+        | Extra::OwnVoice => None,
     }
 }
 

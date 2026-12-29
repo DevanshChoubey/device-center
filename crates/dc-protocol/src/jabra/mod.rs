@@ -5,12 +5,12 @@
 //! firmware version, the noise mode, the `HearThrough` level and the music equalizer.
 //!
 //! Real devices of five models are behind the frames, and the settings forms of the vendor's app say which setting every model
-//! has (`forms`). The models that speak another protocol are known by name only and nothing is sent to them
-//! (`docs/jabra-id-audit.md`). The protocol of Jabra's USB dongles is not in here.
+//! has (`forms`). Seven models have the same settings in Qualcomm's frames (`gaia`; `docs/jabra-id-audit.md`). The protocol of Jabra's USB dongles is not in here.
 
 pub mod extra;
 pub mod forms;
 pub mod frame;
+pub mod gaia;
 pub mod guard;
 pub mod messages;
 pub mod models;

@@ -654,7 +654,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
 | Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
-| Anything | Jabra, the seven models that speak GAIA | (a) the maker's app alone, and no answer of a real one | one recording of connecting, battery and one change of noise control | `jabra/models.rs` |
+| Equalizer, strength of noise cancelling and of the own voice | Jabra, the seven models that speak GAIA | (a) the maker's app alone; which end is stronger is not said | one recording of a real pair with each end of the slider | `jabra/gaia.rs` |
 | What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |
 | The strength, sound leak compensation, the modes a touch goes through, touch controls | Soundcore Liberty 4 Pro | (b) the sources differ, or the row needs a mock | for each: its command in the maker's app | `soundcore/guard/lists.rs` |
 | The level, the type and wind noise | Soundcore Space One Pro, Space 2, Space Q45, Liberty 5 | (a) OpenSCQ30 | the usual recording (`06 81`) | `soundcore/guard/lists.rs` |

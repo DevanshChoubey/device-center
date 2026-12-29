@@ -6,12 +6,13 @@
 //! Recognising Jabra devices, and what this app may ask each model.
 //!
 //! The control link is the plain serial port, which says nothing about the maker, so the whole
-//! Bluetooth name decides, and the session then checks the product id before anything else. A
+//! Bluetooth name decides, and the session then checks the product id before anything else (or, on seven models, the list of features). A
 //! device the owner renamed is not recognised.
 
 use super::extra::Extra;
+use super::gaia::GAIA_UUID;
 use super::messages::{NoiseMode, Switch};
-use crate::model::{DeviceFacts, SPP_UUID};
+use crate::model::{DeviceFacts, SPP_UUID, Uuid128};
 use crate::wire::{Basis, Source};
 
 /// The shape of a device, which decides its battery parts.
@@ -28,8 +29,10 @@ pub enum Body {
 /// What this app may send a model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// Nothing at all: it speaks another protocol (Qualcomm's GAIA with Jabra's vendor id).
+    /// Nothing at all. No model is left with it.
     None,
+    /// The same, in the frames of `super::gaia`. The settings are those that some of these models have; the earbuds say which are there.
+    Gaia(Settings),
     /// Questions, and the changes it takes.
     Settings(Settings),
 }
@@ -73,7 +76,7 @@ pub struct JabraModel {
     pub name: &'static str,
     /// Its shape.
     pub body: Body,
-    /// The product ids it answers (one per variant for offices); empty for a model that is never asked.
+    /// The product ids it answers (one per variant for offices). A model of `super::gaia` is not asked for it.
     pub products: &'static [u16],
     /// What may be sent to it.
     pub access: Access,
@@ -85,8 +88,20 @@ impl JabraModel {
     pub const fn settings(&self) -> Option<&Settings> {
         match &self.access {
             Access::None => None,
-            Access::Settings(settings) => Some(settings),
+            Access::Settings(settings) | Access::Gaia(settings) => Some(settings),
         }
+    }
+
+    /// Whether it has the frames of `super::gaia`.
+    #[must_use]
+    pub const fn is_gaia(&self) -> bool {
+        matches!(self.access, Access::Gaia(_))
+    }
+
+    /// Whether it says which earbud a battery level belongs to.
+    #[must_use]
+    pub const fn names_sides(&self) -> bool {
+        self.has_events() || self.is_gaia()
     }
 
     /// Whether anything may be sent to it.
@@ -266,12 +281,28 @@ const fn known(
     }
 }
 
-const fn gaia(name: &'static str) -> JabraModel {
+/// What a model of `super::gaia` can have; the earbuds list what they do have.
+const GAIA: Settings = Settings {
+    level: true,
+    switches: WORN,
+    extras: &[
+        Extra::NoiseModes,
+        Extra::HearThroughAlone,
+        Extra::ButtonModes,
+        Extra::HearThroughMusic,
+        Extra::OwnVoice,
+        Extra::AnswerByWearing,
+        Extra::MuteByTakingOut,
+    ],
+    ..PLAIN
+};
+
+const fn gaia(name: &'static str, products: &'static [u16]) -> JabraModel {
     JabraModel {
         name,
         body: Body::Earbuds,
-        products: &[],
-        access: Access::None,
+        products,
+        access: Access::Gaia(GAIA),
     }
 }
 
@@ -431,13 +462,13 @@ pub static JABRA_MODELS: &[JabraModel] = &[
             ..PLAIN
         },
     ),
-    gaia("Jabra Elite 2"),
-    gaia("Jabra Elite 3"),
-    gaia("Jabra Elite 3 Active"),
-    gaia("Jabra Elite 4"),
-    gaia("Jabra Elite 4 Active"),
-    gaia("Jabra Elite 5"),
-    gaia("Jabra Connect 5t"),
+    gaia("Jabra Elite 2", &[9441]),
+    gaia("Jabra Elite 3", &[9442]),
+    gaia("Jabra Elite 3 Active", &[9493]),
+    gaia("Jabra Elite 4", &[11848]),
+    gaia("Jabra Elite 4 Active", &[9446]),
+    gaia("Jabra Elite 5", &[9458]),
+    gaia("Jabra Connect 5t", &[9501]),
     known(
         "Jabra Evolve2 Buds",
         Body::Earbuds,
@@ -703,7 +734,16 @@ pub fn model_by_name(name: &str) -> Option<&'static JabraModel> {
 #[must_use]
 pub fn match_readable(facts: &DeviceFacts<'_>) -> Option<&'static JabraModel> {
     let model = model_by_name(facts.name?)?;
-    (model.readable() && facts.uuids.contains(&SPP_UUID)).then_some(model)
+    (model.readable() && service(model, facts.uuids).is_some()).then_some(model)
+}
+
+/// The service that `model` is opened on, of those the device lists: the serial port, and for a model of `super::gaia` first the service
+/// of its frames, as in the vendor's app.
+#[must_use]
+pub fn service(model: &JabraModel, listed: &[Uuid128]) -> Option<Uuid128> {
+    [GAIA_UUID, SPP_UUID]
+        .into_iter()
+        .find(|uuid| listed.contains(uuid) && (*uuid == SPP_UUID || model.is_gaia()))
 }
 
 /// What a change of the setting with this byte rests on, for one product: a real device first, then the form of the vendor's app.

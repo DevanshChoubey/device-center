@@ -1534,7 +1534,7 @@ mod tests {
         assert_eq!(b.note.as_deref(), Some("the device did not reply"));
     }
 
-    // The mock's word for every part without a level (`jabra-read`, `jabra-name`): the note is one line
+    // The mock's word for every part without a level (`jabra-7`): the note is one line
     // beside the part's name, and dc-api's reason ran out of the card.
     #[test]
     fn a_battery_this_app_cannot_say_is_not_reported() {

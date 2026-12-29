@@ -25,6 +25,8 @@ use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
 
+mod gaia;
+
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
 const ELITE_8: &str = "Jabra Elite 8 Active";
@@ -694,7 +696,8 @@ fn every_model_with_a_session_takes_an_own_curve() {
     use crate::jabra::{JABRA_MODELS, JabraFeature, change_refused};
     for model in JABRA_MODELS {
         let takes = change_refused(model, JabraFeature::Curve).is_none();
-        assert_eq!(takes, model.readable(), "{}", model.name);
+        // The seven with Qualcomm's frames give their equalizer another way, which this app does not know well enough.
+        assert_eq!(takes, !model.is_gaia(), "{}", model.name);
     }
 }
 

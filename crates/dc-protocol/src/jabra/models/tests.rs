@@ -1,4 +1,5 @@
 use super::super::forms::{FORMS, form};
+use super::super::messages::Request;
 use super::*;
 
 fn model(name: &str) -> &'static JabraModel {
@@ -19,10 +20,13 @@ fn the_table_holds_every_name_once() {
             m.name
         );
     }
-    assert_eq!(JABRA_MODELS.iter().filter(|m| !m.readable()).count(), 7);
+    // Since 2026-12-29 the seven with Qualcomm's frames are readable too; they have no form.
+    assert_eq!(JABRA_MODELS.iter().filter(|m| !m.readable()).count(), 0);
+    assert_eq!(JABRA_MODELS.iter().filter(|m| m.is_gaia()).count(), 7);
     // 42 products have a form, two of them the speakerphone; each belongs to one model.
     assert_eq!(FORMS.len(), 40);
-    let mut all: Vec<_> = JABRA_MODELS.iter().flat_map(|m| m.products).collect();
+    let forms = JABRA_MODELS.iter().filter(|m| !m.is_gaia());
+    let mut all: Vec<_> = forms.flat_map(|m| m.products).collect();
     all.sort_unstable();
     let mut listed: Vec<_> = FORMS.iter().map(|f| &f.product).collect();
     listed.sort_unstable();
@@ -34,7 +38,8 @@ fn the_table_holds_every_name_once() {
 #[test]
 fn every_change_of_every_product_has_a_basis() {
     for m in JABRA_MODELS {
-        let Some(settings) = m.settings() else {
+        // Those with Qualcomm's frames have other commands: `gaia::tests`.
+        let Some(settings) = m.settings().filter(|_| !m.is_gaia()) else {
             continue;
         };
         let mut offered = vec![0x7D];
@@ -66,7 +71,14 @@ fn every_change_of_every_product_has_a_basis() {
 #[test]
 fn no_model_has_two_lists_for_one_question() {
     for m in JABRA_MODELS {
-        let mut seen: Vec<_> = m.extras().iter().map(|e| e.question()).collect();
+        let asked = |e: &Extra| {
+            if m.is_gaia() {
+                crate::jabra::gaia::encode(Request::Extra(*e)).unwrap()
+            } else {
+                e.question().to_vec()
+            }
+        };
+        let mut seen: Vec<_> = m.extras().iter().map(asked).collect();
         let count = seen.len();
         seen.sort_unstable();
         seen.dedup();
@@ -150,7 +162,7 @@ fn a_session_needs_the_whole_name_and_the_serial_port() {
         Some("Jabra Elite 8 Active Gen 2")
     );
     assert_eq!(found(Some("My Jabra Elite 8 Active"), &spp), None);
-    assert_eq!(found(Some("Jabra Elite 5"), &spp), None);
+    assert_eq!(found(Some("Jabra Elite 5"), &spp), Some("Jabra Elite 5"));
     assert_eq!(found(Some("Jabra"), &spp), None);
     assert_eq!(found(None, &spp), None);
 }

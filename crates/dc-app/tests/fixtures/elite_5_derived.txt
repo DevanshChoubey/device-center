@@ -1,0 +1,41 @@
+# provenance: derived-doc
+# source: Omega-Destroyer/PairFree docs/jabra/PROTOCOL.md L135-L168, L222-L226, commit 67877f47ebce79ce2893799384f36ee48eb0e36e, read 2026-12-29
+# model: Jabra Elite 5
+# address: 02:00:00:00:00:01
+# name: Jabra Elite 5
+# derived-from: none, by gen_jabra_gaia.py
+# note: every feature this app reads; the features and values are synthetic inputs, not observed
+0 out ff 03 00 00 00 67 02 01
+10 in ff 03 00 13 00 67 03 01 00 03 01 04 01 05 01 07 01 09 01 0a 01 0c 01 0d 01 10 01
+10 out ff 03 00 00 00 67 0a 01
+20 in ff 03 00 03 00 67 0b 01 50 55 5a
+20 out ff 03 00 01 00 67 08 07 00
+30 in ff 03 00 01 00 67 09 07 04
+30 out ff 03 00 00 00 67 20 01
+40 in ff 03 00 01 00 67 21 01 01
+40 out ff 03 00 00 00 67 20 07
+50 in ff 03 00 01 00 67 21 07 02
+50 out ff 03 00 00 00 67 14 04
+60 in ff 03 00 01 00 67 15 04 01
+60 out ff 03 00 00 00 67 14 06
+70 in ff 03 00 03 00 67 15 06 02 01 00
+70 out ff 03 00 01 00 67 08 05 00
+80 in ff 03 00 01 00 67 09 05 01
+80 out ff 03 00 00 00 67 06 01
+90 in ff 03 00 01 00 67 07 01 01
+90 out ff 03 00 00 00 67 20 03
+100 in ff 03 00 01 00 67 21 03 02
+100 out ff 03 00 00 00 67 20 05
+110 in ff 03 00 01 00 67 21 05 02
+110 out ff 03 00 01 00 67 04 01 05
+120 in ff 03 00 00 00 67 05 01
+120 out ff 03 00 01 00 67 04 01 0a
+130 in ff 03 00 00 00 67 05 01
+130 out ff 03 00 01 00 67 04 01 04
+140 in ff 03 00 00 00 67 05 01
+140 out ff 03 00 01 00 67 04 01 03
+150 in ff 03 00 00 00 67 05 01
+150 out ff 03 00 01 00 67 04 01 10
+160 in ff 03 00 00 00 67 05 01
+160 out ff 03 00 01 00 67 08 03 00
+170 in ff 03 00 01 00 67 09 03 01
