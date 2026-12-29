@@ -43,6 +43,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Haylou S40, 133 QCY models and 63 TOZO models: batteries, and what each has of noise control, wind noise reduction, game mode, dynamic equalizer, spatial audio, in-ear detection, two devices and gestures, in
   the app and `dcx set <device> earbuds …`. QCY and TOZO are reached over Bluetooth LE, on Linux only; on Windows and macOS, and wherever no such link is found, one with Google Fast Pair is read over that, as before. The app
   connects only to an LE address whose advert holds the address of the paired device. Not checked on a real device.
+- realme: auto answer on 14 more models: Buds Air 3, Air 5, Air 5 Pro, Air6, Air6 Pro, Air8 Pro, T500 Pro, T500 Pro Harry Potter Edition, TechLife Buds T500 Pro, N1 Pro, Wireless 3 Neo, Wireless 6, Wireless 6 Neo and Wireless 6 ANC. On every model that has it
+  the page now says what it does: the earbuds answer calls without a press, and the caller can hear you at once. It is never part of a scene. Not checked on a real device by us.
 - HONOR Earbuds 3 Pro: batteries, noise control with its four levels, AI awareness and how long it lasts, double tap on each earbud, what press and hold does and which modes it steps through, and
   wearing detection, in the app and `dcx set <device> huawei …`. They tell their level only while noise cancelling is on; if they have not told it since connecting, a change of the mode sets it to Intelligent, and the app says so
   before. Two other people used these settings on real pairs with other programs. Not checked on a real device by us.

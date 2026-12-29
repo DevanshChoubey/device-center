@@ -795,20 +795,21 @@ fn spatial_audio_is_read_only_where_the_bitmap_picks_it() {
 #[test]
 fn realme_writes_that_are_off() {
     use Feature::{
-        DynamicBass as Bass, InEarDetection as Wear, SpatialAudio as Spatial,
+        AutoAnswer as Answer, DynamicBass as Bass, InEarDetection as Wear, SpatialAudio as Spatial,
         VocalEnhancement as Voice, WindNoise as Wind,
     };
+    // Auto answer: the maker's own list, 2026-12-29, and on the Air 5 also an owner's recording.
     assert_writes(&[
         (0x06_1812, false, false, &[]),
         (0x06_1012, false, true, &[]),
-        (0x06_2012, true, true, &[Wear, Voice, Wind]),
-        (0x06_1C12, true, true, &[Voice, Spatial, Wear, Wind]),
+        (0x06_2012, true, true, &[Wear, Voice, Wind, Answer]),
+        (0x06_1C12, true, true, &[Voice, Spatial, Wear, Wind, Answer]),
         // Voice boost, the Air8 Pro's wind noise reduction and the T500's 3D audio: the maker's own list, 2026-12-26.
-        (0x06_3412, true, true, &[Wear, Voice, Wind]),
-        (0x06_3012, true, true, &[Spatial, Wear, Voice, Wind]),
+        (0x06_3412, true, true, &[Wear, Voice, Wind, Answer]),
+        (0x06_3012, true, true, &[Spatial, Wear, Voice, Wind, Answer]),
         // The Air8 Pro's equalizer and the T500's noise control since 2026-12-25, by the maker's own list
         // (`official`).
-        (0x06_6C12, true, true, &[Wear, Spatial, Voice, Wind]),
+        (0x06_6C12, true, true, &[Wear, Spatial, Voice, Wind, Answer]),
         (0x06_5C12, false, true, &[Spatial]),
         (0x06_4412, false, false, &[]),
         (0x06_0020, false, false, &[]),
@@ -820,7 +821,7 @@ fn realme_writes_that_are_off() {
         (0x06_2412, true, true, &[Spatial]),
         (0x06_3C12, true, true, &[Voice, Spatial, Bass, Wind]),
         (0x06_7052, true, true, &[Spatial]),
-        (0x06_6452, true, true, &[Wear, Spatial, Voice, Wind]),
+        (0x06_6452, true, true, &[Wear, Spatial, Voice, Wind, Answer]),
         (0x05_0812, true, true, &[Spatial]),
     ]);
     // The new rows add no command, switch or payload rule: the T310's Medium is slot 4 -> 0404

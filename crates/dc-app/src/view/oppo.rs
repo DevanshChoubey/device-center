@@ -145,7 +145,13 @@ const SWITCHES: [(Feature, Group, &str, Option<&str>); 9] = [
         "Wind noise reduction",
         None,
     ),
-    (Feature::AutoAnswer, Group::Controls, "Auto answer", None),
+    // What a call answered by accident does is said before it is turned on.
+    (
+        Feature::AutoAnswer,
+        Group::Controls,
+        "Auto answer",
+        Some("The earbuds answer calls without a press. The caller can hear you at once."),
+    ),
     (
         Feature::DualConnection,
         Group::Controls,

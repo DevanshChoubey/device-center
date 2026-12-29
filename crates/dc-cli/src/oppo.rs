@@ -82,7 +82,7 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// Auto answer on or off.
+    /// Auto answer on or off. On, the earbuds answer calls without a press: the caller can hear you at once.
     AutoAnswer {
         /// On or off.
         state: OnOff,

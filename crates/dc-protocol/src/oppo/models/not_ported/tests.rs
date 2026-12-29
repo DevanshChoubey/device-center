@@ -19,17 +19,6 @@ const GAME_MODE: [(u32, &str); 10] = [
     (0x06_EC10, "PN-OPPO-70: OPPO Enco X4"),
 ];
 
-// derived-private: each entry has `autoAnswer`, a write-only row the buds never report
-// (PN-OPPO-145).
-const AUTO_ANSWER: [(u32, &str); 6] = [
-    (0x06_1C12, "PN-OPPO-109: realme Buds Air 5 Pro"),
-    (0x06_2012, "PN-OPPO-108: realme Buds Air 5"),
-    (0x06_3012, "PN-OPPO-111: realme Buds Air6 Pro"),
-    (0x06_3412, "PN-OPPO-110: realme Buds Air6"),
-    (0x06_6452, "PN-OPPO-123: realme Buds T500 Pro"),
-    (0x06_6C12, "PN-OPPO-112: realme Buds Air8 Pro"),
-];
-
 // derived-private: the entry has `windMode`, but below firmware `1.1.0.100` the earbuds answer `1A=0`
 // for any id (PN-OPPO-149); this app does not gate a switch on the firmware, so the row leaves wind
 // noise reduction out on purpose.
@@ -84,7 +73,6 @@ fn listed(list: &[(u32, &str)], id: u32) -> bool {
 fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
     for (id, key) in GAME_MODE
         .iter()
-        .chain(&AUTO_ANSWER)
         .chain(&WIND_NOISE)
         .chain(&BASS_LEVEL)
         .chain(&HEARING)
@@ -99,12 +87,8 @@ fn the_confirmed_rows_say_not_ported_for_what_their_entries_list() {
             "{}",
             m.name
         );
-        assert_eq!(
-            m.switch_not_ported(Feature::AutoAnswer),
-            listed(&AUTO_ANSWER, id),
-            "{}",
-            m.name
-        );
+        // The maker's list opens it wherever it names it since 2026-12-29.
+        assert!(!m.switch_not_ported(Feature::AutoAnswer), "{}", m.name);
         assert_eq!(
             m.switch_not_ported(Feature::WindNoise),
             listed(&WIND_NOISE, id),

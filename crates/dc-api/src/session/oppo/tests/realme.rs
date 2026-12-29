@@ -780,3 +780,65 @@ async fn earbuds_named_on_a_later_link_are_earbuds_again() {
     assert_eq!(unlisted.class, Some(DeviceClass::Earbuds));
     assert_eq!(unlisted.settings, SettingsSupport::CliOnly);
 }
+
+/// A Buds Air 5 (`062012`, reply `00 12 20 06`): the switches `04 06 09 1A`, then auto answer `08`; `answered` is
+/// what the earbuds say.
+fn air5(answered: &[(u8, u8)]) -> Script {
+    Script::head("Realme Buds Air 5", [0x12, 0x20, 0x06])
+        .push_step(step(0x0106, &[], &[0x00, 3, 1, 0x50, 2, 0x4b, 3, 0x3c]))
+        .push_step(step(0x010C, &[1, 1], &[0x00, 1, 1, 0x08]))
+        .push_step(air5_switches(answered))
+        .push_step(step(0x010F, &[], &[0x00, 0x01]))
+        .with_gestures()
+}
+
+fn air5_switches(answered: &[(u8, u8)]) -> Step {
+    let asked = [0x04, 0x06, 0x09, 0x1A, 0x08];
+    step(0x010D, &feature_request(&asked), &feature_reply(answered))
+}
+
+/// As a real Buds Air 5 reported them (rorcoder999/budtune 3c1c12f, `docs/protocol-vectors/air5-realmelink-capture1.jsonl`
+/// line 14: `04 01`, `06 00`, `08 00`, `09 01`, `1A 01`), with auto answer at `answer`.
+const fn air5_said(answer: u8) -> [(u8, u8); 5] {
+    [(0x06, 0), (0x04, 1), (0x08, answer), (0x09, 1), (0x1A, 1)]
+}
+
+// The same recording, lines 1172 and 1175: realme Link writes `0403 [08 01]` and `[08 00]`, each answered with `00`.
+// The change counts when the read after it says so.
+#[tokio::test(start_paused = true)]
+async fn air5_auto_answer_is_read_changed_and_read_back() {
+    let script = air5(&air5_said(0))
+        .push_step(set_at(0x0403, &[0x08, 1], &[0], 1000))
+        .push_step(air5_switches(&air5_said(1)));
+    let on = OppoSetting::Switch(Feature::AutoAnswer, true);
+    let (h, outcome, s) = write(&script, on).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    assert_eq!(oppo(&s).auto_answer, confirmed(true, snapshot_at(1030)));
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+
+    // Earbuds that take the change and go on reporting it off: not confirmed.
+    let script = air5(&air5_said(0))
+        .push_step(set_at(0x0403, &[0x08, 1], &[0], 1000))
+        .push_step(air5_switches(&air5_said(0)));
+    let (_, outcome, _) = write(&script, on).await;
+    assert!(
+        !matches!(outcome, Ok(WriteOutcome::Confirmed)),
+        "{outcome:?}"
+    );
+}
+
+// The private notes say that some earbuds never report auto answer (PN-OPPO-145): then it is no value, and no change goes out.
+#[tokio::test(start_paused = true)]
+async fn auto_answer_that_is_not_reported_is_not_changed() {
+    let silent = air5(&[(0x04, 1), (0x06, 0), (0x09, 1), (0x1A, 1)]);
+    let on = OppoSetting::Switch(Feature::AutoAnswer, true);
+    let (h, outcome, s) = write(&silent, on).await;
+    assert_eq!(oppo(&s).auto_answer, Reading::Error(ReadError::NotReported));
+    assert!(
+        matches!(outcome, Err(ApiError::StateUnknown { .. })),
+        "{outcome:?}"
+    );
+    h.at(3000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}

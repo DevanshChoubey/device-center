@@ -290,7 +290,7 @@ async fn an_enco_free4_is_read_and_changes_only_what_two_sources_open() {
 
 /// The switch ids of the realme Buds Wireless 6 ANC: `statusQuery`, then `1A` (`windMode`) and `1D`
 /// (`bassBands` 3); `09` is already in the list.
-const W6_ANC_IDS: [u8; 6] = [0x06, 0x09, 0x11, 0x1B, 0x1A, 0x1D];
+const W6_ANC_IDS: [u8; 7] = [0x06, 0x09, 0x11, 0x1B, 0x1A, 0x1D, 0x08];
 
 impl Script {
     /// A realme Buds Wireless 6 ANC (`052052`, reply `00 52 20 05`; PN-OPPO-221): a neckband with
@@ -411,7 +411,7 @@ async fn an_unconfirmed_realme_model_with_no_data_reads_no_data() {
 }
 
 /// The switch ids of the realme Buds Air 3, in the order of its row.
-const AIR3_IDS: [u8; 4] = [0x04, 0x11, 0x06, 0x1A];
+const AIR3_IDS: [u8; 5] = [0x04, 0x11, 0x06, 0x1A, 0x08];
 
 // A realme Buds Air 3 (`060812`, reply `00 12 08 06`): its settings are the maker's data (Omega-Destroyer/PairFree
 // 629c134, `data/oneplus/realme.json` L10825-L10889). In-ear detection is changed (an owner's test,
@@ -423,7 +423,7 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
         step(
             0x010D,
             &feature_request(&AIR3_IDS),
-            &feature_reply(&[(0x04, wear), (0x11, 0), (0x06, 0), (0x1A, 1)]),
+            &feature_reply(&[(0x04, wear), (0x11, 0), (0x06, 0), (0x1A, 1), (0x08, 0)]),
         )
     };
     let air3 = || {
@@ -451,7 +451,7 @@ async fn a_realme_buds_air_3_is_read_and_changes_what_public_sources_open() {
     let read = step(
         0x010D,
         &feature_request(&AIR3_IDS),
-        &feature_reply(&[(0x04, 1), (0x11, 0), (0x06, 0), (0x1A, 0)]),
+        &feature_reply(&[(0x04, 1), (0x11, 0), (0x06, 0), (0x1A, 0), (0x08, 0)]),
     );
     let script = air3().push_step(wind_off).push_step(read);
     let wind = OppoSetting::Switch(Feature::WindNoise, false);

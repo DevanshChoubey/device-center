@@ -67,7 +67,7 @@ impl Entry {
         (brand, rest)
     }
 
-    /// The switch ids: `statusQuery`, then `1A`, `09`, `1D` from the flags (PN-OPPO-143), once each,
+    /// The switch ids: `statusQuery`, then `1A`, `09`, `1D` and `08` from the flags (PN-OPPO-143), once each,
     /// only the ids handled; `06` out with game sound (PN-OPPO-18) or the byte-3 push
     /// (PN-OPPO-102), `18` out with `hiRes` (PN-OPPO-101).
     fn switch_ids(&self) -> Vec<u8> {
@@ -80,6 +80,7 @@ impl Entry {
             ("windMode", 0x1A),
             ("voiceBoost", 0x09),
             ("bassBands3", 0x1D),
+            ("autoAnswer", 0x08),
         ] {
             if self.has(flag) {
                 asked.push(id);
@@ -87,7 +88,7 @@ impl Entry {
         }
         let mut ids = Vec::new();
         for id in asked {
-            let handled = [0x04, 0x06, 0x09, 0x11, 0x18, 0x1A, 0x1B, 0x1D].contains(&id);
+            let handled = [0x04, 0x06, 0x08, 0x09, 0x11, 0x18, 0x1A, 0x1B, 0x1D].contains(&id);
             let game_out =
                 id == 0x06 && (self.has("gameSoundFx") || STATE_IN_BYTE_3.contains(&self.id));
             let codec_row = id == 0x18 && self.has("hiRes");
@@ -100,8 +101,7 @@ impl Entry {
 
     /// The switches the entry lists that the mapping leaves out on purpose, so they read "not supported
     /// yet": game mode `06` in `statusQuery` with game sound (PN-OPPO-18) or the byte-3 push
-    /// (PN-OPPO-102), high-res `18` in `statusQuery` with `hiRes` (PN-OPPO-101), and auto answer
-    /// with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145).
+    /// (PN-OPPO-102), and high-res `18` in `statusQuery` with `hiRes` (PN-OPPO-101).
     fn switches_not_ported(&self) -> Vec<Feature> {
         let asked = |id: &str| self.status_query.split_whitespace().any(|h| h == id);
         let mut out = Vec::new();
@@ -110,9 +110,6 @@ impl Entry {
         }
         if asked("18") && self.has("hiRes") {
             out.push(Feature::HighRes);
-        }
-        if self.has("autoAnswer") {
-            out.push(Feature::AutoAnswer);
         }
         out
     }
@@ -398,12 +395,21 @@ fn only_the_unconfirmed_rows_are_unconfirmed() {
     assert!(!model_by_product_id(0x20_0005).unwrap().is_unconfirmed());
 }
 
-// A switch the mapping drops is never in an unconfirmed row: auto answer (write-only, PN-OPPO-145).
+// The unconfirmed rows whose data in realme Link lists switch 8 (`Omega-Destroyer/PairFree` 629c134,
+// `data/oneplus/realme.json` L46, L275, L1252, L5613, L7586, L8085, L8586, L10879). The private notes called it a row the
+// buds never report (PN-OPPO-145); a real Buds Air 5 does (rorcoder999/budtune 3c1c12f, `docs/protocol.md` section 2.3).
+// The Buds Wireless 2S has it too, and nothing else is known of that model: it stays a row that reads the battery.
 #[test]
-fn no_unconfirmed_row_has_auto_answer() {
-    for m in unconfirmed_models() {
-        assert!(!m.has(Feature::AutoAnswer), "{}", m.name);
-    }
+fn auto_answer_is_on_the_rows_the_makers_data_names() {
+    let mut found: Vec<u32> = unconfirmed_models()
+        .filter(|m| m.has(Feature::AutoAnswer))
+        .map(|m| m.product_id)
+        .collect();
+    found.sort_unstable();
+    let named = [
+        0x05_0C12, 0x05_1812, 0x05_1C52, 0x05_2052, 0x06_0812, 0x06_3812, 0x06_7452, 0x06_7852,
+    ];
+    assert_eq!(found, named);
 }
 
 // derived-private: PN-OPPO-151: the notes' page lists 14 `OnePlus`, 44 OPPO and 26 realme models as
@@ -523,6 +529,6 @@ fn the_buds_air_3_row_is_from_public_data() {
         assert_eq!(m.mode_of_event(&[bit]), Some(mode));
     }
     let ids: Vec<u8> = m.features.iter().map(|f| f.id()).collect();
-    assert_eq!(ids, [4, 17, 6, 26]);
-    assert!(m.has(Feature::HearingProfile) && m.switch_not_ported(Feature::AutoAnswer));
+    assert_eq!(ids, [4, 17, 6, 26, 8]);
+    assert!(m.has(Feature::HearingProfile) && !m.switch_not_ported(Feature::AutoAnswer));
 }

@@ -922,6 +922,12 @@ fn the_buds_air_7_page_has_the_realme_presets_and_switches() {
             "Dual connection",
         ]
     );
+    // A call answered by accident lets others hear the room: the row says so before it is turned on.
+    let line = "The earbuds answer calls without a press. The caller can hear you at once.";
+    assert!(g.controls.iter().any(|c| matches!(
+        c,
+        Control::Switch(row) if row.title == "Auto answer" && row.sub == Some(line)
+    )));
     assert!(g.controls.contains(&Control::ReadOnly {
         title: "Dual connection",
         line: Some(REALME_DUAL_LINE.to_owned()),

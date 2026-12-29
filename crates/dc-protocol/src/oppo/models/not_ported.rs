@@ -13,9 +13,6 @@ use super::{Feature, OppoModel, unconfirmed};
 ///   (PN-OPPO-1, PN-OPPO-2, PN-OPPO-26, PN-OPPO-27, PN-OPPO-51, PN-OPPO-67, PN-OPPO-63, PN-OPPO-62,
 ///   PN-OPPO-70); and the Enco Buds, whose game-mode push has its state in byte 3 (PN-OPPO-64,
 ///   PN-OPPO-102).
-/// - Auto answer with `autoAnswer`, a write-only row the buds never report (PN-OPPO-145): realme
-///   Buds Air 5 Pro, Air 5, Air6 Pro, Air6, T500 Pro, Air8 Pro (PN-OPPO-109, PN-OPPO-108,
-///   PN-OPPO-111, PN-OPPO-110, PN-OPPO-123, PN-OPPO-112).
 /// - Wind noise reduction `1A` with `windMode` on the realme Buds Wireless 3 `050812`: below firmware
 ///   `1.1.0.100` the earbuds answer `1A=0` for any id, and this app does not gate a switch on the
 ///   firmware (PN-OPPO-147, PN-OPPO-149).
@@ -23,7 +20,7 @@ use super::{Feature, OppoModel, unconfirmed};
 ///   way this app reads it (PN-OPPO-372, PN-OPPO-373): realme Buds Air 7, T200, T500 Pro, Buds
 ///   Wireless 3 (PN-OPPO-252, PN-OPPO-135, PN-OPPO-141, PN-OPPO-148). The two sources disagree on the
 ///   row, so it reads neither "not on" nor a value (`docs/oppo-id-audit.md`, "Hearing profile").
-const SWITCHES: [(u32, Feature); 21] = [
+const SWITCHES: [(u32, Feature); 15] = [
     (0x06_3C14, Feature::GameMode),
     (0x06_4014, Feature::GameMode),
     (0x06_6814, Feature::GameMode),
@@ -34,12 +31,6 @@ const SWITCHES: [(u32, Feature); 21] = [
     (0x06_D810, Feature::GameMode),
     (0x06_EC10, Feature::GameMode),
     (0x06_2410, Feature::GameMode),
-    (0x06_1C12, Feature::AutoAnswer),
-    (0x06_2012, Feature::AutoAnswer),
-    (0x06_3012, Feature::AutoAnswer),
-    (0x06_3412, Feature::AutoAnswer),
-    (0x06_6452, Feature::AutoAnswer),
-    (0x06_6C12, Feature::AutoAnswer),
     (0x05_0812, Feature::WindNoise),
     (0x06_4812, Feature::HearingProfile),
     (0x06_5452, Feature::HearingProfile),

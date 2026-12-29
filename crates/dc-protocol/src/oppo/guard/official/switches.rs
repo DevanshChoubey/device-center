@@ -7,8 +7,8 @@
 //! and what a real pair contradicts (`docs/oppo-id-audit.md`).
 
 use super::super::super::models::Feature::{
-    DualConnection, DynamicBass, GameMode, HearingProfile, InEarDetection, SpatialAudio,
-    VocalEnhancement, WindNoise,
+    AutoAnswer, DualConnection, DynamicBass, GameMode, HearingProfile, InEarDetection,
+    SpatialAudio, VocalEnhancement, WindNoise,
 };
 use super::{Official, Opened, heymelody, realme_link};
 
@@ -107,25 +107,25 @@ pub(super) static SWITCHES: &[Official] = &[
     // realme Buds Air 5 Pro
     realme_link(
         0x06_1C12,
-        Opened::Switches(&[DualConnection]),
+        Opened::Switches(&[DualConnection, AutoAnswer]),
         at!(REALME, "1843-L1859"),
     ),
     // realme Buds Air6
     realme_link(
         0x06_3412,
-        Opened::Switches(&[VocalEnhancement]),
+        Opened::Switches(&[VocalEnhancement, AutoAnswer]),
         at!(REALME, "2421-L2432"),
     ),
     // realme Buds Air6 Pro
     realme_link(
         0x06_3012,
-        Opened::Switches(&[VocalEnhancement]),
+        Opened::Switches(&[VocalEnhancement, AutoAnswer]),
         at!(REALME, "2706-L2722"),
     ),
     // realme Buds Air8 Pro
     realme_link(
         0x06_6C12,
-        Opened::Switches(&[WindNoise, VocalEnhancement]),
+        Opened::Switches(&[WindNoise, VocalEnhancement, AutoAnswer]),
         at!(REALME, "3926-L3942"),
     ),
     // realme Buds Clip
@@ -143,7 +143,7 @@ pub(super) static SWITCHES: &[Official] = &[
     // realme Buds T500 Pro
     realme_link(
         0x06_6452,
-        Opened::Switches(&[VocalEnhancement]),
+        Opened::Switches(&[VocalEnhancement, AutoAnswer]),
         at!(REALME, "5304-L5317"),
     ),
     // OnePlus Buds Pro
@@ -401,19 +401,19 @@ pub(super) static SWITCHES: &[Official] = &[
     // realme Buds Wireless 3 Neo
     realme_link(
         0x05_0C12,
-        Opened::Switches(&[GameMode, DualConnection]),
+        Opened::Switches(&[GameMode, DualConnection, AutoAnswer]),
         at!(REALME, "7586-L7593"),
     ),
     // realme Buds Wireless 6 Neo
     realme_link(
         0x05_1812,
-        Opened::Switches(&[GameMode, DualConnection, SpatialAudio]),
+        Opened::Switches(&[GameMode, DualConnection, SpatialAudio, AutoAnswer]),
         at!(REALME, "8085-L8094"),
     ),
     // realme Buds Wireless 6
     realme_link(
         0x05_1C52,
-        Opened::Switches(&[GameMode, DualConnection, SpatialAudio]),
+        Opened::Switches(&[GameMode, DualConnection, SpatialAudio, AutoAnswer]),
         at!(REALME, "46-L55"),
     ),
     // realme Buds Wireless 6 ANC
@@ -425,19 +425,26 @@ pub(super) static SWITCHES: &[Official] = &[
             WindNoise,
             VocalEnhancement,
             SpatialAudio,
+            AutoAnswer,
         ]),
         at!(REALME, "275-L285"),
     ),
     // realme Buds Air 3
     realme_link(
         0x06_0812,
-        Opened::Switches(&[WindNoise]),
+        Opened::Switches(&[WindNoise, AutoAnswer]),
         at!(REALME, "10879-L10889"),
     ),
     // realme Buds N1 Pro
     realme_link(
         0x06_3812,
-        Opened::Switches(&[InEarDetection, GameMode, WindNoise, VocalEnhancement]),
+        Opened::Switches(&[
+            InEarDetection,
+            GameMode,
+            WindNoise,
+            VocalEnhancement,
+            AutoAnswer,
+        ]),
         at!(REALME, "8586-L8597"),
     ),
     // realme Buds N1
@@ -468,6 +475,7 @@ pub(super) static SWITCHES: &[Official] = &[
             WindNoise,
             VocalEnhancement,
             SpatialAudio,
+            AutoAnswer,
         ]),
         at!(REALME, "5613-L5626"),
     ),
@@ -481,6 +489,7 @@ pub(super) static SWITCHES: &[Official] = &[
             WindNoise,
             VocalEnhancement,
             SpatialAudio,
+            AutoAnswer,
         ]),
         at!(REALME, "1252-L1265"),
     ),

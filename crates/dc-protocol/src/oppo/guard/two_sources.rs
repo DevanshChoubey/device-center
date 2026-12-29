@@ -399,6 +399,13 @@ pub static TWO_SOURCES: &[TwoSources] = &[
         maker(at!(PAIRFREE, "data/oneplus/realme.json#L1561-L1567")),
         record(at!(BUDTUNE, "docs/protocol.md#L79")),
     ),
+    // realme Buds Air 5
+    two(
+        0x06_2012,
+        Opened::Switch(Feature::AutoAnswer),
+        maker(at!(PAIRFREE, "data/oneplus/realme.json#L1561-L1567")),
+        record(at!(BUDTUNE, "docs/protocol.md#L78")),
+    ),
     // realme Buds Air 5 Pro
     two(
         0x06_1C12,
