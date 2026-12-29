@@ -112,8 +112,9 @@ Until then: G HUB or Onboard Memory Manager sets such a mouse up once; after tha
 buttons are there for all four in 0.1.25.
 
 10. The light of the logo and the wheel, by their own numbers. Number 05 makes a DeathAdder V2 drop off the bus: never sent.
-11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. `NEVER_SENT` has 0B02, 0B04, 0B05, 0B08, 0B09, 0B0C and 0B0D Since 2026-12-28 the Viper V3 Pro and V4 Pro have one of its commands, `0B:0B`, as something to try ([try-it.md](try-it.md)).
+11. **Lift-off distance and surface:** class 0B. Three projects wrote it to a real mouse (RT, FN, MV), and they do not agree on the bytes: MV has another meaning for the third one. `NEVER_SENT` has 0B02, 0B04, 0B05, 0B08, 0B09, 0B0C and 0B0D
     ("a wrong value spoils the tracking"), which stays as it is; 0B03, 0B0B, 0B10, 0B11, 0B13 and 0B14 are not on it.
+    Since 2026-12-28 the Viper V3 Pro and V4 Pro have one of its commands, `0B:0B`, as something to try ([try-it.md](try-it.md)).
 12. **Profiles:** RT gives these mice four places. Nobody was seen to choose one on them, and only RT says it for these models.
 13. **Polling rate of 00C2 and 00C3: the sources still disagree.** 00C2: O has `00:05`, RT `00:0E`. 00C3: O and RT have `00:40`; M changed and read back `00:05`; on the older receiver (00B7) OM measured that
     `00:40` is stored and changes nothing. MV uses `00:05` for both ids without having seen one. Most signs are for `00:05`; none was measured on a 00C3.
