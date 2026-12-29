@@ -7,7 +7,6 @@
 )]
 
 use std::fmt::Write as _;
-use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -106,6 +105,8 @@ fn what_is_no_picture_is_never_sent() {
 #[cfg(unix)]
 #[test]
 fn a_picture_stays_until_ctrl_c_and_then_the_screen_goes_back() {
+    use std::io::{BufRead as _, BufReader, Read as _};
+
     let picture = dc_api::input_devices::read_picture(Path::new(PICTURE)).unwrap();
     let head = [&[0x1F, 0x81][..], picture.swapped().rows()].concat();
     let recording = there() + &line("out", &head, 644) + &back();
