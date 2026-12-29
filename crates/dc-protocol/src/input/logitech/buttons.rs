@@ -252,6 +252,7 @@ fn functions(held: &Held) -> Vec<MouseFunction> {
         | MouseFunction::DpiDown
         | MouseFunction::DpiNext
         | MouseFunction::DpiHeld(_)
+        | MouseFunction::Layers(_)
         | MouseFunction::ScrollLeft
         | MouseFunction::ScrollRight
         | MouseFunction::Computer(_) => true,

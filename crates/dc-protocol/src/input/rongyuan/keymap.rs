@@ -1993,11 +1993,7 @@ impl Keys {
             top: self.is_open(Trial::Top, id) && !self.tops.is_empty(),
             farthest_move: None,
             one_move: false,
-            more: MoreKeys {
-                mouse: !board.old,
-                held: if board.old { 0 } else { HELD },
-                not_tried: true,
-            },
+            more: besides(board),
             raw_depths,
             stored: Vec::new(),
             name: String::new(),
@@ -2107,6 +2103,16 @@ impl KeyDialog for Keys {
     fn outcome(&self) -> KeyOutcome {
         let unfinished = || self.broken_off(ReadError::NotReadYet);
         self.outcome.clone().unwrap_or_else(unfinished)
+    }
+}
+
+/// What a key of this board can do besides.
+fn besides(board: &Board) -> MoreKeys {
+    MoreKeys {
+        mouse: !board.old,
+        held: if board.old { 0 } else { HELD },
+        layers: None,
+        not_tried: true,
     }
 }
 

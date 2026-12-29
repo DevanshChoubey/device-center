@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::layers::{KeyLayers, LayerKey};
+
 /// The place of a key or button: the number its device gives it. A keyboard whose layers can all be changed counts
 /// through all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -100,6 +102,8 @@ pub struct MoreKeys {
     pub mouse: bool,
     /// How many of Ctrl, Shift, Alt and Win one key can hold together with another one. 0 where that is not offered on the page.
     pub held: u8,
+    /// The layers that a key can lead to, on a keyboard where that is known.
+    pub layers: Option<KeyLayers>,
     /// Nobody is known to have tried these on the model.
     pub not_tried: bool,
 }
@@ -300,6 +304,8 @@ pub enum MouseFunction {
     ScrollRight,
     /// The other buttons do what they have in the second layer, while the button is held.
     LayerHeld,
+    /// What a key of a keyboard does with its layers, or by how long it is pressed.
+    Layers(LayerKey),
 }
 
 /// Something a key does that can be shown and not chosen.
@@ -315,8 +321,6 @@ pub enum OtherAction {
     Tilt,
     /// The other keys do something else, while it is held or from then on.
     Layer,
-    /// What the same key does in the layer below.
-    LayerBelow,
     /// It repeats a button or key while held.
     Repeat,
     /// It plays a macro.

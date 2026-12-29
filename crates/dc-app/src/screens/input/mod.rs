@@ -11,6 +11,7 @@ mod dpi;
 pub mod extras;
 mod jobs;
 mod keys;
+mod layers;
 pub(super) mod light;
 pub mod macros;
 mod older;

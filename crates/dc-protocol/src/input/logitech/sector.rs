@@ -414,7 +414,9 @@ fn special(function: MouseFunction) -> Option<Binding> {
             let [high, low] = key.usage()?.to_be_bytes();
             return Some([0x80, 3, high, low]);
         }
-        MouseFunction::DpiHeld(_) | MouseFunction::ProfilePrevious => return None,
+        MouseFunction::DpiHeld(_) | MouseFunction::Layers(_) | MouseFunction::ProfilePrevious => {
+            return None;
+        }
     };
     Some([0x90, number, 0, 0])
 }

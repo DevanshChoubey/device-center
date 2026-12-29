@@ -66,7 +66,9 @@ fn function(function: MouseFunction) -> Option<Block> {
         MouseFunction::ProfileNext => [7, 1, 4, 0, 0, 0, 0],
         MouseFunction::ProfilePrevious => [7, 1, 5, 0, 0, 0, 0],
         MouseFunction::Computer(key) => return computer(key),
-        MouseFunction::DpiHeld(_) | MouseFunction::DpiShift => return None,
+        MouseFunction::DpiHeld(_) | MouseFunction::DpiShift | MouseFunction::Layers(_) => {
+            return None;
+        }
     })
 }
 

@@ -2200,8 +2200,11 @@ The page "Depth" as for Wooting, without "Second jobs". The line while another p
 Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboards that speak version 11 or newer, and for Vial.
 
 - **Layers** has "Another layer while it is held" and "A layer on and off", with the layers above the one on the page, and on layers above the first "Same as the layer below".
-- **There is always a way back.** A key can lead to a layer only while it is "Same as the layer below" on every layer above. As long as it leads there, it stays so on those layers, and the page
-  says why. "On and off" is only on layer 1. What is chosen is stored key by key, and the whole map is read again before each change. A key that led to another layer before the first change is like Fn: it stays.
+- **There is always a way back.** A key can lead to a layer while it is held only when it is "Same as the layer below" on that layer, and switch one on and off only when it is so on every layer
+  above. As long as it leads there, it stays so on those layers, and the page says why. (Held, the other layers do not count: many Keychron keyboards have a first layer for Mac and one for Windows, and
+  the firmware remembers in which layer a key was pressed, so a held layer always goes off.) "On and off" is only on layer 1. What is chosen is stored key by key, and the whole map is read again before each change.
+- **A key that led to another layer before the first change** can be changed, as before. A note above the choices says what that can cost, and "Put the original back" always works for it (the coordinator,
+  2026-12-29, under the owner's delegation). The Fn key of the makers' own keyboards stays closed.
 - Going to a layer for good, another first layer, and "for the next key only" are not offered. A key that has one already is named as "does something else".
 - Which layer is on cannot be read. So before a key for "on and off" is changed, the page says to turn the layer off.
 - **Tap and hold** keeps what the key types now, for a tap. Held, it is a left Ctrl, Shift, Alt or Win, or a layer (with the same rule). A key that types no plain key has to get one first.

@@ -11,9 +11,10 @@
 mod rig;
 
 use dc_api::input_devices::{
-    ComputerKey, DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyChange,
-    KeyCopyChoice, KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, MediaKey, MoreKeys,
-    MouseButton, MouseFunction, OtherAction, PressDepth, RapidDistances,
+    ComputerKey, DepthChange, InputSetting, InputSnapshot, InputState, KeyAction, KeyBinding,
+    KeyChange, KeyCopyChoice, KeyPosition, KeyRequest, KeySet, KeyStroke, KeyWrite, LayerKey,
+    MediaKey, MoreKeys, MouseButton, MouseFunction, OtherAction, PressDepth, RapidDistances,
+    layer_action,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_app::route::{InputSub, Route};
@@ -1481,6 +1482,7 @@ fn fun60_more(caps: KeyAction) -> InputSnapshot {
         mouse: true,
         held: 2,
         not_tried: true,
+        layers: None,
     };
     if let Reading::Value { value, .. } = &mut keys.map {
         let mut all = value.keys.iter_mut();
@@ -1580,4 +1582,246 @@ fn the_choice_that_sends_the_computer_to_sleep_says_so() {
     let (mut rig, _) = keys_of(&s);
     rig.click("Computer");
     hides("without", &rig, &[line]);
+}
+
+const KEY_A: KeyPosition = KeyPosition(0);
+const A: u8 = 4;
+
+fn layer_change(key: LayerKey) -> KeyChange {
+    KeyChange::Function(MouseFunction::Layers(key))
+}
+
+/// Whether one of the texts has this in it.
+fn says(rig: &Rig, part: &str) -> bool {
+    painted(rig).iter().any(|t| t.contains(part))
+}
+
+/// The chips of the chosen key that cannot be used.
+fn off<'a>(rig: &Rig, of: &str, names: &[&'a str]) -> Vec<&'a str> {
+    let off = names.iter().filter(|n| rig.disabled(&format!("{of}: {n}")));
+    off.copied().collect()
+}
+
+// `in-layer`, `in-layer-wait`.
+#[test]
+fn a_key_can_lead_to_another_layer() {
+    let (mut rig, fake) = keys_of(&four_layers(&[]));
+    rig.click("Layers");
+    let texts = [
+        "Another layer while it is held",
+        "Meanwhile the other keys do what they have on that layer. Let go, and all is as before.",
+        "A layer on and off",
+    ];
+    shows("nothing chosen", &rig, &texts);
+    // On the first layer there is none below.
+    hides("nothing chosen", &rig, &["Same as the layer below"]);
+    let nobody = "nobody has tried layer keys or tap and hold on this model yet";
+    assert!(says(&rig, nobody));
+    rig.click("Row 1, column 1: A: Layer 2 while held");
+    let held = KeyRequest::One(KEY_A, layer_change(LayerKey::Held(1)));
+    assert_eq!(fake.key_sets(), [held]);
+}
+
+#[test]
+fn a_keyboard_without_layer_keys_has_none_of_it() {
+    let mut s = four_layers(&[]);
+    s.keys.as_mut().unwrap().more = MoreKeys::default();
+    let (rig, _) = keys_of(&s);
+    hides("without", &rig, &["Layers", "Tap and hold"]);
+}
+
+// `in-layer-taken`: held, only the layer itself must be free; on and off, all of them.
+#[test]
+fn a_layer_without_a_way_back_is_not_offered() {
+    let own = KeyAction::Off;
+    let s = four_layers(&[(2, 'A', own), (3, 'A', own)]);
+    let (mut rig, fake) = keys_of(&s);
+    rig.click("Layers");
+    let busy = "On layers 2 and 3 this key does something of its own, so it could not bring you back from there. Choose \u{201c}Same as the \
+                layer below\u{201d} for it on layers 2 and 3 first.";
+    shows("taken", &rig, &[busy]);
+    let held = [
+        "Layer 2 while held",
+        "Layer 3 while held",
+        "Layer 4 while held",
+    ];
+    let of = "Row 1, column 1: A";
+    assert_eq!(off(&rig, of, &held), held[..2]);
+    let on_off = [
+        "Layer 2 on and off",
+        "Layer 3 on and off",
+        "Layer 4 on and off",
+    ];
+    assert_eq!(off(&rig, of, &on_off), on_off);
+    rig.click(&format!("{of}: {}", held[0]));
+    assert_eq!(fake.key_sets(), []);
+    rig.click("Tap and hold");
+    shows("taken", &rig, &[busy]);
+    let tap = [
+        "A, Layer 2 when held",
+        "A, Layer 3 when held",
+        "A, Layer 4 when held",
+    ];
+    assert_eq!(off(&rig, of, &tap), tap[..2]);
+    assert_eq!(off(&rig, of, &["A, Left Ctrl when held"]), [""; 0]);
+}
+
+// `in-layer-on`, `in-layer-way-back`.
+#[test]
+fn a_layer_that_is_switched_on_keeps_its_way_back() {
+    let on = layer_action(LayerKey::OnOff(1));
+    let mut s = four_layers(&[(1, 'A', on)]);
+    let before = KeyBinding {
+        position: KEY_A,
+        action: KeyAction::Key(stroke(0, A)),
+    };
+    s.keys.as_mut().unwrap().changed = vec![before];
+    let (mut rig, _) = keys_of(&s);
+    let texts = [
+        "Does now: Layer 2 on and off",
+        "The original is A.",
+        "L2 on",
+    ];
+    shows("in use", &rig, &texts);
+    assert!(says(
+        &rig,
+        "Turn layer 2 off before you change this key. Device Center can't see"
+    ));
+    // It was given that here: nothing is lost with it.
+    assert!(!says(&rig, "This key leads to"));
+    for layer in ["Layer 2", "Layer 4"] {
+        rig.click(layer);
+        rig.advance_ms(100);
+        let stays = [
+            "Does now: the same as the layer below",
+            "It can't be changed here: on layer 1 this key leads to layer 2. It must be the same as there, so that there is always a way back.",
+        ];
+        shows(layer, &rig, &stays);
+        hides(layer, &rig, &["Letters, digits", "Put the original back"]);
+        // Another key can.
+        rig.click("Row 1, column 2: B: Same as the layer below");
+        rig.advance_ms(100);
+        shows(layer, &rig, &["Letters, digits"]);
+        rig.click("Row 1, column 1: A: Same as the layer below, can't be changed");
+        rig.advance_ms(100);
+    }
+}
+
+// `in-layer-above`.
+#[test]
+fn a_key_of_an_upper_layer_is_the_same_as_below_or_leads_higher() {
+    let (mut rig, fake) = keys_of(&four_layers(&[(2, 'A', KeyAction::Off)]));
+    rig.click("Layer 2");
+    rig.advance_ms(100);
+    rig.click("Layers");
+    let only = "Only a key of layer 1 can do this: from there the same key always brings you back.";
+    shows(
+        "above",
+        &rig,
+        &["This layer changes nothing for this key.", only],
+    );
+    hides("above", &rig, &["Row 1, column 1: A: Layer 2 while held"]);
+    rig.click("Row 1, column 1: A: Layer 4 while held");
+    let above = KeyPosition(26);
+    let wanted = KeyRequest::One(above, layer_change(LayerKey::Held(3)));
+    assert_eq!(fake.key_sets(), [wanted]);
+}
+
+// `in-layer-fn`: it can be changed, and the page says what is lost.
+#[test]
+fn a_key_that_led_to_a_layer_before_says_what_a_change_costs() {
+    let cost = "If no other key does, you can't get there after a change. \u{201c}Put the original back\u{201d} brings it again.";
+    let led = [
+        (
+            layer_action(LayerKey::Held(1)),
+            "This key leads to layer 2.",
+        ),
+        (
+            KeyAction::Other(OtherAction::Layer),
+            "This key leads to another layer.",
+        ),
+    ];
+    for (does, leads) in led {
+        // It does something of its own there: that was so before, and is no reason to close it.
+        let (mut rig, fake) = keys_of(&four_layers(&[(1, 'A', does), (2, 'A', KeyAction::Off)]));
+        shows("before", &rig, &["Letters, digits"]);
+        assert!(says(&rig, &format!("{leads} {cost}")));
+        rig.click("Letters, digits");
+        rig.click("Row 1, column 1: A: B");
+        assert_eq!(fake.key_sets(), [KeyRequest::One(KEY_A, key(5))]);
+    }
+    let mut s = four_layers(&[(2, 'A', KeyAction::Off)]);
+    let action = layer_action(LayerKey::Held(1));
+    s.keys.as_mut().unwrap().changed = vec![KeyBinding {
+        position: KEY_A,
+        action,
+    }];
+    s.keys.as_mut().unwrap().has_backup = true;
+    let (mut rig, fake) = keys_of(&s);
+    assert!(!says(&rig, cost));
+    rig.click("Put the original back");
+    let back = KeyRequest::One(KEY_A, KeyChange::Original);
+    assert_eq!(fake.key_sets(), [back]);
+}
+
+// `in-hold`, `in-hold-on`, `in-hold-none`.
+#[test]
+fn a_key_can_be_something_else_while_it_is_held() {
+    let (mut rig, fake) = keys_of(&four_layers(&[]));
+    rig.click("Tap and hold");
+    let goes_on =
+        "It goes on typing A. To type something else, choose that key first and come back here.";
+    shows("nothing yet", &rig, &["Tapped", goes_on, "Held, it is"]);
+    rig.click("Row 1, column 1: A: A, Left Ctrl when held");
+    let ctrl = LayerKey::TapOrHold { tap: A, held: 1 };
+    let wanted = KeyRequest::One(KEY_A, layer_change(ctrl));
+    assert_eq!(fake.key_sets(), [wanted]);
+
+    let (rig, _) = keys_of(&four_layers(&[(1, 'A', layer_action(ctrl))]));
+    let held = ["Does now: A, Left Ctrl when held", "A Ctrl", goes_on];
+    shows("in use", &rig, &held);
+    // Another thing for holding, with the same tap.
+    let (mut rig, fake) = keys_of(&four_layers(&[(1, 'A', layer_action(ctrl))]));
+    rig.click("Row 1, column 1: A: A, Layer 3 when held");
+    let layer = LayerKey::TapOrLayer { tap: A, layer: 2 };
+    let wanted = KeyRequest::One(KEY_A, layer_change(layer));
+    assert_eq!(fake.key_sets(), [wanted]);
+
+    let mute = KeyAction::Media(MediaKey::Mute);
+    let (mut rig, _) = keys_of(&four_layers(&[(1, 'A', mute)]));
+    rig.click("Tap and hold");
+    shows("types nothing", &rig, &["Choose a key for tapping first"]);
+    hides("types nothing", &rig, &["Held, it is"]);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn layer_keys_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    let scenes = [
+        ("layers", "Layers", vec![(3, 'A', KeyAction::Off)]),
+        (
+            "layer_led",
+            "Layers",
+            vec![(1, 'A', layer_action(LayerKey::OnOff(1)))],
+        ),
+        (
+            "hold",
+            "Tap and hold",
+            vec![(
+                1,
+                'A',
+                layer_action(LayerKey::TapOrHold { tap: A, held: 1 }),
+            )],
+        ),
+    ];
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, kind, own) in &scenes {
+            let (mut rig, _) = open_in(&four_layers(own), InputSub::Keys, mode);
+            rig.click(kind);
+            rig.advance_ms(300);
+            rig.snapshot(&format!("input_keys_via_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
 }

@@ -369,6 +369,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | --- | --- |
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `functions` | What a button can do to the mouse itself: the words below that this mouse takes. With one of `dpi-400` and `dpi-800` it takes any DPI from 100 to 6400. Left out when there are none |
+| `layers` | `count`, how many layers the keyboard says it has, and `places`, how many positions one has. Then keys can lead to a layer, and be something else while held. Left out otherwise |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `not_tried`, `depths_not_tried`, `rapid_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed, rapid trigger), and we know of nobody who tried it on this model. Left out otherwise |
 | `layer_unsure` | `true` when the second layer of a mouse is neither shown nor changed, because some mice of its kind answer for the first one when they are asked about it. Left out otherwise |
@@ -384,7 +385,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. A mouse with a second layer has its buttons twice: the `position` of the second is 256 higher, and its `name`
+`wheel-tilt`, `layer`, `repeat`, `macro`, `by-press` or `unknown`. A mouse with a second layer has its buttons twice: the `position` of the second is 256 higher, and its `name`
 starts with `Layer 2, `. The actions are:
 
 - `off`
@@ -393,6 +394,8 @@ starts with `Layer 2, `. The actions are:
 - `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `previous-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
   second layer while it is held), and `dpi-400` for another DPI while held: only those in `functions`
 - `screen-brighter`, `screen-darker`, `browser`, `mail`, `calculator`, and on keyboards `computer-sleep` and `computer-wake`: only those in `functions`
+- on a keyboard with `layers`: `hold-layer-2` (that layer while the key is held), `toggle-layer-2` (on and off), `layer-below` (the same as in the layer below), and what a tap types with
+  what it is while held, such as `a/hold-ctrl` or `a/hold-layer-2`. Layers are counted from 1. `layer-below` can also be shown where it cannot be chosen
 - a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
   (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
 

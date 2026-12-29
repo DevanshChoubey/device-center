@@ -153,6 +153,7 @@ fn encode(place: u8, change: KeyChange) -> Option<Block> {
             | MouseFunction::Computer(_)
             | MouseFunction::ScrollLeft
             | MouseFunction::ScrollRight
+            | MouseFunction::Layers(_)
             | MouseFunction::LayerHeld,
         )
         | KeyChange::Key(_)

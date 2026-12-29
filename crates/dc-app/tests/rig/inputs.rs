@@ -14,11 +14,11 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyEnds, KeyJob, KeyJobs, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest, KeyStroke,
-    KeyWrite, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits, Macro, MacroEnd,
-    MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer, OlderCopy,
-    OtherAction, PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView, Trials, Unstored,
-    WheelMode,
+    KeyEnds, KeyJob, KeyJobs, KeyLayers, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
+    KeyStroke, KeyWrite, LayerKey, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits,
+    Macro, MacroEnd, MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer,
+    OlderCopy, OtherAction, PressDepth, RapidMove, RapidMoves, Sending, SentNote, TrialView,
+    Trials, Unstored, WheelMode, layer_action,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -1314,6 +1314,42 @@ pub fn layers() -> InputSnapshot {
     s
 }
 
+/// One that speaks a newer version, with four layers: those above the first are the same as below, but for these keys, by layer from 1 and by
+/// letter.
+pub fn four_layers(own: &[(u8, char, KeyAction)]) -> InputSnapshot {
+    let mut s = keyboard();
+    s.peripheral.name = Some("Keychron V3 Max".to_owned());
+    let mut all = Vec::new();
+    for layer in 1..=4_u8 {
+        for (i, letter) in (0..).zip('A'..='Z') {
+            let place = format!(
+                "Layer {layer}, row {}, column {}: {letter}",
+                i / 13 + 1,
+                i % 13 + 1
+            );
+            let first = if layer == 1 {
+                stroke(0, 4 + i)
+            } else {
+                layer_action(LayerKey::Below)
+            };
+            let mut own = own.iter().filter(|o| (o.0, o.1) == (layer, letter));
+            let action = own.next().map_or(first, |o| o.2);
+            all.push((offer((layer - 1) * 26 + i, &place, None), action));
+        }
+    }
+    let mut keys = keys(all, &[]);
+    keys.more = MoreKeys {
+        layers: Some(KeyLayers {
+            count: 4,
+            places: 26,
+        }),
+        not_tried: true,
+        ..MoreKeys::default()
+    };
+    s.keys = Some(keys);
+    s
+}
+
 /// With the last change of its keys as `change`.
 pub fn told(mut s: InputSnapshot, change: KeyWrite) -> InputSnapshot {
     s.keys.as_mut().unwrap().change = Some(change);
@@ -1338,7 +1374,7 @@ pub fn q2he() -> InputSnapshot {
                 let action = if layer == 1 {
                     stroke(0, usage)
                 } else {
-                    KeyAction::Other(OtherAction::LayerBelow)
+                    layer_action(LayerKey::Below)
                 };
                 all.push((
                     offer((layer - 1) * 30 + row * 10 + col, &name, None),

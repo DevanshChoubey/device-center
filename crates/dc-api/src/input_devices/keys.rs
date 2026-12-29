@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, PoisonError};
 use std::time::Instant;
 
+use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
 use dc_protocol::input::Family;
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
@@ -638,6 +639,29 @@ impl InputKeys {
         self.offers.iter().filter(move |o| !layers || first(o))
     }
 
+    /// Whether the key at `position` can be changed so and every layer still has a way back, by what the keyboard said when it was read. It is checked
+    /// again on what it says right before the change.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn way_back(&self, position: KeyPosition, change: KeyChange) -> Result<(), NoWay> {
+        let Some(layers) = self.more.layers else {
+            return Ok(());
+        };
+        let now = |at| self.map.value().and_then(|map| map.action(at));
+        let was = |at| {
+            let mut changed = self.changed.iter();
+            let before = changed.find(|b| b.position == at).map(|b| b.action);
+            before.or_else(|| now(at))
+        };
+        match layers::asked(change) {
+            Some(to) => layers.way_back(now, position, to),
+            None => {
+                was(position).map_or(Ok(()), |original| layers.back(now, was, position, original))
+            }
+        }
+    }
+
     /// Whether a button of this device can do this.
     fn has(&self, function: MouseFunction) -> Result<(), ApiError> {
         let takes_dpi = |f: &MouseFunction| matches!(f, MouseFunction::DpiHeld(_));
@@ -650,7 +674,9 @@ impl InputKeys {
                 Err(ApiError::InvalidValue { what: "DPI" })
             };
         }
-        if self.functions.contains(&function) {
+        // Whether it can be so on this key is asked besides ([`Self::way_back`]).
+        let layered = matches!(function, MouseFunction::Layers(_)) && self.more.layers.is_some();
+        if layered || self.functions.contains(&function) {
             Ok(())
         } else {
             Err(refused(NO_FUNCTION))
@@ -709,7 +735,9 @@ impl InputKeys {
                         | KeyChange::Off
                         | KeyChange::Original,
                     ) => Ok(()),
-                }
+                }?;
+                let way = self.way_back(position, change);
+                way.map_err(|why| refused(why.reason()))
             }
             KeyRequest::Depth(position, change) => self.can_react(position, change),
             KeyRequest::Job(position, change) => self.can_get(position, change),

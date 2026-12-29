@@ -115,6 +115,9 @@ impl InputSnapshot {
             (true, true) => "several keys at once or a mouse button on a key of this model yet",
             (true, false) => "several keys at once on a key of this model yet",
             (false, true) => "a mouse button on a key of this model yet",
+            (false, false) if more.layers.is_some() => {
+                "layer keys or tap and hold on this model yet"
+            }
             (false, false) => return None,
         };
         more.not_tried.then(|| self.told(what))

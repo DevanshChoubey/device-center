@@ -297,7 +297,8 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Changing keys on every layer [VI1] | high | yes, versions 9 to 13; `protocol/input/via/keymap.rs` | device | never tried by us; on Linux the person must write an access rule first |
-| Layer keys and other QMK keys as a new action (not verified) | high | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
+| Layer keys, and tap and hold | high | yes, from version 11 and on Vial, always with a way back; `dc-core/src/layers.rs`, `protocol/input/via/keycode.rs` | device | never tried by us |
+| Other QMK keys as a new action (one-shot, to a layer for good, macros) | medium | no: shown only; `dc-core/src/input_keys.rs` | device | not built |
 | Macros [VI1] | medium | no; `protocol/input/via/never.rs` | device | reading them can show passwords |
 | Lights: backlight and underglow [VI1] | medium | partly: from version 11, not the underglow; `protocol/input/via/light.rs` | device | "not verified" on our never-sent list although two sources agree: the owner decides |
 | Layout options [VI1] | low | read only; `protocol/input/via/never.rs` | device | no second source |

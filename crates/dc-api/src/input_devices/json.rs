@@ -385,6 +385,11 @@ fn more(more: MoreKeys, all: &mut Map<String, Value>) {
     if more.mouse {
         all.insert("mouse_buttons".to_owned(), json!(true));
     }
+    if let Some(layers) = more.layers {
+        // Their keys are counted through all of them: this many are one layer.
+        let layers = json!({ "count": layers.count, "places": layers.places });
+        all.insert("layers".to_owned(), layers);
+    }
     if more.held > 0 {
         all.insert("held_with_a_key".to_owned(), json!(more.held));
     }

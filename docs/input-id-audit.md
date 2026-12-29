@@ -2429,6 +2429,9 @@ research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` 
 `08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
 happened. The light is set, read, and only then kept, once.
 
+**Layer keys, and tap and hold** (from version 11 on, and Vial) go out with the same `05`; only their codes are new: the maker's own source (Keychron/qmk_firmware 57e682ca, `quantum/keycodes.h` L41-L60, L106). One that would leave no way back is refused before
+anything is sent, by the map that was just read. Codes and the rule: `docs/research/input/via.md`, "Codes of keys". The app says that nobody is known to have tried them.
+
 **Keys in versions 10 and 11.** The VIA app has one way to set a key for every version from 8 on, and Remap, which was written apart from it, the
 same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
 every other keyboard the page says that nobody has tried it.

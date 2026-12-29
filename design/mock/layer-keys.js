@@ -10,27 +10,29 @@ const LAY = (() => {
   /* What the drawing says on a key. */
   const short = t => { const m = /^Layer (\d) (.*)$/.exec(t); if (m) return m[2] === "while held" ? `L${m[1]}` : `L${m[1]} on`;
     if (t === BELOW) return "▽"; if (!t.endsWith(" when held")) return null; const h = t.slice(t.indexOf(", ") + 2, -10); return `${tapOf(t)} ${CUT[h] || "L" + h.slice(-1)}`; };
-  /* A key that led to another layer before the first change is like Fn: it stays. A key that leads to a layer from layer 1 stays "same as below" above it. */
+  /* A key that led to another layer before the first change can be changed, and the page says what that costs. A key that leads to a layer from layer 1 stays "same as below" above it. */
   const part = (d, k, map) => { const l = at(), does = map[k.id];
     if (l > 1) { const leads = does && /Layer (\d)/.exec(does); return { full: k.full.replace(/: .*/, ""), orig: BELOW, why: leads ? `on layer 1 this key leads to layer ${leads[1]}. It must be the same as there, so that there is always a way back` : null }; }
-    return k.id === "k30" ? { full: "Row 3, column 7", orig: "Makes other keys do something else while held", why: "it leads to another layer since before the first change, and such a key stays as it is, like Fn" } : { full: k.full, orig: k.l, why: null }; };
-  const chips = (label, all, now, want, set, off) => `<div class="f-pick" style="padding-top:0"><span class="chips" role="group" aria-label="${label}">${all.map(([t, l]) => `<button class="chip ${want === t && t !== now ? "pending" : ""}" aria-pressed="${t === now}" ${t === now ? "" : `data-fx="${set(t)}"`} ${off ? "disabled" : ""}>${l}</button>`).join("")}</span></div>`;
+    return k.id === "k30" ? { full: "Row 3, column 7", orig: held(2), why: null } : { full: k.full, orig: k.l, why: null }; };
+  /* Held, a layer needs only its own place to be free (`no`); on and off, all above. */
+  const chips = (label, all, now, want, set, off, no = []) => `<div class="f-pick" style="padding-top:0"><span class="chips" role="group" aria-label="${label}">${all.map(([t, l]) => `<button class="chip ${want === t && t !== now ? "pending" : ""}" aria-pressed="${t === now}" ${t === now ? "" : `data-fx="${set(t)}"`} ${off || no.some(n => t.includes(`Layer ${n}`)) ? "disabled" : ""}>${l}</button>`).join("")}</span></div>`;
   const list = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`;
   const some = t => `layer${t.length > 1 ? "s" : ""} ${list(t)}`, busy = t => `On ${some(t)} this key does something of its own, so it could not bring you back from there. Choose "${BELOW}" for it on ${some(t)} first.`;
   const above = () => Array.from({ length: TOP - at() }, (_, i) => at() + 1 + i);
   const body = (cat, now, want, set, off) => { const t = taken(), l = at(), no = off || !!t.length, up = above();
     if (cat === "layer") return (l > 1 ? fr(BELOW, "This layer changes nothing for this key.", "") + chips(BELOW, [[BELOW, BELOW]], now, want, set, off) : "")
       + (up.length ? (t.length ? `<div class="status-line err" role="status">${busy(t)}</div>` : "")
-        + fr("Another layer while it is held", "Meanwhile the other keys do what they have on that layer. Let go, and all is as before.", "") + chips("Another layer while it is held", up.map(n => [held(n), `Layer ${n}`]), now, want, set, no) : "")
+        + fr("Another layer while it is held", "Meanwhile the other keys do what they have on that layer. Let go, and all is as before.", "") + chips("Another layer while it is held", up.map(n => [held(n), `Layer ${n}`]), now, want, set, off, t) : "")
       + (l > 1 ? fr("A layer on and off", "Only a key of layer 1 can do this: from there the same key always brings you back.", "")
         : fr("A layer on and off", "One press turns the layer on, the next one off again. The key is the same on every layer, so there is always a way back. A keyboard that was unplugged or switched off starts with the layer off, too.", "") + chips("A layer on and off", up.map(n => [flip(n), `Layer ${n}`]), now, want, set, no));
     const tap = tapOf(now), plain = !/^(Layer|Same|Does|Makes|Mute|Volume|Play|Next|Previous|Stop)|^(Left|Right) (Ctrl|Shift|Alt|Win)$/.test(tap);
     if (!plain) return fr("Choose a key for tapping first", "Under Special keys, Letters, digits or F keys. Then it can be something else while it is held.", "");
     return fr("Tapped", `It goes on typing ${tap}. To type something else, choose that key first and come back here.`, `<span class="row-value">${tap}</span>`)
       + fr("Held, it is", "The keyboard decides how long a tap is: as a rule a fifth of a second. On a key you type with, a slow press can then count as held.", "") + chips("Held, it is", MODS.map(m => [when(tap, m), m]), now, want, set, off)
-      + (up.length ? (t.length ? `<div class="status-line err" role="status">${busy(t)}</div>` : "") + chips("Held, another layer", up.map(n => [when(tap, `Layer ${n}`), `Layer ${n}`]), now, want, set, no) : ""); };
+      + (up.length ? (t.length ? `<div class="status-line err" role="status">${busy(t)}</div>` : "") + chips("Held, another layer", up.map(n => [when(tap, `Layer ${n}`), `Layer ${n}`]), now, want, set, off, t) : ""); };
   /* Which layer is on cannot be read, so this is said before such a key is changed. */
-  const note = now => isFlip(now) ? `<div class="banner info" role="note" style="margin:0 16px 12px">${I.info}<span class="grow"><b>Turn ${now.replace(" on and off", "").toLowerCase()} off before you change this key.</b> Device Center can't see whether it is on. If it stays on, switch the keyboard off or unplug it once.</span></div>` : "";
+  const lead = (now, was) => { const m = now === was && /Layer (\d)/.exec(now); return m ? `<div class="banner info" role="note" style="margin:0 16px 12px">${I.info}<span class="grow"><b>This key leads to layer ${m[1]}.</b> If no other key does, you can't get there after a change. “Put the original back” brings it again.</span></div>` : ""; };
+  const note = (now, was) => lead(now, was) + (isFlip(now) ? `<div class="banner info" role="note" style="margin:0 16px 12px">${I.info}<span class="grow"><b>Turn ${now.replace(" on and off", "").toLowerCase()} off before you change this key.</b> Device Center can't see whether it is on. If it stays on, switch the keyboard off or unplug it once.</span></div>` : "");
   /* Up to three keys at once, as Ctrl + Shift + Escape. Nothing is sent before "Use it". State: in.held the keys that are held, in.with the last one, in.withcat where it is chosen. */
   const more = () => fv("in.several", "") === "1", HELD = { "Left Ctrl": "Ctrl", "Left Shift": "Shift", "Left Alt": "Alt", "Left Win": "Win" };
   const several = (now, want, set, off, { ui, LISTS }) => { const m = now.includes(" + ") ? now.split(" + ") : [], kept = fv("in.held", m.slice(0, -1).join(",")).split(",").filter(Boolean), key = fv("in.with", m.at(-1) || ""), cat = fv("in.withcat", "letters"), most = 2;
@@ -53,7 +55,7 @@ const LAY = (() => {
       "in-layer-taken": ["No way back on another layer: not offered", s({ "in.cat": "layer", "in.taken": "2,3" })],
       "in-layer-above": ["Layer 2: a key", s({ "in.cat": "layer", "in.layer": "2" })],
       "in-layer-way-back": ["Layer 2: the way back stays", s({ "in.layer": "2", [HB + ".map"]: `${m}Layer 2 on and off` })],
-      "in-layer-fn": ["The layer key of the maker stays", s({ "in.key": "k30" })],
+      "in-layer-fn": ["A key that led to a layer before the first change", s({ "in.key": "k30", "in.cat": "layer" })],
       "in-hold": ["Tap and hold", s({ "in.cat": "hold" })],
       "in-hold-on": ["Tap and hold, in use", s({ "in.cat": "hold", [HB + ".map"]: `${m}A, Left Ctrl when held` })],
       "in-hold-failed": ["Tap and hold: not confirmed", s({ "in.cat": "hold", [HB + ".map"]: `-!${m}A, Left Ctrl when held` })],
@@ -69,5 +71,5 @@ const LAY = (() => {
       "in-snap-click": ["One of two: ready to be used", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12" }, { sub: "in-more" })],
       "in-snap-click-set": ["One of two, in use", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.jobs": "k10=snap+k12+last,k12=snap+k10+last" }, { sub: "in-more" })],
       "in-snap-click-full": ["No room for another pair", sc(ID, { "in.kinds": "1", "in.letters": "1", "in.without": "deep", "in.key": "k10", "in.job": "snap", "in.pair": "k12", "in.full": "20" }, { sub: "in-more" })] } }; };
-  return { devices, on, NEW, more, several, brief, short, part, body, note, nkey, scenes, FOOT, ID };
+  return { devices, BELOW, on, NEW, more, several, brief, short, part, body, note, nkey, scenes, FOOT, ID };
 })();

@@ -112,7 +112,8 @@ pub(crate) enum InputCommand {
         /// `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`; `volume-up`, `volume-down`, `mute`,
         /// `play-pause`, `next-track`, `previous-track`, `stop`; what a mouse does to itself, of those
         /// `dcx input keys <device>` lists: `dpi-up`, `dpi-next`, `layer-2`, or `dpi-400` for that DPI while held; or a key as on a US keyboard, with what is held
-        /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`.
+        /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`. On a keyboard with layers also `hold-layer-2`,
+        /// `toggle-layer-2`, `layer-below`, and for tap and hold `a/hold-ctrl` or `a/hold-layer-2`.
         #[arg(value_parser = input_keys::action_of)]
         action: KeyChange,
     },

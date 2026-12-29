@@ -14,6 +14,7 @@
 
 use dc_core::ReadError;
 use dc_core::input_keys::{KeyAction, KeyChange};
+use dc_core::layers::{self, asked};
 
 use super::keycode::{can_write, decode, encode};
 use super::vial::{self, Choice, More, Part};
@@ -113,7 +114,9 @@ pub(in crate::input) fn action(value: u32) -> KeyAction {
 }
 
 pub(in crate::input) fn code_of(change: KeyChange) -> Option<u32> {
-    encode(change).map(u32::from)
+    // A knob is not held, and one that switches a layer on is not found again from there.
+    let plain = asked(change).is_none_or(|action| layers::of(action).is_none());
+    encode(change).filter(|_| plain).map(u32::from)
 }
 
 /// Whether a knob can be given this value.

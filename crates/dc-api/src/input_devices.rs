@@ -50,6 +50,7 @@ pub use dc_core::input_keys::{
     MoreKeys, MouseButton, MouseFunction, OtherAction, PairWays, PressDepth, RapidDistances,
     RapidMove, RapidMoves,
 };
+pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};

@@ -526,13 +526,37 @@ fn job_word(keys: &InputKeys, job: KeyJob) -> Option<String> {
     })
 }
 
-/// How many keys one key can hold with another one.
-fn more_line(more: MoreKeys) -> Option<String> {
+/// What a key can do with the layers and while it is held, and what a change of a key that leads to one can cost.
+fn layer_lines(more: MoreKeys) -> Vec<String> {
+    let Some(layers) = more.layers else {
+        return Vec::new();
+    };
+    let mut lines = vec![render::value_line("Tap and hold", "such as a/hold-ctrl")];
+    if layers.count > 1 {
+        lines.insert(
+            0,
+            render::value_line(
+                "Layers",
+                &format!(
+                    "{}; a key can be hold-layer-2, toggle-layer-2, a/hold-layer-2 and so on, and above the first \
+                     layer-below. If no other key leads to a layer, you can't get there after a change of the one \
+                     that does; original brings it again",
+                    layers.count
+                ),
+            ),
+        );
+    }
+    lines
+}
+
+/// What a key can do besides: hold others with another one, and lead to a layer.
+fn more_lines(more: MoreKeys) -> Vec<String> {
     let text = format!(
         "with up to {} of ctrl, shift, alt and win held, such as ctrl+shift+esc",
         more.held
     );
-    (more.held > 0).then(|| render::value_line("A key", &text))
+    let held = (more.held > 0).then(|| render::value_line("A key", &text));
+    held.into_iter().chain(layer_lines(more)).collect()
 }
 
 /// The lines about the keys: how current they are, then one for each.
@@ -582,7 +606,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         let words: Vec<String> = keys.functions.iter().map(|f| function_word(*f)).collect();
         lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
-    lines.extend(more_line(keys.more));
+    lines.extend(more_lines(keys.more));
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }
@@ -652,4 +676,31 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
         })
         .collect();
     format!("{start} {}.", told.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use dc_api::input_devices::KeyLayers;
+
+    use super::*;
+
+    #[test]
+    fn a_keyboard_with_layers_says_how_and_what_it_can_cost() {
+        assert_eq!(more_lines(MoreKeys::default()), [""; 0]);
+        let more = |count| MoreKeys {
+            layers: Some(KeyLayers { count, places: 90 }),
+            ..MoreKeys::default()
+        };
+        let lines = more_lines(more(4));
+        assert_eq!(lines.len(), 2);
+        assert!(
+            lines[0].contains("4; a key can be hold-layer-2"),
+            "{lines:?}"
+        );
+        assert!(lines[0].contains("original brings it again"), "{lines:?}");
+        // With one there is none to lead to.
+        let lines = more_lines(more(1));
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("a/hold-ctrl"), "{lines:?}");
+    }
 }

@@ -5,8 +5,11 @@
     reason = "small numbers of a made-up keyboard"
 )]
 
+mod layered;
+
 use dc_core::Timestamp;
 use dc_core::input_keys::{ComputerKey, KeyStroke, MediaKey, MouseFunction};
+use dc_core::layers::{LayerKey, does};
 use proptest::prelude::*;
 
 use super::super::vial::tests::PACKED;
@@ -193,8 +196,8 @@ fn every_layer_is_read_and_named_after_the_first() {
     assert_eq!(offer(96 + 16).name, "Layer 2, row 2, column 1: Q");
     assert_eq!(offer(16).read_only, None);
     let action = |p: u16| reading.map.action(KeyPosition(p)).unwrap();
-    assert_eq!(action(96 + 16), KeyAction::Other(OtherAction::Layer));
-    assert_eq!(action(192 + 16), KeyAction::Other(OtherAction::LayerBelow));
+    assert_eq!(action(96 + 16), does(LayerKey::Held(1)));
+    assert_eq!(action(192 + 16), does(LayerKey::Below));
     // No key has this place.
     let empty = (0..96)
         .find(|p| !boards::find(K3).unwrap().has(*p))
@@ -524,7 +527,7 @@ fn a_vial_keyboard_tells_its_own_size() {
     assert_eq!(reading.offers[4].name, "Layer 1, row 2, column 3: F");
     let action = |p| reading.map.action(KeyPosition(p));
     // Vial says 9 and has the codes of 12.
-    assert_eq!(action(7), Some(KeyAction::Other(OtherAction::Layer)));
+    assert_eq!(action(7), Some(does(LayerKey::Held(1))));
     assert_eq!(action(4), None);
     let backup = back_up(&reading).unwrap();
     let outcome = board.change(&backup, 8, types(0x05)).unwrap();

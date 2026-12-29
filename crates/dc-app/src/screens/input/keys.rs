@@ -640,6 +640,7 @@ impl Page<'_> {
         if chosen.kinds.is_empty() {
             return asked;
         }
+        self.layer_notes(ui, view, svgs);
         let key = self.id.with(("kind", chosen.position));
         let kind = self.opened_kind(ui, chosen);
         if let Some(kind) = self.kinds(ui, &chosen.kinds, kind) {
@@ -655,6 +656,10 @@ impl Page<'_> {
         {
             let given = self.macro_chips(ui, core, chosen, macros, view.enabled, svgs);
             return given.or(asked);
+        }
+        if matches!(kind, ActionKind::Layers | ActionKind::TapHold) {
+            let change = self.layer_parts(ui, view, chosen, kind, svgs);
+            return change.map(|to| write(chosen.position, to)).or(asked);
         }
         if kind == ActionKind::Several {
             let sent = self.together(ui, view, chosen, svgs);

@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use dc_api::input_devices::{
     ComputerKey, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot, InputState,
     KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer, KeyPosition,
-    KeyRequest, KeyWrite, LightZone, MacroId, MacroThere, MoreKeys, MouseFunction, PressDepth,
-    RapidDistances, RapidMove, RapidMoves, distance_words,
+    KeyRequest, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys, MouseFunction,
+    PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -68,6 +68,7 @@ pub struct OlderCopies {
 
 mod bottom;
 mod jobs;
+mod layers;
 mod several;
 mod together;
 
@@ -78,6 +79,7 @@ pub use jobs::{
     ChosenJob, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, PairWay,
     SecondKey, TapTime, has_jobs, jobs_page,
 };
+pub use layers::LayerPart;
 pub use several::{Choice, Picked, Picks, Target};
 use several::{asked_moves, hint_of_several};
 use together::is_several;
@@ -155,6 +157,14 @@ pub struct ActionChip {
     pub pending: bool,
 }
 
+impl ActionChip {
+    /// The whole name of what it asks for, where the label is short.
+    #[must_use]
+    pub fn whole(&self) -> String {
+        action_of(self.change).map_or_else(|| self.label.clone(), action_name)
+    }
+}
+
 /// The macros to choose from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MacroChips {
@@ -226,6 +236,10 @@ pub struct KeysView {
     functions: Vec<MouseFunction>,
     /// What a key can do besides.
     more: MoreKeys,
+    /// "Layers" and "Tap and hold" for the chosen key.
+    layer_parts: [Vec<LayerPart>; 2],
+    /// What to know before the chosen key is changed: a title and a text each.
+    pub layer_notes: Vec<(String, String)>,
     /// Whether anything can be changed now.
     pub enabled: bool,
 }
@@ -893,7 +907,7 @@ impl<'a> Told<'a> {
             )
         };
         let shown = self.offer_shown(&offers, opened.key);
-        let free = shown.filter(|o| o.read_only.is_none());
+        let free = shown.filter(|o| self.stays(o).is_none());
         KeysView {
             title,
             older: self.older(copy, now),
@@ -912,6 +926,8 @@ impl<'a> Told<'a> {
             waits: self.waits,
             functions: self.keys.functions.clone(),
             more: self.keys.more,
+            layer_parts: free.map_or_else(Default::default, |o| self.layer_parts(o.position)),
+            layer_notes: free.map_or_else(Vec::new, |o| self.layer_notes(o.position)),
             enabled: self.enabled,
         }
     }
@@ -973,7 +989,7 @@ impl<'a> Told<'a> {
                 None => Some("Not read".to_owned()),
             },
             changed,
-            fixed: offer.read_only.is_some(),
+            fixed: self.stays(offer).is_some(),
             pending: match self.waits {
                 Some(KeyRequest::One(of, _) | KeyRequest::Macro(of)) => of == position,
                 Some(KeyRequest::PutAllBack) => changed,
@@ -983,10 +999,20 @@ impl<'a> Told<'a> {
         }
     }
 
+    /// Why it cannot be changed now.
+    fn stays(&self, offer: &KeyOffer) -> Option<String> {
+        let own = offer.read_only.clone();
+        own.or_else(|| self.way_back_stays(offer.position))
+    }
+
     fn chosen(&self, offer: &KeyOffer) -> ChosenKey {
         let position = offer.position;
+        let stays = self.stays(offer);
         let (does, did) = (self.does(position), self.did(position));
-        let sub = match (&offer.read_only, did) {
+        let original = did.is_some()
+            && !self.keys.no_original.contains(&position)
+            && self.keys.way_back(position, KeyChange::Original).is_ok();
+        let sub = match (&stays, did) {
             (Some(why), _) => {
                 let why = why.trim_end_matches('.');
                 format!("It can't be changed here: {why}.")
@@ -996,7 +1022,7 @@ impl<'a> Told<'a> {
             (None, None) if !self.chose() => CHOOSE.to_owned(),
             (None, None) => "Not changed here.".to_owned(),
         };
-        let kinds = match (&offer.read_only, part(self.s)) {
+        let kinds = match (&stays, part(self.s)) {
             (Some(_), _) => &[],
             (None, "button") if self.keys.functions.is_empty() => OF_A_BUTTON,
             (None, "button") => OF_ITS_OWN_BUTTON,
@@ -1010,11 +1036,26 @@ impl<'a> Told<'a> {
             let has = !own || !k.changes(functions).is_empty();
             // A button always can.
             let clicks = part(self.s) == "button" || self.keys.more.mouse;
-            let can =
-                (*k != Kind::Mouse || clicks) && (*k != Kind::Several || self.keys.more.held > 0);
+            let more = &self.keys.more;
+            let can = match k {
+                Kind::Mouse => clicks,
+                Kind::Several => more.held > 0,
+                Kind::Layers => more.layers.is_some_and(|layers| layers.count > 1),
+                Kind::TapHold => more.layers.is_some(),
+                Kind::Own
+                | Kind::Actions
+                | Kind::Macros
+                | Kind::Media
+                | Kind::Computer
+                | Kind::Profile
+                | Kind::Special
+                | Kind::Letters
+                | Kind::FKeys
+                | Kind::Nothing => true,
+            };
             has && can
         });
-        if offer.read_only.is_none() && self.macro_chips(position).is_some() {
+        if stays.is_none() && self.macro_chips(position).is_some() {
             // Beside what the app does itself.
             let actions = kinds.iter().position(|k| *k == Kind::Actions);
             let at = actions.map_or(kinds.len(), |at| at.saturating_add(1));
@@ -1029,7 +1070,8 @@ impl<'a> Told<'a> {
         let kind = kinds.iter().find(has).or(kinds.first()).copied();
         let several = matches!(does, Some(KeyAction::Key(key)) if is_several(key));
         let several = several.then_some(Kind::Several);
-        let own = own.or(several).filter(|k| kinds.contains(k));
+        let own = own.or(several).or(does.and_then(layers::kind_of));
+        let own = own.filter(|k| kinds.contains(k));
         let kind = own.or(kind);
         ChosenKey {
             position,
@@ -1040,12 +1082,9 @@ impl<'a> Told<'a> {
                 |does| format!("Does now: {does}"),
             ),
             sub,
-            back: offer.read_only.is_none().then_some(
-                self.enabled
-                    && self.keys.has_backup
-                    && did.is_some()
-                    && !self.keys.no_original.contains(&position),
-            ),
+            // One that stays for the way back can still have an original that may return.
+            back: (offer.read_only.is_none() && (stays.is_none() || original))
+                .then_some(self.enabled && self.keys.has_backup && original),
             kinds,
             kind: kind.unwrap_or(Kind::Nothing),
         }
@@ -1058,6 +1097,9 @@ impl<'a> Told<'a> {
                 let key = self.named(position);
                 match action_of(change) {
                     Some(KeyAction::Off) => format!("that {key} does nothing"),
+                    Some(KeyAction::Function(MouseFunction::Layers(LayerKey::Below))) => {
+                        format!("{key} as in the layer below")
+                    }
                     Some(action) => format!("{key} as {}", in_a_sentence(action)),
                     None => format!("the original of {key}"),
                 }
