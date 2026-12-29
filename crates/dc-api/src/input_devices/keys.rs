@@ -12,10 +12,10 @@ use std::time::Instant;
 use dc_core::by_depth::ByDepth;
 use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
-use dc_protocol::input::Family;
 use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
 use dc_protocol::input::macros::{self, MacroCopy, Use as MacroUse};
 use dc_protocol::input::settings::{self, Dialog, Settings};
+use dc_protocol::input::{Family, Model};
 use dc_transport::input::HidError;
 
 use super::backups::{Backups, Failure, Kept, older};
@@ -28,8 +28,8 @@ use super::{
     Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, InputDevices, InputField,
     InputSetting, InputSnapshot, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
     KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, Known, MoreKeys,
-    MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
-    SecondPress, Shared, Worker, exchange, hear,
+    MouseFunction, Order, OtherAction, PressDepth, ProfileKey, RapidDistances, RapidMove,
+    RapidMoves, SecondPress, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -89,7 +89,7 @@ pub struct OlderCopy {
     pub id: DeviceId,
     /// When it was made; `None` when that is not known.
     pub made: Option<Timestamp>,
-    /// The keys that do something else now, or are pressed to another depth.
+    /// Keys whose action, travel or use of the profile default differs.
     pub differing: Vec<KeyPosition>,
 }
 
@@ -130,6 +130,8 @@ pub struct InputKeys {
     pub profile_depth: Option<(PressDepth, DepthLimits)>,
     /// The profile default in the backup, when known.
     pub original_profile_depth: Option<PressDepth>,
+    /// Per-key overrides on keyboards that also have a distinct profile default.
+    pub profile_keys: Vec<ProfileKey>,
     /// Where a change of its keys goes.
     pub memory: KeyMemory,
     /// Nobody was seen to change a key of this model: two separate sources say how
@@ -294,7 +296,9 @@ impl InputDevices {
 
     /// The same change for several magnetic keys at once. Before anything is sent, each of them must be one that can take it
     /// ([`InputKeys::can_react`]). It counts once against the changes of a day, and the keyboard stores its memory for all of
-    /// them together.
+    /// them together. When [`InputKeys::profile_depth_keys`] returns a set, that exact
+    /// set (including the encoder) changes the profile default. Any other selection
+    /// addresses only the selected magnetic keys.
     ///
     /// As [`Self::set_depth`]. Not confirmed when some key did not take it; [`KeyWrite::NotConfirmed`] says which.
     #[must_use]
@@ -383,6 +387,44 @@ pub enum KeyRequest {
     PutAllBack,
     /// How the keys react now is also stored in the keyboard.
     Keep,
+}
+
+impl KeyRequest {
+    fn dialog(
+        self,
+        model: &'static Model,
+        slot: u8,
+        backup: &mut KeyBackup,
+        selected: bool,
+        now: Timestamp,
+    ) -> Result<Box<dyn KeyDialog>, NotChanged> {
+        match self {
+            KeyRequest::One(position, change) => {
+                keys::change(model, slot, backup, position, change, now)
+            }
+            KeyRequest::Depth(position, change) => {
+                keys::change_depth(model, backup, position, change, now)
+            }
+            KeyRequest::Depths(all, change) => {
+                let all: Vec<KeyPosition> = all.iter().collect();
+                if selected {
+                    keys::change_selected_depths(model, backup, &all, change, now)
+                } else {
+                    keys::change_depths(model, backup, &all, change, now)
+                }
+            }
+            KeyRequest::Job(position, change) => {
+                keys::change_job(model, backup, position, change, now)
+            }
+            KeyRequest::Deeper(position, change) => {
+                keys::change_deeper(model, backup, position, change, now)
+            }
+            KeyRequest::PutAllBack => keys::restore(model, slot, backup, now),
+            KeyRequest::Keep => keys::keep(model, backup, now),
+            // Only what was read back goes on a button (`macros.rs`).
+            KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
+        }
+    }
 }
 
 /// A change of the keys that the device has not confirmed. [`InputKeys::map`] is still what it last said.
@@ -496,6 +538,9 @@ impl Reacts {
         };
         if let Some(old) = old.filter(same_profile)
             && reading.depths.is_empty()
+            // A failed MKF read may still return the VIA map. No earlier slot is current then.
+            && !old.uses_profile_defaults()
+            && reading.profile_depth().is_none()
             // What counts by letter is read again with the keys: another key can type that letter now.
             && old.jobs.by_letter.is_none()
             && reading.jobs.by_letter.is_none()
@@ -558,28 +603,19 @@ impl InputSnapshot {
         now: Timestamp,
     ) {
         let old = self.keys.take();
-        let Reacts {
-            depths,
-            changed_depths,
-            changed_rapid,
-            changed_moves,
-            changed_bottoms,
-            changed_let_go,
-            changed_tops,
-            jobs,
-            letter_jobs,
-            changed_jobs,
-        } = Reacts::of(reading, backup, old.as_ref());
+        let reactions = Reacts::of(reading, backup, old.as_ref());
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
+        let profile_keys = reading.profile_keys(backup);
         let deeper = keys::deeper(reading);
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
         let change = old
             .filter(|old| {
                 old.map.value() == Some(&reading.map)
-                    && old.depths == depths
+                    && old.depths == reactions.depths
                     && old.profile_depth == reading.profile_depth()
-                    && old.letter_jobs == letter_jobs
+                    && old.profile_keys == profile_keys
+                    && old.letter_jobs == reactions.letter_jobs
                     && old.deeper == deeper
             })
             .and_then(|old| old.change);
@@ -589,10 +625,13 @@ impl InputSnapshot {
                 value: reading.map.clone(),
                 freshness: Freshness::Snapshot { read_at: now },
             },
-            depths,
+            depths: reactions.depths,
             limits: reading.limits,
             profile_depth: reading.profile_depth(),
-            original_profile_depth: backup.and_then(KeyBackup::original_profile_depth),
+            original_profile_depth: backup
+                .filter(|_| changed.is_some())
+                .and_then(KeyBackup::original_profile_depth),
+            profile_keys,
             memory: memory(reading),
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
@@ -614,17 +653,17 @@ impl InputSnapshot {
             to_keep: keys::not_kept(reading),
             kept_here: backup.is_some_and(|b| keys::stored_changed(b, reading)),
             changed: changed.unwrap_or_default(),
-            changed_depths,
-            changed_rapid,
-            changed_moves,
-            changed_bottoms,
+            changed_depths: reactions.changed_depths,
+            changed_rapid: reactions.changed_rapid,
+            changed_moves: reactions.changed_moves,
+            changed_bottoms: reactions.changed_bottoms,
             let_go: reading.let_go,
-            changed_let_go,
+            changed_let_go: reactions.changed_let_go,
             top: reading.top,
-            changed_tops,
-            jobs,
-            letter_jobs,
-            changed_jobs,
+            changed_tops: reactions.changed_tops,
+            jobs: reactions.jobs,
+            letter_jobs: reactions.letter_jobs,
+            changed_jobs: reactions.changed_jobs,
             deeper,
             deeper_before: backup.and_then(keys::deeper_before),
             changed_settings: changed_settings.unwrap_or_default(),
@@ -737,6 +776,35 @@ impl InputKeys {
         KeySet::of(self.physical().map(|key| key.position)).filter(|keys| !keys.is_empty())
     }
 
+    /// Whether the profile default and individual magnetic keys are separate.
+    /// A default too precise to show can still have editable overrides.
+    #[must_use]
+    pub fn uses_profile_defaults(&self) -> bool {
+        self.profile_depth.is_some() || !self.profile_keys.is_empty()
+    }
+
+    fn profile_key(&self, position: KeyPosition) -> Option<&ProfileKey> {
+        self.profile_keys.iter().find(|k| k.position == position)
+    }
+
+    /// Which of actuation, mode, down and up follow this profile's defaults.
+    #[must_use]
+    pub fn inherited(&self, position: KeyPosition) -> Option<[bool; 4]> {
+        Some(self.profile_key(position)?.inherited)
+    }
+
+    /// The fields that followed the default in the saved copy, in [`Self::inherited`] order.
+    #[must_use]
+    pub fn original_inherited(&self, position: KeyPosition) -> Option<[bool; 4]> {
+        self.profile_key(position)?.original_inherited
+    }
+
+    /// Whether a key has a different override, including a change to or from inheritance.
+    #[must_use]
+    pub fn slot_changed(&self, position: KeyPosition) -> bool {
+        self.profile_key(position).is_some_and(|key| key.changed)
+    }
+
     /// Whether the key at `position` can be changed so and every layer still has a way back, by what the keyboard said when it was read. It is checked
     /// again on what it says right before the change.
     ///
@@ -783,15 +851,9 @@ impl InputKeys {
 
     fn can_change_profile_depth(
         &self,
-        keys: KeySet,
         change: DepthChange,
         limits: DepthLimits,
     ) -> Result<(), ApiError> {
-        if self.profile_depth_keys() != Some(keys) {
-            return Err(refused(
-                "Select all physical keys to change the profile default.",
-            ));
-        }
         match change {
             DepthChange::To(depth) if limits.contains(depth) => Ok(()),
             DepthChange::To(_) => Err(ApiError::InvalidValue { what: "depth" }),
@@ -816,8 +878,9 @@ impl InputKeys {
         }
         if let KeyRequest::Depths(keys, change) = requested
             && let Some((_, limits)) = self.profile_depth
+            && self.profile_depth_keys() == Some(keys)
         {
-            return self.can_change_profile_depth(keys, change, limits);
+            return self.can_change_profile_depth(change, limits);
         }
         if let KeyRequest::Depth(_, DepthChange::Rapid(on))
         | KeyRequest::Depths(_, DepthChange::Rapid(on)) = requested
@@ -1194,6 +1257,16 @@ impl InputKeys {
         let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
         let depth = self.depths.iter().find(|d| d.position == position);
         let depth = depth.ok_or(refused(NO_DEPTH))?;
+        if self.uses_profile_defaults() {
+            let slot = self.profile_key(position).ok_or(refused(NO_DEPTH))?;
+            if (self.has_backup || change == DepthChange::Original)
+                && slot.original_inherited.is_none()
+            {
+                return Err(refused(
+                    "There is no usable saved copy of this magnetic key.",
+                ));
+            }
+        }
         let does = self.map.value().and_then(|m| m.action(position));
         match change {
             DepthChange::Rapid(_) | DepthChange::Distances(_) if !self.has_rapid() => {
@@ -1260,11 +1333,13 @@ fn complete(copy: &mut KeyBackup, reading: &KeyReading, backups: &Backups, id: D
 
 /// Notes in the copy that the last change of several keys is over. When that cannot be written the next one stores once more, which
 /// does no harm.
-fn round_ended(id: DeviceId, profile: u8, backups: &Backups) {
+fn round_ended(id: DeviceId, profile: u8, backups: &Backups, profile_done: bool) {
     let Ok(Some(mut kept)) = backups.load(id, profile) else {
         return;
     };
-    if kept.backup.is_cut_off() {
+    // A VIA key remap can be confirmed while a previous MKF setter only
+    // reached RAM. Its separate store still needs to be acknowledged.
+    if kept.backup.is_cut_off() && (profile_done || !kept.backup.has_profile_default()) {
         kept.backup.round_ended();
         if let Err(failure) = backups.update(id, &kept) {
             let _ = not_kept(failure);
@@ -1478,8 +1553,8 @@ impl Desk<'_> {
                 (kept, _) => kept,
             };
             let backup = match &kept {
-                Some(Ok(Some(kept))) => {
-                    let mut kept = kept.clone();
+                Some(Ok(Some(on_disk))) => {
+                    let mut kept = on_disk.clone();
                     if let Some(backups) = backups
                         && (complete(&mut kept.backup, reading, backups, id)
                             | mark_unknown(&mut kept.backup, reading, &own)
@@ -1488,6 +1563,7 @@ impl Desk<'_> {
                     {
                         // Rapid trigger is then not changed: there is no way back.
                         let _ = not_kept(failure);
+                        kept.backup.clone_from(&on_disk.backup);
                     }
                     Some(kept.backup)
                 }
@@ -1656,6 +1732,13 @@ impl Desk<'_> {
                 known.no_original(slot, &kept.backup);
             }
         }
+        // Recompute the original override state for the chosen copy immediately.
+        if known
+            .keys(slot)
+            .is_some_and(|keys| keys.uses_profile_defaults())
+        {
+            self.keys_are(known, slot, &reading, Some(backups), false);
+        }
         self.shared.publish(known);
         Ok(())
     }
@@ -1684,9 +1767,14 @@ impl Desk<'_> {
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
         }
-        if let Some(keys) = known.keys(slot) {
-            keys.possible(requested)?;
-        }
+        // Making the first copy can read the device again. Keep the intended
+        // profile and scope from before that read, even if the user switched it.
+        let keys = known.keys(slot).ok_or(ApiError::DeviceUnknown)?;
+        keys.possible(requested)?;
+        let profile = keys.map.value().map(|map| map.profile);
+        let separate = keys.uses_profile_defaults();
+        let selected = matches!(requested, KeyRequest::Depths(set, _)
+            if separate && keys.profile_depth_keys() != Some(set));
         if let KeyRequest::One(position, change) = requested
             && let Some(end) = self.off_macro(known, (slot, id), (position, change), backups, note)
         {
@@ -1695,34 +1783,25 @@ impl Desk<'_> {
         let mut kept = self.backup(known, slot, id, backups, make)?;
         let was_cut_off = kept.backup.is_cut_off();
         let (model, now) = (known.interface.model, self.clock.now());
-        let dialog = match requested {
-            KeyRequest::One(position, change) => {
-                keys::change(model, slot, &mut kept.backup, position, change, now)
+        if model.family == Family::Via {
+            let depth = matches!(requested, KeyRequest::Depth(..) | KeyRequest::Depths(..));
+            if kept.backup.via_ids() != Some(known.interface.ids)
+                || (depth && separate != kept.backup.has_profile_default())
+            {
+                return Err(not_changed(NotChanged::OtherDevice));
             }
-            KeyRequest::Depth(position, change) => {
-                keys::change_depth(model, &mut kept.backup, position, change, now)
+            if profile.is_some_and(|p| p != kept.backup.profile()) {
+                return Err(not_changed(NotChanged::OtherProfile));
             }
-            KeyRequest::Depths(all, change) => {
-                let all: Vec<KeyPosition> = all.iter().collect();
-                keys::change_depths(model, &mut kept.backup, &all, change, now)
-            }
-            KeyRequest::Job(position, change) => {
-                keys::change_job(model, &mut kept.backup, position, change, now)
-            }
-            KeyRequest::Deeper(position, change) => {
-                keys::change_deeper(model, &mut kept.backup, position, change, now)
-            }
-            KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
-            KeyRequest::Keep => keys::keep(model, &mut kept.backup, now),
-            // Only what was read back goes on a button (`macros.rs`).
-            KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
-        };
-        let dialog = dialog.map_err(not_changed)?;
+        }
+        let dialog = requested
+            .dialog(model, slot, &mut kept.backup, selected, now)
+            .map_err(not_changed)?;
         // It has the time of this change now, which must outlive this program.
         backups.update(id, &kept).map_err(not_kept)?;
         let end = self.run_keys(known, slot, (requested, dialog), backups, note);
         if note.sent == Some(0) && !was_cut_off {
-            round_ended(id, kept.backup.profile(), backups);
+            round_ended(id, kept.backup.profile(), backups, true);
         }
         if requested == KeyRequest::PutAllBack
             && let Some(snapshot) = known.snapshots.get_mut(&slot)
@@ -1764,7 +1843,11 @@ impl Desk<'_> {
         | KeyOutcome::Differs(reading, _) = &heard.outcome
             && let Some(id) = known.snapshots.get(&slot).map(|s| s.peripheral.id)
         {
-            round_ended(id, reading.map.profile, backups);
+            let profile_done = matches!(
+                requested,
+                KeyRequest::Depth(..) | KeyRequest::Depths(..) | KeyRequest::PutAllBack
+            ) && !matches!(heard.outcome, KeyOutcome::Differs(..));
+            round_ended(id, reading.map.profile, backups, profile_done);
         }
         let result = self.changed(known, slot, requested, &heard, backups);
         if had && result.is_ok() {
