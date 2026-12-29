@@ -115,6 +115,14 @@ impl InputSnapshot {
             .then(|| self.told("to change how deep a key of this model must go yet"))
     }
 
+    /// The same for storing how the keys react in the keyboard.
+    #[must_use]
+    pub fn keep_not_tried(&self) -> Option<String> {
+        let keys = self.keys.as_ref()?;
+        (keys.to_keep.is_some())
+            .then(|| self.told("to store how the keys react in a keyboard of this model yet"))
+    }
+
     /// The same for rapid trigger.
     #[must_use]
     pub fn rapid_not_tried(&self) -> Option<String> {

@@ -128,6 +128,73 @@ fn rapid_trigger_is_not_shown_where_the_keyboard_has_none() {
     assert!(says(&rig, "1.62 mm"));
 }
 
+/// The Huntsman after a change of A and D, which its profile does not have.
+fn to_keep() -> InputSnapshot {
+    let mut s = huntsman();
+    let keys = s.keys.as_mut().unwrap();
+    keys.has_backup = true;
+    let two = [WASD[1], WASD[3]];
+    for depth in keys.depths.iter_mut().filter(|d| two.contains(&d.position)) {
+        depth.press = PressDepth(80);
+    }
+    keys.changed_depths = two.map(|k| (k, Some(PressDepth(200)))).to_vec();
+    keys.to_keep = Some(vec![WASD[1], WASD[3]]);
+    s
+}
+
+#[test]
+fn how_the_keys_react_is_kept_only_when_it_is_asked_for() {
+    let (mut rig, fake) = open_with(&to_keep(), InputSub::Depth, ThemeMode::Dark);
+    assert!(says(
+        &rig,
+        "2 keys react differently from what the keyboard has stored"
+    ));
+    assert!(says(&rig, "nobody has tried to store how the keys react"));
+    assert_eq!(fake.key_sets(), []);
+    rig.click("Keep it");
+    assert_eq!(fake.key_sets(), [KeyRequest::Keep]);
+    // Nothing to keep; then all is kept, and the originals can go back though every key has its own.
+    let mut s = to_keep();
+    s.keys.as_mut().unwrap().to_keep = Some(Vec::new());
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "There is nothing to keep") && rig.disabled("Keep it"));
+    let keys = s.keys.as_mut().unwrap();
+    (keys.kept_here, keys.changed_depths) = (true, Vec::new());
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "The keyboard has kept it") && says(&rig, "also on another computer"));
+    hides("kept", &rig, &["Keep it"]);
+    assert!(!rig.disabled("Put every original back\u{2026}"));
+    // No other keyboard has the row.
+    for s in [wooting(), huntsman_v2(), q2he()] {
+        let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+        hides("other", &rig, &["Keep it", "Keep it in the keyboard"]);
+    }
+}
+
+#[test]
+fn a_part_that_was_not_kept_is_named() {
+    let mut s = to_keep();
+    let keys = s.keys.as_mut().unwrap();
+    keys.to_keep = Some(vec![WASD[3]]);
+    keys.kept_here = true;
+    let not = |differing| {
+        Some(KeyWrite::NotConfirmed {
+            requested: KeyRequest::Keep,
+            differing,
+        })
+    };
+    keys.change = not(vec![WASD[3]]);
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(
+        says(&rig, "Not stored: D. The other keys are stored"),
+        "{:#?}",
+        painted(&rig)
+    );
+    s.keys.as_mut().unwrap().change = not(Vec::new());
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(says(&rig, "How much of it is stored is not known"));
+}
+
 #[test]
 fn one_changed_key_is_told_as_one() {
     let mut s = huntsman();
@@ -288,6 +355,7 @@ fn the_pages_match_their_snapshots() {
             ("depth", q2he(), InputSub::Depth, &["W A S D"][..]),
             ("stays", q2he(), InputSub::Jobs, &["W", "Stays on"]),
             ("forgets", huntsman(), InputSub::Depth, &["W A S D"]),
+            ("keep", to_keep(), InputSub::Depth, &["W A S D"]),
             ("only_depth", huntsman_v2(), InputSub::Depth, &["W A S D"]),
             ("stored", wooting(), InputSub::Depth, &["W A S D"]),
             ("another", read_by_another(), InputSub::Depth, &[]),

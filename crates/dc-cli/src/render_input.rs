@@ -561,6 +561,16 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     if let Some(why) = keys.other_keys {
         lines.push(render::value_line("", &format!("Not changed: {why}.")));
     }
+    if let Some(not_kept) = keys.to_keep.as_ref().filter(|k| !k.is_empty()) {
+        let keys = match not_kept.len() {
+            1 => "1 key reacts".to_owned(),
+            n => format!("{n} keys react"),
+        };
+        let text = format!(
+            "{keys} otherwise than the keyboard has stored. `dcx input keys <device> keep` stores it."
+        );
+        lines.push(render::value_line("", &text));
+    }
     for older in &keys.older {
         let made = older.made.map_or_else(
             || "of a day not known".to_owned(),

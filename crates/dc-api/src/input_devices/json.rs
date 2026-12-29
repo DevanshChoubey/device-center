@@ -415,6 +415,10 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         all.insert("functions".to_owned(), words.collect());
     }
     all.insert("has_copy".to_owned(), json!(k.has_backup));
+    if let Some(keys) = &k.to_keep {
+        let keys: Vec<u16> = keys.iter().map(|p| p.0).collect();
+        all.insert("not_kept".to_owned(), json!(keys));
+    }
     if k.memory == KeyMemory::Working {
         all.insert("kept".to_owned(), json!(false));
     }

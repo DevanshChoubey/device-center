@@ -21,6 +21,9 @@ pub(crate) enum KeysCommand {
         #[arg(long, value_name = "COPY")]
         copy: Option<String>,
     },
+    /// Store how the keys react now in the keyboard, in the profile in use. For a keyboard that forgets it when it is unplugged; nothing else is
+    /// stored. `restore` puts back what the profile had.
+    Keep,
     /// Say which copy the device goes back to, when `dcx input keys <device>` shows an older one: the device was at
     /// another USB port or connected in another way, or it is another one of the same model. Changes nothing on it.
     UseCopy {
@@ -162,6 +165,11 @@ pub(crate) fn keys(
             choose_copy(devices, device, copy)?;
             show(devices, device, json)
         }
+        Some(KeysCommand::Keep) => {
+            let device = find(devices, device)?;
+            let outcome = devices.keep_keys(device.peripheral.id).wait();
+            tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
+        }
         Some(KeysCommand::Restore { copy }) => {
             if let Some(copy) = copy {
                 choose_copy(devices, device, copy)?;
@@ -192,6 +200,7 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
             device.media_not_tried(),
             device.depths_not_tried(),
             device.rapid_not_tried(),
+            device.keep_not_tried(),
             device.jobs_not_tried(),
         ];
         for text in not_tried.iter().flatten() {

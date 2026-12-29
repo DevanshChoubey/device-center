@@ -651,7 +651,11 @@ profile 0; the depths there by an older command (`02/12`) that writes what the k
 | `02/A0`, `02/20` | profile, on or off: rapid trigger goes on until a key is let go all the way, for every key that has it | `02/A0` |
 | `02/8D` with profile 0 | what a key does now; never set on these | |
 
-- **Only profile 0** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says. Profiles 1 to 6 would be stored; they stay unwritten, because only the reading says how.
+- **A change goes to profile 0 alone** (coordinator, 2026-12-27): what the keyboard does now. It is lost without power, as the page says.
+- **"Keep it in the keyboard"** (approved 2026-12-28 by the coordinator, under the owner's delegation) writes how the keys react now into the stored profile in use, 1 to 6, only on a click: `02/19`, `02/1A` and `02/21` with its number (protocol.md, "Actuation" and "Snap
+  Tap"). What the profile has is read whole first and is in the copy on the disk; a copy from before gets it from the next reading, unless there is another copy of such a keyboard. By the source each message erases at least two pages however many keys it has (firmware.md L161-L162), so
+  only what differs is written, up to 13 keys at once. Each message is read back before the next one, and none is sent twice. "Put every original back" writes back what the profile had. The guard takes a stored profile only with a permit that this job alone makes for exactly
+  those bytes. Not part of it: what the keys do, and `02/20` (rapid trigger all the way). Nobody is known to have tried it.
 - **Rapid trigger all the way** (2026-12-28): protocol.md L76, and the place of its byte in the firmware (firmware.md L129); RT `protocol.md` L508 has the same two commands. A row on the page of the keyboard, for now alone. Nobody is known to have tried it.
 - **Rapid trigger has a switch for the whole profile** that nothing reads. The source says that one key with it turns the switch on (protocol.md L81-L82), and that only the entry `FF` does (`trigger.rs` L4-L5, the form that ran on the Mini). `FF` was not shown with
   the keys read back, so it is not sent: rapid trigger is changed only while some key has it, and the last one keeps it.

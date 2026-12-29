@@ -2111,7 +2111,7 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
 
-**Keep it in the keyboard (proposed 2026-12-28, waits for a yes).** A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
+**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** (Built 2026-12-29.) A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
 button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).

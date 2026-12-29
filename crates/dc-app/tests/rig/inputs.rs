@@ -705,6 +705,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         changed_rapid: Vec::new(),
         changed_moves: Vec::new(),
         changed_settings: Vec::new(),
+        to_keep: None,
+        kept_here: false,
         cut_off: false,
         read_by_another: None,
         no_original: Vec::new(),
