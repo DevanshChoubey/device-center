@@ -68,7 +68,7 @@ impl Told<'_> {
     pub(super) fn let_go(&self, depth: &KeyDepth) -> Option<BottomRow> {
         const WHAT: &str = "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".";
         let ends = depth.ends.filter(|_| self.keys.let_go && !depth.rapid)?;
-        let limits = ends.let_go()?;
+        let (limits, release) = (ends.let_go()?, ends.release?);
         let enabled = self.enabled && self.chose();
         let mut changed = self.keys.changed_let_go.iter();
         let was = changed.find(|(key, _)| *key == depth.position);
@@ -78,28 +78,32 @@ impl Told<'_> {
                 || WHAT.to_owned(),
                 |(_, was)| format!("{WHAT} The original is {}.", distance_words(*was)),
             ),
-            words: distance_words(ends.release),
-            slider: DepthSlider::new(hundredths(ends.release), limits, enabled, false),
+            words: distance_words(release),
+            slider: DepthSlider::new(hundredths(release), limits, enabled, false),
         })
     }
 
     /// The row of the dead zone at the top of one key.
     pub(super) fn top(&self, depth: &KeyDepth) -> Option<BottomRow> {
-        const WHAT: &str =
-            "The first bit of the way, in which nothing counts. Opened by you with \"Try it\".";
-        let top = depth.ends?.top.filter(|_| self.keys.top)?;
+        const WHAT: &str = "The first bit of the way, in which nothing counts";
+        const OPENED: &str =
+            "The first bit of the way, in which nothing counts. Opened by you with \"Try it\"";
+        let ends = depth.ends.filter(|_| self.keys.top)?;
+        let top = ends.top?;
+        // Only the keyboards that have a number for letting go need a trial for it.
+        let what = ends.release.map_or(WHAT, |_| OPENED);
         let enabled = self.enabled && self.chose();
         let limits = DepthLimits {
             min: PressDepth(0),
-            max: KeyEnds::MOST,
+            max: ends.farthest,
         };
         let mut changed = self.keys.changed_tops.iter();
         let was = changed.find(|(key, _)| *key == depth.position);
         Some(BottomRow {
             target: Target::One(depth.position),
             sub: was.map_or_else(
-                || WHAT.to_owned(),
-                |(_, was)| format!("{WHAT} The original is {}.", distance_words(*was)),
+                || format!("{what}."),
+                |(_, was)| format!("{what}. The original is {}.", distance_words(*was)),
             ),
             words: distance_words(top),
             slider: DepthSlider::new(hundredths(top), limits, enabled, false),
@@ -139,10 +143,12 @@ impl Told<'_> {
             Target::Several(_) => None,
         };
         // Why it ends before the most there is.
-        let what = most.filter(|most| *most < KeyEnds::MOST).map(|most| {
-            let release = ready.first().and_then(|d| d.ends).filter(|_| all.len() == 1);
-            let release = release.map_or_else(String::new, |e| {
-                format!(" ({})", distance_words(e.release))
+        let all_the_way = ready.first().and_then(|d| d.ends).map(|e| e.farthest);
+        let less = most.filter(|most| all_the_way.is_some_and(|all| *most < all));
+        let what = less.map(|most| {
+            let release = ready.first().and_then(|d| d.ends?.release);
+            let release = release.filter(|_| all.len() == 1).map_or_else(String::new, |r| {
+                format!(" ({})", distance_words(r))
             });
             format!(
                 "{WHAT}. It ends at {}: with the number for letting go{release} it is never more than 3.3 mm",

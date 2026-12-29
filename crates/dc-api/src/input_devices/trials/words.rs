@@ -236,7 +236,7 @@ pub fn trial_old_value(trial: Trial, snapshot: &InputSnapshot) -> Option<String>
             let key = keys.offers.iter().find(|o| o.name == "F")?;
             let mut depths = keys.depths.iter();
             let ends = depths.find(|d| d.position == key.position)?.ends?;
-            Some(for_f(ends.release))
+            ends.release.map(for_f)
         }
     }
 }

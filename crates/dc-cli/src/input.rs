@@ -134,10 +134,11 @@ pub(crate) enum InputCommand {
         device: String,
         /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
-        /// Millimetres, such as 0.3, or 0 for none. The most is 1 mm, and on many keys less.
+        /// Millimetres, such as 0.3, or 0 for none. The most is 1 mm, and on many keys and keyboards less.
         #[arg(value_parser = input_keys::distance_of)]
         zone: PressDepth,
-        /// The one at the top, the first bit of the way: one key at a time, and only once you said yes in `dcx input try <device> start top-zone`.
+        /// The one at the top, the first bit of the way: one key at a time. On `MonsGeek`, Akko and related keyboards only once you said yes in `dcx
+        /// input try <device> start top-zone`.
         #[arg(long)]
         top: bool,
     },

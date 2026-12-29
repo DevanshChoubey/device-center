@@ -16,8 +16,9 @@
 
 use dc_core::input::InputField;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
-    KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMove, RapidMoves,
+    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MouseFunction, PressDepth, RapidMove,
+    RapidMoves,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -1608,6 +1609,31 @@ pub fn changed_moves(
     Ok(backup.depths.iter().filter_map(was).collect())
 }
 
+/// What counts at the ends of the way of each key that says it, in a copy or a reading.
+fn all_ends(layout: Option<Layout>, stored: &[u8], depths: &[RawDepth]) -> Vec<(u8, KeyEnds)> {
+    if let Some(Layout::MchoseHe { .. }) = layout {
+        return mchose_he::ends(stored);
+    }
+    let one = |d: &RawDepth| Some((d.position, keymap::ends(d)?));
+    depths.iter().filter_map(one).collect()
+}
+
+/// The keys of which `end` is not as in `backup`, each with that of then.
+fn changed_ends(
+    backup: &KeyBackup,
+    current: &KeyReading,
+    end: impl Fn(KeyEnds) -> Option<RapidMove>,
+) -> Vec<(KeyPosition, RapidMove)> {
+    let then = all_ends(Some(backup.layout), &backup.stored, &backup.depths);
+    let now = all_ends(current.layout, &current.stored, &current.raw_depths);
+    let was = |(place, then): &(u8, KeyEnds)| {
+        let (_, now) = now.iter().find(|(p, _)| p == place)?;
+        let (then, now) = (end(*then)?, end(*now)?);
+        (then != now).then_some(((*place).into(), then))
+    };
+    then.iter().filter_map(was).collect()
+}
+
 /// The keys whose dead zone at the bottom is not as in `backup`, each with the one of then. Empty when `current` has no depths, or does
 /// not say.
 ///
@@ -1618,14 +1644,7 @@ pub fn changed_bottoms(
     current: &KeyReading,
 ) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
     changed(backup, current)?;
-    let was = |then: &RawDepth| {
-        let mut now = current.raw_depths.iter();
-        let now = now.find(|now| now.position == then.position)?;
-        let (then_ends, now_ends) = (keymap::ends(then)?, keymap::ends(now)?);
-        let differs = then_ends.bottom != now_ends.bottom;
-        differs.then_some((KeyPosition(then.position.into()), then_ends.bottom))
-    };
-    Ok(backup.depths.iter().filter_map(was).collect())
+    Ok(changed_ends(backup, current, |e| Some(e.bottom)))
 }
 
 /// The keys whose number for letting go was set from here and is not as in `backup`, each with the one of then. Empty as for
@@ -1638,18 +1657,17 @@ pub fn changed_let_go(
     current: &KeyReading,
 ) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
     changed(backup, current)?;
-    let was = |then: &RawDepth| {
-        let mut now = current.raw_depths.iter();
-        let now = now.find(|now| now.position == then.position)?;
-        let (then_ends, now_ends) = (keymap::ends(then)?, keymap::ends(now)?);
-        let differs = then_ends.release != now_ends.release;
-        differs.then_some((KeyPosition(then.position.into()), then_ends.release))
-    };
-    let ours = |d: &&RawDepth| backup.let_go.contains(&d.position);
-    Ok(backup.depths.iter().filter(ours).filter_map(was).collect())
+    let mut all = changed_ends(backup, current, |e| e.release);
+    all.retain(|(key, _)| set_from_here(&backup.let_go, *key));
+    Ok(all)
 }
 
-/// The keys whose dead zone at the top was set from here and is not as in `backup`, each with the one of then. As [`changed_let_go`].
+fn set_from_here(places: &[u8], KeyPosition(position): KeyPosition) -> bool {
+    places.iter().any(|p| u16::from(*p) == position)
+}
+
+/// The keys whose dead zone at the top is not as in `backup`, each with the one of then. Where it is only open after a trial, as for
+/// [`changed_let_go`].
 ///
 /// # Errors
 /// As [`changed`].
@@ -1658,14 +1676,11 @@ pub fn changed_tops(
     current: &KeyReading,
 ) -> Result<Vec<(KeyPosition, RapidMove)>, NotChanged> {
     changed(backup, current)?;
-    let was = |then: &RawDepth| {
-        let mut now = current.raw_depths.iter();
-        let now = now.find(|now| now.position == then.position)?;
-        let (then_top, now_top) = (keymap::ends(then)?.top?, keymap::ends(now)?.top?);
-        (then_top != now_top).then_some((KeyPosition(then.position.into()), then_top))
-    };
-    let ours = |d: &&RawDepth| backup.tops.contains(&d.position);
-    Ok(backup.depths.iter().filter(ours).filter_map(was).collect())
+    let mut all = changed_ends(backup, current, |e| e.top);
+    // There it is part of how a key reacts, which goes back as a whole.
+    let is_whole = matches!(backup.layout, Layout::MchoseHe { .. });
+    all.retain(|(key, _)| is_whole || set_from_here(&backup.tops, *key));
+    Ok(all)
 }
 
 /// The keys whose second job is not as in `backup`, each with the one of then. Empty when `current` has no depths, or no jobs.

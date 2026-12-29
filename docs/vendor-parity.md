@@ -147,7 +147,8 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/mchose_he/change.rs` | device | never tried by us |
 | Snap Tap and other pairs, tap and hold, toggle, DKS | medium | no: shown as "other" and left alone | device | needs changes in three tables |
-| Dead zones, steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | the finest steps stop the keys of one model |
+| Dead zones at the top and at the bottom | low | yes, up to 0.5 mm; the top for one key at a time; `protocol/input/mchose_he/values.rs` | device | never tried by us |
+| Steps of 0.001 mm | low | no; `protocol/input/mchose_he/values.rs` | device | they stop the keys of one model |
 | What the keys do, lights, profiles, polling rate, macros | high | no: what the keys do is only shown | device | not built |
 | Calibration, live depth, reset, firmware | low | no; `protocol/input/mchose_he/mod.rs` | device | on the never-sent list |
 

@@ -551,7 +551,9 @@ fn still_is(change: DepthChange, now: KeyDepth) -> String {
         (DepthChange::Top(_), _) if let Some(top) = now.ends.and_then(|e| e.top) => {
             distance_words(top)
         }
-        (DepthChange::LetGo(_), _) if let Some(ends) = now.ends => distance_words(ends.release),
+        (DepthChange::LetGo(_), _) if let Some(release) = now.ends.and_then(|e| e.release) => {
+            distance_words(release)
+        }
         (DepthChange::Bottom(_), _) if let Some(ends) = now.ends => distance_words(ends.bottom),
         (
             DepthChange::To(_)

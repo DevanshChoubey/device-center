@@ -2,7 +2,7 @@
 
 use dc_core::input_keys::{DepthChange, KeyPosition};
 
-use super::values::{LIMITS, Values};
+use super::values::{LIMITS, MOST_DEAD, Values};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
 const NOT_THIS: &str = "this key is not changed from here";
@@ -29,14 +29,17 @@ impl Change {
             return Err(NotChanged::NoSuchKey);
         }
         match to {
-            DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
-                Err(NotChanged::NotPossible)
+            DepthChange::LetGo(_) => Err(NotChanged::NotPossible),
+            DepthChange::Bottom(zone) | DepthChange::Top(zone) if zone > MOST_DEAD => {
+                Err(NotChanged::Depth)
             }
             DepthChange::To(depth) if !LIMITS.contains(depth) => Err(NotChanged::Depth),
             DepthChange::Distances(new) if !new.fit() => Err(NotChanged::Steps),
             DepthChange::To(_)
             | DepthChange::Distances(_)
             | DepthChange::Rapid(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::Top(_)
             | DepthChange::Original => Ok(Self { keys, to }),
         }
     }
@@ -72,9 +75,9 @@ impl Change {
                     .with_distances(to.press, to.release)
                     .ok_or(NotChanged::Steps)?,
                 DepthChange::Original => was,
-                DepthChange::Bottom(_) | DepthChange::LetGo(_) | DepthChange::Top(_) => {
-                    return Err(NotChanged::NotPossible);
-                }
+                DepthChange::Bottom(zone) => is.with_bottom(zone).ok_or(NotChanged::Depth)?,
+                DepthChange::Top(zone) => is.with_top(zone).ok_or(NotChanged::Depth)?,
+                DepthChange::LetGo(_) => return Err(NotChanged::NotPossible),
             };
             new.set_record(*key, record).ok_or(no_way)?;
         }
@@ -100,7 +103,8 @@ pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) 
         return;
     };
     let to = back(&old, &now);
-    let depths = |v: &Values| v.raw_depths().unwrap_or_default();
-    let differ = depths(&to).into_iter().zip(depths(&now));
-    plan.depths = differ.filter(|(a, b)| a != b).map(|(a, _)| a).collect();
+    // A key whose dead zone alone differs goes back, too.
+    let differ = to.differing(&now);
+    let depths = to.raw_depths().unwrap_or_default().into_iter();
+    plan.depths = depths.filter(|d| differ.contains(&d.position)).collect();
 }

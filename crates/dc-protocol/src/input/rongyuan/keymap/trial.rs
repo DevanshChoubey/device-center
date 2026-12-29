@@ -245,7 +245,9 @@ fn why_not(reading: &KeyReading) -> Option<NotSent> {
     let known = ends
         .and_then(KeyEnds::let_go)
         .is_some_and(|l| l.contains(TO));
-    let far = ends.is_some_and(|e| e.release.thousandths() >= FAR_ENOUGH)
+    let far = ends
+        .and_then(|e| e.release)
+        .is_some_and(|r| r.thousandths() >= FAR_ENOUGH)
         && thousandths(depth.count) >= FAR_ENOUGH;
     (!known || !far).then_some(NotSent::NothingToNotice)
 }

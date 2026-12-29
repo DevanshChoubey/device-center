@@ -882,9 +882,10 @@ impl InputKeys {
                 if !self.top {
                     return Err(refused(TOP_CLOSED));
                 }
-                depth.ends.and_then(|e| e.top).ok_or(refused(NO_ENDS))?;
+                let ends = depth.ends.filter(|e| e.top.is_some());
+                let ends = ends.ok_or(refused(NO_ENDS))?;
                 let what = "dead zone";
-                (new <= KeyEnds::MOST)
+                (new <= ends.farthest)
                     .then_some(())
                     .ok_or(ApiError::InvalidValue { what })
             }

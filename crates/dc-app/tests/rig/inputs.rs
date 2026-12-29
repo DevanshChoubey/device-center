@@ -1244,9 +1244,10 @@ pub fn fun60_ends() -> InputSnapshot {
     let of = |count| RapidMove { count, per_mm: 100 };
     for depth in &mut s.keys.as_mut().unwrap().depths {
         depth.ends = Some(KeyEnds {
-            release: of(280),
+            release: Some(of(280)),
             bottom: of(30),
             top: None,
+            farthest: PressDepth(100),
         });
     }
     s

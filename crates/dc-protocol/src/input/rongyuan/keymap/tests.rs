@@ -486,10 +486,11 @@ fn reads_keys_and_depths() {
         }),
         ends: Some(KeyEnds {
             top: None,
-            release: RapidMove {
+            farthest: PressDepth(100),
+            release: Some(RapidMove {
                 count: 280,
                 per_mm: 100
-            },
+            }),
             bottom: RapidMove {
                 count: 30,
                 per_mm: 100

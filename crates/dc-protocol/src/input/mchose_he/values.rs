@@ -4,8 +4,8 @@
 //! maker's app.
 
 use dc_core::input_keys::{
-    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyJobs, KeyMap, KeyOffer, KeyStroke,
-    OtherAction, PressDepth,
+    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer, KeyStroke,
+    OtherAction, PressDepth, RapidMove,
 };
 
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
@@ -32,7 +32,7 @@ const ROWS: &[u8] = &[
     0x1B, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0x52, 0x2C, 0x50, 0x51, 0x4F,
 ];
 
-/// How one key reacts. The bits that are not named stay as they are: the kind of its switch, how much of the way is dead, and which key of a pair counts.
+/// How one key reacts. The bits that are not named stay as they are: the kind of its switch, and which key of a pair counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Record(pub(super) [u8; EACH]);
 
@@ -104,6 +104,32 @@ impl Record {
         self
     }
 
+    /// The dead zones, in hundredths of a millimetre: what M HUB calls "Top" and "Bottom".
+    pub(super) fn ends(self) -> KeyEnds {
+        let of = |byte: u8| RapidMove {
+            count: u16::from(byte >> 1),
+            per_mm: 100,
+        };
+        KeyEnds {
+            release: None,
+            bottom: of(self.0[7]),
+            top: Some(of(self.0[5])),
+            farthest: MOST_DEAD,
+        }
+    }
+
+    /// With another dead zone at the top.
+    pub(super) fn with_top(mut self, zone: PressDepth) -> Option<Self> {
+        self.0[5] = with_dead(self.0[5], zone)?;
+        Some(self)
+    }
+
+    /// With another dead zone at the bottom.
+    pub(super) fn with_bottom(mut self, zone: PressDepth) -> Option<Self> {
+        self.0[7] = with_dead(self.0[7], zone)?;
+        Some(self)
+    }
+
     /// With other distances for rapid trigger, in hundredths of a millimetre, and counted in those.
     pub(super) fn with_distances(
         mut self,
@@ -120,6 +146,15 @@ impl Record {
         }
         Some(self)
     }
+}
+
+/// The most a dead zone can be, in hundredths of a millimetre.
+pub(super) const MOST_DEAD: PressDepth = PressDepth(50);
+
+/// The byte with a dead zone in its upper seven bits. The lowest one belongs to the number before it.
+fn with_dead(byte: u8, PressDepth(zone): PressDepth) -> Option<u8> {
+    let zone = u8::try_from(zone).ok().filter(|z| *z <= 0x7F)?;
+    Some(zone << 1 | byte & 1)
 }
 
 /// How one key reacts, in thousandths of a millimetre.
@@ -352,7 +387,7 @@ pub(super) fn reading(
                 press: PressDepth(d.count / 10),
                 rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
                 moves: keymap::moves(d),
-                ends: None,
+                ends: values.record(d.position).map(Record::ends),
                 job: keymap::jobs::job(d),
             })
             .collect(),
@@ -361,7 +396,7 @@ pub(super) fn reading(
         fixed: Some(ONLY_REACT),
         rapid_needs_one: false,
         let_go: false,
-        top: false,
+        top: true,
         farthest_move: None,
         one_move: false,
         layer_not_tried: false,
@@ -378,6 +413,13 @@ pub(super) fn reading(
         stored: values.to_store(),
         name: String::new(),
     }
+}
+
+/// The dead zones of every key in what was read or is in a copy. They are not in the depths, so that the copies of older versions are whole.
+pub(in crate::input) fn ends(copy: &[u8]) -> Vec<(u8, KeyEnds)> {
+    let values = Values::stored(copy).unwrap_or_default();
+    let one = |place: u8| Some((place, values.record(place)?.ends()));
+    values.places().into_iter().filter_map(one).collect()
 }
 
 /// Whether a copy is whole.

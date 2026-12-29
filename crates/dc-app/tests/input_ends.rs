@@ -54,7 +54,8 @@ fn with(mut s: InputSnapshot, position: KeyPosition, release: u16, bottom: u16) 
     let mut depths = keys.depths.iter_mut();
     let depth = depths.find(|d| d.position == position).unwrap();
     let ends = depth.ends.as_mut().unwrap();
-    (ends.release.count, ends.bottom.count) = (release, bottom);
+    ends.release.as_mut().unwrap().count = release;
+    ends.bottom.count = bottom;
     s
 }
 
@@ -258,6 +259,28 @@ fn the_dead_zone_at_the_top_has_a_group_of_its_own_once_it_was_opened() {
     shows("rapid", &rig, &[title]);
     rig.click("W A S D");
     hides("several", &rig, &[title]);
+}
+
+// A keyboard without a number for letting go, whose maker's app has both dead zones: no trial, and 0.5 mm at most.
+#[test]
+fn dead_zones_that_the_maker_offers_need_no_trial() {
+    let mut s = opened_top();
+    let keys = s.keys.as_mut().unwrap();
+    keys.let_go = false;
+    for ends in keys.depths.iter_mut().filter_map(|d| d.ends.as_mut()) {
+        (ends.release, ends.farthest) = (None, PressDepth(50));
+    }
+    let (mut rig, fake) = open(&s);
+    rig.click("E, 2.0 millimetres");
+    let top = "The first bit of the way, in which nothing counts.";
+    shows("both", &rig, &["At the top", top, TITLE, WHAT, "0.5 mm"]);
+    hides("no trial", &rig, &["Number for letting go", "1.0 mm"]);
+    assert!(!says(&rig, "Try it") && !says(&rig, "It ends at"));
+    let sliders = rig.sliders();
+    let slider = sliders[sliders.len().saturating_sub(2)].0;
+    rig.click_at(slider.right_center() - egui::vec2(10.0, 0.0));
+    let most = DepthChange::Top(PressDepth(50));
+    assert_eq!(fake.key_sets(), [KeyRequest::Depth(E, most)]);
 }
 
 const UNSURE: &str = "It is not known for certain whether it counts from the top or from the bottom. Opened by you with \"Try it\".";

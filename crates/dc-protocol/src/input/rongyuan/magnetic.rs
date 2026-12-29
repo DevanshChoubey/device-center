@@ -188,6 +188,9 @@ pub(super) fn top_of(bytes: &[u8]) -> Option<u8> {
     (bytes == built).then_some(position)
 }
 
+/// The most a dead zone can be: `GKihlstadius/hallboard` e44694eb, `hallboard/magnet.py` L70-L73.
+pub(super) const MOST_DEAD: PressDepth = PressDepth(100);
+
 /// What counts at the bottom of a raw depth; `None` when that was not read.
 pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
     let of = |count| RapidMove {
@@ -195,9 +198,10 @@ pub(in crate::input) fn ends(depth: &RawDepth) -> Option<KeyEnds> {
         per_mm: depth.per_mm,
     };
     depth.ends.map(|[release, bottom]| KeyEnds {
-        release: of(release),
+        release: Some(of(release)),
         bottom: of(bottom),
         top: depth.top.map(|top| of(top.into())),
+        farthest: MOST_DEAD,
     })
 }
 

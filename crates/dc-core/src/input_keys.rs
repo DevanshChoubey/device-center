@@ -429,19 +429,20 @@ pub struct KeyDepth {
 /// What counts at the ends of the way of one magnetic key, as the device counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyEnds {
-    /// The number for letting go. The sources do not agree from where it counts, so it is only shown as it is.
-    pub release: RapidMove,
+    /// The number for letting go. The sources do not agree from where it counts, so it is only shown as it is. `None` on a keyboard that
+    /// has none.
+    pub release: Option<RapidMove>,
     /// The dead zone at the bottom: this close to it, movement counts for nothing. 0 is none.
     pub bottom: RapidMove,
     /// The dead zone at the top: the first bit of the way, in which nothing counts. `None` where it is not asked for.
     pub top: Option<RapidMove>,
+    /// The most a dead zone at either end can be on this keyboard.
+    pub farthest: PressDepth,
 }
 
 impl KeyEnds {
     /// The whole way of a key, as the makers' programs have it for each of these keyboards.
     const WAY: u32 = 3300;
-    /// The most a dead zone at either end can be.
-    pub const MOST: PressDepth = PressDepth(100);
     /// What a number for letting go can be at all.
     pub const LET_GO: DepthLimits = DepthLimits {
         min: PressDepth(10),
@@ -452,12 +453,15 @@ impl KeyEnds {
     /// the maker's program keeps to. `None` when these two numbers are already none that it would set.
     #[must_use]
     pub fn most(self) -> Option<PressDepth> {
-        let PressDepth(most) = Self::MOST;
-        let release = self.release.thousandths();
-        let left = Self::WAY.checked_sub(release).filter(|_| release > 0)?;
-        let fits = self.bottom.per_mm > 0 && self.bottom.thousandths() <= left.min(1000);
-        let left = u16::try_from(left / 10).ok()?;
-        fits.then_some(PressDepth(left.min(most)))
+        let PressDepth(farthest) = self.farthest;
+        let mut most = u32::from(farthest).saturating_mul(10);
+        if let Some(release) = self.release {
+            let release = release.thousandths();
+            most = most.min(Self::WAY.checked_sub(release).filter(|_| release > 0)?);
+        }
+        let fits = self.bottom.per_mm > 0 && self.bottom.thousandths() <= most;
+        let most = u16::try_from(most / 10).ok()?;
+        fits.then_some(PressDepth(most))
     }
 
     /// What the number for letting go can be on this key, so that it never meets the dead zone. `None` as for [`Self::most`].
@@ -466,7 +470,7 @@ impl KeyEnds {
         self.most()?;
         let max = Self::WAY.checked_sub(self.bottom.thousandths())? / 10;
         let max = PressDepth(u16::try_from(max).ok()?);
-        (self.release.thousandths() >= 100).then_some(DepthLimits {
+        (self.release?.thousandths() >= 100).then_some(DepthLimits {
             max,
             ..Self::LET_GO
         })
@@ -690,7 +694,7 @@ pub enum DepthChange {
     Bottom(PressDepth),
     /// The number for letting go, inside [`KeyEnds::let_go`]. Only for one key at a time, and only once the person opened it with a trial.
     LetGo(PressDepth),
-    /// The dead zone at the top, at most [`KeyEnds::MOST`]. As [`Self::LetGo`], for one key and only once it was opened.
+    /// The dead zone at the top, at most [`KeyEnds::farthest`]. As [`Self::LetGo`], for one key and only once it was opened.
     Top(PressDepth),
     /// Back to what it was in the backup.
     Original,
@@ -761,9 +765,10 @@ mod tests {
         let most = |per_mm, release, bottom| {
             let of = |count| RapidMove { count, per_mm };
             let ends = KeyEnds {
-                release: of(release),
+                release: Some(of(release)),
                 bottom: of(bottom),
                 top: None,
+                farthest: PressDepth(100),
             };
             ends.most().map(|PressDepth(most)| most)
         };
@@ -783,15 +788,31 @@ mod tests {
         let let_go = |release, bottom| {
             let of = |count| RapidMove { count, per_mm: 100 };
             let ends = KeyEnds {
-                release: of(release),
+                release: Some(of(release)),
                 bottom: of(bottom),
                 top: None,
+                farthest: PressDepth(100),
             };
             ends.let_go().map(|l| (l.min.0, l.max.0))
         };
         assert_eq!(let_go(280, 30), Some((10, 300)));
         assert_eq!(let_go(100, 0), Some((10, 330)));
         assert_eq!((let_go(9, 30), let_go(280, 60)), (None, None));
+        // derived-upstream: OpenMouse-Project/keyboard-protocol 518e27c7, docs/mchose-support.md L140-L142: 0.5 mm, and no number for letting go.
+        let alone = |bottom| {
+            let ends = KeyEnds {
+                release: None,
+                bottom: RapidMove {
+                    count: bottom,
+                    per_mm: 100,
+                },
+                top: None,
+                farthest: PressDepth(50),
+            };
+            (ends.most(), ends.let_go())
+        };
+        assert_eq!(alone(15), (Some(PressDepth(50)), None));
+        assert_eq!(alone(51), (None, None));
         // Halves of a hundredth are not rounded up.
         assert_eq!(most(200, 561, 60), Some(49));
         assert_eq!(most(0, 280, 30), None);

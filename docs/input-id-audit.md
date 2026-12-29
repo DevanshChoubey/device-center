@@ -2628,7 +2628,8 @@ A report is `55 command 00 sum length place place 00` and up to 56 bytes; the ke
 | `07`, `08` | what the keys did when it was new, which says where they are, and what they do now; only read | |
 | `A1` profile × 1024 + place, 56 bytes | how the keys react: the pieces of the table that differ | `A0` |
 
-- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, and its distances in steps of 0.01 mm. The kind of the switch, the dead zones and which key of a pair counts stay bit for bit. A table with a number that the source does
+- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, its distances in steps of 0.01 mm, and the dead zones at the top and at the bottom (0 to 0.5 mm). The kind of the switch and which key of a pair counts stay bit for bit.
+- **The dead zones** are the upper seven bits of bytes 5 and 7 of a key, in hundredths of a millimetre; M HUB calls them "Top" and "Bottom" (`docs/mchose-support.md` L127-L142). Nobody is known to have changed one, and the app says so. They go back with the rest of how the key reacts. A table with a number that the source does
   not have is neither shown nor changed.
 - **The interface is an exception by name** (coordinator, under the owner's delegation, 2026-12-27). Its settings are on interface 1 in 0001:0000, "undefined", and not on a page of the maker's own, which is the rule for reading input reports. It is opened
   only for these five ids, only on interface 1, only when that is the sole collection there, with 64 bytes in, 64 bytes out, no number and no feature report, and when nothing in the whole descriptor is a key, a button, a movement, or a control of

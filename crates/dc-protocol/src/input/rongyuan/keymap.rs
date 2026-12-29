@@ -218,7 +218,7 @@ fn may_send(id: u32, firmware: u16, write: Write) -> bool {
                 && (step.count == 0 || step.is_known())
         }
         Write::Bottom(position, zone) => {
-            let most = KeyEnds::MOST.0.saturating_mul(zone.per_mm) / 100;
+            let most = magnetic::MOST_DEAD.0.saturating_mul(zone.per_mm) / 100;
             board.can_change(position)
                 && board.limits(id).is_some()
                 && zone.per_mm == magnetic::per_mm(firmware)
@@ -738,7 +738,7 @@ fn bottom_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
 /// The same for the number for letting go.
 fn let_go_to(to: &RawDepth, now: &RawDepth) -> Option<Write> {
     let (then, is) = (ends(to)?.release, ends(now)?.release);
-    (then != is).then_some(Write::LetGo(to.position, then))
+    (then != is).then_some(Write::LetGo(to.position, then?))
 }
 
 /// The same for the dead zone at the top.
@@ -1049,7 +1049,7 @@ fn changeable(
             if !old.mode.is_some_and(magnetic::is_plain) || old.top.is_none() {
                 return Err(NotChanged::NoWayBack);
             }
-            if new > KeyEnds::MOST {
+            if new > magnetic::MOST_DEAD {
                 return Err(NotChanged::Depth);
             }
         }
@@ -1069,7 +1069,7 @@ fn changeable(
                 return Err(NotChanged::NoWayBack);
             }
             // The same, next to the number for letting go of now.
-            if new > KeyEnds::MOST {
+            if new > magnetic::MOST_DEAD {
                 return Err(NotChanged::Depth);
             }
         }
