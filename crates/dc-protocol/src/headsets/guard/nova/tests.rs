@@ -417,3 +417,29 @@ fn a_tap_of_the_buds_is_changed_and_every_other_byte_goes_back() {
     assert!(bytes(0x227E, Ask::Taps(TAPS)).is_err());
     assert!(bytes(0x230A, Ask::Set(Extra::Tap(Tap::LeftSingle), 0)).is_err());
 }
+
+#[test]
+fn three_taps_and_the_longer_press_are_closed_by_name() {
+    let buds = model(0x230A);
+    for tap in [
+        Tap::LeftSingle,
+        Tap::LeftDouble,
+        Tap::RightSingle,
+        Tap::RightDouble,
+    ] {
+        let changed = with_action(buds, TAPS, tap, 0).unwrap();
+        for (name, place) in super::taps::CLOSED {
+            let three = place..place + 3;
+            assert_eq!(
+                changed[three.clone()],
+                TAPS[three],
+                "{name}: {}",
+                super::taps::WHY_CLOSED
+            );
+        }
+        // The action during a call and the two hold switches, too.
+        for place in [2, 5, 11, 14, 24, 25] {
+            assert_eq!(changed[place], TAPS[place]);
+        }
+    }
+}

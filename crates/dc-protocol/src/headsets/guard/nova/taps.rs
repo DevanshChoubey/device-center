@@ -48,6 +48,19 @@ const fn place(tap: Tap) -> usize {
     }
 }
 
+/// The gestures that are never changed, each with the first of its three bytes, and why.
+#[cfg(test)]
+pub(super) const CLOSED: [(&str, usize); 4] = [
+    ("three taps, right", 6),
+    ("three taps, left", 15),
+    ("longer press, right", 18),
+    ("longer press, left", 21),
+];
+/// The reason: `loteran/Arctis-Sound-Manager` cf5ece8, `devices/gamebuds.yaml` L455-L468, and its commit 666c133.
+#[cfg(test)]
+pub(super) const WHY_CLOSED: &str =
+    "another action there stopped what the earbuds do by themselves until a reset";
+
 /// The table in an answer to `B0`. `None` when the first two gestures are all 0, which it says while no earbud is connected.
 #[must_use]
 pub fn taps(model: &Model, report: &[u8]) -> Option<Taps> {
