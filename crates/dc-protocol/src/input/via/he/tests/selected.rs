@@ -613,7 +613,7 @@ fn a_profile_switch_during_the_via_read_discards_the_snapshot() {
     });
     assert_eq!(kb.current, 1);
     assert!(matches!(outcome, KeyOutcome::NotRead(_)));
-    assert!(kb.changes().is_empty());
+    assert_eq!(kb.changes(), [] as [u8; 0]);
 }
 
 #[test]
