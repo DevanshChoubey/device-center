@@ -449,7 +449,10 @@ fn what_a_keyboard_cannot_keep_apart_is_asked_for_in_its_own_form() {
     choose(&mut rig, &WALK);
     // It begins where all sources have the second point.
     shows("points", &rig, &["0.8 mm", "3.2 mm"]);
-    assert!(says(&rig, "It may be at 3.2 mm whatever you choose"));
+    assert!(says(
+        &rig,
+        "On this keyboard it may stay at 3.2 mm whatever you choose"
+    ));
     // Let go on the way up, this keyboard would press it again at the second point.
     choose(&mut rig, &["w, up, second: nothing", "Let go"]);
     let not = "This keyboard can't keep what you chose for W at \"Down, second\". Choose something else there.";
