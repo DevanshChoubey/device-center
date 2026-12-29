@@ -137,7 +137,7 @@ By cable, on keyboards with the newer firmware, 2.10 or later; `docs/input-id-au
 | Press depth, rapid trigger and its two distances, for single keys | high | yes, one key or several at once; `protocol/input/wooting/change.rs` | device | never tried by us |
 | The same for all keys at once by one number | high | no: read, and all keys can be changed one by one | device | not built |
 | Snap Tap and the other pairs, Rappy Snappy, toggle | medium | yes, but not "Both" and "both on bottom out"; `protocol/input/wooting/change.rs` | device | never tried by us |
-| DKS: up to four keys at four points | medium | no: shown as "other" and left alone. The messages, the page and their tests are there, closed by `OPEN`; `protocol/input/wooting/deep.rs` | device | the owner has not opened it; a second depth has a unit that is not known |
+| DKS, up to four keys at four points | medium | Wired 60HE+ on 2.13.0, 2.14.1 and 2.14.2 only. The app and `dcx` use `protocol/input/wooting/deep.rs` | device | The unit for a custom second point is unknown. Device Center has not been tested on hardware |
 | Mod-tap | medium | no: shown as "other" and left alone | device | not built |
 | What the keys do, lights, profiles, game controller | high | no: what the keys do is only shown | device | not built |
 | Live depth of the keys | low | no; `protocol/input/wooting/mod.rs` | device | on the never-sent list: it says what is typed |

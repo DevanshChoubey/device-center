@@ -1508,6 +1508,61 @@ pub fn wooting() -> InputSnapshot {
     s
 }
 
+/// The wired 60HE+ uses a matrix of 21 columns, with W at row 3, column 3.
+pub fn wooting_plus() -> InputSnapshot {
+    let mut s = wooting();
+    s.ids = (0x31E3, 0x1320);
+    s.peripheral.name = Some("Wooting 60HE+".to_owned());
+    let own: &[Place] = &[
+        (1, "Esc", 0x29),
+        (5, "Left Ctrl", 0xE0),
+        (17, "Left Win", 0xE3),
+        (23, "Left Alt", 0xE2),
+        (59, "Right Alt", 0xE6),
+        (65, "Right Win", 0xE7),
+        (71, "Fn", 0),
+        (77, "Right Ctrl", 0xE4),
+    ];
+    let mut all = printed(&[&LETTERS, own], None);
+    for (offer, _) in &mut all {
+        let place = offer.position.0;
+        let (row, col) = (place % 6, place / 6);
+        offer.position = KeyPosition(row * 21 + col);
+        offer.name = format!(
+            "Layer 1, row {}, column {}: {}",
+            row + 1,
+            col + 1,
+            offer.name
+        );
+    }
+    all.sort_by_key(|(offer, _)| offer.position.0);
+    let board = keys(all, &[]);
+    let keys = s.keys.as_mut().unwrap();
+    (keys.offers, keys.map) = (board.offers, board.map);
+    keys.depths = keys
+        .offers
+        .iter()
+        .map(|o| KeyDepth {
+            position: o.position,
+            press: PressDepth(160),
+            rapid: false,
+            moves: None,
+            job: Some(KeyJob::None),
+            ends: None,
+        })
+        .collect();
+    (keys.depths_not_tried, keys.rapid_not_tried) = (false, false);
+    keys.jobs.by_depth = Some(dc_api::input_devices::DepthJobs {
+        points: None,
+        besides: 4,
+        second_may_be: None,
+        by_state: false,
+        at_once: true,
+        up_first_only_after_second: false,
+    });
+    s
+}
+
 /// A Razer Huntsman V2 Analog, as far as its letters: only how deep a key must go is changed. It has no rapid trigger of its own.
 pub fn huntsman_v2() -> InputSnapshot {
     let mut s = huntsman();

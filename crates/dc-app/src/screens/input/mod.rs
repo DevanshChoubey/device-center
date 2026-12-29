@@ -236,7 +236,21 @@ pub fn jobs(
     }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
     let read = hub.keys_read_ended(id);
-    let draft = ui.data(|d| d.get_temp(draw.id.with(jobs::DRAFT)));
+    // A draft belongs to the profile and the jobs offered when it was made. In particular,
+    // a firmware change can take away By depth while still offering other second jobs.
+    let source = device
+        .keys
+        .as_ref()
+        .map(|k| (k.map.value().map(|map| map.profile), k.jobs));
+    let draft = ui.data_mut(|d| {
+        let was = draw.id.with("job-source");
+        let draft = draw.id.with(jobs::DRAFT);
+        if d.get_temp(was) != Some(source) {
+            d.remove::<input::JobDraft>(draft);
+            d.insert_temp(was, source);
+        }
+        d.get_temp(draft)
+    });
     let open = (opened(ui, &draw).key, draft);
     let page = input::jobs_page(device, read, hub.ask_keys(id), open, &now);
     draw.jobs(ui, &page, svgs)
