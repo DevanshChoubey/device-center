@@ -40,6 +40,9 @@ use super::via::letters;
 use super::wooting;
 use super::{Exchange, Family, Model, Plug};
 
+mod profile;
+pub use profile::{ProfileKey, change_selected_depths};
+
 /// How long the memory of a device rests between two changes.
 const REST_MS: i64 = 1_000;
 /// The time [`MOST`] counts for.
@@ -624,10 +627,10 @@ impl From<KeyBackup> for Stored {
 }
 
 impl KeyBackup {
-    /// The original saved whole-keyboard depth on a version 5 Keychron profile.
+    /// The original saved whole-keyboard depth when it can be put back exactly.
     #[must_use]
     pub fn original_profile_depth(&self) -> Option<PressDepth> {
-        he::original_profile_depth(&self.stored)
+        he::profile_depth(self.via_ids()?, &self.stored).map(|(depth, _)| depth)
     }
 
     /// The profile it is of.
@@ -730,6 +733,12 @@ impl KeyBackup {
     /// what belongs to its second job. Of a Razer keyboard: what its keys do while Fn is held.
     #[must_use]
     pub fn lacks(&self, reading: &KeyReading) -> bool {
+        if self.via_ids().is_some() && he::has_slots(&self.stored) {
+            return false;
+        }
+        if self.has_profile_default() && he::has_slots(&reading.stored) {
+            return true;
+        }
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
         let tops = reading.raw_depths.iter().any(|d| d.top.is_some());
@@ -791,6 +800,12 @@ impl KeyBackup {
                 return true;
             }
             return false;
+        }
+        if self.via_ids().is_some()
+            && !self.stored.is_empty()
+            && (he::has_slots(&self.stored) || he::has_slots(&reading.stored))
+        {
+            return self.complete_profile(reading, others);
         }
         if family(self.layout) == Family::Via && self.depths.is_empty() && self.stored.is_empty() {
             // Its keys told nothing when the copy was made. Without another copy that does, they were never changed from here.
@@ -1273,11 +1288,16 @@ pub fn change_depth(
     change: DepthChange,
     now: Timestamp,
 ) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    if backup.via_ids().is_some() && he::has_slots(&backup.stored) {
+        return change_selected_depths(model, backup, &[position], change, now);
+    }
     change_depths(model, backup, &[position], change, now)
 }
 
 /// The same for several keys at once. It counts once against the limit, and the keyboard stores its memory once for
-/// all of them, not once per key.
+/// all of them, not once per key. On a Keychron v5 keyboard this addresses only the
+/// profile default and requires every physical position, including the encoder.
+/// Use [`change_selected_depths`] for individual overrides.
 ///
 /// # Errors
 /// [`NotChanged`] when one of them cannot be changed, or there is none: then nothing is sent for any of them.
@@ -1711,7 +1731,8 @@ pub fn changed_depths(
         let depth = u16::try_from(hundredths.checked_div(unit)?).ok()?;
         whole.then_some(PressDepth(depth))
     };
-    let then = backup.depths.iter().filter(differs);
+    let before = backup.original_depths(current);
+    let then = before.iter().filter(differs);
     Ok(then
         .map(|d| (KeyPosition(d.position.into()), depth(d)))
         .collect())
@@ -1733,7 +1754,11 @@ pub fn changed_rapid(
         let (then_on, now_on) = (keymap::is_rapid(then_on), keymap::is_rapid(now_on));
         (then_on != now_on).then_some((KeyPosition(then.position.into()), then_on))
     };
-    Ok(backup.depths.iter().filter_map(was).collect())
+    Ok(backup
+        .original_depths(current)
+        .iter()
+        .filter_map(was)
+        .collect())
 }
 
 /// The keys whose distances for rapid trigger are not as in `backup`, each with those of then. Empty when `current` has no
@@ -1752,7 +1777,11 @@ pub fn changed_moves(
         let (moves, now) = (keymap::moves(then)?, keymap::moves(now)?);
         (moves != now).then_some((KeyPosition(then.position.into()), moves))
     };
-    Ok(backup.depths.iter().filter_map(was).collect())
+    Ok(backup
+        .original_depths(current)
+        .iter()
+        .filter_map(was)
+        .collect())
 }
 
 /// What counts at the ends of the way of each key that says it, in a copy or a reading.

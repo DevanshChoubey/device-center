@@ -2657,7 +2657,8 @@ version it answers is 4. Version 5 is covered below. No keyboard was read. Two o
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
 - **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
-#### Version 5 profile defaults
+
+#### Version 5 profile defaults and per-key settings
 
 The cable interface uses the VIA raw HID collection `FF60:0061` with 32-byte
 reports. That descriptor and the five IDs already present in `keychron.txt`
@@ -2674,9 +2675,10 @@ have tried this change on a real keyboard outside Launcher.
 |---|---|
 | `A9 01` | Magnetic command version. The v5 write requires exactly 5. |
 | `A9 10` | Active profile, profile count, length in bytes and travel unit at byte 8. For writing the device must report 3 profiles, unit 3 (0.001 mm) and the exact MKF profile length. |
-| `A9 12` profile, offset (LE16), length | Reads up to 26 bytes with an echoed profile, offset and length. A v5 change compares the entire profile, including the opaque tail, against the pre-write profile with only the global actuation field amended. |
+| `A9 12` profile, offset (LE16), length | Reads up to 26 bytes with an echoed profile, offset and length. A v5 change compares the entire profile, including the opaque tail, against the pre-write profile with only the requested fields amended. |
 | `A9 14` profile, mode, actuation (LE16), down (LE16), up (LE16), `01` | Sets the profile default, without a key bitmap. The existing mode and rapid-trigger distances are copied exactly, including in the command for restoring the original actuation. |
-| `A9 1F` profile | Stores the profile after matching read-back, and requires a success reply. |
+| `A9 14` profile, mode, actuation (LE16), down (LE16), up (LE16), `00`, bitmap | One switch. Six little-endian 24-bit row masks start at byte 11. The final three bytes are zero. |
+| `A9 1F` profile | Requests storage after matching readback. A success reply acknowledges the request. Flash persistence after power loss is unverified. |
 
 The five supported Q1 HE 8K variants are USB `3434:1010`–`3434:1013` and
 `3434:1016`. Each PID and its switch curves come from
@@ -2691,8 +2693,21 @@ The profile default applies where a key inherits its actuation from the
 profile. Keys with individual overrides retain them. The global branch does
 not refresh live key thresholds in this firmware. Reload the profile or
 power-cycle the keyboard to apply the saved default. Device Center does not
-select profiles. V5 individual depth, rapid-trigger and second-job writes
-stay closed.
+select profiles.
+
+The [command handler](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/analog_matrix.c#L1534-L1594)
+and [per-key update](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/profile.c#L404-L443)
+give the separate per-key path. The [profile layout](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/analog_matrix_type.h#L88-L148)
+has 97 seven-byte slots including the default, 20 advanced actions, 20 pair records and a 32-byte tail. The total is 1,191 bytes.
+Each variant's switch mask excludes holes and the encoder at position 14. Paired keys and advanced modes stay untouched.
+A zero in each of the four travel fields means that field follows the profile. Backups keep those zeros even when an explicit override would give the same depth.
+Older backups retain the original profile default and acquire per-key originals from a complete reading.
+
+Send one `A9 14` per changed switch, with exactly one bit set. Recheck the profile after reading the VIA map,
+check the active profile before writing, and require a matching reply for each setter. Read the whole profile again and compare
+all bytes before storing. A failed save needs fresh verification. Avoid switching profiles or running Launcher during the change.
+Version 5 second jobs, calibration, live travel and profile selection remain unavailable.
+
 - **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
 
 ### Magnetic keys of Wooting

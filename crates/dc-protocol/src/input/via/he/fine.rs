@@ -5,16 +5,25 @@
 //! 09cef81f, `apps/keychron/analog_matrix/{analog_matrix.c,analog_matrix_type.h,profile.c}`.
 //! No device was read.
 
-use dc_core::input_keys::{KeyDepth, KeyPosition, PressDepth, RapidMove, RapidMoves};
+use dc_core::ReadError;
+use dc_core::input_keys::{DepthLimits, KeyDepth, KeyPosition, PressDepth, RapidMove, RapidMoves};
 
 use super::super::boards::Board;
-use super::{COLS, PROFILES, ROWS};
+use super::{COLS, Change, Hall, Magnetic, PROFILES, ROWS, Step, boards};
+use crate::input::keys::{KeyOutcome, KeyReading, NotChanged};
+
+mod records;
+mod travel;
+pub(super) use records::Saved;
+pub(in crate::input) use records::{has_slots, inherited, original_slots, slot_depths, upgrade};
+pub(super) use travel::{Travel, add_to, check, plan};
 
 pub(super) const VERSION: u8 = 5;
 const SLOT: usize = 7;
 
-/// Only the global and matrix records are decoded. The v5 profile tail is opaque.
-#[derive(Debug, Clone, Copy)]
+/// A matrix read covers the global and key records. A writable profile also
+/// includes the pairs and all opaque bytes, checked unchanged after a write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Matrix {
     pub(super) profile: u8,
     pub(super) size: u16,
@@ -43,7 +52,8 @@ impl Matrix {
         let full = if writes
             && count == 3
             && per_mm == 1000
-            && usize::from(reported) == size.checked_add(512)?
+            && (board.rows, board.cols) == (6, 16)
+            && usize::from(reported) == records::SIZE
         {
             reported
         } else {
@@ -66,7 +76,50 @@ impl Matrix {
         self.size > self.key_bytes
     }
 
-    pub(super) fn depths(self, board: &Board, bytes: &[u8]) -> Option<Vec<KeyDepth>> {
+    pub(super) fn tell(
+        self,
+        ids: (u16, u16),
+        board: &Board,
+        bytes: &[u8],
+        reading: &mut KeyReading,
+    ) -> Option<()> {
+        if !self.writes() {
+            reading.depths = self.depths(board, bytes)?;
+            if write_limits(ids).is_some() {
+                reading.depths.retain(|d| d.position.0 != 14);
+            }
+            return Some(());
+        }
+        reading.map.profile = self.profile;
+        let copy = records::copy(ids.1, self.profile, bytes)?;
+        let saved = Saved::of(&copy)?;
+        if !saved.writable() {
+            // Several ANSI switch curves allow more than the common
+            // 3.0 mm bound. Show these values and keep the remap copy.
+            reading.depths = self.depths(board, bytes)?;
+            reading.depths.retain(|d| d.position.0 != 14);
+            reading.stored = copy;
+            return Some(());
+        }
+        reading.raw_depths = saved.depths();
+        reading.depths = reading
+            .raw_depths
+            .iter()
+            .filter_map(|d| {
+                saved
+                    .key(d.position)?
+                    .inherited(saved.default)
+                    .depth(self.per_mm, d.position.into())
+            })
+            .collect();
+        reading.limits = (!reading.depths.is_empty()).then_some(saved.limits);
+        reading.stored = copy;
+        reading.depths_not_tried = true;
+        reading.rapid_not_tried = true;
+        Some(())
+    }
+
+    fn depths(self, board: &Board, bytes: &[u8]) -> Option<Vec<KeyDepth>> {
         let (slots, rest) = bytes
             .get(..usize::from(self.key_bytes))?
             .as_chunks::<SLOT>();
@@ -88,7 +141,7 @@ impl Matrix {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct Slot {
+pub(super) struct Slot {
     mode: u8,
     actuation: u16,
     down: u16,
@@ -175,7 +228,10 @@ pub(super) fn write_limits(ids: (u16, u16)) -> Option<dc_core::input_keys::Depth
 /// because its first byte is a profile index.
 const COPY: u8 = 255;
 
-pub(super) fn copied(bytes: &[u8]) -> Option<(u8, Global)> {
+pub(super) fn copied(bytes: &[u8]) -> Option<(u8, Slot)> {
+    if let Some(saved) = Saved::of(bytes) {
+        return Some((saved.profile, saved.default));
+    }
     let [COPY, profile, body @ ..] = bytes else {
         return None;
     };
@@ -189,65 +245,15 @@ pub(super) fn copied(bytes: &[u8]) -> Option<(u8, Global)> {
     Some((*profile, slot.global()?))
 }
 
-pub(super) fn is_copy(bytes: &[u8], profile: u8) -> bool {
-    copied(bytes).is_some_and(|(saved, _)| saved == profile)
-}
-
-/// Exact fields of a global record written by MKF's `profile_set_traval`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::input) struct Global {
-    mode: u8,
-    actuation: u16,
-    down: u16,
-    up: u16,
-}
-
-impl Global {
-    pub(super) fn valid(self) -> bool {
-        matches!(self.mode, 1 | 2)
+impl Slot {
+    fn global(self) -> Option<Self> {
+        let valid = self.advance == 0
+            && self.index == 0
+            && matches!(self.mode, 1 | 2)
             && (1..=3400).contains(&self.actuation)
             && self.down <= 3400
-            && self.up <= 3400
-    }
-
-    pub(super) fn from_args(args: &[u8]) -> Option<Self> {
-        let (
-            [
-                _,
-                mode,
-                act_low,
-                act_high,
-                down_low,
-                down_high,
-                up_low,
-                up_high,
-                1,
-            ],
-            tail,
-        ) = args.split_first_chunk()?
-        else {
-            return None;
-        };
-        let parsed = Self {
-            mode: *mode,
-            actuation: u16::from_le_bytes([*act_low, *act_high]),
-            down: u16::from_le_bytes([*down_low, *down_high]),
-            up: u16::from_le_bytes([*up_low, *up_high]),
-        };
-        (parsed.valid() && tail.iter().all(|byte| *byte == 0)).then_some(parsed)
-    }
-
-    pub(super) fn args(self, profile: u8) -> Vec<u8> {
-        let mut args = vec![profile, self.mode];
-        args.extend(self.actuation.to_le_bytes());
-        args.extend(self.down.to_le_bytes());
-        args.extend(self.up.to_le_bytes());
-        args.push(1);
-        args
-    }
-
-    pub(super) fn with_actuation(self, actuation: u16) -> Self {
-        Self { actuation, ..self }
+            && self.up <= 3400;
+        valid.then_some(self)
     }
 
     pub(super) fn actuation(self) -> u16 {
@@ -256,46 +262,141 @@ impl Global {
 
     pub(super) fn fits(self, max: PressDepth) -> bool {
         let max = max.0.saturating_mul(10);
-        self.valid()
+        self.global().is_some()
             && [self.actuation, self.down, self.up]
                 .iter()
                 .all(|n| *n <= max)
     }
 
-    pub(super) fn depth(self) -> Option<PressDepth> {
+    pub(super) fn default_depth(self) -> Option<PressDepth> {
         self.actuation
             .is_multiple_of(10)
             .then_some(PressDepth(self.actuation / 10))
     }
-}
 
-impl Slot {
-    fn global(self) -> Option<Global> {
-        let global = Global {
-            mode: self.mode,
-            actuation: self.actuation,
-            down: self.down,
-            up: self.up,
-        };
-        (self.advance == 0 && self.index == 0 && global.valid()).then_some(global)
+    // A zero is an instruction to inherit, not a distance of zero.
+    fn basic(self) -> bool {
+        self.mode <= 2
+            && self.advance == 0
+            && self.index == 0
+            && self.down <= 2000
+            && self.up <= 2000
+            && (self.actuation == 0
+                || ((100..=3400).contains(&self.actuation) && self.actuation.is_multiple_of(10)))
+    }
+
+    fn writable(self, default: Self, limits: DepthLimits) -> bool {
+        let resolved = self.inherited(default);
+        self.basic()
+            && resolved.basic()
+            && resolved.default_depth().is_some_and(|d| limits.contains(d))
+            && resolved.down != 0
+            && resolved.up != 0
     }
 }
 
-pub(super) fn global(bytes: &[u8]) -> Option<Global> {
+fn global(bytes: &[u8]) -> Option<Slot> {
     Slot::of(*bytes.first_chunk::<SLOT>()?).global()
 }
 
-pub(super) fn copy(profile: u8, bytes: &[u8]) -> Option<Vec<u8>> {
-    global(bytes)?;
-    let mut copy = vec![COPY, profile];
-    copy.extend(bytes.first_chunk::<SLOT>()?);
-    Some(copy)
-}
+impl Magnetic {
+    pub(super) fn matrix(&self, values: Option<&[u8]>) -> Option<Matrix> {
+        Matrix::of(
+            values?,
+            &boards::find(self.ids)?,
+            write_limits(self.ids).is_some(),
+        )
+    }
 
-pub(super) fn expected(bytes: &[u8], actuation: u16) -> Option<Vec<u8>> {
-    let mut expected = bytes.to_vec();
-    let first = expected.first_chunk_mut::<2>()?;
-    let old = u16::from_le_bytes(*first);
-    *first = (old & 3 | actuation.checked_shl(2)?).to_le_bytes();
-    Some(expected)
+    fn refuse_fine(&mut self, why: NotChanged) {
+        if self.wrote {
+            // An earlier VIA remap could already have been confirmed.
+            self.fail(ReadError::NotReported);
+        } else {
+            self.end(KeyOutcome::Refused(why));
+        }
+    }
+
+    pub(super) fn write_fine(&mut self, change: Option<Change>) {
+        let Some((backup, reading)) = self.backup.as_ref().zip(self.reading.as_ref()) else {
+            return self.refuse_fine(NotChanged::BadBackup);
+        };
+        let plan = match plan(self.ids, backup, reading, change, &self.bytes) {
+            Ok(plan) => plan,
+            Err(why) => return self.refuse_fine(why),
+        };
+        let retry = backup.is_cut_off()
+            && plan.left.is_empty()
+            && Saved::of(&reading.stored).is_some_and(Saved::writable);
+        self.left_out = plan.left;
+        self.writes = plan.writes;
+        if !self.writes.is_empty() || retry {
+            self.fine_asked = Some(plan.expected);
+        }
+        // The keymap dialog can take many reports. Refuse even a one-byte
+        // change since the original read before issuing any travel writes.
+        self.fine_before = Some(std::mem::take(&mut self.bytes));
+        self.read_bytes();
+    }
+
+    pub(super) fn check_fine(&mut self, values: Option<&[u8]>, next: Option<usize>) {
+        let Some(matrix) = self.matrix(values).filter(|m| m.writes()) else {
+            return self.fail(ReadError::NotReported);
+        };
+        if Some(matrix) != self.fine {
+            return self.refuse_fine(NotChanged::OtherProfile);
+        }
+        if self.fine_asked.is_none() {
+            // Even an unchanged profile must still be active after the VIA read.
+            let Some(reading) = self.reading.take() else {
+                return self.fail(ReadError::NotReported);
+            };
+            return self.over(if self.wrote {
+                KeyOutcome::Confirmed(reading)
+            } else {
+                KeyOutcome::Read(reading)
+            });
+        }
+        if let Some(index) = next {
+            self.write(index);
+        } else {
+            self.ask(Step::Store, Hall::Store(matrix.profile));
+        }
+    }
+
+    pub(super) fn fine_ack(&mut self, index: usize, values: Option<&[u8]>) {
+        // MKF overwrites just the profile byte with status. Require the
+        // rest of this exact command so an older key's ack cannot advance us.
+        let Some(Hall::Fine(set)) = self.writes.get(index) else {
+            return self.fail(ReadError::NotReported);
+        };
+        let Some([0, rest @ ..]) = values else {
+            return self.fail(ReadError::NotReported);
+        };
+        if set.args().get(1..) != Some(rest) {
+            return self.fail(ReadError::NotReported);
+        }
+        let next = index.saturating_add(1);
+        if next < self.writes.len() {
+            self.ask(Step::CheckFine(Some(next)), Hall::Profiles);
+        } else {
+            self.read_bytes();
+        }
+    }
+
+    pub(super) fn compare_fine(&mut self, matrix: Matrix) {
+        if self.fine_asked.as_ref() != Some(&self.bytes) {
+            return self.fail(ReadError::NotReported);
+        }
+        let Some((reading, board)) = self.reading.as_mut().zip(boards::find(self.ids)) else {
+            return self.fail(ReadError::NotReported);
+        };
+        if matrix
+            .tell(self.ids, &board, &self.bytes, reading)
+            .is_none()
+        {
+            return self.fail(ReadError::NotReported);
+        }
+        self.ask(Step::CheckFine(None), Hall::Profiles);
+    }
 }

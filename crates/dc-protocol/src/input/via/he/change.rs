@@ -27,6 +27,7 @@ const TENTHS: &str = "this keyboard counts in steps of 0.1 mm";
 pub(in crate::input) struct Change {
     /// The places, a bit for each.
     keys: [u128; 2],
+    selected: bool,
     to: To,
 }
 
@@ -75,8 +76,33 @@ impl Change {
         }
         Ok(Self {
             keys,
+            selected: false,
             to: To::Depth(change),
         })
+    }
+
+    /// V5 per-key changes are always explicit, even for a group. The old
+    /// all-physical-keys route continues to mean the profile default.
+    pub(in crate::input) fn selected(
+        positions: &[KeyPosition],
+        change: DepthChange,
+    ) -> Result<Self, NotChanged> {
+        if positions.len() > 96 || positions.iter().any(|p| p.0 >= 96) {
+            return Err(NotChanged::NoSuchKey);
+        }
+        let mut edit = Self::depths(positions, change)?;
+        if edit.places().count() != positions.len() {
+            return Err(NotChanged::NoSuchKey);
+        }
+        edit.selected = true;
+        Ok(edit)
+    }
+
+    pub(super) fn selection(self) -> Option<DepthChange> {
+        match self.to {
+            To::Depth(depth) if self.selected => Some(depth),
+            To::Depth(_) | To::Job(_) => None,
+        }
     }
 
     pub(in crate::input) fn job(
@@ -90,19 +116,19 @@ impl Change {
         })
     }
 
-    fn places(self) -> impl Iterator<Item = u8> {
+    pub(super) fn places(self) -> impl Iterator<Item = u8> {
         let has = move |p: &u8| {
             let half = self.keys.get(usize::from(p / 128));
             half.is_some_and(|half| half >> (p % 128) & 1 == 1)
         };
-        (0..u8::MAX).filter(has)
+        (0..=u8::MAX).filter(has)
     }
 
     pub(super) fn check_global(
         self,
         ids: (u16, u16),
         backup: &KeyBackup,
-    ) -> Result<super::fine::Global, NotChanged> {
+    ) -> Result<super::fine::Slot, NotChanged> {
         let board = boards::find(ids).ok_or(NotChanged::Model)?;
         let limits = super::fine::write_limits(ids).ok_or(NotChanged::Model)?;
         if !self
@@ -111,7 +137,7 @@ impl Change {
             .eq(board.used.iter().copied())
         {
             return Err(NotChanged::ReadOnly(
-                "this keyboard allows changing only its profile default",
+                "choose every physical key for a profile default",
             ));
         }
         let (_, original) = super::fine::copied(backup.stored()).ok_or(NotChanged::NoWayBack)?;
@@ -127,7 +153,7 @@ impl Change {
         Ok(original)
     }
 
-    pub(super) fn global_actuation(self, original: super::fine::Global) -> Result<u16, NotChanged> {
+    pub(super) fn global_actuation(self, original: super::fine::Slot) -> Result<u16, NotChanged> {
         match self.to {
             To::Depth(DepthChange::To(PressDepth(depth))) => {
                 depth.checked_mul(10).ok_or(NotChanged::Depth)
@@ -146,6 +172,9 @@ impl Change {
 
     /// What can be said before the keyboard is asked anything.
     pub(super) fn check(self, ids: (u16, u16), backup: &KeyBackup) -> Result<(), NotChanged> {
+        if self.selected {
+            return Err(NotChanged::NoWayBack);
+        }
         let Some(old) = Profile::stored(backup.stored()) else {
             return Err(NotChanged::NoWayBack);
         };
@@ -441,6 +470,9 @@ pub(super) fn plan(to: &Profile, now: &Profile) -> Asked {
 
 /// Adds to a plan for the keys what goes back of how they react.
 pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) {
+    if super::fine::has_slots(copy) {
+        return super::fine::add_to(plan, copy, now);
+    }
     let Some((old, now)) = Profile::stored(copy).zip(Profile::stored(now)) else {
         return;
     };

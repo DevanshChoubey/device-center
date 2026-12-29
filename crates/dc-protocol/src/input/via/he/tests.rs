@@ -5,6 +5,7 @@
     reason = "small numbers of a made-up keyboard"
 )]
 
+mod selected;
 mod several;
 
 use dc_core::Timestamp;

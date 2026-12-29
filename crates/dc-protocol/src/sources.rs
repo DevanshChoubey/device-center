@@ -74,6 +74,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "the image of the maker's updater, 0x08007000 to 0x0801D043, whose profiles have the depths at +0x8E4, and the handler of a key press",
     },
     Official {
+        starts: "https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/",
+        app: "Keychron's published MKF firmware for the Q1 HE 8K",
+        place: "analog_matrix.c command handlers, analog_matrix_type.h profile layout and profile.c profile_set_traval",
+    },
+    Official {
         starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/",
         app: "the firmware that Keychron published for its keyboards with magnetic keys",
         place: "analog_matrix_rx, and the function it calls for each command",

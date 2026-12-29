@@ -205,7 +205,13 @@ pub(in crate::input) fn is_whole(
     let beside = if letters::is(shape.ids) {
         profile == PROFILE && depths.is_empty() && letters::is_whole(magnetic)
     } else {
-        he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
+        he::is_whole(
+            shape.ids,
+            (shape.rows, shape.cols),
+            profile,
+            magnetic,
+            depths,
+        )
     };
     beside
         && have.eq((0..shape.keys()).map(|i| shape.key(i)))
