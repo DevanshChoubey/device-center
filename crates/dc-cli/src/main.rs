@@ -43,6 +43,7 @@ mod input;
 mod input_keys;
 mod input_macros;
 mod input_more;
+mod input_ready;
 mod input_screen;
 mod input_send;
 mod input_try;

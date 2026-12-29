@@ -22,6 +22,7 @@ use crate::batteries::{SYSTEM_LIMIT, TICK};
 use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
+use crate::input_ready::{self, ReadyCommand};
 use crate::input_screen::{self, ScreenCommand};
 use crate::input_send;
 use crate::input_try::{self, TryCommand};
@@ -93,6 +94,13 @@ pub(crate) enum InputCommand {
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+    },
+    /// Ready sets for games on a keyboard with magnetic keys: depth and rapid trigger of a few keys in one step, and back.
+    Ready {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ReadyCommand>,
     },
     /// A picture of yours on the small screen of a keyboard, for a while. Nothing is stored in the keyboard.
     Screen {
@@ -283,6 +291,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             lights_all::run(cli, &devices, *light, &options)
         }
         InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
+        InputCommand::Ready { device, command } => {
+            input_ready::run(&devices, device, command.as_ref())
+        }
         InputCommand::Screen { device, command } => {
             input_screen::run(&devices, device, command.as_ref())
         }
@@ -356,6 +367,7 @@ fn change_of_a_key(
         | InputCommand::Macros { .. }
         | InputCommand::LightsAll { .. }
         | InputCommand::Try { .. }
+        | InputCommand::Ready { .. }
         | InputCommand::Screen { .. }
         | InputCommand::Set { .. }
         | InputCommand::More { .. }

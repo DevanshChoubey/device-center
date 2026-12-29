@@ -11,6 +11,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   does not come back from it, the page says so and Device Center keeps trying. Also `dcx headset set`. No scene or game changes these. Others changed them on a real one; not checked by us.
 - Corsair Ironclaw RGB Wireless on its own cable: the brightness of its lights and the DPI stage in use can be changed, in the same short visit in Corsair's special mode; its DPI and polling rate are shown. On Linux Device Center does not open it by itself, because no source
   shows yet what else comes over that connection. Also `dcx input set <mouse> brightness` and `dcx input set <mouse> more stage`. Others changed them on a real one; not checked by us.
+- Ready sets for games, on keyboards with magnetic keys whose depth can be changed (SteelSeries, Razer, Wooting, MCHOSE, Keychron, Lemokey, MonsGeek, Akko and others of the same kind): "Quick steps", "On the beat" and "No slips" set the depth and rapid trigger of a few
+  keys, or of all, in one step. They are starting points of ours, not of the makers, and nobody measured them. What each key has now is saved first, and one button gives each key its own old value back, also when the keyboard stopped answering in the middle. Also
+  `dcx input ready`. Not checked on a real device.
 - SteelSeries Apex Pro, Apex Pro TKL, Apex Pro TKL (2023) and both Gen 3: show a PNG picture of yours on the small screen for a minute, ten minutes or an hour. Nothing is stored in the keyboard, which never says what it shows, so the page says "Sent". Then, or when Device
   Center is closed, the keyboard gets its own screen back. Also `dcx input screen`. The app says on which of them nobody is known to have tried it. Not checked on a real device by us.
 - SteelSeries Arctis GameBuds and GameBuds X: choose what one and two taps on each earbud do, in the app and with `dcx headset set <headset> tap`. Not checked on a real device.
