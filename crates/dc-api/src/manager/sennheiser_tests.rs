@@ -2,6 +2,7 @@
 
 use dc_protocol::model::{GFPS_UUID, OPPO_UUID, SONY_V1_UUID};
 use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::sennheiser::older::OLDER_UUID;
 
 use super::*;
 
@@ -39,6 +40,34 @@ fn the_service_decides_after_every_other_family() {
     assert!(matches!(kind(&[GFPS_UUID]), Kind::Gfps(_)));
 }
 
+// derived-doc: PairFree 67877f4, docs/sennheiser/PROTOCOL.md L54: the older headphones have a service of their own, which differs in the
+// last letter. They never name their model, so without a name we know nothing is opened.
+#[test]
+fn the_older_headphones_are_known_by_their_service_and_name() {
+    let named = |name: &str, uuids: &[Uuid128]| {
+        Kind::of(&PairedDevice {
+            name: Some(name.to_owned()),
+            ..device(None, uuids)
+        })
+    };
+    let kind = named("HD 450BT", &[OLDER_UUID]);
+    assert_eq!(kind.model_name(), Some("HD 450BT"));
+    let s = kind.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(s.class, Some(dc_core::DeviceClass::Headphones));
+    assert_eq!(s.settings, SettingsSupport::CliOnly);
+    assert!(matches!(
+        session_kind(kind),
+        Some(supervisor::SessionKind::Sennheiser { older: Some(_) })
+    ));
+    assert_eq!(named("My phones", &[OLDER_UUID]), Kind::NotRecognised);
+    assert_eq!(named("HD 450BT", &[]), Kind::NotRecognised);
+    // The newer service decides where both are listed.
+    assert_eq!(
+        named("HD 450BT", &[OLDER_UUID, SENNHEISER_UUID]),
+        Kind::Sennheiser
+    );
+}
+
 #[test]
 fn a_listed_device_says_what_it_has() {
     let id = dc_core::DeviceId::from_bytes([7; 16]);
@@ -60,6 +89,6 @@ fn a_listed_device_says_what_it_has() {
     assert!(matches!(s.firmware, Reading::Unsupported { .. }));
     assert!(matches!(
         session_kind(Kind::Sennheiser),
-        Some(supervisor::SessionKind::Sennheiser)
+        Some(supervisor::SessionKind::Sennheiser { older: None })
     ));
 }

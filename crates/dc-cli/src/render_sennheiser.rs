@@ -3,7 +3,7 @@
 use dc_api::DeviceSnapshot;
 use dc_api::sennheiser::{
     AntiWind, Body, NoiseMode, PowerOff, Prompts, SennheiserHost, SennheiserReadings,
-    SennheiserSetting, SoundMode, Switch, TapSensitivity, model_of,
+    SennheiserSetting, SoundMode, Switch, TapSensitivity, model_of, tap_title, tap_words,
 };
 use dc_core::{Freshness, Reading};
 
@@ -92,7 +92,16 @@ pub(crate) fn lines(s: &DeviceSnapshot, h: &SennheiserReadings) -> Vec<(String, 
             reading(&h.paired_devices, |v| paired(v)),
         ),
     ]);
+    out.extend(taps(h));
     out
+}
+
+/// A line for each tap the model has.
+fn taps(h: &SennheiserReadings) -> impl Iterator<Item = (String, String)> {
+    h.taps.iter().map(|(press, r)| {
+        let text = reading(r, |w| write_state(w, |v| tap_words(*v).to_owned()));
+        (tap_title(*press).to_owned(), text)
+    })
 }
 
 const fn noise_mode(v: NoiseMode) -> &'static str {
@@ -217,6 +226,10 @@ pub(crate) fn confirmed_value(
         SennheiserSetting::TapSensitivity(_) => {
             crate::confirmed(&h.tap_sensitivity, |v| tap(*v).to_owned())
         }
+        SennheiserSetting::Tap(press, _) => match h.taps.get(&press) {
+            Some(r) => crate::confirmed(r, |v| tap_words(*v).to_owned()),
+            None => Err("this model does not have this tap".to_owned()),
+        },
         SennheiserSetting::EqualizerBand { .. } => crate::confirmed(&h.equalizer, |v| gains(v)),
     }
 }

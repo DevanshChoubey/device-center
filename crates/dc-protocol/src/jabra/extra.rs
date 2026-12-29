@@ -356,8 +356,7 @@ impl Extra {
             })
     }
 
-    /// What the command and its values rest on: the vendor's app wrote it to a real pair, and it was read back, or a form of that
-    /// app has it. Which model has it is in `super::forms`.
+    /// What the command and its values rest on, always the vendor's app: driven on a real pair, with what it wrote, or its forms. Which model has it is in `super::forms`.
     #[must_use]
     pub fn rests_on(self) -> (u16, Basis) {
         let id = u16::from_be_bytes([CONFIG, self.byte()]);
@@ -368,14 +367,21 @@ impl Extra {
             url,
             date: "2026-12-29",
         };
-        let basis = if url.contains("PairFree") {
-            Basis::Official {
-                app: "Jabra Sound+ 5.22.0.0",
-                place: "res/raw/device_info.zip, the settings forms, and the layouts of its commands",
-                read_in: source,
-            }
+        let (app, place) = if url.contains("PairFree") {
+            (
+                "Jabra Sound+ 5.22.0.0",
+                "res/raw/device_info.zip, the settings forms, and the layouts of its commands",
+            )
         } else {
-            Basis::Seen(source)
+            (
+                "Jabra Sound+ 5.21.0",
+                "its switch of this name, driven on a real Elite 8 Active, and what it wrote",
+            )
+        };
+        let basis = Basis::Official {
+            app,
+            place,
+            read_in: source,
         };
         (id, basis)
     }
@@ -580,6 +586,8 @@ mod tests {
         for extra in Extra::ALL {
             let (id, basis) = extra.rests_on();
             assert_eq!(basis.lacks(id), None, "{extra:?}");
+            // H2: a change needs more than one real pair. Here it is the vendor's app, by its forms or driven on a pair.
+            assert!(matches!(basis, Basis::Official { .. }), "{extra:?}");
         }
     }
 }
