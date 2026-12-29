@@ -280,10 +280,29 @@ pub fn name_of(protocol: Protocol, id: u16) -> Option<&'static str> {
         })
 }
 
+/// Whose list of what is never sent holds for `protocol`: QCY's items mean the same however they travel.
+const fn never_of(protocol: Protocol) -> Protocol {
+    match protocol {
+        Protocol::QcyItems | Protocol::QcyItemsOld => Protocol::QcyNew,
+        Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Motorola
+        | Protocol::Baseus
+        | Protocol::Technics
+        | Protocol::Haylou
+        | Protocol::Qcy
+        | Protocol::QcyNew
+        | Protocol::Tozo => protocol,
+    }
+}
+
 fn encode(protocol: Protocol, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
     let never = NEVER_SENT
         .iter()
-        .any(|n| n.protocol == protocol && n.command == ask.command);
+        .any(|n| n.protocol == never_of(protocol) && n.command == ask.command);
     if never || name_of(protocol, ask.command).is_none() {
         return Err(Refused::Command);
     }

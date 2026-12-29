@@ -106,6 +106,18 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::QcyNew, What::TwoDevices, 0xFE24, 0xFF24, 1),
     command(Protocol::QcyNew, What::DynamicEq, 0xFE27, 0xFF27, 1),
     command(Protocol::QcyNew, KEY, 0xFE2B, 0xFF2B, 2),
+    command(Protocol::QcyItems, What::Noise, 0xFE17, 0xFF17, 3),
+    command(Protocol::QcyItems, What::GameMode, 0xFE09, 0xFF09, 1),
+    command(Protocol::QcyItems, What::InEar, 0xFE06, 0xFF06, 1),
+    command(Protocol::QcyItems, What::TwoDevices, 0xFE24, 0xFF24, 1),
+    command(Protocol::QcyItems, What::DynamicEq, 0xFE27, 0xFF27, 1),
+    command(Protocol::QcyItems, What::WindNoise, 0xFE2A, 0xFF2A, 1),
+    command(Protocol::QcyItems, What::SpatialAudio, 0xFE2D, 0xFF2D, 1),
+    // Read and written on a characteristic of its own.
+    command(Protocol::QcyItems, KEY, 0x000D, 0x000D, 2),
+    command(Protocol::QcyItemsOld, What::Noise, 0xFE0C, 0xFF0C, 1),
+    command(Protocol::QcyItemsOld, What::GameMode, 0xFE09, 0xFF09, 1),
+    command(Protocol::QcyItemsOld, KEY, 0x000D, 0x000D, 2),
     command(Protocol::Tozo, What::Noise, 0x0030, 0x1004, 1),
     command(Protocol::Tozo, What::GameMode, 0x0006, 0x1006, 1),
     command(Protocol::Tozo, What::InEar, 0x0016, 0x1016, 1),
@@ -153,6 +165,10 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::Qcy, 0xC100, "the batteries"),
     (Protocol::QcyNew, 0xFE30, "the firmware"),
     (Protocol::QcyNew, 0xFE2F, "the batteries"),
+    (Protocol::QcyItems, 0x0007, "the firmware"),
+    (Protocol::QcyItems, 0x0008, "the batteries"),
+    (Protocol::QcyItemsOld, 0x0007, "the firmware"),
+    (Protocol::QcyItemsOld, 0x0008, "the batteries"),
     (Protocol::Tozo, 0x0001, "the firmware"),
     (Protocol::Tozo, 0x0002, "the batteries"),
 ];
@@ -194,9 +210,9 @@ const HAYLOU_TWO: &str = "https://github.com/Flopster101/HLControl/blob/5066d36e
 fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match protocol {
         Protocol::Haylou => return None,
-        Protocol::Qcy | Protocol::QcyNew => (
+        Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => (
             "QCY 4.0.7 and QCY Audio 1.2.2 for Android, and QCY's control panels",
-            "JLDeviceImpl, QCYConnectManager, DataBean and ItemViewSwitch",
+            "JLDeviceImpl, QCYHeadsetClient, QCYConnectManager, DataBean and ItemViewSwitch",
             concat!(
                 "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
                 "docs/qcy/PROTOCOL.md"

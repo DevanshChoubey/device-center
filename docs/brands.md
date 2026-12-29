@@ -80,7 +80,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Motorola | Supported (Untested) | a public reading of the maker's app and an owner's report, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (Motorola's service UUID and the whole name) | None | 8 models: batteries with charging, and settings, in the app and `dcx`; nobody that we know of has tried a change |
 | Baseus | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (serial UUID and the whole Bluetooth name) | None | The Bowie MH1 alone: battery, firmware, noise control, game mode and bass boost; the maker's other models are not known well enough |
 | Haylou | Supported (Untested) | two projects of people who have one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the maker's service UUID and the whole name) | None | The S40 alone: battery, noise control, wind noise reduction, game mode and two devices. Not known: which service an S40 lists for its control channel |
-| QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models with other chips | 61 models with JieLi's chips: batteries, firmware and settings. **Missing for the other 99:** their battery is on a characteristic of its own, which our link does not carry |
+| QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Names that two products share | 133 models: batteries, firmware and settings; 61 with JieLi's chips, 72 with others. **Missing:** 10 names (among them T5, T7, T8, T13) that a product with each kind of chip has; the chip is in the advert, which our link does not pass on |
 | TOZO | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models on other protocols | 63 models: batteries, firmware and settings. Not reached: earbuds that do not advertise while they are connected (a real NC9 Pro) |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware |
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
@@ -120,7 +120,7 @@ them.
   control channel found" until it reconnects. Not tried on a real device yet. The named models with a protocol of their own use
   RFCOMM instead, except the Atom Max.
 - QCY and TOZO use GATT too. Their adverts hold the paired address in a way of their own (`dc_protocol::address`); the rest is
-  as for Edifier. Where no such link is opened, a device that lists Google Fast Pair is read over that.
+  as for Edifier. QCY's models without JieLi's chip have the batteries, the firmware and the gestures on characteristics of their own, which the same link carries (`dc_protocol::address::Aside`). Where no such link is opened, a device that lists Google Fast Pair is read over that.
 - JBL uses GATT as well, on an LE peer that is only named after the device (`LinkProfile::GattNamed`), so
   the session checks the address the device reports before it reads anything. Without that link, on
   Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
@@ -292,7 +292,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 282)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 354)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 

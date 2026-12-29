@@ -53,6 +53,7 @@ fn listed_earbuds_say_what_they_have_and_open_over_gatt() {
             service: None,
             notify: NOTIFY,
             write: WRITE,
+            asides: &[],
             discover: true,
         }
     );

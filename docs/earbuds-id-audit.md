@@ -4,10 +4,10 @@ Every frame that the shared earbuds module sends or reads, with its sources. Wri
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 61 of QCY and 63 of TOZO. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY and 63 of TOZO. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
-Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3 and H3 Pro, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
+Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
 
 ## Sources
 
@@ -339,6 +339,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Source:** PairFree `67877f47`, `docs/qcy/PROTOCOL.md`, `data/qcy/`: a reading of QCY 4.0.7 and QCY Audio 1.2.2 that names classes, and QCY's own control panels per model (**official**). Its reports hold what a
   **real** H3 Pro, T13 ANC2, MeloBuds N30 and N65 answered. lucianothesilva/qcy-menubar `645e6c1` and GMarzochi/QCY_H3_WIndowsEdition `0f98016` (both MIT) change noise control on their authors' own H3 and H3 Pro with
   the same bytes, the first also game mode.
+- **Models with JieLi's chips** here; the others are below.
 - **Link:** Bluetooth LE, Linux only: service `A002`, written on `0001`, told on `0002`. The LE address is taken only when its advert, under QCY's company number `521C`, holds the paired device's address; two more
   projects read that place from their own earbuds (hamidriaz1998/qcy `bf2ffa8`, Samakz777/qcy-pc `90c67ed`).
 - **Frames:** the chip maker JieLi's: `FE DC BA flags operation length(2) sequence values EF`; an answer has a status before the sequence. QCY's own items go inside operation FF: `FE 01 item` asks, `item length value`
@@ -347,7 +348,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
   gestures item 2B, one per change. The scenes for noise, for the way to work and for indoors are all shown as "Noise cancelling"; choosing it sends back the scene (1 to 3) and strength
   (0 to 2) that the earbuds last told for it on this link, and the ones that QCY's panel begins with only when they told none. The level of transparency (up to 7) the same. So after a new
   connection with noise cancelling off, a strength chosen in QCY's app is not known and is replaced.
-- **Closed:** the 99 models with other chips: their battery is on a characteristic of its own (`0008`), and our LE link carries one pair of characteristics; the names that exist with two kinds of chip (among them
+- **Closed:** the names that exist with two kinds of chip (among them
   QCY T13, T5, T7, T8, MeloBuds A30); LDAC, and two devices where a panel says that it switches LDAC (restarts); "sleep mode" (QCY's two apps read its byte the opposite way); noise control of the T13 ANC,
   T13 ANC2 and DT10 (goes with gains); gestures of the older models; every equalizer curve. **Weak point:** the earbuds ask questions of their own, and we do not answer them.
 
@@ -414,6 +415,99 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | QCY TWS QT29 | older | left, right, case | game mode |
 | QCY-T35 AilyBuds | older | left, right, case | game mode |
 | QCY-T37 ANC AilyBuds | older | left, right, case | noise control (off and adaptive), wind noise reduction, game mode |
+
+### QCY with other chips (2026-12-29)
+
+- **Source:** the same reading of QCY's app and panels (**official**), sections 1 to 5. It names the chips as the app does; the app speaks to all of them like this except JieLi's. Beside it real devices: PairFree's reports of a
+  MeloBuds Pro (2.0.6) and a T18 (1.0.98); GiorgioRafael/OpenQCY-Desktop `ee7e849` (MIT, `docs/protocol-research.md`) and hamidriaz1998/qcy `bf2ffa8` (MIT), each a MeloBuds N70 (3.0.13); Samakz777/qcy-pc `90c67ed` (MIT,
+  `docs/PROCESSO-QCY-PC.md`), an HT05 (5.0.3). All three have the same service, characteristics and frames.
+- **Link:** Bluetooth LE, Linux only: service `A001`, written on `1001`, told on `1002`. Three values are on characteristics of their own in that service: the firmware on `0007` (read), the batteries on `0008` (read, and told when they
+  change), the gestures on `000D` (read, and written one at a time: a real T18 ignored a whole table). Our link carries them beside its own messages as number, length, value (`dc_protocol::address::Aside`). WuQi's update service has `1001` and `1002`
+  too, so the service must be `A001`. Nothing is ever written on `0007` or `0008`, and no other characteristic is touched. The address is found as above.
+- **Frames:** `FF length`, then `item length value`, one or more; `FE 01 item` asks.
+- **Sent:** noise control item 17 (three bytes, as above) or, on the four oldest with noise control, item 0C with one byte: `02` off, `41` to `43`, `51` to `53` and `61` to `63` the scenes with their strength, `71` wind, `A0` to `A6` transparency. The scene and
+  strength of a mode go back as the earbuds last told them on this link; without that, the panel's first. Game mode 09, two devices 24 and in-ear detection 06 (on 1, off 2), dynamic equalizer 27, wind noise 2A and spatial audio 2D (on 1, off 0).
+- **Tried by others:** an HT05 took noise control, game mode and gestures and told each back (qcy-pc, section 7); noise control on an N70 (OpenQCY). On every other model nobody is known to have tried a change. The N70 takes a new noise control mode only
+  1.5 to 2.5 s after the last one (hamidriaz1998); a change that comes too early is "not confirmed".
+- **Closed:** QCY T5, QCY Crossky Link2, QCY MeloBuds A30, QCY T8S, QCY QT12, QCY T7, QCY T1C, QCY T2C, QCY T13, QCY T8: a product with JieLi's chip has the same name, or, for the Crossky Link2, one is a headset and one a pair of earbuds. LDAC; two devices on the MeloBuds Pro, HT08 MeloBuds Pro Plus, AilyBuds Pro+, HT10 Hires, Crossky
+  R70 and C50S, where the panel says that LDAC ends it (restarts); "sleep mode"; the newer in-ear detection 2C (carries what the music and noise control do); balance, adaptive volume, touch sensitivity, lights; the gestures of the models with ZR's chips (a
+  table of their own) and of names whose products differ in them; every equalizer curve (`000B`). What is never sent is the list of the newer JieLi models, checked by a test.
+- **Weak point:** which chip an address has is also in its advert, and is not compared: the name decides. A model whose name is in the list and that answers in another form shows nothing.
+
+| Model | Noise control in | Batteries | Settings |
+| :--- | :--- | :--- | :--- |
+| QCY AilyBuds E50 | three bytes | left, right, case | noise control (off/transparency/adaptive), wind noise reduction, game mode, spatial audio, gestures, two devices |
+| QCY AilyBuds Pro | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY AilyBuds Pro+ | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY AilyPodsBuds Lite | three bytes | left, right, case | batteries and firmware only |
+| QCY ArcBuds | one byte | left, right, case | noise control (not adaptive), game mode, gestures |
+| QCY BARAM | three bytes | one | game mode, two devices |
+| QCY C1 | three bytes | one | game mode |
+| QCY C1 CANAL | three bytes | one | game mode |
+| QCY C1 OPEN | three bytes | one | game mode |
+| QCY C2 | three bytes | one | game mode |
+| QCY CT03 | three bytes | left, right, case | batteries and firmware only |
+| QCY CT06 BlueTooth 6.0 | three bytes | left, right, case | game mode, dynamic equalizer, gestures, two devices |
+| QCY Crossky C30 | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY Crossky C30S | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY Crossky C50 | three bytes | left, right, case | game mode, dynamic equalizer, gestures, two devices |
+| QCY Crossky C50S | three bytes | left, right, case | game mode, dynamic equalizer, gestures |
+| QCY Crossky Link | three bytes | one | game mode |
+| QCY Crossky R50 | three bytes | left, right, case | game mode, gestures, two devices |
+| QCY Crossky R70 | three bytes | left, right, case | game mode, gestures |
+| QCY DT06 | three bytes | left, right, case | game mode, gestures |
+| QCY Era 5 | three bytes | one | noise control (off and transparency), game mode, spatial audio, two devices |
+| QCY G1 | three bytes | left, right, case | game mode, gestures |
+| QCY H2S Lite | three bytes | one | game mode, two devices |
+| QCY H4 | three bytes | one | noise control (not adaptive), game mode |
+| QCY H4 ANC HEADSET | three bytes | one | noise control (not adaptive), game mode |
+| QCY HEROAD GT2 | three bytes | one | batteries and firmware only |
+| QCY HT01 | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY HT01C | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY HT02 | three bytes | left, right, case | gestures |
+| QCY HT03 | three bytes | left, right, case | game mode, gestures |
+| QCY HT03S | three bytes | left, right, case | game mode, gestures |
+| QCY HT07 ANC APP | one byte | left, right, case | noise control (not adaptive), game mode, gestures |
+| QCY HT08 | three bytes | left, right, case | noise control, game mode, in-ear detection, gestures, two devices |
+| QCY HT08 MeloBuds Pro Plus | three bytes | left, right, case | noise control, game mode, gestures |
+| QCY HT10 Hires ANC APP | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY HT10ANC APP | three bytes | left, right, case | noise control (off and adaptive), wind noise reduction, game mode, gestures |
+| QCY HT19 MeloBuds DUAL BT6 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY HT27 | three bytes | left, right, case | batteries and firmware only |
+| QCY Heroad V200 | three bytes | one | batteries and firmware only |
+| QCY Heroad VT200 | three bytes | one | batteries and firmware only |
+| QCY M10 | three bytes | left, right, case | batteries and firmware only |
+| QCY MeloBuds HT18 Lite | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N60 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N70 | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds N70i | three bytes | left, right, case | noise control, wind noise reduction, game mode, gestures, two devices |
+| QCY MeloBuds Pro | three bytes | left, right, case | noise control, game mode, gestures |
+| QCY Melobuds ANC | one byte | left, right, case | noise control (neither adaptive nor wind), game mode, gestures |
+| QCY QT10 | three bytes | left, right, case | gestures |
+| QCY QT10 Pro | three bytes | left, right, case | game mode, gestures |
+| QCY QT10S | three bytes | left, right, case | gestures |
+| QCY QT11 | three bytes | left, right, case | game mode, gestures |
+| QCY QT12S | three bytes | left, right, case | batteries and firmware only |
+| QCY QT16 | three bytes | left, right, case | game mode, gestures |
+| QCY RACE | three bytes | left, right, case | game mode, gestures, two devices |
+| QCY T11S | three bytes | left, right, case | game mode, in-ear detection, gestures |
+| QCY T17S | three bytes | left, right, case | game mode, gestures |
+| QCY T18 | three bytes | left, right, case | batteries and firmware only |
+| QCY T1S | three bytes | left, right, case | batteries and firmware only |
+| QCY T1X | three bytes | left, right, case | gestures |
+| QCY T3 | three bytes | left, right, case | gestures |
+| QCY T33 APP | three bytes | left, right, case | game mode, spatial audio, gestures |
+| QCY T4 | three bytes | left, right, case | batteries and firmware only |
+| QCY T4S | three bytes | left, right, case | gestures |
+| QCY T5 Pro | three bytes | left, right, case | gestures |
+| QCY T5S | three bytes | left, right, case | gestures |
+| QCY T6 | three bytes | left, right, case | batteries and firmware only |
+| QCY T7S | three bytes | left, right, case | gestures |
+| QCY T9 | three bytes | left, right, case | batteries and firmware only |
+| QCY T9S | three bytes | left, right, case | gestures |
+| QCY TWS HT05 | one byte | left, right, case | noise control (neither adaptive nor wind), game mode, gestures |
+| QCY TWS HT07 | three bytes | left, right, case | game mode, gestures |
+| QCY-T22APP | three bytes | one | game mode |
 
 ## TOZO
 

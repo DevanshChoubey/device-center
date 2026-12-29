@@ -1092,6 +1092,7 @@ async fn edifier_link_uses_its_own_scrubber() {
         service: None,
         notify: NOTIFY,
         write: WRITE,
+        asides: &[],
         discover: true,
     };
     let mut link = tapped.open(addr, profile).await.unwrap();

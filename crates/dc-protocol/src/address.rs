@@ -1,5 +1,7 @@
 //! How a Bluetooth LE advert says which paired device it belongs to.
 
+use crate::model::Uuid128;
+
 /// Where a maker's advert has the address that the device is paired under. Nothing else (a name, a part of an address) makes
 /// an advert the paired device's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,52 @@ impl AddressClaim {
                     && !matches!(mark, [b'W', b'R', TOZO_CASE_FIRST..=TOZO_CASE_LAST, ..])
             }
         }
+    }
+}
+
+/// A characteristic beside the two of a Bluetooth LE link, for makers that keep a value on one of its own.
+///
+/// The link has one stream each way. What this characteristic tells goes into it as `tag`, the length and the value. `tag` with
+/// length 0 asks for the value; with a length it writes what follows. The tag must not begin a message of the link itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Aside {
+    /// The characteristic.
+    pub uuid: Uuid128,
+    /// The byte before what it tells.
+    pub tag: u8,
+}
+
+/// What is asked of an [`Aside`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AsideAsk<'a> {
+    /// Its value.
+    Read,
+    /// To take this value.
+    Write(&'a [u8]),
+}
+
+impl Aside {
+    /// What the link carries when this characteristic tells `value`; `None` for a value that is too long.
+    #[must_use]
+    pub fn told(&self, value: &[u8]) -> Option<Vec<u8>> {
+        let mut chunk = vec![self.tag, u8::try_from(value.len()).ok()?];
+        chunk.extend(value);
+        Some(chunk)
+    }
+
+    /// What `chunk`, which is to be sent, asks of this characteristic; `None` when it is not for it.
+    #[must_use]
+    pub fn asked<'a>(&self, chunk: &'a [u8]) -> Option<AsideAsk<'a>> {
+        let [tag, len, value @ ..] = chunk else {
+            return None;
+        };
+        if *tag != self.tag || usize::from(*len) != value.len() {
+            return None;
+        }
+        Some(match value {
+            [] => AsideAsk::Read,
+            value => AsideAsk::Write(value),
+        })
     }
 }
 
@@ -113,5 +161,21 @@ mod tests {
         assert!(!edifier.names(0x07E1, &data, PAIRED));
         assert!(!edifier.names(0x07E0, &data, OTHER));
         assert!(!edifier.names(0x07E0, &data[..5], PAIRED));
+    }
+
+    // The layout is ours; no maker's.
+    #[test]
+    fn what_a_characteristic_of_its_own_tells_goes_through_the_link() {
+        let battery = Aside {
+            uuid: Uuid128([8; 16]),
+            tag: 8,
+        };
+        assert_eq!(battery.told(&[95, 95, 0]), Some(vec![8, 3, 95, 95, 0]));
+        assert_eq!(battery.told(&[0; 256]), None);
+        assert_eq!(battery.asked(&[8, 0]), Some(AsideAsk::Read));
+        assert_eq!(battery.asked(&[8, 2, 1, 7]), Some(AsideAsk::Write(&[1, 7])));
+        for other in [&[0xFF, 3, 0xFE, 1, 9][..], &[8, 2, 1], &[8], &[], &[9, 0]] {
+            assert_eq!(battery.asked(other), None, "{other:?}");
+        }
     }
 }
