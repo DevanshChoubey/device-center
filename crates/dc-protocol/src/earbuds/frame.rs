@@ -18,7 +18,7 @@
 //!   of their own ([`crate::address::Aside`]): number, length, value.
 //! - TOZO: command (2), length, payload, the sum of the payload.
 //! - The older Pixel Buds: group, code, length (2), a protobuf. A command here is the code and the number of the setting
-//!   ([`pixel`]).
+//!   (`pixel`).
 //! - Beats: `FF B2`, length of the whole (2), sequence (1 to 255), command (2), payload, CRC-32 (4), each with the lowest byte first.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
