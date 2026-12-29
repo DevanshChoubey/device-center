@@ -2212,3 +2212,11 @@ Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboard
 - **All keys at once:** a switch in the group "Keys". A keyboard that says that it cannot be changed shows it as read.
 - **"One of two"** on the page "Second jobs", as for magnetic keys, without "The deeper one" and "Stays on". It counts by letter, so the page says that every key that types it belongs to the pair. The keyboard has
   room for a number of pairs that it says itself. When none is free, "Use it" is off. That a pair is kept when the keyboard is unplugged cannot be read, and the footnote says so.
+
+## Turning the sensor, and three performance modes (MCHOSE mice; `unblock.js`, scenes `unb-turn`)
+
+Two rows at the end of the group "Movement".
+
+- **Turn the sensor:** a slider from −30° to +30°, 0° is straight. No source says to which side a positive angle turns, and the line says so.
+- **Performance mode:** three choices with the maker's names, "Performance", "eSports" and "Ultra". It is another row than the switch "Performance mode" of Logitech's office mice, which has only on and off.
+- The mouse takes about two seconds to say the new value, so "Waiting…" stays longer than for the other rows.
