@@ -111,6 +111,22 @@ impl InputSnapshot {
         (can && keys.media_not_tried).then(|| self.told(tried))
     }
 
+    /// The same for several keys at once and for a mouse button on a key of a keyboard.
+    #[must_use]
+    pub fn more_not_tried(&self) -> Option<String> {
+        let more = self.keys.as_ref()?.more;
+        let what = match (more.held > 0, more.mouse) {
+            (true, true) => "several keys at once or a mouse button on a key of this model yet",
+            (true, false) => "several keys at once on a key of this model yet",
+            (false, true) => "a mouse button on a key of this model yet",
+            (false, false) if more.layers.is_some() => {
+                "layer keys or tap and hold on this model yet"
+            }
+            (false, false) => return None,
+        };
+        more.not_tried.then(|| self.told(what))
+    }
+
     /// The same for how far its keys are pressed.
     #[must_use]
     pub fn depths_not_tried(&self) -> Option<String> {
@@ -134,12 +150,42 @@ impl InputSnapshot {
             .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
+    /// The same for the dead zone at the bottom of its keys: nobody is known to have said that a change of it works.
+    #[must_use]
+    pub fn bottoms_not_tried(&self) -> Option<String> {
+        self.has_bottoms()
+            .then(|| self.told("to change the dead zone at the bottom of a key of this model yet"))
+    }
+
+    fn has_bottoms(&self) -> bool {
+        let keys = self.keys.as_ref();
+        keys.is_some_and(|k| k.limits.is_some() && k.depths.iter().any(|d| d.ends.is_some()))
+    }
+
+    /// The same for the second press of its keys and the guard against slips; where these were seen, for how much deeper and how long.
+    #[must_use]
+    pub fn deeper_not_tried(&self) -> Option<String> {
+        let deeper = self.keys.as_ref()?.deeper.as_ref()?;
+        Some(self.told(if deeper.not_tried {
+            "to change a second press or a guard against slips on this model yet"
+        } else {
+            "to change how much deeper a guarded key must go, or for how long, on this model yet"
+        }))
+    }
+
     /// The same for the second jobs of a key: how they work when somebody types.
     #[must_use]
     pub fn jobs_not_tried(&self) -> Option<String> {
         let jobs = self.keys.as_ref()?.jobs;
         (jobs.any() && jobs.not_tried)
             .then(|| self.told("how second jobs of a key work on this model yet"))
+    }
+
+    /// The same for pairs of keys that count by letter.
+    #[must_use]
+    pub fn pairs_not_tried(&self) -> Option<String> {
+        let jobs = self.keys.as_ref()?.jobs;
+        (jobs.by_letter.is_some() && jobs.not_tried).then(|| self.told("this on this model yet"))
     }
 
     /// The same for storing a macro; on a model where that was seen, for what nobody was seen to put in one.
@@ -156,17 +202,62 @@ impl InputSnapshot {
         ))
     }
 
-    /// One sentence for both, for a page that has both.
+    /// One sentence for all of them, for a page that has them all.
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
-        match (self.depths_not_tried(), self.rapid_not_tried()) {
-            (Some(_), Some(_)) => {
-                Some(self.told(
-                    "to change how deep a key of this model must go, or its rapid trigger, yet",
-                ))
-            }
-            (one, other) => one.or(other),
+        let deeper = self.keys.as_ref().and_then(|k| k.deeper.as_ref());
+        if deeper.is_some_and(|d| d.not_tried) && self.depths_not_tried().is_some() {
+            return Some(self.told(
+                "to change how deep a key of this model must go, its rapid trigger, a second press or a guard against slips, yet",
+            ));
         }
+        if deeper.is_some() {
+            return self.deeper_not_tried();
+        }
+        let bottoms = self.has_bottoms();
+        if let Some(keys) = self
+            .keys
+            .as_ref()
+            .filter(|k| bottoms && (k.let_go || k.top))
+        {
+            // What the person opened with a trial stands here, too.
+            let zones = if keys.top {
+                "the dead zones"
+            } else {
+                "the dead zone at the bottom"
+            };
+            let all = [
+                (self.depths_not_tried().is_some(), "the depth"),
+                (self.rapid_not_tried().is_some(), "rapid trigger"),
+                (true, zones),
+                (keys.let_go, "the number for letting go"),
+            ];
+            let all: Vec<&str> = all.iter().filter(|a| a.0).map(|a| a.1).collect();
+            let (last, first) = all.split_last()?;
+            let what = if first.is_empty() {
+                (*last).to_owned()
+            } else {
+                format!("{} or {last}", first.join(", "))
+            };
+            return Some(self.told(&format!("to change {what} of a key of this model yet")));
+        }
+        let what = match (self.depths_not_tried(), self.rapid_not_tried()) {
+            (Some(_), Some(_)) if bottoms => {
+                "to change how deep a key of this model must go, its rapid trigger or its dead zone yet"
+            }
+            (Some(_), Some(_)) => {
+                "to change how deep a key of this model must go, or its rapid trigger, yet"
+            }
+            (Some(_), None) if bottoms => {
+                "to change how deep a key of this model must go, or its dead zone, yet"
+            }
+            (None, Some(_)) if bottoms => {
+                "to change rapid trigger or the dead zone of a key of this model yet"
+            }
+            (None, None) => return self.bottoms_not_tried(),
+            (one, other) => return one.or(other),
+        };
+        Some(self.told(what))
     }
 
     fn told(&self, what: &str) -> String {
@@ -255,7 +346,7 @@ fn name(field: InputField) -> String {
         InputField::WheelRelease => "when the wheel turns freely",
         InputField::WheelForce => "wheel force",
         InputField::KeysLit => "switching the light of the keys on and off",
-        InputField::PerformanceMode => "performance mode",
+        InputField::PerformanceMode | InputField::SensorMode => "performance mode",
         InputField::WheelStage => "wheel stage",
         InputField::KeyLight => "light of the keys",
         InputField::ScrollReversed => "scroll direction",

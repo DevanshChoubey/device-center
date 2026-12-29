@@ -563,9 +563,15 @@ Drawn and built together in one pull request; the new rows and copy below were a
   filled). Its status words are "Adaptive". No level row while it is on.
 - **Noise cancelling without levels** (Buds Wireless 3): "Noise cancelling", and no level row.
 - **Presets** Deep bass and Clear bass (Realme, `PRESETS_REALME`).
-- **Bass level** (Buds 4 and Buds Wireless 3): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
+- **Bass level** (Buds 4 and Buds Wireless 3; since 2026-12-29 every model with one level): a row "Bass level" with the confirmed value ("+2", "0", "-3") and a slider from
   -5 to +5 under the EQ preset. dc-api refuses a level while dynamic bass is not confirmed on, so the slider is off then, with
-  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other.
+  "Turn on Dynamic bass to change the level." The change is sent when the slider is let go, and waits like any other. Since 2026-12-29 the slider goes from the lowest to the highest level the earbuds
+  report, and it moves only while an EQ preset the app knows is in use: the earbuds keep the bass with the equalizer. A person's own equalizer:
+  "Your own equalizer is in use and keeps its own bass. Choose an EQ preset to change it." Another number: "Device Center does not know which EQ preset is in use, so it only
+  shows the bass." (`oppo-buds4-bass-own`, `oppo-buds4-bass-noeq`).
+- **Three bass levels** (the realme models with them, `oppo-t310`; approved 2026-12-29 by the coordinator, under the owner's delegation): at the end of the sound switches a row "Dynamic bass
+  levels" with "Changing the EQ preset sets these three, too." or why they are off, then "Low tones", "Middle tones" and "High tones", each with its value and slider. Where the app only shows
+  Dynamic bass (`oppo-t500`): "Turn on Dynamic bass in the Realme app to change the levels."
 - **Switches:** Vocal enhancement (Sound); Game mode, "Less audio delay, for games" (in Sound where it is the only control, since 2026-12-24), Wind noise reduction and Auto answer
   (Controls), each as the Nord Buds 4's switches. **High-res audio read only** on every model, with the guard's reason:
   "Read only: changing it drops the connection or is refused by the earbuds. Change it in the {brand} app." Dual connection
@@ -1142,6 +1148,10 @@ gesture only shown) and **Mill Buds** (Xiaomi Buds 5 Pro, values only). Which mo
 - Where every gesture is only shown and other settings change, the footnote says it once: "Device Center only shows the settings
   without a control on this model. Change them in the Xiaomi Earbuds app." While values are old or the link is lost, the footnote
   says that, and the reason is under each earbud's card.
+- Since 2026-12-29 (approved by the coordinator, under the owner's delegation): under the strip a switch "Automatic noise cancelling" ("The earbuds set the level by the noise around you") and the row
+  "Noise cancelling level" ("Light", "Balanced", "Deep", or a slider "12 of 20") with "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours." or, while the earbuds set it, "The level can be
+  changed only while automatic noise cancelling is off."; in transparency the value "Transparency type" ("Regular", "Voices", "Surroundings") with "Device Center can't change it yet."; after Sound a group "On calls"
+  with "Auto answer" and the line of the OPPO page. No level row while noise control is off (`xiaomi-5`, `xiaomi-5-transparency`, `xiaomi-5-off`, `xiaomi-auto`, `xiaomi-answer-wait`).
 - Pictures: `review/xiaomi.dark.png`, `xiaomi-pro.light.png`, `xiaomi-noise-failed.dark.png`, `xiaomi-read.light.png`.
 
 ## Why a connected device cannot be read (2026-12-21, approved 2026-12-21 by the coordinator, under the owner's delegation)
@@ -1282,8 +1292,8 @@ Scenes `headset-maxwell2`, `headset-inzone-h9`, `headset-inzone-h9-ambient`, `he
 - **Noise control** with the level of ambient sound and "Focus on voices", both locked with "Only while ambient sound is on" in the other modes.
 - **When it is switched on:** noise control and Bluetooth, each with "As it was". **Voice prompts**, **Noise filter** of the microphone, **Block Bluetooth calls**, **Light on the dongle**.
 - **INZONE Buds** are "Earbuds with a USB dongle" and have three batteries. In the sidebar, on Home and for the warning of a low battery the lower earbud counts, never the case. Whether they charge is not said by the headset, so nothing is said. The footnote: "The level of the case is from when an earbud was last put in."
-- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key" as a value row with the reason why it is only shown (since 2026-12-29, as the coordinator asked); and a footnote that says why it is asked only once.
-- **More than is offered:** a sidetone that another program set above the maker's limit (11 to 15 on a BlackShark V2 HyperSpeed, whose slider ends at 10) is shown as its number alone, "13", with the slider at its end. Nothing is changed by itself.
+- **Razer BlackShark V3 Pro** (`headset-razer-v3`, same layout): "Noise control level", locked with "Only while noise control is on"; "Game sound during a call"; "Function key" as a value row with the reason why it is only shown (**approved 2026-12-29 by the coordinator, under the owner's delegation**); and a footnote that says why it is asked only once.
+- **More than is offered:** a sidetone that another program set above the maker's limit (11 to 15 on a BlackShark V2 HyperSpeed, whose slider ends at 10; `headset-razer`, **approved 2026-12-29 by the coordinator, under the owner's delegation**) is shown as its number alone, "13", with the slider at its end. Nothing is changed by itself.
 - **Razer BlackShark V3 X** (`headset-razer-v3x`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): "Noise filter" as a switch, and the switch "Power saving" in the group "Power". Since 2026-12-28 also the ten bands of its equalizer, as on the other headsets that have one; on an INZONE H9 II and the Buds the choice "Language" under "Voice prompts", and on an Audeze Maxwell a slider in place of that switch (**approved 2026-12-29 by the coordinator, under the owner's delegation**).
 - **Razer Barracuda X (2022)** (`headset-razer-remote`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): the footnote says "It is read every five minutes and when you open this page.", because its receiver has to be put in another mode for each reading.
 - **Razer BlackShark V2 Pro for PlayStation** (`headset-razer-ps`, same layout, **approved 2026-12-26 by the coordinator, under the owner's delegation**): battery only, "Not reported yet" until it tells one, and the footnote "It tells its battery by itself, when it is switched on and when the level changes. Until then it is not known."
@@ -1305,6 +1315,8 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
   Where a group says so, the last line of the page is "Every setting shows what the headset last confirmed. Everything else is read once a minute."
 - **Bluetooth equalizer of a Nova 5** (`headset-nova5`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): value rows in place of the sliders, and under them "Read when the headset is switched on. It is
   only shown on this headset, because one source alone says how it is changed."
+- **A Nova 5 is asked less often** (`headset-nova5`, the last line, **approved 2026-12-29 by the coordinator, under the owner's delegation**): "It is asked for them when it is switched on and after a change, and once a minute only for its battery and the balance, because asking often can make it crackle."
+- **Voice prompts of a HyperX Cloud Alpha** (`headset-alpha`, **approved 2026-12-29 by the coordinator, under the owner's delegation**): the switch of the INZONE pages, between "Microphone" and "Power".
 - **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
   equalizer. No new kind of row; the line is the one of a refused change.
 - **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
@@ -2037,6 +2049,7 @@ One page that sends one colour, or Off, to every connected mouse and keyboard wh
 | One that shows an effect that cannot be put back, turned on by the person | `one-wave` |
 | Sending, and how it ended | `one-run`, `one-run-read`, `one-done`, `one-part` |
 | Putting back; one that something else changed in between | `one-back-ask`, `one-back-same`, `one-back-run`, `one-back`, `one-back-part`, `one-back-left` |
+| A keyboard that never says which colours it has (Apex Pro with firmware 4.16.8, **approved 2026-12-29 by the coordinator, under the owner's delegation**), `one-mute*`: it gets the colour like the others, is marked "Sent" and never counts as confirmed. Put back tells it to show its own lights again, which needs no reset and writes nothing to its memory; unplugging it does the same. On a model whose way back nobody is known to have tried, one more sentence says so (`one-mute-new`); one that is unplugged at Put back is left out, because it has its own lights again without power (`one-mute-gone`). Both sentences approved 2026-12-29 by the coordinator, under the owner's delegation. | `one-mute*` |
 
 - **Before it is sent**, each device says what it will do: this colour, the nearest it can show, only brightness, or why it is left out. The dot is the colour the
   device will report. A device that gets nothing has no switch.
@@ -2064,6 +2077,8 @@ Asked for by the owner on 2026-12-26 ("Build all three"). `try-it.js`, groups "T
 | Open on this device, and closed again | `try-open`, `try-closed` |
 | After a crash or a pulled cable, on Home and on the page of the device | `try-crash`, `try-crash-page`, `try-crash-back`, `try-crash-stuck` |
 | Try it on earbuds and headphones: the same pages with their words; a trial of noise control (Soundcore P40i; until 2026-12-29 the Jabra Elite 7 Active, which needs no trial any more) that does not start because noise cancelling is on. There it says "on the earbuds", because the app cannot change it on that model; where it can (CMF Buds) it says only "Turn it off first"; the open setting with its values | `try-buds*` |
+| Try it on a gaming headset (**approved 2026-12-29 by the coordinator, under the owner's delegation**): the equalizer that an Arctis Nova 5 uses over Bluetooth. The same pages with its words. The trial takes the lowest three bands down by 6 dB, never below -10, and nothing up; when none of them can go down, it says so and sends nothing. The person listens to a phone, because this equalizer is not used for the computer. After a yes the value rows are sliders, and "Close it again" is below them | `try-headset*` |
+| Send, ten bands (**approved 2026-12-29 by the coordinator, under the owner's delegation**): a headset that never tells its equalizer (drawn: Arctis Nova 4). One button sends the ten together; nothing is sent while a slider moves. They start at 0 dB, and the row says that this is not what the headset has. The other rows are those of the approved page | `send-bands*` |
 | Send: nothing chosen, chosen, sending, sent, could not be sent | `send-none`, `send-chosen`, `send-wait`, `send-sent`, `send-failed` |
 | Nine settings: knobs, layout, tapping; side light; colour of each key; keep in the mouse; keys kept in the keyboard and other computers; lights of newer G devices | `nine-*` |
 
@@ -2110,6 +2125,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 |---|---|
 | The row of choices above the keyboard, "One key" chosen: the page is as before | `in-depth` |
 | W A S D; keys of one's own choice; all keys; none | `in-depth-several`, `-own`, `-all`, `-none` |
+| A second press further down, and a guard against slips, on the page of one key of an Apex Pro with firmware 4.16.8 (**approved 2026-12-29 by the coordinator, under the owner's delegation**): two groups below the key. What the second press does is chosen on the page about keys, where a choice of the press is above the keyboard. The maker calls the guard "Protection Mode". The time is one for the whole keyboard. Fn and the left Windows key have neither | `in-deeper*` |
 | Waiting; the originals on their way back | `-wait`, `-back` |
 | Some keys did not take it; none did; no answer; cut off in the middle | `-some`, `-failed`, `-silent`, `-cut` |
 | Rapid trigger: waiting; one key did not take it; no distances yet; a distance nobody knows; different distances | `-rapid-wait`, `-rapid-some`, `-zero`, `-odd`, `-mixed` |
@@ -2136,6 +2152,23 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - Where one key must keep rapid trigger (Razer), keys that do not agree say which have it, as always, and then why it cannot end for all. Only "Turn on for all" is there.
 - "The numbers are what it says now." in place of "said before", once the keyboard was read again.
 - "Held, it does what it did before." where a key does something that has no name, such as changing the layer.
+
+### The dead zone at the bottom, and letting go (approved 2026-12-29 by the coordinator, under the owner's delegation; `in-depth-ends-top` proposed the same day)
+
+Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the chosen keys, and `try-let*`. For the magnetic keyboards of MonsGeek, Akko and their relatives.
+
+- **"Dead zone at the bottom"** is there with rapid trigger and without, from none to 1.0 mm at most. With the number for letting go it is never more than 3.3 mm, which is what the maker's program keeps to: with 2.8 mm,
+  as they come, the slider ends at 0.5 mm, and the line under the title says why. It holds the other way round, too: the number for letting go ends where the dead zone begins, and a change that does not fit one of
+  several keys is refused for all of them. No value is lowered by itself. Several keys: the least of what each takes. Several keys with different values: the range in words, no thumb, as for the depth.
+- **"Number for letting go"** is on no page until the person has said yes in "Try it" (`in-depth-ends-open`), and then only for one key at a time and only while that key has no rapid trigger, because the keyboard uses it only then.
+  It is shown as the keyboard has it, and the row goes on saying that it is not known for certain from where it counts.
+- **The trial** (`try-let`, `-ask`, `-yes`, `-stuck`) changes the key F and no other. It says that the sources disagree, and that the key may repeat or stay pressed until the old value is back. Its buttons are for the mouse, and the
+  old value goes back by itself after 30 seconds. It goes back after a yes, too.
+- **A yes while F is still held** leaves nothing behind: the old value goes back first in every case.
+- **The dead zone at the top** is one more row in "Try it" (`try-ends-row`, `try-top`, `-ask`, `-yes`), with the same care, for firmware from 4.00. It can only be felt on a key that would react sooner, so F gets a depth of 0.3 mm together with it. Both old values
+  are saved first, and both go back.
+- **"Dead zone at the top"** has a group of its own above the other one, "At the top", once the person has said yes (`in-depth-ends-top`): one key at a time, 0 to 1.0 mm, with rapid trigger and without.
+- **"Put the original back"** and "Put every original back" include all of them.
 
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2165,6 +2198,19 @@ which a source says what these jobs do. Values are made up. Pictures: `review/in
 - **A key that has a job** shows it below its name. Its other changes, on the pages about keys and depth, are closed until the job is taken off.
 - **Not here:** several actions by how deep the key is (DKS). The readings differ on where its second point is, so there is no chip for it.
 - **The footnote** says that nobody is known to have tried it on the model, as long as that is so.
+
+### One of two keys: which one counts (approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "last pressed" (Keychron and Lemokey with magnetic keys, Wooting) have the chip "One of two" in the place of "Last key wins"; the others keep theirs.
+
+- **Which one counts** is a row with one sentence about the chosen way, and the ways below it as chips: "Last pressed", "Always A", "Always D", "The deeper one", "Neither". "Always" has the names of the two keys, so nobody must know which one is the first.
+- **"Last pressed" is chosen at first**, as on the other keyboards. A click on a chip sends nothing; "Use it" does.
+- **A way that is in use** can be changed at once to another one of the same two keys with "Use it", without taking it off first.
+- **Below the key** in the drawing stands "last", "one", "deep" or "none".
+- **The warning about games** stays for all of them: they are one kind of thing (SOCD).
+- **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
+- **What a key does when the other one is let go** is said only where the source shows it: for Keychron and Lemokey, not for Wooting. There "The deeper one" has the line "What happens when both are all the way down is not known." instead.
+- **A key that stays on** lets go after a longer press on Wooting, as on the first keyboards with this page, and keeps on Keychron.
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
@@ -2201,7 +2247,7 @@ A game is a scene with one difference: the values from before go back. So it has
 The pages "Depth" and "Second jobs" above, unchanged, for keyboards whose keys come from VIA. Where the content differs:
 
 - The keys are in the order of a list, as on their page of keys, and each is there once: the depth belongs to the key and not to a layer. A key has the name of what it types in the first layer, or its row and column.
-- "Second jobs" has "Nothing more", "Last key wins" and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
+- "Second jobs" has "Nothing more", "One of two" (above) and "Stays on". The line under the last one is "However long you hold it, it stays pressed until you press it again.", because these keyboards do not let go after a long press.
 - The slider goes from 0.2 to 3.8 mm, or as far as the maker says for the model.
 
 ## Analog keys of the Razer Huntsman V3 Pro (no page of its own)
@@ -2234,6 +2280,53 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 ## Magnetic keys of MCHOSE (no page of its own)
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
+
+## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
+
+Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboards that speak version 11 or newer, and for Vial.
+
+- **Layers** has "Another layer while it is held" and "A layer on and off", with the layers above the one on the page, and on layers above the first "Same as the layer below".
+- **There is always a way back.** A key can lead to a layer while it is held only when it is "Same as the layer below" on that layer, and switch one on and off only when it is so on every layer
+  above. As long as it leads there, it stays so on those layers, and the page says why. (Held, the other layers do not count: many Keychron keyboards have a first layer for Mac and one for Windows, and
+  the firmware remembers in which layer a key was pressed, so a held layer always goes off.) "On and off" is only on layer 1. What is chosen is stored key by key, and the whole map is read again before each change.
+- **A key that led to another layer before the first change** can be changed, as before. A note above the choices says what that can cost, and "Put the original back" always works for it (the coordinator,
+  2026-12-29, under the owner's delegation). The Fn key of the makers' own keyboards stays closed.
+- Going to a layer for good, another first layer, and "for the next key only" are not offered. A key that has one already is named as "does something else".
+- Which layer is on cannot be read. So before a key for "on and off" is changed, the page says to turn the layer off.
+- **Tap and hold** keeps what the key types now, for a tap. Held, it is a left Ctrl, Shift, Alt or Win, or a layer (with the same rule). A key that types no plain key has to get one first.
+- "Put every original back" writes layer 1 first, so that no key leads to a layer whose way back is gone.
+
+## "One of two" by letter (Keychron)
+
+- "All keys at once" was drawn and taken out again on 2026-12-29: the firmware refuses the change (`docs/vendor-parity.md`).
+- **"One of two"** on the page "Second jobs", as for magnetic keys, without "The deeper one" and "Stays on". It counts by letter, so the page says that every key that types it belongs to the pair. The keyboard has
+  room for a number of pairs that it says itself. When none is free, "Use it" is off. That a pair is kept when the keyboard is unplugged cannot be read, and the footnote says so.
+
+## Turning the sensor, and three performance modes (MCHOSE mice; `unblock.js`, scenes `unb-turn`)
+
+Two rows at the end of the group "Movement".
+
+- **Rotation of the sensor:** the row that some Razer mice have, here from -30 to 30 degrees. No source says to which side a positive angle turns, and the line says so.
+- **Performance mode:** three choices with the maker's names, "Performance", "eSports" and "Ultra". It is another row than the switch "Performance mode" of Logitech's office mice, which has only on and off.
+- The mouse takes about two seconds to say the new value, so "Waiting…" stays longer than for the other rows.
+
+## Several keys at once, and mouse buttons, on a key (MonsGeek, Akko and the like; `layer-keys.js`, scenes `in-several`)
+
+Two more kinds on the page about keys: "Mouse", with the same choices as for a mouse, and "Several keys".
+
+- **Several keys** has one or two of Ctrl, Shift, Alt and Win, the left ones, and one more key. Nothing is sent before "Use it", and the line beside the button says what the key will type.
+- In the drawing such a key has a plus and its last key, as "+Esc". The whole is in "Does now".
+- Fn is not among them.
+
+## By depth: one key, up to four things (`by-depth.js`, scenes `in-more-deep`)
+
+A choice "By depth" on the page "Second jobs", for magnetic keys whose maker calls it DKS (Keychron and Lemokey, MonsGeek and Akko, Wooting).
+
+- **Two depths** with a slider each, and below them up to four keys. "Add a key…" lets the person click the key in the drawing, as for the other second jobs.
+- **Four points for each key:** on the way down at the first and at the second depth, and on the way up at the same two. At each it does nothing, taps, presses or lets go. A click on a point opens these four below it.
+- **No key stays pressed.** "Use it" is off while a key is pressed and not let go at a later point, and the line says which.
+- Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.
+- A keyboard that cannot do some of these at some point does not offer them there. A job with something we do not know is shown as "another job" and left alone.
 
 ## Notes for keys, lights with the screen, and actions with the mouse (proposed 2026-12-28, approved 2026-12-29 by the coordinator, under the owner's delegation)
 

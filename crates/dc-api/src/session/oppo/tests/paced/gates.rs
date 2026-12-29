@@ -129,11 +129,11 @@ async fn a_bitmap_that_comes_late_in_the_init_still_reads_what_waited_for_it() {
             reason: HOSTS_CAPS_NOT_READ.to_owned()
         }
     );
-    // the hearing profile's read went out at 2300, after five reads one by one
-    h.at(7301).await;
+    // the hearing profile's read went out at 2500, after six reads one by one
+    h.at(7501).await;
     assert_eq!(
-        h.requests()[11..],
-        [w(3200, 0x0122, 0x0A, &[]), w(3400, 0x0112, 0x0B, &[])]
+        h.requests()[12..],
+        [w(3200, 0x0122, 0x0B, &[]), w(3400, 0x0112, 0x0C, &[])]
     );
     let o = h.snapshot().oppo.unwrap();
     assert_eq!(larger(&o, 0x0122), "value");
@@ -153,8 +153,8 @@ async fn a_late_bitmap_that_does_not_list_a_read_gives_that_reason() {
     buds.pushes = vec![(3000, raw(0x8100, 0x01, &bitmap))];
     let h = paced(buds, NORD4, None);
     h.at(7000).await;
-    // the head, five reads one by one for lack of a bitmap, the gestures and the hearing profile
-    assert_eq!(h.requests().len(), 11);
+    // the head, six reads one by one for lack of a bitmap, the gestures and the hearing profile
+    assert_eq!(h.requests().len(), 12);
     let o = h.snapshot().oppo.unwrap();
     assert_eq!(
         o.custom_eq,
@@ -343,7 +343,7 @@ async fn without_a_bitmap_no_gated_write_goes_out_after_the_paced_init() {
         assert_eq!(
             gesture(&o, Side::Left, Gesture::DoubleTap),
             // after five reads one by one: no bitmap, no batch
-            confirmed(GestureAction::NextTrack, snapshot_at(2110)),
+            confirmed(GestureAction::NextTrack, snapshot_at(2310)),
             "{what}"
         );
         // a status alone is an answer that lists no gesture change; for the others it says nothing
@@ -457,6 +457,7 @@ async fn a_refresh_leaves_out_what_the_bitmap_does_not_list() {
             (0x0106, vec![]),
             (0x010D, feature_request(&NORD4_IDS)),
             (0x010F, vec![]),
+            (0x0124, vec![]),
             (0x0108, vec![]),
             (0x0122, vec![]),
             (0x010D, HEARING_QUERY.to_vec()),

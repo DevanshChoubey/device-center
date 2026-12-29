@@ -7,14 +7,14 @@
 //! The tier is the model row's (`OppoModel::is_unconfirmed`, through `dc_api::oppo::model`).
 
 use dc_api::oppo::{
-    Feature, Gesture, OppoEqPreset, OppoModel, OppoSetting, Side, changes_gesture,
-    gestures_not_tried, may_change, not_tried, settings_not_tried,
+    Bass, Feature, Gesture, OppoEqPreset, OppoModel, OppoSetting, Side, changes_bass,
+    changes_gesture, gestures_not_tried, may_change, not_tried, settings_not_tried,
 };
 use dc_core::Reading;
 
 use super::{
-    Control, Ctx, Drawn, EARLIER_NOTE, EQ_ROW, Groups, SWITCHES, eq_control, eq_label, noise_group,
-    read_only_noise, read_only_preset, switch_control, values_only,
+    Control, Ctx, Drawn, EARLIER_NOTE, EQ_ROW, Groups, SWITCHES, bass, eq_control, eq_label,
+    noise_group, read_only_noise, read_only_preset, switch_control, values_only,
 };
 
 /// `r`, unless the model is unconfirmed and dc-api does not read the setting (`Unsupported`: not
@@ -60,6 +60,19 @@ pub(super) fn groups(ctx: &Ctx<'_>, drawn: &Drawn<'_>) -> Groups {
     {
         *row = eq_control(ctx, eq);
         tried("the EQ preset");
+    }
+    if let Some(form) = drawn.bass.filter(|_| changes_bass(model)) {
+        let title = bass::title(form);
+        if let Some(at) = groups.sound.iter().position(|row| row.title() == title) {
+            let rows = bass::controls(ctx, drawn.readings, form);
+            let until = at.saturating_add(rows.len()).min(groups.sound.len());
+            // The values' rows and the controls' are as many: one, or one over three. A dash stays one row.
+            groups.sound.splice(at..until, rows);
+        }
+        tried(match form {
+            Bass::Level => "the bass level",
+            Bass::Tones => "the dynamic bass levels",
+        });
     }
     for (feature, _, title, sub) in SWITCHES {
         let Some((_, r)) = drawn.switches.iter().find(|(f, _)| *f == feature) else {
@@ -115,7 +128,7 @@ fn changes(model: &OppoModel, feature: Feature) -> bool {
 fn shows_more(model: &OppoModel, drawn: &Drawn<'_>) -> bool {
     drawn.noise.is_some() && read_only_noise(model).is_some()
         || drawn.eq.is_some() && (model.eq_presets.is_empty() || read_only_preset(model).is_some())
-        || drawn.bass.is_some()
+        || drawn.bass.is_some() && !changes_bass(model)
         || drawn.switches.iter().any(|(f, _)| !changes(model, *f))
 }
 

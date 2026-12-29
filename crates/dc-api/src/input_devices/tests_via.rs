@@ -131,13 +131,14 @@ struct Rig {
     service: InputDevices,
     id: DeviceId,
     dir: tempfile::TempDir,
+    clock: Clock,
 }
 
 fn rig(ids: (u16, u16)) -> Rig {
     let keyboard = Keyboard::new(ids);
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(keyboard.clone());
-    let service = InputDevices::on(bus, [7; 32], clock, Arc::new(|| {}), true).unwrap();
+    let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
     let dir = tempfile::tempdir().unwrap();
     service.keep_backups_in(dir.path());
     service.listed().wait().unwrap();
@@ -147,6 +148,7 @@ fn rig(ids: (u16, u16)) -> Rig {
         service,
         id,
         dir,
+        clock,
     }
 }
 
@@ -168,7 +170,7 @@ fn a_key_in_an_upper_layer_is_changed_after_the_whole_map_was_kept() {
     // And what it did before: the same as in the layer below.
     let before = KeyBinding {
         position,
-        action: KeyAction::Other(OtherAction::LayerBelow),
+        action: layer_action(LayerKey::Below),
     };
     assert_eq!(keys.changed, [before]);
     let folder = r.dir.path().join("key-backups");
@@ -308,4 +310,53 @@ fn in_green(item: &crate::scenes::Item) -> crate::scenes::Item {
         *zone,
         dc_core::input::Light { colour, ..*light },
     ))
+}
+
+fn layer_change(key: LayerKey) -> KeyChange {
+    KeyChange::Function(MouseFunction::Layers(key))
+}
+
+// The rule is checked here before anything is sent, and by the protocol on what it reads right before the change.
+#[test]
+fn a_layer_key_keeps_its_way_back_and_goes_back() {
+    let r = rig(KB03);
+    // The second key: of the first layer, and of the second.
+    let (first, above) = (KeyPosition(1), KeyPosition(6));
+    let set = |position, change| {
+        r.clock.advance(2_000);
+        r.service.set_key(r.id, position, change).wait()
+    };
+    let told = |set| {
+        let Err(ApiError::Refused { reason }) = set else {
+            panic!("{set:?}")
+        };
+        reason
+    };
+    // The layers are counted from 0 here: this keyboard has four.
+    let none = told(set(first, layer_change(LayerKey::Held(4))));
+    assert!(none.contains("no such layer"), "{none}");
+    let confirmed = Ok(WriteOutcome::Confirmed);
+    assert_eq!(set(first, layer_change(LayerKey::Held(1))), confirmed);
+    assert_eq!(r.keyboard.with(|k| (k.codes[1], k.writes)), (0x5221, 1));
+    let stays = told(set(above, KeyChange::Off));
+    assert!(stays.contains("always a way back"), "{stays}");
+    assert_eq!(r.keyboard.with(|k| k.writes), 1);
+    // One on the layer above that is something else is no way back.
+    assert_eq!(set(first, KeyChange::Original), confirmed);
+    assert_eq!(set(above, KeyChange::Off), confirmed);
+    let taken = told(set(first, layer_change(LayerKey::OnOff(2))));
+    assert!(taken.contains("something of its own"), "{taken}");
+    assert_eq!(r.keyboard.with(|k| (k.codes[1], k.writes)), (5, 3));
+}
+
+// Also when another program changed a key since the page was read.
+#[test]
+fn the_way_back_is_checked_on_what_the_keyboard_says_right_before() {
+    let r = rig(KB03);
+    r.keyboard.with(|k| k.codes[6] = 0x05);
+    let set = r
+        .service
+        .set_key(r.id, KeyPosition(1), layer_change(LayerKey::Held(1)));
+    assert!(matches!(set.wait(), Err(ApiError::Refused { .. })));
+    assert_eq!(r.keyboard.with(|k| (k.codes[1], k.writes)), (5, 0));
 }

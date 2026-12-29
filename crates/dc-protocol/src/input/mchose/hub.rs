@@ -44,6 +44,12 @@ pub const BLOCK: usize = 63;
 pub type Block = [u8; BLOCK];
 /// The stages there are.
 pub const STAGES: usize = 6;
+/// How far the sensor can be turned in the maker's app, in degrees. The mouse itself takes any number (`OpenMouse-Project/mouse-protocol`
+/// ef29e64d, `docs/mchose-protocol.md` L454-L469).
+pub const ANGLES: std::ops::RangeInclusive<i8> = -30..=30;
+/// How long the mouse gets after a change of the angle or the mode, which it takes slowest of all (L471-L474 there: after 1.2 seconds it still said
+/// the old one). Then it is asked several times.
+pub const SLOW: Duration = Duration::from_millis(1600);
 /// The rates, by their number.
 pub const RATES: [u16; 6] = [125, 500, 1000, 2000, 4000, 8000];
 /// The longest wait for a button, in milliseconds.
@@ -66,6 +72,7 @@ pub(super) const AT_SENSOR: usize = 17;
 pub(super) const AT_DEBOUNCE: usize = 18;
 pub(super) const AT_SLEEP: usize = 19;
 pub(super) const AT_BUTTONS: usize = 20;
+pub(super) const AT_ANGLE: usize = 49;
 pub(super) const AT_Y: usize = 51;
 
 /// A report: `command` is the report number and the command byte, `arguments` follow it.
@@ -162,6 +169,18 @@ pub fn block(data: &[u8]) -> Option<Block> {
     plausible.then_some(block)
 }
 
+/// Whether what follows the height changes one thing at most: ripple control, straight lines or motion sync (1 on, 2 off), the mode (1 to 3), or
+/// the angle, which is there only after a 1. 0 leaves each as it is, and two fields are always 0.
+fn is_one_change(fields: &[u8]) -> bool {
+    let at = |i: usize| fields.get(i).copied().unwrap_or(0);
+    let switches = [at(0), at(1), at(2)];
+    let (mode, turns, angle) = (at(5), at(6), at(7).cast_signed());
+    let changes = switches.into_iter().chain([mode, turns]);
+    let fits = switches.iter().all(|s| *s <= 2) && mode <= 3 && turns <= 1;
+    let angle_fits = angle == 0 || (turns == 1 && ANGLES.contains(&angle));
+    changes.filter(|c| *c != 0).count() <= 1 && fits && angle_fits && (at(3), at(4)) == (0, 0)
+}
+
 /// Whether `plain`, what follows the command, may be sent with `command`.
 fn may(command: u16, plain: &[u8]) -> bool {
     let rest = |from: usize| plain.iter().skip(from).all(|b| *b == 0);
@@ -174,15 +193,7 @@ fn may(command: u16, plain: &[u8]) -> bool {
                 && (*cable == 0 || *radio == 0)
                 && rest(2)
         }
-        // The height, and one of ripple control, straight lines and motion sync (1 on, 2 off, 0 as it is). The other
-        // fields stay 0.
-        (SENSOR, [height, switches @ ..]) => {
-            let (switches, _) = switches.split_at(switches.len().min(3));
-            *height <= 2
-                && switches.iter().all(|s| *s <= 2)
-                && switches.iter().filter(|s| **s != 0).count() <= 1
-                && rest(4)
-        }
+        (SENSOR, [height, fields @ ..]) => *height <= 2 && is_one_change(fields) && rest(9),
         (DEBOUNCE, [0..=MOST_DEBOUNCE, ..]) => rest(1),
         (DPI, [cable, radio, _, stages @ ..]) => {
             let Some((x, [count, 0xFF, y @ ..])) = stages.split_at_checked(2 * STAGES) else {

@@ -17,7 +17,7 @@ fn unknown() -> u32 {
     ids().find(|id| can_try(*id, 0x0306)).unwrap()
 }
 
-fn talk(board: &mut Board, mut talk: Box<dyn Talk>) -> Heard {
+pub(super) fn talk(board: &mut Board, mut talk: Box<dyn Talk>) -> Heard {
     let mut last = vec![0; REPORT];
     let mut count = 0;
     while let Some(next) = talk.next() {
@@ -32,11 +32,11 @@ fn talk(board: &mut Board, mut talk: Box<dyn Talk>) -> Heard {
     talk.heard()
 }
 
-fn look(board: &mut Board, trial: Trial) -> Heard {
+pub(super) fn look(board: &mut Board, trial: Trial) -> Heard {
     talk(board, trial::look(&CABLE, 0, trial).unwrap())
 }
 
-fn send(board: &mut Board, before: &Before, what: Send) -> Heard {
+pub(super) fn send(board: &mut Board, before: &Before, what: Send) -> Heard {
     talk(board, trial::send(&CABLE, 0, before, what).unwrap())
 }
 
@@ -182,7 +182,7 @@ fn a_keyboard_that_does_not_keep_it_is_said_not_to_have_it() {
     assert!(send(&mut board, &before, Send::Back).has_it);
 }
 
-fn read_with(board: &mut Board, opened: &[Opened]) -> KeyReading {
+pub(super) fn read_with(board: &mut Board, opened: &[Opened]) -> KeyReading {
     let mut dialog = read(&CABLE, 0, (0, 0)).unwrap();
     dialog.open(opened);
     let KeyOutcome::Read(reading) = board.talk(dialog) else {
@@ -233,7 +233,7 @@ fn a_yes_opens_one_job_for_one_model_and_firmware() {
 #[test]
 fn what_a_yes_opens_goes_back_all_the_same() {
     for entry in trial::TRIED {
-        let ours = BOTH.contains(&entry.trial);
+        let ours = BOTH.contains(&entry.trial) || matches!(entry.trial, Trial::LetGo | Trial::Top);
         assert_eq!(trial::always_goes_back(entry.trial), ours);
     }
 }

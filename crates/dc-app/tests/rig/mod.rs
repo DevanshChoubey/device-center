@@ -748,6 +748,23 @@ impl Rig {
         self.settle_spinning();
     }
 
+    /// Clicks the last widget with this name that is not plain text.
+    ///
+    /// # Panics
+    /// When there is none.
+    #[expect(
+        clippy::panic,
+        reason = "test support: a button that is not there must stop the test"
+    )]
+    pub fn click_last(&mut self, name: &str) {
+        self.harness
+            .query_all_by_label(name)
+            .rfind(|n| n.accesskit_node().role() != egui::accesskit::Role::Label)
+            .unwrap_or_else(|| panic!("nothing is named {name:?}"))
+            .click();
+        self.settle_spinning();
+    }
+
     /// The whole label of the first button that starts with `name`: a button in a drawing says what it does after its name.
     ///
     /// # Panics

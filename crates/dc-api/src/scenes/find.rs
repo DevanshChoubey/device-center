@@ -20,7 +20,7 @@ use crate::input_devices::{
 use crate::jabra::{Equalizer as JabraEqualizer, JabraSetting, Switch as JabraSwitch};
 use crate::jbl::JblSetting;
 use crate::nothing::{NothingEq, NothingFeature, NothingReadings, NothingSetting};
-use crate::oppo::{Feature, OppoSetting};
+use crate::oppo::{Feature, OppoSetting, Tone};
 use crate::pixel::{AncState, PixelSetting, PixelSwitch};
 use crate::sennheiser::{SennheiserReadings, SennheiserSetting, Switch};
 use crate::soundcore::{EqState, SoundcoreOffer, SoundcoreReadings, SoundcoreSetting, whole_db};
@@ -520,6 +520,11 @@ fn oppo(f: &mut Finder<'_>, s: &DeviceSnapshot) {
         f.take("Bass level", &o.bass_level, |l| {
             to(OppoSetting::BassLevel(*l))
         });
+        for tone in Tone::ALL {
+            f.take(words::tone(tone), &o.bass_tones, |tones| {
+                to(OppoSetting::BassTone(tone, tones.of(tone)))
+            });
+        }
     }
 }
 
@@ -668,6 +673,7 @@ fn oppo_changes(s: &DeviceSnapshot, setting: &OppoSetting) -> bool {
         OppoSetting::NoiseControl(_)
         | OppoSetting::EqPreset(_)
         | OppoSetting::BassLevel(_)
+        | OppoSetting::BassTone(..)
         | OppoSetting::Gesture(..)
         | OppoSetting::CustomEq(_)
         | OppoSetting::Find(_) => crate::oppo::changes(m, *setting),
@@ -685,6 +691,9 @@ fn xiaomi_changes(s: &DeviceSnapshot, setting: XiaomiSetting) -> bool {
                 XiaomiFeature::EqPreset
             }
             XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::Strength(_) => XiaomiFeature::Strength,
+            XiaomiSetting::AutoNoise(_) => XiaomiFeature::AutoNoise,
+            XiaomiSetting::AutoAnswer(_) => XiaomiFeature::AutoAnswer,
             XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
         };
         crate::xiaomi::read_only_reason(m, feature).is_none()
@@ -770,7 +779,7 @@ pub(super) fn of_headset(s: &HeadsetSnapshot) -> Vec<Found> {
     let extras = s
         .extras
         .iter()
-        .filter(|e| e.only_shown.is_none())
+        .filter(|e| e.only_shown.is_none() && !e.opened)
         .map(|e| take(&e.reading, &|v| HeadsetSetting::Extra(e.offer.what, v)));
     all.into_iter().chain(extras).flatten().collect()
 }
@@ -835,7 +844,7 @@ fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
         Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LampShows,
-        LiftOff, Light, LightEffect, SensitivityCurve, WheelMode,
+        LiftOff, Light, LightEffect, SensitivityCurve, SensorMode, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -857,6 +866,7 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::StraightLines => I::StraightLines(false),
         F::MotionSync => I::MotionSync(false),
         F::RippleControl => I::RippleControl(false),
+        F::SensorMode => I::SensorMode(SensorMode::Performance),
         F::WheelRelease => I::WheelRelease(0),
         F::WheelForce => I::WheelForce(1),
         F::KeysLit => I::KeysLit(false),

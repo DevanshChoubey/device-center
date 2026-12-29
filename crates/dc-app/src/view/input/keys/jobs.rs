@@ -3,7 +3,8 @@
 
 use dc_api::ApiError;
 use dc_api::input_devices::{
-    InputSnapshot, JobChange, KeyAction, KeyJob, KeyOffer, KeyPosition, KeyRequest, KeyStroke,
+    Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyOffer, KeyPosition, KeyRequest,
+    KeyStroke, PairWays,
 };
 
 use super::{
@@ -15,6 +16,9 @@ use super::{
 pub const JOBS_ROW: &str = "Second jobs";
 /// The title over the drawing.
 pub const JOBS_TITLE: &str = "What else a key can do";
+/// Where the keyboard keeps its pairs by letter: what is confirmed, and what is not.
+const BY_LETTER: &str = "The keyboard does this itself, also on another computer. It confirms each pair. It is then asked to keep them when it is \
+                         unplugged, but it does not say whether it did: look here again after it was unplugged once.";
 /// How long a tap is at first, in milliseconds.
 const USUAL: u16 = 200;
 
@@ -25,6 +29,8 @@ pub enum JobKind {
     Nothing,
     /// Of two keys the last one that is pressed.
     LastWins,
+    /// The same on a keyboard on which another one can win, too, or none.
+    OneOfTwo,
     /// Another key when it is only tapped.
     TapHold,
     /// A press stays.
@@ -38,19 +44,15 @@ impl JobKind {
         match self {
             Self::Nothing => "Nothing more",
             Self::LastWins => "Last key wins",
+            Self::OneOfTwo => "One of two",
             Self::TapHold => "Tap and hold",
             Self::Stays => "Stays on",
         }
     }
 
-    fn of(job: KeyJob) -> Option<Self> {
-        match job {
-            KeyJob::None => Some(Self::Nothing),
-            KeyJob::LastWins { .. } => Some(Self::LastWins),
-            KeyJob::TapHold { .. } => Some(Self::TapHold),
-            KeyJob::Stays { .. } => Some(Self::Stays),
-            KeyJob::Other => None,
-        }
+    /// Whether it is a pair of keys of which not both count.
+    fn is_pair(self) -> bool {
+        matches!(self, Self::LastWins | Self::OneOfTwo)
     }
 }
 
@@ -63,6 +65,8 @@ pub struct JobDraft {
     pub kind: JobKind,
     /// The other key.
     pub other: Option<KeyPosition>,
+    /// Of two keys the one that counts; `None` for the last one pressed.
+    pub counts: Option<Counts>,
     /// The next click in the drawing is that key.
     pub picking: bool,
     /// How long a tap is at most, in milliseconds.
@@ -77,6 +81,7 @@ impl JobDraft {
             key,
             kind,
             other: None,
+            counts: None,
             picking: false,
             within: USUAL,
         }
@@ -124,6 +129,24 @@ pub struct SecondKey {
     pub button: Option<(&'static str, JobDraft)>,
 }
 
+/// Which of the two keys counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairWay {
+    /// What the chosen way does.
+    pub sub: String,
+    /// The chips, each with the draft after a click.
+    pub chips: Vec<(String, JobDraft)>,
+    /// The one that is chosen.
+    pub at: usize,
+    /// Whether another one can be chosen now.
+    pub enabled: bool,
+}
+
+impl PairWay {
+    /// The title of the row.
+    pub const TITLE: &str = "Which one counts";
+}
+
 /// How long a tap is at most. The places are steps of 10 ms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TapTime {
@@ -165,10 +188,18 @@ pub struct ChosenJob {
     pub kinds: Vec<(JobKind, JobDraft)>,
     /// The one that is open.
     pub kind: JobKind,
+    /// Whether another kind can be chosen: a key that has a job keeps it until that is taken off.
+    pub is_free: bool,
     /// What it does: title and line, where there is no other key to choose.
     pub what: Option<(&'static str, String)>,
     /// The other key.
     pub second: Option<SecondKey>,
+    /// Which of the two counts, on a keyboard that knows more than one way.
+    pub way: Option<PairWay>,
+    /// Whose keys belong to the pair, on a keyboard that counts by letter.
+    pub letters: Option<String>,
+    /// Why there can be no pair at all.
+    pub full: Option<String>,
     /// How long a tap is.
     pub time: Option<TapTime>,
     /// Whether some games forbid it.
@@ -246,8 +277,9 @@ pub(in crate::view::input) fn jobs_sub(s: &InputSnapshot) -> Option<String> {
 
 /// The keys that have a second job.
 fn with_job(keys: &super::InputKeys) -> impl Iterator<Item = KeyPosition> {
-    let has = |d: &&super::KeyDepth| d.job.is_some_and(|j| j != KeyJob::None);
-    keys.depths.iter().filter(has).map(|d| d.position)
+    // A letter can be on several layers; the page shows the first.
+    let all = keys.physical().map(|offer| offer.position);
+    all.filter(|at| keys.job(*at).is_some_and(|j| j != KeyJob::None))
 }
 
 /// A job in a word, below the name of its key.
@@ -255,6 +287,11 @@ fn tag(job: KeyJob) -> &'static str {
     match job {
         KeyJob::None => "",
         KeyJob::LastWins { .. } => "last",
+        KeyJob::OneOf { counts, .. } => match counts {
+            Counts::This | Counts::Other => "one",
+            Counts::Deeper => "deep",
+            Counts::Neither => "none",
+        },
         KeyJob::TapHold { .. } => "hold",
         KeyJob::Stays { .. } => "on",
         KeyJob::Other => "other",
@@ -281,7 +318,7 @@ pub fn jobs_page(
 
 impl Told<'_> {
     pub(super) fn job(&self, position: KeyPosition) -> Option<KeyJob> {
-        self.depth(position)?.job
+        self.keys.job(position)
     }
 
     fn jobs(
@@ -305,10 +342,17 @@ impl Told<'_> {
         let n = with_job(self.keys).count();
         let (line, retry) = self.line();
         let kept = self.keeps("does");
+        let not_tried = if self.keys.jobs.by_letter.is_some() {
+            self.s.pairs_not_tried()
+        } else {
+            self.s.jobs_not_tried()
+        };
         let kept = if self.keys.jobs.repeats {
             format!(
                 "{kept} A key with a second job has no other changes on the pages about keys and depth until you take the job off."
             )
+        } else if self.keys.jobs.by_letter.is_some() {
+            BY_LETTER.to_owned()
         } else {
             kept
         };
@@ -341,7 +385,7 @@ impl Told<'_> {
             footnote: if self.old {
                 format!("{}{}", from_words(&self.keys.map, now), off_note(self.s))
             } else {
-                with(kept, self.s.jobs_not_tried())
+                with(kept, not_tried)
             },
             can_be_other: draft.map_or_else(Vec::new, |d| {
                 let all = offers.iter().map(|o| o.position);
@@ -351,18 +395,33 @@ impl Told<'_> {
         }
     }
 
+    fn kind_of(&self, job: KeyJob) -> Option<JobKind> {
+        match job {
+            KeyJob::None => Some(JobKind::Nothing),
+            KeyJob::LastWins { .. } if self.keys.jobs.one_of.is_none() => Some(JobKind::LastWins),
+            KeyJob::LastWins { .. } | KeyJob::OneOf { .. } => Some(JobKind::OneOfTwo),
+            KeyJob::TapHold { .. } => Some(JobKind::TapHold),
+            KeyJob::Stays { .. } => Some(JobKind::Stays),
+            KeyJob::Other => None,
+        }
+    }
+
     /// What is open for `offer`: what the person chose, or what the keyboard has.
     fn draft(&self, offer: &KeyOffer, draft: Option<JobDraft>) -> JobDraft {
         let key = offer.position;
         let has = self.job(key).unwrap_or(KeyJob::None);
-        let now = JobKind::of(has).unwrap_or(JobKind::Nothing);
+        let now = self.kind_of(has).unwrap_or(JobKind::Nothing);
+        let way = |d: &JobDraft| d.kind == JobKind::OneOfTwo && d.other.is_some();
+        let same = |d: &JobDraft| way(d) && d.other == has.partner();
         match draft.filter(|d| d.key == key) {
-            // Another job is chosen only once it has none.
-            Some(draft) if has == KeyJob::None => draft,
+            // Another job is chosen only once it has none; another way for the same two keys at once.
+            Some(draft) if has == KeyJob::None || same(&draft) => draft,
             Some(_) | None => JobDraft {
-                other: match has {
-                    KeyJob::LastWins { with } => Some(with),
+                other: has.partner(),
+                counts: match has {
+                    KeyJob::OneOf { counts, .. } => Some(counts),
                     KeyJob::None
+                    | KeyJob::LastWins { .. }
                     | KeyJob::TapHold { .. }
                     | KeyJob::Stays { .. }
                     | KeyJob::Other => None,
@@ -377,7 +436,7 @@ impl Told<'_> {
         let offer = self.keys.offers.iter().find(|o| o.position == position);
         let free = offer.is_some_and(|o| o.read_only.is_none()) && position != draft.key;
         match draft.kind {
-            JobKind::LastWins => free,
+            JobKind::LastWins | JobKind::OneOfTwo => free,
             JobKind::TapHold => self.types(position).is_some() && position != draft.key,
             JobKind::Nothing | JobKind::Stays => false,
         }
@@ -403,7 +462,7 @@ impl Told<'_> {
     ) -> JobCell {
         let position = offer.position;
         let job = self.job(position).unwrap_or(KeyJob::None);
-        let says = match JobKind::of(job) {
+        let says = match self.kind_of(job) {
             Some(JobKind::Nothing) => String::new(),
             Some(kind) => format!(", {}", kind.label().to_lowercase()),
             None => ", another second job".to_owned(),
@@ -424,6 +483,7 @@ impl Told<'_> {
                 Some(
                     KeyRequest::One(..)
                     | KeyRequest::Depth(..)
+                    | KeyRequest::Deeper(..)
                     | KeyRequest::Depths(..)
                     | KeyRequest::Macro(_)
                     | KeyRequest::Keep,
@@ -440,10 +500,7 @@ impl Told<'_> {
             JobChange::Use(job) => job,
             JobChange::Off => self.job(position)?,
         };
-        match job {
-            KeyJob::LastWins { with } => Some(with),
-            KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => None,
-        }
+        job.partner()
     }
 
     fn chosen_job(&self, offer: &KeyOffer, draft: JobDraft) -> ChosenJob {
@@ -465,14 +522,19 @@ impl Told<'_> {
         let jobs = self.keys.jobs;
         let kinds = [
             (true, JobKind::Nothing),
-            (jobs.last_wins, JobKind::LastWins),
+            (jobs.last_wins && jobs.one_of.is_none(), JobKind::LastWins),
+            (jobs.one_of.is_some(), JobKind::OneOfTwo),
             (jobs.tap_hold, JobKind::TapHold),
             (jobs.stays, JobKind::Stays),
         ];
         let kinds = kinds.into_iter().filter(|k| k.0 || draft.kind == k.1);
         let kinds = kinds.map(|(_, kind)| (kind, JobDraft::new(key, kind)));
         let nothing = fixed.is_some();
+        let another = !nothing && is_set && Self::pair(draft).is_some_and(|job| job != has);
         ChosenJob {
+            is_free: !is_set,
+            way: (!nothing && draft.kind == JobKind::OneOfTwo)
+                .then(|| self.way(&name, draft, free)),
             kinds: if nothing { Vec::new() } else { kinds.collect() },
             kind: draft.kind,
             what: if nothing {
@@ -485,11 +547,14 @@ impl Told<'_> {
             } else {
                 self.second(&name, draft, has, free)
             },
+            letters: (!nothing).then(|| self.letters(&name, draft)).flatten(),
+            full: (!nothing && !is_set).then(|| self.full(draft)).flatten(),
             time: (!nothing && draft.kind == JobKind::TapHold).then(|| {
                 let within = match has {
                     KeyJob::TapHold { within, .. } => within,
                     KeyJob::None
                     | KeyJob::LastWins { .. }
+                    | KeyJob::OneOf { .. }
                     | KeyJob::Stays { .. }
                     | KeyJob::Other => draft.within,
                 };
@@ -500,10 +565,11 @@ impl Told<'_> {
                     draft: (free && !is_set).then_some(draft),
                 }
             }),
-            warns: !nothing && draft.kind == JobKind::LastWins,
-            use_it: (!nothing && !is_set && draft.kind != JobKind::Nothing)
+            warns: !nothing && draft.kind.is_pair(),
+            use_it: (another || (!nothing && !is_set && draft.kind != JobKind::Nothing))
                 .then(|| self.use_it(draft, free)),
-            off: (is_set && !nothing).then_some((free, KeyRequest::Job(key, JobChange::Off))),
+            off: (is_set && !nothing && !another)
+                .then_some((free, KeyRequest::Job(key, JobChange::Off))),
             name,
             fixed,
         }
@@ -519,7 +585,7 @@ impl Told<'_> {
                 "One press turns it on, the next one off",
                 "While it is on, the key is pressed again and again.".to_owned(),
             )),
-            JobKind::Stays if !self.keys.jobs.repeats => Some((
+            JobKind::Stays if !self.keys.jobs.lets_go => Some((
                 "One press turns it on, the next one off",
                 "However long you hold it, it stays pressed until you press it again.".to_owned(),
             )),
@@ -527,7 +593,103 @@ impl Told<'_> {
                 "One press turns it on, the next one off",
                 "Held a little longer, it works as usual and ends when you let go.".to_owned(),
             )),
-            JobKind::LastWins | JobKind::TapHold => None,
+            JobKind::LastWins | JobKind::OneOfTwo | JobKind::TapHold => None,
+        }
+    }
+
+    /// Which keys belong to the pair, where it counts by letter.
+    fn letters(&self, name: &str, draft: JobDraft) -> Option<String> {
+        self.keys.jobs.by_letter.filter(|_| draft.kind.is_pair())?;
+        let both = draft.other.map(|o| format!("{name} or {}", self.switch(o)));
+        let both = both.unwrap_or_else(|| "one of the two letters".to_owned());
+        Some(format!(
+            "Every key that types {both} belongs to the pair, on every layer."
+        ))
+    }
+
+    /// That every place for a pair is in use.
+    fn full(&self, draft: JobDraft) -> Option<String> {
+        let room = self.keys.jobs.by_letter;
+        let room = room.filter(|room| draft.kind.is_pair() && room.free == 0)?;
+        Some(format!(
+            "The keyboard has room for {} pairs, and all are in use. Take one off first.",
+            room.all
+        ))
+    }
+
+    /// The pair that `draft` is about, once both keys are chosen.
+    fn pair(draft: JobDraft) -> Option<KeyJob> {
+        let with = draft.other.filter(|_| draft.kind.is_pair())?;
+        Some(match draft.counts {
+            None => KeyJob::LastWins { with },
+            Some(counts) => KeyJob::OneOf { with, counts },
+        })
+    }
+
+    /// Which of the two keys counts.
+    fn way(&self, name: &str, draft: JobDraft, enabled: bool) -> PairWay {
+        let other = draft.other.map(|o| self.switch(o));
+        let other = other.unwrap_or_else(|| "the other key".to_owned());
+        let mut ways = vec![
+            None,
+            Some(Counts::This),
+            Some(Counts::Other),
+            Some(Counts::Deeper),
+            Some(Counts::Neither),
+        ];
+        if self.keys.jobs.by_letter.is_some() {
+            // Ordinary switches do not know it.
+            ways.retain(|way| *way != Some(Counts::Deeper));
+        }
+        let label = |counts| match counts {
+            None => "Last pressed".to_owned(),
+            Some(Counts::This) => format!("Always {name}"),
+            Some(Counts::Other) => format!("Always {other}"),
+            Some(Counts::Deeper) => "The deeper one".to_owned(),
+            Some(Counts::Neither) => "Neither".to_owned(),
+        };
+        let chips = ways.iter().map(|counts| {
+            let counts = *counts;
+            (label(counts), JobDraft { counts, ..draft })
+        });
+        let held = match draft.counts {
+            None => "only the one pressed last counts".to_owned(),
+            Some(Counts::This) => format!("only {name} counts"),
+            Some(Counts::Other) => format!("only {other} counts"),
+            Some(Counts::Deeper) => "only the one that is further down counts".to_owned(),
+            Some(Counts::Neither) => "none of them counts".to_owned(),
+        };
+        let then = match (self.keys.jobs.one_of, draft.counts) {
+            (Some(PairWays::Known), None) => {
+                " When it is let go, the other one counts again if it is still held.".to_owned()
+            }
+            (Some(PairWays::Known), Some(Counts::This)) => {
+                format!(" When it is let go, {other} counts if it is still held.")
+            }
+            (Some(PairWays::Known), Some(Counts::Other)) => {
+                format!(" When it is let go, {name} counts if it is still held.")
+            }
+            (Some(PairWays::Known), Some(Counts::Neither)) => {
+                " When one is let go, the other one counts.".to_owned()
+            }
+            (Some(PairWays::WhileHeld), Some(Counts::Deeper)) => {
+                " What happens when both are all the way down is not known.".to_owned()
+            }
+            (Some(PairWays::Known), Some(Counts::Deeper))
+            | (
+                Some(PairWays::WhileHeld),
+                None | Some(Counts::This | Counts::Other | Counts::Neither),
+            )
+            | (None, _) => String::new(),
+        };
+        PairWay {
+            sub: format!("While both are held, {held}.{then}"),
+            at: ways
+                .iter()
+                .position(|w| *w == draft.counts)
+                .unwrap_or_default(),
+            chips: chips.collect(),
+            enabled,
         }
     }
 
@@ -537,6 +699,10 @@ impl Told<'_> {
                 "Together with",
                 "While both are held, only the one pressed last counts. When it is let go, the other one counts again if it is still held."
                     .to_owned(),
+            ),
+            JobKind::OneOfTwo => (
+                "Together with",
+                "While both are held, not both of them count.".to_owned(),
             ),
             JobKind::TapHold => (
                 "When it is only tapped",
@@ -604,7 +770,7 @@ impl Told<'_> {
     fn use_it(&self, draft: JobDraft, free: bool) -> (Option<KeyRequest>, String) {
         let job = match draft.kind {
             JobKind::Nothing => None,
-            JobKind::LastWins => draft.other.map(|with| KeyJob::LastWins { with }),
+            JobKind::LastWins | JobKind::OneOfTwo => Self::pair(draft),
             JobKind::TapHold => {
                 draft
                     .other
@@ -627,7 +793,7 @@ impl Told<'_> {
             ),
             Err(_)
                 if let Some(other) = draft.other
-                    && draft.kind == JobKind::LastWins
+                    && draft.kind.is_pair()
                     && self.job(other).is_some_and(|j| j != KeyJob::None) =>
             {
                 let other = self.switch(other);
@@ -636,6 +802,8 @@ impl Told<'_> {
                     format!("{other} has another job. Take that off first."),
                 )
             }
+            // The line above says it.
+            Err(_) if self.full(draft).is_some() => (None, String::new()),
             Err(ApiError::Refused { reason }) => (None, crate::view::kit::sentence(reason)),
             Err(error) => (None, crate::view::kit::sentence(&error.to_string())),
         }
@@ -647,17 +815,13 @@ impl Told<'_> {
         let JobChange::Use(job) = change else {
             return format!("{key} without a second job");
         };
-        let label = JobKind::of(job).map_or("another job", JobKind::label);
-        match job {
-            KeyJob::LastWins { with } => {
-                format!(
-                    "\u{201c}{label}\u{201d} for {key} and {}",
-                    self.switch(with)
-                )
-            }
-            KeyJob::None | KeyJob::TapHold { .. } | KeyJob::Stays { .. } | KeyJob::Other => {
-                format!("\u{201c}{label}\u{201d} for {key}")
-            }
+        let label = self.kind_of(job).map_or("another job", JobKind::label);
+        match job.partner() {
+            Some(with) => format!(
+                "\u{201c}{label}\u{201d} for {key} and {}",
+                self.switch(with)
+            ),
+            None => format!("\u{201c}{label}\u{201d} for {key}"),
         }
     }
 
@@ -706,9 +870,9 @@ impl Told<'_> {
 /// Whether the change that failed is one of a second job, for the notice on another page.
 pub(super) fn failed_job(told: &Told<'_>, position: KeyPosition) -> String {
     let job = told.job(position).filter(|_| !told.old);
-    let has = match job.map(JobKind::of) {
+    let has = match job {
         None => "what second job it has now is not known",
-        Some(Some(JobKind::Nothing)) => "still without a second job",
+        Some(KeyJob::None) => "still without a second job",
         Some(_) => "still with a second job",
     };
     format!("{}: {has}", told.switch(position))

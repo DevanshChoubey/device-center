@@ -120,7 +120,7 @@ async fn a_gesture_the_model_lacks_stays_unsupported() {
     ));
     assert_eq!(
         gesture(&s, Side::Right, Gesture::TripleTap),
-        &confirmed(GestureAction::PreviousTrack, snapshot_at(170))
+        &confirmed(GestureAction::PreviousTrack, snapshot_at(190))
     );
 }
 
@@ -156,7 +156,7 @@ async fn entries_that_disagree_are_no_value() {
     ));
     assert_eq!(
         gesture(&s, Side::Left, Gesture::DoubleTap),
-        &confirmed(GestureAction::NextTrack, snapshot_at(170))
+        &confirmed(GestureAction::NextTrack, snapshot_at(190))
     );
 }
 
@@ -413,7 +413,12 @@ async fn no_gesture_read_where_the_bitmap_lacks_bit_3() {
     let again: Vec<Step> = script
         .steps
         .iter()
-        .filter(|s| [0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x0122, 0x0112].contains(&s.command))
+        .filter(|s| {
+            [
+                0x0105, 0x0106, 0x010C, 0x010D, 0x010F, 0x012C, 0x0122, 0x0112,
+            ]
+            .contains(&s.command)
+        })
         .cloned()
         .collect();
     for (i, mut s) in again.into_iter().enumerate() {
@@ -458,7 +463,7 @@ async fn a_later_link_with_bit_3_reads_the_gestures_again() {
         .await;
     assert_eq!(
         gesture(&s, Side::Left, Gesture::DoubleTap),
-        &confirmed(GestureAction::NextTrack, snapshot_at(170))
+        &confirmed(GestureAction::NextTrack, snapshot_at(190))
     );
 }
 

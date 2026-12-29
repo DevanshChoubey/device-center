@@ -1,5 +1,5 @@
 use dc_core::ReadError;
-use dc_core::input::{LiftOff, Limits, Offer};
+use dc_core::input::{LiftOff, Limits, Offer, SensorMode};
 
 use super::*;
 
@@ -24,6 +24,8 @@ fn the_settings_of_an_l7_pro_plus_are_read() {
         // Byte 17 is 81.
         InputSetting::MotionSync(false),
         InputSetting::RippleControl(false),
+        InputSetting::Rotation(0),
+        InputSetting::SensorMode(SensorMode::Esports),
     ];
     let all: Vec<_> = settings
         .values
@@ -36,8 +38,89 @@ fn the_settings_of_an_l7_pro_plus_are_read() {
         InputField::SleepAfter,
         InputField::StraightLines,
         InputField::RippleControl,
+        InputField::Rotation,
+        InputField::SensorMode,
     ];
     assert_eq!(settings.not_tried, not_tried);
+}
+
+/// derived-upstream: `OpenMouse-Project/mouse-protocol` ef29e64d, `docs/mchose-protocol.md` L437-L469 and `src/mchose/index.test.ts` L324-L341: the mode is
+/// the seventh field (1 to 3) and comes back in the upper two bits of byte 17 (0, 2, 3); the angle is the ninth, after a 1, and comes back in byte
+/// 49. Both were changed and put back on a real A7 V2 Ultra+.
+#[test]
+fn the_sensor_is_turned_and_works_harder_and_the_rest_stays() {
+    let mouse = model(0x3837, 0x4021);
+    let ultra = [0x37, 0x38, 0x21, 0x40, 0, 0, 0, 0, 9, 60, 0];
+    let known = read_all(mouse, &mut Hub::new(ultra, L7_BLOCK));
+    for field in [InputField::Rotation, InputField::SensorMode] {
+        assert!(!known.not_tried.contains(&field));
+    }
+    let mode = |mode| InputSetting::SensorMode(mode);
+    let angle = |degrees| InputSetting::Rotation(degrees);
+    let height = L7_BLOCK[17] & 3;
+    let low = L7_BLOCK[17] & 0x3F;
+    for (wanted, fields, byte, turned) in [
+        (mode(SensorMode::Performance), [1, 0, 0], low, 0),
+        (mode(SensorMode::Ultra), [3, 0, 0], low | 0xC0, 0),
+        (angle(-15), [0, 1, 0xF1], L7_BLOCK[17], 0xF1),
+        (angle(30), [0, 1, 30], L7_BLOCK[17], 30),
+        (angle(-30), [0, 1, 0xE2], L7_BLOCK[17], 0xE2),
+    ] {
+        let mut device = Hub::new(ultra, L7_BLOCK);
+        let (after, writes) = make(mouse, &mut device, &wanted);
+        assert_eq!(after.values, [(wanted.field(), Ok(wanted))]);
+        let sent = [&[0x42, height, 0, 0, 0, 0, 0][..], &fields].concat();
+        assert_eq!(writes, [plain(0x11, &sent)]);
+        let mut expected = L7_BLOCK;
+        (expected[17], expected[49]) = (byte, turned);
+        assert_eq!(device.next, expected);
+    }
+    for refused in [angle(31), angle(-31), angle(i8::MIN)] {
+        assert!(change(mouse, 0, &known, &refused).is_none());
+    }
+}
+
+#[test]
+fn a_number_that_the_makers_app_does_not_have_is_shown_and_stays() {
+    let mouse = model(0x3837, 0x4021);
+    let ultra = [0x37, 0x38, 0x21, 0x40, 0, 0, 0, 0, 9, 60, 0];
+    let mut block = L7_BLOCK;
+    (block[17], block[49]) = (block[17] & 0x3F | 0x40, 0x8F);
+    let known = read_all(mouse, &mut Hub::new(ultra, block));
+    let why = |settings: &Settings, field| offer(settings, field).read_only.clone().unwrap();
+    assert!(why(&known, InputField::Rotation).contains("-113\u{b0}"));
+    assert!(why(&known, InputField::SensorMode).contains("number 1"));
+    // Also not when it was another number while the page was read.
+    let before = read_all(mouse, &mut Hub::new(ultra, L7_BLOCK));
+    for wanted in [
+        InputSetting::Rotation(0),
+        InputSetting::SensorMode(SensorMode::Ultra),
+    ] {
+        assert!(change(mouse, 0, &known, &wanted).is_none());
+        let mut device = Hub::new(ultra, block);
+        let _ = run(change(mouse, 0, &before, &wanted).unwrap(), &mut device);
+        assert_eq!(device.next, block);
+    }
+    // Other things have commands of their own there, or leave these two alone.
+    assert!(offer(&known, InputField::StraightLines).read_only.is_none());
+
+    // A V3 mouse gets the whole block back, so nothing in that is changed.
+    let mouse = model(0x3837, 0x4027);
+    for (at, byte) in [(5, 0x43), (6, 31)] {
+        let mut v3 = Modern::new();
+        v3.settings[at] = byte;
+        let known = read_all(mouse, &mut v3);
+        for offer in &known.offers {
+            let stages = offer.field == InputField::DpiStages;
+            assert_eq!(offer.read_only.is_none(), stages, "{offer:?}");
+        }
+        let sleep = InputSetting::SleepAfter(60);
+        assert!(change(mouse, 0, &known, &sleep).is_none());
+        let before = read_all(mouse, &mut Modern::new());
+        let start = v3.settings.clone();
+        let _ = run(change(mouse, 0, &before, &sleep).unwrap(), &mut v3);
+        assert_eq!(v3.settings, start);
+    }
 }
 
 /// Each report is the one the maker's app was seen to send.
@@ -316,6 +399,12 @@ fn a_v3_change_keeps_the_bytes_nobody_knows() {
         (InputSetting::StraightLines(true), vec![(5, 0x49)]),
         (InputSetting::MotionSync(true), vec![(5, 0x51)]),
         (InputSetting::RippleControl(true), vec![(5, 0x45)]),
+        (InputSetting::Rotation(-30), vec![(6, 0xE2)]),
+        (
+            InputSetting::SensorMode(SensorMode::Performance),
+            vec![(5, 0x40)],
+        ),
+        (InputSetting::SensorMode(SensorMode::Ultra), vec![(5, 0x42)]),
         (InputSetting::SleepAfter(0), vec![(3, 0), (4, 1)]),
         (InputSetting::Debounce(2), vec![(7, 2), (8, 2)]),
     ];

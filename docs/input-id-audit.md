@@ -850,6 +850,9 @@ belongs to it is above, and the keyboard proves it before anything is written. T
 | Debounce | all | 49 | D, O, G, F; F, K. 0 to 10 ms; old set 1 to 10 |
 | W A S D and arrows swapped | all | no | M, D, G, O, F |
 | Keys, press depth | 124 and 118 | 32 and none | `docs/research/input/remapping.md` |
+| Number for letting go of a magnetic key (`65` with table 1) | only after "Try it" | none | G: from the bottom; PlayerintheBUG: from the top; O: not known. Lines: `docs/try-it.md` |
+| Dead zone at the top of a magnetic key (`65` with table FB) | only after "Try it", firmware 4.00 and up | none | G and PlayerintheBUG, from the maker's app; F: in the firmware of one model. Lines: `docs/try-it.md` |
+| Dead zone at the bottom of a magnetic key (`65` with table 6, 0 to 1.00 mm, counted from the bottom) | 118 | none | G, from the maker's app; O; PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865; F, from the firmware. Lines: `docs/research/input/remapping.md` |
 
 **Closed, and why:**
 
@@ -1527,16 +1530,32 @@ Interface 1, usage FFC0:0001, output and input reports of 64 bytes without a num
 | `31 n`, then `key press release` | sets them; it does nothing to the left Windows key |
 | `B2 n`, `32 n`, then `key mode` | 2 is rapid trigger, 0 none; another mode is shown as none and stays as it is |
 | `B4 n`, `34 n`, then `key tenths` | how far a key moves for rapid trigger, down and up, 1 to 40 tenths of a millimetre; from here 2.0 mm at most |
+| `B3 02 n`, `33 02 n`, then `key press release` | where a second press starts, further down than the first; `FF FF` is the very bottom, as the keyboard comes |
+| `E3 02 n`, `63 02 n` | what the second press does, as in the normal layer; the keyboard comes with nothing there. The layer `01`, which is that of the key of the maker, is never asked for |
+| `B5 n`, `35 n`, then `key 0 or 1` | "Protection Mode": for a moment after a key next to it was pressed, the key must go deeper to count |
+| `B6 n`, `36 n`, then `key tenths` | how much deeper, 1 to 40; the firmware takes numbers below 0, too, which make a key count sooner: never sent, and shown as "another depth" |
+| `3A n`, then `key r g b`, 15 at most | the colour of these keys, until it has no power or gets `3B`. No question tells the colours |
+| `3B` | its own lights again |
+| `B7`, `37`, then four bytes, low one first | how long that lasts, in milliseconds, one time for all keys; from here 1 to 1000, as the source has it |
 
 - **Depth.** The 255ths are no even steps. For each tenth of a millimetre from 0.1 to 4.0 we send the pair that the maker's app sends (captured from it by OpenGG, in steelseriesgg-rs `src/devices/keyboards/apex_pro_2024_profile.rs` L89-L130). The
   curve in the firmware (steelmc `src/curve.rs` L8-L29) has the same places up to 3.0 mm. **They disagree by one step on what a depth is called:** steelmc sends 34 for 1.4 mm, the maker's app 31. We follow the app. A depth that is no pair of the app is
   not shown, and goes back as it was.
 - **Only the firmware 4.16.8.** Asking for the version (`90`) is on our never-sent list, so the version of the USB device decides, as in the source: `0416`. With another one, or where the system does not tell, nothing is sent and the page says why.
   **Weak:** `0416` says 4.16, not the last 8.
+- **Is there a 4.16 without these commands?** (Asked by the coordinator, looked up 2026-12-29.) No source names one. The maker's description of the three keyboards has `33` and `35` for all of them, without a condition about the firmware (steelseriesgg-rs
+  `docs/development/gg-keyboard-apis.md` L203-L216, `base_apex_pro`). The one number inside 4.16 that the maker's app looks at is 4.16.3, and what comes with that is Rapid Tap alone (`docs/development/apex-7-gg-capture.md` L160-L189, about the Apex 7).
+  That is no proof, so the keyboard decides: only when it answers `E3 02`, `B3 02`, `B5`, `B6` and `B7`, each in its form, there are a second press and a guard. Without one of the answers there is neither, and the rest works as before.
+- **The second press stays below the first.** The keyboard ignores one that is not (steelmc `src/keyboard.rs` L499), and what it does when the first is moved below the second nobody says. So a first press that would come to the second or below it is refused with
+  the reason, for one key and for several. When both go back, the second goes to the bottom first, and to its place last.
+- **What was seen on a real Apex Pro Gen 3** (steelmc README L426-L427): the guard on and off, read back and felt; where a second press starts and what it does, sent and read back, not felt. **Tried by nobody:** `36` and `37`, and all of this on the 1610 and 1614.
+- **One colour on all devices** (2026-12-29). `3A` and `3B` only change the memory of the chip that lights the keys (steelmc `src/commands.rs` L31-L32, README L463-L464), and the author saw both work on a real Apex Pro Gen 3 (`src/keyboard.rs` L48). `3A` was also seen on a real
+  1610, 1614 (with the firmware 4.8.1) and 1640 (Ven0m0/steelseriesgg-rs `15572915`, `.claude/rules/experimental-protocol.md` L21, L26, L28); `3B` on the 1610 and 1614 by nobody we know of, and the page says so. All 113 keys of the chip's own table are told (steelmc `src/keys.rs`
+  L173-L180), also those that this keyboard does not have, as the source does. The keyboard never says which colours it has: it counts as "Sent", never as confirmed. "Put back" sends `3B`. Only with the firmware `0416`, as above. The Apex Pro TKL (2023), 1628, stays out: its way back
+  is `41`, which is never sent. A test holds that neither `41` nor `09` can go out on this way.
 - **Gone without power.** Nothing here is stored. `09` would write over one of the five stored sets of settings, whose number the keyboard does not check: it is never sent.
 - **What is typed.** `D7` tells every program that has the keyboard open how deep each key is. Device Center never asks it, opens the keyboard only for a conversation about its keys, comes with no rule for Linux and shows one to copy, with what it costs.
-- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner. Protection Mode (`35` to `37`) and
-  the second press (`33`) have no page yet.
+- **Closed:** `DA` (calibration), and **Rapid Tap** ("last key wins"): its pairs are set with `1B`, which is on the never-sent list of this family, because it is a factory reset on mice. That needs a yes from the owner.
 
 ### Never sent
 
@@ -1820,7 +1839,7 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `10` | `4A` | CID and MID |
 | `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
 | `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
-| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `15`, `16` **change** | see below |
+| `07` **changes** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
 `83` (pairing). The change of the profile (`0F` of the first protocol) and macros are not in the list of what can be built either. The guard also checks the
@@ -1840,6 +1859,8 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | Debounce | `A9` | `16` | as the rate |
 | Sleep | `AD`, and `B7` where `B5` is on; an A9 Ultimate+ (1,53) only `BB` | `15` | as the rate; `BB`: two separate, GR and OM `docs/zaopin-testing.md` |
 | Straight lines (angle snapping) | `AF` | `0B` | ATK HUB 3.2.35 byte 175, VX; ATK Hub, AT |
+| Motion sync | `AB` | `0D`, read at 6 | recording of ATK HUB, OM (`receiver-atk-hub.txt` 169-176); ATK Hub, AT, and RE on a real R1 NK |
+| Ripple control | `B1` | `0C`, read at 8 | the same recording, 189-196; the same |
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
 | Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
@@ -1858,9 +1879,9 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 | Mouse | CID, MID | Changed by its owner | Source |
 | --- | --- | --- | --- |
-| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, light, buttons | AC, OM |
-| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, buttons | AC |
-| A9 Ultimate+ | 1,53 | everything it offers, keys on buttons too | GR |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
+| A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, motion sync, ripple control, buttons | AC |
+| A9 Ultimate+ | 1,53 | everything but motion sync and ripple control; keys on buttons too | GR |
 | VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
 | VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
 | VXE R1 SE+ | 2,31 | rate, stages | AC |
@@ -1882,7 +1903,7 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Motion Sync, ripple control, rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
+- **Rotation, sensor mode, profiles, macros:** no row, or changing them is out of scope.
 
 ### Not certain
 
@@ -2008,7 +2029,7 @@ up to two seconds (O).
 | `12 67` | the configuration, 63 bytes | T, B, A, O, K |
 | `12 40` | DPI, up to six stages, the two directions apart | T, B, O (recorded) |
 | `11 41` | rate; 0 for the link that stays as it is | T, B, O (recorded) |
-| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off); the height goes along each time, all other fields stay 0 | T, B, O (recorded) |
+| `11 42` | height, and one of ripple control, straight lines and motion sync (1 on, 2 off), or the performance mode (1 to 3), or the angle (after a 1); the height goes along each time, all other fields stay 0 | T, B, O (recorded); mode and angle O |
 | `11 43` | delay, 0 to 20 ms | T, B, O (recorded) |
 | `11 0A` | sleep, 0 to 100 minutes | T, B, O |
 | `12 52` | one button; the left (0) and the right one (2) are refused | B (recorded), O |
@@ -2042,6 +2063,10 @@ up to two seconds (O).
   that number. Two different delays for the left and right button are only shown as "not reported".
 - **G3 V2 Pro**: `4042` in one list, `4242` in another. **G3 A and G7**: `A8A5:2255` and `A8A4:2255` are ids of the chip's maker YJX, and more than one model has
   them, so a mouse of another brand would be called MCHOSE.
+- **Turning the sensor and the performance mode** (2026-12-29): [O at ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/mchose-protocol.md#L437-L475), from M HUB, changed and put back on a real
+  A7 V2 Ultra+. The mode comes back in the upper two bits of byte 17 (0, 2 and 3; 1 is none), the angle in byte 49, -30 to 30 degrees. After 1.2 seconds the mouse still said the old value, so it gets 1.6 seconds and is then asked several times. V3: the
+  lower two bits of byte 5 and byte 6 of the settings (L650-L690 there); nobody is known to have tried it. No source says to which side a positive angle turns. A number that M HUB does not have is shown and not changed; on a V3 mouse nothing in that block
+  is changed then, because it is written whole.
 - **Motion sync and ripple control of the first A5**: W does not have them, and Klegus and O, which read the same program, ask for them with different commands (`09` and `89`). Of the G3 V2
   A says that only the Pro has them.
 - **The sensor's angle, performance modes, profiles**: the app has no rows for them (profiles: not built). **Macros**: not built; a
@@ -2468,6 +2493,9 @@ research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` 
 `08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
 happened. The light is set, read, and only then kept, once.
 
+**Layer keys, and tap and hold** (from version 11 on, and Vial) go out with the same `05`; only their codes are new: the maker's own source (Keychron/qmk_firmware 57e682ca, `quantum/keycodes.h` L41-L60, L106). One that would leave no way back is refused before
+anything is sent, by the map that was just read. On keyboards of other makers we don't know the options of the firmware: with two held layers at once the worst is a layer that stays on until the key is pressed again or the cable is pulled. Codes and the rule: `docs/research/input/via.md`, "Codes of keys". The app says that nobody is known to have tried them.
+
 **Keys in versions 10 and 11.** The VIA app has one way to set a key for every version from 8 on, and Remap, which was written apart from it, the
 same bytes. Nobody was seen to do it on such a keyboard. Only for the Keychron K3 Pro (3434:0230) a source names the model and the read-back; on
 every other keyboard the page says that nobody has tried it.
@@ -2533,6 +2561,44 @@ asked for the version, as before. A Red Square receiver (`342D:E411`) has report
   back, so it is not shown until it is switched on at the keyboard.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
+### What Keychron keyboards have beside VIA
+
+Polling rate, debounce, the time until they sleep on their battery, and pairs of keys of which one counts, on Keychron and Lemokey keyboards. Added 2026-12-29; **no keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so.
+
+Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/keychron_raw_hid.c#L171-L232) (GPL-2.0-or-later, branch `2025q3`), and beside it `usb_report_rate.c`,
+`debounce/keychron_debounce.c`, `wireless/wireless.c` and `snap_click/snap_click.c`. Facts only. The code is in `crates/dc-protocol/src/input/via/keychron.rs` and `letters.rs`.
+
+**Which keyboards.** That firmware does not build every keyboard with all of them. `crates/dc-protocol/src/input/via/more.txt` has the 301 that are built with one, each with its ids, what it has, and the folder of that firmware that says so (`keyboards/keychron/…`, `keyboards/lemokey/…`); `scripts/keychron-more.py` made it from
+the build files. All of it is one branch, `2025q3`; a keyboard that only an older branch has is left out. Only the keyboards of this list are asked, and only for what the list says.
+
+| Setting | Built with | Keyboards |
+|---|---|---|
+| Polling rate | `common/usb_report_rate.c` | 14: C100 8K, C1, C2 and C3 Pro 8K, V1, V3 and V6 8K |
+| Debounce | `common/debounce/` | 258: most wired Q and V, the Max and 8K models, K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
+| Sleep | `common/wireless/` | 196: the Max models, the magnetic ones (HE), the K8 Pro, and newer ones such as J5, K1 version 6 and R3 |
+| Pairs of keys, "Snap Click" | `common/snap_click/` | 266: every one of the 301 but the magnetic ones, which have pairs of their own. They need the keys, and those we know of 86 |
+
+125 of the first 293 are among the 304 Keychron and Lemokey ids whose keys we know (`via/boards.txt`, `via/keychron.txt`); the other 168 are not in the list of the VIA project. **Left out:** the other 179 of the 304. That branch does not say that they have these commands: K2 to K10 Pro but the K8 Pro, Q1 of the first
+version, and many magnetic ones that only Keychron Launcher has.
+
+After its answer for the version of VIA, the keyboard is asked which of these it has, and what it does not name is not asked for. Older firmware does not know the question and shows none of them.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A7 01` | the version of these commands (2 is spoken), and a bit for each thing it has: 2 debounce, 3 pairs, 4 sleep, 5 rate | |
+| `A7 0D` | the rate: 0 is 8000 Hz, 6 is 125 Hz, and a bit for each one there is | |
+| `A7 0E` rate | sets it | `A7 0D` |
+| `A7 05` | the debounce: whose kinds (0 only), the kind, the time in ms | |
+| `A7 06` kind, time | sets it; the kind goes back as it was read. 0 to 50 ms are offered. Where the kind is "none" the time is only shown | `A7 05` |
+| `A7 0B` | seconds until the light goes out, seconds until it sleeps | |
+| `A7 0C` both | sets them; the first goes back as it was read. From 60 seconds, as the firmware takes no less | `A7 0B` |
+| `A7 07` | how many pairs it has room for (20) | |
+| `A7 08` from, count | these pairs, 9 at most: the kind (0 none, 1 regular, 2 the last one, 3 the first key, 4 the second, 5 neither) and the codes of the two keys | |
+| `A7 09` from, 1, kind, key, key | sets one pair. New ones are of the kinds 2 to 5; another one only goes back. "Take it off" writes the empty pair | `A7 08` |
+| `A7 0A` | stores all pairs. Sent only after `A7 08` has said that every pair is what it should be, once for a change. The keyboard does not say later whether it stored them, and the page says so | |
+
+The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`): the firmware refuses the change; see `docs/vendor-parity.md`; the language (`A7 03`, `04`): no row in the app yet.
+
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
@@ -2550,11 +2616,11 @@ version it answers is 4. No keyboard was read. Two official sources, which agree
 | `A9 12` profile, from (2), count | up to 26 bytes of the profile | |
 | `A9 14` profile, mode, depth, down, up, all, 3 bytes per row | how one key reacts, in tenths of a millimetre | `A9 12` |
 | `A9 15` profile, 0 or 3, row, column | whether a press stays | `A9 12` |
-| `A9 16` profile, two keys, place, kind | a pair; from here only kind 3, the last one pressed | `A9 12` |
+| `A9 16` profile, two keys, place, kind | a pair, by which of the two counts while both are held: 2 the deeper one, 3 the last one pressed, 4 the first key, 5 the second, 6 none (`action_socd.h` L17-L26). When one is let go the other one counts (`action_socd.c`). Kind 1, the deeper one until both are all the way down and then both, is only shown | `A9 12` |
 | `A9 1F` profile | stores the profile; asked only when every byte read back is what it should be | its answer |
 
 - **The size is proven.** The length of a profile must be that of the rows and columns in the list, and the key map is checked as for every VIA keyboard.
-- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, other kinds of pairs, the name of the
+- **What stays as it is.** What all keys have (the global setting) is read and never changed, except to put back a copy that has another one. Keys that act by depth (DKS), the game controller, pairs of kind 1, the name of the
   profile, and the other two profiles are left alone. A key that is changed gets numbers of its own, and its original goes back byte for byte.
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
@@ -2585,8 +2651,19 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | `27`, `30` | what all keys have, what the keys type; only read | |
 | output `15`, flags profile × 2 + 1 | the depths of single keys | `31` |
 | output `1D`, the same flags | rapid trigger of groups of keys | `3D` |
-| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here only the pair "last input priority" | `34` |
+| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here pairs and keys that stay on, below | `34` |
 | `26` | the keyboard takes the profile from its memory, once everything read back is right | its answer |
+
+**The jobs of single keys** (`18`, `34`). The numbers are those of Wootility 5.4.2 (`docs/wooting-support.md` L102-L112 and L358-L376 of the second project); the messages of "Rappy Snappy" and "Toggle Key" were captured too (`docs/captures/README.md` L118-L130 of the first).
+
+| Job | Message | Here |
+|---|---|---|
+| SOCD, field 5 | the other key, which one counts, 0 | 1 "Neither", 2 "Primary Priority" (the key that has the job), 3 "Secondary Priority", 4 "Last Input Priority". 0 "Both", and any with "both on bottom out", are only shown |
+| Rappy Snappy, field 4 | the other key, 0 | the one that is further down. The 0 is as captured; it is also the number of "Both", so the app says that it is not known what happens when both are all the way down. Any other number is only shown |
+| Toggle Key, field 3 | the code of a key | the key that has the job holds itself. One that holds another key is only shown |
+
+The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
+No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) and dynamic keystroke (field 1) are only shown.
 
 - **What stays as it is.** Each list is read whole, changed for the keys that were chosen, and written once. What is in it of other keys stays byte for byte. A list with a field that is not known is neither shown nor changed. What all
   keys have, what they do, the lights, the game controller and the other profiles are never written.
@@ -2627,7 +2704,8 @@ A report is `55 command 00 sum length place place 00` and up to 56 bytes; the ke
 | `07`, `08` | what the keys did when it was new, which says where they are, and what they do now; only read | |
 | `A1` profile × 1024 + place, 56 bytes | how the keys react: the pieces of the table that differ | `A0` |
 
-- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, and its distances in steps of 0.01 mm. The kind of the switch, the dead zones and which key of a pair counts stay bit for bit. A table with a number that the source does
+- **What is changed:** how deep a key must go (0.1 to 3.4 mm), rapid trigger, its distances in steps of 0.01 mm, and the dead zones at the top and at the bottom (0 to 0.5 mm). The kind of the switch and which key of a pair counts stay bit for bit.
+- **The dead zones** are the upper seven bits of bytes 5 and 7 of a key, in hundredths of a millimetre; M HUB calls them "Top" and "Bottom" (`docs/mchose-support.md` L127-L142). Nobody is known to have changed one, and the app says so. They go back with the rest of how the key reacts. A table with a number that the source does
   not have is neither shown nor changed.
 - **The interface is an exception by name** (coordinator, under the owner's delegation, 2026-12-27). Its settings are on interface 1 in 0001:0000, "undefined", and not on a page of the maker's own, which is the rule for reading input reports. It is opened
   only for these five ids, only on interface 1, only when that is the sole collection there, with 64 bytes in, 64 bytes out, no number and no feature report, and when nothing in the whole descriptor is a key, a button, a movement, or a control of

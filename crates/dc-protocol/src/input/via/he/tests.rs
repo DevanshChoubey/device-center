@@ -7,7 +7,8 @@
 
 use dc_core::Timestamp;
 use dc_core::input_keys::{
-    DepthChange, JobChange, KeyChange, KeyDepth, KeyJob, KeyStroke, PressDepth, RapidDistances,
+    Counts, DepthChange, JobChange, KeyChange, KeyDepth, KeyJob, KeyStroke, PressDepth,
+    RapidDistances,
 };
 use proptest::prelude::*;
 
@@ -440,7 +441,7 @@ fn a_key_that_acts_by_depth_stays_as_it_is() {
 fn a_pair_is_made_and_taken_off() {
     let mut keyboard = Keyboard::new();
     // Somebody else's pair is in the first place.
-    keyboard.ram[0][PAIRS_AT..PAIRS_AT + 3].copy_from_slice(&[0, 1 << 3, 6]);
+    keyboard.ram[0][PAIRS_AT..PAIRS_AT + 3].copy_from_slice(&[0, 1 << 3, 1]);
     keyboard.flash = keyboard.ram.clone();
     let before = keyboard.ram.clone();
     let first = keyboard.read();
@@ -478,6 +479,104 @@ fn a_pair_is_made_and_taken_off() {
     // From the other key, too.
     confirmed(keyboard.job(&mut backup, D, JobChange::Off));
     assert_eq!((&keyboard.ram, &keyboard.flash), (&before, &before));
+}
+
+// derived-upstream: `Keychron/qmk_firmware` 57e682ca, `action_socd.h` L17-L26 and `action_socd.c` L46-L99: 2 the deeper one alone, 4 the first key,
+// 5 the second, 6 none. With 1 both count once both are all the way down.
+#[test]
+fn every_way_of_a_pair_has_the_number_of_the_firmware() {
+    let one_of = |with: u16, counts| KeyJob::OneOf {
+        with: KeyPosition(with),
+        counts,
+    };
+    let mut keyboard = Keyboard::new();
+    let before = keyboard.ram.clone();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    for (from, with, counts, kind) in [
+        (A, D, Counts::This, 4),
+        // The same two keys in another way, without taking it off first, and from the other key.
+        (A, D, Counts::Other, 5),
+        (D, A, Counts::Other, 4),
+        (D, A, Counts::This, 5),
+        (D, A, Counts::Deeper, 2),
+        (A, D, Counts::Neither, 6),
+    ] {
+        let job = one_of(with, counts);
+        let reading = confirmed(keyboard.job(&mut backup, from, JobChange::Use(job)));
+        assert_eq!(keyboard.changes(), [0x16, 0x1F], "{counts:?}");
+        assert_eq!(keyboard.pair(0), [3 | 1 << 3, 3 | 3 << 3, kind]);
+        assert_eq!(depth(&reading, from).job, Some(job));
+        let turned = one_of(from, counts.turned());
+        assert_eq!(depth(&reading, with).job, Some(turned));
+        assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 2);
+    }
+    let last = KeyJob::LastWins {
+        with: KeyPosition(D),
+    };
+    confirmed(keyboard.job(&mut backup, A, JobChange::Use(last)));
+    assert_eq!(keyboard.pair(0)[2], 3);
+    // Not with a third key.
+    let third = JobChange::Use(one_of(W, Counts::This));
+    let outcome = keyboard.job(&mut backup, A, third);
+    assert!(matches!(
+        outcome,
+        KeyOutcome::Refused(NotChanged::ReadOnly(_))
+    ));
+    confirmed(keyboard.job(&mut backup, D, JobChange::Off));
+    assert_eq!((&keyboard.ram, &keyboard.flash), (&before, &before));
+}
+
+#[test]
+fn the_other_kind_of_the_deeper_one_is_only_shown_and_stays() {
+    let mut keyboard = Keyboard::new();
+    keyboard.ram[0][PAIRS_AT..PAIRS_AT + 3].copy_from_slice(&[3 | 1 << 3, 3 | 3 << 3, 1]);
+    keyboard.flash = keyboard.ram.clone();
+    let before = keyboard.ram.clone();
+    let reading = keyboard.read();
+    for key in [A, D] {
+        assert_eq!(depth(&reading, key).job, Some(KeyJob::Other));
+    }
+    let mut backup = back_up(&reading).unwrap();
+    let counts = Counts::Deeper;
+    let with = KeyPosition(D);
+    for change in [
+        JobChange::Off,
+        JobChange::Use(KeyJob::OneOf { with, counts }),
+    ] {
+        let outcome = keyboard.job(&mut backup, A, change);
+        assert!(matches!(
+            outcome,
+            KeyOutcome::Refused(NotChanged::ReadOnly(_))
+        ));
+    }
+    assert_eq!(keyboard.ram, before);
+}
+
+// Older versions called every pair but one "by depth" in the part of the copy beside the bytes of the profile.
+#[test]
+fn a_copy_of_an_older_version_still_counts() {
+    let mut keyboard = Keyboard::new();
+    keyboard.ram[0][PAIRS_AT..PAIRS_AT + 3].copy_from_slice(&[3 | 1 << 3, 3 | 3 << 3, 5]);
+    keyboard.flash = keyboard.ram.clone();
+    let before = keyboard.ram.clone();
+    let new = back_up(&keyboard.read()).unwrap();
+    let mut file = serde_json::to_value(&new).unwrap();
+    for place in [A, D] {
+        let depths = file["depths"].as_array_mut().unwrap();
+        let one = depths.iter_mut().find(|d| d["position"] == place).unwrap();
+        assert!(one["mode"] != 2 && one["job"]["partner"] != 255);
+        one["mode"] = 2.into();
+        one["job"]["partner"] = 255.into();
+    }
+    let mut backup: KeyBackup = serde_json::from_value(file.clone()).unwrap();
+    assert_eq!(backup, new);
+    confirmed(keyboard.job(&mut backup, A, JobChange::Off));
+    let dialog = restore(&MODEL, 0, &mut backup, later()).unwrap();
+    confirmed(keyboard.talk(dialog));
+    assert_eq!(keyboard.ram, before);
+    // The depth is not in doubt: another one than the bytes say is no copy.
+    file["depths"][usize::from(A)]["count"] = 99.into();
+    assert!(serde_json::from_value::<KeyBackup>(file).is_err());
 }
 
 #[test]

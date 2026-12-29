@@ -3,6 +3,7 @@
 //! dc-api fixture; its handshake and target info are those of the official app with a real 6 Play,
 //! and the settings' values are ours. `fixtures/redmi_buds_6_play_eq_derived.txt` is that file with
 //! one preset change that the earbuds never answer. Every expected text is the mock's or read from that file.
+//! `fixtures/redmi_buds_6_pro_levels_derived.txt` is a Redmi Buds 6 Pro with noise cancelling at step 12 of 20.
 
 mod rig;
 
@@ -82,4 +83,59 @@ fn a_click_on_a_preset_sends_it_once_and_waits() {
     assert!(rig.has("Redmi Buds 6 Play did not confirm the change. Still Standard."));
     assert_eq!(rig.selected("EQ preset: Standard"), Some(true));
     assert_eq!(rig.written_chunks().len(), before + 1, "never sent again");
+}
+
+/// From the top of the page to "On calls".
+const TO_CALLS: f32 = 500.0;
+
+fn six_pro(mode: ThemeMode) -> Rig {
+    let mut rig = Rig::new(
+        "redmi_buds_6_pro_levels_derived.txt",
+        ReplayOptions::default(),
+        mode,
+    );
+    rig.at("14:28:02");
+    rig.show(Screen::Device);
+    rig
+}
+
+#[test]
+fn the_level_automatic_noise_cancelling_and_auto_answer_have_rows() {
+    let mut rig = six_pro(ThemeMode::Dark);
+    for text in [
+        "Redmi Buds 6 Pro",
+        "Noise cancelling level",
+        "12 of 20",
+        "Automatic noise cancelling",
+        "Auto answer",
+    ] {
+        assert!(rig.has(text), "{text}");
+    }
+    // provenance: the fixture's reply to the settings read (`0x000B` 01 0B, `0x0025` 00, `0x0003` 00)
+    assert!(!rig.switch_on("Automatic noise cancelling"));
+    assert!(!rig.switch_on("Auto answer"));
+    assert_eq!(rig.sliders().len(), 1, "the level is steps");
+    rig.scroll(TO_CALLS);
+    let painted = rig.painted_texts();
+    for line in [
+        "The earbuds confirm this, but on one model the sound did not change. As far as we know nobody has tried it on yours.",
+        "The earbuds answer calls without a press. The caller can hear you at once.",
+    ] {
+        assert!(painted.iter().any(|(text, ..)| text == line), "{line}");
+    }
+}
+
+// The mock's Redmi Buds 6 Pro: the top of the page, and "On calls" below it.
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_level_and_the_switches_look_as_drawn() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        let mut rig = six_pro(mode);
+        rig.snapshot(&format!("xiaomi_6_pro_{theme}"));
+        results.extend(rig.take_snapshot_results());
+        rig.scroll(TO_CALLS);
+        rig.snapshot(&format!("xiaomi_6_pro_calls_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
 }

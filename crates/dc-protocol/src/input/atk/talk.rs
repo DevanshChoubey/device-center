@@ -7,9 +7,9 @@ use super::{
     AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP,
     AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, HANDSHAKE,
     IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE, PROFILE_V1, READ, REPORT, SET_BUTTON,
-    SET_DEBOUNCE, SET_LIFT, SET_RATE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES, V1, V1_LENGTH,
-    V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE, V2_TABLE_LENGTH, WRITE,
-    number,
+    SET_DEBOUNCE, SET_LIFT, SET_MOTION, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE, SET_STRAIGHT,
+    STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE,
+    V2_TABLE_LENGTH, WRITE, number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -162,6 +162,14 @@ pub(super) enum Ask {
         behind: bool,
         on: bool,
     },
+    SetMotion {
+        behind: bool,
+        on: bool,
+    },
+    SetRipple {
+        behind: bool,
+        on: bool,
+    },
     SetSleep {
         behind: bool,
         seconds: u16,
@@ -185,6 +193,8 @@ impl Ask {
             | Self::SetStage { .. }
             | Self::SetLift { .. }
             | Self::SetStraight { .. }
+            | Self::SetMotion { .. }
+            | Self::SetRipple { .. }
             | Self::SetSleep { .. }
             | Self::SetDebounce { .. }
             | Self::SetButton { .. } => true,
@@ -231,6 +241,8 @@ impl Ask {
             Self::SetStraight { behind, on } => {
                 second(SET_STRAIGHT, *behind, (3, 1), &[u8::from(*on)])
             }
+            Self::SetMotion { behind, on } => second(SET_MOTION, *behind, (3, 1), &[u8::from(*on)]),
+            Self::SetRipple { behind, on } => second(SET_RIPPLE, *behind, (3, 1), &[u8::from(*on)]),
             Self::SetSleep { behind, seconds } => {
                 second(SET_SLEEP, *behind, (5, 2), &seconds.to_le_bytes())
             }
@@ -423,6 +435,14 @@ fn of_second(bytes: &[u8]) -> Option<Ask> {
             lift: [at(8)?, at(9).filter(|h| *h <= 10)?],
         },
         SET_STRAIGHT => Ask::SetStraight {
+            behind,
+            on: at(8)? == 1,
+        },
+        SET_MOTION => Ask::SetMotion {
+            behind,
+            on: at(8)? == 1,
+        },
+        SET_RIPPLE => Ask::SetRipple {
             behind,
             on: at(8)? == 1,
         },

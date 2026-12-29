@@ -163,13 +163,23 @@ fn a_yes_opens_the_brightness_of_the_sides_and_an_update_closes_it() {
     let mut keyboard = with_sides([1, 2, 4, 7, 1, 2, 3]);
     let has = |s: &Settings| s.offers.iter().any(|o| o.field == SIDES);
     let (closed, trials) = keyboard.read(&[]);
-    assert!(!has(&closed) && trials == [Trial::SideLight, Trial::LastWins, Trial::TapHold]);
+    assert!(
+        !has(&closed)
+            && trials
+                == [
+                    Trial::SideLight,
+                    Trial::LastWins,
+                    Trial::TapHold,
+                    Trial::LetGo,
+                    Trial::Top
+                ]
+    );
     let look = trial::look(cable(), 0, Trial::SideLight).unwrap();
     let opened = [keyboard.talk(look).before.unwrap().opened(1)];
     let (open, trials) = keyboard.read(&opened);
     assert!(
         has(&open)
-            && trials == [Trial::LastWins, Trial::TapHold]
+            && trials == [Trial::LastWins, Trial::TapHold, Trial::LetGo, Trial::Top]
             && !open.not_tried.contains(&SIDES)
     );
     let half = InputSetting::Brightness(LightZone::Sides, 50);
@@ -194,7 +204,17 @@ fn a_yes_opens_the_brightness_of_the_sides_and_an_update_closes_it() {
     keyboard.settings(change(), &opened);
     assert!(keyboard.is_untouched());
     let (after_update, trials) = keyboard.read(&opened);
-    assert!(!has(&after_update) && trials == [Trial::SideLight, Trial::LastWins, Trial::TapHold]);
+    assert!(
+        !has(&after_update)
+            && trials
+                == [
+                    Trial::SideLight,
+                    Trial::LastWins,
+                    Trial::TapHold,
+                    Trial::LetGo,
+                    Trial::Top
+                ]
+    );
 }
 
 #[test]
@@ -353,11 +373,11 @@ fn a_dark_light_is_made_visible_and_a_blue_one_gets_red() {
 fn a_yes_opens_the_colour_for_this_model_and_firmware_only() {
     let mut keyboard = Keyboard::new(M1_V5);
     let (closed, trials) = keyboard.read(&[]);
-    assert!(!takes_colours(&closed) && trials == [Trial::LightColour]);
+    assert!(!takes_colours(&closed) && trials == [Trial::LightColour, Trial::LetGo, Trial::Top]);
     let before = keyboard.look().before.unwrap();
     let opened = [before.opened(7)];
     let (open, trials) = keyboard.read(&opened);
-    assert!(takes_colours(&open) && trials.is_empty());
+    assert!(takes_colours(&open) && trials == [Trial::LetGo, Trial::Top]);
     let change = settings::change(cable(), 0, &open, &green()).unwrap();
     let (changed, _) = keyboard.settings(change, &opened);
     assert_eq!(
@@ -374,7 +394,9 @@ fn a_yes_opens_the_colour_for_this_model_and_firmware_only() {
     keyboard.settings(change, &opened);
     assert!(keyboard.is_untouched());
     let (after_update, trials) = keyboard.read(&opened);
-    assert!(!takes_colours(&after_update) && trials == [Trial::LightColour]);
+    assert!(
+        !takes_colours(&after_update) && trials == [Trial::LightColour, Trial::LetGo, Trial::Top]
+    );
 }
 
 // 0 is what is kept for a keyboard that does not say its firmware: a yes would count after every update.

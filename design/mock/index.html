@@ -810,6 +810,7 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="batteries.js"></script>
 <!-- Mice and keyboards. -->
 <script src="unblock.js"></script>
+<script src="by-depth.js"></script>
 <script src="magnetic.js"></script>
 <script src="access.js"></script>
 <script src="popular-mice.js"></script>
@@ -817,6 +818,8 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="logitech-office.js"></script>
 <!-- "Try it", "Send" and nine settings that came off the closed lists: try-it.js (TRY below). -->
 <script src="try-it.js"></script>
+<!-- Layer keys, tap and hold: before inputs.js, which uses it. -->
+<script src="layer-keys.js"></script>
 <script src="inputs.js"></script>
 <!-- Macros stored in the mouse: wraps the hooks of inputs.js. -->
 <script src="macros.js"></script>
@@ -2155,24 +2158,26 @@ const OP_MODELS = {
   buds4: { model: "OnePlus Buds 4", brand: "OnePlus", adaptive: true, eq: ["Balanced", "Vocal", "Bass"], bass: true,
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], LINK_DUAL] },
-  air7: { model: "Realme Buds Air 7", brand: "Realme", eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+  air7: { model: "Realme Buds Air 7", brand: "Realme", eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"], bass: "bands", untried: ["the dynamic bass levels"],
     sound: [["op.spatial", "Spatial audio"], ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES], ["op.vocal", "Vocal enhancement"]],
-    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["op.wind", "Wind noise reduction"], ["op.answer", "Auto answer"], ["op.dual", "Dual connection"]] },
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], ["op.game", "Game mode", "Less audio delay, for games"], ["op.wind", "Wind noise reduction"], ["op.answer", "Auto answer", "The earbuds answer calls without a press. The caller can hear you at once."], ["op.dual", "Dual connection"]] },
   w3: { model: "Realme Buds Wireless 3", brand: "Realme", readOnly: true },
+  t310: { model: "Realme Buds T310", brand: "Realme", eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"], bass: "bands",
+    sound: [["op.spatial", "Spatial audio"], ["op.vocal", "Vocal enhancement"], ["op.dyn", "Dynamic bass"]], controls: [LINK_GAME, ["op.wind", "Wind noise reduction"], LINK_DUAL] },
   /* Every other confirmed model, approved 2026-12-21 by the coordinator, under the owner's delegation. What a model has, what this
      app changes and each reason are dc-api's (dc_api::oppo::change_refusal): a setting it does not change is its value with the
      reason. No row for what a model lacks: `noise: false` (no strip), `eq: false` (no equalizer). */
-  nord3pro: { model: "OnePlus Nord Buds 3 Pro", brand: "OnePlus", eq: ["Balanced", "Preset 4", "Bass"],
+  nord3pro: { model: "OnePlus Nord Buds 3 Pro", brand: "OnePlus", eq: ["Balanced", "Preset 4", "Bass"], bass: true,
     sound: [LINK_3D, ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_GAME, LINK_DUAL] },
   /* Its noise control, dual connection and spatial audio are open since 2026-12-25 by the maker's own list, noise cancelling without levels. Approved
      2026-12-26 by the coordinator, under the owner's delegation. */
-  t500: { model: "Realme Buds T500", brand: "Realme", noLevels: true, eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"],
+  t500: { model: "Realme Buds T500", brand: "Realme", noLevels: true, eq: ["Balanced", "Deep bass", "Vocal", "Clear bass"], bass: "bands", dynRo: true,
     sound: [["op.spatial", "Spatial audio"], ["ro", "Dynamic bass", "Off", RO_DYN]],
-    controls: [LINK_GAME, LINK_DUAL], untried: ["noise control", "dual connection", "spatial audio"] },
+    controls: [LINK_GAME, LINK_DUAL], untried: ["noise control", "the dynamic bass levels", "dual connection", "spatial audio"] },
   /* Its presets, in-ear detection and dynamic bass are open by the maker's own list (approved 2026-12-26 by the coordinator, under the owner's delegation). */
-  air5pro: { model: "OPPO Enco Air5 Pro", brand: "OPPO", eq: ["Ultimate sound", "Vocal", "Thundering bass"], sound: [LINK_3D, ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
-    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_DUAL], untried: ["in-ear detection", "dynamic bass", "the hearing profile"] },
+  air5pro: { model: "OPPO Enco Air5 Pro", brand: "OPPO", eq: ["Ultimate sound", "Vocal", "Thundering bass"], bass: true, sound: [LINK_3D, ["op.dyn", "Dynamic bass"], ["ro", "High-res audio", "Off", RO_HIRES]],
+    controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_DUAL], untried: ["the bass level", "in-ear detection", "dynamic bass", "the hearing profile"] },
   t01: { model: "Realme Buds T01", brand: "Realme", noise: false, eq: ["Preset 1", b => `Device Center does not know the names of these earbuds' presets yet, so it only shows the preset. You can change it in the ${b} app.`], eqRow: true,
     sound: [], controls: [LINK_GAME] },
   t110: { model: "Realme Buds T110", brand: "Realme", noise: false, eq: false, sound: [], controls: [LINK_GAME] },
@@ -2196,11 +2201,23 @@ const OP_MODELS = {
     controls: [["op.ear", "In-ear detection", "The earbuds pause music when one comes out"], LINK_DUAL],
     foot: `Only noise control, the EQ preset and dual connection are confirmed on the Enco X3. ${opUntried(["in-ear detection", "the hearing profile"])} ${OP_REST}` }
 };
-const OP_MORE_DEF = { "op.dyn": "on", "op.game": "off", "op.vocal": "off", "op.wind": "on", "op.answer": "off", "op.bass": "2" };
+const OP_MORE_DEF = { "op.low": "3", "op.mid": "-2", "op.high": "2", "op.dyn": "on", "op.game": "off", "op.vocal": "off", "op.wind": "on", "op.answer": "off", "op.bass": "2" };
 const opBassWords = v => Number(v) > 0 ? `+${v}` : `${v}`;
+/* The earbuds keep the bass with the equalizer in use, a person's own one too, so it is changed only while a ready-made preset is in use
+   (`op.own`: an own equalizer; `op.noeq`: a preset the app does not know, or none was read). `bandsOf`: the models with three levels. */
+const OP_BANDS = [["op.low", "Low tones", "3"], ["op.mid", "Middle tones", "-2"], ["op.high", "High tones", "2"]];
+/* Approved 2026-12-29 by the coordinator, under the owner's delegation. */
+const opBassWhy = (dyn, bands) => fv("op.own", "") === "on" ? `Your own equalizer is in use and keeps its own ${bands ? "levels. Choose an EQ preset to change them" : "bass. Choose an EQ preset to change it"}.` : fv("op.noeq", "") === "on" ? "Device Center does not know which EQ preset is in use, so it only shows the bass."
+  : !dyn ? `Turn on Dynamic bass${(OP_MODELS[fv("op.model", "nord4")] || {}).dynRo ? " in the Realme app" : ""} to change the ${bands ? "levels" : "level"}.` : "";
+function opBands(d, lock) {
+  const dyn = !(OP_MODELS[fv("op.model", "nord4")] || {}).dynRo && fval("op.dyn", OP_MORE_DEF["op.dyn"]).now === "on", why = opBassWhy(dyn, true);
+  return [fr("Dynamic bass levels", why || "Changing the EQ preset sets these three, too.", ""), ...OP_BANDS.flatMap(([key, title, def]) => { const v = fval(key, def);
+    return [fr(title, "", `<span class="row-value">${opBassWords(v.now)}</span>`), `<div class="slider-row"><input type="range" min="-5" max="5" value="${v.now}" aria-label="${title}" ${why || lock ? "disabled" : ""}></div>`,
+      v.wait ? fwait(`Waiting for ${d.name} to confirm ${opBassWords(v.wait)}…`) : v.bad ? ferr(`${d.name} did not confirm the change. Still ${opBassWords(v.now)}.`, fto(key, v.now, v.bad)) : ""]; })];
+}
 function opBass(d, lock) {
-  const v = fval("op.bass", OP_MORE_DEF["op.bass"]), dyn = fval("op.dyn", OP_MORE_DEF["op.dyn"]).now === "on";
-  return [fr("Bass level", dyn ? "" : "Turn on Dynamic bass to change the level.", `<span class="row-value">${opBassWords(v.now)}</span>`),
+  const v = fval("op.bass", OP_MORE_DEF["op.bass"]), on = fval("op.dyn", fv("op.model", "nord4") === "nord4" ? OP_DEF["op.dyn"] : OP_MORE_DEF["op.dyn"]).now === "on", why = opBassWhy(on, false), dyn = !why;
+  return [fr("Bass level", why, `<span class="row-value">${opBassWords(v.now)}</span>`),
     `<div class="slider-row"><input type="range" min="-5" max="5" value="${v.now}" aria-label="Bass level" ${dyn && !lock ? "" : "disabled"}></div>`,
     v.wait ? fwait(`Waiting for ${d.name} to confirm ${opBassWords(v.wait)}…`) : v.bad ? ferr(`${d.name} did not confirm the change. Still ${opBassWords(v.now)}.`, fto("op.bass", v.now, v.bad)) : ""];
 }
@@ -2220,7 +2237,7 @@ function pageOppoMore(d0, m0) {
     return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Noise control", [val("Noise control", "Noise cancelling")])}
       ${opSections(d, [val("EQ preset", "Deep bass")], [val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "On")], [val("Game mode", "Off")], `Device Center only shows the settings of this model. Change them in the ${m.brand} app.`, true)}${tail}`;
   }
-  const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass"].some(k => fval(k, OP_MORE_DEF[k]).wait);
+  const lock = opWaiting() || ["op.dyn", "op.game", "op.vocal", "op.wind", "op.answer", "op.bass", "op.low", "op.mid", "op.high"].some(k => fval(k, OP_MORE_DEF[k]).wait);
   const def = k => OP_MORE_DEF[k] ?? OP_DEF[k];
   const tog = ([k, title, a, b]) => k === "ro" ? opRO(title, a, b(m.brand)) : [fr(title, k === "op.dual" ? opDualSub() : a || "", (() => { const v = fval(k, def(k)), on = v.now === "on"; return fsw(on, fto(k, v.now, on ? "off" : "on"), title, { pending: !!v.wait, disabled: lock && !v.wait }); })()),
     fmsg(k, def(k), `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
@@ -2239,7 +2256,7 @@ function pageOppoMore(d0, m0) {
   const showLv = !m.noLevels && (fam === "nc" || waitFam === "nc");
   const levels = showLv ? `<div class="row noicon side"><span class="row-main"><span class="row-title">Noise cancelling level</span>${now === "nc-any" ? `<span class="row-sub">The earbuds have not said which level is on, so none is marked.</span>` : ""}</span></div><div class="f-pick"><span class="chips">${OP_LEVELS.map(([k, l]) => `<button class="chip ${v.wait === k ? "pending" : ""}" aria-pressed="${k === now}" ${k === now ? "" : `data-fx="${fto("op.nc", v.now, k)}"`} ${lock ? "disabled" : ""}>${l}</button>`).join("")}</span></div>` : "";
   const noise = m.noise === false ? "" : m.noise ? fgrp("Noise control", [opRO("Noise control", m.noise[0], m.noise[1](m.brand))]) : `<div class="group-title">Noise control</div><div class="group"><div class="modes" style="--n:${segs.length}">${strip}</div>${status}${levels}</div>`;
-  const NOTE = m.foot || `Every setting shows what the earbuds last confirmed.${m.untried ? ` ${opUntried(m.untried)}` : ""}`, soundRows = [...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)], controlRows = m.controls.flatMap(tog);
+  const NOTE = m.foot || `Every setting shows what the earbuds last confirmed.${m.untried ? ` ${opUntried(m.untried)}` : ""}`, soundRows = [...(m.bass === "bands" ? [...m.sound.flatMap(tog), ...opBands(d, lock)] : [...(m.bass ? opBass(d, lock) : []), ...m.sound.flatMap(tog)])], controlRows = m.controls.flatMap(tog);
   return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${noise}
     ${opSections(d, eqRows, soundRows, controlRows, NOTE, m.controls.length === 1 && m.controls[0][1] === "Game mode")}${m.battery ? `<p class="footnote">Device Center reads only the battery and the firmware version of these earbuds.</p>` : ""}
     ${tail}`;
@@ -2261,9 +2278,9 @@ function pageOppoByName(d) {
     <div class="group-title"> </div><div class="group">${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const why = byNameBanner();
   const devices = fgrp("Connected devices", [dash("Connected devices")]);
-  if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${why}${fgrp("Settings", ["Noise control", "EQ preset", "Custom presets", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass", "Hearing profile"].map(dash))}${devices}${tail}`;
+  if (fv("op") === "byname-none") return `${hero(d)}${linkBanner(d)}${why}${fgrp("Settings", ["Noise control", "EQ preset", "Custom presets", "Bass level", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass", "Hearing profile"].map(dash))}${devices}${tail}`;
   return `${hero(d)}${linkBanner(d)}${why}${fgrp("Noise control", [val("Noise control", "Noise cancelling, auto")])}
-    ${fgrp("Sound", [val("EQ preset", "Balanced"), dash("Custom presets"), val("Spatial audio", "Off"), val("Dynamic bass", "Off"), val("Hearing profile", "Off")])}
+    ${fgrp("Sound", [val("EQ preset", "Balanced"), dash("Custom presets"), val("Bass level", "+2"), val("Spatial audio", "Off"), val("Dynamic bass", "Off"), val("Hearing profile", "Off")])}
     ${fgrp("Controls", [val("In-ear detection", "On"), val("Dual connection", "On")])}${devices}${tail}`;
 }
 function pageOppo(d0) {
@@ -2276,20 +2293,20 @@ function pageOppo(d0) {
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
   const tail = `${oxDevices(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${byName() ? "" : oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
-  const rows = ["Noise control", "EQ preset", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"];
+  const rows = ["Noise control", "EQ preset", "Bass level", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"];
   if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", rows.map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
-  if (st === "reading") return `${hero(d)}${linkBanner(d)}${oxBanner(d)}<div class="group-title">Noise control</div><div class="group"><div class="modes sk-modes" style="--n:3" aria-busy="true">${Array.from({ length: 3 }, () => sk("100%", 46, 999)).join("")}${vh("Noise control: not read yet")}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div></div>${opSections(d, [skValueRow("EQ preset", 120)], [skValueRow("Spatial audio", 40), skValueRow("Dynamic bass", 40)], [skValueRow("In-ear detection", 40), skValueRow("Dual connection", 40)], "Changes are off until the earbuds answer.")}${tail}`;
+  if (st === "reading") return `${hero(d)}${linkBanner(d)}${oxBanner(d)}<div class="group-title">Noise control</div><div class="group"><div class="modes sk-modes" style="--n:3" aria-busy="true">${Array.from({ length: 3 }, () => sk("100%", 46, 999)).join("")}${vh("Noise control: not read yet")}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div></div>${opSections(d, [skValueRow("EQ preset", 120)], [skValueRow("Bass level", 120), skValueRow("Spatial audio", 40), skValueRow("Dynamic bass", 40)], [skValueRow("In-ear detection", 40), skValueRow("Dual connection", 40)], "Changes are off until the earbuds answer.")}${tail}`;
   if (why) { const no = rows.map(t => fr(t, why(d), fdash)); return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${opSections(d, no.slice(0, 2), no.slice(2), [], "", false, "Settings")}${tail}`; }
   const eq = fval("op.eq", OP_DEF["op.eq"]), eqUnknown = st === "eq-unknown";
   const eqRows = [`<div class="row noicon side"><span class="row-main"><span class="row-title">EQ preset</span></span></div><div class="f-pick"><span class="chips">${OP_EQ.map(x => `<button class="chip ${eq.wait === x ? "pending" : ""}" aria-pressed="${!eqUnknown && x === eq.now}" ${!eqUnknown && x === eq.now ? "" : `data-fx="${fto("op.eq", eq.now, x)}"`} ${lock ? "disabled" : ""}>${x}</button>`).join("")}</span></div>`,
     eqUnknown && `<div class="status-line">The earbuds use preset 5, which is not in this model's list (a custom EQ set in the OnePlus app). No option is selected.</div>`,
     fmsg("op.eq", OP_DEF["op.eq"], `Waiting for ${d.name} to confirm…`, n => `${d.name} did not confirm the change. Still ${n}.`)];
   return `${hero(d)}${linkBanner(d)}${byNameBanner()}${oxBanner(d)}${top}${opNoise(d, lock)}
-    ${opSections(d, eqRows, [...opTog(d, "op.spatial", "Spatial audio", "", lock),
+    ${opSections(d, eqRows, [...opBass(d, lock), ...opTog(d, "op.spatial", "Spatial audio", "", lock),
       ...opTog(d, "op.dyn", "Dynamic bass", "", lock)],
       [...opTog(d, "op.ear", "In-ear detection", "The earbuds pause music when one comes out", lock),
       ...opTog(d, "op.dual", "Dual connection", opDualSub(), lock)],
-      earlier ? "Changes are off until the earbuds send current values." : `Every setting shows what the earbuds last confirmed. ${opUntried(["dynamic bass"])}`)}
+      earlier ? "Changes are off until the earbuds send current values." : `Every setting shows what the earbuds last confirmed. ${opUntried(["the bass level", "dynamic bass"])}`)}
     ${tail}`;
 }
 
@@ -2830,6 +2847,10 @@ const SCENES = {
   "OnePlus and Realme, the other models (approved, G105)": { "oppo-buds4": ["Buds 4: Adaptive, bass level, game mode", { ...OP, f: { "op.model": "buds4" } }],
     "oppo-buds4-adaptive-wait": ["Buds 4: Adaptive waiting", { ...OP, f: { "op.model": "buds4", "op.nc": "nc-auto>adaptive" } }],
     "oppo-buds4-adaptive": ["Buds 4: Adaptive on", { ...OP, f: { "op.model": "buds4", "op.nc": "adaptive" } }],
+    "oppo-buds4-bass-own": ["Buds 4: bass while an own equalizer is in use", { ...OP, f: { "op.model": "buds4", "op.own": "on", "op.eq": "own" } }],
+    "oppo-buds4-bass-noeq": ["Buds 4: bass while the preset is not known", { ...OP, f: { "op.model": "buds4", "op.noeq": "on", "op.eq": "own" } }],
+    "oppo-t310": ["Realme Buds T310: three levels", { ...OP, f: { "op.model": "t310", "op.eq": "Deep bass" } }], "oppo-t310-wait": ["Three levels: one waiting", { ...OP, f: { "op.model": "t310", "op.eq": "Deep bass", "op.mid": "-2>1" } }],
+    "oppo-t310-failed": ["Three levels: one not confirmed", { ...OP, f: { "op.model": "t310", "op.eq": "Deep bass", "op.mid": "-2!1" } }], "oppo-t310-own": ["Three levels while an own equalizer is in use", { ...OP, f: { "op.model": "t310", "op.own": "on", "op.eq": "own" } }],
     "oppo-buds4-bass-wait": ["Buds 4: bass level waiting", { ...OP, f: { "op.model": "buds4", "op.bass": "2>4" } }],
     "oppo-buds4-nodyn": ["Buds 4: bass level needs dynamic bass", { ...OP, f: { "op.model": "buds4", "op.dyn": "off" } }],
     "oppo-air7": ["Realme Buds Air 7: presets and switches", { ...OP, f: { "op.model": "air7", "op.nc": "nc-high", "op.eq": "Deep bass" } }],

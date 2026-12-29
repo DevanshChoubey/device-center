@@ -424,6 +424,7 @@ pub(super) fn writes(mouse: Said<'_>, wanted: &InputSetting) -> Option<Vec<Ask>>
         | InputSetting::SmartReel(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::WheelRelease(_)
         | InputSetting::WheelForce(_)
         | InputSetting::WheelStage(_)

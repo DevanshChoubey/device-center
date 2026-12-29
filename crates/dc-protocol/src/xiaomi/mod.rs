@@ -11,6 +11,7 @@ pub mod auth;
 pub mod evidence;
 pub mod frame;
 pub mod guard;
+pub mod levels;
 pub mod messages;
 pub mod models;
 pub mod scrub;

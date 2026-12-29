@@ -429,6 +429,8 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     let mut keys = current.to_vec();
@@ -523,6 +525,7 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         },
         depths_not_tried: false,
         rapid_not_tried: false,
+        letter_jobs: Vec::new(),
         jobs: dc_core::input_keys::KeyJobs::default(),
         offers: raw.iter().filter(shown).filter_map(offer).collect(),
         depths: Vec::new(),
@@ -532,8 +535,11 @@ fn reading(mouse: &Mouse, found: &Found, profile: u8, raw: &[RawKey]) -> KeyRead
         raw_depths: Vec::new(),
         fixed: None,
         rapid_needs_one: false,
+        let_go: false,
+        top: false,
         farthest_move: None,
         one_move: false,
+        more: dc_core::input_keys::MoreKeys::default(),
         stored: Vec::new(),
         name: String::new(),
     }

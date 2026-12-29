@@ -17,11 +17,13 @@ pub mod trial;
 pub mod unread;
 
 pub use keys::{
-    ActionChip, BOTH, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE, DepthCell,
-    DepthSlider, DepthView, Drawing, ForAll, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft,
-    JobKind, JobsView, KeepRow, KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, MacroChips,
-    OlderCopies, Opened, Picked, Picks, PutBack, RapidWay, SecondKey, TapTime, Target, depth_mark,
-    depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part, put_back,
+    ActionChip, BOTH, BottomRow, Choice, ChosenDepth, ChosenJob, ChosenKey, Count, DEPTH_TITLE,
+    DOES_TITLE, DeeperRow, DeeperView, DepthCell, DepthSlider, DepthView, Drawing, ForAll,
+    GUARD_TITLE, JOBS_ROW, JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, KeepRow,
+    KeyAsk, KeyAsks, KeyCell, KeysPage, KeysView, LayerPart, LineAt, MacroChips, OlderCopies,
+    Opened, PRESSES, PairWay, Picked, Picks, PutBack, RapidWay, SecondKey, Slides, TapTime, Target,
+    Together, TogetherDraft, depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page,
+    keys_page, keys_title, part, put_back,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
@@ -175,6 +177,7 @@ impl Shown {
             only_ours: false,
             battery_from_system: own.is_some(),
             known_lit: false,
+            told_lights: dc_api::input_devices::ToldLights::No,
             keys: None,
             stores_macros: false,
             macros: None,

@@ -4,7 +4,7 @@
 use dc_api::DeviceSnapshot;
 use dc_api::oppo::{
     AncLevel, CustomPreset, Host, HostState, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting,
-    Side,
+    Side, Tones,
 };
 use dc_core::{Freshness, Reading, WriteState};
 
@@ -43,11 +43,31 @@ pub(crate) fn not_tried(s: &DeviceSnapshot) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The one bass level and the three, of which a model has one form.
+fn bass_lines(o: &OppoReadings) -> [(String, String); 2] {
+    let three = |w: &WriteState<Tones>| {
+        write_state(w, |t| {
+            format!("low {}, middle {}, high {}", t.low, t.middle, t.high)
+        })
+    };
+    [
+        (
+            "Bass level".to_owned(),
+            reading(&o.bass_level, |w| write_state(w, ToString::to_string)),
+        ),
+        (
+            "Dynamic bass levels".to_owned(),
+            reading(&o.bass_tones, three),
+        ),
+    ]
+}
+
 /// The OPPO lines of a status block, as (label, text).
 pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
     let setting = |label: &str, text: String| (label.to_owned(), text);
     let switch_line =
         |r: &Reading<WriteState<bool>>| reading(r, |w| write_state(w, |v| switch(*v)));
+    let [level, tones] = bass_lines(o);
     let mut lines = vec![
         setting(
             "Noise control",
@@ -57,10 +77,8 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
             "EQ preset",
             reading(&o.eq_preset, |w| write_state(w, |v| eq_preset(*v))),
         ),
-        setting(
-            "Bass level",
-            reading(&o.bass_level, |w| write_state(w, ToString::to_string)),
-        ),
+        level,
+        tones,
         setting("In-ear detection", switch_line(&o.in_ear_detection)),
         setting("Game mode", switch_line(&o.game_mode)),
         setting("Dual connection", switch_line(&o.dual_connection)),
@@ -139,6 +157,7 @@ pub(crate) fn confirmed_value(
         OppoSetting::NoiseControl(_) => confirmed(&o.noise_control, |v| noise_mode(*v)),
         OppoSetting::EqPreset(_) => confirmed(&o.eq_preset, |v| eq_preset(*v)),
         OppoSetting::BassLevel(_) => confirmed(&o.bass_level, ToString::to_string),
+        OppoSetting::BassTone(tone, _) => confirmed(&o.bass_tones, |t| t.of(tone).to_string()),
         OppoSetting::Switch(feature, _) => confirmed(o.switch(feature), |v| switch(*v)),
         OppoSetting::Gesture(side, gesture, _) => {
             confirmed(o.gestures.get(side, gesture), |v| v.name())
@@ -287,6 +306,8 @@ mod tests {
             noise_control: e(),
             eq_preset: e(),
             bass_level: e(),
+            bass_tones: e(),
+            bass_range: None,
             in_ear_detection: e(),
             game_mode: e(),
             dual_connection: e(),
@@ -326,6 +347,7 @@ mod tests {
                 "Noise control",
                 "EQ preset",
                 "Bass level",
+                "Dynamic bass levels",
                 "In-ear detection",
                 "Game mode",
                 "Dual connection",
@@ -688,6 +710,8 @@ mod tests {
             noise_control: unsupported(),
             eq_preset: unsupported(),
             bass_level: unsupported(),
+            bass_tones: unsupported(),
+            bass_range: None,
             in_ear_detection: unsupported(),
             game_mode: unsupported(),
             dual_connection: unsupported(),

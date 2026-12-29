@@ -26,6 +26,9 @@ struct State {
     ram: [Vec<u8>; 3],
     flash: [Vec<u8>; 3],
     current: usize,
+    /// The minutes until it sleeps, and whether it keeps others.
+    sleep: u8,
+    keeps: bool,
 }
 
 #[derive(Clone)]
@@ -53,6 +56,23 @@ impl State {
             5 => {
                 self.codes[usize::from(sent[2]) * PLACES + place(&sent[3..])] =
                     u16::from_be_bytes([sent[5], sent[6]]);
+            }
+            // Of what else it can have, it is built only with the time until it sleeps. The light goes out after 40 seconds.
+            0xA7 => {
+                let [low, high] = (u16::from(self.sleep) * 60).to_le_bytes();
+                match sent[2] {
+                    1 => answer[3..7].copy_from_slice(&[0, 2, 0, 1 << 4]),
+                    0x0B => answer[3..8].copy_from_slice(&[0, 40, 0, low, high]),
+                    0x0C => {
+                        assert_eq!(sent[3..5], [40, 0]);
+                        let new = u16::from_le_bytes([sent[5], sent[6]]) / 60;
+                        if self.keeps {
+                            self.sleep = u8::try_from(new).unwrap();
+                        }
+                        answer[3] = 0;
+                    }
+                    other => panic!("{other:02X}"),
+                }
             }
             0xA9 => self.hall(sent[2], &sent[3..], &mut answer[3..]),
             _ => answer[1] = 0xFF,
@@ -151,6 +171,8 @@ impl Rig {
             ram: [profile.clone(), profile.clone(), profile.clone()],
             flash: [profile.clone(), profile.clone(), profile],
             current: 0,
+            sleep: 10,
+            keeps: true,
         })));
         let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
         let bus = Box::new(keyboard.clone());
@@ -231,6 +253,27 @@ fn nobody_is_known_to_have_tried_it() {
 }
 
 #[test]
+fn the_time_until_it_sleeps_counts_only_when_the_keyboard_says_so() {
+    for (keeps, minutes) in [(true, 30), (false, 10)] {
+        let r = Rig::new();
+        r.with(|k| k.keeps = keeps);
+        r.service.read_settings(r.id).wait().unwrap();
+        assert!(r.service.snapshots()[0].settings_not_tried().is_some());
+        r.clock.advance(2_000);
+        let done = r.service.set(r.id, InputSetting::SleepAfter(1800)).wait();
+        assert_eq!(done == DONE, keeps, "{done:?}");
+        assert_eq!(r.with(|k| k.sleep), minutes);
+        let settings = r.service.snapshots().remove(0).settings.unwrap();
+        let Some(Reading::Value { value, .. }) = settings.values.get(&InputField::SleepAfter)
+        else {
+            panic!("it sleeps");
+        };
+        let shown = InputSetting::SleepAfter(u16::from(minutes) * 60);
+        assert_eq!(value.shown(), &shown);
+    }
+}
+
+#[test]
 fn a_pair_is_made_and_what_it_cannot_do_is_refused() {
     let r = Rig::new();
     let before = r.with(|k| k.ram.clone());
@@ -248,6 +291,30 @@ fn a_pair_is_made_and_what_it_cannot_do_is_refused() {
     }
     let stays = JobChange::Use(KeyJob::Stays { repeats: false });
     assert_eq!(keys.can_get(KeyPosition(8), stays), Ok(()));
+    // Another way for the same two keys, but not with a third one, and not a second job beside it.
+    let counts = Counts::This;
+    let other_way = |with| JobChange::Use(KeyJob::OneOf { with, counts });
+    let has = keys.depths.iter().find(|d| d.job == Some(pair)).unwrap();
+    assert_eq!(keys.can_get(has.position, other_way(OTHER)), Ok(()));
+    assert!(
+        keys.can_get(has.position, other_way(KeyPosition(8)))
+            .is_err()
+    );
+    assert!(keys.can_get(has.position, stays).is_err());
+    assert_eq!(r.job(other_way(OTHER)), DONE);
+    let json: serde_json::Value =
+        serde_json::from_str(&json_device(&r.service.snapshots()[0])).unwrap();
+    let told = &json["device"]["keys"];
+    assert_eq!(
+        told["jobs"],
+        serde_json::json!(["last-wins", "stays", "one-of"])
+    );
+    let depths = told["depths"].as_array().unwrap();
+    let back = depths.iter().find(|d| d["position"] == OTHER.0).unwrap();
+    assert_eq!(
+        back["job"],
+        serde_json::json!({ "kind": "one-of", "with": has.position.0, "counts": "other" })
+    );
     assert_eq!(r.job(JobChange::Off), DONE);
     r.with(|k| assert_eq!(k.flash, before));
 }

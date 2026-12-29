@@ -67,6 +67,9 @@ const CONFIRMED: &str =
 const CONFIRMED_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked once when it is \
                               switched on, and then tells its battery by itself, because asking often breaks its \
                               radio link.";
+/// The same of a headset that is asked for its settings once, and for its battery every minute.
+const CONFIRMED_SETTINGS_ONCE: &str = "Every setting shows what the headset last confirmed. It is asked for them when it is switched on and after a \
+                                       change, and once a minute only for its battery and the balance, because asking often can make it crackle.";
 /// The same of a headset whose receiver has to be put in another mode for it.
 const CONFIRMED_SELDOM: &str = "Every setting shows what the headset last confirmed. It is read every five minutes and when you open this page.";
 const BATTERY_ONLY: &str = "Device Center only reads the battery of this model.";
@@ -503,6 +506,9 @@ pub fn page(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Page<HeadsetSetting
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::Once => {
             CONFIRMED_ONCE.to_owned()
         }
+        Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::SettingsOnce => {
+            CONFIRMED_SETTINGS_ONCE.to_owned()
+        }
         Some(_) | None if s.state == HeadsetState::On && s.asked == Asked::EveryFiveMinutes => {
             CONFIRMED_SELDOM.to_owned()
         }
@@ -649,6 +655,9 @@ fn send_line(
 ) -> UnreadLine {
     let words = |what| headset_unread_line(offers, what);
     if let Some(what) = state.waits.filter(|w| ours(*w)) {
+        if let HeadsetUnread::Bands(_) = what {
+            return UnreadLine::Waits("Sending ten bands\u{2026}".to_owned());
+        }
         return UnreadLine::Waits(format!("Sending {}\u{2026}", words(what)));
     }
     if let Some((_, why)) = state.failed.filter(|(what, _)| ours(*what)) {
@@ -658,11 +667,51 @@ fn send_line(
         return UnreadLine::None;
     };
     let time = clock_time(sent.at, &now.tz);
+    if let HeadsetUnread::Bands(_) = sent.what {
+        let what = words(sent.what);
+        let text =
+            format!("Sent at {time}: {what}. The headset does not say whether it took them.");
+        return UnreadLine::Sent(text);
+    }
     UnreadLine::Sent(if sent.what == HeadsetUnread::Keep {
         format!("Sent at {time}. The headset does not say whether it kept them.")
     } else {
         let what = words(sent.what);
         format!("Sent at {time}: {what}. The headset does not say whether it took it.")
+    })
+}
+
+/// The ten bands of a headset that never tells them (design/mock/try-it.js, `send-bands*`, approved 2026-12-29 by the coordinator, under
+/// the owner's delegation).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentBands {
+    /// The frequency of each, the lowest first.
+    pub titles: Vec<String>,
+    /// Whether anything can be sent now.
+    pub enabled: bool,
+    /// What was sent of them.
+    pub line: UnreadLine,
+}
+
+/// The title of their group.
+pub const BANDS_GROUP: &str = "Equalizer in the headset";
+/// The title of the row with the button.
+pub const BANDS_TITLE: &str = "Ten bands, sent together";
+/// The line under it.
+pub const BANDS_SUB: &str = "They start at 0 dB here. That is not what the headset has: it can't tell. Sending replaces the equalizer it has now.";
+
+/// The ten bands, where they can be sent.
+#[must_use]
+pub fn sent_bands(s: &HeadsetSnapshot, state: SendState<'_>, now: &Now) -> Option<SentBands> {
+    let offers = s.sends.filter(|o| !o.bands.is_empty())?;
+    let ours = |w| matches!(w, HeadsetUnread::Bands(_));
+    Some(SentBands {
+        titles: (0..)
+            .zip(offers.bands)
+            .map(|(n, hertz)| band_title(n, Some(*hertz)))
+            .collect(),
+        enabled: s.state == HeadsetState::On && state.waits.is_none(),
+        line: send_line(offers, state, ours, now),
     })
 }
 

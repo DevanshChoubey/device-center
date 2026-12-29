@@ -21,10 +21,10 @@ const INFO_1: [(u32, &str); 5] = [
 const INFO_5_REAL: &str = "in fe dc ba 00 02 00 2c 00 01 05 01 10 38 10 38 05 03 27 17 50 6a 02 04 \
                            01 02 05 00 03 06 10 38 04 07 4b 50 64 02 08 02 02 09 00 02 0c 00 02 0d \
                            02 02 0e 00 ef";
-// provenance: `READ_NOISE` and `SETTINGS_NOISE` with the next number
-const READ_2: &str = "out fe dc ba c4 f3 00 07 02 00 02 00 07 00 0b ef";
-const SETTINGS_2: &str = "in fe dc ba 04 f3 00 1a 00 02 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 \
-                          05 03 00 07 00 04 00 0b 01 00 ef";
+// provenance: `READ_5` and `SETTINGS_5` with the next number
+const READ_2: &str = "out fe dc ba c4 f3 00 0b 02 00 02 00 03 00 07 00 0b 00 25 ef";
+const SETTINGS_2: &str = "in fe dc ba 04 f3 00 22 00 02 0e 00 02 04 08 08 01 01 01 02 03 02 03 04 \
+                          05 03 00 03 00 03 00 07 00 04 00 0b 01 00 03 00 25 00 ef";
 /// The answer to our challenge in the capture, with one byte changed.
 const WRONG: &str =
     "in fe dc ba 07 50 00 13 00 00 01 00 95 3f fa 34 f0 b8 75 cd 3b 68 50 b9 74 85 6c ef";
@@ -108,7 +108,10 @@ async fn a_right_answer_that_comes_late_resumes_the_handshake() {
             5040,
             "in fe dc ba 04 02 00 13 00 03 05 01 20 22 20 22 05 03 27 17 50 6a 04 07 e4 ff 64 ef",
         ),
-        (5040, "out fe dc ba c4 f3 00 07 04 00 02 00 07 00 0b ef"),
+        (
+            5040,
+            "out fe dc ba c4 f3 00 0b 04 00 02 00 03 00 07 00 0b 00 25 ef",
+        ),
     ]);
     let e = connect(&lines).await;
     sleep(Duration::from_millis(5100)).await;

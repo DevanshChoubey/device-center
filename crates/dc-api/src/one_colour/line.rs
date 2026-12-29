@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use dc_core::DeviceId;
+use dc_core::{DeviceId, Timestamp};
 
 use super::kept::Whose;
 use super::plan::{Change, Losses, away, current};
@@ -26,6 +26,8 @@ pub enum End {
     NoAnswer,
     /// It was sent, and the device did not say that it has it.
     NotConfirmed,
+    /// It was told, at this time, and never says whether it did it.
+    Sent(Timestamp),
     /// It was unplugged.
     Unplugged,
     /// Nothing was sent, for this reason.
@@ -43,6 +45,7 @@ impl End {
             Self::Refused(_)
             | Self::NoAnswer
             | Self::NotConfirmed
+            | Self::Sent(_)
             | Self::Unplugged
             | Self::LeftOut(_)
             | Self::Stopped => false,
@@ -58,6 +61,7 @@ impl End {
             Self::Refused(_) => "Refused",
             Self::NoAnswer => "No answer",
             Self::NotConfirmed => "Not confirmed",
+            Self::Sent(_) => "Sent",
             Self::Unplugged => "Unplugged",
             Self::LeftOut(_) => "Left out",
             Self::Stopped => "Stopped",
@@ -108,6 +112,8 @@ pub struct Line {
     pub(super) counted: bool,
     /// Nothing more is sent to it: the person chose something else.
     pub(super) cut: bool,
+    /// It never says what its lights show: it is only told.
+    pub(super) told: bool,
     /// What it said of each setting in `done` when that was so.
     pub(super) says: Vec<InputSetting>,
 }
@@ -131,6 +137,27 @@ impl Line {
         ))
     }
 
+    /// The same, with when it was sent to a device that never confirms it; `time` says that as this front end does.
+    #[must_use]
+    pub fn outcome_at(&self, goal: Goal, time: impl Fn(Timestamp) -> String) -> Option<String> {
+        let text = self.outcome(goal)?;
+        Some(match (self.sent_at(), goal) {
+            (None, _) => text,
+            (Some(at), Goal::Set(_)) => format!("Sent {}. {text}", time(at)),
+            (Some(at), Goal::Back) => format!("{text}. Sent {}", time(at)),
+        })
+    }
+
+    /// When it was told, for a device that never says whether it did it.
+    #[must_use]
+    pub const fn sent_at(&self) -> Option<Timestamp> {
+        if let State::Ended(End::Sent(at)) = self.state {
+            Some(at)
+        } else {
+            None
+        }
+    }
+
     /// Whether it has what was asked for.
     #[must_use]
     pub fn is_well(&self) -> bool {
@@ -141,7 +168,7 @@ impl Line {
     pub(super) fn can_again(&self) -> bool {
         match &self.state {
             State::Ended(end) => match end {
-                End::Confirmed | End::Already | End::LeftOut(_) => false,
+                End::Confirmed | End::Already | End::Sent(_) | End::LeftOut(_) => false,
                 End::Refused(_)
                 | End::NoAnswer
                 | End::NotConfirmed

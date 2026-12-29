@@ -343,9 +343,9 @@ Each of the `settings` has:
 - `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
   `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
   back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
-  run. Each device has `id`, `name`, `plan` (`changes`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
+  run. Each device has `id`, `name`, `plan` (`changes`, `tells`, `nothing-to-do` or `left-out`), `shows` (the colour it will report, `off`, or `null`), `can_be_put_back`,
   `changed_elsewhere` (only for `put-back`), `outcome` (`null` when nothing was tried, else `confirmed`, `nothing-to-do`, `refused`, `no-answer`, `not-confirmed`,
-  `unplugged` or `left-out`) and `text`, a sentence for people. The exit code is 3 when a device that was sent something did not confirm it, or when
+  `unplugged`, `sent` or `left-out`) and `text`, a sentence for people. A keyboard that never says which colours it has is `tells`, and then `sent`: that is not confirmed, and does not change the exit code. The exit code is 3 when a device that was sent something did not confirm it, or when
   `put-back --yes` left one as it is, and 1 when all is well but `error` is set.
   `put-back` leaves out a device whose lights something else changed since, also with `--yes`, until `--changed-elsewhere <device>` names it. A light that shows
   something that cannot be set again is only changed when `--no-way-back <device>` names its device. What was kept at another port or by another connection can be of
@@ -358,8 +358,13 @@ Each of the `settings` has:
 - `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
-- `dcx input job <device> <key> last-wins <other> --json`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
-- In place of `<key>`, `depth`, `rapid-trigger` and `rapid-distances` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
+- `dcx input dead-zone <device> <key> <millimetres> --json` changes the dead zone at the bottom of a magnetic key, where `depths` has one: `letting_go` and `dead_zone` as `{"count": .., "per_mm": ..}`, and `dead_zone_most`, the most it
+  can be here in hundredths of a millimetre, or `null` when it stays as it is. `dcx input depth <device> <key> original` puts it back, too. It prints the same.
+- `dcx input dead-zone <device> <key> <millimetres> --top --json` changes the one at the top of one key, once `keys` has `"dead_zone_top_open": true`; `depths` then has it as `dead_zone_top`. It prints the same.
+- `dcx input let-go <device> <key> <millimetres> --json` changes the number for letting go of one magnetic key, once `keys` has `"letting_go_open": true`: after a yes in `dcx input try`. It prints the same.
+- `dcx input job <device> <key> last-wins <other> --json`, `one-of <other> this|other|deeper|neither`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
+- `dcx input second-press <device> <key> <mm|bottom> --json` sets where a second press of a magnetic key starts, and `dcx input guard <device> <key> on`, `off`, `deeper <mm>` or `lasts <ms>` its guard against slips; the time is for every key. A device that has them has `deeper` in `keys`: for each key `position`, `second_press` (hundredths of a millimetre, `"bottom"` or `"other"`), `guarded` and `guard_deeper` (hundredths of a millimetre, or `null`), and beside it `guard_ms`. What a second press does is in `map` and `places` with "Layer 2" in the name. `deeper_not_tried`: `true`, or the names of what nobody is known to have changed on this model.
+- In place of `<key>`, `depth`, `rapid-trigger`, `rapid-distances` and `dead-zone` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.
 
@@ -375,6 +380,7 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | --- | --- |
 | `map` | [A reading](#a-reading). Its `value` has `profile`, the one in use as the device counts them, and `keys`, each with `position` and `does` |
 | `functions` | What a button can do to the mouse itself: the words below that this mouse takes. With one of `dpi-400` and `dpi-800` it takes any DPI from 100 to 6400. Left out when there are none |
+| `layers` | `count`, how many layers the keyboard says it has, and `places`, how many positions one has. Then keys can lead to a layer, and be something else while held. Left out otherwise |
 | `places` | The keys in the order they are shown: `position`, `name`, and `read_only`, why it cannot be changed, left out when it can |
 | `not_tried`, `depths_not_tried`, `rapid_not_tried` | `true` when two separate sources say how to change the keys (how deep they are pressed, rapid trigger), and we know of nobody who tried it on this model. Left out otherwise |
 | `layer_unsure` | `true` when the second layer of a mouse is neither shown nor changed, because some mice of its kind answer for the first one when they are asked about it. Left out otherwise |
@@ -383,14 +389,15 @@ for a new one of what the keys do now, or `restore --copy <id>`. No copy is ever
 | `changed_settings` | The settings that the mouse stores with its buttons and that differ from the copy, such as `dpi-stages` and `polling-rate`. `restore` puts them back too. Left out when there are none |
 | `older_copies` | Left out when there are none. Each has `id`, `made_ms` (left out when not known) and `differing`, the positions of the keys that are different now |
 | `cut_off` | `true` when a change of several keys was cut off in the middle, so `depths` may not be in effect. Left out otherwise |
-| `jobs` | The second jobs that a key can get: of `last-wins`, `tap-hold`, `stays`, `repeats`. Left out when there are none |
+| `jobs` | The second jobs that a key can get: of `last-wins`, `tap-hold`, `stays`, `repeats`, `one-of`. Left out when there are none |
 | `jobs_not_tried` | `true` when we know of nobody who said how they work on this model. Left out otherwise |
+| `pairs_by_letter` | `all`, how many pairs of keys the keyboard has room for, and `free`. There a pair belongs to two letters and not to two keys, and `key_jobs` has each key with one: `position`, and `job` as in `depths`. Left out on other keyboards |
 | `depth_limits` | `min` and `max`, in hundredths of a millimetre. Left out when depths cannot be changed |
-| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down. `job`, left out when it was not read, is `null` for none, `"other"` for one that is only shown, or an object: `kind`, and for `last-wins` the position of the other key in `with`, for `tap-hold` what a tap types in `tap` and its longest time in `within_ms` |
+| `depths` | For magnetic keys: `position`, `press` (how far until it counts, in hundredths of a millimetre) and `rapid`, whether it also reacts when it changes direction further down. `job`, left out when it was not read, is `null` for none, `"other"` for one that is only shown, or an object: `kind`, and for `last-wins` the position of the other key in `with`, for `one-of` the same and in `counts` which key counts while both are held (`this`, `other`, `deeper`, `neither`), for `tap-hold` what a tap types in `tap` and its longest time in `within_ms` |
 | `change` | Left out when the last change was confirmed. `state` is `pending` or `not-confirmed`, and `differing` lists the positions that do something else than was asked. An empty list: the device did not say. `other-changed`: another key was changed than the one that was asked for, `changed` lists which, and no key of the device is changed any more |
 
 `does` is what `dcx input key` takes as the action, or `{"other": "..."}` for what cannot be chosen: `dpi`, `profile`, `wheel-mode`,
-`wheel-tilt`, `layer`, `layer-below`, `repeat`, `macro`, `by-press` or `unknown`. A mouse with a second layer has its buttons twice: the `position` of the second is 256 higher, and its `name`
+`wheel-tilt`, `layer`, `repeat`, `macro`, `by-press` or `unknown`. A mouse with a second layer has its buttons twice: the `position` of the second is 256 higher, and its `name`
 starts with `Layer 2, `. The actions are:
 
 - `off`
@@ -399,6 +406,8 @@ starts with `Layer 2, `. The actions are:
 - `dpi-up`, `dpi-down`, `dpi-next`, `dpi-shift`, `next-profile`, `previous-profile`, `scroll-left`, `scroll-right`, `layer-2` (the other buttons do what they have in the
   second layer while it is held), and `dpi-400` for another DPI while held: only those in `functions`
 - `screen-brighter`, `screen-darker`, `browser`, `mail`, `calculator`, and on keyboards `computer-sleep` and `computer-wake`: only those in `functions`
+- on a keyboard with `layers`: `hold-layer-2` (that layer while the key is held), `toggle-layer-2` (on and off), `layer-below` (the same as in the layer below), and what a tap types with
+  what it is while held, such as `a/hold-ctrl` or `a/hold-layer-2`. Layers are counted from 1. `layer-below` can also be shown where it cannot be chosen
 - a key, named after its place on a US keyboard, such as `a`, `f5`, `enter`, `arrow-up` or `keypad-1`; or what is held with it
   (`ctrl`, `shift`, `alt`, `win`, each also with `right-` before it), as in `ctrl+shift+c`
 
@@ -560,6 +569,7 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `transparency`, `adaptive`, `noise-cancelling`, or `noise-cancelling-` with `auto`, `low`, `mid` or `high` |
 | `equalizer` | `balanced`, `deep-bass`, `vocal`, `clear-bass`, `bass`, `bold`, `ultimate-sound`, `hd-clarity`, `thundering-bass`, `dynaudio`, `bass-boost`, `natural-inspiration`, `classic`, `dynamic-bass`, `clear`, `vibrant`, `crisp-highs`, `dynaudio-original`, `dynaudio-high-res`, `default`, `dynaudio-simple-clear`, `dynaudio-warm-soft`, `gentle`, `reno-dawn`, `reno-sunrise-glow`, `reno-purple-galaxy`, `galactic-monologue` |
 | `bass_level` | Number, below zero for less bass |
+| `dynamic_bass_levels` | The three levels of the realme models that have them: `{"low": n, "middle": n, "high": n}`, below zero for less. Added 2026-12-29 |
 | `dynamic_bass`, `vocal_enhancement`, `wind_noise_reduction`, `spatial_audio`, `high_res_audio`, `game_mode`, `in_ear_detection`, `dual_connection`, `auto_answer`, `hearing_profile` | On or off (`hearing_profile`: whether the earbuds apply the hearing record they hold; added 2026-12-17) |
 | `custom_equalizer` | Read only (added 2026-12-17). The custom presets the earbuds keep, in their order: a list of `{"id": n, "name": "…", "selected": true or false, "min": n, "max": n, "bands": [{"hz": n, "gain": n}, …]}`. Gains are the earbuds' own steps between `min` and `max`, not dB. `unsupported` with a reason where the link's capabilities do not list it or were not read |
 | `dual_connection_devices` | Read only (added 2026-12-17). The devices the earbuds list for dual connection, in their order: a list of `{"name": "…", "state": "connected" or "not-connected" or {"unknown": n}, "this_device": true or false, "main_audio": true or false, "playing": true or false}`. No address. `this_device` is the device asking (this computer). State `01` is `{"unknown": 1}`: the sources disagree on it. `unsupported` with a reason where the link's capabilities do not list it or were not read |
@@ -579,6 +589,8 @@ object, its fields are listed. A setting the model does not have is `unsupported
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, or `{"unknown": n}`; read only |
 | `equalizer` | `standard`, `voice`, `bass`, `treble`, `boost-volume`, `custom`, or `{"unknown": n}` |
 | `low_latency` | On or off |
+| `noise_level` | Of the mode in use: `light`, `balanced`, `deep` or `{"step": n, "of": n}`; in transparency `regular`, `voices`, `surroundings`; or `{"unknown": n}`. Added 2026-12-29 |
+| `automatic_noise_cancelling`, `auto_answer` | On or off. Added 2026-12-29 |
 | `gestures` | A list of `gesture` (`single-tap`, `double-tap`, `triple-tap`, `touch-and-hold`), `left` and `right` (`play-pause`, `previous-track`, `next-track`, `volume-up`, `volume-down`, `none`, or `{"unknown": n}`) |
 
 ### Sennheiser

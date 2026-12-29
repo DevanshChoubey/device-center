@@ -107,7 +107,6 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             GameMode,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-1; owner line PN-OPPO-6.
@@ -126,7 +125,6 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-2; owner line PN-OPPO-7. No `1B` (PN-OPPO-19); 3D audio is `0x0422` (PN-OPPO-20).
@@ -139,7 +137,6 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         noise_report: NoiseReport::Value,
         eq_presets: &named::BOLD_1_DYNAUDIO_7,
         features: &[InEarDetection, DualConnection, HighRes, DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-3; owner line PN-OPPO-8.
@@ -159,7 +156,6 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
             SpatialAudio,
             DynamicBass,
         ],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
     // PN-OPPO-4; owner line PN-OPPO-9.
@@ -172,7 +168,6 @@ pub const ADDED_MODELS: [OppoModel; 5] = [
         noise_report: NoiseReport::Value,
         eq_presets: &PRESETS_3_4_5,
         features: &[DualConnection, GameMode, SpatialAudio, DynamicBass],
-        bass_level: false,
         session: SessionRules::Lockstep,
     },
 ];

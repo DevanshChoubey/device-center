@@ -18,7 +18,7 @@ use dc_core::{
     WriteState,
 };
 use dc_protocol::model::{OPPO_UUID, Uuid128};
-use dc_protocol::oppo::models::FAMILY_LABEL;
+use dc_protocol::oppo::models::{Bass, FAMILY_LABEL};
 use dc_transport::{
     BtAddr, Dir, LinkProfile, PairedDevice, RecordedTransport, Transport, parse, render,
 };
@@ -33,6 +33,7 @@ use crate::session::{COMMAND_CAPACITY, SessionCommand};
 use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod answers;
+mod bass;
 mod confirm;
 mod enco;
 mod find;
@@ -236,6 +237,14 @@ pub(super) const HEARING_QUERY: [u8; 2] = [0x01, 0x0B];
 /// Its answer, synthetic: status `00`, one pair, `0B` off.
 pub(super) const HEARING_OFF: [u8; 4] = [0x00, 0x01, 0x0B, 0x00];
 
+/// One bass level, as `_parseBassLevel` (opoBudsSocket.js:605-640) reads it: status `00`, from -5 to 5, now 2.
+pub(super) const BASS_ONE: [u8; 4] = [0x00, 0xFB, 0x05, 0x02];
+/// Three levels, synthetic in the layout of `PairFree`'s `docs/oneplus/PROTOCOL.md` L255 (629c134): status `00`, the count,
+/// then lowest, highest, level and tone of each: from -5 to 5, low 1, middle 0, high -2.
+pub(super) const BASS_THREE: [u8; 14] = [
+    0x00, 0x03, 0xFB, 0x05, 0x01, 0x01, 0xFB, 0x05, 0x00, 0x02, 0xFB, 0x05, 0xFE, 0x03,
+];
+
 fn feature_reply(pairs: &[(u8, u8)]) -> Vec<u8> {
     let mut out = vec![0x00, u8::try_from(pairs.len()).unwrap()];
     for (id, value) in pairs {
@@ -306,10 +315,11 @@ impl Script {
     /// the handshake's bitmap lists it, which no script's does unless a test adds it.
     pub(super) fn with_gestures_of(self, table: &[[u8; 4]]) -> Self {
         let model = dc_protocol::oppo::models::model_by_product_id(self.pid);
-        let mut script = if model.is_some_and(|m| m.gestures().is_some()) {
-            self.push_step(step(0x0108, &[], &gesture_reply(table)))
+        let mut script = self.with_bass();
+        script = if model.is_some_and(|m| m.gestures().is_some()) {
+            script.push_step(step(0x0108, &[], &gesture_reply(table)))
         } else {
-            self
+            script
         };
         script.custom_at = Some(script.steps.len());
         if model.is_some_and(|m| m.has(dc_protocol::oppo::models::Feature::HearingProfile)) {
@@ -317,6 +327,24 @@ impl Script {
         } else {
             script
         }
+    }
+
+    /// The bass read of a model that has one, answered with [`BASS_ONE`] or [`BASS_THREE`].
+    fn with_bass(self) -> Self {
+        match self.bass_step() {
+            Some(read) if self.steps.iter().all(|s| s.command != read.command) => {
+                self.push_step(read)
+            }
+            _ => self,
+        }
+    }
+
+    fn bass_step(&self) -> Option<Step> {
+        let model = dc_protocol::oppo::models::model_by_product_id(self.pid)?;
+        model.bass().map(|bass| match bass {
+            Bass::Level => step(0x0124, &[], &BASS_ONE),
+            Bass::Tones => step(0x012C, &[], &BASS_THREE),
+        })
     }
 
     /// [`Self::with_gestures_of`] the synthetic table.
@@ -389,8 +417,24 @@ impl Script {
     pub(super) fn reply(&mut self, command: u16, reply: &[u8]) {
         self.step_mut(command).reply = Some(reply.to_vec());
         if command == 0x0100 {
+            self.place_bass_read(reply);
             self.place_custom_read(reply);
             self.place_hosts_read(reply);
+        }
+    }
+
+    /// Bit 38 is byte 4 after the status, bit 6; bit 54 is byte 6, bit 6. An answer without the byte leaves the read.
+    fn place_bass_read(&mut self, handshake: &[u8]) {
+        let Some(read) = self.bass_step() else {
+            return;
+        };
+        let byte = if read.command == 0x0124 { 5 } else { 7 };
+        let listed = handshake.get(byte).is_none_or(|b| b & 0x40 != 0);
+        let there = self.steps.iter().position(|s| s.command == read.command);
+        if let (Some(at), false) = (there, listed) {
+            self.steps.remove(at);
+            self.custom_at = self.custom_at.map(|n| n.saturating_sub(1));
+            self.renumber();
         }
     }
 
@@ -596,6 +640,7 @@ impl Harness {
                     !pending(&o.noise_control)
                         && !pending(&o.eq_preset)
                         && !pending(&o.bass_level)
+                        && !pending(&o.bass_tones)
                         && !pending(&o.game_mode)
                         && o.gestures.all().all(|(_, _, r)| !pending(r))
                         && !pending(&o.custom_eq)
@@ -698,7 +743,9 @@ fn air7_fixture_requests_are_the_upstream_frames() {
     assert_eq!(outs[5], "aa 09 00 00 0c 01 06 02 00 01 01");
     assert_eq!(outs[7], "aa 07 00 00 0f 01 08 00 00");
     // Ours, not upstream: the gesture table read with no payload (derived-private: PN-OPPO-248),
-    // `aa 07 00 00 08 01 09 00 00` (command 0108, sequence 9).
-    assert_eq!(outs[8], "aa 07 00 00 08 01 09 00 00");
-    assert_eq!(outs.len(), 9);
+    // `aa 07 00 00 08 01 0a 00 00` (command 0108, sequence 10).
+    // Before it, the three bass levels: command 012C, no payload.
+    assert_eq!(outs[8], "aa 07 00 00 2c 01 09 00 00");
+    assert_eq!(outs[9], "aa 07 00 00 08 01 0a 00 00");
+    assert_eq!(outs.len(), 10);
 }

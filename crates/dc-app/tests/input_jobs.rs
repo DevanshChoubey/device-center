@@ -11,8 +11,8 @@
 mod rig;
 
 use dc_api::input_devices::{
-    InputSnapshot, InputState, JobChange, KeyAction, KeyJob, KeyJobs, KeyPosition, KeyRequest,
-    KeyStroke, KeyWrite, MediaKey, OtherAction,
+    Counts, InputSnapshot, InputState, JobChange, KeyAction, KeyJob, KeyJobs, KeyPosition,
+    KeyRequest, KeyStroke, KeyWrite, MediaKey, OtherAction,
 };
 use dc_app::route::{InputSub, Route};
 use rig::inputs::*;
@@ -33,8 +33,11 @@ fn with_jobs(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
         last_wins: true,
         tap_hold: true,
         stays: true,
+        lets_go: true,
         repeats: true,
         not_tried: true,
+        one_of: None,
+        by_letter: None,
     };
     for depth in &mut keys.depths {
         let job = jobs.iter().find(|j| j.0 == depth.position);
@@ -299,6 +302,111 @@ fn the_pages_match_their_snapshots() {
         ] {
             let (mut rig, _) = open_in(&s, mode);
             for click in clicks {
+                rig.click(click);
+            }
+            rig.resize(1140.0, 900.0, 1.0);
+            rig.snapshot(&format!("input_jobs_{name}_{theme}"));
+            results.extend(rig.take_snapshot_results());
+        }
+    }
+}
+
+/// A and D of the keyboard with pairs by letter, in its first layer.
+const LETTER_A: KeyPosition = KeyPosition(0);
+const LETTER_D: KeyPosition = KeyPosition(3);
+
+// `in-snap-click`: ordinary switches, so no way needs a depth, and there is nothing but the pair.
+#[test]
+fn a_pair_by_letter_says_whose_keys_belong_to_it() {
+    let (mut rig, fake) = open(&by_letter(&[], 20));
+    shows("start", &rig, &["Nothing more", "One of two"]);
+    hides("start", &rig, &["Tap and hold", "Stays on"]);
+    rig.click("One of two");
+    let any = "Every key that types one of the two letters belongs to the pair, on every layer.";
+    shows("chosen", &rig, &["It counts by letter", any]);
+    let ways = [
+        "Last pressed",
+        "Always A",
+        "Always the other key",
+        "Neither",
+    ];
+    shows("ways", &rig, &ways);
+    hides("ways", &rig, &["The deeper one"]);
+    rig.click("Choose a key\u{2026}");
+    rig.click("D");
+    let both = "Every key that types A or D belongs to the pair, on every layer.";
+    shows("both", &rig, &[both, "Always D"]);
+    assert!(says(&rig, "look here again after it was unplugged once."));
+    assert!(says(&rig, "nobody has tried this on this model yet"));
+    rig.click("Neither");
+    rig.click("Use it");
+    let (with, counts) = (LETTER_D, Counts::Neither);
+    let job = JobChange::Use(KeyJob::OneOf { with, counts });
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(LETTER_A, job)]);
+}
+
+// `in-snap-click-set`.
+#[test]
+fn a_pair_by_letter_is_shown_and_taken_off() {
+    let jobs = [
+        (LETTER_A, KeyJob::LastWins { with: LETTER_D }),
+        (LETTER_D, KeyJob::LastWins { with: LETTER_A }),
+        // The same letter on another layer: it is no other key here.
+        (KeyPosition(52), KeyJob::LastWins { with: LETTER_D }),
+    ];
+    let (mut rig, fake) = open(&by_letter(&jobs, 19));
+    shows("set", &rig, &["2 keys have a second job", "Take it off"]);
+    rig.click("Take it off");
+    let off = KeyRequest::Job(LETTER_A, JobChange::Off);
+    assert_eq!(fake.key_sets(), [off]);
+}
+
+// `in-snap-click-full`.
+#[test]
+fn a_keyboard_without_room_for_a_pair_says_so() {
+    let (mut rig, fake) = open(&by_letter(&[], 0));
+    rig.click("One of two");
+    rig.click("Choose a key\u{2026}");
+    rig.click("D");
+    let full = "The keyboard has room for 20 pairs, and all are in use. Take one off first.";
+    shows("full", &rig, &[full]);
+    assert!(rig.disabled("Use it"));
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), []);
+}
+
+// A key that types nothing plain, and two that type the same.
+#[test]
+fn only_two_letters_can_be_a_pair() {
+    let mut s = by_letter(&[], 20);
+    if let dc_core::Reading::Value { value, .. } = &mut s.keys.as_mut().unwrap().map {
+        value.keys[1].action = KeyAction::Off;
+        value.keys[2].action = value.keys[0].action;
+    }
+    for (other, why) in [
+        (
+            "B",
+            "only a key that types one plain key can belong to a pair",
+        ),
+        ("C", "A pair needs two different letters"),
+    ] {
+        let (mut rig, _) = open(&s);
+        rig.click("One of two");
+        rig.click("Choose a key\u{2026}");
+        rig.click(other);
+        assert!(says(&rig, why), "{other}");
+        assert!(rig.disabled("Use it"));
+    }
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn pairs_by_letter_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        for (name, free) in [("letters", 20), ("letters_full", 0)] {
+            let (mut rig, _) = open_in(&by_letter(&[], free), mode);
+            for click in ["One of two", "Choose a key\u{2026}", "D"] {
                 rig.click(click);
             }
             rig.resize(1140.0, 900.0, 1.0);

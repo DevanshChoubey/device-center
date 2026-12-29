@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use dc_core::Timestamp;
 use dc_core::input_keys::{
     JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction, PressDepth,
-    RapidDistances,
+    RapidDistances, RapidMove,
 };
 use proptest::prelude::*;
 
@@ -18,7 +18,8 @@ use super::values::{MAP, Record};
 use super::*;
 use crate::headsets::descriptor;
 use crate::input::keys::{
-    back_up, change, change_depths, change_job, changed_depths, changed_rapid, read, restore,
+    back_up, change, change_depths, change_job, changed_bottoms, changed_depths, changed_rapid,
+    changed_tops, read, restore,
 };
 use crate::input::{ask, find, guard, opened_only_for_settings};
 
@@ -410,6 +411,80 @@ fn rapid_trigger_and_its_distances() {
     assert_eq!(keyboard.table[Keyboard::at(place(A))], RECORD);
 }
 
+/// derived-upstream: `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/mchose-support.md` L127-L142: the top is in byte 5, the bottom in
+/// byte 7, each in the upper seven bits and in hundredths of a millimetre, up to 0.5 mm. The record is a captured one with 0.15 mm.
+#[test]
+fn the_dead_zones_change_alone_and_go_back() {
+    let mut keyboard = Keyboard::new();
+    let first = keyboard.read();
+    let mut backup = back_up(&first).unwrap();
+    let zones = |reading: &KeyReading, usage| {
+        let ends = depth(reading, usage).ends.unwrap();
+        assert_eq!((ends.release, ends.most()), (None, Some(PressDepth(50))));
+        (ends.top.unwrap().thousandths(), ends.bottom.thousandths())
+    };
+    assert!(first.top && !first.let_go);
+    assert_eq!(zones(&first, W), (150, 150));
+    let top = DepthChange::Top(PressDepth(50));
+    let bottom = DepthChange::Bottom(PressDepth(0));
+    confirmed(keyboard.depths(&mut backup, &[W], top));
+    let reading = confirmed(keyboard.depths(&mut backup, &[W, A], bottom));
+    assert_eq!(
+        (zones(&reading, W), zones(&reading, A)),
+        ((500, 0), (150, 0))
+    );
+    let w = &keyboard.table[Keyboard::at(place(W))];
+    assert_eq!(w, [0xA0, 0x01, 0x1E, 0x00, 0x09, 100, 0x0C, 0x00]);
+    let old = RapidMove {
+        count: 15,
+        per_mm: 100,
+    };
+    let tops = changed_tops(&backup, &reading).unwrap();
+    assert_eq!(tops, [(place(W).into(), old)]);
+    let bottoms = changed_bottoms(&backup, &reading).unwrap();
+    assert_eq!(bottoms.len(), 2);
+    assert!(bottoms.iter().all(|(_, was)| *was == old));
+    assert_eq!(changed_depths(&backup, &reading).unwrap(), []);
+    // Both are counted among what goes back.
+    let plan = crate::input::keys::plan(&backup, &reading).unwrap();
+    assert_eq!(plan.depths.len(), 2);
+    confirmed(keyboard.depths(&mut backup, &[W], DepthChange::Original));
+    assert_eq!(keyboard.table[Keyboard::at(place(W))], RECORD);
+    let back = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+    confirmed(keyboard.talk(back));
+    assert_eq!(keyboard.table, RECORD.repeat(4 * 128));
+    for change in [DepthChange::Top, DepthChange::Bottom] {
+        let far = change(PressDepth(51));
+        let model = keyboard.model();
+        let asked = change_depths(model, &mut backup, &[place(W).into()], far, later());
+        assert_eq!(asked.err(), Some(NotChanged::Depth));
+    }
+    let let_go = DepthChange::LetGo(PressDepth(100));
+    let asked = change_depths(
+        keyboard.model(),
+        &mut backup,
+        &[place(W).into()],
+        let_go,
+        later(),
+    );
+    assert_eq!(asked.err(), Some(NotChanged::NotPossible));
+}
+
+#[test]
+fn a_dead_zone_that_is_not_confirmed_is_told() {
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    keyboard.deaf = true;
+    let top = DepthChange::Top(PressDepth(30));
+    let outcome = keyboard.depths(&mut backup, &[W], top);
+    let KeyOutcome::Differs(reading, wrong) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(wrong, [place(W).into()]);
+    let is = depth(&reading, W).ends.unwrap().top.unwrap();
+    assert_eq!(is.thousandths(), 150);
+}
+
 #[test]
 fn what_cannot_be_is_not_sent() {
     let mut keyboard = Keyboard::new();
@@ -680,6 +755,14 @@ proptest! {
         prop_assert_eq!(new.0[3] & 1, u8::try_from((depth - 1) >> 8).unwrap());
         let mut same = new.0;
         (same[2], same[3]) = (bytes[2], same[3] & 0xFE | bytes[3] & 1);
+        prop_assert_eq!(same, bytes);
+        let zone = depth % 51;
+        let new = record.with_top(PressDepth(zone)).unwrap().with_bottom(PressDepth(zone)).unwrap();
+        let mut same = new.0;
+        for at in [5, 7] {
+            prop_assert_eq!(u16::from(same[at] >> 1), zone);
+            same[at] = bytes[at] & 0xFE | same[at] & 1;
+        }
         prop_assert_eq!(same, bytes);
     }
 }

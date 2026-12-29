@@ -1757,10 +1757,10 @@ fn dc_status_shows_oppo_gestures() {
 /// with it (synthetic values).
 fn air7_gesture_set(read_back_left_double: &str) -> String {
     format!(
-        "{}1000 out aa 0c 00 00 01 04 0c 05 00 01 01 01 02 01\n\
-         1010 in aa 08 00 00 01 84 0c 01 00 00\n\
-         1020 out aa 07 00 00 08 01 0d 00 00\n\
-         1030 in aa 29 00 00 08 81 0d 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
+        "{}1000 out aa 0c 00 00 01 04 0d 05 00 01 01 01 02 01\n\
+         1010 in aa 08 00 00 01 84 0d 01 00 00\n\
+         1020 out aa 07 00 00 08 01 0e 00 00\n\
+         1030 in aa 29 00 00 08 81 0e 22 00 00 08 01 01 01 01 01 01 02 {read_back_left_double} 01 01 03 05 \
          01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08\n",
         air7_with_bitmap()
     )
@@ -1769,25 +1769,25 @@ fn air7_gesture_set(read_back_left_double: &str) -> String {
 /// The Air 7 fixture with the realme Buds Air7 Pro's captured handshake answer (hakimifr/realme-buds
 /// tests/test_real_capture.py:17-19, b8122f9), used for its bits 3 (gesture changes) and 34 (custom
 /// curves). With bit 34 the custom equalizer list is read after the gestures (`0122`, no payload,
-/// seq `0a`; derived-private: PN-OPPO-368, BudsLink opoBudsSocket.js:706-708, the Air 7's
+/// seq `0b`; derived-private: PN-OPPO-368, BudsLink opoBudsSocket.js:706-708, the Air 7's
 /// `customEqSupport` at RealmeBudsAir7.js:17). Its answer is synthetic in the layout of PN-OPPO-368:
 /// one preset, id 4, "C", not selected, `FA 06`, 62 Hz -6 and 16000 Hz +6. With bit 29 the dual
-/// connection list is read last (`0112`, no payload, seq `0b`; derived-private: PN-OPPO-415,
+/// connection list is read last (`0112`, no payload, seq `0c`; derived-private: PN-OPPO-415,
 /// PN-OPPO-418). Its answer is synthetic in the layout of PN-OPPO-415: one device,
 /// 02:00:00:00:00:21 written reversed, connected, this computer, "Desk Laptop".
 fn air7_with_bitmap() -> String {
     let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
-    let custom = "180 out aa 07 00 00 22 01 0a 00 00\n\
-                  190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
-                  200 out aa 07 00 00 12 01 0b 00 00\n\
-                  210 in aa 1e 00 00 12 81 0b 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
+    let custom = "200 out aa 07 00 00 22 01 0b 00 00\n\
+                  210 in aa 16 00 00 22 81 0b 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
+                  220 out aa 07 00 00 12 01 0c 00 00\n\
+                  230 in aa 1e 00 00 12 81 0c 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
                   20 4c 61 70 74 6f 70\n";
     OPPO_AIR7
         .lines()
         .map(|l| {
             if l.starts_with("10 in ") {
                 format!("{handshake}\n")
-            } else if l.starts_with("170 in ") {
+            } else if l.starts_with("190 in ") {
                 format!("{l}\n{custom}")
             } else {
                 format!("{l}\n")
@@ -1916,13 +1916,13 @@ fn dc_set_oppo_dual_connection_is_confirmed_by_the_switch_read() {
     let fixture = env.fixture(
         "dual.txt",
         &format!(
-            "{}1000 out aa 09 00 00 03 04 0c 02 00 11 00\n\
-             1010 in aa 08 00 00 03 84 0c 01 00 00\n\
-             1020 out aa 11 00 00 0d 01 0d 0a 00 09 04 06 11 1a 09 1b 18 1d 08\n\
-             1030 in aa 1b 00 00 0d 81 0d 14 00 00 09 04 01 06 00 11 00 1a 01 09 01 1b 01 18 01 1d 01 \
+            "{}1000 out aa 09 00 00 03 04 0d 02 00 11 00\n\
+             1010 in aa 08 00 00 03 84 0d 01 00 00\n\
+             1020 out aa 11 00 00 0d 01 0e 0a 00 09 04 06 11 1a 09 1b 18 1d 08\n\
+             1030 in aa 1b 00 00 0d 81 0e 14 00 00 09 04 01 06 00 11 00 1a 01 09 01 1b 01 18 01 1d 01 \
              08 01\n\
-             1040 out aa 07 00 00 12 01 0e 00 00\n\
-             1050 in aa 1e 00 00 12 81 0e 17 00 00 01 21 00 00 00 00 02 0e 00 01 0b 44 65 73 6b 20 4c \
+             1040 out aa 07 00 00 12 01 0f 00 00\n\
+             1050 in aa 1e 00 00 12 81 0f 17 00 00 01 21 00 00 00 00 02 0e 00 01 0b 44 65 73 6b 20 4c \
              61 70 74 6f 70\n",
             air7_with_bitmap()
         ),
@@ -1950,8 +1950,8 @@ fn dc_set_oppo_find_stop_is_confirmed_by_the_acknowledgement() {
     let fixture = env.fixture(
         "find.txt",
         &format!(
-            "{}1000 out aa 08 00 00 00 04 0c 01 00 00\n\
-             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            "{}1000 out aa 08 00 00 00 04 0d 01 00 00\n\
+             1010 in aa 08 00 00 00 84 0d 01 00 00\n",
             air7_with_bitmap()
         ),
     );
@@ -2018,8 +2018,8 @@ fn dc_set_oppo_find_start_needs_a_terminal() {
     let fixture = env.fixture(
         "find.txt",
         &format!(
-            "{}1000 out aa 08 00 00 00 04 0c 01 00 01\n\
-             1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+            "{}1000 out aa 08 00 00 00 04 0d 01 00 01\n\
+             1010 in aa 08 00 00 00 84 0d 01 00 00\n",
             air7_with_bitmap()
         ),
     );

@@ -3,9 +3,9 @@
 use dc_core::DeviceId;
 
 use super::kept::{Before, Edit, Kept, One, Whose};
-use super::plan::{Change, Deed, Losses, Plan, Shows, away, current, partly_read};
+use super::plan::{Change, Deed, Losses, OWN_LIGHTS, Plan, Shows, away, current, partly_read};
 use super::words;
-use crate::input_devices::{InputSetting, InputSnapshot, LightEffect};
+use crate::input_devices::{InputSetting, InputSnapshot, LightEffect, ToldLights};
 
 /// What something else set on `device` since its lights were kept: values that a put back would undo. The person is to
 /// see them first; [`Run::back`](super::Run::back) takes what they saw.
@@ -90,11 +90,44 @@ fn order(setting: &InputSetting) -> u8 {
     }
 }
 
+/// The same for a keyboard that never says what its lights show: it is told to show its own again.
+fn told_back(device: &InputSnapshot, kept: &Kept) -> Plan {
+    let whose = Whose::of(device);
+    if kept.lights(&whose).is_empty() {
+        return Plan::LeftOut(nothing_kept(kept, &whose));
+    }
+    Plan::Tells(Deed {
+        changes: vec![Change {
+            sends: OWN_LIGHTS,
+            becomes: OWN_LIGHTS,
+            before: None,
+            saw: None,
+        }],
+        targets: Vec::new(),
+        line: words::OWN.to_owned(),
+        shows: Shows::Same,
+        no_way_back: None,
+        loses: Losses::default(),
+    })
+}
+
+/// What to say of a device that is not here, when it has its own lights again without being told.
+#[must_use]
+pub fn own_by_itself(kept: &Kept, id: DeviceId) -> Option<&'static str> {
+    kept.only_told(id).then_some(words::OWN_BY_ITSELF)
+}
+
 /// What `device` does to have again what is kept of it.
 #[must_use]
 pub fn plan_back(device: &InputSnapshot, kept: &Kept) -> Plan {
     if let Some(why) = away(&device.state) {
         return Plan::LeftOut(why.to_owned());
+    }
+    match device.told_lights {
+        ToldLights::No => {}
+        ToldLights::NotLooked => return Plan::NotRead,
+        ToldLights::Cannot(why) => return Plan::LeftOut(words::capitalised(why)),
+        ToldLights::Can { .. } => return told_back(device, kept),
     }
     let Some(settings) = &device.settings else {
         return Plan::NotRead;

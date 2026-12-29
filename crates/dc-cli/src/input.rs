@@ -7,9 +7,9 @@ use std::time::Instant;
 use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
-    self, Access, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
-    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
-    RapidDistances, field_word, lit_word, lock_word, timer_word, zone_word,
+    self, Access, DeeperChange, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
+    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth, field_word,
+    lit_word, lock_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -19,7 +19,7 @@ use crate::args::Cli;
 use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
-use crate::input_keys::{self, Asked, JobCommand, KeysCommand};
+use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
 use crate::input_send;
@@ -112,7 +112,8 @@ pub(crate) enum InputCommand {
         /// `mouse-back`, `mouse-forward`, `wheel-up`, `wheel-down`; `volume-up`, `volume-down`, `mute`,
         /// `play-pause`, `next-track`, `previous-track`, `stop`; what a mouse does to itself, of those
         /// `dcx input keys <device>` lists: `dpi-up`, `dpi-next`, `layer-2`, or `dpi-400` for that DPI while held; or a key as on a US keyboard, with what is held
-        /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`.
+        /// with it: `a`, `f5`, `enter`, `arrow-up`, `keypad-1`, `ctrl+shift+c`, `right-alt`. On a keyboard with layers also `hold-layer-2`,
+        /// `toggle-layer-2`, `layer-below`, and for tap and hold `a/hold-ctrl` or `a/hold-layer-2`.
         #[arg(value_parser = input_keys::action_of)]
         action: KeyChange,
     },
@@ -127,7 +128,33 @@ pub(crate) enum InputCommand {
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
-    /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), tap and hold, stays on. Only where `dcx input keys
+    /// Change the dead zone at the bottom of a magnetic key: this close to the end of its way, small movements do not count. Only where `dcx input
+    /// keys <device>` shows one; waits for the device to confirm it. `dcx input depth <device> <key> original` puts it back with the depth.
+    DeadZone {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
+        key: String,
+        /// Millimetres, such as 0.3, or 0 for none. The most is 1 mm, and on many keys and keyboards less.
+        #[arg(value_parser = input_keys::distance_of)]
+        zone: PressDepth,
+        /// The one at the top, the first bit of the way: one key at a time. On `MonsGeek`, Akko and related keyboards only once you said yes in `dcx
+        /// input try <device> start top-zone`.
+        #[arg(long)]
+        top: bool,
+    },
+    /// Change the number that says when a magnetic key counts as let go, one key at a time. The sources disagree on whether it counts from the top or
+    /// from the bottom, so it is closed until you said yes in `dcx input try <device> start let-go`. Waits for the device to confirm it.
+    LetGo {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// Millimetres, 0.1 to 3.3 less the dead zone at the bottom.
+        #[arg(value_parser = input_keys::distance_of)]
+        to: PressDepth,
+    },
+    /// Give a magnetic key a second job, or take it off: last key wins (Snap Tap), one of two, tap and hold, stays on. Only where `dcx input keys
     /// <device>` lists "Second jobs"; waits for the device to confirm it. The copy kept before the first change is the same as for `key`.
     Job {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
@@ -136,6 +163,27 @@ pub(crate) enum InputCommand {
         key: String,
         #[command(subcommand)]
         command: JobCommand,
+    },
+    /// Where a second press of a magnetic key starts, further down than the first: millimetres, or `bottom` for the very bottom. Only where `dcx
+    /// input keys <device>` lists "Second press"; waits for the device to confirm it. What it does is set with `dcx input key <device> "Layer 2, W"`.
+    SecondPress {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        /// `bottom`, or millimetres such as 3.0.
+        #[arg(value_parser = input_keys::second_of)]
+        depth: DeeperChange,
+    },
+    /// Guard a magnetic key against slips: for a moment after a key next to it was pressed, it must go deeper to count. Only where `dcx input
+    /// keys <device>` lists "Second press"; waits for the device to confirm it.
+    Guard {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        /// The key, as for `dcx input key`.
+        key: String,
+        #[command(subcommand)]
+        command: GuardCommand,
     },
     /// The macros in a mouse, which it plays by itself: how many, and those that were stored from here. With `store`, `give`,
     /// `show` or `delete`, does that.
@@ -205,47 +253,39 @@ pub(crate) enum InputCommand {
     },
 }
 
-/// Runs the command.
-pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+/// The service, once it has its first list.
+fn listed(cli: &Cli) -> Result<InputDevices, Failure> {
     let devices = start(cli)?;
     // Where the app keeps them too: the first copy is of both.
     devices.keep_backups_in(&app::data_dir()?);
     devices.listed().wait().map_err(|e| failed(&e))?;
+    Ok(devices)
+}
+
+/// Runs the command.
+pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
+    let devices = listed(cli)?;
     match command {
         InputCommand::List => list(cli, &devices),
         InputCommand::Status { device } => status(cli, &devices, device),
         InputCommand::Keys { device, command } => {
             input_keys::keys(&devices, device, command.as_ref(), cli.json)
         }
-        InputCommand::Key {
-            device,
-            key,
-            action,
-        } => input_keys::change(&devices, device, key, Asked::Does(*action), cli.json),
-        InputCommand::Depth { device, key, depth } => {
-            input_keys::change(&devices, device, key, Asked::Depth(*depth), cli.json)
-        }
+        InputCommand::Key { .. }
+        | InputCommand::Depth { .. }
+        | InputCommand::RapidTrigger { .. }
+        | InputCommand::RapidDistances { .. }
+        | InputCommand::DeadZone { .. }
+        | InputCommand::LetGo { .. }
+        | InputCommand::SecondPress { .. }
+        | InputCommand::Guard { .. } => change_of_a_key(&devices, command, cli.json),
         InputCommand::Job {
             device,
             key,
             command,
         } => input_keys::job(&devices, device, key, command, cli.json),
-        InputCommand::RapidTrigger { device, key, state } => {
-            let rapid = Asked::Depth(DepthChange::Rapid(matches!(state, OnOff::On)));
-            input_keys::change(&devices, device, key, rapid, cli.json)
-        }
         InputCommand::Macros { device, command } => {
             input_macros::macros(&devices, device, command.as_ref(), cli.json)
-        }
-        InputCommand::RapidDistances {
-            device,
-            key,
-            press,
-            release,
-        } => {
-            let (press, release) = (Some(*press), Some(*release));
-            let distances = DepthChange::Distances(RapidDistances { press, release });
-            input_keys::change(&devices, device, key, Asked::Depth(distances), cli.json)
         }
         InputCommand::LightsAll {
             light,
@@ -286,6 +326,67 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             value,
             keep,
         } => input_send::run(&devices, device, what.zip(*value), *keep),
+    }
+}
+
+/// The commands that change one thing of a key, or of several.
+fn change_of_a_key(
+    devices: &InputDevices,
+    command: &InputCommand,
+    json: bool,
+) -> Result<u8, Failure> {
+    let change = |device: &str, key: &str, asked: Asked| {
+        input_keys::change(devices, device, key, asked, json)
+    };
+    match command {
+        InputCommand::Key {
+            device,
+            key,
+            action,
+        } => change(device, key, Asked::Does(*action)),
+        InputCommand::Depth { device, key, depth } => change(device, key, Asked::Depth(*depth)),
+        InputCommand::SecondPress { device, key, depth } => {
+            change(device, key, Asked::Deeper(*depth))
+        }
+        InputCommand::Guard {
+            device,
+            key,
+            command,
+        } => change(device, key, Asked::Deeper(command.change())),
+        InputCommand::RapidTrigger { device, key, state } => {
+            let rapid = DepthChange::Rapid(state.is_on());
+            change(device, key, Asked::Depth(rapid))
+        }
+        InputCommand::RapidDistances {
+            device,
+            key,
+            press,
+            release,
+        } => {
+            let both = input_keys::distances(*press, *release);
+            change(device, key, Asked::Depth(both))
+        }
+        InputCommand::DeadZone {
+            device,
+            key,
+            zone,
+            top,
+        } => change(device, key, Asked::Depth(input_keys::zone(*zone, *top))),
+        InputCommand::LetGo { device, key, to } => {
+            change(device, key, Asked::Depth(DepthChange::LetGo(*to)))
+        }
+        InputCommand::List
+        | InputCommand::Status { .. }
+        | InputCommand::Keys { .. }
+        | InputCommand::Job { .. }
+        | InputCommand::Macros { .. }
+        | InputCommand::LightsAll { .. }
+        | InputCommand::Try { .. }
+        | InputCommand::Set { .. }
+        | InputCommand::More { .. }
+        | InputCommand::Leave { .. }
+        | InputCommand::Access { .. }
+        | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),
     }
 }
 
@@ -626,6 +727,7 @@ fn word(offer: &Offer) -> String {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers

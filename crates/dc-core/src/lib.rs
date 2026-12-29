@@ -9,6 +9,7 @@ pub mod constants;
 mod device;
 pub mod input;
 pub mod input_keys;
+pub mod layers;
 mod link;
 pub mod macros;
 pub mod more;

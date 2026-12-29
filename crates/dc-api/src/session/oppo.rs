@@ -87,6 +87,7 @@ mod values;
 mod write;
 
 use self::paced::{Batch, Outstanding, paced_by_name, quirky_by_name};
+use self::reads::bass_read;
 use self::values::{
     Target, apply, apply_one_switch, fail, identify, keep_by_name, keep_unread_noise, no_reply,
     noise_seen, read_error, recognised_speaker, restart, stale, target_of_push, target_of_request,
@@ -220,9 +221,10 @@ struct Session {
     /// The gesture table the earbuds last reported on this link; `None` until a reply with
     /// entries came. A gesture write takes its buttons from it, and nothing else does.
     table: Option<Vec<GestureEntry>>,
-    /// The lowest and highest bass level the earbuds last reported on this link; `None` until they
-    /// did. A bass write carries a fixed range, so it is refused where theirs is another.
-    bass_range: Option<(i8, i8)>,
+    /// The number of the equalizer in use, as the earbuds last reported it on this link. The bass belongs to it.
+    eq_id: Option<u8>,
+    /// The equalizer in use changed, so the bass is read again once the session is idle.
+    bass_due: bool,
     /// Settings asked for while the session waited on the device, in order (bounded by
     /// [`COMMAND_CAPACITY`]).
     deferred: VecDeque<Held>,
@@ -312,7 +314,8 @@ impl Session {
             initialised: false,
             caps: None,
             table: None,
-            bass_range: None,
+            eq_id: None,
+            bass_due: false,
             deferred: VecDeque::new(),
             refresh_due: false,
             named,
@@ -363,7 +366,6 @@ impl Session {
         let now = self.clock.now();
         self.caps = None;
         self.table = None;
-        self.bass_range = None;
         let named = self.named;
         let mut kept = false;
         self.state.send_modify(|s| {
@@ -464,6 +466,15 @@ impl Session {
             self.expire_held();
             if let Some(held) = self.deferred.pop_front() {
                 self.command(held.command).await?;
+                continue;
+            }
+            if self.bass_due {
+                self.bass_due = false;
+                if let Some(read) = self.model.or(self.by_name).and_then(bass_read)
+                    && self.admit(&read)
+                {
+                    self.ask(read, REPLY_WAIT).await?;
+                }
                 continue;
             }
             if self.refresh_due {
@@ -790,7 +801,7 @@ impl Session {
                     // A reply with no entry is no table: nothing is written from it.
                     self.table = (!entries.is_empty()).then(|| entries.clone());
                 }
-                self.note_bass_range(&message);
+                self.note_bass(&message);
                 let freshness = Freshness::Snapshot { read_at: now };
                 if let Some(mode) = self.level_auto_may_hide(&message) {
                     self.state.send_modify(|s| noise_seen(s, mode, freshness));
@@ -846,11 +857,27 @@ impl Session {
         }))
     }
 
-    /// Keeps the bass range a reply or push reports, for the next bass write.
-    fn note_bass_range(&mut self, message: &Message) {
-        if let Message::BassLevel { min, max, .. } = message {
-            self.bass_range = Some((*min, *max));
+    /// Keeps the equalizer in use a reply or push reports: the bass belongs to it.
+    fn note_bass(&mut self, message: &Message) {
+        if let Message::EqPreset(id) = message
+            && self.eq_id.replace(*id).is_some_and(|old| old != *id)
+        {
+            self.forget_bass();
         }
+    }
+
+    /// The bass the earbuds reported was that of another equalizer: it is not shown for the one in use, and is read again.
+    pub(super) fn forget_bass(&mut self) {
+        if self
+            .model
+            .or(self.by_name)
+            .is_none_or(|m| m.bass().is_none())
+        {
+            return;
+        }
+        self.bass_due = true;
+        self.state
+            .send_modify(|s| fail(s, Target::Bass, &ReadError::NotReadYet));
     }
 
     /// A push: the earbuds report a value on their own.
@@ -859,7 +886,7 @@ impl Session {
         let model = self.model.or(self.by_name);
         match decode(frame) {
             Ok(message) => {
-                self.note_bass_range(&message);
+                self.note_bass(&message);
                 if let (Message::NoiseControl { event }, Some(model)) = (&message, model) {
                     self.noise_pushed = model.mode_of_event(event);
                 }

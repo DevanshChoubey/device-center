@@ -522,6 +522,7 @@ window.siteModels = [
 ["Logitech","G502 X Lightspeed","tried","","By its receiver: its DPI and polling rate are shown. No change was tried."],
 ["Logitech","G502 X Plus","change","What can be changed depends on what the device says it has"],
 ["Logitech","G522 LIGHTSPEED","change","Windows; Linux only with access you give yourself"],
+["Logitech","G533","shown","Linux and Windows"],
 ["Logitech","G535","change","Linux and Windows"],
 ["Logitech","G703","change","What can be changed depends on what the device says it has"],
 ["Logitech","G703 Hero","change","What can be changed depends on what the device says it has"],

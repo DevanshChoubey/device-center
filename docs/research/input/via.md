@@ -86,7 +86,20 @@ VIA answers by row and column, and tells neither how many there are nor what is 
 
 ### Codes of keys
 
-Plain keys, held modifiers and media keys have the same codes in P (version 9), M, U (version 12) and Q. Keys for layers and macros changed their codes with version 12, and Vial uses the new ones with version 9. They are named from version 12 only; before, they are "unknown". They can be put back in any version, because the bytes are.
+Plain keys, held modifiers and media keys have the same codes in P (version 9), M, U (version 12) and Q. Keys for macros changed their codes with version 12, those for layers with version 11, and Vial uses the new ones with version 9. They are named from then on; before, they are "unknown". They can be put back in any version, because the bytes are.
+
+Screen brighter (BD) and darker (BE), browser (B5), mail (B1), calculator (B2), sleep (A6) and wake (A7) are in the maker's own firmware source, Keychron/qmk_firmware 57e682ca [keycodes.h:269-293](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/quantum/keycodes.h#L269-L293).
+OpenMouse-Project/keyboard-protocol 518e27c7, `src/via/index.ts` L105-L128, has the same for every version. They are offered from version 11 on, and on Vial keyboards.
+
+**Layer keys, and tap and hold** (2026-12-29), from version 11 on and on Vial: `0001` the same as in the layer below, `5220` + layer while held, `5260` + layer on and off, `2000` + modifiers x 256 + key, and `4000` + layer x 256 + key. The official source is
+Keychron/qmk_firmware 57e682ca [keycodes.h L41-L60, L106](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/quantum/keycodes.h#L41-L60); OpenMouse-Project/keyboard-protocol 518e27c7, `src/keychron/keycodes.ts` L6-L77, has the maker's four tables, and the one for version 11 is the same as for 12. Nobody is known to have tried them from here.
+A layer that is on is found again only through a key, so every change is checked against the map that is read right before it (`dc-core/src/layers.rs`):
+- While held (`5220`, `4000`): the same key must be `0001` on that layer. The other layers do not count, because the firmware remembers in which layer a key was pressed ([action_layer.c L318](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/quantum/action_layer.c#L318), `store_or_get_action`; the option that turns
+  this off, `STRICT_LAYER_RELEASE`, is set by no board of Keychron). That matters for keyboards with one first layer for Mac and one for Windows.
+- On and off (`5260`): only from layer 1, and the same key must be `0001` on every layer above.
+- As long as a key leads to a layer, the same key stays `0001` there. A layer that the keyboard does not have (answer to 11), or that is not above the key, is refused.
+- The original always goes back, also when it leads to a layer where the key does something of its own: it was so before.
+- `5200` (to a layer for good), `5240` (another first layer) and the one for the next key only are shown, not offered.
 
 The codes that start the firmware update or erase the memory when pressed (7C00 to 7DFF; before version 12, 5C00 to 5FFF) are never written, not even back. A key that has one is left alone.
 

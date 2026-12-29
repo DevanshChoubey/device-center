@@ -120,8 +120,8 @@ impl InputHub {
                 return;
             }
             // Those of earbuds are `crate::buds_trials`.
-            TrialIntent::Start(_, Which::Buds, _)
-            | TrialIntent::Close(_, Open::Buds(_))
+            TrialIntent::Start(_, Which::Buds | Which::Headset, _)
+            | TrialIntent::Close(_, Open::Buds(_) | Open::Headset(_))
             | TrialIntent::Device(_)
             | TrialIntent::Copy
             | TrialIntent::Save => return,

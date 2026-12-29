@@ -16,7 +16,8 @@
 //! - A report of the setting with the wanted value, after the acknowledgement, confirms it too.
 //!
 //! Noise control is changed through the target info, and the earbuds mirror the new mode into the
-//! config that is read back. This app never writes that config, so a new value there is their doing.
+//! config that is read back. Of that config this app writes the level alone, with the mode the earbuds reported right before: it asks
+//! for the mode first, and sends nothing when the answer names another one or does not come.
 //!
 //! Replies carry the number of our request, so a late answer to an earlier question is never taken
 //! for this one.
@@ -32,8 +33,9 @@ use tracing::debug;
 use super::{Parsed, Session, Stop, current, parse};
 use crate::session::reading::{observe, time_out, update};
 use crate::xiaomi::{
-    EqPreset, Gesture, GestureAction, NoiseControl, Side, XiaomiFeature, XiaomiModel,
-    XiaomiReadings, XiaomiSetting, no_way_back, read_only_reason,
+    EqPreset, Gesture, GestureAction, NoiseControl, NoiseLevel, STRENGTH_IS_AUTOMATIC,
+    STRENGTH_NEEDS_CANCELLING, Side, XiaomiFeature, XiaomiModel, XiaomiReadings, XiaomiSetting,
+    no_way_back, read_only_reason, strengths,
 };
 use crate::{ApiError, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -44,8 +46,11 @@ const ASK_AGAIN: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Wanted {
     NoiseControl(NoiseControl),
+    Strength(NoiseLevel),
     EqPreset(EqPreset),
     LowLatency(bool),
+    AutoNoise(bool),
+    AutoAnswer(bool),
     Gesture {
         kind: GestureKind,
         side: Side,
@@ -56,9 +61,11 @@ enum Wanted {
 impl Wanted {
     fn config(self) -> Config {
         match self {
-            Wanted::NoiseControl(_) => Config::NoiseControl,
+            Wanted::NoiseControl(_) | Wanted::Strength(_) => Config::NoiseControl,
             Wanted::EqPreset(_) => Config::EqPreset,
             Wanted::LowLatency(_) => Config::LowLatency,
+            Wanted::AutoNoise(_) => Config::AutoNoise,
+            Wanted::AutoAnswer(_) => Config::AutoAnswer,
             Wanted::Gesture { .. } => Config::Gestures,
         }
     }
@@ -66,17 +73,26 @@ impl Wanted {
     /// Whether the earbuds report the wanted value.
     fn met_by(self, parsed: &Parsed) -> bool {
         match (self, parsed) {
-            (Wanted::NoiseControl(want), Parsed::NoiseControl(got)) => want == *got,
+            (Wanted::NoiseControl(want), Parsed::NoiseControl(got, _)) => want == *got,
+            // The level counts only with the mode it was sent for.
+            (Wanted::Strength(want), Parsed::NoiseControl(mode, got)) => {
+                *mode == NoiseControl::NoiseCancelling && got.is_some() && *got == want.wire()
+            }
             (Wanted::EqPreset(want), Parsed::EqPreset(got)) => want == *got,
-            (Wanted::LowLatency(want), Parsed::LowLatency(got)) => want == *got,
+            (Wanted::LowLatency(want), Parsed::LowLatency(got))
+            | (Wanted::AutoNoise(want), Parsed::AutoNoise(got))
+            | (Wanted::AutoAnswer(want), Parsed::AutoAnswer(got)) => want == *got,
             (Wanted::Gesture { kind, side, action }, Parsed::Gestures(got)) => got
                 .iter()
                 .find(|g| g.kind == kind)
                 .is_some_and(|g| g.on(side) == action),
             (
                 Wanted::NoiseControl(_)
+                | Wanted::Strength(_)
                 | Wanted::EqPreset(_)
                 | Wanted::LowLatency(_)
+                | Wanted::AutoNoise(_)
+                | Wanted::AutoAnswer(_)
                 | Wanted::Gesture { .. },
                 _,
             ) => false,
@@ -86,6 +102,8 @@ impl Wanted {
 
 #[derive(Debug, Clone, Copy)]
 enum Stage {
+    /// The mode in use is asked for, numbered so; the change goes out once the answer allows it.
+    Checking(u8, ConfigSet),
     /// The change is out, numbered so.
     Sent(u8),
     /// The read-back is out, numbered so.
@@ -108,7 +126,7 @@ impl Write {
     pub(super) fn next(&self) -> Instant {
         match self.stage {
             Stage::AskAt(at) => at.min(self.due),
-            Stage::Sent(_) | Stage::Asking(_) => self.due,
+            Stage::Checking(..) | Stage::Sent(_) | Stage::Asking(_) => self.due,
         }
     }
 }
@@ -123,10 +141,19 @@ impl Session {
         match self.begin(setting) {
             Ok((wanted, change)) => {
                 let now = Instant::now();
-                let seq = self.send(Request::Set(change)).await?;
+                let stage = if matches!(wanted, Wanted::Strength(_)) {
+                    // The change carries the mode, so what the earbuds use now is read first.
+                    let mut asked = vec![Config::NoiseControl];
+                    if self.model.is_some_and(XiaomiModel::auto_noise) {
+                        asked.push(Config::AutoNoise);
+                    }
+                    Stage::Checking(self.send(Request::Get(asked)).await?, change)
+                } else {
+                    Stage::Sent(self.send(Request::Set(change)).await?)
+                };
                 self.write = Some(Write {
                     wanted,
-                    stage: Stage::Sent(seq),
+                    stage,
                     due: now.checked_add(REPLY_WAIT).unwrap_or(now),
                     reply,
                 });
@@ -150,11 +177,13 @@ impl Session {
                 feature: "model of the earbuds",
             });
         };
-        let changes = model.caps.changes;
         let asked = match setting {
             XiaomiSetting::NoiseControl(_) => XiaomiFeature::NoiseControl,
+            XiaomiSetting::Strength(_) => XiaomiFeature::Strength,
             XiaomiSetting::EqPreset(_) => XiaomiFeature::EqPreset,
             XiaomiSetting::LowLatency(_) => XiaomiFeature::LowLatency,
+            XiaomiSetting::AutoNoise(_) => XiaomiFeature::AutoNoise,
+            XiaomiSetting::AutoAnswer(_) => XiaomiFeature::AutoAnswer,
             XiaomiSetting::Gesture { kind, .. } => XiaomiFeature::Gesture(kind),
         };
         if let Some(reason) = read_only_reason(model, asked) {
@@ -163,41 +192,10 @@ impl Session {
         if let Some(reason) = self.held(model, asked, setting) {
             return Err(ApiError::Refused { reason });
         }
-        let (wanted, change) = match setting {
-            XiaomiSetting::NoiseControl(mode) => {
-                let wire = mode
-                    .wire()
-                    .filter(|w| changes.noise_modes.contains(w))
-                    .ok_or(ApiError::InvalidValue {
-                        what: "noise control mode",
-                    })?;
-                (Wanted::NoiseControl(mode), ConfigSet::NoiseControl(wire))
-            }
-            XiaomiSetting::EqPreset(preset) => {
-                let wire = preset
-                    .wire()
-                    .filter(|w| changes.eq_presets.contains(w))
-                    .ok_or(ApiError::InvalidValue {
-                        what: "equalizer preset",
-                    })?;
-                (Wanted::EqPreset(preset), ConfigSet::EqPreset(wire))
-            }
-            XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
-            XiaomiSetting::Gesture { kind, side, action } => {
-                let wire = action
-                    .wire()
-                    .filter(|w| changes.gestures.of(kind).contains(w))
-                    .ok_or(ApiError::InvalidValue {
-                        what: "gesture action",
-                    })?;
-                let (left, right) = match side {
-                    Side::Left => (wire, 0xFF),
-                    Side::Right => (0xFF, wire),
-                };
-                let wanted = Wanted::Gesture { kind, side, action };
-                (wanted, ConfigSet::Gesture { kind, left, right })
-            }
-        };
+        if matches!(setting, XiaomiSetting::Strength(_)) {
+            self.strength_allowed()?;
+        }
+        let (wanted, change) = resolve(model, setting)?;
         // The guard decides before anything is marked pending.
         if let Err(error) = Request::Set(change).encode(0) {
             debug!(%error, "change refused by the guard");
@@ -216,6 +214,102 @@ impl Session {
         Ok((wanted, change))
     }
 
+    /// Whether the readings allow a change of the level: noise cancelling is on and the earbuds do not set it themselves.
+    fn strength_allowed(&self) -> Result<(), ApiError> {
+        let state = self.state.borrow();
+        let Some(x) = state.xiaomi.as_ref() else {
+            return Ok(());
+        };
+        let mode = current(&x.noise_control).ok_or(ApiError::StateUnknown {
+            feature: feature(Config::NoiseControl),
+        })?;
+        if *mode.shown() != NoiseControl::NoiseCancelling {
+            return Err(ApiError::NotSupported {
+                reason: STRENGTH_NEEDS_CANCELLING,
+            });
+        }
+        if matches!(x.auto_noise, Reading::Unsupported { .. }) {
+            return Ok(());
+        }
+        let auto = current(&x.auto_noise).ok_or(ApiError::StateUnknown {
+            feature: feature(Config::AutoNoise),
+        })?;
+        if *auto.shown() {
+            return Err(ApiError::NotSupported {
+                reason: STRENGTH_IS_AUTOMATIC,
+            });
+        }
+        Ok(())
+    }
+
+    /// The answer to the question before a change of the level: it goes out only when the readings, brought up to date by this
+    /// answer, still allow it and name a level this app could set again. Otherwise nothing is sent.
+    async fn checked(
+        &mut self,
+        status: u8,
+        values: &[ConfigValue],
+        change: ConfigSet,
+    ) -> Result<(), Stop> {
+        let freshness = Freshness::Snapshot {
+            read_at: self.clock.now(),
+        };
+        let mut asked = vec![Config::NoiseControl];
+        if self.model.is_some_and(XiaomiModel::auto_noise) {
+            asked.push(Config::AutoNoise);
+        }
+        let all_there = asked
+            .iter()
+            .all(|config| values.iter().any(|v| v.id == config.id()));
+        if status != 0 || !all_there {
+            self.not_sent(ApiError::StateUnknown {
+                feature: feature(Config::NoiseControl),
+            });
+            return Ok(());
+        }
+        // The level the change waits from goes with the mode reported now.
+        self.readings(|x| revert(x, Config::NoiseControl));
+        for value in values {
+            self.apply(value, freshness);
+        }
+        let wanted = self.write.as_ref().map(|w| w.wanted);
+        let now = self.clock.now();
+        let allowed = self.strength_allowed().and_then(|()| {
+            let state = self.state.borrow();
+            let held = self
+                .model
+                .zip(state.xiaomi.as_ref())
+                .and_then(|(m, x)| no_way_back(m, XiaomiFeature::Strength, Side::Left, x));
+            held.map_or(Ok(()), |reason| Err(ApiError::Refused { reason }))
+        });
+        if let Err(error) = allowed {
+            self.not_sent(error);
+            return Ok(());
+        }
+        let mut begun = false;
+        if let Some(wanted) = wanted {
+            self.readings(|x| begun = mark_pending(x, wanted, now));
+        }
+        if !begun {
+            self.not_sent(ApiError::StateUnknown {
+                feature: "noise cancelling level",
+            });
+            return Ok(());
+        }
+        let seq = self.send(Request::Set(change)).await?;
+        if let Some(write) = self.write.as_mut() {
+            write.stage = Stage::Sent(seq);
+        }
+        Ok(())
+    }
+
+    /// Ends a write of which nothing went out.
+    fn not_sent(&mut self, error: ApiError) {
+        self.readings(|x| revert(x, Config::NoiseControl));
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Err(error));
+        }
+    }
+
     /// Why the value the earbuds hold now is not replaced, if it is not.
     fn held(
         &self,
@@ -226,8 +320,11 @@ impl Session {
         let side = match setting {
             XiaomiSetting::Gesture { side, .. } => side,
             XiaomiSetting::NoiseControl(_)
+            | XiaomiSetting::Strength(_)
             | XiaomiSetting::EqPreset(_)
-            | XiaomiSetting::LowLatency(_) => Side::Left,
+            | XiaomiSetting::LowLatency(_)
+            | XiaomiSetting::AutoNoise(_)
+            | XiaomiSetting::AutoAnswer(_) => Side::Left,
         };
         let state = self.state.borrow();
         no_way_back(model, feature, side, state.xiaomi.as_ref()?)
@@ -264,26 +361,42 @@ impl Session {
     }
 
     /// A settings reply that is not the reply to a read: perhaps the read-back.
-    pub(super) fn config_during_write(&mut self, seq: u8, status: u8, values: &[ConfigValue]) {
+    pub(super) async fn config_during_write(
+        &mut self,
+        seq: u8,
+        status: u8,
+        values: &[ConfigValue],
+    ) -> Result<(), Stop> {
+        match self.write.as_ref().map(|w| w.stage) {
+            Some(Stage::Checking(s, change)) if s == seq => {
+                return self.checked(status, values, change).await;
+            }
+            Some(Stage::Asking(s)) if s == seq => self.read_back(status, values),
+            // A late answer to an earlier question.
+            Some(Stage::Checking(..) | Stage::Asking(_) | Stage::Sent(_) | Stage::AskAt(_))
+            | None => {}
+        }
+        Ok(())
+    }
+
+    fn read_back(&mut self, status: u8, values: &[ConfigValue]) {
         let Some(write) = self.write.as_mut() else {
             return;
         };
-        if !matches!(write.stage, Stage::Asking(s) if s == seq) {
-            // A late answer to an earlier question.
-            return;
-        }
         let wanted = write.wanted;
         let config = wanted.config();
         write.stage = Stage::AskAt(Instant::now().checked_add(ASK_AGAIN).unwrap_or(write.due));
-        let value = values.iter().find(|v| v.id == config.id());
-        let parsed = match value.map(|v| parse(config, &v.value)) {
-            Some(Ok(parsed)) if status == 0 => parsed,
-            Some(Ok(_) | Err(_)) | None => return,
+        let Some(value) = values.iter().find(|v| v.id == config.id()) else {
+            return;
+        };
+        let parsed = match parse(config, &value.value) {
+            Ok(parsed) if status == 0 => parsed,
+            Ok(_) | Err(_) => return,
         };
         let freshness = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
-        self.reported(wanted, parsed, freshness, true);
+        self.reported(wanted, value, parsed, freshness, true);
     }
 
     /// A report the earbuds sent on their own; returns whether the write took it.
@@ -296,10 +409,10 @@ impl Session {
         if value.id != config.id() {
             return false;
         }
-        let acknowledged = !matches!(write.stage, Stage::Sent(_));
+        let acknowledged = !matches!(write.stage, Stage::Sent(_) | Stage::Checking(..));
         if let Ok(parsed) = parse(config, &value.value) {
             let freshness = self.live();
-            self.reported(wanted, parsed, freshness, acknowledged);
+            self.reported(wanted, value, parsed, freshness, acknowledged);
         }
         true
     }
@@ -315,7 +428,9 @@ impl Session {
             return false;
         }
         if let Ok(parsed) = parse(config, &value.value) {
-            self.readings(|x| store(x, parsed, freshness, false));
+            let strength = matches!(write.wanted, Wanted::Strength(_));
+            self.level(value, freshness, strength);
+            self.readings(|x| store(x, parsed, freshness, strength));
         }
         true
     }
@@ -325,15 +440,18 @@ impl Session {
     fn reported(
         &mut self,
         wanted: Wanted,
+        value: &ConfigValue,
         parsed: Parsed,
         freshness: Freshness,
         acknowledged: bool,
     ) {
-        if acknowledged && wanted.met_by(&parsed) {
-            self.readings(|x| store(x, parsed, freshness, true));
+        let met = acknowledged && wanted.met_by(&parsed);
+        // The mode is not what a change of the level waits for.
+        let strength = matches!(wanted, Wanted::Strength(_));
+        self.level(value, freshness, strength && !met);
+        self.readings(|x| store(x, parsed, freshness, met || strength));
+        if met {
             self.conclude(WriteOutcome::Confirmed);
-        } else {
-            self.readings(|x| store(x, parsed, freshness, false));
         }
     }
 
@@ -343,6 +461,12 @@ impl Session {
             return Ok(());
         };
         if write.due <= now {
+            if matches!(write.stage, Stage::Checking(..)) {
+                self.not_sent(ApiError::StateUnknown {
+                    feature: feature(Config::NoiseControl),
+                });
+                return Ok(());
+            }
             self.not_confirmed();
             return Ok(());
         }
@@ -351,7 +475,7 @@ impl Session {
                 let config = write.wanted.config();
                 self.ask_back(config).await
             }
-            Stage::AskAt(_) | Stage::Sent(_) | Stage::Asking(_) => Ok(()),
+            Stage::AskAt(_) | Stage::Checking(..) | Stage::Sent(_) | Stage::Asking(_) => Ok(()),
         }
     }
 
@@ -364,8 +488,13 @@ impl Session {
         self.readings(|x| match config {
             Config::EqPreset => update(&mut x.eq_preset, time_out),
             Config::LowLatency => update(&mut x.low_latency, time_out),
+            Config::AutoNoise => update(&mut x.auto_noise, time_out),
+            Config::AutoAnswer => update(&mut x.auto_answer, time_out),
             Config::Gestures => update(&mut x.gestures, time_out),
-            Config::NoiseControl => update(&mut x.noise_control, time_out),
+            Config::NoiseControl => {
+                update(&mut x.noise_control, time_out);
+                update(&mut x.noise_level, time_out);
+            }
         });
         self.conclude(WriteOutcome::NotConfirmed);
     }
@@ -376,6 +505,57 @@ impl Session {
             let _ = write.reply.send(Ok(outcome));
         }
     }
+}
+
+/// The change as this app writes it, if `model` takes that value.
+fn resolve(model: &XiaomiModel, setting: XiaomiSetting) -> Result<(Wanted, ConfigSet), ApiError> {
+    let changes = model.caps.changes;
+    Ok(match setting {
+        XiaomiSetting::Strength(level) => {
+            let wire = level
+                .wire()
+                .filter(|_| strengths(model).contains(&level))
+                .ok_or(ApiError::InvalidValue {
+                    what: "noise cancelling level",
+                })?;
+            (Wanted::Strength(level), ConfigSet::Strength(wire))
+        }
+        XiaomiSetting::NoiseControl(mode) => {
+            let wire = mode
+                .wire()
+                .filter(|w| changes.noise_modes.contains(w))
+                .ok_or(ApiError::InvalidValue {
+                    what: "noise control mode",
+                })?;
+            (Wanted::NoiseControl(mode), ConfigSet::NoiseControl(wire))
+        }
+        XiaomiSetting::EqPreset(preset) => {
+            let wire = preset
+                .wire()
+                .filter(|w| changes.eq_presets.contains(w))
+                .ok_or(ApiError::InvalidValue {
+                    what: "equalizer preset",
+                })?;
+            (Wanted::EqPreset(preset), ConfigSet::EqPreset(wire))
+        }
+        XiaomiSetting::LowLatency(on) => (Wanted::LowLatency(on), ConfigSet::LowLatency(on)),
+        XiaomiSetting::AutoNoise(on) => (Wanted::AutoNoise(on), ConfigSet::AutoNoise(on)),
+        XiaomiSetting::AutoAnswer(on) => (Wanted::AutoAnswer(on), ConfigSet::AutoAnswer(on)),
+        XiaomiSetting::Gesture { kind, side, action } => {
+            let wire = action
+                .wire()
+                .filter(|w| changes.gestures.of(kind).contains(w))
+                .ok_or(ApiError::InvalidValue {
+                    what: "gesture action",
+                })?;
+            let (left, right) = match side {
+                Side::Left => (wire, 0xFF),
+                Side::Right => (0xFF, wire),
+            };
+            let wanted = Wanted::Gesture { kind, side, action };
+            (wanted, ConfigSet::Gesture { kind, left, right })
+        }
+    })
 }
 
 /// The setting, if it is one of ours.
@@ -424,6 +604,8 @@ fn feature(config: Config) -> &'static str {
     match config {
         Config::EqPreset => "equalizer preset",
         Config::LowLatency => "low latency setting",
+        Config::AutoNoise => "automatic noise cancelling",
+        Config::AutoAnswer => "auto answer",
         Config::Gestures => "gestures",
         Config::NoiseControl => "noise control",
     }
@@ -433,8 +615,11 @@ fn feature(config: Config) -> &'static str {
 fn mark_pending(x: &mut XiaomiReadings, wanted: Wanted, now: dc_core::Timestamp) -> bool {
     match wanted {
         Wanted::NoiseControl(mode) => pend(&mut x.noise_control, |_| Some(mode), now),
+        Wanted::Strength(level) => pend(&mut x.noise_level, |_| Some(level), now),
         Wanted::EqPreset(p) => pend(&mut x.eq_preset, |_| Some(p), now),
         Wanted::LowLatency(on) => pend(&mut x.low_latency, |_| Some(on), now),
+        Wanted::AutoNoise(on) => pend(&mut x.auto_noise, |_| Some(on), now),
+        Wanted::AutoAnswer(on) => pend(&mut x.auto_answer, |_| Some(on), now),
         Wanted::Gesture { kind, side, action } => pend(
             &mut x.gestures,
             |old: &Vec<Gesture>| {
@@ -481,8 +666,13 @@ fn revert(x: &mut XiaomiReadings, config: Config) {
     match config {
         Config::EqPreset => back(&mut x.eq_preset),
         Config::LowLatency => back(&mut x.low_latency),
+        Config::AutoNoise => back(&mut x.auto_noise),
+        Config::AutoAnswer => back(&mut x.auto_answer),
         Config::Gestures => back(&mut x.gestures),
-        Config::NoiseControl => back(&mut x.noise_control),
+        Config::NoiseControl => {
+            back(&mut x.noise_control);
+            back(&mut x.noise_level);
+        }
     }
 }
 
@@ -504,11 +694,69 @@ fn store(x: &mut XiaomiReadings, parsed: Parsed, freshness: Freshness, confirmed
     match (parsed, confirmed) {
         (Parsed::EqPreset(p), true) => observe(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), true) => observe(&mut x.low_latency, on, freshness),
+        (Parsed::AutoNoise(on), true) => observe(&mut x.auto_noise, on, freshness),
+        (Parsed::AutoAnswer(on), true) => observe(&mut x.auto_answer, on, freshness),
+        (Parsed::AutoNoise(on), false) => keep(&mut x.auto_noise, on, freshness),
+        (Parsed::AutoAnswer(on), false) => keep(&mut x.auto_answer, on, freshness),
         (Parsed::Gestures(g), true) => observe(&mut x.gestures, g, freshness),
         (Parsed::EqPreset(p), false) => keep(&mut x.eq_preset, p, freshness),
         (Parsed::LowLatency(on), false) => keep(&mut x.low_latency, on, freshness),
         (Parsed::Gestures(g), false) => keep(&mut x.gestures, g, freshness),
-        (Parsed::NoiseControl(mode), true) => observe(&mut x.noise_control, mode, freshness),
-        (Parsed::NoiseControl(mode), false) => keep(&mut x.noise_control, mode, freshness),
+        (Parsed::NoiseControl(mode, _), true) => observe(&mut x.noise_control, mode, freshness),
+        (Parsed::NoiseControl(mode, _), false) => keep(&mut x.noise_control, mode, freshness),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::xiaomi::XIAOMI_MODELS;
+
+    // The owner opened the strength on 2026-12-29 for the models and levels of the maker's list, without the Redmi Buds 6 Lite. Every
+    // model and every byte: what may go out is typed out here from that list (`data/xiaomi/products.json`, functions 1002 and 1003).
+    #[test]
+    fn a_strength_goes_out_only_where_the_makers_list_has_it() {
+        let listed = |name: &str| -> Vec<u8> {
+            match name {
+                "Redmi Buds 4" | "Redmi Buds 4 Pro" | "Redmi Buds 5" | "Redmi Buds 5 Pro"
+                | "Redmi Buds 6" | "Redmi Buds 8" | "Xiaomi Buds 3T Pro" => vec![0, 1, 2],
+                "Xiaomi Buds 5" | "Xiaomi Buds 6" => vec![0, 2],
+                "Xiaomi Buds 4 Pro" => (0..6).collect(),
+                "Redmi Buds 6 Pro" | "Redmi Buds 8 Pro" => (0..20).collect(),
+                _ => Vec::new(),
+            }
+        };
+        for model in &XIAOMI_MODELS {
+            let mut sent = Vec::new();
+            let steps = strengths(model).len();
+            let of = u8::try_from(steps).unwrap();
+            let mut levels = vec![
+                NoiseLevel::Light,
+                NoiseLevel::Balanced,
+                NoiseLevel::Deep,
+                NoiseLevel::Regular,
+                NoiseLevel::Voices,
+                NoiseLevel::Surroundings,
+            ];
+            for raw in 0..=0xFFu8 {
+                levels.push(NoiseLevel::Unknown(raw));
+                levels.push(NoiseLevel::Step { step: raw, of });
+                levels.push(NoiseLevel::Step {
+                    step: raw,
+                    of: 0xFF,
+                });
+            }
+            for level in levels {
+                if let Ok((_, change)) = resolve(model, XiaomiSetting::Strength(level)) {
+                    assert!(Request::Set(change).encode(0).is_ok());
+                    let ConfigSet::Strength(raw) = change else {
+                        panic!("{change:?}");
+                    };
+                    sent.push(raw);
+                }
+            }
+            sent.sort_unstable();
+            assert_eq!(sent, listed(model.name), "{}", model.name);
+        }
     }
 }

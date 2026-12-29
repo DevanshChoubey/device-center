@@ -233,6 +233,7 @@ pub(super) fn encode_second(change: KeyChange) -> Option<Block> {
             | MouseFunction::ProfileNext
             | MouseFunction::ProfilePrevious
             | MouseFunction::Computer(_)
+            | MouseFunction::Layers(_)
             | MouseFunction::LayerHeld => None,
         },
         // Which numbers mean media keys only one source says.
@@ -258,6 +259,7 @@ pub(super) fn encode_first(change: KeyChange) -> Option<(Block, Option<Vec<u8>>)
             | MouseFunction::ProfileNext
             | MouseFunction::ProfilePrevious
             | MouseFunction::Computer(_)
+            | MouseFunction::Layers(_)
             | MouseFunction::LayerHeld => return None,
         },
         KeyChange::Key(_) | KeyChange::Media(_) => {
@@ -349,6 +351,8 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();

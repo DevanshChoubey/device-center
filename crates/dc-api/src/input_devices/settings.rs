@@ -253,6 +253,7 @@ pub(super) fn alters_others(family: Family, field: InputField) -> bool {
         | InputField::StraightLines
         | InputField::MotionSync
         | InputField::RippleControl
+        | InputField::SensorMode
         | InputField::ArrowSwap
         | InputField::Layers
         | InputField::KeySystem
@@ -300,7 +301,7 @@ fn name_of(field: InputField) -> Text {
         InputField::RippleControl => "ripple control",
         InputField::WheelRelease => "speed that frees the wheel",
         InputField::WheelForce => "wheel force",
-        InputField::PerformanceMode => "performance mode",
+        InputField::PerformanceMode | InputField::SensorMode => "performance mode",
         InputField::WheelStage => "wheel stage",
         InputField::KeyLight | InputField::KeysLit => "light of the keys",
         InputField::ScrollReversed => "scroll direction",
@@ -385,6 +386,7 @@ pub(super) fn not_taken(setting: &InputSetting) -> ApiError {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::ArrowSwap(_)
         | InputSetting::OnboardProfiles(_)
         | InputSetting::Layers(_)
@@ -707,6 +709,7 @@ impl Desk<'_> {
 
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
+        dialog.is_of(interface.ids);
         dialog.open(&self.shared.opened());
         let mut sent = false;
         let mut changes = 0usize;
@@ -747,6 +750,7 @@ impl Desk<'_> {
     /// Reads all settings of the device in `slot` and publishes them.
     pub(super) fn read(&self, known: &mut Known, slot: u8) -> Result<(), ApiError> {
         self.note_profile(known, slot);
+        self.look_at_told(known, slot)?;
         let Some(dialog) = (self.dialogs.read)(known.interface.model, slot) else {
             return Err(ApiError::NotSupported {
                 reason: NO_SETTINGS,

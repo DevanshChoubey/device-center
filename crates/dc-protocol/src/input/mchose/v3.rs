@@ -171,7 +171,21 @@ fn may(command: u16, data: &[u8]) -> bool {
     match (command, data) {
         (INFO | SETTINGS, []) => true,
         (DPI, [profile, 0]) => *profile < PROFILES,
-        (SET_SETTINGS, [profile, cable, radio, sleep, mode, _, _, left, right, ..]) => {
+        (
+            SET_SETTINGS,
+            [
+                profile,
+                cable,
+                radio,
+                sleep,
+                mode,
+                sensor,
+                angle,
+                left,
+                right,
+                ..,
+            ],
+        ) => {
             let link = |b: &u8| {
                 usize::from(b & 0x0F) < STAGES && RATES.iter().any(|(code, _)| *code == b >> 4)
             };
@@ -181,6 +195,9 @@ fn may(command: u16, data: &[u8]) -> bool {
                 && link(radio)
                 && *sleep <= MOST_SLEEP
                 && *mode <= 1
+                // How hard the sensor works, and how far it is turned.
+                && sensor & 3 != 3
+                && super::hub::ANGLES.contains(&angle.cast_signed())
                 && *left.max(right) <= MOST_DEBOUNCE
         }
         // Only of a mouse that has one resolution for both directions (the third byte).

@@ -149,7 +149,7 @@ fn bluetooth(setting: &Setting) -> bool {
         Setting::Bose(BoseSetting::NoiseCancelling { level, .. }) => level.is_none_or(|l| l <= 10),
         Setting::Bose(BoseSetting::AudioMode(index)) => *index <= bose_highest_mode(),
         Setting::Bose(BoseSetting::Eq(b)) => b.iter().all(|g| g.is_some_and(|g| within(&[g], 10))),
-        Setting::Oppo(OppoSetting::BassLevel(l)) => within(&[*l], 10),
+        Setting::Oppo(OppoSetting::BassLevel(l) | OppoSetting::BassTone(_, l)) => within(&[*l], 10),
         Setting::Sennheiser(SennheiserSetting::TransparencyLevel(l)) => *l <= 100,
         Setting::Sennheiser(SennheiserSetting::EqualizerBand { band, gain }) => {
             let bands = SENNHEISER_MODELS.iter().map(|m| m.eq_bands).max();
@@ -240,6 +240,7 @@ fn input(setting: &InputSetting) -> bool {
         | InputSetting::StraightLines(_)
         | InputSetting::MotionSync(_)
         | InputSetting::RippleControl(_)
+        | InputSetting::SensorMode(_)
         | InputSetting::DynamicSensitivity(_)
         | InputSetting::SensitivityCurve(_)
         | InputSetting::ReceiverLamp(_)

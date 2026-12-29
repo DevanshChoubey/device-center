@@ -176,17 +176,17 @@ fn only_a_start_for_both_earbuds_asks() {
 fn air7_find() -> String {
     let init = include_str!("../../../dc-api/tests/fixtures/oppo_air7_init_derived.txt");
     let handshake = "10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04";
-    let reads = "180 out aa 07 00 00 22 01 0a 00 00\n\
-                 190 in aa 16 00 00 22 81 0a 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
-                 200 out aa 07 00 00 12 01 0b 00 00\n\
-                 210 in aa 1e 00 00 12 81 0b 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
+    let reads = "200 out aa 07 00 00 22 01 0b 00 00\n\
+                 210 in aa 16 00 00 22 81 0b 0f 00 00 01 00 fa 06 04 01 43 02 3e 00 fa 80 3e 06\n\
+                 220 out aa 07 00 00 12 01 0c 00 00\n\
+                 230 in aa 1e 00 00 12 81 0c 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b \
                  20 4c 61 70 74 6f 70\n";
     let mut text: String = init
         .lines()
         .map(|l| {
             if l.starts_with("10 in ") {
                 format!("{handshake}\n")
-            } else if l.starts_with("170 in ") {
+            } else if l.starts_with("190 in ") {
                 format!("{l}\n{reads}")
             } else {
                 format!("{l}\n")
@@ -194,7 +194,7 @@ fn air7_find() -> String {
         })
         .collect();
     text.push_str(
-        "1000 out aa 08 00 00 00 04 0c 01 00 01\n1010 in aa 08 00 00 00 84 0c 01 00 00\n",
+        "1000 out aa 08 00 00 00 04 0d 01 00 01\n1010 in aa 08 00 00 00 84 0d 01 00 00\n",
     );
     text
 }
@@ -281,7 +281,7 @@ async fn a_yes_sends_the_start_once() {
     sleep(Duration::from_millis(5000)).await;
     let after = sent(&records);
     assert_eq!(after.len(), before.len() + 1, "{after:?}");
-    assert_eq!(after.last().unwrap(), "aa 08 00 00 00 04 0c 01 00 01");
+    assert_eq!(after.last().unwrap(), "aa 08 00 00 00 04 0d 01 00 01");
 }
 
 // The session stops the sound when it closes, so `dcx` holds it open until Enter, the end of input
@@ -290,9 +290,9 @@ async fn a_yes_sends_the_start_once() {
 // and the stop's byte, as dc-api's `session/oppo/tests/find.rs`.
 #[tokio::test(start_paused = true)]
 async fn the_sound_goes_on_until_the_person_ends_it_then_one_stop_is_sent() {
-    const STOP: &str = "aa 08 00 00 00 04 0d 01 00 00";
+    const STOP: &str = "aa 08 00 00 00 04 0e 01 00 00";
     let text = format!(
-        "{}20000 out {STOP}\n20010 in aa 08 00 00 00 84 0d 01 00 00\n",
+        "{}20000 out {STOP}\n20010 in aa 08 00 00 00 84 0e 01 00 00\n",
         air7_find()
     );
     for end in ["enter", "end of input", "ctrl-c"] {

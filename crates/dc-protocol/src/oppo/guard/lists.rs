@@ -126,6 +126,12 @@ pub static SENT: &[Sent] = &[
         "GET_BASS_ENGINE",
         rbc!("CMD_BASS_ENGINE", 0x0124, "42"),
     ),
+    // The three levels of realme Link's dynamic sound, read with no payload. BudsLink does not send it.
+    sent(
+        0x012C,
+        "realme Link 5.8.811, parseMultiBassEngineValue (PairFree docs/oneplus/PROTOCOL.md L255)",
+        rbc!("CMD_MULTI_BASS", 0x012C, "43"),
+    ),
     sent(
         0x0205,
         "REGISTER_NOTIFICATION",
@@ -863,10 +869,8 @@ pub static MORE_COMMANDS: &[MoreSource] = &[
         Payload,
         hakimifr!("setEQStatus", 0x0406, "42"),
     ),
-    // `[minimum, maximum, current]`, three signed bytes (:251-256). Both readings of the apps send
-    // the range the earbuds reported, not a fixed one, so the session refuses the write where that
-    // is not -5 to 5. realme-buds-control, this row's second source, always adds a fourth byte, the
-    // band (:301-303): that is the three-band form, which no model we write has.
+    // `[minimum, maximum, current]`, three signed bytes (:251-256), and the tone as a fourth where there are three levels
+    // (realme-buds-control :301-303). The range is the one the earbuds reported, as both readings of the apps say.
     also(
         0x041B,
         HeyMelody,
@@ -1054,6 +1058,12 @@ pub static MORE_COMMANDS: &[MoreSource] = &[
         HeyMelody,
         Payload,
         studio!("BASS_WAVE_GET", 0x0124, "22"),
+    ),
+    also(
+        0x012C,
+        RealmeLink,
+        Payload,
+        pairfree_doc!("Bass", 0x012C, "255"),
     ),
     also(
         0x0205,

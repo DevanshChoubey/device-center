@@ -20,6 +20,7 @@
 
 use thiserror::Error;
 
+use super::bass::{BassRange, Tone, Tones};
 use super::custom_eq::{self, CustomPreset};
 use super::frame::Frame;
 use super::gestures::{Gesture, GestureEntry, Side};
@@ -51,8 +52,10 @@ pub enum Request {
     FeatureSwitches(&'static [Feature]),
     /// `0x010F`.
     EqPreset,
-    /// `0x0124`.
+    /// `0x0124`: the one bass level.
     BassLevel,
+    /// `0x012C`: the three levels.
+    BassTones,
     /// `0x0108`: the gesture table (derived-private: PN-OPPO-248).
     Gestures,
     /// `0x0122`: the custom equalizer presets (derived-private: PN-OPPO-368).
@@ -71,8 +74,16 @@ pub enum Request {
     /// `0x0406 [id]` for the model with this product id, whose preset ids go above 3
     /// ([`guard::PRESETS_BY_MODEL`]).
     SetModelEqPreset(u32, u8),
-    /// `0x041B [fb 05 level]`.
-    SetBassLevel(i8),
+    /// `0x041B [lowest, highest, level]`, and the tone behind them for one of the three levels: the range the earbuds
+    /// reported goes with every change.
+    SetBass {
+        /// The range the earbuds reported.
+        range: BassRange,
+        /// The new level.
+        level: i8,
+        /// Which of three levels; `None` for the one.
+        tone: Option<Tone>,
+    },
     /// `0x0401 [count, (dev, button, act, function)…]`: `side`'s `gesture` does `function`, one
     /// entry for each button in `buttons` (bit `n` for button `n`, ascending; PN-OPPO-248).
     SetGesture {
@@ -103,13 +114,14 @@ impl Request {
             Request::EqPreset => 0x010F,
             Request::CustomEqList => 0x0122,
             Request::BassLevel => 0x0124,
+            Request::BassTones => 0x012C,
             Request::RegisterNotification => 0x0205,
             Request::Find(_) => 0x0400,
             Request::SetGesture { .. } => 0x0401,
             Request::SetFeatureSwitch(..) => 0x0403,
             Request::SetNoiseControl(_) => 0x0404,
             Request::SetEqPreset(_) | Request::SetModelEqPreset(..) => 0x0406,
-            Request::SetBassLevel(_) => 0x041B,
+            Request::SetBass { .. } => 0x041B,
         }
     }
 
@@ -129,6 +141,7 @@ impl Request {
             | Request::Battery
             | Request::EqPreset
             | Request::BassLevel
+            | Request::BassTones
             | Request::Gestures
             | Request::CustomEqList
             | Request::Hosts => Vec::new(),
@@ -151,7 +164,15 @@ impl Request {
             Request::SetFeatureSwitch(feature, on) => vec![feature.id(), u8::from(*on)],
             Request::SetEqPreset(id) | Request::SetModelEqPreset(_, id) => vec![*id],
             Request::Find(on) => vec![u8::from(*on)],
-            Request::SetBassLevel(level) => vec![BASS_MIN_BYTE, BASS_MAX_BYTE, level_byte(*level)],
+            Request::SetBass { range, level, tone } => {
+                let mut p = vec![
+                    level_byte(range.min()),
+                    level_byte(range.max()),
+                    level_byte(*level),
+                ];
+                p.extend(tone.map(Tone::wire));
+                p
+            }
             Request::SetGesture {
                 side,
                 gesture,
@@ -185,10 +206,6 @@ impl Request {
 const fn level_byte(level: i8) -> u8 {
     u8::from_ne_bytes(level.to_ne_bytes())
 }
-
-/// Upstream's `setBassLevel` always writes `-5` and `5` as the range (opoBudsSocket.js:633-634).
-const BASS_MIN_BYTE: u8 = 0xFB;
-const BASS_MAX_BYTE: u8 = 0x05;
 
 /// One battery entry: component 1 left, 2 right, 3 case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,6 +255,20 @@ pub enum Message {
         max: i8,
         /// The current level.
         current: i8,
+    },
+    /// The three levels (`0x812C`).
+    BassTones {
+        /// Their range, the same for all three.
+        range: BassRange,
+        /// The levels.
+        tones: Tones,
+    },
+    /// One of the three levels changed (`0x0508` with a tone).
+    BassTone {
+        /// Which.
+        tone: Tone,
+        /// Its level.
+        level: i8,
     },
     /// Game mode changed (event `05`).
     GameMode(bool),
@@ -349,6 +380,8 @@ pub fn decode(frame: &Frame) -> Result<Message, MessageError> {
             [] => Err(MessageError::TooShort { command }),
             [0x00, id, ..] | [id, ..] => Ok(Message::EqPreset(*id)),
         },
+        0x812C => bass_tones(command, after_status(command, payload)?),
+        0x0508 if payload.len() == 4 => bass_tone(command, payload),
         0x8124 | 0x0508 => bass(command, payload),
         0x8108 => gestures(command, after_status(command, payload)?),
         0x8122 => {
@@ -528,6 +561,77 @@ fn gestures(command: u16, bytes: &[u8]) -> Result<Message, MessageError> {
     Ok(Message::Gestures(list))
 }
 
+/// `count`, then `lowest, highest, level, tone` for each (derived-doc: PairFree 629c134 `docs/oneplus/PROTOCOL.md` L255). Only the
+/// three tones, each once, with one range and a level inside it, are an answer.
+fn bass_tones(command: u16, rest: &[u8]) -> Result<Message, MessageError> {
+    let invalid = |what, raw: u8| MessageError::Invalid {
+        command,
+        what,
+        raw: u32::from(raw),
+    };
+    let [count, entries @ ..] = rest else {
+        return Err(MessageError::TooShort { command });
+    };
+    if *count != 3 {
+        return Err(invalid("number of bass levels", *count));
+    }
+    let (entries, more) = entries.as_chunks::<4>();
+    if entries.len() < 3 {
+        return Err(MessageError::TooShort { command });
+    }
+    if entries.len() > 3 || !more.is_empty() {
+        return Err(invalid("bytes after the bass levels", *count));
+    }
+    let mut found: [Option<i8>; 3] = [None; 3];
+    let mut range = None;
+    for [min, max, level, raw] in entries {
+        let own = BassRange::new(signed(*min), signed(*max)).ok_or(invalid("bass range", *max))?;
+        if *range.get_or_insert(own) != own {
+            return Err(invalid("bass range", *max));
+        }
+        let level_now = signed(*level);
+        if !own.contains(level_now) {
+            return Err(invalid("bass level", *level));
+        }
+        let tone = Tone::from_wire(*raw).ok_or(invalid("bass tone", *raw))?;
+        let place = Tone::ALL.into_iter().position(|t| t == tone);
+        let slot = place
+            .and_then(|at| found.get_mut(at))
+            .filter(|slot| slot.is_none())
+            .ok_or(invalid("bass tone", *raw))?;
+        *slot = Some(level_now);
+    }
+    match (range, found) {
+        (Some(range), [Some(low), Some(middle), Some(high)]) => Ok(Message::BassTones {
+            range,
+            tones: Tones { low, middle, high },
+        }),
+        _ => Err(MessageError::TooShort { command }),
+    }
+}
+
+/// One of the three levels, told by the earbuds: `lowest, highest, level, tone`, no status.
+fn bass_tone(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
+    let [min, max, level, raw] = payload else {
+        return Err(MessageError::TooShort { command });
+    };
+    let level = signed(*level);
+    let range = BassRange::new(signed(*min), signed(*max));
+    match (Tone::from_wire(*raw), range) {
+        (Some(tone), Some(range)) if range.contains(level) => Ok(Message::BassTone { tone, level }),
+        _ => Err(MessageError::Invalid {
+            command,
+            what: "bass tone",
+            raw: u32::from(*raw),
+        }),
+    }
+}
+
+/// A signed level's wire byte, read.
+const fn signed(raw: u8) -> i8 {
+    i8::from_ne_bytes([raw])
+}
+
 fn bass(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
     // opoBudsSocket.js:613: `offset = len >= 4 && payload[0] === 0 ? 1 : 0`.
     let bytes = match payload {
@@ -546,7 +650,6 @@ fn bass(command: u16, payload: &[u8]) -> Result<Message, MessageError> {
         }
         _ => return Err(MessageError::TooShort { command }),
     };
-    let signed = |v: u8| i8::from_le_bytes([v]);
     let (min, max, current) = (signed(*min), signed(*max), signed(*current));
     if min > max || current < min || current > max {
         return Err(MessageError::Invalid {

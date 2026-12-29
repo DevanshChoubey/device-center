@@ -28,7 +28,7 @@ pub struct Sent {
     /// BudsLink's name for it (first source).
     pub budslink: &'static str,
     /// thetriu/OpenXia: captures of the official app and a Redmi Buds 6 Play, and the client built
-    /// from them.
+    /// from them. For auto answer and automatic noise cancelling, which it does not have, what the app itself does.
     pub second: Source,
     /// creeperkafasi/redmi-buds-linux: notes from the vendor app and a capture, tried on a Redmi
     /// Buds 6 Play and 6 Lite. `None` where it does not send the frame.
@@ -97,6 +97,54 @@ macro_rules! watch_control {
                 $at
             ),
             date: "2026-12-21",
+        }
+    };
+}
+
+/// A public reading of the maker's own app: the settings that are one byte, 0 or 1.
+macro_rules! pair_free {
+    ($name:literal, $id:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
+                "docs/xiaomi/PROTOCOL.md#L59"
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
+/// The maker's app changes the level with this setting while its mode is in force.
+macro_rules! strength {
+    () => {
+        Source::Command {
+            name: "Noise state and level",
+            id: 0x000B,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "629c1344a354dc25a29b02ee1e3cf8718f97fafa/",
+                "docs/xiaomi/PROTOCOL.md#L56"
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
+
+/// The app's own frame, from its log with a real Redmi Buds 8 Pro.
+macro_rules! frame_of_the_app {
+    () => {
+        Source::Command {
+            name: "auto answer on",
+            id: 0x0003,
+            url: concat!(
+                "https://github.com/Sam11112222/xiaomi-buds-watch-control/blob/",
+                "9bd48654e445a0627b4b3a98f59525f21b832d0e/",
+                "app/src/test/java/ProtocolSelfTest.java#L42"
+            ),
+            date: "2026-12-29",
         }
     };
 }
@@ -255,6 +303,46 @@ pub static SENT: &[Sent] = &[
         ),
         third: rbl!("low latency / game mode", 0x002F, "PROTOCOL.md#L380"),
     },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0003),
+        budslink: "GET_CONFIG AUTO_ANSWER",
+        second: pair_free!("Auto answer", 0x0003),
+        third: rbl!("auto-answer", 0x0003, "PROTOCOL.md#L292"),
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF3,
+        config: Some(0x0025),
+        budslink: "GET_CONFIG ADAPTIVE_ANC",
+        second: pair_free!("Automatic noise cancellation", 0x0025),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0003),
+        budslink: "SET_CONFIG AUTO_ANSWER",
+        second: frame_of_the_app!(),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x0025),
+        budslink: "SET_CONFIG ADAPTIVE_ANC",
+        second: pair_free!("Automatic noise cancellation", 0x0025),
+        third: None,
+    },
+    Sent {
+        kind: REQ,
+        opcode: 0xF2,
+        config: Some(0x000B),
+        budslink: "SET_CONFIG ANC",
+        second: strength!(),
+        third: None,
+    },
 ];
 
 /// Our answers to the reports the earbuds send on their own (`0E` status, `F4` a changed setting): status `0`,
@@ -331,8 +419,10 @@ pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
         opcode: 0xF2,
         config: Some(0x000B),
+        // Narrowed on 2026-12-29 by the owner, asked "Should I open noise strength for Xiaomi and Redmi earbuds, leaving out the Redmi
+        // Buds 6 Lite?": "Open noise strength". Only `is_strength` passes; the mode and the type of transparency stay here.
         name: "SET_CONFIG ANC",
-        why: "a Redmi Buds 6 Lite stores it and reads it back but does not switch the sound",
+        why: "a Redmi Buds 6 Lite stores the mode and reads it back but does not switch the sound",
     },
     NeverSent {
         opcode: 0xF2,
@@ -384,6 +474,17 @@ fn config_ids(frame: &Frame) -> Option<Vec<u16>> {
     }
 }
 
+/// The one change of `0x000B` that may go out: how strong noise cancelling is, `04 00 0B 01 level`, with a level some model's list has.
+/// Which model takes which level is checked before (`dc-api`), because a frame does not say its model.
+#[must_use]
+pub fn is_strength(frame: &Frame) -> bool {
+    frame.opcode == 0xF2
+        && matches!(frame.payload.as_slice(), [0x04, 0x00, 0x0B, 0x01, level] if *level < STRENGTHS)
+}
+
+/// The most steps a model's list has.
+const STRENGTHS: u8 = 20;
+
 fn never(opcode: u8, config: Option<u16>) -> Option<&'static NeverSent> {
     let ota = (0xE1..=0xE7).contains(&opcode);
     NEVER_SENT.iter().find(|n| {
@@ -430,7 +531,8 @@ fn payload_ok(frame: &Frame) -> bool {
             [0x03, 0x00, 0x07, preset] => {
                 [0, 1, 5, 6, 7, 10, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x15].contains(preset)
             }
-            [0x03, 0x00, 0x2F, on] => *on <= 1,
+            [0x04, 0x00, 0x0B, ..] => is_strength(frame),
+            [0x03, 0x00, 0x03 | 0x25 | 0x2F, on] => *on <= 1,
             [0x05, 0x00, 0x02, kind, left, right] => {
                 (*left, *right) != (0xFF, 0xFF)
                     && gesture_side(*kind, *left)
@@ -455,7 +557,7 @@ pub fn encode(frame: &Frame) -> Result<Vec<u8>, Refusal> {
         _ => vec![None],
     };
     for config in &configs {
-        if let Some(n) = never(frame.opcode, *config) {
+        if let Some(n) = never(frame.opcode, *config).filter(|_| !is_strength(frame)) {
             return Err(Refusal::NeverSent(n.name));
         }
         let listed = SENT
@@ -485,10 +587,14 @@ mod tests {
     fn every_sent_id_has_a_second_source_that_agrees() {
         for s in SENT {
             assert_ne!(s.budslink, "");
-            for (source, repo) in [
-                (Some(s.second), "thetriu/OpenXia"),
-                (s.third, "redmi-buds-linux"),
-            ] {
+            let new =
+                matches!(s.config, Some(0x03 | 0x25)) || (s.opcode, s.config) == (0xF2, Some(0x0B));
+            let second = match (s.opcode, s.config) {
+                (0xF2, Some(0x03)) => "xiaomi-buds-watch-control",
+                _ if new => "Omega-Destroyer/PairFree",
+                _ => "thetriu/OpenXia",
+            };
+            for (source, repo) in [(Some(s.second), second), (s.third, "redmi-buds-linux")] {
                 let Some(source) = source else { continue };
                 assert!(source.agrees_id(s.id()), "{:#x} {:#x}", s.opcode, s.id());
                 let Source::Command { url, date, .. } = source else {
@@ -496,7 +602,8 @@ mod tests {
                 };
                 assert!(url.contains(repo) && url.contains("/blob/") && url.contains("#L"));
                 assert!(!url.contains("BudsLink") && !url.contains("Gadgetbridge"));
-                assert_eq!(date, "2026-12-05");
+                let own = new && repo == second;
+                assert_eq!(date, if own { "2026-12-29" } else { "2026-12-05" });
             }
         }
     }
@@ -571,6 +678,10 @@ mod tests {
             }
         }
         let want: Vec<Vec<u8>> = [
+            // provenance: observed by others: the official app's log with a real Redmi Buds 8 Pro, "auto answer on"
+            // (Sam11112222/xiaomi-buds-watch-control ProtocolSelfTest.java:42, 9bd4865), read 2026-12-29
+            [3, 0, 0x03, 0],
+            [3, 0, 0x03, 1],
             [3, 0, 0x07, 0],
             [3, 0, 0x07, 1],
             [3, 0, 0x07, 5],
@@ -592,6 +703,10 @@ mod tests {
             [3, 0, 0x07, 0x0E],
             [3, 0, 0x07, 0x0F],
             [3, 0, 0x07, 0x15],
+            // provenance: derived-doc: Omega-Destroyer/PairFree docs/xiaomi/PROTOCOL.md:59 (the app's items that are one byte,
+            // 0 or 1), 629c134, read 2026-12-29
+            [3, 0, 0x25, 0],
+            [3, 0, 0x25, 1],
             [3, 0, 0x2F, 0],
             [3, 0, 0x2F, 1],
         ]
@@ -653,7 +768,7 @@ mod tests {
             get(&[0, 0x27]),
             Err(Refusal::NeverSent("GET_CONFIG SERIAL_NUMBER"))
         );
-        assert!(matches!(get(&[0, 0x03]), Err(Refusal::NotListed { .. })));
+        assert!(matches!(get(&[0, 0x04]), Err(Refusal::NotListed { .. })));
         assert!(get(&[]).is_err() && get(&[0]).is_err());
         let mut challenge = vec![0x01];
         challenge.extend([0xAB; 16]);
@@ -673,7 +788,7 @@ mod tests {
     #[test]
     fn never_sent_wins() {
         assert_eq!(
-            encode(&frame(REQ, 0xF2, vec![4, 0, 0x0B, 1, 0])),
+            encode(&frame(REQ, 0xF2, vec![4, 0, 0x0B, 0, 0])),
             Err(Refusal::NeverSent("SET_CONFIG ANC"))
         );
         assert_eq!(
@@ -692,6 +807,36 @@ mod tests {
                 let ok = encode(&frame(kind, opcode, vec![0xFF; 4])).is_ok();
                 assert_eq!(ok, kind == REQ && opcode == 0x02, "{kind:#x} {opcode:#x}");
             }
+        }
+    }
+
+    // The owner, 2026-12-29: "Open noise strength". Every other change of 000B stays closed: another mode, transparency, a level no list
+    // has, a shorter or longer value.
+    #[test]
+    fn only_the_strength_of_noise_cancelling_passes_with_000b() {
+        let mut passed = Vec::new();
+        for len in 0..=0xFFu8 {
+            let mode = |mode, level| vec![len, 0, 0x0B, mode, level];
+            for m in 0..=0xFFu8 {
+                for level in 0..=0xFFu8 {
+                    if encode(&frame(REQ, 0xF2, mode(m, level))).is_ok() {
+                        passed.push((len, m, level));
+                    }
+                }
+            }
+        }
+        let want: Vec<(u8, u8, u8)> = (0..20).map(|level| (4, 1, level)).collect();
+        assert_eq!(passed, want);
+        for payload in [
+            vec![3, 0, 0x0B, 1],
+            vec![4, 0, 0x0B, 1, 0, 0],
+            vec![5, 0, 0x0B, 1, 0, 0],
+            vec![4, 0, 0x0B, 1, 0, 3, 0, 0x07, 0],
+        ] {
+            assert_eq!(
+                encode(&frame(REQ, 0xF2, payload)),
+                Err(Refusal::NeverSent("SET_CONFIG ANC"))
+            );
         }
     }
 

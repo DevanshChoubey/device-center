@@ -43,6 +43,8 @@ pub enum Which {
     Input(Trial),
     /// On earbuds or headphones: a model has at most one.
     Buds,
+    /// On a gaming headset: the same.
+    Headset,
 }
 
 /// What a trial opened.
@@ -52,6 +54,8 @@ pub enum Open {
     Input(Opened),
     /// On earbuds or headphones.
     Buds(dc_api::buds_trials::BudsOpened),
+    /// On a gaming headset.
+    Headset(dc_api::headsets::HeadsetOpened),
 }
 
 /// What the page, the row and the banner ask for.
@@ -141,6 +145,12 @@ pub struct TrialPage {
     pub footnote: Option<String>,
 }
 
+/// Leads there.
+const BACK: &str = "Back to the device";
+/// When the old value is offered after a failure.
+pub(crate) const STARTS: &str = "the next time it starts";
+/// The title of the third step.
+pub(crate) const ASKS: &str = "The device is asked whether it has it";
 const LEAVE_IN: &str = "Leave the device connected.";
 const REPORT_NOTE: &str = "It has no names, addresses or serial numbers in it. Device Center sends it to nobody. If you send it to \
                            us, it helps to open this setting for everybody with this model.";
@@ -150,7 +160,7 @@ const REPORT_NOTE_NO: &str = "It has no names, addresses or serial numbers in it
 
 /// The words of a trial, for its page.
 #[derive(Debug, Clone)]
-pub(crate) struct About {
+pub(crate) struct About<'a> {
     /// The device.
     pub(crate) id: DeviceId,
     /// "keyboard", "earbuds": whatever comes after "your" and "every".
@@ -164,21 +174,30 @@ pub(crate) struct About {
     pub(crate) other: &'static str,
     pub(crate) change: &'static str,
     /// The value that is tried, in words.
-    pub(crate) value: &'static str,
+    pub(crate) value: &'a str,
     pub(crate) question: &'static str,
     /// The line under the question.
     pub(crate) only_you: &'static str,
     pub(crate) then: &'static str,
-    /// What can fail in the middle.
+    /// What to take care of; `None` when no harm is known and nothing else is to be said.
+    pub(crate) care: Option<&'static str>,
+    /// What can fail in the middle, and when the old value is offered then.
     pub(crate) fails: &'static str,
+    pub(crate) finds: &'static str,
     /// Whether the device is there.
     pub(crate) ready: bool,
     /// What it has now, in words.
     pub(crate) now: Option<String>,
+    /// What is said of saving it instead.
+    pub(crate) saved: Option<&'static str>,
+    /// The title of the third step.
+    pub(crate) asks: &'static str,
     /// The values that can be tried.
     pub(crate) ways: &'static [u8],
     /// Whether the new value stays after a yes. Else the old one goes back all the same.
     pub(crate) stays: bool,
+    /// Whom a yes counts for: "every keyboard".
+    pub(crate) every: &'static str,
 }
 
 /// How far a trial is, whatever kind of device it is on.
@@ -199,7 +218,7 @@ pub(crate) struct Around<'a> {
     pub(crate) note: Option<&'a Note>,
 }
 
-impl About {
+impl About<'_> {
     fn says(&self) -> &'static str {
         if self.many { "say" } else { "says" }
     }
@@ -226,13 +245,24 @@ pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) 
         change: words.change,
         value: words.value,
         question: words.question,
-        only_you: "The device says that it has the new value. Only you can see whether it does what it should.",
+        only_you: words.how.unwrap_or(
+            "The device says that it has the new value. Only you can see whether it does what it should.",
+        ),
+        care: words.care,
         then: words.then,
         fails: "the cable or the computer",
+        finds: STARTS,
         ready: s.state == InputState::On,
         now: trial_old_value(trial, s),
+        saved: None,
+        asks: ASKS,
         ways: trial_ways(trial),
         stays: !trial_goes_back(trial),
+        every: if word(s) == "keyboard" {
+            "every keyboard"
+        } else {
+            "every mouse"
+        },
     };
     let ran = state.view.map(|view| Ran {
         stage: view.stage,
@@ -251,7 +281,7 @@ pub fn trial_page(s: &Shown, trial: Trial, state: TrialState<'_>, now: Instant) 
 
 /// The page of a trial on any kind of device.
 pub(crate) fn page_of(
-    about: &About,
+    about: &About<'_>,
     ran: Option<Ran<'_>>,
     around: Around<'_>,
     now: Instant,
@@ -264,42 +294,52 @@ pub(crate) fn page_of(
     TrialPage { head, ..page }
 }
 
-fn before(about: &About, around: Around<'_>) -> TrialPage {
+/// What a yes, a no and nothing at all mean.
+fn how_to_answer(about: &About<'_>) -> String {
+    if about.stays {
+        format!(
+            "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
+             Center.",
+            ANSWER_WITHIN.as_secs()
+        )
+    } else {
+        let keys = if about.care.is_some() {
+            ", and need no key for it"
+        } else {
+            ""
+        };
+        format!(
+            "You have {} seconds{keys}. The old value goes back in any case. A yes opens the setting for you.",
+            ANSWER_WITHIN.as_secs()
+        )
+    }
+}
+
+fn before(about: &About<'_>, around: Around<'_>) -> TrialPage {
     let it = about.it;
     let first = about.ways.first().copied().unwrap_or_default();
     let way = around.way.unwrap_or(first);
-    let saved = about.now.as_ref().map_or_else(
-        || {
-            let has = if about.many { "have" } else { "has" };
-            format!("What the {it} {has} now is kept on this computer.")
-        },
-        |old| {
-            let says = about.says();
-            format!("The {it} {says}: {old}. That is kept on this computer.")
-        },
-    );
+    let own = about.saved.map(str::to_owned);
+    let saved = own.unwrap_or_else(|| {
+        about.now.as_ref().map_or_else(
+            || {
+                let has = if about.many { "have" } else { "has" };
+                format!("What the {it} {has} now is kept on this computer.")
+            },
+            |old| {
+                let says = about.says();
+                format!("The {it} {says}: {old}. That is kept on this computer.")
+            },
+        )
+    });
     let steps = vec![
         ("The old value is saved", saved),
         ("One change is sent", about.change.to_owned()),
         (
-            "The device is asked whether it has it",
+            about.asks,
             "If not, the old value goes back at once.".to_owned(),
         ),
-        (
-            "You say whether it worked",
-            if about.stays {
-                format!(
-                    "You have {} seconds. Without a yes the old value goes back, also when you leave this page or close Device \
-                     Center.",
-                    ANSWER_WITHIN.as_secs()
-                )
-            } else {
-                format!(
-                    "You have {} seconds. The old value goes back in any case. A yes opens the setting for you.",
-                    ANSWER_WITHIN.as_secs()
-                )
-            },
-        ),
+        ("You say whether it worked", how_to_answer(about)),
     ];
     let start = TrialButton {
         enabled: about.ready && !around.waits,
@@ -312,7 +352,11 @@ fn before(about: &About, around: Around<'_>) -> TrialPage {
     };
     TrialPage {
         lead: Some(format!(
-            "You can find out on your own {it} whether Device Center can set this. No harm from it is known on {like}."
+            "You can find out on your own {it} whether Device Center can set this. {}",
+            about.care.map_or_else(
+                || format!("No harm from it is known on {like}."),
+                str::to_owned
+            )
         )),
         unsure: Some(if way == first {
             about.unsure
@@ -325,19 +369,23 @@ fn before(about: &About, around: Around<'_>) -> TrialPage {
             title: "It can't be tried now.".to_owned(),
             text: sentence(why),
         }),
-        buttons: vec![
-            start,
-            button("Cancel", false, TrialIntent::Device(about.id)),
-        ],
+        buttons: if about.which == Which::Headset && around.failed.is_some() {
+            vec![button(BACK, false, TrialIntent::Device(about.id))]
+        } else {
+            vec![
+                start,
+                button("Cancel", false, TrialIntent::Device(about.id)),
+            ]
+        },
         footnote: Some(format!(
-            "If {} fails in the middle, Device Center offers to put the old value back the next time it starts.",
-            about.fails
+            "If {} fails in the middle, Device Center offers to put the old value back {}.",
+            about.fails, about.finds
         )),
         ..TrialPage::default()
     }
 }
 
-fn running(about: &About, ran: Ran<'_>, around: Around<'_>, now: Instant) -> TrialPage {
+fn running(about: &About<'_>, ran: Ran<'_>, around: Around<'_>, now: Instant) -> TrialPage {
     let waiting = |text| TrialPage {
         wait: Some(text),
         footnote: Some(LEAVE_IN.to_owned()),
@@ -397,7 +445,7 @@ fn note(around: Around<'_>) -> Option<(String, bool)> {
 }
 
 /// How it ended, in words.
-fn end(about: &About, ran: Ran<'_>) -> (String, String) {
+fn end(about: &About<'_>, ran: Ran<'_>) -> (String, String) {
     let (it, old, says) = (about.it, ran.old, about.says());
     let has = format!("The {it} {says}: {old}.");
     match ran.stage {
@@ -424,25 +472,22 @@ fn end(about: &About, ran: Ran<'_>) -> (String, String) {
         | TrialStage::Asking { .. }
         | TrialStage::PuttingBack
         | TrialStage::Stuck(_)
-        | TrialStage::Unfinished => {
-            let every = if about.many { "all" } else { "every" };
-            (
-                if about.stays {
-                    "It works, and it stays.".to_owned()
-                } else {
-                    "It works, and it is open now.".to_owned()
-                },
-                format!(
-                    "{} This counts for {every} {it} of this model with this firmware on this computer. After an update of the \
+        | TrialStage::Unfinished => (
+            if about.stays {
+                "It works, and it stays.".to_owned()
+            } else {
+                "It works, and it is open now.".to_owned()
+            },
+            format!(
+                "{} This counts for {} of this model with this firmware on this computer. After an update of the \
                      firmware it is closed again.",
-                    about.then
-                ),
-            )
-        }
+                about.then, about.every
+            ),
+        ),
     }
 }
 
-fn ended(about: &About, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
+fn ended(about: &About<'_>, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
     let kept = ran.stage == TrialStage::Kept;
     let (title, text) = end(about, ran);
     let mut ways = about.ways.iter().skip_while(|w| **w != ran.way);
@@ -462,7 +507,7 @@ fn ended(about: &About, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
         | TrialStage::Stuck(_)
         | TrialStage::Unfinished => None,
     };
-    let back = button("Back to the device", kept, TrialIntent::Device(about.id));
+    let back = button(BACK, kept, TrialIntent::Device(about.id));
     let buttons = if kept {
         std::iter::once(back).chain(files(ran, false)).collect()
     } else {
@@ -506,7 +551,7 @@ fn todo(by: StuckBy) -> String {
     }
 }
 
-fn stuck(about: &About, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
+fn stuck(about: &About<'_>, ran: Ran<'_>, around: Around<'_>) -> TrialPage {
     let by = match ran.stage {
         TrialStage::Stuck(by) => todo(by),
         TrialStage::Unfinished

@@ -4,10 +4,18 @@
 //! programs have them: `qmk/qmk_firmware` 8994cbeb, picoruby 3e161879 (`mrbgems/picoruby-prk-via/mrblib/via.rb` and
 //! `picoruby-prk-consumer_key/mrblib/consumer_key.rb` L64-L101, for version 9), rmk a7f3bf40
 //! (`rmk/src/config/via_keycode.rs`) and rumcake d73468f7 (`rumcake/src/via/protocol_12/keycodes.rs`, for version 12).
-//! The keys for layers have other numbers before version 12, and Vial uses the new ones with version 9. So they are
-//! only named from version 12.
+//! The keys for layers have other numbers before version 11, and Vial uses the new ones with version 9. So they are
+//! only named from version 11: the maker's own source (`Keychron/qmk_firmware` 57e682ca, `quantum/keycodes.h` L41-L60 and L106), and the four tables of the
+//! maker's web app, of which that for 11 has the same numbers as that for 12 (`OpenMouse-Project/keyboard-protocol` 518e27c7, `src/keychron/keycodes.ts` L6-L77).
+//!
+//! The keys for the screen, the browser, mail, the calculator and sleep: `Keychron/qmk_firmware` 57e682ca (the maker's own source),
+//! `quantum/keycodes.h` L269-L293. OpenMouse-Project/keyboard-protocol 518e27c7, `src/via/index.ts` L105-L128, has the same for every version. They are offered from
+//! version 11, the oldest that our sources name with them.
 
-use dc_core::input_keys::{KeyAction, KeyChange, KeyStroke, MediaKey, OtherAction};
+use dc_core::input_keys::{
+    ComputerKey, KeyAction, KeyChange, KeyStroke, MediaKey, MouseFunction, OtherAction,
+};
+use dc_core::layers::{self, LayerKey, does};
 
 /// The numbers of the media keys.
 const MEDIA: [(u16, MediaKey); 7] = [
@@ -20,6 +28,96 @@ const MEDIA: [(u16, MediaKey); 7] = [
     (0xAE, MediaKey::PlayPause),
 ];
 
+/// The numbers of what a key asks the computer for.
+const COMPUTER: [(u16, ComputerKey); 7] = [
+    (0xA6, ComputerKey::Sleep),
+    (0xA7, ComputerKey::Wake),
+    (0xB1, ComputerKey::Mail),
+    (0xB2, ComputerKey::Calculator),
+    (0xB5, ComputerKey::Browser),
+    (0xBD, ComputerKey::ScreenBrighter),
+    (0xBE, ComputerKey::ScreenDarker),
+];
+
+/// The first version with which these are offered.
+const COMPUTER_SINCE: u8 = 11;
+
+/// What a key of a keyboard that speaks this version can do besides keys and media keys.
+pub(super) fn functions(version: u8) -> Vec<MouseFunction> {
+    let all = COMPUTER.iter().filter(|_| version >= COMPUTER_SINCE);
+    all.map(|(_, key)| MouseFunction::Computer(*key)).collect()
+}
+
+/// Whether `code` is one of these.
+pub(super) fn is_for_computer(code: u16) -> bool {
+    COMPUTER.iter().any(|(c, _)| *c == code)
+}
+
+/// The first version whose numbers for layers are these.
+pub(super) const LAYERS_SINCE: u8 = 11;
+/// The layers that a number has room for.
+const LAYERS: u8 = 32;
+
+fn layer_of(code: u16) -> u8 {
+    let [_, low] = code.to_be_bytes();
+    low % LAYERS
+}
+
+/// A key with another job while it is held: `2000` and modifiers, or `4000` and one of 16 layers, each with a plain key for the tap.
+fn by_press(code: u16) -> Option<LayerKey> {
+    let [high, tap] = code.to_be_bytes();
+    // A tap that types a plain key, without modifiers.
+    KeyStroke::new(0, tap)?;
+    if high & 0xF0 == 0x40 {
+        let layer = high & 0x0F;
+        return Some(LayerKey::TapOrLayer { tap, layer });
+    }
+    let held = sided(high & 0x1F).filter(|held| *held != 0)?;
+    Some(LayerKey::TapOrHold { tap, held })
+}
+
+/// The modifiers of five bits: four, and which side.
+fn sided(bits: u8) -> Option<u8> {
+    let four = bits & 0x0F;
+    match (bits & RIGHT != 0, four) {
+        // The right side of nothing means nothing.
+        (true, 0) => None,
+        (true, _) => four.checked_shl(4),
+        (false, _) => Some(four),
+    }
+}
+
+/// The same back: `None` for modifiers of both sides.
+fn five_bits(modifiers: u8) -> Option<u8> {
+    match (modifiers & 0x0F, modifiers >> 4) {
+        (left, 0) => Some(left),
+        (0, right) => Some(RIGHT | right),
+        _ => None,
+    }
+}
+
+/// The code of what a key does with the layers, or while it is held.
+fn of_layers(key: LayerKey) -> Option<u16> {
+    let tapped = |high: u8, tap: u8| {
+        KeyStroke::new(0, tap)?;
+        Some(u16::from_be_bytes([high, tap]))
+    };
+    match key {
+        LayerKey::Below => Some(1),
+        LayerKey::Held(layer) => 0x5220_u16
+            .checked_add(layer.into())
+            .filter(|_| layer < LAYERS),
+        LayerKey::OnOff(layer) => 0x5260_u16
+            .checked_add(layer.into())
+            .filter(|_| layer < LAYERS),
+        LayerKey::TapOrHold { tap, held } => {
+            let bits = five_bits(held).filter(|bits| *bits != 0)?;
+            tapped(0x20 | bits, tap)
+        }
+        LayerKey::TapOrLayer { tap, layer } => tapped(0x40 | layer, tap).filter(|_| layer < 16),
+    }
+}
+
 /// The bit that makes the modifiers beside it the right ones.
 const RIGHT: u8 = 0x10;
 
@@ -27,19 +125,32 @@ const RIGHT: u8 = 0x10;
 pub(super) fn decode(code: u16, version: u8) -> KeyAction {
     let stroke = match code {
         0x0000 => return KeyAction::Off,
-        0x0001 => return KeyAction::Other(OtherAction::LayerBelow),
+        0x0001 => return does(LayerKey::Below),
         0x0002..=0x1FFF => {
             if let Some((_, key)) = MEDIA.iter().find(|m| m.0 == code) {
                 return KeyAction::Media(*key);
             }
+            if let Some((_, key)) = COMPUTER.iter().find(|c| c.0 == code)
+                && version >= COMPUTER_SINCE
+            {
+                return KeyAction::Function(MouseFunction::Computer(*key));
+            }
             plain(code)
         }
         // Another key when held.
-        0x4000..=0x4FFF => return KeyAction::Other(OtherAction::ByPress),
-        0x2000..=0x3FFF | 0x5700..=0x57FF if version >= 12 => {
-            return KeyAction::Other(OtherAction::ByPress);
+        0x2000..=0x4FFF if version >= LAYERS_SINCE => {
+            return by_press(code).map_or(KeyAction::Other(OtherAction::ByPress), does);
         }
-        0x5200..=0x529F | 0x52C0..=0x52DF if version >= 12 => {
+        0x4000..=0x4FFF => return KeyAction::Other(OtherAction::ByPress),
+        0x5700..=0x57FF if version >= 12 => return KeyAction::Other(OtherAction::ByPress),
+        0x5220..=0x523F if version >= LAYERS_SINCE => {
+            return does(LayerKey::Held(layer_of(code)));
+        }
+        0x5260..=0x527F if version >= LAYERS_SINCE => {
+            return does(LayerKey::OnOff(layer_of(code)));
+        }
+        // To a layer for good, another first one, one for the next key, and one by the number of taps.
+        0x5200..=0x529F | 0x52C0..=0x52DF if version >= LAYERS_SINCE => {
             return KeyAction::Other(OtherAction::Layer);
         }
         0x7700..=0x777F if version >= 12 => return KeyAction::Other(OtherAction::Macro),
@@ -85,6 +196,10 @@ pub(super) fn encode(change: KeyChange) -> Option<u16> {
                 _ => None,
             }
         }
+        KeyChange::Function(MouseFunction::Computer(key)) => {
+            COMPUTER.iter().find(|c| c.1 == key).map(|c| c.0)
+        }
+        KeyChange::Function(MouseFunction::Layers(key)) => of_layers(key),
         // The numbers of mouse buttons differ between versions.
         KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => None,
     }
@@ -98,6 +213,10 @@ pub(super) fn can_write(code: u16) -> bool {
 
 /// What is printed on the key that types this, on a US keyboard.
 pub(in crate::input) fn label(action: KeyAction) -> Option<String> {
+    // One with another job while it is held types this when it is tapped.
+    if let Some(tap) = layers::of(action).and_then(LayerKey::tap) {
+        return label(KeyAction::Key(KeyStroke::new(0, tap)?));
+    }
     let KeyAction::Key(key) = action else {
         return None;
     };
@@ -177,6 +296,42 @@ mod tests {
             assert_eq!(decode(code, 9), KeyAction::Media(key));
         }
         assert_eq!(encode(KeyChange::Mouse(MouseButton::Left)), None);
+        for function in functions(11) {
+            let code = encode(KeyChange::Function(function)).unwrap();
+            assert!(can_write(code) && is_for_computer(code));
+            assert_eq!(decode(code, 11), KeyAction::Function(function));
+            assert_eq!(decode(code, 9), KeyAction::Other(OtherAction::Unknown));
+        }
+        assert_eq!((functions(11).len(), functions(10).len()), (7, 0));
+        assert_eq!(encode(KeyChange::Function(MouseFunction::DpiUp)), None);
+        for code in (1..=1)
+            .chain(0x2000..=0x4FFF)
+            .chain(0x5220..=0x523F)
+            .chain(0x5260..=0x527F)
+        {
+            if let KeyAction::Function(function) = decode(code, 12) {
+                assert_eq!(
+                    encode(KeyChange::Function(function)),
+                    Some(code),
+                    "{code:04X}"
+                );
+            }
+        }
+        let layers = |key| encode(KeyChange::Function(MouseFunction::Layers(key)));
+        for wrong in [
+            LayerKey::Held(32),
+            LayerKey::OnOff(32),
+            LayerKey::TapOrLayer { tap: 4, layer: 16 },
+            LayerKey::TapOrLayer { tap: 0, layer: 1 },
+            LayerKey::TapOrLayer {
+                tap: 0xE0,
+                layer: 1,
+            },
+            LayerKey::TapOrHold { tap: 4, held: 0 },
+            LayerKey::TapOrHold { tap: 4, held: 0x11 },
+        ] {
+            assert_eq!(layers(wrong), None, "{wrong:?}");
+        }
         let both_sides = KeyStroke::new(0x11, 0x04).unwrap();
         assert_eq!(encode(KeyChange::Key(both_sides)), None);
     }
@@ -189,14 +344,31 @@ mod tests {
         let other = KeyAction::Other;
         for (code, action) in [
             (0x0000, KeyAction::Off),
-            (0x0001, other(OtherAction::LayerBelow)),
+            (0x0001, does(LayerKey::Below)),
             (0x0004, key(0, 0x04)),
             (0x00E4, key(0x10, 0)),
             (0x1227, key(0x20, 0x27)),
             (0x0104, key(0x01, 0x04)),
-            (0x5221, other(OtherAction::Layer)),
-            (0x412C, other(OtherAction::ByPress)),
-            (0x2204, other(OtherAction::ByPress)),
+            (0x5221, does(LayerKey::Held(1))),
+            (0x5263, does(LayerKey::OnOff(3))),
+            (
+                0x412C,
+                does(LayerKey::TapOrLayer {
+                    tap: 0x2C,
+                    layer: 1,
+                }),
+            ),
+            (0x2204, does(LayerKey::TapOrHold { tap: 4, held: 2 })),
+            (0x3104, does(LayerKey::TapOrHold { tap: 4, held: 0x10 })),
+            // No key, or no modifier, or the right side of none.
+            (0x4100, other(OtherAction::ByPress)),
+            (0x2004, other(OtherAction::ByPress)),
+            (0x3004, other(OtherAction::ByPress)),
+            // To a layer, the first one, for one key, by taps.
+            (0x5201, other(OtherAction::Layer)),
+            (0x5241, other(OtherAction::Layer)),
+            (0x5281, other(OtherAction::Layer)),
+            (0x52C1, other(OtherAction::Layer)),
             (0x7700, other(OtherAction::Macro)),
             (0x7C00, other(OtherAction::Unknown)),
             (0x1004, other(OtherAction::Unknown)),
@@ -205,6 +377,20 @@ mod tests {
         ] {
             assert_eq!(decode(code, 12), action, "{code:04X}");
         }
+        // derived-upstream: Keychron/qmk_firmware 57e682ca, quantum/keycodes.h L269-L293.
+        for (code, key) in [
+            (0xA6, ComputerKey::Sleep),
+            (0xB1, ComputerKey::Mail),
+            (0xB2, ComputerKey::Calculator),
+            (0xB5, ComputerKey::Browser),
+            (0xBD, ComputerKey::ScreenBrighter),
+            (0xBE, ComputerKey::ScreenDarker),
+        ] {
+            let does = KeyAction::Function(MouseFunction::Computer(key));
+            assert_eq!(decode(code, 12), does);
+        }
+        // derived-upstream: keyboard-protocol 518e27c7, src/keychron/keycodes.ts L68-L77: the same from 11 on.
+        assert_eq!(decode(0x5221, 11), does(LayerKey::Held(1)));
         // Before, these numbers were other keys.
         for code in [0x5221, 0x2204, 0x7700] {
             assert_eq!(decode(code, 9), other(OtherAction::Unknown));

@@ -54,9 +54,10 @@ fn what_would_harm_a_mouse_is_refused() {
         plain(0x12, &[0x52, 0, 0, 9, 0xFF, 0xFF, 0xFF]),
         plain(0x12, &[0x52, 2, 0, 0, 0, 0, 0]),
         plain(0x12, &[0x52, 6, 0, 0, 0, 0, 0]),
-        // The performance mode and the angle, which go along with the height.
-        plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 2]),
-        plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 0, 1, 5]),
+        // A performance mode and angles that the maker's app does not have. Those it has pass since 2026-12-29 (the test below).
+        plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 4]),
+        plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 0, 1, 31]),
+        plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 0, 0, 5]),
         // Two switches of the sensor at once.
         plain(0x11, &[0x42, 1, 1, 0, 1]),
         // Values that no mouse has.
@@ -85,6 +86,31 @@ fn what_would_harm_a_mouse_is_refused() {
     for bytes in refused {
         assert!(!ok(bytes.clone()), "{bytes:02x?}");
     }
+}
+
+#[test]
+fn only_the_modes_and_angles_of_the_makers_app_pass() {
+    for byte in 0..=u8::MAX {
+        let angle = (-30..=30).contains(&byte.cast_signed());
+        let sent = |fields: &[u8]| ok(plain(0x11, &[&[0x42, 1][..], fields].concat()));
+        assert_eq!(sent(&[0, 0, 0, 0, 0, byte]), byte <= 3, "mode {byte}");
+        assert_eq!(sent(&[0, 0, 0, 0, 0, 0, 1, byte]), angle, "angle {byte}");
+        assert_eq!(sent(&[0, 0, 0, 0, 0, 0, byte, 5]), byte == 1, "{byte}");
+        // The fields that nobody names, and what comes behind.
+        for at in [3, 4, 8] {
+            let mut fields = [0; 9];
+            fields[at] = byte;
+            assert_eq!(sent(&fields), byte == 0, "{at} {byte}");
+        }
+        let mut block = V3_SETTINGS;
+        block[6] = byte;
+        assert_eq!(ok(v3::report(v3::SET_SETTINGS, &block)), angle);
+        (block[5], block[6]) = (byte, 0);
+        assert_eq!(ok(v3::report(v3::SET_SETTINGS, &block)), byte & 3 != 3);
+    }
+    // Two things at once.
+    assert!(!ok(plain(0x11, &[0x42, 1, 0, 0, 0, 0, 0, 2, 1, 5])));
+    assert!(!ok(plain(0x11, &[0x42, 1, 1, 0, 0, 0, 0, 2])));
 }
 
 // The left button is 0 and the right one 2, in every protocol the only commands with a button in them are these.

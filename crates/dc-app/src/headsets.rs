@@ -5,7 +5,10 @@
 //! `HeadsetHub::tick` looks at what is there. A change shows as made only when the headset's reading
 //! says so (rule A5).
 
+mod trials;
+
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use dc_api::headsets::{
@@ -14,7 +17,10 @@ use dc_api::headsets::{
 use dc_api::{ApiError, Repaint, Ticket, WriteOutcome};
 use dc_core::{Clock, DeviceId};
 
+pub use trials::HeadsetTrials;
+
 use crate::view::headset::{Ask, SendState};
+use crate::view::input::trial::TrialIntent;
 
 /// How a change ended.
 type Answer = Result<WriteOutcome, ApiError>;
@@ -31,6 +37,8 @@ pub struct HeadsetHub {
     not_sent: BTreeMap<DeviceId, (HeadsetUnread, ApiError)>,
     /// The headset whose dialog "Keep what the headset has now?" is open.
     keeping: Option<DeviceId>,
+    /// "Try it".
+    pub trials: HeadsetTrials,
 }
 
 /// What a click asks of a headset that never says what it is set to.
@@ -46,10 +54,11 @@ pub enum SendIntent {
 
 impl HeadsetHub {
     /// Starts looking for headsets on a thread of its own, which also reads the id key (`key`).
-    /// Without a key, or on a system where they are not supported yet, there are none.
+    /// Trials are kept in `dir`. Without a key, or on a system where they are not supported yet, there are none.
     #[must_use]
     pub fn start(
         key: impl FnOnce() -> Option<[u8; 32]> + Send + 'static,
+        dir: Option<PathBuf>,
         clock: Clock,
         repaint: Repaint,
     ) -> Self {
@@ -60,6 +69,9 @@ impl HeadsetHub {
                 let Some(key) = key() else { return };
                 match Headsets::start(key, clock, repaint.clone()) {
                     Ok(headsets) => {
+                        if let Some(dir) = dir {
+                            headsets.keep_trials_in(&dir);
+                        }
                         // The app is gone when this fails; dropping them closes every dongle.
                         let _ = tx.send(headsets);
                         repaint();
@@ -202,6 +214,11 @@ impl HeadsetHub {
         }
     }
 
+    /// Does a step of "Try it".
+    pub(crate) fn apply_trial(&mut self, intent: TrialIntent) {
+        self.trials.apply(self.service.as_ref(), intent);
+    }
+
     /// Takes the answers about what was sent; whether there were any.
     fn take_sent(&mut self) -> bool {
         let before = self.sending.len();
@@ -238,6 +255,7 @@ impl HeadsetHub {
             .filter_map(|(id, (setting, ticket))| Some((*id, *setting, ticket.poll()?)))
             .collect();
         let mut changed = !answered.is_empty() | self.take_sent();
+        changed |= self.trials.poll(self.service.as_ref());
         for (id, setting, answer) in answered {
             self.asked.remove(&id);
             self.ended.insert(id, (setting, answer));

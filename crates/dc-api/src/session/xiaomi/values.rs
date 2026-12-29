@@ -19,7 +19,10 @@ use crate::xiaomi::{EqPreset, Gesture, GestureAction, NoiseControl, XiaomiReadin
 pub(super) enum Parsed {
     EqPreset(EqPreset),
     LowLatency(bool),
-    NoiseControl(NoiseControl),
+    AutoNoise(bool),
+    AutoAnswer(bool),
+    /// The mode, and the raw byte of its level if the earbuds sent one.
+    NoiseControl(NoiseControl, Option<u8>),
     Gestures(Vec<Gesture>),
 }
 
@@ -34,7 +37,14 @@ pub(super) fn parse(config: Config, value: &[u8]) -> Result<Parsed, ReadError> {
         (Config::EqPreset, other) => Err(invalid("equalizer preset", other.first())),
         (Config::LowLatency, [on @ (0 | 1)]) => Ok(Parsed::LowLatency(*on == 1)),
         (Config::LowLatency, other) => Err(invalid("low latency setting", other.first())),
-        (Config::NoiseControl, [mode, ..]) => Ok(Parsed::NoiseControl(NoiseControl::of(*mode))),
+        (Config::AutoNoise, [on @ (0 | 1)]) => Ok(Parsed::AutoNoise(*on == 1)),
+        (Config::AutoNoise, other) => Err(invalid("automatic noise cancelling", other.first())),
+        (Config::AutoAnswer, [on @ (0 | 1)]) => Ok(Parsed::AutoAnswer(*on == 1)),
+        (Config::AutoAnswer, other) => Err(invalid("auto answer setting", other.first())),
+        (Config::NoiseControl, [mode, rest @ ..]) => Ok(Parsed::NoiseControl(
+            NoiseControl::of(*mode),
+            rest.first().copied(),
+        )),
         (Config::NoiseControl, []) => Err(invalid("noise control mode", None)),
         (Config::Gestures, groups) if groups.len() % 3 == 0 => {
             let gestures = groups
@@ -63,7 +73,12 @@ pub(super) fn set_error(x: &mut XiaomiReadings, config: Config, why: &ReadError)
     match config {
         Config::Gestures => x.gestures = Reading::Error(why.clone()),
         Config::EqPreset => x.eq_preset = Reading::Error(why.clone()),
-        Config::NoiseControl => x.noise_control = Reading::Error(why.clone()),
+        Config::NoiseControl => {
+            x.noise_control = Reading::Error(why.clone());
+            error_unless_unsupported(&mut x.noise_level, why);
+        }
+        Config::AutoNoise => x.auto_noise = Reading::Error(why.clone()),
+        Config::AutoAnswer => x.auto_answer = Reading::Error(why.clone()),
         Config::LowLatency => x.low_latency = Reading::Error(why.clone()),
     }
 }
@@ -98,6 +113,9 @@ pub(super) fn unanswered<T>(reading: &mut Reading<T>, why: &ReadError) {
 /// Every setting reading still waiting on this link gets `why`.
 pub(super) fn settings_unanswered(x: &mut XiaomiReadings, why: &ReadError) {
     unanswered(&mut x.noise_control, why);
+    unanswered(&mut x.noise_level, why);
+    unanswered(&mut x.auto_noise, why);
+    unanswered(&mut x.auto_answer, why);
     unanswered(&mut x.eq_preset, why);
     unanswered(&mut x.low_latency, why);
     unanswered(&mut x.gestures, why);

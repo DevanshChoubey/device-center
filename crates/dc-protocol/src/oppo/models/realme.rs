@@ -6,21 +6,24 @@
 //! The same mapping as the `OnePlus` and OPPO rows ([`super::ONEPLUS_MODELS`]), with two additions
 //! for realme entries (PN-OPPO-143). A switch list is the entry's `statusQuery`, then the ids its
 //! flags add (`1A` for `windMode`, `09` for `voiceBoost`, `1D` for `bassBands` 3), once each, only
-//! the ids we handle. An entry with no `statusQuery` lists no switch: the source then asks a default
+//! the ids we handle, then auto answer `08` where realme Link's data lists it (`Omega-Destroyer/PairFree` 629c134,
+//! `data/oneplus/realme.json`). The private notes say that the buds never report it (PN-OPPO-145); a real Buds Air 5
+//! does, and takes the change (rorcoder999/budtune 3c1c12f, `docs/protocol.md` L78 and section 2.3). A pair that leaves
+//! it out of its answer reads "not reported", and no change goes out. An entry with no `statusQuery` lists no switch: the source then asks a default
 //! list and lets the reply decide, which a row cannot say. realme Link's four presets (modes 101 to
 //! 104) are Balanced, Deep Bass, Vocal and Clear Bass at ids 0 to 3, as on BudsLink's realme rows
 //! (PN-OPPO-142).
 //!
 //! Left out on every row: the hearing profile (`0B`), personalised noise control (`0C`), gestures,
 //! custom EQ, the bass bands, virtual bass (`36`), codecs, the dual connection device list, find my
-//! earbuds, and auto answer and volume enhancer, which the buds do not report (PN-OPPO-145).
+//! earbuds, and volume enhancer, which the buds do not report (PN-OPPO-145).
 //! The rows with the hearing profile and custom EQ are listed apart (`super::sound`).
 
 use dc_core::Brand;
 
 use super::Feature::{
-    DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio, VocalEnhancement,
-    WindNoise,
+    AutoAnswer, DualConnection, DynamicBass, GameMode, HighRes, InEarDetection, SpatialAudio,
+    VocalEnhancement, WindNoise,
 };
 use super::{
     AncLevel, NOISE_LEVELS, NOISE_NO_LEVELS, NoiseBytes, NoiseMode, NoiseReport, OppoEqPreset,
@@ -104,7 +107,6 @@ const fn realme(
         noise_report: NoiseReport::Value,
         eq_presets,
         features,
-        bass_level: false,
         session: SessionRules::Lockstep,
     }
 }
@@ -122,7 +124,14 @@ pub const REALME_MODELS: [OppoModel; 19] = [
         "Buds Air 5",
         &NOISE_LEVELS,
         &PRESETS_REALME,
-        &[InEarDetection, GameMode, VocalEnhancement, WindNoise],
+        &[
+            InEarDetection,
+            GameMode,
+            VocalEnhancement,
+            WindNoise,
+            AutoAnswer,
+            DynamicBass,
+        ],
     ),
     // PN-OPPO-109.
     realme(
@@ -138,6 +147,8 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             SpatialAudio,
             InEarDetection,
             WindNoise,
+            AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-110.
@@ -152,6 +163,8 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             VocalEnhancement,
             HighRes,
             WindNoise,
+            AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-111.
@@ -168,6 +181,8 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             SpatialAudio,
             InEarDetection,
             WindNoise,
+            AutoAnswer,
+            DynamicBass,
         ],
     ),
     // PN-OPPO-112.
@@ -185,6 +200,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             SpatialAudio,
             WindNoise,
             DynamicBass,
+            AutoAnswer,
         ],
     ),
     // PN-OPPO-113.
@@ -277,6 +293,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
             SpatialAudio,
             WindNoise,
             DynamicBass,
+            AutoAnswer,
         ],
     ),
     // PN-OPPO-147. BudsLink's Buds Wireless 3 (`200005`, in `OPPO_MODELS`) has the same name and other
@@ -288,7 +305,7 @@ pub const REALME_MODELS: [OppoModel; 19] = [
         "Buds Wireless 3",
         &NOISE_NO_LEVELS,
         &PRESETS_REALME,
-        &[GameMode, DualConnection, SpatialAudio],
+        &[GameMode, DualConnection, SpatialAudio, DynamicBass],
     ),
 ];
 

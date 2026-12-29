@@ -15,15 +15,16 @@
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, OtherAction,
+    KeyAction, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MoreKeys, OtherAction,
 };
+use dc_core::layers::{self, KeyLayers, asked};
 
 use super::boards::{self, Board};
 use super::he;
-use super::keycode::{can_write, decode, encode, label};
+use super::keycode::{LAYERS_SINCE, can_write, decode, encode, functions, is_for_computer, label};
 use super::size::{self, Map, Question as Edge};
 use super::vial::{self, Part};
-use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
+use super::{Ask, At, MOST, Outcome, PIECE, Question, letters, version};
 use crate::input::Exchange;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawDepth, RawKey, RestorePlan,
@@ -39,6 +40,8 @@ const SEEN: [(u16, u16); 1] = [(0x3434, 0x0230)];
 const CHECKS: u8 = 12;
 /// The version of VIA that every Vial keyboard says it has.
 const VIAL: u8 = 9;
+/// The version whose numbers its keys have.
+const VIALS: u8 = 12;
 /// A map with more keys than this is not read.
 const MOST_KEYS: usize = 4096;
 /// The profile. What the keys do is the same in all.
@@ -168,13 +171,26 @@ fn code(block: Block) -> Option<u16> {
     }
 }
 
+/// The number of the plain key that a key types, and `None` when it does something else, also with others held.
+pub(super) fn plain_code(key: &RawKey) -> Option<u8> {
+    let code = u8::try_from(code(key.block)?).ok()?;
+    match decode(code.into(), 0) {
+        KeyAction::Key(_) => Some(code),
+        KeyAction::Mouse(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(_)
+        | KeyAction::Off
+        | KeyAction::Other(_) => None,
+    }
+}
+
 fn may_write(block: Block) -> bool {
     code(block).is_some_and(can_write)
 }
 
 /// Whether these are all the keys of the keyboard `layout` names.
 ///
-/// `magnetic` and `depths` say how magnetic keys react; they are empty for other keyboards.
+/// `magnetic` and `depths` say how magnetic keys react; on others `magnetic` has their pairs, or nothing.
 pub(in crate::input) fn is_whole(
     layout: Layout,
     profile: u8,
@@ -186,7 +202,12 @@ pub(in crate::input) fn is_whole(
         return false;
     };
     let have = keys.iter().map(|k| Some((k.layer, k.position)));
-    he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
+    let beside = if letters::is(shape.ids) {
+        profile == PROFILE && depths.is_empty() && letters::is_whole(magnetic)
+    } else {
+        he::is_whole((shape.rows, shape.cols), profile, magnetic, depths)
+    };
+    beside
         && have.eq((0..shape.keys()).map(|i| shape.key(i)))
         && keys.iter().all(|k| code(k.block).is_some())
 }
@@ -201,9 +222,18 @@ pub(in crate::input) fn position(layout: Layout, key: &RawKey) -> KeyPosition {
     Shape::of(layout).map_or(key.position.into(), |shape| shape.position(key))
 }
 
+/// The version whose numbers the keys of such a keyboard have. One that is not in the list and says 9 speaks Vial, which has the new ones.
+fn codes_of(shape: Shape) -> u8 {
+    if shape.version == VIAL && boards::find(shape.ids).is_none() {
+        VIALS
+    } else {
+        shape.version
+    }
+}
+
 /// What these keys do, in every layer.
 pub(in crate::input) fn changed(layout: Layout, keys: &[RawKey]) -> Vec<KeyBinding> {
-    let version = Shape::of(layout).map_or(0, |s| s.version);
+    let version = Shape::of(layout).map_or(0, codes_of);
     let action = |block| {
         let unknown = KeyAction::Other(OtherAction::Unknown);
         code(block).map_or(unknown, |c| decode(c, version))
@@ -226,6 +256,8 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: shape.map_or_else(Vec::new, |s| left.iter().map(|k| s.position(k)).collect()),
     }
 }
@@ -234,8 +266,8 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Job {
     Read,
-    /// The key at this index gets this code.
-    Change(usize, Block),
+    /// The key at this index gets this code, and whether that is its original.
+    Change(usize, Block, bool),
     Restore,
 }
 
@@ -336,12 +368,19 @@ impl Keys {
         if !may_write(original.block) {
             return Err(NotChanged::NoWayBack);
         }
+        // Before this version their numbers are those of other keys.
+        let layered = asked(change).is_some_and(|action| layers::of(action).is_some());
+        if layered && codes_of(shape) < LAYERS_SINCE {
+            return Err(NotChanged::NotPossible);
+        }
         let new = if change == KeyChange::Original {
             original.block
         } else {
             block(encode(change).ok_or(NotChanged::NotPossible)?)
         };
-        Ok(Self::new(Job::Change(index, new), shape.ids, Some(backup)))
+        let original = change == KeyChange::Original;
+        let job = Job::Change(index, new, original);
+        Ok(Self::new(job, shape.ids, Some(backup)))
     }
 
     pub(in crate::input) fn restore(backup: &KeyBackup) -> Option<Self> {
@@ -468,13 +507,22 @@ impl Keys {
         self.fail(ReadError::ModelNotRecognised)
     }
 
+    /// Whether `new` is a function whose number this version is not known to have. What the copy has for the key at `index` goes back all the same.
+    fn is_unnamed(&self, index: usize, new: Block) -> bool {
+        let backup = self.backup.as_ref();
+        let old = backup.and_then(|(_, keys)| keys.get(index));
+        code(new).is_some_and(is_for_computer)
+            && functions(self.codes()).is_empty()
+            && old.is_none_or(|k| k.block != new)
+    }
+
     /// The version whose numbers its keys have.
     fn codes(&self) -> u8 {
         if self.packed.0.is_empty() {
             self.version
         } else {
             // Vial has the new ones and says 9.
-            12
+            VIALS
         }
     }
 
@@ -623,16 +671,22 @@ impl Keys {
         self.asked.clone_from(&self.raw);
         match self.job {
             Job::Read => {}
-            Job::Change(index, new) => {
+            Job::Change(index, new, original) => {
                 let place = self.shape.and_then(|s| s.key(index)).map(|k| k.1);
                 if !place.is_some_and(|p| self.has(p)) {
                     return Err(NotChanged::NoSuchKey);
                 }
+                let unnamed = self.is_unnamed(index, new);
+                let way = self.way_back(index, new, original);
                 let now = self.asked.get_mut(index).ok_or(NotChanged::NoSuchKey)?;
                 if now.block != new {
+                    if unnamed {
+                        return Err(NotChanged::NotPossible);
+                    }
                     if !may_write(now.block) {
                         return Err(NotChanged::NoWayBack);
                     }
+                    way?;
                     if !self.certain.get(index).is_some_and(|c| *c) {
                         return Err(NotChanged::ReadOnly(NOT_CERTAIN));
                     }
@@ -652,6 +706,39 @@ impl Keys {
             }
         }
         Ok(())
+    }
+
+    /// The layers of the keyboard; `None` before the version from which its keys for them are known.
+    fn layers(&self) -> Option<KeyLayers> {
+        let shape = self.shape.filter(|_| self.codes() >= LAYERS_SINCE)?;
+        Some(KeyLayers {
+            count: shape.layers,
+            places: u16::try_from(shape.places()).ok()?,
+        })
+    }
+
+    /// Whether the key at `index` can get this and every layer still has a way back, by the map that was read just now.
+    fn way_back(&self, index: usize, new: Block, original: bool) -> Result<(), NotChanged> {
+        let action = |block| code(block).map(|c| decode(c, self.codes()));
+        let Some(to) = action(new) else {
+            return Err(NotChanged::NotPossible);
+        };
+        let Some(layers) = self.layers() else {
+            // No key for them is asked for there ([`Self::change`]).
+            return Ok(());
+        };
+        let of = |keys: &[RawKey], KeyPosition(at): KeyPosition| {
+            action(keys.get(usize::from(at))?.block)
+        };
+        let now = |at| of(&self.raw, at);
+        let position = KeyPosition(u16::try_from(index).unwrap_or(u16::MAX));
+        let way = if original {
+            let was = |at| self.backup.as_ref().and_then(|(_, keys)| of(keys, at));
+            layers.back(now, was, position, to)
+        } else {
+            layers.way_back(now, position, to)
+        };
+        way.map_err(|why| NotChanged::ReadOnly(why.reason()))
     }
 
     /// Whether there is a key at this place of a layer.
@@ -741,13 +828,14 @@ impl Keys {
                     .collect(),
             },
             not_tried: !SEEN.contains(&self.ids),
-            functions: Vec::new(),
+            functions: functions(self.codes()),
             media_not_tried: false,
             firmware: None,
             layer_not_tried: false,
             layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             offers: keys().map(offer).collect(),
             depths: Vec::new(),
@@ -757,8 +845,15 @@ impl Keys {
             raw_depths: Vec::new(),
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
+            more: MoreKeys {
+                layers: self.layers(),
+                not_tried: self.layers().is_some(),
+                ..MoreKeys::default()
+            },
             stored: Vec::new(),
             name: String::new(),
         }

@@ -42,20 +42,23 @@ pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
     Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LampShows, LiftOff,
     Light, LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, MOST_ROTATION,
-    NEVER_FREED, Offer, SensitivityCurve, Unstored, WheelMode,
+    NEVER_FREED, Offer, SensitivityCurve, SensorMode, Unstored, WheelMode, rotation_number,
+    rotation_of, rotations,
 };
 pub use dc_core::input_keys::{
-    ComputerKey, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth,
-    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
-    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    ComputerKey, Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
+    KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
+    KeyPosition, KeySet, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction, OtherAction,
+    PairRoom, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves, SecondPress,
 };
+pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
 pub use dc_core::more::{More, MoreForm};
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};
 pub use extras::{Extra, ExtraView, Extras, Takes as ExtraTakes, Tap, extra_action, extra_code};
 pub use json::{
-    device as json_device, devices as json_devices, macro_outcome as json_macro_outcome,
-    outcome as json_outcome,
+    counts_word, device as json_device, devices as json_devices,
+    macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
@@ -70,6 +73,7 @@ pub use macros::{
 #[cfg(feature = "testing")]
 pub use rule::testing_rule;
 pub use rule::{Access, AccessRule, NoRule};
+pub use told_lights::{Lights, ToldLights};
 pub use trials::{
     ANSWER_WITHIN, Because, Opened, StuckBy, Trial, TrialStage, TrialValue, TrialView, TrialWords,
     Trials, trial_file_name, trial_goes_back, trial_old_value, trial_version, trial_ways,
@@ -81,8 +85,8 @@ pub use unread::{
 };
 pub use words::{
     colour_word, curve_word, distance_words, effect_word, field_word, key_light_words, lamp_word,
-    lift_word, lit_word, lock_name, lock_word, rotation_words, systems_words, timer_word,
-    unknown_distances, wheel_word, zone_word,
+    lift_word, lit_word, lock_name, lock_word, rotation_words, sensor_name, sensor_word,
+    systems_words, timer_word, unknown_distances, wheel_word, zone_word,
 };
 
 mod access;
@@ -107,6 +111,7 @@ mod rule;
 mod settings;
 pub(crate) use settings::{NO_ANSWER, NOT_SENT};
 mod talk;
+mod told_lights;
 mod trials;
 mod turns;
 mod unread;
@@ -190,6 +195,8 @@ pub struct InputSnapshot {
     pub battery_from_system: bool,
     /// Whether it is known to have a light that can be set, before its settings were read.
     pub known_lit: bool,
+    /// Whether its lights can only be told, and never say what they show.
+    pub told_lights: ToldLights,
     /// Its settings; `None` until [`InputDevices::read_settings`] was answered, and for a model without any.
     pub settings: Option<InputSettings>,
     /// What its keys and buttons do; `None` until [`InputDevices::read_keys`] was answered, and for a model whose
@@ -1045,6 +1052,8 @@ mod tests_keys;
 mod tests_lamzu;
 #[cfg(test)]
 mod tests_leaving;
+#[cfg(test)]
+mod tests_let_go;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]

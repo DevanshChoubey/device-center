@@ -69,6 +69,10 @@ pub trait Dialog: Send {
         None
     }
 
+    /// Tells it, before the first [`Self::next`], the USB ids of the device: a family that is recognised by its answers has models
+    /// with settings of their own.
+    fn is_of(&mut self, _ids: (u16, u16)) {}
+
     /// Tells it, before the first [`Self::next`], what the person found out on this device. It counts only when the device then
     /// names the same model and firmware.
     fn open(&mut self, _opened: &[Opened]) {}
@@ -207,7 +211,10 @@ pub fn change(
         Family::Razer => razer::dialog::change(model, known, setting),
         Family::RongYuan => rongyuan::settings::change(model, slot, known, setting),
         Family::Logitech => logitech::dialog::change(model, slot, known, setting),
-        Family::Via => Some(Box::new(via::light::Change::new(known, setting)?)),
+        Family::Via => match via::keychron::Change::new(setting) {
+            Some(change) => Some(Box::new(change)),
+            None => Some(Box::new(via::light::Change::new(known, setting)?)),
+        },
         Family::CorsairNxp => corsair::nxp::change(model, known, setting),
         Family::SteelSeries => steelseries::settings::change(model, setting),
         Family::Aula | Family::Corsair | Family::Wooting | Family::MchoseHe => None,

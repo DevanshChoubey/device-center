@@ -264,7 +264,7 @@ started from the maker's software (`rongyuan-settings.md`).
 | `8F` | model id and firmware, always first | [SF PROTOCOL.md:168-170](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L168-L170), [OF PROTOCOL.md:26](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L26) |
 | `84` | profile in use, 0 to 3 | [OF PROTOCOL.md:27](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L27), [SF PROTOCOL.md:414-425](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L414-L425) |
 | `8A` profile FF page layer | 8 pages of 16 keys, 4 bytes a key | [OF PROTOCOL.md:35](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L35), [SF PROTOCOL.md:213-219](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L213-L219) (seen on hardware), [EP README.md:158](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L158) |
-| `E5` table 1 page | table 0 press depth (4 pages), table 7 mode (2 pages) | [OF PROTOCOL.md:70-80](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L70-L80), [SF PROTOCOL.md:648](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L648) |
+| `E5` table 1 page | table 0 press depth (4 pages), table 7 mode (2 pages); the others are named below | [OF PROTOCOL.md:70-80](https://github.com/inarisound/OpenFun60/blob/2da31a06067833f379e3e4be3b84286beb98ab3c/docs/PROTOCOL.md?plain=1#L70-L80), [SF PROTOCOL.md:648](https://github.com/dniminenn/sharkfin/blob/5402ec28bce88e0654df9b8ce8e58d5f98764149/docs/PROTOCOL.md?plain=1#L648) |
 
 - **A wrong layer byte in `8A` hung a keyboard**, an Epomaker HE65 V2 (3151:5030), until it was replugged, seen by ravileal ([EP README.md:158](https://github.com/ravileal/epomaker-linux/blob/792cf51668ad912e98bd220182ddb86e8667d2f4/README.md?plain=1#L158)). It was a
   length in the place of the layer, which goes from 0 to 3. The guard takes layer 0, and since 2026-12-27 layer 1, which has what a tap types: PB wrote and read it back on a real 4211
@@ -306,9 +306,18 @@ started from the maker's software (`rongyuan-settings.md`).
   cannot be set ([magnet.py:78](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L78)). A real keyboard would have to show: with table 0 at 1.00 mm and an action at the second point, whether that action comes at 1.0 or at 3.2 mm.
 - **Not known: what an M1 V5 TMR answers.** On a real one rapid trigger was refused on key 1 (2026-12-25, by cable, version 0.1.26), so a distance was 0 or more than 2.00 mm; that version did not say which. "Check my device" lists the mode and both counts of every key with the firmware since.
   Its report settles it.
-- **Table 1** (release) is neither read nor set. OF says that its exact meaning is not known; hallboard's text counts it from
-  the bottom, PB from the top.
-- **Mouse buttons on a key:** OF numbers them 240 to 244, MA from 1. They are shown as unknown.
+- **The dead zone at the bottom** (2026-12-29) is table 6, two bytes a key in the unit of the depth: `65, 6, 0, key, commit`, the count from byte 8; `E5, 6` reads it. 0 to 1.00 mm, 0.30 as it comes. HB has it from the maker's app, function by function
+  ([magnet.py:50-73](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L50-L73)), and OF ([PROTOCOL.md:79 and 107](https://github.com/inarisound/OpenFun60/blob/3f2e28f18772a079f3850502bc8c3b9a1d90ae24/docs/PROTOCOL.md?plain=1#L79-L107), [Tools.cs:219](https://github.com/inarisound/OpenFun60/blob/3f2e28f18772a079f3850502bc8c3b9a1d90ae24/mcp/Tools.cs#L219)) and PB ([PROTOCOLLO.md:86 and 108](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L86-L108)) say the same. SF has it from the firmware of the 2268: table 6 is
+  the bottom dead zone, and more than 3.40 mm becomes 0.30 ([PROTOCOL.md:681 and 712](https://github.com/dniminenn/sharkfin/blob/717b5fc3ddbe73aa04d1ce75c3608d7462f05b56/docs/PROTOCOL.md?plain=1#L681-L712)). Nobody says that they changed it on a real keyboard and felt it, so the app says that nobody is known to have tried it.
+- **It never meets the number for letting go.** The maker's app keeps that number to 3.3 mm less the dead zone (HB, [magnet.py:70 and 174-175](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L174-L175)). We keep the dead zone to 3.3 mm less that number: with 2.80 mm, as it comes, to 0.50 mm. A key whose numbers already
+  break this stays as it is.
+- **Table 1** (the number for letting go) is read for that, and set only after a trial of the person (`docs/try-it.md`). OF says that its exact meaning is not known; hallboard's text counts it from
+  the bottom, PB from the top. Table FB, the dead zone at the top, is read and set only in and after its own trial. One reading of the maker's app has two bytes a key there (MA, `docs/PROTOCOL.md` L370), three have one; so a table in which every second byte is 0 and some other is
+  not is left alone. Where all of it is 0 nobody can tell before the change: if F's value then stands where it is with two bytes a key, it goes back to 0 there and counts as not taken.
+- A keyboard that does not answer for the tables 1 and 6 is read and changed as before, without a dead zone.
+- **Mouse buttons on a key** (2026-12-29), newer boards only: `1, 0`, 240 to 244 for left, right, middle, back and forward, then 0; `1, 0, 245` with 1 for a step of the wheel up and 255 for one down. Three readings have the buttons (OF `docs/PROTOCOL.md` L57, HB `tests/test_keys.py` L81-L82, PB
+  `ui/PROTOCOLLO.md` L138), the last two the wheel. MA names the form without the numbers. Nobody is known to have tried one on a key.
+- **Several keys at once** (2026-12-29), newer boards only: `0` and up to three numbers; Ctrl+Shift+Esc is `0, E0, E1, 29` (PB L137, OF L56). Two of them are held, one is typed. What a tap types stays one key with one held at most.
 
 ### Where the keys are
 
@@ -388,6 +397,9 @@ On every other model nobody was seen to do it, and the page and `dcx` say so.
 The guard takes this report only for a place that is a key, not Fn, on one of the keyboards we have a table for. It does not know which
 keyboard is there, so the dialog asks once more right before each report: this model, this firmware, this key.
 
+- **Screen, browser, mail, calculator, sleep and wake** (2026-12-29), newer boards only. The tables of the maker's web app have each of them: `3, 0` and the number on the consumer page, low byte first (screen brighter 6F, darker 70, browser 0223, mail 018A, calculator 0192),
+  and `2, 0, 82` for sleep, `83` for wake ([protocol.js:669-689](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/js/protocol.js#L669-L689), [PROTOCOLLO.md:133-139](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L133-L139)). `2, 0, 81` switches the computer off and is never offered.
+
 ### Change one depth
 
 `65`, 0 (the table), 0 (one key), key, store, and from byte 8 the depth, low byte first. Sources: the table above. Nothing else of
@@ -409,7 +421,7 @@ and felt the change, with the release point at its factory value.
 | The old function is lost | As for the mice: a backup, and no change of a macro or an unknown function |
 | A write is lost | It is sent once, then every key is read and compared |
 
-A key takes one modifier at most here, and no mouse button.
+A key takes two modifiers at most here, on older boards one, and there no mouse button.
 
 **Opened on 2026-12-25:** the keys of 24 more boards (`rongyuan/keymap/listed.rs`), from sharkfin 5402ec28. Ten from the map in the board's own firmware, which is official: 391, 606, 768, 946, 957, 1151, 1259, 1549, 1768, 3098. Fourteen from the
 map of an owner's board, an ordinary source: 762, 840, 1087, 1265, 1721, 1855, 2045, 2303, 2379, 3288, 3391, 3488, 3489, 3813; the second is what the board itself says: a key is offered only where its first answer is the key of the list. 391 and 606 are

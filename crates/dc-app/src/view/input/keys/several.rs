@@ -5,6 +5,7 @@ use dc_api::input_devices::{
     RapidMove, distance_words,
 };
 
+use super::bottom::zone_of;
 use super::{
     ChosenDepth, DepthSlider, DistanceRow, ForAll, RapidRow, RapidSwitch, RapidWay, Told, listed,
     mm, name, number, still_is,
@@ -148,7 +149,7 @@ pub(super) fn few(names: &[String]) -> String {
 }
 
 /// The least and the most: "0.4 to 2.0 mm", or the one there is.
-fn between(all: &[PressDepth]) -> Option<(PressDepth, String)> {
+pub(super) fn between(all: &[PressDepth]) -> Option<(PressDepth, String)> {
     let (least, most) = (all.iter().min()?, all.iter().max()?);
     let words = if least == most {
         mm(*least)
@@ -158,7 +159,7 @@ fn between(all: &[PressDepth]) -> Option<(PressDepth, String)> {
     Some((*least, words))
 }
 
-fn hundredths(distance: RapidMove) -> PressDepth {
+pub(super) fn hundredths(distance: RapidMove) -> PressDepth {
     let hundredths = distance.thousandths().checked_div(10).unwrap_or(0);
     PressDepth(u16::try_from(hundredths).unwrap_or(u16::MAX))
 }
@@ -214,7 +215,8 @@ impl Told<'_> {
     fn takes_depths(&self, offer: &KeyOffer) -> bool {
         let limits = self.keys.limits;
         limits.is_some_and(|l| {
-            let any = DepthChange::To(l.max);
+            // The least one: a key with a second press takes no depth below that.
+            let any = DepthChange::To(l.min);
             self.keys.can_react(offer.position, any).is_ok()
         })
     }
@@ -306,6 +308,9 @@ impl Told<'_> {
             slider,
             rapid,
             odd,
+            bottom: self.bottom(&all, Target::Several(keys)),
+            let_go: None,
+            top: None,
         }
     }
 
@@ -339,6 +344,11 @@ impl Told<'_> {
     fn names_in(&self, keys: &[KeyDepth]) -> Vec<String> {
         let set = set_of(keys);
         self.names_of(|k| set.contains(k))
+    }
+
+    /// The same as text, with a number for what goes beyond four.
+    pub(super) fn few_of(&self, keys: &[KeyDepth]) -> String {
+        few(&self.names_in(keys))
     }
 
     /// Rapid trigger of these keys, and the sentence about those it does nothing for.
@@ -502,6 +512,10 @@ impl Told<'_> {
             DepthChange::Distances(new) => {
                 format!("rapid trigger of {these} with {}", asked_moves(new))
             }
+            DepthChange::Bottom(zone) => zone_of(zone, "bottom", &these),
+            // Never asked for several at once, and neither is the other.
+            DepthChange::Top(zone) => zone_of(zone, "top", &these),
+            DepthChange::LetGo(number) => format!("{} for letting go of {these}", mm(number)),
             DepthChange::Original => format!("the originals of {these}"),
         }
     }
@@ -551,6 +565,10 @@ impl Told<'_> {
             DepthChange::Rapid(true) => "turned rapid trigger on".to_owned(),
             DepthChange::Rapid(false) => "turned rapid trigger off".to_owned(),
             DepthChange::Distances(new) => format!("took {}", asked_moves(new)),
+            DepthChange::Bottom(zone) | DepthChange::Top(zone) => {
+                format!("took a dead zone of {}", mm(zone))
+            }
+            DepthChange::LetGo(number) => format!("took {} for letting go", mm(number)),
             DepthChange::Original => "put the originals back".to_owned(),
         };
         format!(
@@ -575,7 +593,11 @@ impl Told<'_> {
             [] | [..] => "They are".to_owned(),
         };
         let at = match change {
-            DepthChange::To(_) | DepthChange::Original => "at ",
+            DepthChange::To(_)
+            | DepthChange::Bottom(_)
+            | DepthChange::LetGo(_)
+            | DepthChange::Top(_)
+            | DepthChange::Original => "at ",
             DepthChange::Rapid(_) | DepthChange::Distances(_) => "",
         };
         match has.as_slice() {

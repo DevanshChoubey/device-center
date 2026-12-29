@@ -88,6 +88,17 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "set the kind of the switches",
         "a wrong one makes keys miss",
     ),
+    never(
+        0xA702,
+        "Keychron firmware information",
+        "it is for the update of the firmware",
+    ),
+    never(
+        0xA710,
+        "set the switch at the back",
+        "the switch is for the person",
+    ),
+    never(0xA711, "Keychron factory reset", "it deletes all settings"),
     never(0xAA00, "Keychron wireless update", "a firmware update"),
     never(0xAB00, "Keychron factory test", "a factory test"),
     never(0xFE05, "whether a Vial keyboard is unlocked", NO_LOCK),

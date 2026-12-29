@@ -216,6 +216,8 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
         depths: Vec::new(),
         rapid: Vec::new(),
         steps: Vec::new(),
+        ends: Vec::new(),
+        tops: Vec::new(),
         left_out: Vec::new(),
     };
     for key in differing(backup, current) {
@@ -353,13 +355,17 @@ impl Keys {
             layer_unsure: false,
             depths_not_tried: false,
             rapid_not_tried: false,
+            letter_jobs: Vec::new(),
             jobs: dc_core::input_keys::KeyJobs::default(),
             raw,
             raw_depths: Vec::new(),
             fixed: None,
             rapid_needs_one: false,
+            let_go: false,
+            top: false,
             farthest_move: None,
             one_move: false,
+            more: dc_core::input_keys::MoreKeys::default(),
             stored: Vec::new(),
             name: String::new(),
         }

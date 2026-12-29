@@ -111,7 +111,8 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
     let scenes = (!core.scenes.library().scenes.is_empty()).then_some(core);
     let game = super::games::on_home(core).then_some(core);
     let put_right = super::input::trial::banner(ui, core, None, svgs, pal)
-        .or(super::buds_trial::banner(ui, core, None, svgs, pal));
+        .or(super::buds_trial::banner(ui, core, None, svgs, pal))
+        .or(super::headset::trial::banner(ui, core, None, svgs, pal));
     let asked = draw(
         ui,
         &view,

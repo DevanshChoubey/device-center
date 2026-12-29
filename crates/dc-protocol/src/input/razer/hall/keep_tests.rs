@@ -289,3 +289,23 @@ fn one_byte_otherwise_and_the_frame_is_refused() {
         }
     }
 }
+
+// Written by Device Center itself as it was at e22d3cd4, before a copy had what the profile in the keyboard has, from the synthetic keyboard of these
+// tests. What the file says is not what is tested: only that such a file on a person's disk still loads, and helps.
+#[test]
+fn a_copy_from_before_the_stored_profile_loads_and_gets_it_from_the_next_reading() {
+    let file = include_str!("old/copy_before_keep.json");
+    let mut old: KeyBackup = serde_json::from_str(file).unwrap();
+    assert_eq!(
+        serde_json::to_string(&old).unwrap(),
+        file,
+        "nothing is lost"
+    );
+    let mut keyboard = Keyboard::new(MINI);
+    let refused = keep(keyboard.model(), &mut old.clone(), later()).map(|_| ());
+    assert_eq!(refused, Err(NotChanged::NoWayBack));
+    let now = keyboard.read();
+    assert!(old.lacks(&now) && old.complete(&now, &[]));
+    assert!(!old.lacks(&now));
+    assert!(keep(keyboard.model(), &mut old, later()).is_ok());
+}

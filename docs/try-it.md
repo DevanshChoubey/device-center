@@ -33,6 +33,8 @@ commands, or on the list of what is only tried (`ONLY_HERE` in `razer/trial/valu
 | Colour of the light, `07` | Keyboards with a chip of RongYuan by their cable, where `colours` is not known (`rongyuan/boards.rs`): 4211, 4212 and 2268, on which the sources disagree, and every other model with a known command set for which only the maker's app says it | whether 7 or 8 in the low half of byte 4 is one fixed colour | PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux 1f28144e (7 on the 4211) against dniminenn/sharkfin 5402ec28 (8), as `docs/input-id-audit.md` quotes them | all keys in one colour, blue; red if they are blue already |
 | Brightness of the light at the sides, `08`, read with `88` | 32 keyboards with a chip of RongYuan of the newer set, by their cable, for which the maker's own list says `hasSideLight` (`SIDES` in `rongyuan/boards.rs`) | nobody is known to have seen the light follow | echtzeit-solutions/monsgeek-akko-linux b9bce32b, GKihlstadius/hallboard e44694eb and sharkfin 5402ec28, all from the maker's app; reading it was done on real ones | the light at the sides goes dark, or bright if it was dark. Its effect, colour and speed go back byte for byte with it |
 | Last key wins (Snap Tap) and tap and hold, tables 7, 9 and 5 of `65` and layer 1 of `0A` | Magnetic keyboards with a chip of RongYuan of the newer set, by their cable, with firmware 3.00 to 5.FF, except the four that a source names (`KNOWN` in `rongyuan/keymap/jobs.rs`) | whether this model has it | [hallboard](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L371-L401) and [sharkfin](https://github.com/dniminenn/sharkfin/blob/fc754f0994d22b3e0f5fc6e1288776df11272146/docs/PROTOCOL.md?plain=1#L650-L779), both from the maker's app, which has one class for all; sharkfin also from the firmware of three other models | A and D: the a comes again when D is let go and A is still held. F: a tap types b, holding it f |
+| Number for letting go of a key, table 1 of `65` | Magnetic keyboards with a chip of RongYuan of the newer set, by their cable, with firmware 3.00 to 5.FF (`can_try_let_go` in `rongyuan/keymap.rs`) | whether it counts from the top or from the bottom | [hallboard](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/i18n_sv.py#L102-L107): from the bottom. [PlayerintheBUG](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L81-L107): from the top, like the depth. [OpenFun60](https://github.com/inarisound/OpenFun60/blob/3f2e28f18772a079f3850502bc8c3b9a1d90ae24/docs/PROTOCOL.md?plain=1#L75), with a real one: not known | F gets 1.0 mm. Held all the way down and let up slowly, it goes on typing until it is nearly all the way up |
+| Dead zone at the top of a key, table FB of `65` | The same, with firmware 4.00 to 5.FF (`can_try_top`) | whether this model has it | [hallboard](https://github.com/GKihlstadius/hallboard/blob/e44694eb80560a0da6162909e0b3095efeb3176f/hallboard/magnet.py#L50-L75) and [PlayerintheBUG](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L90-L108), both from the maker's app: one byte a key, 0 to 1.00 mm, from firmware 4.00. [sharkfin](https://github.com/dniminenn/sharkfin/blob/717b5fc3ddbe73aa04d1ce75c3608d7462f05b56/docs/PROTOCOL.md?plain=1#L686) found it in the firmware of 3708 and not in that of two others | F gets a depth of 0.3 mm and a dead zone of 1.0 mm: it types nothing at a light touch, and only further down |
 | Brightness of the logo, `0F:04`, light 4 | Basilisk V3 Pro 35K Phantom Green Edition, 00D6 and 00D7 | whether this edition has a logo light that these commands reach | SorcRR/macrazer 31ff7454 `RazerDevices.swift` L1080-L1097, tested by owners by cable: two passed (0.12.1 and 0.14.0); in the second report the logo got dark, but the red was not seen, though the mouse had acknowledged it. The one test by receiver (00D7) sent the red to another light. OpenRazer and RazerTux do not list the light | the logo gets dark, or bright if it was dark |
 | Colour of the logo, `0F:02`, light 4 | the same | the same | the same | the logo in blue; red if it is blue already |
 | Profile in use, `05:04` | Naga V2 Pro, 00A7 and 00A8 | whether the mouse takes another profile this way | Bmwascher/razer-naga-companion 7e7f69d8 `RazerProtocol.cs` L319-L325, on a real one: its light followed | the light of the profile changes, and the buttons can do something else. Only when the mouse has a second profile |
@@ -48,6 +50,14 @@ sent to every Razer device: they go out for a trial, and after a yes for that mo
 
 **The keys of a trial of last key wins or tap and hold go back also after a yes**, because nobody wants A and D or F to stay so. The yes opens the setting (`trial::always_goes_back`). It has several reports: what belongs to it is stored and read back first, then the mode. A keyboard whose
 tables are not in the known form (modes, 255 or the place of a key, times up to 1000 ms) is not written to, and neither are keys that do something else already. **"Stays on" is in no trial:** that the next press lets the key go again is known of the firmware of one model (sharkfin, the 2268).
+
+**The trial of the number for letting go** can leave F repeating or pressed. So it changes F and no other key, in one report; it needs no key to answer, and `dcx` asks for the word yes, which has no F in it; the old number goes back by itself after 30
+seconds, and first of all after a yes, too. It starts only when F types what is printed on it, has no rapid trigger and no second job, is pressed at 1.5 mm or deeper and has 1.5 mm or more for letting go: with other numbers nobody could notice a
+difference. After a yes the number can be changed for one key at a time, never for several, and not for a key with rapid trigger, which does not use it. The page goes on saying that its meaning is not known for certain. `Frame::new` refuses
+such a report: it always takes a permit. A copy notes which keys got another number from here, and only those get the old one back.
+
+**The dead zone at the top** is asked for only in its trial, after a yes, and where one was set from here: a keyboard that does not have the table may not answer. Both old values, the depth and the dead zone, are on the disk before anything is sent, and "is back" is said
+only when the keyboard names both. It starts only when every key has a value that a dead zone can be (at most 1.00 mm), the table does not look like one with two bytes a key, and F has at most 0.50 mm. No model is known on which trying it did harm. After a yes it can be changed for one key at a time.
 
 **Not** on 1151 (known harm: each write makes its light darker) and 2299 (no light), and not through a receiver.
 
@@ -81,7 +91,7 @@ page is a no, and a trial that was cut off stays on Home until the old value is 
 | Setting | Why |
 |---|---|
 | Equalizer of the HUAWEI FreeClip | OpenFreebuds uses the numbers of its FreeBuds Pro 3 for it, which a recording showed to be wrong there: what is read would be guessed |
-| Sidetone of the HyperX Cloud Alpha Wireless | On and off have two sources, its level has a scale that its own author marks as uncertain. "The lowest step only" could not be kept |
+| Sidetone of the HyperX Cloud Alpha Wireless | The change has two sources, but they do not agree on what reads it: `05` is the sidetone for HyperHeadset and the muted microphone for Ungenuity, which had a real one. Its level has a scale that its own author marks as uncertain |
 | Sound modes and equalizers of the Edifier FitBuds Turbo and FitClip Ultra; everything on the Soundcore Liberty 2 Pro | They do not say their firmware, so a yes could not end with an update |
 | Equalizer off on the JBL Live 770NC and Tune Flex 2 | Can be louder than the preset before it |
 | HearThrough of the Jabra Evolve2 55 | Lets sound in, so louder than before |
@@ -136,7 +146,31 @@ have another scale for the level (18 and 100): only levels up to 18 are sent. Th
 
 Since 2026-12-28 these are sent, too: the microphone level (`37`; not 0, which is silence) and the light of the muted microphone (`AE`) on the Nova 7, 7X, 7P and Nova 4; Bluetooth when switched on (`B2`) and what the game does
 during a call (`B3`) on the Nova 7, 7X and 7P; the microphone level and the line-out (`43`) on the Nova Elite and Omni; the noise filter (`3C`) on the Omni; the microphone level on the GameBuds. What a headset does say stays on the page above.
-An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The equalizer and the volume limiter are not offered.
+An Arctis Pro Wireless is no longer here: its settings can be read (`12`). The volume limiter is not offered.
+
+Since 2026-12-29 the ten bands of the equalizer (`33`, one byte for each band: 24 and two for each decibel) on the Arctis 7+, 7P+, 7X+ and on the Nova 4 and 4X, from -12 to 12 dB, as the sources have it. One button sends all ten; nothing goes out while a slider
+moves, and nothing again by itself when the dongle comes back. For the 7+ family: HeadsetControl 580e62d, whose settings were added by owners, and Linux-Arctis-Manager 1ccd4e4. For the Nova 4: two projects that name SteelSeries' own description, `base_arctis_nova_4_tx`.
+**Closed:** the first Nova 7, 7X and 7P, because HeadsetControl has one step for each decibel there and Linux-Arctis-Manager and Arctis-Sound-Manager cf5ece8 two; the HyperX Cloud III S, because only one of its two sources puts `01` into the last band to apply
+
+### Tried by a person: the Bluetooth equalizer of the Arctis Nova 5 and 5X (1038:2232, 2253, 2264)
+
+Approved 2026-12-29 by the coordinator, under the owner's delegation. The Nova 5 has a second equalizer for sound over Bluetooth. What it has is read with `22`; the
+change `34` and ten bands has one source: Linux-Arctis-Manager 1ccd4e4, `base_arctis_nova_5.yaml` L162-L169. Arctis-Sound-Manager cf5ece8, `nova_5.yaml` L162-L167, names it
+too, but its file began as a copy of that one. Linux-Arctis-Manager sends a name (`A5`) first, Arctis-Sound-Manager does not; we send none. Nobody is known to have
+seen it work.
+
+- **What is sent:** the lowest three bands go down by 6 dB, never below -10 dB, and nothing else changes. When none of the three can go down, nothing is sent.
+- **Order:** the headset is asked for its firmware (`10`: Arctis-Sound-Manager 86ab0ef, measured on a real 2232) and for all ten bands. They are on the disk
+  (`headset-trials.json`) before the change goes out. It is read back. Without a yes within 30 seconds, when the page is left and when Device Center closes, the old bands go back
+  byte for byte, and count as back only when the headset says so. If the headset is off then, Home and its page offer it later.
+- **A yes** counts for this model with this firmware of the headset and of the dongle. The bands can then be set on the page and with `dcx headset set`, from -10 to
+  +10 dB: the number of a gain goes from 0 to 40 (Arctis-Sound-Manager `nova_5.yaml` L135-L140). "Close it again" ends that. No scene has these bands.
+- **How often it is asked:** the firmware only for a trial, and once each time the headset is switched on where something was opened on this model.
+- `dcx headset try <headset>`, and with `start`, `put-back`, `leave` or `close`.
+
+**Left out:** the Astro A50 X, because no known question tells its firmware, and a yes counts for one firmware only; the own bands of the Razer Barracuda X
+Chroma, because nobody names the range that Razer's app offers for them.
+the curve, and whether they are separate is not settled (coordinator, 2026-12-29).
 
 # Keep in the mouse
 
