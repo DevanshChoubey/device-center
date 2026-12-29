@@ -64,6 +64,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   battery of the Astro A20 X. On Linux they need access that you give yourself: we have no rule file for them yet. Not checked on a real device by us.
 - SteelSeries Apex Pro Gen 3, Apex Pro and Apex Pro TKL by cable, with the firmware 4.16.8: what each key does, how deep it must go, rapid trigger and its distance, for one key or several. The keyboard forgets it when it is unplugged, and the app
   says so. On Linux the app shows a rule to copy, and what it costs. Also in `dcx input`. Not checked on a real device by us; on the TKL nobody is known to have tried it.
+- The same three keyboards: a second press further down, with a job of its own, and a guard against slips ("Protection Mode"): for a moment after a key next to it was pressed, a guarded key must go deeper to count. Offered only when the keyboard answers about them. The first press
+  never goes below the second. Also `dcx input second-press` and `dcx input guard`. Not checked on a real device by us; nobody is known to have tried how much deeper and for how long, and none of it on the Apex Pro and Apex Pro TKL.
 - SteelSeries Apex Pro TKL Gen 3, new in Device Center: what its keys do is read and changed. On Linux the app shows a rule to copy, and what it costs. Not checked on a real device.
 - Razer BlackShark V3 X: the ten bands of the equalizer. Audeze Maxwell: how loud the voice prompts are, or off. Sony INZONE H9 II and Buds: the language of the voice prompts. A third version of the Logitech
   G733 is recognised. Not checked on a real device by us.
@@ -84,6 +86,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- A click that leads to a button or key of layer 2, such as from a macro, opened its page with layer 1.
 - Linux: ATK, EDGE, RS, Velota and MADLIONS keyboards, and the receivers of some AJAZZ, AULA, ATTACK SHARK, EWEADN, GANSS and WEIKAV keyboards, were taken for keyboards with VIA. They look the same and speak something else, so the app could offer
   their light and keys and send a change that means something else to them. Now such a keyboard is sent nothing at all and is shown as one that can't be controlled yet. A keyboard that is in the list of the VIA project works as before. Not checked on a real device.
 - Edifier: 19 models that the app knew by name were spoken to in a way that, by the maker's own list, they do not understand, so they probably showed nothing: WH950NB, WH700NB, WH500, W800BT Plus, Stax Spirit

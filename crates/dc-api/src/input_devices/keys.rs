@@ -22,10 +22,10 @@ use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
-    DepthChange, DepthLimits, InputDevices, InputField, InputSetting, InputSnapshot, JobChange,
-    KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
-    KeySet, Known, MouseFunction, Order, OtherAction, PressDepth, RapidDistances, RapidMoves,
-    Shared, Worker, exchange, hear,
+    DeeperChange, DeeperKeys, DepthChange, DepthLimits, InputDevices, InputField, InputSetting,
+    InputSnapshot, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob, KeyJobs, KeyMap,
+    KeyOffer, KeyPosition, KeySet, Known, MouseFunction, Order, OtherAction, PressDepth,
+    RapidDistances, RapidMoves, SecondPress, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -60,6 +60,10 @@ const BY_PRESS: &str = "this key does different things depending on how it is pr
 const NO_JOBS: &str = "it is not known that this keyboard can do this, so it is not changed";
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const SAME_KEY: &str = "a key cannot be a pair with itself";
+const NO_DEEPER: &str = "it is not known that this key has a second press and a guard against slips, so nothing of that is changed";
+const NOT_BELOW: &str = "a second press starts further down than the first one";
+const SECOND_IN_THE_WAY: &str =
+    "a second press of this key starts there or above; let that start further down first";
 const NO_DEPTH: &str = "how far this key is pressed is not known, so it is not changed";
 
 /// A copy of the same profile of such a device that was made under another id: this device at another USB port or by
@@ -161,6 +165,10 @@ pub struct InputKeys {
     pub jobs: KeyJobs,
     /// The keys whose second job is not as in that copy, each with the one of then.
     pub changed_jobs: Vec<(KeyPosition, KeyJob)>,
+    /// The second press and the guard against slips of each key; `None` when it has none, or did not answer about them.
+    pub deeper: Option<DeeperKeys>,
+    /// The same in that copy.
+    pub deeper_before: Option<DeeperKeys>,
     /// The settings that the copy has, too, and that are not as in it: the DPI steps and the polling rate of a mouse
     /// that stores them with its buttons. [`InputDevices::restore_keys`] puts them back as well.
     pub changed_settings: Vec<InputField>,
@@ -265,6 +273,19 @@ impl InputDevices {
         self.change_keys(id, KeyRequest::Job(position, change))
     }
 
+    /// Changes where the second press of a magnetic key starts, or its guard against slips ([`InputKeys::can_go_deeper`]).
+    ///
+    /// As [`Self::set_depth`].
+    #[must_use]
+    pub fn set_deeper(
+        &self,
+        id: DeviceId,
+        position: KeyPosition,
+        change: DeeperChange,
+    ) -> Ticket<WriteOutcome> {
+        self.change_keys(id, KeyRequest::Deeper(position, change))
+    }
+
     /// Says which copy a device goes back to, when [`InputKeys::older`] has some. Nothing is sent that changes the
     /// device, and no copy is replaced or deleted.
     #[must_use]
@@ -306,6 +327,8 @@ pub enum KeyRequest {
     Depths(KeySet, DepthChange),
     /// One key gets a second job, or loses it.
     Job(KeyPosition, JobChange),
+    /// The second press of one key, or its guard against slips.
+    Deeper(KeyPosition, DeeperChange),
     /// One button gets a macro of ours ([`InputDevices::store_macro`]).
     Macro(KeyPosition),
     /// Every key as in the copy, and how far it is pressed.
@@ -400,6 +423,20 @@ pub(super) fn not_kept(failure: Failure) -> ApiError {
     })
 }
 
+fn memory(reading: &KeyReading) -> KeyMemory {
+    if reading.kept {
+        KeyMemory::Stored
+    } else {
+        KeyMemory::Working
+    }
+}
+
+/// Why nothing is changed when the keys are of another profile than those that were changed here.
+fn other_keys(reading: &KeyReading, backup: Option<&KeyBackup>) -> Option<&'static str> {
+    let other = |b: &KeyBackup| keys::changed(b, reading) == Err(NotChanged::OtherKeys);
+    backup.is_some_and(other).then_some(OTHER_KEYS)
+}
+
 impl InputSnapshot {
     fn take_keys(
         &mut self,
@@ -440,10 +477,15 @@ impl InputSnapshot {
                 }
             };
         let changed = backup.and_then(|b| keys::changed(b, reading).ok());
+        let deeper = keys::deeper(reading);
         let changed_settings = backup.and_then(|b| keys::changed_settings(b, reading).ok());
         // A change that failed is told until the device says something new.
         let change = old
-            .filter(|old| old.map.value() == Some(&reading.map) && old.depths == depths)
+            .filter(|old| {
+                old.map.value() == Some(&reading.map)
+                    && old.depths == depths
+                    && old.deeper == deeper
+            })
             .and_then(|old| old.change);
         self.keys = Some(InputKeys {
             offers: keys::offers(reading, backup),
@@ -453,11 +495,7 @@ impl InputSnapshot {
             },
             depths,
             limits: reading.limits,
-            memory: if reading.kept {
-                KeyMemory::Stored
-            } else {
-                KeyMemory::Working
-            },
+            memory: memory(reading),
             not_tried: reading.not_tried,
             layer_not_tried: reading.layer_not_tried,
             layer_unsure: reading.layer_unsure,
@@ -466,9 +504,7 @@ impl InputSnapshot {
             farthest_move: reading.farthest_move,
             one_move: reading.one_move,
             media_not_tried: reading.media_not_tried,
-            other_keys: backup
-                .is_some_and(|b| keys::changed(b, reading) == Err(NotChanged::OtherKeys))
-                .then_some(OTHER_KEYS),
+            other_keys: other_keys(reading, backup),
             functions: reading.functions.clone(),
             depths_not_tried: reading.depths_not_tried,
             rapid_not_tried: reading.rapid_not_tried,
@@ -482,6 +518,8 @@ impl InputSnapshot {
             changed_moves,
             jobs,
             changed_jobs,
+            deeper,
+            deeper_before: backup.and_then(keys::deeper_before),
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
             read_by_another: None,
@@ -580,7 +618,9 @@ impl InputKeys {
     pub fn physical(&self) -> impl Iterator<Item = &KeyOffer> {
         let first = |o: &KeyOffer| o.name.starts_with("Layer 1, ");
         let layers = self.offers.iter().any(first);
-        self.offers.iter().filter(move |o| !layers || first(o))
+        // Of a keyboard that names only its second one, those without a layer.
+        let second = |o: &KeyOffer| o.name.starts_with("Layer ");
+        (self.offers.iter()).filter(move |o| if layers { first(o) } else { !second(o) })
     }
 
     /// Whether a button of this device can do this.
@@ -618,6 +658,7 @@ impl InputKeys {
                 KeyRequest::One(..)
                 | KeyRequest::Macro(_)
                 | KeyRequest::Job(..)
+                | KeyRequest::Deeper(..)
                 | KeyRequest::PutAllBack => false,
             };
             if let Some(why) = self.rapid_refused(asked, on) {
@@ -655,6 +696,7 @@ impl InputKeys {
             }
             KeyRequest::Depth(position, change) => self.can_react(position, change),
             KeyRequest::Job(position, change) => self.can_get(position, change),
+            KeyRequest::Deeper(position, change) => self.can_go_deeper(position, change),
             KeyRequest::Depths(keys, _) if keys.is_empty() => {
                 Err(ApiError::InvalidValue { what: "key" })
             }
@@ -749,6 +791,47 @@ impl InputKeys {
         Ok(())
     }
 
+    /// Whether `change` of its second press or its guard can be asked for on the key at `position`, by what the keyboard said when it was read.
+    ///
+    /// # Errors
+    /// Why not.
+    pub fn can_go_deeper(
+        &self,
+        position: KeyPosition,
+        change: DeeperChange,
+    ) -> Result<(), ApiError> {
+        self.magnetic(position)?;
+        let key = self.deeper.as_ref().and_then(|d| d.of(position));
+        let key = key.ok_or(refused(NO_DEEPER))?;
+        let limits = self.limits.ok_or(refused(DEPTH_READ_ONLY))?;
+        match change {
+            DeeperChange::Second(Some(depth)) if !limits.contains(depth) => {
+                Err(ApiError::InvalidValue { what: "depth" })
+            }
+            DeeperChange::Second(Some(depth)) if key.least.is_none_or(|least| depth < least) => {
+                Err(refused(NOT_BELOW))
+            }
+            DeeperChange::By(depth) if !DeeperKeys::BY.contains(depth) => {
+                Err(ApiError::InvalidValue { what: "depth" })
+            }
+            DeeperChange::Lasts(time) if !DeeperKeys::LASTS.contains(&time) => {
+                Err(ApiError::InvalidValue { what: "time" })
+            }
+            DeeperChange::Second(_)
+            | DeeperChange::Guard(_)
+            | DeeperChange::By(_)
+            | DeeperChange::Lasts(_) => Ok(()),
+        }
+    }
+
+    /// Where the second press of the key at `position` starts, when that is at a depth.
+    fn second_at(&self, position: KeyPosition) -> Option<PressDepth> {
+        match self.deeper.as_ref()?.of(position)?.second {
+            SecondPress::At(depth) => Some(depth),
+            SecondPress::Bottom | SecondPress::Other => None,
+        }
+    }
+
     /// The same error, with the name of the key it is about.
     fn naming(&self, position: KeyPosition, error: ApiError) -> ApiError {
         let mut offers = self.offers.iter();
@@ -783,6 +866,13 @@ impl InputKeys {
             }
             DepthChange::To(depth) if !limits.contains(depth) => {
                 Err(ApiError::InvalidValue { what: "depth" })
+            }
+            DepthChange::To(depth)
+                if self
+                    .second_at(position)
+                    .is_some_and(|second| depth >= second) =>
+            {
+                Err(refused(SECOND_IN_THE_WAY))
             }
             DepthChange::Rapid(true)
                 if let Some(moves) = depth.moves.filter(|m| !m.are_known()) =>
@@ -1232,6 +1322,7 @@ impl Desk<'_> {
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
             | KeyRequest::Job(..)
+            | KeyRequest::Deeper(..)
             | KeyRequest::Macro(_) => true,
         };
         if known.keys(slot).is_none() {
@@ -1261,6 +1352,9 @@ impl Desk<'_> {
             }
             KeyRequest::Job(position, change) => {
                 keys::change_job(model, &mut kept.backup, position, change, now)
+            }
+            KeyRequest::Deeper(position, change) => {
+                keys::change_deeper(model, &mut kept.backup, position, change, now)
             }
             KeyRequest::PutAllBack => keys::restore(model, slot, &mut kept.backup, now),
             // Only what was read back goes on a button (`macros.rs`).

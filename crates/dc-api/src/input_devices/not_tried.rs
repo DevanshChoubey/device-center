@@ -123,6 +123,17 @@ impl InputSnapshot {
             .then(|| self.told("to change rapid trigger of this model yet"))
     }
 
+    /// The same for the second press of its keys and the guard against slips; where these were seen, for how much deeper and how long.
+    #[must_use]
+    pub fn deeper_not_tried(&self) -> Option<String> {
+        let deeper = self.keys.as_ref()?.deeper.as_ref()?;
+        Some(self.told(if deeper.not_tried {
+            "to change a second press or a guard against slips on this model yet"
+        } else {
+            "to change how much deeper a guarded key must go, or for how long, on this model yet"
+        }))
+    }
+
     /// The same for the second jobs of a key: how they work when somebody types.
     #[must_use]
     pub fn jobs_not_tried(&self) -> Option<String> {
@@ -148,6 +159,15 @@ impl InputSnapshot {
     /// One sentence for both, for a page that has both.
     #[must_use]
     pub fn depth_page_not_tried(&self) -> Option<String> {
+        let deeper = self.keys.as_ref().and_then(|k| k.deeper.as_ref());
+        if deeper.is_some_and(|d| d.not_tried) && self.depths_not_tried().is_some() {
+            return Some(self.told(
+                "to change how deep a key of this model must go, its rapid trigger, a second press or a guard against slips, yet",
+            ));
+        }
+        if deeper.is_some() {
+            return self.deeper_not_tried();
+        }
         match (self.depths_not_tried(), self.rapid_not_tried()) {
             (Some(_), Some(_)) => {
                 Some(self.told(

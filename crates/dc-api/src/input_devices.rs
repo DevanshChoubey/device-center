@@ -45,9 +45,10 @@ pub use dc_core::input::{
     WheelMode,
 };
 pub use dc_core::input_keys::{
-    ComputerKey, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth,
-    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
-    MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    ComputerKey, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
+    KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition,
+    KeySet, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves, SecondPress,
 };
 pub use dc_core::macros::Macro;
 pub use extra_words::{extra_name, extra_sub, extra_title, extra_value};

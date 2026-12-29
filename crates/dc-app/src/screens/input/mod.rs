@@ -6,6 +6,7 @@
 
 pub mod access;
 pub(crate) mod both;
+mod deeper;
 mod depth;
 mod dpi;
 pub mod extras;
@@ -247,7 +248,9 @@ pub fn opened_key(
     let id = page_id(device);
     ctx.data_mut(|d| {
         d.insert_temp(id.with("key"), position);
-        d.insert_temp(id.with("layer"), position.of_layer().0.saturating_add(1));
+        // As `opened` reads it.
+        let layer = u16::from(position.of_layer().0).saturating_add(1);
+        d.insert_temp(id.with("layer"), layer);
         d.remove::<input::ActionKind>(id.with(("kind", position)));
     });
 }

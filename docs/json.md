@@ -349,6 +349,7 @@ Each of the `settings` has:
   `original` puts it and rapid trigger back. It prints the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
 - `dcx input job <device> <key> last-wins <other> --json`, `tap-hold <key> [--within MS]`, `stays [--repeat]` or `off` gives a magnetic key a second job or takes it off. It prints the same.
+- `dcx input second-press <device> <key> <mm|bottom> --json` sets where a second press of a magnetic key starts, and `dcx input guard <device> <key> on`, `off`, `deeper <mm>` or `lasts <ms>` its guard against slips; the time is for every key. A device that has them has `deeper` in `keys`: for each key `position`, `second_press` (hundredths of a millimetre, `"bottom"` or `"other"`), `guarded` and `guard_deeper` (hundredths of a millimetre, or `null`), and beside it `guard_ms`. What a second press does is in `map` and `places` with "Layer 2" in the name. `deeper_not_tried`: `true`, or the names of what nobody is known to have changed on this model.
 - In place of `<key>`, `depth`, `rapid-trigger` and `rapid-distances` take several keys with a comma between them (`w,a,s,d`), or `all` for every key that can
   take the change. It is one change: a key of the list that cannot take it stops it before anything is sent, and the error names it.
 - `dcx input keys <device> use-copy <copy> --json` chooses between copies (below) and prints what `keys` prints.

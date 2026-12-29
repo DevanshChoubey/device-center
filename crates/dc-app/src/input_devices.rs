@@ -322,6 +322,7 @@ impl InputService for InputDevices {
             KeyRequest::Depth(position, change) => self.set_depth(id, position, change),
             KeyRequest::Depths(keys, change) => self.set_depths(id, keys, change),
             KeyRequest::Job(position, change) => self.set_job(id, position, change),
+            KeyRequest::Deeper(position, change) => self.set_deeper(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
             // A macro is given with `give_macro`, which reads it back first.
             KeyRequest::Macro(_) => {
@@ -498,7 +499,12 @@ fn buttons_of(change: &Change) -> Buttons {
         Change::Keys(KeyRequest::PutAllBack)
         | Change::Copy(_)
         | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
-        Change::Keys(KeyRequest::Depth(..) | KeyRequest::Depths(..) | KeyRequest::Job(..))
+        Change::Keys(
+            KeyRequest::Depth(..)
+            | KeyRequest::Depths(..)
+            | KeyRequest::Job(..)
+            | KeyRequest::Deeper(..),
+        )
         | Change::Setting(_) => Buttons::None,
     }
 }
@@ -824,7 +830,8 @@ impl InputHub {
             KeyRequest::One(..)
             | KeyRequest::Depth(..)
             | KeyRequest::Depths(..)
-            | KeyRequest::Job(..) => {
+            | KeyRequest::Job(..)
+            | KeyRequest::Deeper(..) => {
                 self.send(id, Change::Keys(requested));
             }
             KeyRequest::PutAllBack => self.putting_back = Some(id),

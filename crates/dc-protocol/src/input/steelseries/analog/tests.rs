@@ -16,7 +16,12 @@ use crate::sources;
 struct Board {
     firmware: Option<u16>,
     does: Vec<[u8; 6]>,
+    /// What the second presses do.
+    second: Vec<[u8; 6]>,
     keys: Vec<Key>,
+    lasts: u32,
+    /// The command it does not know, if any.
+    without: Option<u8>,
     /// Each command it got.
     asked: Vec<u8>,
     /// Loses this many answers, and sends each of them late.
@@ -48,6 +53,9 @@ impl Board {
         Self {
             firmware: Some(0x0416),
             does: (0..=0xF5).map(|k| [k, 0x51, k, 0, 0, 0]).collect(),
+            second: (0..=0xF5).map(|k| [k, 0, 0, 0, 0, 0]).collect(),
+            lasts: 500,
+            without: None,
             // As the source has them of a real one: 1.9 mm, no rapid trigger, 0.2 mm.
             keys: (0..=0xF5)
                 .map(|number| Key {
@@ -56,6 +64,8 @@ impl Board {
                     release: 46,
                     mode: 0,
                     moves: 2,
+                    by: 20,
+                    ..Key::numbered(number)
                 })
                 .collect(),
             asked: Vec::new(),
@@ -72,16 +82,31 @@ impl Board {
     fn respond(&mut self, frame: &[u8]) -> Option<Vec<u8>> {
         assert_eq!((frame.len(), frame[0]), (65, 0));
         self.asked.push(frame[1]);
-        let layered = matches!(frame[1], 0xE3 | 0x63);
+        if self.without == Some(frame[1]) {
+            return None;
+        }
+        if frame[1] & 0x7F == 0x37 {
+            if frame[1] == 0x37 {
+                self.lasts = u32::from_le_bytes(frame[2..6].try_into().unwrap());
+                return None;
+            }
+            let mut answer = vec![0];
+            answer.extend(self.lasts.to_le_bytes());
+            answer.resize(65, 0);
+            return Some(answer);
+        }
+        let layered = matches!(frame[1], 0xE3 | 0x63 | 0xB3 | 0x33);
+        let deep = layered && frame[2] == 2;
         if layered {
-            assert_eq!(frame[2], 0, "only the normal layer");
+            assert!([0, 2].contains(&frame[2]), "never the layer of Fn");
+            assert_eq!(deep, frame[1] & 0x7F == 0x33 || frame[2] == 2);
         }
         let rest = &frame[if layered { 3 } else { 2 }..];
         let (count, data) = (usize::from(rest[0]), &rest[1..]);
         let each = match frame[1] {
             0xE3 | 0x63 => 6,
-            0xB1 | 0x31 => 3,
-            0xB2 | 0x32 | 0xB4 | 0x34 => 2,
+            0xB1 | 0x31 | 0xB3 | 0x33 => 3,
+            0xB2 | 0x32 | 0xB4 | 0x34 | 0xB5 | 0x35 | 0xB6 | 0x36 => 2,
             other => panic!("{other:02x} was sent"),
         };
         let mut answer = vec![0];
@@ -92,6 +117,16 @@ impl Board {
             }
             let at = usize::from(number);
             match frame[1] {
+                0xE3 if deep => answer.extend(self.second[at]),
+                0x63 if deep => self.second[at].copy_from_slice(field),
+                0xB3 => answer.extend([number, self.keys[at].second.0, self.keys[at].second.1]),
+                // It ignores a second press that is not below the first.
+                0x33 if field[1] <= self.keys[at].press => {}
+                0x33 => self.keys[at].second = (field[1], field[2]),
+                0xB5 => answer.extend([number, self.keys[at].guarded]),
+                0x35 => self.keys[at].guarded = field[1],
+                0xB6 => answer.extend([number, self.keys[at].by]),
+                0x36 => self.keys[at].by = field[1],
                 0xE3 => answer.extend(self.does[at]),
                 0x63 => self.does[at].copy_from_slice(field),
                 0xB1 => answer.extend([number, self.keys[at].press, self.keys[at].release]),
@@ -184,7 +219,7 @@ fn the_reports_are_those_of_the_source() {
         [0xB4, 2, 0x1A, 0, 0x04]
     );
     assert_eq!(
-        sent(&Ask::Keys(keys(&[0x39, 0x3A]))),
+        sent(&Ask::Keys(LAYER, keys(&[0x39, 0x3A]))),
         [0xE3, 0, 2, 0x39, 0, 0, 0, 0, 0, 0x3A]
     );
     let new = Key {
@@ -223,6 +258,7 @@ fn a_keyboard_says_what_its_keys_do_and_how_they_react() {
         release: 18,
         mode: 2,
         moves: 5,
+        ..Key::numbered(W)
     };
     // Set in the keyboard's own menu: its places are none of the maker's app.
     board.key(A).release = 45;
@@ -511,7 +547,7 @@ fn only_these_commands_are_sent_and_each_has_its_source() {
         .iter()
         .filter(|s| s.command & OWN != 0)
         .collect();
-    assert_eq!(ours.len(), 8);
+    assert_eq!(ours.len(), 16);
     for s in ours {
         let basis = sources::basis(s.command, s.name, s.proofs.map(|p| p.url));
         assert!(
@@ -525,6 +561,11 @@ fn only_these_commands_are_sent_and_each_has_its_source() {
     let own = |bytes: &[u8]| Frame::steelseries_own(0x1640, packet(bytes));
     for command in 0..=u8::MAX {
         for start in [vec![command], vec![command, 1], vec![command, 1, 1, W, 1]] {
+            // A question without anything else, and a guard of 1 ms.
+            if [&[GET_LASTS][..], &[SET_LASTS, 1]].contains(&&*start) {
+                assert!(own(&start).is_ok());
+                continue;
+            }
             assert!(own(&start).is_err(), "{start:02x?}");
         }
     }
@@ -545,7 +586,28 @@ fn only_these_commands_are_sent_and_each_has_its_source() {
         vec![0x63, 0, 1, FN, 0x51, 0x29],
         vec![0x63, 0, 1, CAPS, 0x71, 0x29],
         vec![0x31, 1, W, 50, 46, 1],
+        // The layer of Fn, a key without a sensor, Fn, the left Windows key, and a macro on a second press.
+        vec![0xE3, 1, 1, W],
+        vec![0x63, 2, 1, 0x29, 0x51, 0x29],
+        vec![0x63, 2, 1, FN, 0x51, 0x29],
+        vec![0x63, 2, 1, LEFT_WIN, 0x51, 0x29],
+        vec![0x63, 2, 1, W, 0x71, 1],
+        vec![0x33, 0, 1, W, 84, 77],
+        vec![0x33, 1, 1, W, 84, 77],
+        vec![0x33, 2, 1, LEFT_WIN, 84, 77],
+        vec![0x33, 2, 1, W, 77, 84],
+        vec![0x33, 2, 1, W, 255, 77],
+        vec![0x35, 1, W, 2],
+        // Sooner instead of later, more than 4 mm, and no time or more than a second.
+        vec![0x36, 1, W, 0xFF],
+        vec![0x36, 1, W, 41],
+        vec![0x37, 0, 0, 0, 0],
+        vec![0x37, 0xE9, 3],
+        vec![0x37, 100, 0, 1],
+        vec![0x37, 100, 0, 0, 0, 1],
     ] {
         assert!(own(&bad).is_err(), "{bad:02x?}");
     }
 }
+
+mod deeper;

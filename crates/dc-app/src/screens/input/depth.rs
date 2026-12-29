@@ -121,11 +121,14 @@ impl Page<'_> {
                 }
             });
         }
+        let deeper = view.deeper.as_ref();
+        let deeper = deeper.and_then(|deeper| self.deeper(ui, deeper, svgs));
         let back = self.back_all(ui, view.back_all.as_ref(), svgs);
         footnote_of(ui, &view.footnote, pal);
         write
             .map(|requested| Intent::ChangeKeys(self.device, requested))
             .or(check.then_some(Intent::Check(CheckIntent::Open(self.device))))
+            .or(deeper)
             .or(back)
             .or(asked)
     }

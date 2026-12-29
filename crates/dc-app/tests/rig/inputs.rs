@@ -698,6 +698,8 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         rapid_not_tried: false,
         jobs: dc_api::input_devices::KeyJobs::default(),
         changed_jobs: Vec::new(),
+        deeper: None,
+        deeper_before: None,
         older: Vec::new(),
         changed_depths: Vec::new(),
         changed_rapid: Vec::new(),
