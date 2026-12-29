@@ -383,6 +383,7 @@ impl Session {
         if let Some(asked) = self.asked.filter(|a| a.due <= now) {
             self.asked = None;
             self.owed.push((asked.request.command(), now));
+            self.doubt_the_next(Some(asked.request));
             debug!(command = asked.request.command(), "no answer");
             self.unanswered(asked.request);
         }
@@ -450,6 +451,31 @@ impl Session {
             | Request::SetPick(..)
             | Request::SetBand { .. } => {}
         }
+    }
+
+    /// After a change whose answers look like those to the question for it, the next answer to that question may still be about the
+    /// change.
+    fn doubt_the_next(&mut self, change: Option<Request>) {
+        if let (Wire::Nautilus(..), Some(Request::SetSwitch(Switch::SmartPause, _))) =
+            (&self.decoder, change)
+        {
+            let question = Request::Switch(Switch::SmartPause).command();
+            self.owed.push((question, Instant::now()));
+        }
+    }
+
+    /// An answer without a number of its own that may be to an earlier question or change, while the same question is in flight: it is
+    /// dropped, and the question goes out once more. Returns whether it was one.
+    fn dropped_as_late(&mut self, question: u16, fit: Fit) -> bool {
+        if fit != Fit::Late || !matches!(self.decoder, Wire::Nautilus(..)) {
+            return false;
+        }
+        if let Some(asked) = self.asked.take_if(|a| a.request.command() == question) {
+            self.ask_once_more(asked.request);
+            return true;
+        }
+        // Nothing is asked, so it may be the number behind the change.
+        question == Request::Switch(Switch::SmartPause).command()
     }
 
     /// How an answer to `command` relates to what was asked.
@@ -534,7 +560,9 @@ impl Session {
             | Message::Paired(_) => self.fit(question),
         };
         self.initialised = true;
-        self.handle(message, fit);
+        if !self.dropped_as_late(question, fit) {
+            self.handle(message, fit);
+        }
     }
 
     fn handle(&mut self, message: Message, fit: Fit) {

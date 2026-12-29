@@ -130,7 +130,7 @@ them.
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods, the other Beats
   (L2CAP) and the Edifier models on GATT stay Linux only: on Windows and macOS their readings say why
   ("L2CAP not available on Windows", "Bluetooth LE (GATT) devices are not supported on Windows
-  yet", and the macOS equivalents). Adding a device from the app or `dcx pair` is Linux only;
+  yet", and the macOS equivalents; the open plan is [low-energy-plan.md](low-energy-plan.md)). Adding a device from the app or `dcx pair` is Linux only;
   Connect and Disconnect work on all three, on Windows for Bluetooth audio devices only.
 - Transport is read from how each upstream socket class connects (`socketByProfile.js`,
   `socketByGatt.js`). A family marked RFCOMM opens a service UUID through the BlueZ profile

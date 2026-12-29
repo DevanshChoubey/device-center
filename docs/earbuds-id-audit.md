@@ -622,6 +622,8 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
   - *The microphone* (014E): three values that nobody names.
   - Restart, factory reset, the name, the block with the serial numbers; the press-and-hold modes and the end of a call, whose layouts are not known.
 - **Not built:** Powerbeats 3, Solo 3, Studio 3, Beats X and Flex, which have another frame, and Beats 360.
+- **Late answers:** no source says that an answer has the sequence number of its question. So when a question from before a change got no answer, the next answer to the same one confirms nothing, and the question goes out
+  once more. The same holds for every brand on this page.
 - **Weak points:** the battery is one level for both earbuds; what the other bytes say is not known.
 
 | Model | Batteries | Settings |

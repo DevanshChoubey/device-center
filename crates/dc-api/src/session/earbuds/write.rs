@@ -27,8 +27,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(3);
 #[derive(Debug)]
 pub(super) struct Write {
     setting: EarbudsSetting,
-    /// The change was not sent yet.
-    waits: bool,
+    /// When the change went out.
+    sent: Option<Instant>,
     /// When the value is asked for next.
     ask_at: Instant,
     due: Instant,
@@ -39,6 +39,11 @@ impl Write {
     /// When it next needs attention.
     pub(super) fn next(&self) -> Instant {
         self.ask_at.min(self.due)
+    }
+
+    /// Whether the change went out after `at`.
+    pub(super) fn is_later_than(&self, at: Instant) -> bool {
+        self.sent.is_some_and(|sent| sent >= at)
     }
 }
 
@@ -63,7 +68,7 @@ impl Session {
                 let due = after(Instant::now(), WAIT.saturating_mul(2));
                 self.write = Some(Write {
                     setting,
-                    waits: true,
+                    sent: None,
                     ask_at: due,
                     due,
                     reply,
@@ -124,12 +129,12 @@ impl Session {
 
     /// The bytes of a change that waits to be sent. It is asked for them once.
     pub(super) fn change_to_send(&mut self) -> Option<Vec<u8>> {
-        let setting = self.write.as_ref().filter(|w| w.waits)?.setting;
+        let setting = self.write.as_ref().filter(|w| w.sent.is_none())?.setting;
         let bytes = self.bytes(setting);
         self.sequence = self.sequence.wrapping_add(1);
         let write = self.write.as_mut()?;
-        write.waits = false;
         let now = Instant::now();
+        write.sent = Some(now);
         write.due = after(now, TIME);
         write.ask_at = after(now, FIRST_ASK);
         bytes.ok()
@@ -151,7 +156,23 @@ impl Session {
     pub(super) fn confirms(&self, what: What, choice: Choice) -> bool {
         self.write
             .as_ref()
-            .is_some_and(|w| !w.waits && w.setting == EarbudsSetting { what, choice })
+            .is_some_and(|w| w.sent.is_some() && w.setting == EarbudsSetting { what, choice })
+            && !self.doubtful
+    }
+
+    /// An answer to `command` came that may be from before the change in flight: if it is about the same setting, the value is
+    /// asked for again at once.
+    pub(super) fn ask_once_more(&mut self, command: u16) {
+        let protocol = self.model.protocol;
+        let Some(write) = self.write.as_mut().filter(|w| w.sent.is_some()) else {
+            return;
+        };
+        let asked = question(protocol, write.setting.what).filter(|a| a.command == command);
+        if let Some(ask) = asked {
+            write.ask_at = after(Instant::now(), ASK_AGAIN);
+            self.queue.retain(|a| *a != ask);
+            self.queue.push_front(ask);
+        }
     }
 
     /// Asks for the value, or ends a change that had its time.

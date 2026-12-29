@@ -345,6 +345,12 @@ impl Session {
         }
     }
 
+    /// The question for `request` once more, before anything else.
+    pub(super) fn ask_once_more(&mut self, request: Request) {
+        self.queue.retain(|r| *r != request);
+        self.queue.push_front(request);
+    }
+
     /// Asks for the read-back first.
     fn ask_back(&mut self) {
         if let Some(write) = self.write.as_mut() {
@@ -365,6 +371,7 @@ impl Session {
                     write.stage = Stage::Reported;
                 }
             } else {
+                self.doubt_the_next(self.write.as_ref().map(|w| w.change));
                 self.ask_back();
             }
         }

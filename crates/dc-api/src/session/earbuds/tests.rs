@@ -992,3 +992,105 @@ async fn beats_tell_their_number_first_and_take_one_earbud_noise_cancelling() {
     assert_eq!(e.set(What::OneEarbud, Choice::On).await, CONFIRMED);
     e.check();
 }
+
+// The answers of these have no number that says which question they are to (Beats count, and no source says that an answer has the
+// number of its question). A question of the start got no answer; it comes just after the change, with the value of before.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_the_older_pixel_buds() {
+    let ask = |number: &str| format!("out 87 08 00 02 18 {number}");
+    let says = |value: &str| format!("in 87 0a 00 04 1a 02 {value}");
+    let mut lines = a_series("02");
+    for (at, number, value) in [
+        (10, "05", "28 01"),
+        (20, "0c", "60 00"),
+        (30, "0e", "70 03"),
+        (40, "0d", "68 01"),
+        (50, "01", "08 01"),
+        (60, "0b", "58 01"),
+    ] {
+        lines.extend([(at, ask(number)), (at + 10, says(value))]);
+    }
+    // Asked for once more by the person: the bass level gets no answer.
+    lines.push((200, "out 87 04 00 00".to_owned()));
+    lines.push((205, "in 87 05 00 02 08 02".to_owned()));
+    let refresh = lines.len();
+    lines.push((
+        210,
+        "in 87 06 00 0e 32 0c 0a 04 08 5a 10 01 12 04 08 50 10 02".to_owned(),
+    ));
+    for (at, number, value) in [
+        (210, "05", "28 01"),
+        (220, "0c", "60 00"),
+        (2230, "0d", "68 01"),
+        (2240, "01", "08 01"),
+        (2250, "0b", "58 01"),
+    ] {
+        lines.extend([(at, ask(number)), (at + 10, says(value))]);
+    }
+    lines.insert(refresh + 5, (230, ask("0e")));
+    lines.extend([
+        // to +2, which it already was when the question went out: first +4, then back
+        (2300, "out 87 09 00 04 1a 02 70 05".to_owned()),
+        (3300, ask("0e")),
+        (3310, says("70 05")),
+        (3310, ask("0e")),
+        (3320, says("70 03")),
+        (6300, ask("0e")),
+        (6310, says("70 05")),
+    ]);
+    let e = connect(A_SERIES, &lines).await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(2100)).await;
+    let set = e.set(What::BassLevel, Choice::Step(4));
+    let (outcome, ()) = tokio::join!(set, async {
+        sleep(Duration::from_millis(1500)).await;
+        assert!(matches!(
+            e.value(What::BassLevel),
+            Some(WriteState::Pending { .. })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_beats() {
+    let ask = |n, command| beats("out", n, command, &[]);
+    let e = connect(
+        "Beats Solo Buds",
+        &[
+            (0, ask(1, 0x013A)),
+            (10, beats("in", 1, 0x013B, &[0x26, 0x20])),
+            (10, ask(2, 0x0152)),
+            (20, beats("in", 2, 0x0153, &[0, 0, 77, 0, 0])),
+            (20, ask(3, 0x050C)),
+            (30, beats("in", 3, 0x050D, &[1])),
+            (200, ask(4, 0x013A)),
+            (210, beats("in", 4, 0x013B, &[0x26, 0x20])),
+            (210, ask(5, 0x0152)),
+            (220, beats("in", 5, 0x0153, &[0, 0, 77, 0, 0])),
+            (220, ask(6, 0x050C)),
+            (2300, beats("out", 7, 0x050A, &[0])),
+            (3300, ask(8, 0x050C)),
+            // The answer to number 6: they were off for a moment.
+            (3310, beats("in", 6, 0x050D, &[0])),
+            (3310, ask(9, 0x050C)),
+            (3320, beats("in", 8, 0x050D, &[1])),
+            (6300, ask(10, 0x050C)),
+            (6310, beats("in", 10, 0x050D, &[0])),
+        ],
+    )
+    .await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(2100)).await;
+    let set = e.set(What::CaseTones, Choice::Off);
+    let (outcome, ()) = tokio::join!(set, async {
+        sleep(Duration::from_millis(1500)).await;
+        assert!(matches!(
+            e.value(What::CaseTones),
+            Some(WriteState::Pending { .. })
+        ));
+    });
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
+}

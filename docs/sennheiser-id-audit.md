@@ -285,7 +285,8 @@ is known to have tried a change on one, and no recording was found. The commands
 | Boost, virtual speakers, reverb, dynamic loudness of the director's sound | `0A/FF:08`, `02`, `04`, `0A` with 4; `07`, `01`, `03`, `09` with 4 and the value | 0 off, then up to 3 in the order of the app's list | PXC 550s, only while that sound is on |
 | Call enhancement | `0A:04`, `0A:03` | 0, 1 | PXC 550s |
 
-A question and a change of smart pause have the same numbers, so what was asked decides how the answer is read, and only a question after the change confirms it. The answers to other changes hold nothing, or a number that no source
+A question and a change of smart pause have the same numbers, so what was asked decides how the answer is read, and only a question after the change confirms it. No answer
+has a number of its own: the first one after such a change may still be about the change, so it counts for nothing and the question goes out once more. The same for any question of these models that got no answer in time. The answers to other changes hold nothing, or a number that no source
 explains; it is not used. An unknown value is not shown as one of these.
 
 **Left closed:** transparency of the Momentum 3 (`17:11` only turns it over: there is no command for on or off, so a change could do the opposite of what was chosen); what it does with the music meanwhile (`17:0A`: the maker's word is

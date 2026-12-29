@@ -1886,11 +1886,14 @@ async fn a_momentum_3_is_read_and_changed_one_thing_at_a_time() {
         (115, "in", "08 00 ef 00 01 00 00"),
         (115, "out", "08 00 ef 00 01 00 02 00"),
         (120, "in", "08 00 ef 00 01 00 00"),
+        // so the first answer may still be about the change, and the question goes out once more
+        (120, "out", "08 00 ef 00 01 00 02 00"),
+        (125, "in", "08 00 ef 00 01 00 00"),
         // tones: 2 here, 1 on the newer ones
-        (120, "out", "07 00 01 00 02"),
-        (125, "in", "07 00 01 00"),
-        (125, "out", "07 00 05 00"),
-        (130, "in", "07 00 05 00 02"),
+        (125, "out", "07 00 01 00 02"),
+        (130, "in", "07 00 01 00"),
+        (130, "out", "07 00 05 00"),
+        (135, "in", "07 00 05 00 02"),
     ]);
     let e = connect_with_packets("MOMENTUM 3", &lines).await;
     assert_eq!(e.state.borrow().model, Some("Momentum 3 Wireless"));
@@ -1920,6 +1923,62 @@ async fn a_momentum_3_is_read_and_changed_one_thing_at_a_time() {
     ] {
         assert!(e.set(refused).await.is_err(), "{refused:?}");
     }
+    e.check();
+}
+
+const M3_PAUSE_ASK: &str = "08 00 ef 00 01 00 02 00";
+const M3_PAUSE_TO_OFF: &str = "08 00 ef 00 01 00 00 00";
+const M3_PAUSE_IS_OFF: &str = "08 00 ef 00 01 00 00";
+const M3_PAUSE_IS_ON: &str = "08 00 ef 00 01 00 01";
+
+// The answers have no number of their own, and those to the change and to the question for smart pause look the same: a second answer
+// to the change, behind the question, is no value.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_to_the_change_of_smart_pause_confirms_nothing() {
+    let mut lines = M3_START.to_vec();
+    lines.extend([
+        (100, "out", M3_PAUSE_TO_OFF),
+        (105, "in", M3_PAUSE_IS_OFF),
+        (105, "out", M3_PAUSE_ASK),
+        (110, "in", M3_PAUSE_IS_OFF),
+        (110, "out", M3_PAUSE_ASK),
+        // The headphones did not make the change.
+        (115, "in", M3_PAUSE_IS_ON),
+    ]);
+    for at in [1115, 2120, 3125, 4130] {
+        lines.push((at, "out", M3_PAUSE_ASK));
+        lines.push((at + 5, "in", M3_PAUSE_IS_ON));
+    }
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    let pause = Setting::Sennheiser(SennheiserSetting::Switch(Switch::SmartPause, false));
+    assert_eq!(e.set(pause).await, NOT_CONFIRMED);
+    let shown = e.readings().smart_pause.value().map(|w| *w.shown());
+    assert_eq!(shown, Some(true));
+    e.check();
+}
+
+// The change gets no answer in time. The next question's first answer may be the change's.
+#[tokio::test(start_paused = true)]
+async fn an_answer_to_an_unanswered_change_of_smart_pause_is_no_value() {
+    let mut lines = M3_START.to_vec();
+    lines.push((100, "out", M3_PAUSE_TO_OFF));
+    for (at, (_, _, body)) in M3_START.iter().enumerate().filter(|(i, _)| i % 2 == 0) {
+        let (at, body) = (6000 + 10 * u32::try_from(at).unwrap(), *body);
+        lines.push((at, "out", body));
+        let answer = M3_START.iter().skip_while(|l| l.2 != body).nth(1).unwrap();
+        if body == M3_PAUSE_ASK {
+            lines.push((at + 5, "in", M3_PAUSE_IS_OFF));
+            lines.push((at + 5, "out", M3_PAUSE_ASK));
+        }
+        lines.push((at + 10, "in", answer.2));
+    }
+    let e = connect_with_packets("MOMENTUM 3", &lines).await;
+    let pause = Setting::Sennheiser(SennheiserSetting::Switch(Switch::SmartPause, false));
+    assert_eq!(e.set(pause).await, NOT_CONFIRMED);
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(3000)).await;
+    let shown = e.readings().smart_pause.value().map(|w| *w.shown());
+    assert_eq!(shown, Some(true));
     e.check();
 }
 
