@@ -1987,6 +1987,27 @@ user refreshes, or after a day. It is then a keyboard that can't be controlled y
   back, so it is not shown until it is switched on at the keyboard.
 - VIA has no battery reading. Such a keyboard is not in the list of batteries.
 
+### What Keychron keyboards have beside VIA
+
+Polling rate, debounce, and the time until they sleep on their battery, on Keychron and Lemokey keyboards with any switches. Added 2026-12-29; **no keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so.
+
+Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/keychron_raw_hid.c#L171-L232) (GPL-2.0-or-later, branch `2025q3`), and beside it `usb_report_rate.c`,
+`debounce/keychron_debounce.c` and `wireless/wireless.c`. Facts only. The code is in `crates/dc-protocol/src/input/via/keychron.rs`.
+
+Asked are only keyboards of the vendors 3434 and 362D whose ids are in our lists (`via/boards.txt`, `via/keychron.txt`: 304), after they answered the question for the version of VIA. Then the keyboard says which of these it has, and only that is asked for. Older firmware does not know the question and shows none of them.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A7 01` | the version of these commands (2 is spoken), and a bit for each thing it has: 2 debounce, 4 sleep, 5 rate | |
+| `A7 0D` | the rate: 0 is 8000 Hz, 6 is 125 Hz, and a bit for each one there is | |
+| `A7 0E` rate | sets it | `A7 0D` |
+| `A7 05` | the debounce: whose kinds (0 only), the kind, the time in ms | |
+| `A7 06` kind, time | sets it; the kind goes back as it was read. 0 to 50 ms are offered. Where the kind is "none" the time is only shown | `A7 05` |
+| `A7 0B` | seconds until the light goes out, seconds until it sleeps | |
+| `A7 0C` both | sets them; the first goes back as it was read. From 60 seconds, as the firmware takes no less | `A7 0B` |
+
+The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`), pairs of keys (`A7 07` to `0A`), the language (`A7 03`, `04`): no row in the app yet.
+
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the

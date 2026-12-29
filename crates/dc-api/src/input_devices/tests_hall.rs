@@ -26,6 +26,9 @@ struct State {
     ram: [Vec<u8>; 3],
     flash: [Vec<u8>; 3],
     current: usize,
+    /// The number of its polling rate, and whether it keeps another one.
+    rate: u8,
+    keeps: bool,
 }
 
 #[derive(Clone)]
@@ -54,6 +57,16 @@ impl State {
                 self.codes[usize::from(sent[2]) * PLACES + place(&sent[3..])] =
                     u16::from_be_bytes([sent[5], sent[6]]);
             }
+            // Of what else it can have, it has only the rate.
+            0xA7 => match sent[2] {
+                1 => answer[3..7].copy_from_slice(&[0, 2, 0, 1 << 5]),
+                0x0D => answer[3..6].copy_from_slice(&[0, self.rate, 0x7F]),
+                0x0E => {
+                    self.rate = if self.keeps { sent[3] } else { self.rate };
+                    answer[3] = 0;
+                }
+                other => panic!("{other:02X}"),
+            },
             0xA9 => self.hall(sent[2], &sent[3..], &mut answer[3..]),
             _ => answer[1] = 0xFF,
         }
@@ -151,6 +164,8 @@ impl Rig {
             ram: [profile.clone(), profile.clone(), profile.clone()],
             flash: [profile.clone(), profile.clone(), profile],
             current: 0,
+            rate: 3,
+            keeps: true,
         })));
         let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
         let bus = Box::new(keyboard.clone());
@@ -228,6 +243,26 @@ fn nobody_is_known_to_have_tried_it() {
     let s = r.service.snapshots().remove(0);
     assert!(s.depths_not_tried().is_some() && s.rapid_not_tried().is_some());
     assert!(s.jobs_not_tried().is_some() && s.keys_not_tried().is_some());
+}
+
+#[test]
+fn the_polling_rate_counts_only_when_the_keyboard_says_so() {
+    for (keeps, number, shown) in [(true, 0, 8000), (false, 3, 1000)] {
+        let r = Rig::new();
+        r.with(|k| k.keeps = keeps);
+        r.service.read_settings(r.id).wait().unwrap();
+        assert!(r.service.snapshots()[0].settings_not_tried().is_some());
+        r.clock.advance(2_000);
+        let done = r.service.set(r.id, InputSetting::PollingRate(8000)).wait();
+        assert_eq!(done == DONE, keeps, "{done:?}");
+        assert_eq!(r.with(|k| k.rate), number);
+        let settings = r.service.snapshots().remove(0).settings.unwrap();
+        let Some(Reading::Value { value, .. }) = settings.values.get(&InputField::PollingRate)
+        else {
+            panic!("it has a rate");
+        };
+        assert_eq!(value.shown(), &InputSetting::PollingRate(shown));
+    }
 }
 
 #[test]

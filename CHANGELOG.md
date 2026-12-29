@@ -3,6 +3,12 @@
 All notable changes are listed here, newest first. What has been checked on real hardware is
 listed in `docs/devices.md`; entries marked "not checked on a real device" are untested.
 
+## Unreleased
+
+### Added
+
+- Keychron and Lemokey keyboards, with any switches, by cable: polling rate up to 8000 Hz, debounce, and the time until they sleep, where the keyboard says that it has them. Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
+
 ## 0.1.31
 
 Magnetic keys of five more makers, several keys at once, second jobs for keys such as last key wins (Snap Tap), and settings that change while a game runs. We tried

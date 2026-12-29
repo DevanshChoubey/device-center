@@ -68,6 +68,19 @@ macro_rules! hall {
         )
     };
 }
+/// The same firmware, what all its keyboards have.
+macro_rules! common {
+    ($at:literal) => {
+        concat!(
+            at!(
+                "Keychron/qmk_firmware",
+                "57e682caa0a821e6de1b589e6f983f266151ab02",
+                "keyboards/keychron/common/"
+            ),
+            $at
+        )
+    };
+}
 /// A reading of Keychron Launcher, the maker's web app.
 const LAUNCHER: &str = at!(
     "OpenMouse-Project/keyboard-protocol",
@@ -451,6 +464,48 @@ pub static SENT: &[Sent] = &[
             rumcake!("rumcake/src/via/protocol_12/mod.rs#L419"),
         ],
     ),
+    more(
+        0xA701,
+        "what a Keychron keyboard has",
+        Purpose::Ask,
+        common!("keychron_raw_hid.h#L50-L59"),
+    ),
+    more(
+        0xA705,
+        "the debounce",
+        Purpose::Ask,
+        common!("debounce/keychron_debounce.c#L193-L198"),
+    ),
+    more(
+        0xA706,
+        "set the debounce",
+        Purpose::Change { read_back: 0xA705 },
+        common!("debounce/keychron_debounce.c#L200-L209"),
+    ),
+    more(
+        0xA70B,
+        "the time until it sleeps",
+        Purpose::Ask,
+        common!("wireless/wireless.c#L665-L672"),
+    ),
+    more(
+        0xA70C,
+        "set the time until it sleeps",
+        Purpose::Change { read_back: 0xA70B },
+        common!("wireless/wireless.c#L674-L720"),
+    ),
+    more(
+        0xA70D,
+        "the polling rate",
+        Purpose::Ask,
+        common!("usb_report_rate.c#L68-L72"),
+    ),
+    more(
+        0xA70E,
+        "set the polling rate",
+        Purpose::Change { read_back: 0xA70D },
+        common!("usb_report_rate.c#L74-L89"),
+    ),
     hall(
         0xA901,
         "the version of the magnetic keys",
@@ -496,6 +551,17 @@ const PROFILE: Purpose = Purpose::Change { read_back: 0xA912 };
 /// Magnetic keys of Keychron and Lemokey: the firmware the maker published, and a reading of the maker's web app. Nobody was seen to send it.
 const fn hall(command: u16, name: &'static str, purpose: Purpose, lines: &'static str) -> Sent {
     not_seen(command, name, purpose, [lines, LAUNCHER])
+}
+
+/// What every Keychron keyboard can have: where the firmware of the maker takes the command, and what it does with it. Nobody was seen to
+/// send it.
+const fn more(command: u16, name: &'static str, purpose: Purpose, does: &'static str) -> Sent {
+    not_seen(
+        command,
+        name,
+        purpose,
+        [common!("keychron_raw_hid.c#L171-L232"), does],
+    )
 }
 
 /// The first read back what it set, on a Keychron K8 Pro with version 9.

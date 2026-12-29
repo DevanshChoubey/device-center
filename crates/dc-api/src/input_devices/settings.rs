@@ -651,6 +651,7 @@ impl Desk<'_> {
 
     /// Has one conversation about settings.
     fn talk(&self, interface: &Interface, mut dialog: Box<dyn Dialog>) -> Heard {
+        dialog.is_of(interface.ids);
         dialog.open(&self.shared.opened());
         let mut sent = false;
         let mut changes = 0usize;

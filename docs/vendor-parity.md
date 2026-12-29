@@ -223,6 +223,18 @@ By cable or receiver on Windows and macOS; on Linux most with the helper program
 | Save to a file and load [VI1] | medium | partly: a copy kept by itself, put back on the same keyboard; `api/input_devices/backups.rs` | file | no export |
 | Key tester [VI3] | low | no | app | our promise not to read what is typed |
 
+### Keychron Launcher (Keychron and Lemokey keyboards, any switches)
+
+By cable, on Linux with a rule that the app shows. The keyboard says itself which of these it has. Sources: `docs/input-id-audit.md`, "What Keychron keyboards have beside VIA".
+
+| Function | Daily use | Ours, with proof | Where | What stops us |
+|---|---|---|---|---|
+| Polling rate | medium | yes, on 304 ids where the keyboard has it; `protocol/input/via/keychron.rs` | device | never tried by us |
+| Debounce | medium | yes, 0 to 50 ms; the same file | device | its kind stays as it is: no row for it |
+| Sleep on battery | medium | yes, 1 minute to 4 hours; the same file | device | the time until the light goes out stays as it is: no row for it |
+| All keys at once (N-key rollover), pairs of keys (Snap Click) | low | no | device | no row yet |
+| Factory reset, firmware | low | no; `protocol/input/via/never.rs` | device, file from cloud | left out on purpose |
+
 ## Headphones
 
 Two things hold for all of them. The makers' apps are mostly phone apps, so on a computer we often compete with nothing: Sony says that it has no

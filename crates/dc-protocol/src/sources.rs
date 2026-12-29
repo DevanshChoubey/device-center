@@ -34,6 +34,11 @@ pub static OFFICIAL: &[Official] = &[
         place: "analog_matrix_rx, and the function it calls for each command",
     },
     Official {
+        starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/keychron_raw_hid.c",
+        app: "the firmware that Keychron published for its keyboards",
+        place: "kc_raw_hid_rx, the group KC_MISC_CMD_GROUP",
+    },
+    Official {
         starts: "https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/src/keychron/",
         app: "Keychron Launcher (launcher.keychron.com), main.d60cabdb24f8f1c7.js",
         place: "the command classes by getCommandVersion, and static/device/*/json/v3.json",
