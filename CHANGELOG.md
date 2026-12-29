@@ -12,6 +12,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of MonsGeek, Akko and related keyboards: the dead zone at the bottom, the last bit of the way in which small movements do not count. For one key, several or all. Also as `dcx input dead-zone`. The app says that nobody is known to have tried it.
   Not checked on a real device.
+- Keys of MonsGeek, Akko and related keyboards (the newer ones), and of Keychron and other keyboards with VIA from version 11 on and with Vial, can do more: screen brighter and darker, browser, mail, calculator, and that the computer sleeps or wakes up. Also in `dcx input`. Not checked
+  on a real device.
 - MonsGeek, Akko and related magnetic keyboards: "Try it" for the number that says when a key counts as let go. The sources disagree on whether it counts from the top or from the bottom. You find out on the F key: it may repeat or stay
   pressed until its old number is back, which goes by itself after 30 seconds, and first of all after a yes, too. After a yes the number can be changed for one key at a time. Also as `dcx input try` and `dcx input let-go`. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.

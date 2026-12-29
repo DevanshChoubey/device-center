@@ -633,6 +633,63 @@ fn a_change_is_the_one_of_the_sources() {
     assert!(Frame::new(Family::RongYuan, report).is_ok());
 }
 
+// derived-upstream: PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865, ui/js/protocol.js L673-L688, from the tables of the maker's web app.
+#[test]
+fn a_key_asks_the_computer_with_the_bytes_of_the_makers_app() {
+    let of = |key| KeyChange::Function(MouseFunction::Computer(key));
+    let all = [
+        (ComputerKey::Calculator, [3, 0, 146, 1]),
+        (ComputerKey::Mail, [3, 0, 138, 1]),
+        (ComputerKey::Browser, [3, 0, 35, 2]),
+        (ComputerKey::ScreenDarker, [3, 0, 112, 0]),
+        (ComputerKey::ScreenBrighter, [3, 0, 111, 0]),
+        (ComputerKey::Sleep, [2, 0, 130, 0]),
+        (ComputerKey::Wake, [2, 0, 131, 0]),
+    ];
+    assert_eq!(functions().len(), all.len());
+    for (key, bytes) in all {
+        assert_eq!(encode(of(key)), Some(bytes));
+        let does = KeyAction::Function(MouseFunction::Computer(key));
+        assert_eq!((decode(bytes), can_write(bytes)), (does, true));
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_ok());
+    }
+    // It never switches the computer off, and nothing beside these passes.
+    for bytes in [
+        [2, 0, 129, 0],
+        [2, 0, 130, 1],
+        [2, 1, 130, 0],
+        [3, 0, 148, 1],
+    ] {
+        assert!(!can_write(bytes), "{bytes:?}");
+        assert!(Frame::new(Family::RongYuan, set_key(0, 9, true, bytes)).is_err());
+    }
+    let mut board = Board::new();
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!(reading.functions.len(), all.len());
+    let mut backup = back_up(&reading).unwrap();
+    let mail = of(ComputerKey::Mail);
+    let talk = change(&CABLE, 0, &mut backup, KeyPosition(9), mail, at(0)).unwrap();
+    assert!(matches!(board.talk(talk), KeyOutcome::Confirmed(_)));
+    assert_eq!(board.keys[36..40], [3, 0, 138, 1]);
+}
+
+#[test]
+fn an_older_board_is_offered_none_of_these() {
+    let old = all_boards().find(|b| b.old && !b.listed).unwrap();
+    let mut board = Board::of(old.ids[0], 0x0306);
+    let KeyOutcome::Read(reading) = board.run() else {
+        panic!("not read");
+    };
+    assert_eq!(reading.functions, []);
+    let mut backup = back_up(&reading).unwrap();
+    let place = old.places[0][0].0;
+    let mail = KeyChange::Function(MouseFunction::Computer(ComputerKey::Mail));
+    let refused = change(&CABLE, 0, &mut backup, place.into(), mail, at(0)).err();
+    assert_eq!(refused, Some(NotChanged::NotPossible));
+}
+
 #[test]
 fn only_exact_changes_of_listed_keys_pass_the_guard() {
     let passes = |report: Vec<u8>| Frame::new(Family::RongYuan, report).is_ok();

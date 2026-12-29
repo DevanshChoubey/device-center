@@ -20,7 +20,7 @@ use dc_core::input_keys::{
 
 use super::boards::{self, Board};
 use super::he;
-use super::keycode::{can_write, decode, encode, label};
+use super::keycode::{can_write, decode, encode, functions, is_for_computer, label};
 use super::size::{self, Map, Question as Edge};
 use super::vial::{self, Part};
 use super::{Ask, At, MOST, Outcome, PIECE, Question, version};
@@ -469,6 +469,15 @@ impl Keys {
         self.fail(ReadError::ModelNotRecognised)
     }
 
+    /// Whether `new` is a function whose number this version is not known to have. What the copy has for the key at `index` goes back all the same.
+    fn is_unnamed(&self, index: usize, new: Block) -> bool {
+        let backup = self.backup.as_ref();
+        let old = backup.and_then(|(_, keys)| keys.get(index));
+        code(new).is_some_and(is_for_computer)
+            && functions(self.codes()).is_empty()
+            && old.is_none_or(|k| k.block != new)
+    }
+
     /// The version whose numbers its keys have.
     fn codes(&self) -> u8 {
         if self.packed.0.is_empty() {
@@ -629,8 +638,12 @@ impl Keys {
                 if !place.is_some_and(|p| self.has(p)) {
                     return Err(NotChanged::NoSuchKey);
                 }
+                let unnamed = self.is_unnamed(index, new);
                 let now = self.asked.get_mut(index).ok_or(NotChanged::NoSuchKey)?;
                 if now.block != new {
+                    if unnamed {
+                        return Err(NotChanged::NotPossible);
+                    }
                     if !may_write(now.block) {
                         return Err(NotChanged::NoWayBack);
                     }
@@ -742,7 +755,7 @@ impl Keys {
                     .collect(),
             },
             not_tried: !SEEN.contains(&self.ids),
-            functions: Vec::new(),
+            functions: functions(self.codes()),
             media_not_tried: false,
             firmware: None,
             layer_not_tried: false,

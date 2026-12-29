@@ -6,8 +6,14 @@
 //! (`rmk/src/config/via_keycode.rs`) and rumcake d73468f7 (`rumcake/src/via/protocol_12/keycodes.rs`, for version 12).
 //! The keys for layers have other numbers before version 12, and Vial uses the new ones with version 9. So they are
 //! only named from version 12.
+//!
+//! The keys for the screen, the browser, mail, the calculator and sleep: `Keychron/qmk_firmware` 57e682ca (the maker's own source),
+//! `quantum/keycodes.h` L269-L293. OpenMouse-Project/keyboard-protocol 518e27c7, `src/via/index.ts` L105-L128, has the same for every version. They are offered from
+//! version 11, the oldest that our sources name with them.
 
-use dc_core::input_keys::{KeyAction, KeyChange, KeyStroke, MediaKey, OtherAction};
+use dc_core::input_keys::{
+    ComputerKey, KeyAction, KeyChange, KeyStroke, MediaKey, MouseFunction, OtherAction,
+};
 
 /// The numbers of the media keys.
 const MEDIA: [(u16, MediaKey); 7] = [
@@ -20,6 +26,31 @@ const MEDIA: [(u16, MediaKey); 7] = [
     (0xAE, MediaKey::PlayPause),
 ];
 
+/// The numbers of what a key asks the computer for.
+const COMPUTER: [(u16, ComputerKey); 7] = [
+    (0xA6, ComputerKey::Sleep),
+    (0xA7, ComputerKey::Wake),
+    (0xB1, ComputerKey::Mail),
+    (0xB2, ComputerKey::Calculator),
+    (0xB5, ComputerKey::Browser),
+    (0xBD, ComputerKey::ScreenBrighter),
+    (0xBE, ComputerKey::ScreenDarker),
+];
+
+/// The first version with which these are offered.
+const COMPUTER_SINCE: u8 = 11;
+
+/// What a key of a keyboard that speaks this version can do besides keys and media keys.
+pub(super) fn functions(version: u8) -> Vec<MouseFunction> {
+    let all = COMPUTER.iter().filter(|_| version >= COMPUTER_SINCE);
+    all.map(|(_, key)| MouseFunction::Computer(*key)).collect()
+}
+
+/// Whether `code` is one of these.
+pub(super) fn is_for_computer(code: u16) -> bool {
+    COMPUTER.iter().any(|(c, _)| *c == code)
+}
+
 /// The bit that makes the modifiers beside it the right ones.
 const RIGHT: u8 = 0x10;
 
@@ -31,6 +62,11 @@ pub(super) fn decode(code: u16, version: u8) -> KeyAction {
         0x0002..=0x1FFF => {
             if let Some((_, key)) = MEDIA.iter().find(|m| m.0 == code) {
                 return KeyAction::Media(*key);
+            }
+            if let Some((_, key)) = COMPUTER.iter().find(|c| c.0 == code)
+                && version >= COMPUTER_SINCE
+            {
+                return KeyAction::Function(MouseFunction::Computer(*key));
             }
             plain(code)
         }
@@ -84,6 +120,9 @@ pub(super) fn encode(change: KeyChange) -> Option<u16> {
                 (0, right) => Some(u16::from_be_bytes([RIGHT | right, usage])),
                 _ => None,
             }
+        }
+        KeyChange::Function(MouseFunction::Computer(key)) => {
+            COMPUTER.iter().find(|c| c.1 == key).map(|c| c.0)
         }
         // The numbers of mouse buttons differ between versions.
         KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => None,
@@ -177,6 +216,14 @@ mod tests {
             assert_eq!(decode(code, 9), KeyAction::Media(key));
         }
         assert_eq!(encode(KeyChange::Mouse(MouseButton::Left)), None);
+        for function in functions(11) {
+            let code = encode(KeyChange::Function(function)).unwrap();
+            assert!(can_write(code) && is_for_computer(code));
+            assert_eq!(decode(code, 11), KeyAction::Function(function));
+            assert_eq!(decode(code, 9), KeyAction::Other(OtherAction::Unknown));
+        }
+        assert_eq!((functions(11).len(), functions(10).len()), (7, 0));
+        assert_eq!(encode(KeyChange::Function(MouseFunction::DpiUp)), None);
         let both_sides = KeyStroke::new(0x11, 0x04).unwrap();
         assert_eq!(encode(KeyChange::Key(both_sides)), None);
     }
@@ -204,6 +251,18 @@ mod tests {
             (0x0100, other(OtherAction::Unknown)),
         ] {
             assert_eq!(decode(code, 12), action, "{code:04X}");
+        }
+        // derived-upstream: Keychron/qmk_firmware 57e682ca, quantum/keycodes.h L269-L293.
+        for (code, key) in [
+            (0xA6, ComputerKey::Sleep),
+            (0xB1, ComputerKey::Mail),
+            (0xB2, ComputerKey::Calculator),
+            (0xB5, ComputerKey::Browser),
+            (0xBD, ComputerKey::ScreenBrighter),
+            (0xBE, ComputerKey::ScreenDarker),
+        ] {
+            let does = KeyAction::Function(MouseFunction::Computer(key));
+            assert_eq!(decode(code, 12), does);
         }
         // Before, these numbers were other keys.
         for code in [0x5221, 0x2204, 0x7700] {

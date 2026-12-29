@@ -6,7 +6,7 @@
 )]
 
 use dc_core::Timestamp;
-use dc_core::input_keys::{KeyStroke, MediaKey};
+use dc_core::input_keys::{ComputerKey, KeyStroke, MediaKey, MouseFunction};
 use proptest::prelude::*;
 
 use super::super::vial::tests::PACKED;
@@ -463,6 +463,29 @@ fn every_version_that_is_known_is_changed_and_no_other() {
             KeyOutcome::NotRead(ReadError::InvalidValue { .. })
         ));
         assert_eq!(board.asked, 2);
+    }
+}
+
+#[test]
+fn what_the_computer_does_is_offered_where_its_number_is_known() {
+    let calculator = KeyChange::Function(MouseFunction::Computer(ComputerKey::Calculator));
+    for version in 9..=13 {
+        let mut board = Keyboard::k3();
+        board.version = version;
+        let reading = board.reading();
+        assert_eq!(!reading.functions.is_empty(), version >= 11, "{version}");
+        let backup = back_up(&reading).unwrap();
+        let outcome = board.change(&backup, 20, calculator);
+        if version >= 11 {
+            assert!(
+                matches!(outcome, Ok(KeyOutcome::Confirmed(_))),
+                "{outcome:?}"
+            );
+            assert_eq!(board.writes, [[0, 1, 4, 0, 0xB2, 0]]);
+        } else {
+            assert_eq!(outcome, Ok(KeyOutcome::Refused(NotChanged::NotPossible)));
+            assert_eq!(board.writes.len(), 0);
+        }
     }
 }
 

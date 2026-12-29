@@ -394,6 +394,9 @@ On every other model nobody was seen to do it, and the page and `dcx` say so.
 The guard takes this report only for a place that is a key, not Fn, on one of the keyboards we have a table for. It does not know which
 keyboard is there, so the dialog asks once more right before each report: this model, this firmware, this key.
 
+- **Screen, browser, mail, calculator, sleep and wake** (2026-12-29), newer boards only. The tables of the maker's web app have each of them: `3, 0` and the number on the consumer page, low byte first (screen brighter 6F, darker 70, browser 0223, mail 018A, calculator 0192),
+  and `2, 0, 82` for sleep, `83` for wake ([protocol.js:669-689](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/js/protocol.js#L669-L689), [PROTOCOLLO.md:133-139](https://github.com/PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux/blob/e805f8650bc18b54164716d7738276bbf7fc5b6f/ui/PROTOCOLLO.md?plain=1#L133-L139)). `2, 0, 81` switches the computer off and is never offered.
+
 ### Change one depth
 
 `65`, 0 (the table), 0 (one key), key, store, and from byte 8 the depth, low byte first. Sources: the table above. Nothing else of

@@ -26,9 +26,9 @@ use std::time::Duration;
 
 use dc_core::ReadError;
 use dc_core::input_keys::{
-    DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeyStroke, MediaKey, OtherAction, PressDepth, RapidDistances, RapidMove,
-    RapidMoves,
+    ComputerKey, DepthChange, DepthLimits, KeyAction, KeyBinding, KeyChange, KeyEnds, KeyJobs,
+    KeyMap, KeyOffer, KeyPosition, KeyStroke, MediaKey, MouseFunction, OtherAction, PressDepth,
+    RapidDistances, RapidMove, RapidMoves,
 };
 
 use super::wire::{
@@ -350,6 +350,28 @@ enum Page {
     Tap(u8),
 }
 
+/// What a key asks the computer for that is on no page for keys or media: 3 with a number of the consumer page, or 2 with one of the system page. Each is
+/// in the tables of the maker's web app: PlayerintheBUG/monsgeek-m1-v5-tmr-iso-driver-linux e805f865, `ui/js/protocol.js` L669-L689, and `ui/PROTOCOLLO.md`
+/// L133-L139. What stands in the row between, 81, switches the computer off, and is never offered.
+const SLEEP: [(u8, ComputerKey); 2] = [(0x82, ComputerKey::Sleep), (0x83, ComputerKey::Wake)];
+
+/// What a key of these keyboards can do besides keys and media keys.
+fn functions() -> Vec<MouseFunction> {
+    let of_media = ComputerKey::OF_MEDIA.into_iter();
+    let all = of_media.chain(SLEEP.map(|(_, key)| key));
+    all.map(MouseFunction::Computer).collect()
+}
+
+/// The bytes for such a function.
+fn computer(key: ComputerKey) -> Option<[u8; 4]> {
+    if let Some(usage) = key.usage() {
+        let [low, high] = usage.to_le_bytes();
+        return Some([3, 0, low, high]);
+    }
+    let system = SLEEP.iter().find(|(_, k)| *k == key);
+    system.map(|(number, _)| [2, 0, *number, 0])
+}
+
 fn modifier(usage: u8) -> u8 {
     1_u8.checked_shl(u32::from(usage & 7)).unwrap_or(0)
 }
@@ -365,8 +387,18 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
             KeyStroke::new(modifier(held), usage).filter(|_| usage != 0)
         }
         [3, 0, low, high] => {
-            let key = MediaKey::from_usage(u16::from_le_bytes([low, high]));
-            return key.map_or(unknown, KeyAction::Media);
+            let usage = u16::from_le_bytes([low, high]);
+            let computer = || ComputerKey::from_usage(usage).map(MouseFunction::Computer);
+            let media = MediaKey::from_usage(usage).map(KeyAction::Media);
+            return media
+                .or_else(|| computer().map(KeyAction::Function))
+                .unwrap_or(unknown);
+        }
+        [2, 0, number, 0] => {
+            let key = SLEEP.iter().find(|(n, _)| *n == number);
+            return key.map_or(unknown, |(_, key)| {
+                KeyAction::Function(MouseFunction::Computer(*key))
+            });
         }
         [9, ..] => return KeyAction::Other(OtherAction::Macro),
         [0x0A, 1, 0, 0] => return KeyAction::Other(OtherAction::Layer),
@@ -395,6 +427,7 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
                 [0, held, key.usage(), 0]
             }
         }
+        KeyChange::Function(MouseFunction::Computer(key)) => computer(key)?,
         KeyChange::Key(_) | KeyChange::Mouse(_) | KeyChange::Function(_) | KeyChange::Original => {
             return None;
         }
@@ -404,7 +437,10 @@ fn encode(change: KeyChange) -> Option<[u8; 4]> {
 /// Whether these bytes may be written: what a person can choose. Never a macro.
 fn can_write(value: [u8; 4]) -> bool {
     match decode(value) {
-        KeyAction::Off | KeyAction::Key(_) | KeyAction::Media(_) => true,
+        KeyAction::Off
+        | KeyAction::Key(_)
+        | KeyAction::Media(_)
+        | KeyAction::Function(MouseFunction::Computer(_)) => true,
         KeyAction::Mouse(_) | KeyAction::Function(_) | KeyAction::Other(_) => false,
     }
 }
@@ -1000,6 +1036,11 @@ impl Keys {
         let original = backup.block(position).ok_or(NotChanged::BadBackup)?;
         if !may_write(original) {
             return Err(NotChanged::NoWayBack);
+        }
+        // The tables of the maker's app that name them are of a newer board.
+        let old = id_of(backup.layout()).and_then(board).is_none_or(|b| b.old);
+        if old && matches!(change, KeyChange::Function(_)) {
+            return Err(NotChanged::NotPossible);
         }
         let new = RawKey {
             layer: LAYER,
@@ -1691,7 +1732,7 @@ impl Keys {
                     .collect(),
             },
             not_tried: !tried.is_some_and(|t| t.keys),
-            functions: Vec::new(),
+            functions: if board.old { Vec::new() } else { functions() },
             media_not_tried: false,
             firmware: Some(self.firmware),
             layer_not_tried: false,

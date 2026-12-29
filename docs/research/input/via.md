@@ -88,6 +88,9 @@ VIA answers by row and column, and tells neither how many there are nor what is 
 
 Plain keys, held modifiers and media keys have the same codes in P (version 9), M, U (version 12) and Q. Keys for layers and macros changed their codes with version 12, and Vial uses the new ones with version 9. They are named from version 12 only; before, they are "unknown". They can be put back in any version, because the bytes are.
 
+Screen brighter (BD) and darker (BE), browser (B5), mail (B1), calculator (B2), sleep (A6) and wake (A7) are in the maker's own firmware source, Keychron/qmk_firmware 57e682ca [keycodes.h:269-293](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/quantum/keycodes.h#L269-L293).
+OpenMouse-Project/keyboard-protocol 518e27c7, `src/via/index.ts` L105-L128, has the same for every version. They are offered from version 11 on, and on Vial keyboards.
+
 The codes that start the firmware update or erase the memory when pressed (7C00 to 7DFF; before version 12, 5C00 to 5FFF) are never written, not even back. A key that has one is left alone.
 
 ## Detection
