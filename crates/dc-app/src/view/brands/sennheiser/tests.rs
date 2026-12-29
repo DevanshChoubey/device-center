@@ -570,7 +570,7 @@ fn a_sound_mode_is_chosen_or_kept() {
     );
 }
 
-// `senn-sport`. provenance: derived-doc, the maker's app as `dc_protocol::sennheiser::rests_on` names it: three steps of the
+// `senn-sport`. provenance: derived-doc, the maker's app as `sennheiser/rests_on.rs` of the protocol crate names it: three steps of the
 // level, and three of the taps.
 #[test]
 fn a_momentum_sport_has_steps_for_its_level_and_taps() {

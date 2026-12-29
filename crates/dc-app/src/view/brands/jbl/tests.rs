@@ -328,7 +328,7 @@ fn a_change_nobody_tried_is_named_under_the_page() {
     }
 }
 
-// Scenes `jbl-three`, `jbl-new` and `jbl-plain`. provenance: derived-doc, the maker's files (`dc_protocol::jbl::bases`).
+// Scenes `jbl-three`, `jbl-new` and `jbl-plain`. provenance: derived-doc, the maker's files (`jbl/bases.rs` of the protocol crate).
 #[test]
 fn a_page_has_what_the_model_has() {
     let mut s = device("JBL WAVE FLEX", DeviceClass::Earbuds);
