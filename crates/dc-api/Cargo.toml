@@ -9,6 +9,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Decode a local still image for the keyboard screen. Already used by the app.
+png = "0.18"
 # What `dcx --json` prints (`json.rs`).
 serde_json = "1"
 thiserror.workspace = true
