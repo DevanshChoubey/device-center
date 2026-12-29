@@ -151,9 +151,15 @@ fn only_what_is_listed_passes_the_guard() {
         assert!(!passes(asked(command)[..3].to_vec()), "{}", sent.name);
     }
     for never in NEVER_SENT {
-        let command = u8::try_from(never.command).unwrap();
-        assert!(!passes(packet(&[command])), "{}", never.name);
+        let command = u8::try_from(never.command);
+        let bytes = command.map_or_else(|_| never.command.to_be_bytes().to_vec(), |c| vec![c]);
+        assert!(!passes(packet(&bytes)), "{}", never.name);
     }
+    // A stored picture, in the length of an Apex Pro TKL.
+    let mut picture = packet(&[0x38, 0x83, 0]);
+    picture.resize(645, 0);
+    assert!(!passes(picture));
+    assert!(NEVER_SENT.iter().any(|n| n.command == 0x3883));
     for code in 0..=u8::MAX {
         assert_eq!(passes(packet(&[0x17, code])), code <= 3);
         // The codes of a Rival 3 Gen 2 and of an Aerox 9 Wireless by cable.

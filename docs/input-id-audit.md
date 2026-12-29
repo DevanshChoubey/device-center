@@ -1617,6 +1617,10 @@ refused a write with status 3 (I 29-30). The mode is never switched; whether it 
 rate (`01`), brightness (`02`), DPI and its stages (`21`, `22`), sleep (`0E`, `37`, one origin so far), lights, and the buttons and keys, which
 the program would then have to play itself for as long as the mode lasts.
 
+**One mouse is allowed a short visit in that mode (owner, 2026-12-29): the Ironclaw RGB Wireless by its cable, 1B4C.** Asked by the coordinator: "Should I allow this short visit to Corsair's special mode, only for the Ironclaw RGB Wireless and the Virtuoso XT?" The answer, word for word: "Allow for these two".
+Brightness and the stage in use, one change in each visit; the note about the way back is on disk first, and the value counts only when it is read again in mode 1 (`dc-protocol/src/corsair_visit.rs`; the app does not use it yet). Closed on it: the report rate, because a change makes the mouse leave
+USB in the middle of the visit; lift-off, because nobody has explained its numbers on this mouse; its receivers 1B66 and 1BDC, because nobody tried a change through them (OpenMouse mouse-protocol ef29e64, `captures/corsair-ironclaw-rgb-wireless/README.md` L29-L55). Every other id stays refused.
+
 Not read: DPI stages and light effects are stored in the device's memory, which is opened only in software mode.
 The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
 

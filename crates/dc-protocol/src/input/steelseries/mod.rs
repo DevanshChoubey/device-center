@@ -616,7 +616,16 @@ pub static NEVER_SENT: &[NeverSent] = &[
     ),
     never(0x90, "firmware version, by cable", UNNEEDED),
     never(0xD0, "firmware version, by receiver", UNNEEDED),
+    // Of an Apex Pro TKL: `38` and `83` (`Ven0m0/steelseriesgg-rs` 15572915, `docs/development/gg-keyboard-apis.md`, `oled_display`).
+    NeverSent {
+        command: STORES_PICTURE,
+        name: "store a picture for the screen",
+        why: "it writes over the picture that is stored in the keyboard",
+    },
 ];
+
+/// Two bytes, so no command of one byte is meant.
+const STORES_PICTURE: u16 = 0x3883;
 
 /// The report that starts with `bytes`, with its number in front.
 fn packet(bytes: &[u8]) -> Vec<u8> {

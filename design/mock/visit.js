@@ -8,11 +8,12 @@ const VIS = (() => {
   const B = (cls, bold, rest, btn) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest}</span>${btn || ""}</div>`;
   const banner = d => { const w = what(d), h = w === "headset";
     return { stuck: B("warn", `${d.name} may still be in Corsair's special mode.`, `${h ? "Turn it off and on again" : "Unplug it and plug it in again"} if its buttons or lights behave oddly. Device Center keeps trying to switch the mode off.`, fbtn("Try now", "vis::back:")),
+      replugged: B("warn", `${d.name} is plugged in again and still in Corsair's special mode.`, "Its battery can keep it running without the cable. Device Center is switching the mode off; this line goes away when the mouse says that it is back.", fbtn("Try now", "vis::back:")),
       back: B("info", `${d.name} is back in its own mode.`, "You can change it again."),
       other: B("info", `Another program has this ${w}.`, `It is in Corsair's special mode already, and Device Center did not do that. Close iCUE, OpenLinkHub or ckb-next to change it here.`),
       wake: B("info", "This computer just woke up.", "Changes are on again in half a minute.") }[at()]
       || B("info", "A change takes a moment here.", `This ${w} takes a change only in a special mode of Corsair's. Device Center switches it on, makes the one change, and switches it off again. ${h ? "You hear a short pop, and its lights and buttons" : "Its lights and stored buttons"} may pause for that moment.`); };
-  const locked = () => ["stuck", "other", "wake"].includes(at());
+  const locked = () => ["stuck", "replugged", "other", "wake"].includes(at());
   const line = d => ({ nonote: `<div class="status-line err" role="status">Nothing was sent. Device Center must first save a note on this computer, and that failed: the disk is full. ${fbtn("Try again", "vis::during:")}</div>`,
     during: fwait(`Waiting for ${d.name} to confirm 60%, and to be back in its own mode…`),
     failed: `<div class="status-line err" role="status">${d.name} did not confirm 60%. Still 100%. It is back in its own mode. ${fbtn("Try again", "vis::during:")}</div>` })[at()] || "";
@@ -31,8 +32,8 @@ const VIS = (() => {
   const page = INP.page; INP.page = d => d.id === MOUSE ? draw(d, page(d)) : page(d);
   const headset = TRY.headset; TRY.headset = (d, was) => d.id === HEAD ? draw(d, headset(d, was)) : headset(d, was);
   const s = (dev, f) => ({ view: "device", dev, f: { ...(dev === MOUSE ? { bat: "bat-inputs", "in.dev": dev } : {}), vis: f } });
-  const T = { before: "Before a change", during: "During a change", done: "Changed", failed: "Not confirmed", nonote: "The note could not be saved: nothing is sent", stuck: "It did not come back", back: "It came back later", other: "Another program has it", wake: "Just after sleep" };
-  const of = (dev, p) => Object.fromEntries(Object.entries(T).map(([k, t]) => [`${p}-${k}`, [t, s(dev, k)]]));
+  const T = { before: "Before a change", during: "During a change", done: "Changed", failed: "Not confirmed", nonote: "The note could not be saved: nothing is sent", stuck: "It did not come back", replugged: "Plugged in again, and still in that mode", back: "It came back later", other: "Another program has it", wake: "Just after sleep" };
+  const of = (dev, p) => Object.fromEntries(Object.entries(T).filter(([k]) => dev === MOUSE || k !== "replugged").map(([k, t]) => [`${p}-${k}`, [t, s(dev, k)]]));
   Object.assign(INP.scenes, { "Corsair's special mode: a mouse": of(MOUSE, "vis-mouse"), "Corsair's special mode: a headset": of(HEAD, "vis-head") });
   return {};
 })();

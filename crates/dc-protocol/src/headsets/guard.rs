@@ -1400,6 +1400,8 @@ pub static NEVER_SENT: &[NeverSent] = &[
         name: "hidden features",
         why: "it opens the maker's test commands",
     },
+    // Only the Virtuoso XT (0A64) takes a change in a short visit, which is built and checked in `corsair_visit` and nowhere else: the owner's
+    // words, 2026-12-29, "Allow for these two" (that headset and the mouse 1B4C). This guard still refuses it for every model.
     NeverSent {
         families: CORSAIR_NEW,
         command: 0x0009_0103,

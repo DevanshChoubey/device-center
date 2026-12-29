@@ -9,6 +9,7 @@ pub mod bose;
 pub mod buds_trial;
 pub mod cambridge;
 pub mod controllers;
+pub mod corsair_visit;
 pub mod earbuds;
 pub mod edifier;
 pub mod gaia;

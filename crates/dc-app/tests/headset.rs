@@ -1337,6 +1337,7 @@ fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
         "Right earbud",
         "Right single tap",
         "Right double tap",
+        "\"Dongle or Bluetooth\" switches between the dongle and Bluetooth, so the sound of the computer stops until you tap again.",
         "Noise control",
         "Previous track",
         "Play or pause",

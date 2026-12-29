@@ -131,6 +131,8 @@ const LATER_GROUPS: [(&str, &[Extra]); 7] = [
         &[Extra::VoicePrompts, Extra::VoiceLanguage],
     ),
 ];
+/// Under the taps of the `GameBuds`.
+const SWITCHES: &str = "\"Dongle or Bluetooth\" switches between the dongle and Bluetooth, so the sound of the computer stops until you tap again.";
 /// The group of a base whose line-out can carry a stream. Its shares are in it, not in a group of their own.
 const LINE_OUT: (&str, &[Extra]) = (
     "Line-out",
@@ -902,8 +904,11 @@ impl Rows<'_> {
             };
             let rows = self.extras(all);
             if !rows.is_empty() {
+                let switches = all.contains(&Extra::Tap(Tap::RightDouble));
                 groups.push(Group {
-                    note: self.read_once(all),
+                    note: switches
+                        .then(|| SWITCHES.to_owned())
+                        .or_else(|| self.read_once(all)),
                     ..plain(title, rows)
                 });
             }

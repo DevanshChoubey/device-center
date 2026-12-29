@@ -2143,6 +2143,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **During:** every control waits. The line says that the value and the way back are both waited for.
 - **Not confirmed:** the usual red line, and that the device is back in its own mode.
 - **It did not come back:** a warning, "Try now", and every control locked. By cable it says "Unplug it and plug it in again", because this mouse has no other way to be switched off there. Once it is back the page says so.
+- **Plugged in again:** the battery of the mouse can keep it running without the cable. So the mode is asked for again, and the line goes away only when the mouse says 1.
 - **Another program has it, just after sleep, the note cannot be saved:** nothing is sent, and the page says why.
 - **Only shown on the mouse:** the polling rate, because a change makes the mouse leave USB in the middle of the visit. Lift-off is not there: what its numbers mean on this mouse is not known.
 - **Stages:** only those the mouse says are switched on. If it does not say them in its own mode, the stage is only shown.
@@ -2169,6 +2170,7 @@ with rapid trigger. Values are made up. Pictures: `review/in-depth*.png`.
 - **Named as ours, not the maker's,** on the list and under each set. No set uses "Last key wins", which some games forbid.
 - **Shown first:** the drawing has the depth that each key will have, and the rows what it has now. Nothing is sent before "Use it".
 - **"Put back what was there before"** gives every key what it had before the set, not the original of the keyboard, also after single keys were changed since. It is saved on this computer before the first change. A second set on top of the first keeps the first saved values.
+- **A keyboard that stops answering in the middle:** the page says how many keys have the set, and offers to go on or to put back.
 - **Left out by name:** rapid trigger where Device Center cannot change it. A number that a keyboard does not have goes to the next deeper one it has, and the page shows that one. "Not for every key" as on the page of several keys.
 
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)

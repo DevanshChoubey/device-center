@@ -19,7 +19,7 @@ const HEADSET = {
   mic: (value, min, max) => ({ type: "slider", key: "miclevel", title: "Microphone level", value, min, max, words: v => `${v} of ${max}` }),
   /* The taps of the GameBuds: rows and words as on the pages of the earbuds. */
   taps: () => { const DOES = ["Nothing", "Play or pause", "Next track", "Previous track", "Volume up", "Volume down", "Noise control", "Voice assistant", "Mute the microphone", "Dongle or Bluetooth"].map(w => [w, w]);
-    return [["Left", "Noise control", "Previous track"], ["Right", "Play or pause", "Next track"]].map(([side, one, two]) => ({ title: `${side} earbud`, rows: [[`${side} single tap`, one], [`${side} double tap`, two]]
+    return [["Left", "Noise control", "Previous track"], ["Right", "Play or pause", "Next track"]].map(([side, one, two]) => ({ title: `${side} earbud`, note: side === "Right" ? "\"Dongle or Bluetooth\" switches between the dongle and Bluetooth, so the sound of the computer stops until you tap again." : "", rows: [[`${side} single tap`, one], [`${side} double tap`, two]]
       .map(([title, value]) => ({ type: "choice", key: title, title, value, options: DOES })) })); },
   calls: () => ({ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "0", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }),
   /* Noise control of the later Arctis: one level for each of the two. */
