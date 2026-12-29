@@ -185,6 +185,24 @@ fn a_keyboard_with_the_collection_of_via_is_recognised() {
     assert!(!format!("{known:?}{:?}", tree.found()).contains("Hobby"));
 }
 
+// It has the same descriptor and answers the question for the version, but speaks something else: `OpenMouse-Project/keyboard-protocol`
+// `dc94eed9`, `docs/atk-support.md`, a MADLIONS MAD68 HE.
+#[test]
+fn a_keyboard_that_only_looks_like_via_is_listed_and_never_opened() {
+    let mut tree = Tree::new();
+    tree.part("usb1/1-2", 0, "0003:373B:105C", "Yizhita MAD68", TYPES);
+    let interface = tree.interface("usb1/1-2", 1, "03", false);
+    tree.hid(&interface, "0003:373B:105C", "HID_NAME=Yizhita MAD68", RAW);
+    let keyboard = tree.only();
+    assert_eq!((keyboard.kind, keyboard.model), (Kind::Keyboard, None));
+    assert_eq!(keyboard.name.as_deref(), Some("Yizhita MAD68"));
+    // What is not an interface here is asked nothing, and nothing is offered for it.
+    assert_eq!(
+        HidrawInput::at(tree.dir.path(), "").interfaces(),
+        Ok(vec![])
+    );
+}
+
 // The driver of a receiver makes a HID device for each device behind it, and may keep inputs of its own.
 #[test]
 fn the_devices_behind_a_receiver_are_listed_and_the_receiver_is_not() {

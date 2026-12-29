@@ -1970,11 +1970,28 @@ come from the keyboard found (`Interface::ids`, `Interface::name`).
 
 1. The USB id is not in a table above. A listed device is only what its table says.
 2. One interface has the collection FF60:61 and nothing else, with one output report of 32 bytes and no number.
-3. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
+3. It is not one that is known to speak something else (below).
+4. The answer to command 01 is right: a version from 9 to 13, and zeros after it.
 
-Until step 3 nothing else is sent, because other firmware uses the same collection and may use any number for
+Until step 4 nothing else is sent, because other firmware uses the same collection and may use any number for
 something else. A keyboard that answers wrongly or not at all is asked again only when it is plugged in again, when the
 user refreshes, or after a day. It is then a keyboard that can't be controlled yet.
+
+### Keyboards that only look like it
+
+They have the same collection and most of them the same reports, and commands of their own. Not even the version is asked: an ATK keyboard answers it with 9, as one with VIA does. They are listed in `via/lookalikes.rs`, each with its source, and are shown as keyboards that can't be controlled yet. An id in the
+list of the VIA project (`via/boards.txt`, `via/keychron.txt`) is never one of them. Found 2026-12-28; none was tried by us.
+
+| Ids | What | What VIA's numbers are there | Source |
+| --- | --- | --- | --- |
+| all of `373B` | ATK, EDGE, RS, Velota, MADLIONS | `07` and `08` another block of the light, `09` not known, `02 96` and `03 96` the settings | [keyboard-protocol `dc94eed9`](https://github.com/OpenMouse-Project/keyboard-protocol/blob/dc94eed9a0aec7e7164c88b5aec1739f69bbdaf7/docs/atk-support.md), AGPL-3.0: 108 ids, one real MAD68 HE (`105C`) read |
+| `3794:B010`, `B011` | Glorious GMMK Eternal | none; reports of 63 bytes with the number 9, so it was never recognised | the same, `docs/glorious-support.md`, a reading of Glorious CORE |
+| `372E:103E`, `106C` | AULA HERO 68 XS, cable and receiver | none; the number 9, too | the same, `docs/aula-support.md`, a real one |
+| `0C45:FDFD`, `FEFE`, `FEF9` | receivers of the AJAZZ AK820 Pro and AK980, ATTACK SHARK X66, EWEADN X87, GANSS GS3075T, WEIKAV NUT75 | `07` the sleep time, `09` macros, `12` writes the keys of the Fn layer | the same, `src/ajazz/index.ts`; [HaloBattery `ee15d11b`](https://github.com/HeyOkay/HaloBattery/blob/ee15d11bf5a360d84db7ef44b9a38930b18ec0fb/docs/protocols.md), GPL-3.0, real ones |
+| `05AC:024F` | receivers of the AULA F108 Pro and GANSS GS3104T-PRO, under a number of Apple's | the same family | HaloBattery, real ones |
+
+**Not in the list:** four "ATK x QK Hex80" boards of `373B` have QMK firmware and may speak VIA. No source gives their ids, so they are left alone with the rest. The receiver `36B0:3002` carries keyboards that speak VIA (URX Core75) and some that do not (PMO); it does not say which, so it is
+asked for the version, as before. A Red Square receiver (`342D:E411`) has reports with the number 7 and is not recognised.
 
 ### What is not shown as a value
 
