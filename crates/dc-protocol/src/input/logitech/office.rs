@@ -173,7 +173,7 @@ impl Talk {
         if self.wants(InputField::PerformanceMode) {
             self.performance(out)?;
         }
-        Ok(())
+        self.office_more(out)
     }
 
     fn release(&self, out: &mut Settings) -> Walk<()> {
@@ -506,5 +506,8 @@ impl Talk {
     }
 }
 
+mod more;
+#[cfg(test)]
+pub(super) use more::BY_HAND;
 #[cfg(test)]
 mod tests;

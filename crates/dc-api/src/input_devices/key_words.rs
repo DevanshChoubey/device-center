@@ -5,8 +5,8 @@
 //! one by one against `hid_keyboard` in the Linux kernel, `drivers/hid/hid-input.c`, v6.12 (facts only).
 
 use super::{
-    KeyAction, KeyChange, KeyStroke, MacroPress, MacroStep, MediaKey, MouseButton, MouseFunction,
-    OtherAction,
+    ComputerKey, KeyAction, KeyChange, KeyStroke, MacroPress, MacroStep, MediaKey, MouseButton,
+    MouseFunction, OtherAction,
 };
 
 /// The modifiers, from the lowest bit.
@@ -76,15 +76,35 @@ const fn media_word(key: MediaKey) -> &'static str {
 }
 
 /// The functions but the one with a number.
-const FUNCTIONS: [(MouseFunction, &str); 8] = [
+const FUNCTIONS: [(MouseFunction, &str); 16] = [
     (MouseFunction::DpiUp, "dpi-up"),
     (MouseFunction::DpiDown, "dpi-down"),
     (MouseFunction::DpiNext, "dpi-next"),
     (MouseFunction::DpiShift, "dpi-shift"),
     (MouseFunction::ProfileNext, "next-profile"),
+    (MouseFunction::ProfilePrevious, "previous-profile"),
     (MouseFunction::ScrollLeft, "scroll-left"),
     (MouseFunction::ScrollRight, "scroll-right"),
     (MouseFunction::LayerHeld, "layer-2"),
+    (
+        MouseFunction::Computer(ComputerKey::ScreenBrighter),
+        "screen-brighter",
+    ),
+    (
+        MouseFunction::Computer(ComputerKey::ScreenDarker),
+        "screen-darker",
+    ),
+    (MouseFunction::Computer(ComputerKey::Browser), "browser"),
+    (MouseFunction::Computer(ComputerKey::Mail), "mail"),
+    (
+        MouseFunction::Computer(ComputerKey::Calculator),
+        "calculator",
+    ),
+    (
+        MouseFunction::Computer(ComputerKey::Sleep),
+        "computer-sleep",
+    ),
+    (MouseFunction::Computer(ComputerKey::Wake), "computer-wake"),
 ];
 const HELD_DPI: &str = "dpi-";
 

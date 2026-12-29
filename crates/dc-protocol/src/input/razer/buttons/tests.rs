@@ -1,6 +1,6 @@
 use dc_core::Timestamp;
 use dc_core::input_keys::{
-    KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
+    ComputerKey, KeyChange, KeyStroke, MediaKey, MouseButton, MouseFunction, OtherAction,
 };
 use proptest::prelude::*;
 
@@ -272,7 +272,26 @@ fn captured_bytes_mean_what_the_sources_say() {
         ),
         (
             [7, 1, 4, 0, 0, 0, 0],
+            KeyAction::Function(MouseFunction::ProfileNext),
+        ),
+        // The profile with a number, which has no name here.
+        (
+            [7, 2, 3, 2, 0, 0, 0],
             KeyAction::Other(OtherAction::Profile),
+        ),
+        // The mail program, and a number of that page without a name.
+        (
+            [0x0A, 2, 1, 0x8A, 0, 0, 0],
+            KeyAction::Function(MouseFunction::Computer(ComputerKey::Mail)),
+        ),
+        (
+            [0x0A, 2, 1, 0x8B, 0, 0, 0],
+            KeyAction::Other(OtherAction::Unknown),
+        ),
+        // On a mouse the sources disagree on what puts the computer to sleep.
+        (
+            [9, 1, 0x82, 0, 0, 0, 0],
+            KeyAction::Other(OtherAction::Unknown),
         ),
         (
             [0x0C, 1, 1, 0, 0, 0, 0],
@@ -379,6 +398,18 @@ fn a_function_has_the_bytes_the_sources_saw() {
         (MouseFunction::ScrollLeft, [0x0E, 1, 0x68, 0, 0x14, 0, 0]),
         (MouseFunction::ScrollRight, [0x0E, 1, 0x69, 0, 0x14, 0, 0]),
         (MouseFunction::LayerHeld, [0x0C, 1, 1, 0, 0, 0, 0]),
+        // derived-upstream: geezmolycos/razerqdhid 4363a883, docs/cmd_button-en.md lines 221 to 236; janeblower/easyrazer 695830eb,
+        // docs/en/devices/huntsman-v2-analog/protocol.md lines 103 and 106 (firmware); Couiz/rztray 6518c4db, docs/protocol.md line 370.
+        (MouseFunction::ProfileNext, [7, 1, 4, 0, 0, 0, 0]),
+        (MouseFunction::ProfilePrevious, [7, 1, 5, 0, 0, 0, 0]),
+        (
+            MouseFunction::Computer(ComputerKey::ScreenBrighter),
+            [0x0A, 2, 0, 0x6F, 0, 0, 0],
+        ),
+        (
+            MouseFunction::Computer(ComputerKey::Browser),
+            [0x0A, 2, 2, 0x23, 0, 0, 0],
+        ),
     ] {
         assert_eq!(encode(KeyChange::Function(function)), Some(bytes));
         assert_eq!(decode(bytes), KeyAction::Function(function));
@@ -386,11 +417,41 @@ fn a_function_has_the_bytes_the_sources_saw() {
     }
     for none in [
         MouseFunction::DpiShift,
-        MouseFunction::ProfileNext,
         MouseFunction::DpiHeld(99),
         MouseFunction::DpiHeld(6401),
     ] {
         assert_eq!(encode(KeyChange::Function(none)), None);
+    }
+}
+
+#[test]
+fn a_mouse_changes_its_profile_only_where_it_has_several_and_never_puts_the_computer_to_sleep() {
+    let functions = |product| {
+        let mouse = tables::MICE.iter().find(|m| m.products.contains(&product));
+        mouse.unwrap().functions()
+    };
+    // Basilisk V3 Pro; Viper V3 Pro, which has one.
+    for (product, several) in [(0x00AA, true), (0x00C0, false)] {
+        let all = functions(product);
+        for profile in [MouseFunction::ProfileNext, MouseFunction::ProfilePrevious] {
+            assert_eq!(all.contains(&profile), several, "{product:#x}");
+        }
+        let computer = |k| all.contains(&MouseFunction::Computer(k));
+        assert!(ComputerKey::OF_MEDIA.into_iter().all(computer));
+        for system in [ComputerKey::Sleep, ComputerKey::Wake] {
+            assert!(!computer(system));
+        }
+    }
+    for number in [1, 2, 4, 0x81, 0x82, 0x83] {
+        assert!(!can_write([9, 1, number, 0, 0, 0, 0]));
+    }
+    // A profile by its number, one without going round, and a number of the consumer page without a name.
+    for block in [
+        [7, 2, 3, 1, 0, 0, 0],
+        [7, 1, 1, 0, 0, 0, 0],
+        [0x0A, 2, 0, 0x30, 0, 0, 0],
+    ] {
+        assert!(!can_write(block), "{block:?}");
     }
 }
 

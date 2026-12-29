@@ -5,7 +5,9 @@
 
 use dc_core::ReadError;
 use dc_core::input::InputField;
-use dc_core::input_keys::{KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MouseFunction};
+use dc_core::input_keys::{
+    ComputerKey, KeyBinding, KeyChange, KeyMap, KeyOffer, KeyPosition, MouseFunction,
+};
 
 use super::glow;
 use super::line::{Line, Walk};
@@ -247,7 +249,9 @@ fn functions(held: &Held) -> Vec<MouseFunction> {
         | MouseFunction::DpiNext
         | MouseFunction::DpiHeld(_)
         | MouseFunction::ScrollLeft
-        | MouseFunction::ScrollRight => true,
+        | MouseFunction::ScrollRight
+        | MouseFunction::Computer(_) => true,
+        MouseFunction::ProfilePrevious => false,
     };
     let all = [
         MouseFunction::DpiUp,
@@ -259,7 +263,8 @@ fn functions(held: &Held) -> Vec<MouseFunction> {
         MouseFunction::ScrollRight,
         MouseFunction::LayerHeld,
     ];
-    all.into_iter().filter(has).collect()
+    let computer = ComputerKey::OF_MEDIA.map(MouseFunction::Computer);
+    all.into_iter().chain(computer).filter(has).collect()
 }
 
 fn reading(held: &Held, sector: &[u8]) -> KeyReading {

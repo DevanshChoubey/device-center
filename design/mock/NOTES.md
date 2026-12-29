@@ -1483,6 +1483,7 @@ the approved kind, for both makers alike; only what stands in it is new. The app
   800 DPI while held (Razer), Next profile (Logitech), Scroll left, Scroll right, Layer 2 while held. Only what the device takes is there; a device that takes none has no such kind.
 - **Second layer.** The strip "Layer 1 | Layer 2" of the keyboards, with a line under it: what layer 2 is, and whether a button leads there. The main buttons cannot be changed
   there either. The number of changed buttons counts both layers. The other layer is not a page of its own.
+  On a Razer keyboard with a second layer (approved 2026-12-28 by the coordinator, under the owner's delegation) the same strip is above its keys, with the line "Layer 2 is what the keys do while the Fn key is held.". The Fn key stays Fn.
 - **Shift DPI, DPI at the start.** Two rows under the DPI stages of a Logitech mouse, each with the stages by their DPI.
 - **Lift-off distance.** Low, Medium, High; only on a mouse that stores it. One choice for all stages. When its stages differ, the row is left out.
 - **Lights in a stored profile.** The lighting group as it is, with a part "DPI lights". No speed and no brightness: the mouse keeps the ones it has.
@@ -1507,6 +1508,13 @@ Scenes `in-office`, `in-office-never`, `in-office-wait`, `in-office-failed`, `in
 - **Lighting:** "Light of the keys", a switch, on a keyboard whose light has no level that can be chosen. One with levels keeps its row of levels.
 - **Connection and power:** "Performance mode", a switch that says what it costs: "Reacts as fast as it can and uses more battery. Off saves the battery."
 Scenes `in-office-force`, `-lit`, `-perf`, each with `-wait` and `-failed`. Pictures: `review/in-office-{force,lit,perf}*.png`.
+
+**More rows of Logitech (approved 2026-12-28 by the coordinator, under the owner's delegation).** Rows of the kit in groups that are there already, each only for a device that says it has the setting. Nothing here looks new:
+- **Keys:** "The keys are for", a choice of the systems the keyboard itself names; "Switch off Caps Lock", "… Insert", "… the Windows key" and so on, one switch for each key the keyboard
+  names, with "On: the key does nothing." The group says that a change can be lost when the keyboard is switched off.
+- **Lighting:** "Light stays on, hands away", "… hands near" and "… on the cable", each a choice of times. The usual time of the keyboard and the one it has are among them.
+- **Buttons:** "Vibration" of an MX Master 4: Off, Subtle, Low, Medium, High, as in the maker's app.
+Scenes `in-office-off`, `-off-wait`, `-off-failed`, `in-office-shakes`.
 
 ## Updates (approved 2026-12-23 by the coordinator, under the owner's delegation)
 
@@ -2131,6 +2139,11 @@ The same two pages, for a keyboard that only takes a change until it is unplugge
 - Rapid trigger has no switch while no key has it, or while it is the only key that has it. The line under "Rapid trigger" says why, and what to do.
 - "Second jobs" has "Nothing more" and "Last key wins", for one pair.
 - On the page about keys nothing can be chosen, and the line says that only how the keys react is changed from here.
+
+**Keep it in the keyboard (approved 2026-12-28 by the coordinator, under the owner's delegation).** A group "When it is unplugged" before "Put every original back…", on the page "Key depth". One row with a
+button "Keep it": it writes how the keys react now into the profile in use, all at once, because every such message wears the memory. The line counts the keys that differ from
+what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
+"Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
 
 ## Magnetic keys of Wooting (no page of its own)
 

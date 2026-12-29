@@ -802,8 +802,8 @@ fn for_now(s: &InputSettings, field: crate::input_devices::InputField) -> ForNow
 /// The title of a setting whose value is not known.
 fn field_title(field: crate::input_devices::InputField) -> String {
     use crate::input_devices::{
-        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, LiftOff, Light, LightEffect,
-        WheelMode,
+        Dpi, DpiStages, InputField as F, InputSetting as I, KeyLight, KeySystems, LiftOff, Light,
+        LightEffect, WheelMode,
     };
     let dpi = Dpi { x: 0, y: 0 };
     let light = Light {
@@ -834,6 +834,11 @@ fn field_title(field: crate::input_devices::InputField) -> String {
         F::ThumbWheelReversed => I::ThumbWheelReversed(false),
         F::PointerSpeed => I::PointerSpeed(0),
         F::FnKeysFirst => I::FnKeysFirst(false),
+        F::KeyOff(key) => I::KeyOff(key, false),
+        F::KeySystem => I::KeySystem(KeySystems(0)),
+        F::LitFor(state) => I::LitFor(state, 0),
+        F::Haptics => I::Haptics(0),
+        F::RapidAllTheWay => I::RapidAllTheWay(false),
         F::PollingRate => I::PollingRate(0),
         F::SleepAfter => I::SleepAfter(0),
         F::Sleep(timer) => I::Sleep(timer, 0),

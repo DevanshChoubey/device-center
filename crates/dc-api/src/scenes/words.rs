@@ -10,8 +10,9 @@ use crate::edifier::EdifierSetting;
 use crate::headsets::HeadsetSetting;
 use crate::huawei::HuaweiSetting;
 use crate::input_devices::{
-    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, NEVER_FREED,
+    Dpi, InputSetting, KeyAction, KeyChange, Light, LightEffect, LightZone, LitWhile, NEVER_FREED,
     SleepTimer, WheelMode, colour_word, function_word, key_action_word, key_light_words, lift_word,
+    lock_name, systems_words,
 };
 use crate::jabra::{JabraSetting, Switch as JabraSwitch};
 use crate::jbl::{JblSetting, PowerOff};
@@ -157,6 +158,8 @@ fn tenths(gain: i8) -> String {
 fn minutes_words(minutes: u32) -> String {
     if minutes == 1 {
         "After 1 minute".to_owned()
+    } else if minutes >= 120 && minutes.is_multiple_of(60) {
+        format!("After {} hours", minutes.div_euclid(60))
     } else {
         format!("After {minutes} minutes")
     }
@@ -579,6 +582,18 @@ fn input(setting: &InputSetting) -> Words {
         InputSetting::ThumbWheelReversed(on) => of("Thumb wheel the other way", on_off(*on)),
         InputSetting::PointerSpeed(percent) => of("Pointer speed", format!("{percent}%")),
         InputSetting::FnKeysFirst(on) => of("F1 to F12 without Fn", on_off(*on)),
+        InputSetting::KeyOff(key, on) => (format!("Switch off {}", lock_name(*key)), on_off(*on)),
+        InputSetting::KeySystem(systems) => of("Keys are for", systems_words(*systems)),
+        InputSetting::LitFor(state, s) => {
+            let title = match state {
+                LitWhile::HandsAway => "Light stays on, hands away",
+                LitWhile::HandsNear => "Light stays on, hands near",
+                LitWhile::Charging => "Light stays on, on the cable",
+            };
+            of(title, seconds(*s))
+        }
+        InputSetting::Haptics(percent) => of("Vibration", format!("{percent}%")),
+        InputSetting::RapidAllTheWay(on) => of("Rapid trigger all the way", on_off(*on)),
         InputSetting::Profile(n) => of(
             "Profile in use",
             u32::from(*n).saturating_add(1).to_string(),

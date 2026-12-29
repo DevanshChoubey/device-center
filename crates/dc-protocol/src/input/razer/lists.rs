@@ -128,6 +128,9 @@ macro_rules! easyrazer {
 /// The program of the same author. Its rapid trigger and its pair ran on a real Huntsman V3 Pro Mini.
 const EASYRAZER: &str = "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/crates/core/src/trigger.rs#L1-L60";
 
+/// Couiz/rztray: what its author read from the maker's app, without naming the place in it.
+const RZTRAY_ANALOG: &str = "https://github.com/Couiz/rztray/blob/6518c4db9ba1f962c842188df966b8b1fae3b4a8/docs/protocol.md?plain=1#L508";
+
 const fn hall_asks(command: u16, name: &'static str, url: &'static str) -> Sent {
     Sent {
         command,
@@ -624,6 +627,21 @@ pub static SENT: &[Sent] = &[
         0x029A,
         easyrazer!("L74"),
     ),
+    // The program of the same author has it as `continuous`; Couiz/rztray read it from the maker's app by itself.
+    Sent {
+        command: settings::RAPID_ALL,
+        name: "rapid trigger all the way",
+        purpose: Purpose::Ask,
+        proofs: [code(easyrazer!("L76")), code(RZTRAY_ANALOG)],
+    },
+    Sent {
+        command: settings::SET_RAPID_ALL,
+        name: "set rapid trigger all the way",
+        purpose: Purpose::Change {
+            read_back: settings::RAPID_ALL,
+        },
+        proofs: [code(easyrazer!("L76")), code(RZTRAY_ANALOG)],
+    },
     hall_asks(0x02A1, "the pair of keys", easyrazer!("L92-L93")),
     hall_changes(
         0x0221,

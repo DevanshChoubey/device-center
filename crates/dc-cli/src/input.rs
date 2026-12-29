@@ -9,7 +9,7 @@ use dc_api::check::Report;
 use dc_api::input_devices::{
     self, Access, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
     InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
-    RapidDistances, field_word, timer_word, zone_word,
+    RapidDistances, field_word, lit_word, lock_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -619,6 +619,8 @@ fn word(offer: &Offer) -> String {
             format!("{word} --zone {}", zone_word(zone))
         }
         InputField::Sleep(timer) => format!("{word} {}", timer_word(timer)),
+        InputField::KeyOff(key) => format!("{word} {}", lock_word(key)),
+        InputField::LitFor(state) => format!("{word} {}", lit_word(state)),
         InputField::Dpi
         | InputField::LiftOff
         | InputField::StraightLines
@@ -627,6 +629,7 @@ fn word(offer: &Offer) -> String {
         | InputField::ArrowSwap
         | InputField::OnboardProfiles
         | InputField::Layers
+        | InputField::KeySystem
         | InputField::LayoutOptions
         | InputField::DpiStages
         | InputField::StageColours
@@ -638,6 +641,7 @@ fn word(offer: &Offer) -> String {
         | InputField::Wheel
         | InputField::WheelAcceleration
         | InputField::SmartReel
+        | InputField::Haptics
         | InputField::WheelForce
         | InputField::WheelRelease
         | InputField::WheelStage
@@ -647,6 +651,7 @@ fn word(offer: &Offer) -> String {
         | InputField::PerformanceMode
         | InputField::ThumbWheelReversed
         | InputField::PointerSpeed
+        | InputField::RapidAllTheWay
         | InputField::FnKeysFirst
         | InputField::Profile => word.to_owned(),
     }

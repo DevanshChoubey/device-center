@@ -39,12 +39,13 @@ pub(crate) use backups::Failure;
 pub(crate) use backups::keys_in_copies;
 pub use dc_core::input::SleepTimer;
 pub use dc_core::input::{
-    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, LiftOff, Light, LightEffect,
-    LightTraits, LightZone, Limits, NEVER_FREED, Offer, Unstored, WheelMode,
+    Colour, Dpi, DpiStages, InputField, InputSetting, KeyLight, KeySystems, LiftOff, Light,
+    LightEffect, LightTraits, LightZone, Limits, LitWhile, LockKey, NEVER_FREED, Offer, Unstored,
+    WheelMode,
 };
 pub use dc_core::input_keys::{
-    DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyJob,
-    KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
+    ComputerKey, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth,
+    KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, MediaKey, MouseButton,
     MouseFunction, OtherAction, PressDepth, RapidDistances, RapidMove, RapidMoves,
 };
 pub use dc_core::macros::Macro;
@@ -76,8 +77,8 @@ pub use unread::{
     unread_title, unread_value,
 };
 pub use words::{
-    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, timer_word,
-    unknown_distances, wheel_word, zone_word,
+    colour_word, distance_words, effect_word, field_word, key_light_words, lift_word, lit_word,
+    lock_name, lock_word, systems_words, timer_word, unknown_distances, wheel_word, zone_word,
 };
 
 mod access;
