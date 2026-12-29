@@ -27,7 +27,7 @@ pub(crate) fn maker(kind: Kind) -> &'static str {
         Kind::Oppo { .. } => "OnePlus, OPPO and realme",
         Kind::Cambridge | Kind::CambridgeOther(_) => "Cambridge Audio",
         Kind::Xiaomi => "Xiaomi and Redmi",
-        Kind::Sennheiser => "Sennheiser",
+        Kind::Sennheiser | Kind::SennheiserOlder(_) => "Sennheiser",
         Kind::Airpods(_) => "AirPods and Beats",
         Kind::Edifier | Kind::EdifierModel(_) => "Edifier",
         Kind::Vivo(..) | Kind::VivoListed(_) => "vivo and iQOO",

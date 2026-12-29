@@ -51,7 +51,8 @@ use dc_protocol::jbl::models::{JblModel, NOTIFY as JBL_NOTIFY, WRITE as JBL_WRIT
 use dc_protocol::model::{GOOGLE_MAESTRO_UUID, ModelEntry, SPP_UUID, Uuid128};
 use dc_protocol::nothing::models::NothingModel;
 use dc_protocol::pixel::models::PixelModel;
-use dc_protocol::sennheiser::models::SENNHEISER_UUID;
+use dc_protocol::sennheiser::models::{SENNHEISER_UUID, SennheiserModel};
+use dc_protocol::sennheiser::older::OLDER_UUID;
 use dc_protocol::soundcore::models::SoundcoreModel;
 use dc_protocol::vivo::models::{Tested, VIVO_UUID, VivoModel};
 use dc_protocol::xiaomi::models::XIAOMI_UUID;
@@ -182,7 +183,10 @@ pub(crate) enum SessionKind {
     Xiaomi,
     /// A Sennheiser device, reached over RFCOMM on its control service, never on a channel number.
     /// The model is not known until the session reads the model id.
-    Sennheiser,
+    Sennheiser {
+        /// The model of the older headphones, which have a service and commands of their own.
+        older: Option<&'static SennheiserModel>,
+    },
     /// AirPods or Beats, reached over L2CAP on the accessory protocol's PSM.
     Airpods {
         /// The model, from the modalias.
@@ -258,8 +262,12 @@ impl SessionKind {
             Self::Xiaomi => LinkProfile::Rfcomm {
                 service: XIAOMI_UUID,
             },
-            Self::Sennheiser => LinkProfile::Rfcomm {
-                service: SENNHEISER_UUID,
+            Self::Sennheiser { older } => LinkProfile::Rfcomm {
+                service: if older.is_some() {
+                    OLDER_UUID
+                } else {
+                    SENNHEISER_UUID
+                },
             },
             Self::Bose { model } => LinkProfile::Rfcomm {
                 service: model.service(),
@@ -319,7 +327,9 @@ impl SessionKind {
             Self::Oppo { profile } => run_oppo(link, *profile, clock, state, commands).await,
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
             Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
-            Self::Sennheiser => run_sennheiser(link, clock, state, commands).await,
+            Self::Sennheiser { older } => {
+                run_sennheiser(link, clock, *older, state, commands).await
+            }
             Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
             Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
             Self::Earbuds { model, .. } => run_earbuds(link, model, clock, state, commands).await,
@@ -356,7 +366,7 @@ impl SessionKind {
             | Self::Oppo { .. }
             | Self::Cambridge
             | Self::Xiaomi
-            | Self::Sennheiser
+            | Self::Sennheiser { .. }
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
@@ -387,7 +397,7 @@ impl SessionKind {
             | Self::Oppo { .. }
             | Self::Cambridge
             | Self::Xiaomi
-            | Self::Sennheiser
+            | Self::Sennheiser { .. }
             | Self::Airpods { .. }
             | Self::Edifier { .. }
             | Self::Vivo { .. }
@@ -422,7 +432,7 @@ impl SessionKind {
             Self::Oppo { .. } => oppo_unreadable(s, error),
             Self::Cambridge => cambridge_unreadable(s, error),
             Self::Xiaomi => xiaomi_unreadable(s, error),
-            Self::Sennheiser => sennheiser_unreadable(s, error),
+            Self::Sennheiser { .. } => sennheiser_unreadable(s, error),
             Self::Airpods { model } => airpods_unreadable(s, model, error),
             Self::Edifier { model } => edifier_model_unreadable(s, model, error),
             Self::Vivo { model, tested } => vivo_unreadable(s, model, tested, error),
@@ -466,7 +476,7 @@ impl SessionKind {
             | Self::Oppo { .. }
             | Self::Cambridge
             | Self::Xiaomi
-            | Self::Sennheiser
+            | Self::Sennheiser { .. }
             | Self::Airpods { .. }
             | Self::Vivo { .. }
             | Self::Earbuds { .. }

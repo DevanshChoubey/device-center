@@ -532,6 +532,7 @@ fn sennheiser(setting: SennheiserSetting) -> Words {
         | SennheiserSetting::Sidetone(_)
         | SennheiserSetting::Prompts(_)
         | SennheiserSetting::TapSensitivity(_)
+        | SennheiserSetting::Tap(..)
         | SennheiserSetting::SoundMode(_) => other(),
     }
 }

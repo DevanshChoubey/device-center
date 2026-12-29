@@ -910,7 +910,7 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
     match kind {
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
-        Kind::Sennheiser => recognise_sennheiser(listed?),
+        Kind::Sennheiser | Kind::SennheiserOlder(_) => recognise_sennheiser(listed?),
         Kind::MaybeSoundcore(model) => match listed? {
             s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
             s => s.identified.then_some(Recognition::NoMatch),
@@ -957,6 +957,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         Kind::Oppo { .. }
         | Kind::Xiaomi
         | Kind::Sennheiser
+        | Kind::SennheiserOlder(_)
         | Kind::MaybeSoundcore(_)
         | Kind::NeedsModalias
         | Kind::NotIdentifiedYet => None,
@@ -1125,7 +1126,7 @@ fn recognise_xiaomi(listed: &DeviceSnapshot) -> Option<Recognition> {
 fn recognise_sennheiser(listed: &DeviceSnapshot) -> Option<Recognition> {
     if let Some(model) = crate::sennheiser::model_of(listed) {
         // As for Bose: a model with no setting to show pairs as a plain audio device.
-        let support = if model.noise_control {
+        let support = if crate::sennheiser::has_settings(model) {
             Support::CliOnly
         } else {
             Support::NotPorted
@@ -1381,7 +1382,8 @@ mod sennheiser_tests {
         );
         for (model, support) in [
             (&SENNHEISER_MODELS[0], Support::CliOnly),
-            (&SENNHEISER_MODELS[5], Support::NotPorted),
+            // Every model has settings since 2026-12-26.
+            (&SENNHEISER_MODELS[5], Support::CliOnly),
         ] {
             let readings = SennheiserReadings::for_model(Some(model), &ReadError::NotReadYet);
             assert_eq!(

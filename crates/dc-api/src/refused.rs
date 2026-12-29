@@ -501,7 +501,11 @@ fn sennheiser_readings(r: &mut SennheiserReadings, reason: &str) {
         voice_prompts,
         tap_sensitivity,
         codec,
+        taps,
     } = r;
+    for tap in taps.values_mut() {
+        one(tap, reason);
+    }
     one(touch_controls, reason);
     one(battery_protection, reason);
     one(low_latency, reason);
