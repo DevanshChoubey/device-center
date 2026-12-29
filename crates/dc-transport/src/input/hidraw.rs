@@ -85,7 +85,10 @@ impl HidrawInput {
             Some(model) if model.plug == Plug::Bluetooth => return None,
             Some(model) if model.is_on(number) => (model, None),
             Some(_) => return None,
-            None => (recognise(&descriptor)?, hid_name(&uevent)),
+            None => (
+                recognise((vendor, product), &descriptor)?,
+                hid_name(&uevent),
+            ),
         };
         // Such a receiver has what is typed arrive on this interface: it is not opened.
         if model.family == Family::Logitech

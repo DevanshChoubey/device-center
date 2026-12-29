@@ -368,10 +368,11 @@ pub fn has_battery(model: &Model) -> bool {
 }
 
 /// What a device whose USB ids [`find`] does not know may be, by the report descriptor of one of its interfaces.
+/// `ids` are there to say what it is not: some use the same descriptor for something else.
 /// Only its answers show that it is: until a [`Found`] says [`Presence::On`], it is a device like any other.
 #[must_use]
-pub fn recognise(descriptor: &Descriptor) -> Option<&'static Model> {
-    via::recognise(descriptor).then_some(&via::MODEL)
+pub fn recognise(ids: (u16, u16), descriptor: &Descriptor) -> Option<&'static Model> {
+    via::recognise(ids, descriptor).then_some(&via::MODEL)
 }
 
 /// Whether the interface of `model` that would be opened also sends the keys that its buttons press, or it is not known
