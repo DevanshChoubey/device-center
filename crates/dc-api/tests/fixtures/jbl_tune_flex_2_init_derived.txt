@@ -3,7 +3,7 @@
 # model: JBL Tune Flex 2
 # address: 02:00:00:00:00:01
 # name: JBL Tune Flex 2
-# note: the order of the requests and the times are ours; the voice prompts and the balance are synthetic, in the layout of the answers of a Live 770NC (jbl-ctl jbl.py:148-181, 0927c9f), and so are spatial sound and the automatic power off (`06`), in the layout of HellzYeahh/earshot jbl.md L326 (2da98aa)
+# note: the order of the requests and the times are ours; the voice prompts and the balance are synthetic, in the layout of the answers of a Live 770NC (jbl-ctl jbl.py:148-181, 0927c9f), and so are spatial sound and the automatic power off (`06`), in the layout of HellzYeahh/earshot jbl.md L326 (2da98aa); the touch controls are what a real Wave Buds 2 answered (Omega-Destroyer/PairFree 67877f47 data/jbl/reports/2100_2.9.0_0.24.2.txt)
 100 in aa 12 1d 4a 42 4c 20 54 75 6e 65 20 46 6c 65 78 20 32 00 0e 21 00 64 01 00 00 00 00 02 03 05 00
 100 out aa 25 01 00
 150 in aa 25 0d 01 00 00 64 64 00 28 f8 10 64 00 28 00
@@ -21,3 +21,5 @@
 2850 in aa a8 05 02 01 01 02 64
 3250 out aa 06 03 00 01 00 0b
 3300 in aa 06 07 00 02 00 0b 03 01 1e 00
+3700 out aa 77 02 01 ff
+3750 in aa 77 11 02 06 0d 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1

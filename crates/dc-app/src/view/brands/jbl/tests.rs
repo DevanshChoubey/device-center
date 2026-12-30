@@ -41,6 +41,8 @@ fn device(model: &'static str, class: DeviceClass) -> DeviceSnapshot {
         adaptive_noise_cancelling: no("x"),
         auto_compensation: no("x"),
         auto_play: if live { read(true) } else { no("x") },
+        left_touch: no("x"),
+        right_touch: no("x"),
         noise_control: read(NoiseMode::NoiseCancelling),
         noise_cancelling_level: read(6),
         equalizer: read(Equalizer::Bass),
@@ -310,7 +312,7 @@ fn a_change_nobody_tried_is_named_under_the_page() {
         ("JBL TUNE BUDS", Some("tried a change on this model")),
         (
             "JBL Wave Buds 2",
-            Some("tried to change the balance and the automatic power off on"),
+            Some("tried to change the balance, the automatic power off and the touch controls on"),
         ),
         (
             "JBL Tune Flex 2",
@@ -409,6 +411,8 @@ fn without_link(s: &mut DeviceSnapshot) {
         adaptive_noise_cancelling: no(NO_LINK),
         auto_compensation: no(NO_LINK),
         auto_play: no(NO_LINK),
+        left_touch: no(NO_LINK),
+        right_touch: no(NO_LINK),
         link_refused: Some(NO_LINK.to_owned()),
     }));
 }
@@ -442,4 +446,30 @@ fn a_device_with_neither_link_says_why_in_the_row() {
         (v.value.as_deref(), v.sub.as_deref()),
         (None, Some(NO_LINK_LINE))
     );
+}
+
+// `jbl-buds-touch`: what each gesture does is under the row, and touch controls that could not be put back are left alone.
+#[test]
+fn the_touch_controls_say_what_each_gesture_does() {
+    let mut s = device("JBL Tune Flex 2", DeviceClass::Earbuds);
+    let j = s.jbl.as_mut().unwrap();
+    j.left_touch = read(TouchSet::NoiseControl);
+    j.right_touch = read(TouchSet::Other);
+    let (groups, _) = drawn(&s);
+    let group = groups.iter().find(|g| g.title == "Touch controls").unwrap();
+    let [Row::Choice(left), Row::Choice(right)] = group.rows.as_slice() else {
+        panic!("not two choices");
+    };
+    assert_eq!(left.title, "Left earbud");
+    let options: Vec<_> = left.options.iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(options, ["Playback", "Noise control", "Volume", "Nothing"]);
+    assert_eq!(
+        left.sub.as_deref(),
+        Some("One tap goes to the next noise control mode, two turn TalkThru on or off")
+    );
+    assert_eq!(
+        left.write(2),
+        Some(Setting::Jbl(JblSetting::LeftTouch(TouchSet::Volume)))
+    );
+    assert!(left.enabled && !right.enabled);
 }

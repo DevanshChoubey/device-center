@@ -418,6 +418,8 @@ pub(super) const fn scene_setting(what: What) -> bool {
         | What::AlertSiren
         | What::OneEarbud
         | What::CaseTones
+        | What::VoiceAware
+        | What::Prompts
         | What::Bass => true,
         What::TwoDevices
         | What::Connection

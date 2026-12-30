@@ -4,28 +4,43 @@ use std::convert::Infallible;
 
 use dc_core::{Battery, Freshness, Percent, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jbl::guard::encode;
-use dc_protocol::jbl::messages::{Level, Request, Unit, Unreadable, VoiceLevel};
+use dc_protocol::jbl::messages::{Ear, Level, Request, TouchKeys, Unit, Unreadable, VoiceLevel};
 use dc_protocol::jbl::models::JblModel;
 
 use crate::jbl::{JblSetting, MODES_NOT_PROVEN, NOT_PROVEN};
 use crate::{ApiError, Setting};
 
-/// The request that makes `setting`; `voice` is the level of `VoiceAware` the device reported last.
-pub(super) fn set_request(setting: JblSetting, voice: VoiceLevel) -> Request {
-    match setting {
+/// What the device reported last that goes back with a change.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Kept {
+    /// The level of `VoiceAware`.
+    pub(super) voice: VoiceLevel,
+    /// What the touch controls of the left and the right earbud do.
+    pub(super) touch: [Option<TouchKeys>; 2],
+}
+
+/// The request that makes `setting` on `model`; `None` when the device has not said what goes with it.
+pub(super) fn set_request(model: &JblModel, setting: JblSetting, kept: Kept) -> Option<Request> {
+    let touch = |ear, set| {
+        let keys = TouchKeys::of(set, kept.touch, model.touch?)?;
+        Some(Request::SetTouch(ear, keys))
+    };
+    Some(match setting {
         JblSetting::NoiseControl(v) => Request::SetNoiseMode(v),
         JblSetting::NoiseCancellingLevel(v) => Request::SetAncLevel(v),
         JblSetting::Equalizer(v) => Request::SetEqualizer(v),
         JblSetting::SpatialSound(v) => Request::SetSpatial(v),
         JblSetting::LowVolumeEqualizer(v) => Request::SetLowVolumeEq(v),
         JblSetting::VoicePrompts(v) => Request::SetVoicePrompts(v),
-        JblSetting::VoiceAware(v) => v.request(voice),
+        JblSetting::VoiceAware(v) => v.request(kept.voice),
         JblSetting::Balance(v) => Request::SetBalance(v),
         JblSetting::PowerOff(v) => Request::SetPowerOff(v),
         JblSetting::AdaptiveNoiseCancelling(v) => Request::SetAdaptive(v),
         JblSetting::AutoCompensation(v) => Request::SetCompensation(v),
         JblSetting::AutoPlay(v) => Request::SetAutoPlay(v),
-    }
+        JblSetting::LeftTouch(set) => touch(Ear::Left, set)?,
+        JblSetting::RightTouch(set) => touch(Ear::Right, set)?,
+    })
 }
 
 /// The request that reads `setting`.
@@ -43,6 +58,7 @@ pub(super) fn read_request(setting: JblSetting) -> Request {
         JblSetting::AdaptiveNoiseCancelling(_) => Request::Adaptive,
         JblSetting::AutoCompensation(_) => Request::Compensation,
         JblSetting::AutoPlay(_) => Request::AutoPlay,
+        JblSetting::LeftTouch(_) | JblSetting::RightTouch(_) => Request::Touch,
     }
 }
 
@@ -69,6 +85,7 @@ pub(super) fn feature(setting: JblSetting) -> &'static str {
         JblSetting::AdaptiveNoiseCancelling(_) => "adaptive noise cancelling",
         JblSetting::AutoCompensation(_) => "automatic compensation",
         JblSetting::AutoPlay(_) => "automatic play and pause",
+        JblSetting::LeftTouch(_) | JblSetting::RightTouch(_) => "touch controls",
     }
 }
 
@@ -87,7 +104,9 @@ pub(super) fn not_on_model(setting: JblSetting) -> ApiError {
             | JblSetting::PowerOff(_)
             | JblSetting::AdaptiveNoiseCancelling(_)
             | JblSetting::AutoCompensation(_)
-            | JblSetting::AutoPlay(_) => NOT_PROVEN,
+            | JblSetting::AutoPlay(_)
+            | JblSetting::LeftTouch(_)
+            | JblSetting::RightTouch(_) => NOT_PROVEN,
         },
     }
 }

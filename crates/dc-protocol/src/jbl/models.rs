@@ -13,7 +13,7 @@
 
 use dc_core::{DeviceClass, Part};
 
-use super::messages::NoiseMode;
+use super::messages::{NoiseMode, TouchPage};
 use crate::model::{DeviceFacts, Uuid128};
 use crate::wire::{Basis, Source};
 
@@ -76,6 +76,8 @@ pub struct JblModel {
     pub compensation: bool,
     /// Whether playing and pausing by wearing is read and switched.
     pub auto_play: bool,
+    /// What the touch controls of each earbud do is read and chosen, on a page that begins with this.
+    pub touch: Option<TouchPage>,
     /// The changes offered that nobody is known to have tried on the model, for a sentence.
     pub untried: Option<&'static str>,
 }
@@ -105,6 +107,17 @@ const WITHOUT_CANCELLING: &[NoiseMode] =
 /// The modes of a model the maker's app offers nothing but noise cancelling on.
 const CANCELLING_ONLY: &[NoiseMode] = &[NoiseMode::NoiseCancelling, NoiseMode::Off];
 
+/// The page of the older models (PairFree 67877f47 `docs/jbl/PROTOCOL.md` L291-L298). Where a model lets sound in and does not cancel noise, or
+/// the other way round, no source says which modes a tap goes through at first.
+const TOUCH: Option<TouchPage> = Some(page(0x0A, Some(0x0B)));
+const TOUCH_AMBIENT: Option<TouchPage> = Some(page(0x0A, Some(0x0D)));
+const TOUCH_NO_CYCLE: Option<TouchPage> = Some(page(0x0A, None));
+
+/// The page of the newer ones, from the file of each model (`gestureConfig`).
+const fn page(play: u8, cycle: Option<u8>) -> TouchPage {
+    TouchPage { play, cycle }
+}
+
 /// The middle of the balance in the newest frames.
 pub(super) const BALANCE_MIDDLE: u8 = 50;
 
@@ -131,6 +144,7 @@ const EARBUDS: JblModel = JblModel {
     adaptive: false,
     compensation: false,
     auto_play: false,
+    touch: None,
     untried: Some("a change"),
 };
 
@@ -177,8 +191,9 @@ pub static JBL_MODELS: &[JblModel] = &[
         power_off: true,
         adaptive: true,
         compensation: true,
+        touch: TOUCH,
         untried: Some(
-            "the voice prompts, the balance, spatial sound, the automatic power off, adaptive noise cancelling and automatic compensation",
+            "the voice prompts, the balance, spatial sound, the automatic power off, the touch controls, adaptive noise cancelling and automatic compensation",
         ),
         ..EARBUDS
     },
@@ -195,7 +210,8 @@ pub static JBL_MODELS: &[JblModel] = &[
         voice_prompts: true,
         balance: true,
         power_off: true,
-        untried: Some("the balance and the automatic power off"),
+        touch: Some(page(0x0A, Some(0x0B))),
+        untried: Some("the balance, the automatic power off and the touch controls"),
         ..EARBUDS
     },
     // One device report (PairFree `data/jbl/reports`) for what is read; the changes are the maker's app's ([`BASES`]).
@@ -207,6 +223,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_modes: ALL_MODES,
         voice_prompts: true,
         balance: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     // The maker's app ([`BASES`]). An owner changed the modes, the equalizer and the balance (gijogadds/JBL-Headphones
@@ -226,8 +243,9 @@ pub static JBL_MODELS: &[JblModel] = &[
         power_off: true,
         adaptive: true,
         compensation: true,
+        touch: TOUCH,
         untried: Some(
-            "the noise cancelling level, the voice prompts, VoiceAware, spatial sound, the automatic power off, adaptive noise cancelling and \
+            "the noise cancelling level, the voice prompts, VoiceAware, spatial sound, the automatic power off, the touch controls, adaptive noise cancelling and \
              automatic compensation",
         ),
         ..EARBUDS
@@ -242,6 +260,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: ALL_MODES,
         noise_control: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -251,6 +270,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: ALL_MODES,
         noise_control: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -259,6 +279,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: ALL_MODES,
         noise_control: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -270,6 +291,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_modes: ALL_MODES,
         noise_control: true,
         auto_play: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -280,6 +302,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_modes: WITHOUT_CANCELLING,
         noise_control: true,
         balance: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -292,6 +315,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         auto_play: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -304,6 +328,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_control: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH_AMBIENT,
         ..EARBUDS
     },
     JblModel {
@@ -316,6 +341,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_control: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -325,6 +351,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: WITHOUT_CANCELLING,
         noise_control: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -334,6 +361,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: WITHOUT_CANCELLING,
         noise_control: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -343,6 +371,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         dialect: Dialect::Direct,
         noise_modes: WITHOUT_CANCELLING,
         noise_control: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -356,6 +385,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         auto_play: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -368,6 +398,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         auto_play: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -378,6 +409,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_control: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -389,6 +421,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         noise_control: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -399,6 +432,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -412,6 +446,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -425,6 +460,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         equalizer: true,
         balance: true,
         voice_prompts: true,
+        touch: TOUCH_NO_CYCLE,
         ..EARBUDS
     },
     JblModel {
@@ -436,6 +472,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: Some(page(0x08, Some(0x0D))),
         ..EARBUDS
     },
     JblModel {
@@ -447,6 +484,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: Some(page(0x08, Some(0x0D))),
         ..EARBUDS
     },
     JblModel {
@@ -458,6 +496,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: Some(page(0x0A, Some(0x0B))),
         ..EARBUDS
     },
     JblModel {
@@ -474,6 +513,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: TOUCH,
         ..EARBUDS
     },
     JblModel {
@@ -490,6 +530,7 @@ pub static JBL_MODELS: &[JblModel] = &[
         balance: true,
         voice_prompts: true,
         power_off: true,
+        touch: Some(page(0x08, Some(0x0B))),
         ..EARBUDS
     },
     JblModel {

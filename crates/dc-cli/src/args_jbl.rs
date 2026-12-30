@@ -3,7 +3,7 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::jbl::{
-    BALANCE, Equalizer, JblSetting, LEVELS, NoiseMode, PowerOff, SpatialSound, VoiceAware,
+    BALANCE, Equalizer, JblSetting, LEVELS, NoiseMode, PowerOff, SpatialSound, TouchSet, VoiceAware,
 };
 
 use crate::args::OnOff;
@@ -73,6 +73,35 @@ pub(crate) enum JblChange {
         /// On or off.
         state: OnOff,
     },
+    /// What the touch controls of an earbud are for.
+    Touch {
+        /// Which earbud.
+        side: Side,
+        /// What for.
+        set: Touch,
+    },
+}
+
+/// An earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Side {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+}
+
+/// What the touch controls of an earbud are for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Touch {
+    /// Play or pause, next and previous track, voice assistant.
+    Playback,
+    /// The next noise control mode, `TalkThru`, voice assistant.
+    NoiseControl,
+    /// Louder, quieter, voice assistant.
+    Volume,
+    /// Nothing.
+    Nothing,
 }
 
 /// A value of `VoiceAware`.
@@ -197,6 +226,18 @@ impl JblChange {
                 JblSetting::AutoCompensation(matches!(state, OnOff::On))
             }
             Self::PauseWhenTakenOff { state } => JblSetting::AutoPlay(matches!(state, OnOff::On)),
+            Self::Touch { side, set } => {
+                let set = match set {
+                    Touch::Playback => TouchSet::Playback,
+                    Touch::NoiseControl => TouchSet::NoiseControl,
+                    Touch::Volume => TouchSet::Volume,
+                    Touch::Nothing => TouchSet::Nothing,
+                };
+                match side {
+                    Side::Left => JblSetting::LeftTouch(set),
+                    Side::Right => JblSetting::RightTouch(set),
+                }
+            }
         })
     }
 }

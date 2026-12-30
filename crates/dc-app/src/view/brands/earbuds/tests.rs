@@ -228,3 +228,22 @@ fn five_modes_have_a_short_word_for_transparency_and_four_the_whole() {
     assert_eq!(short("QCY H3 Pro"), Some("Transp."));
     assert_eq!(short("TOZO AeroSound3"), Some("Transparency"));
 }
+
+// `jbl-airoha`: the words and the order of the mock's strip, and JBL's own word in the note.
+#[test]
+fn a_jbl_with_airohas_chip_has_jbls_words() {
+    let s = device("JBL Live Buds 3");
+    let Some(Row::ModeStrip(strip)) = row(&s, "Noise control") else {
+        panic!("no strip");
+    };
+    let labels: Vec<_> = strip.block.buttons.iter().map(|b| b.label).collect();
+    assert_eq!(
+        labels,
+        ["Off", "TalkThru", "Ambient Aware", "Noise Cancelling"]
+    );
+    let (_, note) = drawn(&s);
+    assert!(
+        note.unwrap()
+            .contains("spatial audio, VoiceAware, voice prompts")
+    );
+}

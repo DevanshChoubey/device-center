@@ -60,6 +60,7 @@ const fn line(what: What) -> Option<&'static str> {
             Some("Each earbud keeps its own volume while two people listen. Needs in-ear detection")
         }
         What::Alerts => Some("The earbuds listen for the sounds below"),
+        What::VoiceAware => Some("You hear your own voice in a call"),
         // Google's app sends the two together.
         What::AlertBaby | What::AlertDog | What::AlertSiren => {
             Some("Changing it also turns attention alerts on")
@@ -86,6 +87,7 @@ const fn line(what: What) -> Option<&'static str> {
         | What::BassLevel
         | What::OneEarbud
         | What::CaseTones
+        | What::Prompts
         | What::Key(_) => None,
     }
 }
@@ -121,14 +123,15 @@ impl Group {
             | What::Microphone
             | What::AdaptiveSound
             | What::Loudness
-            | What::BassLevel => Self::Sound,
+            | What::BassLevel
+            | What::VoiceAware => Self::Sound,
             What::Touch | What::InEar | What::TakenOut | What::Sharing => Self::Controls,
             What::Alerts | What::AlertBaby | What::AlertDog | What::AlertSiren => Self::Alerts,
             What::Key(key) => match key.side {
                 Side::Left => Self::Left,
                 Side::Right => Self::Right,
             },
-            What::TwoDevices | What::AutoOff | What::CaseTones => Self::Device,
+            What::TwoDevices | What::AutoOff | What::CaseTones | What::Prompts => Self::Device,
         }
     }
 
@@ -204,13 +207,21 @@ fn row(k: &mut Kit<'_>, offer: &'static Offer, field: Field<Choice>) {
 }
 
 /// Every noise control mode, in the order of the page.
-const MODES: [(Choice, Face, &str, &str); 7] = [
+const MODES: [(Choice, Face, &str, &str); 9] = [
     (Choice::Off, Face::Off, "Off", "Off"),
     (
         Choice::Transparency,
         Face::Transparency,
         "Transparency",
         "Transparency",
+    ),
+    // The words of JBL's app, as on the page of the other JBL models.
+    (Choice::TalkThru, Face::Transparency, "TalkThru", "TalkThru"),
+    (
+        Choice::AmbientAware,
+        Face::Transparency,
+        "Ambient Aware",
+        "Ambient",
     ),
     (
         Choice::NoiseCancelling,

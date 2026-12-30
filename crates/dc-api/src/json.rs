@@ -407,6 +407,10 @@ words! {
         ExtremeBass: "extreme-bass", Custom: "custom",
     };
     crate::jbl::VoiceAware { Off: "off", Low: "low", Mid: "medium", High: "high" };
+    crate::jbl::TouchSet {
+        Playback: "playback", NoiseControl: "noise-control", Volume: "volume", Nothing: "nothing",
+        Other: "other"
+    };
     crate::jbl::SpatialSound { Off: "off", Music: "music", Movie: "movie", Game: "game" };
     huawei::NoiseMode {
         Off: "off", NoiseCancelling: "noise-cancelling", Awareness: "awareness",
@@ -1256,6 +1260,8 @@ fn jbl(r: &mut Readings, j: &crate::jbl::JblReadings) {
     r.setting("adaptive_noise_cancelling", &j.adaptive_noise_cancelling);
     r.setting("auto_compensation", &j.auto_compensation);
     r.setting("auto_play_pause", &j.auto_play);
+    r.setting("left_touch", &j.left_touch);
+    r.setting("right_touch", &j.right_touch);
 }
 
 fn jabra(r: &mut Readings, j: &JabraReadings) {

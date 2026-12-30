@@ -26,6 +26,10 @@ const FLEX: &str = include_str!("../../../tests/fixtures/jbl_tune_flex_2_init_de
 
 const INFO_LIVE: &str = "in aa 12 25 4a 42 4c 20 4c 69 76 65 20 37 37 30 4e 43 2d 00 ce 20 00 ff \
                          01 00 00 00 00 02 04 09 00 ff ff 08 00 00 00 01 01";
+const ASK_TOUCH: &str = "out aa 77 02 01 ff";
+/// What a real Wave Buds 2 and a real TUNE BUDS answered (PairFree 67877f47 `data/jbl/reports/2100_2.9.0_0.24.2.txt`, `20B9_6.1.0.txt`):
+/// noise control on the left, playback on the right.
+const TOUCH: &str = "in aa 77 11 02 06 0d 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1";
 const TO_AMBIENT: &str = "out aa 91 07 10 01 00 02 01 03 00";
 const ASK_NOISE: &str = "out aa 91 01 11";
 const NC: &str = "in aa 91 07 12 01 01 02 00 03 00";
@@ -216,6 +220,98 @@ async fn a_tune_flex_2_is_read_part_by_part() {
     // The real earbuds say the first of these with their level, and nothing of the second.
     assert_eq!(j.adaptive_noise_cancelling, read_at(true, 1050));
     assert_eq!(j.auto_compensation, Reading::Error(ReadError::NotReported));
+    assert_eq!(j.left_touch, read_at(TouchSet::NoiseControl, 3750));
+    assert_eq!(j.right_touch, read_at(TouchSet::Playback, 3750));
+    d.check();
+}
+
+// rule H5: an answer has no number that says which question it is to. The question of a refresh gets none in time; it comes just after the change,
+// with what the earbud did for a moment before.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_does_not_confirm_a_change() {
+    let start = [
+        (1000, "out aa 93 01 04"),
+        (1050, "in aa 93 02 05 01"),
+        (1450, "out aa a8 01 01"),
+        (1500, "in aa a8 05 02 01 01 02 64"),
+        (1900, ASK_TOUCH),
+        (1950, TOUCH),
+    ];
+    let mut lines = start.to_vec();
+    lines.extend([
+        (3000, "out aa 25 01 00"),
+        (3050, "in aa 25 0d 01 00 00 64 ff 00 64 f2 64 64 00 28 00"),
+        (3450, ASK_NOISE),
+        (3500, AMBIENT),
+        (3900, "out aa 93 01 04"),
+        (3950, "in aa 93 02 05 01"),
+        (4350, "out aa a8 01 01"),
+        (4400, "in aa a8 05 02 01 01 02 64"),
+        (4800, ASK_TOUCH),
+        // no answer for four seconds
+        (9000, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
+        (
+            9050,
+            "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+        ),
+        (9450, ASK_TOUCH),
+        (9500, TOUCH),
+        (9900, ASK_TOUCH),
+        (9950, TOUCH),
+    ]);
+    let d = connect_earbuds("JBL TUNE BUDS", "b9 20", &lines).await;
+    d.at(3000).await;
+    d.commands.send(SessionCommand::Refresh).await.unwrap();
+    d.at(9000).await;
+    let volume = Setting::Jbl(JblSetting::LeftTouch(TouchSet::Volume));
+    assert_eq!(d.set(volume).await, NOT_CONFIRMED);
+    assert_eq!(
+        d.jbl().left_touch.value().map(|w| *w.shown()),
+        Some(TouchSet::NoiseControl)
+    );
+}
+
+// provenance: PairFree 67877f47 `docs/jbl/PROTOCOL.md` L272-L302 for the sets; the answers to the changes are synthetic.
+#[tokio::test(start_paused = true)]
+async fn the_touch_controls_of_one_earbud_are_changed_and_read_back() {
+    let lines = [
+        (5000, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
+        (5050, "in aa 00 02 77 00"),
+        (5450, ASK_TOUCH),
+        (
+            5500,
+            "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+        ),
+        // the modes that the tap went through at first are gone, so the page's own are sent
+        (5900, "out aa 77 09 00 09 0b 0a 04 0b 00 0e a1"),
+        (
+            5950,
+            "in aa 77 11 02 06 05 07 02 08 00 0c a1 09 0b 0a 04 0b 00 0e a1",
+        ),
+    ];
+    let d = connect("JBL Tune Flex 2", &with(FLEX, &lines)).await;
+    d.at(5000).await;
+    let set = |setting| d.set(Setting::Jbl(setting));
+    assert_eq!(
+        set(JblSetting::LeftTouch(TouchSet::Volume)).await,
+        CONFIRMED
+    );
+    assert_eq!(d.jbl().left_touch, read_at(TouchSet::Volume, 5500));
+    assert_eq!(
+        set(JblSetting::RightTouch(TouchSet::NoiseControl)).await,
+        CONFIRMED
+    );
+    // The left one does something no set has now: it could not be put back.
+    assert_eq!(
+        set(JblSetting::LeftTouch(TouchSet::Playback)).await,
+        Err(ApiError::Refused {
+            reason: crate::jbl::TOUCH_KEPT
+        })
+    );
+    assert!(matches!(
+        set(JblSetting::RightTouch(TouchSet::Other)).await,
+        Err(ApiError::InvalidValue { .. })
+    ));
     d.check();
 }
 
@@ -434,6 +530,8 @@ async fn a_read_that_is_refused_or_not_answered_says_so_and_the_next_goes_on() {
             (9950, "in aa a8 05 02 01 01 02 64"),
             (10350, "out aa 06 03 00 01 00 0b"),
             (10400, "in aa 06 07 00 02 00 0b 03 00 78 00"),
+            (10800, ASK_TOUCH),
+            (10850, TOUCH),
         ]),
     )
     .await;
@@ -597,18 +695,20 @@ async fn the_tune_buds_take_the_modes_the_prompts_and_the_balance() {
             (1050, "in aa 93 02 05 01"),
             (1450, "out aa a8 01 01"),
             (1500, "in aa a8 05 02 01 01 02 64"),
-            (2000, "out aa 91 01 13"),
-            (2050, "in aa 91 07 12 01 00 02 00 03 00"),
-            (2450, "out aa 93 02 03 00"),
-            (2500, "in aa 93 02 05 00"),
-            (2900, "out aa a8 05 00 01 01 02 67"),
-            (2950, "in aa 00 02 a8 00"),
-            (3350, "out aa a8 01 01"),
-            (3400, "in aa a8 05 02 01 01 02 67"),
+            (1900, ASK_TOUCH),
+            (1950, TOUCH),
+            (2300, "out aa 91 01 13"),
+            (2350, "in aa 91 07 12 01 00 02 00 03 00"),
+            (2750, "out aa 93 02 03 00"),
+            (2800, "in aa 93 02 05 00"),
+            (3200, "out aa a8 05 00 01 01 02 67"),
+            (3250, "in aa 00 02 a8 00"),
+            (3650, "out aa a8 01 01"),
+            (3700, "in aa a8 05 02 01 01 02 67"),
         ],
     )
     .await;
-    d.at(2000).await;
+    d.at(2300).await;
     for setting in [
         JblSetting::NoiseControl(NoiseMode::Off),
         JblSetting::VoicePrompts(false),
@@ -654,6 +754,9 @@ async fn a_reading_that_does_not_come_as_expected_offers_no_change() {
             (10400, "in aa a8 05 02 01 01 02 64"),
             (10800, "out aa 06 03 00 01 00 0b"),
             (10850, "in aa 06 07 00 02 00 0b 03 00 78 00"),
+            (11250, ASK_TOUCH),
+            // the right earbud is not in it
+            (11300, "in aa 77 09 02 06 0d 07 04 08 00 0c a1"),
             (11500, "out aa 91 03 20 04 02"),
             (11550, "in aa 91 03 22 04 02"),
         ],
@@ -669,6 +772,7 @@ async fn a_reading_that_does_not_come_as_expected_offers_no_change() {
         JblSetting::AutoCompensation(true),
         JblSetting::Equalizer(Equalizer::Bass),
         JblSetting::VoicePrompts(true),
+        JblSetting::RightTouch(TouchSet::Volume),
     ] {
         let answer = d.set(Setting::Jbl(setting)).await;
         assert!(
@@ -739,12 +843,14 @@ async fn what_the_model_is_not_proven_to_take_is_refused_and_not_sent() {
             (1500, "in aa ee 02 a8 01"),
             (1900, "out aa 06 03 00 01 00 0b"),
             (1950, "in aa 06 07 00 02 00 0b 03 00 78 00"),
-            (2450, "out aa 91 07 10 01 00 02 00 03 00"),
-            (3060, "in aa 91 07 12 01 00 02 00 03 00"),
+            (2350, ASK_TOUCH),
+            (2400, TOUCH),
+            (2850, "out aa 91 07 10 01 00 02 00 03 00"),
+            (3460, "in aa 91 07 12 01 00 02 00 03 00"),
         ]),
     )
     .await;
-    d.at(2450).await;
+    d.at(2850).await;
     assert_eq!(d.batteries()[1], (Part::Right, Err(ReadError::NotReported)));
     // provenance: observed (Wave Buds 2, 2026-09-17; ncr/omarchy-headphones a342576
     // docs/captures/jbl-wave-buds-2.txt:65-66): off, and the report of it 610 ms later. Until

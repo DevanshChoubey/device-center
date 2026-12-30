@@ -10,12 +10,12 @@
 use thiserror::Error;
 
 use super::four;
-use super::frame::{assemble, frames};
+use super::frame::{Frame, assemble, frames};
 use super::messages::{
-    ADAPTIVE, ANC_LEVELS, AUTO_PLAY, BALANCE, BALANCE_STEPS, BATTERY, COMPENSATION, EQUALIZER,
-    FEATURE, FEATURE_POWER_OFF, FEATURE_SPATIAL, INFO_REQUEST, LOW_VOLUME_EQ, NOISE, NoiseMode,
-    POWER_OFF, POWER_OFF_MINUTES, PowerOff, Request, SPATIAL, STATUS_REQUEST, SpatialSound,
-    VOICE_AWARE, VOICE_PROMPTS, preset_payload,
+    ADAPTIVE, ANC_LEVELS, AUTO_PLAY, BALANCE, BALANCE_STEPS, BATTERY, COMPENSATION, EQUALIZER, Ear,
+    FEATURE, FEATURE_POWER_OFF, FEATURE_SPATIAL, INFO_REQUEST, LOW_VOLUME_EQ, Message, NOISE,
+    NoiseMode, POWER_OFF, POWER_OFF_MINUTES, PowerOff, Request, SPATIAL, STATUS_REQUEST,
+    SpatialSound, TOUCH, TouchSet, VOICE_AWARE, VOICE_PROMPTS, decode, preset_payload,
 };
 use super::models::{Dialect, JblModel};
 use crate::wire::Source;
@@ -149,6 +149,21 @@ macro_rules! pairfree {
     };
 }
 
+/// A line of the same document as it is now, read again 2026-12-29.
+macro_rules! pairfree_now {
+    ($id:literal, $line:literal, $name:literal) => {
+        Source::Command {
+            name: $name,
+            id: $id,
+            url: concat!(
+                "https://github.com/Omega-Destroyer/PairFree/blob/",
+                "67877f47ebce79ce2893799384f36ee48eb0e36e/docs/jbl/PROTOCOL.md#L",
+                $line
+            ),
+            date: "2026-12-29",
+        }
+    };
+}
 /// A line of `HellzYeahh/earshot`'s reading of JBL Headphones 5.37.10: the commands of the classes `u3.bes` and `u3.protocol3`, which name
 /// the TUNE BUDS, Tune Buds 2, Tune Flex 2 and Wave Buds 2 (L115 and L123-L124).
 macro_rules! earshot {
@@ -453,6 +468,22 @@ pub static SENT: &[Sent] = &[
         what: "ask whether wearing plays and pauses",
         sources: &[earshot!(0x2138, "327", "Status, auto play/pause")],
     },
+    Sent {
+        id: 0x7701,
+        what: "ask what the touch controls do",
+        sources: &[
+            earshot!(0x7701, "345", "Gestures"),
+            pairfree_now!(0x7701, "275", "Touch controls"),
+        ],
+    },
+    Sent {
+        id: 0x7700,
+        what: "change what the touch controls of one earbud do",
+        sources: &[
+            earshot!(0x7700, "345", "Gestures"),
+            pairfree_now!(0x7700, "274", "Touch controls"),
+        ],
+    },
     // The first byte is on or off, not a sub-command.
     Sent {
         id: 0x3501,
@@ -670,6 +701,7 @@ pub fn allowed(model: &JblModel, request: Request) -> bool {
         Request::Adaptive | Request::SetAdaptive(_) => model.adaptive,
         Request::Compensation | Request::SetCompensation(_) => model.compensation,
         Request::AutoPlay | Request::SetAutoPlay(_) => model.auto_play,
+        Request::Touch | Request::SetTouch(..) => model.touch.is_some(),
         Request::AncLevel | Request::SetAncLevel(_) => model.anc_level,
         Request::Equalizer | Request::SetEqualizer(_) => model.equalizer,
         Request::Spatial | Request::SetSpatial(_) => model.spatial,
@@ -712,6 +744,7 @@ fn in_range(request: Request) -> bool {
         Request::SetAncLevel(level) => ANC_LEVELS.contains(&level),
         Request::SetEqualizer(preset) => preset_payload(preset).is_some(),
         Request::SetBalance(steps) => BALANCE_STEPS.contains(&steps),
+        Request::SetTouch(_, keys) => keys.set() != TouchSet::Other,
         Request::SetPowerOff(PowerOff::After(minutes)) => POWER_OFF_MINUTES.contains(&minutes),
         Request::SetPowerOff(PowerOff::Never)
         | Request::Info
@@ -729,6 +762,7 @@ fn in_range(request: Request) -> bool {
         | Request::Adaptive
         | Request::Compensation
         | Request::AutoPlay
+        | Request::Touch
         | Request::SetNoiseMode(_)
         | Request::SetSpatial(_)
         | Request::SetLowVolumeEq(_)
@@ -799,6 +833,8 @@ fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
         // One answer has all three.
         Request::AncLevel | Request::Adaptive | Request::Compensation => assemble(NOISE, &[0x21]),
         Request::AutoPlay => assemble(STATUS_REQUEST, &[0x38]),
+        Request::Touch => assemble(TOUCH, &[0x01, 0xFF]),
+        Request::SetTouch(ear, keys) => assemble(TOUCH, &keys.change(ear)),
         Request::SetAdaptive(on) => assemble(NOISE, &[0x20, ADAPTIVE, u8::from(on)]),
         Request::SetCompensation(on) => assemble(NOISE, &[0x20, COMPENSATION, u8::from(on)]),
         Request::SetAutoPlay(on) => assemble(AUTO_PLAY, &[u8::from(on)]),
@@ -812,19 +848,22 @@ fn older(model: &JblModel, request: Request) -> Option<Vec<u8>> {
             let value = u8::try_from(i16::from(steps).saturating_add(100)).ok()?;
             assemble(BALANCE, &[0x00, 1, 1, 2, value])
         }
-        Request::SetPowerOff(when) => {
-            let (on, minutes) = match when {
-                // the minutes jbl-ctl sends with off
-                PowerOff::Never => (0, 120),
-                PowerOff::After(minutes) => (1, minutes),
-            };
-            let [low, high] = u16::to_le_bytes(minutes);
-            if feature {
-                assemble(FEATURE, &[0x00, 0, FEATURE_POWER_OFF, 3, on, low, high])
-            } else {
-                assemble(POWER_OFF, &[on, low, high])
-            }
-        }
+        Request::SetPowerOff(when) => power_off(feature, when),
+    }
+}
+
+/// The automatic power off, as a feature or as a command.
+fn power_off(feature: bool, when: PowerOff) -> Option<Vec<u8>> {
+    let (on, minutes) = match when {
+        // the minutes jbl-ctl sends with off
+        PowerOff::Never => (0, 120),
+        PowerOff::After(minutes) => (1, minutes),
+    };
+    let [low, high] = u16::to_le_bytes(minutes);
+    if feature {
+        assemble(FEATURE, &[0x00, 0, FEATURE_POWER_OFF, 3, on, low, high])
+    } else {
+        assemble(POWER_OFF, &[on, low, high])
     }
 }
 
@@ -855,6 +894,25 @@ fn listed(bytes: &[u8]) -> bool {
     SENT.iter().any(|s| s.id == id)
         && !NEVER_SENT.iter().any(|n| n.command == frame.command)
         && (frame.command != FEATURE || feature_known(&frame.payload))
+        && (frame.command != TOUCH || touch_known(&frame.payload))
+}
+
+/// The question for everything, or the four gestures of one earbud with a set that the maker's app has.
+fn touch_known(payload: &[u8]) -> bool {
+    match payload {
+        [1, 0xFF] => true,
+        [0, pairs @ ..] => [Ear::Left, Ear::Right].into_iter().any(|ear| {
+            let Message::Touch(said) = decode(&Frame {
+                command: TOUCH,
+                payload: [&[2], pairs].concat(),
+            }) else {
+                return false;
+            };
+            let keys = said.into_iter().flatten().find(|k| k.pairs(ear) == *pairs);
+            keys.is_some_and(|k| k.set() != TouchSet::Other)
+        }),
+        _ => false,
+    }
 }
 
 /// Ask or set, then the number of one feature: `000B` the automatic power off, `000C` spatial sound.
@@ -871,7 +929,7 @@ fn feature_known(payload: &[u8]) -> bool {
 mod tests {
     use super::super::bases::MORE;
     use super::super::frame::tests::hex;
-    use super::super::messages::{Equalizer, VoiceLevel};
+    use super::super::messages::{Equalizer, TouchKeys, VoiceLevel};
     use super::super::models::{BASES, JBL_MODELS, SettingBasis};
     use super::*;
 
@@ -899,12 +957,25 @@ mod tests {
             Request::Adaptive,
             Request::Compensation,
             Request::AutoPlay,
+            Request::Touch,
             Request::SetAdaptive(true),
             Request::SetAdaptive(false),
             Request::SetCompensation(true),
             Request::SetCompensation(false),
             Request::SetAutoPlay(true),
             Request::SetAutoPlay(false),
+            Request::SetTouch(
+                Ear::Left,
+                TouchKeys::of(
+                    TouchSet::Volume,
+                    [None; 2],
+                    super::super::messages::TouchPage {
+                        play: 0x0A,
+                        cycle: None,
+                    },
+                )
+                .unwrap(),
+            ),
             Request::SetVoicePrompts(true),
             Request::SetVoicePrompts(false),
             Request::SetPowerOff(PowerOff::Never),
@@ -1478,5 +1549,126 @@ mod tests {
                 Err(Refusal::InvalidValue)
             );
         }
+    }
+
+    /// What an answer about the touch controls says.
+    fn said(payload: &str) -> [Option<TouchKeys>; 2] {
+        let frame = Frame {
+            command: TOUCH,
+            payload: hex(payload),
+        };
+        let Message::Touch(ears) = decode(&frame) else {
+            panic!("not the touch controls");
+        };
+        ears
+    }
+
+    /// The bytes that put `set` on `ear` while the earbuds do `now`.
+    fn change(
+        ear: Ear,
+        set: TouchSet,
+        now: [Option<TouchKeys>; 2],
+        m: &JblModel,
+    ) -> Option<Vec<u8>> {
+        let keys = TouchKeys::of(set, now, m.touch.unwrap())?;
+        Some(encode(m, Request::SetTouch(ear, keys)).unwrap())
+    }
+
+    // provenance: observed by others, PairFree 67877f47 `data/jbl/reports/2100_2.9.0_0.24.2.txt` (a real Wave Buds 2, firmware 2.9.0) and
+    // `20B9_6.1.0.txt` (a real TUNE BUDS, firmware 6.1.0): what they answered. The changes are the maker's app's sets (PROTOCOL.md L272-L302).
+    #[test]
+    fn the_touch_controls_of_real_earbuds_and_a_change_of_one_earbud() {
+        let waves = said("02 06 0d 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1");
+        let tune = said(
+            "02 00 00 01 00 02 00 03 00 04 00 05 00 06 0d 07 04 08 00 09 0a 0a 05 0b 06 0c a1 0d 00 0e a1 0f 00",
+        );
+        assert_eq!(waves, tune);
+        let sets = waves.map(|k| k.unwrap().set());
+        assert_eq!(sets, [TouchSet::NoiseControl, TouchSet::Playback]);
+        let buds = model("JBL Wave Buds 2");
+        assert_eq!(encode(buds, Request::Touch).unwrap(), hex("aa 77 02 01 ff"));
+        for (ear, set, bytes) in [
+            (
+                Ear::Left,
+                TouchSet::Volume,
+                "aa 77 09 00 06 01 07 02 08 00 0c a1",
+            ),
+            (
+                Ear::Left,
+                TouchSet::Playback,
+                "aa 77 09 00 06 0a 07 05 08 06 0c a1",
+            ),
+            // The modes that a tap goes through stay the ones the other earbud has.
+            (
+                Ear::Right,
+                TouchSet::NoiseControl,
+                "aa 77 09 00 09 0d 0a 04 0b 00 0e a1",
+            ),
+            (
+                Ear::Right,
+                TouchSet::Nothing,
+                "aa 77 09 00 09 00 0a 00 0b 00 0e 00",
+            ),
+        ] {
+            assert_eq!(
+                change(ear, set, waves, buds).unwrap(),
+                hex(bytes),
+                "{set:?}"
+            );
+        }
+    }
+
+    // provenance: as above; the answers here are made up.
+    #[test]
+    fn the_touch_controls_keep_what_the_app_keeps() {
+        let buds = model("JBL Wave Buds 2");
+        // Another assistant than the phone's was chosen: only the playback set has it.
+        let google = said("02 06 0a 07 05 08 06 0c a4 09 01 0a 02 0b 00 0e 00");
+        assert_eq!(
+            google.map(|k| k.unwrap().set()),
+            [TouchSet::Playback, TouchSet::Volume]
+        );
+        assert_eq!(
+            change(Ear::Right, TouchSet::Playback, google, buds).unwrap(),
+            hex("aa 77 09 00 09 0a 0a 05 0b 06 0e a4")
+        );
+        assert_eq!(
+            change(Ear::Left, TouchSet::Volume, google, buds).unwrap(),
+            hex("aa 77 09 00 06 01 07 02 08 00 0c 00")
+        );
+        // Neither the earbuds nor a source say which modes a tap goes through.
+        let none = said("02 06 00 07 00 08 00 0c 00 09 00 0a 00 0b 00 0e 00");
+        assert_eq!(
+            change(
+                Ear::Left,
+                TouchSet::NoiseControl,
+                none,
+                model("JBL WAVE BUDS")
+            ),
+            None
+        );
+        assert!(
+            change(
+                Ear::Left,
+                TouchSet::NoiseControl,
+                none,
+                model("JBL TUNE FLEX")
+            )
+            .is_some()
+        );
+        assert_eq!(change(Ear::Left, TouchSet::Other, none, buds), None);
+        // One earbud of two, and what no set is.
+        assert_eq!(said("02 06 0d 07 04 08 00 0c a1")[1], None);
+        let odd = said("02 06 05 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1");
+        assert_eq!(odd[0].unwrap().set(), TouchSet::Other);
+        for refused in [
+            "aa 77 09 00 06 05 07 04 08 00 0c a1",
+            "aa 77 03 00 06 01",
+            "aa 77 09 00 06 01 0a 02 08 00 0c a1",
+            "aa 77 02 01 06",
+        ] {
+            assert!(!listed(&hex(refused)), "{refused}");
+        }
+        assert!(listed(&hex("aa 77 09 00 06 01 07 02 08 00 0c a1")));
     }
 }

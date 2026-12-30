@@ -180,7 +180,10 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::AlertSiren
             | What::OneEarbud
             | What::CaseTones
+            | What::Prompts
             | What::TakenOut => offer.what.label().to_lowercase(),
+            // JBL's own word.
+            What::VoiceAware => offer.what.label(),
         };
         if !names.contains(&name) {
             names.push(name);
@@ -212,6 +215,7 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Tozo => Brand::Tozo,
         Maker::Google => Brand::Google,
         Maker::Beats => Brand::Apple,
+        Maker::Jbl => Brand::Jbl,
     }
 }
 

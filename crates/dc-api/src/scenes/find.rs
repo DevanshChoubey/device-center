@@ -631,7 +631,9 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
                     | JblSetting::PowerOff(_)
                     | JblSetting::AdaptiveNoiseCancelling(_)
                     | JblSetting::AutoCompensation(_)
-                    | JblSetting::AutoPlay(_) => true,
+                    | JblSetting::AutoPlay(_)
+                    | JblSetting::LeftTouch(_)
+                    | JblSetting::RightTouch(_) => true,
                 }
         }
         Setting::Huawei(x) => huawei_changes(s, *x),

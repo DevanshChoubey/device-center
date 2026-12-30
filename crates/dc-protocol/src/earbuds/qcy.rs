@@ -80,7 +80,11 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::Tozo
         | Protocol::Pixel2020
         | Protocol::PixelA
-        | Protocol::Beats => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
+        | Protocol::Beats
+        | Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158 => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
     }
 }
 
@@ -379,6 +383,8 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::AlertSiren
         | What::OneEarbud
         | What::CaseTones
+        | What::VoiceAware
+        | What::Prompts
         | What::SpatialAudio
         | What::Equalizer
         | What::Cancelling

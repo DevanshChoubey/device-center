@@ -259,6 +259,7 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         // The last two are kinds of it, on 1MORE.
         Choice::Transparency | Choice::Full | Choice::Voice => Some(Noise::Transparency),
         Choice::Adaptive => Some(Noise::Adaptive),
+        Choice::AmbientAware => Some(Noise::Ambient),
         Choice::On
         | Choice::EarAdaptive
         | Choice::Standard
@@ -289,6 +290,9 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         | Choice::Attention
         | Choice::Slot(_)
         | Choice::Step(_)
+        | Choice::TalkThru
+        | Choice::Spoken
+        | Choice::Tones
         | Choice::Music
         | Choice::Video
         | Choice::Preset(_)

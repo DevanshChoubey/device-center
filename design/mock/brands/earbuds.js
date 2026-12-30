@@ -22,6 +22,9 @@
   const note = names => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: ${names}. They come from the maker's own app. A change counts only when the earbuds confirm it.`;
   /* The older Pixel Buds and Beats over the serial port (2026-12-29). */
   const LOUD = "The volume follows the noise around you", BOTH = "Changing it also turns attention alerts on";
+  /* JBL with Airoha's chips (2026-12-29): the words of the other JBL page. */
+  const JBL_MODES = [["off", "off", "Off"], ["talk", "transparency", "TalkThru"], ["ambient", "transparency", "Ambient Aware", "Ambient"], ["nc", "nc", "Noise Cancelling"]];
+  const JBL_MODE = { off: "Off", talk: "TalkThru", ambient: "Ambient Aware", nc: "Noise cancelling" };
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
@@ -74,7 +77,19 @@
           { title: "Noise control", rows: [sw("one", "Noise cancelling with one earbud", "off")] },
           { title: "Controls", rows: [{ type: "value", key: "ear", title: "In-ear detection", value: "On", sub: "It is not certain how these earbuds take this change" }] },
           { title: "Device", rows: [sw("case", "Case sounds", "on")] }],
-          note: note("noise cancelling with one earbud, case sounds") }) }],
+          note: note("noise cancelling with one earbud, case sounds") }) },
+      { id: "jblbuds", name: "Alley Buds", model: "JBL Live Buds 3", brand: "JBL", cls: "earbuds", tone: "#e0702f", parts: parts(80, 75, 63), about: { firmware: "v8.1.5" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip({ options: JBL_MODES, words: v => JBL_MODE[v] || v })] },
+          { title: "Sound", rows: [sw("spatial", "Spatial audio", "off"), sw("voice", "VoiceAware", "off", "You hear your own voice in a call")] },
+          { title: "Device", rows: [pick("prompts", "Voice prompts", "Voice", ["Voice", "Tones"]), pick("off", "Automatic power off", "After 30 min", ["Never", "After 30 min", "After 60 min", "After 120 min"])] }],
+          note: note("noise control, spatial audio, VoiceAware, voice prompts, automatic power off") }) },
+      { id: "jbltune", name: "Alley Phones", model: "JBL Tune 770NC", brand: "JBL", cls: "headphones", tone: "#e0702f", parts: [{ key: "one", label: "Headphones", pct: 60 }], about: { firmware: "v2.3.0" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip({ value: "ambient", options: JBL_MODES, words: v => JBL_MODE[v] || v })] },
+          { title: "Sound", rows: [sw("voice", "VoiceAware", "off", "You hear your own voice in a call")] },
+          { title: "Device", rows: [pick("prompts", "Voice prompts", "Tones", ["Voice", "Tones"])] }],
+          note: note("noise control, VoiceAware, voice prompts") }) }],
     scenes: {
       "peats": ["Settings", { dev: A }],
       "peats-mode-wait": ["Mode waiting", { dev: A, f: { nc: "nc>off" } }],
@@ -90,7 +105,10 @@
       "pixel-a": ["Pixel Buds A-Series", { dev: "pixela" }],
       "pixel-a-wait": ["Its bass waiting", { dev: "pixela", f: { bass: "+2>+4" } }],
       "pixel-2020": ["Pixel Buds of 2020: alerts", { dev: "pixel20" }],
-      "beats-serial": ["Beats over the serial port (Windows and macOS)", { dev: "beatsfit" }]
+      "beats-serial": ["Beats over the serial port (Windows and macOS)", { dev: "beatsfit" }],
+      "jbl-airoha": ["JBL with Airoha's chip: Live Buds 3", { dev: "jblbuds" }],
+      "jbl-airoha-wait": ["Its mode waiting", { dev: "jblbuds", f: { nc: "nc>talk" } }],
+      "jbl-tune": ["Tune 770NC", { dev: "jbltune" }]
     }
   });
 })();

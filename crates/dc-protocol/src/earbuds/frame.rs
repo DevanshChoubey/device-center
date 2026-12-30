@@ -19,10 +19,11 @@
 //! - TOZO: command (2), length, payload, the sum of the payload.
 //! - The older Pixel Buds: group, code, length (2), a protobuf. A command here is the code and the number of the setting
 //!   (`pixel`).
+//! - JBL's models with Airoha's chips: as Technics.
 //! - Beats: `FF B2`, length of the whole (2), sequence (1 to 255), command (2), payload, CRC-32 (4), each with the lowest byte first.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
-use super::{Protocol, baseus, guard, haylou, moondrop, motorola, pixel, qcy, tozo};
+use super::{Protocol, baseus, guard, haylou, jbl, moondrop, motorola, pixel, qcy, tozo};
 use crate::gaia;
 use crate::pixel::hdlc::crc32;
 
@@ -105,6 +106,9 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Pixel2020 => pixel_frame(pixel::Slot::First, pending),
         Protocol::PixelA => pixel_frame(pixel::Slot::Second, pending),
         Protocol::Beats => beats_frame(pending),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            jbl_frame(pending)
+        }
     }
 }
 
@@ -390,6 +394,34 @@ fn race(pending: &mut Vec<u8>) -> Option<Piece> {
         raw: pending.drain(..total).collect(),
         payload_at: 6,
     })
+}
+
+/// The same frames; some of the chip's commands say only in the payload what they are about.
+fn jbl_frame(pending: &mut Vec<u8>) -> Option<Piece> {
+    Some(match race(pending)? {
+        Piece::Other(other) => Piece::Other(other),
+        Piece::Frame {
+            frame,
+            raw,
+            payload_at,
+        } => match jbl::off_the_wire(frame.command, &frame.payload) {
+            Some(frame) => Piece::Frame {
+                frame,
+                raw,
+                payload_at,
+            },
+            None => Piece::Other(raw),
+        },
+    })
+}
+
+fn race_bytes(command: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(payload.len()).ok()?.checked_add(2)?;
+    let mut out = vec![RACE_START, RACE_ASK];
+    out.extend(len.to_le_bytes());
+    out.extend(command.to_le_bytes());
+    out.extend(payload);
+    Some(out)
 }
 
 /// Drops what stands before `start`; the start of a frame may still be cut off at the end.
@@ -723,13 +755,10 @@ pub(super) fn assemble(
             out.extend(payload);
             Some(out)
         }
-        Protocol::Technics => {
-            let len = u16::try_from(payload.len()).ok()?.checked_add(2)?;
-            let mut out = vec![RACE_START, RACE_ASK];
-            out.extend(len.to_le_bytes());
-            out.extend(command.to_le_bytes());
-            out.extend(payload);
-            Some(out)
+        Protocol::Technics => race_bytes(command, payload),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+            let (command, payload) = jbl::on_the_wire(command, payload)?;
+            race_bytes(command, &payload)
         }
         Protocol::Haylou => haylou_bytes(command, payload, sequence.to_le_bytes()[0]),
         Protocol::Qcy | Protocol::QcyNew => rcsp_bytes(command, payload, sequence.to_le_bytes()[0]),
@@ -797,7 +826,11 @@ impl Decoder {
                     | Protocol::Tozo
                     | Protocol::Pixel2020
                     | Protocol::PixelA
-                    | Protocol::Beats => out.push(frame),
+                    | Protocol::Beats
+                    | Protocol::JblChip
+                    | Protocol::JblAb155
+                    | Protocol::JblAb1562
+                    | Protocol::JblAb158 => out.push(frame),
                 }
             }
         }
