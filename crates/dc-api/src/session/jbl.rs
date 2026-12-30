@@ -54,7 +54,7 @@ use super::reading::{fail, first_read_over, observe, reopen, waiting_since};
 use super::sony_v1::SessionEnd;
 use crate::jbl::{
     JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, TOUCH_KEPT,
-    TOUCH_NO_MODES, TouchSet, for_setting, jbl_unreadable,
+    TOUCH_NO_MODES, TOUCH_NOT_SAID, TouchSet, for_setting, jbl_unreadable,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -130,7 +130,31 @@ struct Write {
     sent: Option<Instant>,
     /// When the setting is asked for again; `None` once it was.
     read_back: Option<Instant>,
+    /// Whether the device has to say what it does now before this may go out.
+    before: Before,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// What a change needs before it is sent. Touch controls are built from what both earbuds do now, and that may have been changed in JBL's
+/// app since it was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Before {
+    /// The question is still to be sent.
+    Ask,
+    /// Its answer is waited for.
+    Asked,
+    /// Nothing more.
+    Ready,
+}
+
+impl Before {
+    fn of(setting: JblSetting) -> Self {
+        if read_request(setting) == Request::Touch {
+            Self::Ask
+        } else {
+            Self::Ready
+        }
+    }
 }
 
 impl Write {
@@ -424,6 +448,11 @@ impl Session {
             }
         }
         let request = match self.write.as_mut() {
+            Some(write) if write.sent.is_none() && write.before != Before::Ready => {
+                write.before = Before::Asked;
+                self.asked = Some((Request::Touch, after(now, ANSWER_WAIT)));
+                Request::Touch
+            }
             Some(write) if write.sent.is_none() => {
                 write.sent = Some(now);
                 write.read_back = Some(after(now, READ_BACK_AFTER));
@@ -471,6 +500,9 @@ impl Session {
             self.asked = None;
             self.owed.push((request, now));
             self.no_answer(request, &Reading::Error(ReadError::NoReply));
+            if request == Request::Touch {
+                self.touch_not_said();
+            }
         }
         if self
             .write
@@ -616,6 +648,45 @@ impl Session {
         }
         self.answered(Request::Touch);
         self.no_answer(Request::Touch, &Reading::Error(ReadError::NotReported));
+        self.touch_said(late);
+    }
+
+    /// The earbuds said what they do now: the change that waited for it may go out, unless it may not replace that. A late answer is of
+    /// another time, so they are asked once more.
+    fn touch_said(&mut self, late: bool) {
+        let Some(write) = self.write.as_mut().filter(|w| w.before == Before::Asked) else {
+            return;
+        };
+        if late {
+            write.before = Before::Ask;
+            return;
+        }
+        write.before = Before::Ready;
+        let setting = write.setting;
+        if let Err(error) = self.refused_touch(setting) {
+            self.give_up(error);
+        }
+    }
+
+    /// The question before a change of the touch controls got no answer: the change is not sent.
+    fn touch_not_said(&mut self) {
+        if self
+            .write
+            .as_ref()
+            .is_some_and(|w| w.before == Before::Asked)
+        {
+            self.give_up(ApiError::Refused {
+                reason: TOUCH_NOT_SAID,
+            });
+        }
+    }
+
+    /// Ends the change in flight with an error.
+    fn give_up(&mut self, error: ApiError) {
+        if let Some(write) = self.write.take() {
+            self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
+            let _ = write.reply.send(Err(error));
+        }
     }
 
     /// One answer has both of these: neither is asked for after it, and one that was not in it is not reported.
@@ -654,6 +725,9 @@ impl Session {
                     reason: REFUSED.to_owned(),
                 },
             );
+            if request == Request::Touch {
+                self.touch_not_said();
+            }
             return;
         }
         // Once the setting was asked for again, a refusal may be of that request.
@@ -663,10 +737,8 @@ impl Session {
                 && command
                     == set_request(self.model, w.setting, self.kept)
                         .map_or(0, |r| command_of(self.model, r))
-        }) && let Some(write) = self.write.take()
-        {
-            self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
-            let _ = write.reply.send(Err(CHANGE_REFUSED));
+        }) {
+            self.give_up(CHANGE_REFUSED);
         }
     }
 
@@ -822,6 +894,7 @@ impl Session {
                     setting,
                     sent: None,
                     read_back: None,
+                    before: Before::of(setting),
                     reply,
                 });
             }

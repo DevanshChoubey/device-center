@@ -180,6 +180,7 @@ noise control, volume, nothing.
   (`data/jbl/reports/2100_2.9.0_0.24.2.txt`, `20B9_6.1.0.txt`).
 - **Sent**: always all four of one earbud, and only one of the four sets. Which noise control modes a tap goes through (09, 0B, 0C, 0D), the kind of play or pause (0A or 08) and an assistant chosen in the JBL app (A4, A6, A8) are kept as the
   earbuds have them, as the app does. Where neither the earbuds nor a source say which modes a tap goes through, noise control is refused with the reason.
+- **Asked again before each change** (since 2026-12-30): what both earbuds do can have been changed in JBL's app since it was read. Without an answer nothing is sent.
 - An earbud that does something no set has is shown as "Something else" and is not changed, because it could not be put back.
 - Nobody is known to have tried a change.
 

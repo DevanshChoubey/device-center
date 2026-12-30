@@ -248,16 +248,18 @@ async fn a_late_answer_does_not_confirm_a_change() {
         (4350, "out aa a8 01 01"),
         (4400, "in aa a8 05 02 01 01 02 64"),
         (4800, ASK_TOUCH),
-        // no answer for four seconds
-        (9000, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
+        // no answer for four seconds; the late one comes to the question before the change and does not count
+        (9000, ASK_TOUCH),
         (
             9050,
-            "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+            "in aa 77 11 02 06 05 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
         ),
         (9450, ASK_TOUCH),
         (9500, TOUCH),
-        (9900, ASK_TOUCH),
+        (9900, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
         (9950, TOUCH),
+        (10350, ASK_TOUCH),
+        (10400, TOUCH),
     ]);
     let d = connect_earbuds("JBL TUNE BUDS", "b9 20", &lines).await;
     d.at(3000).await;
@@ -275,17 +277,24 @@ async fn a_late_answer_does_not_confirm_a_change() {
 #[tokio::test(start_paused = true)]
 async fn the_touch_controls_of_one_earbud_are_changed_and_read_back() {
     let lines = [
-        (5000, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
-        (5050, "in aa 00 02 77 00"),
-        (5450, ASK_TOUCH),
+        (5000, ASK_TOUCH),
+        (5050, TOUCH),
+        (5450, "out aa 77 09 00 06 01 07 02 08 00 0c a1"),
+        (5500, "in aa 00 02 77 00"),
+        (5900, ASK_TOUCH),
         (
-            5500,
+            5950,
             "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
         ),
         // the modes that the tap went through at first are gone, so the page's own are sent
-        (5900, "out aa 77 09 00 09 0b 0a 04 0b 00 0e a1"),
+        (6350, ASK_TOUCH),
         (
-            5950,
+            6400,
+            "in aa 77 11 02 06 01 07 02 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+        ),
+        (6800, "out aa 77 09 00 09 0b 0a 04 0b 00 0e a1"),
+        (
+            6850,
             "in aa 77 11 02 06 05 07 02 08 00 0c a1 09 0b 0a 04 0b 00 0e a1",
         ),
     ];
@@ -296,7 +305,7 @@ async fn the_touch_controls_of_one_earbud_are_changed_and_read_back() {
         set(JblSetting::LeftTouch(TouchSet::Volume)).await,
         CONFIRMED
     );
-    assert_eq!(d.jbl().left_touch, read_at(TouchSet::Volume, 5500));
+    assert_eq!(d.jbl().left_touch, read_at(TouchSet::Volume, 5950));
     assert_eq!(
         set(JblSetting::RightTouch(TouchSet::NoiseControl)).await,
         CONFIRMED
@@ -313,6 +322,50 @@ async fn the_touch_controls_of_one_earbud_are_changed_and_read_back() {
         Err(ApiError::InvalidValue { .. })
     ));
     d.check();
+}
+
+// rule H4: what the earbuds were read to do can be changed in JBL's app since. They are asked again, and what no set has is not replaced.
+#[tokio::test(start_paused = true)]
+async fn touch_controls_changed_elsewhere_are_not_replaced() {
+    let volume = Setting::Jbl(JblSetting::LeftTouch(TouchSet::Volume));
+    let refused = |reason| Err(ApiError::Refused { reason });
+    // An earbud does something else by now.
+    let lines = [
+        (5000, ASK_TOUCH),
+        (
+            5050,
+            "in aa 77 11 02 06 05 07 04 08 00 0c a1 09 0a 0a 05 0b 06 0e a1",
+        ),
+    ];
+    let d = connect("JBL Tune Flex 2", &with(FLEX, &lines)).await;
+    d.at(5000).await;
+    assert_eq!(d.set(volume).await, refused(crate::jbl::TOUCH_KEPT));
+    d.check();
+    // Another assistant was chosen: only the playback set has it, so it is not put on the volume set.
+    let lines = [
+        (5000, ASK_TOUCH),
+        (
+            5050,
+            "in aa 77 11 02 06 0d 07 04 08 00 0c 00 09 0a 0a 05 0b 06 0e a4",
+        ),
+        (5450, "out aa 77 09 00 06 01 07 02 08 00 0c 00"),
+        (
+            5500,
+            "in aa 77 11 02 06 01 07 02 08 00 0c 00 09 0a 0a 05 0b 06 0e a4",
+        ),
+    ];
+    let d = connect("JBL Tune Flex 2", &with(FLEX, &lines)).await;
+    d.at(5000).await;
+    assert_eq!(d.set(volume).await, CONFIRMED);
+    d.check();
+    // They say nothing, or refuse to say it.
+    for answer in [None, Some((5050, "in aa ee 02 77 01"))] {
+        let lines: Vec<_> = [(5000, ASK_TOUCH)].into_iter().chain(answer).collect();
+        let d = connect("JBL Tune Flex 2", &with(FLEX, &lines)).await;
+        d.at(5000).await;
+        assert_eq!(d.set(volume).await, refused(crate::jbl::TOUCH_NOT_SAID));
+        d.check();
+    }
 }
 
 // jblcli waits for the information the device sends by itself before it asks

@@ -65,6 +65,10 @@ pub const TOUCH_SETS: [TouchSet; 4] = [
 pub const TOUCH_KEPT: &str =
     "the earbud does something device-center could not set again, so it does not replace it";
 
+/// Why touch controls are not changed when the earbuds do not say first what they do now.
+pub(crate) const TOUCH_NOT_SAID: &str =
+    "the earbuds did not say what their touch controls do now, so nothing was sent";
+
 /// Why noise control cannot be put on an earbud: nobody knows which modes a tap goes through on the model.
 pub(crate) const TOUCH_NO_MODES: &str = "the earbuds have not said which noise control modes a tap goes through; choose it once in the JBL app";
 
