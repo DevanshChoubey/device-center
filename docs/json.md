@@ -636,7 +636,9 @@ What a model does not have is `unsupported`. The names of the paired devices are
 | Name | Value |
 | --- | --- |
 | `noise_control` | `off`, `noise-cancelling`, `transparency`, `adaptive` (models with noise control only; adaptive is read, never set) |
-| `conversational_awareness` | Always unsupported: the earbuds report it only when they connect, not when it changes |
+| `conversational_awareness`, `one_bud_noise_cancelling`, `personalized_volume`, `volume_swipe` | On or off, on the models that have them; read when the link opens |
+| `press_speed` | `default`, `slower`, `slowest`; `volume_swipe_length`: `default`, `longer`, `longest` |
+| `own_link` | macOS only: `{"state": "off"}`, `"on"`, or `"stopped"` with `reason`: whether Device Center's own link to the earbuds is chosen (`dcx airpods-link`) |
 | `ear_detection` | Two of `in-ear`, `out-of-ear`, `in-case`, `not-connected`, the most worn first; the earbuds do not say which is the left one (earbuds that report it only; not read until an earbud moves) |
 
 ### Edifier
