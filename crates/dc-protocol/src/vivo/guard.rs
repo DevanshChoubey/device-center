@@ -100,11 +100,11 @@ macro_rules! later {
 /// The app whose model list (`tws_config.json`) and code the official entries name.
 const MAKERS_APP: &str = "the vivo TWS app for Android";
 
-/// The values of each number of the app's equalizer tables, for the models of the list.
+/// The four values every equalizer table of the app has, for the models of the list.
 const AUDIO_EFFECTS: Source = Source::Command {
-    name: "AudioEffectIds by the number of the model's audio_effect",
+    name: "tws_audio_effect_click_entries_values in every res/values/arrays.xml: 0 to 3; set_audio_effect is 280",
     id: 0x0118,
-    url: "https://github.com/TIANLI0/EncoDeck/blob/42fdf8d7207b7dfb2da4dca79327dbb5ffe02cbe/src/EncoDeck.Protocol/Brands/Vivo/VivoModel.cs#L64-L74",
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/vivo/commands.json#L188",
     date: "2026-12-30",
 };
 

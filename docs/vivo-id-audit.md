@@ -55,7 +55,7 @@ once, however many projects copy it. Each entry of `WRITES` says which kind it r
 | champlus/vivo-tws-mac, `docs/PROTOCOL.md` L52-L54, `README.md` L20 | `1069d84` | MIT | A real TWS 3 Pro: the second byte of the greeting's answer is the version to speak; noise control changed |
 | sos19941015/REA-vivo-TWS, `PROTOCOL.md` | `d934316` | none (facts only) | A second reading of the maker's app (5.0.2.2.20.0): the same commands, the answer to the greeting (`[status, version, API]`, section 3.2), and the maker's table for 24 of the 38 models, which agrees with CurryPods' copy on noise control, effect number, game mode and wear detection for all 24 |
 | Omega-Destroyer/PairFree, `docs/vivo/PROTOCOL.md` | `67877f4` | GPL-3.0 | A third reading (2.2.41.9): the same commands. It did not read the outer frame |
-| TIANLI0/EncoDeck, `VivoModel.cs` L64-L74 | `42fdf8d` | GPL-3.0 | The values of each number of the maker's effect tables (from OppoPodsManager) |
+| Omega-Destroyer/PairFree, `data/vivo/commands.json` L188 | `67877f4` | GPL-3.0 | The app's `arrays.xml`: every model's effect table has 0 standard, 1 clear voice, 2 mega bass, 3 crisp treble; sos19941015 section 4.2 gives the same four |
 | asny374/TWS-Air3Pro-Compose | `0940252` | see its `LICENSE` | An app for a real iQOO TWS Air3 Pro: a greeting in version 4 is answered in version 3; noise control written as mode, level and a third byte |
 
 ## Models tried on hardware
@@ -124,8 +124,9 @@ shown as not confirmed and nothing else happens.
 What each has is the maker's table (`Kyocius/CurryPods` `DeviceModels.json`; each entry of `guard/listed.rs` names the line):
 `noise_reduction` above 0 gives the noise control mode, `audio_effect` the presets of that number, `low_latency_gaming` game mode,
 `earphone_monitor` in-ear detection. A change of the noise control mode sends back the level and the kind exactly as the earbuds
-reported them, and is refused where the answer has none. The level and the kind themselves are not offered. Preset 4, "immersive
-audio", is not offered. The app and `dcx` say that nobody is known to have tried a change, except the noise control of the TWS 3
+reported them, and is refused where the answer has none. The level and the kind themselves are not offered. Of the presets, 0 to 3 are offered on every table and 5
+(audiobook) on tables 4 and 12 only; that other tables have 5, 11 ("Master Hi-Fi") or 4 ("immersive audio") rests on one community
+list (EncoDeck, from OppoPodsManager), so those are not offered. The app and `dcx` say that nobody is known to have tried a change, except the noise control of the TWS 3
 Pro and the iQOO TWS Air3 Pro.
 
 The two headphones are asked for no battery and not where earbuds are: nothing says which of the battery bytes is theirs.

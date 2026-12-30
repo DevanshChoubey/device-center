@@ -264,8 +264,10 @@ fn a_listed_model_takes_what_the_list_gives_it_and_nothing_else() {
     };
     assert_eq!(presets("vivo TWS 2"), [0, 1, 2, 3]);
     assert_eq!(presets("vivo TWS A1"), [0, 1, 2, 3]);
-    assert_eq!(presets("iQOO TWS 1i"), [0, 1, 2, 3, 5]);
-    assert_eq!(presets("vivo TWS 5 Pro"), [0, 1, 2, 3, 5, 0x0B]);
+    assert_eq!(presets("vivo TWS Air3"), [0, 1, 2, 3, 5]);
+    // only a community list says that these tables have 5 or 11
+    assert_eq!(presets("iQOO TWS 1i"), [0, 1, 2, 3]);
+    assert_eq!(presets("vivo TWS 5 Pro"), [0, 1, 2, 3]);
     assert_eq!(presets("vivo TWS 1"), [] as [u8; 0]);
     // only the mode of noise control: three bytes, never two
     let m = model("vivo TWS 3 Pro");

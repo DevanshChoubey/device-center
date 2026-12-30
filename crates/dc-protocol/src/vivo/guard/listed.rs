@@ -40,7 +40,7 @@ const fn noise(model: &'static str, place: &'static str) -> WriteEvidence {
 }
 
 const fn preset(model: &'static str, place: &'static str) -> WriteEvidence {
-    let what = ("the presets of the model's number in the list", "EQ preset");
+    let what = ("0 to 3, and 5 on effect tables 4 and 12", "EQ preset");
     official(model, 0x0118, what, place, AUDIO_EFFECTS)
 }
 

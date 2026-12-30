@@ -5,7 +5,7 @@
   const MODES = [["off", "off", "Off"], ["transparency", "transparency", "Transparency"], ["nc", "nc", "Noise Cancelling"]];
   const MODE = { off: "Off", transparency: "Transparency", nc: "Noise cancelling" };
   const LEVELS = [["adaptive", "Adaptive"], ["mild", "Mild"], ["standard", "Standard"], ["deep", "Deep"], ["plane", "Plane"], ["metro", "Metro"], ["bus", "Bus"]];
-  const EQ3 = [["standard", "Standard"], ["vocal", "Vocal"], ["bass", "Bass"]], EQ5 = [...EQ3, ["treble", "Treble"], ["audiobook", "Audiobook"]], EQ6 = [...EQ5, ["hifi", "Master Hi-Fi"]];
+  const EQ3 = [["standard", "Standard"], ["vocal", "Vocal"], ["bass", "Bass"]], EQ4 = [...EQ3, ["treble", "Treble"]], EQ5 = [...EQ4, ["audiobook", "Audiobook"]], EQ6 = [...EQ5, ["hifi", "Master Hi-Fi"]];
   const NEEDS_NC = "The level can be changed only while noise cancelling is on.";
   const NEEDS_T = "The kind of transparency can be changed only while transparency is on.";
   const NO_LEVEL = "The earbuds report a noise control level Device Center does not know, and a change would have to send it back.";
@@ -39,9 +39,9 @@
             { type: "choice", key: "through", title: "Transparency lets in", value: "voices", options: [["all", "Everything"], ["voices", "Voices"]], locked: f("nc") === "transparency" ? "" : NEEDS_T }] },
           { title: "Sound", rows: [eq(EQ6), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] },
           wear()] }) },
-      /* A model of the maker's list: no levels, no kinds, and the note. Proposed 2026-12-30, not approved yet. */
+      /* A model of the maker's list: no levels, no kinds, and the note. Approved 2026-12-30 by the coordinator, under the owner's delegation. */
       { id: D, name: "Field Buds", model: "iQOO TWS 2", brand: "vivo", cls: "earbuds", tone: "#3fbf8f", parts: parts(64, 70, 30), about: {},
-        page: () => ({ groups: [{ title: "Noise control", rows: [strip()] }, { title: "Sound", rows: [eq(EQ5), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] }, wear()],
+        page: () => ({ groups: [{ title: "Noise control", rows: [strip()] }, { title: "Sound", rows: [eq(EQ4), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] }, wear()],
           note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, EQ preset, game mode, in-ear detection. They come from the maker's own app. A change counts only when the earbuds confirm it." }) }],
     scenes: {
       "vivo": ["Settings", { dev: A }],

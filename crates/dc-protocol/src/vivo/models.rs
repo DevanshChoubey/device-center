@@ -151,32 +151,15 @@ const FOUR: &[EqPreset] = &[
     EqPreset::Treble,
 ];
 
-const FOUR_AND_HIFI: &[EqPreset] = &[
-    EqPreset::Standard,
-    EqPreset::Vocal,
-    EqPreset::Bass,
-    EqPreset::Treble,
-    EqPreset::MasterHiFi,
-];
-
-const SIX: &[EqPreset] = &[
-    EqPreset::Standard,
-    EqPreset::Vocal,
-    EqPreset::Bass,
-    EqPreset::Treble,
-    EqPreset::Audiobook,
-    EqPreset::MasterHiFi,
-];
-
-/// The presets this app can set of the maker's table of effects `number` (`TIANLI0/EncoDeck`
-/// `VivoModel.cs` L64-L74 at 42fdf8d, the same in `OppoPodsManager` `VivoAudioEffectCatalog.cs`). Value
-/// 4, "immersive audio", is in some tables and has no name here; it is not set.
+/// The presets this app can set of the maker's table of effects `number`. Every table has the first four
+/// (Omega-Destroyer/PairFree `data/vivo/commands.json` L188 at 67877f4, read in the app's
+/// `res/values/arrays.xml`). Tables 4 and 12 also have the audiobook one, seen in the app's own frames
+/// (`docs/vivo-id-audit.md`). That other tables have it, "Master Hi-Fi" or "immersive audio" rests on one
+/// community list, so those are not set.
 const fn presets_of(number: u8) -> &'static [EqPreset] {
     match number {
         0 => &[],
-        4..=6 | 12..=14 => FIVE,
-        25 | 27 => FOUR_AND_HIFI,
-        28 | 30 => SIX,
+        4 | 12 => FIVE,
         _ => FOUR,
     }
 }
@@ -458,10 +441,10 @@ mod tests {
         assert_eq!(of("vivo TWS 1"), (false, 0, false, true, false));
         assert_eq!(of("vivo TWS 2e"), (false, 4, false, false, false));
         assert_eq!(of("vivo TWS 3 Pro"), (true, 4, false, true, false));
-        assert_eq!(of("iQOO TWS 1e"), (true, 5, false, true, false));
+        assert_eq!(of("iQOO TWS 1e"), (true, 4, false, true, false));
         assert_eq!(of("vivo TWS Air3"), (false, 5, true, false, false));
-        assert_eq!(of("iQOO TWS 5"), (true, 5, true, true, false));
-        assert_eq!(of("vivo TWS 5 Pro"), (true, 6, true, true, false));
+        assert_eq!(of("iQOO TWS 5"), (true, 4, true, true, false));
+        assert_eq!(of("vivo TWS 5 Pro"), (true, 4, true, true, false));
         let listed = VIVO_MODELS
             .iter()
             .filter(|m| m.profile.generation.control_version().is_none());
