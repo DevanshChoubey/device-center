@@ -2,7 +2,7 @@
 //! (design/mock/brands/airpods.js and `pageKit`), and which model has what is
 //! `docs/airpods-id-audit.md` "Models"; the rest is our rules A1, A5 and A10.
 
-use dc_api::airpods::AIRPODS_MODELS;
+use dc_api::airpods::{AIRPODS_MODELS, OneWaySent};
 use dc_core::{Brand, DeviceId, Freshness, LinkState, Timestamp, WriteState};
 
 use super::*;
@@ -12,7 +12,6 @@ use crate::view::kit::{CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Group, ModeStr
 use crate::view::labels::ModeStatus;
 
 const NAME: &str = "Studio Pods";
-const CA_LINE: &str = "The earbuds report it only when they connect, not when it changes.";
 
 fn live<T>(value: T) -> Reading<T> {
     Reading::Value {
@@ -23,6 +22,22 @@ fn live<T>(value: T) -> Reading<T> {
 
 fn on(mode: NoiseMode) -> Reading<WriteState<NoiseMode>> {
     live(WriteState::Confirmed(mode))
+}
+
+/// The reading of a setting read at connect, or `Unsupported` on a model without it.
+fn tune(m: &AirpodsModel, kind: TuneKind, value: Tune) -> Reading<WriteState<Tune>> {
+    if m.has(kind) {
+        Reading::Value {
+            value: WriteState::Confirmed(value),
+            freshness: Freshness::Snapshot {
+                read_at: at("2026-11-25T14:00:00Z"),
+            },
+        }
+    } else {
+        Reading::Unsupported {
+            reason: "not on this model".to_owned(),
+        }
+    }
 }
 
 /// A connected `model` with both earbuds worn and noise cancelling on, as far as it reports them.
@@ -59,14 +74,40 @@ fn device(model: &str) -> DeviceSnapshot {
                 },
             }
         },
-        conversational_awareness: Reading::Unsupported {
-            reason: "the earbuds report it only when they connect, not when it changes".to_owned(),
-        },
+        conversational_awareness: tune(
+            m,
+            TuneKind::ConversationalAwareness,
+            Tune::ConversationalAwareness(true),
+        ),
+        one_bud_noise_cancelling: tune(
+            m,
+            TuneKind::OneBudNoiseCancelling,
+            Tune::OneBudNoiseCancelling(false),
+        ),
+        press_speed: tune(
+            m,
+            TuneKind::PressSpeed,
+            Tune::PressSpeed(PressSpeed::Default),
+        ),
+        press_and_hold: m.cycle_modes(),
+        ear_detection_switch: m.has_one_way(OneWayKind::EarDetection),
+        sent: Vec::new(),
         ear_detection: if m.ear_detection {
             live([Placement::InEar, Placement::InEar])
         } else {
             Reading::Unsupported { reason: no() }
         },
+        personalized_volume: tune(
+            m,
+            TuneKind::PersonalizedVolume,
+            Tune::PersonalizedVolume(true),
+        ),
+        volume_swipe: tune(m, TuneKind::VolumeSwipe, Tune::VolumeSwipe(true)),
+        volume_swipe_length: tune(
+            m,
+            TuneKind::VolumeSwipeLength,
+            Tune::VolumeSwipeLength(SwipeLength::Default),
+        ),
     });
     s
 }
@@ -129,7 +170,7 @@ fn a_pro_2_offers_two_modes_and_says_why_not_the_others() {
     let (groups, note) = groups(&s);
     assert_eq!(
         groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
-        ["Noise control", "Controls"]
+        ["Noise control", "Settings", "Controls"]
     );
     assert_eq!(note, CONFIRMED_NOTE);
     let m = strip(&groups[0].rows);
@@ -138,11 +179,8 @@ fn a_pro_2_offers_two_modes_and_says_why_not_the_others() {
     assert_eq!(m.write(1), None, "the one that is on");
     assert_eq!(reasons(&groups[0].rows), [NO_OFF, NO_ADAPTIVE]);
     assert_eq!(
-        groups[1].rows,
-        [
-            value("Ear detection", None, Some("Both in the ear")),
-            value("Conversational awareness", Some(CA_LINE), None),
-        ]
+        groups[2].rows,
+        [value("Ear detection", None, Some("Both in the ear"))]
     );
 }
 
@@ -152,7 +190,9 @@ fn a_model_with_a_free_off_offers_it_without_a_reason() {
     for model in ["AirPods Max", "Beats Studio Pro"] {
         let s = device(model);
         let (groups, note) = groups(&s);
-        assert_eq!(groups.len(), 1, "{model}");
+        // The Max have press speed too; the Studio Pro has noise control only.
+        let count = if model == "AirPods Max" { 2 } else { 1 };
+        assert_eq!(groups.len(), count, "{model}");
         let m = strip(&groups[0].rows);
         assert_eq!(labels(m), ["Off", "Transparency", "Noise Cancelling"]);
         assert_eq!(m.write(0), Some(set(NoiseMode::Off)));
@@ -297,6 +337,21 @@ fn after_a_lost_link_the_values_are_dated_and_off() {
         value: [Placement::InEar, Placement::InEar],
         freshness: Freshness::Stale { since },
     };
+    let a = s.airpods.as_mut().unwrap();
+    for reading in [
+        &mut a.conversational_awareness,
+        &mut a.one_bud_noise_cancelling,
+        &mut a.press_speed,
+        &mut a.personalized_volume,
+        &mut a.volume_swipe,
+        &mut a.volume_swipe_length,
+    ] {
+        let value = reading.value().cloned().unwrap();
+        *reading = Reading::Value {
+            value,
+            freshness: Freshness::Stale { since },
+        };
+    }
     let (groups, note) = groups(&s);
     let m = strip(&groups[0].rows);
     assert_eq!((m.write(0), m.write(1)), (None, None));
@@ -308,16 +363,10 @@ fn after_a_lost_link_the_values_are_dated_and_off() {
 
 // `airpods-values`, `airpods-battery`
 #[test]
-fn a_model_with_nothing_to_change_shows_its_readings_only() {
-    let (groups_3, note) = groups(&device("AirPods 3rd Gen"));
-    assert_eq!(
-        groups_3[0].rows,
-        [value("Ear detection", None, Some("Both in the ear"))]
-    );
-    assert_eq!((groups_3.len(), note.as_str()), (1, VALUES_ONLY));
-
+fn a_model_with_nothing_to_change_shows_its_battery_only() {
     let (nothing, note) = groups(&device("Beats Solo 4"));
     assert_eq!((nothing, note.as_str()), (Vec::new(), BATTERY_ONLY));
+    assert!(sends(&device("Beats Solo 4"), &Writes::new(), &now()).is_none());
 }
 
 // `airpods-unread`: the reason is dc-api's (`AirpodsReadings::for_model`).
@@ -338,17 +387,6 @@ fn a_model_whose_noise_control_is_not_read_says_so() {
         );
         assert_eq!(groups(&s).1, BATTERY_ONLY);
     }
-}
-
-// `AirPods` Max 2 has conversational awareness: its line does not call headphones earbuds.
-#[test]
-fn headphones_are_named_as_such() {
-    let line = "The headphones report it only when they connect, not when it changes.";
-    assert!(rows(&device("AirPods Max 2")).contains(&value(
-        "Conversational awareness",
-        Some(line),
-        None
-    )));
 }
 
 // Rule A10: every model of the table has its page, whatever the link, and offers only what the
@@ -378,6 +416,120 @@ fn every_model_has_the_page_in_place_of_the_notice() {
         s.link = LinkState::NotConnected { last_seen: None };
         assert!(settings_in_app(&s), "{} not connected", model.name);
     }
+}
+
+// `airpods`: the volume settings, each only on the models two sources name, and the note that says what
+// a change does before anything is chosen.
+#[test]
+fn the_volume_settings_are_drawn_on_the_models_that_have_them() {
+    let group = |model: &str| {
+        let s = device(model);
+        groups(&s).0.into_iter().find(|g| g.title == "Settings")
+    };
+    for model in ["Beats Studio Pro", "Beats Flex"] {
+        assert!(group(model).is_none(), "{model}");
+    }
+    let pro = group("AirPods Pro 2nd Gen").unwrap();
+    assert_eq!(pro.note.as_deref(), Some(DATED_NOTE));
+    assert_eq!(pro.rows.len(), 6);
+    let anc = group("AirPods 4th Gen with ANC").unwrap();
+    let [_, _, Row::Switch(personal), Row::Choice(_)] = anc.rows.as_slice() else {
+        panic!("{:?}", anc.rows);
+    };
+    assert_eq!(personal.title, "Personalized volume");
+    assert!(personal.on && personal.enabled);
+    assert_eq!(
+        personal.target,
+        Setting::Airpods(AirpodsSetting::Tune(Tune::PersonalizedVolume(false)))
+    );
+}
+
+// `airpods-volume-failed` (rule A5)
+#[test]
+fn a_volume_setting_not_confirmed_stays_on_what_was_reported() {
+    let mut s = device("AirPods Pro 2nd Gen");
+    s.airpods.as_mut().unwrap().personalized_volume = live(WriteState::NotConfirmed {
+        requested: Tune::PersonalizedVolume(false),
+        last_confirmed: Tune::PersonalizedVolume(true),
+    });
+    let rows = rows(&s);
+    let found = rows.iter().find_map(|r| match r {
+        Row::Switch(sw) if sw.title == "Personalized volume" => Some(sw),
+        Row::Switch(_)
+        | Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Slider(_)
+        | Row::Value(_)
+        | Row::Reason(_) => None,
+    });
+    let sw = found.unwrap();
+    assert!(sw.on);
+    assert_eq!(
+        sw.retry,
+        Some(Setting::Airpods(AirpodsSetting::Tune(
+            Tune::PersonalizedVolume(false)
+        )))
+    );
+}
+
+// `airpods-volume-unreported`: a setting the earbuds did not say is not offered.
+#[test]
+fn a_setting_the_earbuds_did_not_report_has_no_row() {
+    let mut s = device("AirPods Pro 2nd Gen");
+    let a = s.airpods.as_mut().unwrap();
+    a.press_speed = Reading::Error(ReadError::NoReply);
+    a.one_bud_noise_cancelling = Reading::Error(ReadError::NotReadYet);
+    let settings = groups(&s).0.into_iter().find(|g| g.title == "Settings");
+    assert_eq!(settings.unwrap().rows.len(), 4);
+}
+
+// `airpods-send`: what is only sent is never marked as the earbuds' setting.
+#[test]
+fn what_cannot_be_confirmed_is_sent_and_warned_about_first() {
+    let s = device("AirPods Pro 2nd Gen");
+    let page = sends(&s, &Writes::new(), &now()).unwrap();
+    let [cycle, ear] = page.rows.as_slice() else {
+        panic!("{:?}", page.rows);
+    };
+    // No Off on this model: four choices of two or three of its modes.
+    assert_eq!(
+        cycle
+            .values
+            .iter()
+            .map(|v| v.0.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Transparency + Noise cancelling",
+            "Transparency + Adaptive",
+            "Noise cancelling + Adaptive",
+            "Transparency + Noise cancelling + Adaptive",
+        ]
+    );
+    assert_eq!(
+        ear.sub,
+        "Off: music won't pause when you take an earbud out."
+    );
+    assert_eq!((ear.waits, ear.line.clone()), (None, UnreadLine::None));
+    assert!(ear.enabled);
+}
+
+#[test]
+fn what_was_sent_says_when_and_that_nobody_knows_more() {
+    let mut s = device("AirPods Pro 2nd Gen");
+    let what = OneWay::EarDetection(false);
+    s.airpods.as_mut().unwrap().sent = vec![OneWaySent {
+        what,
+        at: at("2026-11-25T14:32:00Z"),
+    }];
+    let page = sends(&s, &Writes::new(), &now()).unwrap();
+    let UnreadLine::Sent(line) = &page.rows[1].line else {
+        panic!("{:?}", page.rows[1].line);
+    };
+    assert!(
+        line.ends_with("Off. The earbuds can't confirm it."),
+        "{line}"
+    );
+    assert_eq!(page.rows[0].line, UnreadLine::None);
 }
 
 #[test]

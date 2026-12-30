@@ -1,6 +1,6 @@
 pkgbase = device-center-bin
 	pkgdesc = Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line
-	pkgver = 0.1.30
+	pkgver = 0.1.32
 	pkgrel = 1
 	url = https://github.com/DevanshChoubey/device-center
 	arch = x86_64
@@ -26,13 +26,13 @@ pkgbase = device-center-bin
 	optdepends = upower: batteries of other devices
 	optdepends = xdg-desktop-portal: global shortcuts
 	optdepends = xdg-utils: open links in the browser
-	provides = device-center=0.1.30
+	provides = device-center=0.1.32
 	conflicts = device-center
 	options = !strip
 	options = !debug
-	source_x86_64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.30/device-center_0.1.30_amd64.deb
-	sha256sums_x86_64 = f8020109983471276da30bd61a12981129df9078d47909967ba02a8623b9f6dc
-	source_aarch64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.30/device-center_0.1.30_arm64.deb
-	sha256sums_aarch64 = 52b3ba29c484f51c56588f48dc39f9ea9a50f5d4c02ad00c2601dd7a2fa14fd1
+	source_x86_64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.32/device-center_0.1.32_amd64.deb
+	sha256sums_x86_64 = 9afaa105888a1ae859394b6e1bbd38d2e98ac8eb87cc5e28418f4420f0138eb4
+	source_aarch64 = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.32/device-center_0.1.32_arm64.deb
+	sha256sums_aarch64 = 172834dd17a448408cdaf537b9d67d6390e968a9e0fa90b459607757a589a920
 
 pkgname = device-center-bin

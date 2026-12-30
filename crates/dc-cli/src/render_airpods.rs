@@ -1,9 +1,12 @@
 //! What `dcx` prints for the readings of AirPods and Beats.
 
-use dc_api::airpods::{AirpodsReadings, AirpodsSetting, NoiseMode, Placement};
+use dc_api::airpods::{
+    AirpodsReadings, AirpodsSetting, NoiseMode, OneWay, Placement, PressSpeed, SwipeLength, Tune,
+    TuneKind,
+};
 use dc_core::Freshness;
 
-use crate::render::{reading, switch, write_state};
+use crate::render::{reading, write_state};
 
 /// The lines of a status block, as (label, text).
 pub(crate) fn lines(a: &AirpodsReadings) -> Vec<(String, String)> {
@@ -15,14 +18,61 @@ pub(crate) fn lines(a: &AirpodsReadings) -> Vec<(String, String)> {
             }),
         ),
         (
-            "Conversational awareness".to_owned(),
-            reading(&a.conversational_awareness, |v| switch(*v)),
-        ),
-        (
             "Ear detection".to_owned(),
             reading(&a.ear_detection, |v| worn(*v)),
         ),
     ]
+    .into_iter()
+    .chain(TuneKind::ALL.map(|kind| {
+        (
+            title(kind).to_owned(),
+            reading(a.tune(kind), |w| write_state(w, |v| word(*v).to_owned())),
+        )
+    }))
+    .collect()
+}
+
+const fn title(kind: TuneKind) -> &'static str {
+    match kind {
+        TuneKind::ConversationalAwareness => "Conversational awareness",
+        TuneKind::OneBudNoiseCancelling => "Noise cancelling with one earbud",
+        TuneKind::PressSpeed => "Press speed",
+        TuneKind::PersonalizedVolume => "Personalized volume",
+        TuneKind::VolumeSwipe => "Volume swipe",
+        TuneKind::VolumeSwipeLength => "Time between swipes",
+    }
+}
+
+const fn word(tune: Tune) -> &'static str {
+    match tune {
+        Tune::ConversationalAwareness(on)
+        | Tune::OneBudNoiseCancelling(on)
+        | Tune::PersonalizedVolume(on)
+        | Tune::VolumeSwipe(on) => {
+            if on {
+                "On"
+            } else {
+                "Off"
+            }
+        }
+        Tune::PressSpeed(PressSpeed::Default) | Tune::VolumeSwipeLength(SwipeLength::Default) => {
+            "Default"
+        }
+        Tune::PressSpeed(PressSpeed::Slower) => "Slower",
+        Tune::PressSpeed(PressSpeed::Slowest) => "Slowest",
+        Tune::VolumeSwipeLength(SwipeLength::Longer) => "Longer",
+        Tune::VolumeSwipeLength(SwipeLength::Longest) => "Longest",
+    }
+}
+
+/// What `dcx set` says after sending what the earbuds can't confirm.
+pub(crate) fn sent(what: OneWay) -> String {
+    let warning = if what == OneWay::EarDetection(false) {
+        " Music won't pause when you take an earbud out."
+    } else {
+        ""
+    };
+    format!("Sent. The earbuds can't confirm it.{warning}")
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -34,6 +84,10 @@ pub(crate) fn confirmed_value(
         AirpodsSetting::NoiseControl(_) => {
             crate::confirmed(&a.noise_control, |v| mode(*v).to_owned())
         }
+        AirpodsSetting::Tune(tune) => {
+            crate::confirmed(a.tune(tune.kind()), |v| word(*v).to_owned())
+        }
+        AirpodsSetting::Send(_) => Err("the earbuds never say it".to_owned()),
     }
 }
 

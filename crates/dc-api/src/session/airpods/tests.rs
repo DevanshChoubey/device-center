@@ -10,11 +10,14 @@
 
 use std::fmt::Write as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use dc_core::{DeviceClass, DeviceId, Part, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AIRPODS_MODELS, AIRPODS_UUID};
-use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, parse};
+use dc_transport::{
+    BtAddr, LinkProfile, PairedDevice, RecordedTransport, Transport, TransportError, parse,
+};
 use tokio::sync::oneshot;
 use tokio::time::sleep;
 
@@ -23,6 +26,7 @@ use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 
 mod real_device;
+mod tune;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
@@ -36,7 +40,6 @@ const BATTERY_MAX: &str = "in 04 00 04 00 04 00 01 01 01 50 01 01";
 const NC: &str = "in 04 00 04 00 09 00 0d 02 00 00 00";
 const TRANSPARENCY: &str = "in 04 00 04 00 09 00 0d 03 00 00 00";
 const ADAPTIVE: &str = "in 04 00 04 00 09 00 0d 04 00 00 00";
-const CA_REASON: &str = "the earbuds report it only when they connect, not when it changes";
 const UNKNOWN_MODE: &str = "in 04 00 04 00 09 00 0d 09 00 00 00";
 const CA_ON: &str = "in 04 00 04 00 09 00 28 01 00 00 00";
 const TO_TRANSPARENCY: &str = "out 04 00 04 00 09 00 0d 03 00 00 00";
@@ -70,13 +73,20 @@ fn pro2_start() -> Vec<(u32, &'static str)> {
 
 struct Device {
     transport: RecordedTransport,
+    second: Option<RecordedTransport>,
+    reopened: Arc<AtomicUsize>,
     state: watch::Receiver<DeviceSnapshot>,
     commands: mpsc::Sender<SessionCommand>,
 }
 
 /// Connects to a device of `name` that says `lines`: (milliseconds, packet).
 async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
-    let model = model(name);
+    connect_twice(name, lines, None).await
+}
+
+/// A transport of `model` that says `lines` on every link opened.
+fn transport(model: &AirpodsModel, lines: &[(u32, &str)]) -> RecordedTransport {
+    let name = model.name;
     let mut text = format!("# provenance: derived-doc\n# model: {name}\n");
     for (at, packet) in lines {
         writeln!(text, "{at} {packet}").unwrap();
@@ -89,7 +99,31 @@ async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
         connected: true,
         identity_known: true,
     };
-    let transport = RecordedTransport::new(device, parse(&text).unwrap());
+    RecordedTransport::new(device, parse(&text).unwrap())
+}
+
+/// As [`connect`]; `second` is what the next accessory link says, `None` that none opens.
+async fn connect_twice(
+    name: &str,
+    lines: &[(u32, &str)],
+    second: Option<&[(u32, &str)]>,
+) -> Device {
+    let model = model(name);
+    let second = second.map(|lines| self::transport(model, lines));
+    let again = second.clone();
+    let reopened = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&reopened);
+    let reopen: Reopen = Box::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        let again = again.clone();
+        Box::pin(async move {
+            match again {
+                Some(t) => t.open(ADDR, LinkProfile::L2cap { psm: AAP_PSM }).await,
+                None => Err(TransportError::NotConnected),
+            }
+        })
+    });
+    let transport = self::transport(model, lines);
     let link = transport
         .open(ADDR, LinkProfile::L2cap { psm: AAP_PSM })
         .await
@@ -108,10 +142,12 @@ async fn connect(name: &str, lines: &[(u32, &str)]) -> Device {
     seed.settings = crate::airpods::settings_support(model);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_airpods(link, clock, model, state_tx, rx));
+    tokio::spawn(run_airpods(link, reopen, clock, model, state_tx, rx));
     sleep(Duration::from_millis(300)).await;
     Device {
         transport,
+        second,
+        reopened,
         state,
         commands,
     }
@@ -154,6 +190,9 @@ impl Device {
     /// Everything sent was expected, in this order.
     fn check(&self) {
         assert_eq!(self.transport.mismatches(), Vec::<String>::new());
+        if let Some(second) = &self.second {
+            assert_eq!(second.mismatches(), Vec::<String>::new());
+        }
     }
 }
 
@@ -186,11 +225,14 @@ async fn an_airpods_pro_2_is_read_from_its_reports() {
         }
     );
     // librepods L138: conversational awareness is reported once, after the request for reports,
-    // and never when it changes, so a value read at connect cannot be shown as current (rule A1).
+    // and never when it changes, so it is dated, not live (rule A1).
     assert_eq!(
         r.conversational_awareness,
-        Reading::Unsupported {
-            reason: CA_REASON.to_owned()
+        Reading::Value {
+            value: WriteState::Confirmed(Tune::ConversationalAwareness(true)),
+            freshness: Freshness::Snapshot {
+                read_at: Timestamp::from_millis(260)
+            }
         }
     );
     e.check();
@@ -239,9 +281,7 @@ async fn a_silent_device_is_no_reply_and_stays_connected() {
     assert_eq!(r.noise_control, Reading::Error(ReadError::NoReply));
     assert_eq!(
         r.conversational_awareness,
-        Reading::Unsupported {
-            reason: CA_REASON.to_owned()
-        }
+        Reading::Error(ReadError::NoReply)
     );
     e.check();
 }

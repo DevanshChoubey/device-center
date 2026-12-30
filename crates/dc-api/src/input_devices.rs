@@ -1095,6 +1095,8 @@ mod tests_asus;
 #[cfg(test)]
 mod tests_atk;
 #[cfg(test)]
+mod tests_corsair;
+#[cfg(test)]
 mod tests_depth;
 #[cfg(test)]
 mod tests_extras;

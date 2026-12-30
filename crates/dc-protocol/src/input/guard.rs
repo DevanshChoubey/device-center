@@ -112,6 +112,12 @@ impl Frame {
         Ok(Self { bytes, listed })
     }
 
+    /// Checks the one write of the Scimitar RGB Elite, angle snapping.
+    pub(crate) fn scimitar(model: &super::Model, bytes: Vec<u8>) -> Result<Self, Refused> {
+        let listed = corsair::scimitar::write_command(model, &bytes).ok_or(Refused)?;
+        Ok(Self { bytes, listed })
+    }
+
     /// Checks a Logitech report to `feature` (0 for the root) against what is sent to that feature.
     ///
     /// # Errors

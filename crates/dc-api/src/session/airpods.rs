@@ -19,6 +19,12 @@
 //!   the change waiting (AirPods 4 with ANC report the mode before after a change they made), until
 //!   5 s pass: then it is not confirmed, beside the mode last reported. A change to the mode the device last reported on this link is confirmed
 //!   without sending anything.
+//! - The settings of [`Tune`] (conversational awareness, one earbud, press speed and the volume
+//!   settings) are reported when the link opens, not when they change elsewhere, so they are dated. A change is confirmed by a report of it; with none within 2 s the
+//!   accessory link (not the audio link) is closed and opened once, and what the earbuds then report
+//!   decides. Nothing is asked for unless the earbuds reported the setting on this connection.
+//! - The press-and-hold cycle and automatic ear detection are never reported. They are sent once,
+//!   end as not confirmed, and only what was sent and when is kept.
 //! - Ear detection is reported when an earbud moves. No source shows a report right after the
 //!   request, so none is owed: without one the reading stays `NotReadYet`.
 //! - There is no silence check (rule H6): an idle device sends nothing.
@@ -33,16 +39,19 @@ use dc_protocol::airpods::messages::{
     Cell, Charging, Component, Level, Message, NoiseMode, Placement, Raw, Request, decode,
 };
 use dc_protocol::airpods::models::AirpodsModel;
-use dc_transport::Link;
+use dc_protocol::airpods::send::{Cycle, OneWay};
+use dc_protocol::airpods::tune::{Tune, TuneKind};
+use dc_transport::{BoxFuture, Link, TransportError};
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::{Instant, sleep_until};
+use tokio::time::{Instant, sleep, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
 use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::airpods::{
-    AirpodsReadings, AirpodsSetting, airpods_unreadable, batteries, settable_modes,
+    AirpodsReadings, AirpodsSetting, OneWaySent, airpods_unreadable, batteries, one_way_name,
+    settable_modes, tune_name,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -51,6 +60,17 @@ const AFTER_HANDSHAKE: Duration = Duration::from_millis(250);
 /// How long the handshake may go unanswered before the request for reports goes out anyway: real
 /// devices took up to 2 s (`docs/airpods-id-audit.md`).
 const UNANSWERED: Duration = Duration::from_secs(3);
+/// How long a change of a [`Tune`] is waited for before the link is opened again.
+const ECHO_WAIT: Duration = Duration::from_secs(2);
+/// The pause between closing the accessory link and opening it again.
+const CLOSE_PAUSE: Duration = Duration::from_millis(500);
+/// How long the new link has to report the setting: the handshake's wait and the reports'.
+const READ_AGAIN: Duration = UNANSWERED.saturating_add(REPLY_WAIT);
+
+/// Opens another accessory link to the same device.
+pub(crate) type Reopen =
+    Box<dyn FnMut() -> BoxFuture<'static, Result<Link, TransportError>> + Send + Sync>;
+
 /// What an invalid noise control mode is called.
 const NOISE: &str = "noise control mode";
 /// What an invalid ear detection byte is called.
@@ -61,6 +81,7 @@ const EAR_DETECTION: &str = "ear detection";
 /// is stale.
 pub(crate) async fn run_airpods(
     link: Link,
+    reopen: Reopen,
     clock: Clock,
     model: &'static AirpodsModel,
     state: watch::Sender<DeviceSnapshot>,
@@ -70,6 +91,7 @@ pub(crate) async fn run_airpods(
     let session = Session {
         rx: link.rx,
         tx: link.tx,
+        reopen,
         clock,
         model,
         state,
@@ -115,11 +137,19 @@ enum Stage {
     Running,
 }
 
+/// What a change asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Noise(NoiseMode),
+    Tune(Tune),
+}
+
 /// The change in flight.
 #[derive(Debug)]
 struct Write {
-    /// The mode asked for.
-    mode: NoiseMode,
+    asked: Asked,
+    /// The link was opened again to read the value.
+    reread: bool,
     /// When it is given up.
     due: Instant,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -128,6 +158,7 @@ struct Write {
 struct Session {
     rx: mpsc::Receiver<Vec<u8>>,
     tx: mpsc::Sender<Vec<u8>>,
+    reopen: Reopen,
     clock: Clock,
     model: &'static AirpodsModel,
     state: watch::Sender<DeviceSnapshot>,
@@ -176,7 +207,11 @@ impl Session {
                     Some(SessionCommand::Refresh | SessionCommand::Allow(_)) => {}
                     Some(SessionCommand::Close) | None => return Err(Stop::Closed),
                 },
-                () = wait_for(due.into_iter().flatten().min()) => self.timer(),
+                () = wait_for(due.into_iter().flatten().min()) => {
+                    if self.timer() {
+                        self.read_again().await?;
+                    }
+                }
             }
         }
     }
@@ -196,8 +231,13 @@ impl Session {
                 not_read_yet(&mut part.reading);
             }
             if let Some(a) = s.airpods.as_mut() {
+                // What was sent belongs to the link it was sent on.
+                a.sent.clear();
                 not_read_yet(&mut a.noise_control);
                 not_read_yet(&mut a.ear_detection);
+                for kind in TuneKind::ALL {
+                    not_read_yet(a.tune_mut(kind));
+                }
             }
         });
     }
@@ -243,7 +283,9 @@ impl Session {
         }
     }
 
-    fn timer(&mut self) {
+    /// Says what had no reply, and ends the change that is out of time. `true` when the link is to
+    /// be opened again to read a change.
+    fn timer(&mut self) -> bool {
         let now = Instant::now();
         let silent = match self.stage {
             Stage::WaitUntil(at) if at <= now => Some(Stage::Running),
@@ -266,12 +308,49 @@ impl Session {
                 }
                 if let Some(a) = s.airpods.as_mut() {
                     no_reply(&mut a.noise_control);
+                    for kind in TuneKind::ALL {
+                        no_reply(a.tune_mut(kind));
+                    }
                 }
             });
         }
-        if self.write.as_ref().is_some_and(|w| w.due <= now) {
-            self.not_confirmed();
+        match &self.write {
+            Some(w) if w.due <= now => match w.asked {
+                Asked::Tune(_) if !w.reread => return true,
+                Asked::Tune(_) | Asked::Noise(_) => self.not_confirmed(),
+            },
+            Some(_) | None => {}
         }
+        false
+    }
+
+    /// Closes the accessory link and opens it again, so the earbuds report their settings. The
+    /// audio link is not touched.
+    async fn read_again(&mut self) -> Result<(), Stop> {
+        // A report that is already there may end the change.
+        while let Ok(packet) = self.rx.try_recv() {
+            self.receive(&packet);
+        }
+        if self.write.is_none() {
+            return Ok(());
+        }
+        info!("reading a change back over a new accessory link");
+        self.rx = mpsc::channel(1).1;
+        self.tx = mpsc::channel(1).0;
+        sleep(CLOSE_PAUSE).await;
+        let link = (self.reopen)().await.map_err(|error| {
+            debug!(%error, "the link did not open again");
+            Stop::LinkLost
+        })?;
+        self.rx = link.rx;
+        self.tx = link.tx;
+        self.stage = Stage::Handshake;
+        if let Some(write) = self.write.as_mut() {
+            let now = Instant::now();
+            write.reread = true;
+            write.due = now.checked_add(READ_AGAIN).unwrap_or(now);
+        }
+        Ok(())
     }
 
     fn receive(&mut self, packet: &[u8]) {
@@ -294,6 +373,9 @@ impl Session {
                         }
                         if let Some(a) = s.airpods.as_mut() {
                             asked_again(&mut a.noise_control);
+                            for kind in TuneKind::ALL {
+                                asked_again(a.tune_mut(kind));
+                            }
                         }
                     });
                 }
@@ -316,9 +398,12 @@ impl Session {
                     self.readings(|a| a.ear_detection = worn(placements, freshness));
                 }
             }
-            // Reported once, when reports are asked for, and never on a change (librepods
-            // `docs/AAP Definitions.md` L138), so it is not shown: the reading stays `Unsupported`.
-            Message::ConversationalAwareness(_) => self.initialised = true,
+            Message::Tune(kind, value) => {
+                self.initialised = true;
+                if self.model.has(kind) {
+                    self.tune(kind, value);
+                }
+            }
         }
     }
 
@@ -377,13 +462,56 @@ impl Session {
                 return;
             }
         };
-        match &self.write {
-            Some(write) if write.mode == mode => {
+        match self.write.as_ref().map(|w| w.asked) {
+            Some(Asked::Noise(asked)) if asked == mode => {
                 self.readings(|a| observe(&mut a.noise_control, mode, freshness));
                 self.conclude(WriteOutcome::Confirmed);
             }
-            Some(_) => self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness)),
-            None => self.readings(|a| observe(&mut a.noise_control, mode, freshness)),
+            Some(Asked::Noise(_)) => {
+                self.readings(|a| keep_pending(&mut a.noise_control, mode, freshness));
+            }
+            Some(Asked::Tune(_)) | None => {
+                self.readings(|a| observe(&mut a.noise_control, mode, freshness));
+            }
+        }
+    }
+
+    /// A report of one of the settings. It is dated: the earbuds do not report a later change.
+    fn tune(&mut self, kind: TuneKind, value: Raw<Tune>) {
+        let dated = Freshness::Snapshot {
+            read_at: self.clock.now(),
+        };
+        let asked = self.write.as_ref().and_then(|w| match w.asked {
+            Asked::Tune(t) if t.kind() == kind => Some((t, w.reread)),
+            Asked::Tune(_) | Asked::Noise(_) => None,
+        });
+        let value = match value {
+            Ok(value) => value,
+            Err(_) if asked.is_some() => return,
+            Err(raw) => {
+                self.readings(|a| {
+                    *a.tune_mut(kind) = Reading::Error(ReadError::InvalidValue {
+                        what: tune_name(kind),
+                        raw: u32::from(raw),
+                    });
+                });
+                return;
+            }
+        };
+        match asked {
+            // Another value on the link the change went out on: it may still come.
+            Some((t, false)) if t != value => {
+                self.readings(|a| keep_pending(a.tune_mut(kind), value, dated));
+            }
+            Some((t, _)) => {
+                self.readings(|a| observe(a.tune_mut(kind), value, dated));
+                self.conclude(if t == value {
+                    WriteOutcome::Confirmed
+                } else {
+                    WriteOutcome::NotConfirmed
+                });
+            }
+            None => self.readings(|a| observe(a.tune_mut(kind), value, dated)),
         }
     }
 
@@ -397,10 +525,16 @@ impl Session {
         while let Ok(packet) = self.rx.try_recv() {
             self.receive(&packet);
         }
-        let mode = match self.begin(setting) {
-            Ok(Begin::Send(mode)) => mode,
+        let asked = match self.begin(setting) {
+            Ok(Begin::Send(asked)) => asked,
             Ok(Begin::AlreadySo) => {
                 let _ = reply.send(Ok(WriteOutcome::Confirmed));
+                return Ok(());
+            }
+            Ok(Begin::Once(what)) => {
+                self.send(Request::SendOneWay(what)).await?;
+                self.sent(what);
+                let _ = reply.send(Ok(WriteOutcome::NotConfirmed));
                 return Ok(());
             }
             Err(error) => {
@@ -408,21 +542,35 @@ impl Session {
                 return Ok(());
             }
         };
+        let (wait, request) = match asked {
+            Asked::Noise(mode) => (REPLY_WAIT, Request::SetNoiseControl(mode)),
+            Asked::Tune(tune) => (ECHO_WAIT, Request::SetTune(tune)),
+        };
         let now = Instant::now();
         self.write = Some(Write {
-            mode,
-            due: now.checked_add(REPLY_WAIT).unwrap_or(now),
+            asked,
+            reread: false,
+            due: now.checked_add(wait).unwrap_or(now),
             reply,
         });
-        self.send(Request::SetNoiseControl(mode)).await
+        self.send(request).await
     }
 
     fn begin(&mut self, setting: Setting) -> Result<Begin, ApiError> {
         let model = self.model;
-        let AirpodsSetting::NoiseControl(mode) = own(setting, model.name)?;
+        let ours = own(setting, model.name)?;
         if self.write.is_some() {
             return Err(ApiError::WritePending);
         }
+        match ours {
+            AirpodsSetting::NoiseControl(mode) => self.begin_noise(mode),
+            AirpodsSetting::Tune(tune) => self.begin_tune(tune),
+            AirpodsSetting::Send(what) => self.begin_one_way(what),
+        }
+    }
+
+    fn begin_noise(&mut self, mode: NoiseMode) -> Result<Begin, ApiError> {
+        let model = self.model;
         if model.noise_control.is_none() {
             return Err(ApiError::FeatureNotOnModel {
                 feature: "noise control",
@@ -443,8 +591,71 @@ impl Session {
         let mut begun = Err(ApiError::StateUnknown {
             feature: "noise control",
         });
-        self.readings(|a| begun = start(&mut a.noise_control, mode, now));
+        self.readings(|a| {
+            // The mode is reported whenever it changes, so the last report is the mode.
+            begun = if reported_already(&a.noise_control, mode) {
+                Ok(Begin::AlreadySo)
+            } else {
+                start(
+                    &mut a.noise_control,
+                    mode,
+                    now,
+                    "noise control",
+                    Asked::Noise(mode),
+                )
+            };
+        });
         begun
+    }
+
+    fn begin_tune(&mut self, tune: Tune) -> Result<Begin, ApiError> {
+        let kind = tune.kind();
+        if !self.model.has(kind) {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: tune_name(kind),
+                model: self.model.name,
+            });
+        }
+        let now = self.clock.now();
+        let feature = tune_name(kind);
+        let mut begun = Err(ApiError::StateUnknown { feature });
+        // Sent even when it is the value reported: it may have been changed since.
+        self.readings(|a| {
+            begun = start(a.tune_mut(kind), tune, now, feature, Asked::Tune(tune));
+        });
+        begun
+    }
+
+    fn begin_one_way(&self, what: OneWay) -> Result<Begin, ApiError> {
+        let model = self.model;
+        let feature = one_way_name(what.kind());
+        let refuse = |feature| ApiError::FeatureNotOnModel {
+            feature,
+            model: model.name,
+        };
+        if !model.has_one_way(what.kind()) {
+            return Err(refuse(feature));
+        }
+        if let OneWay::PressAndHold(cycle) = what {
+            let chosen = cycle.modes();
+            let offered = model.cycle_modes();
+            if chosen.len() < Cycle::MIN || !chosen.iter().all(|m| offered.contains(m)) {
+                return Err(refuse("press and hold with these modes"));
+            }
+        }
+        if !self.initialised {
+            return Err(ApiError::StateUnknown { feature });
+        }
+        Ok(Begin::Once(what))
+    }
+
+    /// Keeps what was sent and when. It is not the earbuds' state.
+    fn sent(&self, what: OneWay) {
+        let at = self.clock.now();
+        self.readings(|a| {
+            a.sent.retain(|s| s.what.kind() != what.kind());
+            a.sent.push(OneWaySent { what, at });
+        });
     }
 
     /// No report of the mode asked for came in time.
@@ -498,9 +709,11 @@ impl Session {
 /// What a change asks of the device.
 enum Begin {
     /// Send it.
-    Send(NoiseMode),
+    Send(Asked),
     /// The device reported this mode on this link already.
     AlreadySo,
+    /// Sent once; nothing can confirm it.
+    Once(OneWay),
 }
 
 /// The setting, if it is ours.
@@ -541,32 +754,37 @@ fn own(setting: Setting, model: &'static str) -> Result<AirpodsSetting, ApiError
     Err(ApiError::FeatureNotOnModel { feature, model })
 }
 
-/// Marks the reading as waiting for `mode`, if the device reported a mode on this link; a mode it
-/// reported already needs nothing sent.
-fn start(
-    reading: &mut Reading<WriteState<NoiseMode>>,
-    mode: NoiseMode,
+/// Whether the device reported `mode` on this link, with no change under way since.
+fn reported_already(reading: &Reading<WriteState<NoiseMode>>, mode: NoiseMode) -> bool {
+    matches!(
+        reading,
+        Reading::Value {
+            value: WriteState::Confirmed(reported),
+            freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
+        } if *reported == mode
+    )
+}
+
+/// Marks the reading as waiting for `value`, if the device reported one on this link.
+fn start<T: Clone + PartialEq>(
+    reading: &mut Reading<WriteState<T>>,
+    value: T,
     now: dc_core::Timestamp,
+    feature: &'static str,
+    asked: Asked,
 ) -> Result<Begin, ApiError> {
-    let unknown = ApiError::StateUnknown {
-        feature: "noise control",
-    };
+    let unknown = ApiError::StateUnknown { feature };
     match reading {
         Reading::Value {
-            value,
+            value: state,
             freshness: Freshness::Live { .. } | Freshness::Snapshot { .. },
-        } => {
-            if *value == WriteState::Confirmed(mode) {
-                return Ok(Begin::AlreadySo);
+        } => match state.clone().request(value, now) {
+            Ok(pending) => {
+                *state = pending;
+                Ok(Begin::Send(asked))
             }
-            match value.clone().request(mode, now) {
-                Ok(pending) => {
-                    *value = pending;
-                    Ok(Begin::Send(mode))
-                }
-                Err(_) => Err(ApiError::WritePending),
-            }
-        }
+            Err(_) => Err(ApiError::WritePending),
+        },
         Reading::Value {
             freshness: Freshness::Stale { .. },
             ..
@@ -577,7 +795,7 @@ fn start(
 }
 
 /// The device reported `reported`, and the write keeps waiting.
-fn keep_pending(reading: &mut Reading<WriteState<NoiseMode>>, reported: NoiseMode, now: Freshness) {
+fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Freshness) {
     if let Reading::Value {
         value: WriteState::Pending { last_confirmed, .. },
         freshness,

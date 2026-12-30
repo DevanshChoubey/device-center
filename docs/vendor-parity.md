@@ -9,7 +9,7 @@ open programs, gestures, lights that move together. A scene for each game, macro
 move together are not.
 
 **Three brands are hardly covered:** Corsair (almost everything is read only), Logitech office devices over Bluetooth or, on Linux, on a Unifying
-receiver (no settings), and AirPods (only the noise control mode can be changed).
+receiver (no settings), and AirPods (noise control, and on some models conversational awareness, personalized volume, volume swipe and press settings).
 
 **Most of what we have was never tried on the real device.** We have tried four models ourselves.
 **Three things will always need the maker:** firmware updates, accounts, and hearing tests. The honest promise is: "you need the maker's app
@@ -119,7 +119,7 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, brightness | high | read only on wireless devices; DPI steps changed on two older cabled mice; `protocol/input/corsair/mod.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
+| DPI, polling rate, brightness | high | read only on wireless devices; DPI steps, stage colours and angle snapping changed on two older cabled mice, angle snapping on the Scimitar RGB Elite; `protocol/input/corsair/mod.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
 | Key assignments, macros, opening programs [CO1] | high | no; `protocol/input/corsair/never.rs` | app, partly device | the same |
 | Profiles for games and programs [CO1] | high | no | app | not built |
 | Lights: Murals from a picture, a film, sound or the screen [CO1] | high | no; `protocol/input/corsair/never.rs` | app; simple ones in the device | needs software mode |
@@ -127,7 +127,7 @@ search. So on Linux and Macs we compete with little.
 | Export and import of profiles, also in part [CO2] | medium | no | app | not built |
 | FlashTap, Rapid Trigger, press depth | medium | no | device `?` | OpenLinkHub alone has them for the K70 PRO TKL, K70 MAX and Vanguard Pro 96, and only in software mode, which is never sent |
 | Fans, pumps, temperatures, the dashboard [CO1] | high for PC builders | no | app | another kind of device: left out |
-| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX. The Virtuoso XT receiver also offers stored sidetone gain, power-off timer and light brightness | headset | The XT receiver alone uses a temporary settings mode. Void Elite sidetone sources disagree |
+| Headset: battery, equalizer (the equalizer: not verified) | medium | partly: battery of the Void Elite, Void v2, Virtuoso XT, SE and MAX, HS80 RGB and MAX. The Virtuoso XT receiver also offers stored sidetone gain, power-off timer and light brightness; the SE and HS80 RGB the timer; the Virtuoso MAX, HS80 MAX and Void v2 the sidetone and timer | headset | These changes need a short visit in software mode, allowed for these receivers alone. Void Elite sidetone sources disagree |
 
 ### Wootility (magnetic keys)
 
@@ -385,13 +385,15 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 | Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
-| Conversation Awareness, Personalized Volume [AP2] | medium | no; `api/airpods.rs` gives the reason | device | the earbuds do not report the change |
-| What pressing and holding does [AP1] | medium | no; `protocol/airpods/guard.rs` | device | the sources disagree, and no report |
+| Conversation Awareness [AP2] | medium | yes, on Linux, seven models; `api/session/airpods.rs` | device | allowed by the owner 2026-12-30; not tried by us |
+| Personalized Volume [AP2] | medium | yes, on Linux, four models; `api/session/airpods.rs` | device | not tried by us |
+| Volume swipe and its time [AP1] | medium | yes, on Linux, four models; `api/session/airpods.rs` | device | not tried by us |
+| What pressing and holding does [AP1] | medium | partly: the modes it steps through and press speed, on Linux; `protocol/airpods/send.rs` | device | the modes are sent and never confirmed; the action itself: the sources disagree |
 | Pause when taken out [AP7] | high | no: we see it and do not pause; `api/pause.rs` (Galaxy only) | app and device | not built: a small step |
 | Spatial Audio, head tracking [AP4] | medium | no | phone or Mac | the sound is made there |
 | Equalizer on newer models [AP7] | low | no; on Linux our sound correction | device `?` | not built |
 | Hearing test, Hearing Aid [AP3] | low, but vital for some | no; `protocol/airpods/guard.rs` | phone, then device | left out: health |
-| Noise cancelling with one earbud, case sounds [AP1, AP7] | low | on four Beats, on Windows and macOS only; `protocol/earbuds/models/beats.rs` | device | over the AirPods' link: no report of the change |
+| Noise cancelling with one earbud, case sounds [AP1, AP7] | low | one earbud: yes on Linux, five models; case sounds: on four Beats, on Windows and macOS only; `protocol/earbuds/models/beats.rs` | device | not tried by us |
 | Rename [AP1] | low | no; `protocol/airpods/guard.rs` | device | left out |
 | Find My: sound and map [AP6] | low | no | cloud | Apple account |
 | Changes over between Apple devices (not verified) | high | no | cloud | Apple account |
@@ -668,8 +670,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Older equalizer forms, ambient only on and off | Sony devices that list them | (b) and (a) | a model that lists type `01`, `02` or `31` (`56`, `58`) or `21` (`66`, `68`), and the usual recording | `sony/guard/lists.rs` |
 | Two devices at once: on and off, choose, forget | Sony, all | (a) for each command, and on the never-sent list; it can cut our link | Sony's app switching it on a WH-1000XM4: the owner has one. Then the owner decides | the same |
 | Adaptive | AirPods | (b) the packet it needs (`4D`) has other bytes in each source. `FF` comes from a Mac's traffic (librepods), and two owners heard Adaptive with it (Pro 3, Pro 2) | an iPhone's or Mac's traffic at connecting and at choosing Adaptive; or the owner's decision that `FF` is settled | `airpods/guard.rs` |
-| Conversation Awareness, level of Adaptive, one earbud, press speed and hold time, the cycle of modes | AirPods | (f) no report after a change | a test: change, connect again, read what the earbuds send at the start. It must hold on real ones | the same |
-| What pressing and holding does | AirPods | (b) and (f) | the same test, with Siri and noise control chosen on an iPhone | the same |
+| Ear detection on or off and the cycle of modes, confirmed | AirPods | (b) they are never reported, so "Send" only | a recording of the earbuds saying them | `airpods/guard.rs` |
+| Level of Adaptive, press-and-hold time, what pressing and holding does, microphone side | AirPods | (b) sources disagree, or one source only | traffic of an iPhone or Mac choosing each value | the same |
 | Rename; case sounds, hearing, head tracking | AirPods | (g) our decision; hearing is health | | the same |
 | Anything | AirPods on Windows and macOS | (g) Windows gives apps no such link; on macOS it is not built | | [brands.md](brands.md) |
 | Two devices at once | Bose QC Ultra Earbuds, both generations | (b) on the byte | the Bose app switching it off and on: `01 0A` | the same |
@@ -731,8 +733,9 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, 3i, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
 | In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
 | Everything | Huawei FreeLace and 7 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
-| Everything | vivo and iQOO, 38 models by name only, every iQOO among them | (g) the maker's list has their settings; nothing that can be followed tells the version of the messages they need. For the TWS 3 Pro (b) | one recording of connecting, battery and one change of noise control, of any of them | `vivo/models.rs` |
-| Touch, spatial audio | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
+| Noise cancelling level, kind of transparency | vivo and iQOO, the 38 models of the maker's list | (b) no source gives the levels of each model that the captures bear out: the one list by noise class has "balanced" where real TWS 4 and 5 use "standard" | the maker's app choosing each level once, on the model | `vivo/models.rs` |
+| Battery | vivo Headphones, iQOO Headphones | (g) nothing says which of the four battery bytes is the headphones' own | one answer to the battery question with the charge known | `vivo/models.rs` |
+| Touch, spatial audio, preset "immersive audio" (4) | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier FitClip Ultra; mode 3 of the W820NB Plus | (e) the question drops the link; (b) two real pairs disagree, wind or a call | nothing for the FitClip; the W820NB Plus: the app choosing wind once | the same |

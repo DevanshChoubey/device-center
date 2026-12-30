@@ -10,28 +10,52 @@ use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, Wri
 
 pub use dc_protocol::airpods::messages::{NoiseMode, Placement};
 pub use dc_protocol::airpods::models::{AIRPODS_MODELS, AirpodsModel, Body, Off};
+pub use dc_protocol::airpods::send::{Cycle, OneWay, OneWayKind};
+pub use dc_protocol::airpods::tune::{PressSpeed, SwipeLength, Tune, TuneKind};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
-
-/// Why conversational awareness is not shown on a model that has it.
-const CONVERSATIONAL_AWARENESS: &str =
-    "the earbuds report it only when they connect, not when it changes";
 
 /// The readings only AirPods and Beats have.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AirpodsReadings {
     /// The noise control mode. Adaptive is read, never set.
     pub noise_control: Reading<WriteState<NoiseMode>>,
-    /// Conversational awareness: always `Unsupported`. The device reports it once, when reports
-    /// are asked for, and never when it changes, so a value read at connect could be shown as
-    /// current after it changed (rule A1).
-    pub conversational_awareness: Reading<bool>,
+    /// Conversational awareness. It, noise cancelling with one earbud, press speed and the three
+    /// volume settings are reported when the accessory link opens and not when they change
+    /// elsewhere, so they are dated (`Snapshot`), never `Live`.
+    pub conversational_awareness: Reading<WriteState<Tune>>,
+    /// Whether noise cancelling stays on with one earbud in.
+    pub one_bud_noise_cancelling: Reading<WriteState<Tune>>,
+    /// How quickly presses have to follow each other.
+    pub press_speed: Reading<WriteState<Tune>>,
     /// Where the two earbuds are, the most worn first. The device does not say which of them is the
     /// left one, so neither does this. It is reported on a change; until the first report it is
     /// `NotReadYet`.
     pub ear_detection: Reading<[Placement; 2]>,
+    /// Personalized volume.
+    pub personalized_volume: Reading<WriteState<Tune>>,
+    /// Whether swiping the stem changes the volume.
+    pub volume_swipe: Reading<WriteState<Tune>>,
+    /// The time to wait between two swipes.
+    pub volume_swipe_length: Reading<WriteState<Tune>>,
+    /// The modes press and hold can step through on this model; empty when it cannot be chosen.
+    pub press_and_hold: Vec<NoiseMode>,
+    /// Whether automatic ear detection can be switched on this model.
+    pub ear_detection_switch: bool,
+    /// What was sent of the settings the earbuds never say, the last of each. It is not their
+    /// state.
+    pub sent: Vec<OneWaySent>,
+}
+
+/// Something sent that the earbuds never say back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OneWaySent {
+    /// What it was.
+    pub what: OneWay,
+    /// When it went out.
+    pub at: Timestamp,
 }
 
 /// A setting a front end can ask AirPods or Beats to change.
@@ -39,6 +63,34 @@ pub struct AirpodsReadings {
 pub enum AirpodsSetting {
     /// Change the noise control mode: off, noise cancelling or transparency.
     NoiseControl(NoiseMode),
+    /// Change one of the settings the earbuds report when the link opens. The accessory link, not
+    /// the audio, is closed and opened again to read it back.
+    Tune(Tune),
+    /// Send a setting the earbuds never say back. It ends as not confirmed, and is listed in
+    /// [`AirpodsReadings::sent`].
+    Send(OneWay),
+}
+
+/// What `kind` is called in a sentence.
+#[must_use]
+pub const fn one_way_name(kind: OneWayKind) -> &'static str {
+    match kind {
+        OneWayKind::PressAndHold => "press and hold",
+        OneWayKind::EarDetection => "automatic ear detection",
+    }
+}
+
+/// What `kind` is called in a sentence.
+#[must_use]
+pub const fn tune_name(kind: TuneKind) -> &'static str {
+    match kind {
+        TuneKind::ConversationalAwareness => "conversational awareness",
+        TuneKind::OneBudNoiseCancelling => "noise cancelling with one earbud",
+        TuneKind::PressSpeed => "press speed",
+        TuneKind::PersonalizedVolume => "personalized volume",
+        TuneKind::VolumeSwipe => "volume swipe",
+        TuneKind::VolumeSwipeLength => "volume swipe length",
+    }
 }
 
 const SINGLE: [Part; 1] = [Part::Single];
@@ -125,8 +177,13 @@ pub fn mode_choices(model: &AirpodsModel) -> Vec<ModeChoice> {
 /// What a front end can do with the settings of `model`: noise control in `dcx`, or only the
 /// readings.
 pub(crate) fn settings_support(model: &AirpodsModel) -> SettingsSupport {
+    let any = TuneKind::ALL.into_iter().any(|kind| model.has(kind))
+        || [OneWayKind::PressAndHold, OneWayKind::EarDetection]
+            .into_iter()
+            .any(|kind| model.has_one_way(kind));
     match model.noise_control {
         Some(Off::Offered | Off::NeedsListeningMode) => SettingsSupport::CliOnly,
+        None if any => SettingsSupport::CliOnly,
         None => SettingsSupport::ReadingsOnly,
     }
 }
@@ -170,7 +227,19 @@ impl AirpodsReadings {
                 reason: format!("{} has no {what}", model.name),
             }
         }
+        let tune = |kind| {
+            if model.has(kind) {
+                Reading::Error(why.clone())
+            } else {
+                Reading::Unsupported {
+                    reason: format!("{} is not known to have {}", model.name, tune_name(kind)),
+                }
+            }
+        };
         Self {
+            personalized_volume: tune(TuneKind::PersonalizedVolume),
+            volume_swipe: tune(TuneKind::VolumeSwipe),
+            volume_swipe_length: tune(TuneKind::VolumeSwipeLength),
             noise_control: match model.noise_control {
                 Some(Off::Offered | Off::NeedsListeningMode) => Reading::Error(why.clone()),
                 None if model.unread_noise_control() => Reading::Unsupported {
@@ -181,13 +250,12 @@ impl AirpodsReadings {
                 },
                 None => lacks(model, "noise control"),
             },
-            conversational_awareness: if model.conversational_awareness {
-                Reading::Unsupported {
-                    reason: CONVERSATIONAL_AWARENESS.to_owned(),
-                }
-            } else {
-                lacks(model, "conversational awareness")
-            },
+            conversational_awareness: tune(TuneKind::ConversationalAwareness),
+            one_bud_noise_cancelling: tune(TuneKind::OneBudNoiseCancelling),
+            press_speed: tune(TuneKind::PressSpeed),
+            press_and_hold: model.cycle_modes(),
+            ear_detection_switch: model.has_one_way(OneWayKind::EarDetection),
+            sent: Vec::new(),
             ear_detection: if model.ear_detection {
                 Reading::Error(why.clone())
             } else {
@@ -204,6 +272,35 @@ impl AirpodsReadings {
             if end_writes { time_out(old) } else { old }.make_stale(since)
         });
         update(&mut self.ear_detection, |old| old.make_stale(since));
+        for kind in TuneKind::ALL {
+            update(self.tune_mut(kind), |old| {
+                if end_writes { time_out(old) } else { old }.make_stale(since)
+            });
+        }
+    }
+
+    /// The reading of one of the settings reported when the link opens.
+    #[must_use]
+    pub fn tune(&self, kind: TuneKind) -> &Reading<WriteState<Tune>> {
+        match kind {
+            TuneKind::ConversationalAwareness => &self.conversational_awareness,
+            TuneKind::OneBudNoiseCancelling => &self.one_bud_noise_cancelling,
+            TuneKind::PressSpeed => &self.press_speed,
+            TuneKind::PersonalizedVolume => &self.personalized_volume,
+            TuneKind::VolumeSwipe => &self.volume_swipe,
+            TuneKind::VolumeSwipeLength => &self.volume_swipe_length,
+        }
+    }
+
+    pub(crate) fn tune_mut(&mut self, kind: TuneKind) -> &mut Reading<WriteState<Tune>> {
+        match kind {
+            TuneKind::ConversationalAwareness => &mut self.conversational_awareness,
+            TuneKind::OneBudNoiseCancelling => &mut self.one_bud_noise_cancelling,
+            TuneKind::PressSpeed => &mut self.press_speed,
+            TuneKind::PersonalizedVolume => &mut self.personalized_volume,
+            TuneKind::VolumeSwipe => &mut self.volume_swipe,
+            TuneKind::VolumeSwipeLength => &mut self.volume_swipe_length,
+        }
     }
 }
 

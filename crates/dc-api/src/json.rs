@@ -1234,8 +1234,46 @@ impl Json for dc_protocol::oppo::bass::Tones {
 
 fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("noise_control", &a.noise_control);
-    r.value("conversational_awareness", &a.conversational_awareness);
+    r.setting("conversational_awareness", &a.conversational_awareness);
+    r.setting("one_bud_noise_cancelling", &a.one_bud_noise_cancelling);
+    r.setting("press_speed", &a.press_speed);
     r.value("ear_detection", &a.ear_detection);
+    r.setting("personalized_volume", &a.personalized_volume);
+    r.setting("volume_swipe", &a.volume_swipe);
+    r.setting("volume_swipe_length", &a.volume_swipe_length);
+}
+
+impl Json for crate::airpods::Tune {
+    fn json(&self) -> Value {
+        use crate::airpods::{PressSpeed, SwipeLength};
+        match self {
+            Self::ConversationalAwareness(on)
+            | Self::OneBudNoiseCancelling(on)
+            | Self::PersonalizedVolume(on)
+            | Self::VolumeSwipe(on) => json!(on),
+            Self::PressSpeed(speed) => json!(match speed {
+                PressSpeed::Default => "default",
+                PressSpeed::Slower => "slower",
+                PressSpeed::Slowest => "slowest",
+            }),
+            Self::VolumeSwipeLength(length) => json!(match length {
+                SwipeLength::Default => "default",
+                SwipeLength::Longer => "longer",
+                SwipeLength::Longest => "longest",
+            }),
+        }
+    }
+}
+
+impl Json for crate::airpods::OneWay {
+    fn json(&self) -> Value {
+        match self {
+            Self::PressAndHold(cycle) => {
+                Value::Array(cycle.modes().iter().map(Json::json).collect())
+            }
+            Self::EarDetection(on) => json!(on),
+        }
+    }
 }
 
 impl Json for crate::jbl::PowerOff {

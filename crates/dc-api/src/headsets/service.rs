@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use dc_core::{Clock, DeviceId, Timestamp, WriteState};
-use dc_protocol::headsets::guard::virtuoso::PRODUCT as XT_RECEIVER;
+use dc_protocol::headsets::guard::virtuoso::visit;
 use dc_protocol::headsets::models::Family;
 use dc_transport::hid::{Dongle, HidBus, HidLink, system_hid};
 
@@ -368,7 +368,7 @@ impl Headsets {
         self.order(Order::VirtuosoDirectory(dir.join("virtuoso-hardware-mode")));
     }
 
-    /// What the XT has reported, or an empty reading if its settings cannot be read.
+    /// What a headset that can make a visit has reported, or an empty reading if its settings cannot be read.
     #[must_use]
     pub fn virtuoso(&self, id: &DeviceId) -> Option<VirtuosoState> {
         self.shared
@@ -379,7 +379,7 @@ impl Headsets {
             .copied()
     }
 
-    /// Change a Virtuoso XT setting and verify its value after restoring hardware mode.
+    /// Change a setting of such a headset and verify its value after restoring hardware mode.
     #[must_use]
     pub fn set_virtuoso(
         &self,
@@ -572,7 +572,7 @@ impl Worker {
         let devices: Vec<_> = self
             .known
             .iter()
-            .filter(|(_, known)| known.dongle.product == XT_RECEIVER)
+            .filter(|(_, known)| visit(known.dongle.product).is_some())
             .filter(|(id, known)| {
                 refresh
                     || known.next.is_none_or(|next| next <= Instant::now())
@@ -615,16 +615,16 @@ impl Worker {
         recovery: &'a Recovery,
     ) -> Result<Xt<'a>, ApiError> {
         let known = self.known.get(&id).ok_or(ApiError::DeviceUnknown)?;
-        if known.dongle.product != XT_RECEIVER {
-            return Err(ApiError::FeatureNotOnModel {
-                feature: "Virtuoso XT settings",
-                model: known.dongle.model.name,
-            });
-        }
+        let visit = visit(known.dongle.product).ok_or(ApiError::FeatureNotOnModel {
+            feature: "settings of a visit in software mode",
+            model: known.dongle.model.name,
+        })?;
         if !known.plugged || !self.open {
             return Err(ApiError::NotConnected);
         }
         Ok(Xt {
+            visit,
+            model: known.dongle.model.name,
             bus: &*self.bus,
             dongle: &known.dongle,
             stop: &self.shared.stop,
@@ -636,7 +636,7 @@ impl Worker {
     fn virtuoso_lock(&self, id: DeviceId) -> Result<Recovery, ApiError> {
         Recovery::lock(
             self.virtuoso_dir.as_deref().ok_or(ApiError::Refused {
-                reason: "the Virtuoso XT recovery folder is unavailable",
+                reason: "the headset's recovery folder is unavailable",
             })?,
             id,
         )
@@ -663,18 +663,29 @@ impl Worker {
         result
     }
 
+    /// Which headset it is, with no value read.
+    fn virtuoso_blank(&self, id: DeviceId) -> VirtuosoState {
+        let old = self.virtuoso_state(id);
+        VirtuosoState {
+            product: old.product,
+            model: old.model,
+            ..VirtuosoState::default()
+        }
+    }
+
     fn virtuoso_update(&mut self, id: DeviceId, recovery: &Recovery) {
         let pending = recovery.pending().unwrap_or(true);
         let at = self.clock.now();
+        let blank = self.virtuoso_blank(id);
         let state = if pending {
             VirtuosoState {
                 recovery_pending: true,
-                ..VirtuosoState::default()
+                ..blank
             }
         } else {
             self.virtuoso_exchange(id, recovery)
                 .and_then(|link| link.read(at))
-                .unwrap_or_default()
+                .unwrap_or(blank)
         };
         self.publish_virtuoso(id, state);
     }
@@ -698,7 +709,7 @@ impl Worker {
         let mut here = Vec::new();
         for dongle in dongles {
             let id = peripheral_id(&self.key, Source::HeadsetDongle, &dongle.identity);
-            if dongle.product == XT_RECEIVER
+            if visit(dongle.product).is_some()
                 && !self
                     .shared
                     .virtuoso
@@ -706,7 +717,14 @@ impl Worker {
                     .unwrap_or_else(PoisonError::into_inner)
                     .contains_key(&id)
             {
-                self.publish_virtuoso(id, VirtuosoState::default());
+                self.publish_virtuoso(
+                    id,
+                    VirtuosoState {
+                        product: dongle.product,
+                        model: dongle.model.name,
+                        ..VirtuosoState::default()
+                    },
+                );
             }
             here.push(id);
             let known = self.known.entry(id).or_insert_with(|| Known {
@@ -739,7 +757,7 @@ impl Worker {
         for (id, known) in &mut self.known {
             if known.plugged && !here.contains(id) {
                 known.plugged = false;
-                if known.dongle.product == XT_RECEIVER {
+                if visit(known.dongle.product).is_some() {
                     disconnected_xt.push(*id);
                 }
                 known.held = None;
@@ -875,7 +893,7 @@ impl Worker {
                     .snapshot
                     .set_battery(battery_reading(Ok(battery), self.clock.now()));
             }
-            if known.dongle.product == XT_RECEIVER && known.snapshot.state != HeadsetState::On {
+            if visit(known.dongle.product).is_some() && known.snapshot.state != HeadsetState::On {
                 unread_xt.push(*id);
             }
             self.shared.publish(&known.snapshot);
@@ -890,7 +908,7 @@ impl Worker {
         id: DeviceId,
         known: &Known,
     ) -> Result<Option<Recovery>, ApiError> {
-        dir.filter(|_| known.dongle.product == XT_RECEIVER)
+        dir.filter(|_| visit(known.dongle.product).is_some())
             .map(|dir| Recovery::lock(dir, id))
             .transpose()
     }
@@ -900,7 +918,7 @@ impl Worker {
             id,
             VirtuosoState {
                 recovery_pending: self.virtuoso_state(id).recovery_pending,
-                ..VirtuosoState::default()
+                ..self.virtuoso_blank(id)
             },
         );
     }

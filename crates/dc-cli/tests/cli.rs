@@ -2455,9 +2455,10 @@ fn vivo_tws_4_status_and_noise_control_read_back() {
     }
 }
 
-// A model no project tried: named, with the reason, and nothing is sent.
+// A model of the maker's list whose earbuds answered nothing: no value is made up, and it says that nobody
+// is known to have tried the changes.
 #[test]
-fn an_untried_iqoo_model_is_named_and_not_read() {
+fn an_iqoo_model_that_answered_nothing_has_no_values() {
     let env = Env::new();
     let fixture = env.fixture(
         "iqoo.txt",
@@ -2467,9 +2468,18 @@ fn an_untried_iqoo_model_is_named_and_not_read() {
     let out = env.run(&["--replay", path(&fixture), "status", "iQOO TWS 2"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
+    for name in ["Battery, left", "Noise control", "Equalizer", "Game mode"] {
+        assert!(
+            galaxy_line(&text, name).contains("not read yet"),
+            "{name}: {text}"
+        );
+    }
     assert!(
-        galaxy_line(&text, "Settings")
-            .contains("not confirmed on this model yet, so Device Center reads nothing from it"),
+        galaxy_line(&text, "Noise cancelling level").contains("not confirmed on this model yet"),
+        "{text}"
+    );
+    assert!(
+        galaxy_line(&text, "Changes").contains("nobody has tried these changes on this model yet"),
         "{text}"
     );
 }
@@ -2500,11 +2510,8 @@ fn airpods_pro_2_status_and_noise_control_report() {
         ("Battery, right", "100%"),
         ("Battery, case", "17%"),
         ("Noise control", "Noise cancelling"),
-        // Reported once at connect, never on a change (librepods L138): not shown as a value.
-        (
-            "Conversational awareness",
-            "—  the earbuds report it only when they connect, not when it changes",
-        ),
+        // Reported once at connect, never on a change (librepods L138): dated, not live.
+        ("Conversational awareness", "On"),
         ("Ear detection", "One out of the ear, one in the case"),
     ] {
         let shown = galaxy_line(&text, label);
@@ -2537,6 +2544,32 @@ fn airpods_pro_2_status_and_noise_control_report() {
         let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
+    }
+}
+
+// derived-doc: librepods docs/control_commands.md L81-L83 and L107-L109.
+#[test]
+fn airpods_settings_that_are_only_sent() {
+    let env = Env::new();
+    for (words, packet, says) in [
+        (
+            ["ear-detection", "off"],
+            "301 out 04 00 04 00 09 00 0a 02 00 00 00\n",
+            "Sent. The earbuds can't confirm it. Music won't pause when you take an earbud out.",
+        ),
+        (
+            ["press-and-hold", "noise-cancelling,transparency"],
+            "301 out 04 00 04 00 09 00 1a 06 00 00 00\n",
+            "Sent. The earbuds can't confirm it.",
+        ),
+    ] {
+        let fixture = env.fixture("send.txt", &format!("{AIRPODS_PRO_2}{packet}"));
+        let mut args = vec!["--replay", path(&fixture), "set", "AirPods Pro", "airpods"];
+        args.extend(words);
+        let out = env.run(&args);
+        let text = stdout(&out);
+        assert_eq!(out.status.code(), Some(0), "{text}");
+        assert_eq!(text.trim_end(), says);
     }
 }
 

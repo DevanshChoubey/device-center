@@ -5,12 +5,14 @@
 //! device last confirmed (rule A5). The hero, the link banner, More and Forget are drawn by
 //! `screens::headphones` around this.
 
-use dc_api::DeviceSnapshot;
+use dc_api::airpods::AirpodsSetting;
+use dc_api::{DeviceSnapshot, Setting};
 use dc_core::DeviceId;
-use egui::{Color32, Ui};
+use egui::{Color32, Id, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
+use super::input::unread::Sends;
 use super::sony_touch::{note_line, pick_specs, write_line};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
@@ -63,7 +65,28 @@ pub fn show(
         Some(opened) => crate::view::buds_trial::beside(page, &opened),
         None => page,
     };
-    draw(ui, core, device, &page, svgs, pal)
+    let kit = draw(ui, core, device, &page, svgs, pal);
+    sends(ui, core, device, svgs, pal).or(kit)
+}
+
+/// The rows of what `AirPods` are sent and never say back, under their page.
+fn sends(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let page = crate::view::brands::airpods::sends(device, &core.writes, &Now { at, tz })?;
+    let draw = Sends {
+        id: Id::new(("airpods-send", device.id)),
+        tone: hero_tone(core.devices(), device),
+        pal,
+    };
+    let what = draw.rows(ui, &page, svgs)?;
+    let setting = Setting::Airpods(AirpodsSetting::Send(what));
+    Some(Intent::Write(device.id, setting))
 }
 
 /// Draws one page of the kit into the page's column. Returns the write a click asks for.

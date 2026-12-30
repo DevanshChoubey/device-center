@@ -1,4 +1,4 @@
-//! Virtuoso XT tickets and confirmation. Device values come from the headset service.
+//! Tickets and confirmation of the Corsair headsets that change settings in a short visit in software mode. Device values come from the headset service.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +6,7 @@ use dc_api::headsets::{HeadsetSnapshot, Headsets, VirtuosoSetting, VirtuosoState
 use dc_api::{ApiError, Ticket, WriteOutcome};
 use dc_core::DeviceId;
 
-/// A user action for the Virtuoso XT page.
+/// A user action for such a headset's page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VirtuosoIntent {
     /// Ask the user to take the headset off before applying the requested value.
@@ -87,6 +87,7 @@ impl VirtuosoHub {
             && self.state(id).is_some_and(|s| {
                 !s.recovery_pending
                     && s.read_at.is_some()
+                    && s.offers(setting)
                     && match setting {
                         VirtuosoSetting::Sidetone => s.sidetone.is_some(),
                         VirtuosoSetting::PowerOff => s.power_off.is_some(),

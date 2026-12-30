@@ -973,7 +973,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
             crate::vivo::brand_of(Some(model)),
             Support::NotPorted,
         )),
-        Kind::Vivo(model, _) => Some(known(
+        Kind::Vivo(model) => Some(known(
             model.name,
             crate::vivo::brand_of(Some(model)),
             crate::vivo::support(model),
@@ -1412,12 +1412,13 @@ mod vivo_tests {
     use crate::vivo::model_by_name;
 
     #[test]
-    fn a_tried_model_has_settings_and_the_others_are_only_named() {
+    fn a_model_without_the_control_service_is_only_named() {
         let tried = model_by_name("vivo TWS 4").unwrap();
         let named = model_by_name("iQOO TWS 2").unwrap();
+        // By name, a model of the table has settings; without its control service it is only named.
         for (kind, name, brand, support) in [
             (
-                Kind::Vivo(tried, tried.tested.unwrap()),
+                Kind::Vivo(tried),
                 "vivo TWS 4",
                 Brand::Vivo,
                 Support::CliOnly,
@@ -1440,7 +1441,7 @@ mod vivo_tests {
             let hint = crate::likely_model_by_name(name).unwrap();
             assert_eq!(
                 (hint.model, hint.brand, hint.support),
-                (name, brand, support)
+                (name, brand, Support::CliOnly)
             );
         }
         assert_eq!(

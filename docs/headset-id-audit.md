@@ -421,11 +421,13 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
 | Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
+| Corsair Void Wireless, Void Pro Wireless | 1B1C:0A2B, 1B23, 1B27; 0A14, 0A16, 0A1A | read, % | not offered: sources disagree | not offered: no source | – | torvalds/linux c912c0c `hid-corsair-void.c` L791-L810; HC 8607b29 `corsair_void_rich.hpp` |
+| Corsair HS80 MAX Wireless v2 receiver | 1B1C:2A1A | read, % | not offered: only in software mode | not offered, same | – | HaloBattery ee15d11b `docs/protocols.md` L76 (a real one, also charging); OpenLinkHub cad8201d |
 | Corsair Virtuoso RGB Wireless XT | 1B1C:0A64 | read, % | **change**, stored gain 0 to 100% | **change**, never or 1 to 90 minutes | – | HeadsetControl 17fc34f, wireless XT; light brightness 0% or 100% as well |
-| Corsair Virtuoso RGB Wireless SE | 1B1C:0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
-| Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
-| Corsair Void Wireless v2 | 1B1C:2A08 | read, % | not offered, same | not offered, same | – | HC; battery-hub: a real one on Windows |
-| Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | not offered, same | not offered, same | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
+| Corsair Virtuoso RGB Wireless SE | 1B1C:0A3E, 0A40 | read, % | not offered | `0A3E`: **change**, never or 1 to 60 minutes; `0A40`: not offered | – | HC 17fc34f: a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
+| Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered | **change**, never or 1 to 60 minutes | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
+| Corsair Void Wireless v2 | 1B1C:2A08 | read, % | **change**, 0 to 100% | **change**, 1 to 60 minutes | – | HC; battery-hub: a real one on Windows |
+| Corsair Virtuoso MAX, HS80 MAX Wireless | 1B1C:2A02, 0A97 | read, % | **change**, 0 to 100% | **change**, never or 1 to 60 minutes | – | HC: a real HS80 MAX, also its charging; for the MAX nobody is named; OpenLinkHub |
 | HyperX Cloud II Wireless (HP) | 03F0:018B, 0696 | read, % | **change**, on or off | **change** | – | H and HC; lowerx for the sidetone, on a sister |
 | HyperX Cloud III S Wireless | 03F0:02CC, 06BE | read, % | **change**, on or off | **change**, 10, 20 or 30 minutes; "never" has two forms and is left out | – | HC, H and Hyperx-LINUX, different owners |
 | HyperX Cloud III Wireless | 03F0:05B7, 0C9D | read, % | **change**, on or off | **change** | – | headset-firmware-re: set, read back and restored on a `05B7`; `0C9D` not tried |
@@ -615,36 +617,54 @@ says that nobody of them tried its V3 Pro code (L404-L406). And the question it 
 | Logitech G633 `0A5C`, G635 `0A89` | G HUB has the ids (g-lite, `docs/research/app-device-descriptors.md` L122-L125), but only HC says how a voltage becomes a level there, and no dump shows their features |
 | HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
 | HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
-| Corsair Virtuoso SE and MAX, HS80 and Void v2: sidetone, timer, lights | Requires software mode (`01 03 00 02`). The headset exception applies only to the Virtuoso XT receiver 0A64 |
-| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
+| Corsair lights beyond the XT; the sidetone of the Virtuoso SE and HS80 RGB; anything on `0A40` and `2A1A` | Only in software mode, and not written by two projects for that model |
+| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12; HS70 0A38 and 0A4F, and the Void ids 0A0C, 1B25, 0A17 and the like | One source each (OpenLinkHub), or a second that names it as its source |
 | Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | Wired access is outside the owner-approved XT receiver scope |
 
-## Corsair Virtuoso XT receiver settings
+## Corsair receiver settings in a short visit in software mode
 
-The owner approved temporary software mode only on the wireless Virtuoso XT receiver, USB `1B1C:0A64`.
-On interface 3 (`FF42:0001`), a read sends `02 09 02 PP`, and a write sends
-`02 09 01 PP 00` followed by a little-endian 32-bit value. Replies are 64 bytes and begin with
-`01 01 OP STATUS`. The reply echoes the operation, so it cannot identify the property by itself.
+These Corsair headsets take a change only in software mode (property `03` = 2). The visit is allowed for exactly the receivers below: the Virtuoso XT
+(`0A64`) first, the other five **allowed by the owner 2026-12-30**. **Nobody is known to have tried our exact way**, on any of them. A test keeps the list
+of ids; every other id is refused.
 
-| Property | Allowed setting |
+On the interface with the settings (`FF42:0001`, interface 3 or 4 as in the table above), a read sends `02 09 02 PP`, and a write sends
+`02 09 01 PP 00` followed by a little-endian 32-bit value; `02 08 ..` is the receiver itself. Replies are 64 bytes and begin with `01 01 OP STATUS`
+(`01 00` from the receiver). The reply echoes the operation, so it cannot identify the property by itself.
+
+| Property | Setting |
 | --- | --- |
-| `03` | Enter temporary software mode (2), restore hardware mode (1) |
-| `47` | Stored sidetone gain, 0–100% |
-| `0D`, `0E` | Timer off or on, delay in milliseconds from 1 to 90 minutes |
+| `03` | Enter software mode (2), restore hardware mode (1) |
+| `47` | Stored sidetone gain, 0–100% (`46`, sidetone on or off, is not written) |
+| `0D`, `0E` | Power-off timer off or on, delay in milliseconds |
 | `02` | Lighting brightness, 0% or 100% |
 
-HeadsetControl verified changes and read-back on a real XT receiver, including restoration to hardware mode.
-Device Center has yet to test this on hardware. Before a change, the app and `dcx` warn about a short pop
-and wait at least 30 seconds after the computer wakes. A recovery note is written before switching mode.
-The app retries restoration when the receiver is reachable and provides **Try now**. In the CLI,
-`dcx headset restore <headset>` checks and restores hardware mode as needed. The sidetone enable property
-(`46`), microphone mute, wired XT and SE settings are outside this approval.
-[HeadsetControl hardware tests](https://github.com/Sapd/HeadsetControl/pull/570).
+| Receiver | Model | Changed | Receiver switched too | Sources of the writes |
+| --- | --- | --- | --- | --- |
+| 0A64 | Virtuoso RGB Wireless XT | sidetone, timer (never, 1–90 minutes), brightness | no | [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_virtuoso_xt.hpp#L150-L228) (real), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/virtuosorgbXTW/virtuosorgbXTW.go#L248-L265) |
+| 0A3E | Virtuoso RGB Wireless SE | timer (never, 1–60) | no | [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_virtuoso_xt.hpp#L196-L228), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/virtuosoSEW/virtuosoSEW.go#L1009-L1032) |
+| 0A6B | HS80 RGB Wireless | timer (never, 1–60) | yes | [ST1CKEL/HS80_Control](https://github.com/ST1CKEL/HS80_Control/blob/7164ead8fee4175f911589d83920daec78eb1254/src/hs80_control/controller.py#L919) (a real one; its NOTICE says OpenLinkHub and HeadsetControl informed it), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/hs80rgbW/hs80rgbW.go#L1044-L1067) |
+| 2A02 | Virtuoso MAX Wireless | sidetone, timer (never, 1–60) | yes | [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_void_v2w.hpp#L176-L280), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/virtuosomaxW/virtuosomaxW.go#L233-L280) |
+| 0A97 | HS80 MAX Wireless | sidetone, timer (never, 1–60) | yes | [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_void_v2w.hpp#L176-L280), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/hs80maxW/hs80maxW.go#L240-L280) |
+| 2A08 | Void Wireless v2 | sidetone, timer (1–60, not "never") | yes | [HeadsetControl](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_void_v2w.hpp#L176-L280), [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/voidV2W/voidV2W.go#L246-L290) |
+
+The ranges are those both projects have: HeadsetControl takes up to 90 minutes, OpenLinkHub up to 60. "Receiver switched too" is how both projects of
+that model do it (for the SE, only HeadsetControl's way, which switches the headset alone, is taken). **No recording shows these models answering the
+reads** `03`, `47`, `0D` and `0E`: the values are read before anything is written, so where one does not answer, nothing is changed and the page shows no value.
+
+Kept closed: `0A40` (the SE's newer receiver) and `2A1A` (HS80 MAX v2), for which only OpenLinkHub writes; the sidetone of the SE (HeadsetControl saw
+it only on the XT, OpenLinkHub has none) and of the HS80 RGB (no project sends it as a property); "never" on the Void Wireless v2 (OpenLinkHub does not
+list it).
+
+Device Center has not tried this on hardware. Before a change, the app and `dcx` warn about a short pop and wait at least 30 seconds after the computer
+wakes. A recovery note is written before switching mode, and both the headset and, where switched, its receiver are brought back on every exit, at the
+next start of the app or `dcx`, and with **Try now** or `dcx headset restore <headset>`. A change counts only when it is read back after the return.
+Nothing changes it from a scene, a game profile or "One colour". Microphone mute and the cabled headsets are outside this approval.
+[HeadsetControl hardware tests of the XT](https://github.com/Sapd/HeadsetControl/pull/570).
 
 ## Never sent
 
 `NEVER_SENT` has each with its reason: factory reset, pairing mode, the volume limiter (hearing protection), firmware update
-and device reset features, the Corsair alert sound, light chip registers and microphone mute. Software mode stays closed in the generic headset guard. The owner approved a separate, scoped encoder for the Virtuoso XT receiver 0A64.
+and device reset features, the Corsair alert sound, light chip registers and microphone mute. Software mode stays closed in the generic headset guard. The owner approved a separate, scoped encoder for the receivers of the section above.
 
 ## Access on Linux
 

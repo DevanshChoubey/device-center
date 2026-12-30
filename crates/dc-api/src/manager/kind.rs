@@ -16,8 +16,8 @@ use dc_protocol::huawei::models::HuaweiModel;
 use dc_protocol::jabra::models::JabraModel;
 use dc_protocol::jbl::models::{JblModel, match_jbl};
 use dc_protocol::model::{
-    DeviceFacts, Family, MatchResult, ModelEntry, ModelMatch, OPPO_SHARED_UUID, OPPO_UUID, Uuid128,
-    match_device,
+    DeviceFacts, Family, GFPS_UUID, MatchResult, ModelEntry, ModelMatch, OPPO_SHARED_UUID,
+    OPPO_UUID, Uuid128, match_device,
 };
 use dc_protocol::nothing::models::{NOTHING_UUID, NothingModel, is_nothing, model_by_name};
 use dc_protocol::oppo::models::{FAMILY_LABEL, on_shared_service};
@@ -26,7 +26,7 @@ use dc_protocol::sennheiser::models::{SennheiserModel, is_sennheiser};
 use dc_protocol::sennheiser::{nautilus, older};
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
-use dc_protocol::vivo::models::{Tested, VivoMatch, VivoModel, match_vivo};
+use dc_protocol::vivo::models::{Body, VivoMatch, VivoModel, match_vivo};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
 
@@ -129,8 +129,8 @@ pub(crate) enum Kind {
     Edifier,
     /// An Edifier device, recognised like [`Kind::Edifier`], whose Bluetooth name is a model's.
     EdifierModel(&'static EdifierModel),
-    /// A vivo model a public project tried, recognised by the control service and its exact name.
-    Vivo(&'static VivoModel, Tested),
+    /// A vivo or iQOO model of the table, recognised by the control service and its exact name.
+    Vivo(&'static VivoModel),
     /// A model of `crate::earbuds`, recognised by its whole name and, where it is reached over the serial port, that
     /// service. With it the Fast Pair service of one that is reached over Bluetooth LE, if the device lists it: it is read
     /// when no LE link is opened.
@@ -217,11 +217,8 @@ impl Kind {
         if is_edifier(&facts) {
             return edifier_by_name(facts.name).map_or(Self::Edifier, Self::EdifierModel);
         }
-        // A tried vivo model wins over the Sony table and Fast Pair; any other is only named.
-        match match_vivo(&facts) {
-            Some(VivoMatch::Model(model, tested)) => return Self::Vivo(model, tested),
-            Some(VivoMatch::NeedsName) => return Self::NeedsModalias,
-            Some(VivoMatch::NothingSent(_)) | None => {}
+        if let Some(kind) = Self::vivo(device, &facts) {
+            return kind;
         }
         // A Jabra model with a session: its name and the serial port. It wins over Fast Pair,
         // which has less to say; the models known by name only do not.
@@ -253,6 +250,18 @@ impl Kind {
                 model,
                 profile: profile_uuid,
             },
+        }
+    }
+
+    /// A vivo model wins over the Sony table and Fast Pair. Headphones that have Fast Pair keep it:
+    /// it reports their battery, and vivo's own service is not known to.
+    fn vivo(device: &PairedDevice, facts: &DeviceFacts<'_>) -> Option<Self> {
+        match match_vivo(facts)? {
+            VivoMatch::Model(model) => (model.body == Body::Earbuds
+                || !device.uuids.contains(&GFPS_UUID))
+            .then_some(Self::Vivo(model)),
+            VivoMatch::NeedsName => Some(Self::NeedsModalias),
+            VivoMatch::NothingSent(_) => None,
         }
     }
 
@@ -341,7 +350,7 @@ impl Kind {
             Self::Airpods(model) => Some(model.name),
             Self::CambridgeOther(model) | Self::CambridgeConnect(model) => Some(model.name),
             Self::EdifierModel(model) => Some(model.name),
-            Self::Vivo(model, _) => Some(model.name),
+            Self::Vivo(model) => Some(model.name),
             Self::Earbuds(model, _) => Some(model.name),
             Self::VivoListed(model) => model.map(|m| m.name),
             Self::Huawei(model) => Some(model.name),
@@ -377,7 +386,7 @@ impl Kind {
             Self::Airpods(model) => SessionKind::Airpods { model },
             Self::Edifier => SessionKind::Edifier { model: &UNKNOWN },
             Self::EdifierModel(model) => SessionKind::Edifier { model },
-            Self::Vivo(model, tested) => SessionKind::Vivo { model, tested },
+            Self::Vivo(model) => SessionKind::Vivo { model },
             Self::Earbuds(model, fast_pair) => SessionKind::Earbuds { model, fast_pair },
             Self::Jbl {
                 model,
@@ -452,7 +461,7 @@ impl Kind {
             None if buds_on::is_buds_on(&facts) => Self::GalaxyBudsOn,
             None => match match_vivo(&facts) {
                 Some(VivoMatch::NothingSent(model)) => Self::VivoListed(model),
-                Some(VivoMatch::Model(..) | VivoMatch::NeedsName) => Self::NotRecognised,
+                Some(VivoMatch::Model(_) | VivoMatch::NeedsName) => Self::NotRecognised,
                 // By name alone, so last: a Melomania or a Jabra model that is only known by name
                 // keeps the Fast Pair readings it may have.
                 None => {
@@ -508,8 +517,8 @@ impl Kind {
             Self::EdifierModel(model) => {
                 edifier_model_unreadable(s, model, &ReadError::NotConnected);
             }
-            Self::Vivo(model, tested) => {
-                vivo_unreadable(s, model, &tested, &ReadError::NotConnected);
+            Self::Vivo(model) => {
+                vivo_unreadable(s, model, &ReadError::NotConnected);
             }
             Self::Earbuds(model, _) => {
                 earbuds::earbuds_unreadable(s, model, &ReadError::NotConnected);
@@ -585,9 +594,9 @@ impl Kind {
             Self::CambridgeOther(model) => cambridge_other_listed(id, name, model, link),
             Self::Edifier => edifier_listed(id, name, &UNKNOWN),
             Self::EdifierModel(model) => edifier_listed(id, name, model),
-            Self::Vivo(model, tested) => {
+            Self::Vivo(model) => {
                 let mut s = vivo_named(id, name, Some(model));
-                vivo_unreadable(&mut s, model, &tested, &ReadError::NotConnected);
+                vivo_unreadable(&mut s, model, &ReadError::NotConnected);
                 s
             }
             Self::Earbuds(model, _) => earbuds_listed(id, name, model),

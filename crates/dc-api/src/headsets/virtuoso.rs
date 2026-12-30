@@ -1,4 +1,4 @@
-//! Scoped hardware-mode restoration for the Corsair Virtuoso XT receiver.
+//! The short visit in software mode of the Corsair receivers that may make one, and the way back.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{Read as _, Write as _};
@@ -7,29 +7,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use dc_core::{DeviceId, Timestamp};
-use dc_protocol::headsets::guard::virtuoso::{Property, Reply, Request, encode, reply};
+use dc_protocol::headsets::guard::virtuoso::{
+    PRODUCT, Property, Reply, Request, Visit, encode, reply, visit,
+};
 use dc_transport::hid::{Dongle, HidBus, HidLink};
 
 use crate::corsair_wake::WakeGuard;
 use crate::{ApiError, WriteOutcome};
 
-/// Warning to show before asking the headset to enter temporary software mode.
-pub const VIRTUOSO_WARNING: &str = "Changing these settings on your Corsair Virtuoso RGB Wireless XT can cause a short pop. Take the headset off first and close iCUE or any other headset control app. The settings were tested on an XT by HeadsetControl. Device Center has not tested them on the headset.";
-
 const NOTE: &[u8] = b"Virtuoso XT hardware mode v1\n";
 const QUIET: Duration = Duration::from_millis(70);
 const READ_SLICE: Duration = Duration::from_millis(100);
 const NO_REPLY: ApiError = ApiError::Refused {
-    reason: "the Virtuoso XT did not confirm the property",
+    reason: "the headset did not confirm the property",
 };
 const RECOVERY: ApiError = ApiError::Refused {
-    reason: "hardware mode has not been confirmed on the Virtuoso XT; use Try now to restore it",
+    reason: "hardware mode has not been confirmed on the headset; use Try now to restore it",
 };
 const JOURNAL: ApiError = ApiError::Refused {
-    reason: "Device Center could not safely record Virtuoso XT hardware-mode recovery",
+    reason: "Device Center could not safely record the headset's hardware-mode recovery",
 };
 
-/// An approved setting on the Virtuoso RGB Wireless XT through its receiver.
+/// A setting of a Corsair headset that takes it only in a short visit in software mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VirtuosoSetting {
     /// Stored sidetone level from zero through 100 percent. Does not switch the microphone state.
@@ -41,18 +40,24 @@ pub enum VirtuosoSetting {
 }
 
 impl VirtuosoSetting {
-    fn allows(self, value: u8) -> bool {
+    fn allows(self, visit: &Visit, value: u8) -> bool {
         match self {
-            Self::Sidetone => value <= 100,
-            Self::PowerOff => value <= 90,
-            Self::Brightness => matches!(value, 0 | 100),
+            Self::Sidetone => visit.also.contains(&Property::Sidetone) && value <= 100,
+            Self::PowerOff => value <= visit.timer_max && (value > 0 || visit.timer_off),
+            Self::Brightness => {
+                visit.also.contains(&Property::Brightness) && matches!(value, 0 | 100)
+            }
         }
     }
 }
 
-/// Values read from the Virtuoso XT on its last successful refresh.
+/// Values read from such a headset on its last successful refresh, and which of them it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct VirtuosoState {
+    /// USB id of the receiver.
+    pub product: u16,
+    /// Name of the model.
+    pub model: &'static str,
     /// Stored sidetone level in percent.
     pub sidetone: Option<u8>,
     /// Minutes until the headset switches off; zero when disabled.
@@ -63,6 +68,61 @@ pub struct VirtuosoState {
     pub read_at: Option<Timestamp>,
     /// A previous transaction may have left the headset in software mode.
     pub recovery_pending: bool,
+}
+
+impl VirtuosoState {
+    /// Whether this headset can change the setting at all.
+    #[must_use]
+    pub fn offers(&self, setting: VirtuosoSetting) -> bool {
+        visit(self.product).is_some_and(|v| match setting {
+            VirtuosoSetting::Sidetone => v.also.contains(&Property::Sidetone),
+            VirtuosoSetting::PowerOff => true,
+            VirtuosoSetting::Brightness => v.also.contains(&Property::Brightness),
+        })
+    }
+
+    /// The fewest and the most minutes of the power-off timer. Zero means "never".
+    #[must_use]
+    pub fn power_off_range(&self) -> (u8, u8) {
+        visit(self.product).map_or((0, 0), |v| (u8::from(!v.timer_off), v.timer_max))
+    }
+
+    /// What to say before the headset is asked to enter software mode.
+    #[must_use]
+    pub fn warning(&self) -> String {
+        let evidence = if self.product == PRODUCT {
+            "The settings were tested on an XT by HeadsetControl. Device Center has not tested them on the headset."
+        } else {
+            "Two other projects change these settings on this model. Nobody is known to have tried the way Device Center does it, and it has not tested it on the headset."
+        };
+        format!(
+            "Changing these settings on your Corsair {} can cause a short pop. Take the headset off first and close iCUE or any other headset control app. {evidence}",
+            self.model
+        )
+    }
+}
+
+/// Whose mode is asked for or set.
+#[derive(Clone, Copy)]
+enum Side {
+    Headset,
+    Receiver,
+}
+
+impl Side {
+    const fn get(self) -> Request {
+        match self {
+            Self::Headset => Request::Get(Property::Mode),
+            Self::Receiver => Request::ReceiverMode,
+        }
+    }
+
+    const fn set(self, mode: u32) -> Request {
+        match self {
+            Self::Headset => Request::Set(Property::Mode, mode),
+            Self::Receiver => Request::SetReceiverMode(mode),
+        }
+    }
 }
 
 /// A per-device advisory lock and crash-surviving recovery note shared by the app and CLI.
@@ -162,7 +222,7 @@ impl<'a> Exchange<'a> {
     fn send(&mut self, request: Request, wake: Option<&mut WakeGuard>) -> Result<Reply, ApiError> {
         let frame = encode(self.dongle.model, self.dongle.product, request).map_err(|_| {
             ApiError::InvalidValue {
-                what: "Virtuoso XT property",
+                what: "headset property",
             }
         })?;
         let mut quiet = false;
@@ -207,9 +267,9 @@ impl<'a> Exchange<'a> {
 
     // Two matching replies reduce the chance of mistaking a late anonymous report for
     // the mode, including replies left by the battery poll or a failed prior transaction.
-    fn mode(&mut self) -> Result<u32, ApiError> {
-        let first = self.get(Property::Mode)?;
-        let second = self.get(Property::Mode)?;
+    fn mode(&mut self, side: Side) -> Result<u32, ApiError> {
+        let first = self.value(side.get())?;
+        let second = self.value(side.get())?;
         if first == second && matches!(first, 1 | 2) {
             Ok(first)
         } else {
@@ -217,10 +277,21 @@ impl<'a> Exchange<'a> {
         }
     }
 
-    fn get(&mut self, property: Property) -> Result<u32, ApiError> {
-        match self.send(Request::Get(property), None)? {
+    fn value(&mut self, request: Request) -> Result<u32, ApiError> {
+        match self.send(request, None)? {
             Reply::Value(value) => Ok(value),
             Reply::Refused | Reply::Accepted => Err(NO_REPLY),
+        }
+    }
+
+    fn get(&mut self, property: Property) -> Result<u32, ApiError> {
+        self.value(Request::Get(property))
+    }
+
+    fn write(&mut self, wake: &mut WakeGuard, request: Request) -> Result<(), ApiError> {
+        match self.send(request, Some(wake))? {
+            Reply::Accepted => Ok(()),
+            Reply::Refused | Reply::Value(_) => Err(NO_REPLY),
         }
     }
 
@@ -230,9 +301,28 @@ impl<'a> Exchange<'a> {
         property: Property,
         value: u32,
     ) -> Result<(), ApiError> {
-        match self.send(Request::Set(property, value), Some(wake))? {
-            Reply::Accepted => Ok(()),
-            Reply::Refused | Reply::Value(_) => Err(NO_REPLY),
+        self.write(wake, Request::Set(property, value))
+    }
+
+    fn enter(&mut self, wake: &mut WakeGuard, side: Side) -> Result<(), ApiError> {
+        self.write(wake, side.set(2))?;
+        if self.mode(side)? == 2 {
+            Ok(())
+        } else {
+            Err(NO_REPLY)
+        }
+    }
+
+    /// Back to hardware mode, and seen there.
+    fn leave(&mut self, wake: &mut WakeGuard, side: Side) -> Result<(), ApiError> {
+        if self.mode(side)? == 1 {
+            return Ok(());
+        }
+        self.write(wake, side.set(1))?;
+        if self.mode(side)? == 1 {
+            Ok(())
+        } else {
+            Err(RECOVERY)
         }
     }
 
@@ -315,12 +405,14 @@ fn hid_failure(error: &dc_transport::hid::HidError) -> ApiError {
         },
         HidError::Unplugged | HidError::NotTheListedInterface => ApiError::NotConnected,
         HidError::Os(_) | HidError::NotOnThisPlatform => ApiError::Refused {
-            reason: "the system could not reach the Virtuoso XT receiver",
+            reason: "the system could not reach the headset's receiver",
         },
     }
 }
 
 pub(super) struct Xt<'a> {
+    pub(super) visit: &'static Visit,
+    pub(super) model: &'static str,
     pub(super) bus: &'a dyn HidBus,
     pub(super) dongle: &'a Dongle,
     pub(super) stop: &'a AtomicBool,
@@ -333,24 +425,45 @@ impl Xt<'_> {
         Exchange::open(self.bus, self.dongle, self.stop)
     }
 
+    /// What is known of the headset before and after its settings are read.
+    fn blank(&self) -> VirtuosoState {
+        VirtuosoState {
+            product: self.visit.product,
+            model: self.model,
+            ..VirtuosoState::default()
+        }
+    }
+
     pub(super) fn read(&self, at: Timestamp) -> Result<VirtuosoState, ApiError> {
         let mut wire = self.open()?;
+        let blank = self.blank();
         // A failed read ends this series. Bragi does not label replies by property.
-        let sidetone = wire.read(VirtuosoSetting::Sidetone)?;
-        let power_off = wire.read(VirtuosoSetting::PowerOff)?;
-        let brightness = wire.read(VirtuosoSetting::Brightness)?;
+        let mut offered = |setting| {
+            blank
+                .offers(setting)
+                .then(|| wire.read(setting))
+                .transpose()
+        };
+        let sidetone = offered(VirtuosoSetting::Sidetone)?;
+        let power_off = offered(VirtuosoSetting::PowerOff)?;
+        let brightness = offered(VirtuosoSetting::Brightness)?;
         Ok(VirtuosoState {
-            sidetone: Some(sidetone),
-            power_off: Some(power_off),
-            brightness: Some(brightness),
+            sidetone,
+            power_off,
+            brightness,
             read_at: Some(at),
-            recovery_pending: false,
+            ..blank
         })
+    }
+
+    fn in_hardware_mode(&self, wire: &mut Exchange<'_>) -> Result<bool, ApiError> {
+        Ok(wire.mode(Side::Headset)? == 1
+            && (!self.visit.receiver_too || wire.mode(Side::Receiver)? == 1))
     }
 
     pub(super) fn restore(&mut self, explicit: bool) -> Result<(), ApiError> {
         if !self.recovery.pending()? {
-            return if explicit && self.open()?.mode()? != 1 {
+            return if explicit && !self.in_hardware_mode(&mut self.open()?)? {
                 Err(RECOVERY)
             } else {
                 Ok(())
@@ -360,16 +473,14 @@ impl Xt<'_> {
         // The note is a presence marker. A failed quarantine cannot prevent a mode check.
         let _ = self.recovery.check_note();
         let mut wire = Exchange::open(self.bus, self.dongle, self.stop)?;
-        match wire.mode()? {
-            1 => {}
-            2 => {
-                wire.set(self.wake, Property::Mode, 1)?;
-                if wire.mode()? != 1 {
-                    return Err(RECOVERY);
-                }
-            }
-            _ => return Err(RECOVERY),
-        }
+        // Each on its own: a headset that is away must not keep its receiver in software mode.
+        let headset = wire.leave(self.wake, Side::Headset);
+        let receiver = if self.visit.receiver_too {
+            wire.leave(self.wake, Side::Receiver)
+        } else {
+            Ok(())
+        };
+        headset.and(receiver)?;
         self.recovery.clear()
     }
 
@@ -378,9 +489,9 @@ impl Xt<'_> {
         setting: VirtuosoSetting,
         value: u8,
     ) -> Result<WriteOutcome, ApiError> {
-        if !setting.allows(value) {
+        if !setting.allows(self.visit, value) {
             return Err(ApiError::InvalidValue {
-                what: "Virtuoso XT setting",
+                what: "headset setting",
             });
         }
         self.wake.check()?;
@@ -388,7 +499,7 @@ impl Xt<'_> {
             return Err(RECOVERY);
         }
         let mut wire = Exchange::open(self.bus, self.dongle, self.stop)?;
-        if wire.mode()? != 1 {
+        if !self.in_hardware_mode(&mut wire)? {
             return Err(ApiError::ControlChannelBusy);
         }
         let previous = wire.read(setting)?;
@@ -396,12 +507,14 @@ impl Xt<'_> {
             return Ok(WriteOutcome::Confirmed);
         }
         self.recovery.arm()?;
-        let change = wire.set(self.wake, Property::Mode, 2).and_then(|()| {
-            if wire.mode()? != 2 {
-                return Err(NO_REPLY);
-            }
-            wire.change(self.wake, setting, value, previous)
-        });
+        let entered = if self.visit.receiver_too {
+            wire.enter(self.wake, Side::Receiver)
+        } else {
+            Ok(())
+        };
+        let change = entered
+            .and_then(|()| wire.enter(self.wake, Side::Headset))
+            .and_then(|()| wire.change(self.wake, setting, value, previous));
         drop(wire);
         // Open a fresh handle and require agreeing mode replies even after a failed SET.
         // This also attempts restoration when a one-shot CLI process is about to exit.
@@ -454,11 +567,18 @@ mod tests {
     }
 
     fn on_xt(script: &str, test: impl FnOnce(Xt<'_>)) {
-        let recording = RecordedHid::parse(&format!("dongle 1b1c 0a64\n{script}")).unwrap();
+        on_headset(0x0A64, script, test);
+    }
+
+    fn on_headset(product: u16, script: &str, test: impl FnOnce(Xt<'_>)) {
+        let recording =
+            RecordedHid::parse(&format!("dongle 1b1c {product:04x}\n{script}")).unwrap();
         let dongle = recording.dongles().unwrap().pop().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let recovery = Recovery::lock(dir.path(), DeviceId::from_bytes([9; 16])).unwrap();
         test(Xt {
+            visit: visit(dongle.product).unwrap(),
+            model: dongle.model.name,
             bus: &recording,
             dongle: &dongle,
             stop: &AtomicBool::new(false),
@@ -561,5 +681,95 @@ mod tests {
                 b"incomplete"
             );
         });
+    }
+
+    fn receiver(value: u32) -> String {
+        let mut report = report(2, 0, value);
+        report.replace_range(..8, "in 01 00");
+        format!("out 02 08 02 03\n{report}").repeat(2)
+    }
+
+    fn receiver_set(value: u8) -> String {
+        let mut report = report(1, 0, 0);
+        report.replace_range(..8, "in 01 00");
+        format!("out 02 08 01 03 00 {value:02x} 00 00 00\n{report}")
+    }
+
+    // Made up, in the frames of HeadsetControl 8607b29 `corsair_void_v2w.hpp` L346-L385: receiver and headset both switch.
+    #[test]
+    fn a_newer_headset_and_its_receiver_are_switched_and_both_come_back() {
+        let script = [
+            mode(1),
+            receiver(1),
+            get(0x47, 500).repeat(2),
+            receiver_set(2),
+            receiver(2),
+            set(3, 2, 0),
+            mode(2),
+            "out 02 09 01 47 00 2c 01 00 00\n".to_owned() + &report(1, 0, 0),
+            mode(2),
+            set(3, 1, 0),
+            mode(1),
+            receiver(2),
+            receiver_set(1),
+            receiver(1),
+            get(0x47, 300).repeat(2),
+        ]
+        .concat();
+        on_headset(0x2A02, &script, |mut xt| {
+            assert_eq!(
+                xt.set(VirtuosoSetting::Sidetone, 30),
+                Ok(WriteOutcome::Confirmed)
+            );
+            assert_eq!(xt.recovery.pending(), Ok(false));
+        });
+    }
+
+    #[test]
+    fn a_headset_that_is_gone_does_not_keep_its_receiver_in_software_mode() {
+        let script = [
+            "out 02 09 02 03\n".to_owned(),
+            receiver(2),
+            receiver_set(1),
+            receiver(1),
+        ]
+        .concat();
+        on_headset(0x2A08, &script, |mut xt| {
+            xt.recovery.arm().unwrap();
+            assert_eq!(xt.restore(false), Err(NO_REPLY));
+            assert_eq!(xt.recovery.pending(), Ok(true));
+        });
+    }
+
+    #[test]
+    fn a_receiver_that_another_program_holds_is_left_alone() {
+        on_headset(0x0A97, &[mode(1), receiver(2)].concat(), |mut xt| {
+            assert_eq!(
+                xt.set(VirtuosoSetting::Sidetone, 0),
+                Err(ApiError::ControlChannelBusy)
+            );
+            assert_eq!(xt.recovery.pending(), Ok(false));
+        });
+    }
+
+    #[test]
+    fn what_a_model_does_not_offer_sends_nothing() {
+        for (product, setting, value) in [
+            (0x0A3E, VirtuosoSetting::Sidetone, 10),
+            (0x0A6B, VirtuosoSetting::Sidetone, 10),
+            (0x2A02, VirtuosoSetting::Brightness, 0),
+            (0x0A97, VirtuosoSetting::PowerOff, 61),
+            (0x2A08, VirtuosoSetting::PowerOff, 0),
+        ] {
+            on_headset(product, "", |mut xt| {
+                assert_eq!(
+                    xt.set(setting, value),
+                    Err(ApiError::InvalidValue {
+                        what: "headset setting"
+                    }),
+                    "{product:04x}"
+                );
+            });
+        }
     }
 }

@@ -173,6 +173,31 @@ fn of(title: &str, value: String) -> Words {
     (title.to_owned(), value)
 }
 
+fn airpods(setting: crate::airpods::AirpodsSetting) -> Words {
+    use crate::airpods::{AirpodsSetting, OneWayKind, TuneKind};
+    match setting {
+        AirpodsSetting::NoiseControl(m) => of(NOISE, said(&m)),
+        AirpodsSetting::Tune(t) => {
+            let title = match t.kind() {
+                TuneKind::ConversationalAwareness => "Conversational awareness",
+                TuneKind::OneBudNoiseCancelling => "Noise cancelling with one earbud",
+                TuneKind::PressSpeed => "Press speed",
+                TuneKind::PersonalizedVolume => "Personalized volume",
+                TuneKind::VolumeSwipe => "Volume swipe",
+                TuneKind::VolumeSwipeLength => "Volume swipe length",
+            };
+            of(title, said(&t))
+        }
+        AirpodsSetting::Send(w) => {
+            let title = match w.kind() {
+                OneWayKind::PressAndHold => "Press and hold",
+                OneWayKind::EarDetection => "Automatic ear detection",
+            };
+            of(title, said(&w))
+        }
+    }
+}
+
 fn bluetooth(setting: &Setting) -> Words {
     match setting {
         Setting::Listening(s) => {
@@ -227,7 +252,7 @@ fn bluetooth(setting: &Setting) -> Words {
             XiaomiSetting::Gesture { action, .. } => of(TOUCH, said(action)),
         },
         Setting::Sennheiser(s) => sennheiser(*s),
-        Setting::Airpods(crate::airpods::AirpodsSetting::NoiseControl(m)) => of(NOISE, said(m)),
+        Setting::Airpods(s) => airpods(*s),
         Setting::Edifier(s) => match s {
             EdifierSetting::NoiseControl(m) => of(NOISE, said(m)),
             EdifierSetting::SoundMode(m) => of("Sound mode", said(m)),

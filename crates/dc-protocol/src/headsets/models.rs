@@ -414,11 +414,37 @@ const fn newer_corsair(products: &'static [u16], name: &'static str, interface: 
         balance: false,
         curves: None,
         tried: Tried::Seen,
-        linux_rule: if matches!(products, [0x2A02 | 0x0A97]) {
+        linux_rule: if matches!(products, [0x2A02 | 0x0A97 | 0x2A1A]) {
             LinuxRule::Without
         } else {
             LinuxRule::Interface(interface)
         },
+        limiter: false,
+        extras: &[],
+    }
+}
+
+/// An older wireless Void: the battery of the Void Elite's question. Its ids and names are those of torvalds/linux c912c0c,
+/// `drivers/hid/hid-corsair-void.c` L791-L810, and each is also in Sapd/HeadsetControl 8607b29, `corsair_void_rich.hpp`
+/// L31-L35, which opens interface 3 for the battery.
+const fn older_void(products: &'static [u16], name: &'static str) -> Model {
+    Model {
+        vendor: CORSAIR,
+        products,
+        maker: "Corsair",
+        name,
+        family: Family::CorsairVoid,
+        interface: Some(3),
+        usage: (0xFFC5, 1),
+        report: 0xC9,
+        sidetone: Offer::No(DISAGREE),
+        sidetone_max: 0,
+        power_off: Offer::No(NOT_KNOWN),
+        power_off_choices: &[],
+        balance: false,
+        curves: None,
+        tried: Tried::Seen,
+        linux_rule: LinuxRule::Interface(3),
         limiter: false,
         extras: &[],
     }
@@ -737,6 +763,11 @@ pub static MODELS: &[Model] = &[
     newer_corsair(&[0x2A08], "Void Wireless v2", 4),
     newer_corsair(&[0x2A02], "Virtuoso MAX Wireless", 4),
     newer_corsair(&[0x0A97], "HS80 MAX Wireless", 4),
+    // Its second receiver, on another interface; read and charging seen on a real one: HeyOkay/HaloBattery ee15d11b,
+    // `docs/protocols.md` L76; `OpenLinkHub` cad8201d, `hs80maxV2dongle`.
+    newer_corsair(&[0x2A1A], "HS80 MAX Wireless v2", 3),
+    older_void(&[0x0A2B, 0x1B23, 0x1B27], "Void Wireless"),
+    older_void(&[0x0A14, 0x0A16, 0x0A1A], "Void Pro Wireless"),
     hyperx(
         &[0x018B, 0x0696],
         "Cloud II Wireless",

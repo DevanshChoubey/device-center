@@ -12,6 +12,9 @@
 //! Recognising Apple AirPods and Beats: the accessory service and the Apple product id in the
 //! modalias. Unlike most families the model is known before the link opens.
 
+use super::messages::NoiseMode;
+use super::send::OneWayKind;
+use super::tune::TuneKind;
 use crate::model::{DeviceFacts, Uuid128};
 
 /// The Apple accessory service AirPods and Beats list. It only marks the family: the link itself is
@@ -83,7 +86,87 @@ impl AirpodsModel {
 /// Max 2 (`202D`) is left out: `CAPod` says it has it, BudsLink that it does not.
 const ADAPTIVE: [u16; 6] = [0x201B, 0x2036, 0x2030, 0x2014, 0x2024, 0x2027];
 
+/// The product ids of the models both `CAPod` `PodModel.kt` (`hasPersonalizedVolume`, 60e5603) and
+/// librepods `data/AirPods.kt` (`ADAPTIVE_VOLUME`, 89356c0) say have personalized volume, read
+/// 2026-12-30: `AirPods` 4 with ANC, Pro 2 (both) and Pro 3.
+const PERSONALIZED_VOLUME: [u16; 4] = [0x201B, 0x2014, 0x2024, 0x2027];
+
+/// The same two projects, for volume swipe (`hasVolumeSwipe`, `SWIPE_FOR_VOLUME`): `AirPods` 5 with
+/// wireless charging case, Pro 2 (both) and Pro 3.
+const VOLUME_SWIPE: [u16; 4] = [0x2030, 0x2014, 0x2024, 0x2027];
+
+/// The models both `CAPod` `PodModel.kt` (`hasNcOneAirpod`, 60e5603) and `thisisgm/omarchy-pods`
+/// `daemon/enums.h` (`supportsOneBudANC`, 70cbdee) name, read 2026-12-30.
+const ONE_BUD: [u16; 5] = [0x201B, 0x200E, 0x2014, 0x2024, 0x2027];
+
+/// The models both `CAPod` (`hasPressSpeed`) and BudsLink (`pressSpeedDurationSupported`, c7d169b)
+/// name, read 2026-12-30.
+const PRESS_SPEED: [u16; 12] = [
+    0x2013, 0x2019, 0x201B, 0x2036, 0x2030, 0x200E, 0x2014, 0x2024, 0x2027, 0x200A, 0x201F, 0x202D,
+];
+
+/// The models both `CAPod` (`hasListeningModeCycle`) and BudsLink (`longPressCycleSupported`) name,
+/// read 2026-12-30.
+const PRESS_AND_HOLD: [u16; 10] = [
+    0x201B, 0x2036, 0x2030, 0x200E, 0x2014, 0x2024, 0x2027, 0x200A, 0x201F, 0x202D,
+];
+
+/// The models `CAPod` (`hasEarDetectionToggle`) names and a second source agrees on, read
+/// 2026-12-30: librepods' supported `AirPods` (`data/AirPods.kt`, 89356c0), each of which gets its
+/// switch. The `AirPods` Max are named by `CAPod` alone, and `CAPod` does not name `AirPods` 5. The
+/// three Beats of `CAPod` are left out: PairFree (`data/apple/b2p_opcodes.json` L99, 67877f4) has
+/// another command for the switch of Beats.
+const EAR_DETECTION_SWITCH: [u16; 9] = [
+    0x2002, 0x200F, 0x2013, 0x2019, 0x201B, 0x200E, 0x2014, 0x2024, 0x2027,
+];
+
 impl AirpodsModel {
+    /// Whether two sources say the model has this setting.
+    #[must_use]
+    pub fn has(&self, kind: TuneKind) -> bool {
+        match kind {
+            TuneKind::ConversationalAwareness => self.conversational_awareness,
+            TuneKind::OneBudNoiseCancelling => ONE_BUD.contains(&self.product_id),
+            TuneKind::PressSpeed => PRESS_SPEED.contains(&self.product_id),
+            TuneKind::PersonalizedVolume => PERSONALIZED_VOLUME.contains(&self.product_id),
+            TuneKind::VolumeSwipe | TuneKind::VolumeSwipeLength => {
+                VOLUME_SWIPE.contains(&self.product_id)
+            }
+        }
+    }
+}
+
+impl AirpodsModel {
+    /// Whether two sources say the model takes this setting, which it never says back.
+    #[must_use]
+    pub fn has_one_way(&self, kind: OneWayKind) -> bool {
+        match kind {
+            OneWayKind::PressAndHold => PRESS_AND_HOLD.contains(&self.product_id),
+            OneWayKind::EarDetection => EAR_DETECTION_SWITCH.contains(&self.product_id),
+        }
+    }
+
+    /// The modes press and hold can step through on this model, empty when it cannot be chosen.
+    /// Off only where it is a mode of its own, adaptive only where two sources say the model has it.
+    #[must_use]
+    pub fn cycle_modes(&self) -> Vec<NoiseMode> {
+        if !self.has_one_way(OneWayKind::PressAndHold) {
+            return Vec::new();
+        }
+        let has = |mode| match mode {
+            NoiseMode::Off => self.noise_control == Some(Off::Offered),
+            NoiseMode::Adaptive => self.has_adaptive(),
+            NoiseMode::NoiseCancelling | NoiseMode::Transparency => true,
+        };
+        let all = [
+            NoiseMode::Off,
+            NoiseMode::Transparency,
+            NoiseMode::NoiseCancelling,
+            NoiseMode::Adaptive,
+        ];
+        all.into_iter().filter(|mode| has(*mode)).collect()
+    }
+
     /// Whether the model is known to have the adaptive noise control mode. The mode is read on every
     /// model with noise control, and set on none (`docs/airpods-id-audit.md`, "Never sent").
     #[must_use]
@@ -398,6 +481,82 @@ mod tests {
             modalias,
             uuids,
         }
+    }
+
+    #[test]
+    fn the_models_with_each_setting_are_those_two_projects_name() {
+        let with = |kind| -> Vec<u16> {
+            let has = AIRPODS_MODELS.iter().filter(|m| m.has(kind));
+            has.map(|m| m.product_id).collect()
+        };
+        assert_eq!(
+            with(TuneKind::PersonalizedVolume),
+            [0x201B, 0x2014, 0x2024, 0x2027]
+        );
+        assert_eq!(
+            with(TuneKind::VolumeSwipe),
+            [0x2030, 0x2014, 0x2024, 0x2027]
+        );
+        assert_eq!(
+            with(TuneKind::VolumeSwipeLength),
+            with(TuneKind::VolumeSwipe)
+        );
+    }
+
+    #[test]
+    fn the_models_with_each_setting_the_owner_opened() {
+        let with = |has: fn(&AirpodsModel) -> bool| -> Vec<u16> {
+            let has = AIRPODS_MODELS.iter().filter(|m| has(m));
+            let mut ids: Vec<u16> = has.map(|m| m.product_id).collect();
+            ids.sort_unstable();
+            ids
+        };
+        assert_eq!(
+            with(|m| m.has(TuneKind::ConversationalAwareness)),
+            [0x2014, 0x201B, 0x2024, 0x2027, 0x202D, 0x2030, 0x2036]
+        );
+        assert_eq!(
+            with(|m| m.has(TuneKind::OneBudNoiseCancelling)),
+            [0x200E, 0x2014, 0x201B, 0x2024, 0x2027]
+        );
+        assert_eq!(
+            with(|m| m.has(TuneKind::PressSpeed)),
+            [
+                0x200A, 0x200E, 0x2013, 0x2014, 0x2019, 0x201B, 0x201F, 0x2024, 0x2027, 0x202D,
+                0x2030, 0x2036
+            ]
+        );
+        assert_eq!(
+            with(|m| m.has_one_way(OneWayKind::PressAndHold)),
+            [
+                0x200A, 0x200E, 0x2014, 0x201B, 0x201F, 0x2024, 0x2027, 0x202D, 0x2030, 0x2036
+            ]
+        );
+        assert_eq!(
+            with(|m| m.has_one_way(OneWayKind::EarDetection)),
+            [
+                0x2002, 0x200E, 0x200F, 0x2013, 0x2014, 0x2019, 0x201B, 0x2024, 0x2027
+            ]
+        );
+    }
+
+    // Only the modes the model has, and Off only where it is free.
+    #[test]
+    fn the_modes_press_and_hold_can_step_through() {
+        use NoiseMode::{Adaptive, NoiseCancelling, Off, Transparency};
+        let modes = |id: u16| {
+            let m = AIRPODS_MODELS.iter().find(|m| m.product_id == id).unwrap();
+            m.cycle_modes()
+        };
+        assert_eq!(modes(0x200A), [Off, Transparency, NoiseCancelling]);
+        assert_eq!(
+            modes(0x201B),
+            [Off, Transparency, NoiseCancelling, Adaptive]
+        );
+        assert_eq!(modes(0x2027), [Transparency, NoiseCancelling, Adaptive]);
+        // The sources disagree on Adaptive for the Max 2.
+        assert_eq!(modes(0x202D), [Off, Transparency, NoiseCancelling]);
+        assert_eq!(modes(0x2013), []);
     }
 
     #[test]

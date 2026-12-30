@@ -444,6 +444,11 @@ impl Shared {
         &self.clock
     }
 
+    /// A handle on the transport that outlives a borrow of the manager.
+    pub(crate) fn transport_handle(&self) -> Arc<dyn Transport> {
+        Arc::clone(&self.transport)
+    }
+
     pub(crate) fn transport(&self) -> &dyn Transport {
         self.transport.as_ref()
     }

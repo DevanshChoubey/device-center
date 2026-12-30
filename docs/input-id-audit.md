@@ -1586,7 +1586,8 @@ save (`09`, `11`, `51`), pairing (`01`, `71`, `73`), factory reset (`1B`), recei
 
 ## Corsair
 
-Vendor `1B1C`. Mice and keyboards over a Bragi receiver have battery and settings reads. The Ironclaw RGB Wireless also has two settings over its USB cable. Nothing was tried on hardware by us. Research: `docs/research/input/corsair.md`.
+Vendor `1B1C`. Mice and keyboards over a Bragi receiver have battery and settings reads. The Ironclaw RGB Wireless also has two settings over its USB cable, and the
+Scimitar RGB Elite one. Nothing was tried on hardware by us. Research: `docs/research/input/corsair.md`.
 
 Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). H =
 HeyOkay/HaloBattery `ee15d11b` (GPL-3.0, user reports from real devices). W = itayavra/batterywatch `6defd151`
@@ -1603,6 +1604,10 @@ All on interface 1, usage FF42:0001, reports of 64 bytes without a number.
 | 1BA6 | M65 RGB Ultra Wireless and others | K (`usb.h` 188), O (`devices.go` 914), H (`protocols.md` 622; real) |
 | 2B00 | Scimitar Elite Wireless SE | O 4bf0a06 (`devices.go`, 11008), H ee15d11b (`protocols.md` 612; an owner saw 65 percent, issue 764) |
 | 1B62 | K57 RGB Wireless | K (`usb.h` 51), W (`contents/bin/tests/test_read_hid_devices.py` 360-383; real). O knows the keyboard behind a receiver (`src/devices/slipstream/slipstream.go`, case 7022) |
+
+| 1B65 | the receiver of several mice | K (`usb.h` L176), O 4bf0a06 (`devices.go` L918, case 7013), H (610) |
+| 1B81 | the receiver of several mice | K (`usb.h` L170), O 4bf0a06 (`devices.go` L922, case 7041), H (610) |
+| 1BDC | the receiver of several mice | O 4bf0a06 (`devices.go` L912, case 7132), H (610), P (an Ironclaw behind it; real) |
 
 A receiver can be paired with another device, so it is listed as "Corsair wireless device" and the device's own
 product id names it.
@@ -1639,7 +1644,7 @@ behaves as set on board and its buttons can stop working. On the one mouse where
 refused a write with status 3 (I 29-30). The receiver path keeps software mode closed.
 
 DPI stage values and light effects are stored in device memory and are outside this read path.
-The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have no setting here to show them.
+The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height are not read over a receiver.
 
 ### Product ids
 
@@ -1652,6 +1657,20 @@ The sleep timer (`0E`, `37`) has one origin. Angle snapping and lift height have
 | 1B80 | Dark Core RGB Pro | K, O |
 | 1BB5 | M65 RGB Ultra Wireless | O, H (622; real) |
 | 2B22 | Scimitar Elite Wireless SE | O, P (`captures/corsair-scimitar-elite-wireless-se`; real) |
+
+### Scimitar RGB Elite, cable (1BE3)
+
+Interface 1, usage FF42:0001, reports of 128 bytes. P = `captures/corsair-scimitar-rgb-elite` at `76b1b262` (one real unit, firmware 1.2.21, and a
+recording of iCUE). This mouse takes changes in hardware mode: nothing switches its mode. Its mode is read first, and nothing is written when another
+program holds it (mode 2).
+
+| Property | Shown or changed | Sources |
+| --- | --- | --- |
+| `01`, `02`, `21`, `22` | report rate, brightness, resolution: read only | P, O 4bf0a06 (`src/devices/scimitar/scimitar.go`) |
+| `07` | angle snapping: read and **changed** (0 or 1) | P (`properties.hex` L47, L305: iCUE's own `08 01 07 00 01`), O (`scimitar.go` L139) |
+
+Device Center has not tried it on a real mouse. P also writes the report rate (the mouse re-enumerates), brightness, live DPI (lost on unplug), the DPI
+stage `4F` and lift-off `06`; see "Needs the owner's yes" below.
 
 ### Cabled settings
 
@@ -1679,8 +1698,8 @@ pending. OpenMouse recorded these properties on Windows with wired firmware 5.1.
 
 ### Never sent
 
-The generic guard allows only the reads above. The model-specific wired encoder allows the three writes listed in
-Cabled settings. Report-rate writes can make the mouse disconnect during the change and stay closed. Opening or
+The generic guard allows only the reads above. The model-specific wired encoders allow the three writes listed in
+Cabled settings and the one write of the Scimitar RGB Elite. Report-rate writes can make the mouse disconnect during the change and stay closed. Opening or
 writing device memory, pairing commands and firmware writes also stay closed.
 
 ### Not supported
@@ -1689,13 +1708,13 @@ writing device memory, pairing commands and firmware writes also stay closed.
   (Evilchuck666/SabreBat `e44e4f9c`, `TECHNICAL_GUIDE.md`), so it is not opened.
 - **Places 2 to 7** of a receiver: no record of a real device in one on these four.
 - **Other cables.** One origin or no record from a real device.
-- **Other receivers** (1BDC, 1B65, 1B66, 1B81, 2B1B, 2B42 and the rest): one origin for the id, or no record
+- **Other receivers** (1B66, 2B1B, 2B42 and the rest): one origin for the id, or no record
   from a real device.
 - **Older "NXP" mice:** the sources disagree on the level.
 
 ## Corsair wired mice without a battery ("NXP")
 
-Vendor `1B1C`. Settings of two older wired mice; they change without a mode switch. Added 2026-12-23; nothing was
+Vendor `1B1C`. Settings of two older wired mice; they change without a mode switch. Added 2026-12-23, angle snapping and stage colours 2026-12-30; nothing was
 tried on hardware by us.
 
 Short names: K = ckb-next/ckb-next `e22eaf2f` (GPL-2.0). O = jurkovic-nikola/OpenLinkHub `b0c181ed` (GPL-3.0). P =
@@ -1719,11 +1738,12 @@ answered. Byte 3 is 0: the settings in use.
 | `0E 13 02 00`, `05`, `D1`-`D5` | stage in use, stages on, a stage (DPI high byte first, colour) | K (`dpi.c` 253-256, 280), P (real) |
 | `07 13 02 00 n` | use stage `n` | K (`dpi.c` 164), O (`ironclaw.go` `toggleDPI`), P (real) |
 | `07 13 05 00 mask` | switch stages on and off | K (`dpi.c` 200: one code for every mouse of this kind, both of these among them), P (real, on the Ironclaw); the maker's software sends it to a Scimitar RGB (hex-dump/perihub `docs/protocols/corsair-legacy-mouse.md`) |
+| `0E 13 04 00`, `07 13 04 00 v` | angle snapping, off (0) or on (1) | P (`captures/corsair-nightsword/write-probe.txt` L14-L17 at `da38edb5`; real), K (`dpi.c` L256), O 4bf0a06 (`nightswordrgb.go` L139) |
 | `07 13 Dn 00 f xl xh yl yh r g b` | a stage: DPI low byte first, `f` 1 when X and Y differ | K (`dpi.c` 177-195), O (`nightswordrgb.go` `updateMouseDPI`), P (real) |
 
-**What can be changed:** the DPI stages and which one is used. The Ironclaw takes 1 to 3 stages, the Nightsword 1 to 5
+**What can be changed:** the DPI stages and which one is used, the colour of each stage, and angle snapping. The Ironclaw takes 1 to 3 stages, the Nightsword 1 to 5
 (until 2026-12-24 it kept the number it had). **Nobody was seen to change the number on a Nightsword;** P writes the command for it and did not send it
-(`captures/corsair-nightsword/PROTOCOL.md` 132, 145). A stage that is off ignores what is written to it, so the mask goes first. Stage 0 (the button held to aim) and each stage's colour are left as they are. A change is lost
+(`captures/corsair-nightsword/PROTOCOL.md` 132, 145). A stage that is off ignores what is written to it, so the mask goes first. Stage 0 (the button held to aim) is left as it is, and so is the colour of a stage whose resolution is changed. A change is lost
 when the mouse is unplugged. The report rate is shown and not changed.
 
 **Another firmware:** only the report rate is shown, because the byte order of a stage was seen on these two
@@ -1739,14 +1759,77 @@ Reset and bootloader (`07 02`), firmware (`07 0C`, `07 0D`), special function, l
 
 | What | Missing | The smallest test an owner could run |
 | --- | --- | --- |
-| Settings of Bragi devices (receivers 1B7F, 1BA6, 1B62) | a write that a device takes in hardware mode. The one record says it is refused (status 3) | with no Corsair software running, send `09 01 02 00 2C 01` (brightness 30 percent) and note the status byte of the answer. 0 means hardware mode takes it |
+| Settings of Bragi devices over receivers | a write that a device takes in hardware mode. The one record says it is refused (status 3) | with no Corsair software running, send `09 01 02 00 2C 01` (brightness 30 percent) and note the status byte of the answer. 0 means hardware mode takes it |
 | Report rate of the NXP mice | a real record of `07 0A` | on an Ironclaw RGB, send `07 0A 00 00 02`, wait for it to come back, read `0E 01 00`: byte 16 is 2 |
 | Lights | every source takes them over first (`07 05 02`, or software mode) | none: a mode switch is not sent |
 | M65 RGB Elite, Glaive and other NXP mice | the firmware version and reply format of a real one, over feature reports on interface 1 | send `0E 01 00` and `0E 13 02 00` as feature reports and post both answers with the DPI the mouse was set to |
 | Scimitar RGB | on firmware 3.04 it answers on the interface that carries the pointer, which is not opened | none |
 | Harpoon RGB (1B3C, wired) | the writes are shown (Z), and its answers come on the pointer's interface, so nothing can be read back | none while that interface is not opened |
 | Sleep of the wireless devices | a second source for property `0E` | read `09 02 0E 00` and compare with the time set in the maker's software |
-| Battery of other receivers (1B65, 1B66, 1B81, 1BDC) | a real record of the level | send `09 02 0F 00` and post the answer with the level the maker's software shows |
+| Battery of the receiver 1B66 | one source has the id (K) | send `09 02 0F 00` and post the answer with the level the maker's software shows |
+| Lift height of the NXP mice, `07 13 03` | a second source for these two models | with the maker's software, set the lift height and record what it sends |
+| Vanguard 96 (2B1B, 2B0F), Sabre v3 Pro (2B42, 2B43) | they speak another protocol (Slipstream v2, reports of 512 or 1024 bytes); one record each, H | a new protocol module; not built |
+
+### Needs the owner's yes (no software mode)
+
+These would not switch any mode, but the reports are on the list that is never sent:
+
+- **Scimitar RGB Elite (1BE3):** report rate `01 01`, brightness `01 02`, live DPI `01 21`/`01 22`, DPI stage `01 4F`. P changed and read them back in
+  hardware mode on one real mouse ([capture](https://github.com/OpenMouse-Project/mouse-protocol/tree/76b1b2629728c3ba5368e35231133aa1ac1b6153/captures/corsair-scimitar-rgb-elite)),
+  O has them ([scimitar.go](https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/scimitar/scimitar.go)).
+  The report rate makes the mouse re-enumerate.
+- **Ironclaw RGB and Nightsword RGB:** report rate `07 0A` (ckb-next, OpenLinkHub, z64me on a real Harpoon; the mouse leaves USB and comes back).
+
+### A short software-mode visit for further models (not built for mice and keyboards)
+
+The owner has allowed the visit for two devices only (Ironclaw RGB Wireless by cable, 1B4C; Virtuoso XT receiver, 0A64). Listed here are the further
+models that two separate projects drive with Bragi: ckb-next `e22eaf2f`
+([`usb.h` L313](https://github.com/ckb-next/ckb-next/blob/e22eaf2fba7f93764b4c6d4413bb83eeca75d10a/src/daemon/usb.h#L313), which keeps them in software
+mode all the time) and OpenLinkHub `4bf0a064` (one file per model under
+[`src/devices`](https://github.com/jurkovic-nikola/OpenLinkHub/tree/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices)). The conditions would be those of 1B4C:
+note on disk first, a way back on every exit, read back after the return to hardware mode. **Nothing below was checked for what comes through its
+interface on Linux, and none was seen to make this visit on a real device by us.**
+
+| USB id (cable) | Model | Driven with Bragi for | OpenLinkHub folder |
+| --- | --- | --- | --- |
+| 1B5E | Harpoon RGB Wireless | brightness, DPI stage | `harpoonWU` |
+| 1B7E | Dark Core RGB Pro SE | brightness, DPI stage | `darkcorergbproseWU` |
+| 1B80 | Dark Core RGB Pro | brightness, DPI stage | `darkcorergbproWU` |
+| 1B70 | M55 RGB Pro | brightness, DPI stage | `m55rgbpro` |
+| 1B93, 1BAC | Katar Pro, Katar Pro XT | brightness, DPI stage | `katarpro`, `katarproxt` |
+| 1BE3 | Scimitar RGB Elite | none needed: it takes changes in hardware mode (above) | `scimitar` |
+| 1B6E | K57 RGB Wireless | brightness | `k57rgbWU` |
+| 1BA4, 1BA1 | K55 RGB Pro, Pro XT | brightness | `k55pro`, `k55proXT` |
+| 1BA0, 1BAD | K60 RGB Pro, Low Profile | brightness | `k60rgbpro`, `k60rgbprolp` |
+| 1B7C, 1B7D, 1BC5 | K100 RGB | brightness | `k100` |
+| 1BAF | K65 RGB Mini | brightness | `k65rm` |
+| 1B73, 1BB9 | K70 RGB TKL, Champion | brightness | `k70rgbtklcs` |
+| 1BB3, 1BD4 | K70 RGB Pro | brightness | `k70pro` |
+| 2B0A, 1BFF, 1BFD | K70 Core RGB | brightness | `k70core` |
+| 1B89 | K95 RGB Platinum XT | brightness | `k95platinumXT` |
+
+"Settings" are those of the 1B4C pattern: what OpenMouse found kept after the return (brightness, DPI stage, lift-off, report rate). The report rate is
+left out here, as on 1B4C: changing it makes the device disconnect. Lift-off would need a source per model. Live DPI and angle snapping are lost on return.
+On the Ironclaw, brightness was refused in hardware mode (status 3); nobody recorded that for the others.
+
+**One project only** (OpenLinkHub), so not to be opened on this: M65 RGB Ultra (1B9E) and Ultra Wireless (1BB5, 1BD6), Scimitar Elite Wireless SE (2B22;
+OpenMouse [recorded one](https://github.com/OpenMouse-Project/mouse-protocol/tree/76b1b2629728c3ba5368e35231133aa1ac1b6153/captures/corsair-scimitar-elite-wireless-se),
+with iCUE changing the DPI in such a visit, but wrote nothing itself), Scimitar Elite Wireless (1BDB), Darkstar (1BB2), Harpoon V2 (2B2E), Ironclaw
+Wireless SE (2B32), M55 (2B03), M75 (1BF0 to 1BF2, 2B08), Nightsabre (1BB8), Nightsword v2 (2B1C), Sabre RGB Pro (1B79, 1B7A, 1B98), Sabre v3 Pro,
+Makr 75, K65 Plus, Vanguard.
+
+**Headsets:** the visit is built for six receivers; what each can change and why the rest stays closed is in `headset-id-audit.md`.
+
+**Harm that somebody reported**
+
+- In software mode a mouse's buttons come as Corsair's own reports: a real Dark Core stopped clicking
+  ([ckb-next issue 854](https://github.com/ckb-next/ckb-next/issues/854)). It must be kept alive (`12` every 10 to 50 seconds) and set back with
+  `01 03 00 01`; no source says after what time a device falls back by itself.
+- OpenMouse, a real Ironclaw: live DPI and angle snapping were lost after the return.
+- OpenMouse, a real Scimitar Elite Wireless SE: one Bragi report written to the wrong interface (3, the keyboard's) re-enumerated the mouse until it was
+  switched off and on
+  ([README](https://github.com/OpenMouse-Project/mouse-protocol/blob/76b1b2629728c3ba5368e35231133aa1ac1b6153/captures/corsair-scimitar-elite-wireless-se/README.md)).
+- Not found: a report of harm from a visit as short as that of 1B4C.
 
 ## ATK, VXE and VGN
 

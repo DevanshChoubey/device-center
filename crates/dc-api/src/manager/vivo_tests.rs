@@ -2,7 +2,7 @@
 
 use dc_core::{LinkState, Timestamp};
 use dc_protocol::model::{GFPS_UUID, OPPO_UUID};
-use dc_protocol::vivo::models::{VIVO_MODELS, VIVO_UUID, model_by_name};
+use dc_protocol::vivo::models::{Body, VIVO_MODELS, VIVO_UUID, model_by_name};
 
 use super::*;
 
@@ -19,19 +19,19 @@ fn kind(name: Option<&str>, uuids: &[Uuid128]) -> Kind {
 
 // The service and the names: docs/vivo-id-audit.md ("Recognition").
 #[test]
-fn a_session_runs_only_for_a_tried_model_with_the_service() {
+fn a_session_runs_only_for_a_model_of_the_table_with_the_service() {
     for m in VIVO_MODELS {
         let with_service = kind(Some(m.name), &[GFPS_UUID, VIVO_UUID]);
-        match m.tested {
-            Some(tested) => {
-                assert_eq!(with_service, Kind::Vivo(m, tested));
-                assert!(matches!(
-                    session_kind(with_service),
-                    Some(supervisor::SessionKind::Vivo { .. })
-                ));
-            }
-            // An untried model keeps its Fast Pair readings where it has them.
-            None => assert!(matches!(with_service, Kind::Gfps(_)), "{}", m.name),
+        if m.body == Body::Headband {
+            // Headphones with Fast Pair keep its battery readings.
+            assert!(matches!(with_service, Kind::Gfps(_)), "{}", m.name);
+            assert_eq!(kind(Some(m.name), &[VIVO_UUID]), Kind::Vivo(m));
+        } else {
+            assert_eq!(with_service, Kind::Vivo(m));
+            assert!(matches!(
+                session_kind(with_service),
+                Some(supervisor::SessionKind::Vivo { .. })
+            ));
         }
         let by_name = kind(Some(m.name), &[]);
         assert_eq!(by_name, Kind::VivoListed(Some(m)));
@@ -68,12 +68,12 @@ fn a_listed_device_says_what_it_has() {
         Reading::Error(ReadError::NotConnected)
     );
     for (name, brand, reason) in [
+        // Models without the service.
         (
             "iQOO TWS Air2",
             Brand::Iqoo,
-            "not confirmed on this model yet, so Device Center reads nothing",
+            "does not list the control service",
         ),
-        // A tried model without the service.
         (
             "vivo TWS 4",
             Brand::Vivo,

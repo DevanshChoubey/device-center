@@ -29,6 +29,8 @@ const MOUSE: u8 = 0x13;
 const CURRENT: u8 = 0x02;
 /// Which stages are on, one bit each.
 const MASK: u8 = 0x05;
+/// Angle snapping, 0 or 1.
+const SNAP: u8 = 0x04;
 /// The stages: this and the number. Stage 0 is the button held to aim, which is left alone.
 const STAGE: u8 = 0xD0;
 
@@ -134,6 +136,7 @@ const fn also(url: &'static str) -> Proof {
 }
 
 const ASKED: &str = mouse_protocol!("corsair-ironclaw-rgb/README.md?plain=1#L11-L23");
+const SNAP_SEEN: &str = mouse_protocol!("corsair-nightsword/write-probe.txt#L14-L17");
 const WRITTEN: &str = mouse_protocol!("corsair-ironclaw-rgb/README.md?plain=1#L25-L29");
 
 const fn ask(part: u8, name: &'static str, second: &'static str) -> Sent {
@@ -166,9 +169,33 @@ pub static SENT: &[Sent] = &[
     ask(CURRENT, "stage in use", ckb!("dpi.c#L253-L256")),
     ask(MASK, "stages that are on", ckb!("dpi.c#L253-L256")),
     ask(STAGE, "stage", ckb!("dpi.c#L280")),
+    sent(
+        number(GET, MOUSE, SNAP),
+        "angle snapping",
+        Purpose::Ask,
+        [seen(SNAP_SEEN), also(ckb!("dpi.c#L256"))],
+    ),
     write(CURRENT, "use a stage", ckb!("dpi.c#L164")),
     write(MASK, "switch stages on and off", ckb!("dpi.c#L200")),
-    write(STAGE, "resolution of a stage", ckb!("dpi.c#L177-L195")),
+    write(
+        STAGE,
+        "resolution and colour of a stage",
+        ckb!("dpi.c#L177-L195"),
+    ),
+    // ckb-next for every mouse of this kind; OpenLinkHub for both of these (`ironclaw.go`, `nightswordrgb.go`).
+    sent(
+        number(SET, MOUSE, SNAP),
+        "angle snapping",
+        Purpose::Change {
+            read_back: number(GET, MOUSE, SNAP),
+        },
+        [
+            seen(SNAP_SEEN),
+            also(
+                "https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/nightswordrgb/nightswordrgb.go#L139",
+            ),
+        ],
+    ),
 ];
 
 const fn never(field: u8, part: u8, name: &'static str, why: &'static str) -> NeverSent {
@@ -257,11 +284,15 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let stage = |part: u8| part.checked_sub(STAGE).filter(|n| (1..=STAGES).contains(n));
     let built = match (command, field, part) {
         (GET, IDENT, 0) => read_packet(IDENT, 0),
-        (GET, MOUSE, CURRENT | MASK) => read_packet(MOUSE, part),
+        (GET, MOUSE, CURRENT | MASK | SNAP) => read_packet(MOUSE, part),
         (GET, MOUSE, _) if stage(part).is_some() => read_packet(MOUSE, part),
         (SET, MOUSE, CURRENT) => {
             let used = *bytes.get(4).filter(|n| (1..=STAGES).contains(*n))?;
             packet(&[SET, MOUSE, CURRENT, 0, used])
+        }
+        (SET, MOUSE, SNAP) => {
+            let on = *bytes.get(4).filter(|n| **n <= 1)?;
+            packet(&[SET, MOUSE, SNAP, 0, on])
         }
         (SET, MOUSE, MASK) => {
             // Some stage besides the held one stays on.

@@ -1,6 +1,6 @@
 pkgbase = device-center
 	pkgdesc = Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line
-	pkgver = 0.1.30
+	pkgver = 0.1.32
 	pkgrel = 1
 	url = https://github.com/DevanshChoubey/device-center
 	arch = x86_64
@@ -30,7 +30,7 @@ pkgbase = device-center
 	optdepends = xdg-utils: open links in the browser
 	options = !lto
 	options = !debug
-	source = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.30/device-center-0.1.30-vendor.tar.gz
-	sha256sums = 4b2e91de7eda856c9d97da09bda9bd00de0a975faec86438b7626b83d40db3df
+	source = https://github.com/DevanshChoubey/device-center/releases/download/v0.1.32/device-center-0.1.32-vendor.tar.gz
+	sha256sums = c9080df91ac0fca905de9daf78a6162954d18fd5a32aeca16384e2a714b357fa
 
 pkgname = device-center

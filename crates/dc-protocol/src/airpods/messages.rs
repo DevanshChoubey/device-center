@@ -13,6 +13,8 @@
 //! message; there is no length field and no checksum.
 
 use super::guard::{Refusal, encode};
+use super::send::OneWay;
+use super::tune::{Tune, TuneKind};
 
 /// The header of every packet but the handshake.
 pub(super) const HEADER: [u8; 4] = [0x04, 0x00, 0x04, 0x00];
@@ -24,8 +26,6 @@ const EAR_DETECTION: u8 = 0x06;
 pub(super) const SETTING: u8 = 0x09;
 /// The setting number of noise control.
 pub(super) const NOISE_CONTROL: u8 = 0x0D;
-/// The setting number of conversational awareness.
-const CONVERSATIONAL_AWARENESS: u8 = 0x28;
 
 /// A request this app sends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +36,10 @@ pub enum Request {
     Notifications,
     /// Changes the noise control mode.
     SetNoiseControl(NoiseMode),
+    /// Changes one of the settings reported when the link opens.
+    SetTune(Tune),
+    /// Sends one of the settings the earbuds never say.
+    SendOneWay(OneWay),
 }
 
 impl Request {
@@ -172,11 +176,11 @@ pub enum Message {
     Battery(Result<Vec<Cell>, usize>),
     /// The noise control mode, after a change or when reports were asked for.
     NoiseControl(Raw<NoiseMode>),
-    /// Whether conversational awareness is on. It is sent once, when reports are asked for.
-    ConversationalAwareness(Raw<bool>),
     /// Where the two earbuds are, sent on every change. The first is the one in the primary role, not
     /// the left or the right one: the role moves between the earbuds.
     EarDetection([Raw<Placement>; 2]),
+    /// One of the settings of [`super::tune`], reported when the link opens.
+    Tune(TuneKind, Raw<Tune>),
     /// Anything else. The packet is never kept: some (`1D`) carry serial numbers.
     Other,
 }
@@ -219,15 +223,13 @@ pub fn decode(packet: &[u8]) -> Message {
             0x00,
             SETTING,
             0x00,
-            CONVERSATIONAL_AWARENESS,
+            id,
             raw,
             0x00,
             0x00,
             0x00,
-        ] => Message::ConversationalAwareness(match raw {
-            0x01 => Ok(true),
-            0x02 => Ok(false),
-            _ => Err(*raw),
+        ] => TuneKind::from_id(*id).map_or(Message::Other, |kind| {
+            Message::Tune(kind, Tune::of(kind, *raw))
         }),
         _ => Message::Other,
     }
@@ -377,15 +379,56 @@ mod tests {
         // librepods docs/AAP Definitions.md L154
         assert_eq!(
             decode(&hex("04 00 04 00 09 00 28 01 00 00 00")),
-            Message::ConversationalAwareness(Ok(true))
+            Message::Tune(
+                TuneKind::ConversationalAwareness,
+                Ok(Tune::ConversationalAwareness(true))
+            )
         );
         assert_eq!(
             decode(&hex("04 00 04 00 09 00 28 02 00 00 00")),
-            Message::ConversationalAwareness(Ok(false))
+            Message::Tune(
+                TuneKind::ConversationalAwareness,
+                Ok(Tune::ConversationalAwareness(false))
+            )
         );
         // Another length is not the setting.
         assert_eq!(
             decode(&hex("04 00 04 00 09 00 0d 03 00 00")),
+            Message::Other
+        );
+    }
+
+    // derived-doc: librepods docs/control_commands.md L134-L148; MagicPodsCore AapCmdSettings.h.
+    #[test]
+    fn the_settings_reported_when_the_link_opens() {
+        use super::super::tune::SwipeLength;
+        for (packet, kind, value) in [
+            (
+                "04 00 04 00 09 00 26 01 00 00 00",
+                TuneKind::PersonalizedVolume,
+                Ok(Tune::PersonalizedVolume(true)),
+            ),
+            (
+                "04 00 04 00 09 00 25 02 00 00 00",
+                TuneKind::VolumeSwipe,
+                Ok(Tune::VolumeSwipe(false)),
+            ),
+            (
+                "04 00 04 00 09 00 23 00 00 00 00",
+                TuneKind::VolumeSwipeLength,
+                Ok(Tune::VolumeSwipeLength(SwipeLength::Default)),
+            ),
+            (
+                "04 00 04 00 09 00 23 07 00 00 00",
+                TuneKind::VolumeSwipeLength,
+                Err(7),
+            ),
+        ] {
+            assert_eq!(decode(&hex(packet)), Message::Tune(kind, value), "{packet}");
+        }
+        // A setting that is not one of them.
+        assert_eq!(
+            decode(&hex("04 00 04 00 09 00 2e 01 00 00 00")),
             Message::Other
         );
     }

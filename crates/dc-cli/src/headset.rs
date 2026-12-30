@@ -35,13 +35,13 @@ pub(crate) enum HeadsetCommand {
     Set {
         /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
         headset: String,
-        /// Allow a Virtuoso XT change, which may cause a short pop. Take the headset off first.
+        /// Allow a change that may make a Corsair headset pop. Take the headset off first.
         #[arg(long)]
         allow_pop: bool,
         #[command(subcommand)]
         change: HeadsetChange,
     },
-    /// Restore normal operation on a Virtuoso XT if a temporary settings change was interrupted.
+    /// Restore normal operation on a Corsair headset if a temporary settings change was interrupted.
     Restore {
         /// Id prefix (at least 4 hex characters, see `dcx headset list`) or exact name.
         headset: String,
@@ -563,8 +563,8 @@ fn set(
     allow_pop: bool,
 ) -> Result<u8, Failure> {
     let s = find(headsets, query)?;
-    if headsets.virtuoso(&s.peripheral.id).is_some() {
-        return virtuoso::set(headsets, &s, change, allow_pop);
+    if let Some(xt) = headsets.virtuoso(&s.peripheral.id) {
+        return virtuoso::set(headsets, (&s, &xt), change, allow_pop);
     }
     let setting = setting_of(&s, change)?;
     let ticket = if let HeadsetSetting::Extra(what, value) = setting
