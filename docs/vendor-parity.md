@@ -119,7 +119,7 @@ search. So on Linux and Macs we compete with little.
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| DPI, polling rate, brightness | high | read only on wireless devices; DPI steps changed on two older cabled mice; `protocol/input/corsair/mod.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
+| DPI, polling rate, brightness | high | read only on wireless devices; DPI steps, stage colours and angle snapping changed on two older cabled mice, angle snapping on the Scimitar RGB Elite; `protocol/input/corsair/mod.rs`, `nxp/mod.rs` | device or app | the device takes changes only in "software mode", and then stops doing what it has stored |
 | Key assignments, macros, opening programs [CO1] | high | no; `protocol/input/corsair/never.rs` | app, partly device | the same |
 | Profiles for games and programs [CO1] | high | no | app | not built |
 | Lights: Murals from a picture, a film, sound or the screen [CO1] | high | no; `protocol/input/corsair/never.rs` | app; simple ones in the device | needs software mode |

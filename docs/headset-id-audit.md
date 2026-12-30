@@ -421,6 +421,8 @@ See the end of each section. **None of those is recognised yet.** Astro A20 and 
 | Logitech G522, G325, PRO X 3 LIGHTSPEED | 046D:0B18, 0B21, 0B45 | read, % | **change**, 0 to 9 | **change** | – | HC: answers and changes of real ones; Solaar: a real G522 |
 | Astro A20 X | 046D:0B35 | read, % | not offered: no source | not offered, same | – | HC: battery |
 | Corsair Void Elite Wireless | 1B1C:0A51, 0A55, 0A75 | read, % | not offered: sources disagree | not offered: no source | – | K, HC, O |
+| Corsair Void Wireless, Void Pro Wireless | 1B1C:0A2B, 1B23, 1B27; 0A14, 0A16, 0A1A | read, % | not offered: sources disagree | not offered: no source | – | torvalds/linux c912c0c `hid-corsair-void.c` L791-L810; HC 8607b29 `corsair_void_rich.hpp` |
+| Corsair HS80 MAX Wireless v2 receiver | 1B1C:2A1A | read, % | not offered: only in software mode | not offered, same | – | HaloBattery ee15d11b `docs/protocols.md` L76 (a real one, also charging); OpenLinkHub cad8201d |
 | Corsair Virtuoso RGB Wireless XT | 1B1C:0A64 | read, % | **change**, stored gain 0 to 100% | **change**, never or 1 to 90 minutes | – | HeadsetControl 17fc34f, wireless XT; light brightness 0% or 100% as well |
 | Corsair Virtuoso RGB Wireless SE | 1B1C:0A3E, 0A40 | read, % | not offered: only in software mode | not offered, same | – | HC 17fc34f: a real SE; battery-hub b4062f7d (MIT): a scan of a real 0A40; OpenLinkHub 4bf0a06 has the same questions |
 | Corsair HS80 RGB Wireless | 1B1C:0A6B | read, % | not offered, same | not offered, same | – | ST1CKEL/HS80_Control 7164ead8 (GPL-3.0): a real one; OpenLinkHub |
@@ -616,7 +618,7 @@ says that nobody of them tried its V3 Pro code (L404-L406). And the question it 
 | HyperX Cloud Flight `0951:16C4`, `1723` | HC and HyperHeadset ask the same and make nearly the same level of a voltage (3754 mV: 37 and 35 %), but HyperHeadset names kondinskis/hyperx-cloud-flight as its start and HC does not say where its question is from, so they may be one source. An answer of a real one opens it |
 | HyperX Cloud Alpha 2 Wireless `03F0:08BE` | One source (HC, a real one). It writes all its settings back at once |
 | Corsair Virtuoso SE and MAX, HS80 and Void v2: sidetone, timer, lights | Requires software mode (`01 03 00 02`). The headset exception applies only to the Virtuoso XT receiver 0A64 |
-| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12, and 2A1A | One source each (OpenLinkHub), or a second that names it as its source |
+| Corsair HS55, HS70, the first Virtuoso; the Xbox receivers 2A03, 2A05, 2A0C, 2A0F, 2A12; HS70 0A38 and 0A4F, and the Void ids 0A0C, 1B25, 0A17 and the like | One source each (OpenLinkHub), or a second that names it as its source |
 | Corsair headsets on their own cable (0A62, 0A3D, 0A69, 2A09) | Wired access is outside the owner-approved XT receiver scope |
 
 ## Corsair Virtuoso XT receiver settings

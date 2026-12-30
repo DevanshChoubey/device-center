@@ -2424,3 +2424,8 @@ For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
 - **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
 - **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect, and then "Put the old effect back" stands in its place. Saving colours never changes the effect by itself.
 - The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.
+
+## Corsair mice: angle snapping and the colour of each stage (proposed 2026-12-30)
+
+No new row kind. Ironclaw RGB and Nightsword RGB use the rows of `atk-colours` ("Colours of the stages") and the "Straight lines" switch of `unb-move-failed`; the Scimitar RGB Elite has that switch
+and read-only rows like any mouse whose settings are only read, with the line "Device Center only reads this on this mouse."

@@ -5,6 +5,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+- Corsair: the Ironclaw RGB and Nightsword RGB mice can change angle snapping and the colour of each DPI stage, and the Scimitar RGB Elite (by cable) angle snapping; three more receivers and seven more headset receivers (older Void and Void Pro Wireless, HS80 MAX) show their battery. Not checked on a real device.
+
 ## 0.1.32
 
 Many new brands of earbuds and mice, far more settings for the brands we already had, and ready sets for games on magnetic keyboards. We tried none of the new device work on real devices. Update the app and `dcx` together. 0.1.31 was never published on its own: what is listed below it is new in this version too.
