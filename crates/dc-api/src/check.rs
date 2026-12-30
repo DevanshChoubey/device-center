@@ -229,7 +229,7 @@ impl From<&Control> for CheckControl {
     fn from(control: &Control) -> Self {
         match control {
             Control::Session(sender) => Self::Session(sender.clone()),
-            Control::Refused(_) => Self::Refused,
+            Control::Refused(_) | Control::NotChosen => Self::Refused,
             Control::Idle
             | Control::Busy
             | Control::HeldBySystem

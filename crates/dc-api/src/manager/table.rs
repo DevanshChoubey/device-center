@@ -244,6 +244,7 @@ fn upsert(
             entry.state.send_modify(|s| session.refused(s, reason));
         }
     }
+    show_apple_link(shared, entry, id);
     let name = device.name.clone();
     entry.state.send_if_modified(|s| {
         let renamed = s.name != name;
@@ -263,6 +264,25 @@ fn upsert(
     } else {
         start_when_connected(id, entry, device.connected, session)
     }
+}
+
+/// Where the link is chosen by the person, what a device without a supervisor shows of it. One
+/// with a supervisor says it itself.
+fn show_apple_link(shared: &Shared, entry: &Entry, id: DeviceId) {
+    if entry.supervised
+        || !shared.config.asks_before_apples_link
+        || !matches!(entry.kind, Kind::Airpods(_))
+    {
+        return;
+    }
+    let link = shared.apple_links.shown(id);
+    entry.state.send_if_modified(|s| {
+        s.airpods.as_mut().is_some_and(|a| {
+            let changed = a.link.as_ref() != Some(&link);
+            a.link = Some(link);
+            changed
+        })
+    });
 }
 
 /// The numbers of the maker and the product in a modalias: `bluetooth:v054Cp0D58d0C00`.

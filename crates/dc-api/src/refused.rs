@@ -563,6 +563,7 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
         press_and_hold: _,
         ear_detection_switch: _,
         sent: _,
+        link: _,
     } = r;
     one(one_bud_noise_cancelling, reason);
     one(press_speed, reason);

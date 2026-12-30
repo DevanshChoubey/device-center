@@ -67,6 +67,13 @@ impl Devices {
         }
     }
 
+    pub(crate) fn apple_link(&self, id: &DeviceId, on: bool) -> Result<(), ApiError> {
+        match self {
+            Self::Own(manager) => manager.set_apple_link(id, on),
+            Self::Running(client) => client.set_apple_link(id, on).wait(),
+        }
+    }
+
     pub(crate) fn connect(&self, id: &DeviceId) -> Ticket<LinkChange> {
         match self {
             Self::Own(manager) => manager.connect(id),
@@ -130,6 +137,7 @@ impl App {
             (None, None)
         };
         let config = ManagerConfig {
+            apple_link_dir: Some(data_dir()?),
             frames: frame_sink(cli.trace_frames, frames_tx, Arc::clone(&dropped)),
             ..ManagerConfig::new(key)
         };
@@ -296,6 +304,7 @@ fn asks_the_app(cli: &Cli) -> bool {
         | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::AirpodsLink { .. }
         | Command::Check { .. }
         | Command::Report(_)
         | Command::SoundPreset { .. }

@@ -151,7 +151,11 @@ fn build(
             let key = load_or_create_id_key(&dir).map_err(|e| e.to_string())?;
             // When this fails the listener is dropped: the app holds no device, so `dcx` is free
             // to use Bluetooth itself.
-            let manager = DeviceManager::start_system(clock, repaint, ManagerConfig::new(key))
+            let config = ManagerConfig {
+                apple_link_dir: Some(dir.clone()),
+                ..ManagerConfig::new(key)
+            };
+            let manager = DeviceManager::start_system(clock, repaint, config)
                 .map_err(|e| format!("device-center could not start: {e}"))?;
             manager.keep_trials_in(&dir);
             if let Some((listener, show, kept)) = control {

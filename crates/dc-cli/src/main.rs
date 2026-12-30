@@ -13,6 +13,7 @@
 //! confirm a change. `dcx shortcut` exits 1 whenever it changed nothing.
 
 mod action;
+mod airpods_link;
 mod app;
 mod args;
 mod args_airpods;
@@ -235,6 +236,7 @@ fn run(cli: &Cli) -> Result<u8, Failure> {
         Command::Try { device, command } => buds_try::run(&app, device, command.as_ref()),
         Command::Connect { device } => connect::change(&app, device, true),
         Command::Disconnect { device } => connect::change(&app, device, false),
+        Command::AirpodsLink { device, value } => airpods_link::run(&app, device, *value),
         Command::Check { device } => check::check(&app, device),
         Command::Report(args) => check::run(&app, &args.device)
             .and_then(|checked| report::print(&checked, args, replayed(cli))),
@@ -285,6 +287,7 @@ fn without_bluetooth(cli: &Cli) -> Option<Result<u8, Failure>> {
         | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::AirpodsLink { .. }
         | Command::Check { .. }
         | Command::Report(_)
         | Command::Watch { .. }
@@ -354,6 +357,7 @@ fn has_json(command: &Command) -> bool {
         | Command::Try { .. }
         | Command::Connect { .. }
         | Command::Disconnect { .. }
+        | Command::AirpodsLink { .. }
         | Command::Check { .. }
         | Command::Report(_)
         | Command::Scan { .. }

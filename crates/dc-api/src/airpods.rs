@@ -13,6 +13,8 @@ pub use dc_protocol::airpods::models::{AIRPODS_MODELS, AirpodsModel, Body, Off};
 pub use dc_protocol::airpods::send::{Cycle, OneWay, OneWayKind};
 pub use dc_protocol::airpods::tune::{PressSpeed, SwipeLength, Tune, TuneKind};
 
+pub use crate::apple_link::AppleLink;
+
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
@@ -47,6 +49,10 @@ pub struct AirpodsReadings {
     /// What was sent of the settings the earbuds never say, the last of each. It is not their
     /// state.
     pub sent: Vec<OneWaySent>,
+    /// Where Device Center's link stands where it is opened only when the person chose it
+    /// (macOS); `None` where it opens by itself.
+    #[serde(default)]
+    pub link: Option<AppleLink>,
 }
 
 /// Something sent that the earbuds never say back.
@@ -237,6 +243,7 @@ impl AirpodsReadings {
             }
         };
         Self {
+            link: None,
             personalized_volume: tune(TuneKind::PersonalizedVolume),
             volume_swipe: tune(TuneKind::VolumeSwipe),
             volume_swipe_length: tune(TuneKind::VolumeSwipeLength),
@@ -309,7 +316,17 @@ pub(crate) fn airpods_unreadable(s: &mut DeviceSnapshot, model: &AirpodsModel, w
     fill_sony_fields(s);
     s.parts = parts(model);
     s.battery = batteries(s.parts, why);
-    s.airpods = Some(AirpodsReadings::for_model(model, why));
+    let link = s.airpods.as_ref().and_then(|a| a.link.clone());
+    let mut readings = AirpodsReadings::for_model(model, why);
+    readings.link = link;
+    s.airpods = Some(readings);
+}
+
+/// Every reading of `model` that this app reads is `Unsupported` with `reason`: no link to read it
+/// over.
+pub(crate) fn airpods_closed(s: &mut DeviceSnapshot, model: &AirpodsModel, reason: &str) {
+    airpods_unreadable(s, model, &ReadError::NotReadYet);
+    crate::refused::errors_to_refusal(s, reason);
 }
 
 /// The firmware and every Sony-only field are `Unsupported`.

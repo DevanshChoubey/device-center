@@ -227,6 +227,11 @@ impl Client {
         self.call(Call::Disconnect(*id), link)
     }
 
+    /// As [`DeviceManager::set_apple_link`](crate::DeviceManager::set_apple_link), on the app.
+    pub fn set_apple_link(&self, id: &DeviceId, on: bool) -> Ticket<()> {
+        self.call(Call::AppleLink(*id, on), done)
+    }
+
     /// As [`DeviceManager::check`](crate::DeviceManager::check), on the app's own link.
     pub fn check(&self, id: &DeviceId) -> Ticket<Report> {
         self.call(Call::Check(*id), |reply| match reply {

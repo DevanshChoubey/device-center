@@ -418,3 +418,15 @@ fn an_app_that_keeps_nothing_answers_none() {
     assert_eq!(manager.last_connected(), None);
     assert_eq!(client.last_connected().wait(), Ok(None));
 }
+
+// provenance: behaviour defined here: the app answers the choice of a link as its manager does.
+#[test]
+fn a_choice_of_a_link_reaches_the_apps_manager() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_manager, client) = app(dir.path());
+    let unknown = DeviceId::from_bytes([9; 16]);
+    assert_eq!(
+        client.set_apple_link(&unknown, true).wait(),
+        Err(ApiError::DeviceUnknown)
+    );
+}

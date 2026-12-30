@@ -56,6 +56,10 @@ impl Client {
         match self.0 {}
     }
 
+    pub fn set_apple_link(&self, _id: &DeviceId, _on: bool) -> Ticket<()> {
+        match self.0 {}
+    }
+
     pub fn check(&self, _id: &DeviceId) -> Ticket<crate::check::Report> {
         match self.0 {}
     }

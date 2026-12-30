@@ -1,8 +1,8 @@
 //! What `dcx` prints for the readings of AirPods and Beats.
 
 use dc_api::airpods::{
-    AirpodsReadings, AirpodsSetting, NoiseMode, OneWay, Placement, PressSpeed, SwipeLength, Tune,
-    TuneKind,
+    AirpodsReadings, AirpodsSetting, AppleLink, NoiseMode, OneWay, Placement, PressSpeed,
+    SwipeLength, Tune, TuneKind,
 };
 use dc_core::Freshness;
 
@@ -10,7 +10,15 @@ use crate::render::{reading, write_state};
 
 /// The lines of a status block, as (label, text).
 pub(crate) fn lines(a: &AirpodsReadings) -> Vec<(String, String)> {
-    vec![
+    let link = a.link.as_ref().map(|link| {
+        let state = match link {
+            AppleLink::Off => "off; turn it on with `dcx airpods-link <device> on`".to_owned(),
+            AppleLink::On => "on".to_owned(),
+            AppleLink::Stopped(why) => format!("stopped. {why}"),
+        };
+        ("Device Center's link".to_owned(), state)
+    });
+    let rows = vec![
         (
             "Noise control".to_owned(),
             reading(&a.noise_control, |w| {
@@ -21,15 +29,14 @@ pub(crate) fn lines(a: &AirpodsReadings) -> Vec<(String, String)> {
             "Ear detection".to_owned(),
             reading(&a.ear_detection, |v| worn(*v)),
         ),
-    ]
-    .into_iter()
-    .chain(TuneKind::ALL.map(|kind| {
+    ];
+    let tunes = TuneKind::ALL.map(|kind| {
         (
             title(kind).to_owned(),
             reading(a.tune(kind), |w| write_state(w, |v| word(*v).to_owned())),
         )
-    }))
-    .collect()
+    });
+    link.into_iter().chain(rows).chain(tunes).collect()
 }
 
 const fn title(kind: TuneKind) -> &'static str {
