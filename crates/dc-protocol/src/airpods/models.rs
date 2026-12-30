@@ -12,6 +12,7 @@
 //! Recognising Apple AirPods and Beats: the accessory service and the Apple product id in the
 //! modalias. Unlike most families the model is known before the link opens.
 
+use super::tune::TuneKind;
 use crate::model::{DeviceFacts, Uuid128};
 
 /// The Apple accessory service AirPods and Beats list. It only marks the family: the link itself is
@@ -82,6 +83,28 @@ impl AirpodsModel {
 /// (`d4rken-org/capod`, GPL-3.0) `PodModel.kt` (`hasAdaptiveAnc`, 1c2bb94), read 2026-12-21. `AirPods`
 /// Max 2 (`202D`) is left out: `CAPod` says it has it, BudsLink that it does not.
 const ADAPTIVE: [u16; 6] = [0x201B, 0x2036, 0x2030, 0x2014, 0x2024, 0x2027];
+
+/// The product ids of the models both `CAPod` `PodModel.kt` (`hasPersonalizedVolume`, 60e5603) and
+/// librepods `data/AirPods.kt` (`ADAPTIVE_VOLUME`, 89356c0) say have personalized volume, read
+/// 2026-12-30: `AirPods` 4 with ANC, Pro 2 (both) and Pro 3.
+const PERSONALIZED_VOLUME: [u16; 4] = [0x201B, 0x2014, 0x2024, 0x2027];
+
+/// The same two projects, for volume swipe (`hasVolumeSwipe`, `SWIPE_FOR_VOLUME`): `AirPods` 5 with
+/// wireless charging case, Pro 2 (both) and Pro 3.
+const VOLUME_SWIPE: [u16; 4] = [0x2030, 0x2014, 0x2024, 0x2027];
+
+impl AirpodsModel {
+    /// Whether two sources say the model has this setting.
+    #[must_use]
+    pub fn has(&self, kind: TuneKind) -> bool {
+        match kind {
+            TuneKind::PersonalizedVolume => PERSONALIZED_VOLUME.contains(&self.product_id),
+            TuneKind::VolumeSwipe | TuneKind::VolumeSwipeLength => {
+                VOLUME_SWIPE.contains(&self.product_id)
+            }
+        }
+    }
+}
 
 impl AirpodsModel {
     /// Whether the model is known to have the adaptive noise control mode. The mode is read on every
@@ -398,6 +421,23 @@ mod tests {
             modalias,
             uuids,
         }
+    }
+
+    #[test]
+    fn the_models_with_each_setting_are_those_two_projects_name() {
+        let with = |kind| -> Vec<u16> {
+            let has = AIRPODS_MODELS.iter().filter(|m| m.has(kind));
+            has.map(|m| m.product_id).collect()
+        };
+        assert_eq!(
+            with(TuneKind::PersonalizedVolume),
+            [0x201B, 0x2014, 0x2024, 0x2027]
+        );
+        assert_eq!(with(TuneKind::VolumeSwipe), [0x2030, 0x2014, 0x2024, 0x2027]);
+        assert_eq!(
+            with(TuneKind::VolumeSwipeLength),
+            with(TuneKind::VolumeSwipe)
+        );
     }
 
     #[test]

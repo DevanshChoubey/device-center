@@ -13,6 +13,7 @@
 //! message; there is no length field and no checksum.
 
 use super::guard::{Refusal, encode};
+use super::tune::{Tune, TuneKind};
 
 /// The header of every packet but the handshake.
 pub(super) const HEADER: [u8; 4] = [0x04, 0x00, 0x04, 0x00];
@@ -36,6 +37,8 @@ pub enum Request {
     Notifications,
     /// Changes the noise control mode.
     SetNoiseControl(NoiseMode),
+    /// Changes one of the settings reported when the link opens.
+    SetTune(Tune),
 }
 
 impl Request {
@@ -177,6 +180,8 @@ pub enum Message {
     /// Where the two earbuds are, sent on every change. The first is the one in the primary role, not
     /// the left or the right one: the role moves between the earbuds.
     EarDetection([Raw<Placement>; 2]),
+    /// One of the settings of [`super::tune`], reported when the link opens.
+    Tune(TuneKind, Raw<Tune>),
     /// Anything else. The packet is never kept: some (`1D`) carry serial numbers.
     Other,
 }
@@ -229,6 +234,11 @@ pub fn decode(packet: &[u8]) -> Message {
             0x02 => Ok(false),
             _ => Err(*raw),
         }),
+        [0x04, 0x00, 0x04, 0x00, SETTING, 0x00, id, raw, 0x00, 0x00, 0x00] => {
+            TuneKind::from_id(*id).map_or(Message::Other, |kind| {
+                Message::Tune(kind, Tune::of(kind, *raw))
+            })
+        }
         _ => Message::Other,
     }
 }
@@ -386,6 +396,41 @@ mod tests {
         // Another length is not the setting.
         assert_eq!(
             decode(&hex("04 00 04 00 09 00 0d 03 00 00")),
+            Message::Other
+        );
+    }
+
+    // derived-doc: librepods docs/control_commands.md L134-L148; MagicPodsCore AapCmdSettings.h.
+    #[test]
+    fn the_settings_reported_when_the_link_opens() {
+        use super::super::tune::SwipeLength;
+        for (packet, kind, value) in [
+            (
+                "04 00 04 00 09 00 26 01 00 00 00",
+                TuneKind::PersonalizedVolume,
+                Ok(Tune::PersonalizedVolume(true)),
+            ),
+            (
+                "04 00 04 00 09 00 25 02 00 00 00",
+                TuneKind::VolumeSwipe,
+                Ok(Tune::VolumeSwipe(false)),
+            ),
+            (
+                "04 00 04 00 09 00 23 00 00 00 00",
+                TuneKind::VolumeSwipeLength,
+                Ok(Tune::VolumeSwipeLength(SwipeLength::Default)),
+            ),
+            (
+                "04 00 04 00 09 00 23 07 00 00 00",
+                TuneKind::VolumeSwipeLength,
+                Err(7),
+            ),
+        ] {
+            assert_eq!(decode(&hex(packet)), Message::Tune(kind, value), "{packet}");
+        }
+        // A setting that is not one of them.
+        assert_eq!(
+            decode(&hex("04 00 04 00 09 00 1b 01 00 00 00")),
             Message::Other
         );
     }
