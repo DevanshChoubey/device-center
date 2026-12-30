@@ -60,7 +60,6 @@ struct Device {
 /// Connects to `name`, which says `text` and then `lines`: (milliseconds, frame).
 async fn connect_to(name: &str, text: &str, lines: &[(u32, &str)]) -> Device {
     let model = model_by_name(name).unwrap();
-    let tested = model.tested.unwrap();
     let mut text = text.to_owned();
     for (at, frame) in lines {
         writeln!(text, "{at} {frame}").unwrap();
@@ -82,10 +81,10 @@ async fn connect_to(name: &str, text: &str, lines: &[(u32, &str)]) -> Device {
     }));
     let id = DeviceId::from_bytes([7; 16]);
     let mut seed = DeviceSnapshot::not_connected(id, None, Some(model.name), None);
-    vivo_unreadable(&mut seed, model, &tested, &ReadError::NotConnected);
+    vivo_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_vivo(link, model, tested, clock, state_tx, rx));
+    tokio::spawn(run_vivo(link, model, clock, state_tx, rx));
     sleep(Duration::from_millis(200)).await;
     Device {
         transport,
@@ -687,5 +686,107 @@ async fn what_a_tws_5_does_not_answer_is_no_reply_and_cannot_be_changed() {
             .await,
         Err(ApiError::Refused { .. })
     ));
+    e.check();
+}
+
+// The models of the maker's list, spoken to in the version their greeting names. provenance:
+// derived-doc: champlus/vivo-tws-mac docs/PROTOCOL.md L52-L54 at 1069d84 (the version in the answer),
+// the frame layout of the captured TWS 4 frames, and the maker's `tws_config` (Kyocius/CurryPods at
+// 0eaa22f) for what each model has, read 2026-12-30. The reported values are ours.
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_model_is_spoken_to_in_the_version_it_names_and_gets_back_what_it_reported() {
+    let e = connect(
+        "vivo TWS 3 Pro",
+        &[
+            (0, HELLO),
+            (10, HELLO_BACK),
+            (10, "out ff 03 00 00 00 1b 02 07"),
+            (20, BATTERY_83),
+            (20, MODEL),
+            (5020, NOISE),
+            (5030, "in ff 03 00 04 00 1b 82 30 00 01 04 00"),
+            (5030, "out ff 03 00 00 00 1b 02 18"),
+            (10_030, "out ff 03 00 00 00 1b 02 03"),
+            (15_030, "out ff 03 00 00 00 1b 02 0d"),
+            (25_000, "out ff 03 00 03 00 1b 01 30 00 04 00"),
+            (25_010, "in ff 03 00 04 00 1b 81 30 00 00 04 00"),
+            (25_010, NOISE),
+            (25_020, "in ff 03 00 04 00 1b 82 30 00 00 04 00"),
+        ],
+    )
+    .await;
+    sleep(Duration::from_secs(25)).await;
+    assert_eq!(e.levels()[0], (Part::Left, Some(83)));
+    assert_eq!(e.noise(), Some(WriteState::Confirmed(NoiseMode::Off)));
+    let v = e.readings();
+    assert!(matches!(v.noise_level, Reading::Unsupported { .. }));
+    assert!(matches!(v.game_mode, Reading::Unsupported { .. }));
+    assert_eq!(e.set(noise(NoiseMode::NoiseCancelling)).await, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_model_that_names_version_four_is_asked_in_it() {
+    let e = connect(
+        "vivo TWS 2e",
+        &[
+            (0, HELLO),
+            (10, "in ff 04 00 04 00 0a 83 00 00 04 03 01"),
+            (10, BATTERY),
+            (20, BATTERY_83),
+            (20, "out ff 04 00 00 00 1b 02 1b"),
+            (5020, "out ff 04 00 00 00 1b 02 18"),
+        ],
+    )
+    .await;
+    sleep(Duration::from_secs(20)).await;
+    assert!(matches!(
+        e.readings().noise_control,
+        Reading::Unsupported { .. }
+    ));
+    assert!(e.set(noise(NoiseMode::Off)).await.is_err());
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_listed_model_that_names_no_spoken_version_is_sent_nothing_more() {
+    let e = connect(
+        "iQOO TWS 2",
+        &[
+            (0, HELLO),
+            (10, "in ff 03 00 04 00 0a 83 00 00 02 03 01"),
+            (50, BATTERY_83),
+            (60, NOISE_ON),
+        ],
+    )
+    .await;
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_secs(20)).await;
+    let s = e.state.borrow().clone();
+    assert_eq!(s.settings, SettingsSupport::NotSupported);
+    for part in &s.battery {
+        assert!(matches!(&part.reading, Reading::Unsupported { .. }));
+    }
+    assert!(e.set(noise(NoiseMode::Off)).await.is_err());
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn headphones_are_not_asked_for_a_battery() {
+    let e = connect(
+        "vivo Headphones",
+        &[
+            (0, HELLO),
+            (10, HELLO_BACK),
+            (10, MODEL),
+            (5010, "out ff 03 00 01 00 1b 02 30 00"),
+        ],
+    )
+    .await;
+    sleep(Duration::from_secs(5)).await;
+    let s = e.state.borrow().clone();
+    assert!(matches!(s.battery[0].reading, Reading::Unsupported { .. }));
+    assert_eq!(s.battery.len(), 1);
     e.check();
 }

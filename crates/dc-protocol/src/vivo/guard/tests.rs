@@ -11,7 +11,10 @@ fn pinned(source: &Source, command: u16) -> &'static str {
     };
     assert!(source.agrees_id(command), "{command:#x}");
     assert!(url.contains("/blob/") && url.contains("#L"), "{url}");
-    assert!(["2026-12-21", "2026-12-25"].contains(&date), "{date}");
+    assert!(
+        ["2026-12-21", "2026-12-25", "2026-12-30"].contains(&date),
+        "{date}"
+    );
     url.split("/blob/").next().unwrap()
 }
 
@@ -25,16 +28,24 @@ fn every_sent_id_has_two_projects_that_agree() {
     }
 }
 
-/// The changes a model takes, as the guard lets them through.
+fn three() -> Option<Named> {
+    Named::from_greeting(&[0, 3, 3, 1])
+}
+
+fn tried(model: &VivoModel) -> bool {
+    model.profile.generation.control_version().is_some()
+}
+
+/// The changes a model takes, as the guard lets them through once its greeting named a version.
 fn changes(model: &VivoModel) -> Vec<(u16, Vec<u8>)> {
     let mut passed = Vec::new();
     for command in [0x0103, 0x0118, 0x0130, 0x0151] {
         for a in 0..=u8::MAX {
-            if encode(model, command, &[a], false).is_ok() {
+            if encode_named(model, three(), command, &[a], false).is_ok() {
                 passed.push((command, vec![a]));
             }
             for b in 0..=u8::MAX {
-                if encode(model, command, &[a, b], false).is_ok() {
+                if encode_named(model, three(), command, &[a, b], false).is_ok() {
                     passed.push((command, vec![a, b]));
                 }
             }
@@ -42,10 +53,10 @@ fn changes(model: &VivoModel) -> Vec<(u16, Vec<u8>)> {
         for a in 0..=3 {
             for b in 0..=u8::MAX {
                 for c in 0..=u8::MAX {
-                    if encode(model, command, &[a, b, c], false).is_ok() {
+                    if encode_named(model, three(), command, &[a, b, c], false).is_ok() {
                         passed.push((command, vec![a, b, c]));
                     }
-                    assert!(encode(model, command, &[a, b, c, 0], false).is_err());
+                    assert!(encode_named(model, three(), command, &[a, b, c, 0], false).is_err());
                 }
             }
         }
@@ -57,7 +68,7 @@ fn changes(model: &VivoModel) -> Vec<(u16, Vec<u8>)> {
 // separate projects where that says nothing. Neither fails.
 #[test]
 fn every_change_a_model_takes_has_its_evidence() {
-    for w in WRITES {
+    for w in writes() {
         assert_eq!(
             w.basis.lacks(w.command),
             None,
@@ -85,8 +96,7 @@ fn every_change_a_model_takes_has_its_evidence() {
     for m in VIVO_MODELS {
         let mut taken: Vec<u16> = changes(m).into_iter().map(|(c, _)| c).collect();
         taken.dedup();
-        let mut proven: Vec<u16> = WRITES
-            .iter()
+        let mut proven: Vec<u16> = writes()
             .filter(|w| w.model == m.name)
             .map(|w| w.command)
             .collect();
@@ -167,16 +177,105 @@ fn each_model_takes_only_the_payloads_seen_on_it() {
     );
 }
 
+// A model that no project here was built for is sent its greeting, and nothing else until the
+// answer named a version: a wrong or unknown version means nothing goes out.
 #[test]
-fn nothing_passes_for_a_model_no_project_tried() {
-    for m in VIVO_MODELS.iter().filter(|m| m.tested.is_none()) {
+fn a_listed_model_gets_only_the_greeting_until_it_names_a_version() {
+    for m in VIVO_MODELS.iter().filter(|m| !tried(m)) {
         for s in SENT {
-            for registration in [false, true] {
-                assert_eq!(
-                    encode(m, s.command, &[], registration),
-                    Err(Refusal::Model(m.name))
-                );
+            for payload in [&[][..], &[0], &[1], &[0, 1, 1]] {
+                let got = encode(m, s.command, payload, false);
+                if s.command == 0x0300 && payload.is_empty() {
+                    assert_eq!(got.unwrap(), [0xFF, 4, 0, 0, 0, 0x0A, 3, 0]);
+                } else {
+                    assert!(got.is_err(), "{} {:#06x}", m.name, s.command);
+                }
             }
+            assert!(encode_named(m, three(), s.command, &[], true).is_err());
+        }
+    }
+}
+
+// provenance: derived-doc: champlus/vivo-tws-mac docs/PROTOCOL.md L52-L54 at 1069d84 and
+// 2643189158/vivo-tws3pro-ksu 45-GAIA command table L234 at 144941a (both from a real TWS 3 Pro),
+// read 2026-12-30
+#[test]
+fn only_a_successful_answer_with_version_three_or_four_names_one() {
+    for s in &VERSION_SOURCES {
+        pinned(s, 0x0300);
+    }
+    for bad in [
+        &[][..],
+        &[0],
+        &[1, 3, 3, 1],
+        &[0, 1, 3, 1],
+        &[0, 2, 3, 1],
+        &[0, 5, 3, 1],
+    ] {
+        assert_eq!(Named::from_greeting(bad), None, "{bad:?}");
+    }
+    let m = model("iQOO TWS 2");
+    for version in [3, 4] {
+        let named = Named::from_greeting(&[0, version, 3, 1]);
+        assert_eq!(
+            encode_named(m, named, 0x0207, &[], false).unwrap(),
+            [0xFF, version, 0, 0, 0, 0x1B, 2, 7]
+        );
+        assert_eq!(
+            encode_named(m, named, 0x0151, &[1], false).unwrap(),
+            [0xFF, version, 0, 1, 0, 0x1B, 1, 0x51, 1]
+        );
+    }
+    // a tried model keeps what was seen on it, whatever its greeting named
+    let four = Named::from_greeting(&[0, 4, 3, 1]);
+    assert_eq!(
+        encode_named(model("vivo TWS 4"), four, 0x0230, &[], false).unwrap()[1],
+        3
+    );
+}
+
+// The changes of a listed model are exactly the settings the maker's list gives it.
+#[test]
+fn a_listed_model_takes_what_the_list_gives_it_and_nothing_else() {
+    for m in VIVO_MODELS.iter().filter(|m| !tried(m)) {
+        let commands: Vec<u16> = {
+            let mut all: Vec<u16> = changes(m).into_iter().map(|(c, _)| c).collect();
+            all.dedup();
+            all
+        };
+        let p = m.profile;
+        let expected: Vec<u16> = [
+            (0x0103, p.wear),
+            (0x0118, !p.presets.is_empty()),
+            (0x0130, p.noise),
+            (0x0151, p.game_mode),
+        ]
+        .into_iter()
+        .filter_map(|(command, has)| has.then_some(command))
+        .collect();
+        assert_eq!(commands, expected, "{}", m.name);
+    }
+    let presets = |name: &str| -> Vec<u8> {
+        changes(model(name))
+            .into_iter()
+            .filter(|(c, _)| *c == 0x0118)
+            .map(|(_, p)| p[0])
+            .collect()
+    };
+    assert_eq!(presets("vivo TWS 2"), [0, 1, 2, 3]);
+    assert_eq!(presets("vivo TWS A1"), [0, 1, 2, 3]);
+    assert_eq!(presets("iQOO TWS 1i"), [0, 1, 2, 3, 5]);
+    assert_eq!(presets("vivo TWS 5 Pro"), [0, 1, 2, 3, 5, 0x0B]);
+    assert_eq!(presets("vivo TWS 1"), [] as [u8; 0]);
+    // only the mode of noise control: three bytes, never two
+    let m = model("vivo TWS 3 Pro");
+    assert!(encode_named(m, three(), 0x0130, &[0, 3], false).is_err());
+    assert!(encode_named(m, three(), 0x0130, &[0, 3, 1, 0], false).is_err());
+    assert!(encode_named(m, three(), 0x0130, &[3, 3, 1], false).is_err());
+    // headphones are not asked for a battery or for where earbuds are
+    for name in ["vivo Headphones", "iQOO Headphones"] {
+        for command in [0x0207, 0x020D] {
+            assert!(encode_named(model(name), three(), command, &[], false).is_err());
         }
     }
 }
@@ -185,10 +284,13 @@ fn nothing_passes_for_a_model_no_project_tried() {
 fn only_sixteen_commands_pass_at_all() {
     let mut passed = Vec::new();
     for command in 0..=u16::MAX {
-        let any = VIVO_MODELS.iter().filter(|m| m.tested.is_some()).any(|m| {
-            encode(m, command, &[], false).is_ok()
-                || encode(m, command, &[], true).is_ok()
-                || (0..=u8::MAX).any(|a| encode(m, command, &[a], false).is_ok())
+        // every one-byte payload on the models tried on hardware; on the 38 others, which the same
+        // lists decide, the empty one and the two switch values
+        let any = VIVO_MODELS.iter().any(|m| {
+            let mut bytes = if tried(m) { 0..=u8::MAX } else { 0..=1 };
+            encode_named(m, three(), command, &[], false).is_ok()
+                || encode_named(m, three(), command, &[], true).is_ok()
+                || bytes.any(|a| encode_named(m, three(), command, &[a], false).is_ok())
         });
         if any {
             passed.push(command);

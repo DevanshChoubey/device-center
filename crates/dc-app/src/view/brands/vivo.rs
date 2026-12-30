@@ -3,15 +3,16 @@
 //! are.
 //!
 //! Which of them a model has, what it offers and why something cannot be changed now are dc-api's
-//! (`dc_api::vivo`). Earbuds that are sent nothing have no page here: a model no project tried, one
-//! without its control service, and one that reports another model than its name says.
+//! (`dc_api::vivo`). Devices that are sent nothing have no page here: a model without its control
+//! service, one that reports another model than its name says, and a model of the maker's list whose
+//! earbuds name a message version that is not spoken.
 //! The mock is `design/mock/brands/vivo.js`, approved 2026-12-21 by the coordinator, under the owner's
 //! delegation.
 
 use dc_api::vivo::{
-    EqPreset, NOISE_LEVELS, NoiseLevel, NoiseMode, Place, Places, TRANSPARENCY_KINDS, Tested,
-    TransparencyKind, VivoModel, VivoReadings, VivoSetting, equalizer_refused, model_of,
-    noise_control_refused, noise_level_refused, settings_not_tried, transparency_refused,
+    Body, EqPreset, NOISE_LEVELS, NoiseLevel, NoiseMode, Place, Places, Profile,
+    TRANSPARENCY_KINDS, TransparencyKind, VivoModel, VivoReadings, VivoSetting, equalizer_refused,
+    model_of, noise_control_refused, noise_level_refused, settings_not_tried, transparency_refused,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{Reading, WriteState};
@@ -30,26 +31,32 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         return None;
     }
     let model = model_of(s)?;
-    let tested = model.tested?;
+    let profile = model.profile;
     let mut k = Kit::new(s, writes, now);
     if let Some(not_tried) = settings_not_tried(model) {
         k.footnote(format!("{CONFIRMED_NOTE} {not_tried}"));
     }
-    noise(&mut k, &tested, readings);
-    sound(&mut k, model, &tested, readings);
-    if tested.wear {
+    if profile.noise {
+        noise(&mut k, &profile, readings);
+    }
+    if !profile.presets.is_empty() || profile.game_mode {
+        sound(&mut k, model, &profile, readings);
+    }
+    if profile.wear {
         k.group("Controls");
         k.switch("In-ear detection", &readings.wear_detection, |on| {
             Setting::Vivo(VivoSetting::WearDetection(on))
         });
-        k.value("Earbuds", Field::reported(&readings.places), |p| {
-            places_words(*p)
-        });
+        if model.body == Body::Earbuds {
+            k.value("Earbuds", Field::reported(&readings.places), |p| {
+                places_words(*p)
+            });
+        }
     }
     Some(k.finish())
 }
 
-fn noise(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
+fn noise(k: &mut Kit<'_>, profile: &Profile, r: &VivoReadings) {
     k.group("Noise control");
     let mode = shown(&r.noise_control);
     let mode_lock = match (shown(&r.noise_level), shown(&r.transparency)) {
@@ -72,7 +79,7 @@ fn noise(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
         |m| Setting::Vivo(VivoSetting::NoiseControl(m)),
     )
     .locked(mode_lock.map(sentence));
-    if !tested.levels {
+    if !profile.levels {
         return;
     }
     k.choice(
@@ -93,11 +100,11 @@ fn noise(k: &mut Kit<'_>, tested: &Tested, r: &VivoReadings) {
     .locked(mode.and_then(transparency_refused).map(sentence));
 }
 
-fn sound(k: &mut Kit<'_>, model: &VivoModel, tested: &Tested, r: &VivoReadings) {
+fn sound(k: &mut Kit<'_>, model: &VivoModel, profile: &Profile, r: &VivoReadings) {
     k.group("Sound");
-    if !tested.presets.is_empty() {
+    if !profile.presets.is_empty() {
         let options: Vec<(String, EqPreset)> =
-            tested.presets.iter().map(|p| (eq_words(*p), *p)).collect();
+            profile.presets.iter().map(|p| (eq_words(*p), *p)).collect();
         k.choice(
             "EQ preset",
             &r.equalizer,
@@ -111,7 +118,7 @@ fn sound(k: &mut Kit<'_>, model: &VivoModel, tested: &Tested, r: &VivoReadings) 
                 .map(sentence),
         );
     }
-    if tested.game_mode {
+    if profile.game_mode {
         k.switch("Game mode", &r.game_mode, |on| {
             Setting::Vivo(VivoSetting::GameMode(on))
         })

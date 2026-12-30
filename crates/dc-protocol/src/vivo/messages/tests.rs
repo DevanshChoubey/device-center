@@ -1,6 +1,7 @@
 use super::super::frame::Decoder;
 use super::super::models::model_by_name;
 use super::*;
+use crate::vivo::guard::Named;
 
 fn say(command: u16, payload: &[u8]) -> Message {
     decode(&Frame {
@@ -39,7 +40,7 @@ fn air3_pro_answers() {
     assert_eq!(
         got,
         [
-            Message::Greeting,
+            Message::Greeting(Named::from_greeting(&[0, 3, 3, 1])),
             Message::Battery(Ok([
                 cell(Level::Percent(83), false),
                 cell(Level::Percent(82), false),
