@@ -1,6 +1,6 @@
-/* Two pages for keyboards: a picture on the screen of an Apex keyboard, and ready sets of key depths for games. Loaded after inputs.js, whose hooks it
-   wraps: it draws only while a scene of this file is open (S.f.rdy), so every approved scene is as before. Notes: NOTES.md, "A picture on the
-   keyboard's screen" and "Ready sets for games". Names and pictures are made up; the numbers of the sets are the real proposal. */
+/* A page for keyboards: ready sets of key depths for games. Loaded after inputs.js, whose hooks it
+   wraps: it draws only while a scene of this file is open (S.f.rdy), so every approved scene is as before. Notes: NOTES.md,
+   "Ready sets for games". Names are made up; the numbers of the sets are the real proposal. */
 const RDY = (() => {
   const at = () => FX() && S.f && S.f.rdy;
   const APEX = "inapexpro", SIX = "inkeys60";
@@ -14,33 +14,6 @@ const RDY = (() => {
   const banner = (cls, bold, rest) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest || ""}</span></div>`;
   const spin = t => `<div class="status-line" role="status"><span class="spin-s"></span><span>${t}</span></div>`;
   const chips = (all, on, name, off) => `<span class="chips" role="group" aria-label="${name}">${all.map(t => `<button class="chip" aria-pressed="${t === on}" ${off ? "disabled" : ""}>${t}</button>`).join("")}</span>`;
-
-  /* ---------- The picture: 128 dots by 40, each on or off. ---------- */
-  const dots = swap => { let out = ""; const W = 128, H = 40;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const sun = (x - 98) ** 2 + (y - 13) ** 2 < 64, far = y > 30 - 12 * Math.max(0, 1 - Math.abs(x - 34) / 26), near = y > 34 - 15 * Math.max(0, 1 - Math.abs(x - 66) / 30);
-      const on = sun || (near ? (x + y) % 4 === 0 : far ? (x + y) % 2 === 0 : false);
-      if (on !== swap) out += `M${x} ${y}h1v1h-1z`; }
-    return `<svg viewBox="-2 -2 132 44" role="img" aria-label="How the picture will look: 128 by 40 dots" style="display:block;width:100%;max-width:528px;margin:14px auto;background:#050607;border-radius:8px" shape-rendering="crispEdges"><path d="${out}" fill="#e9eef2"/></svg>`; };
-  const none = `<div style="max-width:528px;margin:14px auto;aspect-ratio:3;border:1px dashed currentColor;border-radius:8px;opacity:.45;display:grid;place-items:center">No picture chosen</div>`;
-  const screenPage = d => { const k = at().slice(2), has = k !== "start" && k !== "unread", busy = k === "sending" || k === "returning", up = ["sent", "returning", "backfailed", "left"].includes(k), tells = !["silentback", "untried"].includes(k);
-    const told = { sending: spin("Sending the picture…"),
-      sent: `<div class="status-line" role="status">Sent at 14:32. The keyboard does not say whether it shows it. Its own screen comes back at 14:42.</div>`,
-      failed: `<div class="status-line err" role="status">Could not be sent: the keyboard was unplugged. Its own screen is back once it is plugged in.</div>`,
-      returning: spin("Giving the screen back…"),
-      back: `<div class="status-line" role="status">The keyboard confirmed that it has its own screen back.</div>`,
-      silentback: `<div class="status-line" role="status">The screen was given back at 14:42. The keyboard does not say whether it took it.</div>`,
-      backfailed: `<div class="status-line err" role="status">${d.name} did not confirm that it has its own screen back. ${fbtn("Try again", "rdy::s-returning:")} Unplugging it brings it back, too.</div>` }[k] || "";
-    return `${head("Picture on the screen")}${lead("Shows a picture of yours on the small screen of the keyboard for a while.")}
-      ${k === "left" ? banner("warn", "A picture may still be on the screen.", "Device Center was not closed as usual while one was shown. Give the screen back, or unplug the keyboard.") : ""}
-      ${k === "unread" ? banner("warn", "This picture could not be opened.", "Choose a PNG or JPEG file.") : ""}
-      <div class="group-title">The picture</div><div class="group"><div style="padding:0 16px">${has ? dots(k === "swapped") : none}</div>
-        ${line(has ? "holiday.png" : "Choose a picture", has ? "Made to fit: black and white, 128 by 40 dots" : "PNG or JPEG. It is made to fit: black and white, 128 by 40 dots", go("s-ready", has ? "Another one…" : "Choose…", "small", busy))}
-        ${has ? line("Swap light and dark", "", `<button class="switch ${k === "swapped" ? "on" : ""}" role="switch" aria-checked="${k === "swapped"}" aria-label="Swap light and dark" ${busy ? "disabled" : ""} data-fx="rdy::${k === "swapped" ? "s-ready" : "s-swapped"}:"></button>`) : ""}</div>
-      ${grp("For how long", [`<div class="row noicon side"><span class="row-main"><span class="row-title">The keyboard's own screen comes back after</span><span class="row-sub">A picture that stays for hours can leave a mark on such a screen</span></span></div><div class="f-pick">${chips(["1 minute", "10 minutes", "1 hour"], "10 minutes", "The keyboard's own screen comes back after", !has || busy || up)}</div>`])}
-      ${told ? `<div class="group" style="margin-top:14px">${told}</div>` : ""}
-      ${acts(up ? go("s-returning", "Give the screen back", "primary", busy) : go("s-sending", "Show it", "primary", !has || busy))}
-      <p class="footnote">Nothing is stored: the picture that is stored in the keyboard stays there. The screen is also given back when Device Center is closed. ${k === "untried" ? "As far as we know, nobody has tried this on this model yet." : tells ? "Others have done this on this model; we have not." : "Others have shown pictures on this model; we have not."}</p>`; };
 
   /* ---------- Ready sets. Values: our own reasoning, NOTES.md. ---------- */
   const SETS = {
@@ -74,14 +47,11 @@ const RDY = (() => {
       <p class="footnote">What every key has now is saved on this computer first, and one button puts all of it back. The keyboard keeps the set in the profile in use, also on another computer. A starting point from Device Center, not from the maker. A change counts only when the keyboard confirms it.</p>`; };
 
   const wrap = (name, f) => { const was = INP[name]; INP[name] = d => at() ? f(d, was) : was(d); };
-  wrap("sub", (d, was) => S.sub === "in-screen" ? screenPage(d) : S.sub === "in-ready" ? setsPage(d) : at() === "deeprow" ? was(d).replace(/<p class="footnote">/, `<div class="group-title"> </div><div class="group">${row({ title: "Ready sets for games", sub: "Three starting points for depth and rapid trigger", link: true, go: "sub:in-ready" })}</div><p class="footnote">`) : was(d));
-  wrap("page", (d, was) => at() !== "row" ? was(d) : was(d).replace(/<div class="group-title">Keys<\/div>/, m => `${grp("Screen", [row({ title: "Picture on the screen", sub: "Shows one of your pictures for a while. Nothing is stored", link: true, go: "sub:in-screen" })])}${m}`));
-  wrap("bar", (d, was) => S.sub !== "in-screen" && S.sub !== "in-ready" ? was(d) : `<button class="back" data-go="home">${I.back}Home</button>${S.sub === "in-ready" && cur() !== "list" ? `<button class="back in-up" data-fx="rdy::r-list-:">${I.back}<span>Ready sets</span></button>` : `<button class="back in-up" data-go="${S.sub === "in-ready" ? "sub:in-depth" : `dev:${d.id}`}">${I.back}<span>${S.sub === "in-ready" ? "Key depth" : d.name}</span></button>`}`);
+  wrap("sub", (d, was) => S.sub === "in-ready" ? setsPage(d) : at() === "deeprow" ? was(d).replace(/<p class="footnote">/, `<div class="group-title"> </div><div class="group">${row({ title: "Ready sets for games", sub: "Three starting points for depth and rapid trigger", link: true, go: "sub:in-ready" })}</div><p class="footnote">`) : was(d));
+  wrap("bar", (d, was) => S.sub !== "in-ready" ? was(d) : `<button class="back" data-go="home">${I.back}Home</button>${S.sub === "in-ready" && cur() !== "list" ? `<button class="back in-up" data-fx="rdy::r-list-:">${I.back}<span>Ready sets</span></button>` : `<button class="back in-up" data-go="${S.sub === "in-ready" ? "sub:in-depth" : `dev:${d.id}`}">${I.back}<span>${S.sub === "in-ready" ? "Key depth" : d.name}</span></button>`}`);
   const V = (dev, sub, f, more = {}) => ({ view: "device", dev, ...(sub ? { sub } : {}), f: { bat: "bat-inputs", "in.dev": dev, rdy: f, ...more } });
   const s = k => V(APEX, "in-screen", `s-${k}`), r = k => V(SIX, "in-ready", `r-${k}`);
   Object.assign(INP.scenes, {
-    "Mice and keyboards: a picture on the screen": { "scr-row": ["The row on the page of the keyboard", V(APEX, "", "row")], "scr-start": ["No picture yet", s("start")], "scr-unread": ["Not a picture", s("unread")], "scr-ready": ["Chosen", s("ready")], "scr-swapped": ["Light and dark swapped", s("swapped")], "scr-sending": ["Sending", s("sending")], "scr-sent": ["Sent", s("sent")], "scr-failed": ["Could not be sent", s("failed")],
-      "scr-returning": ["Giving the screen back", s("returning")], "scr-back": ["Back, confirmed", s("back")], "scr-back-silent": ["Back, on a keyboard that does not say so", s("silentback")], "scr-back-failed": ["Back, not confirmed", s("backfailed")], "scr-left": ["After a crash", s("left")], "scr-untried": ["A model nobody tried it on", s("untried")] },
     "Mice and keyboards: ready sets for games": { "rdy-row": ["The row on the page about depth", V(SIX, "in-depth", "deeprow")], "rdy-list": ["The sets", r("list-")], "rdy-move": ["Quick steps, before it is used", r("move-")], "rdy-beat": ["On the beat", r("beat-")], "rdy-calm": ["No slips", r("calm-")], "rdy-norapid": ["A keyboard without rapid trigger", r("move-norapid")], "rdy-wait": ["Waiting", r("move-wait")], "rdy-done": ["In use", r("move-done")], "rdy-some": ["One key did not take it", r("move-some")],
       "rdy-touched": ["A key was changed after it", r("move-touched")], "rdy-undo": ["Going back", r("move-undo")], "rdy-undo-failed": ["One key did not go back", r("move-undofailed")], "rdy-list-back": ["Everything is back", r("list-back")], "rdy-list-on": ["The list while one is in use", r("list-on")], "rdy-unplugged": ["Unplugged", r("move-unplugged")] } });
   return {};
