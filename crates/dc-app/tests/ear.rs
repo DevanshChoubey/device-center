@@ -457,7 +457,7 @@ fn airpods_that_reported_nothing_yet_say_so() {
     );
     rig.at("14:28:01");
     rig.show(Screen::Device);
-    rig.scroll(500.0);
+    rig.scroll(1000.0);
     assert_eq!(
         rig.description_of("Ear Detection").as_deref(),
         Some("Pause when an earbud comes out")

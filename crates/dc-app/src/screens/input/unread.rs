@@ -120,6 +120,8 @@ impl Sends<'_> {
         let send = ui.scope_builder(UiBuilder::new().max_rect(line).layout(layout), |ui| {
             btn(ui, SEND, BtnKind::Primary, true, ready.is_some(), self.pal)
         });
+        // The button ends above the room under the last line of values: what follows starts below that.
+        ui.advance_cursor_after_rect(chips.response.rect);
         ui.ctx().accesskit_node_builder(send.inner.id, |node| {
             node.set_label(format!("{SEND} {}", r.title));
         });

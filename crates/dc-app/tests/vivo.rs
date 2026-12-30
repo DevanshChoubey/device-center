@@ -1,6 +1,6 @@
 //! A vivo TWS 4 through the app's pages: its batteries and its settings page (gap G145).
 //! `fixtures/vivo_tws_4_init_derived.txt` is a copy of the dc-api fixture; its payloads are those of a
-//! real vivo TWS 4. An iQOO model no project tried has the notice and no control.
+//! real vivo TWS 4. An iQOO model that has answered nothing shows no value and no control.
 
 mod rig;
 
@@ -31,7 +31,7 @@ fn a_tws_4_has_its_settings_page() {
 }
 
 #[test]
-fn an_untried_iqoo_model_is_named_and_has_no_control() {
+fn an_iqoo_model_that_answered_nothing_is_named_and_has_no_control() {
     let mut rig = Rig::new(
         "iqoo_tws_2_derived.txt",
         ReplayOptions::default(),
@@ -40,6 +40,7 @@ fn an_untried_iqoo_model_is_named_and_has_no_control() {
     rig.at("14:28:02");
     rig.show(Screen::Device);
     assert!(rig.has("iQOO TWS 2"));
-    assert!(rig.has("This model is recognised, but not supported yet"));
+    assert!(!rig.has("This model is recognised, but not supported yet"));
+    assert!(!rig.has("confirmed by the device"));
     assert!(rig.drawn_switches().is_empty() && rig.sliders().is_empty());
 }

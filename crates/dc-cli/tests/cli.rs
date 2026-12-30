@@ -2455,9 +2455,10 @@ fn vivo_tws_4_status_and_noise_control_read_back() {
     }
 }
 
-// A model no project tried: named, with the reason, and nothing is sent.
+// A model of the maker's list whose earbuds answered nothing: no value is made up, and it says that nobody
+// is known to have tried the changes.
 #[test]
-fn an_untried_iqoo_model_is_named_and_not_read() {
+fn an_iqoo_model_that_answered_nothing_has_no_values() {
     let env = Env::new();
     let fixture = env.fixture(
         "iqoo.txt",
@@ -2467,9 +2468,18 @@ fn an_untried_iqoo_model_is_named_and_not_read() {
     let out = env.run(&["--replay", path(&fixture), "status", "iQOO TWS 2"]);
     let text = stdout(&out);
     assert_eq!(out.status.code(), Some(0), "{text}");
+    for name in ["Battery, left", "Noise control", "Equalizer", "Game mode"] {
+        assert!(
+            galaxy_line(&text, name).contains("not read yet"),
+            "{name}: {text}"
+        );
+    }
     assert!(
-        galaxy_line(&text, "Settings")
-            .contains("not confirmed on this model yet, so Device Center reads nothing from it"),
+        galaxy_line(&text, "Noise cancelling level").contains("not confirmed on this model yet"),
+        "{text}"
+    );
+    assert!(
+        galaxy_line(&text, "Changes").contains("nobody has tried these changes on this model yet"),
         "{text}"
     );
 }
