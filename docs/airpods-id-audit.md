@@ -123,13 +123,15 @@ them back). Every one is offered only on a model two projects name.
 | One earbud | Pro, Pro 2 (both), Pro 3, AirPods 4 with ANC | capod `hasNcOneAirpod`; omarchy-pods `70cbdee` `enums.h` `supportsOneBudANC` |
 | Press speed | AirPods 3, 4, 4 with ANC, 5 (both), Pro, Pro 2 (both), Pro 3, Max, Max USB-C, Max 2 | capod `hasPressSpeed`; BudsLink `pressSpeedDurationSupported` |
 | Press-and-hold cycle | AirPods 4 with ANC, 5 (both), Pro, Pro 2 (both), Pro 3, the three Max | capod `hasListeningModeCycle`; BudsLink `longPressCycleSupported` |
-| Ear detection | AirPods 1, 2, 3, 4, 4 with ANC, Pro, Pro 2 (both), Pro 3, Powerbeats Pro, Powerbeats Pro 2, Beats Fit Pro | capod `hasEarDetectionToggle`; librepods' supported AirPods (`data/AirPods.kt`, the switch is not limited by model), and PairFree `67877f4` `data/apple/devices.json` (`InEarDetection`, from Apple's product list) for the Beats |
+| Ear detection | AirPods 1, 2, 3, 4, 4 with ANC, Pro, Pro 2 (both), Pro 3 | capod `hasEarDetectionToggle`; librepods' supported AirPods (`data/AirPods.kt`, the switch is not limited by model) |
 
 - The cycle holds only modes the model has: Off only where it is a mode of its own, Adaptive only on the models of
   `ADAPTIVE` (not the Max 2, where capod and BudsLink disagree). Two is the fewest, as in librepods
   `AirPodsViewModel.kt` and capod `NoiseControlCard.kt`.
 - A setting of the first three that the earbuds did not report when the link opened has no row and is not sent.
 - Automatic ear detection off: the page says before the choice that music won't pause when an earbud is taken out.
+- Closed because the sources disagree: ear detection on Powerbeats Pro, Powerbeats Pro 2 and Beats Fit Pro. capod sends them `09 0A`;
+  PairFree `67877f4` `data/apple/b2p_opcodes.json` L99 has another command for Beats, `014A` on their serial channel.
 - Closed for want of a second source: ear detection on the three AirPods Max (capod only), Powerbeats Fit (PairFree
   only) and AirPods 5 (librepods has them, capod says no).
 

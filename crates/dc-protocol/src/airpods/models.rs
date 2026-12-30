@@ -112,11 +112,12 @@ const PRESS_AND_HOLD: [u16; 10] = [
 ];
 
 /// The models `CAPod` (`hasEarDetectionToggle`) names and a second source agrees on, read
-/// 2026-12-30: librepods' supported `AirPods` (`data/AirPods.kt`, 89356c0) and, for the three Beats,
-/// PairFree `data/apple/devices.json` (`InEarDetection`, 67877f4, from Apple's product list).
-/// The `AirPods` Max are named by `CAPod` alone, and `CAPod` does not name `AirPods` 5.
-const EAR_DETECTION_SWITCH: [u16; 12] = [
-    0x2002, 0x200F, 0x2013, 0x2019, 0x201B, 0x200E, 0x2014, 0x2024, 0x2027, 0x200B, 0x201D, 0x2012,
+/// 2026-12-30: librepods' supported `AirPods` (`data/AirPods.kt`, 89356c0), each of which gets its
+/// switch. The `AirPods` Max are named by `CAPod` alone, and `CAPod` does not name `AirPods` 5. The
+/// three Beats of `CAPod` are left out: PairFree (`data/apple/b2p_opcodes.json` L99, 67877f4) has
+/// another command for the switch of Beats.
+const EAR_DETECTION_SWITCH: [u16; 9] = [
+    0x2002, 0x200F, 0x2013, 0x2019, 0x201B, 0x200E, 0x2014, 0x2024, 0x2027,
 ];
 
 impl AirpodsModel {
@@ -534,8 +535,7 @@ mod tests {
         assert_eq!(
             with(|m| m.has_one_way(OneWayKind::EarDetection)),
             [
-                0x2002, 0x200B, 0x200E, 0x200F, 0x2012, 0x2013, 0x2014, 0x2019, 0x201B, 0x201D,
-                0x2024, 0x2027
+                0x2002, 0x200E, 0x200F, 0x2013, 0x2014, 0x2019, 0x201B, 0x2024, 0x2027
             ]
         );
     }
