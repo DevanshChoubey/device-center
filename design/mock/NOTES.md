@@ -1122,6 +1122,9 @@ control and three presets, a TWS 5 Hi-Fi with a sixth preset. The noise cancelli
 "Transparency lets in" unless transparency is on, each with its reason under the title. A level the app does not know locks the
 mode, because a change of the mode has to send the level back. Review pictures: `review/vivo.*.png`.
 
+**The models of the maker's list (proposed 2026-12-30, not approved yet).** Scene `vivo-listed`, an iQOO TWS 2: the same rows without
+"Noise cancelling level" and "Transparency lets in", and a group only where the model has something in it. No new row kind.
+
 ## SOUNDPEATS, EarFun, 1MORE, Technics, Moondrop, Motorola and Baseus settings (approved 2026-12-28 by the coordinator, under the owner's delegation)
 
 `brands/earbuds.js`, drawn with the page kit, no new component and no new state. Three demo devices: a SOUNDPEATS H3 with every group, a POP Clip without noise

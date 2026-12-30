@@ -4,9 +4,9 @@ Every message the vivo port sends or reads, and which public project saw it on w
 lists are in `crates/dc-protocol/src/vivo/guard.rs` (`SENT`, `WRITES`, `NEVER_SENT`) and `vivo/models.rs`; those files are the
 authority and their tests check them. This page links the two sources of every command and every change by file and line there.
 
-**Result.** 43 models are known by name. Five were tried on real earbuds by a public project, and those five are read and
-changed. Nothing is sent to the other 38, every iQOO model among them: the maker's list names them and their features, and nothing
-that can be followed tells the frame version their requests need ("Frame version" below). BudsLink has no vivo module. Nobody has tested device-center on vivo earbuds.
+**Result.** 43 models are known by name, and all of them are read. Five were tried on real earbuds by a public project. The other
+38 are offered what the maker's own list gives them, in the message version their greeting names ("The models of the maker's
+list" below). BudsLink has no vivo module. Nobody has tested device-center on vivo earbuds.
 
 ## Sources
 
@@ -47,6 +47,17 @@ once, however many projects copy it. Each entry of `WRITES` says which kind it r
 | Zhaoyi-ya/OppoPodsManager, `VivoConstants.cs` L138-L141, L46-L58 | `96eddba` | GPL-3.0-or-later | Frames of the maker's app in a Bluetooth log: the equalizer values `00 01 02 03 05`; its classes for noise control |
 | champlus/vivo-tws-mac, `docs/PROTOCOL.md`, `GaiaProtocol.swift` | `1069d84` | MIT | A real TWS 3 Pro. Not enough to open it, see "Open" |
 
+### Read on 2026-12-30
+
+| Source | Commit | Licence | What it gives |
+| :--- | :--- | :--- | :--- |
+| 2643189158/vivo-tws3pro-ksu, `45-GAIA命令Opcode全表.md` | `144941a` | none (facts only) | The maker's app 9.2.41.6 read, and a real TWS 3 Pro asked: the greeting is answered `00 03 03 01`; frames of versions 1, 3 and 4 are all answered in version 3; `HomePresenter.g` writes noise control as mode, level, kind (L171) |
+| champlus/vivo-tws-mac, `docs/PROTOCOL.md` L52-L54, `README.md` L20 | `1069d84` | MIT | A real TWS 3 Pro: the second byte of the greeting's answer is the version to speak; noise control changed |
+| sos19941015/REA-vivo-TWS, `PROTOCOL.md` | `d934316` | none (facts only) | A second reading of the maker's app (5.0.2.2.20.0): the same commands, the answer to the greeting (`[status, version, API]`, section 3.2), and the maker's table for 24 of the 38 models, which agrees with CurryPods' copy on noise control, effect number, game mode and wear detection for all 24 |
+| Omega-Destroyer/PairFree, `docs/vivo/PROTOCOL.md` | `67877f4` | GPL-3.0 | A third reading (2.2.41.9): the same commands. It did not read the outer frame |
+| TIANLI0/EncoDeck, `VivoModel.cs` L64-L74 | `42fdf8d` | GPL-3.0 | The values of each number of the maker's effect tables (from OppoPodsManager) |
+| asny374/TWS-Air3Pro-Compose | `0940252` | see its `LICENSE` | An app for a real iQOO TWS Air3 Pro: a greeting in version 4 is answered in version 3; noise control written as mode, level and a third byte |
+
 ## Models tried on hardware
 
 | Model | Code | Firmware | Generation | What works | Evidence |
@@ -78,30 +89,23 @@ carry only the value in use, so the page goes by the table.
 
 ### Frame version
 
-For how many of the other 38 models does the maker's file or the app tell the frame version? For none.
+No reading of the app says how it chooses the version of its frames, and `tws_config.json` has no field for it. So it is not
+guessed: the earbuds are asked. The greeting is GAIA's "get API version", and its answer is a status, the protocol version and the
+API version (sos19941015 section 3.2; champlus L52-L54 and 2643189158, both from a real TWS 3 Pro). A model of the maker's list
+is sent the greeting and nothing else until the answer is a success with version 3 or 4; every later frame to it has that version.
+Any other answer ends the session with the reason, and nothing is shown or written. A change also needs the value to have been
+read on this link first, and is read back.
 
-- `tws_config.json` has no field for it.
-- The project code does not tell it. The iQOO TWS 1e, 2, 5 and Air3 Pro share the code and the noise class of a tried vivo model
-  (`DPD2321`, `DPD2327`, `DPD2523`, `DPD2431`), as does the TWS Air3 Pro with the long battery. That makes the same version likely, and
-  nothing says it.
-- HyperVivoPods, OppoPodsManager, EncoDeck, HyperEars and NobleS205 send version 4 with the question `00` to every model without a
-  profile of its own. Each calls that its default for the family; none names a place in the app.
-- The app's own frames are on record for four models: version 4 for the noise control of the TWS 4 (one reading), and version 3 for the
-  TWS 3e and the TWS Air3 Pro. So it differs between models. The TWS 5 took version 4 from other projects.
-- The battery: the app was seen asking in version 4 on the TWS 4 and the TWS Air3 Pro (OppoPodsManager `VivoConstants.cs` L13). That it
-  does so for every model is that project's conclusion, with no place in the app, and the one real TWS 3 Pro was asked in version 3.
-  So the battery of the others is not read either.
+The tried models keep the versions that ran on them. The codes of the Air3 Pro and the 3e come from EncoDeck's list only. The
+earbuds are asked for their code after the greeting; when the answer is another model's, nothing more is sent and the page says so.
 
-The codes of the Air3 Pro and the 3e come from EncoDeck's list only. The earbuds are asked for their code after the greeting;
-when the answer is another model's, nothing more is sent and the page says so.
+The generations are kept apart in `models.rs` (`Generation`):
 
-The four generations are kept apart in `models.rs` (`Generation`):
-
-| | Air3 Pro | 3e | 4 | 5 |
-| :--- | :--- | :--- | :--- | :--- |
-| Frame version of control requests | 3 | 3 | 3 | 4 |
-| Noise control question | empty | empty | empty | `00` |
-| Noise control change | mode, `04 00` | mode, `03` | mode, level, kind | mode, level, kind |
+| | Air3 Pro | 3e | 4 | 5 | Maker's list |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Frame version of control requests | 3 | 3 | 3 | 4 | the greeting's |
+| Noise control question | empty | empty | empty | `00` | `00` on noise classes 5 and 9, else empty |
+| Noise control change | mode, `04 00` | mode, `03` | mode, level, kind | mode, level, kind | mode, then level and kind as reported |
 
 **The TWS 4 and the frame version.** We send version 3. The sources, compared again on 2026-12-22:
 
@@ -115,32 +119,45 @@ The four generations are kept apart in `models.rs` (`Generation`):
 Version 3 is the one a public project ran on a real TWS 4 with a read-back, so it stays. If a firmware ignores it, the change is
 shown as not confirmed and nothing else happens.
 
+## The models of the maker's list
+
+What each has is the maker's table (`Kyocius/CurryPods` `DeviceModels.json`; each entry of `guard/listed.rs` names the line):
+`noise_reduction` above 0 gives the noise control mode, `audio_effect` the presets of that number, `low_latency_gaming` game mode,
+`earphone_monitor` in-ear detection. A change of the noise control mode sends back the level and the kind exactly as the earbuds
+reported them, and is refused where the answer has none. The level and the kind themselves are not offered. Preset 4, "immersive
+audio", is not offered. The app and `dcx` say that nobody is known to have tried a change, except the noise control of the TWS 3
+Pro and the iQOO TWS Air3 Pro.
+
+The two headphones are asked for no battery and not where earbuds are: nothing says which of the battery bytes is theirs.
+Headphones that also have Google's Fast Pair service are left to Fast Pair, which reports their battery.
+
 ## Recognition
 
-A session runs only for a paired device that has the control service (`00000837-d102-11e1-9b23-00025b00a5a5`) and exactly the
-name of one of the five models. A device with the name of another model is named, with the reason nothing is read. One with
-the service and an unknown name is "vivo or iQOO earbuds". Renamed earbuds are therefore not read, on purpose: no question
-that tells the models apart was seen on all of them.
+A session runs for a paired device that has the control service (`00000837-d102-11e1-9b23-00025b00a5a5`) and exactly the name of
+one of the 43 models. A device with the name of a model and no such service is named, with the reason nothing is read. One with
+the service and an unknown name is "vivo or iQOO earbuds". Renamed earbuds are therefore not read.
 
 ## Frames
 
 `FF`, version, `00`, length, vendor (2 bytes), command (2 bytes), payload. The vendor is `001B`, and `000A` for the
 greeting. An answer has the command plus `8000`, and so has a report. Its first payload byte is a status, `00` for success. The
-greeting, the battery question and the registrations are version 4 on every generation. The earbuds answer nothing before the
-greeting.
+greeting is version 4 on every model. On the five tried models the battery question and the registrations are version 4 too.
+The earbuds answer nothing before the greeting.
 
 ## Sent
 
 | Command | Payload | Models |
 | :--- | :--- | :--- |
-| `0300` greeting | none | the five |
-| `0207` batteries | none | the five |
-| `021B` model code | none | the five |
-| `0230` noise control | none, or `00` on generation 5 | the five |
-| `0218` equalizer | none | the five |
+| `0300` greeting | none | all 43 |
+| `0207` batteries | none | all but the two headphones |
+| `021B` model code | none | all 43 |
+| `0230` noise control | none, or `00` on generation 5 | all 43 (the two headphones are sent neither `0207` nor `020D`) |
+| `0218` equalizer | none | all 43 (the two headphones are sent neither `0207` nor `020D`) |
 | `0251` game mode | none | TWS Air3 Pro, TWS 4, TWS 5, TWS 5 Hi-Fi |
-| `0203` wear detection, `020D` where the earbuds are | none | the five |
+| `0203` wear detection, `020D` where the earbuds are | none | all 43 (the two headphones are sent neither `0207` nor `020D`) |
 | `0202` to `0206` ask for reports (version 4) | none | TWS 3e, TWS 4, TWS 5 Hi-Fi |
+
+Of the models of the maker's list, each is sent the question of a setting it has and no other, and none is asked for reports.
 
 ## Changes
 
@@ -150,6 +167,8 @@ greeting.
 | `0118` equalizer | `00` standard, `01` vocal, `02` bass, `03` treble, `05` audiobook, `0B` Master Hi-Fi | per model, above |
 | `0151` game mode | `00`, `01` | TWS Air3 Pro, TWS 4, TWS 5, TWS 5 Hi-Fi |
 | `0103` wear detection | `00`, `01` | the five |
+
+The models of the maker's list take the same commands and values, per the table of "The models of the maker's list".
 
 A change is sent once. The acknowledgement confirms nothing (some commands are acknowledged and do nothing): the value is asked
 for again, and only the earbuds' own answer confirms it. A change of the mode carries the level and the kind back as the earbuds
@@ -185,13 +204,12 @@ with a level that belongs to another mode.
 
 ## Open
 
-- **iQOO, and every other model known by name.** What each has is in the maker's table. The frame version is missing: the app's code
-  that chooses it, or a recording of the app with one of them, would open it.
-- **TWS 3 Pro.** champlus/vivo-tws-mac asked a real one for the battery and changed its noise control, in frames of version 3 and with
-  an empty question. The projects that read the maker's app put it with the models of version 4 and the question `00`
-  (HyperVivoPods `VivoModelRegistry.kt` L69, EncoDeck `VivoCatalog.g.cs` L21). They disagree, so nothing is sent to it. One recording
-  of the maker's app with a real pair decides it.
+- **Levels and kinds on the models of the maker's list.** sos19941015 lists the levels by noise class (class 5: deep, balanced,
+  light, smart, plane, metro, office), with "balanced" (`04`) where the real TWS 4 and TWS 5 runs use "standard" (`00`), and names
+  no place for the list. asny374 uses `01` and `04` on an iQOO TWS Air3 Pro, one project. Both stay closed.
+- **Headphone battery.** One answer of a real pair with its charge known.
+- **What one recording needs.** The greeting's answer (`8300`), the battery answer (`8207`), the noise control answer (`8230`) and
+  the maker's app changing noise control once, with the model and firmware written down.
 - **TWS 5 over RFCOMM.** Seen working in pull request 31 above, where it can ignore a frame written in two parts. Ours is one write.
 - **"Long battery" and Chinese names.** Some earbuds may advertise a Chinese name. They are not matched by name.
-- **Hardware check.** Mode changes on each of the five models with the firmware noted, and the frame version on a TWS 4 with a
-  firmware other than 2.60.1.
+- **Hardware check.** Mode changes on each model with the firmware noted.

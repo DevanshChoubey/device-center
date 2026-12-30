@@ -731,8 +731,9 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, 3i, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
 | In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
 | Everything | Huawei FreeLace and 7 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
-| Everything | vivo and iQOO, 38 models by name only, every iQOO among them | (g) the maker's list has their settings; nothing that can be followed tells the version of the messages they need. For the TWS 3 Pro (b) | one recording of connecting, battery and one change of noise control, of any of them | `vivo/models.rs` |
-| Touch, spatial audio | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
+| Noise cancelling level, kind of transparency | vivo and iQOO, the 38 models of the maker's list | (b) no source gives the levels of each model that the captures bear out: the one list by noise class has "balanced" where real TWS 4 and 5 use "standard" | the maker's app choosing each level once, on the model | `vivo/models.rs` |
+| Battery | vivo Headphones, iQOO Headphones | (g) nothing says which of the four battery bytes is the headphones' own | one answer to the battery question with the charge known | `vivo/models.rs` |
+| Touch, spatial audio, preset "immersive audio" (4) | vivo | (b), and (e) on the TWS 4 | the usual recording | `vivo/guard.rs` |
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier FitClip Ultra; mode 3 of the W820NB Plus | (e) the question drops the link; (b) two real pairs disagree, wind or a call | nothing for the FitClip; the W820NB Plus: the app choosing wind once | the same |

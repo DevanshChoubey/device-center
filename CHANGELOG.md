@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- vivo and iQOO: the other 38 models are now read and can change what the maker's list gives each of noise control, equalizer preset, game mode and in-ear detection, and earbuds show their battery; the two headphones do not. Hardly any of these changes is known to have been tried by anyone. Not checked on a real device.
+
 ## 0.1.32
 
 Many new brands of earbuds and mice, far more settings for the brands we already had, and ready sets for games on magnetic keyboards. We tried none of the new device work on real devices. Update the app and `dcx` together. 0.1.31 was never published on its own: what is listed below it is new in this version too.

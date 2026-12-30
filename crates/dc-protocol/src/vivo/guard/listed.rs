@@ -4,7 +4,7 @@
 //! The changes of the models of the maker's list that no project here was built for
 //! ([`super::super::models::Generation::Listed`]). The maker's table (`tws_config`) says which settings
 //! a model has; the command numbers are the app's. Nobody that we know of has tried these changes on the
-//! model, except the noise control of the TWS 3 Pro.
+//! model, except the noise control of the TWS 3 Pro and the iQOO TWS Air3 Pro.
 
 use super::{AUDIO_EFFECTS, LOW_LATENCY, MAKERS_APP, NOISE_SET, WEAR_MONITOR, WriteEvidence};
 use crate::wire::{Basis, Source};
@@ -59,20 +59,29 @@ const fn wear(model: &'static str, place: &'static str) -> WriteEvidence {
 }
 
 /// The noise control of a model that a public project says it changed on a real pair.
-const fn seen(model: &'static str) -> WriteEvidence {
+const fn seen(model: &'static str, source: Source) -> WriteEvidence {
     WriteEvidence {
         model,
         command: 0x0130,
         payload: "mode 0 to 2, then the level and the kind the earbuds reported",
-        basis: Basis::Seen(Source::Command {
-            name: "Universal vivo / iQOO TWS: 0x0130 payloads, verified on TWS 3 Pro",
-            id: 0x0130,
-            url: "https://github.com/champlus/vivo-tws-mac/blob/1069d8427affb2dd10076905cc9159f73b0f7076/README.md#L20",
-            date: "2026-12-30",
-        }),
+        basis: Basis::Seen(source),
         untried: None,
     }
 }
+
+const TWS_3_PRO: Source = Source::Command {
+    name: "Universal vivo / iQOO TWS: 0x0130 payloads, verified on TWS 3 Pro",
+    id: 0x0130,
+    url: "https://github.com/champlus/vivo-tws-mac/blob/1069d8427affb2dd10076905cc9159f73b0f7076/README.md#L20",
+    date: "2026-12-30",
+};
+
+const IQOO_AIR3_PRO: Source = Source::Command {
+    name: "an app for the iQOO TWS Air3 Pro: command 304 with mode, level and a third byte",
+    id: 0x0130,
+    url: "https://github.com/asny374/TWS-Air3Pro-Compose/blob/094025268dc407cc34b1da4555dca4ef4cab1115/app/src/main/java/com/asny374/twsair3pro/bluetooth/GaiaClient.kt#L2023",
+    date: "2026-12-30",
+};
 
 /// The evidence of every change of a listed model.
 pub(super) static LISTED: &[WriteEvidence] = &[
@@ -128,7 +137,7 @@ pub(super) static LISTED: &[WriteEvidence] = &[
         "iQOO TWS Air",
         "tws_config: iQOO TWS Air, audio_effect 2 (CurryPods 0eaa22f DeviceModels.json L683); EarbudSettingsFetcher: set_audio_effect is 280",
     ),
-    seen("vivo TWS 3 Pro"),
+    seen("vivo TWS 3 Pro", TWS_3_PRO),
     preset(
         "vivo TWS 3 Pro",
         "tws_config: vivo TWS 3 Pro, audio_effect 1 (CurryPods 0eaa22f DeviceModels.json L779); EarbudSettingsFetcher: set_audio_effect is 280",
@@ -293,10 +302,7 @@ pub(super) static LISTED: &[WriteEvidence] = &[
         "vivo TWS A4",
         "tws_config: vivo TWS A4, low_latency_gaming 1 (CurryPods 0eaa22f DeviceModels.json L2251); EarbudSettingsFetcher: set_low_latency_gaming is 337",
     ),
-    noise(
-        "iQOO TWS Air3 Pro",
-        "tws_config: iQOO TWS Air3 Pro, noise_reduction 6 (CurryPods 0eaa22f DeviceModels.json L2370); HomePresenter.g: set_noise_mode, 304",
-    ),
+    seen("iQOO TWS Air3 Pro", IQOO_AIR3_PRO),
     preset(
         "iQOO TWS Air3 Pro",
         "tws_config: iQOO TWS Air3 Pro, audio_effect 5 (CurryPods 0eaa22f DeviceModels.json L2370); EarbudSettingsFetcher: set_audio_effect is 280",

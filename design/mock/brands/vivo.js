@@ -15,7 +15,7 @@
   const wear = () => ({ title: "Controls", rows: [
     { type: "switch", key: "wear", title: "In-ear detection", value: "on" },
     { type: "value", key: "places", title: "Earbuds", value: "Both in the ear", words: v => v }] });
-  const A = "vivo4", B = "vivoair", C = "vivo5";
+  const A = "vivo4", B = "vivoair", C = "vivo5", D = "vivolisted";
   KIT.brand({
     group: "vivo settings",
     devices: [
@@ -38,7 +38,11 @@
             { type: "choice", key: "level", title: "Noise cancelling level", value: "adaptive", options: LEVELS, locked: f("nc") === "nc" ? "" : NEEDS_NC },
             { type: "choice", key: "through", title: "Transparency lets in", value: "voices", options: [["all", "Everything"], ["voices", "Voices"]], locked: f("nc") === "transparency" ? "" : NEEDS_T }] },
           { title: "Sound", rows: [eq(EQ6), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] },
-          wear()] }) }],
+          wear()] }) },
+      /* A model of the maker's list: no levels, no kinds, and the note. Proposed 2026-12-30, not approved yet. */
+      { id: D, name: "Field Buds", model: "iQOO TWS 2", brand: "vivo", cls: "earbuds", tone: "#3fbf8f", parts: parts(64, 70, 30), about: {},
+        page: () => ({ groups: [{ title: "Noise control", rows: [strip()] }, { title: "Sound", rows: [eq(EQ5), { type: "switch", key: "game", title: "Game mode", sub: "Less audio delay, for games", value: "off" }] }, wear()],
+          note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: noise control, EQ preset, game mode, in-ear detection. They come from the maker's own app. A change counts only when the earbuds confirm it." }) }],
     scenes: {
       "vivo": ["Settings", { dev: A }],
       "vivo-off": ["Noise control off: levels locked", { dev: A, f: { nc: "off" } }],
@@ -61,7 +65,8 @@
       "vivo-earlier": ["Values from earlier", { dev: A, f: { "kit.state": "earlier" } }],
       "vivo-lost": ["Link lost", { dev: A, f: { "kit.link": "stale" } }],
       "vivo-air": ["TWS Air3 Pro", { dev: B }],
-      "vivo-hifi": ["TWS 5 Hi-Fi", { dev: C }]
+      "vivo-hifi": ["TWS 5 Hi-Fi", { dev: C }],
+      "vivo-listed": ["A model of the maker's list", { dev: D }]
     }
   });
 })();
