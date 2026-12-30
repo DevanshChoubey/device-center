@@ -155,6 +155,12 @@ pub static OFFICIAL: &[Official] = &[
         app: "SteelSeries' own description of the device (nova_pro_omni.yaml L3-L5 and docs/v3-backlog.md L404 there)",
         place: "base_arctis_nova_elite_tx.device",
     },
+    // It names no file: "Raw spec" is that of the 2244 and the 2270, which it compared, and the Omni's own has no such microphone.
+    Official {
+        starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/nova_elite.yaml",
+        app: "SteelSeries' own description of the device (L3-L9 and docs/v3-backlog.md L352 there)",
+        place: "the sidetone of the on-ear microphone in the description of the Nova Elite",
+    },
     Official {
         starts: "https://github.com/elegos/Linux-Arctis-Manager/blob/1ccd4e47c2f4daf714c0dde88287c2b8b352070b/daemon/device-configs/nova_pro_omni.yaml",
         app: "SteelSeries' own description of the device (L3-L5 there)",

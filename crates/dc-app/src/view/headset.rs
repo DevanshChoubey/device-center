@@ -637,8 +637,8 @@ pub fn unread_page(
 
 /// The further settings that can only be sent, in the order they are drawn, each with its group.
 const SENT_EXTRAS: [(&str, Extra); 7] = [
-    ("Microphone", Extra::MicrophoneLevel),
     ("Microphone", Extra::EarSidetone),
+    ("Microphone", Extra::MicrophoneLevel),
     ("Microphone", Extra::NoiseFilter),
     ("Microphone", Extra::MuteLight),
     ("Calls", Extra::CallSound),
