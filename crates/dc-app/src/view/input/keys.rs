@@ -1319,7 +1319,21 @@ impl<'a> Told<'a> {
                 self.enabled.then_some(requested),
             );
         }
-        let still = match requested {
+        let still = self.what_it_still_has(requested, differing);
+        let text = format!("{name} did not confirm {}.{still}", self.say(requested));
+        if matches!(requested, KeyRequest::Macro(_)) {
+            // It is chosen again from the list: a macro is read back first.
+            return (WriteLine::Refused(text), None);
+        }
+        (
+            WriteLine::NotConfirmed { text },
+            self.enabled.then_some(requested),
+        )
+    }
+
+    /// The end of the line about a change that was not confirmed: what the keyboard has now, or that nobody knows.
+    fn what_it_still_has(&self, requested: KeyRequest, differing: &[KeyPosition]) -> String {
+        match requested {
             KeyRequest::Depths(..)
             | KeyRequest::Job(..)
             | KeyRequest::Ready(_)
@@ -1336,16 +1350,7 @@ impl<'a> Told<'a> {
                 .map_or_else(String::new, |d| format!(" Still {}.", still_is(change, *d))),
             KeyRequest::PutAllBack => self.not_back(differing),
             KeyRequest::Keep => self.keep_failed(differing),
-        };
-        let text = format!("{name} did not confirm {}.{still}", self.say(requested));
-        if matches!(requested, KeyRequest::Macro(_)) {
-            // It is chosen again from the list: a macro is read back first.
-            return (WriteLine::Refused(text), None);
         }
-        (
-            WriteLine::NotConfirmed { text },
-            self.enabled.then_some(requested),
-        )
     }
 
     /// The change went to these keys instead.
