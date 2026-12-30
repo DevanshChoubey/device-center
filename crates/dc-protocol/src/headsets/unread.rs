@@ -11,7 +11,7 @@
 //! | Arctis 1 Wireless | `35 1 0 l`, 1 to 18; off: `35` | `53 m` | `09` |
 //! | Arctis 7 | the same | `51 m` | `09` |
 //! | Nova 4 | `39 l`, 0 to 3 | `A3 m` | `09` |
-//! | Nova Elite, Nova Pro Omni | `38 1 l`, 1 to 10; off: `38 0 1` | can be read | with the last change of the others |
+//! | Nova Elite, Nova Pro Omni | `38 1 l`, 1 to 10; off: `38 0 1`; an Elite also `39` for its other microphone | can be read | with the last change of the others |
 //! | `GameBuds` | `39 l`, 0 to 10 | can be read | the same |
 //!
 //! The 7+ and the Nova 4 also take the ten bands of their equalizer, `33` and a byte for each. **Not the first Nova 7:** its sources differ on how
@@ -311,6 +311,16 @@ pub static SENT: &[Sent] = &[
             hc_new!("steelseries_arctis_nova_pro_omni.hpp#L142-L170"),
         ],
     ),
+    // Not an Omni: it has no such microphone (the first source, `nova_pro_omni.yaml` L15).
+    sent(
+        ELITE,
+        0x39,
+        "sidetone of the microphone in the ear cup",
+        [
+            lam!("nova_elite.yaml#L11-L20"),
+            asm!("nova_elite.yaml#L518-L528"),
+        ],
+    ),
     sent(
         ELITE_AND_OMNI,
         0x37,
@@ -496,7 +506,14 @@ const TEN_LEVELS: Offers = Offers {
     says_others: true,
 };
 static ELITE_OFFERS: Offers = Offers {
-    extras: &[microphone(10), LINE_OUT],
+    extras: &[
+        offer_of(
+            Extra::EarSidetone,
+            Values::Named(&[(0, "Off"), (3, "Low"), (6, "Medium"), (10, "High")]),
+        ),
+        microphone(10),
+        LINE_OUT,
+    ],
     ..TEN_LEVELS
 };
 static OMNI_OFFERS: Offers = Offers {
@@ -660,11 +677,12 @@ fn extra(model: &Model, what: Extra, value: u8) -> Option<(u32, Vec<u8>)> {
         (Extra::CallSound, 0xB3),
         (Extra::LineOut, 0x43),
         (Extra::NoiseFilter, 0x3C),
+        (Extra::EarSidetone, 0x39),
     ];
     let command = command.iter().find(|c| c.0 == what)?.1;
     let id = u8::from(model.family == Family::NovaElite);
     let mut bytes = vec![id, command];
-    if what == Extra::NoiseFilter {
+    if matches!(what, Extra::NoiseFilter | Extra::EarSidetone) {
         // Whether it is on, and a level, which is never 0.
         bytes.extend([u8::from(value > 0), value.max(1)]);
     } else {
@@ -741,6 +759,16 @@ mod tests {
                 Unread::Extra(Extra::NoiseFilter, 3),
                 &[1, 0x3C, 1, 3],
             ),
+            (
+                0x2244,
+                Unread::Extra(Extra::EarSidetone, 0),
+                &[1, 0x39, 0, 1],
+            ),
+            (
+                0x2270,
+                Unread::Extra(Extra::EarSidetone, 10),
+                &[1, 0x39, 1, 10],
+            ),
             (0x2270, Unread::Extra(Extra::LineOut, 2), &[1, 0x43, 2]),
             (0x2270, Unread::Keep, &[1, 0x09]),
             // The first one is the preset "flat" of the 7+ in HeadsetControl, the second one its limits.
@@ -777,6 +805,8 @@ mod tests {
             (0x2212, Unread::Sidetone(1)),
             (0x1290, Unread::Sidetone(3)),
             (0x2244, Unread::Extra(Extra::NoiseFilter, 1)),
+            (0x2290, Unread::Extra(Extra::EarSidetone, 3)),
+            (0x2244, Unread::Extra(Extra::EarSidetone, 5)),
             (0x2244, Unread::PowerOff(10)),
             (0x2202, Unread::Extra(Extra::MicrophoneLevel, 0)),
             (0x2202, Unread::Extra(Extra::MicrophoneLevel, 8)),

@@ -1274,6 +1274,36 @@ fn a_failed_change_says_that_an_earlier_one_may_be_lost_only_when_one_waited() {
     assert!(!painted(&rig).iter().any(|t| t.contains("earlier")));
 }
 
+/// A Nova Elite as in the mock, `headset-nova-elite`: the page of an Omni, and one row more that is sent.
+fn nova_elite() -> HeadsetSnapshot {
+    let omni = nova_omni();
+    HeadsetSnapshot {
+        extras: omni.extras.clone(),
+        told: omni.told.clone(),
+        power_off: omni.power_off.clone(),
+        ..charged(model("1038 2244"), percent(87), false)
+    }
+}
+
+#[test]
+fn a_nova_elite_has_a_row_for_the_microphone_in_its_ear_cup() {
+    const TITLE: &str = "Hear your own voice, ear cup microphone";
+    let mut rig = tall(nova_elite(), ThemeMode::Dark);
+    rig.resize(1140.0, 3000.0, 1.0);
+    let sub = "This headset has one at the arm and one in the ear cup";
+    shows(
+        "headset-nova-elite",
+        &rig,
+        &[TITLE, sub, "Hear your own voice"],
+    );
+    for value in ["Off", "Low", "Medium", "High"] {
+        assert_eq!(rig.selected(&format!("{TITLE}: {value}")), Some(false));
+    }
+    let mut omni = tall(nova_omni(), ThemeMode::Dark);
+    omni.resize(1140.0, 3000.0, 1.0);
+    assert!(!painted(&omni).iter().any(|t| t == TITLE));
+}
+
 // design/mock/brands/headsets.js and try-it.js, `headset-nova-omni` and `headset-gamebuds`.
 #[test]
 fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
@@ -1471,6 +1501,7 @@ fn the_later_arctis_match_their_snapshots() {
             ("nova_omni", nova_omni(), 2600.0),
             // design/mock/try-it.js, `send-bands`.
             ("nova_4", nova_four(), 2100.0),
+            ("nova_elite", nova_elite(), 2800.0),
             ("gamebuds", game_buds(), 2100.0),
         ] {
             let mut rig = tall(shown, mode);

@@ -162,6 +162,7 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::GameBudsRightSingle
             | Extra::GameBudsRightDouble
             | Extra::LineOut
+            | Extra::EarSidetone
             | Extra::MuteLight
             | Extra::ScreenBrightness
             | Extra::ScreenOff
