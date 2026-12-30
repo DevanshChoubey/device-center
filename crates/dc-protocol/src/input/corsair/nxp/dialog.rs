@@ -7,11 +7,11 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, Limits, Offer};
+use dc_core::input::{Colour, Dpi, DpiStages, InputField, InputSetting, Limits, Offer};
 
 use super::{
-    CURRENT, IDENT, Ident, Known, MASK, MOUSE, READS, SENDS, SETTLE, STAGE, Stage, answers, ident,
-    known, packet, read_packet, stage_packet,
+    CURRENT, IDENT, Ident, Known, MASK, MOUSE, READS, SENDS, SETTLE, SNAP, STAGE, Stage, answers,
+    ident, known, packet, read_packet, stage_packet,
 };
 use crate::input::settings::{Dialog, Settings};
 use crate::input::{Exchange, Family, Frame, Model};
@@ -24,6 +24,7 @@ enum Step {
     Ident,
     Mask,
     Stage(u8),
+    Snap,
     Current,
     /// A write, which is not answered.
     Write,
@@ -36,6 +37,34 @@ struct Seen {
     mask: u8,
     stages: Vec<(u8, Stage)>,
     current: u8,
+    snap: u8,
+}
+
+/// The change that was asked for.
+#[derive(Debug, Clone)]
+enum Change {
+    Stages(DpiStages),
+    Colours(Vec<Colour>),
+    Snap(bool),
+}
+
+impl Change {
+    fn of(setting: &InputSetting) -> Option<Self> {
+        match setting {
+            InputSetting::DpiStages(wanted) => Some(Self::Stages(wanted.clone())),
+            InputSetting::StageColours(wanted) => Some(Self::Colours(wanted.clone())),
+            InputSetting::StraightLines(on) => Some(Self::Snap(*on)),
+            _ => None,
+        }
+    }
+
+    const fn field(&self) -> InputField {
+        match self {
+            Self::Stages(_) => InputField::DpiStages,
+            Self::Colours(_) => InputField::StageColours,
+            Self::Snap(_) => InputField::StraightLines,
+        }
+    }
 }
 
 impl Seen {
@@ -55,6 +84,28 @@ impl Seen {
             .copied()
             .filter(|s| self.on(s.0))
             .collect()
+    }
+
+    fn colours(&self) -> Vec<Colour> {
+        let used = self.used();
+        used.iter()
+            .map(|(_, s)| Colour {
+                r: s.colour[0],
+                g: s.colour[1],
+                b: s.colour[2],
+            })
+            .collect()
+    }
+
+    fn snapping(&self) -> Result<bool, ReadError> {
+        match self.snap {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(ReadError::InvalidValue {
+                what: "angle snapping",
+                raw: u32::from(other),
+            }),
+        }
     }
 
     fn setting(&self, limits: (u16, u16)) -> Result<DpiStages, ReadError> {
@@ -87,7 +138,7 @@ struct Talk {
     model: &'static Model,
     known: &'static Known,
     steps: VecDeque<(Step, Vec<u8>)>,
-    change: Option<DpiStages>,
+    change: Option<Change>,
     /// Whether anything was written.
     wrote: bool,
     sends: u8,
@@ -109,18 +160,16 @@ pub fn change(
     before: &Settings,
     setting: &InputSetting,
 ) -> Option<Box<dyn Dialog>> {
-    let InputSetting::DpiStages(wanted) = setting else {
-        return None;
-    };
-    let had = |(_, v): &(_, Result<InputSetting, _>)| matches!(v, Ok(InputSetting::DpiStages(_)));
-    if !before.values.iter().any(had) {
+    let wanted = Change::of(setting)?;
+    let field = wanted.field();
+    if !before.values.iter().any(|(f, v)| *f == field && v.is_ok()) {
         return None;
     }
-    Talk::new(model, Some(wanted.clone())).map(|t| Box::new(t) as Box<dyn Dialog>)
+    Talk::new(model, Some(wanted)).map(|t| Box::new(t) as Box<dyn Dialog>)
 }
 
 impl Talk {
-    fn new(model: &'static Model, change: Option<DpiStages>) -> Option<Self> {
+    fn new(model: &'static Model, change: Option<Change>) -> Option<Self> {
         Some(Self {
             model,
             known: known(model)?,
@@ -142,15 +191,47 @@ impl Talk {
             let step = (Step::Stage(number), read_packet(MOUSE, STAGE | number));
             self.steps.push_back(step);
         }
+        self.steps.push_back((Step::Snap, read_packet(MOUSE, SNAP)));
         self.steps
             .push_back((Step::Current, read_packet(MOUSE, CURRENT)));
     }
 
     /// The writes of the change, then the same questions again.
     fn write_all(&mut self) {
-        let Some(wanted) = self.change.clone() else {
+        match self.change.clone() {
+            None => return,
+            Some(Change::Stages(wanted)) => self.write_stages(&wanted),
+            Some(Change::Colours(wanted)) => self.write_colours(&wanted),
+            Some(Change::Snap(on)) => {
+                let write = packet(&[super::SET, MOUSE, SNAP, 0, u8::from(on)]);
+                self.steps.push_back((Step::Write, write));
+            }
+        }
+        if !self.failed {
+            self.ask_all();
+        }
+    }
+
+    /// Writes every stage whose colour differs, with the resolution it has.
+    fn write_colours(&mut self, wanted: &[Colour]) {
+        let used = self.seen.used();
+        if used.len() != wanted.len() {
+            self.failed = true;
             return;
-        };
+        }
+        for ((number, stage), colour) in used.into_iter().zip(wanted) {
+            let new = Stage {
+                colour: [colour.r, colour.g, colour.b],
+                ..stage
+            };
+            if new != stage {
+                self.steps
+                    .push_back((Step::Write, stage_packet(number, new)));
+            }
+        }
+    }
+
+    fn write_stages(&mut self, wanted: &DpiStages) {
         let used: Vec<u8> = self.seen.used().iter().map(|s| s.0).collect();
         let numbers: Vec<u8> = (1..=self.model.variant).take(wanted.stages.len()).collect();
         let Some(&chosen) = numbers.get(usize::from(wanted.active)) else {
@@ -188,7 +269,6 @@ impl Talk {
         }
         let select = packet(&[super::SET, MOUSE, CURRENT, 0, chosen]);
         self.steps.push_back((Step::Write, select));
-        self.ask_all();
     }
 
     fn take(&mut self, step: Step, report: &[u8]) -> bool {
@@ -217,6 +297,7 @@ impl Talk {
                 };
                 self.seen.stages.push((number, stage));
             }
+            Step::Snap => self.seen.snap = at(4).unwrap_or(u8::MAX),
             Step::Current => self.seen.current = at(4).unwrap_or(0),
             Step::Write => {}
         }
@@ -320,23 +401,13 @@ impl Dialog for Talk {
             .seen
             .ident
             .is_some_and(|i| i.firmware == self.known.firmware);
-        let change = self.change.is_some();
+        let change = self.change.as_ref().map(Change::field);
         // What was read before a failure is shown, but never as the outcome of a change.
-        if same_firmware && (complete || self.wrote) {
-            let value = if complete {
-                self.seen
-                    .setting(self.known.dpi)
-                    .map(InputSetting::DpiStages)
-            } else {
-                Err(ReadError::NoReply)
-            };
-            settings.offers.push(self.stages_offer());
-            if !self.known.counts_seen && !change {
-                settings.not_tried.push(InputField::DpiStages);
-            }
-            settings.values.push((InputField::DpiStages, value));
+        let shown = same_firmware && (complete || self.wrote);
+        if shown {
+            self.put_mouse(&mut settings, complete, change, &[InputField::DpiStages]);
         }
-        if let Some(rate) = self.rate().filter(|_| !change) {
+        if let Some(rate) = self.rate().filter(|_| change.is_none()) {
             settings.offers.push(Offer {
                 field: InputField::PollingRate,
                 limits: Limits::Choices(vec![125, 250, 500, 1000]),
@@ -345,6 +416,57 @@ impl Dialog for Talk {
             });
             settings.values.push((InputField::PollingRate, rate));
         }
+        if shown {
+            let more = [InputField::StageColours, InputField::StraightLines];
+            self.put_mouse(&mut settings, complete, change, &more);
+        }
         settings
+    }
+}
+
+impl Talk {
+    /// The offers and values of the stages and of angle snapping; after a change, only what was changed.
+    fn put_mouse(
+        &self,
+        settings: &mut Settings,
+        complete: bool,
+        change: Option<InputField>,
+        wanted: &[InputField],
+    ) {
+        let value = |found: Result<InputSetting, ReadError>| {
+            if complete {
+                found
+            } else {
+                Err(ReadError::NoReply)
+            }
+        };
+        let stages = self
+            .seen
+            .setting(self.known.dpi)
+            .map(InputSetting::DpiStages);
+        let colours = Ok(InputSetting::StageColours(self.seen.colours()));
+        let snap = self.seen.snapping().map(InputSetting::StraightLines);
+        let fixed = |field| Offer {
+            field,
+            limits: Limits::Fixed,
+            read_only: None,
+            kept: false,
+        };
+        let all = [
+            (self.stages_offer(), stages),
+            (fixed(InputField::StageColours), colours),
+            (fixed(InputField::StraightLines), snap),
+        ];
+        for (offer, found) in all {
+            let field = offer.field;
+            if !wanted.contains(&field) || change.is_some_and(|changed| changed != field) {
+                continue;
+            }
+            settings.offers.push(offer);
+            if field == InputField::DpiStages && !self.known.counts_seen && change.is_none() {
+                settings.not_tried.push(field);
+            }
+            settings.values.push((field, value(found)));
+        }
     }
 }
