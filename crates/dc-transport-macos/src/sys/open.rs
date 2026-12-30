@@ -1,5 +1,5 @@
-//! Opening an RFCOMM channel: the service-record lookup, the open, the writer task and the
-//! thread's registry of open channels.
+//! Opening an RFCOMM channel: the service-record lookup and the open. Also the writer task and the
+//! thread's registry of open channels, which RFCOMM and L2CAP (`l2cap.rs`) share.
 //!
 //! The registry is thread-local on `dc-iobluetooth`: only jobs and the turn's inbox drain reach
 //! it. IOBluetooth calls the delegates on the main thread (`delegate.rs`), so a released channel
@@ -7,7 +7,7 @@
 //! this thread says nothing about a callback still running there. The async side holds only a
 //! channel id.
 
-use super::delegate::DcRfcommDelegate;
+use super::delegate::{DcL2capDelegate, DcRfcommDelegate};
 use super::list::{MacBluetooth, check_ready};
 use super::runloop::{Job, inbox, release_on_main};
 use crate::addr::address_string;
@@ -15,7 +15,7 @@ use crate::bridge::Bridge;
 use crate::error::{MacError, from_ioreturn};
 use crate::open_state::{
     DelegateFate, OpenStart, OpenStep, SDP_POLL, SDP_TIMEOUT, SdpLookup, channels_to_close,
-    delegate_fate, open_start, query_start_failure_ends_open, sdp_next,
+    delegate_fate, open_start, query_start_failure_ends_open, sdp_next, whole_packet,
 };
 use crate::raw::{LINK_CAPACITY, OPEN_TIMEOUT, RawLink};
 use crate::sink::{LinkSink, write_chunks};
@@ -25,7 +25,9 @@ use dc_core::steps::{LinkEnd, LinkNotes, LinkStep, RecordFrom, SystemCall};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_foundation::NSString;
-use objc2_io_bluetooth::{IOBluetoothDevice, IOBluetoothRFCOMMChannel, IOBluetoothSDPUUID};
+use objc2_io_bluetooth::{
+    IOBluetoothDevice, IOBluetoothL2CAPChannel, IOBluetoothRFCOMMChannel, IOBluetoothSDPUUID,
+};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::c_void;
@@ -38,12 +40,65 @@ use tokio::time::{Instant, sleep, timeout};
 static NEXT_CHANNEL: AtomicU64 = AtomicU64::new(1);
 
 /// An open (or opening) channel and the delegate that serves it.
-struct OpenChannel {
+pub(super) struct OpenChannel {
     /// The device it is to.
-    addr: [u8; 6],
-    channel: Retained<IOBluetoothRFCOMMChannel>,
-    delegate: Retained<DcRfcommDelegate>,
-    notes: LinkNotes,
+    pub(super) addr: [u8; 6],
+    pub(super) link: Channel,
+    pub(super) notes: LinkNotes,
+}
+
+/// A channel of either kind with its delegate.
+pub(super) enum Channel {
+    Rfcomm(
+        Retained<IOBluetoothRFCOMMChannel>,
+        Retained<DcRfcommDelegate>,
+    ),
+    L2cap(Retained<IOBluetoothL2CAPChannel>, Retained<DcL2capDelegate>),
+}
+
+impl Channel {
+    fn close_sink(&self) {
+        match self {
+            Self::Rfcomm(_, delegate) => delegate.close_sink(),
+            Self::L2cap(_, delegate) => delegate.close_sink(),
+        }
+    }
+
+    fn host_closed(&self) -> bool {
+        match self {
+            Self::Rfcomm(_, delegate) => delegate.host_closed(),
+            Self::L2cap(_, delegate) => delegate.host_closed(),
+        }
+    }
+
+    /// Takes the delegate off the channel, so it is not messaged again.
+    fn detach(&self) -> i32 {
+        match self {
+            // SAFETY: a plain call on a live channel; nil clears the delegate, so the delegate we
+            // are about to retire is not messaged again. Our assumption, not stated by the header
+            // text (objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `setDelegate:`, read
+            // 2026-12-01): pending hardware check HW-M. The channel may not retain its delegate
+            // (10.6+), so the fate below never frees one whose detach failed.
+            Self::Rfcomm(channel, _) => unsafe { channel.setDelegate(None) },
+            // SAFETY: as above for L2CAP, whose header says the channel retains its delegate
+            // (objc2-io-bluetooth 0.3.2 `IOBluetoothL2CAPChannel.rs`, `setDelegate:`, read
+            // 2026-12-30): never tried on a Mac.
+            Self::L2cap(channel, _) => unsafe { channel.setDelegate(None) },
+        }
+    }
+
+    /// Closes our channel only, never the device's connection.
+    fn close(&self) -> i32 {
+        match self {
+            // SAFETY: a plain call on a live channel; "Close the channel", returning an
+            // `IOReturn` (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`,
+            // `closeChannel`, read 2026-12-01).
+            Self::Rfcomm(channel, _) => unsafe { channel.closeChannel() },
+            // SAFETY: as above (`IOBluetoothL2CAPChannel.rs`, `closeChannel`, read 2026-12-30:
+            // only the client that opened the channel may call it, which we are).
+            Self::L2cap(channel, _) => unsafe { channel.closeChannel() },
+        }
+    }
 }
 
 thread_local! {
@@ -66,7 +121,9 @@ fn noted(status: i32, call: SystemCall, notes: &LinkNotes) -> Result<(), MacErro
 }
 
 /// The paired, connected device at `addr`.
-fn paired_connected_device(addr: [u8; 6]) -> Result<Retained<IOBluetoothDevice>, MacError> {
+pub(super) fn paired_connected_device(
+    addr: [u8; 6],
+) -> Result<Retained<IOBluetoothDevice>, MacError> {
     check_ready()?;
     let text = NSString::from_str(&address_string(addr));
     // SAFETY: a class method taking a live string; nil (no such device) is read as `None`.
@@ -158,12 +215,18 @@ fn open_channel(
             return Err(started.err().unwrap_or(MacError::NotConnected));
         }
     };
-    let entry = OpenChannel {
-        addr,
-        channel,
-        delegate,
-        notes,
-    };
+    register(
+        id,
+        OpenChannel {
+            addr,
+            link: Channel::Rfcomm(channel, delegate),
+            notes,
+        },
+    )
+}
+
+/// Puts an opening channel into this thread's registry.
+pub(super) fn register(id: u64, entry: OpenChannel) -> Result<(), MacError> {
     let registered = CHANNELS.with(|channels| {
         if let Ok(mut map) = channels.try_borrow_mut() {
             map.insert(id, entry);
@@ -205,24 +268,16 @@ fn release_channel(id: u64, close: bool) {
     let Some(entry) = entry else {
         return;
     };
-    entry.delegate.close_sink();
-    // SAFETY: a plain call on a live channel; nil clears the delegate, so the delegate we are
-    // about to retire is not messaged again. Our assumption, not stated by the header text
-    // (objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `setDelegate:`, read 2026-12-01):
-    // pending hardware check HW-M. The channel may not retain its delegate (10.6+), so the
-    // fate below never frees one whose detach failed.
-    let detached = unsafe { entry.channel.setDelegate(None) };
+    entry.link.close_sink();
+    let detached = entry.link.detach();
     let detach_error = io_result(detached).err();
     if let Some(error) = detach_error {
-        tracing::debug!(kind = ?error, "detaching the RFCOMM delegate failed; leaking it on purpose");
+        tracing::debug!(kind = ?error, "detaching a channel delegate failed; leaking it on purpose");
     }
     if close {
-        // SAFETY: a plain call on a live channel; "Close the channel", returning an `IOReturn`
-        // (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, `closeChannel`,
-        // read 2026-12-01).
-        let closed = unsafe { entry.channel.closeChannel() };
+        let closed = entry.link.close();
         if let Err(error) = io_result(closed) {
-            tracing::debug!(kind = ?error, "closing the RFCOMM channel failed");
+            tracing::debug!(kind = ?error, "closing the channel failed");
         }
     }
     match delegate_fate(detach_error.is_none()) {
@@ -263,7 +318,7 @@ pub(super) fn on_turn() {
     let states: Vec<(u64, bool)> = CHANNELS.with(|channels| {
         channels.try_borrow().map_or_default(|map| {
             map.iter()
-                .map(|(id, entry)| (*id, entry.delegate.host_closed()))
+                .map(|(id, entry)| (*id, entry.link.host_closed()))
                 .collect()
         })
     });
@@ -272,8 +327,9 @@ pub(super) fn on_turn() {
     }
 }
 
-/// Writes `data` to channel `id`, one `writeSync` per MTU-sized chunk. A failed write closes the
-/// channel, which ends the host's `rx`; writes are never retried (A5).
+/// Writes `data` to channel `id`: on RFCOMM one `writeSync` per MTU-sized chunk, on L2CAP the
+/// whole of it as one packet. A failed write closes the channel, which ends the host's `rx`; writes
+/// are never retried (A5).
 ///
 /// `writeSync` blocks the run loop until the hardware has taken one frame of at most MTU bytes
 /// (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs` `writeSync:length:`,
@@ -281,14 +337,32 @@ pub(super) fn on_turn() {
 fn write_job(id: u64, data: &[u8]) {
     let channel = CHANNELS.with(|channels| {
         channels.try_borrow().ok().and_then(|map| {
-            map.get(&id)
-                .map(|entry| (entry.channel.clone(), entry.notes.clone()))
+            map.get(&id).map(|entry| {
+                let link = match &entry.link {
+                    Channel::Rfcomm(channel, _) => Writable::Rfcomm(channel.clone()),
+                    Channel::L2cap(channel, _) => Writable::L2cap(channel.clone()),
+                };
+                (link, entry.notes.clone())
+            })
         })
     });
-    let Some((channel, notes)) = channel else {
+    let Some((link, notes)) = channel else {
         // Already closed; the writer sees the channel end and stops.
         return;
     };
+    match link {
+        Writable::Rfcomm(channel) => write_rfcomm(id, &channel, data, &notes),
+        Writable::L2cap(channel) => write_l2cap(id, &channel, data, &notes),
+    }
+}
+
+/// The channel a write goes to, held apart from the registry while it is written.
+enum Writable {
+    Rfcomm(Retained<IOBluetoothRFCOMMChannel>),
+    L2cap(Retained<IOBluetoothL2CAPChannel>),
+}
+
+fn write_rfcomm(id: u64, channel: &IOBluetoothRFCOMMChannel, data: &[u8], notes: &LinkNotes) {
     // SAFETY: a plain property read on a live channel.
     let mtu = unsafe { channel.getMTU() };
     for chunk in write_chunks(data, mtu) {
@@ -302,13 +376,38 @@ fn write_job(id: u64, data: &[u8]) {
         // sent", objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs`, read 2026-12-01).
         let status =
             unsafe { channel.writeSync_length(chunk.as_ptr().cast_mut().cast::<c_void>(), length) };
-        if let Err(error) = noted(status, SystemCall::Write, &notes) {
-            notes.note(LinkStep::Ended(LinkEnd::WriteFailed));
-            tracing::debug!(kind = ?error, "an RFCOMM write failed; closing the channel");
-            teardown(id);
+        if !written(id, status, notes) {
             return;
         }
     }
+}
+
+fn write_l2cap(id: u64, channel: &IOBluetoothL2CAPChannel, data: &[u8], notes: &LinkNotes) {
+    // SAFETY: a plain property read on a live channel.
+    let mtu = unsafe { channel.outgoingMTU() };
+    let Some(length) = whole_packet(data.len(), mtu) else {
+        notes.note(LinkStep::Ended(LinkEnd::WriteFailed));
+        tracing::debug!(mtu, "a packet does not fit the channel; closing it");
+        teardown(id);
+        return;
+    };
+    // SAFETY: `data` is a live buffer of `length` bytes, at most the outgoing MTU. IOBluetooth
+    // reads the buffer and never writes it ("the data buffer to be sent", objc2-io-bluetooth
+    // 0.3.2 `IOBluetoothL2CAPChannel.rs`, `writeSync:length:`, read 2026-12-30).
+    let status =
+        unsafe { channel.writeSync_length(data.as_ptr().cast_mut().cast::<c_void>(), length) };
+    written(id, status, notes);
+}
+
+/// Whether a write succeeded; a failed one closes channel `id`.
+fn written(id: u64, status: i32, notes: &LinkNotes) -> bool {
+    let Err(error) = noted(status, SystemCall::Write, notes) else {
+        return true;
+    };
+    notes.note(LinkStep::Ended(LinkEnd::WriteFailed));
+    tracing::debug!(kind = ?error, "a write failed; closing the channel");
+    teardown(id);
+    false
 }
 
 /// Closes channel `id` when dropped, unless disarmed. It covers a timed-out open and a dropped
@@ -330,7 +429,7 @@ impl Drop for CloseOnDrop {
         if self.armed {
             let id = self.id;
             if let Err(error) = self.bridge.send(Box::new(move || teardown(id))) {
-                tracing::debug!(kind = ?error, "could not queue the close of an unfinished RFCOMM open");
+                tracing::debug!(kind = ?error, "could not queue the close of an unfinished open");
             }
         }
     }
@@ -439,6 +538,26 @@ impl MacBluetooth {
     ) -> Result<RawLink, MacError> {
         let rfcomm_id = self.rfcomm_channel_id(addr, service, &notes).await?;
         notes.note(LinkStep::Opening);
+        let start = move |id, sink, answer| open_channel(id, addr, rfcomm_id, sink, answer, notes);
+        let (link, outcome) = self.open_with(start).await;
+        if let Some(outcome) = outcome {
+            self.after_open(addr, outcome);
+        }
+        link
+    }
+
+    /// Runs the job `start`, which opens a channel and registers it, waits for the delegate's
+    /// answer and starts the writer. Also says how the open ended, once it was started, for the
+    /// stuck-link recovery of RFCOMM.
+    ///
+    /// Dropping the returned future, a timeout, or dropping either half of the [`RawLink`] closes
+    /// the OS channel (D4).
+    pub(super) async fn open_with(
+        &self,
+        start: impl FnOnce(u64, LinkSink, oneshot::Sender<OpenStep>) -> Result<(), MacError>
+        + Send
+        + 'static,
+    ) -> (Result<RawLink, MacError>, Option<OpenOutcome>) {
         let id = NEXT_CHANNEL.fetch_add(1, Ordering::Relaxed);
         let (to_host, rx) = mpsc::channel(LINK_CAPACITY);
         let (tx, from_host) = mpsc::channel(LINK_CAPACITY);
@@ -449,34 +568,37 @@ impl MacBluetooth {
             id,
             armed: true,
         };
-        self.call(move || open_channel(id, addr, rfcomm_id, sink, answer, notes))
-            .await?;
+        if let Err(error) = self.call(move || start(id, sink, answer)).await {
+            return (Err(error), None);
+        }
         let answer = timeout(OPEN_TIMEOUT, opened).await;
-        let outcome = match &answer {
+        let outcome = Some(match &answer {
             Ok(Ok(OpenStep::Opened)) => OpenOutcome::Opened,
             // The device was connected when the open started (`paired_connected_device`).
             Err(_elapsed) => OpenOutcome::TimedOutOverLiveLink,
             Ok(Err(_) | Ok(OpenStep::Failed(_) | OpenStep::Closed)) => OpenOutcome::OtherFailure,
+        });
+        let failed = match answer {
+            Err(_elapsed) => Some(MacError::Timeout),
+            Ok(Err(_dropped)) => Some(MacError::Stopped),
+            Ok(Ok(OpenStep::Failed(error))) => Some(error),
+            Ok(Ok(OpenStep::Closed)) => Some(MacError::NotConnected),
+            Ok(Ok(OpenStep::Opened)) => None,
         };
-        self.after_open(addr, outcome);
-        match answer {
-            Err(_elapsed) => return Err(MacError::Timeout),
-            Ok(Err(_dropped)) => return Err(MacError::Stopped),
-            Ok(Ok(OpenStep::Failed(error))) => return Err(error),
-            Ok(Ok(OpenStep::Closed)) => return Err(MacError::NotConnected),
-            Ok(Ok(OpenStep::Opened)) => {}
+        if let Some(error) = failed {
+            return (Err(error), outcome);
         }
         guard.disarm();
         let bridge = self.bridge.clone();
         tokio::spawn(async move {
-            let outcome = run_writer(from_host, to_host, ended, move |job| {
+            let ended = run_writer(from_host, to_host, ended, move |job| {
                 bridge.send(writer_job(id, job))
             })
             .await;
-            if let Err(error) = outcome {
-                tracing::debug!(kind = ?error, "an RFCOMM writer ended with an error");
+            if let Err(error) = ended {
+                tracing::debug!(kind = ?error, "a channel writer ended with an error");
             }
         });
-        Ok(RawLink { rx, tx })
+        (Ok(RawLink { rx, tx }), outcome)
     }
 }

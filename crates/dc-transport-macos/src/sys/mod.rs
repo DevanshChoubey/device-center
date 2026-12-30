@@ -5,6 +5,7 @@ mod audio;
 mod controllers;
 mod delegate;
 mod hid;
+mod l2cap;
 mod link;
 mod list;
 mod main_loop;

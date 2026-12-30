@@ -1,7 +1,7 @@
 //! The macOS (IOBluetooth) backend's entry point. The backend itself lives in
 //! `dc-transport-macos`; `MacTransport` adapts it to `Transport`.
 //!
-//! Listing, forgetting, `open` (an RFCOMM channel), `connect` and `disconnect` (the baseband
+//! Listing, forgetting, `open` (an RFCOMM or an L2CAP channel), `connect` and `disconnect` (the baseband
 //! link, asynchronous `openConnection:` and `closeConnection` on the IOBluetooth thread) and `events` (connect and disconnect notifications; macOS reports
 //! no pairing changes) work. `scan` and `pair` keep the `Transport` defaults
 //! (`NotOnThisPlatform`) on macOS.
@@ -19,7 +19,7 @@ use dc_transport_macos::{EVENT_CAPACITY, MacBluetooth};
 #[cfg(target_os = "macos")]
 use tokio::sync::mpsc;
 
-/// The IOBluetooth transport: paired-device listing, RFCOMM `open`, connect and disconnect, and
+/// The IOBluetooth transport: paired-device listing, RFCOMM and L2CAP `open`, connect and disconnect, and
 /// forget (which macOS refuses).
 #[cfg(target_os = "macos")]
 #[derive(Clone)]
@@ -64,12 +64,13 @@ impl Transport for MacTransport {
         notes: LinkNotes,
     ) -> BoxFuture<'_, Result<Link, TransportError>> {
         Box::pin(async move {
-            let service = rfcomm_service(profile)?;
-            let raw = self
-                .bluetooth
-                .open_rfcomm(addr.0, service.0, notes)
-                .await
-                .map_err(map_error)?;
+            let raw = match mac_link(profile)? {
+                MacLink::Rfcomm(service) => {
+                    self.bluetooth.open_rfcomm(addr.0, service.0, notes).await
+                }
+                MacLink::L2cap(psm) => self.bluetooth.open_l2cap(addr.0, psm, notes).await,
+            }
+            .map_err(map_error)?;
             Ok(Link {
                 rx: raw.rx,
                 tx: raw.tx,
@@ -125,19 +126,25 @@ use dc_transport_macos::{MacError, PnpId, RawDevice, RawEvent};
 use crate::modalias::modalias_from_pnp;
 use crate::{BtAddr, PairedDevice, TransportEvent};
 
-/// The RFCOMM service a link profile opens. The other link kinds are refused with a reason for the
-/// user: IOBluetooth has L2CAP and `CoreBluetooth` has GATT, but device-center does not use them
-/// on macOS yet.
+/// What IOBluetooth opens for a link profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MacLink {
+    /// The RFCOMM channel of this service.
+    Rfcomm(Uuid128),
+    /// An L2CAP channel to this PSM.
+    L2cap(u16),
+}
+
+/// What a link profile opens on macOS. GATT is refused with a reason for the user:
+/// `CoreBluetooth` has it, but device-center does not use it on macOS yet.
 #[cfg_attr(
     not(any(test, target_os = "macos")),
     expect(dead_code, reason = "only the macOS transport calls it")
 )]
-pub(crate) fn rfcomm_service(profile: LinkProfile) -> Result<Uuid128, TransportError> {
+pub(crate) fn mac_link(profile: LinkProfile) -> Result<MacLink, TransportError> {
     match profile {
-        LinkProfile::Rfcomm { service } => Ok(service),
-        LinkProfile::L2cap { .. } => Err(TransportError::Unsupported {
-            reason: "L2CAP devices are not supported on macOS yet",
-        }),
+        LinkProfile::Rfcomm { service } => Ok(MacLink::Rfcomm(service)),
+        LinkProfile::L2cap { psm } => Ok(MacLink::L2cap(psm)),
         LinkProfile::Gatt { .. } | LinkProfile::GattNamed { .. } => {
             Err(TransportError::Unsupported {
                 reason: "Bluetooth LE (GATT) devices are not supported on macOS yet",
@@ -248,17 +255,21 @@ mod tests {
     // IOBluetooth L2CAP and CoreBluetooth GATT as available, and device-center does not use them
     // yet. Both are refusals, never a retryable error.
     #[test]
-    fn only_rfcomm_links_open_and_the_others_are_refused_with_a_reason() {
+    fn rfcomm_and_l2cap_links_open_and_gatt_is_refused_with_a_reason() {
         let service = Uuid128([7; 16]);
-        assert_eq!(rfcomm_service(LinkProfile::Rfcomm { service }), Ok(service));
         assert_eq!(
-            rfcomm_service(LinkProfile::L2cap { psm: 0x1001 }),
-            Err(TransportError::Unsupported {
-                reason: "L2CAP devices are not supported on macOS yet"
-            })
+            mac_link(LinkProfile::Rfcomm { service }),
+            Ok(MacLink::Rfcomm(service))
         );
         assert_eq!(
-            rfcomm_service(LinkProfile::Gatt {
+            mac_link(LinkProfile::L2cap { psm: 0x1001 }),
+            Ok(MacLink::L2cap(0x1001))
+        );
+        let refused = Err(TransportError::Unsupported {
+            reason: "Bluetooth LE (GATT) devices are not supported on macOS yet",
+        });
+        assert_eq!(
+            mac_link(LinkProfile::Gatt {
                 claim: dc_protocol::address::AddressClaim::Starts(1),
                 service: None,
                 notify: Uuid128([1; 16]),
@@ -266,20 +277,16 @@ mod tests {
                 asides: &[],
                 discover: true,
             }),
-            Err(TransportError::Unsupported {
-                reason: "Bluetooth LE (GATT) devices are not supported on macOS yet"
-            })
+            refused
         );
         assert_eq!(
-            rfcomm_service(LinkProfile::GattNamed {
+            mac_link(LinkProfile::GattNamed {
                 suffix: "-LE",
                 notify: Uuid128([1; 16]),
                 write: Uuid128([2; 16]),
                 discover: true,
             }),
-            Err(TransportError::Unsupported {
-                reason: "Bluetooth LE (GATT) devices are not supported on macOS yet"
-            })
+            refused
         );
     }
 
