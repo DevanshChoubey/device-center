@@ -7,7 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
-- AirPods on Linux can change Personalized Volume (AirPods 4 with ANC, Pro 2 and Pro 3) and volume swipe with the time between swipes (AirPods 5 with Wireless Charging Case, Pro 2 and Pro 3). To check a change Device Center may close and reopen its own control link, and your audio stays connected. Not checked on a real device.
+- AirPods on Linux can change Personalized Volume (AirPods 4 with ANC, Pro 2 and Pro 3) and volume swipe with the time between swipes (AirPods 5 with Wireless Charging Case, Pro 2 and Pro 3), and on the models that have them conversational awareness, noise cancelling with one earbud and press speed. The modes press and hold steps through and automatic ear detection can be sent, and the earbuds cannot confirm them. To check a change Device Center may close and reopen its own control link, and your audio stays connected. Not checked on a real device.
 
 ## 0.1.32
 

@@ -92,21 +92,46 @@ found that an AirPods 4 with ANC refuses volume swipe, which fits the table.
 | :--- | :--- |
 | Specific features (`4D`) | It changes how the earbuds behave, and its bytes differ between the sources (`FF` in librepods, `0E` in MagicPodsCore, `D7` in CAPod) |
 | Adaptive noise control (`09 0D 04`) | It works only after the specific features packet |
-| Conversational awareness (`09 28`) | A change is not reported, so nothing could confirm it: librepods L138, MagicPodsCore `AapConversationAwarenessCapability.cpp:98` |
 | Adaptive audio noise level (`09 2E`) | A change is not reported: MagicPodsCore `AapAdaptiveAudioNoiseCapability.cpp:61` |
-| Noise cancelling with one earbud (`09 1B`) | A change is not reported: MagicPodsCore `AapNoiseCancellationOneAirPodModeCapability.cpp:62` |
-| Press speed, press-and-hold time (`09 17`, `09 18`) | A change is not reported: MagicPodsCore `AapPressSpeedCapability.cpp:61`, `AapPressAndHoldDurationCapability.cpp:61` |
+| Press-and-hold time (`09 18`) | A change is not reported (MagicPodsCore `AapPressAndHoldDurationCapability.cpp:61`), and the sources disagree on what `01` is (Open) |
 | Press-and-hold action (`09 16`) | Not reported (MagicPodsCore `AapPressAndHoldAirPodModeCapability.cpp:96`), and the sources disagree: `01` is Siri and `05` noise control in MagicPodsCore and apple-wireshark, the other way round in librepods |
-| Listening mode and press-and-hold cycle (`09 34`, `09 1A`) | Not reported, so nothing could confirm them (MagicPodsCore `AapCmdSettings.h`) |
-| Ear detection on or off (`09 0A`) | No source shows the device reporting a change |
+| Allow off in the listening modes (`09 34`) | Not reported, so nothing could confirm it (MagicPodsCore `AapCmdSettings.h`) |
 | Rename (`1A`) | Changes the device's name |
-| Case sounds, hearing and transparency tuning, head tracking (`12`, `53`, `17`) | Outside what this app offers; hearing settings are health data |
+| Case sounds (`12`) | Playing sounds is not offered |
+| Hearing and transparency tuning (`53`) | Hearing settings are health data |
+| Head tracking (`17`) | Outside what this app offers |
 
-The ids of the settings that are "not reported" are not in doubt: two or more sources give the same id and, but for
-the press-and-hold action, the same values. What is missing is a confirmation (rules A5 and H5). CAPod says the
-protocol has no way to ask for a setting (`.claude/rules/architecture-aap-protocol.md:27`), and Gumko's captures
-show only noise control (`0D`) answered (`ipc_server.rs:625-626`). The device does send its settings when a link
-opens, so a change could be checked by connecting again; that needs a real device to prove first.
+The ids of the settings that are "not reported" are not in doubt. What is missing is a confirmation (rules A5 and H5).
+
+## Allowed by the owner 2026-12-30
+
+Five settings were on the list above and were **allowed by the owner 2026-12-30**. **Nobody is known to have tried our
+exact way** (this app sending them from a computer and, for the first three, closing and opening the channel to read
+them back). Every one is offered only on a model two projects name.
+
+| Setting | Packet and values | Two sources for them | How it is shown |
+| :--- | :--- | :--- | :--- |
+| Conversational awareness | `09 28`: `01` on, `02` off | librepods `control_commands.md` L152; MagicPodsCore `AapSetConversationAwarenessStatus.cpp:18` | confirmed by a report or by the new link |
+| Noise cancelling with one earbud | `09 1B`: `01` on, `02` off | librepods L111; MagicPodsCore `AapSetNoiseCancellationOneAirPod.cpp:18` | the same |
+| Press speed | `09 17`: `00` default, `01` slower, `02` slowest | librepods L99; MagicPodsCore `AapSetPressSpeed.cpp:18` | the same |
+| Press-and-hold cycle | `09 1A`: bits `01` off, `02` noise cancelling, `04` transparency, `08` adaptive; at least two | librepods L107; MagicPodsCore `AapSetPressAndHoldAirPodModeAnc.cpp:19`; capod `AapSetting.kt` gives the same bits | "Send" only, never confirmed |
+| Automatic ear detection | `09 0A`: `01` on, `02` off | librepods L81; capod `DefaultAapDeviceProfile.kt:96` | "Send" only, never confirmed |
+
+| Setting | Models | Which two projects |
+| :--- | :--- | :--- |
+| Conversational awareness | AirPods 4 with ANC, 5 (both), Pro 2 (both), Pro 3, Max 2 | those already used for the model's `conversational_awareness` flag |
+| One earbud | Pro, Pro 2 (both), Pro 3, AirPods 4 with ANC | capod `hasNcOneAirpod`; omarchy-pods `70cbdee` `enums.h` `supportsOneBudANC` |
+| Press speed | AirPods 3, 4, 4 with ANC, 5 (both), Pro, Pro 2 (both), Pro 3, Max, Max USB-C, Max 2 | capod `hasPressSpeed`; BudsLink `pressSpeedDurationSupported` |
+| Press-and-hold cycle | AirPods 4 with ANC, 5 (both), Pro, Pro 2 (both), Pro 3, the three Max | capod `hasListeningModeCycle`; BudsLink `longPressCycleSupported` |
+| Ear detection | AirPods 1, 2, 3, 4, 4 with ANC, Pro, Pro 2 (both), Pro 3, Powerbeats Pro, Powerbeats Pro 2, Beats Fit Pro | capod `hasEarDetectionToggle`; librepods' supported AirPods (`data/AirPods.kt`, the switch is not limited by model), and PairFree `67877f4` `data/apple/devices.json` (`InEarDetection`, from Apple's product list) for the Beats |
+
+- The cycle holds only modes the model has: Off only where it is a mode of its own, Adaptive only on the models of
+  `ADAPTIVE` (not the Max 2, where capod and BudsLink disagree). Two is the fewest, as in librepods
+  `AirPodsViewModel.kt` and capod `NoiseControlCard.kt`.
+- A setting of the first three that the earbuds did not report when the link opened has no row and is not sent.
+- Automatic ear detection off: the page says before the choice that music won't pause when an earbud is taken out.
+- Closed for want of a second source: ear detection on the three AirPods Max (capod only), Powerbeats Fit (PairFree
+  only) and AirPods 5 (librepods has them, capod says no).
 
 ## Read
 
@@ -193,7 +218,7 @@ and CAPod say of its shape; if it reports left and right they are ignored and th
 
 ## What confirms a write
 
-Personalized volume and volume swipe are sent only after the earbuds reported the setting on this connection (so a
+The settings reported when the link opens are sent only after the earbuds reported the setting on this connection (so a
 device that does not have it is never asked). They are always sent, also when the value is the one reported, as it may
 have been changed on a phone since. A report of the value within 2 s confirms. Otherwise the accessory channel (L2CAP,
 not the audio link) is closed, opened again after 0.5 s, and the value the earbuds report then decides; with none within
@@ -238,14 +263,10 @@ request after 3 s is for them.
 
 ## Left out
 
-- **Conversational awareness.** librepods (L138) says the device reports it once, after the request for reports,
-  and not when it changes (on the phone, say). A value read at connect could then be shown as current after it
-  changed (rule A1), so the reading is `Unsupported` with the reason "the earbuds report it only when they connect,
-  not when it changes", as Cambridge Audio's noise control. No source shows a report on a change. It is never set.
 - **Ear detection per side.** The report names the earbuds by role, not left and right (Read). A separate report
   (`08`) tells which side has the role, but it comes after this one, so pairing the two could name the wrong ear.
 - **Pausing playback on ear detection.** Not done; only the reading is there.
-- **Other settings sent at connect** (press speed, one-earbud noise cancelling, adaptive level and the rest): not
+- **Other settings sent at connect** (adaptive level, press-and-hold time and the rest): not
   opened (Open).
 - **Silence check.** None (rule H6): an idle device sends nothing.
 - **Refresh.** Does nothing: every value is a report, and there is no question to ask again.
@@ -299,10 +320,7 @@ Bluetooth. Recommendation: build nothing for Windows.
   stays out until there is a recording (decided 2026-12-25).
 - **Looked again on 2026-12-30.** The settings are reported on every new channel (LinuxPods `9b46bf0`,
   `docs/protocol/aap/session.md`, real Pro 3 and Pro 2 USB-C; CAPod `60e5603` captures of Pro, Pro 2 USB-C, Pro 3), and
-  opening it again is now how a change of personalized volume or volume swipe is checked. The same would open
-  conversational awareness (`09 28`), one-earbud noise cancelling (`09 1B`) and press speed (`09 17`); they are on the
-  never-sent list, which only the owner takes something off. Also waiting on the owner, with what the sources give:
-  press-and-hold cycle (`09 1A`) and ear detection (`09 0A`), never reported, so "Send" only.
+  opening it again is how a change is checked. The five settings of "Allowed by the owner" were opened that day.
   **Adaptive level** (`09 2E`): the sources disagree which end is more noise (librepods `AAP Definitions.md` L258:
   `100` filters more; CAPod `DefaultAapDeviceProfile.kt` L91: `0` filters most). **Press-and-hold time** (`09 18`): `01`
   is "shorter" in MagicPodsCore and CAPod and "slower" in librepods. **Microphone side** (`09 01`): never reported, and
