@@ -1354,9 +1354,9 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 183C, 183E (cable only) | Rival 5 | has none | report rate, **changed; nobody was seen to do it**; DPI: "Send" | the same |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
-| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**. Temporary screen picture, sent only | see "Apex Pro TKL (2023)" below |
 | 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it** | as the 1628: see below |
-| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
+| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed**. Temporary screen picture on USB version 0416, sent only | see "Apex Pro" below |
 | 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same, **changed; on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1626; 1630, 1632 | Apex Pro Mini Wireless by cable; Apex Pro TKL Wireless | yes | none | nobody named for the battery. The command: the maker's description of its wireless keyboards (Ven0m0/steelseriesgg-rs `15572915` `docs/development/gg-keyboard-apis.md` L140-L142); the answer: steelmc `c3555bcf` `devices/families/keyboards.json` |
@@ -1493,6 +1493,23 @@ Read 2026-12-28, facts only. Nobody is on record by name who saw each of these w
 
 steelmc has the names of R for models and fields, so only its look into the firmware counts as a second word. The usage of 1836, 1850 and 183C: OpenRGB 04aeccb4 `SteelSeriesControllerDetect.cpp` L479, L486, L514.
 For the Rival 3 it names only the interface, 3 (L511-L512); that its usage is that of its sisters is **our conclusion**. Were it another one, the mouse would not be found, and nothing sent.
+
+#### Temporary pictures on two Apex screens
+
+The user chooses a still PNG. The app shows the exact 128 by 40 monochrome frame before sending it.
+The file stays local. The keyboard gets only the frame. No saved image, profile, brightness or screensaver setting changes.
+The separate screen handle requires both the feature and output reports on the listed vendor interface.
+Reports below include a leading zero for the unnumbered report. The release output is padded to 65 bytes.
+
+| Cable device | Image feature report | Release output | External evidence |
+|---|---|---|---|
+| `1038:1628` Apex Pro TKL (2023) | `00 1F 81`, 640 bytes in rows with the left pixel in the high bit, two zero bytes | `00 1F 82` | [GG description](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md#L98-L113), [owner test on Windows, firmware 1.19.7](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/.claude/rules/experimental-protocol.md#L59) |
+| `1038:1640` Apex Pro Gen 3, USB version `0416` only | `00 61`, five pages of 128 columns with the highest row in bit zero, one zero byte | `00 69` | [GG description](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md#L161-L200), [OpenGG on Windows, firmware 4.16.8](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/.claude/rules/experimental-protocol.md#L61), [actual report size](https://github.com/milescoviello/apex-oled/blob/192b519abf97b0a0e846acd7d380d5d85b025aa3/README.md#L21-L57) |
+
+[Keeping a static image on the display risks burn-in](https://github.com/milescoviello/apex-oled/blob/192b519abf97b0a0e846acd7d380d5d85b025aa3/README.md#L165-L171).
+Device Center requests release after 30 seconds, on cancellation or during normal shutdown. A transfer failure also triggers a release attempt.
+If the app crashes or the cable comes out, reconnect and use **Clear screen** or `dcx input screen <device> --restore`.
+The keyboard cannot confirm what it shows. Neither model has been tested with Device Center.
 
 #### Apex Pro TKL (2023), 1628
 

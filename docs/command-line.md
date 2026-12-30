@@ -24,6 +24,8 @@ dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
 dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
 dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
+dcx input screen <id-or-name> picture.png         # temporary picture, Ctrl+C to end it early
+dcx input screen <id-or-name> --restore           # request the keyboard's normal screen
 dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
@@ -75,6 +77,17 @@ and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and ma
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
+
+## Temporary keyboard pictures
+
+Connect a wired Apex Pro TKL (2023) or an Apex Pro Gen 3 with USB version 0416.
+Choose a still PNG up to 8 MiB, 8,388,608 pixels and 4096 pixels per side. Device Center fits the whole
+image on a black background at 128 × 40 pixels. In the app, drop the file or paste its path and choose
+**Preview**. Only **Send for 30 seconds** sends it. The command line sends the converted image directly.
+
+Keep the app or `dcx` open and the keyboard connected. A static picture can cause burn-in.
+The keyboard cannot confirm what is on the screen. If the image stays after an interruption,
+reconnect the keyboard and choose **Clear screen** or run `dcx input screen <id-or-name> --restore`.
 
 ## Desktop widgets (Linux)
 

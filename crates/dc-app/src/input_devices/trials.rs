@@ -31,7 +31,7 @@ pub(super) struct TrialDesk {
 }
 
 /// Whether nothing of it is left to do.
-fn is_over(view: &TrialView) -> bool {
+pub(super) fn is_over(view: &TrialView) -> bool {
     match view.stage {
         TrialStage::Kept | TrialStage::Back(_) => true,
         TrialStage::Sending

@@ -30,6 +30,11 @@ pub(super) enum More {
         what: Sending,
         done: Completer<SentNote>,
     },
+    Preview(Box<super::screen::Request>),
+    Release {
+        id: DeviceId,
+        done: Completer<()>,
+    },
     /// Its lights are to show this.
     Tell {
         id: DeviceId,
@@ -48,7 +53,8 @@ impl More {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
-            Self::Leave { id, done, .. } => {
+            Self::Preview(request) => request.refuse(shared, error),
+            Self::Release { id, done } | Self::Leave { id, done, .. } => {
                 shared.changing().remove(&id);
                 done.complete(Err(error));
             }
@@ -88,6 +94,12 @@ impl Worker {
                 let end = self.send_unread(id, what);
                 self.shared.changing().remove(&id);
                 done.complete(end);
+            }
+            More::Preview(request) => self.show_picture(*request),
+            More::Release { id, done } => {
+                let result = self.release_screen(id);
+                self.shared.changing().remove(&id);
+                done.complete(result);
             }
             More::Tell { id, lights, done } => {
                 let end = self.tell_lights(id, lights);

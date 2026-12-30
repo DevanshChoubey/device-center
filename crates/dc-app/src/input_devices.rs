@@ -12,6 +12,7 @@
 
 mod extras;
 mod macros;
+mod screen;
 mod told_lights;
 mod trials;
 mod unread;
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
+use dc_api::input_devices::picture::{self, Picture, PictureError};
 use dc_api::input_devices::{
     self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyCopyChoice,
     KeyPosition, KeyRequest, KeyWrite, Lights, Macro, MacroEnd, MacroId, Opened, Sending, SentNote,
@@ -35,6 +37,9 @@ use dc_core::{Clock, DeviceId, Reading, Timestamp, WriteState};
 use crate::input_macros::{MacroDesk, MacroState};
 use crate::view::input::extras::ExtraAsk;
 use crate::view::input::{Ask, KeyAsks, Shown, profile_is_unread, put_back};
+
+pub(crate) use screen::ScreenState;
+pub use screen::{ScreenIntent, ScreenTask};
 
 /// How often the settings are read again while their page is open: the device's own buttons change them too.
 const READ_AGAIN: Duration = Duration::from_mins(1);
@@ -125,6 +130,24 @@ pub trait InputService: Send {
     }
     /// Tells a keyboard what its lights show, which it never says itself. The answer is when that went out.
     fn tell_lights(&self, _id: DeviceId, _lights: Lights) -> Answer<Timestamp> {
+        Box::new(|| Some(Err(ApiError::NotConnected)))
+    }
+    /// Reads a picture locally, without contacting the keyboard.
+    fn load_picture(
+        &self,
+        loader: &picture::Loader,
+        path: PathBuf,
+        repaint: Repaint,
+    ) -> Answer<Result<Picture, PictureError>> {
+        let ticket = loader.load_file(path, repaint);
+        Box::new(move || ticket.poll())
+    }
+    /// Sends just the picture the user previewed, until cancelled or the timer expires.
+    fn send_picture(&self, _id: DeviceId, _picture: Picture) -> Option<ScreenTask> {
+        None
+    }
+    /// Requests the keyboard's own screen, even when the app has just started.
+    fn release_screen(&self, _id: DeviceId) -> Answer<()> {
         Box::new(|| Some(Err(ApiError::NotConnected)))
     }
     /// Asks for a step of a trial.
@@ -294,6 +317,14 @@ impl InputService for Services {
     fn tell_lights(&self, id: DeviceId, lights: Lights) -> Answer<Timestamp> {
         InputService::tell_lights(&self.devices, id, lights)
     }
+
+    fn send_picture(&self, id: DeviceId, picture: Picture) -> Option<ScreenTask> {
+        InputService::send_picture(&self.devices, id, picture)
+    }
+
+    fn release_screen(&self, id: DeviceId) -> Answer<()> {
+        InputService::release_screen(&self.devices, id)
+    }
 }
 
 impl InputService for InputDevices {
@@ -445,6 +476,15 @@ impl InputService for InputDevices {
         let ticket = InputDevices::tell_lights(self, id, lights);
         Box::new(move || ticket.poll())
     }
+
+    fn send_picture(&self, id: DeviceId, picture: Picture) -> Option<ScreenTask> {
+        Some(InputDevices::send_picture(self, id, picture).into())
+    }
+
+    fn release_screen(&self, id: DeviceId) -> Answer<()> {
+        let ticket = InputDevices::release_screen(self, id);
+        Box::new(move || ticket.poll())
+    }
 }
 
 /// What a page shows, and so what is read for it.
@@ -556,6 +596,8 @@ pub struct InputHub {
     unread: unread::UnreadDesk,
     /// Lights that are only told.
     told: told_lights::ToldDesk,
+    screens: BTreeMap<DeviceId, ScreenState>,
+    loader: picture::Loader,
     extra: extras::ExtraDesk,
     asked: BTreeMap<DeviceId, (Change, Answer<WriteOutcome>)>,
     ended: BTreeMap<DeviceId, (Change, Result<WriteOutcome, ApiError>)>,
@@ -777,7 +819,15 @@ impl InputHub {
     /// Whether a change of the device waits for its answer.
     #[must_use]
     pub fn busy(&self, id: DeviceId) -> bool {
-        self.asked.contains_key(&id) || self.macro_waits(id)
+        self.asked.contains_key(&id) || self.macro_waits(id) || self.screen_pending(id)
+    }
+
+    /// Key reads and writes share the keyboard reservation with a temporary picture.
+    pub(crate) fn screen_pending(&self, id: DeviceId) -> bool {
+        matches!(
+            self.screen(id),
+            Some(ScreenState::Active { .. } | ScreenState::Clearing(_))
+        )
     }
 
     /// Whether a change of its macros waits for its answer.
@@ -966,7 +1016,7 @@ impl InputHub {
             self.open = None;
             return None;
         };
-        let macro_waits = self.macro_waits(id);
+        let busy = self.busy(id);
         let stores = self.get(id).is_some_and(|s| s.stores_macros);
         let service = self.service.as_ref()?;
         let open = match &mut self.open {
@@ -985,7 +1035,7 @@ impl InputHub {
             (open.settings.asked, open.keys.asked) = (None, None);
             open.macros.asked = None;
         }
-        if !on || self.asked.contains_key(&id) || macro_waits {
+        if !on || busy {
             return None;
         }
         // One at a time: a conversation about keys can take some seconds.
@@ -1127,6 +1177,7 @@ impl InputHub {
                 changed = true;
             }
         }
+        changed |= self.poll_screens();
         // The settings of another profile that could not be read with it are asked for at once.
         if let Some(open) = self.open.as_mut().filter(|o| chosen.contains(&o.id))
             && let Some(device) = self.list.iter().find(|s| s.peripheral.id == open.id)

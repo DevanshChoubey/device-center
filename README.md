@@ -78,7 +78,7 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
 | Razer keyboards, keypads | 47 | 47: lights, polling rate or keys. Huntsman V3 Pro family (8) by cable: key travel, rapid trigger and one Snap Tap pair, until it is unplugged. On Linux six of the eight need a rule that the app shows |
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
-| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless: sent, but it cannot be checked |
+| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless cannot confirm changes. [Two wired Apex keyboards](docs/input-id-audit.md#temporary-pictures-on-two-apex-screens) can show a temporary PNG |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel, rapid trigger, second jobs. Mice by receiver: DPI, polling rate, sleep time |
 | Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable, key travel, rapid trigger and last key wins by model. The Q1 HE 8K offers per-key travel and rapid trigger alongside its profile default. Linux needs a rule that the app shows |
 | Wooting with firmware 2.10 or later | [List](docs/input-id-audit.md#magnetic-keys-of-wooting) | By cable: key travel, rapid trigger, last key wins. On Linux with a rule that the app shows |

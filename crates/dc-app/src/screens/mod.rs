@@ -148,6 +148,8 @@ pub enum Intent {
     Leave(DeviceId, crate::view::input::extras::LeaveStep),
     /// Send something to a mouse or keyboard that nothing can confirm, or have it keep what it has.
     Unread(DeviceId, crate::view::input::unread::UnreadIntent),
+    /// Preview a picture locally, send it temporarily, or request the keyboard's own display.
+    Screen(DeviceId, crate::input_devices::ScreenIntent),
     /// Change what a key or button of a mouse or keyboard does, or how deep it must go; the original is one of
     /// the changes. For all of them this only opens the dialog that asks first.
     ChangeKeys(DeviceId, dc_api::input_devices::KeyRequest),

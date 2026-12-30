@@ -243,13 +243,32 @@ impl InputBus for HidrawInput {
     }
 
     fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.open_as(interface, interface.model)
+    }
+
+    fn open_screen(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.open_as(interface, super::for_screen(interface)?)
+    }
+}
+
+impl HidrawInput {
+    fn open_as(
+        &self,
+        interface: &Interface,
+        model: &'static Model,
+    ) -> Result<Box<dyn InputLink>, HidError> {
         if dc_protocol::input::corsair::ironclaw::is_wired(interface.model) {
             return Err(HidError::PermissionDenied);
         }
         if interface.model.plug == Plug::Bluetooth {
             return BluetoothInput::at(&self.sys).open(interface);
         }
+        let class = self.sys.join("class/hidraw").join(&interface.node);
         let same = |bus: &Self| match bus.inspect(&interface.node) {
+            Some(now) if now == *interface && model != interface.model => {
+                let descriptor = fs::read(class.join("device/report_descriptor")).ok();
+                super::listed::check_screen(model, descriptor.as_deref())
+            }
             Some(now) if now == *interface => Ok(()),
             Some(_) => Err(HidError::NotTheListedInterface),
             None => Err(HidError::Unplugged),
@@ -280,7 +299,6 @@ impl InputBus for HidrawInput {
         // The number may have gone to another device since: what was opened must be the node that sysfs describes,
         // and that must still be the listed device. Nothing was sent yet.
         let opened = file.metadata().map_err(|e| failure(&e))?.rdev();
-        let class = self.sys.join("class/hidraw").join(&interface.node);
         let expected = format!(
             "{}:{}",
             rustix::fs::major(opened),
@@ -296,8 +314,8 @@ impl InputBus for HidrawInput {
         Ok(Box::new(Node {
             file,
             firmware: version.and_then(|v| u16::from_str_radix(&v, 16).ok()),
-            model: interface.model,
-            channel: interface.model.channel,
+            model,
+            channel: model.channel,
             asked: 0,
         }))
     }
@@ -317,12 +335,34 @@ struct Node {
 /// The most input reports that are dropped before a question: a device that never stops must not hold us there.
 const DROPPED: usize = 64;
 
+// Linux v6.12 drivers/hid/usbhid/hid-core.c, usbhid_set_raw_report L844-L875. For report ID 0
+// the kernel omits that byte on USB, then includes it again in the successful ioctl byte count.
+fn send_plain_feature(
+    model: &Model,
+    bytes: &[u8],
+    send: impl FnOnce(&[u8]) -> io::Result<usize>,
+) -> Result<(), HidError> {
+    let mut report = vec![0];
+    report.extend_from_slice(bytes);
+    let written = send(&report).map_err(|e| failure(&e))?;
+    if dc_protocol::input::unread::is_screen_link(model) && written != report.len() {
+        return Err(HidError::Os(format!(
+            "only {written} of {} bytes were written",
+            report.len()
+        )));
+    }
+    Ok(())
+}
+
 impl InputLink for Node {
     fn firmware(&self) -> Option<u16> {
         self.firmware
     }
 
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+        if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
+            return Err(HidError::NotTheListedInterface);
+        }
         let bytes = frame.bytes();
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
@@ -336,12 +376,12 @@ impl InputLink for Node {
                 dc_transport_linux::set_feature(&self.file, bytes).map_err(|e| failure(&e))?;
                 Ok(())
             }
-            ReportKind::Feature => {
-                // Number 0: the interface numbers no reports.
-                let mut report = vec![0];
-                report.extend_from_slice(bytes);
-                dc_transport_linux::set_feature(&self.file, &report).map_err(|e| failure(&e))?;
-                Ok(())
+            ReportKind::Feature => send_plain_feature(self.model, bytes, |report| {
+                dc_transport_linux::set_feature(&self.file, report)
+            }),
+            // Releasing the screen is not a question. Do not read even to discard old answers.
+            ReportKind::Output if dc_protocol::input::unread::is_screen_link(self.model) => {
+                write_report(&mut self.file, bytes)
             }
             // What came before is looked at: it can say that somebody else reads the device, and then nothing is sent.
             ReportKind::Output
@@ -365,6 +405,9 @@ impl InputLink for Node {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+        if dc_protocol::input::unread::is_screen_link(self.model) {
+            return Err(HidError::NotTheListedInterface);
+        }
         match self.channel {
             Channel::Feature(length)
             | Channel::Both {
@@ -407,6 +450,27 @@ mod tests {
     use dc_mouse_helper::wire::{Hello, Refusal};
 
     use super::*;
+
+    #[test]
+    fn screen_writes_need_the_full_count_including_the_zero_id() {
+        use dc_protocol::input::unread::{screen, screen_model};
+        for (product, total) in [(0x1628, 645usize), (0x1640, 643)] {
+            let model = find(0x1038, product).unwrap();
+            let link = screen_model(model).unwrap();
+            let frame = screen(model, Some(0x0416), Some(&[0xA5; 640])).unwrap();
+            let send = |count| {
+                send_plain_feature(link, frame.bytes(), |report| {
+                    assert_eq!(report.len(), total);
+                    assert_eq!(report[0], 0);
+                    assert_eq!(&report[1..], frame.bytes());
+                    Ok(count)
+                })
+            };
+            assert!(matches!(send(0), Err(HidError::Os(_))));
+            assert!(matches!(send(frame.bytes().len()), Err(HidError::Os(_))));
+            assert_eq!(send(total), Ok(()));
+        }
+    }
 
     /// `Usage Page (1), Usage (2), Collection, Usage Page (FF00), Usage (2), 8 bits, 90 times, Feature, End`.
     const MOUSE: &[u8] = &[

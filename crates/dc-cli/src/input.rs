@@ -34,6 +34,10 @@ use crate::{Failure, NOT_CONFIRMED, USAGE, app, check, lights_all, say};
 pub(crate) enum InputCommand {
     /// One line per device: short id, name, whether it is on, battery.
     List,
+    /// Send a PNG to a wired Apex Pro TKL (2023) or Apex Pro Gen 3 (4.16) for 30 seconds.
+    /// Keep dcx open and the cable plugged in. Ctrl+C requests an early release.
+    /// The keyboard cannot confirm what it shows.
+    Screen(crate::input_screen::Screen),
     /// All settings of one device, each with the values it takes.
     Status {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
@@ -271,6 +275,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
     let devices = listed(cli)?;
     match command {
         InputCommand::List => list(cli, &devices),
+        InputCommand::Screen(screen) => screen.run(&devices, cli.json),
         InputCommand::Status { device } => status(cli, &devices, device),
         InputCommand::Keys { device, command } => {
             input_keys::keys(&devices, device, command.as_ref(), cli.json)
@@ -380,6 +385,7 @@ fn change_of_a_key(
             change(device, key, Asked::Depth(DepthChange::LetGo(*to)))
         }
         InputCommand::List
+        | InputCommand::Screen(_)
         | InputCommand::Status { .. }
         | InputCommand::Keys { .. }
         | InputCommand::Job { .. }
