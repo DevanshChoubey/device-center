@@ -7,7 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## 0.1.33
 
-Far more settings for vivo, iQOO, AirPods and Corsair. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.
+Far more settings for vivo, iQOO, AirPods and Corsair, and a first version of AirPods on macOS. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.
 
 ### Added
 
