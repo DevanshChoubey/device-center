@@ -46,25 +46,28 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 
 | Brand | Models recognised | Settings can be changed on |
 | :--- | :--- | :--- |
-| Sony | 26 | 25: noise control, equalizer and more |
-| Samsung Galaxy Buds | 13 | 13: noise cancelling or ambient sound; the equalizer on 11 |
-| Apple AirPods, Beats (Linux only) | 31 | 15: the noise control mode |
-| Bose | 21, of these 4 by name only | 12 |
+| Sony | 30 | 29: noise control, equalizer and more |
+| Samsung Galaxy Buds | 15, of these 1 by name only | 14: noise cancelling or ambient sound, and more by model |
+| Apple AirPods, Beats | 31. AirPods on Linux only; the battery of 11 Beats also on Windows and macOS | 15: the noise control mode |
+| Bose | 21, of these 4 by name only | 14 |
 | Nothing, CMF | 21 | 21: noise control, equalizer and more, by model |
 | OnePlus | 32 | 18, and some settings on 13 more |
 | OPPO | 58 | 13, and some settings on 37 more |
 | realme | 45 | 23, and some settings on 11 more |
-| Soundcore | 41, of these 13 by name only | 17 |
+| Soundcore | 41, of these 3 by name only | 23 |
 | Xiaomi, Redmi | 38 | 22 |
-| Google Pixel Buds | Pro, Pro 2, 2a | all 3: noise control, equalizer |
-| Sennheiser | 9 | 9 |
+| Google Pixel Buds | 5 | 5: noise control on the Pro, Pro 2 and 2a, and more by model |
+| Sennheiser | 19 | 19 |
 | Huawei | 32, of these 1 by name only | 26 |
-| Honor | 13, of these 8 by name only | 2: noise control |
+| Honor | 13, of these 7 by name only | 3: noise control; the Earbuds 3 Pro also AI awareness and gestures |
 | vivo, iQOO | 43, of these 38 by name only | 5 |
-| Jabra | 33, of these 27 by name only | 5: noise control, and the equalizer on 3 |
-| JBL (Linux only) | 5 | 5: noise control |
-| Edifier | 42, of these 28 by name only | 11: noise control |
-| Cambridge Audio | 8, of these 7 by name only | 1: the Melomania A100 |
+| Jabra | 33 | 33: noise control, equalizer and more, by model |
+| JBL | 76, of these 65 on Linux only | 76: noise control, equalizer presets and more, by model |
+| Edifier | 42, of these 9 by name only | 12: noise control |
+| Cambridge Audio | 8, of these 2 by name only | 6 |
+| 1MORE, Technics, Moondrop, Motorola, Baseus | 71 | 67: by model |
+| SOUNDPEATS, TRUEFREE, EarFun | 86 | 78: by model |
+| QCY, TOZO (Linux only), Haylou | 197 | 154: by model |
 | Others with Google Fast Pair | No list | Noise control, if the device takes it |
 
 The app reads the battery of nearly all models that are not "by name only".
@@ -76,18 +79,19 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Brand | Models recognised | Settings can be changed on |
 | :--- | :--- | :--- |
 | Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
-| Razer keyboards, keypads | 47 | 47: lights, polling rate or keys. Huntsman V3 Pro family (8) by cable: key travel, rapid trigger and one Snap Tap pair, until it is unplugged. On Linux six of the eight need a rule that the app shows |
+| Razer keyboards, keypads | 48 | 48: lights, polling rate or keys. Huntsman V3 Pro family (8) by cable: key travel, rapid trigger and one Snap Tap pair, until it is unplugged or kept in the keyboard. Huntsman V2 Analog and Mini Analog: key travel, until it is unplugged. On Linux six of the eight need a rule that the app shows |
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
-| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless cannot confirm changes. [Two wired Apex keyboards](docs/input-id-audit.md#temporary-pictures-on-two-apex-screens) can show a temporary PNG |
+| SteelSeries mice, keyboards | 29 | 16: DPI, polling rate, buttons, keys or brightness. Apex Pro keyboards by cable: key travel, rapid trigger, a second press and a guard against slips on the Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with firmware 4.16. Some mice cannot confirm changes. [Two wired Apex keyboards](docs/input-id-audit.md#temporary-pictures-on-two-apex-screens) can show a temporary PNG |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel, rapid trigger, second jobs. Mice by receiver: DPI, polling rate, sleep time |
-| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable, key travel, rapid trigger and last key wins by model. The Q1 HE 8K offers per-key travel and rapid trigger alongside its profile default. Linux needs a rule that the app shows |
+| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable, key travel, rapid trigger and last key wins by model. The Q1 HE 8K offers per-key travel and rapid trigger alongside its profile default. On keyboards with a light for each key also the colour of each key. Linux needs a rule that the app shows |
 | Wooting with firmware 2.10 or later | [List](docs/input-id-audit.md#magnetic-keys-of-wooting) | Key travel, rapid trigger and last key wins by cable. By depth on the 60HE+ with firmware 2.13.0, 2.14.1 or 2.14.2. On Linux the app shows the rule you need |
 | MCHOSE Ace 68 II, Air II, Air III, V2 III and Mix 87 III | 5 | By cable: key travel, rapid trigger. On Linux with a rule that the app shows |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux with [a rule](docs/input-id-audit.md#access-on-linux) that you install yourself; for keyboards it knows the app shows it |
 | ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
 | MCHOSE mice | 48 | Most: DPI, polling rate, sleep, lift-off, buttons, by model. On Linux many need the `.deb` |
+| ASUS ROG and TUF, Rapoo, Lamzu, WLmouse, Pulsar (first wireless ones), Ninjutso, Glorious, Redragon M933-ULT, AULA V9 and X9 mice | [Lists](docs/input-id-audit.md#asus-rog-and-tuf) | Most: DPI, polling rate, lift-off, sleep and more, by model. AULA and the older wireless Glorious mice: battery only. What works depends on the model and the system |
 | Corsair mice, keyboards | 9 | 3: DPI steps on Ironclaw RGB and Nightsword RGB. Wired Ironclaw RGB Wireless offers brightness and the profile 1 DPI stage on Windows, and on macOS with a vendor-only HID collection |
-| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | Sidetone and power-off time by model. GameBuds and GameBuds X offer single and double presses. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 66 | Sidetone, power-off time, noise control or equalizer by model. GameBuds and GameBuds X offer single and double presses. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
 
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 
@@ -108,7 +112,7 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 - **Noise control and sound.** Noise cancelling, ambient sound, equalizer, and what a touch does, where the model has it.
 - **Buttons and keys.** Choose what a button or key does. It is stored in the device, a copy is made first, and you can put it back.
 - **DPI, polling rate and lights** of mice and keyboards.
-- **Magnetic keys.** How deep a key must go and rapid trigger, for one key, several, or all at once. On some models also last key wins (Snap Tap), another key on a tap, and a key that stays on. Some games forbid Snap Tap: check the rules of your game.
+- **Magnetic keys.** How deep a key must go and rapid trigger, for one key, several, or all at once. On some models also last key wins (Snap Tap), another key on a tap, and a key that stays on. Some games forbid Snap Tap: check the rules of your game. Ready sets for games are starting points for a few keys in one step.
 - **One colour on all devices.** Pick a colour, or Off, for every connected mouse and keyboard whose lights the app can set. "Put back" returns the lights from before.
 - **Actions.** A mouse button or a key opens a program, types a text, presses keys or puts a scene on. The app must be running.
 - **Macros in the mouse.** Store a macro in a Logitech or Razer mouse that has memory for it. It works without the app. Some games forbid macros.

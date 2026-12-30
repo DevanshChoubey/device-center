@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+## 0.1.32
+
+Many new brands of earbuds and mice, far more settings for the brands we already had, and ready sets for games on magnetic keyboards. We tried none of the new device work on real devices. Update the app and `dcx` together. 0.1.31 was never published on its own: what is listed below it is new in this version too.
+
 ### Added
 
 - Ready sets for games, on keyboards with magnetic keys whose depth can be changed (SteelSeries, Razer, Wooting, MCHOSE, Keychron, Lemokey, MonsGeek, Akko and others of the same kind): "Quick steps", "On the beat" and "No slips" set the depth and rapid trigger of a few

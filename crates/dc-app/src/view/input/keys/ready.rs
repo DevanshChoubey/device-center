@@ -322,11 +322,13 @@ impl Told<'_> {
         };
         let ended = match self.ask {
             Ask::Ended(requested, end) => Some((*requested, end.is_err())),
-            Ask::Nothing | Ask::Busy | Ask::Choosing(_) | Ask::Waiting(_) => None,
+            Ask::Nothing | Ask::Busy | Ask::Waiting(_) => None,
         };
         let not_confirmed = match &self.keys.change {
-            Some(KeyWrite::NotConfirmed { requested, .. }) => Some(*requested),
-            Some(KeyWrite::Pending { .. } | KeyWrite::OtherChanged { .. }) | None => None,
+            Some(
+                KeyWrite::NotConfirmed { requested, .. } | KeyWrite::OtherChanged { requested, .. },
+            ) => Some(*requested),
+            Some(KeyWrite::Pending { .. }) | None => None,
         };
         // As in `last_change`: a refusal is newer than what was not confirmed before it.
         let refused = ended.filter(|(_, refused)| *refused).map(|(r, _)| r);
