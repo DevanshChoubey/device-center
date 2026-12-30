@@ -960,27 +960,7 @@ impl InputKeys {
                     None => Ok(()),
                 }
             }
-            KeyRequest::One(position, change) => {
-                let offer = self.offers.iter().find(|o| o.position == position);
-                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
-                match (&offer.read_only, change) {
-                    (Some(why), _) => Err(refused(super::settings::reason(why))),
-                    (None, KeyChange::Original) if self.no_original.contains(&position) => {
-                        Err(refused(NO_ORIGINAL))
-                    }
-                    (None, KeyChange::Function(function)) => self.has(function),
-                    (
-                        None,
-                        KeyChange::Key(_)
-                        | KeyChange::Mouse(_)
-                        | KeyChange::Media(_)
-                        | KeyChange::Off
-                        | KeyChange::Original,
-                    ) => Ok(()),
-                }?;
-                let way = self.way_back(position, change);
-                way.map_err(|why| refused(why.reason()))
-            }
+            KeyRequest::One(position, change) => self.can_do(position, change),
             KeyRequest::Depth(position, change) => self.can_react(position, change),
             KeyRequest::Job(position, change) => self.can_get(position, change),
             KeyRequest::Deeper(position, change) => self.can_go_deeper(position, change),
@@ -992,6 +972,29 @@ impl InputKeys {
                     .map_err(|error| self.naming(position, error))
             }),
         }
+    }
+
+    /// Whether this key can get this job, by what is known.
+    fn can_do(&self, position: KeyPosition, change: KeyChange) -> Result<(), ApiError> {
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        match (&offer.read_only, change) {
+            (Some(why), _) => Err(refused(super::settings::reason(why))),
+            (None, KeyChange::Original) if self.no_original.contains(&position) => {
+                Err(refused(NO_ORIGINAL))
+            }
+            (None, KeyChange::Function(function)) => self.has(function),
+            (
+                None,
+                KeyChange::Key(_)
+                | KeyChange::Mouse(_)
+                | KeyChange::Media(_)
+                | KeyChange::Off
+                | KeyChange::Original,
+            ) => Ok(()),
+        }?;
+        let way = self.way_back(position, change);
+        way.map_err(|why| refused(why.reason()))
     }
 
     /// Whether the keyboard has rapid trigger: not one of whose keys none can move for it.
