@@ -820,15 +820,14 @@ The OnePlus, OPPO and Realme page, which the kit does not draw, does the same.
 ## AirPods and Beats settings (G135; approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 `brands/airpods.js`, drawn by the page kit. Scenes: `airpods` and `-wait`, `-failed`, `-adaptive`, `-off`, `-ear`, `-noanswer`,
-`-reading`, `-stale` (AirPods Pro 2nd Gen), `-max` (AirPods Max), `-values` (AirPods 3rd Gen), `-battery` (Beats Solo 4),
+`-reading`, `-stale` (AirPods Pro 2nd Gen), `-max` (AirPods Max), `-values` (AirPods 3rd Gen; press speed and ear detection), `-battery` (Beats Solo 4),
 `-unread` (Beats Studio Buds).
 
 - **Noise control.** Only modes that can be chosen have a segment, as on the Galaxy page: Transparency and Noise Cancelling,
   and Off on the models where it is free. The others have a line under the strip. A device that is in such a mode says so and
   has no segment selected ("Noise control: Adaptive. No option is selected.").
 - **Ear detection** never says left or right: the earbuds report two places without saying whose they are.
-- **Conversational awareness** is a dash with the reason `dcx` gives.
-- **Nothing to change**: the readings and one footnote; with no reading but the battery, the footnote alone.
+- **Nothing to change**: with no reading but the battery, the footnote alone.
 
 New copy (everything else is the approved OPPO and Galaxy wording):
 
@@ -838,19 +837,25 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Adaptive cannot be chosen | "Device Center shows Adaptive but cannot turn it on yet. Turn it on with an iPhone, iPad or Mac." |
 | Ear detection | "Both in the ear", "One in the ear, one out of the ear"; places: "in the ear", "out of the ear", "in the case", "not connected" |
 | Ear detection, nothing reported yet | "The earbuds report this when one is put in or taken out" |
-| Conversational awareness | "The earbuds report it only when they connect, not when it changes" ("The headphones" on AirPods Max 2) |
 | Noise control not read (Studio Buds, Solo Pro, Studio 3, Beats 360) | "How {model} reports and changes its noise control is not confirmed" (dc-api's reason) |
-| Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
-**Volume settings (2026-12-30, proposed).** The group "Volume" on the models that have them: Personalized volume (AirPods 4 with
-ANC, Pro 2, Pro 3), Volume swipe and Time between swipes (AirPods 5 with Wireless Charging Case, Pro 2, Pro 3). Existing switch and
-choice rows. The earbuds report these only when the link opens, so a change may be read back over a new accessory link; the audio
-stays connected, and the note under the card says so before anything is chosen. Scenes: `airpods` and `airpods-volume-wait`,
-`-volume-failed`. New copy: "Volume", "Personalized volume", "The volume follows your surroundings and your habits", "Volume swipe",
-"Swipe up or down on a stem to change the volume", "Time between swipes", "Default", "Longer", "Longest", and the note "Device
-Center reads these when it opens its link to the earbuds, so a change made elsewhere shows after the next connection. To check a
-change it may close and reopen that link once. Your audio stays connected."
+**Settings (2026-12-30, approved 2026-12-30 by the coordinator, under the owner's delegation).** The group "Settings" on the models
+that have them: Conversational awareness, Noise cancelling with one earbud, Personalized volume, Volume swipe, Time between swipes and
+Press speed (which model has which: `docs/airpods-id-audit.md`). Existing switch and choice rows. The earbuds report these only when
+the link opens, so a change may be read back over a new accessory link; the audio stays connected, and the note under the card says so
+before anything is chosen. A setting the earbuds did not report has no row. Scenes: `airpods` and `airpods-volume-wait`,
+`-volume-failed`. New copy: "Settings", the row titles and lines in `brands/airpods.js`, "Default", "Slower", "Slowest", "Longer",
+"Longest", and the note "Device Center reads these when it opens its link to the earbuds, so a change made elsewhere shows after the
+next connection. To check a change it may close and reopen that link once. Your audio stays connected."
+
+**Sent only (2026-12-30, approved 2026-12-30 by the coordinator, under the owner's delegation).** Press and hold steps through, and
+Automatic ear detection, as the "Send" rows of try-it: an info banner, chips and a Send button. No value is ever marked as the
+earbuds'. The line under "Automatic ear detection" says before the choice that music won't pause when an earbud is taken out. Scenes:
+`airpods-send`, `-send-sent`. New copy: "Sent only", "The earbuds can't confirm these", "Device Center sends your choice once. The
+earbuds never say how these are set, so nothing is shown as their setting.", "Press and hold steps through", "At least two modes. It
+applies when press and hold is set to noise control.", "Automatic ear detection", "Off: music won't pause when you take an earbud
+out.", "Sent at {time}: {what}. The earbuds can't confirm it.".
 
 **Pause when an earbud comes out (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
 Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
