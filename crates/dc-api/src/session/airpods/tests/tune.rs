@@ -7,7 +7,9 @@
 //! (`docs/airpods-id-audit.md`). The times are ours.
 
 use super::*;
-use dc_protocol::airpods::tune::SwipeLength;
+use NoiseMode::{Adaptive, NoiseCancelling, Off, Transparency};
+use dc_protocol::airpods::send::{Cycle, OneWay};
+use dc_protocol::airpods::tune::{PressSpeed, SwipeLength};
 
 const PRO2: &str = "AirPods Pro 2nd Gen";
 const PV_ON: &str = "in 04 00 04 00 09 00 26 01 00 00 00";
@@ -166,5 +168,145 @@ async fn the_value_reported_is_sent_again_because_it_may_have_changed_since() {
     let e = connect(PRO2, &lines).await;
     sleep(Duration::from_millis(100)).await;
     assert_eq!(e.set(SET_PV_ON).await, CONFIRMED);
+    e.check();
+}
+
+const CA_OFF: &str = "in 04 00 04 00 09 00 28 02 00 00 00";
+const ONE_BUD_OFF: &str = "in 04 00 04 00 09 00 1b 02 00 00 00";
+const SPEED_DEFAULT: &str = "in 04 00 04 00 09 00 17 00 00 00 00";
+const CA_TO_OFF: &str = "out 04 00 04 00 09 00 28 02 00 00 00";
+
+#[tokio::test(start_paused = true)]
+async fn conversational_awareness_one_earbud_and_press_speed_are_read_at_connect() {
+    let mut lines = pro2_start();
+    lines.extend([(260, ONE_BUD_OFF), (260, SPEED_DEFAULT)]);
+    let e = connect(PRO2, &lines).await;
+    let r = e.readings();
+    for (reading, value) in [
+        (
+            r.conversational_awareness,
+            Tune::ConversationalAwareness(true),
+        ),
+        (
+            r.one_bud_noise_cancelling,
+            Tune::OneBudNoiseCancelling(false),
+        ),
+        (r.press_speed, Tune::PressSpeed(PressSpeed::Default)),
+    ] {
+        assert_eq!(reading, dated(WriteState::Confirmed(value), 260));
+    }
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn conversational_awareness_is_read_back_over_a_new_link() {
+    let mut lines = pro2_start();
+    lines.push((400, CA_TO_OFF));
+    let mut again = pro2_start();
+    again.retain(|(_, packet)| *packet != CA_ON);
+    again.push((260, CA_OFF));
+    let e = connect_twice(PRO2, &lines, Some(&again)).await;
+    sleep(Duration::from_millis(100)).await;
+    let off = Tune::ConversationalAwareness(false);
+    let outcome = e.set(Setting::Airpods(AirpodsSetting::Tune(off))).await;
+    assert_eq!(outcome, CONFIRMED);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_model_not_named_for_a_setting_refuses_it() {
+    let e = connect(
+        "AirPods Max",
+        &[
+            (0, HANDSHAKE),
+            (10, HANDSHAKE_ACK),
+            (250, NOTIFY),
+            (260, BATTERY_MAX),
+        ],
+    )
+    .await;
+    for (tune, feature) in [
+        (
+            Tune::ConversationalAwareness(true),
+            "conversational awareness",
+        ),
+        (
+            Tune::OneBudNoiseCancelling(true),
+            "noise cancelling with one earbud",
+        ),
+    ] {
+        assert_eq!(
+            e.set(Setting::Airpods(AirpodsSetting::Tune(tune))).await,
+            Err(ApiError::FeatureNotOnModel {
+                feature,
+                model: "AirPods Max"
+            })
+        );
+    }
+    assert_eq!(
+        e.set(send(OneWay::EarDetection(false))).await,
+        Err(ApiError::FeatureNotOnModel {
+            feature: "automatic ear detection",
+            model: "AirPods Max"
+        })
+    );
+    e.check();
+}
+
+fn send(what: OneWay) -> Setting {
+    Setting::Airpods(AirpodsSetting::Send(what))
+}
+
+fn cycle(modes: &[NoiseMode]) -> Setting {
+    send(OneWay::PressAndHold(Cycle::of(modes)))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_one_way_setting_goes_out_once_and_is_never_confirmed() {
+    let mut lines = pro2_start();
+    lines.extend([
+        (400, "out 04 00 04 00 09 00 0a 02 00 00 00"),
+        (500, "out 04 00 04 00 09 00 1a 0e 00 00 00"),
+    ]);
+    let e = connect(PRO2, &lines).await;
+    sleep(Duration::from_millis(100)).await;
+    let off = OneWay::EarDetection(false);
+    assert_eq!(e.set(send(off)).await, NOT_CONFIRMED);
+    sleep(Duration::from_millis(100)).await;
+    let modes = [NoiseCancelling, Transparency, Adaptive];
+    assert_eq!(e.set(cycle(&modes)).await, NOT_CONFIRMED);
+    let sent: Vec<OneWay> = e.readings().sent.iter().map(|s| s.what).collect();
+    assert_eq!(sent, [off, OneWay::PressAndHold(Cycle::of(&modes))]);
+    sleep(Duration::from_secs(20)).await;
+    assert_eq!(e.reopened.load(Ordering::SeqCst), 0);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn press_and_hold_takes_two_modes_the_model_has() {
+    let e = connect(PRO2, &pro2_start()).await;
+    for modes in [&[NoiseCancelling][..], &[Off, Transparency]] {
+        assert_eq!(
+            e.set(cycle(modes)).await,
+            Err(ApiError::FeatureNotOnModel {
+                feature: "press and hold with these modes",
+                model: PRO2
+            }),
+            "{modes:?}"
+        );
+    }
+    assert_eq!(e.readings().sent, []);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_to_a_device_that_has_said_nothing() {
+    let e = connect(PRO2, &[(0, HANDSHAKE), (10, HANDSHAKE_ACK), (250, NOTIFY)]).await;
+    assert_eq!(
+        e.set(send(OneWay::EarDetection(false))).await,
+        Err(ApiError::StateUnknown {
+            feature: "automatic ear detection"
+        })
+    );
     e.check();
 }

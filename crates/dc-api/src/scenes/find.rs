@@ -612,8 +612,11 @@ pub fn changes(s: &DeviceSnapshot, setting: &Setting) -> bool {
             crate::airpods::model_of(s)
                 .is_some_and(|a| crate::airpods::settable_modes(a).contains(m))
         }
-        // Reading it back closes and opens the accessory link: not something a scene does.
-        Setting::Airpods(crate::airpods::AirpodsSetting::Tune(_)) => false,
+        // Reading it back closes and opens the accessory link: not something a scene does. And what
+        // is only sent is never part of one.
+        Setting::Airpods(
+            crate::airpods::AirpodsSetting::Tune(_) | crate::airpods::AirpodsSetting::Send(_),
+        ) => false,
         Setting::Edifier(x) => edifier_changes(s, *x),
         Setting::Vivo(x) => vivo_changes(s, *x),
         Setting::Earbuds(x) => crate::earbuds::model_of(s)

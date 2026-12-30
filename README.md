@@ -48,7 +48,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | :--- | :--- | :--- |
 | Sony | 30 | 29: noise control, equalizer and more |
 | Samsung Galaxy Buds | 15, of these 1 by name only | 14: noise cancelling or ambient sound, and more by model |
-| Apple AirPods, Beats | 31. AirPods on Linux only; the battery of 11 Beats also on Windows and macOS | 15: noise control; some also personalized volume and volume swipe |
+| Apple AirPods, Beats | 31. AirPods on Linux only; the battery of 11 Beats also on Windows and macOS | 19: noise control on 15; some also volume, conversation and press settings |
 | Bose | 21, of these 4 by name only | 14 |
 | Nothing, CMF | 21 | 21: noise control, equalizer and more, by model |
 | OnePlus | 32 | 18, and some settings on 13 more |

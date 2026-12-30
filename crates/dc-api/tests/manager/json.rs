@@ -548,7 +548,7 @@ async fn airpods_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control conversational_awareness \
-         ear_detection personalized_volume volume_swipe volume_swipe_length",
+         one_bud_noise_cancelling press_speed ear_detection personalized_volume volume_swipe volume_swipe_length",
     );
     assert_values(
         &r,
@@ -562,12 +562,9 @@ async fn airpods_readings() {
         }),
     );
     assert_eq!(r["firmware"]["state"], "unsupported");
-    // Reported once at connect and never on a change (librepods `docs/AAP Definitions.md` L138).
-    assert_eq!(r["conversational_awareness"]["state"], "unsupported");
-    assert_eq!(
-        r["conversational_awareness"]["reason"],
-        "the earbuds report it only when they connect, not when it changes"
-    );
+    // Reported once at connect and never on a change (librepods `docs/AAP Definitions.md` L138),
+    // so dated.
+    assert_values(&r, "read", &json!({ "conversational_awareness": true }));
 }
 
 // derived-upstream: the values are those of the dcx test

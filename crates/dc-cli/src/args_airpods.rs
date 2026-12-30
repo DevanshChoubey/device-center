@@ -2,7 +2,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::airpods::{AirpodsSetting, NoiseMode, SwipeLength, Tune};
+use dc_api::airpods::{AirpodsSetting, Cycle, NoiseMode, OneWay, PressSpeed, SwipeLength, Tune};
 
 use crate::args::OnOff;
 
@@ -13,6 +13,34 @@ pub(crate) enum AirpodsChange {
     NoiseControl {
         /// The mode.
         mode: Mode,
+    },
+    /// Lower what is playing when you talk (some AirPods).
+    ConversationalAwareness {
+        /// On or off.
+        value: OnOff,
+    },
+    /// Keep noise cancelling on with one earbud in (some AirPods Pro, AirPods 4 with ANC).
+    OneBudNoiseCancelling {
+        /// On or off.
+        value: OnOff,
+    },
+    /// How quickly presses have to follow each other (some AirPods).
+    PressSpeed {
+        /// The speed.
+        speed: Speed,
+    },
+    /// The noise control modes press and hold steps through, at least two. The earbuds can't
+    /// confirm it.
+    PressAndHold {
+        /// The modes, separated by commas.
+        #[arg(required = true, value_delimiter = ',')]
+        modes: Vec<CycleMode>,
+    },
+    /// Automatic ear detection (some AirPods and Beats). Off: music won't pause when you take an
+    /// earbud out. The earbuds can't confirm it.
+    EarDetection {
+        /// On or off.
+        value: OnOff,
     },
     /// Personalized volume (AirPods 4 with ANC, Pro 2 and Pro 3).
     PersonalizedVolume {
@@ -29,6 +57,41 @@ pub(crate) enum AirpodsChange {
         /// The time.
         length: Length,
     },
+}
+
+/// How quickly presses have to follow each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum Speed {
+    /// The default.
+    Default,
+    /// Slower.
+    Slower,
+    /// Slowest.
+    Slowest,
+}
+
+/// A mode press and hold can step through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum CycleMode {
+    /// No noise control.
+    Off,
+    /// Noise cancelling.
+    NoiseCancelling,
+    /// Transparency.
+    Transparency,
+    /// Adaptive.
+    Adaptive,
+}
+
+impl CycleMode {
+    const fn mode(self) -> NoiseMode {
+        match self {
+            Self::Off => NoiseMode::Off,
+            Self::NoiseCancelling => NoiseMode::NoiseCancelling,
+            Self::Transparency => NoiseMode::Transparency,
+            Self::Adaptive => NoiseMode::Adaptive,
+        }
+    }
 }
 
 /// The time between two swipes.
@@ -62,6 +125,24 @@ impl AirpodsChange {
                 Mode::NoiseCancelling => NoiseMode::NoiseCancelling,
                 Mode::Transparency => NoiseMode::Transparency,
             }),
+            Self::ConversationalAwareness { value } => {
+                AirpodsSetting::Tune(Tune::ConversationalAwareness(value.is_on()))
+            }
+            Self::OneBudNoiseCancelling { value } => {
+                AirpodsSetting::Tune(Tune::OneBudNoiseCancelling(value.is_on()))
+            }
+            Self::PressSpeed { speed } => AirpodsSetting::Tune(Tune::PressSpeed(match speed {
+                Speed::Default => PressSpeed::Default,
+                Speed::Slower => PressSpeed::Slower,
+                Speed::Slowest => PressSpeed::Slowest,
+            })),
+            Self::PressAndHold { modes } => {
+                let modes: Vec<NoiseMode> = modes.iter().map(|m| m.mode()).collect();
+                AirpodsSetting::Send(OneWay::PressAndHold(Cycle::of(&modes)))
+            }
+            Self::EarDetection { value } => {
+                AirpodsSetting::Send(OneWay::EarDetection(value.is_on()))
+            }
             Self::PersonalizedVolume { value } => {
                 AirpodsSetting::Tune(Tune::PersonalizedVolume(value.is_on()))
             }

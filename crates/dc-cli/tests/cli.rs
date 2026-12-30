@@ -2500,11 +2500,8 @@ fn airpods_pro_2_status_and_noise_control_report() {
         ("Battery, right", "100%"),
         ("Battery, case", "17%"),
         ("Noise control", "Noise cancelling"),
-        // Reported once at connect, never on a change (librepods L138): not shown as a value.
-        (
-            "Conversational awareness",
-            "—  the earbuds report it only when they connect, not when it changes",
-        ),
+        // Reported once at connect, never on a change (librepods L138): dated, not live.
+        ("Conversational awareness", "On"),
         ("Ear detection", "One out of the ear, one in the case"),
     ] {
         let shown = galaxy_line(&text, label);
@@ -2537,6 +2534,32 @@ fn airpods_pro_2_status_and_noise_control_report() {
         let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
         assert_eq!(out.status.code(), Some(code), "{text}");
         assert!(text.contains(says), "{text}");
+    }
+}
+
+// derived-doc: librepods docs/control_commands.md L81-L83 and L107-L109.
+#[test]
+fn airpods_settings_that_are_only_sent() {
+    let env = Env::new();
+    for (words, packet, says) in [
+        (
+            ["ear-detection", "off"],
+            "301 out 04 00 04 00 09 00 0a 02 00 00 00\n",
+            "Sent. The earbuds can't confirm it. Music won't pause when you take an earbud out.",
+        ),
+        (
+            ["press-and-hold", "noise-cancelling,transparency"],
+            "301 out 04 00 04 00 09 00 1a 06 00 00 00\n",
+            "Sent. The earbuds can't confirm it.",
+        ),
+    ] {
+        let fixture = env.fixture("send.txt", &format!("{AIRPODS_PRO_2}{packet}"));
+        let mut args = vec!["--replay", path(&fixture), "set", "AirPods Pro", "airpods"];
+        args.extend(words);
+        let out = env.run(&args);
+        let text = stdout(&out);
+        assert_eq!(out.status.code(), Some(0), "{text}");
+        assert_eq!(text.trim_end(), says);
     }
 }
 

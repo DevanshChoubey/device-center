@@ -402,10 +402,9 @@ fn airpods_settled(s: &DeviceSnapshot) -> bool {
         return true;
     };
     !(waiting(&a.noise_control)
-        || waiting(&a.conversational_awareness)
-        || waiting(&a.personalized_volume)
-        || waiting(&a.volume_swipe)
-        || waiting(&a.volume_swipe_length))
+        || dc_api::airpods::TuneKind::ALL
+            .into_iter()
+            .any(|kind| waiting(a.tune(kind))))
 }
 
 /// Whether connected vivo earbuds have answered everything their model reads on this link.

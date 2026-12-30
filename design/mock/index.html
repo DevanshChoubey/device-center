@@ -2349,6 +2349,13 @@ const kitWord = d => d.dongle ? "headset" : d.cls === "headphones" ? "headphones
 /* A reason as a sentence, as view/kit `sentence`: first letter upper-case, unless the first word is a name with its own spelling, and a full stop. */
 const kitSay = t => { if (!t) return t; t = t.replaceAll("device-center", "Device Center"); const w = t.split(/\s/)[0], own = w === "dcx" || /^.+[A-Z0-9]/.test(w), s = own ? t : t[0].toUpperCase() + t.slice(1); return /[.!?…]$/.test(s) ? s : s + "."; };
 function kitRow(d, r, c) {
+  /* What the device never says back (view/input/unread `UnreadRow`). f: "key.send": "chosen=V" | "wait=V" | "sent=V"; no value is ever marked as the device's. */
+  if (r.type === "send") {
+    const [st, pick] = fv(`${d.id}.${r.key}.send`, "").split("="), on = st === "chosen" || st === "wait";
+    const line = st === "wait" ? fwait(`Sending ${pick}…`) : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${pick}. The ${kitWord(d)} can't confirm it.</div>` : "";
+    return [`<div class="row noicon side"><span class="row-main"><span class="row-title">${r.title}</span><span class="row-sub">${r.sub}</span></span></div>
+      <div class="f-pick try-send"><span class="chips">${r.options.map(v => `<button class="chip" aria-label="${r.title}: ${v}" aria-pressed="${on && v === pick}" ${st === "wait" || c.lock ? "disabled" : ""} data-fx="${d.id}.${r.key}.send::chosen=${v}">${v}</button>`).join("")}</span><button class="btn small primary" aria-label="Send ${r.title}" ${st === "chosen" && !c.lock ? "" : "disabled"} data-fx="${d.id}.${r.key}.send:wait=${pick}:sent=${pick}:">Send</button></div>`, line];
+  }
   if (r.type === "reason") return [`<div class="status-line">${kitSay(r.text)}</div>`];
   const val = (v, sub) => fr(r.title, sub, `<span class="row-value">${v == null ? "—" : v}</span>`);
   if (r.type === "value" && !r.key) return [val(r.value, r.value == null ? kitSay(r.sub) : r.sub)];
@@ -2383,7 +2390,7 @@ function kitRow(d, r, c) {
   return [];
 }
 function kitSkeleton(r) {
-  if (r.type === "reason") return "";
+  if (r.type === "reason" || r.type === "send") return "";
   if (r.type !== "modes") return skValueRow(r.title, r.type === "switch" ? 40 : 120);
   return `<div class="modes sk-modes" style="--n:${r.options.length}" aria-busy="true">${r.options.map(() => sk("100%", 46, 999)).join("")}${vh(`${r.title}: not read yet`)}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div>`;
 }
@@ -2430,7 +2437,7 @@ function pageKit(d) {
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : "";
   const note = kitSay(p.readOnly) || (!live ? d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected." : earlier ? `Changes are off until the ${word} send current values.` : p.note || (d.dongle ? "Every setting shows what the headset last confirmed. It is read once a minute." : `Every setting shows what the ${word} last confirmed.`))
     .replace("It is read once a minute.", s => p.groups.some(g => (g.note || "").startsWith("Read when")) ? "Everything else is read once a minute." : s);
-  return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(p.noDefaultNote ? p.note : old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
+  return out(top + p.groups.filter(g => g.rows.some(Boolean)).map(g => (g.banner ? `<div class="banner info">${I.info}<span class="grow">${g.banner}</span></div>` : "") + fgrp(g.title, g.rows.filter(Boolean).flatMap(r => kitRow(d, r, c)), g.note)).join("") + foot(p.noDefaultNote ? p.note : old ? `Values from ${live || d.link === "stale" ? "14:29" : d.at || d.seen}. ${note}` : note));
 }
 function xtBanner(title, text, button = "") {
   return `<div class="banner warn">${I.warn}<span class="grow"><b>${title}</b> ${text}</span>${button ? `<span class="f-acts">${button}</span>` : ""}</div>`;

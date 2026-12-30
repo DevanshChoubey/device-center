@@ -54,12 +54,20 @@ fn the_page_has_the_settings_in_place_of_the_cli_notice() {
         (0, 0),
         "no such segment"
     );
-    assert_eq!(
-        rig.sub_of("Conversational awareness").as_deref(),
-        Some("The earbuds report it only when they connect, not when it changes.")
-    );
     assert!(!rig.has("Listening mode") && !rig.has("Equalizer"));
-    assert!(rig.drawn_switches().is_empty() && rig.sliders().is_empty());
+    // Only what the earbuds reported when the link opened has a row.
+    let switches: Vec<_> = rig.drawn_switches().into_iter().map(|s| s.title).collect();
+    assert_eq!(switches, ["Conversational awareness"]);
+    assert!(!rig.has("Press speed") && rig.sliders().is_empty());
+    for text in [
+        "The earbuds can't confirm these",
+        "Off: music won't pause when you take an earbud out.",
+    ] {
+        assert!(
+            rig.painted_texts().iter().any(|(t, _, _)| t.contains(text)),
+            "{text}"
+        );
+    }
 }
 
 // Rule A5: the change shows as waiting until the earbuds report the mode.
@@ -93,6 +101,25 @@ fn a_mode_never_reported_is_not_confirmed_and_can_be_tried_again() {
         "{failed:?}"
     );
     assert!(rig.has("Try again"));
+}
+
+// What the earbuds never say back: nothing is sent by choosing, and after Send it says so.
+#[test]
+fn a_setting_that_is_only_sent_says_when_and_that_nobody_knows_more() {
+    let mut rig = pro_2("airpods_pro_2_send_derived.txt");
+    // High enough for the rows under the page.
+    rig.resize(1140.0, 1800.0, 1.0);
+    rig.click("Automatic ear detection: Off");
+    rig.click("Send Automatic ear detection");
+    rig.advance_ms(1000);
+    let sent = "Off. The earbuds can't confirm it.";
+    assert!(
+        rig.painted_texts()
+            .iter()
+            .any(|(t, _, _)| t.ends_with(sent)),
+        "{:?}",
+        rig.painted_texts()
+    );
 }
 
 // Rule A1: the session waits 8 s for silent earbuds (3 s for the handshake, 5 s for the reports),
