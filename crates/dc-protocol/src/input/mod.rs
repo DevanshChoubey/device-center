@@ -352,7 +352,7 @@ pub fn no_battery(model: &Model) -> Option<&'static str> {
 pub fn has_battery(model: &Model) -> bool {
     match model.family {
         Family::Razer => razer::has_battery(model),
-        Family::Corsair => !corsair::ironclaw::is_wired(model),
+        Family::Corsair => !corsair::is_cabled(model),
         Family::Via | Family::CorsairNxp | Family::Wooting | Family::MchoseHe => false,
         Family::SteelSeries => steelseries::has_battery(model),
         Family::Asus => asus::has_battery(model),

@@ -1,4 +1,5 @@
-//! Corsair wireless mice and keyboards, by their receiver: the battery and settings, read only.
+//! Corsair's Bragi mice and keyboards: by their receiver the battery and settings, read only; and two mice on their
+//! cable ([`ironclaw`], [`scimitar`]).
 //!
 //! Corsair's "Bragi" protocol: output report 0 of 64 bytes, `TT 02 PP`, where `02` reads property `PP` of
 //! target `TT` (`08` the receiver, `09` the device in its first place). The answer is `SS 02 ST value`: who
@@ -13,6 +14,8 @@
 
 use std::time::Duration;
 
+use dc_core::input::InputSetting;
+
 use super::guard::{Frame, Proof, Purpose, Sent};
 use super::settings::Dialog;
 use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, Presence};
@@ -22,6 +25,7 @@ pub mod ironclaw;
 mod never;
 pub mod nxp;
 mod products;
+pub mod scimitar;
 
 pub use dialog::Read;
 pub use never::NEVER_SENT;
@@ -93,7 +97,15 @@ pub static MODELS: &[Model] = &[
     receiver(0x2B00, Kind::Mouse),
     // Sold with the K57 RGB Wireless.
     receiver(0x1B62, Kind::Keyboard),
+    // Sold with the Harpoon RGB Wireless: ckb-next e22eaf2f, `usb.h` L176; OpenLinkHub 4bf0a06, `devices.go` L918 (7013).
+    receiver(0x1B65, Kind::Mouse),
+    // Sold with the Dark Core RGB Pro: ckb-next e22eaf2f, `usb.h` L170; OpenLinkHub 4bf0a06, `devices.go` L922 (7041).
+    receiver(0x1B81, Kind::Mouse),
+    // Sold with the M75 Wireless, among others: OpenLinkHub 4bf0a06, `devices.go` L912 (7132); read on real ones,
+    // HaloBattery ee15d11b, `docs/protocols.md` L610, and OpenMouse da38edb5, with an Ironclaw behind it.
+    receiver(0x1BDC, Kind::Mouse),
     ironclaw::MODEL,
+    scimitar::MODEL,
 ];
 
 macro_rules! ckb {
@@ -148,6 +160,7 @@ const fn number(property: u8) -> u16 {
 pub static SENT: &[Sent] = &[
     ironclaw::READ_MODE,
     ironclaw::READ_STAGE,
+    scimitar::READ_SNAP,
     sent(
         LEVEL,
         "battery level",
@@ -195,7 +208,37 @@ pub static SENT: &[Sent] = &[
 /// Asks the device in a receiver's first place for its settings.
 #[must_use]
 pub fn read_settings(model: &Model) -> Box<dyn Dialog> {
-    Box::new(Read::new(ironclaw::is_wired(model)))
+    Box::new(Read::new(model))
+}
+
+/// The change of `setting` through the general path; `None` for the settings and models it has none of.
+#[must_use]
+pub fn change(model: &'static Model, setting: &InputSetting) -> Option<Box<dyn Dialog>> {
+    scimitar::change(model, setting)
+}
+
+/// Whether `model` is a mouse on its cable, which has no battery here.
+#[must_use]
+pub fn is_cabled(model: &Model) -> bool {
+    ironclaw::is_wired(model) || scimitar::is_elite(model)
+}
+
+/// The question for `property` to the mouse on its cable.
+fn cable_get(model: &Model, property: u8) -> Vec<u8> {
+    if scimitar::is_elite(model) {
+        scimitar::get(property)
+    } else {
+        ironclaw::get(property)
+    }
+}
+
+/// The length of the reports of `model`, without their number.
+fn report_of(model: &Model) -> usize {
+    if scimitar::is_elite(model) {
+        scimitar::REPORT
+    } else {
+        REPORT
+    }
 }
 
 /// The report that reads `property`, with its number in front.
@@ -209,11 +252,14 @@ fn packet(property: u8) -> Vec<u8> {
 /// The command of `bytes`, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
+    if bytes.len() > REPORT + 1 {
+        return scimitar::read_command(bytes);
+    }
     if let Some(command) = ironclaw::read_command(bytes) {
         return Some(command);
     }
     let property = *bytes.get(3)?;
-    if matches!(property, ironclaw::MODE | ironclaw::STAGE) {
+    if matches!(property, ironclaw::MODE | ironclaw::STAGE | scimitar::SNAP) {
         return None;
     }
     if !SENT.iter().any(|s| s.command == number(property)) {
@@ -231,12 +277,18 @@ enum Reply {
 }
 
 /// Reads an input report, which starts with its number, 0. `None` when it is not an answer of `target`.
+#[cfg(test)]
 fn reply(report: &[u8], target: u8) -> Option<Reply> {
+    reply_of(report, target, REPORT)
+}
+
+/// [`reply`], of a device whose reports have `length` bytes without their number.
+fn reply_of(report: &[u8], target: u8, length: usize) -> Option<Reply> {
     let &[0, from, command, status, low, high] = report.first_chunk::<6>()? else {
         return None;
     };
     // A device behind a receiver answers with its place; some sources expect the address that was asked.
-    if report.len() != REPORT + 1 || command != GET || (from != target && from != target & 0x07) {
+    if report.len() != length + 1 || command != GET || (from != target && from != target & 0x07) {
         return None;
     }
     Some(if status == 0 {
@@ -309,7 +361,7 @@ impl Battery {
 
     fn silent(&mut self) {
         match self.step {
-            Step::Product if ironclaw::is_wired(self.model) => self.end(Presence::NoAnswer, None),
+            Step::Product if is_cabled(self.model) => self.end(Presence::NoAnswer, None),
             Step::Product => self.go_to(Step::Links),
             Step::Level | Step::Links => self.end(Presence::NoAnswer, None),
             Step::Done => {}
@@ -320,7 +372,7 @@ impl Battery {
         match (self.step, reply) {
             (Step::Product, Reply::Value(id)) => {
                 self.product = Some(id);
-                if ironclaw::is_wired(self.model) {
+                if is_cabled(self.model) {
                     let presence = if id == self.model.product {
                         Presence::On
                     } else {
@@ -376,8 +428,8 @@ impl Conversation for Battery {
         } else {
             self.reads = 0;
             self.waiting = true;
-            let bytes = if ironclaw::is_wired(self.model) {
-                ironclaw::get(property)
+            let bytes = if is_cabled(self.model) {
+                cable_get(self.model, property)
             } else {
                 packet(property)
             };
@@ -399,12 +451,12 @@ impl Conversation for Battery {
             self.silent();
             return;
         }
-        let target = if ironclaw::is_wired(self.model) || self.step == Step::Links {
+        let target = if is_cabled(self.model) || self.step == Step::Links {
             RECEIVER
         } else {
             FIRST
         };
-        if let Some(reply) = reply(report, target) {
+        if let Some(reply) = reply_of(report, target, report_of(self.model)) {
             self.take(reply);
             return;
         }

@@ -11,9 +11,11 @@ use std::time::Duration;
 use dc_core::ReadError;
 use dc_core::input::{Dpi, InputField, InputSetting, LightZone, Limits, Offer};
 
-use super::{FIRST, PAUSE, READS, RECEIVER, Reply, SETTLE, ironclaw, packet, reply};
+use super::{
+    FIRST, PAUSE, READS, RECEIVER, REPORT, Reply, SETTLE, ironclaw, packet, reply_of, scimitar,
+};
 use crate::input::settings::{Dialog, Settings};
-use crate::input::{Exchange, Family, Frame};
+use crate::input::{Exchange, Family, Frame, Model};
 
 /// The report rate, as a code from 1.
 pub(super) const POLLING: u8 = 0x01;
@@ -54,11 +56,16 @@ enum Connection {
     Receiver,
     Wired,
     WiredInHardwareMode,
+    /// The Scimitar RGB Elite on its cable.
+    Elite,
+    EliteInHardwareMode,
 }
 
 /// Reads the settings, one property after the other.
 #[derive(Debug)]
 pub struct Read {
+    /// Whether it is the mouse with reports of 128 bytes.
+    elite: bool,
     open: VecDeque<u8>,
     asks: u8,
     reads: u8,
@@ -72,13 +79,21 @@ pub struct Read {
 }
 
 impl Read {
-    pub(super) fn new(wired: bool) -> Self {
+    pub(super) fn new(model: &Model) -> Self {
         let mut open = VecDeque::from([POLLING, BRIGHTNESS, DPI_X, DPI_Y]);
-        if wired {
+        let connection = if ironclaw::is_wired(model) {
             open.push_front(ironclaw::MODE);
             open.push_back(ironclaw::STAGE);
-        }
+            Connection::Wired
+        } else if scimitar::is_elite(model) {
+            open.push_front(ironclaw::MODE);
+            open.push_back(scimitar::SNAP);
+            Connection::Elite
+        } else {
+            Connection::Receiver
+        };
         Self {
+            elite: scimitar::is_elite(model),
             open,
             asks: 0,
             reads: 0,
@@ -88,44 +103,48 @@ impl Read {
             last: None,
             dpi_x: None,
             settings: Settings::default(),
-            connection: if wired {
-                Connection::Wired
-            } else {
-                Connection::Receiver
-            },
+            connection,
         }
     }
 
     fn put(&mut self, field: InputField, limits: Limits, value: Result<InputSetting, ReadError>) {
-        let changeable = self.connection == Connection::WiredInHardwareMode
+        let not_tried = self.connection == Connection::WiredInHardwareMode
             && value.is_ok()
             && matches!(
                 field,
                 InputField::Brightness(LightZone::Whole) | InputField::DpiActive
             );
-        if changeable {
+        // Somebody changed this one on a real mouse of this model.
+        let changeable = not_tried
+            || (self.connection == Connection::EliteInHardwareMode
+                && value.is_ok()
+                && field == InputField::StraightLines);
+        if not_tried {
             self.settings.not_tried.push(field);
         }
         self.settings.offers.push(Offer {
             field,
             limits,
-            read_only: if changeable {
-                None
-            } else if self.connection != Connection::Receiver {
-                let why = if field == InputField::PollingRate {
-                    "Changing the polling rate reconnects this mouse."
-                } else if field == InputField::Dpi {
-                    "The current DPI depends on the profile and stage in use."
-                } else {
-                    "Reconnect the mouse and close iCUE before changing this setting."
-                };
-                Some(why.to_owned())
-            } else {
-                Some(READ_ONLY.to_owned())
-            },
+            read_only: (!changeable).then(|| self.why_read_only(field).to_owned()),
             kept: true,
         });
         self.settings.values.push((field, value));
+    }
+
+    fn why_read_only(&self, field: InputField) -> &'static str {
+        match self.connection {
+            Connection::Receiver => READ_ONLY,
+            _ if field == InputField::PollingRate => {
+                "Changing the polling rate reconnects this mouse."
+            }
+            Connection::EliteInHardwareMode => "Device Center only reads this on this mouse.",
+            _ if field == InputField::Dpi => {
+                "The current DPI depends on the profile and stage in use."
+            }
+            Connection::Wired | Connection::WiredInHardwareMode | Connection::Elite => {
+                "Reconnect the mouse and close iCUE before changing this setting."
+            }
+        }
     }
 
     /// Takes in how `property` ended, and goes on to the next one.
@@ -152,8 +171,17 @@ impl Read {
     fn take(&mut self, property: u8, value: Option<Result<u16, ReadError>>) {
         match (property, value) {
             (ironclaw::MODE, Some(Ok(ironclaw::HARDWARE))) => {
-                self.connection = Connection::WiredInHardwareMode;
+                self.connection = if self.connection == Connection::Elite {
+                    Connection::EliteInHardwareMode
+                } else {
+                    Connection::WiredInHardwareMode
+                };
             }
+            (scimitar::SNAP, Some(value)) => self.put(
+                InputField::StraightLines,
+                Limits::Fixed,
+                value.and_then(snapping).map(InputSetting::StraightLines),
+            ),
             (ironclaw::STAGE, Some(value)) => self.put(
                 InputField::DpiActive,
                 Limits::Choices(vec![0, 1, 2]),
@@ -248,6 +276,14 @@ fn rate(code: u16) -> Result<u16, ReadError> {
         .ok_or_else(|| invalid("report rate", code))
 }
 
+fn snapping(value: u16) -> Result<bool, ReadError> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        other => Err(invalid("angle snapping", other)),
+    }
+}
+
 fn percent(tenths: u16) -> Result<u8, ReadError> {
     Some(tenths)
         .filter(|t| *t <= 1000)
@@ -280,7 +316,11 @@ impl Dialog for Read {
             let bytes = if self.connection == Connection::Receiver {
                 packet(property)
             } else {
-                ironclaw::get(property)
+                if self.elite {
+                    scimitar::get(property)
+                } else {
+                    ironclaw::get(property)
+                }
             };
             let frame = Frame::new(Family::Corsair, bytes).ok()?;
             (Some(frame), SETTLE)
@@ -305,7 +345,12 @@ impl Dialog for Read {
         } else {
             RECEIVER
         };
-        match reply(report, target) {
+        let length = if self.elite {
+            scimitar::REPORT
+        } else {
+            REPORT
+        };
+        match reply_of(report, target, length) {
             Some(Reply::Value(value)) => self.said(property, value),
             Some(Reply::Refused) => self.finish(property, Outcome::Without),
             None => {
