@@ -158,7 +158,7 @@ fn a_mac_opens_nothing_until_the_link_is_chosen() {
     rig.advance_ms(2000);
     assert!(rig.has("Turn off") && rig.count("Connect") == 0);
     assert!(rig.has("Noise control") && rig.has("99"));
-    assert!(!rig.written_chunks().is_empty());
+    assert_ne!(rig.written_chunks(), Vec::<Vec<u8>>::new());
 
     rig.click("Turn off");
     rig.advance_ms(500);
