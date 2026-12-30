@@ -82,6 +82,8 @@ struct Kept {
 pub(crate) struct Desk {
     dir: Option<PathBuf>,
     wishes: Mutex<BTreeMap<DeviceId, watch::Sender<Wish>>>,
+    /// One write of the file at a time, so the last one has the last choice.
+    writing: Mutex<()>,
 }
 
 fn load(dir: &Path) -> BTreeSet<DeviceId> {
@@ -126,6 +128,7 @@ impl Desk {
         Self {
             dir,
             wishes: Mutex::new(wishes),
+            writing: Mutex::default(),
         }
     }
 
@@ -152,23 +155,26 @@ impl Desk {
         self.wishes().entry(id).or_default().subscribe()
     }
 
-    /// Chooses or drops the link of `id` and keeps that. It holds at once, also when it could not
-    /// be written.
-    pub(crate) fn choose(&self, id: DeviceId, on: bool) -> std::io::Result<()> {
-        let mut wishes = self.wishes();
-        wishes.entry(id).or_default().send_modify(|w| {
+    /// Chooses or drops the link of `id`, at once; [`Desk::keep`] writes it.
+    pub(crate) fn set(&self, id: DeviceId, on: bool) {
+        self.wishes().entry(id).or_default().send_modify(|w| {
             w.on = on;
             w.presses = w.presses.wrapping_add(1);
         });
+    }
+
+    /// Writes the choices. Blocks.
+    pub(crate) fn keep(&self) -> std::io::Result<()> {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
-        let chosen = wishes.iter().filter(|(_, w)| w.borrow().on);
-        let kept = Kept {
-            devices: chosen.map(|(id, _)| *id).collect(),
-        };
-        let text = serde_json::to_string(&kept).map_err(std::io::Error::other)?;
-        crate::ui_guard::may_block("apple_link::choose");
+        crate::ui_guard::may_block("apple_link::keep");
+        let _one = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let devices = (self.wishes().iter())
+            .filter(|(_, w)| w.borrow().on)
+            .map(|(id, _)| *id)
+            .collect();
+        let text = serde_json::to_string(&Kept { devices }).map_err(std::io::Error::other)?;
         disk::replace(dir, FILE, &text)
     }
 }
@@ -199,13 +205,15 @@ mod tests {
         let (a, b) = (DeviceId::from_bytes([1; 16]), DeviceId::from_bytes([2; 16]));
         let desk = Desk::new(Some(dir.path().to_owned()));
         assert_eq!(desk.shown(a), AppleLink::Off);
-        desk.choose(a, true).unwrap();
+        desk.set(a, true);
+        desk.keep().unwrap();
         let next = Desk::new(Some(dir.path().to_owned()));
         assert_eq!(
             (next.shown(a), next.shown(b)),
             (AppleLink::On, AppleLink::Off)
         );
-        next.choose(a, false).unwrap();
+        next.set(a, false);
+        next.keep().unwrap();
         assert!(!Desk::new(Some(dir.path().to_owned())).chosen(a));
     }
 
@@ -221,9 +229,9 @@ mod tests {
         let desk = Desk::default();
         let id = DeviceId::from_bytes([1; 16]);
         let wish = desk.follow(id);
-        desk.choose(id, true).unwrap();
+        desk.set(id, true);
         let first = *wish.borrow();
-        desk.choose(id, true).unwrap();
+        desk.set(id, true);
         assert!(first.on && wish.borrow().presses > first.presses);
     }
 }

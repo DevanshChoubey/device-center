@@ -764,27 +764,18 @@ impl DeviceManager {
 
     /// Opens Device Center's link to the AirPods `id` (`on`), now and whenever they are
     /// connected, or closes it and opens it no more. Asking again starts over after it was given
-    /// up. The choice is kept for the device.
+    /// up. The choice is kept for the device: the answer comes once it is written.
     ///
-    /// # Errors
-    /// [`ApiError::DeviceUnknown`]; [`ApiError::NotSupported`] for a device whose link is not
-    /// chosen this way; [`ApiError::Refused`] when the choice holds but could not be written.
-    pub fn set_apple_link(&self, id: &DeviceId, on: bool) -> Result<(), ApiError> {
-        let shared = &self.shared;
-        let state = {
-            let devices = shared.devices();
-            let entry = devices.get(id).ok_or(ApiError::DeviceUnknown)?;
-            let ours =
-                shared.config.asks_before_apples_link && matches!(entry.kind, Kind::Airpods(_));
-            if !ours {
-                return Err(ApiError::NotSupported {
-                    reason: "this device has no link that is chosen here",
-                });
-            }
-            entry.state.clone()
+    /// The answer is [`ApiError::DeviceUnknown`], [`ApiError::NotSupported`] for a device whose
+    /// link is not chosen this way, or [`ApiError::Refused`] when the choice holds but could not
+    /// be written.
+    pub fn set_apple_link(&self, id: &DeviceId, on: bool) -> Ticket<()> {
+        let state = match self.apple_entry(id) {
+            Ok(state) => state,
+            Err(error) => return Ticket::ready(Err(error)),
         };
-        let kept = shared.apple_links.choose(*id, on);
-        let link = shared.apple_links.shown(*id);
+        self.shared.apple_links.set(*id, on);
+        let link = self.shared.apple_links.shown(*id);
         state.send_if_modified(|s| {
             s.airpods.as_mut().is_some_and(|a| {
                 let changed = a.link.as_ref() != Some(&link);
@@ -792,12 +783,30 @@ impl DeviceManager {
                 changed
             })
         });
-        kept.map_err(|error| {
-            tracing::warn!(kind = ?error.kind(), "a choice of a link was not written");
-            ApiError::Refused {
-                reason: "the choice holds now, but could not be written on this computer",
-            }
-        })
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        self.shared.runtime.spawn_blocking(move || {
+            let kept = shared.apple_links.keep().map_err(|error| {
+                tracing::warn!(kind = ?error.kind(), "a choice of a link was not written");
+                ApiError::Refused {
+                    reason: "the choice holds now, but could not be written on this computer",
+                }
+            });
+            completer.complete(kept);
+        });
+        ticket
+    }
+
+    /// The state of `id`, when its link is one that is chosen.
+    fn apple_entry(&self, id: &DeviceId) -> Result<watch::Sender<DeviceSnapshot>, ApiError> {
+        let devices = self.shared.devices();
+        let entry = devices.get(id).ok_or(ApiError::DeviceUnknown)?;
+        if !self.shared.config.asks_before_apples_link || !matches!(entry.kind, Kind::Airpods(_)) {
+            return Err(ApiError::NotSupported {
+                reason: "this device has no link that is chosen here",
+            });
+        }
+        Ok(entry.state.clone())
     }
 
     /// The address the system lists device `id` under, for a front end that shows it because

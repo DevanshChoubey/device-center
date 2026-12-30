@@ -67,10 +67,10 @@ impl Devices {
         }
     }
 
-    pub(crate) fn apple_link(&self, id: &DeviceId, on: bool) -> Result<(), ApiError> {
+    pub(crate) fn apple_link(&self, id: &DeviceId, on: bool) -> Ticket<()> {
         match self {
             Self::Own(manager) => manager.set_apple_link(id, on),
-            Self::Running(client) => client.set_apple_link(id, on).wait(),
+            Self::Running(client) => client.set_apple_link(id, on),
         }
     }
 

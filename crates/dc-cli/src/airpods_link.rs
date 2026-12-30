@@ -10,6 +10,7 @@ pub(crate) fn run(app: &App, query: &str, value: OnOff) -> Result<u8, Failure> {
     let s = find(app, query)?;
     app.manager
         .apple_link(&s.id, value.is_on())
+        .wait()
         .map_err(|e| Failure::new(1, api_error(&s, &e)))?;
     say(&done(&render::device(&s), query, value.is_on()))?;
     Ok(0)

@@ -162,7 +162,7 @@ async fn nothing_is_opened_until_the_person_chooses_it() {
         .wait();
     assert_eq!(refused, Err(ApiError::Refused { reason: NOT_CHOSEN }));
 
-    manager.set_apple_link(&id, true).unwrap();
+    manager.set_apple_link(&id, true);
     wait().await;
     assert_eq!(mac.opens(), 1);
     assert_eq!(link(&manager), Some(AppleLink::On));
@@ -175,7 +175,7 @@ async fn a_refused_link_is_tried_once_more_and_then_left_until_asked_again() {
     mac.script.lock().unwrap().refuse = true;
     let manager = manager(&mac, true, None).await;
     let id = the(&manager).id;
-    manager.set_apple_link(&id, true).unwrap();
+    manager.set_apple_link(&id, true);
     wait().await;
     wait().await;
     assert_eq!(mac.opens(), 2);
@@ -186,7 +186,7 @@ async fn a_refused_link_is_tried_once_more_and_then_left_until_asked_again() {
     assert_eq!(noise_reason(&manager), Some(why));
 
     mac.script.lock().unwrap().refuse = false;
-    manager.set_apple_link(&id, true).unwrap();
+    manager.set_apple_link(&id, true);
     wait().await;
     assert_eq!((mac.opens(), link(&manager)), (3, Some(AppleLink::On)));
 }
@@ -196,7 +196,7 @@ async fn a_link_that_closes_twice_is_not_opened_a_third_time() {
     let mac = Arc::new(Mac::default());
     let manager = manager(&mac, true, None).await;
     let id = the(&manager).id;
-    manager.set_apple_link(&id, true).unwrap();
+    manager.set_apple_link(&id, true);
     wait().await;
     mac.drop_links();
     wait().await;
@@ -213,10 +213,10 @@ async fn turning_it_off_closes_our_link_and_opens_no_other() {
     let mac = Arc::new(Mac::default());
     let manager = manager(&mac, true, None).await;
     let id = the(&manager).id;
-    manager.set_apple_link(&id, true).unwrap();
+    manager.set_apple_link(&id, true);
     wait().await;
     assert_eq!(mac.open_links(), 1);
-    manager.set_apple_link(&id, false).unwrap();
+    manager.set_apple_link(&id, false);
     wait().await;
     assert_eq!((mac.open_links(), mac.opens()), (0, 1));
     assert_eq!(link(&manager), Some(AppleLink::Off));
@@ -228,7 +228,11 @@ async fn the_choice_is_remembered_for_the_device() {
     let dir = tempfile::tempdir().unwrap();
     let first = Arc::new(Mac::default());
     let m = manager(&first, true, Some(dir.path().to_owned())).await;
-    m.set_apple_link(&the(&m).id, true).unwrap();
+    let kept = m.set_apple_link(&the(&m).id, true);
+    tokio::task::spawn_blocking(move || kept.wait())
+        .await
+        .unwrap()
+        .unwrap();
     let ended = m.shutdown();
     tokio::task::spawn_blocking(move || ended.wait())
         .await
@@ -248,8 +252,11 @@ async fn where_the_system_does_not_talk_to_them_itself_the_link_opens_by_itself(
     assert_eq!((mac.opens(), link(&manager)), (1, None));
     assert_eq!(noise_reason(&manager), None);
     let id = the(&manager).id;
+    let answer = manager.set_apple_link(&id, false);
     assert!(matches!(
-        manager.set_apple_link(&id, false),
+        tokio::task::spawn_blocking(move || answer.wait())
+            .await
+            .unwrap(),
         Err(ApiError::NotSupported { .. })
     ));
     assert!(matches!(
