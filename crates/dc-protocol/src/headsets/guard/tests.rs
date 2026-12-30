@@ -226,12 +226,12 @@ fn each_model_takes_exactly_these_frames() {
     let expected: Vec<_> = expected
         .into_iter()
         .chain(
-            [0x0A64, 0x0A3E, 0x0A6B, 0x2A08, 0x2A02, 0x0A97]
+            [0x0A64, 0x0A3E, 0x0A6B, 0x2A08, 0x2A02, 0x0A97, 0x2A1A]
                 .map(|p| ((0x1B1C, p), newer_corsair_frames())),
         )
         .chain(hyperx_frames())
         .chain([0x2212, 0x220A, 0x2202, 0x220E].map(|p| ((0x1038, p), nova.clone())))
-        .chain([((0x1B1C, 0x0A51), vec![vec![0xC9, 0x64]])])
+        .chain([0x0A51, 0x0A2B, 0x0A14].map(|p| ((0x1B1C, p), vec![vec![0xC9, 0x64]])))
         .chain(latest_arctis_frames())
         .chain([0x0B18, 0x0B21, 0x0B45, 0x0B35].map(|p| ((0x046D, p), later_logitech_frames())))
         // Their frames are not made of these requests: `guard/maxwell/tests.rs`, `guard/inzone/tests.rs`,
@@ -562,7 +562,7 @@ fn linux_opens_only_what_a_source_lists() {
             // Nor of the Razer receivers with remote mode, but for the 0552. Nor of a Virtuoso MAX or an HS80 MAX.
             [
                 0x4B18 | 0x0EBF | 0x0568 | 0x0B1C | 0x0B0B | 0x0550 | 0x053C | 0x0584 | 0x053A
-                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35 | 0x2A02 | 0x0A97,
+                | 0x0555 | 0x1014 | 0x0B18 | 0x0B21 | 0x0B45 | 0x0B35 | 0x2A02 | 0x0A97 | 0x2A1A,
             ]
             // Nor of a Nova 4.
             | [0x0583, 0x0A49]
@@ -588,6 +588,8 @@ fn linux_opens_only_what_a_source_lists() {
             [0x002C | 0x0015] => LinuxRule::Interface(6),
             // `battery-hub/battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1077-L1081.
             [0x2A08] => LinuxRule::Interface(4),
+            // `Sapd/HeadsetControl` 8607b29, `corsair_void_rich.hpp` (interface 3).
+            [0x0A2B, 0x1B23, 0x1B27] | [0x0A14, 0x0A16, 0x0A1A] => LinuxRule::Interface(3),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);
