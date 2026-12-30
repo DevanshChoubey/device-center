@@ -112,9 +112,7 @@ impl Tune {
                 Ok(Self::VolumeSwipeLength(SwipeLength::Longest))
             }
             (
-                TuneKind::PersonalizedVolume
-                | TuneKind::VolumeSwipe
-                | TuneKind::VolumeSwipeLength,
+                TuneKind::PersonalizedVolume | TuneKind::VolumeSwipe | TuneKind::VolumeSwipeLength,
                 other,
             ) => Err(other),
         }

@@ -586,7 +586,13 @@ impl Session {
             begun = if reported_already(&a.noise_control, mode) {
                 Ok(Begin::AlreadySo)
             } else {
-                start(&mut a.noise_control, mode, now, "noise control", Asked::Noise(mode))
+                start(
+                    &mut a.noise_control,
+                    mode,
+                    now,
+                    "noise control",
+                    Asked::Noise(mode),
+                )
             };
         });
         begun

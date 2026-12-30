@@ -83,7 +83,11 @@ fn device(model: &str) -> DeviceSnapshot {
         } else {
             Reading::Unsupported { reason: no() }
         },
-        personalized_volume: tune(m, TuneKind::PersonalizedVolume, Tune::PersonalizedVolume(true)),
+        personalized_volume: tune(
+            m,
+            TuneKind::PersonalizedVolume,
+            Tune::PersonalizedVolume(true),
+        ),
         volume_swipe: tune(m, TuneKind::VolumeSwipe, Tune::VolumeSwipe(true)),
         volume_swipe_length: tune(
             m,

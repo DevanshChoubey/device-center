@@ -433,7 +433,10 @@ mod tests {
             with(TuneKind::PersonalizedVolume),
             [0x201B, 0x2014, 0x2024, 0x2027]
         );
-        assert_eq!(with(TuneKind::VolumeSwipe), [0x2030, 0x2014, 0x2024, 0x2027]);
+        assert_eq!(
+            with(TuneKind::VolumeSwipe),
+            [0x2030, 0x2014, 0x2024, 0x2027]
+        );
         assert_eq!(
             with(TuneKind::VolumeSwipeLength),
             with(TuneKind::VolumeSwipe)

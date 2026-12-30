@@ -234,11 +234,21 @@ pub fn decode(packet: &[u8]) -> Message {
             0x02 => Ok(false),
             _ => Err(*raw),
         }),
-        [0x04, 0x00, 0x04, 0x00, SETTING, 0x00, id, raw, 0x00, 0x00, 0x00] => {
-            TuneKind::from_id(*id).map_or(Message::Other, |kind| {
-                Message::Tune(kind, Tune::of(kind, *raw))
-            })
-        }
+        [
+            0x04,
+            0x00,
+            0x04,
+            0x00,
+            SETTING,
+            0x00,
+            id,
+            raw,
+            0x00,
+            0x00,
+            0x00,
+        ] => TuneKind::from_id(*id).map_or(Message::Other, |kind| {
+            Message::Tune(kind, Tune::of(kind, *raw))
+        }),
         _ => Message::Other,
     }
 }
