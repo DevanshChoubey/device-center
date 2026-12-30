@@ -173,19 +173,22 @@ fn nova_four() -> HeadsetSnapshot {
     }
 }
 
-/// The `GameBuds` as in the mock, `headset-gamebuds`.
+// derived-doc: GG 123 packet 84 and single press change 527, cited in the fixture.
+const BUTTONS: &str =
+    include_str!("../../dc-api/src/headsets/tests/fixtures/gamebuds_buttons_derived.txt");
+
+/// The mock's battery, noise control and dongle, with the same buttons as the fixture.
 fn game_buds() -> HeadsetSnapshot {
-    let mut s = charged(model("1038 230a"), percent(80), false);
-    let right = PeripheralBattery {
-        charge: percent(78),
-        charging: None,
-    };
-    s.peripheral.batteries[1].reading = read(right);
-    s.power_off = read(WriteState::Confirmed(30));
-    let values = [2, 2, 6, 1];
+    let shown = BUTTONS
+        .replace("1038 2317", "1038 230a")
+        .replace("03 03 3d 64 0a 02 00", "03 03 50 4e 06 02 02");
+    let service = Headsets::replay(&shown, [0; 32], Clock::fixed(now()), Arc::new(|| {})).unwrap();
+    service.listed().wait().unwrap();
+    let s = service.snapshots().remove(0);
+    let values = [2, 2, 6, 1, 73, 182, 205, 181];
     assert_eq!(s.extras.len(), values.len());
-    for (extra, value) in s.extras.iter_mut().zip(values) {
-        extra.reading = read(WriteState::Confirmed(value));
+    for (extra, value) in s.extras.iter().zip(values) {
+        assert_eq!(extra.reading, read(WriteState::Confirmed(value)));
     }
     s
 }
@@ -1326,6 +1329,139 @@ fn a_headset_that_says_most_has_the_rest_below_to_be_sent() {
     assert!(!painted(&rig).iter().any(|t| t.contains("case")));
 }
 
+// design/mock/brands/headsets.js, headset-gamebuds. The replay checks the whole outgoing table.
+#[test]
+fn gamebuds_button_click_changes_only_the_requested_press_after_readback() {
+    let mut rig = played(BUTTONS);
+    rig.resize(1140.0, 2100.0, 1.0);
+    shows(
+        "headset-gamebuds",
+        &rig,
+        &[
+            "Each change applies to both 2.4 GHz and Bluetooth. Call controls, holds and triple presses stay the same. Device Center has not tested button changes on this model.",
+        ],
+    );
+    assert_eq!(rig.selected("Left single press: Noise control"), Some(true));
+    assert_eq!(
+        rig.selected("Left single press: Voice assistant"),
+        Some(false)
+    );
+    let id = the_id(&rig);
+    rig.click("Left single press: Voice assistant");
+    answered(&mut rig, id);
+    assert_eq!(
+        rig.selected("Left single press: Voice assistant"),
+        Some(true)
+    );
+    for other in [
+        "Left double press: Previous track",
+        "Right single press: Play / pause",
+        "Right double press: Next track",
+    ] {
+        assert_eq!(rig.selected(other), Some(true), "{other}");
+    }
+    assert!(!rig.has("Triple press") && !rig.has("Hold"));
+}
+
+#[test]
+fn gamebuds_waiting_keeps_the_confirmed_choice_and_disables_the_other_buttons() {
+    let mut s = game_buds();
+    let left = s
+        .extras
+        .iter_mut()
+        .find(|row| row.offer.what == Extra::GameBudsLeftSingle)
+        .unwrap();
+    left.reading = pending(73, 226);
+    let mut rig = tall(s, ThemeMode::Dark);
+    rig.resize(1140.0, 2100.0, 1.0);
+    shows(
+        "headset-gamebuds-wait",
+        &rig,
+        &["Waiting for SteelSeries Arctis GameBuds to confirm…"],
+    );
+    assert_eq!(rig.selected("Left single press: Noise control"), Some(true));
+    assert_eq!(
+        rig.selected("Left single press: Mute microphone"),
+        Some(false)
+    );
+    assert!(rig.disabled("Right double press: Voice assistant"));
+}
+
+#[test]
+fn gamebuds_buttons_hide_stale_missing_and_mismatched_assignments() {
+    let old = tall(away(game_buds(), HeadsetState::Off), ThemeMode::Dark);
+    assert!(!old.has("Left single press: Noise control"));
+    let short = "out 00 b0\nin b0 01 01 03 03 50 4e 06 02 02 00 1e 01 03\n";
+    let mut missing = played(&format!("dongle 1038 230a\n{short}{short}"));
+    missing.resize(1140.0, 2100.0, 1.0);
+    shows(
+        "headset-gamebuds-missing",
+        &missing,
+        &["Connect both earbuds and check again in about a minute."],
+    );
+    assert!(!missing.has("Right single press: Play / pause"));
+    for pair in ["49 51", "ff ff"] {
+        let mut unknown = played(&BUTTONS.replace("49 49", pair));
+        unknown.resize(1140.0, 2100.0, 1.0);
+        shows(
+            "headset-gamebuds-unknown",
+            &unknown,
+            &["This button’s current action cannot be restored here."],
+        );
+        assert!(!unknown.has("Left single press: Noise control"));
+        assert_eq!(
+            unknown.selected("Left double press: Previous track"),
+            Some(true)
+        );
+    }
+}
+
+#[test]
+fn gamebuds_cannot_clear_the_last_action_needed_for_a_readable_table() {
+    let last = BUTTONS.replace("cd cd 50 b5 b5 52", "cd cd 00 00 00 00");
+    let mut rig = played(&last);
+    rig.resize(1140.0, 2100.0, 1.0);
+    assert_eq!(rig.selected("Right single press: Play / pause"), Some(true));
+    assert!(!rig.has("Right single press: Unassigned"));
+    assert_eq!(rig.selected("Right double press: Unassigned"), Some(true));
+    assert!(rig.has("Left single press: Unassigned"));
+}
+
+#[test]
+fn gamebuds_failed_button_change_hides_all_assignments_until_refreshed() {
+    // The only replies after the write repeat the old assignment (49).
+    let (before, after) = BUTTONS.split_once("out 00 c9").unwrap();
+    let (write, readback) = after.split_once("out 00 b0").unwrap();
+    let unchanged = readback.replace("51 51", "49 49");
+    let mut rig = played(&format!(
+        "{before}out 00 c9{write}out 00 b0{unchanged}out 00 b0{unchanged}"
+    ));
+    rig.resize(1140.0, 2100.0, 1.0);
+    let id = the_id(&rig);
+    rig.click("Left single press: Voice assistant");
+    answered(&mut rig, id);
+    shows(
+        "headset-gamebuds-failed",
+        &rig,
+        &[
+            "SteelSeries Arctis GameBuds did not confirm the change. Check again in about a minute to read the buttons.",
+        ],
+    );
+    assert!(!rig.has("Left single press: Noise control"));
+    assert!(!rig.has("Right double press: Next track"));
+    assert!(!rig.has("Try again"));
+    rig.go(Route::Home);
+    assert!(
+        !painted(&rig)
+            .iter()
+            .any(|text| text.contains("still Noise control"))
+    );
+    rig.go(Route::Device(id));
+    until_shown(&mut rig, "Voice assistant");
+    assert_eq!(rig.selected("Left single press: Noise control"), Some(true));
+    assert_eq!(rig.selected("Right double press: Next track"), Some(true));
+}
+
 #[cfg(feature = "snapshots")]
 #[test]
 fn the_later_arctis_match_their_snapshots() {
@@ -1335,7 +1471,7 @@ fn the_later_arctis_match_their_snapshots() {
             ("nova_omni", nova_omni(), 2600.0),
             // design/mock/try-it.js, `send-bands`.
             ("nova_4", nova_four(), 2100.0),
-            ("gamebuds", game_buds(), 1500.0),
+            ("gamebuds", game_buds(), 2100.0),
         ] {
             let mut rig = tall(shown, mode);
             rig.resize(1140.0, height, 1.0);

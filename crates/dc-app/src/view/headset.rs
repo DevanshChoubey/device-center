@@ -5,9 +5,9 @@
 //! comes from the snapshot: `Unsupported` with dc-api's reason where a setting is not offered.
 
 use dc_api::headsets::{
-    Asked, Balance, Extra, ExtraReading, HeadsetOffers, HeadsetSent, HeadsetSetting,
-    HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Told, Values,
-    headset_levels, headset_unread_line,
+    Asked, Balance, Extra, ExtraReading, GAME_BUDS_BUTTON_NOTE, HeadsetOffers, HeadsetSent,
+    HeadsetSetting, HeadsetSnapshot, HeadsetState, HeadsetUnread, LEVEL_WHILE_CHARGING, Told,
+    Values, headset_levels, headset_unread_line,
 };
 use dc_api::peripherals::{Charge, Level as Word, PeripheralBattery, Presence};
 use dc_api::{ApiError, WriteOutcome};
@@ -99,7 +99,16 @@ const EQUALIZERS: [(&str, Band); 3] = [
 ];
 
 /// The groups before "Power", each with its rows.
-const LATER_GROUPS: [(&str, &[Extra]); 5] = [
+const LATER_GROUPS: [(&str, &[Extra]); 6] = [
+    (
+        "Buttons",
+        &[
+            Extra::GameBudsLeftSingle,
+            Extra::GameBudsLeftDouble,
+            Extra::GameBudsRightSingle,
+            Extra::GameBudsRightDouble,
+        ],
+    ),
     (
         "When it is switched on",
         &[Extra::StartNoise, Extra::StartBluetooth],
@@ -894,7 +903,11 @@ impl Rows<'_> {
             let rows = self.extras(all);
             if !rows.is_empty() {
                 groups.push(Group {
-                    note: self.read_once(all),
+                    note: if all.iter().any(|what| what.game_buds_button()) {
+                        Some(GAME_BUDS_BUTTON_NOTE.to_owned())
+                    } else {
+                        self.read_once(all)
+                    },
                     ..plain(title, rows)
                 });
             }
@@ -1083,6 +1096,41 @@ impl Rows<'_> {
 
     /// A further setting, if the headset has it.
     fn extra(&self, what: Extra) -> Option<Row<HeadsetSetting>> {
+        if what.game_buds_button() {
+            let row = self.s.extras.iter().find(|e| e.offer.what == what)?;
+            // Keep confirmed choices visible but disabled while awaiting a reply.
+            let pending = self.s.waits()
+                && self.s.state == HeadsetState::On
+                && row.only_shown.is_none()
+                && matches!(
+                    row.reading,
+                    Reading::Value {
+                        freshness: Freshness::Snapshot { .. },
+                        ..
+                    }
+                );
+            let Some(reason) = self.s.button_lock(what).filter(|_| !pending) else {
+                return self.changed_here(what);
+            };
+            // A failed read-back leaves no current choice. Keep the failure visible
+            // on the requested row even if the entire table is now unavailable.
+            let sub = match self.ask {
+                Ask::Ended(HeadsetSetting::Extra(target, _), Err(error)) if target == what => {
+                    sentence(&error.to_string())
+                }
+                Ask::Ended(HeadsetSetting::Extra(target, _), Ok(WriteOutcome::NotConfirmed))
+                    if target == what =>
+                {
+                    format!("{} did not confirm the change. {reason}", self.name)
+                }
+                Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..) => reason.to_owned(),
+            };
+            return Some(Row::Value(Value {
+                title: what.title().to_owned(),
+                sub: Some(sub),
+                value: None,
+            }));
+        }
         self.only_shown(what).or_else(|| self.changed_here(what))
     }
 
@@ -1108,13 +1156,16 @@ impl Rows<'_> {
         } else {
             extra_sub(what)
         };
-        let row = match offer.values {
+        Some(match offer.values {
             Values::Named(names) if what == Extra::NoiseControl => {
                 self.noise_control(names, reading)
             }
             Values::Named(names) => {
                 let options: Vec<(u8, String)> = names
                     .iter()
+                    .filter(|&&(v, _)| {
+                        !what.game_buds_button() || self.s.waits() || self.s.button_takes(what, v)
+                    })
                     .map(|&(v, name)| (v, name.to_owned()))
                     .collect();
                 self.choice(
@@ -1162,8 +1213,7 @@ impl Rows<'_> {
                     retry: stand.retry.filter(|_| !locked),
                 })
             }
-        };
-        Some(row)
+        })
     }
 
     /// The level and the voices of ambient sound can only be changed while it is on.
@@ -1199,6 +1249,10 @@ impl Rows<'_> {
             | Extra::DongleLight
             | Extra::CallSound
             | Extra::FunctionKey
+            | Extra::GameBudsLeftSingle
+            | Extra::GameBudsLeftDouble
+            | Extra::GameBudsRightSingle
+            | Extra::GameBudsRightDouble
             | Extra::PowerSaving
             | Extra::MicrophoneLevel
             | Extra::NoiseGate
@@ -1483,6 +1537,10 @@ fn extra_title(what: Extra) -> &'static str {
         | Extra::NoiseLevel
         | Extra::CallSound
         | Extra::FunctionKey
+        | Extra::GameBudsLeftSingle
+        | Extra::GameBudsLeftDouble
+        | Extra::GameBudsRightSingle
+        | Extra::GameBudsRightDouble
         | Extra::PowerSaving
         | Extra::MicrophoneLevel
         | Extra::MuteLight
@@ -1536,6 +1594,10 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::DongleLight
         | Extra::NoiseLevel
         | Extra::FunctionKey
+        | Extra::GameBudsLeftSingle
+        | Extra::GameBudsLeftDouble
+        | Extra::GameBudsRightSingle
+        | Extra::GameBudsRightDouble
         | Extra::PowerSaving
         | Extra::MicrophoneLevel
         | Extra::StreamMicrophone
@@ -1638,7 +1700,7 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
         let about = About::Change(title.to_owned());
         let sub = match (reading.value(), ask) {
             (Some(WriteState::NotConfirmed { last_confirmed, .. }), _) => {
-                format!("{title}: still {}", words(*last_confirmed))
+                last_setting(title, reading, &*words, *last_confirmed)
             }
             // It does not say what it is set to, so there is no "still".
             (None, Ask::Ended(asked, Ok(WriteOutcome::NotConfirmed)))
@@ -1669,6 +1731,26 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
         ));
     }
     out
+}
+
+// A failed table read-back can invalidate the old assignment while the device stays on.
+fn last_setting(
+    title: &str,
+    reading: &Reading<WriteState<u8>>,
+    words: &dyn Fn(u8) -> String,
+    value: u8,
+) -> String {
+    if matches!(
+        reading,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    ) {
+        title.to_owned()
+    } else {
+        format!("{title}: still {}", words(value))
+    }
 }
 
 /// Every setting that can be changed, for [`attention`].

@@ -127,9 +127,9 @@ impl Item {
             Self::Headset(
                 HeadsetSetting::Sidetone(_)
                 | HeadsetSetting::PowerOff(_)
-                | HeadsetSetting::Equalizer(_)
-                | HeadsetSetting::Extra(..),
+                | HeadsetSetting::Equalizer(_),
             ) => true,
+            Self::Headset(HeadsetSetting::Extra(what, _)) => !what.game_buds_button(),
             Self::Input(setting) => match setting.field() {
                 InputField::Dpi
                 | InputField::DpiStages

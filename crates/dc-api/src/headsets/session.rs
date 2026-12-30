@@ -29,6 +29,7 @@ use crate::{ApiError, WriteOutcome};
 
 mod astro;
 mod equalizer;
+mod game_buds;
 mod inzone;
 mod later;
 mod logitech;
@@ -972,6 +973,9 @@ impl Session<'_> {
             let now = self.now();
             s.is_on(now);
             s.set_batteries(parts.into_iter().map(|part| battery_reading(part, now)));
+            if family == Family::GameBuds {
+                s.read_buttons(self.dongle, talk.said.heard.last().map(Vec::as_slice), now);
+            }
             None
         } else {
             let (battery, balance) = talk.status(features, system.is_some())?;
@@ -995,6 +999,15 @@ impl Session<'_> {
                 }
             });
         }
+        self.read_settings(talk, s, features)
+    }
+
+    fn read_settings(
+        &self,
+        talk: &mut Talk<'_>,
+        s: &mut HeadsetSnapshot,
+        features: &mut Features,
+    ) -> Result<(), Fault> {
         // Of a Nova 5 only the battery and the balance are asked for every minute: its settings once, and after a change.
         let once = is_five(self.dongle.model);
         if self.dongle.model.sidetone == Offer::Change && !(once && is_answered(&s.sidetone)) {
@@ -1029,6 +1042,9 @@ impl Session<'_> {
             self.limiter(&mut s.volume_limiter, answer)?;
         }
         for extra in &mut s.extras {
+            if extra.offer.what.game_buds_button() {
+                continue;
+            }
             let once = once || asked_once(self.dongle.model, extra.offer.what);
             if once && is_answered(&extra.reading) {
                 continue;

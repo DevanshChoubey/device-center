@@ -111,6 +111,7 @@ search. So on Linux and Macs we compete with little.
 | Text and pictures on the small screen [SS4] | low | no | device and app | not built |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
 | Headset: sidetone, power-off time, microphone level, equalizer in the headset, lights, Bluetooth | medium | partly: Nova 7 and 7P (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Nova Elite and Nova Pro Omni (also their bases), GameBuds, Arctis Pro Wireless, Arctis 9; `protocol/headsets/nova_offers.rs` | device | the other models give no answer after a change |
+| GameBuds and GameBuds X buttons | medium | single and double presses on either earbud, verified against the whole table after each change | device | the dongle and Bluetooth share an action. Calls, holds and triple presses stay as read. See [evidence](headset-id-audit.md) |
 | Moments: record games [SS1] | medium | no | app | left out on purpose |
 | Copy in the cloud (CloudSync; from an old page) [SS5] | low | no | cloud | rule |
 

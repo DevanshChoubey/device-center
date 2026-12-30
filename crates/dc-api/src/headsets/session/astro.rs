@@ -157,6 +157,10 @@ fn question(setting: HeadsetSetting) -> Option<Ask> {
             | Extra::StreamMain
             | Extra::CancellingLevel
             | Extra::WearSensor
+            | Extra::GameBudsLeftSingle
+            | Extra::GameBudsLeftDouble
+            | Extra::GameBudsRightSingle
+            | Extra::GameBudsRightDouble
             | Extra::LineOut
             | Extra::MuteLight
             | Extra::ScreenBrightness

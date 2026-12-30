@@ -87,7 +87,7 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
 | MCHOSE mice | 48 | Most: DPI, polling rate, sleep, lift-off, buttons, by model. On Linux many need the `.deb` |
 | Corsair mice, keyboards | 9 | 3: DPI steps on Ironclaw RGB and Nightsword RGB. Wired Ironclaw RGB Wireless offers brightness and the profile 1 DPI stage on Windows, and on macOS with a vendor-only HID collection |
-| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | Sidetone and power-off time by model. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | Sidetone and power-off time by model. GameBuds and GameBuds X offer single and double presses. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
 
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 

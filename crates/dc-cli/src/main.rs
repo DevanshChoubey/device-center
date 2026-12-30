@@ -376,12 +376,14 @@ fn dongles(
     use dc_api::headsets::Headsets;
     let woken = std::sync::Arc::clone(wake);
     let repaint: dc_api::Repaint = std::sync::Arc::new(move || woken.notify());
-    let start = if passive {
-        Headsets::start_passive
-    } else {
-        Headsets::start
-    };
-    let headsets = start(key, dc_core::Clock::system(), repaint).ok()?;
+    let headsets = Headsets::start_monitor(
+        key,
+        app::data_dir().ok().as_deref(),
+        dc_core::Clock::system(),
+        repaint,
+        passive,
+    )
+    .ok()?;
     Some(batteries::Dongles::new(headsets, !passive))
 }
 

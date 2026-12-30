@@ -234,6 +234,10 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::StreamMain
         | Extra::CancellingLevel
         | Extra::WearSensor
+        | Extra::GameBudsLeftSingle
+        | Extra::GameBudsLeftDouble
+        | Extra::GameBudsRightSingle
+        | Extra::GameBudsRightDouble
         | Extra::LineOut
         | Extra::MuteLight
         | Extra::ScreenBrightness
