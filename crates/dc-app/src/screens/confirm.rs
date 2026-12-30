@@ -58,8 +58,9 @@ pub fn show(ctx: &Context, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Op
     }
     if let Some((id, setting, value)) = core.headsets.virtuoso.dialog()
         && let Some(headset) = core.headsets.get(id)
+        && let Some(xt) = core.headsets.virtuoso.state(id)
     {
-        return super::headset::virtuoso::confirm(ctx, headset, (setting, value), svgs, pal);
+        return super::headset::virtuoso::confirm(ctx, (headset, xt), (setting, value), svgs, pal);
     }
     if let Some(headset) = core.headsets.keep_dialog() {
         return keep_in_headset(ctx, headset, svgs, pal);

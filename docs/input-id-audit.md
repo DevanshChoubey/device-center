@@ -1780,7 +1780,7 @@ These would not switch any mode, but the reports are on the list that is never s
   The report rate makes the mouse re-enumerate.
 - **Ironclaw RGB and Nightsword RGB:** report rate `07 0A` (ckb-next, OpenLinkHub, z64me on a real Harpoon; the mouse leaves USB and comes back).
 
-### Models where a short software-mode visit would be possible (not built)
+### A short software-mode visit for further models (not built for mice and keyboards)
 
 The owner has allowed the visit for two devices only (Ironclaw RGB Wireless by cable, 1B4C; Virtuoso XT receiver, 0A64). Listed here are the further
 models that two separate projects drive with Bragi: ckb-next `e22eaf2f`
@@ -1790,7 +1790,7 @@ mode all the time) and OpenLinkHub `4bf0a064` (one file per model under
 note on disk first, a way back on every exit, read back after the return to hardware mode. **Nothing below was checked for what comes through its
 interface on Linux, and none was seen to make this visit on a real device by us.**
 
-| USB id (cable) | Model | Settings a visit could offer | OpenLinkHub folder |
+| USB id (cable) | Model | Driven with Bragi for | OpenLinkHub folder |
 | --- | --- | --- | --- |
 | 1B5E | Harpoon RGB Wireless | brightness, DPI stage | `harpoonWU` |
 | 1B7E | Dark Core RGB Pro SE | brightness, DPI stage | `darkcorergbproseWU` |
@@ -1818,11 +1818,7 @@ with iCUE changing the DPI in such a visit, but wrote nothing itself), Scimitar 
 Wireless SE (2B32), M55 (2B03), M75 (1BF0 to 1BF2, 2B08), Nightsabre (1BB8), Nightsword v2 (2B1C), Sabre RGB Pro (1B79, 1B7A, 1B98), Sabre v3 Pro,
 Makr 75, K65 Plus, Vanguard.
 
-**Headsets** (software mode, two projects): Virtuoso RGB Wireless SE (0A3E, 0A40), Void Wireless v2 (2A08), Virtuoso MAX (2A02), HS80 MAX (0A97, 2A1A):
-sidetone and sleep timer, as HeadsetControl `8607b29`
-([virtuoso](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_virtuoso_xt.hpp),
-[v2](https://github.com/Sapd/HeadsetControl/blob/8607b295be4866fd8b7c1dc2993a82a1eef2d780/lib/devices/corsair_void_v2w.hpp)) and OpenLinkHub have them.
-HS80 RGB Wireless (0A6B): OpenLinkHub and ST1CKEL/HS80_Control. A visit makes an audible pop (HeadsetControl).
+**Headsets:** the visit is built for six receivers; what each can change and why the rest stays closed is in `headset-id-audit.md`.
 
 **Harm that somebody reported**
 

@@ -1,8 +1,6 @@
-//! The Corsair Virtuoso XT page uses the headset kit and a pop warning before changes.
+//! The page of a Corsair headset that changes settings in a short visit in software mode: the headset kit and a pop warning before changes.
 
-use dc_api::headsets::{
-    HeadsetSnapshot, HeadsetState, VIRTUOSO_WARNING, VirtuosoSetting, VirtuosoState,
-};
+use dc_api::headsets::{HeadsetSnapshot, HeadsetState, VirtuosoSetting, VirtuosoState};
 use egui::{Color32, Context, Ui};
 
 use crate::headsets::{HeadsetHub, VirtuosoIntent};
@@ -40,7 +38,12 @@ fn words(setting: VirtuosoSetting, value: u8) -> String {
     }
 }
 
-fn setting_row(setting: VirtuosoSetting, reading: Option<u8>, enabled: bool) -> Row<Change> {
+fn setting_row(
+    xt: &VirtuosoState,
+    setting: VirtuosoSetting,
+    reading: Option<u8>,
+    enabled: bool,
+) -> Row<Change> {
     let title = title(setting).to_owned();
     let sub = Some(
         match setting {
@@ -80,20 +83,20 @@ fn setting_row(setting: VirtuosoSetting, reading: Option<u8>, enabled: bool) -> 
             retry: None,
         });
     }
-    let max = if setting == VirtuosoSetting::Sidetone {
-        100
+    let (min, max) = if setting == VirtuosoSetting::Sidetone {
+        (0, 100)
     } else {
-        90
+        xt.power_off_range()
     };
     Row::Slider(Slider {
         title,
         sub,
         value: i32::from(value),
         words: words(setting, value),
-        range: Range::new(0, i32::from(max)),
+        range: Range::new(i32::from(min), i32::from(max)),
         enabled,
         notes: Vec::new(),
-        targets: (0..=max).map(|level| (setting, level)).collect(),
+        targets: (min..=max).map(|level| (setting, level)).collect(),
         line: WriteLine::None,
         retry: None,
     })
@@ -109,9 +112,10 @@ fn page(xt: &VirtuosoState, current: bool, pending: bool, now: &Now) -> Page<Cha
     ];
     let groups = entries
         .into_iter()
+        .filter(|(_, setting, _)| xt.offers(*setting))
         .map(|(group, setting, value)| Group {
             title: group.to_owned(),
-            rows: vec![setting_row(setting, show(value), !pending)],
+            rows: vec![setting_row(xt, setting, show(value), !pending)],
             note: None,
         })
         .collect();
@@ -156,7 +160,7 @@ pub(super) fn show(
         ui,
         BannerKind::Warn,
         "Before changing settings",
-        VIRTUOSO_WARNING,
+        &xt.warning(),
         svgs,
         pal,
     );
@@ -180,16 +184,18 @@ pub(super) fn show(
 
 pub(in crate::screens) fn confirm(
     ctx: &Context,
-    headset: &HeadsetSnapshot,
+    (headset, xt): (&HeadsetSnapshot, &VirtuosoState),
     (setting, value): Change,
     svgs: &mut Svgs,
     pal: &Palette,
 ) -> Option<Intent> {
     let name = crate::view::headset::name(headset);
     let effect = format!("{} to {}", title(setting), words(setting, value));
+    let model = format!("Corsair {}", xt.model);
+    let warning = xt.warning();
     let facts = [
         ("Device", name.as_str()),
-        ("Model", "Corsair Virtuoso XT"),
+        ("Model", model.as_str()),
         ("Part", "Headset"),
         ("Effect", effect.as_str()),
     ];
@@ -197,7 +203,7 @@ pub(in crate::screens) fn confirm(
         icon: Icon::Warn,
         icon_color: pal.orange,
         title: "Change headset setting?",
-        body: &[(VIRTUOSO_WARNING, false)],
+        body: &[(warning.as_str(), false)],
         facts: &facts,
         cancel: "Cancel",
         confirm: "Apply change",
@@ -222,6 +228,8 @@ mod tests {
         let now = Now { at, tz };
         for (current, recovery_pending) in [(false, false), (true, true)] {
             let xt = VirtuosoState {
+                product: 0x0A64,
+                model: "Virtuoso RGB Wireless XT",
                 sidetone: Some(34),
                 power_off: Some(16),
                 brightness: Some(100),
@@ -244,10 +252,37 @@ mod tests {
     #[test]
     fn a_pending_operation_locks_other_settings() {
         // The values are fictional. Rule A5 disables controls until the request is confirmed.
-        let Row::Slider(timer) = setting_row(VirtuosoSetting::PowerOff, Some(16), false) else {
+        let xt = VirtuosoState {
+            product: 0x0A64,
+            ..VirtuosoState::default()
+        };
+        let Row::Slider(timer) = setting_row(&xt, VirtuosoSetting::PowerOff, Some(16), false)
+        else {
             panic!("expected timer slider");
         };
         assert_eq!(timer.value, 16);
         assert_eq!(timer.write(17), None);
+    }
+
+    #[test]
+    fn a_headset_shows_only_the_settings_that_it_offers() {
+        // The values are fictional.
+        let at = dc_core::Timestamp::from_millis(0);
+        let now = Now {
+            at,
+            tz: jiff::tz::TimeZone::UTC,
+        };
+        for (product, rows) in [(0x0A64, 3), (0x2A02, 2), (0x0A6B, 1)] {
+            let xt = VirtuosoState {
+                product,
+                power_off: Some(16),
+                read_at: Some(at),
+                ..VirtuosoState::default()
+            };
+            let Page::Groups { groups, .. } = page(&xt, true, false, &now) else {
+                panic!("expected settings groups");
+            };
+            assert_eq!(groups.len(), rows, "{product:04x}");
+        }
     }
 }

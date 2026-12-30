@@ -5,7 +5,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
-- Corsair: the Ironclaw RGB and Nightsword RGB mice can change angle snapping and the colour of each DPI stage, and the Scimitar RGB Elite (by cable) angle snapping; three more receivers and seven more headset receivers (older Void and Void Pro Wireless, HS80 MAX) show their battery. Not checked on a real device.
+- Corsair: the Ironclaw RGB and Nightsword RGB mice can change angle snapping and the colour of each DPI stage, and the Scimitar RGB Elite (by cable) angle snapping; three more receivers and seven more headset receivers (older Void and Void Pro Wireless, HS80 MAX) show their battery. The Virtuoso SE, HS80 RGB, Virtuoso MAX, HS80 MAX and Void Wireless v2 can change their power-off timer, and the last three their sidetone level, like the Virtuoso XT with a short pop. Not checked on a real device.
 
 ## 0.1.32
 
