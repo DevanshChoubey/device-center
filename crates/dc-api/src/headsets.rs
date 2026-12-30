@@ -37,7 +37,7 @@ mod trials;
 mod unread;
 mod virtuoso;
 
-pub use virtuoso::{VIRTUOSO_WARNING, VirtuosoSetting, VirtuosoState};
+pub use virtuoso::{VirtuosoSetting, VirtuosoState};
 
 pub use game_buds::GAME_BUDS_BUTTON_NOTE;
 pub use service::Headsets;

@@ -2441,3 +2441,8 @@ For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
 
 No new row kind. Ironclaw RGB and Nightsword RGB use the rows of `atk-colours` ("Colours of the stages") and the "Straight lines" switch of `unb-move-failed`; the Scimitar RGB Elite has that switch
 and read-only rows like any mouse whose settings are only read, with the line "Device Center only reads this on this mouse."
+
+## Corsair headsets that change settings in a short visit (approved 2026-12-30 by the coordinator, under the owner's delegation)
+
+No new row kind. The Virtuoso SE, HS80 RGB, Virtuoso MAX, HS80 MAX and Void Wireless v2 use the page of the Virtuoso XT: the same warning about a pop with the model's name, the same confirmation
+and the same "Try now", with only the rows that model offers (the timer; for the last three also the sidetone level) and the timer up to 60 minutes (the Void v2 has no "Never").

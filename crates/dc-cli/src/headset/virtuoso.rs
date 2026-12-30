@@ -1,9 +1,7 @@
-//! The three Virtuoso XT controls that require switching briefly into settings mode.
+//! The controls of the Corsair headsets that take them only after switching briefly into settings mode.
 
 use dc_api::WriteOutcome;
-use dc_api::headsets::{
-    HeadsetSnapshot, HeadsetState, Headsets, VIRTUOSO_WARNING, VirtuosoSetting, VirtuosoState,
-};
+use dc_api::headsets::{HeadsetSnapshot, HeadsetState, Headsets, VirtuosoSetting, VirtuosoState};
 
 use super::{HeadsetChange, batteries};
 use crate::corsair_wake::after_wake;
@@ -18,12 +16,14 @@ pub(super) fn lines(s: &HeadsetSnapshot, xt: &VirtuosoState) -> Vec<(&'static st
         _ => "not confirmed".to_owned(),
     };
     let mut rows = batteries(s);
-    rows.extend([
+    let settings = [
         (
+            VirtuosoSetting::Sidetone,
             "Sidetone level",
             known(xt.sidetone.map(|v| format!("{v}%"))),
         ),
         (
+            VirtuosoSetting::PowerOff,
             "Power-off timer",
             known(xt.power_off.map(|v| match v {
                 0 => "never".to_owned(),
@@ -32,15 +32,22 @@ pub(super) fn lines(s: &HeadsetSnapshot, xt: &VirtuosoState) -> Vec<(&'static st
             })),
         ),
         (
+            VirtuosoSetting::Brightness,
             "Light brightness",
             known(xt.brightness.map(|v| format!("{v}%"))),
         ),
-    ]);
+    ];
+    rows.extend(
+        settings
+            .into_iter()
+            .filter(|(setting, ..)| xt.offers(*setting))
+            .map(|(_, label, text)| (label, text)),
+    );
     rows
 }
 
 pub(super) fn describe(xt: &VirtuosoState) -> Result<(), Failure> {
-    say(VIRTUOSO_WARNING)?;
+    say(&xt.warning())?;
     if xt.recovery_pending {
         say(
             "The headset may still be in settings mode. Run `dcx headset restore <headset>` to restore normal operation.",
@@ -64,21 +71,35 @@ fn change_of(change: &HeadsetChange) -> Option<(VirtuosoSetting, u8)> {
 
 pub(super) fn set(
     headsets: &Headsets,
-    s: &HeadsetSnapshot,
+    (s, xt): (&HeadsetSnapshot, &VirtuosoState),
     change: &HeadsetChange,
     allow_pop: bool,
 ) -> Result<u8, Failure> {
-    let (setting, value) = change_of(change).ok_or_else(|| {
+    let offered = change_of(change).filter(|(setting, _)| xt.offers(*setting));
+    let (setting, value) = offered.ok_or_else(|| {
+        let mut names = Vec::new();
+        for (setting, name) in [
+            (VirtuosoSetting::Sidetone, "sidetone level"),
+            (VirtuosoSetting::PowerOff, "power-off timer"),
+            (VirtuosoSetting::Brightness, "light brightness"),
+        ] {
+            if xt.offers(setting) {
+                names.push(name);
+            }
+        }
         Failure::new(
             USAGE,
-            "The Corsair Virtuoso XT offers sidetone level, power-off timer and light brightness.",
+            format!("The Corsair {} offers: {}.", xt.model, names.join(", ")),
         )
     })?;
-    say(VIRTUOSO_WARNING)?;
+    say(&xt.warning())?;
     if !allow_pop {
         return Err(Failure::new(
             USAGE,
-            "Take the Corsair Virtuoso XT off and pass `--allow-pop` before the setting name to proceed.",
+            format!(
+                "Take the Corsair {} off and pass `--allow-pop` before the setting name to proceed.",
+                xt.model
+            ),
         ));
     }
     match after_wake(|| {
@@ -103,7 +124,7 @@ pub(super) fn restore(headsets: &Headsets, s: &HeadsetSnapshot) -> Result<u8, Fa
     if headsets.virtuoso(&s.peripheral.id).is_none() {
         return Err(Failure::new(
             USAGE,
-            "This recovery command is for the Corsair Virtuoso XT.",
+            "This recovery command is for the Corsair headsets that change settings in software mode.",
         ));
     }
     after_wake(|| headsets.restore_virtuoso(&s.peripheral.id).wait())
