@@ -40,6 +40,13 @@ fn api_error(e: TransportError) -> ApiError {
     }
 }
 
+/// The configuration on the computer's own Bluetooth: macOS talks to AirPods itself, so there the
+/// link of this app is opened only when the person chose it.
+fn for_this_system(mut config: ManagerConfig, macos: bool) -> ManagerConfig {
+    config.asks_before_apples_link |= macos;
+    config
+}
+
 impl DeviceManager {
     /// Starts the manager on its own runtime (2 worker threads) and a `dc-api` thread.
     ///
@@ -75,6 +82,7 @@ impl DeviceManager {
         repaint: Repaint,
         config: ManagerConfig,
     ) -> Result<Self, ApiError> {
+        let config = for_this_system(config, cfg!(target_os = "macos"));
         Self::start_built(
             || async {
                 #[cfg(feature = "testing")]
@@ -183,6 +191,15 @@ mod tests {
         };
         let fixture = dc_transport::parse("").unwrap();
         Arc::new(dc_transport::RecordedTransport::new(device, fixture))
+    }
+
+    #[test]
+    fn on_macos_the_link_to_airpods_is_always_asked_for() {
+        let asks = |macos| {
+            super::for_this_system(ManagerConfig::new([0; 32]), macos).asks_before_apples_link
+        };
+        assert!(asks(true));
+        assert!(!asks(false));
     }
 
     #[test]

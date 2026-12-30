@@ -26,13 +26,20 @@
   const cycle = options => ({ type: "send", key: "cycle", title: "Press and hold steps through", sub: "At least two modes. It applies when press and hold is set to noise control.", options });
   const earSwitch = { type: "send", key: "earswitch", title: "Automatic ear detection", sub: "Off: music won't pause when you take an earbud out.", options: ["On", "Off"] };
   const sentOnly = (word, rows) => ({ title: "Sent only", banner: `<b>The ${word} can't confirm these</b> Device Center sends your choice once. The ${word} never say how these are set, so nothing is shown as their setting.`, rows });
+  /* A Mac talks to the earbuds itself, so Device Center's own link is opened only when chosen there (approved 2026-12-30 by the
+     coordinator, under the owner's delegation). Scene key "maclink": "off" | "on" | "stopped"; unset elsewhere. */
+  const MAC_TITLE = "AirPods on a Mac: new, and not tried by us.";
+  const MAC_TEXT = "Device Center opens its own link to the earbuds beside the one of macOS. If your AirPods act strangely, turn this off.";
+  const MAC_STOPPED = "The link closed twice in a row, so Device Center stopped opening it. Connect tries again.";
+  const mac = d => { const s = fv(`${d.id}.maclink`, ""); return s && { text: `<b>${MAC_TITLE}</b> ${MAC_TEXT}${s === "stopped" ? " " + MAC_STOPPED : ""}`,
+    buttons: s === "off" ? ["Connect"] : s === "on" ? ["Turn off"] : ["Connect", "Turn off"], closed: s !== "on" }; };
   /* No mode to select: the row says why, and nothing about choosing one. */
   const lines = (d, texts) => fv(`${d.id}.noise.read`, "") ? [] : texts.map(text => ({ type: "reason", text }));
   KIT.brand({
     group: "AirPods and Beats settings",
     devices: [
       { id: "appro", name: "Studio Pods", model: "Apple AirPods Pro 2nd Gen", brand: "Apple", cls: "earbuds", ear: true, parts: buds(99, 100, 17),
-        page: d => ({ groups: [
+        page: d => ({ link: mac(d), groups: mac(d) && mac(d).closed ? [] : [
           { title: "Noise control", rows: [noise([TRANSPARENCY, NC]), ...lines(d, [NO_OFF, NO_ADAPTIVE])] },
           pro(),
           { title: "Controls", rows: [ear("Both in the ear")] },
@@ -53,6 +60,9 @@
     ],
     scenes: {
       "airpods": ["AirPods Pro 2nd Gen", { dev: "appro" }],
+      "airpods-mac-off": ["On a Mac: not chosen, nothing is opened", { dev: "appro", f: { maclink: "off" } }],
+      "airpods-mac-on": ["On a Mac: chosen", { dev: "appro", f: { maclink: "on" } }],
+      "airpods-mac-stopped": ["On a Mac: given up after it closed twice", { dev: "appro", f: { maclink: "stopped" } }],
       "airpods-volume-wait": ["Volume setting being read back", { dev: "appro", f: { personal: "on>off" } }],
       "airpods-volume-failed": ["Volume setting not confirmed", { dev: "appro", f: { personal: "on!off" } }],
       "airpods-send": ["A value to send is chosen", { dev: "appro", f: { "earswitch.send": "chosen=Off" } }],

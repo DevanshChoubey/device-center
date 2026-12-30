@@ -21,7 +21,8 @@ use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
 use crate::view::kit::{Choice, ModeStrip, Page, Row, Skeleton, Slider, Switch, Value};
 use crate::view::time::Now;
-use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::banner::{BannerButton, BannerKind, banner, banner_with_actions};
+use crate::widgets::button::BtnKind;
 use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{StripOutcome, modes_kit, modes_loading};
@@ -65,8 +66,45 @@ pub fn show(
         Some(opened) => crate::view::buds_trial::beside(page, &opened),
         None => page,
     };
+    let own = own_link(ui, device, svgs, pal);
     let kit = draw(ui, core, device, &page, svgs, pal);
-    sends(ui, core, device, svgs, pal).or(kit)
+    own.or_else(|| sends(ui, core, device, svgs, pal)).or(kit)
+}
+
+/// The banner of a link to `AirPods` that is chosen by hand, over their page.
+fn own_link(
+    ui: &mut Ui,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let link = crate::view::brands::airpods::own_link(device)?;
+    let button = |label, kind| BannerButton {
+        label,
+        kind,
+        name: None,
+    };
+    let buttons: Vec<_> = [
+        link.connect
+            .then(|| (true, button("Connect", BtnKind::Primary))),
+        link.turn_off
+            .then(|| (false, button("Turn off", BtnKind::Plain))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let actions: Vec<_> = buttons.iter().map(|(_, b)| *b).collect();
+    let (_, clicked) = banner_with_actions(
+        ui,
+        BannerKind::Info,
+        link.title,
+        &link.text,
+        &actions,
+        svgs,
+        pal,
+    );
+    let (on, _) = buttons.get(clicked?)?;
+    Some(Intent::AppleLink(device.id, *on))
 }
 
 /// The rows of what `AirPods` are sent and never say back, under their page.

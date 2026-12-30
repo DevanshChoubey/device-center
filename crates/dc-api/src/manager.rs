@@ -108,6 +108,12 @@ pub struct ManagerConfig {
     /// says of it, paired and connected or not, and nothing is read (see
     /// [`passive`](crate::passive)). `false` by default.
     pub passive: bool,
+    /// Whether the link to AirPods is opened only after the person chose that for the device
+    /// ([`DeviceManager::set_apple_link`]). [`DeviceManager::start_system`] sets it on macOS,
+    /// which talks to them itself. `false` by default.
+    pub asks_before_apples_link: bool,
+    /// The folder those choices are kept in, so that they last.
+    pub apple_link_dir: Option<std::path::PathBuf>,
 }
 
 impl ManagerConfig {
@@ -119,6 +125,8 @@ impl ManagerConfig {
             frames: None,
             xiaomi_challenge: None,
             passive: false,
+            asks_before_apples_link: false,
+            apple_link_dir: None,
         }
     }
 
@@ -157,7 +165,8 @@ impl fmt::Debug for ManagerConfig {
                 &self.xiaomi_challenge.map(|_| "<fixed>"),
             )
             .field("passive", &self.passive)
-            .finish()
+            .field("asks_before_apples_link", &self.asks_before_apples_link)
+            .finish_non_exhaustive()
     }
 }
 
@@ -216,6 +225,8 @@ pub(crate) enum Control {
     NotOpened,
     /// The OS refused the open; requests are answered `NotSupported` with its reason.
     Refused(Refusal),
+    /// No link is opened until the person asks for it (`apple_link`): why.
+    NotChosen,
     /// A session runs; requests go here.
     Session(mpsc::Sender<SessionCommand>),
 }
@@ -273,6 +284,8 @@ pub(crate) struct Shared {
     last_connected: Mutex<Option<DeviceId>>,
     /// What a person tries on their own earbuds, and what they opened.
     pub(crate) buds: crate::buds_trials::Desk,
+    /// Where the person chose a link to AirPods.
+    pub(crate) apple_links: crate::apple_link::Desk,
 }
 
 impl Shared {
@@ -500,6 +513,7 @@ impl DeviceManager {
             Arc::clone(&journal),
             config.id_key,
         ));
+        let apple_links = crate::apple_link::Desk::new(config.apple_link_dir.clone());
         let shared = Arc::new(Shared {
             devices: Mutex::new(BTreeMap::new()),
             hub: Arc::new(Hub::default()),
@@ -517,6 +531,7 @@ impl DeviceManager {
             servers: Mutex::new(Vec::new()),
             last_connected: Mutex::new(None),
             buds: crate::buds_trials::Desk::default(),
+            apple_links,
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
         let task = run(Arc::clone(&shared), shutdown_rx);
@@ -747,6 +762,53 @@ impl DeviceManager {
         }
     }
 
+    /// Opens Device Center's link to the AirPods `id` (`on`), now and whenever they are
+    /// connected, or closes it and opens it no more. Asking again starts over after it was given
+    /// up. The choice is kept for the device: the answer comes once it is written.
+    ///
+    /// The answer is [`ApiError::DeviceUnknown`], [`ApiError::NotSupported`] for a device whose
+    /// link is not chosen this way, or [`ApiError::Refused`] when the choice holds but could not
+    /// be written.
+    pub fn set_apple_link(&self, id: &DeviceId, on: bool) -> Ticket<()> {
+        let state = match self.apple_entry(id) {
+            Ok(state) => state,
+            Err(error) => return Ticket::ready(Err(error)),
+        };
+        self.shared.apple_links.set(*id, on);
+        let link = self.shared.apple_links.shown(*id);
+        state.send_if_modified(|s| {
+            s.airpods.as_mut().is_some_and(|a| {
+                let changed = a.link.as_ref() != Some(&link);
+                a.link = Some(link);
+                changed
+            })
+        });
+        let (ticket, completer) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        let shared = Arc::clone(&self.shared);
+        self.shared.runtime.spawn_blocking(move || {
+            let kept = shared.apple_links.keep().map_err(|error| {
+                tracing::warn!(kind = ?error.kind(), "a choice of a link was not written");
+                ApiError::Refused {
+                    reason: "the choice holds now, but could not be written on this computer",
+                }
+            });
+            completer.complete(kept);
+        });
+        ticket
+    }
+
+    /// The state of `id`, when its link is one that is chosen.
+    fn apple_entry(&self, id: &DeviceId) -> Result<watch::Sender<DeviceSnapshot>, ApiError> {
+        let devices = self.shared.devices();
+        let entry = devices.get(id).ok_or(ApiError::DeviceUnknown)?;
+        if !self.shared.config.asks_before_apples_link || !matches!(entry.kind, Kind::Airpods(_)) {
+            return Err(ApiError::NotSupported {
+                reason: "this device has no link that is chosen here",
+            });
+        }
+        Ok(entry.state.clone())
+    }
+
     /// The address the system lists device `id` under, for a front end that shows it because
     /// the user asked to see it (gap G123 (c)). It is not part of [`DeviceSnapshot`]: the front
     /// end holds it only while it shows it, and must never log it (rule D7). Never blocks, and
@@ -967,6 +1029,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
             Control::Refused(refusal) => Err(ApiError::NotSupported {
                 reason: refusal.reason(),
             }),
+            Control::NotChosen => Err(ApiError::Refused {
+                reason: crate::apple_link::NOT_CHOSEN,
+            }),
             Control::Idle => Err(ApiError::NotConnected),
         },
     }
@@ -1128,6 +1193,8 @@ mod pixel_tests;
 
 #[cfg(test)]
 mod airpods_tests;
+#[cfg(test)]
+mod apple_tests;
 #[cfg(test)]
 mod cambridge_tests;
 #[cfg(test)]

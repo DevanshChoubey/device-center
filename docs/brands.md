@@ -106,8 +106,8 @@ them.
 ## Transport caveats
 
 - AirPods and Beats need L2CAP (11 Beats have fewer settings over the serial port, which is used on Windows and macOS): else `Unsupported` on Windows, reason "L2CAP not available on
-  Windows" (spec sections 5.3 and 9.2), and on macOS, reason "L2CAP devices are not supported on macOS
-  yet" (IOBluetooth has L2CAP; device-center does not use it yet). Upstream connects with L2CAP PSM
+  Windows" (spec sections 5.3 and 9.2). On macOS `dc-transport-macos` opens it, only once chosen for the device
+  ([airpods-id-audit.md](airpods-id-audit.md), "Windows and macOS"); never tried on a Mac. Upstream connects with L2CAP PSM
   4097 as its fallback (`airpods/airpodsDevice.js`). On Linux, `dc-transport` opens PSM 4097
   (`0x1001`) directly as a packet channel (`LinkProfile::L2cap`), as MagicPodsCore and librepods
   do; not tried on a real device yet.
@@ -126,9 +126,9 @@ them.
   Windows and macOS always, the device is read over Fast Pair as before, with the reason. Not tried on
   a real device yet.
 - Windows (WinRT) and macOS (IOBluetooth) have a Bluetooth transport that opens RFCOMM links
-  only. Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
+  (macOS also the L2CAP link of AirPods). Every brand whose transport is RFCOMM is therefore Untested on Windows and macOS as well
   as on Linux (`devices.md`); nothing has been tried there on hardware yet. AirPods, the other Beats
-  (L2CAP) and the Edifier models on GATT stay Linux only: on Windows and macOS their readings say why
+  (L2CAP, not on Windows) and the Edifier models on GATT: where they are not opened, their readings say why
   ("L2CAP not available on Windows", "Bluetooth LE (GATT) devices are not supported on Windows
   yet", and the macOS equivalents; the open plan is [low-energy-plan.md](low-energy-plan.md)). Adding a device from the app or `dcx pair` is Linux only;
   Connect and Disconnect work on all three, on Windows for Bluetooth audio devices only.

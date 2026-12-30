@@ -32,6 +32,8 @@ pub(super) enum Call {
     Set(DeviceId, Setting),
     Connect(DeviceId),
     Disconnect(DeviceId),
+    /// Chooses or drops the link to AirPods where it is not opened by itself.
+    AppleLink(DeviceId, bool),
     /// Checks a device on the app's own link (`dcx check`). It changes nothing.
     Check(DeviceId),
     /// Brings the app's window to the front.

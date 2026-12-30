@@ -60,6 +60,7 @@ fn device(model: &str) -> DeviceSnapshot {
     };
     let no = || "not on this model".to_owned();
     s.airpods = Some(AirpodsReadings {
+        link: None,
         noise_control: if m.noise_control.is_some() {
             on(NoiseMode::NoiseCancelling)
         } else {
@@ -536,4 +537,23 @@ fn what_was_sent_says_when_and_that_nobody_knows_more() {
 fn another_brand_has_no_page_here() {
     let s = crate::view::fixtures::studio_cans(72);
     assert_eq!(page(&s, &Writes::new(), &now()), None);
+}
+
+// derived-doc: design/mock/brands/airpods.js scene airpods-mac-stopped; the reason is dc-api's.
+#[test]
+fn a_link_given_up_says_why_and_offers_both_buttons() {
+    let mut s = device("AirPods Pro 2nd Gen");
+    assert_eq!(own_link(&s), None);
+    let why =
+        "The link closed twice in a row, so Device Center stopped opening it. Connect tries again.";
+    s.airpods.as_mut().unwrap().link = Some(AppleLink::Stopped(why.to_owned()));
+    let own = own_link(&s).unwrap();
+    assert!(own.text.ends_with(why), "{}", own.text);
+    assert!(own.connect && own.turn_off);
+    let page = page(&s, &Writes::new(), &now()).unwrap();
+    assert!(matches!(page, Page::Groups { groups, .. } if groups.is_empty()));
+    assert!(sends(&s, &Writes::new(), &now()).is_none());
+    // Not while the earbuds are away: there is nothing to connect to.
+    s.link = LinkState::NotConnected { last_seen: None };
+    assert_eq!(own_link(&s), None);
 }

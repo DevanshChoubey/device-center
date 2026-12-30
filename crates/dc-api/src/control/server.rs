@@ -333,6 +333,10 @@ impl Connection {
             Call::Disconnect(device) => {
                 self.wait_for(id, self.manager.disconnect(&device), Reply::Link);
             }
+            Call::AppleLink(device, on) => {
+                let kept = self.manager.set_apple_link(&device, on);
+                self.wait_for(id, kept, |()| Reply::Done);
+            }
             Call::Check(device) => {
                 self.wait_for(id, self.manager.check(&device), |report| {
                     Reply::Report(Box::new(report))

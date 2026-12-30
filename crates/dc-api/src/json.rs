@@ -1241,6 +1241,19 @@ fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("personalized_volume", &a.personalized_volume);
     r.setting("volume_swipe", &a.volume_swipe);
     r.setting("volume_swipe_length", &a.volume_swipe_length);
+    if let Some(link) = &a.link {
+        r.put("own_link", link.json());
+    }
+}
+
+impl Json for crate::airpods::AppleLink {
+    fn json(&self) -> Value {
+        match self {
+            Self::Off => json!({ "state": "off" }),
+            Self::On => json!({ "state": "on" }),
+            Self::Stopped(why) => json!({ "state": "stopped", "reason": why }),
+        }
+    }
 }
 
 impl Json for crate::airpods::Tune {

@@ -134,6 +134,8 @@ pub enum Intent {
     /// Change a setting of a device. The setting is built from the confirmed value in the
     /// snapshot; the device's answer comes back through the snapshot (see the module docs).
     Write(DeviceId, Setting),
+    /// Choose or drop Device Center's link to AirPods where it is not opened by itself.
+    AppleLink(DeviceId, bool),
     /// Change a setting of a headset with a USB dongle. The headset confirms it through its reading.
     WriteHeadset(DeviceId, dc_api::headsets::HeadsetSetting),
     /// Confirm or perform a Virtuoso XT change, or restore normal operation.

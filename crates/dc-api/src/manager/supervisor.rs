@@ -249,6 +249,8 @@ const EARBUDS_NOT_OPENED: &str =
 /// Why a device shows nothing while the opens of its control channel fail in the system.
 pub(super) const CHANNEL_NOT_OPENED: &str = "the device's control channel could not be opened";
 
+mod apple;
+
 impl SessionKind {
     /// How to open this device's control channel.
     pub(super) fn profile(&self) -> LinkProfile {
@@ -546,7 +548,6 @@ pub(super) async fn run(
     let id = target.id;
     let mut supervisor = Supervisor {
         cancel: shared.cancel.subscribe(),
-        shared,
         state,
         os_connected,
         gate,
@@ -557,6 +558,8 @@ pub(super) async fn run(
         busy_since: None,
         unreached_since: None,
         last_seen: target.last_seen,
+        own: apple::Own::of(&shared, &target),
+        shared,
         target,
     };
     if let SessionKind::Jbl { model, .. } = supervisor.target.kind {
@@ -606,6 +609,8 @@ struct Supervisor {
     unreached_since: Option<Timestamp>,
     /// When the device was last connected before this supervisor started, if known.
     last_seen: Option<Timestamp>,
+    /// Set for a link that is opened only when the person chose it (`apple.rs`).
+    own: Option<apple::Own>,
 }
 
 impl Supervisor {
@@ -646,8 +651,14 @@ impl Supervisor {
 
     async fn serve(&mut self) -> Exit {
         loop {
+            if let Err(exit) = self.wait_until_wanted().await {
+                return exit;
+            }
             if let Err(exit) = self.attempt_once().await {
                 return exit;
+            }
+            if self.given_up() {
+                continue;
             }
             if let Err(exit) = self.back_off().await {
                 return exit;
@@ -663,9 +674,11 @@ impl Supervisor {
         self.may_open().await?;
         let (profile, discovering) = self.next_open();
         let opening = self.gate.opening().await;
+        let mut wish = self.wish();
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
+            () = apple::turned_off(&mut wish) => return Ok(()),
             () = self.gate.closed() => {
                 debug!("a disconnect was asked for while opening");
                 return Ok(());
@@ -712,7 +725,10 @@ impl Supervisor {
             }
             Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
             Err(error) if self.earbuds_go_on_over_fast_pair(&error) => Ok(()),
-            Err(error) => self.open_failed(error).await,
+            Err(error) => {
+                self.own_open_failed(&error);
+                self.open_failed(error).await
+            }
         }
     }
 
@@ -776,6 +792,10 @@ impl Supervisor {
         self.answered();
         let opened = tokio::time::Instant::now();
         let end = self.session(link).await?;
+        if self.turned_off() {
+            return Ok(());
+        }
+        self.own_link_closed();
         let named = crate::check::is_named(&self.state.borrow());
         let ready = end.initialised;
         let journal = &self.shared.journal;
@@ -862,9 +882,17 @@ impl Supervisor {
     fn reopen(&self) -> Reopen {
         let transport = self.shared.transport_handle();
         let (addr, profile) = (self.target.addr, self.target.kind.profile());
+        let wish = self.wish();
         Box::new(move || {
             let transport = Arc::clone(&transport);
-            Box::pin(async move { transport.open(addr, profile).await })
+            let wanted = wish.as_ref().is_none_or(|w| w.borrow().on);
+            Box::pin(async move {
+                if wanted {
+                    transport.open(addr, profile).await
+                } else {
+                    Err(TransportError::NotConnected)
+                }
+            })
         })
     }
 
@@ -881,9 +909,18 @@ impl Supervisor {
             rx,
         );
         tokio::pin!(session);
+        let mut wish = self.wish();
         let result = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => Err(()),
+            () = apple::turned_off(&mut wish) => {
+                // As on shutdown below: the queue may be full, and the session drains it.
+                tokio::select! {
+                    biased;
+                    end = &mut session => Ok(end),
+                    _ = commands.send(SessionCommand::Close) => Ok((&mut session).await),
+                }
+            }
             end = &mut session => Ok(end),
         };
         self.set_control(Control::Idle);
@@ -1061,10 +1098,12 @@ impl Supervisor {
         let wait = Duration::from_millis(delay);
         self.shared.journal.next_try(self.target.id, wait);
         let mut checks = self.shared.check_now.subscribe();
+        let mut wish = self.wish();
         tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
             () = gone(&mut self.os_connected) => return Err(Exit::Gone),
+            () = apple::turned_off(&mut wish) => return Ok(()),
             // The person asked for a check: the same attempt, made now.
             () = asked_for(&mut checks, self.target.id) => {}
             () = tokio::time::sleep(wait) => {}

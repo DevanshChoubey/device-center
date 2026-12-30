@@ -382,7 +382,7 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
+| Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; on macOS built, once chosen, never tried |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
 | Conversation Awareness [AP2] | medium | yes, on Linux, seven models; `api/session/airpods.rs` | device | allowed by the owner 2026-12-30; not tried by us |
@@ -673,7 +673,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Ear detection on or off and the cycle of modes, confirmed | AirPods | (b) they are never reported, so "Send" only | a recording of the earbuds saying them | `airpods/guard.rs` |
 | Level of Adaptive, press-and-hold time, what pressing and holding does, microphone side | AirPods | (b) sources disagree, or one source only | traffic of an iPhone or Mac choosing each value | the same |
 | Rename; case sounds, hearing, head tracking | AirPods | (g) our decision; hearing is health | | the same |
-| Anything | AirPods on Windows and macOS | (g) Windows gives apps no such link; on macOS it is not built | | [brands.md](brands.md) |
+| Anything | AirPods on Windows | (g) Windows gives apps no such link (on macOS built 2026-12-30, once chosen, never tried) | | [brands.md](brands.md) |
 | Two devices at once | Bose QC Ultra Earbuds, both generations | (b) on the byte | the Bose app switching it off and on: `01 0A` | the same |
 | The same | Bose QC Earbuds (2020), Ultra Open Earbuds | (a) | the same | the same |
 | Voice prompts | Bose QC45, QC Headphones | (f), and (e): on a QC45 one bit was lost for good | nothing: leave closed | the same |

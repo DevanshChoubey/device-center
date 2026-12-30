@@ -1,7 +1,7 @@
 //! The IOBluetooth backend for device-center: pure helpers (address, error, UUID, raw-data seams,
 //! run-loop bridge, event fan-out, link sink and the audio rule that lets a device go once macOS
 //! dropped its audio) and the macOS-only `sys` FFI layer, whose `MacBluetooth` lists paired
-//! devices and opens RFCOMM channels on the `dc-iobluetooth` thread. Beside it, `hid_rule` and `sys::hid` reach
+//! devices and opens RFCOMM and L2CAP channels on the `dc-iobluetooth` thread. Beside it, `hid_rule` and `sys::hid` reach
 //! mice and keyboards on USB.
 
 pub mod addr;

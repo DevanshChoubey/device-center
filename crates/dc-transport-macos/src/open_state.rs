@@ -149,6 +149,15 @@ pub fn query_start_failure_ends_open(error: MacError) -> bool {
     }
 }
 
+/// The length to hand `writeSync:length:` for one packet on an L2CAP channel whose outgoing MTU
+/// is `mtu`, or `None` when the packet cannot go out whole. An L2CAP write is one packet: it is
+/// never split, so the protocol on top always sees the boundaries it wrote. An empty packet and an
+/// MTU of 0 (not configured) are refused too.
+#[must_use]
+pub fn whole_packet(len: usize, mtu: u16) -> Option<u16> {
+    u16::try_from(len).ok().filter(|n| *n > 0 && *n <= mtu)
+}
+
 /// The sweep: given `(channel id, host dropped its receiver)` per open channel, the ids to close.
 /// It recovers a close that could not be queued (review I3, rule D4).
 #[must_use]
@@ -222,6 +231,19 @@ mod tests {
         assert_eq!(writer_next(false, true, false), CloseChannel);
         assert_eq!(writer_next(false, false, true), End);
         assert_eq!(writer_next(true, true, true), End);
+    }
+
+    #[test]
+    fn an_l2cap_packet_goes_out_whole_or_not_at_all() {
+        // derived-doc: IOBluetoothL2CAPChannel writeSync:length: "The length of the data may not
+        // exceed the L2CAP channel's outgoing MTU" (objc2-io-bluetooth 0.3.2
+        // `IOBluetoothL2CAPChannel.rs`, read 2026-12-30). Never split: dc-transport's `Link`.
+        assert_eq!(whole_packet(11, 672), Some(11));
+        assert_eq!(whole_packet(672, 672), Some(672));
+        assert_eq!(whole_packet(673, 672), None);
+        assert_eq!(whole_packet(0, 672), None);
+        assert_eq!(whole_packet(1, 0), None);
+        assert_eq!(whole_packet(70_000, u16::MAX), None);
     }
 
     #[test]

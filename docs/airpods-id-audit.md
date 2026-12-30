@@ -9,8 +9,8 @@ control of the Powerbeats Pro 2, and what every other setting is missing. No pac
 cancelling, transparency). 31 models are recognised from the Apple product id in the modalias. The batteries and
 charging are read on every model, and noise control on the models below; noise control is changed in
 `dcx`. Conversational awareness is not shown: the device reports it only once, at connect. Where the
-two earbuds are (in the ear, out of it, in the case) is read on true wireless models that report it. The link is an L2CAP channel, a new kind of link for this app, and on Linux only;
-on Windows and macOS 11 Beats are read over the serial port instead ([earbuds-id-audit.md](earbuds-id-audit.md), "Beats"). The owner has
+two earbuds are (in the ear, out of it, in the case) is read on true wireless models that report it. The link is an L2CAP channel, a new kind of link for this app, on Linux, and on
+macOS only when chosen (see "Windows and macOS"). On Windows and macOS 11 Beats are read over the serial port instead ([earbuds-id-audit.md](earbuds-id-audit.md), "Beats"). The owner has
 no AirPods or Beats, and nothing here has been tried on a real device.
 
 ## Sources
@@ -46,8 +46,7 @@ BudsLink tries the accessory service through the BlueZ profile manager first and
 the PSM only, as MagicPodsCore and librepods do, because bluer's profile route (`rfcomm::profile`) hands the
 connection over only as an RFCOMM `Stream`, which keeps no packet boundaries, and AAP packets have no length field.
 The channel is handed over only once the kernel says it is up, and a connect still pending is never dropped
-(`bluez/l2cap.rs`; see Seen on real devices). Windows and macOS have no transport yet; when they get one, L2CAP
-needs its own backend there.
+(`bluez/l2cap.rs`; see Seen on real devices). macOS has its own backend (see "Windows and macOS"); Windows has none.
 
 The family is recognised by the accessory service `74ec2172-0bad-4d01-8f77-997b2be0722a`
 (`airpodsDevice.js:21`) and the model by the product id in the modalias, `v004Cp<product>d` (Apple's vendor id
@@ -276,16 +275,28 @@ request after 3 s is for them.
 
 ## Windows and macOS
 
-The accessory protocol needs an L2CAP channel (PSM `0x1001`). Nothing below was built or tried.
+The accessory protocol needs an L2CAP channel (PSM `0x1001`).
 
-**macOS.** IOBluetooth has the public call `openL2CAPChannelSync(_:withPSM:delegate:)`
-([Apple](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevice/openl2capchannelsync(_:withpsm:delegate:))).
-It would take: an L2CAP arm in `dc-transport-macos` beside the RFCOMM one, with a channel delegate on the same run loop
-thread, the close-and-open of this change, and a test on a Mac with AirPods. The open question is whether macOS lets an
-app have this channel while the system itself talks to the earbuds. One report has a helper of an AirPods Pro 3 app
-opening `0x1001` on macOS 26.7.3 (`channel opened`, [airpointer #11](https://github.com/oscarcreatess/airpointer/issues/11));
-which call it used is not said, and it then failed for another reason. We found no project that changes settings from a
-Mac this way. So: a small piece of work, then a half day on a real Mac to know whether it works.
+**macOS: built 2026-12-30, never tried on a Mac.** `dc-transport-macos` opens the channel with
+`openL2CAPChannelAsync(_:withPSM:delegate:)`
+([Apple](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevice/openl2capchannelasync(_:withpsm:delegate:)))
+on the same run loop thread as RFCOMM, one packet per callback in and one `writeSync` per packet out; a packet over
+the channel's outgoing MTU is an error. Only a paired device that is already connected is used: the call would open a
+connection otherwise, so that is checked first, and only our own channel is ever closed. Beats with a serial port keep
+that route. Because macOS talks to these earbuds itself and nobody knows what a second channel does, nothing is opened
+until a person chooses it for that device (the button on its page, or `dcx airpods-link <device> on`); the choice is
+kept in `apple-link.json`. A refused or closed channel is tried once more, then left until "Connect" is pressed again or
+the earbuds reconnect.
+
+What a Mac has to show:
+- Whether macOS gives an app this channel while it uses the earbuds. One report has a helper of an AirPods Pro 3 app
+  opening `0x1001` on macOS 26.7.3 (`channel opened`,
+  [airpointer #11](https://github.com/oscarcreatess/airpointer/issues/11)); which call it used is not said, and it then
+  failed for another reason. We found no project that changes settings from a Mac this way. The call's header also says
+  it succeeds when a channel already exists, so whose channel is handed out is unknown.
+- Whether the system reports the accessory service and the Device ID record (from which the model is known) for AirPods.
+  Without the service they are not recognised; without the record they show as needing the model.
+- Whether the channel's callbacks and MTU behave as built, and what closing our channel does to the sound.
 
 **Windows.** Microsoft gives apps no L2CAP channel; a kernel driver does. Two things exist, both made by others:
 - *MagicAAP* (`MagicAAP.sys`, by the author of MagicPodsCore), from Microsoft's Bluetooth echo sample. Its certificate is

@@ -1,4 +1,5 @@
-//! `DcRfcommDelegate`: the RFCOMM channel's delegate.
+//! `DcRfcommDelegate` and `DcL2capDelegate`: the delegates of the two kinds of channel. Both keep
+//! the same [`Ivars`] and act the same way; only the selectors IOBluetooth calls differ.
 //!
 //! IOBluetooth calls it on the main thread, not on `dc-iobluetooth` (observed: macOS 26,
 //! device-center 0.1.10, Galaxy Buds Pro on the owner's Mac, 2026-12-07; hardware gate HW-M0 had
@@ -18,12 +19,15 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::NSObjectProtocol;
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
 use objc2_foundation::NSObject;
-use objc2_io_bluetooth::{IOBluetoothRFCOMMChannel, IOBluetoothRFCOMMChannelDelegate};
+use objc2_io_bluetooth::{
+    IOBluetoothL2CAPChannel, IOBluetoothL2CAPChannelDelegate, IOBluetoothRFCOMMChannel,
+    IOBluetoothRFCOMMChannelDelegate,
+};
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::oneshot;
 
-/// The delegate's state, used from the main thread (callbacks) and `dc-iobluetooth` (sweeps).
+/// A delegate's state, used from the main thread (callbacks) and `dc-iobluetooth` (sweeps).
 pub(super) struct Ivars {
     /// Where bytes read from the device go.
     sink: Mutex<LinkSink>,
@@ -66,7 +70,7 @@ define_class!(
             data: *mut c_void,
             length: usize,
         ) {
-            autoreleasepool(|_| self.on_data(data, length));
+            autoreleasepool(|_| self.ivars().on_data(data, length));
         }
 
         #[unsafe(method(rfcommChannelOpenComplete:status:))]
@@ -75,51 +79,117 @@ define_class!(
             _channel: Option<&IOBluetoothRFCOMMChannel>,
             status: i32,
         ) {
-            autoreleasepool(|_| self.on_open_complete(status));
+            autoreleasepool(|_| self.ivars().on_open_complete(status));
         }
 
         #[unsafe(method(rfcommChannelClosed:))]
         fn rfcomm_channel_closed(&self, _channel: Option<&IOBluetoothRFCOMMChannel>) {
-            autoreleasepool(|_| self.on_closed());
+            autoreleasepool(|_| self.ivars().on_closed());
         }
     }
 );
 
-impl DcRfcommDelegate {
-    /// Makes the delegate for channel `id`; `answer` receives the open's outcome and `inbox` the
-    /// channel's end.
-    pub(super) fn new(
+define_class!(
+    // SAFETY: the superclass `NSObject` has no subclassing requirements; the class does not
+    // implement `Drop`, and its ivars are `'static`.
+    #[unsafe(super(NSObject))]
+    #[name = "DcL2capDelegate"]
+    #[ivars = Ivars]
+    pub(super) struct DcL2capDelegate;
+
+    unsafe impl NSObjectProtocol for DcL2capDelegate {}
+
+    unsafe impl IOBluetoothL2CAPChannelDelegate for DcL2capDelegate {
+        #[unsafe(method(l2capChannelData:data:length:))]
+        fn l2cap_channel_data(
+            &self,
+            _channel: Option<&IOBluetoothL2CAPChannel>,
+            data: *mut c_void,
+            length: usize,
+        ) {
+            autoreleasepool(|_| self.ivars().on_data(data, length));
+        }
+
+        #[unsafe(method(l2capChannelOpenComplete:status:))]
+        fn l2cap_channel_open_complete(
+            &self,
+            _channel: Option<&IOBluetoothL2CAPChannel>,
+            status: i32,
+        ) {
+            autoreleasepool(|_| self.ivars().on_open_complete(status));
+        }
+
+        #[unsafe(method(l2capChannelClosed:))]
+        fn l2cap_channel_closed(&self, _channel: Option<&IOBluetoothL2CAPChannel>) {
+            autoreleasepool(|_| self.ivars().on_closed());
+        }
+    }
+);
+
+/// The constructor and the host's two questions, the same for both delegates.
+macro_rules! delegate_methods {
+    ($class:ident) => {
+        impl $class {
+            /// Makes the delegate for channel `id`; `answer` receives the open's outcome and
+            /// `inbox` the channel's end.
+            pub(super) fn new(
+                id: u64,
+                sink: LinkSink,
+                answer: oneshot::Sender<OpenStep>,
+                inbox: Arc<Inbox>,
+                notes: LinkNotes,
+            ) -> Retained<Self> {
+                let this = Self::alloc().set_ivars(Ivars::new(id, sink, answer, inbox, notes));
+                // SAFETY: `init` on a freshly allocated object whose ivars are set, as
+                // `define_class!` requires; `NSObject`'s `init` takes no arguments and returns
+                // the same object.
+                unsafe { msg_send![super(this), init] }
+            }
+
+            /// Ends the host's `rx`: drops the sink's sender (idempotent).
+            pub(super) fn close_sink(&self) {
+                self.ivars().close_sink();
+            }
+
+            /// Whether the host dropped its receiver, or the sink is already closed.
+            pub(super) fn host_closed(&self) -> bool {
+                self.ivars().host_closed()
+            }
+        }
+    };
+}
+
+delegate_methods!(DcRfcommDelegate);
+delegate_methods!(DcL2capDelegate);
+
+impl Ivars {
+    fn new(
         id: u64,
         sink: LinkSink,
         answer: oneshot::Sender<OpenStep>,
         inbox: Arc<Inbox>,
         notes: LinkNotes,
-    ) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Ivars {
+    ) -> Self {
+        Self {
             sink: Mutex::new(sink),
             open_answer: Mutex::new(Some(answer)),
             id,
             inbox,
             notes,
-        });
-        // SAFETY: `init` on a freshly allocated object whose ivars are set, as `define_class!`
-        // requires; `NSObject`'s `init` takes no arguments and returns the same object.
-        unsafe { msg_send![super(this), init] }
+        }
     }
 
-    /// Ends the host's `rx`: drops the sink's sender (idempotent).
-    pub(super) fn close_sink(&self) {
-        lock(&self.ivars().sink).close();
+    fn close_sink(&self) {
+        lock(&self.sink).close();
     }
 
-    /// Whether the host dropped its receiver, or the sink is already closed.
-    pub(super) fn host_closed(&self) -> bool {
-        lock(&self.ivars().sink).host_closed()
+    fn host_closed(&self) -> bool {
+        lock(&self.sink).host_closed()
     }
 
     /// Answers the pending open, once.
     fn answer(&self, step: OpenStep) {
-        let pending = lock(&self.ivars().open_answer).take();
+        let pending = lock(&self.open_answer).take();
         if let Some(pending) = pending {
             // The `open` future may have given up; the close guard then tears the channel down.
             let _ = pending.send(step);
@@ -128,55 +198,52 @@ impl DcRfcommDelegate {
 
     /// The open ended: told with macOS's own code, which [`OpenStep`] groups.
     fn on_open_complete(&self, status: i32) {
-        let notes = &self.ivars().notes;
         if status == 0 {
-            notes.note(LinkStep::Opened);
+            self.notes.note(LinkStep::Opened);
         } else {
-            notes.failed(SystemCall::Open, status.cast_unsigned());
+            self.notes.failed(SystemCall::Open, status.cast_unsigned());
         }
         self.answer(open_complete(status));
     }
 
-    /// Delivers bytes read from the device; a full or closed sink closes the channel.
+    /// Delivers bytes read from the device, one chunk per callback (an L2CAP callback is one
+    /// packet); a full or closed sink closes the channel.
     fn on_data(&self, data: *mut c_void, length: usize) {
         if data.is_null() || length == 0 {
             return;
         }
-        // SAFETY: the delegate contract for `rfcommChannelData:data:length:` is a valid pointer to
-        // `length` bytes of received data (derived-doc: objc2-io-bluetooth 0.3.2
-        // `IOBluetoothRFCOMMChannel.rs`, protocol `IOBluetoothRFCOMMChannelDelegate`, read
-        // 2026-12-01). The binding does not say how long the buffer lives, so it is used only
-        // inside this callback: `deliver` copies it before the callback returns. The null and
-        // zero-length cases returned above.
+        // SAFETY: the delegate contract for `rfcommChannelData:data:length:` and
+        // `l2capChannelData:data:length:` is a valid pointer to `length` bytes of received data
+        // (derived-doc: objc2-io-bluetooth 0.3.2 `IOBluetoothRFCOMMChannel.rs` and
+        // `IOBluetoothL2CAPChannel.rs`, the delegate protocols, read 2026-12-01 and 2026-12-30).
+        // The binding does not say how long the buffer lives, so it is used only inside this
+        // callback: `deliver` copies it before the callback returns. The null and zero-length
+        // cases returned above.
         let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>().cast_const(), length) };
-        let delivery = lock(&self.ivars().sink).deliver(bytes);
+        let delivery = lock(&self.sink).deliver(bytes);
         match delivery {
             Delivery::Delivered => {}
             Delivery::Overflow | Delivery::Closed => {
                 if delivery == Delivery::Overflow {
-                    self.ivars().notes.note(LinkStep::Ended(LinkEnd::TooFast));
+                    self.notes.note(LinkStep::Ended(LinkEnd::TooFast));
                 }
                 // The sink closed itself (or the host dropped `rx`): the OS channel is closed at
                 // the thread's next turn. The delegate is released on the main thread, after this
                 // callback returned (review I1).
-                self.ivars()
-                    .inbox
-                    .channel(self.ivars().id, ChannelNote::Broken);
+                self.inbox.channel(self.id, ChannelNote::Broken);
             }
         }
     }
 
     /// The device (or the system) closed the channel.
     fn on_closed(&self) {
-        self.ivars().notes.note(LinkStep::Ended(LinkEnd::ByDevice));
+        self.notes.note(LinkStep::Ended(LinkEnd::ByDevice));
         // A close before the open completed is `OpenStep::Closed`; after it, there is no pending
         // answer and this is a no-op.
         self.answer(OpenStep::Closed);
         // Recorded before the sink closes, so the thread forgets the channel rather than closing
         // it a second time when its sweep sees the closed sink.
-        self.ivars()
-            .inbox
-            .channel(self.ivars().id, ChannelNote::Closed);
+        self.inbox.channel(self.id, ChannelNote::Closed);
         self.close_sink();
     }
 }
@@ -240,5 +307,33 @@ mod tests {
         want.channels.insert(7, ChannelNote::Closed);
         assert_eq!(inbox.take(), want);
         assert_eq!(woke.load(SeqCst), 1);
+    }
+
+    #[test]
+    #[allow(
+        clippy::semicolon_if_nothing_returned,
+        reason = "msg_send needs the unit return type spelled out"
+    )]
+    fn each_l2cap_callback_is_one_packet() {
+        // dc-transport's `Link`: one packet per chunk each way.
+        let inbox = Arc::new(Inbox::new(Arc::new(|| {})));
+        let (to_host, mut rx) = mpsc::channel(4);
+        let (sink, _ended) = LinkSink::new(to_host);
+        let (answer, mut opened) = oneshot::channel();
+        let delegate = DcL2capDelegate::new(8, sink, answer, inbox, LinkNotes::none());
+        // SAFETY: the selector and argument types the class implements; nil channel.
+        let (): () = unsafe {
+            msg_send![&*delegate, l2capChannelOpenComplete: None::<&IOBluetoothL2CAPChannel>, status: 0_i32]
+        };
+        for mut packet in [[1_u8, 2], [3, 4]] {
+            let data: *mut c_void = packet.as_mut_ptr().cast();
+            // SAFETY: as above; `data` points at 2 live bytes for the whole call.
+            let (): () = unsafe {
+                msg_send![&*delegate, l2capChannelData: None::<&IOBluetoothL2CAPChannel>, data: data, length: 2_usize]
+            };
+        }
+        assert_eq!(opened.try_recv(), Ok(OpenStep::Opened));
+        assert_eq!(rx.try_recv(), Ok(vec![1, 2]));
+        assert_eq!(rx.try_recv(), Ok(vec![3, 4]));
     }
 }

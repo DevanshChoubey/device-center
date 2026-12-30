@@ -13,6 +13,7 @@ pub mod actions;
 mod address;
 pub mod airpods;
 pub mod alerts;
+mod apple_link;
 mod bose_offer;
 mod bose_own;
 mod bose_snapshot;

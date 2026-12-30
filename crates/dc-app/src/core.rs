@@ -434,6 +434,17 @@ impl AppCore {
         sent
     }
 
+    /// Chooses or drops Device Center's link to the `AirPods` `id` (what a screen's
+    /// `Intent::AppleLink` asks for). The device's snapshot says where the link stands.
+    pub(crate) fn set_apple_link(&mut self, id: DeviceId, on: bool) {
+        let Some(manager) = &self.manager else {
+            return;
+        };
+        // The choice holds at once; the manager logs one it could not write.
+        drop(manager.set_apple_link(&id, on));
+        self.refresh();
+    }
+
     /// How the device's last connect or disconnect stands: waiting, or how it ended while that
     /// still applies (see [`LinkRequests`]).
     pub fn link_request(&self, id: DeviceId) -> Option<LinkRequest> {

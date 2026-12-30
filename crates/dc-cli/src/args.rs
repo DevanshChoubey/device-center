@@ -100,6 +100,15 @@ pub(crate) enum Command {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
         device: String,
     },
+    /// AirPods and Beats on a Mac: have Device Center open its own link to them beside the one of
+    /// macOS, or stop. Nothing is opened before you choose `on`. It is new and was not tried on a
+    /// Mac by us: if your AirPods act strangely, choose `off`.
+    AirpodsLink {
+        /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
+        device: String,
+        /// On or off.
+        value: OnOff,
+    },
     /// Disconnect a device from this computer. It stays paired.
     Disconnect {
         /// Id prefix (at least 4 hex characters, see `dcx list`) or exact name.
