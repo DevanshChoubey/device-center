@@ -843,6 +843,15 @@ New copy (everything else is the approved OPPO and Galaxy wording):
 | Readings only | "Device Center only shows what this model reports. Change its settings on an iPhone, iPad or Mac." |
 | Battery only | "Device Center only shows the battery of this model. Change its settings on an iPhone, iPad or Mac." |
 
+**Volume settings (2026-12-30, proposed).** The group "Volume" on the models that have them: Personalized volume (AirPods 4 with
+ANC, Pro 2, Pro 3), Volume swipe and Time between swipes (AirPods 5 with Wireless Charging Case, Pro 2, Pro 3). Existing switch and
+choice rows. The earbuds report these only when the link opens, so a change may be read back over a new accessory link; the audio
+stays connected, and the note under the card says so before anything is chosen. Scenes: `airpods` and `airpods-volume-wait`,
+`-volume-failed`. New copy: "Volume", "Personalized volume", "The volume follows your surroundings and your habits", "Volume swipe",
+"Swipe up or down on a stem to change the volume", "Time between swipes", "Default", "Longer", "Longest", and the note "Device
+Center reads these when it opens its link to the earbuds, so a change made elsewhere shows after the next connection. To check a
+change it may close and reopen that link once. Your audio stays connected."
+
 **Pause when an earbud comes out (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
 Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
 left: "One earbud is out.", and the notification "One earbud of {name} came out.". Everything else is the approved page.

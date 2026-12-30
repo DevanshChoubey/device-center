@@ -1236,6 +1236,23 @@ fn airpods(r: &mut Readings, a: &AirpodsReadings) {
     r.setting("noise_control", &a.noise_control);
     r.value("conversational_awareness", &a.conversational_awareness);
     r.value("ear_detection", &a.ear_detection);
+    r.setting("personalized_volume", &a.personalized_volume);
+    r.setting("volume_swipe", &a.volume_swipe);
+    r.setting("volume_swipe_length", &a.volume_swipe_length);
+}
+
+impl Json for crate::airpods::Tune {
+    fn json(&self) -> Value {
+        use crate::airpods::SwipeLength;
+        match self {
+            Self::PersonalizedVolume(on) | Self::VolumeSwipe(on) => json!(on),
+            Self::VolumeSwipeLength(length) => json!(match length {
+                SwipeLength::Default => "default",
+                SwipeLength::Longer => "longer",
+                SwipeLength::Longest => "longest",
+            }),
+        }
+    }
 }
 
 impl Json for crate::jbl::PowerOff {

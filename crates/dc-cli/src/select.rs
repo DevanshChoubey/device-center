@@ -401,7 +401,11 @@ fn airpods_settled(s: &DeviceSnapshot) -> bool {
     let Some(a) = &s.airpods else {
         return true;
     };
-    !(waiting(&a.noise_control) || waiting(&a.conversational_awareness))
+    !(waiting(&a.noise_control)
+        || waiting(&a.conversational_awareness)
+        || waiting(&a.personalized_volume)
+        || waiting(&a.volume_swipe)
+        || waiting(&a.volume_swipe_length))
 }
 
 /// Whether connected vivo earbuds have answered everything their model reads on this link.

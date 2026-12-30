@@ -87,7 +87,7 @@ use crate::oppo::oppo_unreadable;
 use crate::pixel_snapshot::pixel_unreadable;
 use crate::refused::errors_to_refusal;
 use crate::sennheiser::sennheiser_unreadable;
-use crate::session::airpods::run_airpods;
+use crate::session::airpods::{Reopen, run_airpods};
 use crate::session::bose::run_bose;
 use crate::session::cambridge::run_cambridge;
 use crate::session::earbuds::run_earbuds;
@@ -300,6 +300,7 @@ impl SessionKind {
     async fn run(
         &self,
         link: dc_transport::Link,
+        reopen: Reopen,
         challenge: Option<[u8; 16]>,
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
@@ -333,7 +334,9 @@ impl SessionKind {
             Self::Sennheiser { older } => {
                 run_sennheiser(link, clock, *older, state, commands).await
             }
-            Self::Airpods { model } => run_airpods(link, clock, model, state, commands).await,
+            Self::Airpods { model } => {
+                run_airpods(link, reopen, clock, model, state, commands).await
+            }
             Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
             Self::Earbuds { model, .. } => run_earbuds(link, model, clock, state, commands).await,
             Self::Vivo { model, tested } => {
@@ -858,12 +861,24 @@ impl Supervisor {
         Ok(())
     }
 
+    /// Opens another link of this device's kind, for the session that needs one
+    /// ([`crate::session::airpods`]).
+    fn reopen(&self) -> Reopen {
+        let transport = self.shared.transport_handle();
+        let (addr, profile) = (self.target.addr, self.target.kind.profile());
+        Box::new(move || {
+            let transport = Arc::clone(&transport);
+            Box::pin(async move { transport.open(addr, profile).await })
+        })
+    }
+
     /// Runs the session until the link drops (`Ok`) or the manager shuts down (`Err`).
     async fn session(&mut self, link: dc_transport::Link) -> Result<SessionEnd, Exit> {
         let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
         self.set_control(Control::Session(commands.clone()));
         let session = self.target.kind.run(
             link,
+            self.reopen(),
             self.shared.config().xiaomi_challenge,
             self.shared.clock().clone(),
             self.state.clone(),

@@ -10,6 +10,7 @@ use dc_core::{DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, Wri
 
 pub use dc_protocol::airpods::messages::{NoiseMode, Placement};
 pub use dc_protocol::airpods::models::{AIRPODS_MODELS, AirpodsModel, Body, Off};
+pub use dc_protocol::airpods::tune::{SwipeLength, Tune, TuneKind};
 
 use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
@@ -32,6 +33,13 @@ pub struct AirpodsReadings {
     /// left one, so neither does this. It is reported on a change; until the first report it is
     /// `NotReadYet`.
     pub ear_detection: Reading<[Placement; 2]>,
+    /// Personalized volume. It, and the two below, are reported when the accessory link opens and
+    /// not when they change elsewhere, so they are dated (`Snapshot`), never `Live`.
+    pub personalized_volume: Reading<WriteState<Tune>>,
+    /// Whether swiping the stem changes the volume.
+    pub volume_swipe: Reading<WriteState<Tune>>,
+    /// The time to wait between two swipes.
+    pub volume_swipe_length: Reading<WriteState<Tune>>,
 }
 
 /// A setting a front end can ask AirPods or Beats to change.
@@ -39,6 +47,19 @@ pub struct AirpodsReadings {
 pub enum AirpodsSetting {
     /// Change the noise control mode: off, noise cancelling or transparency.
     NoiseControl(NoiseMode),
+    /// Change one of the settings the earbuds report when the link opens. The accessory link, not
+    /// the audio, is closed and opened again to read it back.
+    Tune(Tune),
+}
+
+/// What `kind` is called in a sentence.
+#[must_use]
+pub const fn tune_name(kind: TuneKind) -> &'static str {
+    match kind {
+        TuneKind::PersonalizedVolume => "personalized volume",
+        TuneKind::VolumeSwipe => "volume swipe",
+        TuneKind::VolumeSwipeLength => "volume swipe length",
+    }
 }
 
 const SINGLE: [Part; 1] = [Part::Single];
@@ -170,7 +191,19 @@ impl AirpodsReadings {
                 reason: format!("{} has no {what}", model.name),
             }
         }
+        let tune = |kind| {
+            if model.has(kind) {
+                Reading::Error(why.clone())
+            } else {
+                Reading::Unsupported {
+                    reason: format!("{} is not known to have {}", model.name, tune_name(kind)),
+                }
+            }
+        };
         Self {
+            personalized_volume: tune(TuneKind::PersonalizedVolume),
+            volume_swipe: tune(TuneKind::VolumeSwipe),
+            volume_swipe_length: tune(TuneKind::VolumeSwipeLength),
             noise_control: match model.noise_control {
                 Some(Off::Offered | Off::NeedsListeningMode) => Reading::Error(why.clone()),
                 None if model.unread_noise_control() => Reading::Unsupported {
@@ -204,6 +237,29 @@ impl AirpodsReadings {
             if end_writes { time_out(old) } else { old }.make_stale(since)
         });
         update(&mut self.ear_detection, |old| old.make_stale(since));
+        for kind in TuneKind::ALL {
+            update(self.tune_mut(kind), |old| {
+                if end_writes { time_out(old) } else { old }.make_stale(since)
+            });
+        }
+    }
+
+    /// The reading of one of the settings reported when the link opens.
+    #[must_use]
+    pub fn tune(&self, kind: TuneKind) -> &Reading<WriteState<Tune>> {
+        match kind {
+            TuneKind::PersonalizedVolume => &self.personalized_volume,
+            TuneKind::VolumeSwipe => &self.volume_swipe,
+            TuneKind::VolumeSwipeLength => &self.volume_swipe_length,
+        }
+    }
+
+    pub(crate) fn tune_mut(&mut self, kind: TuneKind) -> &mut Reading<WriteState<Tune>> {
+        match kind {
+            TuneKind::PersonalizedVolume => &mut self.personalized_volume,
+            TuneKind::VolumeSwipe => &mut self.volume_swipe,
+            TuneKind::VolumeSwipeLength => &mut self.volume_swipe_length,
+        }
     }
 }
 
