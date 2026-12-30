@@ -6,9 +6,10 @@
 //! Apple AirPods and Beats over the accessory protocol (AAP), an L2CAP channel: the batteries of
 //! every model, and the noise control, conversational awareness and ear detection of the models that
 //! have them.
-//! Only noise control is changed.
+//! Noise control and the settings of [`tune`] are changed.
 
 pub mod guard;
 pub mod messages;
 pub mod models;
 pub mod scrub;
+pub mod tune;

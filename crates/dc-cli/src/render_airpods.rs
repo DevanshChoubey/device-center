@@ -1,6 +1,8 @@
 //! What `dcx` prints for the readings of AirPods and Beats.
 
-use dc_api::airpods::{AirpodsReadings, AirpodsSetting, NoiseMode, Placement};
+use dc_api::airpods::{
+    AirpodsReadings, AirpodsSetting, NoiseMode, Placement, SwipeLength, Tune, TuneKind,
+};
 use dc_core::Freshness;
 
 use crate::render::{reading, switch, write_state};
@@ -23,6 +25,37 @@ pub(crate) fn lines(a: &AirpodsReadings) -> Vec<(String, String)> {
             reading(&a.ear_detection, |v| worn(*v)),
         ),
     ]
+    .into_iter()
+    .chain(TuneKind::ALL.map(|kind| {
+        (
+            title(kind).to_owned(),
+            reading(a.tune(kind), |w| write_state(w, |v| word(*v).to_owned())),
+        )
+    }))
+    .collect()
+}
+
+const fn title(kind: TuneKind) -> &'static str {
+    match kind {
+        TuneKind::PersonalizedVolume => "Personalized volume",
+        TuneKind::VolumeSwipe => "Volume swipe",
+        TuneKind::VolumeSwipeLength => "Time between swipes",
+    }
+}
+
+const fn word(tune: Tune) -> &'static str {
+    match tune {
+        Tune::PersonalizedVolume(on) | Tune::VolumeSwipe(on) => {
+            if on {
+                "On"
+            } else {
+                "Off"
+            }
+        }
+        Tune::VolumeSwipeLength(SwipeLength::Default) => "Default",
+        Tune::VolumeSwipeLength(SwipeLength::Longer) => "Longer",
+        Tune::VolumeSwipeLength(SwipeLength::Longest) => "Longest",
+    }
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
@@ -33,6 +66,9 @@ pub(crate) fn confirmed_value(
     match setting {
         AirpodsSetting::NoiseControl(_) => {
             crate::confirmed(&a.noise_control, |v| mode(*v).to_owned())
+        }
+        AirpodsSetting::Tune(tune) => {
+            crate::confirmed(a.tune(tune.kind()), |v| word(*v).to_owned())
         }
     }
 }

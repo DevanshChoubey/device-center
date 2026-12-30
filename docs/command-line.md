@@ -19,6 +19,7 @@ dcx set <id-or-name> dsee on                      # or off
 dcx set <id-or-name> pause-when-taken-off off     # or on
 dcx set <id-or-name> auto-power-off 30m           # off, on, 5m, 30m, 1h, 3h
 dcx set <id-or-name> voice-notifications on       # or off
+dcx set <id-or-name> airpods volume-swipe on       # some AirPods; also personalized-volume, volume-swipe-length longer
 dcx watch <id-or-name>            # a line per change, until Ctrl-C
 dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings

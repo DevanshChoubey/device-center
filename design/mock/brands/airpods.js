@@ -11,6 +11,13 @@
   const noise = options => ({ type: "modes", key: "noise", title: "Noise control", value: "nc", options, words: v => WORDS[v] });
   const ear = value => ({ type: "value", key: "ear", title: "Ear detection", value });
   const buds = (l, r, c) => [{ key: "l", label: "Left", pct: l }, { key: "r", label: "Right", pct: r }, { key: "case", label: "Case", pct: c }];
+  /* Reported when the link opens (dc-api `Tune`): proposed 2026-12-30. */
+  const VOLUME_NOTE = "Device Center reads these when it opens its link to the earbuds, so a change made elsewhere shows after the next connection. To check a change it may close and reopen that link once. Your audio stays connected.";
+  const onOff = (key, title, sub, value) => ({ type: "switch", key, title, sub, value });
+  const volume = () => ({ title: "Volume", note: VOLUME_NOTE, rows: [
+    onOff("personal", "Personalized volume", "The volume follows your surroundings and your habits", "on"),
+    onOff("swipe", "Volume swipe", "Swipe up or down on a stem to change the volume", "on"),
+    { type: "choice", key: "between", title: "Time between swipes", value: "Default", options: [["Default"], ["Longer"], ["Longest"]] }] });
   /* No mode to select: the row says why, and nothing about choosing one. */
   const lines = (d, texts) => fv(`${d.id}.noise.read`, "") ? [] : texts.map(text => ({ type: "reason", text }));
   KIT.brand({
@@ -19,6 +26,7 @@
       { id: "appro", name: "Studio Pods", model: "Apple AirPods Pro 2nd Gen", brand: "Apple", cls: "earbuds", ear: true, parts: buds(99, 100, 17),
         page: d => ({ groups: [
           { title: "Noise control", rows: [noise([TRANSPARENCY, NC]), ...lines(d, [NO_OFF, NO_ADAPTIVE])] },
+          volume(),
           { title: "Controls", rows: [ear("Both in the ear"),
             { type: "value", title: "Conversational awareness", value: null, sub: "The earbuds report it only when they connect, not when it changes" }] }] }) },
       { id: "apmax", name: "Desk Max", model: "Apple AirPods Max", brand: "Apple", cls: "headphones", parts: [{ key: "main", label: "Headphones", pct: 80 }],
@@ -33,6 +41,8 @@
     ],
     scenes: {
       "airpods": ["AirPods Pro 2nd Gen", { dev: "appro" }],
+      "airpods-volume-wait": ["Volume setting being read back", { dev: "appro", f: { personal: "on>off" } }],
+      "airpods-volume-failed": ["Volume setting not confirmed", { dev: "appro", f: { personal: "on!off" } }],
       "airpods-wait": ["Mode waiting", { dev: "appro", f: { noise: "nc>transparency" } }],
       "airpods-failed": ["Mode not confirmed", { dev: "appro", f: { noise: "nc!transparency" } }],
       "airpods-adaptive": ["Adaptive is on", { dev: "appro", f: { noise: "adaptive" } }],

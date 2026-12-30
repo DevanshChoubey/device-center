@@ -72,6 +72,20 @@ capture has `FE` as the third mask byte (L35) and says `FF FF FF FF` works too (
 (`enums/AapNotificationsMode.h:22-39`). Nobody knows what the mask bytes mean; we send `FF`, the one value both
 sources send or say works. Mode `04` (adaptive) is refused by the guard.
 
+**Settings reported when the link opens** (2026-12-30). `09 26` (personalized volume, `01` on, `02` off), `09 25`
+(volume swipe, the same) and `09 23` (time between swipes, `00` default, `01` longer, `02` longest): librepods
+`89356c0` `docs/control_commands.md` L134-L148 and MagicPodsCore `31714b4` `setters/AapSet*.cpp:18`. librepods' app
+counts the swipe time from `01` (`AccessibilitySettingsScreen.kt`); its own document, MagicPodsCore, CAPod and a real
+Pro 3 that reports `00` (LinuxPods `9b46bf0` `docs/protocol/aap/settings.md`) count from `00`, which is what we do.
+
+| Setting | Models (both CAPod `60e5603` `PodModel.kt` and librepods `89356c0` `data/AirPods.kt`) |
+| :--- | :--- |
+| Personalized volume | AirPods 4th Gen with ANC, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen |
+| Volume swipe and the time between swipes | AirPods 5th Gen with Wireless Charging Case, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen |
+
+librepods also gives personalized volume to the two AirPods 5th Gen and CAPod does not, so they do not get it. zeffd/airpods
+found that an AirPods 4 with ANC refuses volume swipe, which fits the table.
+
 ## Never sent
 
 | Packet | Why |
@@ -179,6 +193,15 @@ and CAPod say of its shape; if it reports left and right they are ignored and th
 
 ## What confirms a write
 
+Personalized volume and volume swipe are sent only after the earbuds reported the setting on this connection (so a
+device that does not have it is never asked). They are always sent, also when the value is the one reported, as it may
+have been changed on a phone since. A report of the value within 2 s confirms. Otherwise the accessory channel (L2CAP,
+not the audio link) is closed, opened again after 0.5 s, and the value the earbuds report then decides; with none within
+8 s the change is not confirmed. LinuxPods `9b46bf0` `docs/protocol/aap/session.md` shows the settings reported on each
+new channel, also on a pair that was already connected (Pro 2 USB-C, #149), and zeffd/airpods `02845aa` `README.md`
+says to reconnect and read. Nothing of this was tried by us, and no source shows our exact close and open.
+Values are dated (`Snapshot`), as a later change elsewhere is not reported.
+
 | Setting | Confirmed by | Limits |
 | :--- | :--- | :--- |
 | Noise control | The device's report of the new mode, within 5 s (librepods L206, MagicPodsCore) | A report of another mode keeps the change waiting; after 5 s it is not confirmed and the reported mode is shown, unless it is the mode the change replaces: that report can be old news, so the change stays "not confirmed" (Seen on real devices). librepods L208: a model with adaptive answers with another mode when the specific features packet was not sent, which this rule turns into "not confirmed" |
@@ -222,11 +245,37 @@ request after 3 s is for them.
 - **Ear detection per side.** The report names the earbuds by role, not left and right (Read). A separate report
   (`08`) tells which side has the role, but it comes after this one, so pairing the two could name the wrong ear.
 - **Pausing playback on ear detection.** Not done; only the reading is there.
-- **Other settings sent at connect** (press speed, one-earbud noise cancelling, adaptive level and the rest): the
-  same ruling as conversational awareness, as a value could be shown as current after it changed.
+- **Other settings sent at connect** (press speed, one-earbud noise cancelling, adaptive level and the rest): not
+  opened (Open).
 - **Silence check.** None (rule H6): an idle device sends nothing.
 - **Refresh.** Does nothing: every value is a report, and there is no question to ask again.
 - **Device information** (name, serial numbers, firmware): it carries identifiers, and nothing here needs it.
+
+## Windows and macOS
+
+The accessory protocol needs an L2CAP channel (PSM `0x1001`). Nothing below was built or tried.
+
+**macOS.** IOBluetooth has the public call `openL2CAPChannelSync(_:withPSM:delegate:)`
+([Apple](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevice/openl2capchannelsync(_:withpsm:delegate:))).
+It would take: an L2CAP arm in `dc-transport-macos` beside the RFCOMM one, with a channel delegate on the same run loop
+thread, the close-and-open of this change, and a test on a Mac with AirPods. The open question is whether macOS lets an
+app have this channel while the system itself talks to the earbuds. One report has a helper of an AirPods Pro 3 app
+opening `0x1001` on macOS 26.7.3 (`channel opened`, [airpointer #11](https://github.com/oscarcreatess/airpointer/issues/11));
+which call it used is not said, and it then failed for another reason. We found no project that changes settings from a
+Mac this way. So: a small piece of work, then a half day on a real Mac to know whether it works.
+
+**Windows.** Microsoft gives apps no L2CAP channel; a kernel driver does. Two things exist, both made by others:
+- *MagicAAP* (`MagicAAP.sys`, by the author of MagicPodsCore), from Microsoft's Bluetooth echo sample. Its certificate is
+  no longer trusted, so it loads only in Windows test mode with Secure Boot off
+  ([nah1121/Pods](https://github.com/nah1121/Pods/blob/4b51e5831830ad7db987d258db08b105bba11fc8/docs/INSTALL-DRIVER.md#L43-L77));
+  one program at a time can use it. MagicPods' own page about it could not be opened from our session.
+- *A signed driver of others*: [Gumko/airpods-native-win](https://github.com/Gumko/airpods-native-win/tree/8f5479099df5cbfa9369e45c2d65225ba4e43bf8)
+  takes over the whole Bluetooth USB radio with the WinUSB driver of Windows and hands it back through the signed
+  `usbip-win2` driver, keeping Secure Boot on. It does not work with every radio and a fault there takes the computer's
+  Bluetooth with it.
+
+Neither is something to ship: the first asks the owner to lower the computer's security, the second takes over all of
+Bluetooth. Recommendation: build nothing for Windows.
 
 ## Open
 
@@ -248,4 +297,14 @@ request after 3 s is for them.
 - **Adaptive.** `4D` with `FF` is from a Mac's traffic (librepods). With it a Pro 3 echoed `0D 04` (LinuxPods `9b46bf0`
   `docs/protocol/aap/noise-control.md` L221), and a Pro 2 did too (PodBridge issue 159). `D7` works as well on a Pro 3 (capod). The bytes differ, so the packet
   stays out until there is a recording (decided 2026-12-25).
+- **Looked again on 2026-12-30.** The settings are reported on every new channel (LinuxPods `9b46bf0`,
+  `docs/protocol/aap/session.md`, real Pro 3 and Pro 2 USB-C; CAPod `60e5603` captures of Pro, Pro 2 USB-C, Pro 3), and
+  opening it again is now how a change of personalized volume or volume swipe is checked. The same would open
+  conversational awareness (`09 28`), one-earbud noise cancelling (`09 1B`) and press speed (`09 17`); they are on the
+  never-sent list, which only the owner takes something off. Also waiting on the owner, with what the sources give:
+  press-and-hold cycle (`09 1A`) and ear detection (`09 0A`), never reported, so "Send" only.
+  **Adaptive level** (`09 2E`): the sources disagree which end is more noise (librepods `AAP Definitions.md` L258:
+  `100` filters more; CAPod `DefaultAapDeviceProfile.kt` L91: `0` filters most). **Press-and-hold time** (`09 18`): `01`
+  is "shorter" in MagicPodsCore and CAPod and "slower" in librepods. **Microphone side** (`09 01`): never reported, and
+  only CAPod says which models have it.
 - **Beats** (Studio Buds, Studio Pro, Solo Pro, Studio 3): one owner of the Studio Buds says that Transparency does nothing; for the others only a list of features.

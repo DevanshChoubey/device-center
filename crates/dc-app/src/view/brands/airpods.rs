@@ -7,7 +7,8 @@
 //! model whose settings this app cannot read or change has its battery and one footnote.
 
 use dc_api::airpods::{
-    AirpodsReadings, AirpodsSetting, ModeRefusal, NoiseMode, Placement, mode_choices, model_of,
+    AirpodsModel, AirpodsReadings, AirpodsSetting, ModeRefusal, NoiseMode, Placement, SwipeLength,
+    Tune, TuneKind, mode_choices, model_of,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, ReadError, Reading};
@@ -18,6 +19,10 @@ use crate::writes::Writes;
 
 /// The noise control group's title and its row's.
 const NOISE: &str = "Noise control";
+/// The group of the settings the earbuds report when the link opens.
+const VOLUME: &str = "Volume";
+/// What is said under that group, before anything is chosen.
+const VOLUME_NOTE: &str = "Device Center reads these when it opens its link to the earbuds, so a change made elsewhere shows after the next connection. To check a change it may close and reopen that link once. Your audio stays connected.";
 /// The group of what the earbuds only report.
 const CONTROLS: &str = "Controls";
 /// The ear detection row.
@@ -84,6 +89,7 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             });
         }
     }
+    volume(&mut k, model, r);
     k.group(CONTROLS);
     if model.ear_detection {
         k.value(EAR_DETECTION, Field::reported(&ear_detection(r)), |v| {
@@ -95,6 +101,52 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         k.value(CONVERSATIONAL_AWARENESS, shown, |on| on_off(*on));
     }
     Some(k.finish())
+}
+
+/// Personalized volume and volume swipe, on the models that have them.
+fn volume(k: &mut Kit<'_>, model: &AirpodsModel, r: &AirpodsReadings) {
+    if !TuneKind::ALL.into_iter().any(|kind| model.has(kind)) {
+        return;
+    }
+    k.group(VOLUME);
+    k.group_note(VOLUME_NOTE);
+    let on = |t| matches!(t, Tune::PersonalizedVolume(true) | Tune::VolumeSwipe(true));
+    let set = |t| Setting::Airpods(AirpodsSetting::Tune(t));
+    if model.has(TuneKind::PersonalizedVolume) {
+        let field = Field::from(&r.personalized_volume).map(on);
+        k.switch("Personalized volume", field, |v| {
+            set(Tune::PersonalizedVolume(v))
+        })
+        .sub("The volume follows your surroundings and your habits");
+    }
+    if model.has(TuneKind::VolumeSwipe) {
+        let field = Field::from(&r.volume_swipe).map(on);
+        k.switch("Volume swipe", field, |v| set(Tune::VolumeSwipe(v)))
+            .sub("Swipe up or down on a stem to change the volume");
+    }
+    if model.has(TuneKind::VolumeSwipeLength) {
+        let length = |l| Tune::VolumeSwipeLength(l);
+        k.choice(
+            "Time between swipes",
+            &r.volume_swipe_length,
+            &[
+                ("Default", length(SwipeLength::Default)),
+                ("Longer", length(SwipeLength::Longer)),
+                ("Longest", length(SwipeLength::Longest)),
+            ],
+            |t| swipe_words(*t).to_owned(),
+            set,
+        );
+    }
+}
+
+const fn swipe_words(tune: Tune) -> &'static str {
+    match tune {
+        Tune::VolumeSwipeLength(SwipeLength::Default) => "Default",
+        Tune::VolumeSwipeLength(SwipeLength::Longer) => "Longer",
+        Tune::VolumeSwipeLength(SwipeLength::Longest) => "Longest",
+        Tune::PersonalizedVolume(_) | Tune::VolumeSwipe(_) => "",
+    }
 }
 
 fn segment(mode: NoiseMode) -> Segment<NoiseMode> {

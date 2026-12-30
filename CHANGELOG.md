@@ -5,7 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
 - Corsair: the Ironclaw RGB and Nightsword RGB mice can change angle snapping and the colour of each DPI stage, and the Scimitar RGB Elite (by cable) angle snapping; three more receivers and seven more headset receivers (older Void and Void Pro Wireless, HS80 MAX) show their battery. Not checked on a real device.
+- AirPods on Linux can change Personalized Volume (AirPods 4 with ANC, Pro 2 and Pro 3) and volume swipe with the time between swipes (AirPods 5 with Wireless Charging Case, Pro 2 and Pro 3). To check a change Device Center may close and reopen its own control link, and your audio stays connected. Not checked on a real device.
 
 ## 0.1.32
 

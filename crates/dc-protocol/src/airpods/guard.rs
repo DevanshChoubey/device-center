@@ -15,6 +15,7 @@
 use thiserror::Error;
 
 use super::messages::{HEADER, NOISE_CONTROL, NoiseMode, Request, SETTING};
+use super::tune::TuneKind;
 use crate::wire::Source;
 
 /// A packet we send.
@@ -28,6 +29,15 @@ pub struct Sent {
     pub upstream: &'static str,
     /// The two sources BudsLink credits, each giving the same bytes.
     pub second: [Source; 2],
+}
+
+/// A setting of [`super::tune`] this app changes: a packet `0x0409` with its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentSetting {
+    /// Which setting.
+    pub kind: TuneKind,
+    /// Two separate projects, each with the number and the values.
+    pub sources: [Source; 2],
 }
 
 /// A packet that must never be sent.
@@ -51,6 +61,39 @@ macro_rules! librepods {
                 $line
             ),
             date: "2026-12-05",
+        }
+    };
+}
+
+/// A line of librepods `docs/control_commands.md`.
+macro_rules! librepods_control {
+    ($name:literal, $line:literal) => {
+        Source::Command {
+            name: $name,
+            id: 0x0409,
+            url: concat!(
+                "https://github.com/librepods-org/librepods/blob/",
+                "89356c08cea3db0b6b54792d9329d09a87cc85fa/docs/control_commands.md#L",
+                $line
+            ),
+            date: "2026-12-30",
+        }
+    };
+}
+
+/// A line of a `MagicPodsCore` setter under `src/sdk/aap/`, read 2026-12-30.
+macro_rules! magicpods_setter {
+    ($name:literal, $file:literal) => {
+        Source::Command {
+            name: $name,
+            id: 0x0409,
+            url: concat!(
+                "https://github.com/steam3d/MagicPodsCore/blob/",
+                "31714b419cd9b93368105d0dfb27f4b321a25818/src/sdk/aap/setters/",
+                $file,
+                "#L18"
+            ),
+            date: "2026-12-30",
         }
     };
 }
@@ -105,6 +148,32 @@ pub static SENT: &[Sent] = &[
         second: [
             librepods!("Changing Noise Control", 0x0409, "196"),
             magicpods!("AapSetAnc", 0x0409, "setters/AapSetAnc.cpp", "19"),
+        ],
+    },
+];
+
+/// Every setting of [`super::tune`] we change. The models that have each one are in
+/// [`super::models`]. The earbuds report these when the link opens and not when they change.
+pub static SENT_SETTINGS: &[SentSetting] = &[
+    SentSetting {
+        kind: TuneKind::PersonalizedVolume,
+        sources: [
+            librepods_control!("Adaptive Volume Config", "145"),
+            magicpods_setter!("AapSetPersonalizedVolume", "AapSetPersonalizedVolume.cpp"),
+        ],
+    },
+    SentSetting {
+        kind: TuneKind::VolumeSwipe,
+        sources: [
+            librepods_control!("VolumeSwipeMode", "141"),
+            magicpods_setter!("AapSetVolumeSwipe", "AapSetVolumeSwipe.cpp"),
+        ],
+    },
+    SentSetting {
+        kind: TuneKind::VolumeSwipeLength,
+        sources: [
+            librepods_control!("VolumeSwipeInterval", "134"),
+            magicpods_setter!("AapSetVolumeSwipeLength", "AapSetVolumeSwipeLength.cpp"),
         ],
     },
 ];
@@ -184,6 +253,15 @@ pub fn encode(request: Request) -> Result<Vec<u8>, Refusal> {
             0x00,
         ])),
         Request::SetNoiseControl(mode @ NoiseMode::Adaptive) => Err(Refusal::Mode(mode)),
+        Request::SetTune(tune) => Ok(packet(&[
+            SETTING,
+            0x00,
+            tune.kind().id(),
+            tune.byte(),
+            0x00,
+            0x00,
+            0x00,
+        ])),
     }
 }
 
@@ -220,6 +298,49 @@ mod tests {
                 assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
                 assert_eq!(date, "2026-12-05");
             }
+        }
+    }
+
+    // Rule H2: two separate projects each, pinned.
+    #[test]
+    fn every_setting_has_two_sources_that_agree() {
+        let kinds: Vec<_> = SENT_SETTINGS.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, TuneKind::ALL);
+        for s in SENT_SETTINGS {
+            let projects = s.sources.map(|source| {
+                assert!(source.agrees_id(0x0409));
+                let Source::Command { url, date, .. } = source else {
+                    panic!("{:?} has no pinned source", s.kind);
+                };
+                assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
+                assert_eq!(date, "2026-12-30");
+                url.split('/').nth(4)
+            });
+            assert_ne!(projects[0], projects[1]);
+        }
+    }
+
+    // derived-doc: librepods docs/control_commands.md L134-L148; MagicPodsCore
+    // AapSetVolumeSwipe.cpp:18, AapVolumeSwipeLengthMode.h.
+    #[test]
+    fn every_setting_and_its_bytes() {
+        use super::super::tune::{SwipeLength, Tune};
+        for (tune, bytes) in [
+            (Tune::PersonalizedVolume(true), "26 01"),
+            (Tune::PersonalizedVolume(false), "26 02"),
+            (Tune::VolumeSwipe(true), "25 01"),
+            (Tune::VolumeSwipe(false), "25 02"),
+            (Tune::VolumeSwipeLength(SwipeLength::Default), "23 00"),
+            (Tune::VolumeSwipeLength(SwipeLength::Longer), "23 01"),
+            (Tune::VolumeSwipeLength(SwipeLength::Longest), "23 02"),
+        ] {
+            let built = encode(Request::SetTune(tune));
+            assert_eq!(
+                built,
+                Ok(hex(&format!("04 00 04 00 09 00 {bytes} 00 00 00"))),
+                "{tune:?}"
+            );
+            assert!(built.is_ok_and(|p| SENT.iter().any(|s| s.id == id(&p))));
         }
     }
 

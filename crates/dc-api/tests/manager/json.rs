@@ -548,7 +548,7 @@ async fn airpods_readings() {
     assert_names(
         &r,
         "battery_left battery_right battery_case firmware noise_control conversational_awareness \
-         ear_detection",
+         ear_detection personalized_volume volume_swipe volume_swipe_length",
     );
     assert_values(
         &r,

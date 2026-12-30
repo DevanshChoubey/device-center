@@ -25,6 +25,22 @@ fn on(mode: NoiseMode) -> Reading<WriteState<NoiseMode>> {
     live(WriteState::Confirmed(mode))
 }
 
+/// The reading of a setting read at connect, or `Unsupported` on a model without it.
+fn tune(m: &AirpodsModel, kind: TuneKind, value: Tune) -> Reading<WriteState<Tune>> {
+    if m.has(kind) {
+        Reading::Value {
+            value: WriteState::Confirmed(value),
+            freshness: Freshness::Snapshot {
+                read_at: at("2026-11-25T14:00:00Z"),
+            },
+        }
+    } else {
+        Reading::Unsupported {
+            reason: "not on this model".to_owned(),
+        }
+    }
+}
+
 /// A connected `model` with both earbuds worn and noise cancelling on, as far as it reports them.
 fn device(model: &str) -> DeviceSnapshot {
     let m = AIRPODS_MODELS.iter().find(|m| m.name == model).unwrap();
@@ -67,6 +83,17 @@ fn device(model: &str) -> DeviceSnapshot {
         } else {
             Reading::Unsupported { reason: no() }
         },
+        personalized_volume: tune(
+            m,
+            TuneKind::PersonalizedVolume,
+            Tune::PersonalizedVolume(true),
+        ),
+        volume_swipe: tune(m, TuneKind::VolumeSwipe, Tune::VolumeSwipe(true)),
+        volume_swipe_length: tune(
+            m,
+            TuneKind::VolumeSwipeLength,
+            Tune::VolumeSwipeLength(SwipeLength::Default),
+        ),
     });
     s
 }
@@ -129,7 +156,7 @@ fn a_pro_2_offers_two_modes_and_says_why_not_the_others() {
     let (groups, note) = groups(&s);
     assert_eq!(
         groups.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
-        ["Noise control", "Controls"]
+        ["Noise control", "Volume", "Controls"]
     );
     assert_eq!(note, CONFIRMED_NOTE);
     let m = strip(&groups[0].rows);
@@ -138,7 +165,7 @@ fn a_pro_2_offers_two_modes_and_says_why_not_the_others() {
     assert_eq!(m.write(1), None, "the one that is on");
     assert_eq!(reasons(&groups[0].rows), [NO_OFF, NO_ADAPTIVE]);
     assert_eq!(
-        groups[1].rows,
+        groups[2].rows,
         [
             value("Ear detection", None, Some("Both in the ear")),
             value("Conversational awareness", Some(CA_LINE), None),
@@ -297,6 +324,18 @@ fn after_a_lost_link_the_values_are_dated_and_off() {
         value: [Placement::InEar, Placement::InEar],
         freshness: Freshness::Stale { since },
     };
+    let a = s.airpods.as_mut().unwrap();
+    for reading in [
+        &mut a.personalized_volume,
+        &mut a.volume_swipe,
+        &mut a.volume_swipe_length,
+    ] {
+        let value = reading.value().cloned().unwrap();
+        *reading = Reading::Value {
+            value,
+            freshness: Freshness::Stale { since },
+        };
+    }
     let (groups, note) = groups(&s);
     let m = strip(&groups[0].rows);
     assert_eq!((m.write(0), m.write(1)), (None, None));
@@ -378,6 +417,60 @@ fn every_model_has_the_page_in_place_of_the_notice() {
         s.link = LinkState::NotConnected { last_seen: None };
         assert!(settings_in_app(&s), "{} not connected", model.name);
     }
+}
+
+// `airpods`: the volume settings, each only on the models two sources name, and the note that says what
+// a change does before anything is chosen.
+#[test]
+fn the_volume_settings_are_drawn_on_the_models_that_have_them() {
+    let group = |model: &str| {
+        let s = device(model);
+        groups(&s).0.into_iter().find(|g| g.title == "Volume")
+    };
+    for model in ["AirPods Max", "AirPods 3rd Gen", "Beats Studio Pro"] {
+        assert!(group(model).is_none(), "{model}");
+    }
+    let pro = group("AirPods Pro 2nd Gen").unwrap();
+    assert_eq!(pro.note.as_deref(), Some(VOLUME_NOTE));
+    assert_eq!(pro.rows.len(), 3);
+    let anc = group("AirPods 4th Gen with ANC").unwrap();
+    let [Row::Switch(personal)] = anc.rows.as_slice() else {
+        panic!("{:?}", anc.rows);
+    };
+    assert_eq!(personal.title, "Personalized volume");
+    assert!(personal.on && personal.enabled);
+    assert_eq!(
+        personal.target,
+        Setting::Airpods(AirpodsSetting::Tune(Tune::PersonalizedVolume(false)))
+    );
+}
+
+// `airpods-volume-failed` (rule A5)
+#[test]
+fn a_volume_setting_not_confirmed_stays_on_what_was_reported() {
+    let mut s = device("AirPods Pro 2nd Gen");
+    s.airpods.as_mut().unwrap().personalized_volume = live(WriteState::NotConfirmed {
+        requested: Tune::PersonalizedVolume(false),
+        last_confirmed: Tune::PersonalizedVolume(true),
+    });
+    let rows = rows(&s);
+    let found = rows.iter().find_map(|r| match r {
+        Row::Switch(sw) if sw.title == "Personalized volume" => Some(sw),
+        Row::Switch(_)
+        | Row::ModeStrip(_)
+        | Row::Choice(_)
+        | Row::Slider(_)
+        | Row::Value(_)
+        | Row::Reason(_) => None,
+    });
+    let sw = found.unwrap();
+    assert!(sw.on);
+    assert_eq!(
+        sw.retry,
+        Some(Setting::Airpods(AirpodsSetting::Tune(
+            Tune::PersonalizedVolume(false)
+        )))
+    );
 }
 
 #[test]

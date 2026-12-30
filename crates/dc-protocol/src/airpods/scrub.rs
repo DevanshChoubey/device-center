@@ -118,6 +118,7 @@ fn passes(packet: &[u8]) -> bool {
         Message::Battery(Ok(_))
         | Message::NoiseControl(_)
         | Message::ConversationalAwareness(_)
+        | Message::Tune(..)
         | Message::EarDetection(_) => true,
         Message::Battery(Err(_)) | Message::Other => [
             Request::Handshake,

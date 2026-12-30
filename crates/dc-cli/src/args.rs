@@ -422,7 +422,9 @@ pub(crate) enum Change {
         change: SennheiserChange,
     },
     /// Settings of AirPods and Beats.
-    #[command(about = "Settings of AirPods and Beats (noise control)")]
+    #[command(
+        about = "Settings of AirPods and Beats (noise control, personalized volume, volume swipe)"
+    )]
     Airpods {
         /// The setting to change.
         #[command(subcommand)]

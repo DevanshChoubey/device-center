@@ -200,7 +200,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Xiaomi | Xiaomi Buds 5 Pro, Xiaomi Clip | 🟡 | 🟡 | 🟡 | | | not tested on hardware; the app (G136) and `dcx` show some settings and change none |
 | Earbuds | Xiaomi | the other 12 Xiaomi and Redmi earbuds ([brands.md](brands.md)) | 🟡 | 🟡 | 🟡 | | | not tested on hardware; battery and firmware only |
 | Headphones | Xiaomi | Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; firmware only: no source shows what their battery reports |
-| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC; 5th Gen without the Wireless Charging Case: no owner has reported trying it); where the earbuds are; Windows and macOS: L2CAP link, not available there |
+| Earbuds | Apple | AirPods Pro, Pro 2nd Gen, Pro 2nd Gen USB-C, Pro 3rd Gen, AirPods 4th Gen with ANC, 5th Gen (both cases) | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (off only on the Pro and 4th Gen with ANC; 5th Gen without the Wireless Charging Case: no owner has reported trying it); personalized volume (Pro 2nd and 3rd Gen, 4th Gen with ANC) and volume swipe (Pro 2nd and 3rd Gen, 5th Gen with Wireless Charging Case); where the earbuds are; Windows and macOS: L2CAP link, not available there |
 | Headphones | Apple | AirPods Max, Max USB-C, Max 2 | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (Max 2: no owner has reported trying it); Windows and macOS: L2CAP link, not available there |
 | Earbuds | Beats | Fit Pro, Powerbeats Fit, Powerbeats Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; Linux: noise control in the app (G135) and `dcx`, and where the earbuds are (Fit Pro and Powerbeats Pro 2); Windows and macOS: another link, the serial port ([earbuds-id-audit.md](earbuds-id-audit.md)): battery, noise cancelling with one earbud and, on the Powerbeats Pro 2, the sounds of the case, but no noise control (no owner has reported trying any) |
 | Earbuds | Beats | Studio Buds Plus | 🟡 | — | — | | | not tested on hardware; noise control in the app (G135) and `dcx` (no owner has reported trying it); Windows and macOS: L2CAP link, not available there: battery only, over the serial port |
@@ -1208,6 +1208,9 @@ check that no address or serial is left).
 - Change the mode with a long press on the stem: does `dcx watch` show it?
 - Take an earbud out and put it in the case: do the batteries update on the same connection?
 - Leave the earbuds quiet for 10 minutes: `dcx status` must still say connected.
+- Does `dcx set <id> airpods personalized-volume off` confirm, and is it off on an iPhone afterwards? The same with
+  `volume-swipe off`. If it takes a few seconds, the accessory channel was closed and opened again: does music keep
+  playing while it does?
 - AirPods Max or Beats: does `dcx status` name the model and show one battery? Does `off` confirm?
 
 ## Hardware checklist: Edifier X5 Pro (Linux)

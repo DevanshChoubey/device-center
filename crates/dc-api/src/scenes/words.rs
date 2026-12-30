@@ -228,6 +228,14 @@ fn bluetooth(setting: &Setting) -> Words {
         },
         Setting::Sennheiser(s) => sennheiser(*s),
         Setting::Airpods(crate::airpods::AirpodsSetting::NoiseControl(m)) => of(NOISE, said(m)),
+        Setting::Airpods(crate::airpods::AirpodsSetting::Tune(t)) => {
+            let title = match t.kind() {
+                crate::airpods::TuneKind::PersonalizedVolume => "Personalized volume",
+                crate::airpods::TuneKind::VolumeSwipe => "Volume swipe",
+                crate::airpods::TuneKind::VolumeSwipeLength => "Volume swipe length",
+            };
+            of(title, said(t))
+        }
         Setting::Edifier(s) => match s {
             EdifierSetting::NoiseControl(m) => of(NOISE, said(m)),
             EdifierSetting::SoundMode(m) => of("Sound mode", said(m)),
