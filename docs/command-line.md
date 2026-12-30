@@ -27,6 +27,11 @@ dcx try <id-or-name>              # the same for earbuds and headphones; "start"
 dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
+dcx input keys <id-or-name>                        # positions and magnetic keys
+dcx input depth <id-or-name> w,a,s,d 1.20          # selected keys, in millimetres
+dcx input rapid-trigger <id-or-name> w on
+dcx input rapid-distances <id-or-name> w 0.20 0.35 # down, then up
+dcx input depth <id-or-name> w original            # also restores rapid trigger on W
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
 dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
@@ -41,6 +46,12 @@ dcx record <id-or-name> --out capture.txt
 ```
 
 `dcx --help` lists every command. For scripts, `--json` prints JSON ([json.md](json.md)).
+
+On the Q1 HE 8K with version 5, use a cable and leave the active profile selected until the command finishes.
+Name one or more ordinary switches to change their own settings. `dcx input depth <id-or-name> all 1.20`
+changes the profile default. Explicit key settings survive. Reload the profile on the keyboard or reconnect
+it for a changed default to take effect. `all original` restores the original default. For rapid trigger
+and its two distances, name the keys. Restoring a key also restores which fields follow the profile.
 
 A device is named by at least 4 characters of the id `dcx list` prints, or by its exact name.
 `set` waits for the device to confirm the change and exits with 3 if it does not.

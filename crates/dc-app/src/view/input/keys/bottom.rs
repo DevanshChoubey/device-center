@@ -20,6 +20,8 @@ pub(super) fn zone_of(zone: PressDepth, end: &str, these: &str) -> String {
 /// The group that the line about the last change stands in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineAt {
+    /// That of the stored profile default.
+    Profile,
     /// That of the depth and rapid trigger.
     Key,
     /// That of the dead zone at the top.
@@ -63,7 +65,13 @@ impl Told<'_> {
                 None
             }
         };
-        self.waits.or(last).map_or(LineAt::Key, end_of)
+        let request = self.waits.or(last);
+        if let Some(KeyRequest::Depths(keys, _)) = request
+            && self.keys.profile_depth_keys() == Some(keys)
+        {
+            return LineAt::Profile;
+        }
+        request.map_or(LineAt::Key, end_of)
     }
 
     /// The row of the number for letting go of one key. It is shown as the keyboard has it.

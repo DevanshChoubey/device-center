@@ -11,11 +11,14 @@ use dc_transport::input::{HidError, InputLink};
 
 use super::*;
 
+mod q1;
+
 const COLS: usize = 5;
 
 pub(super) struct State {
     /// Of the protocol. Up to 10 the light has no channel.
     version: u8,
+    q1: Option<q1::Profile>,
     /// Four layers of five keys.
     codes: [u16; 4 * COLS],
     /// Brightness, effect, speed, colour.
@@ -38,6 +41,7 @@ impl Keyboard {
         }
         let state = State {
             version: 12,
+            q1: (ids == q1::IDS).then(q1::Profile::new),
             codes,
             light: [[255, 0], [1, 0], [128, 0], [0, 255]],
             kept: 0,
@@ -54,6 +58,9 @@ impl Keyboard {
 
 impl State {
     fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
+        if let Some(board) = &mut self.q1 {
+            return board.respond(sent);
+        }
         let mut answer = sent.to_vec();
         let at = |s: &[u8]| usize::from(s[2]) * COLS + usize::from(s[4]);
         match sent[1] {

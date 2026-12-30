@@ -384,9 +384,20 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
 }
 
 /// How far one key is pressed, and its second job where that is known.
-fn depth(d: &KeyDepth) -> Value {
+fn depth(k: &InputKeys, d: &KeyDepth) -> Value {
     let mut one =
         json!({ "position": d.position.0, "press": d.press.0, "rapid": d.rapid, "moves": d.moves });
+    if let (Some(inherited), Some(one)) = (k.inherited(d.position), one.as_object_mut()) {
+        let fields = |[actuation, mode, down, up]: [bool; 4]| json!({"press": actuation, "rapid": mode, "down": down, "up": up});
+        one.insert("inherited".to_owned(), fields(inherited));
+        if let Some(original) = k.original_inherited(d.position) {
+            one.insert("original_inherited".to_owned(), fields(original));
+            one.insert(
+                "override_changed".to_owned(),
+                json!(k.slot_changed(d.position)),
+            );
+        }
+    }
     if let (Some(job), Some(one)) = (d.job, one.as_object_mut()) {
         one.insert("job".to_owned(), second_job(job));
     }
@@ -544,7 +555,7 @@ fn keys(k: &InputKeys) -> Map<String, Value> {
         }
     }
     if !k.depths.is_empty() {
-        let depths: Vec<Value> = k.depths.iter().map(depth).collect();
+        let depths: Vec<Value> = k.depths.iter().map(|d| depth(k, d)).collect();
         all.insert("depths".to_owned(), Value::Array(depths));
     }
     deeper(k, &mut all);

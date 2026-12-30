@@ -527,6 +527,24 @@ pub(crate) fn zone_limit(most: PressDepth) -> String {
     )
 }
 
+/// Each field can inherit independently, even when an override happens to equal the default.
+fn follows(keys: &InputKeys, key: KeyPosition) -> String {
+    let Some(inherited) = keys.inherited(key) else {
+        return String::new();
+    };
+    let fields = ["depth", "rapid trigger", "down", "up"];
+    let fields: Vec<_> = fields
+        .into_iter()
+        .zip(inherited)
+        .filter_map(|(field, follows)| follows.then_some(field))
+        .collect();
+    match fields.len() {
+        0 => ", all settings set for this key".to_owned(),
+        4 => ", all settings follow the profile".to_owned(),
+        _ => format!(", follows the profile for {}", fields.join(", ")),
+    }
+}
+
 /// What a key does now, and how far it is pressed.
 fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
     let depth = keys.depths.iter().find(|d| d.position == offer.position);
@@ -538,6 +556,9 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
         let rapid = match (d.rapid, moves) {
             (true, Some((_, moves))) => format!(", rapid trigger, {moves}"),
             (true, None) => ", rapid trigger".to_owned(),
+            (false, Some((_, moves))) if keys.inherited(d.position).is_some() => {
+                format!(", rapid trigger off, {moves}")
+            }
             // Of a key without it only what stands in its way is said.
             (false, Some((false, moves))) => format!(", for rapid trigger {moves}"),
             (false, Some((true, _)) | None) => String::new(),
@@ -552,7 +573,11 @@ fn now(keys: &InputKeys, offer: &KeyOffer, map: &KeyMap) -> String {
         let top = top.map_or_else(String::new, |top| {
             format!(", dead zone {} at the top", distance_words(top))
         });
-        format!(", at {} mm{rapid}{top}{zone}", mm(d.press))
+        format!(
+            ", at {} mm{rapid}{top}{zone}{}",
+            mm(d.press),
+            follows(keys, d.position)
+        )
     });
     let job = keys.job(offer.position);
     let job = job.and_then(|job| job_word(keys, job));
@@ -703,6 +728,35 @@ fn not_kept_line(keys: &InputKeys) -> Option<String> {
     Some(render::value_line("", &text))
 }
 
+/// The default may be in thousandths while individual keys still have exact settings.
+fn profile_lines(keys: &InputKeys) -> Vec<String> {
+    if !keys.uses_profile_defaults() {
+        return Vec::new();
+    }
+    let title = "Profile default actuation";
+    let mut lines = if let Some((depth, limits)) = keys.profile_depth {
+        vec![
+            render::value_line(
+                title,
+                &format!("{} mm ({})", mm(depth), depth_limits(limits)),
+            ),
+            render::value_line(
+                "",
+                "Read from the profile. Use depth with all to change or restore the default, then reselect the profile.",
+            ),
+        ]
+    } else {
+        vec![render::value_line(
+            title,
+            "Unavailable. Name individual keys instead of all.",
+        )]
+    };
+    if keys.limits.is_some() {
+        lines.push(render::value_line("", "Name keys for individual settings in 0.01 mm steps. Use original to restore their settings and inheritance."));
+    }
+    lines
+}
+
 /// The lines about the keys: how current they are, then one for each.
 pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
     let copy = if keys.has_backup {
@@ -752,12 +806,7 @@ pub(crate) fn key_lines(keys: &InputKeys) -> Vec<String> {
         lines.push(render::value_line("Of the mouse itself", &words.join(", ")));
     }
     lines.extend(more_lines(keys.more));
-    if let Some((depth, limits)) = keys.profile_depth {
-        lines.push(render::value_line(
-            "Profile default actuation",
-            &format!("{} mm ({})", mm(depth), depth_limits(limits)),
-        ));
-    }
+    lines.extend(profile_lines(keys));
     if let Some(limits) = keys.limits {
         lines.push(render::value_line("Depth", &depth_limits(limits)));
     }

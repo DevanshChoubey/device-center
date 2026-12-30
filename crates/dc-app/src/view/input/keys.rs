@@ -297,7 +297,7 @@ pub fn has_keys(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
 #[must_use]
 pub fn has_depths(s: &InputSnapshot, read: ReadEnd<'_>) -> bool {
     match &s.keys {
-        Some(keys) => keys.profile_depth.is_some() || !keys.depths.is_empty(),
+        Some(keys) => keys.uses_profile_defaults() || !keys.depths.is_empty(),
         None => word(s) == "keyboard" && has_keys(s, read),
     }
 }
@@ -364,6 +364,14 @@ fn changed_in_depth(keys: &InputKeys) -> impl Iterator<Item = KeyPosition> {
                 .filter(move |p| !deep(p) && !quick(p) && !far(p) && !low(p)),
         )
         .chain(changed_deeper(keys).filter(move |p| !deep(p) && !quick(p) && !farther(p)))
+        // A changed profile default can alter every effective depth without changing a single key.
+        .filter(|_| keys.profile_keys.is_empty())
+        .chain(
+            keys.profile_keys
+                .iter()
+                .filter(|k| k.changed)
+                .map(|k| k.position),
+        )
 }
 
 /// The settings of these that go back with the buttons, in a sentence, in the order of the page.
@@ -461,10 +469,13 @@ pub fn put_back(s: &InputSnapshot) -> Option<PutBack> {
         });
     }
     let changes = some(n, "change");
+    let what = if keys.uses_profile_defaults() {
+        "Each key gets back its original settings, including which ones follow the profile. The profile default stays as it is.".to_owned()
+    } else {
+        format!("Every {part} does again what it did{deep} before the first change made here.")
+    };
     Some(PutBack {
-        text: format!(
-            "Every {part} does again what it did{deep} before the first change made here. Your {changes} will be gone."
-        ),
+        text: format!("{what} Your {changes} will be gone."),
         part: all,
         effect: format!("{} put back", some(n, part)),
     })
@@ -1439,15 +1450,16 @@ pub struct DepthCell {
     pub on: bool,
 }
 
-/// The slider of a depth: its places are tenths of a millimetre.
+/// The slider of a depth, in steps of one or ten hundredths of a millimetre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DepthSlider {
+    step: u16,
     /// The place nearest to the depth now.
-    pub at: i8,
+    pub at: i16,
     /// The first place.
-    pub min: i8,
+    pub min: i16,
     /// The last.
-    pub max: i8,
+    pub max: i16,
     /// Whether it can be moved now.
     pub enabled: bool,
     /// Whether "Put the original back" can be used.
@@ -1458,13 +1470,14 @@ pub struct DepthSlider {
 
 impl DepthSlider {
     fn new(press: PressDepth, limits: DepthLimits, enabled: bool, back: bool) -> Option<Self> {
-        let place = |depth: u16| i8::try_from(depth).ok();
+        let place = |depth: u16| i16::try_from(depth).ok();
         let (min, max) = (
             place(limits.min.0.div_ceil(10))?,
             place(limits.max.0.div_euclid(10))?,
         );
         let at = place(press.0.saturating_add(5).div_euclid(10))?;
         (min < max).then_some(Self {
+            step: 10,
             at: at.clamp(min, max),
             min,
             max,
@@ -1474,10 +1487,46 @@ impl DepthSlider {
         })
     }
 
+    /// Profile overrides are kept in hundredths, including both distances of rapid trigger.
+    fn for_keys(
+        keys: &InputKeys,
+        press: PressDepth,
+        limits: DepthLimits,
+        enabled: bool,
+        back: bool,
+    ) -> Option<Self> {
+        if !keys.uses_profile_defaults() {
+            return Self::new(press, limits, enabled, back);
+        }
+        let min = i16::try_from(limits.min.0).ok()?;
+        let max = i16::try_from(limits.max.0).ok()?;
+        let at = i16::try_from(press.0).ok()?;
+        (min < max).then(|| Self {
+            step: 1,
+            at: at.clamp(min, max),
+            min,
+            max,
+            enabled,
+            back,
+            mixed: !(min..=max).contains(&at),
+        })
+    }
+
+    // A profile may report thousandths, or less than the minimum that can be asked for.
+    // Still show the exact reading. A track with no matching step has no thumb until moved.
+    fn distance(keys: &InputKeys, now: RapidMove, enabled: bool) -> Option<Self> {
+        let press = several::hundredths(now);
+        let mut slider = Self::for_keys(keys, press, keys.move_limits(), enabled, false)?;
+        if keys.uses_profile_defaults() && !now.thousandths().is_multiple_of(10) {
+            slider.mixed = true;
+        }
+        Some(slider)
+    }
+
     /// The depth at a place.
     #[must_use]
-    pub fn depth(place: i8) -> PressDepth {
-        PressDepth(u16::try_from(place).unwrap_or(0).saturating_mul(10))
+    pub fn depth(self, place: i16) -> PressDepth {
+        PressDepth(u16::try_from(place).unwrap_or(0).saturating_mul(self.step))
     }
 }
 
@@ -1592,8 +1641,8 @@ const BOTH_WAYS: (&str, &str) = (
 impl DistanceRow {
     /// What a place of the slider asks for.
     #[must_use]
-    pub fn to(&self, place: i8) -> DepthChange {
-        let depth = Some(DepthSlider::depth(place));
+    pub fn to(&self, place: i16) -> DepthChange {
+        let depth = Some(self.slider.depth(place));
         let (press, release) = if self.both {
             (depth, depth)
         } else if self.up {
@@ -1692,6 +1741,20 @@ enum Was {
     Inexact,
 }
 
+fn source_of(inherited: bool, original: Option<bool>, before: Option<String>) -> String {
+    match (inherited, original, before) {
+        (false, Some(true), _) => {
+            "Set for this key. Restoring it brings back the profile default.".to_owned()
+        }
+        (true, Some(false), _) => {
+            "Uses the profile default. Restoring it brings back an individual setting.".to_owned()
+        }
+        (false, Some(false), Some(value)) => format!("Set for this key. The original is {value}."),
+        (true, _, _) => "Uses the profile default.".to_owned(),
+        (false, _, _) => "Set for this key.".to_owned(),
+    }
+}
+
 /// A depth on a scale mark.
 #[must_use]
 pub fn depth_mark(depth: PressDepth) -> String {
@@ -1719,7 +1782,11 @@ pub fn depth_page(
 impl Told<'_> {
     fn depths(&self, copy: Ask<'_, KeyCopyChoice>, opened: Opened, now: &Now) -> DepthView {
         let keys = self.keys;
-        let offers: Vec<&KeyOffer> = keys.physical().collect();
+        // Profile keyboards can include a knob and slots with no usable magnetic reading.
+        let offers: Vec<&KeyOffer> = keys
+            .physical()
+            .filter(|o| !keys.uses_profile_defaults() || self.depth(o.position).is_some())
+            .collect();
         let drawing = drawing(self.s, &offers);
         // Coming back from what a second press does, it is the same key.
         let open = opened.key.map(|key| match &keys.deeper {
@@ -1730,7 +1797,6 @@ impl Told<'_> {
         let can = keys.limits.is_some();
         let (mut line, mut retry) = self.line();
         let keep = self.keep(&mut line, &mut retry);
-        let from = from_words(&keys.map, now);
         let one = picked.or(offers.first()).copied();
         let choice = (can && self.chose()).then(|| self.choice(opened.picks, one));
         let of_deeper = self.is_of_deeper();
@@ -1776,18 +1842,36 @@ impl Told<'_> {
             },
             keep: keep.filter(|_| can && !self.old),
             back_all: can.then(|| self.back_all()),
-            footnote: match (self.old, can) {
-                (true, true) => format!("{from}{}", off_note(self.s)),
-                (true, false) => from.trim_end().to_owned(),
-                (false, true) => with(
-                    format!("{}{}", self.left_out(choice), self.keeps("keeps")),
-                    self.s.depth_page_not_tried(),
-                ),
-                (false, false) => {
-                    "Each key shows what the keyboard last said, for the profile in use.".to_owned()
-                }
-            },
+            footnote: self.depth_note(choice, has_profile, now),
         }
+    }
+
+    fn depth_note(&self, choice: Option<Choice>, has_profile: bool, now: &Now) -> String {
+        let can = self.keys.limits.is_some();
+        if self.old {
+            let from = from_words(&self.keys.map, now);
+            return if can || has_profile {
+                format!("{from}{}", off_note(self.s))
+            } else {
+                from.trim_end().to_owned()
+            };
+        }
+        let note = if !can {
+            "Each key shows what the keyboard last said, for the profile in use.".to_owned()
+        } else if self.keys.uses_profile_defaults() {
+            let about = if has_profile {
+                "The profile default has its own restore button."
+            } else {
+                "The profile default can't be changed here."
+            };
+            format!(
+                "These are the settings read back from the profile. Restoring keys puts back their original settings, \
+                     including which ones follow the profile. {about}"
+            )
+        } else {
+            format!("{}{}", self.left_out(choice), self.keeps("keeps"))
+        };
+        with(note, self.s.depth_page_not_tried())
     }
 
     fn profile_depth_view(&self) -> Option<ProfileDepthView> {
@@ -1908,7 +1992,9 @@ impl Told<'_> {
             on: on(position),
             pending: match self.waits {
                 Some(KeyRequest::Depth(of, _)) => of == position,
-                Some(KeyRequest::Depths(all, _)) => all.contains(position),
+                Some(KeyRequest::Depths(all, _)) => {
+                    self.keys.profile_depth_keys() != Some(all) && all.contains(position)
+                }
                 Some(KeyRequest::PutAllBack) => changed,
                 Some(KeyRequest::Deeper(of, change)) => {
                     of == position && !matches!(change, DeeperChange::Lasts(_))
@@ -1930,7 +2016,14 @@ impl Told<'_> {
         let was = self.depth_was(position);
         // Fn has a reason of its own; that of the others is about what they do, not about their depth.
         let stays = offer.read_only.as_ref().filter(|_| offer.name == "Fn");
-        let limits = self.keys.limits.filter(|_| stays.is_none());
+        let limits = self.keys.limits.filter(|l| {
+            stays.is_none()
+                && (!self.keys.uses_profile_defaults()
+                    || self
+                        .keys
+                        .can_react(position, DepthChange::To(l.min))
+                        .is_ok())
+        });
         let sub = match (depth, limits, was, stays) {
             (None, ..) => Some("The keyboard gave no depth that can be shown exactly.".to_owned()),
             (Some(_), None, _, Some(why)) if self.keys.limits.is_some() => Some(format!(
@@ -1938,7 +2031,15 @@ impl Told<'_> {
                 why.trim_end_matches('.')
             )),
             (Some(_), None, ..) => None,
-            (Some(_), Some(_), Was::TheSame, _) if !self.chose() => Some(CHOOSE.to_owned()),
+            (Some(_), Some(_), _, _) if !self.chose() => Some(CHOOSE.to_owned()),
+            (Some(_), Some(_), _, _) if let Some(inherited) = self.keys.inherited(position) => {
+                let original = self.keys.original_inherited(position).map(|flags| flags[0]);
+                let before = match was {
+                    Was::At(value) => Some(mm(value)),
+                    Was::TheSame | Was::Inexact => None,
+                };
+                Some(source_of(inherited[0], original, before))
+            }
             (Some(_), Some(_), Was::TheSame, _) => Some("Not changed here.".to_owned()),
             (Some(_), Some(_), Was::At(was), _) => Some(format!("The original is {}.", mm(was))),
             (Some(_), Some(_), Was::Inexact, _) => {
@@ -1946,7 +2047,9 @@ impl Told<'_> {
             }
         };
         let changed = changed_in_depth(self.keys).any(|p| p == position);
-        let back = self.can_go_back(changed);
+        let back = self.can_go_back(changed)
+            && (!self.keys.uses_profile_defaults()
+                || self.keys.can_react(position, DepthChange::Original).is_ok());
         ChosenDepth {
             target: Target::One(position),
             odd: None,
@@ -1955,9 +2058,9 @@ impl Told<'_> {
             words: depth.map_or_else(|| "\u{2014}".to_owned(), |d| mm(d.press)),
             sub,
             most: limits.map(|l| l.max),
-            slider: depth
-                .zip(limits)
-                .and_then(|(d, l)| DepthSlider::new(d.press, l, self.enabled, back)),
+            slider: depth.zip(limits).and_then(|(d, l)| {
+                DepthSlider::for_keys(self.keys, d.press, l, self.enabled, back)
+            }),
             rapid: depth
                 .filter(|_| self.keys.has_rapid())
                 .map(|d| self.rapid(*d, limits.is_some())),
@@ -1978,6 +2081,11 @@ impl Told<'_> {
             .find(|(p, _)| *p == depth.position)
             .map(|(_, was)| was);
         let sub = match was {
+            _ if let Some(flags) = self.keys.inherited(depth.position) => {
+                let original = self.keys.original_inherited(depth.position).map(|f| f[1]);
+                let before = was.map(|on| if *on { "on" } else { "off" }.to_owned());
+                format!("{WHAT}. {}", source_of(flags[1], original, before))
+            }
             None => WHAT.to_owned(),
             Some(true) => format!("{WHAT}. The original is on."),
             Some(false) => format!("{WHAT}. The original is off."),
@@ -2049,18 +2157,23 @@ impl Told<'_> {
         let mut changed = self.keys.changed_moves.iter();
         let was = changed.find(|(p, _)| *p == key).map(|(_, was)| *was);
         let row = |(title, what): (_, &str), up: bool, now: RapidMove, was: Option<RapidMove>| {
-            let hundredths = now.thousandths().checked_div(10).unwrap_or(0);
-            let press = PressDepth(u16::try_from(hundredths).ok()?);
             Some(DistanceRow {
                 title,
                 sub: match was.filter(|was| *was != now) {
+                    before if let Some(flags) = self.keys.inherited(key) => {
+                        let field =
+                            |[_, _, down, release]: [bool; 4]| if up { release } else { down };
+                        let original = self.keys.original_inherited(key).map(field);
+                        let source = source_of(field(flags), original, before.map(distance_words));
+                        format!("{what}. {source}")
+                    }
                     None => what.to_owned(),
                     Some(was) => format!("{what}. The original is {}.", distance_words(was)),
                 },
                 words: distance_words(now),
                 up,
                 both: false,
-                slider: DepthSlider::new(press, self.keys.move_limits(), enabled, false)?,
+                slider: DepthSlider::distance(self.keys, now, enabled)?,
             })
         };
         if self.keys.one_move {

@@ -126,6 +126,8 @@ pub(crate) enum InputCommand {
         /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
         /// Millimetres, such as 1.5, or `original`. `dcx input keys <device>` shows the limits.
+        /// Where a profile default is listed, `all` only changes or restores that default.
+        /// Naming keys sets individual overrides. For those keys, `original` also restores which settings follow the profile.
         #[arg(value_parser = input_keys::depth_of)]
         depth: DepthChange,
     },
@@ -209,7 +211,7 @@ pub(crate) enum InputCommand {
         device: String,
         /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
-        /// On or off.
+        /// On or off. Where a profile default is listed, name individual keys instead of `all`.
         state: OnOff,
     },
     /// Set how far a magnetic key moves for rapid trigger, each from 0.1 to 2 mm; waits for the device to confirm it.
@@ -220,6 +222,7 @@ pub(crate) enum InputCommand {
         /// The key, as for `dcx input key`; several with a comma between them, such as w,a,s,d; or `all`.
         key: String,
         /// Down, until it counts as pressed again, in millimetres, such as 0.2.
+        /// Where a profile default is listed, name individual keys instead of `all`.
         #[arg(value_parser = input_keys::distance_of)]
         press: PressDepth,
         /// Up, until it counts as let go.

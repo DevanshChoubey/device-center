@@ -12,6 +12,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+#[path = "input_hall/q1.rs"]
+mod q1;
+
 const NAME: &str = "Keychron Q0 HE";
 const ROWS: u8 = 6;
 const COLS: u8 = 5;
@@ -86,31 +89,38 @@ impl Keyboard {
     /// One whole reading of it: how the keys react, then what they do.
     fn read(&self) -> String {
         let [low, high] = u16::try_from(SIZE).unwrap().to_le_bytes();
-        let version = asks(&[1], &[0, 12]);
-        let mut text = version.clone();
+        let mut text = asks(&[1], &[0, 12]);
         text += &asks(&[0xA9, 0x01], &[4]);
         text += &asks(&[0xA9, 0x10], &[0, 3, low, high, 20, 20]);
         text += &self.how_keys_react();
-        text += &version;
-        text += &asks(&[0x11], &[2]);
-        for from in (0..60_usize).step_by(14) {
-            let codes = (from..60.min(from + 14)).flat_map(|i| Self::code(i).to_be_bytes());
-            let codes: Vec<u8> = codes.collect();
-            let count = u8::try_from(codes.len()).unwrap();
-            text += &asks(&[0x12, 0, u8::try_from(from * 2).unwrap(), count], &codes);
-        }
-        let key = |layer: u8, row: u8, col: u8| {
-            let place = usize::from(row) * usize::from(COLS) + usize::from(col);
-            let inside = row < ROWS && col < COLS;
-            let index = usize::from(layer) * PLACES + place;
-            let code = if inside { Self::code(index) } else { 0 };
-            asks(&[4, layer, row, col], &code.to_be_bytes())
-        };
-        // Where the matrix ends, then the first key of every row and of the next layer.
-        text += &(key(0, 5, 0) + &key(0, 0, 4) + &key(0, 6, 0) + &key(0, 0, 5));
-        (0..ROWS).for_each(|row| text += &key(0, row, 0));
-        text + &key(1, 0, 0)
+        text + &keymap(COLS, Self::code)
     }
+}
+
+/// Two layers on a six-row VIA board.
+fn keymap(cols: u8, code: fn(usize) -> u16) -> String {
+    let rows = ROWS;
+    let places = usize::from(rows) * usize::from(cols);
+    let mut text = asks(&[1], &[0, 12]);
+    text += &asks(&[0x11], &[2]);
+    for from in (0..places * 2).step_by(14) {
+        let codes = (from..(places * 2).min(from + 14)).flat_map(|i| code(i).to_be_bytes());
+        let codes: Vec<u8> = codes.collect();
+        let count = u8::try_from(codes.len()).unwrap();
+        let [hi, lo] = u16::try_from(from * 2).unwrap().to_be_bytes();
+        text += &asks(&[0x12, hi, lo, count], &codes);
+    }
+    let key = |layer: u8, row: u8, col: u8| {
+        let place = usize::from(row) * usize::from(cols) + usize::from(col);
+        let inside = row < rows && col < cols;
+        let index = usize::from(layer) * places + place;
+        let code = if inside { code(index) } else { 0 };
+        asks(&[4, layer, row, col], &code.to_be_bytes())
+    };
+    // Where the matrix ends, then the first key of every row and of the next layer.
+    text += &(key(0, 5, 0) + &key(0, 0, cols - 1) + &key(0, 6, 0) + &key(0, 0, cols));
+    (0..rows).for_each(|row| text += &key(0, row, 0));
+    text + &key(1, 0, 0)
 }
 
 fn slot(mode: u32, depth: u32) -> [u8; 4] {
@@ -132,8 +142,18 @@ fn stores() -> String {
 }
 
 fn dcx(dir: &Path, recording: &str, args: &[&str]) -> (i32, String, String) {
+    dcx_as(dir, "0b00", NAME, recording, args)
+}
+
+fn dcx_as(
+    dir: &Path,
+    pid: &str,
+    name: &str,
+    recording: &str,
+    args: &[&str],
+) -> (i32, String, String) {
     let path = dir.join("keyboard.txt");
-    let start = format!("no waits\nvia 3434 0b00 {NAME}\n") + &asks(&[1], &[0, 12]);
+    let start = format!("no waits\nvia 3434 {pid} {name}\n") + &asks(&[1], &[0, 12]);
     std::fs::write(&path, start + recording).unwrap();
     let Output {
         status,

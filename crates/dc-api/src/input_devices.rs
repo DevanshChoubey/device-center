@@ -59,6 +59,7 @@ pub use dc_core::input_keys::{
 pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
 pub use dc_core::more::{More, MoreForm};
+pub use dc_protocol::input::keys::ProfileKey;
 pub use deep_words::{
     by_depth_words, depth_does_word, depth_key_of, depth_key_word, is_single, second_point_note,
 };
