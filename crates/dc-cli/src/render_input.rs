@@ -691,6 +691,12 @@ fn job_lines(jobs: KeyJobs) -> Vec<String> {
     ];
     let words: Vec<&str> = all.iter().filter(|j| j.0).map(|j| j.1).collect();
     let mut lines = vec![render::value_line("Second jobs", &words.join(", "))];
+    if by_depth.is_some_and(|can| can.points.is_none()) {
+        lines.push(render::value_line(
+            "By depth",
+            "leave out --at. The first point is the depth of the key and the second is all the way down.",
+        ));
+    }
     lines.extend(by_letter.map(letters_line));
     lines
 }

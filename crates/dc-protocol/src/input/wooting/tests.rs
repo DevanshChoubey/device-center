@@ -7,13 +7,13 @@
 
 use std::collections::VecDeque;
 
-use dc_core::Timestamp;
 use dc_core::by_depth::DepthDoes::{LetGo, Nothing, Press};
 use dc_core::by_depth::{ByDepth, DepthKey, DepthPoints};
 use dc_core::input_keys::{
-    Counts, DepthChange, JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction,
-    PressDepth, RapidDistances,
+    Counts, DepthChange, JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyPosition, KeyStroke,
+    OtherAction, PressDepth, RapidDistances,
 };
+use dc_core::{ReadError, Timestamp};
 use proptest::prelude::*;
 
 use super::deep::Dks;
@@ -21,8 +21,8 @@ use super::proto::{Field, Value, fields, message, numbers};
 use super::values::{Kind, Values, matrix};
 use super::*;
 use crate::input::keys::{
-    back_up, change, change_depths, change_job, changed_depths, changed_jobs, changed_rapid, read,
-    restore,
+    KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged, back_up, change, change_depths,
+    change_job, changed_depths, changed_jobs, changed_rapid, read, restore,
 };
 use crate::input::{ask, find, guard, opened_only_for_settings};
 
@@ -207,7 +207,15 @@ impl Keyboard {
         }
     }
 
-    fn talk(&mut self, mut dialog: Box<dyn KeyDialog>) -> KeyOutcome {
+    fn talk(&mut self, dialog: Box<dyn KeyDialog>) -> KeyOutcome {
+        self.talk_with(dialog, |_, _| {})
+    }
+
+    fn talk_with(
+        &mut self,
+        mut dialog: Box<dyn KeyDialog>,
+        mut before: impl FnMut(&mut Self, u8),
+    ) -> KeyOutcome {
         self.sent.clear();
         self.reads = 0;
         self.waiting.clear();
@@ -217,9 +225,18 @@ impl Keyboard {
             assert!(turns < 200, "it never ends");
             if let Some(frame) = next.frame {
                 let sent = frame.bytes().to_vec();
-                assert!(guard::allowed(Family::Wooting, &sent));
+                if !guard::allowed(Family::Wooting, &sent) {
+                    assert_eq!(sent[3], 0x18);
+                    assert!(deep::available(self.model(), self.version));
+                    assert!(frame.fits_wooting(self.model()));
+                }
+                assert_eq!(
+                    guard::Frame::wooting(self.model(), Some(self.version), sent.clone()),
+                    Ok(frame)
+                );
                 self.sent.push(sent.clone());
                 if self.sent.len() <= self.mute_from {
+                    before(self, sent[3]);
                     self.respond(&sent);
                 }
             }
@@ -461,275 +478,7 @@ fn backup_of(profile: &Profile) -> KeyReading {
     keyboard.read()
 }
 
-#[test]
-fn a_pair_is_the_captured_message_and_is_stored_by_a_report_of_its_own() {
-    let mut keyboard = Keyboard::new();
-    let mut backup = back_up(&keyboard.read()).unwrap();
-    let pair = |with: u8| JobChange::Use(KeyJob::LastWins { with: with.into() });
-    let reading = confirmed(keyboard.job(&mut backup, A, pair(D)));
-    assert_eq!(keyboard.profile.jobs, PAIR);
-    assert_eq!(
-        keyboard.changes(),
-        [(true, 0x18), (false, 0x35), (false, 0x26)]
-    );
-    assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 2);
-    assert!(
-        is_refused(&keyboard.job(&mut backup, S, pair(D))),
-        "D has one"
-    );
-    // The Fn key types nothing.
-    assert!(is_refused(&keyboard.job(&mut backup, S, pair(FN))));
-    confirmed(keyboard.job(&mut backup, D, JobChange::Off));
-    assert_eq!(keyboard.read().raw_depths, backup.depths());
-    let mut refused = |to| {
-        let model = keyboard.model();
-        change_job(model, &mut backup, A.into(), JobChange::Use(to), later()).err()
-    };
-    let not = Some(NotChanged::NotPossible);
-    assert_eq!(refused(KeyJob::Stays { repeats: true }), not);
-    let tap = KeyStroke::new(0, 4).unwrap();
-    assert_eq!(refused(KeyJob::TapHold { tap, within: 200 }), not);
-    assert!(refused(KeyJob::LastWins { with: A.into() }).is_some());
-}
-
-// derived-upstream: `OpenMouse-Project/keyboard-protocol` dc94eed9, `docs/wooting-support.md` L358-L376 (Wootility 5.4.2): 1 neither, 2 the key that has
-// the job, 3 the other. "Rappy Snappy" is observed: `eng1n88r/wooting` 7d4c6ad0, `docs/captures/README.md` L122.
-#[test]
-fn every_way_of_a_pair_is_the_message_of_the_makers_app() {
-    let pair = |mode: u8| {
-        vec![
-            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, mode, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00,
-            0x10, 0x00, 0x18, 0x01,
-        ]
-    };
-    let rappy = vec![
-        0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
-        0x01,
-    ];
-    let mut keyboard = Keyboard::new();
-    let mut backup = back_up(&keyboard.read()).unwrap();
-    for (from, with, counts, message) in [
-        (A, D, Counts::This, pair(2)),
-        // The same two keys in another way, without taking it off first, and from the other key.
-        (A, D, Counts::Other, pair(3)),
-        (D, A, Counts::Other, pair(2)),
-        (D, A, Counts::This, pair(3)),
-        (D, A, Counts::Deeper, rappy),
-        (A, D, Counts::Neither, pair(1)),
-    ] {
-        let one_of = |with: u8, counts| KeyJob::OneOf {
-            with: with.into(),
-            counts,
-        };
-        let job = one_of(with, counts);
-        let reading = confirmed(keyboard.job(&mut backup, from, JobChange::Use(job)));
-        assert_eq!(keyboard.profile.jobs, message, "{counts:?}");
-        assert_eq!(depth(&reading, from).job, Some(job));
-        let turned = one_of(from, counts.turned());
-        assert_eq!(depth(&reading, with).job, Some(turned));
-        assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 2);
-    }
-    let with = W.into();
-    let counts = Counts::This;
-    let third = JobChange::Use(KeyJob::OneOf { with, counts });
-    assert!(is_refused(&keyboard.job(&mut backup, A, third)));
-    confirmed(keyboard.job(&mut backup, D, JobChange::Off));
-    assert_eq!(keyboard.read().raw_depths, backup.depths());
-}
-
-// observed: `docs/captures/README.md` L122 there, what Wootility 5.4.2 wrote for "Rappy Snappy" of A and D. "Both" is the number 0 too, but of a pair in
-// another field, which is not of ours.
-#[test]
-fn the_deeper_one_and_both_are_never_taken_for_each_other() {
-    let rappy = [
-        0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
-        0x01,
-    ];
-    let both = [
-        0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x00, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00, 0x10,
-        0x00, 0x18, 0x01,
-    ];
-    let deeper = |with: u8| KeyJob::OneOf {
-        with: with.into(),
-        counts: Counts::Deeper,
-    };
-    let reading = Keyboard::with(&[], &rappy).read();
-    assert_eq!(depth(&reading, A).job, Some(deeper(D)));
-    assert_eq!(depth(&reading, D).job, Some(deeper(A)));
-    let mut keyboard = Keyboard::with(&[], &both);
-    let reading = keyboard.read();
-    for key in [A, D] {
-        assert_eq!(depth(&reading, key).job, Some(KeyJob::Other));
-    }
-    // Neither is it written over, nor confirmed as the other.
-    let mut backup = back_up(&reading).unwrap();
-    let change = JobChange::Use(deeper(D));
-    assert!(is_refused(&keyboard.job(&mut backup, A, change)));
-    assert_eq!(keyboard.profile.jobs, both);
-}
-
-// observed: 60HE+, firmware 2.13.0: "Toggle Key" of the Menu key, with its own code (`docs/wooting-support.md` there, L145).
-#[test]
-fn a_key_that_stays_holds_itself() {
-    let mut keyboard = Keyboard::with(&[], &PAIR);
-    let mut backup = back_up(&keyboard.read()).unwrap();
-    let stays = KeyJob::Stays { repeats: false };
-    let reading = confirmed(keyboard.job(&mut backup, S, JobChange::Use(stays)));
-    assert_eq!(depth(&reading, S).job, Some(stays));
-    let code = codes_of()[usize::from(S)];
-    let toggle = [
-        0x0A, 0x08, 0x1A, 0x02, 0x08, code, 0x40, 0x62, 0x48, 0x00, 0x10, 0x00, 0x18, 0x02,
-    ];
-    assert_eq!(keyboard.profile.jobs, [&PAIR[..14], &toggle].concat());
-    confirmed(keyboard.job(&mut backup, S, JobChange::Off));
-    assert_eq!(keyboard.profile.jobs, PAIR);
-}
-
-// The keyboard is asked for one way and has another afterwards.
-/// observed: 60HE+, firmware 2.14.1 (`docs/captures/README.md` L124-L127): W, and the left Shift when it is fully pressed.
-const RUN: [u8; 24] = [
-    0x0A, 0x12, 0x0A, 0x0C, 0x0A, 0x04, 0x17, 0x64, 0xFF, 0xFF, 0x12, 0x04, 0xA9, 0xA4, 0xA8, 0xAA,
-    0x40, 0x42, 0x48, 0x00, 0x10, 0x00, 0x18, 0x01,
-];
-
-/// The same in words.
-fn run() -> ByDepth {
-    let key = |modifiers, usage| KeyStroke::new(modifiers, usage).unwrap();
-    let walk = DepthKey {
-        key: key(0, 0x1A),
-        does: [Press, Nothing, Nothing, LetGo],
-    };
-    let run = DepthKey {
-        key: key(2, 0),
-        does: [LetGo, Press, LetGo, LetGo],
-    };
-    ByDepth {
-        points: None,
-        keys: [Some(walk), Some(run), None, None],
-    }
-}
-
-/// The jobs of a profile as they would be with this one for W.
-fn with_deep(jobs: &[u8], job: ByDepth) -> Option<Values> {
-    let kind = Kind::wanted(KeyJob::ByDepth(job), 23)?;
-    let profile = Values {
-        slot: 0,
-        base: BASE.to_vec(),
-        depths: Vec::new(),
-        rapids: Vec::new(),
-        jobs: jobs.to_vec(),
-    };
-    profile.with_job(W, None, kind)
-}
-
-#[test]
-fn a_key_that_does_several_things_by_depth_would_be_the_captured_message() {
-    let values = with_deep(&[], run()).unwrap();
-    assert_eq!(values.jobs, RUN);
-    assert_eq!(values.deep(W).and_then(Dks::job), Some(run()));
-    // It goes beside a pair, which stays byte for byte.
-    let both = with_deep(&PAIR, run()).unwrap();
-    assert_eq!(both.jobs[..14], PAIR[..14]);
-    assert_eq!(both.jobs[14..34], RUN[..20]);
-    let can = super::deep::CAN;
-    assert!(can.points.is_none() && can.fits(None) && !can.by_state);
-}
-
-#[test]
-fn what_could_stay_pressed_or_has_a_second_depth_is_never_built() {
-    let mut stays = run();
-    stays.keys[0] = stays.keys[0].map(|k| DepthKey {
-        does: [Press, Nothing, LetGo, Nothing],
-        ..k
-    });
-    assert_eq!(with_deep(&[], stays), None);
-    let points = Some(DepthPoints {
-        first: PressDepth(80),
-        second: PressDepth(300),
-    });
-    assert_eq!(with_deep(&[], ByDepth { points, ..run() }), None);
-    let mut second = RUN.to_vec();
-    second.splice(16..16, [0x18, 0x05]);
-    (second[1], second[3]) = (0x14, 0x0E);
-    let mut strange = RUN.to_vec();
-    strange[7] = 0xEA;
-    for jobs in [second, strange] {
-        let values = Values {
-            jobs,
-            ..with_deep(&[], run()).unwrap()
-        };
-        assert_eq!(values.deep(W).and_then(Dks::job), None);
-    }
-}
-
-// Until the owner opens it: `OPEN`.
-#[test]
-fn it_is_closed_so_nothing_of_it_is_offered_changed_or_taken_off() {
-    let mut keyboard = Keyboard::with(&[], &RUN);
-    let reading = keyboard.read();
-    assert_eq!(reading.jobs.by_depth, None);
-    assert_eq!(depth(&reading, W).job, Some(KeyJob::Other));
-    let mut backup = back_up(&reading).unwrap();
-    for key in [W, S] {
-        let change = JobChange::Use(KeyJob::ByDepth(run()));
-        let why = change_job(keyboard.model(), &mut backup, key.into(), change, later());
-        assert_eq!(why.err(), Some(NotChanged::NotPossible));
-    }
-    assert!(is_refused(&keyboard.job(&mut backup, W, JobChange::Off)));
-    assert_eq!(keyboard.changes(), []);
-    assert_eq!(keyboard.profile.jobs, RUN);
-}
-
-#[test]
-fn another_way_than_asked_for_is_not_confirmed() {
-    let mut keyboard = Keyboard::with(&[], &PAIR);
-    let mut backup = back_up(&keyboard.read()).unwrap();
-    keyboard.deaf = true;
-    let with = D.into();
-    let counts = Counts::Neither;
-    let change = JobChange::Use(KeyJob::OneOf { with, counts });
-    let outcome = keyboard.job(&mut backup, A, change);
-    assert!(
-        matches!(&outcome, KeyOutcome::Differs(_, places) if *places == [A.into(), D.into()]),
-        "{outcome:?}"
-    );
-}
-
-#[test]
-fn a_job_that_is_not_ours_is_shown_as_another_and_stays() {
-    // observed: 60HE+, firmware 2.14.1: a toggle of a layer key; a pair of which both count, and one that does so all the way down. The number in
-    // the third was seen as 0 only.
-    for jobs in [
-        &[
-            0x0A, 0x09, 0x1A, 0x03, 0x08, 0xEA, 0x01, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00, 0x18,
-            0x01,
-        ][..],
-        &[
-            0x0A, 0x0A, 0x22, 0x04, 0x08, 0x63, 0x10, 0x01, 0x40, 0x61, 0x48, 0x00, 0x10, 0x00,
-            0x18, 0x01,
-        ],
-        &[
-            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x00, 0x18, 0x00, 0x40, 0x61, 0x48, 0x00,
-            0x10, 0x00, 0x18, 0x01,
-        ],
-        &[
-            0x0A, 0x0C, 0x2A, 0x06, 0x08, 0x63, 0x10, 0x04, 0x18, 0x01, 0x40, 0x61, 0x48, 0x00,
-            0x10, 0x00, 0x18, 0x01,
-        ],
-    ] {
-        let mut keyboard = Keyboard::with(&[], jobs);
-        let reading = keyboard.read();
-        assert_eq!(depth(&reading, A).job, Some(KeyJob::Other), "{jobs:02X?}");
-        let mut backup = back_up(&reading).unwrap();
-        assert!(is_refused(&keyboard.job(&mut backup, A, JobChange::Off)));
-        let new = JobChange::Use(KeyJob::LastWins { with: W.into() });
-        assert!(is_refused(&keyboard.job(&mut backup, A, new)));
-        // Another pair goes beside it.
-        confirmed(keyboard.job(&mut backup, S, new));
-        assert!(keyboard.profile.jobs.starts_with(&jobs[..jobs.len() - 4]));
-        assert!(keyboard.profile.jobs.ends_with(&[0x10, 0x00, 0x18, 0x02]));
-    }
-}
+mod jobs;
 
 #[test]
 fn a_message_with_something_unknown_shows_and_changes_nothing() {

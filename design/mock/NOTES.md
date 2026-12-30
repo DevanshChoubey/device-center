@@ -2295,7 +2295,8 @@ than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of 
 
 The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:
 
-- "Second jobs" has "Nothing more" and "Last key wins". On the page about keys nothing can be chosen.
+- "Second jobs" has "Nothing more", "One of two" and "Stays on". On the page about keys nothing can be chosen.
+- The wired 60HE+ with firmware 2.13.0, 2.14.1 or 2.14.2 also offers "By depth" (`in-more-deep-own`). The keyboard sets the points. The footnote says "As far as we know, nobody has tried how second jobs of a key work on this model with Device Center yet." If a job has an unknown second depth, the whole list stays as it is and no second jobs can be changed.
 - While another program reads the keyboard, nothing is asked or changed, and the line under the slider, or the page when nothing was read yet, says: "Another program, such as Wootility, is reading this keyboard now. Close it, then try again."
 
 ## Magnetic keys of MCHOSE (no page of its own)
@@ -2350,7 +2351,7 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
 - A tap at "Up, first" comes on some keyboards (Keychron) only when the key was past the second point. The line under "What is typed" says so while there is one.
 - Where the sources disagree on the second point (MonsGeek M1 V5 TMR, Attack Shark X65HE), its line says that it may be at 3.2 mm whatever is chosen, it begins there, and beside "Use it" stands what may come out differently (`in-more-deep-unsure`).
 - A keyboard that cannot keep something as it was chosen says at which point, and "Use it" is off. One that keeps the same in fewer things shows the fewer things.
-- A keyboard whose points are not chosen (Wooting; its changes are closed until the owner opens them) has one line in the place of the sliders, "Where the points are: The first is how deep the key must go. The second is all the way down."
+- A keyboard whose points are not chosen (the wired Wooting 60HE+ above) has one line in the place of the sliders, "Where the points are: The first is how deep the key must go. The second is all the way down."
 - On a narrow window each key has two lines of two points, with what each point is over it.
 - A job by depth that is in use can be changed at once: "Use it" is then in the place of "Take it off".
 - Nothing is sent before "Use it". The whole job is read back. Fn is not among the keys.

@@ -11,6 +11,15 @@ use crate::hid::SystemEntry;
 
 pub use crate::hid::HidError;
 
+/// An advanced-key report can fit several Wooting models. Check the open device
+/// before handing the bytes to the OS, even when its report size is correct.
+fn report_for<'a>(frame: &'a Frame, model: &Model) -> Result<&'a [u8], HidError> {
+    frame
+        .fits_wooting(model)
+        .then(|| frame.bytes())
+        .ok_or(HidError::NotTheListedInterface)
+}
+
 #[cfg(target_os = "linux")]
 mod bluetooth;
 #[cfg(any(test, target_os = "linux", windows))]

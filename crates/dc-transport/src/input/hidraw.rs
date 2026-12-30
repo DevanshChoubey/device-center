@@ -363,7 +363,7 @@ impl InputLink for Node {
         if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
             return Err(HidError::NotTheListedInterface);
         }
-        let bytes = frame.bytes();
+        let bytes = super::report_for(frame, self.model)?;
         let kind = self.channel.kind_of(bytes);
         match kind.ok_or(HidError::NotTheListedInterface)? {
             ReportKind::Feature

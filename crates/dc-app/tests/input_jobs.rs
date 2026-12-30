@@ -524,6 +524,101 @@ fn a_keyboard_with_its_own_points_has_no_sliders() {
     assert_eq!(fake.key_sets(), [KeyRequest::Job(W, JobChange::Use(walk))]);
 }
 
+const RUN_FASTER: [&str; 7] = [
+    "Add a key\u{2026}",
+    "Left Shift",
+    "left shift, down, second: nothing",
+    "Press",
+    "left shift, up, second: nothing",
+    "Let go",
+    "left shift, up, second: let go",
+];
+
+#[test]
+fn wooting_uses_its_own_points_and_never_sends_a_key_that_could_stay_pressed() {
+    let (mut rig, fake) = open(&wooting_plus());
+    choose(&mut rig, &WALK[..5]);
+    shows("own", &rig, &["Where the points are"]);
+    assert!(says(&rig, "with Device Center yet"));
+    assert_eq!(rig.sliders(), []);
+    assert!(says(&rig, "W can stay pressed"));
+    rig.click("Use it");
+    assert_eq!(fake.key_sets(), []);
+    choose(&mut rig, &WALK[5..]);
+    choose(&mut rig, &RUN_FASTER);
+    rig.click("Use it");
+    let job = KeyJob::ByDepth(ByDepth {
+        points: None,
+        keys: [depth_key_of(RUN[0]), depth_key_of(RUN[1]), None, None],
+    });
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Job(KeyPosition(44), JobChange::Use(job))]
+    );
+    assert!(says(&rig, "Waiting for Wooting 60HE+ to confirm"));
+}
+
+#[test]
+fn wooting_without_by_depth_or_with_an_unknown_second_point_offers_no_such_edit() {
+    let (mut rig, _) = open(&wooting());
+    rig.click("W");
+    shows("60HE v2", &rig, &["One of two", "Stays on"]);
+    hides("60HE v2", &rig, &["By depth"]);
+
+    // An unknown field closes the whole list, even for keys other than W.
+    let mut s = wooting_plus();
+    let keys = s.keys.as_mut().unwrap();
+    keys.jobs = KeyJobs::default();
+    for depth in &mut keys.depths {
+        depth.job = Some(KeyJob::Other);
+    }
+    let (rig, fake) = open(&s);
+    assert_eq!(rig.route(), Route::Device(s.peripheral.id));
+    hides("locked", &rig, &["Second jobs", "By depth", "Use it"]);
+    assert_eq!(fake.key_sets(), []);
+}
+
+#[test]
+fn wooting_drops_an_unsent_job_when_the_profile_or_what_is_offered_changes() {
+    let mut s = wooting_plus();
+    let (mut rig, fake) = open(&s);
+    choose(&mut rig, &WALK);
+    shows("draft", &rig, &["By depth", "Use it"]);
+
+    let keys = s.keys.as_mut().unwrap();
+    let mut map = keys.map.value().unwrap().clone();
+    map.profile = 2;
+    keys.map = read(map);
+    fake.0.lock().unwrap().list = vec![s.clone()];
+    rig.advance_ms(300);
+    shows("other profile", &rig, &["By depth"]);
+    hides("other profile", &rig, &["Use it", "Where the points are"]);
+
+    choose(&mut rig, &WALK);
+    s.keys.as_mut().unwrap().jobs.by_depth = None;
+    fake.0.lock().unwrap().list = vec![s];
+    rig.advance_ms(300);
+    shows("other firmware", &rig, &["One of two", "Stays on"]);
+    let gone = ["By depth", "Use it", "Add a key\u{2026}"];
+    hides("other firmware", &rig, &gone);
+    assert_eq!(fake.key_sets(), []);
+}
+
+// design/mock/by-depth.js, in-more-deep-own.
+#[cfg(feature = "snapshots")]
+#[test]
+fn wooting_by_depth_matches_its_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (theme, mode) in [("dark", ThemeMode::Dark), ("light", ThemeMode::Light)] {
+        let (mut rig, _) = open_in(&wooting_plus(), mode);
+        choose(&mut rig, &WALK);
+        choose(&mut rig, &RUN_FASTER);
+        rig.resize(1140.0, 1000.0, 1.0);
+        rig.snapshot(&format!("input_jobs_wooting_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
 // design/mock/review/in-more-deep*.png.
 #[cfg(feature = "snapshots")]
 #[test]

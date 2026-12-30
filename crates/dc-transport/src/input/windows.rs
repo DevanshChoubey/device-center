@@ -442,7 +442,8 @@ mod bus {
             if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
                 return Err(HidError::NotTheListedInterface);
             }
-            self.write(frame.bytes())?.map_err(|e| self.failed(e))
+            let bytes = crate::input::report_for(frame, self.model)?;
+            self.write(bytes)?.map_err(|e| self.failed(e))
         }
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {

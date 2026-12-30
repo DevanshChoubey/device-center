@@ -5,12 +5,6 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-# One advisory, with the owner's agreement (2026-12-27). Take it out as soon as accesskit_unix and atspi, which let a
-# screen reader read the app on Linux, have releases with zbus 6.9 or newer; none had on that day. Our own code moves
-# to zbus 6.9 by itself and must not stay on 5 because of this line.
-ignore = [
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5 through accesskit_unix and atspi: another program can cut the app off from D-Bus; no fixed release of them yet" },
-]
 
 [licenses]
 version = 2
@@ -56,10 +50,10 @@ exceptions = [
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
-# zbus below 6.9 can be cut off from the bus by one message (RUSTSEC-2026-0724). Our own code and ksni use a newer one; only the
-# part for screen readers still brings the old one, until it has a release with zbus 6.
+# Only the screen reader dependencies may use the patched zbus 5 series.
+# Check both major versions against RustSec without advisory exceptions.
 deny = [
-  { crate = "zbus:<6.9.0", wrappers = ["accesskit_unix", "atspi-common", "atspi-proxies"] },
+  { crate = "zbus:<6.10.0", wrappers = ["accesskit_unix", "atspi-common", "atspi-proxies"] },
 ]
 
 [sources]

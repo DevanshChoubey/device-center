@@ -2750,7 +2750,7 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | `27`, `30` | what all keys have, what the keys type; only read | |
 | output `15`, flags profile × 2 + 1 | the depths of single keys | `31` |
 | output `1D`, the same flags | rapid trigger of groups of keys | `3D` |
-| output `18`, flags 0, then `35` | the jobs of single keys, now, and then stored; from here pairs and keys that stay on, below | `34` |
+| output `18`, flags 0, then `35` | the jobs of single keys, first staged and then stored, including pairs, keys that stay on and eligible By depth jobs | `34` |
 | `26` | the keyboard takes the profile from its memory, once everything read back is right | its answer |
 
 **The jobs of single keys** (`18`, `34`). The numbers are those of Wootility 5.4.2 (`docs/wooting-support.md` L102-L112 and L358-L376 of the second project); the messages of "Rappy Snappy" and "Toggle Key" were captured too (`docs/captures/README.md` L118-L130 of the first).
@@ -2760,10 +2760,17 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | SOCD, field 5 | the other key, which one counts, 0 | 1 "Neither", 2 "Primary Priority" (the key that has the job), 3 "Secondary Priority", 4 "Last Input Priority". 0 "Both", and any with "both on bottom out", are only shown |
 | Rappy Snappy, field 4 | the other key, 0 | the one that is further down. The 0 is as captured; it is also the number of "Both", so the app says that it is not known what happens when both are all the way down. Any other number is only shown |
 | Toggle Key, field 3 | the code of a key | the key that has the job holds itself. One that holds another key is only shown |
-| DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. One with a third field, a second depth, is only shown: its unit is not known. Closed until the owner opens it (`wooting/deep.rs`, `OPEN`): shown as another job, never sent |
+| DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. A third field would set a second depth in an unknown unit. Those jobs stay locked. The two-field form is limited to the wired 60HE+ as described below |
 
 The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
-No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) and dynamic keystroke (field 1) are only shown.
+No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) is only shown.
+
+- **By depth (DKS).** The owner approved the wired 60HE+ only, on 2026-12-29. The three USB ids `1320`–`1322` represent its gamepad modes. The firmware must be 2.13.0, 2.14.1 or 2.14.2, the versions documented by the two projects above.
+  [Wootility’s W and left Shift example](https://github.com/eng1n88r/wooting/blob/7d4c6ad09d78ffd783261ba93ac75233fbeece5d/docs/captures/README.md#L120-L130)
+  agrees with the [action encoding and ten-entry limit](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/wooting-support.md#L358-L390).
+  Require a round trip through the known encoding and a release after both shallow and full presses. Keep to one complete report. Device Center has not been tested on a physical 60HE+.
+- **Saving and undoing.** Save a copy before changing a key. Compare the full list with what was shown and check the active profile again before output `18` and save `35`. Read `34` reports stored jobs, so compare all bytes after saving and again after reload `26`. Check the profile once more.
+  On the 60HE+, a change to the list or a restore needs the original list or the last confirmed list for this device, layout and profile. This also applies to a pair saved by an older version. An interrupted save can leave a different job active in RAM. Keep the interrupted state until a reload and fresh reads confirm the result. Never infer success from a save reply.
 
 - **What stays as it is.** Each list is read whole, changed for the keys that were chosen, and written once. What is in it of other keys stays byte for byte. A list with a field that is not known is neither shown nor changed. What all
   keys have, what they do, the lights, the game controller and the other profiles are never written.

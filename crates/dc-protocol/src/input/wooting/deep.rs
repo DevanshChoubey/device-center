@@ -15,9 +15,18 @@ use dc_core::input_keys::KeyAction;
 use super::proto::{Field, Value, message};
 use super::values::{action, code_of};
 
-/// Whether it can be changed. Not yet: whether Wooting's list of jobs is opened for this is the owner's to say (`docs/vendor-parity.md`). Until then such a
-/// key is shown as another job and left alone, and no change to one is made or sent.
-pub(super) const OPEN: bool = false;
+/// The three gamepad modes of the same wired 60HE+ (eng1n88r 7d4c6ad0,
+/// docs/protocol.md L3–4, L92 and L186–187). No other model has owner approval.
+pub(super) fn supported(model: &super::Model) -> bool {
+    matches!(model.product, 0x1320..=0x1322) && super::MODELS.contains(model)
+}
+
+/// The documented 60HE+ releases only. `OpenMouse` 518e27c7 docs/wooting-support.md
+/// L13–14 identifies 2.13.0, eng1n88r 7d4c6ad0 docs/protocol.md L1–7 and
+/// docs/captures/README.md session 3 identify 2.14.1 and 2.14.2.
+pub(super) fn available(model: &super::Model, version: [u8; 3]) -> bool {
+    supported(model) && matches!(version, [2, 13, 0] | [2, 14, 1 | 2])
+}
 
 /// A code for no key.
 const NOTHING: u8 = 0xFF;
@@ -32,7 +41,7 @@ pub(super) const CAN: DepthJobs = DepthJobs {
     besides: 4,
     second_may_be: None,
     by_state: false,
-    // The whole list of jobs would be written at once.
+    // The whole list of jobs is written at once.
     at_once: true,
     up_first_only_after_second: false,
 };
@@ -73,8 +82,7 @@ impl Dks {
     /// What it does; `None` when one of its keys is none that this program knows.
     pub(super) fn job(self) -> Option<ByDepth> {
         let mut keys = [None; 4];
-        let mut places = keys.iter_mut();
-        for (code, at) in self.codes.into_iter().zip([0, 2, 4, 6]) {
+        for ((code, at), place) in self.codes.into_iter().zip([0, 2, 4, 6]).zip(&mut keys) {
             if code == NOTHING {
                 continue;
             }
@@ -87,9 +95,12 @@ impl Dks {
                 UP => DepthDoes::LetGo,
                 SINGLE.. => DepthDoes::Tap,
             });
-            *places.next()? = Some(DepthKey { key, does });
+            *place = Some(DepthKey { key, does });
         }
-        keys[0].is_some().then_some(ByDepth { points: None, keys })
+        let job = ByDepth { points: None, keys };
+        // Reject unknown codes, ambiguous unused slots and a press that can stay down,
+        // even if the bytes came from a backup rather than an edit.
+        (Self::wanted(&job)? == self).then_some(job)
     }
 
     /// The bytes for a job; `None` for one that cannot be, or that has points of its own.

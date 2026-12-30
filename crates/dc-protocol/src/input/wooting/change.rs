@@ -2,7 +2,7 @@
 
 use dc_core::input_keys::{DepthChange, JobChange, KeyAction, KeyJob, KeyPosition, RapidDistances};
 
-use super::deep::OPEN;
+use super::deep::{self, Dks};
 use super::values::{Job, Kind, LIMITS, Own, Rapid, Values, code, distance, places};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
@@ -62,12 +62,17 @@ impl Change {
     }
 
     pub(in crate::input) fn job(
+        model: &super::Model,
         position: KeyPosition,
         change: JobChange,
     ) -> Result<Self, NotChanged> {
         let key = place(position)?;
         match change {
-            JobChange::Use(KeyJob::ByDepth(_)) if !OPEN => return Err(NotChanged::NotPossible),
+            JobChange::Use(KeyJob::ByDepth(job))
+                if !deep::supported(model) || Dks::wanted(&job).is_none() =>
+            {
+                return Err(NotChanged::NotPossible);
+            }
             JobChange::Use(KeyJob::LastWins { with } | KeyJob::OneOf { with, .. })
                 if place(with)? == key =>
             {
@@ -212,7 +217,14 @@ impl Change {
                 .find(|d| d.position == key.into())
                 .and_then(|d| d.job)
         };
-        let is_ours = !matches!(shown(key), Some(KeyJob::Other));
+        let is_ours = !matches!(shown(key), None | Some(KeyJob::Other));
+        if !reading.jobs.any()
+            || !is_ours
+            || (matches!(change, JobChange::Use(KeyJob::ByDepth(_)))
+                && reading.jobs.by_depth.is_none())
+        {
+            return Err(NotChanged::ReadOnly(OTHER_JOB));
+        }
         let is = match (mine(key).next(), mine(key).nth(1)) {
             (Some(one), None) if one.first_layer && one.kind != Kind::Other && is_ours => Some(one),
             _ => None,

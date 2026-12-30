@@ -31,10 +31,32 @@ const BASE: [u8; 20] = [
     0x38, 0x01, 0x48, 0x00,
 ];
 
+#[derive(Default, PartialEq, Eq)]
+enum JobFault {
+    #[default]
+    None,
+    SwitchProfile,
+    Ignore,
+    DamageBackup,
+}
+
 #[derive(Default)]
 struct State {
     depths: Vec<u8>,
     rapids: Vec<u8>,
+    product: Option<u16>,
+    identity: Option<u8>,
+    firmware: Option<[u8; 3]>,
+    jobs: Vec<u8>,
+    pending_jobs: Vec<u8>,
+    stored: usize,
+    reloaded: usize,
+    // A competing program can change the list or the active profile.
+    job_fault: JobFault,
+    after_reload: Option<Vec<u8>>,
+    before_write: Option<std::path::PathBuf>,
+    stop_after_stage: Option<Arc<Shared>>,
+    live_after_write: bool,
     waiting: VecDeque<Vec<u8>>,
     /// Which read gets an answer to another program's question, counted from 0 since the interface was opened.
     live_at: Option<usize>,
@@ -61,6 +83,9 @@ fn rows() -> Vec<u8> {
     let mut all = Vec::new();
     for row in 0..6 {
         let mut codes = [0xFF_u8; 21];
+        if row == 2 {
+            codes[2] = 23; // W
+        }
         if row == 3 {
             // Caps Lock, A, S and D.
             codes[..4].copy_from_slice(&[0x36, 1, 19, 4]);
@@ -76,23 +101,54 @@ impl State {
         self.sent += 1;
         if sent.len() != 8 {
             self.writes += 1;
-            let length = usize::from(sent[5]);
+            let length = usize::from(u16::from_le_bytes([sent[5], sent[6]]));
             let message = sent[7..7 + length].to_vec();
             match (sent[3], sent[4]) {
                 (0x15, 1) => self.depths = message,
                 (0x1D, 1) => self.rapids = message,
+                (0x18, 0) => {
+                    if let Some(path) = &self.before_write {
+                        let data = std::fs::read(path).unwrap();
+                        let _: dc_protocol::input::keys::KeyBackup =
+                            serde_json::from_slice(&data).unwrap();
+                        if self.job_fault == JobFault::DamageBackup {
+                            std::fs::write(path, b"unreadable copy").unwrap();
+                        }
+                    }
+                    self.pending_jobs = message;
+                    if let Some(shared) = self.stop_after_stage.take() {
+                        shared.stop.store(true, Ordering::Relaxed);
+                    }
+                }
                 other => panic!("{other:02X?}"),
             }
             return;
         }
         let body = match sent[3] {
-            0x01 => vec![2, 14, 1],
-            0x0B => vec![0],
+            0x01 => self.firmware.unwrap_or([2, 14, 1]).to_vec(),
+            0x0B => vec![u8::from(
+                self.job_fault == JobFault::SwitchProfile && self.writes > 0,
+            )],
             0x27 => BASE.to_vec(),
             0x30 => rows(),
             0x31 => self.depths.clone(),
             0x3D => self.rapids.clone(),
-            0x34 | 0x26 => Vec::new(),
+            0x34 => self.jobs.clone(),
+            0x35 => {
+                self.stored += 1;
+                if self.job_fault != JobFault::Ignore {
+                    self.jobs.clone_from(&self.pending_jobs);
+                }
+                Vec::new()
+            }
+            0x26 => {
+                self.reloaded += 1;
+                if let Some(other) = self.after_reload.take() {
+                    self.jobs = other;
+                }
+                self.pending_jobs.clone_from(&self.jobs);
+                Vec::new()
+            }
             other => panic!("{other:02X}"),
         };
         let mut answer = vec![3, 0xD1, 0xDA, sent[3], 0x88];
@@ -105,11 +161,15 @@ impl State {
 
 impl InputBus for Keyboard {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        let product = self.with(|k| k.product.unwrap_or(0x1320));
         let one = Interface {
-            model: find(0x31E3, 0x1320).unwrap(),
-            ids: (0x31E3, 0x1320),
+            model: find(0x31E3, product).unwrap(),
+            ids: (0x31E3, product),
             name: None,
-            identity: b"SYNTHETIC-SERIAL".to_vec(),
+            identity: self.with(|k| {
+                k.identity
+                    .map_or_else(|| b"SYNTHETIC-SERIAL".to_vec(), |id| vec![id])
+            }),
             node: "made-up".to_owned(),
             layout: None,
         };
@@ -148,7 +208,10 @@ impl InputLink for Link {
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
         Ok(self.0.with(|k| {
-            let live = k.live_at == Some(k.reads);
+            let live = k.live_at == Some(k.reads) || (k.live_after_write && k.writes > 0);
+            if live {
+                k.live_after_write = false;
+            }
             k.reads += 1;
             if live {
                 let mut report = HEAD.to_vec();
@@ -165,7 +228,7 @@ struct Rig {
     service: InputDevices,
     clock: Clock,
     id: DeviceId,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 impl Rig {
@@ -187,12 +250,14 @@ impl Rig {
 }
 
 fn rig() -> Rig {
+    on(Keyboard::default(), tempfile::tempdir().unwrap())
+}
+
+fn on(keyboard: Keyboard, dir: tempfile::TempDir) -> Rig {
     talk::QUICK.set(true);
-    let keyboard = Keyboard::default();
     let clock = Clock::fixed(Timestamp::from_millis(1_000_000));
     let bus = Box::new(keyboard.clone());
     let service = InputDevices::on(bus, [7; 32], clock.clone(), Arc::new(|| {}), true).unwrap();
-    let dir = tempfile::tempdir().unwrap();
     service.keep_backups_in(dir.path());
     service.listed().wait().unwrap();
     let id = service.snapshots()[0].peripheral.id;
@@ -201,7 +266,7 @@ fn rig() -> Rig {
         service,
         clock,
         id,
-        _dir: dir,
+        dir,
     }
 }
 
@@ -285,13 +350,11 @@ fn while_another_program_reads_the_live_depths_nothing_is_read_and_it_is_said() 
 fn between_a_change_and_its_reading_back_it_counts_as_not_confirmed() {
     let r = rig();
     r.service.read_keys(r.id).wait().unwrap();
-    // The seven questions, the pauses before the change, and then the first read after it.
-    let after = 7 + pauses();
-    r.keyboard.with(|k| k.live_at = Some(after));
+    r.keyboard.with(|k| k.live_after_write = true);
     let change = r.service.set_depth(r.id, A, TO).wait();
     assert_eq!(change, Ok(WriteOutcome::NotConfirmed));
     let sent = r.keyboard.with(|k| {
-        assert_eq!((k.writes, k.open, k.reads), (1, 0, after + 1));
+        assert_eq!((k.writes, k.open), (1, 0));
         k.sent
     });
     let snapshot = r.service.snapshots().remove(0);
@@ -311,14 +374,6 @@ fn between_a_change_and_its_reading_back_it_counts_as_not_confirmed() {
     assert_eq!(back, Ok(WriteOutcome::Confirmed));
     r.keyboard.with(|k| assert_eq!(k.depths, [] as [u8; 0]));
     assert!(!r.is_old() && r.service.snapshots()[0].read_by_another().is_none());
-}
-
-/// How many reads there are between the last answer and a change.
-fn pauses() -> usize {
-    let r = rig();
-    r.service.set_depth(r.id, A, TO).wait().unwrap();
-    // Seven questions before, one read after the change, three questions and the order to take the profile from memory.
-    r.keyboard.with(|k| k.reads) - 7 - 1 - 4
 }
 
 /// Every word that is logged, of all of this program.
@@ -357,8 +412,7 @@ fn nothing_of_the_live_depths_is_in_a_log_the_state_or_the_report() {
     tracing::info!("the log works");
     let r = rig();
     r.service.read_keys(r.id).wait().unwrap();
-    let after = 7 + pauses();
-    r.keyboard.with(|k| k.live_at = Some(after));
+    r.keyboard.with(|k| k.live_after_write = true);
     let _ = r.service.set_depth(r.id, A, TO).wait();
     r.keyboard.with(|k| k.live_at = Some(2));
     let _ = r.service.read_keys(r.id).wait();
@@ -394,3 +448,5 @@ fn a_report_is_overwritten_after_the_conversation_had_it() {
     talk::overwrite(&mut report);
     assert_eq!(report, [0; 40]);
 }
+
+mod jobs;
