@@ -129,10 +129,10 @@ On a keyboard with rumcake effect 0 may not switch the light off: that firmware 
 
 | Setting | Models | Found | Result |
 |---|---|---|---|
-| Report rate, DPI, brightness **without software mode** | Scimitar RGB Elite, cable, 1BE3 (no entry yet) | OpenMouse `captures/corsair-scimitar-rgb-elite/README.md` L26-40 (set and read back) and its iCUE recording; OpenLinkHub 4bf0a06 `scimitar.go`; ckb-next e22eaf2f | **Asks the owner**: `01 01`, `01 02`, `01 21`, `01 22` are on `NEVER_SENT` for every Corsair device. **Correction:** `corsair.md` said that no source shows a write in hardware mode |
+| Report rate, DPI, brightness **without software mode** | Scimitar RGB Elite, cable, 1BE3 (listed since 2026-12-30: read, and angle snapping changed) | OpenMouse `captures/corsair-scimitar-rgb-elite/README.md` L26-40 (set and read back) and its iCUE recording; OpenLinkHub 4bf0a06 `scimitar.go`; ckb-next e22eaf2f | **Asks the owner**: `01 01`, `01 02`, `01 21`, `01 22` are on `NEVER_SENT` for every Corsair device. **Correction:** `corsair.md` said that no source shows a write in hardware mode |
 | Report rate, `07 0A` | NXP mice, 1B5C and six more | ckb-next `device_mouse.c` L97-104, OpenLinkHub, z64me/harpoon-rgb-mouse 927c914 (real) | Ready. Only 1, 2, 4, 8: a wrong value is kept by the mouse; it leaves USB and comes back |
 | DPI | the other NXP mice, M65 RGB Elite and Glaive among them | the answers of two real mice have different byte orders | Closed. Opens: `0E 13 D1 00` with the DPI that iCUE shows |
-| Battery | receivers 1B65 1B81 1BDC 2B00 | two sources each, real for 1BDC and 2B00 | Ready |
+| Battery | receivers 1B65 1B81 1BDC 2B00 | two sources each, real for 1BDC and 2B00 | Built (2026-12-30) |
 | Battery | 2B1B 2B42 | one origin | Closed. Opens: `01 01 01 02 0F` and its answer from someone who recorded iCUE |
 | Sleep | Bragi devices | `0E` has two sources to read; a change is refused in hardware mode | Ready to read; a change stays closed |
 

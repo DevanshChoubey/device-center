@@ -221,3 +221,15 @@ proptest! {
         }
     }
 }
+
+// The ids: ckb-next e22eaf2f, `src/daemon/usb.h` L170 and L176; OpenLinkHub 4bf0a06, `src/devices/devices.go`
+// L912, L918 and L922.
+#[test]
+fn the_receivers_of_two_sources_are_read_like_the_others() {
+    for (receiver, device) in [(0x1B65, 0x1B5E), (0x1B81, 0x1B80), (0x1BDC, 0x1B4C)] {
+        let (found, asked) = play(receiver, &[value(device), value(550), value(550)]);
+        assert_eq!(found.percent, Some(55), "{receiver:04X}");
+        assert_eq!(found.presence, Presence::On);
+        assert_eq!(asked, [PRODUCT, LEVEL, LEVEL]);
+    }
+}

@@ -196,3 +196,10 @@ M65 RGB Elite (`1B5A`) under ckb-next; nothing shows how that mouse answers our 
 The wider search also read GitHub code and issues and GitLab. Codeberg refused this machine and lore.kernel.org is
 not reachable from it, so neither was searched. GitLab's projects for Corsair mice and keyboards that came up were
 mostly copies of OpenRGB, which sets lights only.
+
+## Read again 2026-12-30
+
+OpenMouse `76b1b262` has a real Scimitar RGB Elite (1BE3) that takes writes in hardware mode: this corrects the statement above that no source shows such
+a write. Built: its angle snapping, and reads of its report rate, brightness and resolution. The list of models for a software-mode visit, the writes that
+need the owner's yes and the harm reports are in `docs/input-id-audit.md`, "Corsair". Not found: a published reading of iCUE that stores a setting to a
+device without a visit in software mode (the recording of a Scimitar Elite Wireless SE shows iCUE visiting even to read the stored profile).
