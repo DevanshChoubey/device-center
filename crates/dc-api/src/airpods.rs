@@ -17,8 +17,6 @@ use crate::DeviceSnapshot;
 use crate::session::reading::{time_out, update};
 use crate::snapshot::SettingsSupport;
 
-/// Why conversational awareness is not shown on a model that has it.
-
 /// The readings only AirPods and Beats have.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AirpodsReadings {

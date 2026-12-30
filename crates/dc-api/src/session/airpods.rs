@@ -637,9 +637,9 @@ impl Session {
             return Err(refuse(feature));
         }
         if let OneWay::PressAndHold(cycle) = what {
-            let modes = cycle.modes();
+            let chosen = cycle.modes();
             let offered = model.cycle_modes();
-            if modes.len() < Cycle::MIN || !modes.iter().all(|m| offered.contains(m)) {
+            if chosen.len() < Cycle::MIN || !chosen.iter().all(|m| offered.contains(m)) {
                 return Err(refuse("press and hold with these modes"));
             }
         }

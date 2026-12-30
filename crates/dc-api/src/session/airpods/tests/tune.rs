@@ -7,6 +7,7 @@
 //! (`docs/airpods-id-audit.md`). The times are ours.
 
 use super::*;
+use NoiseMode::{Adaptive, NoiseCancelling, Off, Transparency};
 use dc_protocol::airpods::send::{Cycle, OneWay};
 use dc_protocol::airpods::tune::{PressSpeed, SwipeLength};
 
@@ -272,7 +273,6 @@ async fn a_one_way_setting_goes_out_once_and_is_never_confirmed() {
     let off = OneWay::EarDetection(false);
     assert_eq!(e.set(send(off)).await, NOT_CONFIRMED);
     sleep(Duration::from_millis(100)).await;
-    use NoiseMode::{Adaptive, NoiseCancelling, Transparency};
     let modes = [NoiseCancelling, Transparency, Adaptive];
     assert_eq!(e.set(cycle(&modes)).await, NOT_CONFIRMED);
     let sent: Vec<OneWay> = e.readings().sent.iter().map(|s| s.what).collect();
@@ -285,7 +285,6 @@ async fn a_one_way_setting_goes_out_once_and_is_never_confirmed() {
 #[tokio::test(start_paused = true)]
 async fn press_and_hold_takes_two_modes_the_model_has() {
     let e = connect(PRO2, &pro2_start()).await;
-    use NoiseMode::{NoiseCancelling, Off, Transparency};
     for modes in [&[NoiseCancelling][..], &[Off, Transparency]] {
         assert_eq!(
             e.set(cycle(modes)).await,
@@ -296,7 +295,7 @@ async fn press_and_hold_takes_two_modes_the_model_has() {
             "{modes:?}"
         );
     }
-    assert!(e.readings().sent.is_empty());
+    assert_eq!(e.readings().sent, []);
     e.check();
 }
 

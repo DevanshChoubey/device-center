@@ -123,12 +123,13 @@ impl Tune {
                     0x02
                 }
             }
-            Self::PressSpeed(PressSpeed::Default) => 0x00,
-            Self::PressSpeed(PressSpeed::Slower) => 0x01,
-            Self::PressSpeed(PressSpeed::Slowest) => 0x02,
-            Self::VolumeSwipeLength(SwipeLength::Default) => 0x00,
-            Self::VolumeSwipeLength(SwipeLength::Longer) => 0x01,
-            Self::VolumeSwipeLength(SwipeLength::Longest) => 0x02,
+            Self::PressSpeed(PressSpeed::Default)
+            | Self::VolumeSwipeLength(SwipeLength::Default) => 0x00,
+            Self::PressSpeed(PressSpeed::Slower) | Self::VolumeSwipeLength(SwipeLength::Longer) => {
+                0x01
+            }
+            Self::PressSpeed(PressSpeed::Slowest)
+            | Self::VolumeSwipeLength(SwipeLength::Longest) => 0x02,
         }
     }
 
