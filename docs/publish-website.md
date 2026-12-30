@@ -21,8 +21,9 @@ Merge it into `main`, then do step 3 again. The workflow first checks the page. 
 
 ## The list behind "Does it work with mine?"
 
-It is made from our own lists (`docs/devices.md`, `docs/confirmed.json`, the audit files, the lists in `crates/dc-protocol`). After any change to
-what a model can do:
+It is made from our own lists (`docs/devices.md`, `docs/confirmed.json`, the audit files, the lists in `crates/dc-protocol`).
+The `lint` job checks `site/models.js` on every pull request and push to `main`. Publishing remains manual.
+After changing what a model can do, run these commands and commit any updates to `site/models.js` with the change.
 
 ```bash
 python3 -B -I scripts/site-models.py            # make it again
