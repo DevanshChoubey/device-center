@@ -5,11 +5,19 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+## 0.1.33
+
+Far more settings for vivo, iQOO, AirPods and Corsair. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.
+
 ### Added
 
 - Corsair: the Ironclaw RGB and Nightsword RGB mice can change angle snapping and the colour of each DPI stage, and the Scimitar RGB Elite (by cable) angle snapping; three more receivers and seven more headset receivers (older Void and Void Pro Wireless, HS80 MAX) show their battery. The Virtuoso SE, HS80 RGB, Virtuoso MAX, HS80 MAX and Void Wireless v2 can change their power-off timer, and the last three their sidetone level, like the Virtuoso XT with a short pop. Not checked on a real device.
 - AirPods on Linux can change Personalized Volume (AirPods 4 with ANC, Pro 2 and Pro 3) and volume swipe with the time between swipes (AirPods 5 with Wireless Charging Case, Pro 2 and Pro 3), and on the models that have them conversational awareness, noise cancelling with one earbud and press speed. The modes press and hold steps through and automatic ear detection can be sent, and the earbuds cannot confirm them. To check a change Device Center may close and reopen its own control link, and your audio stays connected. Not checked on a real device.
 - vivo and iQOO: the other 38 models are now read and can change what the maker's list gives each of noise control, equalizer preset, game mode and in-ear detection, and earbuds show their battery; the two headphones do not. Hardly any of these changes is known to have been tried by anyone. Not checked on a real device.
+
+### Fixed
+
+- The values and the "Send" button of settings that a device cannot confirm no longer touch the line below them.
 
 ## 0.1.32
 

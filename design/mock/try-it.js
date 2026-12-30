@@ -162,7 +162,7 @@ const TRY = (() => {
   /* ---------- Try it on a gaming headset: the same pages, for the equalizer that a Nova 5 uses over Bluetooth ---------- */
   const NOVA = "hsnova5", FLAT = "all ten bands at 0 dB";
   const nhead = `<div class="home-head chk-head"><h1>Try it: equalizer for Bluetooth</h1></div>`;
-  const NREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.32, Linux (x86_64)\nModel: SteelSeries Arctis Nova 5 or 5X (1038:2232)\nFirmware: headset 1.7, dongle 0.1.22.0\nSetting: equalizer for Bluetooth\nNot certain: no two separate sources say how it is changed\n\nBefore: 0 0 0 0 0 0 0 0 0 0 dB\nSent: -6 -6 -6 0 0 0 0 0 0 0 dB\nAnswered: -6 -6 -6 0 0 0 0 0 0 0 dB\nThe person said: yes, after 14 s\nPut back: no, it was kept`;
+  const NREPORT = `TRY IT\nResult: yes, it worked\n\nDevice Center 0.1.33, Linux (x86_64)\nModel: SteelSeries Arctis Nova 5 or 5X (1038:2232)\nFirmware: headset 1.7, dongle 0.1.22.0\nSetting: equalizer for Bluetooth\nNot certain: no two separate sources say how it is changed\n\nBefore: 0 0 0 0 0 0 0 0 0 0 dB\nSent: -6 -6 -6 0 0 0 0 0 0 0 dB\nAnswered: -6 -6 -6 0 0 0 0 0 0 0 dB\nThe person said: yes, after 14 s\nPut back: no, it was kept`;
   const nback = `<button class="btn" data-go="dev:${NOVA}">Back to the device</button>`;
   const npages = {
     start: () => nstart(""), low: () => nstart("<b>It can't be tried now.</b> The lowest three bands are at -10 dB already, and a trial never makes anything louder. Nothing was sent."),
