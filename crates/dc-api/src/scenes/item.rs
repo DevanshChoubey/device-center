@@ -292,7 +292,9 @@ fn noise_control(setting: &Setting) -> bool {
         | Setting::TouchFunctions(_)
         | Setting::NcCycle(_)
         | Setting::Listed(..)
-        | Setting::Airpods(crate::airpods::AirpodsSetting::Tune(_))
+        | Setting::Airpods(
+            crate::airpods::AirpodsSetting::Tune(_) | crate::airpods::AirpodsSetting::Send(_),
+        )
         | Setting::Cambridge(_) => false,
     }
 }

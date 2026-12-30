@@ -19,10 +19,12 @@
 //!   the change waiting (AirPods 4 with ANC report the mode before after a change they made), until
 //!   5 s pass: then it is not confirmed, beside the mode last reported. A change to the mode the device last reported on this link is confirmed
 //!   without sending anything.
-//! - Personalized volume and volume swipe are reported when the link opens, not when they change
-//!   elsewhere, so they are dated. A change is confirmed by a report of it; with none within 2 s the
+//! - The settings of [`Tune`] (conversational awareness, one earbud, press speed and the volume
+//!   settings) are reported when the link opens, not when they change elsewhere, so they are dated. A change is confirmed by a report of it; with none within 2 s the
 //!   accessory link (not the audio link) is closed and opened once, and what the earbuds then report
 //!   decides. Nothing is asked for unless the earbuds reported the setting on this connection.
+//! - The press-and-hold cycle and automatic ear detection are never reported. They are sent once,
+//!   end as not confirmed, and only what was sent and when is kept.
 //! - Ear detection is reported when an earbud moves. No source shows a report right after the
 //!   request, so none is owed: without one the reading stays `NotReadYet`.
 //! - There is no silence check (rule H6): an idle device sends nothing.
@@ -37,6 +39,7 @@ use dc_protocol::airpods::messages::{
     Cell, Charging, Component, Level, Message, NoiseMode, Placement, Raw, Request, decode,
 };
 use dc_protocol::airpods::models::AirpodsModel;
+use dc_protocol::airpods::send::{Cycle, OneWay};
 use dc_protocol::airpods::tune::{Tune, TuneKind};
 use dc_transport::{BoxFuture, Link, TransportError};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -47,7 +50,8 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe, time_out, update};
 use super::sony_v1::SessionEnd;
 use crate::airpods::{
-    AirpodsReadings, AirpodsSetting, airpods_unreadable, batteries, settable_modes, tune_name,
+    AirpodsReadings, AirpodsSetting, OneWaySent, airpods_unreadable, batteries, one_way_name,
+    settable_modes, tune_name,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -227,6 +231,8 @@ impl Session {
                 not_read_yet(&mut part.reading);
             }
             if let Some(a) = s.airpods.as_mut() {
+                // What was sent belongs to the link it was sent on.
+                a.sent.clear();
                 not_read_yet(&mut a.noise_control);
                 not_read_yet(&mut a.ear_detection);
                 for kind in TuneKind::ALL {
@@ -392,9 +398,6 @@ impl Session {
                     self.readings(|a| a.ear_detection = worn(placements, freshness));
                 }
             }
-            // Reported once, when reports are asked for, and never on a change (librepods
-            // `docs/AAP Definitions.md` L138), so it is not shown: the reading stays `Unsupported`.
-            Message::ConversationalAwareness(_) => self.initialised = true,
             Message::Tune(kind, value) => {
                 self.initialised = true;
                 if self.model.has(kind) {
@@ -528,6 +531,12 @@ impl Session {
                 let _ = reply.send(Ok(WriteOutcome::Confirmed));
                 return Ok(());
             }
+            Ok(Begin::Once(what)) => {
+                self.send(Request::SendOneWay(what)).await?;
+                self.sent(what);
+                let _ = reply.send(Ok(WriteOutcome::NotConfirmed));
+                return Ok(());
+            }
             Err(error) => {
                 let _ = reply.send(Err(error));
                 return Ok(());
@@ -556,6 +565,7 @@ impl Session {
         match ours {
             AirpodsSetting::NoiseControl(mode) => self.begin_noise(mode),
             AirpodsSetting::Tune(tune) => self.begin_tune(tune),
+            AirpodsSetting::Send(what) => self.begin_one_way(what),
         }
     }
 
@@ -616,6 +626,38 @@ impl Session {
         begun
     }
 
+    fn begin_one_way(&self, what: OneWay) -> Result<Begin, ApiError> {
+        let model = self.model;
+        let feature = one_way_name(what.kind());
+        let refuse = |feature| ApiError::FeatureNotOnModel {
+            feature,
+            model: model.name,
+        };
+        if !model.has_one_way(what.kind()) {
+            return Err(refuse(feature));
+        }
+        if let OneWay::PressAndHold(cycle) = what {
+            let modes = cycle.modes();
+            let offered = model.cycle_modes();
+            if modes.len() < Cycle::MIN || !modes.iter().all(|m| offered.contains(m)) {
+                return Err(refuse("press and hold with these modes"));
+            }
+        }
+        if !self.initialised {
+            return Err(ApiError::StateUnknown { feature });
+        }
+        Ok(Begin::Once(what))
+    }
+
+    /// Keeps what was sent and when. It is not the earbuds' state.
+    fn sent(&self, what: OneWay) {
+        let at = self.clock.now();
+        self.readings(|a| {
+            a.sent.retain(|s| s.what.kind() != what.kind());
+            a.sent.push(OneWaySent { what, at });
+        });
+    }
+
     /// No report of the mode asked for came in time.
     fn not_confirmed(&mut self) {
         if self.write.is_none() {
@@ -670,6 +712,8 @@ enum Begin {
     Send(Asked),
     /// The device reported this mode on this link already.
     AlreadySo,
+    /// Sent once; nothing can confirm it.
+    Once(OneWay),
 }
 
 /// The setting, if it is ours.

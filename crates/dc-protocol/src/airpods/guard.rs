@@ -8,13 +8,19 @@
 //! The AirPods wire guard: which packets this app may send, and which it must never send.
 //!
 //! [`encode`] is the only way a session builds bytes to send. Each packet it builds is on
-//! [`SENT`]; adaptive noise control is refused. A packet's id here is its first byte and its
+//! [`SENT`]; adaptive noise control is refused.
+//!
+//! Five settings left [`NEVER_SENT`], allowed by the owner 2026-12-30: conversational awareness,
+//! noise cancelling with one earbud and press speed ([`SENT_SETTINGS`], confirmed by a report or by
+//! a new link), and the press-and-hold cycle and automatic ear detection ([`SENT_ONE_WAY`], never
+//! shown as confirmed). Nobody is known to have tried our exact way. A packet's id here is its first byte and its
 //! opcode (byte 4) as one number: `0x0001` the handshake, `0x040F` the request for reports,
 //! `0x0409` a setting.
 
 use thiserror::Error;
 
 use super::messages::{HEADER, NOISE_CONTROL, NoiseMode, Request, SETTING};
+use super::send::{Cycle, OneWay, OneWayKind};
 use super::tune::TuneKind;
 use crate::wire::Source;
 
@@ -36,6 +42,15 @@ pub struct Sent {
 pub struct SentSetting {
     /// Which setting.
     pub kind: TuneKind,
+    /// Two separate projects, each with the number and the values.
+    pub sources: [Source; 2],
+}
+
+/// A setting of [`super::send`] this app sends and can never read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SentOneWay {
+    /// Which setting.
+    pub kind: OneWayKind,
     /// Two separate projects, each with the number and the values.
     pub sources: [Source; 2],
 }
@@ -156,6 +171,33 @@ pub static SENT: &[Sent] = &[
 /// [`super::models`]. The earbuds report these when the link opens and not when they change.
 pub static SENT_SETTINGS: &[SentSetting] = &[
     SentSetting {
+        kind: TuneKind::ConversationalAwareness,
+        sources: [
+            librepods_control!("Conversation Detect config", "152"),
+            magicpods_setter!(
+                "AapSetConversationAwarenessStatus",
+                "AapSetConversationAwarenessStatus.cpp"
+            ),
+        ],
+    },
+    SentSetting {
+        kind: TuneKind::OneBudNoiseCancelling,
+        sources: [
+            librepods_control!("OneBudANCMode", "111"),
+            magicpods_setter!(
+                "AapSetNoiseCancellationOneAirPod",
+                "AapSetNoiseCancellationOneAirPod.cpp"
+            ),
+        ],
+    },
+    SentSetting {
+        kind: TuneKind::PressSpeed,
+        sources: [
+            librepods_control!("DoubleClickInterval", "99"),
+            magicpods_setter!("AapSetPressSpeed", "AapSetPressSpeed.cpp"),
+        ],
+    },
+    SentSetting {
         kind: TuneKind::PersonalizedVolume,
         sources: [
             librepods_control!("Adaptive Volume Config", "145"),
@@ -178,6 +220,35 @@ pub static SENT_SETTINGS: &[SentSetting] = &[
     },
 ];
 
+/// Every setting of [`super::send`] we send. The models that take each one are in
+/// [`super::models`].
+pub static SENT_ONE_WAY: &[SentOneWay] = &[
+    SentOneWay {
+        kind: OneWayKind::PressAndHold,
+        sources: [
+            librepods_control!("ListeningModeConfigs", "107"),
+            Source::Command {
+                name: "AapSetPressAndHoldAirPodModeAnc",
+                id: 0x0409,
+                url: "https://github.com/steam3d/MagicPodsCore/blob/31714b419cd9b93368105d0dfb27f4b321a25818/src/sdk/aap/setters/AapSetPressAndHoldAirPodModeAnc.cpp#L19",
+                date: "2026-12-30",
+            },
+        ],
+    },
+    SentOneWay {
+        kind: OneWayKind::EarDetection,
+        sources: [
+            librepods_control!("Ear Detection", "81"),
+            Source::Command {
+                name: "SetEarDetectionEnabled",
+                id: 0x0409,
+                url: "https://github.com/d4rken-org/capod/blob/60e560366443eb527559e85c80b90653d71e7bcc/app/src/main/java/eu/darken/capod/pods/core/apple/aap/protocol/DefaultAapDeviceProfile.kt#L96",
+                date: "2026-12-30",
+            },
+        ],
+    },
+];
+
 /// Every packet we know and must never send.
 pub static NEVER_SENT: &[NeverSent] = &[
     NeverSent {
@@ -189,36 +260,36 @@ pub static NEVER_SENT: &[NeverSent] = &[
         why: "it works only after the specific features packet, which is never sent",
     },
     NeverSent {
-        name: "conversational awareness (09 28)",
-        why: "the device does not report a change, so nothing could confirm it",
-    },
-    NeverSent {
         name: "adaptive audio noise level (09 2E)",
         why: "the device does not report a change, so nothing could confirm it",
     },
     NeverSent {
-        name: "noise cancelling with one earbud (09 1B)",
-        why: "the device does not report a change, so nothing could confirm it",
+        name: "press-and-hold time (09 18)",
+        why: "the device does not report a change, and the owner has not allowed it",
     },
     NeverSent {
-        name: "press speed, press-and-hold time and press-and-hold action (09 17, 09 18, 09 16)",
-        why: "the device does not report a change, and the sources disagree on the action numbers",
+        name: "press-and-hold action (09 16)",
+        why: "the sources disagree on the action numbers",
     },
     NeverSent {
-        name: "ear detection on or off (09 0A)",
-        why: "no source shows the device reporting a change",
-    },
-    NeverSent {
-        name: "listening mode and press-and-hold cycle (09 34, 09 1A)",
-        why: "the device does not report them, so nothing could confirm them",
+        name: "allow off in the listening modes (09 34)",
+        why: "the device does not report it, so nothing could confirm it",
     },
     NeverSent {
         name: "rename (1A)",
         why: "changes the device's name",
     },
     NeverSent {
-        name: "case sounds, hearing and transparency tuning, head tracking (12, 53, 17)",
-        why: "outside what this app offers; hearing settings are health data",
+        name: "case sounds (12)",
+        why: "playing sounds in the ear is not offered",
+    },
+    NeverSent {
+        name: "hearing and transparency tuning (53)",
+        why: "hearing settings are health data",
+    },
+    NeverSent {
+        name: "head tracking (17)",
+        why: "outside what this app offers",
     },
 ];
 
@@ -228,6 +299,9 @@ pub enum Refusal {
     /// The mode is not one this app sends.
     #[error("noise control mode {0:?} is not one this app sends")]
     Mode(NoiseMode),
+    /// Press and hold must keep two modes to step through.
+    #[error("press and hold needs at least two modes")]
+    Cycle,
 }
 
 /// The packet of a request, if it may be sent.
@@ -253,6 +327,22 @@ pub fn encode(request: Request) -> Result<Vec<u8>, Refusal> {
             0x00,
         ])),
         Request::SetNoiseControl(mode @ NoiseMode::Adaptive) => Err(Refusal::Mode(mode)),
+        Request::SendOneWay(what) => {
+            if let OneWay::PressAndHold(cycle) = what
+                && cycle.modes().len() < Cycle::MIN
+            {
+                return Err(Refusal::Cycle);
+            }
+            Ok(packet(&[
+                SETTING,
+                0x00,
+                what.id(),
+                what.byte(),
+                0x00,
+                0x00,
+                0x00,
+            ]))
+        }
         Request::SetTune(tune) => Ok(packet(&[
             SETTING,
             0x00,
@@ -324,8 +414,15 @@ mod tests {
     // AapSetVolumeSwipe.cpp:18, AapVolumeSwipeLengthMode.h.
     #[test]
     fn every_setting_and_its_bytes() {
-        use super::super::tune::{SwipeLength, Tune};
+        use super::super::tune::{PressSpeed, SwipeLength, Tune};
         for (tune, bytes) in [
+            (Tune::ConversationalAwareness(true), "28 01"),
+            (Tune::ConversationalAwareness(false), "28 02"),
+            (Tune::OneBudNoiseCancelling(true), "1b 01"),
+            (Tune::OneBudNoiseCancelling(false), "1b 02"),
+            (Tune::PressSpeed(PressSpeed::Default), "17 00"),
+            (Tune::PressSpeed(PressSpeed::Slower), "17 01"),
+            (Tune::PressSpeed(PressSpeed::Slowest), "17 02"),
             (Tune::PersonalizedVolume(true), "26 01"),
             (Tune::PersonalizedVolume(false), "26 02"),
             (Tune::VolumeSwipe(true), "25 01"),
@@ -341,6 +438,92 @@ mod tests {
                 "{tune:?}"
             );
             assert!(built.is_ok_and(|p| SENT.iter().any(|s| s.id == id(&p))));
+        }
+    }
+
+    // Rule H2: the two settings that are only sent, two separate projects each.
+    #[test]
+    fn every_one_way_setting_has_two_sources_that_agree() {
+        let kinds: Vec<_> = SENT_ONE_WAY.iter().map(|s| s.kind).collect();
+        assert_eq!(kinds, [OneWayKind::PressAndHold, OneWayKind::EarDetection]);
+        for s in SENT_ONE_WAY {
+            let projects = s.sources.map(|source| {
+                assert!(source.agrees_id(0x0409));
+                let Source::Command { url, date, .. } = source else {
+                    panic!("{:?} has no pinned source", s.kind);
+                };
+                assert!(url.contains("/blob/") && url.contains("#L") && !url.contains("BudsLink"));
+                assert_eq!(date, "2026-12-30");
+                url.split('/').nth(4)
+            });
+            assert_ne!(projects[0], projects[1]);
+        }
+    }
+
+    // derived-doc: librepods docs/control_commands.md L81-L83, L107-L109; capod
+    // DefaultAapDeviceProfile.kt:96-97; MagicPodsCore AapPressAndHoldAirPodModeAnc.h:11-14.
+    #[test]
+    fn the_one_way_settings_and_their_bytes() {
+        use NoiseMode::{Adaptive, NoiseCancelling, Off, Transparency};
+        for (what, bytes) in [
+            (OneWay::EarDetection(true), "0a 01"),
+            (OneWay::EarDetection(false), "0a 02"),
+            (
+                OneWay::PressAndHold(Cycle::of(&[NoiseCancelling, Transparency])),
+                "1a 06",
+            ),
+            (
+                OneWay::PressAndHold(Cycle::of(&[Off, NoiseCancelling, Transparency, Adaptive])),
+                "1a 0f",
+            ),
+        ] {
+            assert_eq!(
+                encode(Request::SendOneWay(what)),
+                Ok(hex(&format!("04 00 04 00 09 00 {bytes} 00 00 00"))),
+                "{what:?}"
+            );
+        }
+    }
+
+    // What stayed on the never-sent list when the owner took five settings off it (2026-12-30): no request
+    // this app can build is one of these.
+    #[test]
+    fn nothing_on_the_never_sent_list_can_be_built() {
+        use super::super::tune::Tune;
+        let modes = [
+            NoiseMode::Off,
+            NoiseMode::NoiseCancelling,
+            NoiseMode::Transparency,
+            NoiseMode::Adaptive,
+        ];
+        let mut all = vec![Request::Handshake, Request::Notifications];
+        all.extend(modes.map(Request::SetNoiseControl));
+        for kind in TuneKind::ALL {
+            all.extend((0..=255).filter_map(|raw| Tune::of(kind, raw).ok().map(Request::SetTune)));
+        }
+        for mask in 0..16 {
+            let chosen: Vec<_> = (0..4)
+                .filter(|i| mask & (1 << i) != 0)
+                .map(|i| modes[i])
+                .collect();
+            all.push(Request::SendOneWay(OneWay::PressAndHold(Cycle::of(
+                &chosen,
+            ))));
+        }
+        for packet in all.into_iter().filter_map(|r| encode(r).ok()) {
+            // 4D the features packet, 1A rename, 12 / 53 / 17 case sounds, hearing and head tracking
+            assert!(
+                ![0x4D, 0x1A, 0x12, 0x53, 0x17].contains(&packet[4]),
+                "{packet:02x?}"
+            );
+            if packet[4] == SETTING {
+                // 2E adaptive level, 18 press-and-hold time, 16 its action, 34 allow off
+                assert!(
+                    ![0x2E, 0x18, 0x16, 0x34].contains(&packet[6]),
+                    "{packet:02x?}"
+                );
+                assert_ne!(packet[6..8], [NOISE_CONTROL, 0x04], "{packet:02x?}");
+            }
         }
     }
 

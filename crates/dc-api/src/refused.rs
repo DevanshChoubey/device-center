@@ -558,7 +558,14 @@ fn airpods_readings(r: &mut AirpodsReadings, reason: &str) {
         personalized_volume,
         volume_swipe,
         volume_swipe_length,
+        one_bud_noise_cancelling,
+        press_speed,
+        press_and_hold: _,
+        ear_detection_switch: _,
+        sent: _,
     } = r;
+    one(one_bud_noise_cancelling, reason);
+    one(press_speed, reason);
     one(personalized_volume, reason);
     one(volume_swipe, reason);
     one(volume_swipe_length, reason);

@@ -610,6 +610,14 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
     if let Some(Err(e)) = ticket.poll() {
         return Err(Failure::new(1, api_error(&s, &e)));
     }
+    // What the device never says back is sent once: there is nothing to wait for.
+    if let Setting::Airpods(dc_api::airpods::AirpodsSetting::Send(what)) = setting {
+        ticket
+            .wait()
+            .map_err(|e| Failure::new(1, api_error(&s, &e)))?;
+        say(&render_airpods::sent(what))?;
+        return Ok(0);
+    }
     let answer = wait_for_write(app, &s, &ticket)?;
     match answer {
         Ok(WriteOutcome::Confirmed) => {
