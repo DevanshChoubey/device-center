@@ -405,6 +405,8 @@ impl Rig {
                 .map_err(|e| e.to_string())?;
                 let mut config = ManagerConfig::new(REPLAY_ID_KEY);
                 config.xiaomi_challenge = testing::replay_challenge(&text);
+                // A fixture of a Mac says so: there the link to AirPods is chosen first.
+                config.asks_before_apples_link = text.contains("# apple-link: asks");
                 config.frames = Some(FrameSink::new(move |record| {
                     if record.direction == FrameDirection::ToDevice {
                         written_by_manager

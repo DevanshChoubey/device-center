@@ -192,6 +192,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::AppleLink(id, on)) => {
+            core.set_apple_link(id, on);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::SendHeadset(id, step)) => {
             core.headsets.send(id, step);
             ui.ctx().request_repaint();

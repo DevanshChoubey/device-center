@@ -8,8 +8,8 @@
 //! earbuds never say back has its own rows under the page ([`sends`]).
 
 use dc_api::airpods::{
-    AirpodsModel, AirpodsReadings, AirpodsSetting, Cycle, ModeRefusal, NoiseMode, OneWay,
-    OneWayKind, Placement, PressSpeed, SwipeLength, Tune, TuneKind, mode_choices, model_of,
+    AirpodsModel, AirpodsReadings, AirpodsSetting, AppleLink, Cycle, ModeRefusal, NoiseMode,
+    OneWay, OneWayKind, Placement, PressSpeed, SwipeLength, Tune, TuneKind, mode_choices, model_of,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, LinkState, ReadError, Reading};
@@ -53,11 +53,57 @@ const EAR_SWITCH_SUB: &str = "Off: music won't pause when you take an earbud out
 /// moves, so this is not "did not answer".
 const EAR_NOT_YET: &str = "The earbuds report this when one is put in or taken out";
 
+/// The banner of a link that is chosen (on a Mac), before and after its bold words.
+const OWN_TITLE: &str = "AirPods on a Mac: new, and not tried by us.";
+const OWN_TEXT: &str = "Device Center opens its own link to the earbuds beside the one of macOS. If your AirPods act strangely, turn this off.";
+
+/// The banner over the page where Device Center's link to the earbuds is opened only when chosen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnLink {
+    /// The words in bold.
+    pub title: &'static str,
+    /// The rest, with why the link was given up.
+    pub text: String,
+    /// Whether "Connect" is offered.
+    pub connect: bool,
+    /// Whether "Turn off" is offered.
+    pub turn_off: bool,
+}
+
+/// The banner of `s`; `None` where the link opens by itself, or the device is not connected.
+pub fn own_link(s: &DeviceSnapshot) -> Option<OwnLink> {
+    let link = s.airpods.as_ref()?.link.as_ref()?;
+    if !matches!(s.link, LinkState::Connected { .. }) {
+        return None;
+    }
+    let (why, connect, turn_off) = match link {
+        AppleLink::Off => (None, true, false),
+        AppleLink::On => (None, false, true),
+        AppleLink::Stopped(why) => (Some(why), true, true),
+    };
+    let text = why.map_or_else(|| OWN_TEXT.to_owned(), |why| format!("{OWN_TEXT} {why}"));
+    Some(OwnLink {
+        title: OWN_TITLE,
+        text,
+        connect,
+        turn_off,
+    })
+}
+
+/// Whether nothing is read from the earbuds because our link to them is not open.
+fn closed(r: &AirpodsReadings) -> bool {
+    matches!(r.link, Some(AppleLink::Off | AppleLink::Stopped(_)))
+}
+
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let (model, r) = (model_of(s)?, s.airpods.as_ref()?);
     let choices = mode_choices(model);
     let mut k = Kit::new(s, writes, now);
+    // Nothing is read: only the banner of [`own_link`] is shown.
+    if closed(r) {
+        return Some(k.finish());
+    }
     if choices.is_empty() {
         if !has_settings(model) {
             k.values_only(BATTERY_ONLY);
@@ -307,6 +353,9 @@ fn sent_line(
 /// The rows of what the earbuds never say back, under the page; `None` on a model without any.
 pub fn sends(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<UnreadPage<OneWay>> {
     let (model, r) = (model_of(s)?, s.airpods.as_ref()?);
+    if closed(r) {
+        return None;
+    }
     let enabled = matches!(s.link, LinkState::Connected { .. }) && !writes.pending(s.id);
     let row = |kind, title, sub, values: Vec<(String, OneWay)>| {
         let waits = writes.outstanding(s.id).and_then(|setting| {

@@ -144,3 +144,30 @@ fn did_not_answer_shows_only_once_the_session_stops_waiting() {
     rig.advance_ms(3000);
     assert!(says_so(&rig));
 }
+
+/// On a Mac (the fixture says so): nothing is opened, and no frame is sent, until it is chosen.
+/// Scenes `airpods-mac-off` and `-mac-on`; the safeguard is the owner's (2026-12-30).
+#[test]
+fn a_mac_opens_nothing_until_the_link_is_chosen() {
+    let mut rig = pro_2("airpods_pro_2_mac_derived.txt");
+    assert!(rig.has("AirPods on a Mac: new, and not tried by us."));
+    assert!(rig.count("Connect") == 1 && !rig.has("Turn off") && !rig.has("Noise control"));
+    assert_eq!(rig.written_chunks(), Vec::<Vec<u8>>::new());
+
+    rig.click("Connect");
+    rig.advance_ms(2000);
+    assert!(rig.has("Turn off") && rig.count("Connect") == 0);
+    assert!(rig.has("Noise control") && rig.has("99"));
+    assert!(!rig.written_chunks().is_empty());
+
+    rig.click("Turn off");
+    rig.advance_ms(500);
+    assert!(rig.count("Connect") == 1 && !rig.has("Turn off") && !rig.has("Noise control"));
+}
+
+#[test]
+fn another_system_has_no_banner() {
+    let rig = pro_2("airpods_pro_2_init_derived.txt");
+    assert!(!rig.has("AirPods on a Mac: new, and not tried by us."));
+    assert!(!rig.has("Turn off"));
+}
