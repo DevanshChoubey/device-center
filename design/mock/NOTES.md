@@ -857,6 +857,15 @@ earbuds never say how these are set, so nothing is shown as their setting.", "Pr
 applies when press and hold is set to noise control.", "Automatic ear detection", "Off: music won't pause when you take an earbud
 out.", "Sent at {time}: {what}. The earbuds can't confirm it.".
 
+**On a Mac (2026-12-30, approved 2026-12-30 by the coordinator, under the owner's delegation).** macOS talks to AirPods itself and
+nobody knows what a second link does, so on a Mac Device Center opens its own only after the person chooses it for that device, and
+keeps the choice. An info banner of the kit, under the hero: not chosen, the text and "Connect", no settings and no batteries read;
+chosen, the text and "Turn off" over the page; given up, the text, the reason, "Connect" and "Turn off". No other system has the
+banner. Scenes: `airpods-mac-off`, `-mac-on`, `-mac-stopped`. New copy: "AirPods on a Mac: new, and not tried by us.", "Device
+Center opens its own link to the earbuds beside the one of macOS. If your AirPods act strangely, turn this off.", "Connect",
+"Turn off", "The link closed twice in a row, so Device Center stopped opening it. Connect tries again.", "The link could not be
+opened: {what the system said}. Connect tries again.".
+
 **Pause when an earbud comes out (2026-12-28, approved 2026-12-28 by the coordinator, under the owner's delegation).** AirPods and Beats that say where their earbuds are get the row "Ear Detection" under More and the page that Galaxy
 Buds have, with the same two switches. Scenes: `airpods-pause`, `-pause-out`, `-pause-both`, `-pause-unknown`. New copy, because these earbuds do not say which one is
 left: "One earbud is out.", and the notification "One earbud of {name} came out.". Everything else is the approved page.

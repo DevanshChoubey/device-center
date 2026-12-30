@@ -966,6 +966,8 @@ function view(id) {
   if (id === "buds") d.mode = D.buds.mode;
   if (id === "gbp") viewGalaxy(d);
   if (FX() && KIT.pages[id]) d.link = fv("kit.link", d.link);
+  /* Nothing is read from the earbuds while our own link to them is not open (brands/airpods.js). */
+  if (FX() && ["off", "stopped"].includes(fv(`${id}.maclink`))) d.parts.forEach(p => { p.pct = null; p.note = "not read"; });
   if (d.dongle && FX()) {
     const x = fv("kit.dongle", "");
     if (x === "offnew" || x === "noanswer" || x === "seemsoff" || x === "failed" || (x === "noaccess" && !isLiveish(d))) { d.unread = true; d.parts.forEach(p => { p.pct = null; p.word = null; p.note = x === "noaccess" ? "no access" : x === "failed" ? "not read" : x === "noanswer" ? "no answer" : "not connected"; }); }
@@ -2427,9 +2429,12 @@ function pageKit(d) {
     xtBanner("Before changing settings", HEADSET.virtuosoWarning),
     fv("xt.recovery") === "waiting" ? '<div class="banner info">' + I.info + '<span class="grow">Waiting for the headset to confirm…</span></div>' : "",
   ].join("") : "";
-  const out = body => `${hero(d)}${banner}${xt}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
+  /* p.link: a link of our own that is opened only when chosen (brands/airpods.js): a banner with its buttons, which only change the scene. */
+  const own = p.link ? `<div class="banner info">${I.info}<span class="grow">${p.link.text}</span><span class="f-acts">${p.link.buttons.map(b => fbtn(b, `${d.id}.maclink:${b === "Connect" ? "on" : "off"}`, b === "Connect" ? "primary" : "")).join("")}</span></div>` : "";
+  const out = body => `${hero(d)}${banner}${own}${xt}${body}${d.dongle ? "" : tail}`, foot = t => t ? `<p class="footnote">${t}</p>` : "", word = kitWord(d);
   if (st === "reading") return out(p.groups.map(g => fgrp(g.title, g.rows.filter(Boolean).map(kitSkeleton))).join("") + foot(`Changes are off until the ${word} answer${d.dongle ? "s" : ""}.`));
   if (ST_LINE[st] || unread) return out(fgrp("Settings", rows.filter(r => r.type !== "reason").flatMap(r => fr(r.title, live ? ST_LINE[st](d) : d.dongle ? "Not read" : "Not connected", fdash))) + foot(live ? kitSay(p.readOnly) : d.dongle ? DONGLE_NOTE(d) : "Changes are off while not connected."));
+  if (p.link && p.link.closed) return out("");
   const earlier = st === "earlier", old = earlier || !live;
   const lock = old || rows.some(r => r.key && fval(`${d.id}.${r.key}`, String(r.value)).wait);
   const why = live ? "" : d.link === "reconnecting" ? " · controls come back when it reconnects" : d.link === "silent" ? " · controls are off while it is not responding" : " · controls are off while disconnected";
