@@ -4,14 +4,17 @@
 //! The vivo wire guard: which requests this app may send to which model, and which it must never
 //! send.
 //!
-//! [`encode`] is the only way a session builds bytes to send. It refuses a model no project tried, a
-//! command that is not on [`SENT`], and a payload that was not seen on that model's generation. Every
-//! change it lets through has its evidence on [`WRITES`].
+//! [`encode`] and [`encode_named`] are the only ways a session builds bytes to send. They refuse a
+//! command that is not on [`SENT`] and a payload that the model does not take. A model that no project
+//! here was built for gets nothing but the greeting until its own greeting has named a message version
+//! ([`Named`]). Every change they let through has its evidence on [`writes`].
 
 use thiserror::Error;
 
+mod listed;
+
 use super::frame::{GREETING_VENDOR, VENDOR, assemble};
-use super::models::{Tested, VivoModel};
+use super::models::{Body, Profile, VivoModel};
 use crate::wire::{Basis, Source};
 
 /// A command we send.
@@ -96,6 +99,39 @@ macro_rules! later {
 
 /// The app whose model list (`tws_config.json`) and code the official entries name.
 const MAKERS_APP: &str = "the vivo TWS app for Android";
+
+/// The four values every equalizer table of the app has, for the models of the list.
+const AUDIO_EFFECTS: Source = Source::Command {
+    name: "tws_audio_effect_click_entries_values in every res/values/arrays.xml: 0 to 3; set_audio_effect is 280",
+    id: 0x0118,
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/vivo/commands.json#L188",
+    date: "2026-12-30",
+};
+
+/// The noise control change in the app: its number, 304, and its three bytes.
+const NOISE_SET: Source = Source::Command {
+    name: "set_noise_mode 304; HomePresenter.g: noiseModeConfig, reduceNoiseModelConfig, transparentEffectConfig",
+    id: 0x0130,
+    url: "https://github.com/2643189158/vivo-tws3pro-ksu/blob/144941a3daa490e1553bfe3918c9f8d819d9c8fb/docs/%E9%80%86%E5%90%91/%E5%8D%8F%E8%AE%AE%E4%B8%93%E7%AB%A0/45-GAIA%E5%91%BD%E4%BB%A4Opcode%E5%85%A8%E8%A1%A8.md#L171",
+    date: "2026-12-30",
+};
+
+/// That the answer to the greeting names the message version (GAIA's "get API version": a status,
+/// then the version), seen on a real TWS 3 Pro by two projects.
+pub static VERSION_SOURCES: [Source; 2] = [
+    Source::Command {
+        name: "Get API Version: Payload[1] = negotiated GAIA version",
+        id: 0x0300,
+        url: "https://github.com/champlus/vivo-tws-mac/blob/1069d8427affb2dd10076905cc9159f73b0f7076/docs/PROTOCOL.md#L52-L54",
+        date: "2026-12-30",
+    },
+    Source::Command {
+        name: "vendor 0x000A 768: 00 03 03 01, from a real TWS 3 Pro",
+        id: 0x0300,
+        url: "https://github.com/2643189158/vivo-tws3pro-ksu/blob/144941a3daa490e1553bfe3918c9f8d819d9c8fb/docs/%E9%80%86%E5%90%91/%E5%8D%8F%E8%AE%AE%E4%B8%93%E7%AB%A0/45-GAIA%E5%91%BD%E4%BB%A4Opcode%E5%85%A8%E8%A1%A8.md#L234",
+        date: "2026-12-30",
+    },
+];
 
 /// The equalizer's values by the number the app's list gives a model: 4 and 12 are 0, 1, 2, 3 and 5.
 /// The app's own frames with these values: Zhaoyi-ya/OppoPodsManager 96eddba VivoConstants.cs L138-L141,
@@ -484,6 +520,11 @@ pub static SENT: &[Sent] = &[
 ];
 
 /// The evidence of every change, per model.
+pub fn writes() -> impl Iterator<Item = &'static WriteEvidence> {
+    WRITES.iter().chain(listed::LISTED)
+}
+
+/// The evidence of every change of the five models tried on real earbuds.
 pub static WRITES: &[WriteEvidence] = &[
     WriteEvidence {
         model: "vivo TWS Air3 Pro",
@@ -990,21 +1031,63 @@ pub enum Refusal {
     /// The command is not on [`SENT`].
     #[error("command {0:#06x} is not one this app sends")]
     NotListed(u16),
-    /// No project tried the model on real hardware.
-    #[error("nothing is sent to {0}")]
-    Model(&'static str),
+    /// The earbuds have not named a message version, and no project here was built for this model.
+    #[error("only the greeting is sent to {0} until it names a message version")]
+    Version(&'static str),
     /// The payload was not seen on this model.
     #[error("payload of command {0:#06x} is not one this app sends to this model")]
     Payload(u16),
 }
 
-/// The frame of a request to `model`, if it may be sent. `registration` tells the request for reports
-/// `0203` from the wear detection question, which has the same number and another frame version.
+/// The message version that the answer to the greeting named. It can only be made from that answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Named(u8);
+
+impl Named {
+    /// The version of a greeting answer's payload (status, version, API version), if the status is
+    /// success and the version is 3 or 4, the two this app can frame and that real earbuds take.
+    #[must_use]
+    pub fn from_greeting(payload: &[u8]) -> Option<Self> {
+        match *payload {
+            [0, version @ (3 | 4), ..] => Some(Self(version)),
+            _ => None,
+        }
+    }
+}
+
+/// The frame of a request to `model`, if it may be sent without knowing what its greeting named.
+/// `registration` tells the request for reports `0203` from the wear detection question, which has
+/// the same number and another frame version.
 ///
 /// # Errors
 /// [`Refusal`] for anything that is not a request we send to this model.
 pub fn encode(
     model: &VivoModel,
+    command: u16,
+    payload: &[u8],
+    registration: bool,
+) -> Result<Vec<u8>, Refusal> {
+    frame(model, None, command, payload, registration)
+}
+
+/// As [`encode`], for earbuds whose greeting named `version`. A model tried on real earbuds keeps the
+/// versions seen on it.
+///
+/// # Errors
+/// [`Refusal`] for anything that is not a request we send to this model.
+pub fn encode_named(
+    model: &VivoModel,
+    version: Option<Named>,
+    command: u16,
+    payload: &[u8],
+    registration: bool,
+) -> Result<Vec<u8>, Refusal> {
+    frame(model, version, command, payload, registration)
+}
+
+fn frame(
+    model: &VivoModel,
+    named: Option<Named>,
     command: u16,
     payload: &[u8],
     registration: bool,
@@ -1015,38 +1098,51 @@ pub fn encode(
     if !SENT.iter().any(|s| s.command == command) {
         return Err(Refusal::NotListed(command));
     }
-    let tested = model.tested.ok_or(Refusal::Model(model.name))?;
+    let profile = model.profile;
     let allowed = if registration {
-        tested.registers && matches!((command, payload), (0x0202..=0x0206, []))
+        profile.registers && matches!((command, payload), (0x0202..=0x0206, []))
     } else {
-        allowed(&tested, command, payload)
+        // Which value of a headband's one battery to show is not known, and it has no earbuds.
+        let one_piece = model.body == Body::Headband && matches!(command, 0x0207 | 0x020D);
+        !one_piece && allowed(&profile, command, payload)
     };
     if !allowed {
         return Err(Refusal::Payload(command));
     }
-    let (version, vendor) = match command {
-        0x0300 => (4, GREETING_VENDOR),
-        0x0207 => (4, VENDOR),
-        _ if registration => (4, VENDOR),
-        _ => (tested.generation.control_version(), VENDOR),
+    let tried = profile.generation.control_version();
+    let (version, vendor) = match (command, tried) {
+        (0x0300, _) => (4, GREETING_VENDOR),
+        (0x0207, Some(_)) => (4, VENDOR),
+        (_, Some(_)) if registration => (4, VENDOR),
+        (_, Some(version)) => (version, VENDOR),
+        (_, None) => (named.ok_or(Refusal::Version(model.name))?.0, VENDOR),
     };
     assemble(version, vendor, command, payload).ok_or(Refusal::Payload(command))
 }
 
-/// Whether the model was seen taking this payload.
-fn allowed(tested: &Tested, command: u16, payload: &[u8]) -> bool {
+/// Whether the model takes this payload.
+fn allowed(profile: &Profile, command: u16, payload: &[u8]) -> bool {
     match (command, payload) {
         (0x0300 | 0x021B | 0x0207, []) => true,
-        (0x0230, question) => question == tested.generation.noise_question(),
-        (0x0130, [0..=2, tail @ ..]) => match tested.generation.fixed_noise_tail() {
-            Some(fixed) => tail == fixed,
-            None => matches!(tail, [0..=3 | 5..=7, 1 | 2]),
-        },
-        (0x0218, []) => !tested.presets.is_empty(),
-        (0x0118, [preset]) => tested.presets.iter().any(|p| p.byte() == *preset),
-        (0x0251, []) | (0x0151, [0 | 1]) => tested.game_mode,
-        (0x0203 | 0x020D, []) | (0x0103, [0 | 1]) => tested.wear,
+        (0x0230, question) => profile.noise && question == profile.generation.noise_question(),
+        (0x0130, [0..=2, tail @ ..]) => profile.noise && noise_tail(profile, tail),
+        (0x0218, []) => !profile.presets.is_empty(),
+        (0x0118, [preset]) => profile.presets.iter().any(|p| p.byte() == *preset),
+        (0x0251, []) | (0x0151, [0 | 1]) => profile.game_mode,
+        (0x0203 | 0x020D, []) | (0x0103, [0 | 1]) => profile.wear,
         _ => false,
+    }
+}
+
+/// The bytes after the mode of a noise control change.
+fn noise_tail(profile: &Profile, tail: &[u8]) -> bool {
+    if let Some(fixed) = profile.generation.fixed_noise_tail() {
+        return tail == fixed;
+    }
+    match profile.generation.control_version() {
+        Some(_) => matches!(tail, [0..=3 | 5..=7, 1 | 2]),
+        // What the earbuds reported goes back: every level and kind a source has seen.
+        None => matches!(tail, [0..=7, 0..=3]),
     }
 }
 

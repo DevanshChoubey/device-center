@@ -6,7 +6,9 @@
 //! - One request is in flight at a time; each has 5 s for its answer. An answer has the number of
 //!   the question, and so has a report the earbuds send on their own; a value is taken from both, and
 //!   only an answer to the request in flight can confirm a change.
-//! - After connecting, the earbuds are greeted; without an answer nothing more is sent. Then come the
+//! - After connecting, the earbuds are greeted; without an answer nothing more is sent. A model that no
+//!   project here was built for is spoken to in the message version its answer names, and in none when
+//!   the answer names one this app does not speak. Then come the
 //!   batteries, the model code, the values the model was seen to have, and last the requests for
 //!   reports, where a project saw the model take them.
 //! - The model comes from the name. A model code of another model ends the requests; no answer to the
@@ -22,10 +24,11 @@ use std::time::Duration;
 
 use dc_core::{Battery, Clock, Freshness, LinkState, Percent, ReadError, Reading, WriteState};
 use dc_protocol::vivo::frame::Decoder;
+use dc_protocol::vivo::guard::Named;
 use dc_protocol::vivo::messages::{
     Cell, Level, Levels, Message, Noise, REGISTRATIONS, Raw, Request, decode,
 };
-use dc_protocol::vivo::models::{Tested, VivoModel};
+use dc_protocol::vivo::models::{Body, Profile, VivoModel};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -47,12 +50,14 @@ const FORGET: Duration = Duration::from_secs(30);
 const OTHER_MODEL: &str = "the earbuds report another model than their name says, so device-center sends nothing to them; if you \
      renamed them, give them their model name back";
 
+/// Why nothing more is sent to earbuds whose greeting names no version this app speaks.
+const NO_VERSION: &str = "the earbuds name no message version that device-center speaks, so it sends nothing more to them";
+
 /// Drives one pair of vivo earbuds over `link` until the link closes or [`SessionCommand::Close`]
 /// arrives (or every command sender is dropped). On return every value is stale.
 pub(crate) async fn run_vivo(
     link: Link,
     model: &'static VivoModel,
-    tested: Tested,
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
@@ -66,7 +71,8 @@ pub(crate) async fn run_vivo(
         state,
         commands,
         model,
-        tested,
+        profile: model.profile,
+        named: None,
         stage: Stage::Greeting,
         queue: VecDeque::new(),
         asked: None,
@@ -96,8 +102,8 @@ enum Stage {
     Checking,
     /// The model code agrees or never came: values are read and changed.
     Ready,
-    /// The earbuds are another model: nothing is sent.
-    OtherModel,
+    /// The earbuds are another model, or name no version: nothing is sent.
+    Stopped,
 }
 
 /// The request in flight.
@@ -126,7 +132,9 @@ struct Session {
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
     model: &'static VivoModel,
-    tested: Tested,
+    profile: Profile,
+    /// The message version the greeting named.
+    named: Option<Named>,
     stage: Stage,
     /// Requests waiting to be sent.
     queue: VecDeque<Request>,
@@ -181,14 +189,14 @@ impl Session {
     /// yet, also what an earlier link refused for another model code.
     fn start(&mut self) {
         let now = self.clock.now();
-        let (model, tested) = (self.model, self.tested);
+        let model = self.model;
         self.state.send_modify(|s| {
             s.link = LinkState::Connected { since: now };
             s.awaiting_first_read = true;
             s.make_stale(now);
             let (battery, firmware) = (s.battery.clone(), s.firmware.clone());
             let old = s.vivo.take();
-            vivo_unreadable(s, model, &tested, &ReadError::NotReadYet);
+            vivo_unreadable(s, model, &ReadError::NotReadYet);
             for part in &mut s.battery {
                 if let Some(old) = battery.iter().find(|p| p.part == part.part) {
                     keep(&mut part.reading, old.reading.clone());
@@ -214,7 +222,7 @@ impl Session {
             let Some(request) = self.queue.pop_front() else {
                 return Ok(());
             };
-            match request.encode(self.model) {
+            match request.encode_named(self.model, self.named) {
                 Ok(bytes) => {
                     let now = Instant::now();
                     self.asked = Some(Asked {
@@ -240,15 +248,21 @@ impl Session {
 
     /// The values the model was seen to have, besides the batteries.
     fn reads(&self) -> Vec<Request> {
-        let mut out = vec![Request::Noise];
-        if !self.tested.presets.is_empty() {
+        let mut out = Vec::new();
+        if self.profile.noise {
+            out.push(Request::Noise);
+        }
+        if !self.profile.presets.is_empty() {
             out.push(Request::Equalizer);
         }
-        if self.tested.game_mode {
+        if self.profile.game_mode {
             out.push(Request::GameMode);
         }
-        if self.tested.wear {
-            out.extend([Request::WearDetection, Request::Wear]);
+        if self.profile.wear {
+            out.push(Request::WearDetection);
+            if self.model.body == Body::Earbuds {
+                out.push(Request::Wear);
+            }
         }
         out
     }
@@ -257,22 +271,35 @@ impl Session {
         match self.stage {
             Stage::Greeting => self.ask(Request::Greeting),
             // The values are read once the model is checked.
-            Stage::Checking => self.ask(Request::Battery),
+            Stage::Checking => self.ask_battery(),
             Stage::Ready => {
-                self.ask(Request::Battery);
+                self.ask_battery();
                 for request in self.reads() {
                     self.ask(request);
                 }
             }
-            Stage::OtherModel => {}
+            Stage::Stopped => {}
+        }
+    }
+
+    /// Headphones are not asked: which of the values would be theirs is not known.
+    fn ask_battery(&mut self) {
+        if self.model.body == Body::Earbuds {
+            self.ask(Request::Battery);
         }
     }
 
     /// The earbuds answered the greeting. The firmware is never asked for.
-    fn greeted(&mut self) {
+    fn greeted(&mut self, named: Option<Named>) {
         if self.stage != Stage::Greeting {
             return;
         }
+        if named.is_none() && self.profile.generation.control_version().is_none() {
+            info!("no message version that is spoken");
+            self.stop(NO_VERSION);
+            return;
+        }
+        self.named = named;
         self.stage = Stage::Checking;
         self.state.send_modify(|s| {
             // A greeting that came late is still followed by the requests.
@@ -293,7 +320,17 @@ impl Session {
                 s.firmware = Reading::Error(ReadError::NotReported);
             }
         });
-        self.queue.extend([Request::Battery, Request::Model]);
+        self.ask_battery();
+        self.queue.push_back(Request::Model);
+    }
+
+    /// Sends nothing more, and shows nothing of the earbuds.
+    fn stop(&mut self, why: &str) {
+        self.stage = Stage::Stopped;
+        self.queue.clear();
+        let model = self.model;
+        self.state
+            .send_modify(|s| vivo_unsupported(s, Some(model), why));
     }
 
     /// What the model code says: a code of another model ends the requests.
@@ -301,18 +338,14 @@ impl Session {
         if self.stage != Stage::Checking {
             return;
         }
-        if code.is_some_and(|code| !code.starts_with(self.tested.code)) {
+        if code.is_some_and(|code| !code.starts_with(self.profile.code)) {
             info!("the model code is another model's");
-            self.stage = Stage::OtherModel;
-            self.queue.clear();
-            let model = self.model;
-            self.state
-                .send_modify(|s| vivo_unsupported(s, Some(model), OTHER_MODEL));
+            self.stop(OTHER_MODEL);
             return;
         }
         self.stage = Stage::Ready;
         self.queue.extend(self.reads());
-        if self.tested.registers {
+        if self.profile.registers {
             self.queue.extend(REGISTRATIONS.map(Request::Register));
         }
     }
@@ -337,9 +370,9 @@ impl Session {
         }
         match request {
             Request::Greeting => {
-                let (model, tested) = (self.model, self.tested);
+                let model = self.model;
                 self.state
-                    .send_modify(|s| vivo_unreadable(s, model, &tested, &ReadError::NoReply));
+                    .send_modify(|s| vivo_unreadable(s, model, &ReadError::NoReply));
             }
             Request::Model => self.checked(None),
             Request::Battery => self.state.send_modify(|s| {
@@ -385,7 +418,7 @@ impl Session {
     fn receive(&mut self, bytes: &[u8]) {
         for frame in self.decoder.push(bytes) {
             let message = decode(&frame);
-            if self.stage == Stage::OtherModel || message == Message::Other {
+            if self.stage == Stage::Stopped || message == Message::Other {
                 // Never the payload.
                 debug!(vendor = frame.vendor, command = frame.command, "ignored");
                 continue;
@@ -406,7 +439,7 @@ impl Session {
         // may be another model's.
         let early = self.stage != Stage::Ready;
         match message {
-            Message::Greeting => self.greeted(),
+            Message::Greeting(named) => self.greeted(named),
             Message::Model(code) => {
                 if code.is_none() {
                     debug!("the model code is not one");
@@ -428,8 +461,8 @@ impl Session {
             | Message::WearDetection(_)
             | Message::Wear(_)
                 if early => {}
-            Message::Noise(noise) => self.noise(noise, fit, freshness),
-            Message::Equalizer(preset) if !self.tested.presets.is_empty() => {
+            Message::Noise(noise) if self.profile.noise => self.noise(noise, fit, freshness),
+            Message::Equalizer(preset) if !self.profile.presets.is_empty() => {
                 self.value(
                     |v| &mut v.equalizer,
                     Ok(preset),
@@ -438,10 +471,10 @@ impl Session {
                     freshness,
                 );
             }
-            Message::GameMode(on) if self.tested.game_mode => {
+            Message::GameMode(on) if self.profile.game_mode => {
                 self.value(|v| &mut v.game_mode, on, "game mode", fit, freshness);
             }
-            Message::WearDetection(on) if self.tested.wear => {
+            Message::WearDetection(on) if self.profile.wear => {
                 self.value(
                     |v| &mut v.wear_detection,
                     on,
@@ -450,7 +483,7 @@ impl Session {
                     freshness,
                 );
             }
-            Message::Wear(places) if self.tested.wear => self.readings(|v| {
+            Message::Wear(places) if self.profile.wear => self.readings(|v| {
                 v.places = Reading::Value {
                     value: places,
                     freshness,
@@ -459,6 +492,7 @@ impl Session {
             // Values the model was not tried with, and what says nothing.
             Message::Equalizer(_)
             | Message::GameMode(_)
+            | Message::Noise(_)
             | Message::WearDetection(_)
             | Message::Wear(_)
             | Message::Registered(_)
@@ -498,7 +532,7 @@ impl Session {
     fn noise(&mut self, noise: Noise, fit: Fit, freshness: Freshness) {
         // The levels go first, so that a change of the mode is built on what came with it.
         self.noise = Some(noise);
-        if self.tested.levels {
+        if self.profile.levels {
             match noise.levels {
                 Some(Levels {
                     level,

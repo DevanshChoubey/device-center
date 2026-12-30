@@ -2,7 +2,6 @@
 //! 2026-12-21 by the coordinator, under the owner's delegation) and the page kit's; what each model has
 //! is `docs/vivo-id-audit.md`'s ("Models tried on hardware").
 
-use dc_api::vivo::VIVO_MODELS;
 use dc_core::{Brand, DeviceClass, DeviceId, LinkState, ReadError, Timestamp};
 
 use super::*;
@@ -177,14 +176,32 @@ fn a_model_shows_what_was_seen_on_it() {
     );
 }
 
+// A model of the maker's list has the groups the list gives it, without levels.
+#[test]
+fn a_listed_model_shows_what_the_list_gives_it() {
+    let titles = |model: &'static str| -> Vec<String> {
+        match page(&buds(model, NoiseMode::Off), &Writes::new(), &now()).expect("a page") {
+            Page::Groups { groups, footnote } => {
+                assert!(footnote.unwrap().contains("nobody has tried"), "{model}");
+                groups.into_iter().map(|g| g.title).collect()
+            }
+            other @ (Page::Loading { .. } | Page::Notice(_)) => panic!("not groups: {other:?}"),
+        }
+    };
+    assert_eq!(titles("iQOO TWS 2"), ["Noise control", "Sound", "Controls"]);
+    assert_eq!(titles("vivo TWS 2e"), ["Sound"]);
+    assert_eq!(titles("vivo TWS 1"), ["Controls"]);
+    let s = buds("iQOO TWS 2", NoiseMode::NoiseCancelling);
+    assert!(
+        !rows(&s)
+            .iter()
+            .any(|r| matches!(r, Row::Choice(c) if c.title == "Noise cancelling level"))
+    );
+}
+
 #[test]
 fn earbuds_that_are_sent_nothing_have_no_page() {
-    for m in VIVO_MODELS.iter().filter(|m| m.tested.is_none()) {
-        let mut s = tws_4();
-        s.model = Some(m.name);
-        assert!(page(&s, &Writes::new(), &now()).is_none(), "{}", m.name);
-    }
-    // The name of a tried model without its service, or with another model's code.
+    // A model without its service, or with another model's code.
     let mut s = tws_4();
     s.settings = SettingsSupport::NotSupported;
     assert!(page(&s, &Writes::new(), &now()).is_none());

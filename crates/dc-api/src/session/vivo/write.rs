@@ -122,11 +122,11 @@ impl Session {
             return Err(ApiError::WritePending);
         }
         let has = match setting {
-            VivoSetting::NoiseControl(_) => true,
-            VivoSetting::NoiseLevel(_) | VivoSetting::Transparency(_) => self.tested.levels,
-            VivoSetting::Equalizer(_) => !self.tested.presets.is_empty(),
-            VivoSetting::GameMode(_) => self.tested.game_mode,
-            VivoSetting::WearDetection(_) => self.tested.wear,
+            VivoSetting::NoiseControl(_) => self.profile.noise,
+            VivoSetting::NoiseLevel(_) | VivoSetting::Transparency(_) => self.profile.levels,
+            VivoSetting::Equalizer(_) => !self.profile.presets.is_empty(),
+            VivoSetting::GameMode(_) => self.profile.game_mode,
+            VivoSetting::WearDetection(_) => self.profile.wear,
         };
         if !has {
             return Err(ApiError::FeatureNotOnModel {
@@ -136,7 +136,7 @@ impl Session {
         }
         let change = self.change(setting)?;
         // What the guard would refuse never becomes a pending write.
-        if change.encode(self.model).is_err() {
+        if change.encode_named(self.model, self.named).is_err() {
             return Err(ApiError::InvalidValue {
                 what: feature(setting),
             });
@@ -188,11 +188,14 @@ impl Session {
             VivoSetting::GameMode(on) => Ok(Request::SetGameMode(on)),
             VivoSetting::WearDetection(on) => Ok(Request::SetWearDetection(on)),
             VivoSetting::NoiseControl(mode) => {
-                if self.tested.generation.fixed_noise_tail().is_some() {
+                if self.profile.generation.fixed_noise_tail().is_some() {
                     return Ok(Request::SetNoise(mode, None));
                 }
                 let levels = self.noise.and_then(|n| n.levels).ok_or_else(unknown)?;
-                refuse(noise_control_refused(levels.level, levels.transparency))?;
+                // A model of the list gets back exactly what its earbuds reported, whatever it is.
+                if self.profile.generation.control_version().is_some() {
+                    refuse(noise_control_refused(levels.level, levels.transparency))?;
+                }
                 Ok(Request::SetNoise(mode, Some(levels)))
             }
             VivoSetting::NoiseLevel(level) => {

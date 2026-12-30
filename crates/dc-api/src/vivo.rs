@@ -11,10 +11,10 @@ pub use dc_protocol::vivo::messages::{
     EqPreset, NoiseLevel, NoiseMode, Place, Places, TransparencyKind,
 };
 pub use dc_protocol::vivo::models::{
-    Body, Generation, Maker, Tested, VIVO_MODELS, VivoModel, model_by_name,
+    Body, Generation, Maker, Profile, VIVO_MODELS, VivoModel, model_by_name,
 };
 
-use dc_protocol::vivo::guard::WRITES;
+use dc_protocol::vivo::guard::writes;
 
 use crate::DeviceSnapshot;
 use crate::input_devices::NOT_TRIED_START;
@@ -79,15 +79,14 @@ pub const TRANSPARENCY_KINDS: [TransparencyKind; 2] =
 /// The equalizer presets `model` takes.
 #[must_use]
 pub fn presets(model: &VivoModel) -> &'static [EqPreset] {
-    model.tested.map_or(&[], |t| t.presets)
+    model.profile.presets
 }
 
 /// That nobody has tried some changes on this model, and where they come from; `None` where a project
 /// ran each of them on a real pair.
 #[must_use]
 pub fn settings_not_tried(model: &VivoModel) -> Option<String> {
-    let names: Vec<&str> = WRITES
-        .iter()
+    let names: Vec<&str> = writes()
         .filter(|w| w.model == model.name)
         .filter_map(|w| w.untried)
         .collect();
@@ -104,9 +103,8 @@ pub fn settings_not_tried(model: &VivoModel) -> Option<String> {
 /// nobody tried it on, a preset this app could not choose again is not replaced.
 #[must_use]
 pub fn equalizer_refused(model: &VivoModel, current: EqPreset) -> Option<&'static str> {
-    let untried = WRITES
-        .iter()
-        .any(|w| w.model == model.name && w.command == 0x0118 && w.untried.is_some());
+    let untried =
+        writes().any(|w| w.model == model.name && w.command == 0x0118 && w.untried.is_some());
     (untried && !presets(model).contains(&current)).then_some(
         "the earbuds use a value device-center could not set again, so it does not replace it",
     )
@@ -159,6 +157,13 @@ const HEADBAND: [Part; 1] = [Part::Single];
 /// (`docs/vivo-id-audit.md`).
 const NOT_TRIED: &str = "not confirmed on this model yet, so Device Center does not show it";
 
+/// Why a model of the maker's list has no such reading.
+const NOT_LISTED: &str = "the maker's list does not give this model this feature";
+
+/// Why headphones show no battery.
+const HEADBAND_BATTERY: &str = "which of the battery values these headphones send is their own is not known, \
+     so Device Center does not show one";
+
 /// The model the snapshot names, if it names one of the table.
 #[must_use]
 pub fn model_of(s: &DeviceSnapshot) -> Option<&'static VivoModel> {
@@ -166,14 +171,12 @@ pub fn model_of(s: &DeviceSnapshot) -> Option<&'static VivoModel> {
     VIVO_MODELS.iter().find(|m| m.name == name)
 }
 
-/// Why nothing is sent to a device: `model` is the one its name says, if any. A tried model gets here
-/// only without its control service.
+/// Why nothing is sent to a device: `model` is the one its name says, if any. A model of the table gets
+/// here only without its control service.
 pub(crate) fn nothing_sent(model: Option<&VivoModel>) -> &'static str {
-    match model.map(|m| m.tested) {
+    match model {
         None => "device-center does not know this vivo or iQOO model, so it sends nothing to it",
-        // Nothing followable tells the frame version its requests need (docs/vivo-id-audit.md).
-        Some(None) => "not confirmed on this model yet, so Device Center reads nothing from it",
-        Some(Some(_)) => {
+        Some(_) => {
             "the system does not list the control service of these earbuds, so device-center cannot \
              talk to them"
         }
@@ -196,11 +199,8 @@ pub(crate) const fn brand_of(model: Option<&VivoModel>) -> Brand {
 }
 
 /// What the pairing flow says the app does with a model.
-pub(crate) const fn support(model: &VivoModel) -> Support {
-    match model.tested {
-        Some(_) => Support::CliOnly,
-        None => Support::NotPorted,
-    }
+pub(crate) const fn support(_model: &VivoModel) -> Support {
+    Support::CliOnly
 }
 
 /// The class of a model.
@@ -227,7 +227,7 @@ fn no<T>(reason: &str) -> Reading<T> {
 impl VivoReadings {
     /// The readings of a tried model when each is `why`; what the model was not tried with is
     /// `Unsupported`.
-    pub(crate) fn for_model(tested: &Tested, why: &ReadError) -> Self {
+    pub(crate) fn for_model(model: &VivoModel, why: &ReadError) -> Self {
         fn read<T>(has: bool, why: &ReadError, reason: &str) -> Reading<T> {
             if has {
                 Reading::Error(why.clone())
@@ -235,20 +235,27 @@ impl VivoReadings {
                 no(reason)
             }
         }
+        let p = model.profile;
         // The Air3 Pro and the 3e send fixed bytes in the place of the levels.
-        let levels = if tested.generation.fixed_noise_tail().is_some() {
+        let levels = if p.generation.fixed_noise_tail().is_some() {
             "this model does not report it"
         } else {
             NOT_TRIED
         };
+        let absent = if p.generation.control_version().is_some() {
+            NOT_TRIED
+        } else {
+            NOT_LISTED
+        };
+        let places = p.wear && model.body == Body::Earbuds;
         Self {
-            noise_control: Reading::Error(why.clone()),
-            noise_level: read(tested.levels, why, levels),
-            transparency: read(tested.levels, why, levels),
-            equalizer: read(!tested.presets.is_empty(), why, NOT_TRIED),
-            game_mode: read(tested.game_mode, why, NOT_TRIED),
-            wear_detection: read(tested.wear, why, NOT_TRIED),
-            places: read(tested.wear, why, NOT_TRIED),
+            noise_control: read(p.noise, why, absent),
+            noise_level: read(p.levels, why, levels),
+            transparency: read(p.levels, why, levels),
+            equalizer: read(!p.presets.is_empty(), why, absent),
+            game_mode: read(p.game_mode, why, absent),
+            wear_detection: read(p.wear, why, absent),
+            places: read(places, why, absent),
         }
     }
 
@@ -295,19 +302,17 @@ fn batteries(s: &mut DeviceSnapshot, reading: &Reading<dc_core::Battery>) {
         .collect();
 }
 
-/// Fills the snapshot of a tried model that no session is reading: what it reports is `why`.
-pub(crate) fn vivo_unreadable(
-    s: &mut DeviceSnapshot,
-    model: &VivoModel,
-    tested: &Tested,
-    why: &ReadError,
-) {
+/// Fills the snapshot of a model that no session is reading: what it reports is `why`.
+pub(crate) fn vivo_unreadable(s: &mut DeviceSnapshot, model: &VivoModel, why: &ReadError) {
     fill_sony_fields(s);
     s.settings = SettingsSupport::CliOnly;
     s.parts = parts(Some(model));
-    batteries(s, &Reading::Error(why.clone()));
+    match model.body {
+        Body::Earbuds => batteries(s, &Reading::Error(why.clone())),
+        Body::Headband => batteries(s, &no(HEADBAND_BATTERY)),
+    }
     s.firmware = Reading::Error(why.clone());
-    s.vivo = Some(VivoReadings::for_model(tested, why));
+    s.vivo = Some(VivoReadings::for_model(model, why));
 }
 
 /// Fills the snapshot of a device that is sent nothing (any more): every reading is `Unsupported`

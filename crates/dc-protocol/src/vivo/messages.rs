@@ -7,7 +7,7 @@
 //! send on their own: the two look the same. The first payload byte is a status, `00` for success.
 
 use super::frame::{Frame, GREETING_VENDOR, VENDOR};
-use super::guard::{Refusal, encode};
+use super::guard::{Named, Refusal, encode_named};
 use super::models::VivoModel;
 
 const ANSWER: u16 = 0x8000;
@@ -235,6 +235,18 @@ impl Request {
     /// # Errors
     /// [`Refusal`] when the guard does not let the request pass.
     pub fn encode(self, model: &VivoModel) -> Result<Vec<u8>, Refusal> {
+        self.encode_named(model, None)
+    }
+
+    /// The bytes to send to `model`, whose greeting named `version`.
+    ///
+    /// # Errors
+    /// [`Refusal`] when the guard does not let the request pass.
+    pub fn encode_named(
+        self,
+        model: &VivoModel,
+        version: Option<Named>,
+    ) -> Result<Vec<u8>, Refusal> {
         let payload = match self {
             Self::Greeting
             | Self::Register(_)
@@ -244,15 +256,10 @@ impl Request {
             | Self::GameMode
             | Self::WearDetection
             | Self::Wear => Vec::new(),
-            Self::Noise => model
-                .tested
-                .map_or_else(Vec::new, |t| t.generation.noise_question().to_vec()),
+            Self::Noise => model.profile.generation.noise_question().to_vec(),
             Self::SetNoise(mode, levels) => {
                 let mut payload = vec![mode.byte()];
-                match (
-                    model.tested.and_then(|t| t.generation.fixed_noise_tail()),
-                    levels,
-                ) {
+                match (model.profile.generation.fixed_noise_tail(), levels) {
                     (Some(tail), _) => payload.extend(tail),
                     (None, Some(l)) => {
                         payload.extend([l.level.byte(), l.transparency.byte()]);
@@ -266,7 +273,7 @@ impl Request {
             Self::SetGameMode(on) | Self::SetWearDetection(on) => vec![u8::from(on)],
         };
         let registration = matches!(self, Self::Register(_));
-        encode(model, self.command(), &payload, registration)
+        encode_named(model, version, self.command(), &payload, registration)
     }
 }
 
@@ -326,8 +333,8 @@ pub struct Places {
 /// A message from the earbuds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
-    /// The answer to the greeting.
-    Greeting,
+    /// The answer to the greeting, with the message version it names, if it names one.
+    Greeting(Option<Named>),
     /// The earbuds took a registration, by command number.
     Registered(u16),
     /// The model code, or `None` when it is not one.
@@ -363,7 +370,7 @@ pub fn decode(frame: &Frame) -> Message {
     }
     if frame.vendor == GREETING_VENDOR {
         return if command == 0x0300 {
-            Message::Greeting
+            Message::Greeting(Named::from_greeting(&frame.payload))
         } else {
             Message::Other
         };
