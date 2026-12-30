@@ -32,6 +32,22 @@ const HEADSET = {
   db: v => `${+v > 0 ? "+" : ""}${+v} dB`,
   mic: (value, min, max) => ({ type: "slider", key: "miclevel", title: "Microphone level", value, min, max, words: v => `${v} of ${max}` }),
   calls: () => ({ type: "choice", key: "callsound", title: "Game sound during a call", sub: "What the game does while a call over Bluetooth is on", value: "0", options: [["0", "Mixed"], ["1", "Lower"], ["2", "Muted"]] }),
+  buttons: (d, f) => ({
+    title: "Buttons",
+    note: "Each change applies to both 2.4 GHz and Bluetooth. Call controls, holds and triple presses stay the same. Device Center has not tested button changes on this model.",
+    rows: [["leftsingle", "Left single press", "73"], ["leftdouble", "Left double press", "182"],
+      ["rightsingle", "Right single press", "205"], ["rightdouble", "Right double press", "181"]].map(([key, title, value]) => {
+      if (!isLiveish(d) || f("buttons") === "missing")
+        return HEADSET.no(title, "Connect both earbuds and check again in about a minute.");
+      if (f("buttons") === "failed")
+        return HEADSET.no(title, (key === "leftsingle" ? d.name + " did not confirm the change. " : "") + "Check again in about a minute to read the buttons.");
+      if (key === "leftsingle" && f("buttons") === "unknown")
+        return HEADSET.no(title, "This button’s current action cannot be restored here.");
+      return { type: "choice", key, title, value, options: [["205", "Play / pause"], ["233", "Volume up"], ["234", "Volume down"],
+        ["181", "Next track"], ["182", "Previous track"], ["81", "Voice assistant"], ["73", "Noise control"],
+        ["226", "Mute microphone"], ["83", "Quick Switch"], ["0", "Unassigned"]] };
+    })
+  }),
   /* Noise control of the later Arctis: one level for each of the two. */
   arctisNoise: (f, ambient) => [{ ...HEADSET.inzone.noise(), options: [["off", "off", "Off"], ["ambient", "transparency", "Ambient sound"], ["nc", "nc", "Noise cancelling"]] },
     { type: "choice", key: "cancel", title: "Noise cancelling level", value: "2", options: [["1", "Low"], ["2", "Medium"], ["3", "High"]], locked: f("noise") === "nc" ? "" : "Only while noise cancelling is on" },
@@ -94,9 +110,10 @@ KIT.brand({
         { title: "Set on the headset", rows: [{ type: "value", title: "Microphone", value: "On" }] }] }) },
     { id: "hsgamebuds", name: "SteelSeries Arctis GameBuds", model: "Earbuds with a USB dongle", brand: "SteelSeries", cls: "earbuds", dongle: true, tone: "#e8743b",
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 78 }],
-      page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these changes on this model yet. A change counts only when the headset confirms it.`, groups: [
+      page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these other settings on this model yet. A change counts only when the headset confirms it.`, groups: [
         { title: "Noise control", rows: HEADSET.arctisNoise(f, { type: "choice", key: "ambient", title: "Ambient sound level", value: "6", options: [["3", "Low"], ["6", "Medium"], ["10", "High"]] }) },
         { title: "In the ear", rows: [{ type: "switch", key: "wear", title: "In-ear detection", sub: "Over Bluetooth, what plays is paused when you take an earbud out", value: "on" }] },
+        HEADSET.buttons(d, f),
         { title: "Power", rows: [HEADSET.timer("30", ["0", "1", "5", "10", "15", "30", "45", "60", "75", "90"])] }] }) },
     { id: "hsg933", name: "Logitech G933", model: "Headset with a USB dongle", brand: "Logitech", cls: "headphones", dongle: true, tone: "#2f9bd6",
       parts: HEADSET.one(null, { word: "High" }),
@@ -249,7 +266,11 @@ KIT.brand({
     "headset-nova-pro": ["Nova Pro Wireless: own equalizer, line-out, screen", { dev: "hsnovapro" }],
     "headset-nova-pro-preset": ["Nova Pro Wireless: a preset, so the bands are locked", { dev: "hsnovapro", f: { preset: "1" } }],
     "headset-nova-omni": ["Nova Pro Omni: some settings can only be sent", { dev: "hselite" }],
-    "headset-gamebuds": ["GameBuds: two batteries, noise control", { dev: "hsgamebuds" }],
+    "headset-gamebuds": ["GameBuds: batteries, noise control and buttons", { dev: "hsgamebuds" }],
+    "headset-gamebuds-wait": ["GameBuds: left single press waiting", { dev: "hsgamebuds", f: { leftsingle: "73>226" } }],
+    "headset-gamebuds-failed": ["GameBuds: left single press not confirmed", { dev: "hsgamebuds", f: { buttons: "failed" } }],
+    "headset-gamebuds-unknown": ["GameBuds: one action cannot be restored", { dev: "hsgamebuds", f: { buttons: "unknown" } }],
+    "headset-gamebuds-missing": ["GameBuds: button table unavailable", { dev: "hsgamebuds", f: { buttons: "missing" } }],
     "headset-g933": ["G933: equalizer in the headset, lights", { dev: "hsg933" }],
     "headset-charging": ["Charging", { dev: "hsnovacharging" }],
     "headset-side-wait": ["Sidetone waiting", { dev: "hsnova", f: { side: "1>3" } }],

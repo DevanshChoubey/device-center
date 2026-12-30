@@ -24,13 +24,22 @@ dcx batteries                     # every wireless device, with --watch too
 dcx input                         # mice and keyboards on USB, and their settings
 dcx input try <id-or-name>        # what is not certain on this model: try it, the old value goes back without a yes
 dcx try <id-or-name>              # the same for earbuds and headphones; "start" tries it, "set" changes what a yes opened
+dcx input screen <id-or-name> picture.png         # temporary picture, Ctrl+C to end it early
+dcx input screen <id-or-name> --restore           # request the keyboard's normal screen
 dcx input send <id-or-name>       # what can be sent to a mouse that never says how it is set
 dcx input send <id-or-name> polling-rate 500      # or dpi, sleep, dim; it cannot be checked; --keep: also in the mouse
 dcx input set <id-or-name> --keep polling-rate 500   # and keeps everything the mouse has now, for after it was off
+dcx input keys <id-or-name>                        # positions and magnetic keys
+dcx input depth <id-or-name> w,a,s,d 1.20          # selected keys, in millimetres
+dcx input rapid-trigger <id-or-name> w on
+dcx input rapid-distances <id-or-name> w 0.20 0.35 # down, then up
+dcx input depth <id-or-name> w original            # also restores rapid trigger on W
 dcx input more <id-or-name>       # knobs, layout options and tapping times of a Vial keyboard
 dcx input more <id-or-name> <name> <value>        # change one; "original" puts back what it was before the first change
 dcx input leave <id-or-name> 2 --yes              # to computer 2, when the device knows one there; it is gone from this one then
 dcx headset set <id-or-name> band 1 -3            # equalizer in the headset: band 1, 3 dB lower; dcx headset set --help lists the rest
+dcx headset status <id-or-name>   # GameBuds and GameBuds X list the actions for each press
+dcx headset set <id-or-name> button left single voice-assistant
 dcx headset send <id-or-name>     # what can be sent to an Arctis headset that does not say what it is set to
 dcx headset send <id-or-name> sidetone low --keep # it cannot be checked; --keep: also after it was switched off
 dcx check <id-or-name>            # "Check my device": which step fails, as a report without names or addresses
@@ -40,12 +49,24 @@ dcx record <id-or-name> --out capture.txt
 
 `dcx --help` lists every command. For scripts, `--json` prints JSON ([json.md](json.md)).
 
+On the Q1 HE 8K with version 5, use a cable and leave the active profile selected until the command finishes.
+Name one or more ordinary switches to change their own settings. `dcx input depth <id-or-name> all 1.20`
+changes the profile default. Explicit key settings survive. Reload the profile on the keyboard or reconnect
+it for a changed default to take effect. `all original` restores the original default. For rapid trigger
+and its two distances, name the keys. Restoring a key also restores which fields follow the profile.
+
 A device is named by at least 4 characters of the id `dcx list` prints, or by its exact name.
 `set` waits for the device to confirm the change and exits with 3 if it does not.
 `speak-to-chat-config` needs `--sensitivity` (auto, high, low), `--duration` (short, standard,
 long, off) or both; a part not given is kept from the value the device reported on this link, and
 refused if there is none. `auto-power-off on` means "when taken off" (the XM4); the times work only
 on models with timed power off.
+
+On Arctis GameBuds and GameBuds X, connect both earbuds through the USB dongle. Choose
+`left` or `right`, then `single` or `double` and one action listed by `dcx headset status`.
+The change applies to both 2.4 GHz and Bluetooth. To undo it, choose the previous action.
+Call controls, holds and triple presses stay unchanged. If the table changes during the
+operation, check status again before choosing a new action. The command never retries a write.
 
 ## Recording and replaying
 
@@ -56,6 +77,17 @@ and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and ma
 addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
 mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
 OS and date lines, and check every line before sharing a recording.
+
+## Temporary keyboard pictures
+
+Connect a wired Apex Pro TKL (2023) or an Apex Pro Gen 3 with USB version 0416.
+Choose a still PNG up to 8 MiB, 8,388,608 pixels and 4096 pixels per side. Device Center fits the whole
+image on a black background at 128 × 40 pixels. In the app, drop the file or paste its path and choose
+**Preview**. Only **Send for 30 seconds** sends it. The command line sends the converted image directly.
+
+Keep the app or `dcx` open and the keyboard connected. A static picture can cause burn-in.
+The keyboard cannot confirm what is on the screen. If the image stays after an interruption,
+reconnect the keyboard and choose **Clear screen** or run `dcx input screen <id-or-name> --restore`.
 
 ## Desktop widgets (Linux)
 

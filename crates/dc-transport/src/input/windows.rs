@@ -228,9 +228,26 @@ mod bus {
         }
 
         fn open(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+            Self::open_as(interface, interface.model)
+        }
+
+        fn open_screen(&self, interface: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+            Self::open_as(interface, crate::input::for_screen(interface)?)
+        }
+    }
+
+    impl WindowsInput {
+        fn open_as(
+            interface: &Interface,
+            model: &'static Model,
+        ) -> Result<Box<dyn InputLink>, HidError> {
             let collections = same(interface)?;
+            if model != interface.model {
+                let main = collections.first().ok_or(HidError::Unplugged)?;
+                super::to_open(model, main, &collections).ok_or(HidError::NotTheListedInterface)?;
+            }
             // Opening compares what each path leads to now with what was listed.
-            let open = match interface.model.channel {
+            let open = match model.channel {
                 Channel::Feature(_) | Channel::Numbered(_) => {
                     let main = collections.first().ok_or(HidError::Unplugged)?;
                     Open::Feature(FeatureLink::open(main).map_err(error)?)
@@ -281,7 +298,7 @@ mod bus {
                 return Err(HidError::NotTheListedInterface);
             }
             Ok(Box::new(Link {
-                model: interface.model,
+                model,
                 collections,
                 open,
                 asked: 0,
@@ -422,11 +439,17 @@ mod bus {
         }
 
         fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
+            if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
+                return Err(HidError::NotTheListedInterface);
+            }
             let bytes = crate::input::report_for(frame, self.model)?;
             self.write(bytes)?.map_err(|e| self.failed(e))
         }
 
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
+            if dc_protocol::input::unread::is_screen_link(self.model) {
+                return Err(HidError::NotTheListedInterface);
+            }
             if let Open::Fetched { link, report, how } = &self.open {
                 return fetched(*report, *how, |buffer| {
                     let got = link.input(report.0).map_err(|e| self.failed(e))?;
@@ -731,6 +754,30 @@ mod tests {
         model.usage = (1, 6);
         (main.caps.page, main.caps.usage) = (1, 6);
         assert_eq!(to_open(&model, &main, &[]), None);
+    }
+
+    // Synthetic collection, lengths including report ID from Ven0m0/steelseriesgg-rs 15572915,
+    // src/devices/hid_reports.rs L1615-L1742.
+    #[test]
+    fn screen_checks_the_pair_again_on_the_listed_keyboard() {
+        for (id, length) in [(0x1628, 645), (0x1640, 643)] {
+            let mut main = taking(collection(1, 1, (0xFFC0, 1)), &[0], 64);
+            main.ids.vendor = 0x1038;
+            main.ids.product = id;
+            main.caps.feature = length;
+            let mut interface = listed(&[main.clone()]).pop().unwrap().0;
+            let screen = crate::input::for_screen(&interface).unwrap();
+            assert!(to_open(screen, &main, &[]).is_some());
+            interface.ids.1 = 0x1642;
+            assert!(crate::input::for_screen(&interface).is_err());
+            if id == 0x1628 {
+                main.caps.output = 64;
+            } else {
+                main.caps.feature = 642;
+            }
+            assert!(to_open(screen, &main, &[]).is_none());
+            assert!(to_open(interface.model, &main, &[]).is_some());
+        }
     }
 
     // derived-doc: eng1n88r/wooting 7d4c6ad0, docs/protocol.md, "Interfaces": a 60HE+ declares output reports 1 to 6 and a feature report 1 of 7 bytes.

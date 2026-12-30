@@ -1,6 +1,7 @@
 //! `dcx headset …`: gaming headsets with a USB dongle. They are not Bluetooth devices, so none of this
 //! starts Bluetooth or asks the running app.
 
+mod buttons;
 mod virtuoso;
 
 use std::sync::Arc;
@@ -135,6 +136,9 @@ pub(crate) enum HeadsetChange {
         /// A number up to the one `status` shows.
         level: String,
     },
+    /// Reassign one single or double press on Arctis `GameBuds` for both 2.4 GHz and Bluetooth.
+    /// Call controls, holds and triple presses stay the same. Untested in Device Center.
+    Button(buttons::Button),
     /// Whether earbuds notice that they are taken out.
     WearSensor {
         /// `on` or `off`.
@@ -516,6 +520,7 @@ fn setting_of(s: &HeadsetSnapshot, change: &HeadsetChange) -> Result<HeadsetSett
         HeadsetChange::CancellingLevel { level } => {
             extra_setting(s, Extra::CancellingLevel, level)?
         }
+        HeadsetChange::Button(button) => button.setting(s)?,
         HeadsetChange::WearSensor { state } => extra_setting(s, Extra::WearSensor, state)?,
         HeadsetChange::AmbientLevel { level } => extra_setting(s, Extra::AmbientLevel, level)?,
         HeadsetChange::VoiceFocus { state } => extra_setting(s, Extra::VoiceFocus, state)?,
@@ -560,13 +565,27 @@ fn set(
         return virtuoso::set(headsets, &s, change, allow_pop);
     }
     let setting = setting_of(&s, change)?;
-    match headsets.set(&s.peripheral.id, setting).wait() {
+    let ticket = if let HeadsetSetting::Extra(what, value) = setting
+        && what.game_buds_button()
+    {
+        say(dc_api::headsets::GAME_BUDS_BUTTON_NOTE)?;
+        headsets.set_button(&s, what, value)
+    } else {
+        headsets.set(&s.peripheral.id, setting)
+    };
+    match ticket.wait() {
         Ok(WriteOutcome::Confirmed) => {
             say("Confirmed")?;
             Ok(0)
         }
         Ok(WriteOutcome::NotConfirmed) => {
-            say(&not_confirmed(&find(headsets, query).unwrap_or(s), setting))?;
+            if matches!(setting, HeadsetSetting::Extra(what, _) if what.game_buds_button()) {
+                say(
+                    "The headset did not confirm the full button table. Check the buttons again with `dcx headset status`.",
+                )?;
+            } else {
+                say(&not_confirmed(&find(headsets, query).unwrap_or(s), setting))?;
+            }
             Ok(NOT_CONFIRMED)
         }
         Err(ApiError::InvalidValue { what }) => Err(Failure::new(
@@ -831,6 +850,9 @@ fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
     for e in &s.extras {
         extra_lines(s, e, &mut lines);
     }
+    if s.extras.iter().any(|e| e.offer.what.game_buds_button()) {
+        lines.push(("", dc_api::headsets::GAME_BUDS_BUTTON_NOTE.to_owned()));
+    }
     for t in &s.told {
         let words = render::reading(&t.reading, |v| t.what.words(*v).to_lowercase());
         lines.push((t.what.title(), words));
@@ -855,6 +877,12 @@ fn lines(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
 /// says so.
 fn extra_lines(s: &HeadsetSnapshot, e: &ExtraReading, lines: &mut Vec<(&'static str, String)>) {
     let what = e.offer.what;
+    if what.game_buds_button()
+        && let Some(reason) = s.button_lock(what)
+    {
+        lines.push((what.title(), reason.to_owned()));
+        return;
+    }
     let band = what.band();
     if band.is_some_and(|n| n > 0) && e.reading.value().is_none() {
         return;
@@ -994,6 +1022,11 @@ fn typed(offer: &ExtraOffer, value: u8) -> String {
                 .trim_start_matches('+')
                 .to_owned()
         }
+        Values::Named(_) if offer.what.game_buds_button() => offer
+            .words(value)
+            .to_lowercase()
+            .replace(" / ", "-")
+            .replace(' ', "-"),
         Values::Named(_) | Values::Switch => offer.words(value).to_lowercase().replace(' ', "-"),
     }
 }
@@ -1011,7 +1044,11 @@ fn extra_values(s: &HeadsetSnapshot, what: Extra) -> String {
         let [first, second, last] = [first, second, last].map(|v| typed(&e.offer, *v));
         return format!("decibels: {first}, {second} and so on to {last}");
     }
-    let all: Vec<String> = all.iter().map(|v| typed(&e.offer, *v)).collect();
+    let all: Vec<String> = all
+        .into_iter()
+        .filter(|&v| !what.game_buds_button() || s.button_takes(what, v))
+        .map(|v| typed(&e.offer, v))
+        .collect();
     all.join(", ")
 }
 
@@ -1024,10 +1061,16 @@ fn extra_setting(s: &HeadsetSnapshot, what: Extra, word: &str) -> Result<Headset
     if e.only_shown.is_some() {
         return Ok(HeadsetSetting::Extra(what, 0));
     }
+    let word = if what.game_buds_button() {
+        word
+    } else {
+        word.trim_start_matches('+')
+    };
     e.offer
         .all()
         .into_iter()
-        .find(|value| typed(&e.offer, *value).eq_ignore_ascii_case(word.trim_start_matches('+')))
+        .filter(|&v| !what.game_buds_button() || s.button_takes(what, v))
+        .find(|value| typed(&e.offer, *value).eq_ignore_ascii_case(word))
         .map(|value| HeadsetSetting::Extra(what, value))
         .ok_or_else(|| Failure::new(USAGE, format!("Give {}.", extra_values(s, what))))
 }

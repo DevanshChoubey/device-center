@@ -238,6 +238,10 @@ const fn seen(url: &'static str) -> Proof {
 /// Every command here, with the places for an Aerox 3 Wireless or the model in the name; those of each product are in [`MODELS`] and
 /// [`KEEPS`]. By cable a real 183A took them, by receiver a real 1838.
 pub(in crate::input) static SENT: &[Sent] = &[
+    super::screen::TKL_IMAGE,
+    super::screen::TKL_RELEASE,
+    super::screen::GEN_3_IMAGE,
+    super::screen::GEN_3_RELEASE,
     listed(
         RATE,
         "send the report rate, by cable",

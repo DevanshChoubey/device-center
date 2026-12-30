@@ -844,3 +844,34 @@ fn one_mouse_on_its_cable_and_its_receiver_is_asked_about() {
     );
     assert_eq!(lights_all(START, &["put-back"]).0, 1, "nothing is left");
 }
+
+#[test]
+fn a_mouse_cannot_receive_a_keyboard_screen_picture_or_release() {
+    for action in ["picture.png", "--restore"] {
+        let (code, out, err) = dcx(START, &["screen", NAME, action]);
+        assert_eq!(code, 1, "{err}");
+        assert_eq!(out, "");
+        assert!(err.contains("wired Apex Pro"), "{err}");
+        assert!(err.contains("Nothing was sent"), "{err}");
+    }
+}
+
+#[test]
+fn screen_explains_how_to_use_a_non_png_file() {
+    // derived-upstream: steelseriesgg-rs 15572915, docs/development/gg-keyboard-apis.md,
+    // wired Apex Pro TKL (2023). No image write is present or expected.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("holiday.jpg");
+    std::fs::write(&path, [0xff, 0xd8, 0xff, 0xd9]).unwrap();
+    let (code, out, err) = dcx(
+        "device 1038 1628\n",
+        &[
+            "screen",
+            "SteelSeries Apex Pro TKL (2023)",
+            path.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(out, "");
+    assert!(err.contains("Save it as a PNG first"), "{err}");
+}

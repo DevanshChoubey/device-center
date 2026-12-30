@@ -240,10 +240,12 @@ fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
                 rows: open_rows(s, read),
                 note: None,
             }],
-            footnote: if s.state == InputState::On {
-                format!("Device Center knows no other settings of this {it} yet.")
-            } else {
+            footnote: if s.state != InputState::On {
                 format!("{}{}", keys::from_words(&keys.map, now), off_note(s))
+            } else if dc_api::input_devices::has_screen(s) {
+                String::new()
+            } else {
+                format!("Device Center knows no other settings of this {it} yet.")
             },
         },
         // It is asked right now, and it takes a moment.
@@ -251,6 +253,11 @@ fn only_keys(s: &InputSnapshot, read: KeysRead<'_>, now: &Now) -> InputPage {
             title: "Keys".to_owned(),
             note: format!("Waiting for the {it} to say what its keys do."),
         },
+        (None, KeysRead::Ended(_))
+            if s.state == InputState::On && dc_api::input_devices::has_screen(s) =>
+        {
+            InputPage::Nothing
+        }
         (None, KeysRead::Reading | KeysRead::Ended(_)) => not_yet(s),
     }
 }

@@ -8,6 +8,21 @@ use super::{Interface, Layout};
 /// From here on a usage page is the maker's own.
 const OWN_PAGES: u16 = 0xFF00;
 
+/// Validate both screen reports and require vendor collections alone. Never accept the more permissive
+/// match that lets a mixed keyboard interface appear in a diagnostic list.
+pub(super) fn check_screen(
+    model: &Model,
+    descriptor: Option<&[u8]>,
+) -> Result<(), super::HidError> {
+    let Some(d) = descriptor.and_then(dc_protocol::headsets::descriptor::parse) else {
+        return Err(super::HidError::NotTheListedInterface);
+    };
+    if !only_the_makers(&d) || !has_listed(model, &d) {
+        return Err(super::HidError::NotTheListedInterface);
+    }
+    Ok(())
+}
+
 /// Whether the descriptor has the listed collection and the listed reports, and nothing beside them where that matters.
 fn has_the_report(model: &Model, d: &Descriptor) -> bool {
     has_listed(model, d) && (only_the_makers(d) || !must_be_alone(model))
@@ -154,6 +169,32 @@ mod tests {
         // A keyboard collection on the same interface.
         let keys = [0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, 0xC0];
         assert!(!fits(&[&APEX[..], &keys].concat()));
+    }
+
+    // Synthetic vendor collection with the report counts in Ven0m0/steelseriesgg-rs 15572915,
+    // src/devices/hid_reports.rs L1615-L1742, and milescoviello/apex-oled 192b519a README.md L21-L57.
+    #[test]
+    fn screen_needs_both_reports_without_changing_the_key_channel() {
+        for (id, count) in [(0x1628, 644u16), (0x1640, 642)] {
+            let model = dc_protocol::input::find(0x1038, id).unwrap();
+            let screen = dc_protocol::input::unread::screen_model(model).unwrap();
+            let mut reports = APEX;
+            reports[32..34].copy_from_slice(&count.to_le_bytes());
+            assert!(check_screen(screen, Some(&reports)).is_ok());
+            assert!(check_screen(screen, None).is_err());
+            let typed = [&reports[..], &KEYS].concat();
+            assert!(check_screen(screen, Some(&typed)).is_err());
+            for at in [1, 4, 26, 32] {
+                let mut wrong = reports;
+                wrong[at] ^= 1;
+                assert!(check_screen(screen, Some(&wrong)).is_err());
+            }
+            reports[if id == 0x1628 { 26 } else { 32 }] ^= 1;
+            assert!(is_the_listed_one(
+                model,
+                &descriptor::parse(&reports).unwrap()
+            ));
+        }
     }
 
     /// Two collections as `aipno/mchose-linux` `6711102e` `docs/PROTOCOL.md` 1 has them of a K7 Ultra: FF0B, which is for the

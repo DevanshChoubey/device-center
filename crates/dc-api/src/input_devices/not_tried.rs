@@ -175,7 +175,7 @@ impl InputSnapshot {
     #[must_use]
     pub fn depths_not_tried(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
-        (keys.limits.is_some() && keys.depths_not_tried)
+        ((keys.limits.is_some() || keys.profile_depth.is_some()) && keys.depths_not_tried)
             .then(|| self.told("to change how deep a key of this model must go yet"))
     }
 

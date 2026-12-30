@@ -340,6 +340,9 @@ Each of the `settings` has:
 
 ### Keys
 
+- `dcx input screen <device> picture.png --json` waits for the release request before printing
+  `{"format":1,"picture_sent":true,"release_sent":true,"can_confirm":false}`. With `--restore`
+  in place of the path, `picture_sent` is false. The keyboard gives no display readback.
 - `dcx input lights-all <colour|off|put-back> --json` prints one object for all devices, whether or not `--yes` is given:
   `{"format": 1, "asked": "#2f6bff", "sent": false, "kept_since": null, "error": null, "devices": [...]}`. `kept_since` is when the oldest light that can be put
   back was read before this command, in milliseconds since 1970. `error` says why the file of what the lights showed could not be read or written during the
@@ -357,6 +360,11 @@ Each of the `settings` has:
   them back. Both print what `set` prints: `outcome` and `device`. The exit codes are the same.
 - `dcx input depth <device> <key> <millimetres> --json` changes how far a magnetic key is pressed until it counts;
   `original` puts it and rapid trigger back. It prints the same.
+  On the wired Q1 HE 8K with version 5, `all` refers to the profile default. When available, `keys.profile_depth`
+  gives `at`, `min`, `max` and optionally `original` in hundredths of a millimetre.
+  A per-key entry in `keys.depths` can include `inherited` with four booleans, `press`, `rapid`, `down` and `up`.
+  Each true field follows the profile. With a matching backup, `original_inherited` gives its saved flags and
+  `override_changed` includes changes in inheritance even when the effective depth stayed the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
 - `dcx input dead-zone <device> <key> <millimetres> --json` changes the dead zone at the bottom of a magnetic key, where `depths` has one: `letting_go` and `dead_zone` as `{"count": .., "per_mm": ..}`, and `dead_zone_most`, the most it
   can be here in hundredths of a millimetre, or `null` when it stays as it is. `dcx input depth <device> <key> original` puts it back, too. It prints the same.

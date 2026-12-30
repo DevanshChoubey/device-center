@@ -18,6 +18,7 @@ pub(super) mod light;
 pub mod macros;
 mod older;
 mod recorder;
+mod screen;
 mod together;
 pub mod trial;
 pub(crate) mod unread;
@@ -125,9 +126,16 @@ pub fn show(
     let sent = sent.map(|step| Intent::Unread(id, step));
     let sent = draw.keep(ui, core, device, &now, svgs).or(sent);
     let sent = draw.extras(ui, core, svgs).or(sent);
+    let sent = draw.screen(ui, core, device, svgs).or(sent);
     // Below everything, also what is not of the page.
     let footnote = sends.as_ref().map(|s| s.footnote.as_str());
-    if let Some(footnote) = footnote.or_else(|| page.footnote()) {
+    // The screen card supplies its own footnote. Other pages, including
+    // Linux access instructions, keep the spacing of their empty footnote.
+    if let Some(footnote) = footnote.or_else(|| page.footnote())
+        && !(footnote.is_empty()
+            && device.state == dc_api::input_devices::InputState::On
+            && dc_api::input_devices::has_screen(device))
+    {
         footnote_of(ui, footnote, pal);
     }
     let asked = go
@@ -174,6 +182,17 @@ fn opened(ui: &Ui, page: &Page<'_>) -> Opened {
     })
 }
 
+fn screen_wait(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
+    banner(
+        ui,
+        BannerKind::Info,
+        "Key editing paused",
+        "Wait for the screen request to finish. To end a preview early, go back and choose Clear screen.",
+        svgs,
+        pal,
+    );
+}
+
 /// Draws the page of what each key or button does. Returns what a click asks for.
 pub fn keys(
     ui: &mut Ui,
@@ -189,6 +208,10 @@ pub fn keys(
     let draw = page_of(core, device, &name, pal);
     if let Some(note) = input::keys_banner(device, &now) {
         notice(ui, &note, svgs, pal);
+    }
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
     }
     let read = hub.keys_read_ended(id);
     let mut page = input::keys_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
@@ -214,6 +237,10 @@ pub fn depth(
         notice(ui, &note, svgs, pal);
     }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
+    }
     let read = hub.keys_read_ended(id);
     let page = input::depth_page(device, read, hub.ask_keys(id), opened(ui, &draw), &now);
     draw.depth(ui, &page, svgs)
@@ -235,6 +262,10 @@ pub fn jobs(
         notice(ui, &note, svgs, pal);
     }
     let (id, hub) = (device.peripheral.id, &core.input_devices);
+    if hub.screen_pending(id) {
+        screen_wait(ui, svgs, pal);
+        return None;
+    }
     let read = hub.keys_read_ended(id);
     // A draft belongs to the profile and the jobs offered when it was made. In particular,
     // a firmware change can take away By depth while still offering other second jobs.

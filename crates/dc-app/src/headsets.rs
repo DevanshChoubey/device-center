@@ -162,7 +162,19 @@ impl HeadsetHub {
         match &self.service {
             Some(service) => {
                 self.ended.remove(&id);
-                self.asked.insert(id, (setting, service.set(&id, setting)));
+                let ticket = if let HeadsetSetting::Extra(what, value) = setting
+                    && what.game_buds_button()
+                {
+                    let Some(shown) = self.get(id) else {
+                        self.ended
+                            .insert(id, (setting, Err(ApiError::NotConnected)));
+                        return;
+                    };
+                    service.set_button(shown, what, value)
+                } else {
+                    service.set(&id, setting)
+                };
+                self.asked.insert(id, (setting, ticket));
             }
             None => {
                 self.ended
@@ -276,10 +288,9 @@ impl HeadsetHub {
         // After the answers: a reading an answer came with is in this list then.
         if let Some(service) = &self.service {
             let list = service.snapshots();
-            if list != self.list {
-                self.list = list;
-                changed = true;
-            }
+            changed |= list != self.list;
+            // An identical GameBuds read still replaces the proof used for the next button change.
+            self.list = list;
             changed |= self.virtuoso.poll(service, &self.list);
         }
         // How a change ended belongs to the time the headset was on.

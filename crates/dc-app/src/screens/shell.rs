@@ -224,6 +224,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::Screen(id, step)) => {
+            let ctx = ui.ctx().clone();
+            core.input_devices.apply_screen(
+                id,
+                step,
+                std::sync::Arc::new(move || ctx.request_repaint()),
+            );
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Unread(id, step)) => {
             core.input_devices.apply_unread(id, step);
             ui.ctx().request_repaint();

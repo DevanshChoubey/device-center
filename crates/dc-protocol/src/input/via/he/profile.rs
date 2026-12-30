@@ -549,6 +549,7 @@ pub(super) fn limits(ids: (u16, u16)) -> Option<DepthLimits> {
 
 /// Whether a copy of a keyboard with so many rows and columns is whole. One from before the keyboard told how its keys react has none.
 pub(in crate::input) fn is_whole(
+    ids: (u16, u16),
     size: (u8, u8),
     profile: u8,
     copy: &[u8],
@@ -557,8 +558,16 @@ pub(in crate::input) fn is_whole(
     if copy.is_empty() {
         return profile == 0 && depths.is_empty();
     }
-    if super::fine::is_copy(copy, profile) {
-        return depths.is_empty();
+    if let Some((index, _)) = super::fine::copied(copy) {
+        // A valid original may exceed the conservative write limit for
+        // this variant. Its remap and profile identity still matter.
+        if index != profile || size != (6, 16) || super::fine::write_limits(ids).is_none() {
+            return false;
+        }
+        return match super::fine::Saved::of(copy) {
+            Some(saved) => saved.ids == ids && saved.depths() == depths,
+            None => depths.is_empty(),
+        };
     }
     Profile::stored(copy).is_some_and(|p| {
         let of = p.all_depths();
@@ -571,6 +580,9 @@ pub(in crate::input) fn is_whole(
 
 /// How the keys react by the bytes of a copy; `None` without them.
 pub(in crate::input) fn depths_of(copy: &[u8]) -> Option<Vec<RawDepth>> {
+    if let Some(saved) = super::fine::Saved::of(copy) {
+        return Some(saved.depths());
+    }
     Some(Profile::stored(copy)?.all_depths())
 }
 

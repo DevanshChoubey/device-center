@@ -15,18 +15,18 @@ use crate::screens::check::CheckIntent;
 use crate::screens::headphones::footnote_of;
 use crate::screens::sony_touch::write_line;
 use crate::theme::color::{Mix, mix};
-use crate::theme::size::{ROW_PAD_X, SLIDER_ROW_PAD_X};
+use crate::theme::size::{RANGE_THUMB, ROW_PAD_X, SLIDER_ROW_PAD_X};
 use crate::theme::text::{ROW_SUB, ROW_TITLE, TextSpec};
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::{
     BOTH, BottomRow, Choice, ChosenDepth, DEPTH_TITLE, DepthSlider, DepthView, Drawing, ForAll,
-    KeepRow, KeysPage, LineAt, Picked, Picks, RapidWay, Target, depth_mark,
+    KeepRow, KeysPage, LineAt, Picked, Picks, ProfileDepthView, RapidWay, Target, depth_mark,
 };
 use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title, not_a_row};
 use crate::widgets::row::row_with;
-use crate::widgets::slider::{RangeOutcome, range_in_words, range_of_several, slider_under_row};
+use crate::widgets::slider::{RangeOutcome, depth_range, slider_under_row};
 use crate::widgets::switch::{SwitchState, switch};
 use crate::widgets::{faded, galley, radius};
 
@@ -116,11 +116,12 @@ impl Page<'_> {
                 write = self.chosen_depth(ui, chosen, svgs).or(write.take());
                 // A group that is not there any more has no line.
                 let there = match view.line_at {
+                    LineAt::Profile => false,
                     LineAt::Key => true,
                     LineAt::Top => chosen.top.is_none(),
                     LineAt::Bottom => chosen.bottom.is_none(),
                 };
-                if there && view.profile.is_none() {
+                if there {
                     let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
                     write = again.or(write.take());
                 }
@@ -169,7 +170,7 @@ impl Page<'_> {
             let spec = plain(
                 &words,
                 Some(
-                    "Read from the profile. You may need to reselect the profile for the change to take effect.",
+                    "Only keys that use the profile default follow this value. Reselect the profile to apply a new default.",
                 ),
                 None,
             );
@@ -185,38 +186,19 @@ impl Page<'_> {
                     write = Some(KeyRequest::Depths(profile.keys, DepthChange::Original));
                 }
             });
-            ui.horizontal(|ui| {
-                let slider =
-                    egui::Slider::new(&mut depth, profile.limits.min.0..=profile.limits.max.0)
-                        .suffix(" mm")
-                        .custom_formatter(|value, _| format!("{:.2}", value / 100.0))
-                        .custom_parser(|text| {
-                            text.parse::<f64>().ok().map(|mm| (mm * 100.0).round())
-                        });
-                ui.add_enabled(profile.enabled, slider)
-                    .on_hover_text("Profile default actuation");
-                if btn(
-                    ui,
-                    "Apply",
-                    BtnKind::Plain,
-                    true,
-                    profile.enabled && depth != profile.depth.0,
-                    pal,
-                )
-                .clicked()
-                {
-                    write = Some(KeyRequest::Depths(
-                        profile.keys,
-                        DepthChange::To(PressDepth(depth)),
-                    ));
-                }
-            });
+            if edit_default(ui, profile, &mut depth, pal) {
+                write = Some(KeyRequest::Depths(
+                    profile.keys,
+                    DepthChange::To(PressDepth(depth)),
+                ));
+            }
             ui.data_mut(|d| {
                 d.insert_temp(draft_id, (profile.profile, profile.depth.0, depth));
             });
-            not_a_row(ui);
-            let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
-            write = again.or(write.take());
+            if view.line_at == LineAt::Profile {
+                let again = write_line(ui, &view.line, view.retry.as_ref(), pal);
+                write = again.or(write.take());
+            }
         });
         write
     }
@@ -333,8 +315,8 @@ impl Page<'_> {
         let pal = self.pal;
         let words = format!("{}, {}", chosen.name, chosen.words);
         let to = range(ui, slider, &words, pal);
-        let mut asked = to.map(|to| chosen.target.ask(DepthChange::To(DepthSlider::depth(to))));
-        let end = |what, place| format!("{what}, {} mm", depth_mark(DepthSlider::depth(place)));
+        let mut asked = to.map(|to| chosen.target.ask(DepthChange::To(slider.depth(to))));
+        let end = |what, place| format!("{what}, {} mm", depth_mark(slider.depth(place)));
         ends(
             ui,
             &end("Light touch", slider.min),
@@ -433,16 +415,47 @@ impl Page<'_> {
     }
 }
 
+/// The default keeps its typed entry. Both that and the slider stage a value until Apply.
+fn edit_default(ui: &mut Ui, profile: &ProfileDepthView, depth: &mut u16, pal: &Palette) -> bool {
+    let limits = profile.limits;
+    let [Ok(at), Ok(min), Ok(max)] = [*depth, limits.min.0, limits.max.0].map(i16::try_from) else {
+        return false;
+    };
+    let words = format!(
+        "Profile default actuation, {} mm",
+        depth_mark(PressDepth(*depth))
+    );
+    slider_under_row(ui, |ui| {
+        ui.horizontal(|ui| {
+            // Room for the typed value, Apply and two gaps, as in design/mock/inputs.js.
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let size = vec2((ui.available_width() - 132.0).max(RANGE_THUMB), RANGE_THUMB);
+            let moved = ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
+                depth_range(ui, (at, min, max), &words, false, profile.enabled, pal)
+            });
+            if let RangeOutcome::Dragging(to) | RangeOutcome::Released(to) = moved.inner {
+                *depth = u16::try_from(to).unwrap_or(*depth);
+            }
+            let entry = egui::DragValue::new(depth)
+                .range(limits.min.0..=limits.max.0)
+                .suffix(" mm")
+                .custom_formatter(|value, _| format!("{:.2}", value / 100.0))
+                .custom_parser(|text| text.parse::<f64>().ok().map(|mm| (mm * 100.0).round()));
+            ui.visuals_mut().button_frame = false;
+            ui.add_enabled(profile.enabled, entry)
+                .on_hover_text("Profile default actuation");
+            let changed = profile.enabled && *depth != profile.depth.0;
+            btn(ui, "Apply", BtnKind::Plain, true, changed, pal).clicked()
+        })
+        .inner
+    })
+}
+
 /// The place where the slider was let go, when that is another one.
-fn range(ui: &mut Ui, slider: DepthSlider, words: &str, pal: &Palette) -> Option<i8> {
-    let ends = (slider.min, slider.max);
+fn range(ui: &mut Ui, slider: DepthSlider, words: &str, pal: &Palette) -> Option<i16> {
+    let places = (slider.at, slider.min, slider.max);
     let moved = slider_under_row(ui, |ui| {
-        if slider.mixed {
-            range_of_several(ui, ends, words, slider.enabled, pal)
-        } else {
-            let places = (slider.at, slider.min, slider.max);
-            range_in_words(ui, places, words, slider.enabled, pal)
-        }
+        depth_range(ui, places, words, slider.mixed, slider.enabled, pal)
     });
     match moved {
         RangeOutcome::Released(to) if slider.mixed || to != slider.at => Some(to),
@@ -527,10 +540,10 @@ fn let_go(
 ) -> Option<KeyRequest> {
     let (to, slider) = number_row(ui, (name, LET_GO_ROW), row, svgs, pal)?;
     let [least, most] =
-        [slider.min, slider.max].map(|p| format!("{} mm", depth_mark(DepthSlider::depth(p))));
+        [slider.min, slider.max].map(|p| format!("{} mm", depth_mark(slider.depth(p))));
     ends(ui, &least, &most, pal);
     ui.add_space(8.0);
-    to.map(|to| row.target.ask(DepthChange::LetGo(DepthSlider::depth(to))))
+    to.map(|to| row.target.ask(DepthChange::LetGo(slider.depth(to))))
 }
 
 /// A row with its slider, and the place where that was let go. `None` when it is only shown.
@@ -540,7 +553,7 @@ fn number_row(
     row: &BottomRow,
     svgs: &mut Svgs,
     pal: &Palette,
-) -> Option<(Option<i8>, DepthSlider)> {
+) -> Option<(Option<i16>, DepthSlider)> {
     let spec = plain(title, Some(&row.sub), Some(&row.words));
     row_with(ui, svgs, &spec, pal, |_| {});
     let slider = row.slider?;
@@ -558,10 +571,10 @@ fn zone(
     pal: &Palette,
 ) -> Option<KeyRequest> {
     let (at, slider) = number_row(ui, of, row, svgs, pal)?;
-    let most = format!("{} mm", depth_mark(DepthSlider::depth(slider.max)));
+    let most = format!("{} mm", depth_mark(slider.depth(slider.max)));
     ends(ui, "None", &most, pal);
     ui.add_space(8.0);
-    at.map(|at| row.target.ask(to(DepthSlider::depth(at))))
+    at.map(|at| row.target.ask(to(slider.depth(at))))
 }
 
 /// The keys whose rapid trigger stays as it is; whether "Check my device" was clicked.

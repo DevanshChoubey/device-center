@@ -1354,9 +1354,9 @@ layout, so what was seen on one holds for the row. The ids are in W 313-337.
 | 183C, 183E (cable only) | Rival 5 | has none | report rate, **changed; nobody was seen to do it**; DPI: "Send" | the same |
 | 1622 (cable only) | Apex 3 TKL | has none | brightness, **changed** | P, T `updater.py` 53, E 81-101 |
 | 1880 | Rival Pro | yes | DPI stages, report rate, sleep, click response and buttons, **changed** | R pull request 294: alexandru-g, firmware 2.14.2 |
-| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed** | see "Apex Pro TKL (2023)" below |
+| 1628 (cable only) | Apex Pro TKL (2023) | has none | keys, **changed**. Temporary screen picture, sent only | see "Apex Pro TKL (2023)" below |
 | 1642 (cable only) | Apex Pro TKL Gen 3 | has none | keys, **changed; nobody was seen to do it** | as the 1628: see below |
-| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed** | see "Apex Pro" below |
+| 1640 (cable only) | Apex Pro Gen 3 | has none | keys, how deep they must go and rapid trigger, **changed**. Temporary screen picture on USB version 0416, sent only | see "Apex Pro" below |
 | 1610, 1614 (cable only) | Apex Pro, Apex Pro TKL | has none | the same, **changed; on the TKL nobody was seen to do it**, nor the keys on the Apex Pro | the same |
 | 1624 | Apex Pro Mini Wireless | yes | none | X 163 (`D2 14 00 00 02`) |
 | 1626; 1630, 1632 | Apex Pro Mini Wireless by cable; Apex Pro TKL Wireless | yes | none | nobody named for the battery. The command: the maker's description of its wireless keyboards (Ven0m0/steelseriesgg-rs `15572915` `docs/development/gg-keyboard-apis.md` L140-L142); the answer: steelmc `c3555bcf` `devices/families/keyboards.json` |
@@ -1493,6 +1493,23 @@ Read 2026-12-28, facts only. Nobody is on record by name who saw each of these w
 
 steelmc has the names of R for models and fields, so only its look into the firmware counts as a second word. The usage of 1836, 1850 and 183C: OpenRGB 04aeccb4 `SteelSeriesControllerDetect.cpp` L479, L486, L514.
 For the Rival 3 it names only the interface, 3 (L511-L512); that its usage is that of its sisters is **our conclusion**. Were it another one, the mouse would not be found, and nothing sent.
+
+#### Temporary pictures on two Apex screens
+
+The user chooses a still PNG. The app shows the exact 128 by 40 monochrome frame before sending it.
+The file stays local. The keyboard gets only the frame. No saved image, profile, brightness or screensaver setting changes.
+The separate screen handle requires both the feature and output reports on the listed vendor interface.
+Reports below include a leading zero for the unnumbered report. The release output is padded to 65 bytes.
+
+| Cable device | Image feature report | Release output | External evidence |
+|---|---|---|---|
+| `1038:1628` Apex Pro TKL (2023) | `00 1F 81`, 640 bytes in rows with the left pixel in the high bit, two zero bytes | `00 1F 82` | [GG description](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md#L98-L113), [owner test on Windows, firmware 1.19.7](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/.claude/rules/experimental-protocol.md#L59) |
+| `1038:1640` Apex Pro Gen 3, USB version `0416` only | `00 61`, five pages of 128 columns with the highest row in bit zero, one zero byte | `00 69` | [GG description](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md#L161-L200), [OpenGG on Windows, firmware 4.16.8](https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/.claude/rules/experimental-protocol.md#L61), [actual report size](https://github.com/milescoviello/apex-oled/blob/192b519abf97b0a0e846acd7d380d5d85b025aa3/README.md#L21-L57) |
+
+[Keeping a static image on the display risks burn-in](https://github.com/milescoviello/apex-oled/blob/192b519abf97b0a0e846acd7d380d5d85b025aa3/README.md#L165-L171).
+Device Center requests release after 30 seconds, on cancellation or during normal shutdown. A transfer failure also triggers a release attempt.
+If the app crashes or the cable comes out, reconnect and use **Clear screen** or `dcx input screen <device> --restore`.
+The keyboard cannot confirm what it shows. Neither model has been tested with Device Center.
 
 #### Apex Pro TKL (2023), 1628
 
@@ -2657,7 +2674,8 @@ version it answers is 4. Version 5 is covered below. No keyboard was read. Two o
 - **Calibration** is stored in another place (`analog_matrix_eeconfig.h`) and none of these commands touches it.
 - **Depths** are 0.2 to 3.8 mm for the keyboards of the published firmware (keychron.com, the pages of the K2 HE and the Q1 HE, 2026-12-27), and for the others what Launcher has for each. Fourteen have no number anywhere: there depths are only shown.
 - **Never sent** (`via/never.rs`): `A9 11` and `13` (another profile, its name), `1D` and `1E` (resets), `20` to `23` (stick), `30` (how deep a key is now: it says what is held down), `40` to `42` (calibration), `50` and `51` (kind of switch).
-#### Version 5 profile defaults
+
+#### Version 5 profile defaults and per-key settings
 
 The cable interface uses the VIA raw HID collection `FF60:0061` with 32-byte
 reports. That descriptor and the five IDs already present in `keychron.txt`
@@ -2674,9 +2692,10 @@ have tried this change on a real keyboard outside Launcher.
 |---|---|
 | `A9 01` | Magnetic command version. The v5 write requires exactly 5. |
 | `A9 10` | Active profile, profile count, length in bytes and travel unit at byte 8. For writing the device must report 3 profiles, unit 3 (0.001 mm) and the exact MKF profile length. |
-| `A9 12` profile, offset (LE16), length | Reads up to 26 bytes with an echoed profile, offset and length. A v5 change compares the entire profile, including the opaque tail, against the pre-write profile with only the global actuation field amended. |
+| `A9 12` profile, offset (LE16), length | Reads up to 26 bytes with an echoed profile, offset and length. A v5 change compares the entire profile, including the opaque tail, against the pre-write profile with only the requested fields amended. |
 | `A9 14` profile, mode, actuation (LE16), down (LE16), up (LE16), `01` | Sets the profile default, without a key bitmap. The existing mode and rapid-trigger distances are copied exactly, including in the command for restoring the original actuation. |
-| `A9 1F` profile | Stores the profile after matching read-back, and requires a success reply. |
+| `A9 14` profile, mode, actuation (LE16), down (LE16), up (LE16), `00`, bitmap | One switch. Six little-endian 24-bit row masks start at byte 11. The final three bytes are zero. |
+| `A9 1F` profile | Requests storage after matching readback. A success reply acknowledges the request. Flash persistence after power loss is unverified. |
 
 The five supported Q1 HE 8K variants are USB `3434:1010`–`3434:1013` and
 `3434:1016`. Each PID and its switch curves come from
@@ -2691,8 +2710,21 @@ The profile default applies where a key inherits its actuation from the
 profile. Keys with individual overrides retain them. The global branch does
 not refresh live key thresholds in this firmware. Reload the profile or
 power-cycle the keyboard to apply the saved default. Device Center does not
-select profiles. V5 individual depth, rapid-trigger and second-job writes
-stay closed.
+select profiles.
+
+The [command handler](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/analog_matrix.c#L1534-L1594)
+and [per-key update](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/profile.c#L404-L443)
+give the separate per-key path. The [profile layout](https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/analog_matrix_type.h#L88-L148)
+has 97 seven-byte slots including the default, 20 advanced actions, 20 pair records and a 32-byte tail. The total is 1,191 bytes.
+Each variant's switch mask excludes holes and the encoder at position 14. Paired keys and advanced modes stay untouched.
+A zero in each of the four travel fields means that field follows the profile. Backups keep those zeros even when an explicit override would give the same depth.
+Older backups retain the original profile default and acquire per-key originals from a complete reading.
+
+Send one `A9 14` per changed switch, with exactly one bit set. Recheck the profile after reading the VIA map,
+check the active profile before writing, and require a matching reply for each setter. Read the whole profile again and compare
+all bytes before storing. A failed save needs fresh verification. Avoid switching profiles or running Launcher during the change.
+Version 5 second jobs, calibration, live travel and profile selection remain unavailable.
+
 - **Not known:** how long storing takes (300 ms are waited, then up to 1 s for the answer), and whether the receiver passes `A9` on: only the cable is used.
 
 ### Magnetic keys of Wooting

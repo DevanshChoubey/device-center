@@ -531,3 +531,253 @@ fn the_pages_match_their_snapshots() {
         }
     }
 }
+
+// derived-upstream: Keychron/MKF 09cef81f, apps/keychron/analog_matrix/analog_matrix.c
+// (update_key_config resolves each field independently), q1_he_8k ANSI v2 config.
+// Reduced fictional layout and values from design/mock/inputs.js, in-depth-profile.
+const Q1_W: KeyPosition = KeyPosition(34);
+
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "synthetic six-row matrix and ASCII letters A to Z"
+)]
+fn q1_profile() -> InputSnapshot {
+    use dc_api::input_devices::{DepthLimits, KeyDepth, ProfileKey};
+    let mut s = keyboard();
+    s.peripheral.name = Some("Keychron Q1 HE 8K".to_owned());
+    s.ids = (0x3434, 0x1016);
+    let positions = (33..=42).chain(49..=57).chain(66..=72).chain([17, 18]);
+    let letters = "QWERTYUIOPASDFGHJKLZXCVBNM12".chars();
+    let mut all = vec![(
+        offer(14, "Layer 1, row 1, column 15: Knob", None),
+        stroke(0, 4),
+    )];
+    for (place, letter) in positions.zip(letters) {
+        let name = format!(
+            "Layer 1, row {}, column {}: {letter}",
+            place / 16 + 1,
+            place % 16 + 1
+        );
+        let usage = match letter {
+            '1' => 30,
+            '2' => 31,
+            _ => u8::try_from(letter).unwrap() - b'A' + 4,
+        };
+        all.push((offer(place, &name, None), stroke(0, usage)));
+    }
+    let mut keys = keys(all, &[]);
+    let limits = DepthLimits {
+        min: PressDepth(10),
+        max: PressDepth(340),
+    };
+    keys.profile_depth = Some((PressDepth(200), limits));
+    keys.original_profile_depth = Some(PressDepth(200));
+    keys.limits = Some(limits);
+    keys.has_backup = true;
+    keys.depths_not_tried = true;
+    keys.rapid_not_tried = true;
+    keys.changed_depths = vec![(Q1_W, Some(PressDepth(200)))];
+    for key in keys.offers.iter().skip(1) {
+        let position = key.position;
+        let changed = position == Q1_W;
+        let rapid = [34, 49, 50, 51].contains(&position.0);
+        keys.profile_keys.push(ProfileKey {
+            position,
+            inherited: [!changed, !rapid, true, true],
+            original_inherited: Some([true, !rapid, true, true]),
+            changed,
+        });
+        keys.depths.push(KeyDepth {
+            position,
+            press: PressDepth(if changed { 123 } else { 200 }),
+            rapid,
+            moves: Some(moves(50)),
+            job: None,
+            ends: None,
+        });
+    }
+    s.keys = Some(keys);
+    s
+}
+
+#[test]
+fn q1_profile_override() {
+    let (mut rig, fake) = open_with(&q1_profile(), InputSub::Depth, ThemeMode::Light);
+    rig.click("W, 1.23 millimetres, changed");
+    shows(
+        "profile",
+        &rig,
+        &[
+            "Profile default actuation",
+            "1.23 mm",
+            "Rapid trigger",
+            "All the way, 3.4 mm",
+        ],
+    );
+    assert!(says(&rig, "Restoring it brings back the profile default"));
+    assert!(says(&rig, "nobody has tried"));
+    assert!(!says(&rig, "Knob") && !says(&rig, "also on another computer"));
+    let sliders = rig.sliders();
+    assert_eq!(
+        sliders.iter().map(|s| s.2).collect::<Vec<_>>(),
+        [200.0, 123.0, 50.0, 50.0]
+    );
+    #[cfg(feature = "snapshots")]
+    {
+        rig.snapshot("input_q1_profile_override");
+        let mut results = rig.take_snapshot_results();
+        let (mut dark, _) = open_with(&q1_profile(), InputSub::Depth, ThemeMode::Dark);
+        dark.click("W A S D");
+        dark.snapshot("input_q1_profile_several_dark");
+        results.extend(dark.take_snapshot_results());
+    }
+    rig.click("Put the original back");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depth(Q1_W, DepthChange::Original)]
+    );
+}
+
+#[test]
+fn q1_profile_default_waits_for_apply() {
+    let s = q1_profile();
+    let default = s.keys.as_ref().unwrap().profile_depth_keys().unwrap();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Light);
+    let held = rig.drag_nth_slider_to_max(0);
+    rig.release_at(held);
+    assert_eq!(fake.key_sets(), []);
+    rig.click("Apply");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depths(
+            default,
+            DepthChange::To(PressDepth(340))
+        )]
+    );
+}
+
+#[test]
+fn q1_profile_all_analog_keys_excludes_the_knob_and_does_not_target_the_default() {
+    let s = q1_profile();
+    let keys = s.keys.as_ref().unwrap();
+    let all = KeySet::of(keys.depths.iter().map(|key| key.position)).unwrap();
+    assert!(!all.contains(KeyPosition(14)));
+    assert_ne!(Some(all), keys.profile_depth_keys());
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    rig.click("All keys");
+    shows("all", &rig, &["All 28 keys"]);
+    let held = rig.drag_nth_slider_to_max(1);
+    assert_eq!(fake.key_sets(), []);
+    rig.release_at(held);
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depths(all, DepthChange::To(PressDepth(340)))]
+    );
+    assert!(says(&rig, "3.4 mm for 28 keys"));
+    assert!(says(&rig, "1.23 to 2.0 mm"));
+}
+
+#[test]
+fn q1_profile_individual_and_several_rapid_changes() {
+    let (mut rig, fake) = open_with(&q1_profile(), InputSub::Depth, ThemeMode::Dark);
+    rig.click("E, 2.0 millimetres");
+    assert!(says(&rig, "Uses the profile default."));
+    rig.click("Rapid trigger");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depth(KeyPosition(35), DepthChange::Rapid(true))]
+    );
+
+    let (mut rig, fake) = open_with(&q1_profile(), InputSub::Depth, ThemeMode::Dark);
+    rig.click("W A S D");
+    let held = rig.drag_nth_slider_to_max(3);
+    rig.release_at(held);
+    let wasd = KeySet::of([34, 49, 50, 51].map(KeyPosition)).unwrap();
+    let up = dc_api::input_devices::RapidDistances {
+        press: None,
+        release: Some(PressDepth(200)),
+    };
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depths(wasd, DepthChange::Distances(up))]
+    );
+}
+
+#[test]
+fn q1_selects_a_hundredth_and_preserves_exact_inherited_distances() {
+    let mut s = q1_profile();
+    let keys = s.keys.as_mut().unwrap();
+    let w = keys.depths.iter_mut().find(|d| d.position == Q1_W).unwrap();
+    w.moves.as_mut().unwrap().press = dc_api::input_devices::RapidMove {
+        count: 73,
+        per_mm: 1000,
+    };
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    rig.click("W, 1.23 millimetres, changed");
+    assert!(says(&rig, "0.073 mm"));
+    let sliders = rig.sliders();
+    assert_eq!(sliders.len(), 4);
+    let track = sliders[1].0;
+    // Count from 0.10 mm to 1.24 mm over 330 steps. The thumb is 24 points wide.
+    let x = 12.0 + (track.width() - 24.0) * (114.0 / 330.0);
+    rig.click_at(track.left_center() + egui::vec2(x, 0.0));
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depth(Q1_W, DepthChange::To(PressDepth(124)))]
+    );
+}
+
+#[test]
+fn q1_original_default_and_original_keys_are_independent() {
+    let mut s = q1_profile();
+    let keys = s.keys.as_mut().unwrap();
+    keys.original_profile_depth = Some(PressDepth(165));
+    let default = keys.profile_depth_keys().unwrap();
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    rig.click_first("Put the original back");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depths(default, DepthChange::Original)]
+    );
+
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Light);
+    rig.click("Put every original back…");
+    assert!(says(&rig, "The profile default stays as it is."));
+    rig.click("Put back");
+    assert_eq!(fake.key_sets(), [KeyRequest::PutAllBack]);
+}
+
+#[test]
+fn q1_an_override_equal_to_the_default_can_still_be_restored() {
+    let mut s = q1_profile();
+    let keys = s.keys.as_mut().unwrap();
+    // The effective value never changed, but W no longer follows the profile.
+    keys.changed_depths.clear();
+    let w = keys.depths.iter_mut().find(|d| d.position == Q1_W).unwrap();
+    w.press = PressDepth(200);
+    let (mut rig, fake) = open_with(&s, InputSub::Depth, ThemeMode::Light);
+    rig.click("W, 2.0 millimetres, changed");
+    assert!(says(&rig, "Restoring it brings back the profile default"));
+    rig.click("Put the original back");
+    assert_eq!(
+        fake.key_sets(),
+        [KeyRequest::Depth(Q1_W, DepthChange::Original)]
+    );
+}
+
+#[test]
+fn q1_without_a_representable_default_keeps_exact_overrides() {
+    let mut s = q1_profile();
+    let keys = s.keys.as_mut().unwrap();
+    keys.profile_depth = None;
+    keys.original_profile_depth = None;
+    keys.profile_keys.retain(|d| d.position == Q1_W);
+    keys.depths.retain(|d| d.position == Q1_W);
+    let (rig, _) = open_with(&s, InputSub::Depth, ThemeMode::Dark);
+    assert!(!says(&rig, "Profile default actuation"));
+    assert!(says(&rig, "The profile default can't be changed here."));
+    assert_eq!(
+        rig.sliders().iter().map(|s| s.2).collect::<Vec<_>>(),
+        [123.0, 50.0, 50.0]
+    );
+}

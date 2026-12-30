@@ -11,6 +11,10 @@ use super::guard::{Frame, Sent};
 use super::{Exchange, Family, Model, logitech, steelseries};
 use dc_core::input::Colour;
 
+pub use super::steelseries::screen::{
+    can_show, fits_screen_link, has_screen, is_screen_link, screen, screen_model,
+};
+
 /// What can be sent to a device that never says how it is set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Unread {

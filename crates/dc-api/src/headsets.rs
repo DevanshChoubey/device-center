@@ -30,6 +30,7 @@ use crate::peripherals::peripheral_id;
 use crate::peripherals::{Charge, Kind, Level, Peripheral, PeripheralBattery, Presence, Source};
 use crate::session::reading::update;
 
+mod game_buds;
 mod service;
 mod session;
 mod trials;
@@ -38,6 +39,7 @@ mod virtuoso;
 
 pub use virtuoso::{VIRTUOSO_WARNING, VirtuosoSetting, VirtuosoState};
 
+pub use game_buds::GAME_BUDS_BUTTON_NOTE;
 pub use service::Headsets;
 pub use trials::{
     HEADSET_TRIAL, HEADSET_TRIAL_CHANGE, HEADSET_TRIAL_QUESTION, HEADSET_TRIAL_THEN,
@@ -253,6 +255,8 @@ pub struct ExtraReading {
     pub only_shown: Option<&'static str>,
     /// A person opened it with a trial, on this model with this firmware. No scene has it.
     pub opened: bool,
+    /// A shared, opaque copy of the table read with this row. Never taken as authority to send its bytes.
+    buttons: Option<game_buds::Shown>,
 }
 
 /// Something a headset only tells ([`Told::words`]).
@@ -374,8 +378,13 @@ fn extras_of(model: &Model) -> Vec<ExtraReading> {
         reading: Reading::Error(ReadError::NotReadYet),
         hertz: None,
         once: session::asked_once(model, offer.what),
-        only_shown: only_shown(model, offer.what),
+        only_shown: if offer.what.game_buds_button() {
+            Some(game_buds::CONNECT)
+        } else {
+            only_shown(model, offer.what)
+        },
         opened: false,
+        buttons: None,
     };
     model.extras.iter().map(one).collect()
 }
@@ -532,8 +541,13 @@ impl HeadsetSnapshot {
             return Some(TRIED_BY_OTHERS.to_owned());
         }
         (self.tried == Tried::ByNobody).then(|| {
+            let which = if self.extras.iter().any(|e| e.offer.what.game_buds_button()) {
+                "these other settings"
+            } else {
+                "these changes"
+            };
             format!(
-                "{NOT_TRIED_START} these changes on this model yet. A change counts only when the headset \
+                "{NOT_TRIED_START} {which} on this model yet. A change counts only when the headset \
                  confirms it."
             )
         })
@@ -610,6 +624,7 @@ impl HeadsetSnapshot {
     /// Its dongle is plugged in and must not be opened: only `level`, what the system reports, is known.
     /// Whether the headset is on is not, so the link is the dongle's, as in the system's own list.
     fn not_opened(&mut self, level: Option<BatteryReport>, now: Timestamp) {
+        self.lock_buttons(game_buds::CONNECT);
         self.state = HeadsetState::NotReadYet;
         if !matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral.link = LinkState::Connected { since: now };
@@ -633,6 +648,7 @@ impl HeadsetSnapshot {
 
     /// The headset cannot be read as of `now`: nothing it said before is current any more (rule A2).
     fn is_gone(&mut self, state: HeadsetState, now: Timestamp) {
+        self.lock_buttons(game_buds::CONNECT);
         self.state = state;
         if matches!(self.peripheral.link, LinkState::Connected { .. }) {
             self.peripheral = self.peripheral.clone().gone(now);

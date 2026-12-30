@@ -1,6 +1,6 @@
 //! The headset guard: which reports this app may send, and which it must never send.
 //!
-//! [`encode`] is the only way to make a [`Frame`], and the access code writes nothing but a [`Frame`].
+//! Only guarded encoders make a [`Frame`], and the access code writes nothing but a [`Frame`].
 //! It refuses a request the model does not take, and checks the finished bytes against [`SENT`] and
 //! [`NEVER_SENT`] again, so a wrong builder cannot get past the lists.
 
@@ -12,6 +12,7 @@ use super::models::{Family, Model};
 
 pub mod addressed;
 pub mod astro;
+pub mod game_buds;
 pub mod inzone;
 pub mod logitech;
 pub mod maxwell;
@@ -75,7 +76,7 @@ pub struct Feature {
     pub version: u8,
 }
 
-/// A report that may be written. Only [`encode`] makes one.
+/// A report that may be written. Only guarded encoders make one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     bytes: Vec<u8>,

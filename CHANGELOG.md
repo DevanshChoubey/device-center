@@ -7,10 +7,12 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- SteelSeries Arctis GameBuds and GameBuds X can change one single or double press on either earbud. The app and `dcx headset set` check every assignment before and after the change. Calls, holds and triple presses stay the same. Not checked on a real device by us.
 - Cambridge Audio Melomania A100 SE, M100 (T100), P100, P100 SE and X100 gain noise control including ANC strength, gaming mode, wear detection and automatic power-off. Optional controls depend on the model and firmware. Changes require two matching reads. The original A100 keeps its existing controls. Not checked on a real device.
 - Eleven Xiaomi and Redmi models can change the type of transparency while transparency is active. The app checks which types the model offers and reads back the result. Not checked on a real device.
 - Soundcore adds ten model readers and noise controls for Life Q35, Life Tune, Life Tune Pro, Liberty Air 2 Pro, Life Dot 2 NC and Life A2 NC. Some devices may not identify themselves. Not checked on a real device.
 
+- Five wired Keychron Q1 HE 8K variants can set actuation and rapid trigger for individual keys or a selection. Restoring a key also restores which settings follow the profile. The profile default has its own control. Not checked on a real keyboard by us.
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
@@ -46,6 +48,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   again. In `dcx`: `bass-level` and `bass-tone low|middle|high`. realme Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Wireless 3, Wireless 3 Neo and N1 Pro: dynamic bass can be switched. The app says where nobody is known to have tried a change on your model.
   Not checked on a real device by us.
 - SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
+- The wired SteelSeries Apex Pro TKL (2023) and Apex Pro Gen 3 with USB version 0416 can display a still PNG. The app and `dcx input screen` request the normal screen after 30 seconds. The keyboard cannot confirm the image. Not checked on a real device by us.
 - "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
 - SteelSeries Arctis 7+, 7P+, 7X+, Nova 4 and 4X: the ten bands of the equalizer can be sent, all at once, with a button. The headset cannot tell what it has, and the app says so. Also in `dcx headset send`. Not checked on a real device by us.
 - AirPods, and Beats that say where their earbuds are: pause the music on this computer when an earbud comes out, and play it again when it is back, as with Galaxy Buds. The page is "Ear Detection" on the

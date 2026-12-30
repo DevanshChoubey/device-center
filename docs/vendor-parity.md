@@ -108,9 +108,10 @@ search. So on Linux and Macs we compete with little.
 | Lights, on all devices together (PrismSync) [SS2] | medium | partly: one colour or off on the devices of all makers (`api/one_colour`), but these have only brightness here, on two models and one colour, sent and never confirmed, on the Apex Pro, Apex Pro TKL and Apex Pro Gen 3; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
 | Lights that follow a game (GameSense) [SS2] | low | no | app | not built |
 | Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | partly: press depth, Rapid Trigger, a second press and Protection Mode on the Apex Pro Gen 3, Apex Pro and Apex Pro TKL, until unplugged; `protocol/input/steelseries/analog.rs` | device | Rapid Tap needs a command that is never sent to this family; the TKL (2023) and TKL Gen 3 take depths only for all keys at once, Fn among them, which is never written to |
-| Text and pictures on the small screen [SS4] | low | no | device and app | not built |
+| Text and pictures on the small screen [SS4] | low | [temporary PNGs](input-id-audit.md#temporary-pictures-on-two-apex-screens) on the wired Apex Pro TKL (2023) and Apex Pro Gen 3 with USB version 0416 | device and app | stays on for up to 30 seconds before a release request. No confirmation, saved image or text editor |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
 | Headset: sidetone, power-off time, microphone level, equalizer in the headset, lights, Bluetooth | medium | partly: Nova 7 and 7P (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Nova Elite and Nova Pro Omni (also their bases), GameBuds, Arctis Pro Wireless, Arctis 9; `protocol/headsets/nova_offers.rs` | device | the other models give no answer after a change |
+| GameBuds and GameBuds X buttons | medium | single and double presses on either earbud, verified against the whole table after each change | device | the dongle and Bluetooth share an action. Calls, holds and triple presses stay as read. See [evidence](headset-id-audit.md) |
 | Moments: record games [SS1] | medium | no | app | left out on purpose |
 | Copy in the cloud (CloudSync; from an old page) [SS5] | low | no | cloud | rule |
 
@@ -158,11 +159,13 @@ By cable, on the Ace 68 II, Air II, Air III, V2 III and the Mix 87 III; `docs/in
 
 ### Keychron Launcher (magnetic keys)
 
-By cable, on keyboards that answer with version 4; `docs/input-id-audit.md`, "Magnetic keys of Keychron and Lemokey".
+By cable on version 4, plus the five Q1 HE 8K variants on version 5 for travel settings only.
+See [Magnetic keys of Keychron and Lemokey](input-id-audit.md#magnetic-keys-of-keychron-and-lemokey).
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Press depth, rapid trigger and its two distances | high | yes, one key or several at once; `protocol/input/via/he.rs` | device | never tried by us |
+| Q1 HE 8K profile default and per-key depth, rapid trigger and distances | high | individual keys or a selection, with separate restoration of the default and each key's inherited fields. See `protocol/input/via/he/fine.rs` | device | ordinary magnetic keys in the active profile only. No hardware test by us |
 | Snap Tap and the other pairs, toggle | medium | yes, but for the kind with which both count all the way down; `protocol/input/via/he/change.rs` | device | never tried by us |
 | DKS ("By depth"): two points, up to four keys | medium | yes, but for the action "press again", and for points of the way up of their own: such a key is shown as "other" and left alone; `protocol/input/via/he/several.rs` | device | never tried by us |
 | Game controller | low to medium | no: shown as "other" and left alone | device | not built |

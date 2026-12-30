@@ -122,6 +122,7 @@ pub(super) fn in_range(item: &Item) -> bool {
         Item::Headset(HeadsetSetting::Equalizer(number)) => HEADSETS
             .iter()
             .any(|m| (1..=equalizer_presets(m).len()).contains(&usize::from(*number))),
+        Item::Headset(HeadsetSetting::Extra(what, _)) if what.game_buds_button() => false,
         Item::Headset(HeadsetSetting::Extra(what, value)) => HEADSETS
             .iter()
             .filter_map(|m| m.extra(*what))

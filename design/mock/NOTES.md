@@ -1332,6 +1332,7 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
 - **A change that moved more than one band:** the red line under the slider says "The headset changed more than was asked. The old equalizer was put back." or "… could not be put back." When nothing can be read after that, the sentence is under the one row that then stands for the
   equalizer. No new kind of row; the line is the one of a refused change.
 - **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
+- **Arctis GameBuds buttons** (approved 2026-12-29 by the coordinator under the owner's delegation). `headset-gamebuds` shows left and right single and double presses. Each row changes one action on both connections. The `-wait`, `-failed`, `-unknown` and `-missing` scenes cover a pending change, failed confirmation, an action that cannot be restored and missing readings.
 - **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
 - **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
   rows; rows of one group share its title.
@@ -2276,6 +2277,14 @@ button "Keep it": it writes how the keys react now into the profile in use, all 
 what is stored. Then the row says "The keyboard has kept it", and the footnote says "in the profile in use, also on another computer". The button is off when nothing differs.
 "Put every original back…" also puts back what the profile had. Scenes `in-keep`, `-none`, `-wait`, `-done`, `-failed` (`magnetic.js`).
 
+## Keyboard screen on wired Apex Pro keyboards (approved 2026-12-29 by the coordinator, under the owner's delegation)
+
+`inputs.js`, scenes `in-screen-*`. Only on the supported wired Apex Pro TKL (2023) and Apex Pro Gen 3, below Keys.
+The preview shows the local PNG in black and white, at twice the screen's 128 × 40 pixels. Dropping a file or pasting
+a path and choosing Preview never sends it. Cancel discards the preview. Send for 30 seconds starts a temporary display.
+Clear screen requests release early, including after the app starts again. A reply from the transport confirms only
+that the request went out. Unsupported files say “Save it as a PNG first.” Unavailable devices cannot send anything.
+
 ## Magnetic keys of the SteelSeries Apex Pro (no page of its own)
 
 "Keys" and "Depth" as for the others, for the Apex Pro Gen 3, Apex Pro and Apex Pro TKL. It forgets a change when it is unplugged, so the notes are those of the Huntsman V3 Pro. **One row instead of two:** the keyboard has one distance for rapid trigger, so
@@ -2363,3 +2372,14 @@ A choice "By depth" on the page "Second jobs", for magnetic keys whose maker cal
   The note takes no focus and cannot be clicked. Lights: the old value also goes back after a crash, or when the app starts again. The mouse: a highest number of clicks and wheel steps, nothing that repeats without end, and it never starts by itself. The click
   goes to the computer only: what the left and right button of a device do is never written.
 - **Settings as a file** has no drawing: a scene holds the settings of devices, and scenes are exported and imported already.
+
+### Profile defaults and individual magnetic keys
+
+`in-depth-profile`, `in-depth-profile-default` and `in-depth-profile-several` show the existing depth page for the Q1 HE 8K with a reduced example board and made-up settings.
+The separate profile control keeps its Apply button and offers its own restore button when changed.
+Selecting even all editable keys below it changes individual settings only. A position without magnetic depth is omitted.
+The depth and both rapid trigger sliders move in hundredths of a millimetre. Each setting can follow the profile independently.
+One key shows which settings follow the profile and which are set for the key. Restoring a key restores those choices too.
+Pending and failed writes appear beside the control they belong to. Readback describes the profile and makes no claim about live thresholds.
+When the default can't be expressed exactly, the default control stays hidden and the footnote says "The profile default can't be changed here." Individual settings remain available only for keys with exact readings.
+Each changed rapid trigger field uses the same restore wording as depth if it stopped or started following the profile.

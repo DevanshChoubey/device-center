@@ -78,16 +78,16 @@ These work by their USB receiver or cable. Many Logitech office devices also wor
 | Razer mice | 77 | 74: DPI, polling rate, lights or buttons |
 | Razer keyboards, keypads | 47 | 47: lights, polling rate or keys. Huntsman V3 Pro family (8) by cable: key travel, rapid trigger and one Snap Tap pair, until it is unplugged. On Linux six of the eight need a rule that the app shows |
 | Logitech G and MX | Any that a Lightspeed or Bolt receiver reports, and more by cable | What the device says it has: DPI, polling rate, buttons, wheel, key light. None at a Unifying receiver on Linux |
-| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless: sent, but it cannot be checked |
+| SteelSeries mice, keyboards | 19 | 10: DPI, polling rate, buttons, keys or brightness. Aerox 3, Aerox 5 and Prime Wireless cannot confirm changes. [Two wired Apex keyboards](docs/input-id-audit.md#temporary-pictures-on-two-apex-screens) can show a temporary PNG |
 | MonsGeek, Akko, Attack Shark and related | [This list](docs/research/input/rongyuan-models.md) | By model. Keyboards by cable: lights, keys, key travel, rapid trigger, second jobs. Mice by receiver: DPI, polling rate, sleep time |
-| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable: key travel, rapid trigger, last key wins. On Linux with a rule that the app shows |
+| Keychron, Lemokey with magnetic keys (HE, TMR) | [List](docs/input-id-audit.md#magnetic-keys-of-keychron-and-lemokey) | By cable, key travel, rapid trigger and last key wins by model. The Q1 HE 8K offers per-key travel and rapid trigger alongside its profile default. Linux needs a rule that the app shows |
 | Wooting with firmware 2.10 or later | [List](docs/input-id-audit.md#magnetic-keys-of-wooting) | Key travel, rapid trigger and last key wins by cable. By depth on the 60HE+ with firmware 2.13.0, 2.14.1 or 2.14.2. On Linux the app shows the rule you need |
 | MCHOSE Ace 68 II, Air II, Air III, V2 III and Mix 87 III | 5 | By cable: key travel, rapid trigger. On Linux with a rule that the app shows |
 | Keyboards with VIA or Vial | Any with VIA protocol 9 to 13 | Keys, lights. On Linux with [a rule](docs/input-id-audit.md#access-on-linux) that you install yourself; for keyboards it knows the app shows it |
 | ATK, VXE and VGN mice | 231 | Windows, and Linux with the `.deb`: DPI, polling rate, lift-off, sleep, buttons, by model. macOS: only the VXE R1 NK by its cable |
 | MCHOSE mice | 48 | Most: DPI, polling rate, sleep, lift-off, buttons, by model. On Linux many need the `.deb` |
 | Corsair mice, keyboards | 9 | 3: DPI steps on Ironclaw RGB and Nightsword RGB. Wired Ironclaw RGB Wireless offers brightness and the profile 1 DPI stage on Windows, and on macOS with a vendor-only HID collection |
-| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | Sidetone and power-off time by model. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
+| Headsets with a USB dongle by SteelSeries, Logitech, HyperX, Corsair, Audeze, Sony INZONE, Razer, Astro (not on macOS) | 45 | Sidetone and power-off time by model. GameBuds and GameBuds X offer single and double presses. The Corsair Virtuoso XT also offers light brightness over receiver 0A64 |
 
 Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://github.com/DevanshChoubey/device-center/issues/new?template=device.yml).
 

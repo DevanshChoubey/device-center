@@ -81,6 +81,21 @@ macro_rules! common {
         )
     };
 }
+/// Keychron's Q1 HE 8K firmware, version 5. The travel handler takes a
+/// global flag or a three-byte mask per row. Per-model switches and limits
+/// come from the same commit's `q1_he_8k/*/config.h` and switch curves.
+macro_rules! mkf {
+    ($lines:literal) => {
+        concat!(
+            at!(
+                "Keychron/MKF",
+                "09cef81f882186c3ec70c8220d3236bdf14664ca",
+                "apps/keychron/analog_matrix/analog_matrix.c#"
+            ),
+            $lines
+        )
+    };
+}
 /// A reading of Keychron Launcher, the maker's web app.
 const LAUNCHER: &str = at!(
     "OpenMouse-Project/keyboard-protocol",
@@ -530,29 +545,29 @@ pub static SENT: &[Sent] = &[
         Purpose::Change { read_back: 0xA70D },
         common!("usb_report_rate.c#L74-L89"),
     ),
-    hall(
+    not_seen(
         0xA901,
         "the version of the magnetic keys",
         Purpose::Ask,
-        hall!("L869-L871"),
+        [hall!("L869-L871"), mkf!("L1503-L1533")],
     ),
-    hall(
+    not_seen(
         0xA910,
         "which magnetic profile is in use",
         Purpose::Ask,
-        hall!("L873-L880"),
+        [hall!("L873-L880"), mkf!("L1534-L1540")],
     ),
-    hall(
+    not_seen(
         0xA912,
         "a part of a magnetic profile",
         Purpose::Ask,
-        hall!("L882-L887"),
+        [hall!("L882-L887"), mkf!("L1542-L1548")],
     ),
-    hall(
+    not_seen(
         0xA914,
         "set how a magnetic key reacts",
         PROFILE,
-        hall!("L899-L915"),
+        [hall!("L899-L915"), mkf!("L1559-L1575")],
     ),
     hall(
         0xA915,
@@ -561,11 +576,11 @@ pub static SENT: &[Sent] = &[
         hall!("L917-L920"),
     ),
     hall(0xA916, "set a pair of keys", PROFILE, hall!("L922-L925")),
-    hall(
+    not_seen(
         0xA91F,
         "store a magnetic profile",
         PROFILE,
-        hall!("L938-L941"),
+        [hall!("L938-L941"), mkf!("L1591-L1594")],
     ),
 ];
 

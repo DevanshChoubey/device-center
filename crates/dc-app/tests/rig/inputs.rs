@@ -8,9 +8,11 @@
 )]
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use dc_api::connected_inputs::ConnectedInput;
+use dc_api::input_devices::picture::{Picture, PictureError};
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
     InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
@@ -23,7 +25,7 @@ use dc_api::input_devices::{
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
 use dc_api::{ApiError, WriteOutcome};
-use dc_app::input_devices::{Answer, InputHub, InputService, TrialAsk};
+use dc_app::input_devices::{Answer, InputHub, InputService, ScreenTask, TrialAsk};
 use dc_app::route::Route;
 use dc_app::view::input::extras::ExtraAsk;
 use dc_core::input::SleepTimer;
@@ -430,6 +432,13 @@ pub struct State {
     pub left_to: Vec<u8>,
     pub left_ends: Option<Result<(), ApiError>>,
     pub can_keep: bool,
+    pub picture_paths: Vec<PathBuf>,
+    pub picture: Option<Result<Picture, PictureError>>,
+    pub pictures: Vec<(DeviceId, Picture)>,
+    pub picture_sent: Option<Result<Timestamp, ApiError>>,
+    pub picture_stop: usize,
+    pub releases: Vec<DeviceId>,
+    pub picture_released: Option<Result<(), ApiError>>,
     pub sent: Vec<Sending>,
     pub send_ends: Option<Result<SentNote, ApiError>>,
     pub trial: Option<TrialView>,
@@ -574,6 +583,35 @@ impl InputService for Fake {
         Box::new(move || state.lock().unwrap().send_ends.clone())
     }
 
+    fn load_picture(
+        &self,
+        _: &dc_api::input_devices::picture::Loader,
+        path: PathBuf,
+        _: dc_api::Repaint,
+    ) -> Answer<Result<Picture, PictureError>> {
+        self.0.lock().unwrap().picture_paths.push(path);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().picture.clone().map(Ok))
+    }
+
+    fn send_picture(&self, id: DeviceId, picture: Picture) -> Option<ScreenTask> {
+        self.0.lock().unwrap().pictures.push((id, picture));
+        let sent = Arc::clone(&self.0);
+        let release = Arc::clone(&self.0);
+        let stop = Arc::clone(&self.0);
+        Some(ScreenTask {
+            sent: Box::new(move || sent.lock().unwrap().picture_sent.clone()),
+            release: Box::new(move || release.lock().unwrap().picture_released.clone()),
+            stop: Box::new(move || stop.lock().unwrap().picture_stop += 1),
+        })
+    }
+
+    fn release_screen(&self, id: DeviceId) -> Answer<()> {
+        self.0.lock().unwrap().releases.push(id);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().picture_released.clone())
+    }
+
     fn trial(&self) -> Option<TrialView> {
         self.0.lock().unwrap().trial.clone()
     }
@@ -639,6 +677,37 @@ pub fn page(s: InputSnapshot) -> (Rig, Fake) {
     (page_in(&fake, ThemeMode::Dark), fake)
 }
 
+impl Rig {
+    pub fn paste_path(&mut self, path: &str) {
+        self.harness
+            .input_mut()
+            .events
+            .push(egui::Event::Paste(path.to_owned()));
+        self.harness.step();
+        self.settle_spinning();
+    }
+
+    pub fn drop_file(&mut self, path: &str) {
+        #[derive(Debug)]
+        struct DropPath(PathBuf);
+        impl egui::DroppedFile for DropPath {
+            fn path(&self) -> &Path {
+                &self.0
+            }
+
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                Err("The UI must never read the file itself".to_owned())
+            }
+        }
+        self.harness
+            .input_mut()
+            .dropped_files
+            .push(Arc::new(DropPath(path.into())));
+        self.harness.step();
+        self.settle_spinning();
+    }
+}
+
 pub fn painted(rig: &Rig) -> Vec<String> {
     rig.painted_texts().into_iter().map(|t| t.0).collect()
 }
@@ -689,6 +758,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         limits: None,
         profile_depth: None,
         original_profile_depth: None,
+        profile_keys: Vec::new(),
         memory: KeyMemory::Stored,
         not_tried: false,
         layer_not_tried: false,

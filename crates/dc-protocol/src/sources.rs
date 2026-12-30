@@ -20,9 +20,16 @@ pub struct Official {
     pub place: &'static str,
 }
 
+const GG_KEYBOARD: &str = "https://github.com/Ven0m0/steelseriesgg-rs/blob/155729155b6bc5f9aabb0b5bbb3cad74a343d38d/docs/development/gg-keyboard-apis.md";
+
 /// The official ones that are used.
 #[rustfmt::skip]
 pub static OFFICIAL: &[Official] = &[
+    Official {
+        starts: GG_KEYBOARD,
+        app: "SteelSeries GG, SteelSeriesEngine.exe build 70d240b7",
+        place: "apex_pro_tkl_2022 oled_direct_write and oled_reset_direct_write, base_apex_legacy gamesense_oled_display and disable_gamesense_oled",
+    },
     Official {
         starts: "https://github.com/shDavlatbek/aulaar/blob/564ad4e8ac18fd79427c65a040eae4e947f39c29/docs/PROTOCOL.md",
         app: "AULA HUB (hub.aulacn.com)",
@@ -72,6 +79,11 @@ pub static OFFICIAL: &[Official] = &[
         starts: "https://github.com/janeblower/easyrazer/blob/695830eb6d4f6a343d3e804c9d66ab4607fc1e09/docs/en/devices/huntsman-v2-analog/protocol.md",
         app: "Razer Synapse 4 and the firmware 1.06.00 of the Huntsman V2 Analog",
         place: "the image of the maker's updater, 0x08007000 to 0x0801D043, whose profiles have the depths at +0x8E4, and the handler of a key press",
+    },
+    Official {
+        starts: "https://github.com/Keychron/MKF/blob/09cef81f882186c3ec70c8220d3236bdf14664ca/apps/keychron/analog_matrix/",
+        app: "Keychron's published MKF firmware for the Q1 HE 8K",
+        place: "analog_matrix.c command handlers, analog_matrix_type.h profile layout and profile.c profile_set_traval",
     },
     Official {
         starts: "https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/analog_matrix/",
@@ -230,7 +242,7 @@ pub static OFFICIAL: &[Official] = &[
     },
 ];
 
-/// The day the sources of mice, keyboards and gaming headsets were last read.
+/// The baseline review of sources for mice, keyboards and gaming headsets.
 const READ: &str = "2026-12-25";
 
 /// What the maker's own thing is that `url` leads to; `None` for an ordinary source.
@@ -246,7 +258,11 @@ pub fn basis(id: u16, name: &'static str, urls: [&'static str; 2]) -> Basis {
         name,
         id,
         url,
-        date: READ,
+        date: if url.starts_with(GG_KEYBOARD) {
+            "2026-12-29"
+        } else {
+            READ
+        },
     };
     let found = urls.into_iter().find_map(|u| Some((u, official(u)?)));
     match found {

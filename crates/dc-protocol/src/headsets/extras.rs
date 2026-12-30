@@ -77,6 +77,14 @@ pub enum Extra {
     BluetoothBand(u8),
     /// The same of the equalizer of the microphone.
     MicrophoneBand(u8),
+    /// Left earbud, one press outside a call.
+    GameBudsLeftSingle,
+    /// Left earbud, two presses outside a call.
+    GameBudsLeftDouble,
+    /// Right earbud, one press outside a call.
+    GameBudsRightSingle,
+    /// Right earbud, two presses outside a call.
+    GameBudsRightDouble,
 }
 
 /// The names of ten bands.
@@ -146,7 +154,23 @@ impl Extra {
             Self::Band(n) => band_title(&BANDS, n, "Equalizer"),
             Self::BluetoothBand(n) => band_title(&BLUETOOTH_BANDS, n, "Bluetooth equalizer"),
             Self::MicrophoneBand(n) => band_title(&MICROPHONE_BANDS, n, "Microphone equalizer"),
+            Self::GameBudsLeftSingle => "Left single press",
+            Self::GameBudsLeftDouble => "Left double press",
+            Self::GameBudsRightSingle => "Right single press",
+            Self::GameBudsRightDouble => "Right double press",
         }
+    }
+
+    /// Whether a change needs a fresh, complete `GameBuds` button table.
+    #[must_use]
+    pub const fn game_buds_button(self) -> bool {
+        matches!(
+            self,
+            Self::GameBudsLeftSingle
+                | Self::GameBudsLeftDouble
+                | Self::GameBudsRightSingle
+                | Self::GameBudsRightDouble
+        )
     }
 
     /// Which band of an equalizer it is, counted from 0; `None` for every other setting.
@@ -169,6 +193,10 @@ impl Extra {
             | Self::NoiseLevel
             | Self::CancellingLevel
             | Self::WearSensor
+            | Self::GameBudsLeftSingle
+            | Self::GameBudsLeftDouble
+            | Self::GameBudsRightSingle
+            | Self::GameBudsRightDouble
             | Self::CallSound
             | Self::FunctionKey
             | Self::PowerSaving

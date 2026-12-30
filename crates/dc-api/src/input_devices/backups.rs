@@ -281,7 +281,12 @@ pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Ve
     for (id, k) in kept {
         let same = |b: &KeyBackup| {
             let (one, other) = (b.depths(), k.backup.depths());
-            b.keys() == k.backup.keys()
+            // An explicit override and an inherited field can read the same
+            // today but behave differently after changing the default.
+            let same_profile = (!b.has_profile_default() && !k.backup.has_profile_default())
+                || b.stored() == k.backup.stored();
+            same_profile
+                && b.keys() == k.backup.keys()
                 && one.len() == other.len()
                 && one.iter().zip(other).all(|(a, b)| a.agrees(b))
         };
@@ -291,7 +296,7 @@ pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Ve
         if seen.iter().any(|s| same(&s.backup)) {
             continue;
         }
-        let differing = differing(&k.backup, &now);
+        let differing = differing(&k.backup, &now, reading);
         found.push(OlderCopy {
             id,
             made: k.made,
@@ -302,13 +307,15 @@ pub(super) fn older(reading: &KeyReading, backups: &Backups, id: DeviceId) -> Ve
     found
 }
 
-fn differing(old: &KeyBackup, now: &KeyBackup) -> Vec<KeyPosition> {
+fn differing(old: &KeyBackup, now: &KeyBackup, reading: &KeyReading) -> Vec<KeyPosition> {
     let keys = old.keys().iter().filter(|k| !now.keys().contains(k));
     let depths = old.depths().iter();
     let depths = depths.filter(|d| !now.depths().iter().any(|n| n.agrees(d)));
     let mut all = Vec::new();
     let keys = keys.map(|k| old.position_of(k));
-    for position in keys.chain(depths.map(|d| d.position.into())) {
+    let overrides = reading.profile_keys(Some(old));
+    let changed = overrides.iter().filter(|k| k.changed).map(|k| k.position);
+    for position in keys.chain(depths.map(|d| d.position.into())).chain(changed) {
         if !all.contains(&position) {
             all.push(position);
         }

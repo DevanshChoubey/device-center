@@ -76,33 +76,33 @@ pub fn slider_row_columns(inner: f32, value_min: f32) -> SliderRowColumns {
 
 /// What a slider reports in one frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RangeOutcome {
+pub enum RangeOutcome<T = i8> {
     /// Nothing happened.
     Idle,
     /// The thumb is being dragged and is at this value. Not a write: nothing is sent yet.
-    Dragging(i8),
+    Dragging(T),
     /// The pointer was released (or a key pressed) at this value: the one moment to send.
-    Released(i8),
+    Released(T),
 }
 
 /// The value at distance `along` (0 to `length`) of a track whose thumb centre travels inset by
 /// half the thumb at both ends, as the browser's range input does.
-fn value_at(along: f32, length: f32, min: i8, max: i8) -> i8 {
+fn value_at(along: f32, length: f32, min: i16, max: i16) -> i16 {
     let travel = (length - RANGE_THUMB).max(f32::EPSILON);
     let fraction = ((along - RANGE_THUMB / 2.0) / travel).clamp(0.0, 1.0);
     let span = f32::from(max) - f32::from(min);
     let value = (f32::from(min) + (fraction * span).round()).clamp(f32::from(min), f32::from(max));
     #[expect(
         clippy::cast_possible_truncation,
-        reason = "clamped to the i8 range above"
+        reason = "clamped to the i16 range above"
     )]
     {
-        value as i8
+        value as i16
     }
 }
 
 /// The inverse of [`value_at`]: where the thumb centre is, from the track's start.
-fn along_of(value: i8, length: f32, min: i8, max: i8) -> f32 {
+fn along_of(value: i16, length: f32, min: i16, max: i16) -> f32 {
     let span = f32::from(max) - f32::from(min);
     let fraction = if span > 0.0 {
         (f32::from(value) - f32::from(min)) / span
@@ -219,15 +219,60 @@ fn drawn(
     )
 }
 
+/// Magnetic keys can have more than 127 places. Other sliders keep their signed byte API.
+pub(crate) fn depth_range(
+    ui: &mut Ui,
+    places: (i16, i16, i16),
+    words: &str,
+    mixed: bool,
+    enabled: bool,
+    pal: &Palette,
+) -> RangeOutcome<i16> {
+    let (value, min, max) = places;
+    let (at, thumb) = if mixed {
+        (min, Shown::OnlyWhileMoved)
+    } else {
+        (value, Shown::Always)
+    };
+    drawn_wide(
+        ui,
+        (at, min, max),
+        (false, 0.0),
+        enabled,
+        Some(words),
+        thumb,
+        pal,
+    )
+}
+
 fn drawn_as(
     ui: &mut Ui,
     (value, min, max): (i8, i8, i8),
-    (vertical, length): (bool, f32),
+    layout: (bool, f32),
     enabled: bool,
     words: Option<&str>,
     thumb: Shown,
     pal: &Palette,
 ) -> RangeOutcome {
+    let places = (value.into(), min.into(), max.into());
+    // A release or drag always lies between the supplied i8 endpoints.
+    let narrow = |v| i8::try_from(v).unwrap_or(value);
+    match drawn_wide(ui, places, layout, enabled, words, thumb, pal) {
+        RangeOutcome::Idle => RangeOutcome::Idle,
+        RangeOutcome::Dragging(v) => RangeOutcome::Dragging(narrow(v)),
+        RangeOutcome::Released(v) => RangeOutcome::Released(narrow(v)),
+    }
+}
+
+fn drawn_wide(
+    ui: &mut Ui,
+    (value, min, max): (i16, i16, i16),
+    (vertical, length): (bool, f32),
+    enabled: bool,
+    words: Option<&str>,
+    thumb: Shown,
+    pal: &Palette,
+) -> RangeOutcome<i16> {
     let size = if vertical {
         vec2(RANGE_THUMB, length)
     } else {
@@ -280,9 +325,9 @@ fn outcome_of(
     ui: &Ui,
     response: &Response,
     held: egui::Id,
-    at: &impl Fn(Pos2) -> i8,
-    (value, min, max): (i8, i8, i8),
-) -> RangeOutcome {
+    at: &impl Fn(Pos2) -> i16,
+    (value, min, max): (i16, i16, i16),
+) -> RangeOutcome<i16> {
     let pointer = response.interact_pointer_pos().map(at);
     if response.dragged()
         && let Some(v) = pointer
@@ -291,7 +336,7 @@ fn outcome_of(
         return RangeOutcome::Dragging(v);
     }
     if response.drag_stopped() {
-        let last: Option<i8> = ui.data_mut(|d| d.remove_temp(held));
+        let last: Option<i16> = ui.data_mut(|d| d.remove_temp(held));
         if let Some(v) = last.or(pointer) {
             return RangeOutcome::Released(v);
         }
@@ -316,7 +361,7 @@ fn outcome_of(
         let step = ui.input(|i| {
             let up = i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowRight);
             let down = i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowLeft);
-            i8::from(up) - i8::from(down)
+            i16::from(up) - i16::from(down)
         });
         if step != 0 {
             return RangeOutcome::Released(value.saturating_add(step).clamp(min, max));
@@ -328,7 +373,7 @@ fn outcome_of(
 fn paint(
     ui: &Ui,
     rect: Rect,
-    (shown, min, max): (i8, i8, i8),
+    (shown, min, max): (i16, i16, i16),
     vertical: bool,
     enabled: bool,
     pal: &Palette,

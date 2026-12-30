@@ -276,12 +276,16 @@ impl Told<'_> {
         let same = presses.iter().min() == presses.iter().max();
         let changed = super::changed_in_depth(self.keys).any(|k| keys.contains(k));
         let limits = self.keys.limits;
-        let back = self.can_go_back(changed);
+        let back = self.can_go_back(changed)
+            && (!self.keys.uses_profile_defaults()
+                || keys
+                    .iter()
+                    .all(|k| self.keys.can_react(k, DepthChange::Original).is_ok()));
         let enabled = self.enabled && !all.is_empty();
         let press = now.as_ref().map(|(least, _)| *least);
         let slider = limits.and_then(|l| {
             let at = press.unwrap_or(l.min);
-            let slider = DepthSlider::new(at, l, enabled, back)?;
+            let slider = DepthSlider::for_keys(self.keys, at, l, enabled, back)?;
             Some(DepthSlider {
                 mixed: !same || all.is_empty(),
                 ..slider
@@ -299,6 +303,8 @@ impl Told<'_> {
             words: now.map_or_else(|| "\u{2014}".to_owned(), |(_, words)| words),
             sub: Some(if all.is_empty() {
                 "Choose keys in the drawing first.".to_owned()
+            } else if same && self.keys.uses_profile_defaults() {
+                "Moving the slider sets an individual depth for each selected key.".to_owned()
             } else if same {
                 self.originals(keys)
             } else {
@@ -461,10 +467,22 @@ impl Told<'_> {
     fn distances_of(&self, all: &[KeyDepth]) -> Vec<DistanceRow> {
         let moves = || all.iter().filter_map(|d| d.moves);
         let row = |title, what: &str, up: bool, all: Vec<RapidMove>| {
-            let each: Vec<PressDepth> = all.iter().map(|m| hundredths(*m)).collect();
-            let (least, words) = between(&each)?;
-            let mixed = each.iter().any(|d| *d != least);
-            let slider = DepthSlider::new(least, self.keys.move_limits(), self.enabled, false)?;
+            let least = all.iter().min_by_key(|m| m.thousandths())?;
+            let most = all.iter().max_by_key(|m| m.thousandths())?;
+            let mixed = least != most;
+            let slider = DepthSlider::distance(self.keys, *least, self.enabled)?;
+            let words = if !mixed {
+                distance_words(*least)
+            } else if self.keys.uses_profile_defaults() {
+                let from = distance_words(*least);
+                format!(
+                    "{} to {}",
+                    from.trim_end_matches(" mm"),
+                    distance_words(*most)
+                )
+            } else {
+                between(&[hundredths(*least), hundredths(*most)])?.1
+            };
             Some(DistanceRow {
                 title,
                 sub: if mixed {
@@ -472,13 +490,13 @@ impl Told<'_> {
                 } else {
                     what.to_owned()
                 },
-                words: match all.first() {
-                    Some(one) if !mixed => distance_words(*one),
-                    Some(_) | None => words,
-                },
+                words,
                 up,
                 both: false,
-                slider: DepthSlider { mixed, ..slider },
+                slider: DepthSlider {
+                    mixed: mixed || slider.mixed,
+                    ..slider
+                },
             })
         };
         if self.keys.one_move {
