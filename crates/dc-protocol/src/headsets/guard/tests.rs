@@ -577,7 +577,10 @@ fn linux_opens_only_what_a_source_lists() {
             // `loteran/Arctis-Sound-Manager` cf5ece8, `devices/nova_pro_omni.yaml` L21-L25, `devices/nova_elite.yaml` L255-L275 and
             // `devices/gamebuds.yaml` L23-L32.
             // `ST1CKEL/HS80_Control` 7164ead8, `docs/PROTOCOL.md` L18-L25; `Sapd/HeadsetControl` 17fc34f, `corsair_virtuoso_xt.hpp` L20-L58.
+            // The older Voids: `Sapd/HeadsetControl` 8607b29, `corsair_void_rich.hpp`.
             [0x0565 | 0x0574 | 0x0552 | 0x2290 | 0x0A64 | 0x0A6B]
+            | [0x0A2B, 0x1B23, 0x1B27]
+            | [0x0A14, 0x0A16, 0x0A1A]
             | [0x0A3E, 0x0A40]
             | [0x2244, 0x2270]
             | [0x230A, 0x2317] => LinuxRule::Interface(3),
@@ -588,8 +591,6 @@ fn linux_opens_only_what_a_source_lists() {
             [0x002C | 0x0015] => LinuxRule::Interface(6),
             // `battery-hub/battery-hub` b4062f7d, `src/main/hid/drivers/table.js` L1077-L1081.
             [0x2A08] => LinuxRule::Interface(4),
-            // `Sapd/HeadsetControl` 8607b29, `corsair_void_rich.hpp` (interface 3).
-            [0x0A2B, 0x1B23, 0x1B27] | [0x0A14, 0x0A16, 0x0A1A] => LinuxRule::Interface(3),
             _ => LinuxRule::Whole,
         };
         assert_eq!(m.linux_rule, expected, "{}", m.name);

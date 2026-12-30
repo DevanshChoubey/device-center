@@ -100,7 +100,11 @@ fn it_is_listed_without_a_battery() {
 #[test]
 fn its_settings_are_read_and_only_snapping_can_be_changed() {
     let said = Mouse::new().play(read(&MODEL, 0).unwrap());
-    let fields: Vec<_> = said.offers.iter().map(|o| (o.field, o.read_only.is_none())).collect();
+    let fields: Vec<_> = said
+        .offers
+        .iter()
+        .map(|o| (o.field, o.read_only.is_none()))
+        .collect();
     assert_eq!(
         fields,
         [
@@ -111,7 +115,10 @@ fn its_settings_are_read_and_only_snapping_can_be_changed() {
         ]
     );
     assert_eq!(said.values[0].1, Ok(InputSetting::PollingRate(1000)));
-    assert_eq!(said.values[2].1, Ok(InputSetting::Dpi(Dpi { x: 1500, y: 1500 })));
+    assert_eq!(
+        said.values[2].1,
+        Ok(InputSetting::Dpi(Dpi { x: 1500, y: 1500 }))
+    );
     assert_eq!(said.values[3].1, Ok(snapping(false)));
     assert_eq!(said.not_tried, []);
 }
@@ -121,7 +128,10 @@ fn snapping_is_written_in_hardware_mode_and_read_back() {
     let mut mouse = Mouse::new();
     let before = mouse.play(read(&MODEL, 0).unwrap());
     let after = mouse.play(change(&MODEL, 0, &before, &snapping(true)).unwrap());
-    assert_eq!(after.values, [(InputField::StraightLines, Ok(snapping(true)))]);
+    assert_eq!(
+        after.values,
+        [(InputField::StraightLines, Ok(snapping(true)))]
+    );
     // `properties.hex`: `08 01 07 00 01`.
     assert_eq!(mouse.written, [[0, 0x08, 0x01, 0x07, 0, 1, 0, 0]]);
     mouse.deaf = true;
@@ -163,7 +173,10 @@ fn silence_after_the_write_is_not_a_value() {
 fn only_this_mouse_gets_only_this_write() {
     let frame = write(&MODEL, 1).unwrap();
     assert!(crate::input::guard::Frame::new(Family::Corsair, frame.bytes().to_vec()).is_err());
-    for other in crate::input::corsair::MODELS.iter().filter(|m| m.product != 0x1BE3) {
+    for other in crate::input::corsair::MODELS
+        .iter()
+        .filter(|m| m.product != 0x1BE3)
+    {
         assert!(write(other, 1).is_err(), "{:04X}", other.product);
     }
     assert!(write(&MODEL, 2).is_err());
@@ -174,8 +187,19 @@ fn only_this_mouse_gets_only_this_write() {
     }
     // The other settings have no encoder, and the angle snapping of another model has none either.
     for product in [0x1B4C, 0x1BA6] {
-        let other = crate::input::corsair::MODELS.iter().find(|m| m.product == product).unwrap();
-        assert!(change(other, 0, &Mouse::new().play(read(&MODEL, 0).unwrap()), &snapping(true)).is_none());
+        let other = crate::input::corsair::MODELS
+            .iter()
+            .find(|m| m.product == product)
+            .unwrap();
+        assert!(
+            change(
+                other,
+                0,
+                &Mouse::new().play(read(&MODEL, 0).unwrap()),
+                &snapping(true)
+            )
+            .is_none()
+        );
     }
 }
 

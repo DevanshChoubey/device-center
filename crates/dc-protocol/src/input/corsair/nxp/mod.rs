@@ -177,7 +177,11 @@ pub static SENT: &[Sent] = &[
     ),
     write(CURRENT, "use a stage", ckb!("dpi.c#L164")),
     write(MASK, "switch stages on and off", ckb!("dpi.c#L200")),
-    write(STAGE, "resolution and colour of a stage", ckb!("dpi.c#L177-L195")),
+    write(
+        STAGE,
+        "resolution and colour of a stage",
+        ckb!("dpi.c#L177-L195"),
+    ),
     // ckb-next for every mouse of this kind; OpenLinkHub for both of these (`ironclaw.go`, `nightswordrgb.go`).
     sent(
         number(SET, MOUSE, SNAP),
@@ -187,7 +191,9 @@ pub static SENT: &[Sent] = &[
         },
         [
             seen(SNAP_SEEN),
-            also("https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/nightswordrgb/nightswordrgb.go#L139"),
+            also(
+                "https://github.com/jurkovic-nikola/OpenLinkHub/blob/4bf0a064de6a4540d3480e85c2b7d1e39951d601/src/devices/nightswordrgb/nightswordrgb.go#L139",
+            ),
         ],
     ),
 ];

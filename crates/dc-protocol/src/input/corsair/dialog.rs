@@ -315,12 +315,10 @@ impl Dialog for Read {
             self.waiting = true;
             let bytes = if self.connection == Connection::Receiver {
                 packet(property)
+            } else if self.elite {
+                scimitar::get(property)
             } else {
-                if self.elite {
-                    scimitar::get(property)
-                } else {
-                    ironclaw::get(property)
-                }
+                ironclaw::get(property)
             };
             let frame = Frame::new(Family::Corsair, bytes).ok()?;
             (Some(frame), SETTLE)
@@ -345,11 +343,7 @@ impl Dialog for Read {
         } else {
             RECEIVER
         };
-        let length = if self.elite {
-            scimitar::REPORT
-        } else {
-            REPORT
-        };
+        let length = if self.elite { scimitar::REPORT } else { REPORT };
         match reply_of(report, target, length) {
             Some(Reply::Value(value)) => self.said(property, value),
             Some(Reply::Refused) => self.finish(property, Outcome::Without),

@@ -288,7 +288,10 @@ fn reply_of(report: &[u8], target: u8, length: usize) -> Option<Reply> {
         return None;
     };
     // A device behind a receiver answers with its place; some sources expect the address that was asked.
-    if report.len() != length + 1 || command != GET || (from != target && from != target & 0x07) {
+    if Some(report.len()) != length.checked_add(1)
+        || command != GET
+        || (from != target && from != target & 0x07)
+    {
         return None;
     }
     Some(if status == 0 {

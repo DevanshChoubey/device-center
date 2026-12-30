@@ -1,8 +1,8 @@
 //! The Scimitar RGB Elite on its cable (`1B1C:1BE3`), a Bragi mouse that takes changes in hardware mode.
 //!
 //! Its reports have 128 bytes. The mode is read and never switched: a mouse that another program holds is not written to.
-//! One setting is changed, angle snapping (property `07`). iCUE sends the command to this model, OpenLinkHub has it for
-//! it, and OpenMouse changed it on a real one in hardware mode. Its report rate, brightness and resolution also take
+//! One setting is changed, angle snapping (property `07`). iCUE sends the command to this model, `OpenLinkHub` has it for
+//! it, and `OpenMouse` changed it on a real one in hardware mode. Its report rate, brightness and resolution also take
 //! changes there, but those commands are on `NEVER_SENT`.
 //!
 //! Layout and sources: `docs/input-id-audit.md`.
@@ -46,7 +46,8 @@ pub(super) const MODEL: Model = Model {
 
 /// Whether `model` is this mouse.
 pub(super) fn is_elite(model: &Model) -> bool {
-    model.family == Family::Corsair && (model.vendor, model.product) == (MODEL.vendor, MODEL.product)
+    model.family == Family::Corsair
+        && (model.vendor, model.product) == (MODEL.vendor, MODEL.product)
 }
 
 macro_rules! openmouse {
@@ -58,7 +59,7 @@ macro_rules! openmouse {
     };
 }
 
-/// iCUE asking for it, and OpenLinkHub's command for this model.
+/// iCUE asking for it, and `OpenLinkHub`'s command for this model.
 pub(super) const READ_SNAP: Sent = sent(
     SNAP,
     "angle snapping",

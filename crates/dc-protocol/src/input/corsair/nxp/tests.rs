@@ -358,11 +358,13 @@ fn snapping_is_one_value_and_is_read_back() {
     let wanted = InputSetting::StraightLines(true);
     let after = mouse.play(change(&MODELS[1], 0, &before, &wanted).unwrap());
     assert_eq!(after.values, [(InputField::StraightLines, Ok(wanted))]);
-    assert_eq!(mouse.written, [[0x07, 0x13, 0x04, 0, 1, 0, 0, 0, 0, 0, 0, 0]]);
-    mouse.deaf = true;
-    let after = mouse.play(
-        change(&MODELS[1], 0, &before, &InputSetting::StraightLines(false)).unwrap(),
+    assert_eq!(
+        mouse.written,
+        [[0x07, 0x13, 0x04, 0, 1, 0, 0, 0, 0, 0, 0, 0]]
     );
+    mouse.deaf = true;
+    let after =
+        mouse.play(change(&MODELS[1], 0, &before, &InputSetting::StraightLines(false)).unwrap());
     assert_eq!(after.values[0].1, Ok(InputSetting::StraightLines(true)));
 }
 

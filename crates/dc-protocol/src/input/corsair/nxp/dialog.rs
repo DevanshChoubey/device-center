@@ -50,11 +50,14 @@ enum Change {
 
 impl Change {
     fn of(setting: &InputSetting) -> Option<Self> {
-        match setting {
-            InputSetting::DpiStages(wanted) => Some(Self::Stages(wanted.clone())),
-            InputSetting::StageColours(wanted) => Some(Self::Colours(wanted.clone())),
-            InputSetting::StraightLines(on) => Some(Self::Snap(*on)),
-            _ => None,
+        if let InputSetting::DpiStages(wanted) = setting {
+            Some(Self::Stages(wanted.clone()))
+        } else if let InputSetting::StageColours(wanted) = setting {
+            Some(Self::Colours(wanted.clone()))
+        } else if let InputSetting::StraightLines(on) = setting {
+            Some(Self::Snap(*on))
+        } else {
+            None
         }
     }
 
