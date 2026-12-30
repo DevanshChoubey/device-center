@@ -430,8 +430,8 @@ const INP = (() => {
         ...kr({ type: "switch", key: "swap", title: "Swap W A S D and the arrow keys", sub: "Each does what the other did", value: x.vals.swap })])}
       ${light}${fgrp("Sleep", timers, "In minutes without use.")}${fgrp("Connection", [...poll({ readOnly: "The keyboard stores this value but is not known to follow it, so it can't be changed here." })])}<p class="footnote">${foot}</p>`);
   };
-  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : S.sub === "in-more" ? "Second jobs" : S.sub === "in-access" ? "Access" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
-  const sub = d => S.sub === "in-access" ? ACC.page(d) : S.sub === "in-depth" ? deepPage(d) : S.sub === "in-more" ? MAG.more(d, { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : keysPage(d);
+  const bar = d => `<button class="back" data-go="home">${I.back}Home</button><button class="back in-up" data-go="dev:${d.id}" title="${d.name}">${I.back}<span>${d.name}</span></button><span class="main-title">${S.sub.startsWith("in-depth") ? "Key depth" : S.sub === "in-more" ? "Second jobs" : S.sub === "in-colours" ? "Colours" : S.sub === "in-access" ? "Access" : X(d).kind === "mouse" ? "Buttons" : "Keys"}</span>`;
+  const sub = d => S.sub === "in-access" ? ACC.page(d) : S.sub === "in-colours" ? KCO.page(d, { ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : S.sub === "in-depth" ? deepPage(d) : S.sub === "in-more" ? MAG.more(d, { ctx, ui, board, rowsOf, partsOf, banner, isOld, offNote, ICO }) : keysPage(d);
   const dialog = d => { const key = "map", v = val(d, key), deep = X(d).deep, n = new Set([...Object.keys(parse(v.now, "~")), ...(deep ? Object.keys(parse(val(d, "depth").now, ",")) : [])]).size, t = thing(d), what = d.id === "inq1he" ? "Each key gets back its original settings, including which ones follow the profile. The profile default stays as it is." : `Every ${t} does again what it did${deep ? ", and goes as deep as it did," : ""} before the first change made here.`;
     if (beside(d)) return `<div class="scrim"><div class="dialog" role="dialog" aria-label="Put every original back?"><div class="dialog-icon">${I.warn}</div><h2>Put every original back?</h2><p>Every button does again what it did before the first change made here, and ${beside(d)} are as they were then, too. Your changes will be gone.</p>
       <div class="facts"><div><span>Device</span><b>${d.name}</b></div><div><span>Part</span><b>All buttons, the DPI stages and the polling rate, in the profile in use</b></div><div><span>Effect</span><b>${n ? `${n} button${n > 1 ? "s" : ""} and ` : ""}${beside(d)} put back</b></div><div><span>Stays as it is</span><b>Other profiles, lights, settings</b></div></div>
@@ -489,6 +489,7 @@ const INP = (() => {
       "in-buttons": ["Mouse buttons", sc(M, {}, mp)], "in-buttons-left": ["A button that stays as it is", sc(M, { "in.key": "left" }, mp)], "in-buttons-macro": ["A button that plays a macro", sc(M, { "in.key": "front", [M + ".map"]: "front=Plays a macro" }, mp)],
       "in-buttons-untried": ["A model whose buttons nobody has tried to change", sc(M, { "in.untried": "1" }, mp)],
       "in-buttons-forgets": ["A mouse that can forget its buttons", sc(M, { "in.forgets": "1" }, mp)] },
+    ...KCO.scenes(sc, F6),
     "Mice and keyboards: key depth": {
       "in-depth-profile": ["Q1 HE 8K, one override", sc("inq1he", {}, rp)],
       "in-depth-profile-default": ["Q1 HE 8K, inherited depth", sc("inq1he", { "in.key": "e" }, rp)],
@@ -514,5 +515,5 @@ const INP = (() => {
       ["in-screen-" + state, ["Keyboard screen · " + state, sc(state === "ready" ? "inapexpro" : "inapex", { "in.screen": state })]]));
   Object.assign(scenes, POP.scenes(sc));
   Object.assign(scenes, ATK.scenes(sc));
-  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes };
+  return { on, ids, view, fresh, page, bar, sub, dialog, alerts, battery, register, scenes, kit: () => ({ board, rowsOf, partsOf }) };
 })();

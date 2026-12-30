@@ -13,7 +13,7 @@ use dc_core::{Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 use dc_protocol::jbl::models::{JBL_MODELS, JblModel};
 
 pub use dc_protocol::jbl::messages::{
-    Equalizer, NoiseMode, POWER_OFF_MINUTES, PowerOff, SpatialSound, VoiceAware,
+    Equalizer, NoiseMode, POWER_OFF_MINUTES, PowerOff, SpatialSound, TouchSet, VoiceAware,
 };
 
 use crate::input_devices::NOT_TRIED_START;
@@ -52,6 +52,25 @@ pub const VOICE_AWARE: [VoiceAware; 4] = [
     VoiceAware::Mid,
     VoiceAware::High,
 ];
+
+/// What the touch controls of an earbud can be for, in the order to show them.
+pub const TOUCH_SETS: [TouchSet; 4] = [
+    TouchSet::Playback,
+    TouchSet::NoiseControl,
+    TouchSet::Volume,
+    TouchSet::Nothing,
+];
+
+/// Why the touch controls of an earbud that do something else are left as they are.
+pub const TOUCH_KEPT: &str =
+    "the earbud does something device-center could not set again, so it does not replace it";
+
+/// Why touch controls are not changed when the earbuds do not say first what they do now.
+pub(crate) const TOUCH_NOT_SAID: &str =
+    "the earbuds did not say what their touch controls do now, so nothing was sent";
+
+/// Why noise control cannot be put on an earbud: nobody knows which modes a tap goes through on the model.
+pub(crate) const TOUCH_NO_MODES: &str = "the earbuds have not said which noise control modes a tap goes through; choose it once in the JBL app";
 
 /// The furthest the balance goes to the left (below 0) and to the right.
 pub const BALANCE: (i8, i8) = (
@@ -107,6 +126,10 @@ pub struct JblReadings {
     pub auto_compensation: Reading<WriteState<bool>>,
     /// Whether playback pauses when the device is taken off, and goes on when it is put on.
     pub auto_play: Reading<WriteState<bool>>,
+    /// What the touch controls of the left earbud are for.
+    pub left_touch: Reading<WriteState<TouchSet>>,
+    /// What the touch controls of the right earbud are for.
+    pub right_touch: Reading<WriteState<TouchSet>>,
     /// Why the device's own control link is not used, if it was tried on this connection and is
     /// not. While [`DeviceSnapshot::gfps`] has readings the device is read over Fast Pair
     /// instead, and none of the readings here has a value.
@@ -140,6 +163,10 @@ pub enum JblSetting {
     AutoCompensation(bool),
     /// Turn playing and pausing by wearing on or off.
     AutoPlay(bool),
+    /// Choose one of [`TOUCH_SETS`] for the left earbud.
+    LeftTouch(TouchSet),
+    /// The same for the right one.
+    RightTouch(TouchSet),
 }
 
 /// Runs `$body` with the reading `$setting` is about and the value it holds.
@@ -194,6 +221,14 @@ macro_rules! for_setting {
                 let $reading = &mut $readings.auto_play;
                 $body
             }
+            $crate::jbl::JblSetting::LeftTouch($value) => {
+                let $reading = &mut $readings.left_touch;
+                $body
+            }
+            $crate::jbl::JblSetting::RightTouch($value) => {
+                let $reading = &mut $readings.right_touch;
+                $body
+            }
         }
     };
 }
@@ -224,6 +259,8 @@ impl JblReadings {
             adaptive_noise_cancelling: read(model.adaptive, why),
             auto_compensation: read(model.compensation, why),
             auto_play: read(model.auto_play, why),
+            left_touch: read(model.touch.is_some(), why),
+            right_touch: read(model.touch.is_some(), why),
             link_refused: None,
         }
     }
@@ -248,6 +285,8 @@ impl JblReadings {
             adaptive_noise_cancelling: no(reason),
             auto_compensation: no(reason),
             auto_play: no(reason),
+            left_touch: no(reason),
+            right_touch: no(reason),
             link_refused: Some(reason.to_owned()),
         }
     }
@@ -272,6 +311,8 @@ impl JblReadings {
             adaptive_noise_cancelling,
             auto_compensation,
             auto_play,
+            left_touch,
+            right_touch,
             link_refused: _,
         } = self;
         one(noise_control, since, end_writes);
@@ -286,6 +327,8 @@ impl JblReadings {
         one(adaptive_noise_cancelling, since, end_writes);
         one(auto_compensation, since, end_writes);
         one(auto_play, since, end_writes);
+        one(left_touch, since, end_writes);
+        one(right_touch, since, end_writes);
     }
 }
 

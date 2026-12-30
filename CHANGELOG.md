@@ -5,8 +5,15 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+## 0.1.32
+
+Many new brands of earbuds and mice, far more settings for the brands we already had, and ready sets for games on magnetic keyboards. We tried none of the new device work on real devices. Update the app and `dcx` together. 0.1.31 was never published on its own: what is listed below it is new in this version too.
+
 ### Added
 
+- Ready sets for games, on keyboards with magnetic keys whose depth can be changed (SteelSeries, Razer, Wooting, MCHOSE, Keychron, Lemokey, MonsGeek, Akko and others of the same kind): "Quick steps", "On the beat" and "No slips" set the depth and rapid trigger of a few
+  keys, or of all, in one step. They are starting points of ours, not of the makers, and nobody measured them. What each key has now is saved first, and one button gives each key its own old value back, also when the keyboard stopped answering in the middle. Also
+  `dcx input ready`. Not checked on a real device.
 - SteelSeries Arctis GameBuds and GameBuds X can change one single or double press on either earbud. The app and `dcx headset set` check every assignment before and after the change. Calls, holds and triple presses stay the same. Not checked on a real device by us.
 - Cambridge Audio Melomania A100 SE, M100 (T100), P100, P100 SE and X100 gain noise control including ANC strength, gaming mode, wear detection and automatic power-off. Optional controls depend on the model and firmware. Changes require two matching reads. The original A100 keeps its existing controls. Not checked on a real device.
 - Eleven Xiaomi and Redmi models can change the type of transparency while transparency is active. The app checks which types the model offers and reads back the result. Not checked on a real device.
@@ -14,6 +21,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Five wired Keychron Q1 HE 8K variants can set actuation and rapid trigger for individual keys or a selection. Restoring a key also restores which settings follow the profile. The profile default has its own control. Not checked on a real keyboard by us.
 - Keychron and Lemokey keyboards, by cable: debounce (most wired Q and V, the Max and 8K models, the K8 Pro), the time until they sleep on their battery (the Max and magnetic models, the K8 Pro), and the polling rate up to 8000 Hz (the 8K models). Also in `dcx input`. The app says that nobody is known to have tried it. Not checked on a real device.
+- Keychron and Lemokey keyboards with a light for each key, by cable: "Colour of each key". Choose colours for one key, several or all; "Save" sends them all at once. What the keyboard had before the first change is kept and can be put back. "Show them" chooses the effect that shows them, and the
+  old effect can be put back. Also as `dcx input colours`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron, Lemokey and Wooting keyboards: which of two keys counts while both are held can now be chosen: the last one pressed, always the one or the other, the one that is further down, or neither. It can be changed without taking it off first.
   Some games forbid all of these: check the rules of your game. On Wooting keyboards a key can also stay on until it is pressed again. Also as `dcx input job <device> <key> one-of`. The app says that nobody is known to have tried it. Not checked on a real device.
 - Magnetic keys of Keychron and Lemokey keyboards: "By depth", which the maker calls DKS: one key does up to four things by how deep it is, such as walk when it is pressed a little and run when it is pressed all the way. Two points and up to four keys, each tapped, pressed
@@ -36,6 +45,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   this: check the rules of your game. Also as `dcx input job`. The app says that nobody is known to have tried it. Not checked on a real device.
 - MCHOSE mice (all but the G3 V2, the first A5 models and the ones that only show their battery): turn the sensor by up to 30 degrees either way, and choose between the three performance modes "Performance", "eSports" and "Ultra". Also as
   `dcx input set <device> rotation` and `sensor-mode`. The app says where nobody is known to have tried it. Not checked on a real device.
+- ATK, VXE and VGN mice (the ones of the first protocol): the performance mode ("Basic", "Competitive" and on some "Competitive Max"), turning the sensor by up to 30 degrees either way, and the long range of the radio behind a receiver, each on the mice that the maker's app has it for.
+  Also as `dcx input set <device> sensor-mode`, `rotation` and `more long-range`. The app says where nobody is known to have tried it on your model. Not checked on a real device.
 - ATK, VXE and VGN mice: motion sync and ripple control, for the mice that say they have them. Also in `dcx input`. The app says where nobody is known to have tried a change on your model. Not checked on a real device.
 - Huawei: what the taps, press and hold, the swipe and the pinch do, on 26 models, among them the FreeBuds 4i to 7i, Pro 2 to Pro 5, SE to SE 5 MAX, FreeClip, FreeClip 2 and FreeArc; also which noise modes press and
   hold steps through. Each model has what Huawei's own app has for it, for each earbud where the app does. What only Huawei's app can use, such as quick play, is shown and not replaced. In `dcx`: `gesture`. The app says
@@ -47,6 +58,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   Air 8 and T310. They change while dynamic bass is on and one of the EQ presets is in use: the earbuds keep the bass together with the equalizer, so your own equalizer keeps its own. A change of the preset changes the bass, too, and the page reads it
   again. In `dcx`: `bass-level` and `bass-tone low|middle|high`. realme Buds Air 5, Air 5 Pro, Air6, Air6 Pro, Wireless 3, Wireless 3 Neo and N1 Pro: dynamic bass can be switched. The app says where nobody is known to have tried a change on your model.
   Not checked on a real device by us.
+- SteelSeries Arctis Nova Elite: how loud you hear your own voice through the microphone in the ear cup can be sent. The headset does not say what it has. Not checked on a real device.
 - SteelSeries Arctis Nova 5 and 5X: "Try it" for the equalizer that the headset uses over Bluetooth, in the app and with `dcx headset try`. How to change it is not certain: the old value is saved first and goes back unless you say that it worked. A yes opens its bands on your computer, for this firmware. Not checked on a real device.
 - The wired SteelSeries Apex Pro TKL (2023) and Apex Pro Gen 3 with USB version 0416 can display a still PNG. The app and `dcx input screen` request the normal screen after 30 seconds. The keyboard cannot confirm the image. Not checked on a real device by us.
 - "One colour on all devices" and `dcx input lights-all` include the SteelSeries Apex Pro, Apex Pro TKL and Apex Pro Gen 3 with the firmware 4.16.8. These keyboards never say which colours they have, so they are marked "Sent" and never count as confirmed; "Put back", or unplugging, gives them their own lights again. Not checked on a real device by us.
@@ -93,6 +105,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - 60 more JBL models, on Linux: noise control, equalizer presets, spatial sound, balance, VoiceAware, voice prompts, automatic power off, adaptive noise cancelling and pause when taken off, each where the maker's app
   has it for the model. Among them Tune 520BT, 720BT, 680NC and 780NC, Tune Flex, Tune Beam and Tune Beam 2, Live 670NC, 680NC and 780NC, Live Pro 2, Live Beam 3, Tour Pro 2, Tour One M2 and M3, and the Wave, Vibe and Endurance
   earbuds. Only the Tune 780NC was changed from a computer by an owner; for the others the app says that nobody is known to have tried it. Not checked by us.
+- 27 JBL earbuds, on Linux: what the touch controls of each earbud are for: playback, noise control, volume or nothing. Also as `dcx set <device> jbl touch left volume`. Nobody is known to have tried a change, and the app says so. Not checked on a real device.
+- 11 JBL models with another kind of chip, on Linux, Windows and macOS: Tune 670NC, 770NC, 775NC and 777NC, Live Buds 3, Tour Pro 3, Endurance Race 2, Wave Beam 2, Vibe Beam 2, Live Free 2 and Reflect Aero. Battery, noise control, VoiceAware and voice prompts; on
+  the Live Buds 3 and Tour Pro 3 also automatic power off, on the Live Buds 3 spatial audio. The app asks for the chip first and changes nothing on one it does not know. An owner changed the noise control of a Wave Beam 2 with another app; otherwise
+  nobody is known to have tried a change, and the app says so. Not checked on a real device.
 - Jabra Elite 2, 3, 3 Active, 4, 4 Active and 5 and Connect 5t: batteries, and what the earbuds say they have of noise control, HearThrough and its level, the button's modes, your own voice in calls, in-ear detection and
   what taking an earbud out does. Until now they were known by name only. The equalizer has the bands and the limits that the earbuds report, and the six presets. From Jabra's own app; nobody is known to have tried it, and the app says so. Not checked on a real device.
 - Jabra Elite 8 Active: your own voice in calls, the sound and volume of calls, answering and muting by wearing, a reminder while muted, which modes the noise control button goes through, what the music does during

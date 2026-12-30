@@ -1137,6 +1137,8 @@ Pictures: `review/earbuds.h3.light.png`, `earbuds.air-pro-4.dark.png`, `earbuds.
 **Older Pixel Buds and Beats** (2026-12-29). Scenes `pixel-a`, `pixel-a-wait`, `pixel-2020`, `beats-serial`: the same page and rows. New are the group "Sounds around you" with a switch for each kind of alert, and the bass level
 as a row of choices from -1 to 4, because Google's app has only these six steps.
 
+**JBL with Airoha's chips** (2026-12-29). Scenes `jbl-airoha`, `jbl-airoha-wait`, `jbl-tune`: the same page, with the words of the other JBL page ("Ambient Aware", "TalkThru", "VoiceAware"). VoiceAware is a switch here, because its level is a command of its own.
+
 ## Xiaomi and Redmi settings (G136, approved 2026-12-21 by the coordinator, under the owner's delegation)
 
 Data: `brands/xiaomi.js`, drawn by the page kit. Six demo devices: **Metro Buds** (Redmi Buds 6 Play, takes every change it reads),
@@ -1195,6 +1197,8 @@ dc-api's (`crates/dc-api/src/jbl.rs`).
 - **No control link and no Fast Pair:** one row with the reason.
 - **2026-12-29**, 60 more models on the same rows (scenes `jbl-three`, `jbl-new`, `jbl-plain`, approved 2026-12-29 by the coordinator, under the owner's delegation): "Adaptive noise cancelling", "Automatic compensation" ("Makes up for how they sit"), "Pause when taken off" ("Playback
   goes on when you put them on again"). A strip has only the modes of the model. A mode that can only be read is a line above settings that can be changed, without the footnote of a model that only shows.
+- **2026-12-29**, touch controls (scenes `jbl-buds`, `jbl-modes`, `jbl-touch-wait`, `jbl-touch-other`): a group "Touch controls" before "More settings" with a row of choices for each earbud, "Playback", "Noise control", "Volume", "Nothing". Under the title stands what each gesture does with the set in
+  use. An earbud that does something no set has is locked and says why.
 - Pictures: `review/jbl.dark.png`, `jbl-buds.light.png`, `jbl-readonly.dark.png`, `jbl-fastpair.light.png`.
 
 New copy: "Ambient Aware", "TalkThru", "Noise cancelling level" with "6 of 7", "Jazz", "Vocal", "Club", "Studio", "Extreme bass", "Spatial sound" with
@@ -1333,6 +1337,7 @@ Scenes `headset-nova-pro`, `headset-nova-pro-preset` (another preset than "Custo
   equalizer. No new kind of row; the line is the one of a refused change.
 - **An earlier change that was not stored yet:** when a change fails while a confirmed one still waits to be stored, the line about the failed one ends with "An earlier change may be lost when the headset is switched off." (words of the coordinator, 2026-12-29). Never when nothing waited.
 - **Arctis GameBuds buttons** (approved 2026-12-29 by the coordinator under the owner's delegation). `headset-gamebuds` shows left and right single and double presses. Each row changes one action on both connections. The `-wait`, `-failed`, `-unknown` and `-missing` scenes cover a pending change, failed confirmation, an action that cannot be restored and missing readings.
+- **The ear cup microphone of a Nova Elite** (`headset-nova-elite`): no new kind of row, one more "Send" row under "Microphone".
 - **Noise control of the later Arctis** (`headset-nova-omni`, `headset-gamebuds`, **approved 2026-12-28 by the coordinator, under the owner's delegation**): the strip, with a level for noise cancelling and one for ambient sound, each locked while the other is on.
 - **A headset that says most, but not all, of how it is set** (the same scenes): its page as always, and below it the "Send" rows of what it does not say, under "This headset does not say everything it is set to." The first Nova 7 (`headset-steps`, **approved 2026-12-28 by the coordinator, under the owner's delegation**) has more of these
   rows; rows of one group share its title.
@@ -2183,6 +2188,23 @@ Scenes `in-depth-ends*` and `in-depth-several-ends`, a group below that of the c
 - **"Dead zone at the top"** has a group of its own above the other one, "At the top", once the person has said yes (`in-depth-ends-top`): one key at a time, 0 to 1.0 mm, with rapid trigger and without.
 - **"Put the original back"** and "Put every original back" include all of them.
 
+## Ready sets for games (proposed 2026-12-29, not approved yet)
+
+`ready.js`, group "Mice and keyboards: ready sets for games", scenes `rdy-*`. A page of its own, reached from the page about depth, only where Device Center can change depth.
+
+| Set | What it changes | Why (our own reasoning; nobody measured it) |
+|---|---|---|
+| Quick steps | W A S D: 0.8 mm; rapid trigger, 0.3 mm down and up | early, but not at a resting finger; you stop when you begin to let go |
+| On the beat | D F J K: 1.0 mm; rapid trigger, 0.5 mm down and up | all four alike, and ready again without letting go all the way |
+| No slips | every key but Fn: 2.6 mm; rapid trigger off | a key that is only touched does nothing |
+
+- **Named as ours, not the maker's,** on the list and under each set. No set uses "Last key wins", which some games forbid.
+- **Shown first:** the drawing has the depth that each key will have, and the rows what it has now. Nothing is sent before "Use it".
+- **"Put back what was there before"** gives every key what it had before the set, not the original of the keyboard, also after single keys were changed since. It is saved on this computer before the first change. A second set on top of the first keeps the first saved values.
+- **A keyboard that stops answering in the middle:** the page says how many keys have the set, and offers to go on or to put back.
+- **After building (2026-12-29):** the button after a cut says "Try again", as everywhere, and goes on where it stopped. While the keyboard does not answer, no number is said, because nobody knows it. "Every key confirmed it." stands in place of a number after everything went back. A set on top of another says so.
+- **Left out by name:** rapid trigger where Device Center cannot change it. A number that a keyboard does not have goes to the next deeper one it has, and the page shows that one. "Not for every key" as on the page of several keys.
+
 ## The rule for one keyboard (approved 2026-12-27 by the coordinator, under the owner's delegation)
 
 `access.js`, group "Mice and keyboards: access on Linux", scenes `in-access*`. For keyboards for which no rule comes with Device Center (VIA, and later Keychron and Lemokey) while Linux does not let the app open them. Pictures: `review/in-access*.png`.
@@ -2383,3 +2405,22 @@ One key shows which settings follow the profile and which are set for the key. R
 Pending and failed writes appear beside the control they belong to. Readback describes the profile and makes no claim about live thresholds.
 When the default can't be expressed exactly, the default control stays hidden and the footnote says "The profile default can't be changed here." Individual settings remain available only for keys with exact readings.
 Each changed rapid trigger field uses the same restore wording as depth if it stopped or started following the profile.
+
+## Colour of each key, for several keys at once (approved 2026-12-29 by the coordinator, under the owner's delegation; built the same day)
+
+`key-colours.js`, group "Mice and keyboards: the colour of each key". The approved page `nine-colours`, with the row of choices of "Key depth" above the keyboard (one key, W A S D, several, all) and one group more.
+For Keychron keyboards. Values are made up. Pictures: `review/in-colours*.png`.
+
+| What | Scenes |
+|---|---|
+| One key, nothing changed | `in-colours` |
+| Chosen and not sent yet; waiting; not confirmed | `-draft`, `-wait`, `-failed` |
+| Confirmed, while the keyboard has another effect | `-set` |
+| Shown from here: the old effect can be put back | `-shown` |
+| All keys, with different colours | `-mixed` |
+| Unplugged | `-unplugged` |
+
+- **A colour is only chosen by a click.** "Save" sends all of them at once, and the keyboard stores them once: its memory takes only so many saves. "Cancel" sends nothing.
+- **"Has now"** is what the keyboard last said, "Chosen" what is not sent yet.
+- **"On the keyboard"** says whether the colours are seen. "Show them" changes only the effect, and then "Put the old effect back" stands in its place. Saving colours never changes the effect by itself.
+- The way in is a row "Colour of each key" with how many are changed, below the lights on the page of the keyboard, as in `nine-side`.

@@ -40,6 +40,8 @@ pub(super) const FEATURE_POWER_OFF: u8 = 0x0B;
 pub(super) const FEATURE_SPATIAL: u8 = 0x0C;
 /// Playing and pausing by wearing.
 pub const AUTO_PLAY: u8 = 0x35;
+/// The touch controls of both earbuds.
+pub const TOUCH: u8 = 0x77;
 /// Voice prompts and their language.
 pub const VOICE_PROMPTS: u8 = 0x93;
 /// `VoiceAware`: how much of your own voice you hear in a call.
@@ -212,6 +214,8 @@ pub enum Request {
     Compensation,
     /// Ask whether wearing plays and pauses.
     AutoPlay,
+    /// Ask what the touch controls of both earbuds do.
+    Touch,
     /// Change the noise control mode.
     SetNoiseMode(NoiseMode),
     /// Change the noise cancelling level.
@@ -236,6 +240,8 @@ pub enum Request {
     SetCompensation(bool),
     /// Change whether wearing plays and pauses.
     SetAutoPlay(bool),
+    /// Change what the touch controls of one earbud do, all four at once.
+    SetTouch(Ear, TouchKeys),
 }
 
 /// The level of `VoiceAware`. The device keeps it while `VoiceAware` is off.
@@ -435,6 +441,8 @@ pub enum Message {
     Compensation(Result<bool, Unreadable>),
     /// Whether wearing plays and pauses.
     AutoPlay(Result<bool, Unreadable>),
+    /// What the touch controls of the left and the right earbud do; `None` for one that was not in the answer.
+    Touch([Option<TouchKeys>; 2]),
     /// The answer about noise cancelling ends: what was not in it, the device does not say.
     NoiseAnswer,
     /// The device acknowledges this command, which does not say that it did it.
@@ -443,6 +451,130 @@ pub enum Message {
     Refused(u8),
     /// Anything else, by its command byte.
     Other(u8),
+}
+
+/// An earbud.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ear {
+    /// The left one.
+    Left,
+    /// The right one.
+    Right,
+}
+
+impl Ear {
+    /// The numbers of one tap, two taps, three taps and holding. A real Wave Buds 2 and a real TUNE BUDS have these
+    /// (PairFree 67877f47 `data/jbl/reports/2100_2.9.0_0.24.2.txt`, `20B9_6.1.0.txt`).
+    pub(super) const fn gestures(self) -> [u8; 4] {
+        match self {
+            Self::Left => [0x06, 0x07, 0x08, 0x0C],
+            Self::Right => [0x09, 0x0A, 0x0B, 0x0E],
+        }
+    }
+}
+
+/// What an earbud's touch controls are for. The maker's app offers these four, each with a function for every gesture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum TouchSet {
+    /// Play or pause, the next and the previous track, the voice assistant.
+    Playback,
+    /// The next noise control mode, `TalkThru`, the voice assistant.
+    NoiseControl,
+    /// Louder, quieter, the voice assistant.
+    Volume,
+    /// Nothing.
+    Nothing,
+    /// Something else, which is only reported.
+    Other,
+}
+
+/// What the page of the maker's app begins with on a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchPage {
+    /// Play or pause.
+    pub play: u8,
+    /// The modes that a tap goes through, where it is known.
+    pub cycle: Option<u8>,
+}
+
+/// The functions of one tap, two taps, three taps and holding, as the device numbers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchKeys([u8; 4]);
+
+/// Going through the noise control modes: which of them, the number says.
+const CYCLES: [u8; 4] = [0x09, 0x0B, 0x0C, 0x0D];
+/// Play or pause: the first also dismisses the assistant.
+const PLAY: [u8; 2] = [0x0A, 0x08];
+const PHONES_ASSISTANT: u8 = 0xA1;
+/// The assistants that can be chosen in the maker's app. With one of them only the playback set has it.
+const OTHER_ASSISTANTS: [u8; 3] = [0xA4, 0xA6, 0xA8];
+
+impl TouchKeys {
+    fn read(ear: Ear, pairs: &[u8]) -> Option<Self> {
+        let of = |gesture: u8| {
+            let pair = pairs.as_chunks::<2>().0.iter().find(|p| p[0] == gesture);
+            pair.map(|p| p[1])
+        };
+        let [one, two, three, hold] = ear.gestures();
+        Some(Self([of(one)?, of(two)?, of(three)?, of(hold)?]))
+    }
+
+    /// The set these are.
+    #[must_use]
+    pub fn set(self) -> TouchSet {
+        let [one, two, three, hold] = self.0;
+        let assists = hold == PHONES_ASSISTANT || OTHER_ASSISTANTS.contains(&hold);
+        match (one, two, three) {
+            (0, 0, 0) if hold == 0 => TouchSet::Nothing,
+            (one, 0x05, 0x06) if PLAY.contains(&one) && assists => TouchSet::Playback,
+            (one, 0x04, 0) if CYCLES.contains(&one) && (assists || hold == 0) => {
+                TouchSet::NoiseControl
+            }
+            (0x01, 0x02, 0) if assists || hold == 0 => TouchSet::Volume,
+            _ => TouchSet::Other,
+        }
+    }
+
+    /// The functions of `set`. What the maker's app takes from the earbuds is taken from `now`, what both do now: which modes a tap goes
+    /// through, how it plays, and the assistant. `None` for [`TouchSet::Other`], and for noise control where neither the earbuds nor
+    /// `page` say which modes a tap goes through.
+    #[must_use]
+    pub fn of(set: TouchSet, now: [Option<Self>; 2], page: TouchPage) -> Option<Self> {
+        let kept = |at: usize, known: &[u8]| {
+            let mut told = now.iter().flatten().filter_map(|k| k.0.get(at).copied());
+            told.find(|b| known.contains(b))
+        };
+        let assistant = kept(3, &OTHER_ASSISTANTS);
+        let hold = if assistant.is_some() {
+            0
+        } else {
+            PHONES_ASSISTANT
+        };
+        Some(Self(match set {
+            TouchSet::Playback => [
+                kept(0, &PLAY).unwrap_or(page.play),
+                0x05,
+                0x06,
+                assistant.unwrap_or(PHONES_ASSISTANT),
+            ],
+            TouchSet::NoiseControl => [kept(0, &CYCLES).or(page.cycle)?, 0x04, 0, hold],
+            TouchSet::Volume => [0x01, 0x02, 0, hold],
+            TouchSet::Nothing => [0; 4],
+            TouchSet::Other => return None,
+        }))
+    }
+
+    /// The payload of a change.
+    pub(super) fn change(self, ear: Ear) -> Vec<u8> {
+        [&[0x00], &self.pairs(ear)[..]].concat()
+    }
+
+    /// The functions, each behind its gesture.
+    pub(super) fn pairs(self, ear: Ear) -> [u8; 8] {
+        let [a, b, c, d] = ear.gestures();
+        let [one, two, three, hold] = self.0;
+        [a, one, b, two, c, three, d, hold]
+    }
 }
 
 /// Everything `frame` says: the answer about noise cancelling has more than one setting in it.
@@ -503,6 +635,9 @@ pub fn decode(frame: &Frame) -> Message {
             "auto play and pause",
             "auto play and pause length",
         )),
+        (TOUCH, [0x02, pairs @ ..]) => {
+            Message::Touch([Ear::Left, Ear::Right].map(|ear| TouchKeys::read(ear, pairs)))
+        }
         (FEATURE, [0x02, rest @ ..]) => feature(rest).unwrap_or(Message::Other(FEATURE)),
         (ACK, [command, ..]) => Message::Acknowledged(*command),
         (REFUSED, [command, ..]) => Message::Refused(*command),

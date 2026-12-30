@@ -183,7 +183,11 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             out.extend(b"TAIL");
             out
         }
-        Earbuds::Technics => with(&[
+        Earbuds::Technics
+        | Earbuds::JblChip
+        | Earbuds::JblAb155
+        | Earbuds::JblAb1562
+        | Earbuds::JblAb158 => with(&[
             5,
             if to_device { 0x5A } else { 0x5B },
             len + 2,
@@ -407,6 +411,16 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
             .chain(0x0900..=0x0901)
             .chain(0x0CD0..=0x0CDF)
+            .collect(),
+        Family::Earbuds(
+            Earbuds::JblChip | Earbuds::JblAb155 | Earbuds::JblAb1562 | Earbuds::JblAb158,
+        ) => (0..=0xFF)
+            .chain(0x0900..=0x0901)
+            .chain(0x0A00..=0x0A0F)
+            .chain(0x0CD0..=0x0CDF)
+            .chain(0x0E00..=0x0E1F)
+            .chain(0x1C00..=0x1C0F)
+            .chain(0x2C80..=0x2C8F)
             .collect(),
         Family::Earbuds(Earbuds::Haylou) => (0x0200..=0x02FF).chain(0x0900..=0x09FF).collect(),
         Family::Earbuds(Earbuds::Qcy | Earbuds::QcyNew) => (0x0300..=0x03FF)

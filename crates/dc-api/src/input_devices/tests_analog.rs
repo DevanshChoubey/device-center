@@ -314,3 +314,41 @@ fn with_another_firmware_its_lights_are_told_nothing() {
     assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
     assert_eq!(keyboard.0.lock().unwrap().asked, 0);
 }
+
+#[test]
+fn a_ready_set_goes_on_and_every_byte_goes_back() {
+    let (keyboard, service, clock, id, _dir) = rig(Some(0x0416));
+    keyboard.0.lock().unwrap().keys[0x1A][5..9].copy_from_slice(&[70, 60, 0, 5]);
+    let before = keyboard.0.lock().unwrap().keys.clone();
+    let _time = super::tests_ready::Ticking::with(&clock);
+    let done = Ok(WriteOutcome::Confirmed);
+    for set in ReadySet::ALL {
+        assert_eq!(service.use_ready_set(id, set).wait(), done, "{set:?}");
+        let state = keys(&service).ready.unwrap();
+        assert!(state.whole && state.missing.is_empty());
+        assert_eq!(service.leave_ready_set(id).wait(), done, "{set:?}");
+        assert!(keyboard.0.lock().unwrap().keys == before, "{set:?}");
+    }
+}
+
+#[test]
+fn a_ready_set_that_was_forgotten_without_power_is_not_in_use() {
+    let (keyboard, service, clock, id, _dir) = rig(Some(0x0416));
+    let _time = super::tests_ready::Ticking::with(&clock);
+    let done = Ok(WriteOutcome::Confirmed);
+    let set = ReadySet::QuickSteps;
+    assert_eq!(service.use_ready_set(id, set).wait(), done);
+    keyboard.0.lock().unwrap().keys = plugged_in();
+    // One of its keys gets something else after that.
+    let by_hand = DepthChange::To(PressDepth(120));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert_eq!(service.set_depth(id, A, by_hand).wait(), done);
+    assert_eq!(keys(&service).ready, None);
+    let back = service.leave_ready_set(id).wait();
+    assert!(matches!(back, Err(ApiError::Refused { .. })), "{back:?}");
+    // A set after it saves what the keys have now, and not what they had before the first.
+    let before = keyboard.0.lock().unwrap().keys.clone();
+    assert_eq!(service.use_ready_set(id, set).wait(), done);
+    assert_eq!(service.leave_ready_set(id).wait(), done);
+    assert_eq!(keyboard.0.lock().unwrap().keys, before);
+}

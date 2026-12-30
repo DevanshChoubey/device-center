@@ -306,6 +306,8 @@ fn jbl(setting: JblSetting) -> Words {
         JblSetting::AdaptiveNoiseCancelling(on) => of("Adaptive noise cancelling", on_off(on)),
         JblSetting::AutoCompensation(on) => of("Automatic compensation", on_off(on)),
         JblSetting::AutoPlay(on) => of("Pause when taken off", on_off(on)),
+        JblSetting::LeftTouch(set) => of("Touch controls, left", said(&set)),
+        JblSetting::RightTouch(set) => of("Touch controls, right", said(&set)),
     }
 }
 
@@ -522,6 +524,8 @@ pub(super) const fn earbuds(what: What) -> &'static str {
         What::AlertSiren => "Alert for sirens",
         What::OneEarbud => "Noise cancelling with one earbud",
         What::CaseTones => "Case sounds",
+        What::VoiceAware => "VoiceAware",
+        What::Prompts => "Voice prompts",
         What::TakenOut => "When an earbud is taken out",
         What::MovieMode => "Movie mode",
         What::SpatialAudio => "Spatial audio",

@@ -20,6 +20,7 @@ pub mod extras;
 pub mod fetched;
 pub mod glorious;
 pub mod guard;
+pub mod key_colours;
 pub mod keys;
 pub mod lamzu;
 pub mod logitech;

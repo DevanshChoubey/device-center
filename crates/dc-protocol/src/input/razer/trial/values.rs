@@ -320,8 +320,8 @@ fn other(now: &InputSetting) -> Option<InputSetting> {
         let value = match more {
             More::DimOnBattery if *value == 60 => 120,
             More::DimOnBattery => 60,
-            More::TunedPresses | More::Dial if *value == 1 => 0,
-            More::TunedPresses | More::Dial => 1,
+            More::TunedPresses | More::Dial | More::LongRange if *value == 1 => 0,
+            More::TunedPresses | More::Dial | More::LongRange => 1,
         };
         Some(InputSetting::More(*more, value))
     } else {

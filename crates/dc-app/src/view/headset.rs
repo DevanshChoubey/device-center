@@ -636,7 +636,8 @@ pub fn unread_page(
 }
 
 /// The further settings that can only be sent, in the order they are drawn, each with its group.
-const SENT_EXTRAS: [(&str, Extra); 6] = [
+const SENT_EXTRAS: [(&str, Extra); 7] = [
+    ("Microphone", Extra::EarSidetone),
     ("Microphone", Extra::MicrophoneLevel),
     ("Microphone", Extra::NoiseFilter),
     ("Microphone", Extra::MuteLight),
@@ -1263,6 +1264,7 @@ impl Rows<'_> {
             | Extra::StreamMain
             | Extra::WearSensor
             | Extra::LineOut
+            | Extra::EarSidetone
             | Extra::MuteLight
             | Extra::ScreenBrightness
             | Extra::ScreenOff
@@ -1550,6 +1552,7 @@ fn extra_title(what: Extra) -> &'static str {
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_)
+        | Extra::EarSidetone
         | Extra::NoiseGate => what.title(),
         Extra::StreamMain => "Computer",
         Extra::LineOut => "Used for",
@@ -1616,6 +1619,7 @@ const fn extra_sub(what: Extra) -> Option<&'static str> {
         | Extra::Band(_)
         | Extra::BluetoothBand(_)
         | Extra::MicrophoneBand(_) => None,
+        Extra::EarSidetone => Some("This headset has one at the arm and one in the ear cup"),
         Extra::LineOut => Some("Speakers, or a mix for a stream"),
         Extra::NoiseGate => Some("How loud you must be before the microphone sends"),
         Extra::CallSound => Some("What the game does while a call over Bluetooth is on"),

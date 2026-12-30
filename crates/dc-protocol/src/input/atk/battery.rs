@@ -103,6 +103,9 @@ impl Battery {
                 None
             }
             Ask::Profile
+            | Ask::Firmware
+            | Ask::Range
+            | Ask::SetRange { .. }
             | Ask::Read { .. }
             | Ask::SetProfile(_)
             | Ask::Write { .. }

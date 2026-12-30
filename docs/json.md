@@ -326,6 +326,7 @@ Each of the `settings` has:
 | `dial` | What the dial of a keyboard does: `volume`, `tracks`, `screen`, `light`, `programs`, `zoom`, `within-track`, `scroll`, `scroll-sideways` | `one_of` |
 | `typing-presses` | Whether a keyboard tells two presses apart as is best for typing | `one_of` |
 | `dim-on-battery` | After how many seconds without a key the light gets darker while the keyboard runs on its battery, or `never` | `one_of` |
+| `long-range` | Whether the radio of a mouse and its receiver reaches further | `one_of` |
 | `crown-smooth` | `true`: the crown of a keyboard turns smoothly. `false`: in steps | `one_of` |
 | `onboard-profiles` | `true`: the mouse's profiles decide its DPI and polling rate. `false`: the computer does, until the mouse is switched off | `one_of` |
 | `light` | `effect` (`off`, `static`, `breathing`, `spectrum`, `wave`, `reactive`, `breathing-two`, `breathing-random`, `wave-back`, `starlight`, `ripple`, `other`, which has no name here, or `{"unknown": n}`; the last two cannot be set), and `colour` (`#rrggbb`), `second_colour` for `breathing-two`, and `speed` where the effect uses them and the device reports them | `effects`, `speeds`, the highest speed (0: it cannot be chosen), `with_speed`, the effects that have one, where it is not all, and `colours`, whether a colour can be chosen |
@@ -366,6 +367,7 @@ Each of the `settings` has:
   Each true field follows the profile. With a matching backup, `original_inherited` gives its saved flags and
   `override_changed` includes changes in inheritance even when the effective depth stayed the same.
 - `dcx input rapid-trigger <device> <key> on --json` turns rapid trigger of a magnetic key on or off. It prints the same.
+- `dcx input colours <device>` prints text only; there is no JSON for the colours of single keys yet.
 - `dcx input dead-zone <device> <key> <millimetres> --json` changes the dead zone at the bottom of a magnetic key, where `depths` has one: `letting_go` and `dead_zone` as `{"count": .., "per_mm": ..}`, and `dead_zone_most`, the most it
   can be here in hundredths of a millimetre, or `null` when it stays as it is. `dcx input depth <device> <key> original` puts it back, too. It prints the same.
 - `dcx input dead-zone <device> <key> <millimetres> --top --json` changes the one at the top of one key, once `keys` has `"dead_zone_top_open": true`; `depths` then has it as `dead_zone_top`. It prints the same.
@@ -691,6 +693,7 @@ Only the settings that the model has are there, each under its own name. A value
 | `auto_power_off` | `off`, or `after_minutes` |
 | `adaptive_noise_cancelling`, `auto_compensation` | On or off |
 | `auto_play_pause` | On or off: pause when taken off, play again when put on |
+| `left_touch`, `right_touch` | What the touch controls of the earbud are for: `playback`, `noise-control`, `volume`, `nothing`, or `other` for something this version does not know. Added 2026-12-29 |
 
 Which model has which is in [jbl-id-audit.md](jbl-id-audit.md). What is not verified on a model is `unsupported`. A JBL device that is read over Google Fast Pair has the readings of a Fast Pair device
 instead, and `jbl_control_link`, always `unsupported`, whose reason says why its own control link is not used.

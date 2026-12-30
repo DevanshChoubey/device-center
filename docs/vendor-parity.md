@@ -107,7 +107,7 @@ search. So on Linux and Macs we compete with little.
 | Another set of settings for each program [SS3] | medium | no | app | not built |
 | Lights, on all devices together (PrismSync) [SS2] | medium | partly: one colour or off on the devices of all makers (`api/one_colour`), but these have only brightness here, on two models and one colour, sent and never confirmed, on the Apex Pro, Apex Pro TKL and Apex Pro Gen 3; `protocol/input/steelseries/settings.rs` | app, the last colours in the device `?` | colours cannot be read back |
 | Lights that follow a game (GameSense) [SS2] | low | no | app | not built |
-| Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | partly: press depth, Rapid Trigger, a second press and Protection Mode on the Apex Pro Gen 3, Apex Pro and Apex Pro TKL, until unplugged; `protocol/input/steelseries/analog.rs` | device | Rapid Tap needs a command that is never sent to this family; the TKL (2023) and TKL Gen 3 take depths only for all keys at once, Fn among them, which is never written to |
+| Keyboard: Rapid Trigger, press depth, Protection Mode, Rapid Tap, ready sets for games [SS4] | high on these keyboards | partly: press depth, Rapid Trigger, a second press and Protection Mode on the Apex Pro Gen 3, Apex Pro and Apex Pro TKL, until unplugged, and three ready sets of our own (`api/input_devices/ready.rs`), not those of GG, whose numbers no source has for these models; `protocol/input/steelseries/analog.rs` | device | Rapid Tap needs a command that is never sent to this family; the TKL (2023) and TKL Gen 3 take depths only for all keys at once, Fn among them, which is never written to |
 | Text and pictures on the small screen [SS4] | low | [temporary PNGs](input-id-audit.md#temporary-pictures-on-two-apex-screens) on the wired Apex Pro TKL (2023) and Apex Pro Gen 3 with USB version 0416 | device and app | stays on for up to 30 seconds before a release request. No confirmation, saved image or text editor |
 | Sonar: equalizer, mixer of five channels, balance of game and chat [SS1] | high for headsets | partly: sound correction from a file, on Linux only, for Bluetooth headphones; `desktop/soundfix.rs` | app | not built; a virtual sound card on Windows |
 | Headset: sidetone, power-off time, microphone level, equalizer in the headset, lights, Bluetooth | medium | partly: Nova 7 and 7P (newer firmware), Nova 5, Nova 3, Nova Pro Wireless, Nova Elite and Nova Pro Omni (also their bases), GameBuds, Arctis Pro Wireless, Arctis 9; `protocol/headsets/nova_offers.rs` | device | the other models give no answer after a change |
@@ -204,7 +204,7 @@ By cable or receiver on Windows, and on Linux with the helper program of the `.d
 | Buttons and keys on them | high | yes, not left and right; `protocol/input/atk/buttons.rs` | device | media keys of the second protocol have one source |
 | Light that shows the DPI stage, and its colours | medium | yes in the first protocol; `protocol/input/atk/settings/view.rs` | device | the second protocol's is not certain |
 | Motion Sync, ripple control | medium | yes; `protocol/input/atk/settings/view.rs` | device | not tried by us |
-| Rotation, sensor mode | medium | no | device | no row in the app |
+| Rotation, performance mode, long range | medium | yes in the first protocol, each where the app has it; `protocol/input/atk/settings/view.rs` | device | not tried by us; the second protocol has no rotation, and one source for the mode |
 | Keep current profile settings after power-off | medium | on A9 Ultimate, MAD R+ and VXE R1 Pro on documented links; `protocol/input/atk/keep.rs` | device | original profile read back; verify persistence after power-off |
 | Manual profile selection, macros | medium | no; `protocol/input/atk/mod.rs` | device | not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
@@ -325,6 +325,8 @@ By cable, on Linux with a rule that the app shows. Which keyboard has what is in
 | Debounce | medium | yes, 0 to 50 ms, on 258 ids; the same file | device | its kind stays as it is: no row for it |
 | Sleep on battery | medium | yes, 1 minute to 4 hours, on 196 ids; the same file | device | the time until the light goes out stays as it is: no row for it |
 | Pairs of keys of which one counts (Snap Click) | medium | yes, by letter, where the firmware has it and we know the keys (86 ids); `protocol/input/via/letters.rs` | device | never tried by us |
+| Colour for each key | medium | yes, where the firmware has it and we know the keys; `protocol/input/via/colours.rs` | device | never tried by us |
+| Zones with an effect each | low | no | device | not built |
 | All keys at once (N-key rollover) | low | no | device | the firmware refuses the change on every keyboard: `keychron_common.mk` line 1 sets `APDAPTIVE_NKRO_ENABLE` for all, and all keys always count |
 | Factory reset, firmware | low | no; `protocol/input/via/never.rs` | device, file from cloud | left out on purpose |
 
@@ -415,11 +417,11 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
-| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | on 35 models, only shown on 11, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | the models on Airoha chips; Bluetooth LE is not built on Windows and macOS |
+| Noise cancelling, Ambient Aware, TalkThru [JB1] | high | on 35 models, only shown on 11, on Linux; others by Fast Pair if they have it; `protocol/jbl/models.rs` | device | Bluetooth LE is not built on Windows and macOS; 11 more models have a serial link on all three (`protocol/earbuds/models/jbl.rs`) |
 | Equalizer presets | high | partly: 11 models; `protocol/jbl/messages.rs` | device | the same |
 | Own equalizer (not verified for the ordinary app) | medium | no; `protocol/jbl/guard.rs` | device | not built |
 | Personi-Fi, with a hearing test [JB1, JB2] | low | no | app, then device | left out: hearing |
-| Gestures [JB1] | medium | no; `protocol/jbl/guard.rs` | device | not read yet |
+| Gestures [JB1] | medium | yes on 27 earbuds, a set for each earbud; `protocol/jbl/models.rs` | device | headphones and the newest frames: not built |
 | Audio or video mode [JB1] | low | no; `protocol/jbl/guard.rs` | device | drops the link |
 | Find My Buds, fit test [JB3] | low | no; `protocol/jbl/guard.rs` | device | never sent: a loud sound |
 | Voice messages, power-off time, balance | low | yes, by model, on most of the 65; `protocol/jbl/models.rs` | device | |
@@ -678,7 +680,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Making and changing modes | Bose | (g) on the never-sent list with deleting modes; BudsLink changed its way since | a new look at the sources, then the owner | the same |
 | VoiceAware; the equalizer | JBL TUNE BUDS and others of its class | (b) two forms in the readings of the app; its own curves are not published | the usual recording | `jbl/models.rs` |
 | Equalizer | JBL Wave Buds 2 | (b) a value of -1 or 0 | the JBL app choosing each preset, with the whole answer: in the one log it is cut off | `jbl/guard.rs` |
-| Gestures | JBL | (g) not looked into (`77`) | the usual recording, on a Live 770NC or Tune Flex 2 | the same |
 | Volume limiter | JBL Live 770NC | (g) two sources, but it protects the hearing | the owner | the same |
 | Equalizer, strength of noise cancelling and of the own voice | Jabra, the seven models that speak GAIA | (a) the maker's app alone; which end is stronger is not said | one recording of a real pair with each end of the slider | `jabra/gaia.rs` |
 | What each press does | Jabra | (g) on the never-sent list; the maker's forms have it | the owner | `jabra/guard.rs` |

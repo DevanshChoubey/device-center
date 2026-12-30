@@ -457,8 +457,9 @@ const WHEEL: [InputField; 8] = [
 ];
 
 /// The rows about the connection and the battery, in their order.
-const CONNECTION: [InputField; 6] = [
+const CONNECTION: [InputField; 7] = [
     InputField::PollingRate,
+    InputField::More(More::LongRange),
     InputField::PerformanceMode,
     InputField::SleepAfter,
     InputField::More(More::DimOnBattery),

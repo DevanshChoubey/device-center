@@ -7,10 +7,11 @@
 
 use dc_api::jbl::{
     BALANCE, Equalizer, JblReadings, JblSetting, LEVELS, NoiseMode, POWER_OFF_MINUTES, PowerOff,
-    SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, VOICE_AWARE, VoiceAware, balance_words,
-    not_tried, settable_modes, takes_changes,
+    SETTABLE_PRESETS, SPATIAL_SOUNDS, SpatialSound, TOUCH_KEPT, TOUCH_SETS, TouchSet, VOICE_AWARE,
+    VoiceAware, balance_words, not_tried, settable_modes, takes_changes,
 };
 use dc_api::{DeviceSnapshot, Setting};
+use dc_core::{Reading, WriteState};
 
 use super::fastpair;
 use crate::view::kit::{
@@ -75,11 +76,68 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
             |v| Setting::Jbl(JblSetting::Balance(i8::try_from(v).unwrap_or(0))),
         );
     }
+    k.group("Touch controls");
+    touch(&mut k, "Left earbud", &j.left_touch, JblSetting::LeftTouch);
+    touch(
+        &mut k,
+        "Right earbud",
+        &j.right_touch,
+        JblSetting::RightTouch,
+    );
     more(&mut k, j);
     if let Some(untried) = not_tried(s) {
         k.footnote(format!("{CONFIRMED_NOTE} {untried}"));
     }
     Some(k.finish())
+}
+
+/// What the touch controls of one earbud are for, and under it what each gesture does then.
+fn touch(
+    k: &mut Kit<'_>,
+    title: &str,
+    set: &Reading<WriteState<TouchSet>>,
+    to: fn(TouchSet) -> JblSetting,
+) {
+    if !has(set) {
+        return;
+    }
+    let shown = set.value().map(|w| *w.shown());
+    let lock = (shown == Some(TouchSet::Other)).then_some(TOUCH_KEPT);
+    let row = k.choice(
+        title,
+        set,
+        &TOUCH_SETS.map(|v| (touch_words(v), v)),
+        |v| touch_words(*v).to_owned(),
+        |v| Setting::Jbl(to(v)),
+    );
+    if let Some(gestures) = shown.and_then(gestures) {
+        row.sub(gestures);
+    }
+    row.locked(lock);
+}
+
+const fn touch_words(set: TouchSet) -> &'static str {
+    match set {
+        TouchSet::Playback => "Playback",
+        TouchSet::NoiseControl => "Noise control",
+        TouchSet::Volume => "Volume",
+        TouchSet::Nothing => "Nothing",
+        TouchSet::Other => "Something else",
+    }
+}
+
+/// What one tap, two and three taps and holding do. The assistant is left out where the earbuds may not have it there.
+const fn gestures(set: TouchSet) -> Option<&'static str> {
+    match set {
+        TouchSet::Playback => Some(
+            "One tap plays or pauses, two go to the next track, three to the previous one. Hold for the voice assistant",
+        ),
+        TouchSet::NoiseControl => {
+            Some("One tap goes to the next noise control mode, two turn TalkThru on or off")
+        }
+        TouchSet::Volume => Some("One tap is louder, two are quieter"),
+        TouchSet::Nothing | TouchSet::Other => None,
+    }
 }
 
 /// The settings that are not about the sound of music.

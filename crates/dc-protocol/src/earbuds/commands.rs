@@ -141,6 +141,19 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::Beats, What::InEar, 0x014C, 0x014A, 1),
     command(Protocol::Beats, What::OneEarbud, 0x047C, 0x047E, 1),
     command(Protocol::Beats, What::CaseTones, 0x050C, 0x050A, 1),
+    // JBL: a number from C000 up is ours, for a command that says only in its payload what it is about (`jbl.rs`). The length is that of a
+    // mode on the later chips; `jbl::fits` has the others.
+    command(Protocol::JblAb155, What::Noise, 0x0901, 0x0E06, 4),
+    command(Protocol::JblAb155, What::Prompts, 0xC009, 0xC109, 1),
+    command(Protocol::JblAb155, What::VoiceAware, 0xC007, 0xC107, 1),
+    command(Protocol::JblAb1562, What::Noise, 0x0901, 0x0E06, 4),
+    command(Protocol::JblAb1562, What::Prompts, 0xC009, 0xC109, 1),
+    command(Protocol::JblAb1562, What::VoiceAware, 0xC007, 0xC107, 1),
+    command(Protocol::JblAb158, What::Noise, 0x0901, 0x0E06, 4),
+    command(Protocol::JblAb158, What::Prompts, 0xC009, 0xC109, 1),
+    command(Protocol::JblAb158, What::VoiceAware, 0xC007, 0xC107, 1),
+    command(Protocol::JblAb158, What::AutoOff, 0xC001, 0xC101, 4),
+    command(Protocol::JblAb158, What::SpatialAudio, 0x0013, 0x0012, 2),
 ];
 
 /// Changes with a command of their own beside the one in [`COMMANDS`]: TOZO switches each noise control mode on by itself.
@@ -193,6 +206,22 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::PixelA, 0x0400, "opens the conversation; the earbuds tell their model, firmware and batteries"),
     (Protocol::Beats, 0x013A, "the product id"),
     (Protocol::Beats, 0x0152, "the battery"),
+    (Protocol::JblChip, 0xC201, "the name of the chip"),
+    (Protocol::JblAb155, 0x1C07, "the firmware"),
+    (Protocol::JblAb155, 0x0CD4, "which earbud leads"),
+    (Protocol::JblAb155, 0x0CD6, "the battery of one earbud, or of the headphones"),
+    (Protocol::JblAb155, 0x000B, "the battery of the case"),
+    (Protocol::JblAb1562, 0x1C07, "the firmware"),
+    (Protocol::JblAb1562, 0x0CD4, "which earbud leads"),
+    (Protocol::JblAb1562, 0x0CD6, "the battery of one earbud, or of the headphones"),
+    (Protocol::JblAb1562, 0x000B, "the battery of the case"),
+    (Protocol::JblAb158, 0x1C07, "the firmware"),
+    (Protocol::JblAb158, 0x0CD4, "which earbud leads"),
+    (Protocol::JblAb158, 0x0CD6, "the battery of one earbud, or of the headphones"),
+    (Protocol::JblAb158, 0x000B, "the battery of the case"),
+    (Protocol::JblAb155, 0xC202, "the product id"),
+    (Protocol::JblAb1562, 0x1C09, "the product id, behind the address"),
+    (Protocol::JblAb158, 0xC202, "the product id"),
 ];
 
 /// The commands of `what`.
@@ -228,6 +257,8 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         | What::AlertSiren
         | What::OneEarbud
         | What::CaseTones
+        | What::VoiceAware
+        | What::Prompts
         | What::TakenOut => what,
     };
     COMMANDS
@@ -271,6 +302,11 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "Beats 2.12 for Android",
             "libB2pAdapter.so (get_b2p_opcode_name and the B2pAdapter functions) and products_descriptor.json",
             pairfree!("docs/apple/B2P.md"),
+        ),
+        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => (
+            "JBL Headphones 5.37.10 for Android",
+            "AirohaConnector (which asks for the chip first), com.airoha.adapter.harman (AirohaDeviceStatusControl, AirohaAB1562DeviceStatusControl and its MmiStage classes) and RacePacket",
+            pairfree!("docs/jbl/PROTOCOL.md"),
         ),
         Protocol::Soundpeats => (
             "PeatsAudio 1.9.45 and SOUNDPEATS 2.5.3 for Android",

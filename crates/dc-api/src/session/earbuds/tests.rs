@@ -1094,3 +1094,119 @@ async fn a_late_answer_confirms_nothing_on_beats() {
     assert_eq!(outcome, CONFIRMED);
     e.check();
 }
+
+/// The key that names the chip, and the one with the product id.
+fn chip_key(text: &str) -> String {
+    let len = u8::try_from(text.len()).unwrap();
+    line(&[&[len, 0], text.as_bytes()].concat())
+}
+
+fn id_key(id: &str) -> String {
+    line(&[&[24, 0], &[0; 20][..], id.as_bytes()].concat())
+}
+
+const LIVE_BUDS_3: &str = "JBL Live Buds 3";
+
+/// What a Live Buds 3 with the product id `id` says until its batteries are read. The last line is at 80.
+fn live_buds_3(id: &str) -> Vec<(u32, String)> {
+    let ask = |command, payload: &str| race(0x5A, command, payload);
+    let says = |command, payload: &str| race(0x5B, command, payload);
+    let tells = |command, payload: &str| race(0x5D, command, payload);
+    vec![
+        (0, ask(0x0A00, "02 10 e8 03")),
+        (10, says(0x0A00, &chip_key("AB1577S_Earbuds"))),
+        (10, ask(0x0A00, "03 10 64 00")),
+        (20, says(0x0A00, &id_key(id))),
+        (20, ask(0x0A00, "00 f5 64 00")),
+        (30, says(0x0A00, "00 00")),
+        (30, ask(0x1C07, "00")),
+        (40, tells(0x1C07, "00 00 06 76 38 2e 31 2e 35")),
+        (40, ask(0x0CD4, "")),
+        (50, says(0x0CD4, "00 00")),
+        (50, ask(0x0CD6, "00")),
+        (60, tells(0x0CD6, "00 00 64")),
+        (60, ask(0x0CD6, "01")),
+        (70, tells(0x0CD6, "00 01 5f")),
+        (70, ask(0x000B, "")),
+        (80, tells(0x000B, "00 3f")),
+    ]
+}
+
+// observed by others: PairFree 67877f47 data/jbl/reports/20F1_v8.1.5_0.4.1.txt (a real Live Buds 3, firmware 8.1.5) for the answers; the
+// other earbud's level, the chip's and the id's frames, the changes and the times are ours.
+#[tokio::test(start_paused = true)]
+async fn a_jbl_with_airohas_chip_tells_it_first_and_takes_a_change() {
+    let ask = |command, payload: &str| race(0x5A, command, payload);
+    let says = |command, payload: &str| race(0x5B, command, payload);
+    let mut lines = live_buds_3("20F1");
+    lines.extend([
+        (80, ask(0x0901, "05 00")),
+        (90, says(0x0901, "05 00 00 01 07 00")),
+        (90, ask(0x0013, "")),
+        (100, says(0x0013, "00 00 02")),
+        (100, ask(0x2C83, "07 00")),
+        (110, says(0x2C83, "00 07 00 00")),
+        (110, ask(0x2C83, "09 00")),
+        (120, says(0x2C83, "00 09 00 00")),
+        (120, ask(0x2C83, "01 00")),
+        (130, says(0x2C83, "00 01 00 00 00 08 07 00 00 b0 04")),
+        // the form of the later chips: no mode with off
+        (200, ask(0x0E06, "00 0b")),
+        (205, says(0x0E06, "00 0b")),
+        (1200, ask(0x0901, "05 00")),
+        (1210, says(0x0901, "05 00 00 00 07 00")),
+        (1210, ask(0x2C82, "01 00 01 00 10 0e")),
+        (1215, says(0x2C82, "00 01 00 01 00 10 0e")),
+        (2210, ask(0x2C83, "01 00")),
+        (2220, says(0x2C83, "00 01 00 01 00 10 0e")),
+    ]);
+    let e = connect(LIVE_BUDS_3, &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(100)),
+            (Part::Right, Some(95)),
+            (Part::Case, Some(63))
+        ]
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(What::Noise), is(Choice::NoiseCancelling));
+    assert_eq!(e.value(What::Prompts), is(Choice::Spoken));
+    assert_eq!(e.value(What::AutoOff), is(Choice::Never));
+    assert_eq!(e.set(What::Noise, Choice::Off).await, CONFIRMED);
+    assert_eq!(e.set(What::AutoOff, Choice::Minutes(60)).await, CONFIRMED);
+    let firmware = e.state.borrow().firmware.value().cloned();
+    assert_eq!(firmware.as_deref(), Some("v8.1.5"));
+    e.check();
+}
+
+/// Another product id than the name says, and a chip that nobody knows: nothing else is asked for.
+#[tokio::test(start_paused = true)]
+async fn a_jbl_of_another_model_or_chip_is_left_alone() {
+    let e = connect(LIVE_BUDS_3, &live_buds_3("20F2")[..6]).await;
+    assert!(matches!(
+        e.reading(What::Noise),
+        Reading::Unsupported { .. }
+    ));
+    assert!(e.set(What::Noise, Choice::Off).await.is_err());
+    e.check();
+
+    // A chip nobody knows; and on a Wave Beam 2, which has an AB1562E, the chip of others, whose noise control made a real one drop its link.
+    for (name, chip) in [
+        (LIVE_BUDS_3, "AB1999"),
+        (LIVE_BUDS_3, "AB1562E"),
+        ("JBL Wave Beam 2", "AB1585_Earbuds"),
+    ] {
+        let mut lines = live_buds_3("20F1");
+        lines.truncate(1);
+        lines.push((10, race(0x5B, 0x0A00, &chip_key(chip))));
+        let e = connect(name, &lines).await;
+        sleep(Duration::from_secs(5)).await;
+        assert!(matches!(
+            e.reading(What::Noise),
+            Reading::Unsupported { .. }
+        ));
+        assert!(e.set(What::Noise, Choice::Off).await.is_err());
+        e.check();
+    }
+}

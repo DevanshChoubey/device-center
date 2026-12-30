@@ -101,6 +101,19 @@ fn older_pixel_buds_and_beats() {
     assert_eq!(Kind::beats(&device("SOUNDPEATS H3", &[SPP_UUID])), None);
 }
 
+// provenance: docs/earbuds-id-audit.md, "JBL with Airoha's chips": the name, and the chip maker's serial service.
+#[test]
+fn a_jbl_with_airohas_chip_needs_its_service() {
+    let tune = kind("JBL Tune 770NC", &[AIROHA_UUID, GFPS_UUID]);
+    let s = tune.snapshot(dc_core::DeviceId::from_bytes([7; 16]), None, None);
+    assert_eq!(
+        (s.model, s.brand, s.battery.len()),
+        (Some("JBL Tune 770NC"), Some(Brand::Jbl), 1)
+    );
+    // A real one listed no such service (PairFree 67877f47 docs/jbl/PROTOCOL.md section 10, issue 247): it stays what it was.
+    assert_eq!(kind("JBL Tune 770NC", &[GFPS_UUID]), Kind::Gfps(GFPS_UUID));
+}
+
 #[test]
 fn anything_less_is_not_opened_as_one() {
     for (name, uuids) in [

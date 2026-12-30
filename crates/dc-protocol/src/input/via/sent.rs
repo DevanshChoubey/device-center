@@ -545,6 +545,42 @@ pub static SENT: &[Sent] = &[
         Purpose::Change { read_back: 0xA70D },
         common!("usb_report_rate.c#L74-L89"),
     ),
+    lights(
+        0xA801,
+        "the version of the colours of its keys",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L132-L137"),
+    ),
+    lights(
+        0xA802,
+        "store its lights",
+        Purpose::Change { read_back: 0xA809 },
+        common!("rgb/keychron_rgb.c#L283-L291"),
+    ),
+    lights(
+        0xA805,
+        "how many lights it has",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L139-L143"),
+    ),
+    lights(
+        0xA806,
+        "which light each key has",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L145-L163"),
+    ),
+    lights(
+        0xA809,
+        "the colours of a few lights",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L181-L194"),
+    ),
+    lights(
+        0xA80A,
+        "set the colours of a few lights",
+        Purpose::Change { read_back: 0xA809 },
+        common!("rgb/keychron_rgb.c#L196-L209"),
+    ),
     not_seen(
         0xA901,
         "the version of the magnetic keys",
@@ -583,6 +619,16 @@ pub static SENT: &[Sent] = &[
         [hall!("L938-L941"), mkf!("L1591-L1594")],
     ),
 ];
+
+/// The lights of the keys of Keychron and Lemokey: what the maker's firmware does with each command. Nobody was seen to send it.
+const fn lights(command: u16, name: &'static str, purpose: Purpose, does: &'static str) -> Sent {
+    not_seen(
+        command,
+        name,
+        purpose,
+        [common!("keychron_raw_hid.c#L238-L241"), does],
+    )
+}
 
 /// What the profile shows afterwards.
 const PROFILE: Purpose = Purpose::Change { read_back: 0xA912 };

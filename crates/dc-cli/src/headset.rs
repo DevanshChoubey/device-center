@@ -88,6 +88,8 @@ pub(crate) enum SendWhat {
     CallSound,
     /// Bluetooth when the headset is switched on.
     StartBluetooth,
+    /// How loud you hear your own voice through the microphone in the ear cup.
+    EarCupSidetone,
     /// What the line-out of the base is for.
     LineOut,
     /// The ten bands of the equalizer, all of them at once, in decibels.
@@ -645,6 +647,7 @@ fn sent_values(offers: &HeadsetOffers, what: SendWhat) -> Vec<(String, HeadsetUn
         SendWhat::CallSound => sent_extra(offers, Extra::CallSound),
         SendWhat::StartBluetooth => sent_extra(offers, Extra::StartBluetooth),
         SendWhat::LineOut => sent_extra(offers, Extra::LineOut),
+        SendWhat::EarCupSidetone => sent_extra(offers, Extra::EarSidetone),
         // Too many to name them all: `sent_bands`.
         SendWhat::Equalizer => Vec::new(),
     }
@@ -747,6 +750,7 @@ fn send(
             ("call-sound", SendWhat::CallSound),
             ("start-bluetooth", SendWhat::StartBluetooth),
             ("line-out", SendWhat::LineOut),
+            ("ear-cup-sidetone", SendWhat::EarCupSidetone),
         ] {
             let values = sent_values(offers, what);
             if !values.is_empty() {

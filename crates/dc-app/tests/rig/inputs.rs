@@ -15,12 +15,12 @@ use dc_api::connected_inputs::ConnectedInput;
 use dc_api::input_devices::picture::{Picture, PictureError};
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
-    InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyCopyChoice, KeyDepth,
-    KeyEnds, KeyJob, KeyJobs, KeyLayers, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeyRequest,
-    KeyStroke, KeyWrite, LayerKey, LiftOff, Light, LightEffect, LightTraits, LightZone, Limits,
-    Macro, MacroEnd, MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS, Offer,
-    OlderCopy, OtherAction, PairRoom, PressDepth, RapidMove, RapidMoves, Sending, SentNote,
-    TrialView, Trials, Unstored, WheelMode, layer_action,
+    InputSettings, InputSnapshot, InputState, KeyAction, KeyBinding, KeyColours, KeyCopyChoice,
+    KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyLayers, KeyMap, KeyMemory, KeyOffer, KeyPosition,
+    KeyRequest, KeyStroke, KeyWrite, LayerKey, LiftOff, Light, LightEffect, LightTraits, LightZone,
+    Limits, Macro, MacroEnd, MacroId, MediaKey, MoreKeys, MouseButton, MouseFunction, NO_ACCESS,
+    Offer, OlderCopy, OtherAction, Painted, PairRoom, PressDepth, RapidMove, RapidMoves, Sending,
+    SentNote, TrialView, Trials, Unstored, WheelMode, layer_action,
 };
 use dc_api::peripherals::{Charge, Kind, Peripheral, PeripheralBattery};
 use dc_api::testing::ReplayOptions;
@@ -28,6 +28,7 @@ use dc_api::{ApiError, WriteOutcome};
 use dc_app::input_devices::{Answer, InputHub, InputService, ScreenTask, TrialAsk};
 use dc_app::route::Route;
 use dc_app::view::input::extras::ExtraAsk;
+use dc_app::view::input::key_colours::PaintAsk;
 use dc_core::input::SleepTimer;
 use dc_core::{
     Clock, DeviceId, Freshness, LinkState, Percent, ReadError, Reading, Timestamp, WriteState,
@@ -441,6 +442,11 @@ pub struct State {
     pub picture_released: Option<Result<(), ApiError>>,
     pub sent: Vec<Sending>,
     pub send_ends: Option<Result<SentNote, ApiError>>,
+    /// What a keyboard says of the colours of its keys, how often it was asked, and what it was asked for.
+    pub colours: Option<KeyColours>,
+    pub colour_reads: usize,
+    pub paints: Vec<PaintAsk>,
+    pub paint_ends: Option<Result<Painted, ApiError>>,
     pub trial: Option<TrialView>,
     pub trial_asks: Vec<TrialAsk>,
     pub trial_ends: Option<Result<(), ApiError>>,
@@ -610,6 +616,21 @@ impl InputService for Fake {
         self.0.lock().unwrap().releases.push(id);
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().picture_released.clone())
+    }
+
+    fn key_colours(&self, _id: DeviceId) -> Option<KeyColours> {
+        self.0.lock().unwrap().colours.clone()
+    }
+
+    fn read_key_colours(&self, _id: DeviceId) -> Answer<()> {
+        self.0.lock().unwrap().colour_reads += 1;
+        Box::new(|| Some(Ok(())))
+    }
+
+    fn paint(&self, _id: DeviceId, ask: PaintAsk) -> Answer<Painted> {
+        self.0.lock().unwrap().paints.push(ask);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().paint_ends.clone())
     }
 
     fn trial(&self) -> Option<TrialView> {
@@ -791,6 +812,7 @@ pub fn keys(all: Vec<(KeyOffer, KeyAction)>, changed: &[(u8, KeyAction)]) -> Inp
         to_keep: None,
         kept_here: false,
         cut_off: false,
+        ready: None,
         read_by_another: None,
         no_original: Vec::new(),
         own: Vec::new(),
@@ -1689,5 +1711,16 @@ pub fn huntsman() -> InputSnapshot {
     keys.rapid_needs_one = true;
     keys.farthest_move = Some(PressDepth(100));
     keys.memory = KeyMemory::Working;
+    s
+}
+
+/// A Keychron Q1 with a colour for each key, as far as its letters.
+pub fn coloured() -> InputSnapshot {
+    let mut s = q2he();
+    s.peripheral.name = Some("Keychron Q1".to_owned());
+    s.ids = (0x3434, 0x0107);
+    let keys = s.keys.as_mut().unwrap();
+    (keys.depths, keys.limits, keys.jobs) = (Vec::new(), None, KeyJobs::default());
+    (keys.depths_not_tried, keys.rapid_not_tried) = (false, false);
     s
 }

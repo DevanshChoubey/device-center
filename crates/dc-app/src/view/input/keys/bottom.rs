@@ -45,6 +45,8 @@ fn end_of(request: KeyRequest) -> LineAt {
         | KeyRequest::Macro(_)
         | KeyRequest::Deeper(..)
         | KeyRequest::Keep
+        | KeyRequest::Ready(_)
+        | KeyRequest::Unready
         | KeyRequest::PutAllBack => LineAt::Key,
     }
 }

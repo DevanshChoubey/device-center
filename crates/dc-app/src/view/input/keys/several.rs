@@ -139,7 +139,7 @@ fn refs(names: &[String]) -> Vec<&str> {
 }
 
 /// These names, with a number for what goes beyond four.
-pub(super) fn few(names: &[String]) -> String {
+pub(in crate::view::input) fn few(names: &[String]) -> String {
     match names.split_at_checked(3) {
         Some((first, rest)) if rest.len() > 1 => {
             format!("{} and {} more", first.join(", "), rest.len())

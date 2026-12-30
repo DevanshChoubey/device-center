@@ -31,6 +31,9 @@ a source, the only way we need two is when there is nothing official". It replac
 - A model on which nobody was seen to do it says so on its page and in `dcx`.
 - `NEVER_SENT` (firmware, reset, pairing, serial numbers and the like) is not touched by this rule.
 
+**Ready sets for games** (2026-12-29, `api/input_devices/ready.rs`): three sets of depths and rapid trigger for keyboards with magnetic keys. They send nothing of their own: only the changes of depth, rapid trigger and its distances that are listed below for each maker,
+each read back. The numbers (0.8, 1.0 and 2.6 mm; 0.3 and 0.5 mm) are our own reasoning, written down in `design/mock/NOTES.md`; no maker's are used. A key that could not get its old value back is left out.
+
 ## Rules for an entry
 
 - One line per USB id. Both the cable and the receiver id where a device has both.
@@ -1877,7 +1880,8 @@ Report 8. **First protocol**, 16 bytes after the number: command, 0, address (tw
 | `10` | `4A` | CID and MID |
 | `04` | `07`, `0F` | battery, charging. The byte is a percentage in ATK HUB, 1 to 100; 0 or more than 100 is no level |
 | `08`, `0E` | `09`, `17` | read the memory, the profile in use; the settings, the table of stages and buttons |
-| `07`, `0F` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
+| `12`, `17` | | which firmware it has; whether long range is on |
+| `07`, `0F`, `16` **change** | `01`, `02`, `03`, `05`, `0B`, `0C`, `0D`, `15`, `16` **change** | see below |
 
 **Never sent:** first protocol `05`, `06`, `13` (pairing), `09` (factory reset), `0D`, `5A`, `5B` (upgrade); second `13` (reset), `18` (writes any memory), `82`,
 `83` (pairing). The first protocol’s profile command (`0F`) is available only for the Keep operation described below. Macros remain closed. The guard checks the address, length and check bytes of each write, and refuses the left and the right button.
@@ -1901,6 +1905,9 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 | Light that shows the stage | `4C` to `53` | closed | two separate: OM `docs/vxe-r1-pro-testing.md` and AC `set_led_mode` |
 | Buttons 3 to 6 | `60`, four bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AC |
 | Keys on a button | `100`, 32 bytes each | `05` | ATK HUB 3.2.35, VX; two separate: RE and AH |
+| Performance mode: Basic, Competitive, Competitive Max | `B5`, six bytes: the sleep of the sensor as it was read, then 0, 1 or 2 | not built | ATK HUB 3.2.35 byte 185, VX; OM `ef29e64d` `docs/atk-testing.md` L170-L181 and L245-L254 |
+| Rotation of the sensor, -30 to 30 | `BD`: the angle, then 1 for on; 0 degrees is off | none has it | ATK HUB 3.2.35 byte 189, VX; the same document L108-L131 and L292-L295 |
+| Long range | commands `16` and `17` | not built | ATK HUB 3.2.35, VX; AC `a976598a` `docs/audit/ultra-long-range-hardware.md`, the frames of a real MAD R+ |
 
 **Rates** are not offered above 1000 Hz by cable, nor above what the receiver is listed with, unless the mouse already uses one.
 **Stages:** in the second protocol they are added and removed only on the R1 NK, where RE did it; others keep their number, and the app has no button to add or remove one.
@@ -1909,6 +1916,10 @@ A change reads the mouse's numbers and settings, writes only what differs and re
 A9 Ultimate+ and an A9 Plus 3.0 came with number 6, 1.2 mm, which AC calls "unmapped".
 **Sleep of the A9 Ultimate+ (1,53):** GR measured it on the mouse (its commit `6146f2fa`): the mouse was gone 11 seconds after the last movement whatever `AD` said, and 61 seconds with 60 at `BB`. A real device
 beats the app, so `BB` is what is shown, from 10 seconds to 4 minutes, and a change writes only `BB`: the time that ATK HUB shows (`AD`) and that of the sensor (`B5` to `B8`) stay as they were. GR writes all three; its commit says that `AD` does not count, and `src/mouse.rs` that a shorter time of the sensor stops the pointer sooner. The other A9 Ultimate+ (1,39) was not looked at: its sleep is closed.
+**Performance mode:** 3 ("MAX 13K") is known by its number only: then the row is not shown. ATK HUB offers Competitive Max on some mice, and its readers do not agree on which: it is there where an owner chose it (2,37 and 2,54), and where it is on already.
+**Rotation:** not on 2,128 and 2,137 (`SensorAngle` false in ATK HUB 3.2.37), on 42 others only from the firmware on that ATK HUB asks for (`turns_since`, AC `a976598a` `atk_control/hub_data.py` L246-L290; the mouse says its firmware to `12`), and only where the four bytes were ever written. An angle that is stored and off is shown as "Not turned".
+**Long range:** asked for only behind a receiver, as ATK HUB shows it, and not on the 23 mice that it leaves out (`FarDistance` false). A mouse that does not answer has no row.
+
 **Keeping changes after power-off.** The first-protocol A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro
 (2,8) update a working profile when changed. The **Keep in the mouse** action is available after Device Center
 has confirmed a change and has read the settings. It briefly switches profiles and returns to the profile that
@@ -1925,13 +1936,14 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 
 | Mouse | CID, MID | Changed by its owner | Source |
 | --- | --- | --- | --- |
-| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
+| A9 Ultimate | 1,3 | rate, stages, colours, lift-off, straight lines, ripple control, light, buttons, rotation | AC, OM (ripple control: OM `ef29e64d`, `docs/atk-testing.md`) |
 | A9 Ultra Max 2.0 Tri-Mode | 1,37 | rate, stages, debounce, sleep, straight lines, motion sync, ripple control, buttons | AC |
 | A9 Ultimate+ | 1,53 | everything but motion sync and ripple control; keys on buttons too | GR |
-| VXE R1 Pro; ATK MAD R+ | 2,8; 2,54 | everything but keys on buttons | AC, OM |
+| VXE R1 Pro | 2,8 | everything but keys on buttons, rotation and long range | AC, OM |
+| ATK MAD R+; F1 Pro Max | 2,54; 2,37 | everything but keys on buttons | AC; OM `ef29e64d` `docs/atk-testing.md` L100-L142 |
 | VXE R1 Pro Max; R1 SE+ | 2,27; 2,32 | everything but buttons | OM |
 | VXE R1 SE+ | 2,31 | rate, stages | AC |
-| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons | OM; AC |
+| X1 Pro Max; A9 Plus NK | 2,39; 2,83 | everything but light and buttons; the performance mode only of 2,83, and no rotation or long range | OM; AC |
 | VXE R1 NK (first protocol) | 2,67 | rate, stages, light, buttons | AC |
 | VXE R1 NK (second) | 2,8 | everything, keys on buttons too | RE |
 | VXE R1 S NK (second) | 2,9 | everything but keys on buttons | AC |
@@ -1949,7 +1961,8 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Rotation, sensor mode, choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Performance mode of the second protocol** (`1F`): AC takes it from another project. **Long range of the second:** its numbers mean something else there.
 
 ### Not certain
 
@@ -2644,6 +2657,32 @@ After its answer for the version of VIA, the keyboard is asked which of these it
 | `A7 0A` | stores all pairs. Sent only after `A7 08` has said that every pair is what it should be, once for a change. The keyboard does not say later whether it stored them, and the page says so | |
 
 The keyboard stores each change at once. **Never sent:** the factory reset (`A7 11`), the information for the firmware update (`A7 02`), the switch at the back (`A7 10`). **Not built:** N-key rollover (`A7 12`, `13`): the firmware refuses the change; see `docs/vendor-parity.md`; the language (`A7 03`, `04`): no row in the app yet.
+
+### The colour of each key of Keychron and Lemokey
+
+Added 2026-12-29. **No keyboard was read or changed**, by us or by anyone we know of, and the app and `dcx` say so. Source, official: the firmware that Keychron published, [Keychron/qmk_firmware 57e682ca](https://github.com/Keychron/qmk_firmware/blob/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/common/rgb/keychron_rgb.c#L132-L410)
+(GPL-2.0-or-later): `common/rgb/keychron_rgb.c` L132-L209, L283-L291, L331-L410, and `per_key_rgb.c` L28-L40. Facts only. The code is in `crates/dc-protocol/src/input/via/colours.rs` and `key_colours.rs`.
+
+**Which keyboards.** The ones in `crates/dc-protocol/src/input/via/colours.txt` (made by `scripts/keychron-colours.py`) whose keys we know, too. Each line has the ids, the number of lights in the build files (112 at most) and the folder that says so. On all of them the effect that shows the
+colours has the number 23.
+
+| Bytes | What | Read back by |
+|---|---|---|
+| `A8 01` | the version of these commands; only 1.0 is spoken | |
+| `A8 05` | how many lights it has | |
+| `A8 06` row, `FF FF FF` | which light each key of this row has | |
+| `A8 09` from, count | so many colours, 9 at most: hue, saturation, brightness | |
+| `A8 0A` from, count, colours | sets them, in its working memory only. The brightness is not used by the firmware and goes back as it was read | `A8 09` |
+| `A8 02` | stores everything about its lights | |
+| `07 03 02`, 23 | the effect, only with "Show them" and "Put the old effect back"; then `09 03` once, which stores it | `08 03 02` |
+
+- **Its lasting memory:** the firmware writes to it only with `A8 02`, not with each message. So one press of "Save" is one write: `A8 02` is sent once, after `A8 09` has said that every light is what it should be, and not at all when one differs. Whether it was stored cannot be read; the
+  keyboard only answers that it took the command. Choosing a colour in the app sends nothing.
+- **The firmware does not check the end of the list when colours are set:** beyond the last light it would write over something else. So nothing is changed unless `A8 05` says exactly the number of the build files (never 0, never more), and a message cannot be made beyond that
+  number. The guard refuses everything beyond 112. A keyboard that says another number is only told as "another number of lights".
+- **The way back:** every light and the effect are on the disk (`key-colours.json`) before the first change, and stay there. "Put the original back" and `dcx input colours <device> back` use them. "Show them" is read back, and the old effect stays in the copy.
+- **Not asked:** the bit of `A7 01` that says that a keyboard has these commands. The list and `A8 01` decide it.
+- **Never sent:** which lights belong to which zone and what the zones do (`A8 0D`, `0F`), and the lamps (`A8 04`). **Not built:** the kinds of the effect (`A8 07`, `08`), and zones.
 
 ### Magnetic keys of Keychron and Lemokey
 

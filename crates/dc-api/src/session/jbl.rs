@@ -34,8 +34,8 @@ use dc_protocol::jbl::four;
 use dc_protocol::jbl::frame::frames;
 use dc_protocol::jbl::guard::{Refusal, encode};
 use dc_protocol::jbl::messages::{
-    Batteries, Info, Level, Message, Request, STATUS, Unit, Unreadable, VoiceAware, VoiceLevel,
-    decode_all,
+    Batteries, Info, Level, Message, Request, STATUS, TouchKeys, Unit, Unreadable, VoiceAware,
+    VoiceLevel, decode_all,
 };
 use dc_protocol::jbl::models::{Dialect, JblModel};
 use dc_transport::Link;
@@ -46,15 +46,15 @@ use tracing::{Instrument as _, debug, info, info_span};
 mod values;
 
 use self::values::{
-    command_of, error_of, feature, invalid, level, no_value, not_on_model, not_read_yet, own,
+    Kept, command_of, error_of, feature, invalid, level, no_value, not_on_model, not_read_yet, own,
     raw_level, read_request, set_request, start, unanswered,
 };
 use super::SessionCommand;
 use super::reading::{fail, first_read_over, observe, reopen, waiting_since};
 use super::sony_v1::SessionEnd;
 use crate::jbl::{
-    JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, for_setting,
-    jbl_unreadable,
+    JblReadings, JblSetting, NO_IDENTITY, NOT_OPENED, OTHER_DEVICE, OTHER_PRODUCT, TOUCH_KEPT,
+    TOUCH_NO_MODES, TOUCH_NOT_SAID, TouchSet, for_setting, jbl_unreadable,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
@@ -62,6 +62,8 @@ use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 const PUSH_WAIT: Duration = Duration::from_millis(2500);
 /// How long an answer is waited for before the next request.
 const ANSWER_WAIT: Duration = Duration::from_secs(4);
+/// After so long without an answer none is expected any more.
+const FORGET: Duration = Duration::from_secs(30);
 /// The shortest time between two writes to the device.
 const PACE: Duration = Duration::from_millis(450);
 /// How long after a change the setting is asked for, when the device said nothing.
@@ -97,10 +99,14 @@ pub(crate) async fn run_jbl(
         initialised: false,
         sent_at: None,
         asked: None,
+        owed: Vec::new(),
         reads: VecDeque::new(),
         write: None,
         battery_in_info: false,
-        voice: VoiceLevel::Low,
+        kept: Kept {
+            voice: VoiceLevel::Low,
+            touch: [None; 2],
+        },
     };
     session.run().instrument(span).await
 }
@@ -124,7 +130,31 @@ struct Write {
     sent: Option<Instant>,
     /// When the setting is asked for again; `None` once it was.
     read_back: Option<Instant>,
+    /// Whether the device has to say what it does now before this may go out.
+    before: Before,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// What a change needs before it is sent. Touch controls are built from what both earbuds do now, and that may have been changed in JBL's
+/// app since it was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Before {
+    /// The question is still to be sent.
+    Ask,
+    /// Its answer is waited for.
+    Asked,
+    /// Nothing more.
+    Ready,
+}
+
+impl Before {
+    fn of(setting: JblSetting) -> Self {
+        if read_request(setting) == Request::Touch {
+            Self::Ask
+        } else {
+            Self::Ready
+        }
+    }
 }
 
 impl Write {
@@ -149,13 +179,16 @@ struct Session {
     sent_at: Option<Instant>,
     /// The request waiting for its answer, and when the wait ends.
     asked: Option<(Request, Instant)>,
+    /// The questions that got no answer in time, and when they were given up. An answer does not say which question it is to, so the next
+    /// one to the same question may be the late one: it confirms no change.
+    owed: Vec<(Request, Instant)>,
     /// What is still to be asked.
     reads: VecDeque<Request>,
     write: Option<Write>,
     /// The device information has the battery.
     battery_in_info: bool,
-    /// The level of `VoiceAware` the device reported last: it goes along when it is turned off.
-    voice: VoiceLevel,
+    /// What the device reported last that goes along with a change.
+    kept: Kept,
 }
 
 impl Session {
@@ -204,6 +237,8 @@ impl Session {
                 not_read_yet(&mut j.adaptive_noise_cancelling);
                 not_read_yet(&mut j.auto_compensation);
                 not_read_yet(&mut j.auto_play);
+                not_read_yet(&mut j.left_touch);
+                not_read_yet(&mut j.right_touch);
             }
         });
     }
@@ -339,6 +374,7 @@ impl Session {
             (model.adaptive, Request::Adaptive),
             (model.compensation, Request::Compensation),
             (model.auto_play, Request::AutoPlay),
+            (model.touch.is_some(), Request::Touch),
         ] {
             if has && !self.reads.contains(&request) {
                 self.reads.push_back(request);
@@ -412,10 +448,20 @@ impl Session {
             }
         }
         let request = match self.write.as_mut() {
+            Some(write) if write.sent.is_none() && write.before != Before::Ready => {
+                write.before = Before::Asked;
+                self.asked = Some((Request::Touch, after(now, ANSWER_WAIT)));
+                Request::Touch
+            }
             Some(write) if write.sent.is_none() => {
                 write.sent = Some(now);
                 write.read_back = Some(after(now, READ_BACK_AFTER));
-                set_request(write.setting, self.voice)
+                let Some(request) = set_request(self.model, write.setting, self.kept) else {
+                    // It could be built when the change was accepted.
+                    self.not_confirmed();
+                    return Ok(());
+                };
+                request
             }
             Some(write) if write.read_back.is_some_and(|at| at <= now) => {
                 write.read_back = None;
@@ -452,7 +498,11 @@ impl Session {
             && due <= now
         {
             self.asked = None;
+            self.owed.push((request, now));
             self.no_answer(request, &Reading::Error(ReadError::NoReply));
+            if request == Request::Touch {
+                self.touch_not_said();
+            }
         }
         if self
             .write
@@ -486,12 +536,17 @@ impl Session {
                     Request::Adaptive => unanswered(&mut j.adaptive_noise_cancelling, shown),
                     Request::Compensation => unanswered(&mut j.auto_compensation, shown),
                     Request::AutoPlay => unanswered(&mut j.auto_play, shown),
+                    Request::Touch => {
+                        unanswered(&mut j.left_touch, shown);
+                        unanswered(&mut j.right_touch, shown);
+                    }
                     Request::Info
                     | Request::Battery
                     | Request::Hello
                     | Request::SetAdaptive(_)
                     | Request::SetCompensation(_)
                     | Request::SetAutoPlay(_)
+                    | Request::SetTouch(..)
                     | Request::SetNoiseMode(_)
                     | Request::SetAncLevel(_)
                     | Request::SetEqualizer(_)
@@ -540,7 +595,7 @@ impl Session {
             }
             Message::VoiceAware(v) => {
                 let value = v.map(|(on, level)| {
-                    self.voice = level;
+                    self.kept.voice = level;
                     JblSetting::VoiceAware(if on { level.on() } else { VoiceAware::Off })
                 });
                 self.report(Request::VoiceAware, value);
@@ -557,6 +612,7 @@ impl Session {
                 self.report(Request::Compensation, v.map(JblSetting::AutoCompensation));
             }
             Message::AutoPlay(v) => self.report(Request::AutoPlay, v.map(JblSetting::AutoPlay)),
+            Message::Touch(ears) => self.touch(ears),
             Message::NoiseAnswer => self.noise_answered(),
             Message::Refused(command) => self.refused(command),
             Message::Acknowledged(command) => self.acknowledged(command),
@@ -576,6 +632,63 @@ impl Session {
         }
     }
 
+    /// One answer has both earbuds; one that is not in it is not reported.
+    fn touch(&mut self, ears: [Option<TouchKeys>; 2]) {
+        self.kept.touch = ears;
+        let late = self.was_owed(Request::Touch);
+        let [left, right] = ears.map(|keys| keys.map(TouchKeys::set));
+        for setting in [
+            left.map(JblSetting::LeftTouch),
+            right.map(JblSetting::RightTouch),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            self.report_as(Request::Touch, Ok(setting), late);
+        }
+        self.answered(Request::Touch);
+        self.no_answer(Request::Touch, &Reading::Error(ReadError::NotReported));
+        self.touch_said(late);
+    }
+
+    /// The earbuds said what they do now: the change that waited for it may go out, unless it may not replace that. A late answer is of
+    /// another time, so they are asked once more.
+    fn touch_said(&mut self, late: bool) {
+        let Some(write) = self.write.as_mut().filter(|w| w.before == Before::Asked) else {
+            return;
+        };
+        if late {
+            write.before = Before::Ask;
+            return;
+        }
+        write.before = Before::Ready;
+        let setting = write.setting;
+        if let Err(error) = self.refused_touch(setting) {
+            self.give_up(error);
+        }
+    }
+
+    /// The question before a change of the touch controls got no answer: the change is not sent.
+    fn touch_not_said(&mut self) {
+        if self
+            .write
+            .as_ref()
+            .is_some_and(|w| w.before == Before::Asked)
+        {
+            self.give_up(ApiError::Refused {
+                reason: TOUCH_NOT_SAID,
+            });
+        }
+    }
+
+    /// Ends the change in flight with an error.
+    fn give_up(&mut self, error: ApiError) {
+        if let Some(write) = self.write.take() {
+            self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
+            let _ = write.reply.send(Err(error));
+        }
+    }
+
     /// One answer has both of these: neither is asked for after it, and one that was not in it is not reported.
     fn noise_answered(&mut self) {
         for request in [Request::Adaptive, Request::Compensation] {
@@ -592,7 +705,9 @@ impl Session {
         if let Some(write) = self.write.as_mut()
             && write.sent.is_some()
             && write.read_back.is_some()
-            && command == command_of(self.model, set_request(write.setting, self.voice))
+            && command
+                == set_request(self.model, write.setting, self.kept)
+                    .map_or(0, |r| command_of(self.model, r))
         {
             write.read_back = Some(Instant::now());
         }
@@ -610,17 +725,20 @@ impl Session {
                     reason: REFUSED.to_owned(),
                 },
             );
+            if request == Request::Touch {
+                self.touch_not_said();
+            }
             return;
         }
         // Once the setting was asked for again, a refusal may be of that request.
         if self.write.as_ref().is_some_and(|w| {
             w.sent.is_some()
                 && w.read_back.is_some()
-                && command == command_of(self.model, set_request(w.setting, self.voice))
-        }) && let Some(write) = self.write.take()
-        {
-            self.readings(|j| for_setting!(j, write.setting, |r, v| fail(r, v)));
-            let _ = write.reply.send(Err(CHANGE_REFUSED));
+                && command
+                    == set_request(self.model, w.setting, self.kept)
+                        .map_or(0, |r| command_of(self.model, r))
+        }) {
+            self.give_up(CHANGE_REFUSED);
         }
     }
 
@@ -655,6 +773,26 @@ impl Session {
 
     /// The device reported a setting: it confirms the change in flight, or keeps it waiting.
     fn report(&mut self, request: Request, reported: Result<JblSetting, Unreadable>) {
+        let late = self.was_owed(request);
+        self.report_as(request, reported, late);
+    }
+
+    /// Whether an answer to `request` is still to come from before the change in flight. The oldest one is taken to come first.
+    fn was_owed(&mut self, request: Request) -> bool {
+        self.owed.retain(|(_, at)| at.elapsed() < FORGET);
+        let at = self.owed.iter().position(|(owed, _)| *owed == request);
+        let given_up = at.map(|at| self.owed.remove(at).1);
+        let sent = self.write.as_ref().and_then(|w| w.sent);
+        given_up.is_some_and(|at| sent.is_none_or(|sent| sent >= at))
+    }
+
+    /// [`Self::report`]; with `late` it is no answer to the change in flight, and the value is asked for again.
+    fn report_as(
+        &mut self,
+        request: Request,
+        reported: Result<JblSetting, Unreadable>,
+        late: bool,
+    ) {
         self.answered(request);
         if !self.model_has(request) {
             return;
@@ -674,11 +812,11 @@ impl Session {
             }
         };
         // A change still waiting for its turn is met by this report as well, and is not sent then.
-        let confirmed = write.as_ref().is_some_and(|w| w.setting == value);
+        let confirmed = !late && write.as_ref().is_some_and(|w| w.setting == value);
         // Another value after the change went out: ask once more, now.
         if let Some(write) = write.as_mut()
             && write.sent.is_some()
-            && write.read_back.is_some()
+            && (write.read_back.is_some() || late)
             && !confirmed
         {
             write.read_back = Some(Instant::now());
@@ -721,12 +859,17 @@ impl Session {
             Request::Adaptive => j.adaptive_noise_cancelling = no_value(shown),
             Request::Compensation => j.auto_compensation = no_value(shown),
             Request::AutoPlay => j.auto_play = no_value(shown),
+            Request::Touch => {
+                j.left_touch = no_value(shown);
+                j.right_touch = no_value(shown);
+            }
             Request::Info
             | Request::Battery
             | Request::Hello
             | Request::SetAdaptive(_)
             | Request::SetCompensation(_)
             | Request::SetAutoPlay(_)
+            | Request::SetTouch(..)
             | Request::SetNoiseMode(_)
             | Request::SetAncLevel(_)
             | Request::SetEqualizer(_)
@@ -751,6 +894,7 @@ impl Session {
                     setting,
                     sent: None,
                     read_back: None,
+                    before: Before::of(setting),
                     reply,
                 });
             }
@@ -766,7 +910,11 @@ impl Session {
     /// The change to send, or `None` when the device reported this value already.
     fn begin(&self, setting: Setting) -> Result<Option<JblSetting>, ApiError> {
         let setting = own(setting, self.model)?;
-        match encode(self.model, set_request(setting, self.voice)) {
+        self.refused_touch(setting)?;
+        let Some(request) = set_request(self.model, setting, self.kept) else {
+            return Err(not_on_model(setting));
+        };
+        match encode(self.model, request) {
             Ok(_) => {}
             Err(Refusal::InvalidValue) => {
                 return Err(ApiError::InvalidValue {
@@ -785,6 +933,42 @@ impl Session {
         let mut begun = Err(ApiError::StateUnknown { feature: name });
         self.readings(|j| begun = for_setting!(j, setting, |r, v| start(r, v, now, name)));
         Ok(begun?.then_some(setting))
+    }
+
+    /// Refuses to replace touch controls that could not be put back, and a set whose modes nobody knows.
+    fn refused_touch(&self, setting: JblSetting) -> Result<(), ApiError> {
+        let [left, right] = self.kept.touch;
+        let (now, set) = match setting {
+            JblSetting::LeftTouch(set) => (left, set),
+            JblSetting::RightTouch(set) => (right, set),
+            JblSetting::NoiseControl(_)
+            | JblSetting::NoiseCancellingLevel(_)
+            | JblSetting::Equalizer(_)
+            | JblSetting::SpatialSound(_)
+            | JblSetting::LowVolumeEqualizer(_)
+            | JblSetting::VoicePrompts(_)
+            | JblSetting::VoiceAware(_)
+            | JblSetting::Balance(_)
+            | JblSetting::PowerOff(_)
+            | JblSetting::AdaptiveNoiseCancelling(_)
+            | JblSetting::AutoCompensation(_)
+            | JblSetting::AutoPlay(_) => return Ok(()),
+        };
+        let Some(page) = self.model.touch else {
+            return Err(not_on_model(setting));
+        };
+        let refused = |reason| Err(ApiError::Refused { reason });
+        match (set, now.map(TouchKeys::set)) {
+            (TouchSet::Other, _) => Err(ApiError::InvalidValue {
+                what: feature(setting),
+            }),
+            (_, None) => Err(ApiError::StateUnknown {
+                feature: feature(setting),
+            }),
+            (_, Some(TouchSet::Other)) => refused(TOUCH_KEPT),
+            _ if TouchKeys::of(set, self.kept.touch, page).is_none() => refused(TOUCH_NO_MODES),
+            _ => Ok(()),
+        }
     }
 
     /// No report of the value asked for came in time.

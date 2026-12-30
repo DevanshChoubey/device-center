@@ -4,12 +4,13 @@ use std::time::Duration;
 
 use super::{
     AT_ACTIVE, AT_BUTTONS, AT_COLOURS, AT_COUNT, AT_DEBOUNCE, AT_LIFT, AT_LIGHT, AT_MOTION,
-    AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_SENSOR_SLEEP, AT_SHORTCUTS, AT_SLEEP,
-    AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2, CHARGING, CONFIG, HANDSHAKE,
-    IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE, PROFILE_V1, READ, REPORT, SET_BUTTON,
-    SET_DEBOUNCE, SET_LIFT, SET_MOTION, SET_PROFILE_V1, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE,
-    SET_STRAIGHT, STAGES, V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE,
-    V2_TABLE, V2_TABLE_LENGTH, WRITE, number,
+    AT_PULSAR_SLEEP, AT_RADIO_SLEEP, AT_RATE, AT_RIPPLE, AT_ROTATION, AT_SENSOR_SLEEP,
+    AT_SHORTCUTS, AT_SLEEP, AT_STAGES, AT_STRAIGHT, AT_WIDE_STAGES, BATTERY_V1, BATTERY_V2,
+    CHARGING, CONFIG, FIRMWARE_V1, HANDSHAKE, IDENTITY_V1, IDENTITY_V2, LINK, MEMORY, ONLINE,
+    PROFILE_V1, RANGE, READ, REPORT, SET_BUTTON, SET_DEBOUNCE, SET_LIFT, SET_MOTION,
+    SET_PROFILE_V1, SET_RANGE, SET_RATE, SET_RIPPLE, SET_SLEEP, SET_STAGE, SET_STRAIGHT, STAGES,
+    V1, V1_LENGTH, V1_SUM, V2, V2_BUTTONS, V2_CLASS, V2_LENGTH, V2_PIECE, V2_TABLE,
+    V2_TABLE_LENGTH, WRITE, number,
 };
 use crate::input::guard::Frame;
 use crate::input::{Exchange, Family};
@@ -62,6 +63,14 @@ fn writable(address: u16, data: &[u8]) -> bool {
         (AT_SLEEP | AT_RADIO_SLEEP | AT_PULSAR_SLEEP, 2) => pairs && first > 0,
         (AT_STRAIGHT | AT_MOTION | AT_RIPPLE, 2) => pairs && first <= 1,
         (AT_SENSOR_SLEEP, 4) => pairs && first == 1 && data.get(2) != Some(&0),
+        // The same two with the mode behind them, of which 3 is only known by its number.
+        (AT_SENSOR_SLEEP, 6) => pairs && first <= 1 && data.get(4).is_some_and(|m| *m <= 2),
+        // Turned by some degrees and on, or by none and off.
+        (AT_ROTATION, 4) => {
+            let degrees = first.cast_signed();
+            let on = u8::from(degrees != 0);
+            pairs && ANGLES.contains(&degrees) && data.get(2) == Some(&on)
+        }
         // Off, as the maker's app writes it: no effect, and perhaps no brightness, both without a check byte.
         (AT_LIGHT, 8) => {
             let empty = |p: &[u8]| p == [0, 0];
@@ -83,6 +92,9 @@ fn writable(address: u16, data: &[u8]) -> bool {
         _ => false,
     }
 }
+
+/// How far the sensor can be turned: ATK HUB (`Konzumik/vxe-ctl` a3aeeb6d, `ref/PROTOCOL.md`, byte 189).
+pub(super) const ANGLES: std::ops::RangeInclusive<i8> = -30..=30;
 
 /// The codes of the polling rates in the first protocol.
 const RATE_CODES: [u8; 7] = [0x08, 0x04, 0x02, 0x01, 0x10, 0x20, 0x40];
@@ -120,6 +132,12 @@ pub(super) enum Ask {
     /// Which of its stored profiles the mouse uses.
     Profile,
     SetProfile(u8),
+    Firmware,
+    /// Whether its radio reaches further.
+    Range,
+    SetRange {
+        on: bool,
+    },
     Read {
         address: u16,
         length: u8,
@@ -190,6 +208,7 @@ impl Ask {
     pub(super) fn is_change(&self) -> bool {
         match self {
             Self::Write { .. }
+            | Self::SetRange { .. }
             | Self::SetRate { .. }
             | Self::SetStage { .. }
             | Self::SetLift { .. }
@@ -205,6 +224,8 @@ impl Ask {
             | Self::Identity
             | Self::Battery
             | Self::Profile
+            | Self::Firmware
+            | Self::Range
             | Self::Read { .. }
             | Self::Link
             | Self::IdentityAt { .. }
@@ -224,6 +245,9 @@ impl Ask {
             Self::Battery => first(BATTERY_V1, 0, 0, &[]),
             Self::Profile => first(PROFILE_V1, 0, 0, &[]),
             Self::SetProfile(profile) => first(SET_PROFILE_V1, 0, 1, &[*profile]),
+            Self::Firmware => first(FIRMWARE_V1, 0, 0, &[]),
+            Self::Range => first(RANGE, 0, 0, &[]),
+            Self::SetRange { on } => first(SET_RANGE, 0, 10, &[u8::from(*on)]),
             Self::Read { address, length } => first(READ, *address, *length, &[]),
             Self::Write { address, data } => {
                 let length = u8::try_from(data.len()).unwrap_or(0);
@@ -388,6 +412,11 @@ fn of_first(bytes: &[u8]) -> Option<Ask> {
             let profile = *bytes.get(6)?;
             (profile < 4).then_some(Ask::SetProfile(profile))?
         }
+        FIRMWARE_V1 => Ask::Firmware,
+        RANGE => Ask::Range,
+        SET_RANGE => Ask::SetRange {
+            on: *bytes.get(6)? == 1,
+        },
         READ => {
             let known = readable(address, length);
             known.then_some(Ask::Read { address, length })?
@@ -407,7 +436,7 @@ fn readable(address: u16, length: u8) -> bool {
     let shortcut = WRITABLE_BUTTONS
         .into_iter()
         .any(|n| within(shortcut_at(n), SHORTCUT.into()));
-    (1..=10).contains(&length) && (within(0, 0xBD) || shortcut || within(AT_WIDE_STAGES, 48))
+    (1..=10).contains(&length) && (within(0, 0xC1) || shortcut || within(AT_WIDE_STAGES, 48))
 }
 
 fn of_second(bytes: &[u8]) -> Option<Ask> {

@@ -239,6 +239,7 @@ const fn number_of(what: Extra) -> Option<u8> {
         | Extra::GameBudsRightSingle
         | Extra::GameBudsRightDouble
         | Extra::LineOut
+        | Extra::EarSidetone
         | Extra::MuteLight
         | Extra::ScreenBrightness
         | Extra::ScreenOff

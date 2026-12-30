@@ -23,13 +23,14 @@ use super::check::{ChangeNote, changes_something};
 use super::deep_words::no_depth;
 use super::macro_copies::Kept as Ours;
 use super::macros::StoredMacro;
+use super::ready::ready_state;
 use super::settings::{Desk, FRESH, Fault, NO_ANSWER, NOT_SENT, read_by_another};
 use super::{
     Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, InputDevices, InputField,
     InputSetting, InputSnapshot, JobChange, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds,
     KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, KeySet, KeyStroke, Known, MoreKeys,
     MouseFunction, Order, OtherAction, PressDepth, ProfileKey, RapidDistances, RapidMove,
-    RapidMoves, SecondPress, Shared, Worker, exchange, hear,
+    RapidMoves, ReadySet, ReadyState, SecondPress, Shared, Worker, exchange, hear,
 };
 use crate::session::reading::update;
 use crate::{ApiError, Ticket, WriteOutcome};
@@ -225,6 +226,8 @@ pub struct InputKeys {
     pub cut_off: bool,
     /// The last conversation ended at once, because another program reads how deep the keys are ([`InputSnapshot::read_by_another`]).
     pub read_by_another: Option<&'static str>,
+    /// The ready set that is in use, or was begun; `None` also when every key is as before it.
+    pub ready: Option<ReadyState>,
     /// The last change, unless the device confirmed it.
     pub change: Option<KeyWrite>,
 }
@@ -242,6 +245,7 @@ impl InputDevices {
         drop(backups);
         self.shared.keep_trials_in(dir);
         self.shared.keep_extras_in(dir);
+        self.shared.keep_key_colours_in(dir);
         self.keep_macros_in(dir);
     }
 
@@ -354,7 +358,7 @@ impl InputDevices {
         ticket
     }
 
-    fn change_keys(&self, id: DeviceId, requested: KeyRequest) -> Ticket<WriteOutcome> {
+    pub(super) fn change_keys(&self, id: DeviceId, requested: KeyRequest) -> Ticket<WriteOutcome> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
         }
@@ -390,6 +394,10 @@ pub enum KeyRequest {
     Deeper(KeyPosition, DeeperChange),
     /// One button gets a macro of ours ([`InputDevices::store_macro`]).
     Macro(KeyPosition),
+    /// A few keys get what a ready set has for them ([`InputDevices::use_ready_set`]).
+    Ready(ReadySet),
+    /// Every key that a ready set changed gets what it had before.
+    Unready,
     /// Every key as in the copy, and how far it is pressed.
     PutAllBack,
     /// How the keys react now is also stored in the keyboard.
@@ -409,7 +417,9 @@ impl KeyRequest {
             | Self::Job(..)
             | Self::Deeper(..)
             | Self::Macro(_)
-            | Self::Keep => true,
+            | Self::Keep
+            | Self::Ready(_)
+            | Self::Unready => true,
         }
     }
 
@@ -445,7 +455,10 @@ impl KeyRequest {
             KeyRequest::PutAllBack => keys::restore(model, slot, backup, now),
             KeyRequest::Keep => keys::keep(model, backup, now),
             // Only what was read back goes on a button (`macros.rs`).
-            KeyRequest::Macro(_) => Err(NotChanged::NotPossible),
+            // A ready set is several changes (`ready.rs`).
+            KeyRequest::Macro(_) | KeyRequest::Ready(_) | KeyRequest::Unready => {
+                Err(NotChanged::NotPossible)
+            }
         }
     }
 }
@@ -693,6 +706,7 @@ impl InputSnapshot {
             deeper_before: backup.and_then(keys::deeper_before),
             changed_settings: changed_settings.unwrap_or_default(),
             cut_off: backup.is_some_and(KeyBackup::is_cut_off),
+            ready: None,
             read_by_another: None,
             change,
         });
@@ -917,6 +931,8 @@ impl InputKeys {
                 | KeyRequest::Macro(_)
                 | KeyRequest::Job(..)
                 | KeyRequest::Deeper(..)
+                | KeyRequest::Ready(_)
+                | KeyRequest::Unready
                 | KeyRequest::PutAllBack
                 | KeyRequest::Keep => false,
             };
@@ -928,7 +944,9 @@ impl InputKeys {
             return Err(refused(LET_GO_ONE));
         }
         match requested {
-            KeyRequest::PutAllBack => Ok(()),
+            KeyRequest::Ready(set) => self.ready_plan(set).map(|_| ()),
+            // What is saved is on the disk.
+            KeyRequest::PutAllBack | KeyRequest::Unready => Ok(()),
             KeyRequest::Keep => match &self.to_keep {
                 None => Err(refused(CANNOT_KEEP)),
                 Some(keys) if keys.is_empty() => Err(refused(IS_KEPT)),
@@ -942,27 +960,7 @@ impl InputKeys {
                     None => Ok(()),
                 }
             }
-            KeyRequest::One(position, change) => {
-                let offer = self.offers.iter().find(|o| o.position == position);
-                let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
-                match (&offer.read_only, change) {
-                    (Some(why), _) => Err(refused(super::settings::reason(why))),
-                    (None, KeyChange::Original) if self.no_original.contains(&position) => {
-                        Err(refused(NO_ORIGINAL))
-                    }
-                    (None, KeyChange::Function(function)) => self.has(function),
-                    (
-                        None,
-                        KeyChange::Key(_)
-                        | KeyChange::Mouse(_)
-                        | KeyChange::Media(_)
-                        | KeyChange::Off
-                        | KeyChange::Original,
-                    ) => Ok(()),
-                }?;
-                let way = self.way_back(position, change);
-                way.map_err(|why| refused(why.reason()))
-            }
+            KeyRequest::One(position, change) => self.can_do(position, change),
             KeyRequest::Depth(position, change) => self.can_react(position, change),
             KeyRequest::Job(position, change) => self.can_get(position, change),
             KeyRequest::Deeper(position, change) => self.can_go_deeper(position, change),
@@ -974,6 +972,29 @@ impl InputKeys {
                     .map_err(|error| self.naming(position, error))
             }),
         }
+    }
+
+    /// Whether this key can get this job, by what is known.
+    fn can_do(&self, position: KeyPosition, change: KeyChange) -> Result<(), ApiError> {
+        let offer = self.offers.iter().find(|o| o.position == position);
+        let offer = offer.ok_or(ApiError::InvalidValue { what: "key" })?;
+        match (&offer.read_only, change) {
+            (Some(why), _) => Err(refused(super::settings::reason(why))),
+            (None, KeyChange::Original) if self.no_original.contains(&position) => {
+                Err(refused(NO_ORIGINAL))
+            }
+            (None, KeyChange::Function(function)) => self.has(function),
+            (
+                None,
+                KeyChange::Key(_)
+                | KeyChange::Mouse(_)
+                | KeyChange::Media(_)
+                | KeyChange::Off
+                | KeyChange::Original,
+            ) => Ok(()),
+        }?;
+        let way = self.way_back(position, change);
+        way.map_err(|why| refused(why.reason()))
     }
 
     /// Whether the keyboard has rapid trigger: not one of whose keys none can move for it.
@@ -1609,6 +1630,7 @@ impl Desk<'_> {
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
             if let Some(keys) = &mut snapshot.keys {
                 keys.own = on_buttons(reading, &own);
+                keys.ready = backups.and_then(|b| ready_state(keys, id, b));
                 // Whose macro it is was not asked now.
                 let unsure = on_buttons(reading, &not_asked);
                 let mut offers = keys.offers.iter_mut();
@@ -1794,6 +1816,10 @@ impl Desk<'_> {
         backups: &Backups,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
+        if let KeyRequest::Ready(_) | KeyRequest::Unready = requested {
+            // Never without a copy: `change_ready_set`.
+            return self.change_ready_set(known, (slot, id), requested, backups, note);
+        }
         if known.keys(slot).is_none() {
             self.read_keys(known, slot, Some(backups), None)?;
         }
@@ -2040,7 +2066,7 @@ impl Known {
         })
     }
 
-    fn keys(&mut self, slot: u8) -> Option<&mut InputKeys> {
+    pub(super) fn keys(&mut self, slot: u8) -> Option<&mut InputKeys> {
         self.snapshots.get_mut(&slot)?.keys.as_mut()
     }
 

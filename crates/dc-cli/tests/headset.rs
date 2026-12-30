@@ -593,3 +593,24 @@ fn gamebuds_buttons_never_offer_an_action_that_makes_the_table_unreadable() {
     assert_eq!(code, 1);
     assert!(!out.contains("Confirmed"));
 }
+
+#[test]
+fn a_nova_elite_is_sent_the_sidetone_of_its_other_microphone() {
+    let status = "out 01 b0\nin 01 b0 01 02 01 02 57 40 05 01 02 0a 03 00 08 08 02 00\n";
+    let screen = "out 01 80\nin 01 80 05 0a 00 01 00 00 00 00 01 02\n";
+    let name = "SteelSeries Arctis Nova Elite";
+    let sent = format!("dongle 1038 2244\n{status}{screen}{status}out 01 39 01 06\n");
+    let (code, out, err) = dcx(&sent, &["send", name, "ear-cup-sidetone", "medium"]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let omni = format!("dongle 1038 2290\n{status}{screen}");
+    let omni = dcx(
+        &omni,
+        &[
+            "send",
+            "SteelSeries Arctis Nova Pro Omni",
+            "ear-cup-sidetone",
+            "medium",
+        ],
+    );
+    assert_eq!(omni.0, 2);
+}

@@ -6,6 +6,7 @@
 
 pub mod access;
 pub mod extras;
+pub mod key_colours;
 mod keys;
 pub mod macros;
 mod names;
@@ -21,10 +22,11 @@ pub use keys::{
     DEPTH_TITLE, DOES_TITLE, DeepCell, DeepDraft, DeepPoint, DeepRow, DeepView, DeeperRow,
     DeeperView, DepthCell, DepthSlider, DepthView, Drawing, ForAll, GUARD_TITLE, JOBS_ROW,
     JOBS_TITLE, JobCell, JobClick, JobDraft, JobKind, JobsView, KeepRow, KeyAsk, KeyAsks, KeyCell,
-    KeysPage, KeysView, LayerPart, LineAt, MacroChips, OlderCopies, Opened, PRESSES, PairWay,
-    Picked, Picks, ProfileDepthView, PutBack, RapidWay, SecondKey, Slides, TapTime, Target,
-    Together, TogetherDraft, depth_mark, depth_page, has_depths, has_jobs, has_keys, jobs_page,
-    keys_page, keys_title, part, put_back,
+    KeysPage, KeysView, LayerPart, LineAt, MacroChips, OlderCopies, Opened, PRESSES, PUT_BACK,
+    PairWay, Picked, Picks, ProfileDepthView, PutBack, READY, READY_LEAD, RapidWay, ReadyChange,
+    ReadyList, ReadyView, SecondKey, Slides, TapTime, Target, Together, TogetherDraft, depth_mark,
+    depth_page, has_depths, has_jobs, has_keys, jobs_page, keys_page, keys_title, part, put_back,
+    ready_list, ready_name, ready_page, ready_sub,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
 pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};

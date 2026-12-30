@@ -21,6 +21,13 @@
   const worn = { type: "switch", key: "worn", title: "Pause when taken off", sub: "Playback goes on when you put them on again", value: "on" };
   const voice = { type: "choice", key: "voice", title: "VoiceAware", sub: "How much of your own voice you hear in a call", value: "Off", options: ["Off", "Low", "Medium", "High"].map(p => [p, p]) };
   const poweroff = { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) };
+  /* What the touch controls of an earbud are for; under it what each gesture does then. */
+  const TOUCH = { "Playback": "One tap plays or pauses, two go to the next track, three to the previous one. Hold for the voice assistant",
+    "Noise control": "One tap goes to the next noise control mode, two turn TalkThru on or off", "Volume": "One tap is louder, two are quieter" };
+  const KEPT = "The earbud does something device-center could not set again, so it does not replace it.";
+  const ear = (key, title, value) => ({ type: "choice", key, title, value, options: ["Playback", "Noise control", "Volume", "Nothing"].map(p => [p, p]), ...(TOUCH[value] ? { sub: TOUCH[value] } : {}) });
+  const touch = (right = "Playback") => ({ title: "Touch controls", rows: [ear("left", "Left earbud", "Noise control"),
+    right === "other" ? { ...ear("right", "Right earbud", "Something else"), locked: KEPT } : ear("right", "Right earbud", right)] });
   const untried = what => `Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried ${what} on this model yet. A change counts only when the earbuds confirm it.`;
   /* The Fast Pair page (fastpair.js) with one more group. */
   const fastPair = d => ({ groups: [
@@ -52,14 +59,14 @@
           { type: "switch", key: "prompts", title: "Voice prompts", sub: "Off leaves tones", value: "on" },
           { type: "choice", key: "poweroff", title: "Automatic power off", value: "Never", options: ["Never", "30 minutes", "1 hour", "2 hours"].map(p => [p, p]) }] }], note: untried("to change the automatic play and pause").replaceAll("the earbuds", "the headphones") })) },
       { id: "jflex", name: "Park Buds", model: "JBL Tune Flex 2", brand: "JBL", cls: "earbuds", tone: "#7aa56b", about: { firmware: "3.5.0" }, parts: buds(100, 100, 40),
-        page: page(() => ({ groups: [noise(MODES, [level, adaptive, compensation]), sound([spatial("Off"), bal]), { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the voice prompts, the balance, spatial sound, the automatic power off, adaptive noise cancelling and automatic compensation") })) },
+        page: page(() => ({ groups: [noise(MODES, [level, adaptive, compensation]), sound([spatial("Off"), bal]), touch(fv("kit.touch", "Playback")), { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the voice prompts, the balance, spatial sound, the automatic power off, the touch controls, adaptive noise cancelling and automatic compensation") })) },
       { id: "jwave", name: "Beach Buds", model: "JBL Wave Buds 2", brand: "JBL", cls: "earbuds", tone: "#b67cff", about: { firmware: "2.7.0" }, parts: buds(100, 98, 61),
-        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the balance and the automatic power off") })) },
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, touch(), { title: "More settings", rows: [prompts, poweroff] }], note: untried("to change the balance, the automatic power off and the touch controls") })) },
       { id: "jtune", name: "Spare Buds", model: "JBL TUNE BUDS", brand: "JBL", cls: "earbuds", tone: "#93a0b8", about: { firmware: "6.1.0" }, parts: buds(null, 80, 70),
-        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, { title: "More settings", rows: [prompts] }], note: untried("a change") })) },
+        page: page(() => ({ groups: [noise(MODES), { title: "Sound", rows: [bal] }, touch(), { title: "More settings", rows: [prompts] }], note: untried("a change") })) },
       /* No noise cancelling: the strip has three modes. */
       { id: "jflat", name: "Gym Buds", model: "JBL WAVE FLEX", brand: "JBL", cls: "earbuds", tone: "#e88b4f", about: { firmware: "2.2.0" }, parts: buds(90, 80, 70),
-        page: page(() => ({ groups: [noise(MODES.slice(1))], note: untried("a change") })) },
+        page: page(() => ({ groups: [noise(MODES.slice(1)), touch()], note: untried("a change") })) },
       /* The newest frames: the modes can only be read, the rest is changed. */
       { id: "jnew", name: "Office Cans", model: "JBL Live 780NC", brand: "JBL", cls: "headphones", tone: "#6c7bd9", about: { firmware: "1.4.0" },
         parts: [{ key: "main", label: "Headphones", pct: 70 }],
@@ -81,6 +88,8 @@
       "jbl-poweroff-failed": ["Power off not confirmed", { dev: "jlive", f: { poweroff: "Never!1 hour" } }],
       "jbl-buds": ["Earbuds with a level", { dev: "jflex" }],
       "jbl-level-wait": ["Level waiting", { dev: "jflex", f: { level: "6>3" } }],
+      "jbl-touch-wait": ["Touch controls waiting", { dev: "jflex", f: { left: "Noise control>Volume" } }],
+      "jbl-touch-other": ["Touch controls that are left alone", { dev: "jflex", f: { "kit.touch": "other" } }],
       "jbl-modes": ["Only the modes", { dev: "jwave" }],
       "jbl-modes-off": ["Only the modes, and it is off", { dev: "jwave", f: { noise: "off" } }],
       "jbl-three": ["Three modes, no noise cancelling", { dev: "jflat" }],

@@ -40,8 +40,8 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over};
 use super::sony_v1::SessionEnd;
 use crate::huawei::{
-    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, gesture_no_way_back,
-    huawei_unreadable, keeps_level, repeats_level,
+    EqPreset, Feature, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Slot,
+    gesture_no_way_back, huawei_unreadable, keeps_level, repeats_level,
 };
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 use gestures::slot_of;
@@ -113,6 +113,8 @@ struct Write {
     asked: bool,
     /// A gesture is asked for once more before its change is sent: the bytes that wait for the answer.
     before: Option<Vec<u8>>,
+    /// The press and hold that is asked for even before that, for a change of its noise modes.
+    hold: Option<Slot>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -646,12 +648,13 @@ impl Session {
                     due: after_reply_wait(),
                     asked: false,
                     before: None,
+                    hold: None,
                     reply,
                 };
                 if let HuaweiSetting::Gesture(slot, _) = setting {
                     write.before = Some(bytes);
                     self.write = Some(write);
-                    return self.send(Request::Gesture(slot.ask())).await;
+                    return self.ask_before(slot).await;
                 }
                 self.write = Some(write);
                 self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)

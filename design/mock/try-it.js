@@ -115,7 +115,8 @@ const TRY = (() => {
   const HROWS = [VOICE(FOUR), MICL(7), ["Microphone", "Light of the muted microphone", "", FOUR], ["Calls", "Game sound during a call", "What the game does while a call over Bluetooth is on", ["Mixed", "Lower", "Muted"]], ["When it is switched on", "Bluetooth", "", ["Off", "On"]],
     ["Power", "Turn off when not used", "Minutes until an unused headset switches itself off", ["Never", "10", "30", "60", "90"]]];
   /* These say the rest: the same rows below their own page. */
-  const BESIDE = { hselite: [VOICE(FOUR), MICL(10), FILTER, LINE], hsgamebuds: [VOICE(FOUR), MICL(10)] };
+  const EAR = ["Microphone", "Hear your own voice, ear cup microphone", "This headset has one at the arm and one in the ear cup", FOUR];
+  const BESIDE = { hselite: [VOICE(FOUR), MICL(10), FILTER, LINE], hselitetwo: [VOICE(FOUR), EAR, MICL(10), LINE], hsgamebuds: [VOICE(FOUR), MICL(10)] };
   const hrows = all => [...new Set(all.map(r => r[0]))].map(g => fgrp(g, all.filter(r => r[0] === g).map(([, t, s, v]) => sendRow([t, s, v, "", ""], 1)))).join("");
   const hnote = t => note("info", `<b>${t}</b> Choose a value and send it. Device Center can't check whether the headset took it, and shows no value as the one it has.`);
   const HEND = `<p class="footnote">There is no old value to put back, because the headset does not tell it. Changes are sent only while the headset is on.</p>`;

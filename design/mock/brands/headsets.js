@@ -108,6 +108,9 @@ KIT.brand({
           { type: "choice", key: "homescreen", title: "Shows", value: "1", options: [["0", "Detailed"], ["1", "Simple"]] }] },
         { title: "Power", rows: [HEADSET.timer("10", ["0", "1", "5", "10", "15", "30", "60"]), { type: "value", title: "Battery in the base", value: "64 %" }] },
         { title: "Set on the headset", rows: [{ type: "value", title: "Microphone", value: "On" }] }] }) },
+    /* The same page; below it one row more than on an Omni. */
+    { id: "hselitetwo", name: "SteelSeries Arctis Nova Elite", model: "Headset with a USB dongle", brand: "SteelSeries", cls: "headphones", dongle: true, tone: "#e8743b",
+      parts: HEADSET.one(87), page: (d, f) => KIT.pages.hselite(d, f) },
     { id: "hsgamebuds", name: "SteelSeries Arctis GameBuds", model: "Earbuds with a USB dongle", brand: "SteelSeries", cls: "earbuds", dongle: true, tone: "#e8743b",
       parts: [{ key: "l", label: "Left", pct: 80 }, { key: "r", label: "Right", pct: 78 }],
       page: (d, f) => ({ note: `${HEADSET.confirmed} As far as we know, nobody has tried these other settings on this model yet. A change counts only when the headset confirms it.`, groups: [
@@ -266,6 +269,7 @@ KIT.brand({
     "headset-nova-pro": ["Nova Pro Wireless: own equalizer, line-out, screen", { dev: "hsnovapro" }],
     "headset-nova-pro-preset": ["Nova Pro Wireless: a preset, so the bands are locked", { dev: "hsnovapro", f: { preset: "1" } }],
     "headset-nova-omni": ["Nova Pro Omni: some settings can only be sent", { dev: "hselite" }],
+    "headset-nova-elite": ["Nova Elite: two microphones", { dev: "hselitetwo" }],
     "headset-gamebuds": ["GameBuds: batteries, noise control and buttons", { dev: "hsgamebuds" }],
     "headset-gamebuds-wait": ["GameBuds: left single press waiting", { dev: "hsgamebuds", f: { leftsingle: "73>226" } }],
     "headset-gamebuds-failed": ["GameBuds: left single press not confirmed", { dev: "hsgamebuds", f: { buttons: "failed" } }],

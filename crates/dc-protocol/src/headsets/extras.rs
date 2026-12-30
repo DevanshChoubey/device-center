@@ -57,6 +57,8 @@ pub enum Extra {
     StreamMain,
     /// What the line-out of a base is for.
     LineOut,
+    /// How loud you hear the microphone in the ear cup, of a headset that has another one at an arm.
+    EarSidetone,
     /// How bright the light of the microphone is while it is muted.
     MuteLight,
     /// How bright the screen of a base is.
@@ -144,6 +146,7 @@ impl Extra {
             Self::StreamAux => "Stream, aux",
             Self::StreamMain => "Stream, computer",
             Self::LineOut => "Line-out",
+            Self::EarSidetone => "Hear your own voice, ear cup microphone",
             Self::MuteLight => "Light of the muted microphone",
             Self::ScreenBrightness => "Brightness of the screen",
             Self::ScreenOff => "Screen goes dark",
@@ -208,6 +211,7 @@ impl Extra {
             | Self::StreamAux
             | Self::StreamMain
             | Self::LineOut
+            | Self::EarSidetone
             | Self::MuteLight
             | Self::ScreenBrightness
             | Self::ScreenOff

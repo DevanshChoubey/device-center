@@ -20,9 +20,11 @@ use crate::args::Cli;
 use crate::args::OnOff;
 use crate::args_input::InputChange;
 use crate::batteries::{SYSTEM_LIMIT, TICK};
+use crate::input_colours::{self, ColoursCommand};
 use crate::input_keys::{self, Asked, GuardCommand, JobCommand, KeysCommand};
 use crate::input_macros::{self, MacrosCommand};
 use crate::input_more;
+use crate::input_ready::{self, ReadyCommand};
 use crate::input_send;
 use crate::input_try::{self, TryCommand};
 use crate::render_input::{allowed, line, setting_line};
@@ -65,6 +67,14 @@ pub(crate) enum InputCommand {
         /// Its new value, or `original`.
         value: Option<String>,
     },
+    /// The colour of each key, on Keychron and Lemokey keyboards that keep one for every light. Without a command: all of them. What the keys had before
+    /// the first change is kept, for `back`.
+    Colours {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ColoursCommand>,
+    },
     /// Send a mouse or keyboard to another computer it knows. It is gone from this one then; the key or button on the device brings it back.
     /// `dcx input more` lists its computers.
     Leave {
@@ -97,6 +107,13 @@ pub(crate) enum InputCommand {
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,
+    },
+    /// Ready sets for games on a keyboard with magnetic keys: depth and rapid trigger of a few keys in one step, and back.
+    Ready {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<ReadyCommand>,
     },
     /// What each key or button of one device does, in the profile it uses. With `restore`, puts them all
     /// back; with `use-copy`, says which older copy counts.
@@ -313,6 +330,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             lights_all::run(cli, &devices, *light, &options)
         }
         InputCommand::Try { device, command } => input_try::run(&devices, device, command.as_ref()),
+        InputCommand::Ready { device, command } => {
+            input_ready::run(&devices, device, command.as_ref())
+        }
         InputCommand::Set {
             device,
             keep,
@@ -323,6 +343,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             name,
             value,
         } => input_more::run(&devices, device, name.as_deref(), value.as_deref()),
+        InputCommand::Colours { device, command } => {
+            input_colours::run(&devices, device, command.as_ref())
+        }
         InputCommand::Leave {
             device,
             computer,
@@ -392,8 +415,10 @@ fn change_of_a_key(
         | InputCommand::Macros { .. }
         | InputCommand::LightsAll { .. }
         | InputCommand::Try { .. }
+        | InputCommand::Ready { .. }
         | InputCommand::Set { .. }
         | InputCommand::More { .. }
+        | InputCommand::Colours { .. }
         | InputCommand::Leave { .. }
         | InputCommand::Access { .. }
         | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),

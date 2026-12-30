@@ -23,7 +23,7 @@ pub(super) struct State {
     pub(super) depths: [[u8; 2]; 128],
     pub(super) modes: [u8; 128],
     /// How far each key moves for rapid trigger, down and up.
-    steps: [[[u8; 2]; 128]; 2],
+    pub(super) steps: [[[u8; 2]; 128]; 2],
     /// The number for letting go and the dead zone at the bottom of each key.
     pub(super) ends: [[[u8; 2]; 128]; 2],
     /// Every number for letting go that was written, with its key.
@@ -41,7 +41,7 @@ pub(super) struct State {
     /// It takes a depth and does not keep it.
     forgetful: bool,
     /// The same for this key alone.
-    deaf_key: Option<KeyPosition>,
+    pub(super) deaf_key: Option<KeyPosition>,
     /// Its cable is pulled after so many reports of a change.
     pub(super) leaves_after: Option<usize>,
     /// Told after the second of them, which then takes a while.
@@ -255,7 +255,7 @@ pub(super) struct Rig {
     pub(super) service: InputDevices,
     pub(super) clock: Clock,
     pub(super) id: DeviceId,
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
 }
 
 /// With another keyboard than the usual one.

@@ -258,6 +258,19 @@ fn an_override_equal_to_the_default_still_has_an_original() {
     assert_eq!(r.keys().profile_depth.unwrap().0, PressDepth(120));
 }
 
+// The keys can follow the depth of the profile. A ready set would end that for every key it changes.
+#[test]
+fn no_ready_set_is_offered_where_keys_follow_the_profile() {
+    let r = rig(IDS);
+    r.service.read_keys(r.id).wait().unwrap();
+    for set in super::super::ReadySet::ALL {
+        assert!(r.keys().ready_plan(set).is_err(), "{set:?}");
+        let end = r.service.use_ready_set(r.id, set).wait();
+        assert!(matches!(end, Err(ApiError::Refused { .. })), "{end:?}");
+    }
+    assert_eq!(r.profile(|p| p.writes), 0);
+}
+
 #[test]
 fn a_valid_backup_for_another_q1_variant_cannot_drive_this_one() {
     let r = rig(IDS);

@@ -205,6 +205,8 @@ pub(super) fn encode(model: &JblModel, request: Request) -> Option<Vec<u8>> {
         | Request::Equalizer
         | Request::LowVolumeEq
         | Request::AutoPlay
+        | Request::Touch
+        | Request::SetTouch(..)
         | Request::SetAncLevel(_)
         | Request::SetEqualizer(_)
         | Request::SetLowVolumeEq(_)
