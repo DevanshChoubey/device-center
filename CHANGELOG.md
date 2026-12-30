@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- AirPods on Linux can change Personalized Volume (AirPods 4 with ANC, Pro 2 and Pro 3) and volume swipe with the time between swipes (AirPods 5 with Wireless Charging Case, Pro 2 and Pro 3). To check a change Device Center may close and reopen its own control link, and your audio stays connected. Not checked on a real device.
+
 ## 0.1.32
 
 Many new brands of earbuds and mice, far more settings for the brands we already had, and ready sets for games on magnetic keyboards. We tried none of the new device work on real devices. Update the app and `dcx` together. 0.1.31 was never published on its own: what is listed below it is new in this version too.

@@ -9,7 +9,7 @@ open programs, gestures, lights that move together. A scene for each game, macro
 move together are not.
 
 **Three brands are hardly covered:** Corsair (almost everything is read only), Logitech office devices over Bluetooth or, on Linux, on a Unifying
-receiver (no settings), and AirPods (only the noise control mode can be changed).
+receiver (no settings), and AirPods (noise control, and on some models personalized volume and volume swipe).
 
 **Most of what we have was never tried on the real device.** We have tried four models ourselves.
 **Three things will always need the maker:** firmware updates, accounts, and hearing tests. The honest promise is: "you need the maker's app
@@ -385,7 +385,9 @@ Samsung has a small Windows app with battery, noise control, equalizer and touch
 | Battery | high | yes, on Linux; of 11 Beats on Windows and macOS too; `protocol/airpods/messages.rs`, `protocol/earbuds/beats.rs` | device | AirPods: no such link (L2CAP) on Windows; not built on macOS |
 | Noise cancelling, Transparency, Off [AP1] | high | yes, on Linux; Off not on every model; `protocol/airpods/guard.rs` | device | not tried by us |
 | Adaptive Audio and its level [AP2] | high | read only; `protocol/airpods/guard.rs` | device | needs a packet whose bytes differ in each source |
-| Conversation Awareness, Personalized Volume [AP2] | medium | no; `api/airpods.rs` gives the reason | device | the earbuds do not report the change |
+| Conversation Awareness [AP2] | medium | no; `api/airpods.rs` gives the reason | device | on the never-sent list; reading it back by a new connection is built, waits for the owner |
+| Personalized Volume [AP2] | medium | yes, on Linux, four models; `api/session/airpods.rs` | device | not tried by us |
+| Volume swipe and its time [AP1] | medium | yes, on Linux, four models; `api/session/airpods.rs` | device | not tried by us |
 | What pressing and holding does [AP1] | medium | no; `protocol/airpods/guard.rs` | device | the sources disagree, and no report |
 | Pause when taken out [AP7] | high | no: we see it and do not pause; `api/pause.rs` (Galaxy only) | app and device | not built: a small step |
 | Spatial Audio, head tracking [AP4] | medium | no | phone or Mac | the sound is made there |
@@ -668,8 +670,8 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Older equalizer forms, ambient only on and off | Sony devices that list them | (b) and (a) | a model that lists type `01`, `02` or `31` (`56`, `58`) or `21` (`66`, `68`), and the usual recording | `sony/guard/lists.rs` |
 | Two devices at once: on and off, choose, forget | Sony, all | (a) for each command, and on the never-sent list; it can cut our link | Sony's app switching it on a WH-1000XM4: the owner has one. Then the owner decides | the same |
 | Adaptive | AirPods | (b) the packet it needs (`4D`) has other bytes in each source. `FF` comes from a Mac's traffic (librepods), and two owners heard Adaptive with it (Pro 3, Pro 2) | an iPhone's or Mac's traffic at connecting and at choosing Adaptive; or the owner's decision that `FF` is settled | `airpods/guard.rs` |
-| Conversation Awareness, level of Adaptive, one earbud, press speed and hold time, the cycle of modes | AirPods | (f) no report after a change | a test: change, connect again, read what the earbuds send at the start. It must hold on real ones | the same |
-| What pressing and holding does | AirPods | (b) and (f) | the same test, with Siri and noise control chosen on an iPhone | the same |
+| Conversation Awareness, one earbud, press speed, ear detection, the cycle of modes | AirPods | (g) on the never-sent list; the cycle and ear detection are never reported, so "Send" at most | the owner's decision to take them off the list | the same |
+| Level of Adaptive, press-and-hold time, what pressing and holding does, microphone side | AirPods | (b) sources disagree, or one source only | traffic of an iPhone or Mac choosing each value | the same |
 | Rename; case sounds, hearing, head tracking | AirPods | (g) our decision; hearing is health | | the same |
 | Anything | AirPods on Windows and macOS | (g) Windows gives apps no such link; on macOS it is not built | | [brands.md](brands.md) |
 | Two devices at once | Bose QC Ultra Earbuds, both generations | (b) on the byte | the Bose app switching it off and on: `01 0A` | the same |
