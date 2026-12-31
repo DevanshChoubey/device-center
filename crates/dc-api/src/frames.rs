@@ -478,16 +478,18 @@ impl Tap {
         )
     }
 
+    /// What is masked on every link to `addr`.
+    fn rules(&self, addr: BtAddr) -> ScrubRules {
+        let names = self.names.lock().unwrap_or_else(PoisonError::into_inner);
+        ScrubRules {
+            address: addr.0,
+            names: names.clone(),
+        }
+    }
+
     /// What masks the frames of a link to `addr` over `profile`.
     fn scrubber(&self, addr: BtAddr, profile: LinkProfile) -> TapScrubber {
-        let rules = ScrubRules {
-            address: addr.0,
-            names: self
-                .names
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone(),
-        };
+        let rules = self.rules(addr);
         let galaxy = self.galaxy_framing(addr);
         let is_bose = listed(&self.bose, addr);
         let is_cambridge = listed(&self.cambridge, addr);
