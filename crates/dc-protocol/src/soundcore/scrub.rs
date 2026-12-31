@@ -18,7 +18,8 @@
 //!   bytes become `0x2A`, but for the four digits of the model code on a model that is read only with them
 //!   ([`StateLayout::code_in_serial`](super::models::StateLayout::code_in_serial)); then pattern
 //!   masking (the device's own address in binary in either byte order, ASCII addresses, known device
-//!   names) covers the rest. A state no layout covers is treated as unknown;
+//!   names) covers the rest. A state no layout covers is treated as unknown, but for the one of
+//!   [`SoundcoreScrubber::keeping_unknown_state`];
 //! - the set equalizer command (`03 87`): the same hearing test, which it carries back, with the same
 //!   blank values, so a replay that builds the write from the masked state builds these bytes. The Space A40's (92 bytes) is
 //!   kept when it says that there is no hearing test, as is that part of its state, and is zeroed otherwise;
@@ -41,7 +42,7 @@ use std::fmt;
 
 use super::eq::{SET_BODY_LENGTH, untested_write};
 use super::frame::{Direction, Frame, assemble, decode_frame, frame_len};
-use super::models::{SOUNDCORE_MODELS, SoundcoreModel};
+use super::models::{SOUNDCORE_MODELS, SoundcoreModel, rows_a_state_may_name};
 use crate::sony::scrub::{Hit, NAME_MASK, RAW_PLACEHOLDER, ScrubRules, Scrubbed, Scrubber};
 
 /// Commands the app sends to the earbuds (`Cmd`, `CmdDual.GET_DEVICES`, the flag commands of the
@@ -116,11 +117,55 @@ fn policy(dir: Direction, command: u16, body_len: usize) -> Policy {
     }
 }
 
+/// The shortest run of capitals and digits that is masked in a kept state: two firmware versions side by side have a dot.
+const SERIAL_RUN: usize = 8;
+
+/// Of a state of a length the model does not have, keeps the bytes of the published layout, with what could be a serial
+/// number masked. The bytes after them are zeroed: a new firmware may hold personal data there.
+fn keep_published(model: &'static SoundcoreModel, body: &mut [u8]) {
+    let end = model.layout.body_len.min(body.len());
+    let (known, more) = body.split_at_mut(end);
+    mask_serial_like(model, known);
+    more.fill(0);
+}
+
+/// Masks every run of capitals and digits that could be a serial number, but for the code of a row the state may name.
+fn mask_serial_like(model: &'static SoundcoreModel, body: &mut [u8]) {
+    let codes: Vec<[u8; 4]> = rows_a_state_may_name(model)
+        .iter()
+        .map(|row| {
+            let [a, b] = row.serial_code();
+            let text = format!("{a:02X}{b:02X}");
+            text.as_bytes()
+                .first_chunk::<4>()
+                .copied()
+                .unwrap_or_default()
+        })
+        .collect();
+    // capitals alone: a flat equalizer is a run of `x`
+    for run in body.split_mut(|b| !(b.is_ascii_digit() || b.is_ascii_uppercase())) {
+        if run.len() < SERIAL_RUN {
+            continue;
+        }
+        // what stands before the code is another field beside it, such as the end of a firmware version
+        let keep = run
+            .windows(4)
+            .take(SERIAL_RUN)
+            .position(|window| codes.iter().any(|code| window == code))
+            .map_or(0, |at| at.saturating_add(4));
+        if let Some(rest) = run.get_mut(keep..) {
+            rest.fill(SERIAL_MASK);
+        }
+    }
+}
+
 /// Masks one direction of one Soundcore link. See the module documentation.
 #[derive(Clone)]
 pub struct SoundcoreScrubber {
     /// The model of the link, when it is known.
     model: Option<&'static SoundcoreModel>,
+    /// Whether a state of a length the model does not have is kept, with its letters and digits masked.
+    keep_unknown_state: bool,
     /// For its rules and placeholder numbering only; it never sees the stream as frames.
     inner: Scrubber,
     /// The longest pattern, in bytes.
@@ -162,6 +207,18 @@ impl SoundcoreScrubber {
         Self::with_model(rules, Some(model))
     }
 
+    /// The same for a model whose state holds no hearing data, age or gender (the P20i and its sisters): of a state of a
+    /// length nobody has published, the bytes up to the length of the published layout are kept, so that a report shows
+    /// them, and any after that are zeroed. In the kept part every run of eight or more capitals and digits, which a serial
+    /// number is wherever it sits, is masked but for a model code near its start.
+    #[must_use]
+    pub fn keeping_unknown_state(rules: ScrubRules, model: &'static SoundcoreModel) -> Self {
+        Self {
+            keep_unknown_state: true,
+            ..Self::with_model(rules, Some(model))
+        }
+    }
+
     fn with_model(rules: ScrubRules, model: Option<&'static SoundcoreModel>) -> Self {
         let longest = rules
             .names
@@ -170,6 +227,7 @@ impl SoundcoreScrubber {
             .fold(ADDRESS_LEN, usize::max);
         Self {
             model,
+            keep_unknown_state: false,
             inner: Scrubber::unframed(rules),
             longest,
             pending: Vec::new(),
@@ -298,7 +356,10 @@ impl SoundcoreScrubber {
             rows.retain(|row| row.is_named_by_serial(body));
         }
         if rows.is_empty() {
-            body.fill(0);
+            match self.model {
+                Some(model) if self.keep_unknown_state => keep_published(model, body),
+                Some(_) | None => body.fill(0),
+            }
         }
         // without it the recording would name another model, and none of it would be read
         let code = rows

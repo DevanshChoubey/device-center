@@ -401,13 +401,14 @@ fn personal_data_is_masked_and_the_readings_stay() {
 }
 
 // Every row with a layout has either a capture or an independently specified synthetic privacy case.
-// The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's.
+// The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's. The R50i VI's layout is the P20i's, checked here.
 #[test]
 fn every_row_with_a_layout_is_checked() {
     for model in &SOUNDCORE_MODELS {
         assert!(
             model.layout.body_len == 0
                 || model.id == SoundcoreModelId::Liberty5Pro
+                || model.id == SoundcoreModelId::R50iVi
                 || PERSONAL.iter().any(|p| p.model == model.id)
                 || SYNTHETIC.iter().any(|p| p.model == model.id),
             "{}",
@@ -593,11 +594,59 @@ fn a_space_a40_without_a_hearing_test_replays_its_equalizer_write() {
     }
 }
 
-// our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it.
+// our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it. No source names
+// the service of the R50i VI (`the_scheme_alone_does_not_recognise_the_r50i_vi`).
 #[test]
 fn every_vendor_service_leads_to_its_own_row() {
     for model in SOUNDCORE_MODELS {
         let found = model_of_vendor_uuid(&model.vendor_uuid()).map(|m| m.id);
-        assert_eq!(found, Some(model.id), "{}", model.name);
+        let named = (model.id != SoundcoreModelId::R50iVi).then_some(model.id);
+        assert_eq!(found, named, "{}", model.name);
     }
+}
+
+// our rule D7: of a state of a length nobody has published, from earbuds whose state holds no hearing data, the bytes of the
+// published layout are kept for a report and the rest are zeroed, with every run of letters and digits that could be a serial number masked. derived: the A3949 recording with bytes added.
+#[test]
+fn an_unknown_length_of_the_r50i_state_is_kept_with_no_serial() {
+    use crate::soundcore::frame::{Direction, Frame, encode};
+    let line = include_str!("../../captures/a3949_19.43.txt")
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap();
+    let mut body: Vec<u8> = line
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    body[16..32].copy_from_slice(b"3969ABCDEF012345");
+    body.extend_from_slice(b"\x003969FEDCBA987654\x01");
+    let frame = Frame {
+        command: 0x0101,
+        body: body.clone(),
+    };
+    let bytes = encode(Direction::DeviceToHost, &frame).unwrap();
+    let rules = ScrubRules {
+        address: [2, 0, 0, 0, 0, 7],
+        names: Vec::new(),
+    };
+    let model = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::R50iVi)
+        .unwrap();
+    // for the model alone it is still zeroed
+    let zeroed = SoundcoreScrubber::for_model(rules.clone(), model)
+        .push(&bytes)
+        .bytes;
+    assert!(zeroed[9..zeroed.len() - 1].iter().all(|b| *b == 0));
+    let kept = SoundcoreScrubber::keeping_unknown_state(rules, model)
+        .push(&bytes)
+        .bytes;
+    let kept = &kept[9..kept.len() - 1];
+    assert_eq!(kept.len(), body.len());
+    assert_eq!(&kept[..16], &body[..16]);
+    assert_eq!(&kept[16..32], b"3969************");
+    assert_eq!(&kept[32..88], &body[32..88]);
+    // past the published layout a new firmware may hold anything
+    assert!(body.len() > 88);
+    assert!(kept[88..].iter().all(|b| *b == 0));
 }

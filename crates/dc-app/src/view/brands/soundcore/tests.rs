@@ -57,6 +57,12 @@ const P40I: (&str, &str) = (
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt"),
 );
 
+// derived: no state of an R50i VI is published; `device` puts its code on the serial number of an R50i's.
+const R50I_VI: (&str, &str) = (
+    "R50i VI",
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3949_19.43.txt"),
+);
+
 /// The body of the first state in a capture.
 pub(super) fn body(capture: &str) -> Vec<u8> {
     let line = capture
@@ -71,7 +77,11 @@ pub(super) fn body(capture: &str) -> Vec<u8> {
 fn device((model, capture): (&str, &str)) -> DeviceSnapshot {
     // a minute ago: the replies that have not come by now are late, not on their way
     let when = at("2026-11-25T14:31:00Z");
-    soundcore_state(model, "Harbour Buds", Some(&body(capture)), when).expect("a state")
+    let mut state = body(capture);
+    if model == R50I_VI.0 {
+        state[18] = b'6';
+    }
+    soundcore_state(model, "Harbour Buds", Some(&state), when).expect("a state")
 }
 
 pub(super) fn readings(s: &mut DeviceSnapshot) -> &mut SoundcoreReadings {
@@ -202,6 +212,7 @@ fn every_control_is_one_the_session_takes() {
         (SPACE_ONE_PRO, true),
         (SPACE_2, true),
         (LIBERTY_4_PRO, true),
+        (R50I_VI, true),
         (P40I, false),
     ] {
         let s = device(which);

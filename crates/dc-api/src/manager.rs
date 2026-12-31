@@ -55,7 +55,7 @@ mod steady;
 mod supervisor;
 mod table;
 
-pub(crate) use kind::Kind;
+pub(crate) use kind::{Kind, row_in_use};
 use refusal::{Refusal, clear_refusals, mark_refused_events_closed, refusal};
 use table::relist;
 
@@ -736,7 +736,7 @@ impl DeviceManager {
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
-                | Kind::MaybeSoundcore(_)
+                | Kind::MaybeSoundcore(..)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
@@ -977,7 +977,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
-        Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
+        Kind::MaybeSoundcore(..)
+            if entry.state.borrow().soundcore.is_none() && entry.state.borrow().gfps.is_none() =>
+        {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {
                     NOT_RECOGNISED
@@ -1000,7 +1002,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
-        | Kind::MaybeSoundcore(_)
+        | Kind::MaybeSoundcore(..)
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }

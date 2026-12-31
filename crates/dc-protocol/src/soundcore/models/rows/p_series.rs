@@ -141,6 +141,16 @@ pub(in super::super) const P20I: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
+/// R50i VI: the maker's app builds it with the classes and the data source of the P20i (`PairFree` docs/soundcore/PROTOCOL.md:642,
+/// 67877f4). Not tried on the earbuds.
+pub(in super::super) const R50I_VI: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::R50iVi,
+    name: "R50i VI",
+    upstream_name: "Soundcore R50i VI",
+    code: [0x39, 0x69],
+    ..P20I
+};
+
 /// A20i. The state has no case level.
 pub(in super::super) const A20I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::A20i,

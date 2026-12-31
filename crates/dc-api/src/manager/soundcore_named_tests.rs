@@ -26,10 +26,35 @@ fn q30_named(more: Option<Uuid128>, modalias: Option<&str>) -> Kind {
     })
 }
 
+// our rule A1: the R50i names are asked for their state before Fast Pair is used, which stays as what is left. A Life Q30 with
+// Fast Pair is read over Fast Pair as before.
+#[test]
+fn the_r50i_names_are_asked_before_fast_pair() {
+    let named = |name: &str, uuids: Vec<Uuid128>| {
+        Kind::of(&PairedDevice {
+            addr: BtAddr([2, 0, 0, 0, 0, 7]),
+            name: Some(name.to_owned()),
+            modalias: None,
+            uuids,
+            connected: true,
+            identity_known: true,
+        })
+    };
+    let listed = vendor_uuid([0x39, 0x99]);
+    for name in ["soundcore R50i VI", "Soundcore R50i", "soundcore R50i"] {
+        for uuids in [vec![SPP_UUID, GFPS_UUID], vec![SPP_UUID, GFPS_UUID, listed]] {
+            let kind = named(name, uuids);
+            assert!(matches!(kind, Kind::MaybeSoundcore(..)), "{name}: {kind:?}");
+        }
+    }
+    let kind = named("Soundcore Life Q30", vec![SPP_UUID, GFPS_UUID]);
+    assert!(matches!(kind, Kind::Gfps(_)), "{kind:?}");
+}
+
 // our rule (docs/soundcore-id-audit.md, "Models tried by their name"): the service of every other brand, and Fast Pair, decide first
 #[test]
 fn a_service_of_any_brand_wins_over_the_name() {
-    assert!(matches!(q30_named(None, None), Kind::MaybeSoundcore(_)));
+    assert!(matches!(q30_named(None, None), Kind::MaybeSoundcore(..)));
     for service in [
         GFPS_UUID,
         GOOGLE_MAESTRO_UUID,
@@ -45,7 +70,7 @@ fn a_service_of_any_brand_wins_over_the_name() {
         assert!(
             !matches!(
                 kind,
-                Kind::MaybeSoundcore(_) | Kind::NotRecognised | Kind::NeedsModalias
+                Kind::MaybeSoundcore(..) | Kind::NotRecognised | Kind::NeedsModalias
             ),
             "{service:?}: {kind:?}"
         );

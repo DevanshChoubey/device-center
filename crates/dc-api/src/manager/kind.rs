@@ -26,6 +26,7 @@ use dc_protocol::sennheiser::models::{SennheiserModel, is_sennheiser};
 use dc_protocol::sennheiser::{nautilus, older};
 use dc_protocol::soundcore::guard::nothing_sent;
 use dc_protocol::soundcore::models::{SoundcoreMatch, SoundcoreModel, match_soundcore};
+use dc_protocol::soundcore::models::{asked_before_fast_pair, rows_a_state_may_name};
 use dc_protocol::vivo::models::{Body, VivoMatch, VivoModel, match_vivo};
 use dc_protocol::xiaomi::models::is_xiaomi;
 use dc_transport::PairedDevice;
@@ -96,7 +97,7 @@ pub(crate) enum Kind {
     /// A device that no brand module and no Fast Pair service claims, with the exact name of a Soundcore model that is
     /// reached on the serial port. It is not recognised: the session asks for the state once, and only a state that
     /// names this model makes it one.
-    MaybeSoundcore(&'static SoundcoreModel),
+    MaybeSoundcore(&'static SoundcoreModel, Uuid128, Option<Uuid128>, bool),
     /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
     Bose(&'static BoseModel),
     /// A device that advertises the Google Fast Pair message stream and that no brand module
@@ -305,7 +306,7 @@ impl Kind {
             Self::Pixel(_) => "pixel",
             Self::Nothing { .. } => "nothing",
             Self::Soundcore(..) => "soundcore",
-            Self::MaybeSoundcore(_) => "soundcore by name, not checked",
+            Self::MaybeSoundcore(..) => "soundcore by name, not checked",
             Self::Bose(_) => "bose",
             Self::Gfps(_) => "fast pair",
             Self::Oppo { .. } => "oppo",
@@ -331,7 +332,7 @@ impl Kind {
             Self::NotRecognised
             | Self::NotIdentifiedYet
             | Self::NeedsModalias
-            | Self::MaybeSoundcore(_)
+            | Self::MaybeSoundcore(..)
             | Self::Gfps(_)
             | Self::Oppo { .. }
             | Self::Xiaomi
@@ -377,7 +378,14 @@ impl Kind {
             Self::Bose(model) => SessionKind::Bose { model },
             Self::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
             Self::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
-            Self::MaybeSoundcore(model) => SessionKind::MaybeSoundcore { model },
+            Self::MaybeSoundcore(model, profile, fast_pair, serial) => {
+                SessionKind::MaybeSoundcore {
+                    model,
+                    profile,
+                    fast_pair,
+                    serial,
+                }
+            }
             Self::Oppo { profile } => SessionKind::Oppo { profile },
             Self::Cambridge | Self::CambridgeConnect(_) => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
@@ -449,6 +457,12 @@ impl Kind {
             uuids: &device.uuids,
         };
         let fast_pair = match_gfps(&facts);
+        let soundcore = maybe_soundcore_of(device);
+        // An R50i name is asked for its state first; Fast Pair is what is left when that does not name it.
+        if let Some(found) = soundcore.filter(|_| asked_before_fast_pair(facts.name)) {
+            let serial = device.uuids.contains(&dc_protocol::model::SPP_UUID);
+            return Self::MaybeSoundcore(found.model, found.profile, fast_pair, serial);
+        }
         if let Some(model) = match_jbl(&facts) {
             return Self::Jbl {
                 model,
@@ -471,7 +485,10 @@ impl Kind {
                     if let Some(model) = facts.name.and_then(crate::jabra::model_by_name) {
                         return Self::jabra(model, device);
                     }
-                    maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
+                    soundcore.map_or(Self::NotRecognised, |found| {
+                        // these names are tried on the serial port alone
+                        Self::MaybeSoundcore(found.model, found.profile, None, true)
+                    })
                 }
             },
         }
@@ -495,10 +512,12 @@ impl Kind {
                 nothing_unreadable(s, by_name, &ReadError::NotConnected);
             }
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
-            Self::MaybeSoundcore(model) => {
-                // without a state that named the model there is nothing of it to mark
+            Self::MaybeSoundcore(model, ..) => {
+                // without a state that named the model there is nothing of it to mark, and it may be read over Fast Pair
                 if s.soundcore.is_some() {
-                    soundcore_unreadable(s, model, &ReadError::NotConnected);
+                    soundcore_unreadable(s, row_in_use(model, s), &ReadError::NotConnected);
+                } else if s.gfps.is_some() {
+                    gfps_unreadable(s, &ReadError::NotConnected);
                 }
             }
             Self::Bose(model) => bose_unreadable(s, model, &ReadError::NotConnected),
@@ -578,7 +597,7 @@ impl Kind {
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
             // The supervisor takes the link from here once the device is connected.
-            Self::MaybeSoundcore(_) => {
+            Self::MaybeSoundcore(..) => {
                 not_identified_snapshot(id, name, LinkState::NotConnected { last_seen: None })
             }
             Self::Bose(model) => bose_listed(id, name, model, link),
@@ -914,6 +933,17 @@ fn vivo_named(id: DeviceId, name: Option<String>, model: Option<&VivoModel>) -> 
     let mut s = DeviceSnapshot::not_connected(id, name, Some(label), crate::vivo::class(model));
     s.brand = Some(crate::vivo::brand_of(model));
     s
+}
+
+/// The row of a device tried by its name: the one its state named, else the one its name points at.
+pub(crate) fn row_in_use(
+    model: &'static SoundcoreModel,
+    s: &DeviceSnapshot,
+) -> &'static SoundcoreModel {
+    rows_a_state_may_name(model)
+        .into_iter()
+        .find(|row| s.model == Some(row.name))
+        .unwrap_or(model)
 }
 
 /// The snapshot of a device no brand module and no Fast Pair service claims: only its link.

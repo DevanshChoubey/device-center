@@ -911,8 +911,11 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser | Kind::SennheiserOlder(_) => recognise_sennheiser(listed?),
-        Kind::MaybeSoundcore(model) => match listed? {
-            s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
+        Kind::MaybeSoundcore(model, ..) => match listed? {
+            s if s.soundcore.is_some() => {
+                let model = crate::manager::row_in_use(model, s);
+                recognise(Kind::Soundcore(model, model.vendor_uuid()))
+            }
             s => s.identified.then_some(Recognition::NoMatch),
         },
         Kind::NotRecognised
@@ -959,7 +962,7 @@ fn recognise(kind: Kind) -> Option<Recognition> {
         | Kind::Xiaomi
         | Kind::Sennheiser
         | Kind::SennheiserOlder(_)
-        | Kind::MaybeSoundcore(_)
+        | Kind::MaybeSoundcore(..)
         | Kind::NeedsModalias
         | Kind::NotIdentifiedYet => None,
         // A Fast Pair device has no model of ours (its maker is unknown, plan call 9) and the
@@ -1248,8 +1251,10 @@ mod recognise_tests {
                 "Life Q35",
                 "Life Tune",
                 "Life Tune Pro",
+                "P20i / P25i / R50i",
                 "P30i / R50i NC",
                 "Q20i",
+                "R50i VI",
                 "R60i NC",
                 "Space 2",
                 "Space A40",

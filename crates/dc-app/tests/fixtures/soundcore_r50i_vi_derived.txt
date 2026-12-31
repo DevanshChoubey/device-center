@@ -1,0 +1,8 @@
+# provenance: derived
+# address: 02:00:00:00:00:07
+# name: soundcore R50i VI
+# model: R50i VI
+# upstream: PairFree docs/soundcore/PROTOCOL.md:642, 67877f4: the maker's app reads the R50i VI with the A3949's classes
+# note: no state of an R50i VI is published. The state is that of an R50i (dc-protocol captures/a3949_19.43.txt) with a made-up serial number that starts with 3969; the request is summed by hand
+100 out 08 ee 00 00 00 01 01 0a 00 02
+140 in 09 ff 00 00 01 01 01 62 00 00 01 03 03 00 00 31 39 2e 34 33 31 39 2e 34 33 33 39 36 39 46 49 43 54 49 4f 4e 30 30 30 30 31 00 00 78 78 78 78 78 78 78 78 78 00 00 00 00 00 00 00 00 00 00 00 0e 01 f6 01 f6 01 62 01 63 01 33 01 33 ff ff ff 31 00 00 ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff cc

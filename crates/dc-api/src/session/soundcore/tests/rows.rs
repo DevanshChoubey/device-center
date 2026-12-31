@@ -190,6 +190,8 @@ fn opened(name: &str) -> Option<&'static [usize]> {
         "Space One" => &[TYPE, LEVEL],
         "Life P3" => &[KIND, PRESET, CURVE],
         "Life Q30 / Q30" => &[PRESET, CURVE],
+        // the curve of their own is refused: they have none
+        "P20i / P25i / R50i" => &[TONE, GAMING, PRESET],
         _ => return None,
     })
 }

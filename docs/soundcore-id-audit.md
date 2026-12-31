@@ -5,7 +5,7 @@ it. Written 2026-12-05; the other earbuds and the headphones added 2026-12-18, a
 `OTHER_SENT_IDS`, `MODEL_SENDS`, `NEVER_SENT`, `OFF_MODELS`, `OFF_PRESETS`, `OFF_FLAGS`); that file is the authority and `soundcore/guard/tests.rs`
 checks it.
 
-**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 22 models take some settings, each with the evidence of rule H2 for that model: the Space A40, Liberty 3 Pro, P30i / R50i NC, Liberty 4, Liberty 5, Sport X20, Liberty 4 Pro, Life P3, V20i, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life Q30 / Q30, Life Tune, Life Q35, Life Tune Pro, Q20i, Space One, Space Q45, Space One Pro, Space 2 and R60i NC ("Settings that can be changed" and "Changes opened since 2026-12-25"). 15 models are read only: the P40i, Life P2 Mini, Life Note 3S, A20i, P20i / P25i / R50i, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i, P31i and Sleep A30 are sent the state request (`0x0101`) and nothing else. 2 more model codes have no published recording and are recognised and sent nothing, as is the Liberty 5 Pro. Touch lock (`0x0486`) and, on the earbuds, one equalizer preset (Rock) are shown but not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
+**Result.** 15 command ids are sent to the Liberty 4 NC, all with a second source. 24 models take some settings, each with the evidence of rule H2 for that model: the Space A40, Liberty 3 Pro, P30i / R50i NC, P20i / P25i / R50i, R50i VI, Liberty 4, Liberty 5, Sport X20, Liberty 4 Pro, Life P3, V20i, Liberty Air 2 Pro, Life Dot 2 NC, Life A2 NC, Life Q30 / Q30, Life Tune, Life Q35, Life Tune Pro, Q20i, Space One, Space Q45, Space One Pro, Space 2 and R60i NC ("Settings that can be changed" and "Changes opened since 2026-12-25"). 14 models are read only: the P40i, Life P2 Mini, Life Note 3S, A20i, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i, P31i and Sleep A30 are sent the state request (`0x0101`) and nothing else. 2 more model codes have no published recording and are recognised and sent nothing, as is the Liberty 5 Pro. Touch lock (`0x0486`) and, on the earbuds, one equalizer preset (Rock) are shown but not set. The low battery prompt is off on firmware that does not have it. 16 ids or ranges are never sent, and any id that is on no list is refused. No device of ours has answered any of this: the owner has no Soundcore hardware.
 
 The guard works in two steps: the id lists for every frame to the earbuds (`frame::encode`), then the
 model, preset and setting lists (`Request::frame`, which the session uses for every frame). The model list
@@ -509,7 +509,7 @@ The app and `dcx` say on the last three that nobody has tried the changes on the
 - **Rock** stays off on both: +3 and +3 dB at its end in the recorded frames, +4 and +5 dB in OpenSCQ30.
 - **Gadgetbridge has another shape for the Life P3's and the Sport X20's noise control** (five bytes). It marks its Life P3 as experimental, and three sources agree on four bytes. For the Sport X20 it stands against
   OpenSCQ30 alone, so its noise control stays closed.
-- **Models read since then:** the Life P2 Mini, A20i, P20i / P25i / R50i, C50i, Q11i, P31i and Sleep A30 are read only, and the Life P3, V20i, Space One, Space Q45 and R60i NC are read too. The question and the
+- **Models read since then:** the Life P2 Mini, A20i, C50i, Q11i, P31i and Sleep A30 are read only (the P20i / P25i / R50i was, until "The R50i and the R50i VI"), and the Life P3, V20i, Space One, Space Q45 and R60i NC are read too. The question and the
   layout are OpenSCQ30's, and the state is an owner's (`captures/issues.rs`); a state of another length, or whose serial number names another model, shows nothing. One owner's Life P2 Mini
   ([issue 386](https://github.com/Oppzippy/OpenSCQ30/issues/386)) sends another state, which is not read. The equalizer of the V20i is not named: its presets have other numbers.
 
@@ -550,8 +550,24 @@ Stays closed, and why:
 | Space One | an own equalizer curve | OpenSCQ30 alone |
 | Liberty 4 | equalizer | the maker's app sends the longer body there too (`Cmm2CmdData.p1`); not built |
 | P31i | any change | OpenSCQ30 alone; the R60i NC is a sister model and no source for it. The noise control mode of the P31i and the P40i can be tried (`docs/try-it.md`) |
-| P40i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, P20i / P25i / R50i, Life P2 Mini, Sleep A30 | any change | OpenSCQ30 alone |
+| P40i, AeroClip, Liberty 2 Pro, C50i, Q11i, A20i, Life P2 Mini, Sleep A30 | any change | OpenSCQ30 alone |
 | Life Tune | settings other than noise control | no evidence opens those writes |
+
+### The R50i and the R50i VI
+
+Read 2026-12-31. The R50i VI (A3969) is a model of its own. The maker's app builds it with the service and state classes of the A3948,
+as it does the A3949 (PairFree `docs/soundcore/PROTOCOL.md:642`, `67877f4`, a reading of Soundcore 5.0.35), so both rows share a layout and take the same
+changes. Nobody is known to have tried one on either (`NOT_TRIED`), and no state of an R50i VI is published: ours is derived from an R50i's.
+
+| Command | Setting | Evidence |
+| :--- | :--- | :--- |
+| `0x0283` | equalizer presets with the DRC packet, two channels | official: `CmmBtCmdService.q6` through `A3948CmdService`, Soundcore 5.0.35 (PairFree `data/completeness.json`, `soundcore-openscq30-layouts-vs-app`); the bytes for Piano are those of OpenSCQ30 `r50i_set_eq_matches_soundcore_app`, `b9d2bab` |
+| `0x0187` | gaming mode | official: the switch as `A3948AnalysisService.e1` reads it, the command in the app's `Cmm2CmdData` table (3.3.0 and 5.0.35); OpenSCQ30 `a3949.rs` sends the same |
+| `0x0183` | touch tone | as gaming mode |
+| `0x0481` | touch actions per side: single, double and long press | the block as `A3948AnalysisService.e1` reads it, the command in the `Cmm2CmdData` table; OpenSCQ30 `a3949.rs` sends the same. PairFree notes that it did not compare the command services of every button layout |
+
+Stays closed: an equalizer curve of one's own (the earbuds have none), the Rock preset (its bytes are disputed), noise control as a touch action (they have
+none), resetting the touch controls (`0x0482`, never sent), and everything else.
 
 ### Four models without a recording of the vendor's app
 
@@ -662,26 +678,47 @@ number starts with `3028`. So the row has two services (`OTHER_SERVICES` in `mod
 device lists, on every system, and the serial number is checked against `3028` as before. Which other firmware or hardware lists it is not known; one that lists neither is still
 tried by its name (below).
 
-PairFree names more variants with a service of their own (`docs/soundcore/PROTOCOL.md:33-41`, `data/soundcore/devices.json:2098-2101`, `0ebba78`): `394A` (the P25i) and `394B` (the
-R50i), both of the A3949, `392B` (of the A3926) and `393C` (the A3935W). No second source and no list of services of a real one shows them, so they are not matched. Such a
+The P25i and the R50i, both of the A3949, list services of their own, `394A` and `394B`: the maker's app opens them (`A3949P25ProductModel` and `A3949R50ProductModel`,
+`getSppUUID`, as PairFree's reading names them; `docs/soundcore/PROTOCOL.md:33-41`, `67877f4`). That is one official reading, so both are matched.
+
+PairFree names two more variants with a service of their own (`data/soundcore/devices.json:2098-2101`, `0ebba78`): `392B` (of the A3926) and `393C` (the A3935W). No
+official reading names their class, no second source and no list of services of a real one shows them, so they are not matched. Such a
 device is not recognised, and nothing is sent to it.
+
+**The R50i VI's service is not known.** No source names the one the maker's app opens for the A3969. The scheme says `…d6832e7b3969`, which is not taken
+as proof: a device is not recognised by it alone. The R50i VI is tried by its name (below).
 
 ### Models tried by their name
 
 The Life Tune, of the table above, and the Life Q30 are tried on the standard serial port without the vendor UUID, when the Bluetooth name is exactly
-the one a source shows and the device lists the serial port:
+the one a source shows and the device lists the serial port. So are the R50i and the R50i VI:
 
 | Model | Name | Source |
 | :--- | :--- | :--- |
 | Life Q30 / Q30 | `Soundcore Life Q30` | OpenSCQ30 `tools/soundcore-device-faker/devices/a3028.toml:1-3`, b9d2bab; PairFree `docs/soundcore/VIRTUAL_TESTING.md:14`, `0ebba78` |
 | Life Tune | `Soundcore Tune` | a user's report, PairFree `data/soundcore/reports/A3029_03.50.txt`, `0ebba78` |
+| P20i / P25i / R50i | `Soundcore R50i`, `soundcore R50i` | the maker's product name; a device that lists no vendor service |
+| R50i VI | `soundcore R50i VI` | an owner's pair; also tried on a vendor service it lists that no model is known by, and on the serial port where that does not open |
 
 - The name recognises nothing. The app sends one state request (`0x0101`), and the device is that model only when the serial number
   in its state starts with the model's code. Until then its link is still being set up and it is "not identified yet", with nothing
   of the model, no battery and no setting, in the app and in `dcx`.
 - With another code, or no answer in the reply wait, it ends as not recognised. Nothing more is sent on that connection.
-- Every other brand goes first: a device with the service of another brand, Fast Pair, or another Soundcore vendor UUID is
-  never tried, also when its model is not known.
+- Every other brand goes first: a device with the service of another brand or another Soundcore model is never tried. A Life Q30 or
+  Life Tune with Fast Pair is not tried either. A vendor service is only ever opened on a device with one of these exact names.
+- **The R50i names** (`Soundcore R50i`, `soundcore R50i`, `soundcore R50i VI`):
+  - are asked for their state before Fast Pair is used. When no state names the model, the device is read over Fast Pair as before.
+  - open a Soundcore service that no model is known by, if they list one. When it does not open, says nothing or closes, the
+    serial port is tried. Each is tried once on a connection.
+  - without the serial port in their list of services, are tried only when they list exactly one Soundcore service and no model is
+    known by it. That one is tried, and the serial port is not.
+  - A state of another length is not read. When its serial number names the model, the model is shown with the reason; otherwise the
+    reason alone. Nothing is changed. A recording keeps such a state for these names up to the 88 bytes of the published
+    layout, with every run of eight or more capitals and digits masked but for the model code (the earbuds of this layout report no
+    hearing test, age or gender); any bytes after those are zeroed, as a new firmware may hold something personal there.
+- **`soundcore R50i VI` and a shared service.** For this name a service of the P20i, P25i, R50i or A20i does not decide the model,
+  as the maker's app builds these models with the same classes. The state's serial number picks the row: `3969` the R50i VI, `3949`
+  the P20i row, `3948` the A20i (read only). Any other leaves the device unread.
 - A Life Q30 that lists a vendor service is recognised by that and does not need its name: the one that was seen is called `soundcore  Q30`, which is not tried.
 - The Liberty 2 Pro is not tried: its state does not name it, so the answer could not be checked. The other six are not tried by name.
 
@@ -691,7 +728,7 @@ PairFree's reading of Soundcore 2.9.9 and 5.0.35 confirms the state layouts of t
 
 For the Life Tune, Life Q35, Life Tune Pro, Liberty Air 2 Pro, Life Dot 2 NC and Life A2 NC the app also permits noise-control changes. PairFree's [reading of Soundcore's A3951DeviceManager](https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L395-L421) names the app, model-specific controls and `06 81` bytes. These writes have not been tried on these models; a change is shown as applied only after the device reports it back. Touch-control writes remain closed. The Life Q35 and Life Tune Pro support the three ANC scenes; the three earbuds also expose transparency kinds, and the Liberty Air 2 Pro exposes the custom ANC level.
 
-The Liberty Air 2 Pro is read only at its 84- and 86-byte state lengths; its 88-byte variant uses a different battery scale and remains unread. Some of the earbuds' state layouts contain no model serial number. The app does not identify them by name or by a generic serial port alone. Models in the table above may not be recognised if they do not advertise a matching vendor UUID. Unknown state lengths and values are refused rather than guessed.
+The Liberty Air 2 Pro is read only at its 84- and 86-byte state lengths; its 88-byte variant uses a different battery scale and remains unread. Some of the earbuds' state layouts contain no model serial number. The app does not identify them by name or by a generic serial port alone; the names that are tried are under "Models tried by their name". Models in the table above may not be recognised if they do not advertise a matching vendor UUID. Unknown state lengths and values are refused rather than guessed.
 
 **Shared codes.** The P20i, P25i and R50i have one code (A3949), and so have the P30i and R50i NC (A3959), and the Life
 Q30 and Q30 (A3028). The UUID
