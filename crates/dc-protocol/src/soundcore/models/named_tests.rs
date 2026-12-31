@@ -109,11 +109,71 @@ fn the_r50i_vi_is_tried_on_the_vendor_service_it_lists() {
     let third = vendor_uuid([0x39, 0x98]);
     let found = opened("soundcore R50i VI", &[other, third, SPP_UUID]);
     assert_eq!(found, Some(("R50i VI", SPP_UUID)));
-    // a service that a row knows is not a guess
+    // a service of another layout is that model's
     let known = vendor_uuid([0x39, 0x47]);
     assert_eq!(opened("soundcore R50i VI", &[SPP_UUID, known]), None);
-    // only this name: the others still need a list with no vendor service
-    assert_eq!(opened("soundcore R50i", &[SPP_UUID, other]), None);
+    // the R50i the same
+    for name in ["Soundcore R50i", "soundcore R50i"] {
+        let found = opened(name, &[SPP_UUID, other]);
+        assert_eq!(found, Some(("P20i / P25i / R50i", other)), "{name}");
+    }
     // another brand's device with the name of nobody
     assert_eq!(opened("WF-1000XM5", &[SPP_UUID, other]), None);
+}
+
+// our rule A1: for the R50i VI's exact name a service of the P20i or the A20i, which have its layout, does not decide the model:
+// the state's serial number does. Any other name is decided by its service as before.
+#[test]
+fn a_shared_service_leaves_the_r50i_vi_to_its_state() {
+    for code in [[0x39, 0x49], [0x39, 0x48]] {
+        let listed = vendor_uuid(code);
+        assert_eq!(
+            opened("soundcore R50i VI", &[SPP_UUID, listed]),
+            Some(("R50i VI", listed))
+        );
+    }
+    // the P25i's and the R50i's own services
+    for code in [[0x39, 0x4a], [0x39, 0x4b]] {
+        let listed = vendor_uuid(code);
+        assert_eq!(
+            opened("soundcore R50i VI", &[SPP_UUID, listed]),
+            Some(("R50i VI", listed))
+        );
+        let facts = DeviceFacts {
+            name: Some("soundcore P20i"),
+            modalias: None,
+            uuids: &[SPP_UUID, listed],
+        };
+        assert_eq!(
+            match_soundcore(&facts).map(|m| m.model.id),
+            Some(SoundcoreModelId::P20i)
+        );
+    }
+}
+
+// our rule H2: a state picks its row among those whose layout it has, each of which is named by its serial number.
+#[test]
+fn the_rows_a_state_of_the_r50i_vi_may_name() {
+    let names = |id| {
+        let model = SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+        let rows = rows_a_state_may_name(model);
+        assert!(rows.iter().all(|m| m.layout.code_in_serial));
+        rows.iter().map(|m| m.name).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(SoundcoreModelId::R50iVi),
+        ["R50i VI", "P20i / P25i / R50i", "A20i"]
+    );
+    assert_eq!(names(SoundcoreModelId::LifeQ30), ["Life Q30 / Q30"]);
+}
+
+// our rule: only the R50i names are asked before Fast Pair is used.
+#[test]
+fn only_the_r50i_names_are_asked_before_fast_pair() {
+    for name in ["soundcore R50i VI", "soundcore R50i", "Soundcore R50i"] {
+        assert!(asked_before_fast_pair(Some(name)), "{name}");
+    }
+    for name in [Some("Soundcore Life Q30"), Some("Soundcore Tune"), None] {
+        assert!(!asked_before_fast_pair(name), "{name:?}");
+    }
 }

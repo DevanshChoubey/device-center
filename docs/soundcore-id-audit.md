@@ -704,9 +704,18 @@ the one a source shows and the device lists the serial port. So are the R50i and
   in its state starts with the model's code. Until then its link is still being set up and it is "not identified yet", with nothing
   of the model, no battery and no setting, in the app and in `dcx`.
 - With another code, or no answer in the reply wait, it ends as not recognised. Nothing more is sent on that connection.
-- Every other brand goes first: a device with the service of another brand or another Soundcore model is never tried. One with
-  Fast Pair is not tried either, but for an R50i VI that lists a Soundcore service no model is known by. A vendor service is only ever
-  opened on a device with one of these exact names.
+- Every other brand goes first: a device with the service of another brand or another Soundcore model is never tried. A Life Q30 or
+  Life Tune with Fast Pair is not tried either. A vendor service is only ever opened on a device with one of these exact names.
+- **The R50i names** (`Soundcore R50i`, `soundcore R50i`, `soundcore R50i VI`):
+  - are asked for their state before Fast Pair is used. When no state names the model, the device is read over Fast Pair as before.
+  - open a Soundcore service that no model is known by, if they list one. When it does not open, says nothing or closes, the
+    serial port is tried. Each is tried once on a connection.
+  - A state of another length is not read. When its serial number names the model, the model is shown with the reason; otherwise the
+    reason alone. Nothing is changed. A recording keeps such a state for these names, with every run of eight or more capitals and
+    digits masked but for the model code: the earbuds of this layout report no hearing test, age or gender.
+- **`soundcore R50i VI` and a shared service.** For this name a service of the P20i, P25i, R50i or A20i does not decide the model,
+  as the maker's app builds these models with the same classes. The state's serial number picks the row: `3969` the R50i VI, `3949`
+  the P20i row, `3948` the A20i (read only). Any other leaves the device unread.
 - A Life Q30 that lists a vendor service is recognised by that and does not need its name: the one that was seen is called `soundcore  Q30`, which is not tried.
 - The Liberty 2 Pro is not tried: its state does not name it, so the answer could not be checked. The other six are not tried by name.
 

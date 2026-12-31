@@ -26,14 +26,14 @@ fn q30_named(more: Option<Uuid128>, modalias: Option<&str>) -> Kind {
     })
 }
 
-// our rule A1: a Soundcore service that no row knows says more than Fast Pair does, so the R50i VI that lists one is checked, not
-// read as Fast Pair alone. With the serial port alone Fast Pair still goes first.
+// our rule A1: the R50i names are asked for their state before Fast Pair is used, which stays as what is left. A Life Q30 with
+// Fast Pair is read over Fast Pair as before.
 #[test]
-fn an_unknown_soundcore_service_wins_over_fast_pair() {
-    let named = |uuids: Vec<Uuid128>| {
+fn the_r50i_names_are_asked_before_fast_pair() {
+    let named = |name: &str, uuids: Vec<Uuid128>| {
         Kind::of(&PairedDevice {
             addr: BtAddr([2, 0, 0, 0, 0, 7]),
-            name: Some("soundcore R50i VI".to_owned()),
+            name: Some(name.to_owned()),
             modalias: None,
             uuids,
             connected: true,
@@ -41,9 +41,13 @@ fn an_unknown_soundcore_service_wins_over_fast_pair() {
         })
     };
     let listed = vendor_uuid([0x39, 0x99]);
-    let kind = named(vec![SPP_UUID, GFPS_UUID, listed]);
-    assert!(matches!(kind, Kind::MaybeSoundcore(..)), "{kind:?}");
-    let kind = named(vec![SPP_UUID, GFPS_UUID]);
+    for name in ["soundcore R50i VI", "Soundcore R50i", "soundcore R50i"] {
+        for uuids in [vec![SPP_UUID, GFPS_UUID], vec![SPP_UUID, GFPS_UUID, listed]] {
+            let kind = named(name, uuids);
+            assert!(matches!(kind, Kind::MaybeSoundcore(..)), "{name}: {kind:?}");
+        }
+    }
+    let kind = named("Soundcore Life Q30", vec![SPP_UUID, GFPS_UUID]);
     assert!(matches!(kind, Kind::Gfps(_)), "{kind:?}");
 }
 

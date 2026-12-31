@@ -604,3 +604,47 @@ fn every_vendor_service_leads_to_its_own_row() {
         assert_eq!(found, named, "{}", model.name);
     }
 }
+
+// our rule D7: a state of a length nobody has published, from earbuds whose state holds no hearing data, is kept for a report,
+// with every run of letters and digits that could be a serial number masked. derived: the A3949 recording with bytes added.
+#[test]
+fn an_unknown_length_of_the_r50i_state_is_kept_with_no_serial() {
+    use crate::soundcore::frame::{Direction, Frame, encode};
+    let line = include_str!("../../captures/a3949_19.43.txt")
+        .lines()
+        .find_map(|l| l.strip_prefix("< 0101 "))
+        .unwrap();
+    let mut body: Vec<u8> = line
+        .split_whitespace()
+        .map(|b| u8::from_str_radix(b, 16).unwrap())
+        .collect();
+    body[16..32].copy_from_slice(b"3969ABCDEF012345");
+    body.extend_from_slice(b"\x003969FEDCBA987654\x01");
+    let frame = Frame {
+        command: 0x0101,
+        body: body.clone(),
+    };
+    let bytes = encode(Direction::DeviceToHost, &frame).unwrap();
+    let rules = ScrubRules {
+        address: [2, 0, 0, 0, 0, 7],
+        names: Vec::new(),
+    };
+    let model = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::R50iVi)
+        .unwrap();
+    // for the model alone it is still zeroed
+    let zeroed = SoundcoreScrubber::for_model(rules.clone(), model)
+        .push(&bytes)
+        .bytes;
+    assert!(zeroed[9..zeroed.len() - 1].iter().all(|b| *b == 0));
+    let kept = SoundcoreScrubber::keeping_unknown_state(rules, model)
+        .push(&bytes)
+        .bytes;
+    let kept = &kept[9..kept.len() - 1];
+    assert_eq!(kept.len(), body.len());
+    assert_eq!(&kept[..16], &body[..16]);
+    assert_eq!(&kept[16..32], b"3969************");
+    assert!(!kept.windows(6).any(|w| w == b"ABCDEF" || w == b"FEDCBA"));
+    assert_eq!(&kept[32..88], &body[32..88]);
+}

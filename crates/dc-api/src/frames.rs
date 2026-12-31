@@ -58,7 +58,8 @@ use dc_protocol::sennheiser::older::OLDER_UUID;
 use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::{
-    SoundcoreMatch, SoundcoreModel, is_vendor_uuid, maybe_soundcore, model_of_vendor_uuid,
+    SoundcoreMatch, SoundcoreModel, asked_before_fast_pair, is_vendor_uuid, maybe_soundcore,
+    model_of_vendor_uuid,
 };
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_protocol::vivo::models::VIVO_UUID;
@@ -304,7 +305,7 @@ pub(crate) struct Tap {
     jabra: Arc<Mutex<HashSet<BtAddr>>>,
     earbuds: Arc<Mutex<HashMap<BtAddr, EarbudsProtocol>>>,
     /// The same for every paired device that is tried as a Soundcore model by its name, on the SPP UUID.
-    soundcore: Arc<Mutex<HashMap<BtAddr, &'static SoundcoreModel>>>,
+    soundcore: Arc<Mutex<HashMap<BtAddr, (&'static SoundcoreModel, bool)>>>,
     /// The same for every paired Huawei and Honor device, which also connect on the SPP UUID.
     huawei: Arc<Mutex<HashSet<BtAddr>>>,
 }
@@ -517,6 +518,12 @@ impl Tap {
         // family's or the model's own), so it decides before the Galaxy and Sony checks.
         match galaxy {
             _ if service == NOTHING_UUID => TapScrubber::Nothing(NothingScrubber::new(rules)),
+            // a device tried by an R50i name: a status of an unknown length is kept for a report
+            _ if let Some((model, true)) = soundcore
+                && (service == SPP_UUID || is_vendor_uuid(&service)) =>
+            {
+                TapScrubber::Soundcore(SoundcoreScrubber::keeping_unknown_state(rules, model))
+            }
             _ if is_vendor_uuid(&service) => {
                 TapScrubber::Soundcore(match model_of_vendor_uuid(&service) {
                     Some(model) => SoundcoreScrubber::for_model(rules, model),
@@ -553,7 +560,7 @@ impl Tap {
             None if is_jabra && service == SPP_UUID => TapScrubber::Jabra(JabraScrubber::new()),
             None if service == SPP_UUID && soundcore.is_some() => {
                 TapScrubber::Soundcore(match soundcore {
-                    Some(model) => SoundcoreScrubber::for_model(rules, model),
+                    Some((model, _)) => SoundcoreScrubber::for_model(rules, model),
                     None => SoundcoreScrubber::new(rules),
                 })
             }
@@ -638,9 +645,10 @@ impl Transport for Tap {
                         .iter()
                         .filter_map(|d| earbuds_of(d).map(|m| (d.addr, m.protocol))),
                 );
-            let soundcores = devices
-                .iter()
-                .filter_map(|d| maybe_soundcore_of(d).map(|found| (d.addr, found.model)));
+            let soundcores = devices.iter().filter_map(|d| {
+                let kept = asked_before_fast_pair(d.name.as_deref());
+                maybe_soundcore_of(d).map(|found| (d.addr, (found.model, kept)))
+            });
             soundcore
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -1078,7 +1086,7 @@ mod tests {
 
     use std::sync::{Arc, Mutex};
 
-    use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID, Uuid128};
+    use dc_protocol::model::{SONY_V1_UUID, SONY_V2_UUID, SPP_UUID, Uuid128};
     use dc_transport::{BtAddr, LinkProfile, PairedDevice, RecordedTransport, parse};
 
     use super::*;
@@ -1244,6 +1252,46 @@ mod tests {
 
     // derived-upstream: nothingBudsDevice.js:16 (the vendor service), nothingBudsSocket.js:104-121
     // (_encode) and nothingBudsConfig.js:137-178 (CRC), c7d169b; the serial frame is computed by an
+    // our rule D7: a device tried by an R50i name keeps a status of an unknown length in the trace, so that a report shows the
+    // layout, with the serial number masked. derived: a made-up state of 91 bytes.
+    #[tokio::test(start_paused = true)]
+    async fn an_unknown_r50i_status_is_traced_without_its_serial() {
+        use dc_protocol::soundcore::frame::{Direction, Frame, encode};
+        let mut body = vec![1; 91];
+        body[16..32].copy_from_slice(b"3969FICTION00001");
+        let frame = Frame {
+            command: 0x0101,
+            body,
+        };
+        let sent = encode(Direction::DeviceToHost, &frame).unwrap();
+        let device = PairedDevice {
+            addr: BtAddr::parse(OWN).unwrap(),
+            name: Some("soundcore R50i VI".to_owned()),
+            modalias: None,
+            uuids: vec![SPP_UUID],
+            connected: true,
+            identity_known: true,
+        };
+        let text = format!("# address: {OWN}\n10 in {}\n", hex(&sent));
+        let inner = RecordedTransport::new(device, parse(&text).unwrap());
+        let records = Arc::new(Mutex::new(Vec::<FrameRecord>::new()));
+        let kept = Arc::clone(&records);
+        let sink = FrameSink::masked(move |r: &FrameRecord| kept.lock().unwrap().push(r.clone()));
+        let tap = Tap::new(Arc::new(inner), sink, [7; 32]);
+        tap.paired_devices().await.unwrap();
+        let profile = LinkProfile::Rfcomm { service: SPP_UUID };
+        let mut link = tap
+            .open(BtAddr::parse(OWN).unwrap(), profile)
+            .await
+            .unwrap();
+        link.rx.recv().await.unwrap();
+        let traced = records.lock().unwrap()[0].bytes.clone();
+        let body = &traced[9..traced.len() - 1];
+        assert_eq!(&body[..16], &[1; 16]);
+        assert_eq!(&body[16..32], b"3969************");
+        assert_eq!(&body[32..], &[1; 59]);
+    }
+
     // independent script (fictional serial "SH10ABCDEF").
     #[tokio::test(start_paused = true)]
     async fn nothing_service_picks_nothing_scrubber() {

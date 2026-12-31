@@ -911,8 +911,11 @@ fn recognise_listed(kind: Kind, listed: Option<&DeviceSnapshot>) -> Option<Recog
         Kind::Oppo { .. } => recognise_oppo(listed?),
         Kind::Xiaomi => recognise_xiaomi(listed?),
         Kind::Sennheiser | Kind::SennheiserOlder(_) => recognise_sennheiser(listed?),
-        Kind::MaybeSoundcore(model, _) => match listed? {
-            s if s.soundcore.is_some() => recognise(Kind::Soundcore(model, model.vendor_uuid())),
+        Kind::MaybeSoundcore(model, ..) => match listed? {
+            s if s.soundcore.is_some() => {
+                let model = crate::manager::row_in_use(model, s);
+                recognise(Kind::Soundcore(model, model.vendor_uuid()))
+            }
             s => s.identified.then_some(Recognition::NoMatch),
         },
         Kind::NotRecognised
