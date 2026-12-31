@@ -2460,3 +2460,7 @@ and read-only rows like any mouse whose settings are only read, with the line "D
 
 No new row kind. The Virtuoso SE, HS80 RGB, Virtuoso MAX, HS80 MAX and Void Wireless v2 use the page of the Virtuoso XT: the same warning about a pop with the model's name, the same confirmation
 and the same "Try now", with only the rows that model offers (the timer; for the last three also the sidetone level) and the timer up to 60 minutes (the Void v2 has no "Never").
+
+## The Settings button shows a gear (approved 2026-12-31 by the coordinator, under the owner's delegation)
+
+A closed cog with 8 blunt teeth and a hole, in place of a ring with loose rays, which looked like a light and dark switch. Same size, place and label.
