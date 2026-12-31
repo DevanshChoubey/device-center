@@ -443,11 +443,11 @@ async fn the_equalizer_is_not_changed_while_hear_id_is_on() {
 // state of an R50i; the states after are derived, with the changed bytes.
 #[tokio::test(start_paused = true)]
 async fn the_settings_of_the_r50i_are_confirmed_by_the_state() {
+    const PIANO: &str = "0e 00 78 96 96 8c a0 aa 96 a0 78 00 77 7b 7a 78 7b 7c 78 7d 78 00";
     let touch = |press, side, action| S::Gesture {
         button: Button { press, side },
         action,
     };
-    const PIANO: &str = "0e 00 78 96 96 8c a0 aa 96 a0 78 00 77 7b 7a 78 7b 7c 78 7d 78 00";
     for (setting, command, body, at, reported) in [
         (S::Flag(Flag::GamingMode, true), "01 87", "01", 71, "01"),
         (S::Flag(Flag::TouchTone, true), "01 83", "01", 72, "01"),
@@ -481,5 +481,34 @@ async fn the_settings_of_the_r50i_are_confirmed_by_the_state() {
         ),
     ] {
         takes([0x39, 0x49], R50I, setting, (command, body), (at, reported)).await;
+    }
+}
+
+// derived-upstream: OpenSCQ30 a3948.rs (`touch_tone`, `equalizer_with_drc_tws`, the buttons), b9d2bab, on the recorded state of
+// an A20i (dc-protocol captures/a3948_24.56.txt); the states after are derived, with the changed bytes.
+#[tokio::test(start_paused = true)]
+async fn the_settings_of_the_a20i_are_confirmed_by_the_state() {
+    const A20I: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3948_24.56.txt");
+    const PIANO: &str = "0e 00 78 96 96 8c a0 aa 96 a0 78 00 77 7b 7a 78 7b 7c 78 7d 78 00";
+    let next = S::Gesture {
+        button: Button {
+            press: Press::Double,
+            side: Side::Right,
+        },
+        action: GestureAction::Next,
+    };
+    for (setting, command, body, at, reported) in [
+        (S::Flag(Flag::TouchTone, true), "01 83", "01", 72, "01"),
+        (
+            S::EqPreset(EqPreset::Piano),
+            "02 83",
+            PIANO,
+            32,
+            "0e 00 78 96 96 8c a0 aa 96 a0 78 00",
+        ),
+        (next, "04 81", "01 00 63", 62, "63"),
+    ] {
+        takes([0x39, 0x48], A20I, setting, (command, body), (at, reported)).await;
     }
 }

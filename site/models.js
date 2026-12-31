@@ -1191,7 +1191,7 @@ window.siteModels = [
 ["Sony","WH-XB910N","change"],
 ["Sony","WI-C100","change"],
 ["Sony","WI-SP600N","change"],
-["Soundcore","A20i","shown"],
+["Soundcore","A20i","change"],
 ["Soundcore","AeroClip","shown"],
 ["Soundcore","C30i","name"],
 ["Soundcore","C50i","shown"],

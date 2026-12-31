@@ -192,6 +192,7 @@ fn opened(name: &str) -> Option<&'static [usize]> {
         "Life Q30 / Q30" => &[PRESET, CURVE],
         // the curve of their own is refused: they have none
         "P20i / P25i / R50i" => &[TONE, GAMING, PRESET],
+        "A20i" => &[TONE, PRESET, CURVE],
         _ => return None,
     })
 }

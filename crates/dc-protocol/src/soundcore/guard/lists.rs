@@ -856,10 +856,19 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::A20i,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3948.rs and common/device.rs:73 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3948_24.56.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3948.rs and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3948_24.56.txt",
+            ),
+            a3949_equalizer(
+                "OpenSCQ30 a3948.rs equalizer_with_drc_tws with common_settings_type_2, its own curve too, b9d2bab",
+            ),
+            a3949_touch_tone(
+                "OpenSCQ30 a3948.rs touch_tone and common/packet/outbound.rs:44, b9d2bab",
+            ),
+            a3949_buttons("OpenSCQ30 a3948.rs BUTTON_CONFIGURATION_SETTINGS, b9d2bab"),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::P20i,
@@ -1823,6 +1832,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
 
 /// Models whose changes the sources have, none of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::A20i,
     SoundcoreModelId::P20i,
     SoundcoreModelId::R50iVi,
     SoundcoreModelId::LifeTune,
@@ -1971,6 +1981,9 @@ pub const OFF_ACTIONS: &[OffActions] = &[
         others: "these earbuds have no noise control, and neither source lists it (OpenSCQ30 a3876.rs:150-190, b9d2bab; Gadgetbridge SoundcoreV20iCoordinator.kt:60-69, a96c488)",
         reason: "not confirmed on this model yet, so Device Center does not set it",
     },
+    no_noise_control(SoundcoreModelId::A20i, Press::Single),
+    no_noise_control(SoundcoreModelId::A20i, Press::Double),
+    no_noise_control(SoundcoreModelId::A20i, Press::Long),
     no_noise_control(SoundcoreModelId::P20i, Press::Single),
     no_noise_control(SoundcoreModelId::P20i, Press::Double),
     no_noise_control(SoundcoreModelId::P20i, Press::Long),

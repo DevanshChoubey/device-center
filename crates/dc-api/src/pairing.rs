@@ -1238,6 +1238,7 @@ mod recognise_tests {
         assert_eq!(
             with_settings,
             [
+                "A20i",
                 "Liberty 3 Pro",
                 "Liberty 4",
                 "Liberty 4 NC",

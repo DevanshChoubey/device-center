@@ -661,7 +661,7 @@ async fn a_touch_control_is_not_changed_for_one_earbud_alone() {
     assert_eq!(
         answer.await.unwrap(),
         Err(ApiError::NotSupported {
-            reason: "take both earbuds out of the case to change a touch control"
+            reason: "these are the actions for one earbud alone: take both earbuds out of the case to change a touch control"
         })
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
