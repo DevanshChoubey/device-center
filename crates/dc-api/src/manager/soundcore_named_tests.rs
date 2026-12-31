@@ -26,10 +26,31 @@ fn q30_named(more: Option<Uuid128>, modalias: Option<&str>) -> Kind {
     })
 }
 
+// our rule A1: a Soundcore service that no row knows says more than Fast Pair does, so the R50i VI that lists one is checked, not
+// read as Fast Pair alone. With the serial port alone Fast Pair still goes first.
+#[test]
+fn an_unknown_soundcore_service_wins_over_fast_pair() {
+    let named = |uuids: Vec<Uuid128>| {
+        Kind::of(&PairedDevice {
+            addr: BtAddr([2, 0, 0, 0, 0, 7]),
+            name: Some("soundcore R50i VI".to_owned()),
+            modalias: None,
+            uuids,
+            connected: true,
+            identity_known: true,
+        })
+    };
+    let listed = vendor_uuid([0x39, 0x99]);
+    let kind = named(vec![SPP_UUID, GFPS_UUID, listed]);
+    assert!(matches!(kind, Kind::MaybeSoundcore(..)), "{kind:?}");
+    let kind = named(vec![SPP_UUID, GFPS_UUID]);
+    assert!(matches!(kind, Kind::Gfps(_)), "{kind:?}");
+}
+
 // our rule (docs/soundcore-id-audit.md, "Models tried by their name"): the service of every other brand, and Fast Pair, decide first
 #[test]
 fn a_service_of_any_brand_wins_over_the_name() {
-    assert!(matches!(q30_named(None, None), Kind::MaybeSoundcore(_)));
+    assert!(matches!(q30_named(None, None), Kind::MaybeSoundcore(..)));
     for service in [
         GFPS_UUID,
         GOOGLE_MAESTRO_UUID,
@@ -45,7 +66,7 @@ fn a_service_of_any_brand_wins_over_the_name() {
         assert!(
             !matches!(
                 kind,
-                Kind::MaybeSoundcore(_) | Kind::NotRecognised | Kind::NeedsModalias
+                Kind::MaybeSoundcore(..) | Kind::NotRecognised | Kind::NeedsModalias
             ),
             "{service:?}: {kind:?}"
         );

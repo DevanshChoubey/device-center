@@ -96,7 +96,7 @@ pub(crate) enum Kind {
     /// A device that no brand module and no Fast Pair service claims, with the exact name of a Soundcore model that is
     /// reached on the serial port. It is not recognised: the session asks for the state once, and only a state that
     /// names this model makes it one.
-    MaybeSoundcore(&'static SoundcoreModel),
+    MaybeSoundcore(&'static SoundcoreModel, Uuid128),
     /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
     Bose(&'static BoseModel),
     /// A device that advertises the Google Fast Pair message stream and that no brand module
@@ -305,7 +305,7 @@ impl Kind {
             Self::Pixel(_) => "pixel",
             Self::Nothing { .. } => "nothing",
             Self::Soundcore(..) => "soundcore",
-            Self::MaybeSoundcore(_) => "soundcore by name, not checked",
+            Self::MaybeSoundcore(..) => "soundcore by name, not checked",
             Self::Bose(_) => "bose",
             Self::Gfps(_) => "fast pair",
             Self::Oppo { .. } => "oppo",
@@ -331,7 +331,7 @@ impl Kind {
             Self::NotRecognised
             | Self::NotIdentifiedYet
             | Self::NeedsModalias
-            | Self::MaybeSoundcore(_)
+            | Self::MaybeSoundcore(..)
             | Self::Gfps(_)
             | Self::Oppo { .. }
             | Self::Xiaomi
@@ -377,7 +377,7 @@ impl Kind {
             Self::Bose(model) => SessionKind::Bose { model },
             Self::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
             Self::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
-            Self::MaybeSoundcore(model) => SessionKind::MaybeSoundcore { model },
+            Self::MaybeSoundcore(model, profile) => SessionKind::MaybeSoundcore { model, profile },
             Self::Oppo { profile } => SessionKind::Oppo { profile },
             Self::Cambridge | Self::CambridgeConnect(_) => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
@@ -449,6 +449,12 @@ impl Kind {
             uuids: &device.uuids,
         };
         let fast_pair = match_gfps(&facts);
+        let soundcore = maybe_soundcore_of(device);
+        // A Soundcore service that the device lists says more than Fast Pair does.
+        if let Some(found) = soundcore.filter(|found| found.profile != dc_protocol::model::SPP_UUID)
+        {
+            return Self::MaybeSoundcore(found.model, found.profile);
+        }
         if let Some(model) = match_jbl(&facts) {
             return Self::Jbl {
                 model,
@@ -471,7 +477,9 @@ impl Kind {
                     if let Some(model) = facts.name.and_then(crate::jabra::model_by_name) {
                         return Self::jabra(model, device);
                     }
-                    maybe_soundcore_of(device).map_or(Self::NotRecognised, Self::MaybeSoundcore)
+                    soundcore.map_or(Self::NotRecognised, |found| {
+                        Self::MaybeSoundcore(found.model, found.profile)
+                    })
                 }
             },
         }
@@ -495,7 +503,7 @@ impl Kind {
                 nothing_unreadable(s, by_name, &ReadError::NotConnected);
             }
             Self::Soundcore(model, _) => soundcore_unreadable(s, model, &ReadError::NotConnected),
-            Self::MaybeSoundcore(model) => {
+            Self::MaybeSoundcore(model, _) => {
                 // without a state that named the model there is nothing of it to mark
                 if s.soundcore.is_some() {
                     soundcore_unreadable(s, model, &ReadError::NotConnected);
@@ -578,7 +586,7 @@ impl Kind {
             }
             Self::Soundcore(model, _) => soundcore_listed(id, name, model, link),
             // The supervisor takes the link from here once the device is connected.
-            Self::MaybeSoundcore(_) => {
+            Self::MaybeSoundcore(..) => {
                 not_identified_snapshot(id, name, LinkState::NotConnected { last_seen: None })
             }
             Self::Bose(model) => bose_listed(id, name, model, link),

@@ -38,4 +38,5 @@ mod pixel;
 mod reasons;
 mod soundcore;
 mod soundcore_named;
+mod soundcore_r50i;
 mod unread;

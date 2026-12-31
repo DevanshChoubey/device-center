@@ -165,11 +165,13 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
-    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port. The session checks it with
-    /// one state request.
+    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port or on a vendor service
+    /// that no model is known by. The session checks it with one state request.
     MaybeSoundcore {
         /// The model it may be.
         model: &'static SoundcoreModel,
+        /// The service that is tried; the serial port where it does not open.
+        profile: Uuid128,
     },
     /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
     /// model is not known until the session reads the product id.
@@ -260,6 +262,7 @@ impl SessionKind {
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
             | Self::Soundcore { profile, .. }
+            | Self::MaybeSoundcore { profile, .. }
             | Self::Oppo { profile }
             | Self::Jabra { profile, .. }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
@@ -276,9 +279,7 @@ impl SessionKind {
             Self::Bose { model } => LinkProfile::Rfcomm {
                 service: model.service(),
             },
-            Self::Cambridge | Self::MaybeSoundcore { .. } | Self::Huawei { .. } => {
-                LinkProfile::Rfcomm { service: SPP_UUID }
-            }
+            Self::Cambridge | Self::Huawei { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Earbuds { model, .. } => earbuds_profile(model),
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
@@ -317,7 +318,7 @@ impl SessionKind {
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await
             }
-            Self::MaybeSoundcore { model } => {
+            Self::MaybeSoundcore { model, .. } => {
                 if self.unchecked(&state.borrow()) {
                     // still being set up: a front end waits for the model and shows nothing of it
                     state.send_modify(|s| {
@@ -346,6 +347,13 @@ impl SessionKind {
             Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
             Self::Jabra { model, .. } => run_jabra(link, clock, model, state, commands).await,
         }
+    }
+
+    /// The service to try when [`Self::profile`] does not open: the serial port, for a device that may be a Soundcore
+    /// model and was to be asked on a vendor service.
+    fn other_profile(&self) -> Option<LinkProfile> {
+        let serial = LinkProfile::Rfcomm { service: SPP_UUID };
+        (matches!(self, Self::MaybeSoundcore { .. }) && self.profile() != serial).then_some(serial)
     }
 
     /// Every reading becomes `Unsupported` with `reason` and the retry hint (see
@@ -426,7 +434,7 @@ impl SessionKind {
             Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
-            Self::MaybeSoundcore { model } => {
+            Self::MaybeSoundcore { model, .. } => {
                 if !self.unchecked(s) {
                     soundcore_unreadable(s, model, error);
                 }
@@ -675,6 +683,14 @@ impl Supervisor {
         let (profile, discovering) = self.next_open();
         let opening = self.gate.opening().await;
         let mut wish = self.wish();
+        let transport = self.shared.transport_handle();
+        let (addr, other) = (self.target.addr, self.target.kind.other_profile());
+        let open = async move {
+            match (transport.open(addr, profile).await, other) {
+                (Err(_), Some(other)) => transport.open(addr, other).await,
+                (opened, _) => opened,
+            }
+        };
         let opened = tokio::select! {
             biased;
             () = cancelled(&mut self.cancel) => return Err(Exit::Shutdown),
@@ -683,7 +699,7 @@ impl Supervisor {
                 debug!("a disconnect was asked for while opening");
                 return Ok(());
             }
-            opened = self.shared.transport().open(self.target.addr, profile) => opened,
+            opened = open => opened,
         };
         drop(opening);
         if discovering {

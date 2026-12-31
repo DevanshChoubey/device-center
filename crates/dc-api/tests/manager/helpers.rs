@@ -183,6 +183,8 @@ pub(crate) struct Scripted {
     pub identity_known: AtomicBool,
     /// When set, every open fails with this error (after the busy ones).
     pub open_error: Mutex<Option<TransportError>>,
+    /// A service that does not open, while the others do.
+    pub refused_service: Mutex<Option<dc_protocol::model::Uuid128>>,
     /// When set, every forget fails with this error and unpairs nothing.
     pub forget_error: Mutex<Option<TransportError>>,
     /// How many times the manager asked the transport to forget, whatever the answer.
@@ -237,6 +239,7 @@ impl Scripted {
             modalias: Mutex::new(Some(XM4_MODALIAS.to_owned())),
             identity_known: AtomicBool::new(true),
             open_error: Mutex::new(None),
+            refused_service: Mutex::new(None),
             forget_error: Mutex::new(None),
             forget_calls: AtomicUsize::new(0),
             injected: Mutex::new(Vec::new()),
@@ -351,6 +354,10 @@ impl Transport for Scripted {
             let failure = self.open_error.lock().unwrap().clone();
             if let Some(error) = failure {
                 return Err(error);
+            }
+            let refused = *self.refused_service.lock().unwrap();
+            if refused.is_some_and(|service| profile == LinkProfile::Rfcomm { service }) {
+                return Err(TransportError::ServiceNotFound);
             }
             let silent = self
                 .silent_opens

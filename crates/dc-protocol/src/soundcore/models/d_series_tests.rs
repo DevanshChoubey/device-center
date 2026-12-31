@@ -125,10 +125,10 @@ fn the_codes_and_names_are_those_of_upstream() {
     assert_eq!(bytes.get(13..), Some(&[0x71, 0x20, 0x2c][..]));
 }
 
-// The count: 38 rows before these three.
+// The count: 38 rows before these three, and the R50i VI after them.
 #[test]
-fn the_table_has_forty_one_rows_with_no_two_codes_alike() {
-    assert_eq!(SOUNDCORE_MODELS.len(), 41);
+fn the_table_has_forty_two_rows_with_no_two_codes_alike() {
+    assert_eq!(SOUNDCORE_MODELS.len(), 42);
     for (i, a) in SOUNDCORE_MODELS.iter().enumerate() {
         for b in SOUNDCORE_MODELS.iter().skip(i + 1) {
             assert!(

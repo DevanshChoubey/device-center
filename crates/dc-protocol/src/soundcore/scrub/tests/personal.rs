@@ -401,13 +401,14 @@ fn personal_data_is_masked_and_the_readings_stay() {
 }
 
 // Every row with a layout has either a capture or an independently specified synthetic privacy case.
-// The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's.
+// The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's. The R50i VI's layout is the P20i's, checked here.
 #[test]
 fn every_row_with_a_layout_is_checked() {
     for model in &SOUNDCORE_MODELS {
         assert!(
             model.layout.body_len == 0
                 || model.id == SoundcoreModelId::Liberty5Pro
+                || model.id == SoundcoreModelId::R50iVi
                 || PERSONAL.iter().any(|p| p.model == model.id)
                 || SYNTHETIC.iter().any(|p| p.model == model.id),
             "{}",
@@ -593,11 +594,13 @@ fn a_space_a40_without_a_hearing_test_replays_its_equalizer_write() {
     }
 }
 
-// our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it.
+// our rule: a recording is masked by the row its vendor service names, so each row's UUID must lead back to it. No source names
+// the service of the R50i VI (`the_scheme_alone_does_not_recognise_the_r50i_vi`).
 #[test]
 fn every_vendor_service_leads_to_its_own_row() {
     for model in SOUNDCORE_MODELS {
         let found = model_of_vendor_uuid(&model.vendor_uuid()).map(|m| m.id);
-        assert_eq!(found, Some(model.id), "{}", model.name);
+        let named = (model.id != SoundcoreModelId::R50iVi).then_some(model.id);
+        assert_eq!(found, named, "{}", model.name);
     }
 }

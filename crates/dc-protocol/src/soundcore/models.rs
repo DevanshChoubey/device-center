@@ -119,6 +119,8 @@ pub enum SoundcoreModelId {
     A20i,
     /// Soundcore P20i, P25i and R50i, which share a code (A3949).
     P20i,
+    /// Soundcore R50i VI (A3969), which has the P20i's state.
+    R50iVi,
     /// Soundcore P30i and R50i NC, which share a code (A3959).
     P30i,
     /// Soundcore Liberty 4 (A3953).
@@ -681,7 +683,7 @@ const LOW_BATTERY_FIRMWARE: &[FirmwareRange] = &[((3, 81), (3, 99)), ((4, 81), (
 
 /// Every model: first the two of `BudsLink`, whose configs differ only in name and model code
 /// (`SoundcoreConfiguration`, `soundcoreConfig.js:6-9`), then those in `models/rows.rs`.
-pub static SOUNDCORE_MODELS: [SoundcoreModel; 41] = [
+pub static SOUNDCORE_MODELS: [SoundcoreModel; 42] = [
     SoundcoreModel {
         id: SoundcoreModelId::Liberty4Nc,
         name: "Liberty 4 NC",
@@ -736,6 +738,7 @@ pub static SOUNDCORE_MODELS: [SoundcoreModel; 41] = [
     rows::LIFE_NOTE_3S,
     rows::A20I,
     rows::P20I,
+    rows::R50I_VI,
     rows::LIBERTY_4,
     rows::LIBERTY_5,
     rows::SPORT_X20,
@@ -778,24 +781,33 @@ pub struct SoundcoreMatch {
     pub profile: Uuid128,
 }
 
-/// Vendor services that a real device of a model lists although they do not end in the model's code. The code stays that of
-/// the row, which is what the serial number starts with. An entry needs an observed list of services: `PairFree` names
-/// more variants, which no device was seen to list (`docs/soundcore-id-audit.md`).
-const OTHER_SERVICES: [(SoundcoreModelId, [u8; 2]); 1] = [
+/// Vendor services that a model has besides the one of its code, or lists although they do not end in that code. The code stays
+/// that of the row, which is what the serial number starts with. An entry needs an observed list of services, or the maker's
+/// app read by name: `PairFree` names more variants, which have neither (`docs/soundcore-id-audit.md`).
+const OTHER_SERVICES: [(SoundcoreModelId, [u8; 2]); 3] = [
     // observed, second hand: an owner's Q30, firmware 05.24, serial number 3028..: ncr/omarchy-headphones
     // docs/captures/soundcore-life-q30-bluetoothctl.txt, a342576 (captures/a3028_05.24.txt)
     (SoundcoreModelId::LifeQ30, [0x30, 0x2A]),
+    // derived-doc: the maker's app 5.0.35, `A3949P25ProductModel.getSppUUID` (the P25i) and `A3949R50ProductModel.getSppUUID` (the
+    // R50i), as read by PairFree data/completeness.json `soundcore-r50i-could-not-open`, 67877f4
+    (SoundcoreModelId::P20i, [0x39, 0x4A]),
+    (SoundcoreModelId::P20i, [0x39, 0x4B]),
 ];
+
+/// Rows whose service no source names: the one the scheme of the others would give does not recognise them
+/// ([`maybe_soundcore`] finds them by their name).
+const NO_SERVICE_NAMED: [SoundcoreModelId; 1] = [SoundcoreModelId::R50iVi];
 
 impl SoundcoreModel {
     /// Every vendor service that names this model, the one of its code first.
     fn vendor_uuids(&self) -> impl Iterator<Item = Uuid128> {
         let id = self.id;
+        let own = (!NO_SERVICE_NAMED.contains(&id)).then(|| self.vendor_uuid());
         let others = OTHER_SERVICES
             .into_iter()
             .filter(move |(model, _)| *model == id)
             .map(|(_, code)| vendor_uuid(code));
-        std::iter::once(self.vendor_uuid()).chain(others)
+        own.into_iter().chain(others)
     }
 }
 
@@ -824,26 +836,76 @@ pub fn match_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
     })
 }
 
-/// The Bluetooth names of models that a source reaches on the standard serial port, without a vendor service
-/// (`docs/soundcore-id-audit.md`). Only models whose state names them (`StateLayout::code_in_serial`).
-const NAMED_ON_SERIAL_PORT: [(&str, SoundcoreModelId); 2] = [
+/// A name that only points at a model until a state of the device names it.
+struct ByName {
+    /// The exact Bluetooth name.
+    name: &'static str,
+    /// The model it may be.
+    model: SoundcoreModelId,
+    /// A Soundcore vendor service that no row knows may be the model's, and is opened instead of the serial port.
+    unknown_service: bool,
+}
+
+const fn serial_port_only(name: &'static str, model: SoundcoreModelId) -> ByName {
+    ByName {
+        name,
+        model,
+        unknown_service: false,
+    }
+}
+
+/// The Bluetooth names of models that a source reaches on the standard serial port, without a vendor service, or whose service no
+/// source names (`docs/soundcore-id-audit.md`). Only models whose state names them (`StateLayout::code_in_serial`).
+const NAMED_ON_SERIAL_PORT: [ByName; 5] = [
     // OpenSCQ30 tools/soundcore-device-faker/devices/a3028.toml:1-3, b9d2bab; PairFree docs/soundcore/VIRTUAL_TESTING.md:14, 0ebba78
-    ("Soundcore Life Q30", SoundcoreModelId::LifeQ30),
+    serial_port_only("Soundcore Life Q30", SoundcoreModelId::LifeQ30),
     // a user's report: PairFree data/soundcore/reports/A3029_03.50.txt, 0ebba78
-    ("Soundcore Tune", SoundcoreModelId::LifeTune),
+    serial_port_only("Soundcore Tune", SoundcoreModelId::LifeTune),
+    // an R50i whose computer lists no vendor service: PairFree docs/soundcore/PROTOCOL.md:33-37 and data/soundcore/devices.json
+    // `A3949`, 67877f4. Both spellings, as the maker writes the newer names in lower case
+    serial_port_only("Soundcore R50i", SoundcoreModelId::P20i),
+    serial_port_only("soundcore R50i", SoundcoreModelId::P20i),
+    // PairFree data/soundcore/devices.json `A3969`, 67877f4; a real pair reports this name. No source names its service
+    ByName {
+        name: "soundcore R50i VI",
+        model: SoundcoreModelId::R50iVi,
+        unknown_service: true,
+    },
 ];
 
-/// The model that a device may be, by its exact name alone: it has the serial port and no Soundcore vendor service.
-/// That recognises nothing: the device is this model only once a state of its own names it.
+/// The service to open among the Soundcore vendor services that a device lists: the one with the code of the model, else
+/// the only one, else the serial port.
+fn service_to_try(model: &SoundcoreModel, uuids: &[Uuid128]) -> Uuid128 {
+    let own = model.vendor_uuid();
+    let mut listed = uuids.iter().filter(|u| is_vendor_uuid(u));
+    match (uuids.contains(&own), listed.next(), listed.next()) {
+        (true, ..) => own,
+        (false, Some(only), None) => *only,
+        (false, ..) => SPP_UUID,
+    }
+}
+
+/// The model that a device may be by its exact name, and the service to ask it on. It has the serial port and no vendor service
+/// of a model. That recognises nothing: the device is this model only once a state of its own names it.
 #[must_use]
-pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<&'static SoundcoreModel> {
-    if !facts.uuids.contains(&SPP_UUID) || facts.uuids.iter().any(is_vendor_uuid) {
+pub fn maybe_soundcore(facts: &DeviceFacts<'_>) -> Option<SoundcoreMatch> {
+    if !facts.uuids.contains(&SPP_UUID)
+        || facts
+            .uuids
+            .iter()
+            .any(|u| model_of_vendor_uuid(u).is_some())
+    {
         return None;
     }
-    let (_, id) = NAMED_ON_SERIAL_PORT
+    let by_name = NAMED_ON_SERIAL_PORT
         .iter()
-        .find(|(name, _)| facts.name == Some(*name))?;
-    SOUNDCORE_MODELS.iter().find(|m| m.id == *id)
+        .find(|by_name| facts.name == Some(by_name.name))?;
+    if !by_name.unknown_service && facts.uuids.iter().any(is_vendor_uuid) {
+        return None;
+    }
+    let model = SOUNDCORE_MODELS.iter().find(|m| m.id == by_name.model)?;
+    let profile = service_to_try(model, facts.uuids);
+    Some(SoundcoreMatch { model, profile })
 }
 
 #[cfg(test)]
@@ -1073,14 +1135,30 @@ mod tests {
         assert_eq!((q30.code, q30.vendor_uuid()), ([0x30, 0x28], scheme));
     }
 
-    // derived-doc: PairFree docs/soundcore/PROTOCOL.md:33-41, 0ebba78 names these for the A3926, the P25i, the R50i and the A3935W. No second
-    // source or recording shows one, so they are not matched (docs/soundcore-id-audit.md).
+    // derived-doc: PairFree docs/soundcore/PROTOCOL.md:33-37 and data/completeness.json `soundcore-r50i-could-not-open`, 67877f4: the
+    // maker's app 5.0.35 gives the P25i and the R50i a service of their own (`A3949P25ProductModel` and `A3949R50ProductModel`,
+    // `getSppUUID`). They share the code 3949, which the serial number starts with.
+    #[test]
+    fn the_p25i_and_the_r50i_are_recognised_by_their_own_services() {
+        for text in [
+            "0cf12d31-fac3-4553-bd80-d6832e7b394a",
+            "0cf12d31-fac3-4553-bd80-d6832e7b394b",
+        ] {
+            let vendor = uuid(text);
+            let found = match_soundcore(&facts(&[SPP_UUID, vendor], None)).expect(text);
+            assert_eq!(found.model.id, SoundcoreModelId::P20i, "{text}");
+            assert_eq!(found.model.code, [0x39, 0x49]);
+            assert_eq!(found.profile, vendor);
+            assert_eq!(match_soundcore(&facts(&[vendor], None)), None);
+        }
+    }
+
+    // derived-doc: PairFree docs/soundcore/PROTOCOL.md:33-41, 0ebba78 names these for a variant of the A3926 and the A3935W, with no
+    // class for either. No second source or recording shows one, so they are not matched (docs/soundcore-id-audit.md).
     #[test]
     fn the_other_variant_services_are_not_recognised() {
         for text in [
             "0cf12d31-fac3-4553-bd80-d6832e7b392b",
-            "0cf12d31-fac3-4553-bd80-d6832e7b394a",
-            "0cf12d31-fac3-4553-bd80-d6832e7b394b",
             "0cf12d31-fac3-4553-bd80-d6832e7b393c",
         ] {
             assert_eq!(
@@ -1089,6 +1167,26 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    // derived-doc: PairFree docs/soundcore/PROTOCOL.md:642, 67877f4: the A3969 R50i VI. No source names the service that the maker's app
+    // opens for it, so the one the scheme of the others would give does not recognise it.
+    #[test]
+    fn the_scheme_alone_does_not_recognise_the_r50i_vi() {
+        let row = SOUNDCORE_MODELS
+            .iter()
+            .find(|m| m.id == SoundcoreModelId::R50iVi)
+            .unwrap();
+        assert_eq!((row.name, row.code), ("R50i VI", [0x39, 0x69]));
+        let p20i = SOUNDCORE_MODELS
+            .iter()
+            .find(|m| m.id == SoundcoreModelId::P20i)
+            .unwrap();
+        assert_eq!(row.layout, p20i.layout);
+        assert_eq!(row.button_order, p20i.button_order);
+        let scheme = uuid("0cf12d31-fac3-4553-bd80-d6832e7b3969");
+        assert_eq!(match_soundcore(&facts(&[SPP_UUID, scheme], None)), None);
+        assert_eq!(model_of_vendor_uuid(&scheme), None);
     }
 
     // our rule H2: one weak source is not enough to write to a device. `7b395b` is the P30i / R50i NC in OpenSCQ30's device simulator

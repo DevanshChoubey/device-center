@@ -58,7 +58,7 @@ use dc_protocol::sennheiser::older::OLDER_UUID;
 use dc_protocol::sennheiser::scrub::SennheiserScrubber;
 use dc_protocol::sony::scrub::{ScrubRules, Scrubbed, Scrubber};
 use dc_protocol::soundcore::models::{
-    SoundcoreModel, is_vendor_uuid, maybe_soundcore, model_of_vendor_uuid,
+    SoundcoreMatch, SoundcoreModel, is_vendor_uuid, maybe_soundcore, model_of_vendor_uuid,
 };
 use dc_protocol::soundcore::scrub::SoundcoreScrubber;
 use dc_protocol::vivo::models::VIVO_UUID;
@@ -390,9 +390,9 @@ pub(crate) fn jabra_of(device: &PairedDevice) -> Option<&'static JabraModel> {
     })
 }
 
-/// The Soundcore model a paired device may be by its name; the manager and the tap both ask here. A device with the
+/// The Soundcore model a paired device may be by its name, and the service to ask it on; the manager and the tap both ask here. A device with the
 /// service of another brand is that brand's, also when no model of that brand is recognised.
-pub(crate) fn maybe_soundcore_of(device: &PairedDevice) -> Option<&'static SoundcoreModel> {
+pub(crate) fn maybe_soundcore_of(device: &PairedDevice) -> Option<SoundcoreMatch> {
     let others = [
         GALAXY_MEP_UUID,
         BOSE_UUID,
@@ -640,7 +640,7 @@ impl Transport for Tap {
                 );
             let soundcores = devices
                 .iter()
-                .filter_map(|d| maybe_soundcore_of(d).map(|model| (d.addr, model)));
+                .filter_map(|d| maybe_soundcore_of(d).map(|found| (d.addr, found.model)));
             soundcore
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)

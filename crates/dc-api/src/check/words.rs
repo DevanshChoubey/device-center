@@ -21,7 +21,7 @@ pub(crate) fn maker(kind: Kind) -> &'static str {
         Kind::Pixel(_) => "Google Pixel Buds",
         Kind::Nothing { .. } => "Nothing and CMF",
         Kind::Soundcore(..) => "Soundcore",
-        Kind::MaybeSoundcore(_) => "perhaps Soundcore, by its name",
+        Kind::MaybeSoundcore(..) => "perhaps Soundcore, by its name",
         Kind::Bose(_) => "Bose",
         Kind::Gfps(_) => "Google Fast Pair",
         Kind::Oppo { .. } => "OnePlus, OPPO and realme",

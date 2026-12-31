@@ -29,6 +29,9 @@ const BUDS_LINK: [SoundcoreModelId; 2] =
 /// The models 0.1.17 adds, recognised only there and read since; every other one but `BUDS_LINK`'s is in the notes of 0.1.16.
 const NEW_IN_0_1_17: [&str; 3] = ["P31i", "R60i NC", "Sleep A30"];
 
+/// The models added since 0.1.33.
+const NEW_SINCE_0_1_33: [&str; 1] = ["R50i VI"];
+
 /// The models that were display only in 0.1.16 and take a setting since.
 const SETTINGS_SINCE_0_1_16: [&str; 7] = [
     "Liberty 4",
@@ -310,7 +313,12 @@ fn the_audit_and_the_changelog_count_what_the_table_has() {
         );
     }
     let changelog = section("0.1.16");
-    let new = SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len();
+    let added = section("Unreleased");
+    for name in NEW_SINCE_0_1_33 {
+        assert!(added.contains(name), "CHANGELOG Unreleased: {name}");
+    }
+    let new =
+        SOUNDCORE_MODELS.len() - BUDS_LINK.len() - NEW_IN_0_1_17.len() - NEW_SINCE_0_1_33.len();
     for want in [
         format!("{new} more Soundcore earbuds and headphones"),
         // These are historical release counts, not the current tiers.

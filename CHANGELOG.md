@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Added
+
+- Soundcore: the R50i VI is a model of its own now, and the R50i and P25i are recognised by the services they list. The P20i, P25i, R50i and R50i VI can change gaming mode, the touch tone, the equalizer presets and what a single, double and long press does. No source says which service the R50i VI opens, so it is tried by its name and changed only once its state names it. Not checked on a real device.
+
 ## 0.1.33
 
 Far more settings for vivo, iQOO, AirPods and Corsair, and a first version of AirPods on macOS. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.
