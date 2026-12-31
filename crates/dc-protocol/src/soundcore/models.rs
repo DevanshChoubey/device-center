@@ -876,16 +876,20 @@ const fn r50i(name: &'static str, model: SoundcoreModelId) -> ByName {
 /// its service may be one of theirs, and only the state's serial number tells them apart.
 const R50I_VI_NAME: &str = "soundcore R50i VI";
 
+/// The other rows that the state of a device tried by a model's name may name instead.
+const ALSO_NAMED: [(SoundcoreModelId, &[SoundcoreModelId]); 1] = [(
+    SoundcoreModelId::R50iVi,
+    &[SoundcoreModelId::P20i, SoundcoreModelId::A20i],
+)];
+
 /// The rows that the state of a device tried as `model` may name, the model first. Each is named by its serial number.
 #[must_use]
 pub fn rows_a_state_may_name(model: &'static SoundcoreModel) -> Vec<&'static SoundcoreModel> {
-    let also: &[SoundcoreModelId] = match model.id {
-        SoundcoreModelId::R50iVi => &[SoundcoreModelId::P20i, SoundcoreModelId::A20i],
-        _ => &[],
-    };
-    let rows = also
+    let also = ALSO_NAMED
         .iter()
-        .filter_map(|id| SOUNDCORE_MODELS.iter().find(|m| m.id == *id));
+        .filter(|(id, _)| *id == model.id)
+        .flat_map(|(_, also)| also.iter());
+    let rows = also.filter_map(|id| SOUNDCORE_MODELS.iter().find(|m| m.id == *id));
     std::iter::once(model).chain(rows).collect()
 }
 
