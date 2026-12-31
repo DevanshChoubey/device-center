@@ -258,7 +258,7 @@ async fn the_state_picks_the_row_behind_a_shared_service() {
         for (code, model) in [
             (*b"3969", "R50i VI"),
             (*b"3949", "P20i / P25i / R50i"),
-            (*b"3948", "A20i"),
+            (*b"3948", "R50i VI"),
         ] {
             let text = format!("140 in {}\n", state(code, 0));
             let (recorded, scripted) = r50i_vi(Some(vendor_uuid(service)), &text);
@@ -276,6 +276,17 @@ async fn the_state_picks_the_row_behind_a_shared_service() {
     assert_eq!(s.model, None);
     assert!(unsupported(&s.firmware).contains("another model"));
     assert!(answer(&h.manager().set(&s.id, gaming_on())).await.is_err());
+    assert_eq!(recorded.mismatches(), Vec::<String>::new());
+}
+
+// our rule H2: without the R50i VI's name, a serial number of 3948 is an A20i, as it was.
+#[tokio::test(start_paused = true)]
+async fn an_a20i_keeps_its_row() {
+    let text = format!("140 in {}\n", state(*b"3948", 0));
+    let service = vendor_uuid([0x39, 0x48]);
+    let (recorded, scripted) = named("soundcore A20i", vec![SPP_UUID, service], &text);
+    let mut h = start(scripted.clone());
+    assert_eq!(read(&mut h).await.model, Some("A20i"));
     assert_eq!(recorded.mismatches(), Vec::<String>::new());
 }
 

@@ -6,6 +6,7 @@ use super::rows::{
     AEROCLIP, applied_body, bad, capture_body, one_earbud, read_session, row, unsupported,
 };
 use super::*;
+use crate::soundcore::{SoundcoreOffer, SoundcoreSetting};
 
 // observed, second hand: the captures named here, from dc-protocol; the values its `the_noise_control_of_each_model` has
 // with their sources. Our rule A1: a field the model's block does not have gives a reason, never off or a default.
@@ -99,4 +100,29 @@ fn an_unknown_hearing_switch_is_not_a_preset() {
     let s = applied_body(a40, body);
     let r = s.soundcore.as_ref().unwrap();
     assert_eq!(r.equalizer, bad("HearID", 7));
+}
+
+// observed: the owner's pair, Linux, 2026-12-31 (dc-protocol captures/a3969_18.46_one_earbud.txt): with the right earbud linked
+// alone, the half for one earbud alone is what applies, and it has nothing for every left press. Our rule A1: the page says
+// that these are the actions for one earbud alone. derived-upstream: a write then would change that half (OpenSCQ30
+// common/structures/button_configuration.rs, b9d2bab); none is recorded, so nothing is changed.
+#[test]
+fn one_earbud_alone_shows_its_own_actions_and_takes_no_change() {
+    use GestureAction::{Next, NoAction, PlayPause};
+    let capture = include_str!(
+        "../../../../../dc-protocol/src/soundcore/captures/a3969_18.46_one_earbud.txt"
+    );
+    let mut s = applied_body(row([0x39, 0x69]), capture_body(capture));
+    (s.brand, s.model) = (Some(dc_core::Brand::Soundcore), Some("R50i VI"));
+    let shown = [NoAction, NoAction, NoAction, PlayPause, NoAction, Next];
+    assert_eq!(actions(&s), shown.map(Some));
+    let offer = SoundcoreOffer::of(&s).unwrap();
+    for g in &s.soundcore.as_ref().unwrap().gestures {
+        let change = SoundcoreSetting::Gesture {
+            button: g.button,
+            action: PlayPause,
+        };
+        let why = offer.refusal(change).unwrap_or_default();
+        assert!(why.contains("for one earbud alone"), "{why}");
+    }
 }

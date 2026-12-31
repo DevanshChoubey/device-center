@@ -249,7 +249,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Life P2 Mini | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
 | Earbuds | Soundcore | Life Note 3S | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
-| Earbuds | Soundcore | A20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | A20i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | P20i / P25i / R50i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 4 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
@@ -797,9 +797,10 @@ published recordings; the ten newly read models use Soundcore's published app pa
 - **Life Q30 / Q30:** a real one lists a vendor UUID that ends in `302a`, not in its model code, and is recognised by it. One
   that lists neither is tried by its name.
 - **Life Dot 2S and Life A2 NC:** some may list a vendor UUID of a variant, which is not recognised yet, because only one source names it.
-- **P20i / P25i / R50i and R50i VI:** gaming mode, the touch tone, the equalizer presets (every one but Rock) and the touch actions (single, double and long
-  press, each side) are changed. Nobody is known to have tried it on a real one. No source names the R50i VI's service: it is tried by its name, and sent
-  nothing but the state request unless its state names it. It was not checked on a real device.
+- **A20i, P20i / P25i / R50i and R50i VI:** the touch tone, the equalizer presets (every one but Rock) and the touch actions (single,
+  double and long press, each side) are changed; gaming mode on the last two, and a curve of your own on the A20i. A state of a real
+  `soundcore R50i VI` was read (Linux, firmware 18.46, one earbud); no change is known to have been tried on a real one. No source
+  names the R50i VI's service: it is tried by its name, and sent nothing but the state request unless its state names it.
 - **Liberty 4 NC:** `dcx status` shows battery left, right and case, firmware, noise control and its levels,
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
   auto power off, the volume limit, LDAC, dual connection and the paired devices. `dcx set <device>
@@ -826,7 +827,7 @@ published recordings; the ten newly read models use Soundcore's published app pa
   are one scale of 1 to 11, so a new mode goes to its end of it (1 transparency, 6 normal, 11 noise cancelling: the places an owner set and read back on firmware
   04.29). Another strength is set in the Soundcore app or by touch. In airplane mode the earbuds report a place that nobody explains: then no mode is shown and
   none is set.
-- **Display only (14):** P40i, Life P2 Mini, Life Note 3S, A20i, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i, P31i and Sleep A30. The app and `dcx` show what they report and change nothing.
+- **Display only (13):** P40i, Life P2 Mini, Life Note 3S, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i, P31i and Sleep A30. The app and `dcx` show what they report and change nothing.
 - **Recognised only (3):** Liberty 5 Pro, C30i and Vortex. Nothing is sent, so no battery or setting is shown. Liberty 5 Pro uses a newer protocol; no recording of either of the others is published.
 - The app's page for these devices (G131) has the settings `dcx` has, shows the values alone where nothing is changed,
   and gives the reason for what cannot be changed. A model that is only recognised has a notice instead.

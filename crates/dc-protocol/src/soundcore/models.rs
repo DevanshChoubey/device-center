@@ -499,6 +499,11 @@ const POWER_OFF_INDEX_OF_OFF: &[(SoundcoreModelId, u8)] = &[
 /// (`captures/d1202c_04.89.txt`, and issue 268 of `OpenSCQ30`), as a P31i has.
 const SERIAL_CODES: &[(SoundcoreModelId, [u8; 2])] = &[(SoundcoreModelId::R60iNc, [0x12, 0x02])];
 
+/// A second start of the serial number of a model. observed: the owner's pair, Linux, 2026-12-31: a `soundcore R50i VI`,
+/// firmware 18.46, has the A20i's 3948 (`captures/a3969_18.46_one_earbud.txt`). Its row is reached by that name alone.
+const ALSO_SERIAL_CODES: &[(SoundcoreModelId, [u8; 2])] =
+    &[(SoundcoreModelId::R50iVi, [0x39, 0x48])];
+
 /// A part of the state that some models have in a format this app does not decode yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Feature {
@@ -563,6 +568,15 @@ impl SoundcoreModel {
             .iter()
             .find(|(id, _)| *id == self.id)
             .map_or(self.code, |(_, digits)| *digits)
+    }
+
+    /// Every start that names this model: [`Self::serial_code`], then those of [`ALSO_SERIAL_CODES`].
+    pub(super) fn serial_codes(&self) -> impl Iterator<Item = [u8; 2]> {
+        let also = ALSO_SERIAL_CODES
+            .iter()
+            .filter(|(id, _)| *id == self.id)
+            .map(|(_, digits)| *digits);
+        std::iter::once(self.serial_code()).chain(also)
     }
 
     /// The model's vendor UUID: the prefix of its series, then the code (see [`vendor_uuid`]).
@@ -882,7 +896,8 @@ const ALSO_NAMED: [(SoundcoreModelId, &[SoundcoreModelId]); 1] = [(
     &[SoundcoreModelId::P20i, SoundcoreModelId::A20i],
 )];
 
-/// The rows that the state of a device tried as `model` may name, the model first. Each is named by its serial number.
+/// The rows that the state of a device tried as `model` may name, the model first. Each is named by its serial number, and
+/// the first one named is the row: a `soundcore R50i VI` with 3948 is that model, not an A20i.
 #[must_use]
 pub fn rows_a_state_may_name(model: &'static SoundcoreModel) -> Vec<&'static SoundcoreModel> {
     let also = ALSO_NAMED

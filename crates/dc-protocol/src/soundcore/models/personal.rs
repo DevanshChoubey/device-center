@@ -99,13 +99,18 @@ impl SoundcoreModel {
     pub fn is_named_by_serial(&self, body: &[u8]) -> bool {
         let digit =
             |nibble: u8| char::from_digit(u32::from(nibble), 16).map(|c| c.to_ascii_uppercase());
-        let code = self
-            .serial_code()
-            .into_iter()
-            .flat_map(|b| [digit(b >> 4), digit(b & 0x0F)]);
-        self.layout.serial.is_some_and(|(at, _)| {
-            body.get(at..at.saturating_add(4))
-                .is_some_and(|serial| serial.iter().map(|b| Some(char::from(*b))).eq(code))
+        let Some(serial) = self
+            .layout
+            .serial
+            .and_then(|(at, _)| body.get(at..at.saturating_add(4)))
+        else {
+            return false;
+        };
+        self.serial_codes().any(|code| {
+            let code = code
+                .into_iter()
+                .flat_map(|b| [digit(b >> 4), digit(b & 0x0F)]);
+            serial.iter().map(|b| Some(char::from(*b))).eq(code)
         })
     }
 

@@ -57,7 +57,8 @@ const P40I: (&str, &str) = (
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt"),
 );
 
-// derived: no state of an R50i VI is published; `device` puts its code on the serial number of an R50i's.
+// derived: both earbuds. The observed state of a pair has one earbud alone (dc-protocol captures/a3969_18.46_one_earbud.txt);
+// `device` puts the 3948 it has on the serial number of an R50i's.
 const R50I_VI: (&str, &str) = (
     "R50i VI",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3949_19.43.txt"),
@@ -79,7 +80,8 @@ fn device((model, capture): (&str, &str)) -> DeviceSnapshot {
     let when = at("2026-11-25T14:31:00Z");
     let mut state = body(capture);
     if model == R50I_VI.0 {
-        state[18] = b'6';
+        state[18] = b'4';
+        state[19] = b'8';
     }
     soundcore_state(model, "Harbour Buds", Some(&state), when).expect("a state")
 }

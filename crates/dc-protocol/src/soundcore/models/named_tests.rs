@@ -166,6 +166,25 @@ fn the_rows_a_state_of_the_r50i_vi_may_name() {
     assert_eq!(names(SoundcoreModelId::LifeQ30), ["Life Q30 / Q30"]);
 }
 
+// observed: the owner's pair, Linux, 2026-12-31: a `soundcore R50i VI` whose serial number starts with 3948, in a state of
+// 88 bytes, firmware 18.46 (captures/a3969_18.46_one_earbud.txt). derived-doc: 3969, the maker's code for the model (PairFree data/soundcore/devices.json
+// `A3969`, 67877f4).
+#[test]
+fn a_serial_number_of_3948_or_3969_names_the_r50i_vi() {
+    let row = |id| SOUNDCORE_MODELS.iter().find(|m| m.id == id).unwrap();
+    let (vi, a20i) = (row(SoundcoreModelId::R50iVi), row(SoundcoreModelId::A20i));
+    let body = |code: &[u8; 4]| {
+        let mut body = vec![0; vi.layout.body_len];
+        body[16..20].copy_from_slice(code);
+        body
+    };
+    assert!(vi.is_named_by_serial(&body(b"3948")));
+    assert!(vi.is_named_by_serial(&body(b"3969")));
+    assert!(vi.names_another(&body(b"3949")));
+    assert!(a20i.is_named_by_serial(&body(b"3948")));
+    assert!(a20i.names_another(&body(b"3969")));
+}
+
 // our rule: only the R50i names are asked before Fast Pair is used.
 #[test]
 fn only_the_r50i_names_are_asked_before_fast_pair() {

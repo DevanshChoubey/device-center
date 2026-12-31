@@ -63,7 +63,8 @@ const LAYOUT_NOT_PORTED: &str =
 
 /// Why a touch control is not changed while it shows the action for one earbud alone: a write changes
 /// the action for both, so it would not show up.
-const ONE_EARBUD_ALONE: &str = "take both earbuds out of the case to change a touch control";
+const ONE_EARBUD_ALONE: &str = "these are the actions for one earbud alone: take both earbuds out of the case to change a \
+     touch control";
 
 /// The same for the equalizer of a model whose write carries `HearID`: the recording has both earbuds connected, and `OpenSCQ30` offers no
 /// change without them.

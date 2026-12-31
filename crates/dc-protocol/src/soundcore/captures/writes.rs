@@ -353,6 +353,38 @@ fn short_equalizer_writes_are_built_the_same() {
     assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
 }
 
+// derived-upstream: OpenSCQ30 lib/src/devices/soundcore/a3948.rs (`equalizer_with_drc_tws(common_settings_type_2())`, whose own
+// curve is preset fefe; `touch_tone`; the buttons in the order left and right single, double, long), b9d2bab; PairFree
+// data/soundcore/devices.json `A3948`, 67877f4. No recording of a write from an A20i.
+#[test]
+fn the_a3948_settings_are_sent() {
+    let a20i = row(0x3948);
+    for on in [false, true] {
+        let frame = Request::SetFlag(Flag::TouchTone, on).frame(a20i).unwrap();
+        assert_eq!((frame.command, frame.body), (0x0183, vec![u8::from(on)]));
+    }
+    let preset = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Piano));
+    let same = preset.frame(row(0x3949)).unwrap();
+    assert_eq!(preset.frame(a20i).unwrap(), same);
+    let own = Request::SetEqualizerDrc(EqChange::Custom([1; 8]));
+    let frame = own.frame(a20i).unwrap();
+    assert_eq!(
+        (frame.command, frame.body.len(), &frame.body[..2]),
+        (0x0283, 22, &[0xfe, 0xfe][..])
+    );
+    let button = Button {
+        press: Press::Double,
+        side: Side::Right,
+    };
+    let change = Request::SetGesture {
+        button,
+        action: GestureAction::Next,
+        current_raw: 0x36,
+    };
+    let frame = change.frame(a20i).unwrap();
+    assert_eq!((frame.command, frame.body), (0x0481, vec![1, 0, 0x33]));
+}
+
 /// A P20i row by its service, and the R50i VI, which no service names.
 fn a3949_rows() -> [&'static SoundcoreModel; 2] {
     let vi = SOUNDCORE_MODELS
