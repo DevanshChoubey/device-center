@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Changed
+
+- The settings button shows a gear; it looked like a light and dark switch.
+
 ## 0.1.33
 
 Far more settings for vivo, iQOO, AirPods and Corsair, and a first version of AirPods on macOS. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.
