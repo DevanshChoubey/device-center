@@ -97,7 +97,7 @@ pub(crate) enum Kind {
     /// A device that no brand module and no Fast Pair service claims, with the exact name of a Soundcore model that is
     /// reached on the serial port. It is not recognised: the session asks for the state once, and only a state that
     /// names this model makes it one.
-    MaybeSoundcore(&'static SoundcoreModel, Uuid128, Option<Uuid128>),
+    MaybeSoundcore(&'static SoundcoreModel, Uuid128, Option<Uuid128>, bool),
     /// A Bose model, recognised by its two UUIDs and the product id in the modalias.
     Bose(&'static BoseModel),
     /// A device that advertises the Google Fast Pair message stream and that no brand module
@@ -378,11 +378,14 @@ impl Kind {
             Self::Bose(model) => SessionKind::Bose { model },
             Self::Nothing { by_name, profile } => SessionKind::Nothing { by_name, profile },
             Self::Soundcore(model, profile) => SessionKind::Soundcore { model, profile },
-            Self::MaybeSoundcore(model, profile, fast_pair) => SessionKind::MaybeSoundcore {
-                model,
-                profile,
-                fast_pair,
-            },
+            Self::MaybeSoundcore(model, profile, fast_pair, serial) => {
+                SessionKind::MaybeSoundcore {
+                    model,
+                    profile,
+                    fast_pair,
+                    serial,
+                }
+            }
             Self::Oppo { profile } => SessionKind::Oppo { profile },
             Self::Cambridge | Self::CambridgeConnect(_) => SessionKind::Cambridge,
             Self::Xiaomi => SessionKind::Xiaomi,
@@ -457,7 +460,8 @@ impl Kind {
         let soundcore = maybe_soundcore_of(device);
         // An R50i name is asked for its state first; Fast Pair is what is left when that does not name it.
         if let Some(found) = soundcore.filter(|_| asked_before_fast_pair(facts.name)) {
-            return Self::MaybeSoundcore(found.model, found.profile, fast_pair);
+            let serial = device.uuids.contains(&dc_protocol::model::SPP_UUID);
+            return Self::MaybeSoundcore(found.model, found.profile, fast_pair, serial);
         }
         if let Some(model) = match_jbl(&facts) {
             return Self::Jbl {
@@ -482,7 +486,8 @@ impl Kind {
                         return Self::jabra(model, device);
                     }
                     soundcore.map_or(Self::NotRecognised, |found| {
-                        Self::MaybeSoundcore(found.model, found.profile, None)
+                        // these names are tried on the serial port alone
+                        Self::MaybeSoundcore(found.model, found.profile, None, true)
                     })
                 }
             },

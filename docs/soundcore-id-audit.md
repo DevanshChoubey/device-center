@@ -710,9 +710,12 @@ the one a source shows and the device lists the serial port. So are the R50i and
   - are asked for their state before Fast Pair is used. When no state names the model, the device is read over Fast Pair as before.
   - open a Soundcore service that no model is known by, if they list one. When it does not open, says nothing or closes, the
     serial port is tried. Each is tried once on a connection.
+  - without the serial port in their list of services, are tried only when they list exactly one Soundcore service and no model is
+    known by it. That one is tried, and the serial port is not.
   - A state of another length is not read. When its serial number names the model, the model is shown with the reason; otherwise the
-    reason alone. Nothing is changed. A recording keeps such a state for these names, with every run of eight or more capitals and
-    digits masked but for the model code: the earbuds of this layout report no hearing test, age or gender.
+    reason alone. Nothing is changed. A recording keeps such a state for these names up to the 88 bytes of the published
+    layout, with every run of eight or more capitals and digits masked but for the model code (the earbuds of this layout report no
+    hearing test, age or gender); any bytes after those are zeroed, as a new firmware may hold something personal there.
 - **`soundcore R50i VI` and a shared service.** For this name a service of the P20i, P25i, R50i or A20i does not decide the model,
   as the maker's app builds these models with the same classes. The state's serial number picks the row: `3969` the R50i VI, `3949`
   the P20i row, `3948` the A20i (read only). Any other leaves the device unread.

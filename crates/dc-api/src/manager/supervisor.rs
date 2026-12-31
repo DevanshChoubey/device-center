@@ -174,6 +174,8 @@ pub(crate) enum SessionKind {
         profile: Uuid128,
         /// The Fast Pair service of one that is asked before Fast Pair, and read over it when no state names it.
         fast_pair: Option<Uuid128>,
+        /// Whether the device lists the serial port, which is then tried after a vendor service.
+        serial: bool,
     },
     /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
     /// model is not known until the session reads the product id.
@@ -804,8 +806,8 @@ impl Supervisor {
         true
     }
 
-    /// What is tried after a service that did not name the model: the serial port after a vendor service, and Fast Pair,
-    /// where the device has it, after the serial port. `false` when nothing is left, or the device was not tried by its
+    /// What is tried after a service that did not name the model: the serial port after a vendor service, where the device
+    /// lists it, and then Fast Pair, where it has that. `false` when nothing is left, or the device was not tried by its
     /// name. Each step is taken once on a connection.
     fn asks_elsewhere(&mut self) -> bool {
         if !self.unchecked() {
@@ -815,16 +817,18 @@ impl Supervisor {
             model,
             profile,
             fast_pair,
+            serial,
         } = self.target.kind
         else {
             return false;
         };
-        if profile != SPP_UUID {
+        if profile != SPP_UUID && serial {
             info!("the service did not name the model; asking on the serial port");
             self.target.kind = SessionKind::MaybeSoundcore {
                 model,
                 profile: SPP_UUID,
                 fast_pair,
+                serial,
             };
         } else if let Some(profile) = fast_pair {
             info!("no state named the model; going on over Fast Pair");

@@ -327,3 +327,31 @@ async fn the_row_the_state_picked_is_kept_on_a_new_link() {
     assert_eq!(scripted.profiles(), [SERIAL, SERIAL]);
     assert_eq!(recorded.mismatches(), Vec::<String>::new());
 }
+
+// our rule: with no serial port in the list, the one unknown service is tried, and the serial port is not: with Fast Pair that
+// is what is left.
+#[tokio::test(start_paused = true)]
+async fn without_the_serial_port_only_the_listed_service_is_tried() {
+    let service = vendor_uuid([0x39, 0x99]);
+    let text = format!("140 in {}\n", state(*b"3969", 0));
+    let (recorded, scripted) = named("soundcore R50i VI", vec![service], &text);
+    let mut h = start(scripted.clone());
+    assert_eq!(read(&mut h).await.model, Some("R50i VI"));
+    assert_eq!(scripted.profiles(), [rfcomm(service)]);
+    assert_eq!(recorded.mismatches(), Vec::<String>::new());
+
+    for (uuids, tried) in [
+        (vec![service], vec![rfcomm(service)]),
+        (vec![service, GFPS_UUID], vec![rfcomm(service), FAST_PAIR]),
+    ] {
+        let (_, scripted) = named("soundcore R50i VI", uuids, "");
+        scripted.silent_opens.store(1, Ordering::SeqCst);
+        let mut h = start(scripted.clone());
+        h.first("listing", |_| true).await;
+        h.at(600_000).await;
+        let s = h.devices().first().unwrap().clone();
+        assert!(s.identified);
+        assert_eq!(s.brand, None);
+        assert_eq!(scripted.profiles(), tried);
+    }
+}

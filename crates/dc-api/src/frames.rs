@@ -1289,7 +1289,8 @@ mod tests {
         let body = &traced[9..traced.len() - 1];
         assert_eq!(&body[..16], &[1; 16]);
         assert_eq!(&body[16..32], b"3969************");
-        assert_eq!(&body[32..], &[1; 59]);
+        assert_eq!(&body[32..88], &[1; 56]);
+        assert_eq!(&body[88..], &[0; 3]);
     }
 
     // independent script (fictional serial "SH10ABCDEF").

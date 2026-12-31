@@ -101,7 +101,6 @@ fn the_r50i_vi_is_tried_on_the_vendor_service_it_lists() {
     for listed in [scheme, other] {
         let found = opened("soundcore R50i VI", &[SPP_UUID, listed]);
         assert_eq!(found, Some(("R50i VI", listed)));
-        assert_eq!(opened("soundcore R50i VI", &[listed]), None);
     }
     // the one of its code goes first; of two others neither is chosen
     let found = opened("soundcore R50i VI", &[other, scheme, SPP_UUID]);
@@ -175,5 +174,26 @@ fn only_the_r50i_names_are_asked_before_fast_pair() {
     }
     for name in [Some("Soundcore Life Q30"), Some("Soundcore Tune"), None] {
         assert!(!asked_before_fast_pair(name), "{name:?}");
+    }
+}
+
+// our rule A1: without the serial port, an R50i name is tried on the one Soundcore service that no row knows, when that is all
+// the vendor services it lists. Any other name, a known service, two services or none are not tried.
+#[test]
+fn an_r50i_name_without_the_serial_port_is_tried_on_its_one_unknown_service() {
+    let listed = vendor_uuid([0x39, 0x99]);
+    for (name, model) in [
+        ("soundcore R50i VI", "R50i VI"),
+        ("soundcore R50i", "P20i / P25i / R50i"),
+        ("Soundcore R50i", "P20i / P25i / R50i"),
+    ] {
+        assert_eq!(opened(name, &[listed]), Some((model, listed)), "{name}");
+        assert_eq!(opened(name, &[listed, vendor_uuid([0x39, 0x98])]), None);
+        assert_eq!(opened(name, &[listed, vendor_uuid([0x39, 0x4b])]), None);
+        assert_eq!(opened(name, &[vendor_uuid([0x39, 0x4b])]), None);
+        assert_eq!(opened(name, &[]), None);
+    }
+    for name in ["Soundcore Life Q30", "Soundcore Tune", "soundcore P20i"] {
+        assert_eq!(opened(name, &[listed]), None, "{name}");
     }
 }

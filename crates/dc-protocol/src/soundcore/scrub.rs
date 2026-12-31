@@ -120,6 +120,15 @@ fn policy(dir: Direction, command: u16, body_len: usize) -> Policy {
 /// The shortest run of capitals and digits that is masked in a kept state: two firmware versions side by side have a dot.
 const SERIAL_RUN: usize = 8;
 
+/// Of a state of a length the model does not have, keeps the bytes of the published layout, with what could be a serial
+/// number masked. The bytes after them are zeroed: a new firmware may hold personal data there.
+fn keep_published(model: &'static SoundcoreModel, body: &mut [u8]) {
+    let end = model.layout.body_len.min(body.len());
+    let (known, more) = body.split_at_mut(end);
+    mask_serial_like(model, known);
+    more.fill(0);
+}
+
 /// Masks every run of capitals and digits that could be a serial number, but for the code of a row the state may name.
 fn mask_serial_like(model: &'static SoundcoreModel, body: &mut [u8]) {
     let codes: Vec<[u8; 4]> = rows_a_state_may_name(model)
@@ -198,9 +207,10 @@ impl SoundcoreScrubber {
         Self::with_model(rules, Some(model))
     }
 
-    /// The same for a model whose state holds no hearing data, age or gender (the P20i and its sisters): a state of a
-    /// length nobody has published is kept, so that a report shows its layout. Every run of eight or more capitals and
-    /// digits, which a serial number is wherever it sits, is masked, up to and with a model code near its start.
+    /// The same for a model whose state holds no hearing data, age or gender (the P20i and its sisters): of a state of a
+    /// length nobody has published, the bytes up to the length of the published layout are kept, so that a report shows
+    /// them, and any after that are zeroed. In the kept part every run of eight or more capitals and digits, which a serial
+    /// number is wherever it sits, is masked but for a model code near its start.
     #[must_use]
     pub fn keeping_unknown_state(rules: ScrubRules, model: &'static SoundcoreModel) -> Self {
         Self {
@@ -347,7 +357,7 @@ impl SoundcoreScrubber {
         }
         if rows.is_empty() {
             match self.model {
-                Some(model) if self.keep_unknown_state => mask_serial_like(model, body),
+                Some(model) if self.keep_unknown_state => keep_published(model, body),
                 Some(_) | None => body.fill(0),
             }
         }

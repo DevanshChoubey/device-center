@@ -605,8 +605,8 @@ fn every_vendor_service_leads_to_its_own_row() {
     }
 }
 
-// our rule D7: a state of a length nobody has published, from earbuds whose state holds no hearing data, is kept for a report,
-// with every run of letters and digits that could be a serial number masked. derived: the A3949 recording with bytes added.
+// our rule D7: of a state of a length nobody has published, from earbuds whose state holds no hearing data, the bytes of the
+// published layout are kept for a report and the rest are zeroed, with every run of letters and digits that could be a serial number masked. derived: the A3949 recording with bytes added.
 #[test]
 fn an_unknown_length_of_the_r50i_state_is_kept_with_no_serial() {
     use crate::soundcore::frame::{Direction, Frame, encode};
@@ -645,6 +645,8 @@ fn an_unknown_length_of_the_r50i_state_is_kept_with_no_serial() {
     assert_eq!(kept.len(), body.len());
     assert_eq!(&kept[..16], &body[..16]);
     assert_eq!(&kept[16..32], b"3969************");
-    assert!(!kept.windows(6).any(|w| w == b"ABCDEF" || w == b"FEDCBA"));
     assert_eq!(&kept[32..88], &body[32..88]);
+    // past the published layout a new firmware may hold anything
+    assert!(body.len() > 88);
+    assert!(kept[88..].iter().all(|b| *b == 0));
 }

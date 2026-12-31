@@ -8,7 +8,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 ### Added
 
 - Soundcore: the R50i VI is a model of its own now, and the R50i and P25i are recognised by the services they list. The P20i, P25i, R50i and R50i VI can change gaming mode, the touch tone, the equalizer presets and what a single, double and long press does. No source says which service the R50i VI opens, so it is tried by its name and changed only once its state names it. Not checked on a real device.
-- Soundcore: an R50i or R50i VI that lists Fast Pair is asked for its state first, and read over Fast Pair as before when that does not name it. A service that says nothing is left for the serial port, and the state's serial number picks the model where two share a service. A state of an unknown length is said to be so and nothing is changed; `dcx --trace-frames` shows it with the serial number hidden, so that it can be reported. Not checked on a real device.
+- Soundcore: an R50i or R50i VI that lists Fast Pair is asked for its state first, and read over Fast Pair as before when that does not name it. A service that says nothing is left for the serial port, and the state's serial number picks the model where two share a service. A state of an unknown length is said to be so and nothing is changed; `dcx --trace-frames` shows its first 88 bytes with the serial number hidden, so that it can be reported. Not checked on a real device.
 
 ## 0.1.33
 
