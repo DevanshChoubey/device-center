@@ -14,6 +14,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - The settings button shows a gear; it looked like a light and dark switch.
 
+### Security
+
+- `dcx --trace-frames` masks serial numbers, Bluetooth addresses and the names of paired devices where it knows their place, as `dcx record` does. Until 0.1.33 it printed them as they are: look for them in a trace you shared.
+
 ## 0.1.33
 
 Far more settings for vivo, iQOO, AirPods and Corsair, and a first version of AirPods on macOS. We tried none of it on real devices; if you have one of them, "Tell us" on its page helps most. Update the app and `dcx` together.

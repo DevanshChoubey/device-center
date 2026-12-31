@@ -2752,6 +2752,28 @@ fn soundcore_line<'a>(text: &'a str, label: &str) -> &'a str {
     galaxy_line(text, label)
 }
 
+// our rule D7: a person pastes a trace into a report as easily as a recording. The owner's R50i VI showed its serial number
+// in one on 2026-12-31.
+#[test]
+fn trace_frames_masks_a_serial_number_and_paired_devices() {
+    let env = Env::new();
+    let fixture = env.fixture("soundcore.txt", SOUNDCORE_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--trace-frames",
+        "status",
+        "Pocket Earbuds",
+    ]);
+    let text = stderr(&out);
+    assert!(text.contains("out 08 ee 00 00 00 01 01 0a 00 02"), "{text}");
+    // the state is there, with the firmware and the model code, without the rest of the serial number ("FICTION00001")
+    assert!(text.contains("30 38 2e 36 31 30 38 2e 36 30"), "{text}");
+    assert!(!text.contains("46 49 43 54 49 4f 4e"), "{text}");
+    // "Desk Laptop", a computer the earbuds are paired with
+    assert!(!text.contains("44 65 73 6b"), "{text}");
+}
+
 #[test]
 fn soundcore_status_shows_every_reading_with_freshness() {
     let env = Env::new();
