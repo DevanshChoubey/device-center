@@ -341,7 +341,8 @@ fn a_ready_set_that_was_forgotten_without_power_is_not_in_use() {
     keyboard.0.lock().unwrap().keys = plugged_in();
     // One of its keys gets something else after that.
     let by_hand = DepthChange::To(PressDepth(120));
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    // The memory has rested; how fast the thread above ticks depends on the computer.
+    clock.advance(10_000);
     assert_eq!(service.set_depth(id, A, by_hand).wait(), done);
     assert_eq!(keys(&service).ready, None);
     let back = service.leave_ready_set(id).wait();
