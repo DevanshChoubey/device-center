@@ -63,7 +63,7 @@ After the release is public:
    Commit the change.
 
    ```sh
-   python3 -B -I scripts/aur.py 0.1.32
+   python3 -B -I scripts/aur.py 0.1.33
    ```
 
 2. Copy both files:
@@ -89,7 +89,7 @@ After the release is public:
 
    ```sh
    git add PKGBUILD .SRCINFO
-   git commit -m "0.1.32"
+   git commit -m "0.1.33"
    git push origin HEAD:master
    ```
 
