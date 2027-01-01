@@ -39,13 +39,16 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
 /// A `pactl` on whose list the stream of `parec` is on the source `on`: 1 the monitor, 2 a microphone.
 fn programs(dir: &Path, on: &str, parec: &str) -> Programs {
     let pid = dir.join("pid");
+    let moved = dir.join("moved");
     let pactl = format!(
         r#"case "$*" in
+subscribe) while [ ! -e {moved} ]; do sleep 0.05; done; echo "Event 'change' on source-output #3"; exec sleep 100 ;;
 get-default-sink) echo speakers ;;
 "list short sources") printf '1\tspeakers.monitor\tx\n2\tmicrophone\tx\n' ;;
 "list source-outputs") printf 'Source Output #3\n\tSource: %s\n\tProperties:\n\t\tapplication.process.id = "%s"\n' "{on}" "$(cat {pid})" ;;
 esac"#,
-        pid = pid.display()
+        pid = pid.display(),
+        moved = moved.display()
     );
     let parec = format!("echo $$ > {}\n{parec}", pid.display());
     Programs {
@@ -109,7 +112,7 @@ fn a_stream_moved_to_a_microphone_is_not_measured_any_more() {
     let moved = dir.path().join("moved");
     // Silence from the monitor; loud once it is on the microphone.
     let parec = format!(
-        "while [ ! -e {moved} ]; do head -c {PART} /dev/zero; sleep 0.1; done\nexec yes",
+        "while [ ! -e {moved} ]; do head -c {PART} /dev/zero; sleep 0.1; done\nsleep 0.3\nexec yes",
         moved = moved.display()
     );
     let on = dir.path().join("on");
@@ -143,4 +146,31 @@ fn stopping_while_it_begins_does_not_wait_for_the_programs() {
     let recording = started(slow);
     std::thread::sleep(Duration::from_millis(100));
     assert!(dropped_within(recording, Duration::from_millis(500)));
+}
+
+#[test]
+fn while_nothing_changes_pactl_is_hardly_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("asked");
+    let mut counted = programs(
+        dir.path(),
+        "1",
+        "while true; do head -c 1600 /dev/zero; sleep 0.1; done",
+    );
+    let inner = counted.pactl.clone();
+    counted.pactl = script(
+        dir.path(),
+        "counting-pactl",
+        &format!(
+            "echo \"$*\" >> {}\nexec {} \"$@\"",
+            log.display(),
+            inner.display()
+        ),
+    );
+    let recording = started(counted);
+    assert!(wait_for(&recording, |h| h == Ok(0)));
+    let lines = || std::fs::read_to_string(&log).unwrap().lines().count();
+    let before = lines();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(lines() - before <= 1, "{} runs in 2 s", lines() - before);
 }

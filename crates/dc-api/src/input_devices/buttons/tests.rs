@@ -79,6 +79,7 @@ fn reply(m: &mut Mouse, q: &[u8]) -> Vec<u8> {
             let at = match u16::from_be_bytes([p[0], p[1]]) {
                 0x0005 => 3,
                 0x1B04 => 9,
+                0x1D4B => 4,
                 _ => 0,
             };
             put(&[at, 0, 4]);
@@ -550,4 +551,36 @@ fn a_mouse_that_does_not_answer_the_battery_question_is_still_heard() {
     mouse.push(0x00, &[0, 0x52]);
     let press = presses(&devices);
     assert_eq!(press[0].button, 0x52);
+}
+
+// It was off during the 30 second look, and says that it is connected again when it wakes.
+#[test]
+fn a_mouse_that_woke_gets_its_actions_back_at_once() {
+    let mouse = Fake::new(3);
+    let devices = service(&mouse, None);
+    let id = the_mouse(&devices);
+    devices.list_buttons(id);
+    devices.watch_buttons(wanted(id));
+    taken(&devices, id, 2);
+    devices.watch_buttons(Wanted::new());
+    taken(&devices, id, 0);
+    mouse.with(|m| m.silent = true);
+    devices.watch_buttons(wanted(id));
+    wait_for("it is given up for now", || {
+        let states = devices.button_states();
+        states
+            .get(&id)?
+            .problem
+            .as_ref()
+            .filter(|p| p.contains("given back"))
+            .map(|_| ())
+    });
+    mouse.with(|m| {
+        m.silent = false;
+        let mut notice = vec![0x11, 1, 4, 0, 1];
+        notice.resize(20, 0);
+        m.events.push_back(notice);
+    });
+    // Well within the half minute until the next try.
+    taken(&devices, id, 2);
 }

@@ -88,6 +88,8 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
     let now = [device(true, confirmed(LightEffect::Spectrum, None))];
     follower.step(&now, BLUE, 1000);
     follower.saved(&follower.to_keep());
+    follower.step(&now, BLUE, 1000);
+    follower.saved(&follower.to_keep());
     let sent = follower.step(&now, BLUE, 1000);
     follower.sent(sent[0].0, &sent[0].1, 1000);
     assert_eq!(
@@ -104,6 +106,8 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
     assert_eq!(follower.step(&shows, BLUE, 5000), []);
     let close = Colour { r: 2, g: 2, b: 250 };
     assert_eq!(follower.step(&shows, close, 9000), []);
+    follower.step(&shows, RED, 9500);
+    follower.saved(&follower.to_keep());
     let again = follower.step(&shows, RED, 9500);
     assert_eq!(again.len(), 1);
     follower.sent(again[0].0, &again[0].1, 9500);
@@ -215,7 +219,11 @@ fn spectrum() -> [InputSnapshot; 1] {
 fn follow(follower: &mut Follower, devices: &[InputSnapshot], colour: Colour, now: u64) -> usize {
     follower.step(devices, colour, now);
     follower.saved(&follower.to_keep());
-    let out = follower.step(devices, colour, now);
+    let mut out = follower.step(devices, colour, now);
+    if out.is_empty() {
+        follower.saved(&follower.to_keep());
+        out = follower.step(devices, colour, now);
+    }
     for (id, setting) in &out {
         follower.sent(*id, setting, now);
     }
@@ -230,7 +238,10 @@ fn nothing_is_sent_before_the_old_light_is_kept() {
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].before.effect, LightEffect::Spectrum);
     follower.saved(&kept);
-    assert_eq!(follower.step(&spectrum(), RED, 10).len(), 1);
+    // The colour is written down first, too.
+    assert_eq!(follower.step(&spectrum(), RED, 10), []);
+    follower.saved(&follower.to_keep());
+    assert_eq!(follower.step(&spectrum(), RED, 20).len(), 1);
 }
 
 #[test]
@@ -282,7 +293,7 @@ fn what_an_earlier_run_left_followed_goes_back() {
         device: DeviceId::from_bytes(ID),
         zone: LightZone::Whole,
         before,
-        last: Some(RED),
+        last: [Some(RED), None, None],
     }]);
     // The mouse is away: it stays kept.
     assert_eq!(follower.restore(&[], 0), []);
@@ -290,7 +301,7 @@ fn what_an_earlier_run_left_followed_goes_back() {
     assert_eq!(follower.restore(&showing(RED), 10).len(), 1);
 }
 
-fn left_behind(last: Option<Colour>) -> Kept {
+fn left_behind(newest: Option<Colour>) -> Kept {
     Kept {
         device: DeviceId::from_bytes(ID),
         zone: LightZone::Whole,
@@ -300,7 +311,7 @@ fn left_behind(last: Option<Colour>) -> Kept {
             second: None,
             speed: None,
         },
-        last,
+        last: [newest, None, None],
     }
 }
 
@@ -320,7 +331,7 @@ fn a_choice_made_since_the_last_run_is_not_written_over() {
 fn the_last_followed_colour_is_kept_too() {
     let mut follower = Follower::default();
     follow(&mut follower, &spectrum(), RED, 0);
-    assert_eq!(follower.to_keep()[0].last, Some(RED));
+    assert_eq!(follower.to_keep()[0].last, [Some(RED), None, None]);
 }
 
 #[test]
@@ -379,7 +390,7 @@ fn the_old_light_is_synced_once_and_the_colours_go_beside_it_unsynced() {
     }
     assert_eq!(synced, 1);
     let old = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
-    assert!(old.contains("\"last\":null"), "{old}");
+    assert!(old.contains("\"last\":[null,null,null]"), "{old}");
     // The next start has both.
     let mut next = Store::new(dir.path().to_owned(), runtime.path().to_owned());
     assert_eq!(
@@ -391,4 +402,42 @@ fn the_old_light_is_synced_once_and_the_colours_go_beside_it_unsynced() {
     assert_eq!(next.load(), [left_behind(None)]);
     assert!(!next.save(&[]).unwrap());
     assert!(!dir.path().join(FILE).exists());
+}
+
+// A program that is killed right after a colour went out must find that colour on the disk.
+#[test]
+fn a_colour_is_in_what_is_kept_before_it_goes_out() {
+    let mut follower = Follower::default();
+    let mut kept = Vec::new();
+    for (now, colour) in [(0, RED), (1000, RED), (2000, RED), (3000, RED)] {
+        if let Some((id, setting)) = follower.step(&spectrum(), colour, now).pop() {
+            assert!(
+                kept.iter().any(|k: &Kept| k.last.contains(&Some(RED))),
+                "sent before it was written: {kept:?}"
+            );
+            follower.sent(id, &setting, now);
+            return;
+        }
+        kept = follower.to_keep();
+        follower.saved(&kept);
+    }
+    panic!("nothing was sent");
+}
+
+#[test]
+fn a_colour_reported_a_little_differently_is_still_ours() {
+    // Rounded, and read back at full brightness as a keyboard with hue and saturation does.
+    let dim = Colour { r: 120, g: 0, b: 0 };
+    for reported in [Colour { r: 252, g: 6, b: 3 }, RED, dim] {
+        let mut follower = Follower::default();
+        let mut now = 0;
+        follow(&mut follower, &spectrum(), dim, now);
+        for _ in 0..5 {
+            now += 1000;
+            follow(&mut follower, &showing(reported), dim, now);
+        }
+        assert!(follower.left().is_empty(), "{reported:?}");
+        assert_eq!(follower.failed(), [], "{reported:?}");
+        assert_eq!(follower.restore(&showing(reported), now + 10_000).len(), 1);
+    }
 }

@@ -47,6 +47,8 @@ pub(super) struct Session {
     listed: bool,
     /// Conversations in a row that did not end as they should.
     misses: u8,
+    /// Something is wanted that is not taken: its notice that it is connected again is waited for.
+    waiting: bool,
 }
 
 impl Drop for Session {
@@ -78,6 +80,7 @@ impl Session {
             problem: None,
             listed: false,
             misses: 0,
+            waiting: false,
         }
     }
 
@@ -91,7 +94,8 @@ impl Session {
 
     /// Whether reports are being waited for.
     pub(super) fn listens(&self) -> bool {
-        self.link.is_some() && !self.taken.is_empty()
+        let heard = !self.taken.is_empty() || self.waiting && self.index.is_some();
+        self.link.is_some() && heard
     }
 
     /// Whether nothing more is to be done with it.
@@ -294,6 +298,7 @@ impl Session {
             // By Bluetooth the other thread can want the mouse meanwhile.
             let _ = self.open(bus, gate);
         }
+        self.waiting = !desired.is_empty();
         if desired.is_empty() && self.taken.is_empty() {
             self.close();
             return Vec::new();
@@ -372,9 +377,7 @@ impl Session {
         let (Some(link), Some(index)) = (self.link.as_mut(), self.index) else {
             return Vec::new();
         };
-        if self.taken.is_empty() {
-            return Vec::new();
-        }
+        // Also with nothing taken: a mouse that was asleep says when it is back.
         match link.listen(divert::LISTEN) {
             Ok(report) => {
                 let Some(event) = divert::event(model, slot, &report, index, self.back) else {

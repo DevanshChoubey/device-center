@@ -66,7 +66,7 @@ mod sound_presets;
 mod two_devices;
 
 use batteries::Batteries;
-pub use live_lights::{Follow, LiveLights};
+pub use live_lights::{Follow, LiveLights, Unkept};
 pub use mouse_buttons::Mouse;
 pub(crate) use mouse_buttons::{MouseButtons, own_job};
 pub use sound_presets::{PresetIntent, SoundPresets};

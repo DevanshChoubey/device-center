@@ -13,6 +13,7 @@ use super::scenes::{head, lead, spec};
 use super::sony_touch::{PICK_PAD, pick_specs};
 use crate::core::AppCore;
 use crate::core::Follow;
+use crate::core::Unkept;
 use crate::paint::svg::Svgs;
 use crate::theme::tokens::Palette;
 use crate::widgets::banner::{BannerKind, banner};
@@ -205,15 +206,18 @@ fn banners(
         let text = format!("{why} It is tried again.");
         banner(ui, BannerKind::Warn, title, &text, svgs, pal);
     }
-    if state.unkept() {
-        banner(
-            ui,
-            BannerKind::Warn,
-            "The old light could not be written down.",
-            "No light follows without it. It is tried again.",
-            svgs,
-            pal,
-        );
+    if let Some(unkept) = state.unkept() {
+        let (title, text) = match unkept {
+            Unkept::Old => (
+                "The old light could not be written down.",
+                "No light follows without it. It is tried again.",
+            ),
+            Unkept::Colour => (
+                "The colour could not be written down.",
+                "The old light is kept. No further colour is sent until it can be; it is tried again.",
+            ),
+        };
+        banner(ui, BannerKind::Warn, title, text, svgs, pal);
     }
     if follow != Follow::Off && core.lights_paused() {
         let text = "A game, a scene or the dark screen has the lights.";

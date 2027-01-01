@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use dc_api::desktop::ambient::{self, NoSource, Quiet, Sound};
 use dc_api::desktop::polled::{Polled, Said};
 use dc_api::input_devices::{InputSnapshot, InputState};
-use dc_api::live_lights::{Follower, Kept, Pace, Sequence, Store, can_follow, loudness};
+use dc_api::live_lights::{Follower, Kept, NotKept, Pace, Sequence, Store, can_follow, loudness};
 use dc_core::input::Colour;
 use dc_core::{DeviceId, Timestamp};
 
@@ -72,19 +72,28 @@ pub struct LiveLights {
     closing: Option<Instant>,
 }
 
+/// What could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unkept {
+    /// The old light: nothing follows without it.
+    Old,
+    /// The colour to be sent next: the old light is kept.
+    Colour,
+}
+
 /// The thread that keeps the old lights on the disk.
 struct Disk {
     write: Sender<Vec<Kept>>,
     /// What an earlier run left, once it was read.
     left: Receiver<Vec<Kept>>,
-    /// What was written, or `None` when that failed.
-    written: Receiver<Option<Vec<Kept>>>,
+    /// What was written, or what of it was not.
+    written: Receiver<Result<Vec<Kept>, Unkept>>,
     /// What was last handed over.
     sent: Option<Vec<Kept>>,
     read: bool,
     /// When the last write failed, until one succeeds.
     failed_at: Option<u64>,
-    unkept: bool,
+    unkept: Option<Unkept>,
 }
 
 impl Disk {
@@ -98,11 +107,15 @@ impl Disk {
                 let _ = loaded.send(store.load());
                 repaint();
                 while let Ok(next) = rest.recv() {
-                    let saved = store.save(&next);
-                    if let Err(e) = &saved {
-                        tracing::warn!(error = %e.kind(), "the old lights could not be kept");
-                    }
-                    let _ = done.send(saved.is_ok().then_some(next));
+                    let saved = store.save(&next).map_err(|e| {
+                        let (what, error) = match e {
+                            NotKept::Old(e) => (Unkept::Old, e),
+                            NotKept::Last(e) => (Unkept::Colour, e),
+                        };
+                        tracing::warn!(error = %error.kind(), "the lights that follow are not kept");
+                        what
+                    });
+                    let _ = done.send(saved.map(|_| next));
                     repaint();
                 }
             });
@@ -116,7 +129,7 @@ impl Disk {
             sent: None,
             read: false,
             failed_at: None,
-            unkept: false,
+            unkept: None,
         }
     }
 }
@@ -155,9 +168,9 @@ impl LiveLights {
         self.follower.failed()
     }
 
-    /// Whether the old light of something that is to follow could not be written to the disk.
-    pub(crate) fn unkept(&self) -> bool {
-        self.disk.as_ref().is_some_and(|d| d.unkept)
+    /// What of the lights could not be written to the disk last.
+    pub(crate) fn unkept(&self) -> Option<Unkept> {
+        self.disk.as_ref().and_then(|d| d.unkept)
     }
 
     fn stop_sources(&mut self) {
@@ -245,10 +258,10 @@ impl LiveLights {
             disk.read = true;
         }
         while let Ok(written) = disk.written.try_recv() {
-            disk.unkept = written.is_none();
+            disk.unkept = written.as_ref().err().copied();
             match written {
-                Some(written) => self.follower.saved(&written),
-                None => disk.failed_at = Some(now_ms),
+                Ok(written) => self.follower.saved(&written),
+                Err(_) => disk.failed_at = Some(now_ms),
             }
         }
         if disk
@@ -307,7 +320,10 @@ impl AppCore {
     /// that could not be read is asked again.
     fn read_followers(&mut self, list: &[InputSnapshot], millis: u64) {
         let follow = self.live_lights.follow;
-        let old: BTreeSet<DeviceId> = self.live_lights.follower.devices().collect();
+        // Once nothing follows and nothing waits to go back, nothing is read any more.
+        let busy = follow != Follow::Off || self.live_lights.follower.restoring(list);
+        let kept = self.live_lights.follower.devices();
+        let old: BTreeSet<DeviceId> = kept.filter(|_| busy).collect();
         for s in list {
             let id = s.peripheral.id;
             let unknown = follow != Follow::Off && s.known_lit && s.settings.is_none();
@@ -368,6 +384,8 @@ impl AppCore {
                 self.live_lights.follower.sent(id, &setting, millis);
             }
         }
+        // What is to be sent next is written down now, and goes out once it is there.
+        self.live_lights.keep(millis);
         false
     }
 

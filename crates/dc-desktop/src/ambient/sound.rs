@@ -1,13 +1,14 @@
 //! How loud the default output plays, from `parec` on its monitor: 8000 values a second, of which only a level is kept.
 //!
 //! **Never a microphone.** The source is named: the monitor of the default output. After `parec` began, `pactl` is asked
-//! which source its stream is on; only a stream on a monitor is listened to. It is asked again before each level is
-//! given, so that a level measured after the stream was moved is never used. When that cannot be seen, nothing is
-//! listened to. `pactl` is asked with `LC_ALL=C`, and not waited for for long.
+//! which source its stream is on; only a stream on a monitor is listened to. One `pactl subscribe` stays beside it and
+//! says when a stream, a source, an output or the server changed: before the next level is given, the source is asked
+//! again. When that cannot be seen, or the subscription ends, nothing is listened to. `pactl` is asked with `LC_ALL=C`,
+//! and not waited for for long.
 //!
 //! Stopping waits for nothing: the thread is told, its `parec` is ended, and it ends by itself.
 
-use std::io::Read as _;
+use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +22,8 @@ use super::{NoSource, Quiet};
 const PART: usize = 1600;
 /// The mean value of a loud sound, which counts as 100.
 const LOUD: u64 = 8000;
-/// After how many parts the source of the stream is looked at again and a level is given: twice a second.
-const LOOK_EVERY: u32 = 5;
+/// After how many parts a level is given: twice a second.
+const LEVEL_EVERY: u32 = 5;
 /// How long `pactl` has to answer.
 const PACTL_WITHIN: Duration = Duration::from_secs(2);
 /// How long before it is tried again.
@@ -33,8 +34,8 @@ const STEP: Duration = Duration::from_millis(100);
 
 struct Shared {
     heard: Mutex<Result<u8, Quiet>>,
-    /// The `parec` that runs, so that dropping can end its output.
-    child: Mutex<Option<Child>>,
+    /// The programs that run, so that dropping can end them and with them their output.
+    children: Mutex<Vec<Child>>,
     changed: Arc<dyn Fn() + Send + Sync>,
     stopping: AtomicBool,
 }
@@ -44,16 +45,16 @@ impl Shared {
         self.stopping.load(Ordering::SeqCst)
     }
 
-    /// Keeps the `parec` that just began, so that stopping ends it; one that began too late is ended here.
+    /// Keeps a program that just began, so that stopping ends it; one that began too late is ended here.
     fn hold(&self, mut child: Child) -> bool {
-        let mut held = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self.children.lock().unwrap_or_else(PoisonError::into_inner);
         if self.stopping() {
             drop(held);
             let _ = child.kill();
             let _ = child.wait();
             return false;
         }
-        *held = Some(child);
+        held.push(child);
         true
     }
 
@@ -67,13 +68,11 @@ impl Shared {
         }
     }
 
-    fn end_child(&self) {
-        let child = self
-            .child
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(mut child) = child {
+    fn end_children(&self) {
+        let mut held = self.children.lock().unwrap_or_else(PoisonError::into_inner);
+        let children = std::mem::take(&mut *held);
+        drop(held);
+        for mut child in children {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -117,7 +116,7 @@ impl Recording {
     ) -> Result<Self, NoSource> {
         let shared = Arc::new(Shared {
             heard: Mutex::new(Err(Quiet::NotYet)),
-            child: Mutex::new(None),
+            children: Mutex::new(Vec::new()),
             changed,
             stopping: AtomicBool::new(false),
         });
@@ -144,7 +143,7 @@ impl Drop for Recording {
         self.shared.stopping.store(true, Ordering::SeqCst);
         let _ = self.stop.send(());
         // Its output ends, and with it the reading. The thread is not waited for: this can be the window's.
-        self.shared.end_child();
+        self.shared.end_children();
     }
 }
 
@@ -152,7 +151,7 @@ impl Drop for Recording {
 fn run(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) {
     loop {
         let why = listen(programs, shared, stopped);
-        shared.end_child();
+        shared.end_children();
         let Some(why) = why else { return };
         shared.say(Err(why));
         match stopped.recv_timeout(programs.again) {
@@ -221,6 +220,48 @@ fn on_monitor(pactl: &Path, shared: &Shared, pid: u32, monitor: &str) -> Option<
     Some(name == monitor)
 }
 
+/// What `pactl subscribe` said since it was last looked at.
+#[derive(Default)]
+struct Heard {
+    changed: AtomicBool,
+    ended: AtomicBool,
+}
+
+/// Whether a line of `pactl subscribe` can mean that the stream is on another source now.
+fn may_have_moved(line: &str) -> bool {
+    let what = line.split(" on ").nth(1).and_then(|w| w.split(' ').next());
+    matches!(what, Some("source-output" | "source" | "sink" | "server"))
+}
+
+/// Starts the subscription and reads it on a thread of its own.
+fn subscribe(pactl: &Path, shared: &Shared) -> Option<Arc<Heard>> {
+    let mut child = Command::new(pactl)
+        .arg("subscribe")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let out = child.stdout.take()?;
+    if !shared.hold(child) {
+        return None;
+    }
+    let heard = Arc::new(Heard::default());
+    let theirs = Arc::clone(&heard);
+    std::thread::Builder::new()
+        .name("dc-sound-moves".to_owned())
+        .spawn(move || {
+            let lines = BufReader::new(out).lines().map_while(Result::ok);
+            for _ in lines.filter(|l| may_have_moved(l)) {
+                theirs.changed.store(true, Ordering::SeqCst);
+            }
+            theirs.ended.store(true, Ordering::SeqCst);
+        })
+        .ok()?;
+    Some(heard)
+}
+
 /// The number of the source that the stream of the program `pid` is on, in the text of `pactl list source-outputs`.
 fn source_of(outputs: &str, pid: u32) -> Option<&str> {
     let wanted = format!("application.process.id = \"{pid}\"");
@@ -240,6 +281,10 @@ fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Optio
     }
     let Some(monitor) = found else {
         return Some(Quiet::NoMonitor);
+    };
+    // Before the first look at the stream, so that no move after it is missed.
+    let Some(moves) = subscribe(&programs.pactl, shared) else {
+        return (!shared.stopping()).then_some(Quiet::NotRunning);
     };
     let child = Command::new(&programs.parec)
         .args([
@@ -289,15 +334,23 @@ fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Optio
     let mut parts = 0_u32;
     while out.read_exact(&mut part).is_ok() {
         parts = parts.wrapping_add(1);
-        if !parts.is_multiple_of(LOOK_EVERY) {
+        if !parts.is_multiple_of(LEVEL_EVERY) {
             continue;
         }
-        // Looked at after it was measured: a level of anything but the monitor is thrown away.
-        if on_monitor(&programs.pactl, shared, pid, &monitor) != Some(true)
-            || self::monitor(&programs.pactl, shared).as_ref() != Some(&monitor)
-        {
-            // Moved, or another output is the default now: begun anew.
+        if moves.ended.load(Ordering::SeqCst) {
             return (!shared.stopping()).then_some(Quiet::NotRunning);
+        }
+        if moves.changed.swap(false, Ordering::SeqCst) {
+            if on_monitor(&programs.pactl, shared, pid, &monitor) != Some(true)
+                || self::monitor(&programs.pactl, shared).as_ref() != Some(&monitor)
+            {
+                // Moved, or another output is the default now: begun anew.
+                return (!shared.stopping()).then_some(Quiet::NotRunning);
+            }
+            // Something changed again meanwhile: looked at before the next level.
+            if moves.changed.load(Ordering::SeqCst) {
+                continue;
+            }
         }
         shared.say(Ok(level_of(&part)));
     }

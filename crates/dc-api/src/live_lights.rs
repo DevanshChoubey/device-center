@@ -165,9 +165,10 @@ pub struct Kept {
     pub zone: LightZone,
     /// What it showed before it followed.
     pub before: Light,
-    /// The colour that was sent to it last. It goes back only while it shows that one: anything else was chosen since.
+    /// The colours sent to it last, the newest first, each on the disk before it went out. The old light goes back only
+    /// while the device shows one of them: anything else was chosen since.
     #[serde(default)]
-    pub last: Option<Colour>,
+    pub last: [Option<Colour>; OURS],
 }
 
 /// The file of the old lights, in the data folder.
@@ -189,6 +190,17 @@ fn take_away(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
         Ok(()) | Err(_) => Ok(()),
     }
+}
+
+/// What of the lights that follow could not be written.
+#[derive(Debug, thiserror::Error)]
+pub enum NotKept {
+    /// The old lights.
+    #[error("the old lights could not be written: {0}")]
+    Old(std::io::Error),
+    /// The colours sent last; the old lights are on the disk.
+    #[error("the colours sent last could not be written: {0}")]
+    Last(std::io::Error),
 }
 
 /// What is kept of the lights that follow, on the disk. The old light of each is synced to the disk, and is written only
@@ -223,7 +235,7 @@ impl Store {
         let last = read_list(&self.last_dir.join(LAST));
         for k in &mut kept {
             let same = |l: &&Kept| (l.device, l.zone, l.before) == (k.device, k.zone, k.before);
-            k.last = last.iter().find(same).and_then(|l| l.last);
+            k.last = last.iter().find(same).map_or([None; OURS], |l| l.last);
         }
         kept
     }
@@ -231,28 +243,33 @@ impl Store {
     /// Writes them, or takes the files away when there are none. Whether the file that is synced was written.
     ///
     /// # Errors
-    /// [`std::io::Error`] when the old lights could not be written.
-    pub fn save(&mut self, kept: &[Kept]) -> std::io::Result<bool> {
+    /// [`NotKept`], which says what of it is not on the disk.
+    pub fn save(&mut self, kept: &[Kept]) -> Result<bool, NotKept> {
         ui_guard::may_block("keeping the lights that follow");
         let last_file = self.last_dir.join(LAST);
         if kept.is_empty() {
-            take_away(&self.dir.join(FILE))?;
+            take_away(&self.dir.join(FILE)).map_err(NotKept::Old)?;
             let _ = take_away(&last_file);
             self.old = Some(Vec::new());
             return Ok(false);
         }
-        let old: Vec<Kept> = kept.iter().map(|k| Kept { last: None, ..*k }).collect();
+        let bare = |k: &Kept| Kept {
+            last: [None; OURS],
+            ..*k
+        };
+        let old: Vec<Kept> = kept.iter().map(bare).collect();
         let changed = self.old.as_ref() != Some(&old);
         if changed {
-            let text = serde_json::to_string(&old).map_err(std::io::Error::other)?;
-            disk::replace(&self.dir, FILE, &text)?;
+            serde_json::to_string(&old)
+                .map_err(std::io::Error::other)
+                .and_then(|text| disk::replace(&self.dir, FILE, &text))
+                .map_err(NotKept::Old)?;
             self.old = Some(old);
         }
-        let last = serde_json::to_string(kept).map_err(std::io::Error::other)?;
-        if let Err(e) = disk::replace_unsynced(&self.last_dir, LAST, &last) {
-            // A light is then not put back after a crash; it is not written over either.
-            tracing::warn!(error = %e.kind(), "the colours sent last could not be kept");
-        }
+        serde_json::to_string(kept)
+            .map_err(std::io::Error::other)
+            .and_then(|text| disk::replace_unsynced(&self.last_dir, LAST, &text))
+            .map_err(NotKept::Last)?;
         Ok(changed)
     }
 }
@@ -260,7 +277,10 @@ impl Store {
 /// How often a colour or an old light that did not show is asked again before it is given up.
 const TRIES: u8 = 3;
 /// How many of the colours sent last a device may still show.
-const OURS: usize = 3;
+pub const OURS: usize = 3;
+/// How far a colour that a device reports may be from the one sent, over red, green and blue together at full
+/// brightness. A device rounds, and some keep the brightness of a colour apart from it.
+const NEAR: u16 = 40;
 /// How long a device has to show the old light before it is asked again.
 const BACK_WAIT_MS: u64 = 3000;
 
@@ -274,6 +294,10 @@ struct Followed {
     changed: bool,
     /// The colours sent last, the newest first.
     ours: [Option<Colour>; OURS],
+    /// Those of them that are on the disk.
+    written: [Option<Colour>; OURS],
+    /// The colour to send once it is on the disk.
+    next: Option<Colour>,
     /// The colour that was asked last and did not show yet.
     asked: Option<Colour>,
     at_ms: u64,
@@ -284,6 +308,26 @@ struct Followed {
     failed: bool,
 }
 
+/// `colour` at full brightness; black stays black.
+fn full(colour: Colour) -> Colour {
+    let most = colour.r.max(colour.g).max(colour.b);
+    let part = |v| between(0, u8::MAX, u64::from(v), u64::from(most));
+    if most == 0 {
+        colour
+    } else {
+        Colour {
+            r: part(colour.r),
+            g: part(colour.g),
+            b: part(colour.b),
+        }
+    }
+}
+
+/// Whether a device that reports `shown` can have been sent `sent`.
+fn same_colour(sent: Colour, shown: Colour) -> bool {
+    apart(full(sent), full(shown)) <= NEAR
+}
+
 impl Followed {
     fn new(before: Light) -> Self {
         Self {
@@ -291,6 +335,8 @@ impl Followed {
             saved: false,
             changed: false,
             ours: [None; OURS],
+            written: [None; OURS],
+            next: None,
             asked: None,
             at_ms: 0,
             back_at: None,
@@ -323,7 +369,8 @@ impl Followed {
     /// else was set by somebody else, by hand or with another program.
     fn explains(&self, now: &Light) -> bool {
         let sent = now.effect == LightEffect::Static && now.colour.is_some();
-        same_light(now, &self.before) || sent && self.ours.contains(&now.colour)
+        let ours = |now| self.ours.iter().flatten().any(|c| same_colour(*c, now));
+        same_light(now, &self.before) || sent && now.colour.is_some_and(ours)
     }
 }
 
@@ -350,7 +397,7 @@ impl Follower {
                 continue;
             }
             // The one that waited longest.
-            let mut due: Option<(LightZone, u64)> = None;
+            let mut due: Option<(LightZone, u64, Colour)> = None;
             for (zone, value) in lights_of(s) {
                 let light = match value.value() {
                     Some(WriteState::Confirmed(InputSetting::Light(_, light))) => light,
@@ -374,7 +421,7 @@ impl Follower {
                     break;
                 }
                 if let Some(asked) = followed.asked.take()
-                    && light.colour != Some(asked)
+                    && !light.colour.is_some_and(|c| same_colour(asked, c))
                 {
                     // It was sent and does not show: refused, or lost.
                     followed.misses = followed.misses.saturating_add(1);
@@ -384,14 +431,29 @@ impl Follower {
                 }
                 let same = light.effect == LightEffect::Static
                     && light.colour.is_some_and(|c| apart(c, colour) < LEAST);
-                if followed.failed || !followed.saved || same {
+                if followed.failed || !followed.saved {
                     continue;
                 }
-                if due.is_none_or(|(_, at)| followed.at_ms < at) {
-                    due = Some((zone, followed.at_ms));
+                // A colour is written down first and goes out once it is there.
+                let next = followed.next.or_else(|| (!same).then_some(colour));
+                let Some(next) = next else { continue };
+                if followed.next.is_none() {
+                    followed.next = Some(next);
+                    if followed.ours.first() != Some(&Some(next)) {
+                        followed.ours.rotate_right(1);
+                        if let Some(newest) = followed.ours.first_mut() {
+                            *newest = Some(next);
+                        }
+                    }
+                }
+                if !followed.written.contains(&Some(next)) {
+                    continue;
+                }
+                if due.is_none_or(|(_, at, _)| followed.at_ms < at) {
+                    due = Some((zone, followed.at_ms, next));
                 }
             }
-            if let Some((zone, _)) = due.filter(|_| !self.left.contains(&id)) {
+            if let Some((zone, _, colour)) = due.filter(|_| !self.left.contains(&id)) {
                 out.push((id, InputSetting::Light(zone, colour_light(colour))));
             }
         }
@@ -406,10 +468,7 @@ impl Follower {
             f.asked = light.colour;
             f.at_ms = now_ms;
             f.changed = true;
-            f.ours.rotate_right(1);
-            if let Some(newest) = f.ours.first_mut() {
-                *newest = light.colour;
-            }
+            f.next = None;
         }
     }
 
@@ -423,7 +482,7 @@ impl Follower {
                 device: *device,
                 zone: *zone,
                 before: f.before,
-                last: f.ours.first().copied().flatten(),
+                last: f.ours,
             })
             .collect()
     }
@@ -436,6 +495,7 @@ impl Follower {
                 && f.before == k.before
             {
                 f.saved = true;
+                f.written = k.last;
             }
         }
     }
@@ -447,9 +507,8 @@ impl Follower {
                 let mut f = Followed::new(k.before);
                 f.saved = true;
                 f.changed = true;
-                if let Some(newest) = f.ours.first_mut() {
-                    *newest = k.last;
-                }
+                f.ours = k.last;
+                f.written = k.last;
                 f
             });
         }
@@ -463,6 +522,7 @@ impl Follower {
             f.failed = false;
             f.misses = 0;
             f.asked = None;
+            f.next = None;
             f.back_at = None;
         }
     }

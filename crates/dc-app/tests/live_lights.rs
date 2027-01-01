@@ -221,7 +221,7 @@ fn a_left_over_light_that_could_not_be_read_is_read_again() {
         device: id,
         zone: LightZone::Whole,
         before: blue(),
-        last: None,
+        last: [None; dc_api::live_lights::OURS],
     };
     let here = dir.path().to_owned();
     dc_api::live_lights::Store::new(here.clone(), here)
@@ -271,4 +271,41 @@ fn an_old_light_that_cannot_be_written_down_is_said_and_tried_again() {
 
 fn painted_says(rig: &Rig, words: &str) -> bool {
     painted(rig).iter().any(|t| t.contains(words))
+}
+
+#[test]
+fn nothing_is_read_again_once_nothing_follows_or_waits() {
+    let (mut rig, fake) = following_blue();
+    rig.advance_ms(2000);
+    // The device does not take the old light back, so it is given up after a few tries.
+    fake.0.lock().expect("the fake").applies = false;
+    rig.click("Follow: Off");
+    rig.click("Home");
+    rig.advance_ms(20_000);
+    let before = fake.0.lock().expect("the fake").reads.len();
+    rig.advance_ms(35_000);
+    assert_eq!(fake.0.lock().expect("the fake").reads.len(), before);
+}
+
+#[test]
+fn a_colour_that_cannot_be_written_down_is_said_as_that() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let blocked = dir.path().join("runtime");
+    std::fs::write(&blocked, "in the way").expect("a file");
+    let (mut rig, fake) = opened();
+    rig.core_mut()
+        .keep_lights_in(dir.path().to_owned(), blocked, std::sync::Arc::new(|| {}));
+    {
+        let mut state = fake.0.lock().expect("the fake");
+        state.applies = true;
+        state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+        state.read_ends = Some(Ok(()));
+    }
+    rig.click("Follow: Colours of my own");
+    rig.click("Colours, in the order you choose them: Blue");
+    wait_for(&mut rig, |rig| {
+        painted_says(rig, "The colour could not be written down.")
+    });
+    assert!(!painted_says(&rig, "No light follows without it."));
+    assert_eq!(light_now(&fake), None, "nothing is sent without it");
 }

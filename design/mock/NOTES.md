@@ -2512,5 +2512,5 @@ Approved with a small colour dot on each colour chip; the chips are centred in t
 follow"; it opens one page for all such devices. No other approved scene changes. Off until the person chooses a source, and off again at each start. The screen and the sound are read only
 while it is on, stay on this computer and are never stored; the page says so. States added after the review: sound in the Flatpak (not available), "It does not follow right now." with
 the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
-following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
+following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
