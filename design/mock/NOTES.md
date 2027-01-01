@@ -2482,3 +2482,15 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
+
+## Mouse buttons (proposed 2027-01-01, for the coordinator under the owner's delegation)
+
+`mouse-buttons.js`; states `#scene=mb-*`, groups "Mouse buttons: …". Settings gets a row "Mouse buttons": the Logitech mice that are on, one mouse with its buttons,
+one button. No approved scene changes. Every page is one column, Home at the top left, with "‹ Settings" or "‹ Mouse buttons" beside it.
+
+- A button of a Logitech mouse can do an action (the same ones as a button or key with an action, "Actions"): per press, and for a button that can be held and moved also
+  up, down, left and right. While no action is chosen, the button is the mouse's own and does what it always does.
+- **For a program:** "For" with a chip per program; what is not chosen for the program is as "Always". "Add a program…" takes the next one that comes to the front, as on the
+  page of a scene. Where the desktop says no program is in front, there is no "For" and a line says so.
+- **What is read:** while a button with a movement is held, how far the mouse moved. Said on the page of the button.
+- The page says that nobody is known to have tried this on the model.
