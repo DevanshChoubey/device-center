@@ -41,14 +41,29 @@ pub(crate) fn lines(s: &DeviceSnapshot, e: &EarbudsReadings) -> Vec<(String, Str
     lines
 }
 
-/// What is said of the equalizer that is sent and never read back.
+/// What is said of the equalizer of the person's own.
 fn curve(own: &OwnCurve) -> String {
-    let mut text = format!(
-        "{} sliders, {:+} to {:+} dB, sent with `dcx set <device> earbuds equalizer-curve`. The earbuds cannot say how it is set.",
-        own.frequencies.len(),
-        own.lowest,
-        own.highest
+    let decibels = |tenths: i8| i32::from(tenths) / 10;
+    let range = format!(
+        "{:+} to {:+} dB, set with `dcx set <device> earbuds equalizer-curve`",
+        decibels(own.lowest),
+        decibels(own.highest)
     );
+    let mut text = match &own.reading {
+        Some(said) => {
+            let value = reading(said, |w| write_state(w, |c| words(*c)));
+            let hz: Vec<String> = own
+                .frequencies
+                .iter()
+                .map(|f| (f / 10).to_string())
+                .collect();
+            format!("{value}. Bands at {} Hz, {range}.", hz.join(", "))
+        }
+        None => format!(
+            "{} sliders, {range}. The earbuds cannot say how it is set.",
+            own.frequencies.len()
+        ),
+    };
     if let Some(sent) = own.sent {
         let sent = Choice::Curve(sent.curve).label();
         text = format!("{text} Sent on this link: {sent}; not confirmed.");

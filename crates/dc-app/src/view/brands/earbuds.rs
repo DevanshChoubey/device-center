@@ -10,10 +10,10 @@ use dc_api::earbuds::{
     change_refused, model_of, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
-use dc_core::{DeviceClass, LinkState, ReadError, Reading};
+use dc_core::{DeviceClass, Freshness, LinkState, ReadError, Reading, WriteState};
 
 use crate::view::galaxy::WriteLine;
-use crate::view::input::unread::UnreadLine;
+use crate::view::input::unread::{SEND, UnreadLine};
 use crate::view::kit::{
     CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Group as Card, Kit, Page, Range, Row,
     Segment, Slider, unrecognised,
@@ -272,22 +272,36 @@ fn segments(offer: &Offer) -> Vec<Segment<Choice>> {
         .collect()
 }
 
-/// The equalizer of the person's own, which is sent and never read back: the sliders of a draft, and what was sent.
+/// The equalizer of the person's own: the sliders, and the button under them.
 pub struct OwnEqualizer {
-    /// A slider per band; each step sets the draft.
+    /// A slider per band; each step is the whole curve.
     pub page: Page<Curve>,
-    /// The curve the sliders show, which "Send" sends.
-    pub curve: Curve,
-    /// Whether anything can be sent now.
-    pub enabled: bool,
+    /// Whether a slider that is let go changes the earbuds. Where they cannot say their curve it only moves the draft.
+    pub confirmed: bool,
+    /// The button under the sliders: its title, its line and the curve it sends.
+    pub button: Option<OwnButton>,
     /// The line beside the button.
     pub line: UnreadLine,
     /// What is said under the button.
     pub footnote: String,
 }
 
-/// The equalizer of `s` with the sliders at `draft`, the maker's standard curve where there is none; `None` for a device
-/// without one.
+/// The button under the sliders.
+pub struct OwnButton {
+    /// The row's title.
+    pub title: &'static str,
+    /// The line under it.
+    pub sub: &'static str,
+    /// The button's word.
+    pub word: &'static str,
+    /// What it sends.
+    pub curve: Curve,
+    /// Whether it can be pressed.
+    pub enabled: bool,
+}
+
+/// The equalizer of `s`; `None` for a device without one. Where the earbuds cannot say their curve, the sliders are at `draft`,
+/// or at the maker's standard curve.
 pub fn own_equalizer(
     s: &DeviceSnapshot,
     writes: &Writes,
@@ -295,67 +309,161 @@ pub fn own_equalizer(
     draft: Option<Curve>,
 ) -> Option<OwnEqualizer> {
     let own = s.earbuds.as_ref()?.curve.as_ref()?;
+    let connected = matches!(s.link, LinkState::Connected { .. });
+    let idle = connected && !writes.pending(s.id);
+    if let Some(reading) = &own.reading {
+        return read_back(s, own, reading, writes, idle);
+    }
     let bands = own.frequencies.len();
     let curve = draft
         .filter(|c| c.steps().len() == bands)
         .or_else(|| Curve::flat(bands))?;
-    let enabled = matches!(s.link, LinkState::Connected { .. }) && !writes.pending(s.id);
+    Some(OwnEqualizer {
+        page: sliders(own, curve, idle),
+        confirmed: false,
+        button: Some(OwnButton {
+            title: "Send this curve",
+            sub: "Nothing is sent until then",
+            word: SEND,
+            curve,
+            enabled: idle,
+        }),
+        line: sent_line(s, own, writes, now),
+        footnote: footnote(
+            own,
+            "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and \
+                     cannot put an older one back. The sliders start at the maker's standard curve.",
+        ),
+    })
+}
+
+/// An equalizer that the earbuds say back: the sliders show what they said, and the curve they had before any change can be put
+/// back.
+fn read_back(
+    s: &DeviceSnapshot,
+    own: &OwnCurve,
+    reading: &Reading<WriteState<Choice>>,
+    writes: &Writes,
+    idle: bool,
+) -> Option<OwnEqualizer> {
+    let field = Field::from(reading);
+    let Some(Choice::Curve(shown)) = field.shown().copied() else {
+        return None;
+    };
+    let state = reading.value();
+    let live = !matches!(
+        reading,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    );
+    let enabled = idle && live && !matches!(state, Some(WriteState::Pending { .. }));
+    let said = if let Some((Setting::Earbuds(setting), error)) = writes.refusal_of(s.id)
+        && setting.what == What::Curve
+    {
+        UnreadLine::Failed(crate::view::kit::sentence(&error.to_string()), false)
+    } else {
+        match state {
+            Some(WriteState::Pending { .. }) => UnreadLine::Waits(
+                "Waiting for the earbuds to confirm your curve\u{2026}".to_owned(),
+            ),
+            Some(WriteState::NotConfirmed { .. }) => UnreadLine::Failed(
+                "The earbuds did not confirm the change. The sliders show what they last said."
+                    .to_owned(),
+                false,
+            ),
+            Some(WriteState::Confirmed(_)) | None => UnreadLine::None,
+        }
+    };
+    let button = own
+        .before
+        .filter(|before| *before != shown)
+        .map(|before| OwnButton {
+            title: "The curve from before",
+            sub: "What the earbuds had when this connection began",
+            word: "Put back",
+            curve: before,
+            enabled,
+        });
+    let mut footnote = footnote(own, "The sliders show what the earbuds last said.");
+    if !live {
+        footnote.push_str(" Changes are off until the earbuds send current values.");
+    }
+    Some(OwnEqualizer {
+        page: sliders(own, shown, enabled),
+        confirmed: true,
+        button,
+        line: said,
+        footnote,
+    })
+}
+
+fn footnote(own: &OwnCurve, start: &str) -> String {
+    if own.untried {
+        format!("{start} As far as we know, nobody has tried this on this model yet.")
+    } else {
+        start.to_owned()
+    }
+}
+
+fn sliders(own: &OwnCurve, curve: Curve, enabled: bool) -> Page<Curve> {
     let rows = own
         .frequencies
         .iter()
         .zip(curve.steps())
         .enumerate()
-        .map(|(at, (tenths, step))| Row::Slider(band(own, curve, at, *tenths, *step, enabled)))
+        .map(|(at, (hz, step))| Row::Slider(band(own, curve, at, *hz, *step, enabled)))
         .collect();
-    let mut footnote = "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and cannot \
-                        put an older one back. The sliders start at the maker's standard curve."
-        .to_owned();
-    if own.untried {
-        footnote.push_str(" As far as we know, nobody has tried this on this model yet.");
-    }
-    let page = Page::Groups {
+    Page::Groups {
         groups: vec![Card {
             title: "Your own equalizer".to_owned(),
             rows,
             note: None,
         }],
         footnote: None,
-    };
-    Some(OwnEqualizer {
-        page,
-        curve,
-        enabled,
-        line: sent_line(s, own, writes, now),
-        footnote,
-    })
+    }
 }
 
 fn band(
     own: &OwnCurve,
     curve: Curve,
     at: usize,
-    tenths: u32,
+    hz: u32,
     step: i8,
     enabled: bool,
 ) -> Slider<Curve> {
+    let stride = usize::from(own.stride.max(1));
     let targets = (own.lowest..=own.highest)
+        .step_by(stride)
         .map(|s| curve.with(at, s))
         .collect();
+    let range = Range::new(i32::from(own.lowest), i32::from(own.highest));
     Slider {
-        title: frequency(tenths),
+        title: frequency(hz),
         sub: None,
         value: i32::from(step),
-        words: if step == 0 {
-            "0 dB".to_owned()
-        } else {
-            format!("{step:+} dB")
-        },
-        range: Range::new(i32::from(own.lowest), i32::from(own.highest)),
+        words: gain(i32::from(step)),
+        range: range.step(i32::from(own.stride)),
         enabled,
         notes: Vec::new(),
         targets,
         line: WriteLine::None,
         retry: None,
+    }
+}
+
+/// `+3.5 dB`, `0 dB`, from tenths of a dB.
+fn gain(tenths: i32) -> String {
+    let sign = match tenths.signum() {
+        1 => "+",
+        -1 => "-",
+        _ => "",
+    };
+    let size = tenths.unsigned_abs();
+    match (size / 10, size % 10) {
+        (whole, 0) => format!("{sign}{whole} dB"),
+        (whole, part) => format!("{sign}{whole}.{part} dB"),
     }
 }
 

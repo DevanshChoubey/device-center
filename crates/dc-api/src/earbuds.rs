@@ -9,8 +9,8 @@ pub use dc_protocol::earbuds::eq::Curve;
 pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
-use dc_protocol::earbuds::eq;
 use dc_protocol::earbuds::models::{Reach, all, reach};
+use dc_protocol::earbuds::{eq, tozo_eq};
 use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
@@ -37,16 +37,22 @@ pub struct EarbudsReadings {
     pub curve: Option<OwnCurve>,
 }
 
-/// An equalizer that is sent and never read back: what its sliders are, and what was sent on this link. It is never shown as
-/// how the earbuds are set.
+/// The equalizer of the person's own: what its sliders are, and either what the earbuds say it is or, where they cannot, what
+/// was sent on this link. What was sent is never shown as how the earbuds are set.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OwnCurve {
-    /// Each slider's frequency, in tenths of a hertz.
+    /// Each slider's frequency, in tenths of a hertz. Empty until earbuds that tell their own frequencies have.
     pub frequencies: Vec<u32>,
-    /// The lowest step of a slider, in dB.
+    /// The lowest gain a slider goes to, in tenths of a dB.
     pub lowest: i8,
     /// The highest.
     pub highest: i8,
+    /// How far a slider moves at a time, in tenths of a dB.
+    pub stride: u8,
+    /// What the earbuds say the curve is, as `Choice::Curve`; `None` for earbuds that cannot say.
+    pub reading: Option<Reading<WriteState<Choice>>>,
+    /// The curve the earbuds first told on this link, so it can be put back.
+    pub before: Option<Curve>,
     /// Nobody is known to have tried a curve on this model.
     pub untried: bool,
     /// What was sent last, and when.
@@ -64,14 +70,30 @@ pub struct SentCurve {
 
 /// The equalizer of `model`, which told the firmware code `code`.
 pub(crate) fn own_curve(model: &Model, code: Option<&str>) -> Option<OwnCurve> {
+    if tozo_eq::kind(model).is_some() {
+        return Some(OwnCurve {
+            frequencies: Vec::new(),
+            lowest: -tozo_eq::MAX_TENTHS,
+            highest: tozo_eq::MAX_TENTHS,
+            stride: tozo_eq::STEP_TENTHS.unsigned_abs(),
+            // The maker's app writing it to a real AeroSound6 Pro is recorded; on no other model.
+            untried: model.name != "TOZO AeroSound6 Pro",
+            sent: None,
+            reading: Some(Reading::Error(ReadError::NotReadYet)),
+            before: None,
+        });
+    }
     let spec = eq::spec(model, code)?;
     let (lowest, highest) = spec.range();
     Some(OwnCurve {
         frequencies: spec.frequencies().collect(),
-        lowest,
-        highest,
+        lowest: lowest.saturating_mul(10),
+        highest: highest.saturating_mul(10),
+        stride: 10,
         untried: eq::untried(code),
         sent: None,
+        reading: None,
+        before: None,
     })
 }
 
@@ -102,6 +124,9 @@ impl EarbudsReadings {
     /// The reading of `what`, if the model has it.
     #[must_use]
     pub fn get(&self, what: What) -> Option<&Reading<WriteState<Choice>>> {
+        if what == What::Curve {
+            return self.curve.as_ref()?.reading.as_ref();
+        }
         self.settings
             .iter()
             .find(|s| s.what == what)
@@ -109,6 +134,9 @@ impl EarbudsReadings {
     }
 
     pub(crate) fn get_mut(&mut self, what: What) -> Option<&mut Reading<WriteState<Choice>>> {
+        if what == What::Curve {
+            return self.curve.as_mut()?.reading.as_mut();
+        }
         self.settings
             .iter_mut()
             .find(|s| s.what == what)
@@ -117,8 +145,14 @@ impl EarbudsReadings {
 
     /// Every value turns stale as of `since`. With `end_writes` a pending write is not confirmed.
     pub(crate) fn make_stale(&mut self, since: Timestamp, end_writes: bool) {
-        for setting in &mut self.settings {
-            update(&mut setting.reading, |old| {
+        let curve = self.curve.as_mut().and_then(|c| c.reading.as_mut());
+        let readings = self
+            .settings
+            .iter_mut()
+            .map(|s| &mut s.reading)
+            .chain(curve);
+        for reading in readings {
+            update(reading, |old| {
                 if end_writes { time_out(old) } else { old }.make_stale(since)
             });
         }
@@ -183,14 +217,41 @@ pub fn named_change(setting: &str, value: &str) -> Result<EarbudsSetting, String
     )
 }
 
-/// The curve that `value` names: a step in dB for each slider, such as `2,0,-3`.
+/// The curve that `value` names: the gain in dB of each slider, such as `2,0,-3.5`.
 fn curve_of(value: &str) -> Result<Curve, String> {
-    let steps: Result<Vec<i8>, _> = value.split(',').map(|s| s.trim().parse()).collect();
-    steps.ok().as_deref().and_then(Curve::new).ok_or_else(|| {
-        format!(
-            "`{value}` is not a curve; give a whole number of dB for each slider, such as 2,0,-3"
-        )
+    let gains: Option<Vec<i8>> = value.split(',').map(|s| tenths(s.trim())).collect();
+    gains.as_deref().and_then(Curve::new).ok_or_else(|| {
+        format!("`{value}` is not a curve; give the gain in dB for each slider, such as 2,0,-3.5")
     })
+}
+
+/// A number of dB with at most one decimal, in tenths.
+fn tenths(text: &str) -> Option<i8> {
+    let (negative, size) = match text.strip_prefix('-') {
+        Some(size) => (true, size),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let (whole, part) = size.split_once('.').unwrap_or((size, "0"));
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(whole) && part.len() == 1 && digits(part)) {
+        return None;
+    }
+    let tenths = whole.parse::<i8>().ok()?.checked_mul(10)?;
+    let tenths = tenths.checked_add(part.parse().ok()?)?;
+    if negative {
+        tenths.checked_neg()
+    } else {
+        Some(tenths)
+    }
+}
+
+/// Whether the model has an equalizer of the person's own, before the earbuds told anything.
+fn has_own_curve(model: &Model) -> bool {
+    let codes = model.codes.iter().map(|c| Some(*c));
+    tozo_eq::kind(model).is_some()
+        || codes
+            .chain(model.codes.is_empty().then_some(None))
+            .any(|code| eq::spec(model, code).is_some())
 }
 
 /// Why `what` cannot be changed while the earbuds report `current`, or `None`.
@@ -325,7 +386,7 @@ const fn parts(model: &Model) -> &'static [Part] {
 /// Fills the snapshot of a model that no session is reading: what it reports is `why`.
 pub(crate) fn earbuds_unreadable(s: &mut DeviceSnapshot, model: &Model, why: &ReadError) {
     fill_sony_fields(s);
-    s.settings = if model.offers().next().is_some() {
+    s.settings = if model.offers().next().is_some() || has_own_curve(model) {
         SettingsSupport::CliOnly
     } else {
         SettingsSupport::ReadingsOnly

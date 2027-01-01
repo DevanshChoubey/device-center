@@ -8,6 +8,7 @@ use thiserror::Error;
 use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
 use super::eq::{self, Curve};
 use super::models::Model;
+use super::tozo_eq;
 use super::{Ask, Choice, Protocol, What, frame};
 
 /// Why something is not sent.
@@ -425,6 +426,41 @@ pub fn curve(model: &Model, code: Option<&str>, curve: &Curve) -> Result<Vec<Vec
             frame::band(model.protocol, command, &payload).ok_or(Refused::Command)
         })
         .collect()
+}
+
+/// The question for the equalizer of a model that can say it.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one.
+pub fn curve_question(model: &Model, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let kind = tozo_eq::kind(model).ok_or(Refused::NotOnModel)?;
+    own_frame(model, &Ask::read(kind.question()), sequence)
+}
+
+/// The change of that equalizer to `curve`, built on `last`, the payload the earbuds last answered the question with.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one, [`Refused::NotReadYet`] for a curve that cannot be built on `last`.
+pub fn curve_change(
+    model: &Model,
+    curve: &Curve,
+    last: &[u8],
+    sequence: u16,
+) -> Result<Vec<u8>, Refused> {
+    let kind = tozo_eq::kind(model).ok_or(Refused::NotOnModel)?;
+    let ask = tozo_eq::change(kind, curve, last).ok_or(Refused::NotReadYet)?;
+    own_frame(model, &ask, sequence)
+}
+
+/// A frame of the equalizer: checked against what is never sent, like every other.
+fn own_frame(model: &Model, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let never = NEVER_SENT
+        .iter()
+        .any(|n| n.protocol == never_of(model.protocol) && n.command == ask.command);
+    if never {
+        return Err(Refused::Command);
+    }
+    frame::assemble(model.protocol, ask.command, &ask.payload, sequence).ok_or(Refused::Command)
 }
 
 #[cfg(test)]

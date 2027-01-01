@@ -2489,3 +2489,7 @@ Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `revie
 six-band EarFun models), a card with "Send this curve" and a "Send" button, and a footnote. A slider only moves the draft; nothing is sent until "Send". No curve is ever shown as the earbuds', and there is no old one to put back.
 New copy: "Your own equalizer", "Send this curve", "Nothing is sent until then", "Sending your curve…", "Sent at {time}: {curve}. The earbuds can't confirm it.", "These earbuds do not say what their equalizer is, so Device Center
 shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.", and on models nobody is known to have tried "As far as we know, nobody has tried this on this model yet."
+
+On TOZO models the earbuds say their curve (2027-01-01): the same group, but the sliders show what the earbuds last said (bands of 0.5 dB, -5 to +5 dB, tenths as told), a slider is sent when let go, and under them
+a row "The curve from before" with "What the earbuds had when this connection began" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
+earbuds to confirm your curve…", "The earbuds did not confirm the change. The sliders show what they last said."

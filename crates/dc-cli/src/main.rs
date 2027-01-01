@@ -626,6 +626,7 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         what: dc_api::earbuds::What::Curve,
         ..
     }) = setting
+        && cannot_say_its_curve(&s)
     {
         ticket
             .wait()
@@ -649,6 +650,12 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         }
         Err(e) => Err(Failure::new(1, api_error(&s, &e))),
     }
+}
+
+/// Whether the equalizer of `s` is sent and never read back.
+fn cannot_say_its_curve(s: &DeviceSnapshot) -> bool {
+    let own = s.earbuds.as_ref().and_then(|e| e.curve.as_ref());
+    own.is_some_and(|own| own.reading.is_none())
 }
 
 /// What is known of the strength of noise cancelling on Xiaomi earbuds: their word is no proof of the sound.

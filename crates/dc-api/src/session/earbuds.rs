@@ -20,6 +20,7 @@ use dc_core::{
 };
 use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::{Model, at_first, in_form};
+use dc_protocol::earbuds::tozo_eq;
 use dc_protocol::earbuds::{
     Ask, Cell, Heard, Protocol, Side, What, batteries, guard, heard, opening, question, replaces,
     tells_firmware,
@@ -37,7 +38,7 @@ use self::write::Write;
 use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe};
 use super::sony_v1::SessionEnd;
-use crate::earbuds::{EarbudsReadings, earbuds_unreadable, settings_unsupported};
+use crate::earbuds::{Choice, Curve, EarbudsReadings, earbuds_unreadable, settings_unsupported};
 use crate::{ApiError, DeviceSnapshot};
 
 /// How long a question waits for its answer before the next one goes out.
@@ -228,7 +229,12 @@ impl Session {
             let Some(ask) = self.queue.pop_front() else {
                 return Ok(());
             };
-            match guard::ask(self.model, &ask, self.sequence) {
+            let bytes = if self.question_of(What::Curve).as_ref() == Some(&ask) {
+                guard::curve_question(self.model, self.sequence)
+            } else {
+                guard::ask(self.model, &ask, self.sequence)
+            };
+            match bytes {
                 Ok(bytes) => {
                     let now = Instant::now();
                     self.sequence = self.sequence.wrapping_add(1);
@@ -241,6 +247,14 @@ impl Session {
         Ok(())
     }
 
+    /// The question for `what`.
+    fn question_of(&self, what: What) -> Option<Ask> {
+        if what == What::Curve {
+            return tozo_eq::kind(self.model).map(|kind| Ask::read(kind.question()));
+        }
+        question(self.model.protocol, what)
+    }
+
     /// Asks `ask` unless it is waiting or in flight already.
     fn ask(&mut self, ask: Ask) {
         let in_flight = self.asked.as_ref().is_some_and(|(a, _)| *a == ask);
@@ -251,9 +265,12 @@ impl Session {
 
     fn ask_settings(&mut self) {
         for offer in self.model.offers() {
-            if let Some(ask) = question(self.model.protocol, offer.what) {
+            if let Some(ask) = self.question_of(offer.what) {
                 self.ask(ask);
             }
+        }
+        if let Some(ask) = self.question_of(What::Curve) {
+            self.ask(ask);
         }
     }
 
@@ -284,11 +301,15 @@ impl Session {
     /// No answer came to `ask` in time. A value read earlier on this link stays, with its time.
     fn unanswered(&self, ask: &Ask) {
         let protocol = self.model.protocol;
+        let curve = self.question_of(What::Curve).as_ref() == Some(ask);
         self.readings(|e| {
             for setting in &mut e.settings {
                 if question(protocol, setting.what).as_ref() == Some(ask) {
                     no_reply(&mut setting.reading);
                 }
+            }
+            if curve && let Some(reading) = e.get_mut(What::Curve) {
+                no_reply(reading);
             }
         });
     }
@@ -434,7 +455,10 @@ impl Session {
                 Heard::Setting(what, byte) if self.stage == Stage::Ready => {
                     self.value(*what, *byte, freshness);
                 }
-                Heard::Setting(..) | Heard::Refused => {}
+                Heard::Curve(curve, frequencies) if self.stage == Stage::Ready => {
+                    self.curve_told(*curve, frequencies, freshness);
+                }
+                Heard::Setting(..) | Heard::Curve(..) | Heard::Refused => {}
             }
         }
         if self.stage == Stage::Ready {
@@ -547,7 +571,22 @@ impl Session {
         let Some(offer) = self.model.offer(what) else {
             return;
         };
-        let choice = offer.choice(byte);
+        self.told(what, offer.choice(byte), freshness);
+    }
+
+    /// The earbuds said how their equalizer of the person's own is.
+    fn curve_told(&mut self, curve: Curve, frequencies: &[u32], freshness: Freshness) {
+        self.readings(|e| {
+            if let Some(own) = e.curve.as_mut() {
+                frequencies.clone_into(&mut own.frequencies);
+                own.before.get_or_insert(curve);
+            }
+        });
+        self.told(What::Curve, Choice::Curve(curve), freshness);
+    }
+
+    /// The earbuds said that `what` is `choice`.
+    fn told(&mut self, what: What, choice: Choice, freshness: Freshness) {
         if self.confirms(what, choice) {
             self.readings(|e| {
                 if let Some(reading) = e.get_mut(what) {

@@ -124,6 +124,16 @@ not select the custom preset. A reply that is not whole decibels is an invalid v
 | B171 | disputed | nothing-ear-linux: 0.66 and 3500 Hz on a real one; ear-web: 0.7 and 3400 | Off, see "The Nothing Ear" |
 | others | ear-web only | no reply from a real device | Off |
 
+## Advanced equalizer: closed
+
+Looked at on 2027-01-01 (`C04C`/`F04F` the switch, `C04D`/`F050` eight parametric bands). The maker's data marks the models (`advancedEq` in
+radiance-project/ear-web `res/js/ear_config_file.json`), and three readings of the app agree on the layout (PairFree `67877f47`
+`docs/nothing/PROTOCOL.md` section 6.1; ear-web `res/js/bluetooth_socket.js`; H1B0B0/nothing-x-web `src/device/bands.ts`). They **disagree on the total
+gain** that goes with a curve: ear-web and nothing-x-web send minus the highest boost, PairFree, reading `EQAlgorithm`, minus one more than the whole
+dB of the curve's highest point as the filters add up. No recording has a curve with a raised band. Readings of one app that disagree are closed (H2), and
+a wrong total gain could make the curve louder than the app makes it. **What would open it:** one recording of Nothing X raising a band in the advanced
+equalizer.
+
 ## Gestures
 
 `0xC018` answers with, and `0xF003` takes: a count, then `device, context, gesture, action` for each

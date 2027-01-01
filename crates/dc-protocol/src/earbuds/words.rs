@@ -410,6 +410,20 @@ impl What {
     }
 }
 
+/// A gain in tenths of a dB as a number of dB: `-3.5`, `0`; `plus` goes before a raise.
+fn tenths(gain: i8, plus: &str) -> String {
+    let sign = match gain.signum() {
+        1 => plus,
+        -1 => "-",
+        _ => "",
+    };
+    let size = gain.unsigned_abs();
+    match (size / 10, size % 10) {
+        (whole, 0) => format!("{sign}{whole}"),
+        (whole, part) => format!("{sign}{whole}.{part}"),
+    }
+}
+
 impl Choice {
     /// Its name on the page and in `dcx`'s output.
     #[must_use]
@@ -468,7 +482,7 @@ impl Choice {
             Self::Tones => "Tones",
             Self::Preset(preset) => preset.word().0,
             Self::Curve(curve) => {
-                let steps = curve.steps().iter().map(|s| format!("{s:+}"));
+                let steps = curve.steps().iter().map(|s| tenths(*s, "+"));
                 return format!("{} dB", steps.collect::<Vec<_>>().join(" "));
             }
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
@@ -531,7 +545,7 @@ impl Choice {
             Self::Tones => "tones",
             Self::Preset(preset) => preset.word().1,
             Self::Curve(curve) => {
-                let steps = curve.steps().iter().map(ToString::to_string);
+                let steps = curve.steps().iter().map(|s| tenths(*s, ""));
                 return steps.collect::<Vec<_>>().join(",");
             }
             Self::Unknown(raw) => return format!("unknown-{raw}"),

@@ -57,7 +57,11 @@ fn soundpeats_s2_0() {
 #[test]
 fn soundpeats_s2_1() {
     assert_eq!(
-        frames(with_code("S2"), Some("S2"), &[6, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        frames(
+            with_code("S2"),
+            Some("S2"),
+            &[60, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        ),
         [
             "ff040009001d0e01a1fd30006001fe1000",
             "ff040009001d0e01a2fd3000c300b41800",
@@ -80,7 +84,7 @@ fn soundpeats_s2_2() {
         frames(
             with_code("S2"),
             Some("S2"),
-            &[0, 0, 0, 0, 0, 0, 0, 0, 0, -6]
+            &[0, 0, 0, 0, 0, 0, 0, 0, 0, -60]
         ),
         [
             "ff040009001d0e01a1fd30006000961000",
@@ -120,7 +124,7 @@ fn soundpeats_s22_3() {
 #[test]
 fn soundpeats_t2_4() {
     assert_eq!(
-        frames(with_code("T2"), Some("T2"), &[0, 0, 0, 0, 6, 0, 0, 0]),
+        frames(with_code("T2"), Some("T2"), &[0, 0, 0, 0, 60, 0, 0, 0]),
         [
             "ff04000a001d0e021001ff88009600000e66",
             "ff04000a001d0e021002ff88010e00060b33",
@@ -179,7 +183,7 @@ fn earfun_air_pro_4() {
         frames(
             named("EarFun Air Pro 4"),
             None,
-            &[6, -4, 6, -4, 6, -4, 6, -4, 6, -4]
+            &[60, -40, 60, -40, 60, -40, 60, -40, 60, -40]
         ),
         [
             "ff040009001d0e01a1fe98005e01680b33",
@@ -200,8 +204,9 @@ fn earfun_air_pro_4() {
 fn a_curve_out_of_the_apps_range_or_of_another_size_is_refused() {
     let h3 = with_code("S5");
     for steps in [
-        [7, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-        [0, 0, 0, 0, 0, 0, 0, 0, 0, -7],
+        [70, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, -70],
+        [5, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     ] {
         let curve = Curve::new(&steps).expect("a curve");
         assert_eq!(
@@ -263,7 +268,7 @@ fn every_model_takes_its_own_range() {
                 "{}",
                 model.name
             );
-            for step in [low, 0, high] {
+            for step in [low * 10, 0, high * 10] {
                 let curve = Curve::new(&vec![step; bands]).expect("a curve");
                 let frames = guard::curve(model, code, &curve).expect(model.name);
                 assert!(frames.len() >= bands, "{}", model.name);

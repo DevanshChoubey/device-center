@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::earbuds::{Choice, What, carried, guard, question};
+use dc_protocol::earbuds::{Choice, What, carried, guard, tozo_eq};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -66,6 +66,7 @@ impl Session {
             choice: Choice::Curve(curve),
             what: What::Curve,
         }) = setting
+            && tozo_eq::kind(self.model).is_none()
         {
             self.send_curve(curve, reply);
             return;
@@ -94,10 +95,14 @@ impl Session {
             return Err(ApiError::WritePending);
         }
         let EarbudsSetting { what, choice } = setting;
-        let offer = self.model.offer(what).ok_or(ApiError::FeatureNotOnModel {
-            feature: feature(what),
-            model: self.model.name,
-        })?;
+        let offer = self.model.offer(what);
+        let has = offer.is_some() || (what == What::Curve && tozo_eq::kind(self.model).is_some());
+        if !has {
+            return Err(ApiError::FeatureNotOnModel {
+                feature: feature(what),
+                model: self.model.name,
+            });
+        }
         let unknown = ApiError::StateUnknown {
             feature: feature(what),
         };
@@ -112,7 +117,7 @@ impl Session {
         let Some(current) = current else {
             return Err(unknown);
         };
-        if let Some(reason) = change_refused(offer, current) {
+        if let Some(reason) = offer.and_then(|offer| change_refused(offer, current)) {
             return Err(ApiError::Refused { reason });
         }
         match self.bytes(setting) {
@@ -150,6 +155,13 @@ impl Session {
 
     /// The bytes of a change, built on what the earbuds last told.
     fn bytes(&self, setting: EarbudsSetting) -> Result<Vec<u8>, guard::Refused> {
+        if let Choice::Curve(curve) = setting.choice
+            && let Some(ask) = self.question_of(setting.what)
+        {
+            let told = self.last.iter().find(|f| f.command == ask.command);
+            let told = told.ok_or(guard::Refused::NotReadYet)?;
+            return guard::curve_change(self.model, &curve, &told.payload, self.sequence);
+        }
         let last = carried(self.model, setting.what, setting.choice, &self.last);
         guard::change(
             self.model,
@@ -171,11 +183,14 @@ impl Session {
     /// An answer to `command` came that may be from before the change in flight: if it is about the same setting, the value is
     /// asked for again at once.
     pub(super) fn ask_once_more(&mut self, command: u16) {
-        let protocol = self.model.protocol;
-        let Some(write) = self.write.as_mut().filter(|w| w.sent.is_some()) else {
+        let Some(write) = self.write.as_ref().filter(|w| w.sent.is_some()) else {
             return;
         };
-        let asked = question(protocol, write.setting.what).filter(|a| a.command == command);
+        let what = write.setting.what;
+        let asked = self.question_of(what).filter(|a| a.command == command);
+        let Some(write) = self.write.as_mut() else {
+            return;
+        };
         if let Some(ask) = asked {
             write.ask_at = after(Instant::now(), ASK_AGAIN);
             self.queue.retain(|a| *a != ask);
@@ -185,6 +200,10 @@ impl Session {
 
     /// Asks for the value, or ends a change that had its time.
     pub(super) fn write_timer(&mut self, now: Instant) {
+        let Some(what) = self.write.as_ref().map(|w| w.setting.what) else {
+            return;
+        };
+        let question = self.question_of(what);
         let Some(write) = self.write.as_mut() else {
             return;
         };
@@ -194,7 +213,7 @@ impl Session {
         }
         if write.ask_at <= now {
             write.ask_at = after(now, ASK_AGAIN);
-            if let Some(ask) = question(self.model.protocol, write.setting.what) {
+            if let Some(ask) = question {
                 self.queue.retain(|a| *a != ask);
                 self.queue.push_front(ask);
             }

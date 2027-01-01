@@ -21,7 +21,7 @@ use crate::theme::size::GROUP_TITLE_MARGIN_TOP;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
-use crate::view::input::unread::SEND;
+use crate::view::input::unread::UnreadLine;
 use crate::view::kit::{Choice, ModeStrip, Page, Row, Skeleton, Slider, Switch, Value};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerButton, BannerKind, banner, banner_with_actions};
@@ -157,27 +157,37 @@ fn own_equalizer(
             draw.page(ui, &own.page, svgs)
         })
         .inner;
-    if let Some(curve) = moved {
-        ui.data_mut(|d| d.insert_temp(key, curve));
-        ui.ctx().request_repaint();
-    }
-    let mut send = false;
-    ui.add_space(GROUP_TITLE_MARGIN_TOP);
-    group(ui, pal, |ui| {
-        let spec = spec("Send this curve", Some("Nothing is sent until then"), None);
-        row_with(ui, svgs, &spec, pal, |ui| {
-            send = btn(ui, SEND, BtnKind::Primary, true, own.enabled, pal).clicked();
-        });
-        status(ui, &own.line, pal);
-    });
-    footnote_of(ui, &own.footnote, pal);
-    send.then(|| {
+    let write = |curve| {
         let setting = Setting::Earbuds(EarbudsSetting {
             what: What::Curve,
-            choice: EarbudsChoice::Curve(own.curve),
+            choice: EarbudsChoice::Curve(curve),
         });
         Intent::Write(device.id, setting)
-    })
+    };
+    let mut asked = None;
+    if let Some(curve) = moved {
+        if own.confirmed {
+            asked = Some(write(curve));
+        } else {
+            ui.data_mut(|d| d.insert_temp(key, curve));
+            ui.ctx().request_repaint();
+        }
+    }
+    if own.button.is_some() || own.line != UnreadLine::None {
+        ui.add_space(GROUP_TITLE_MARGIN_TOP);
+        group(ui, pal, |ui| {
+            if let Some(b) = &own.button {
+                row_with(ui, svgs, &spec(b.title, Some(b.sub), None), pal, |ui| {
+                    if btn(ui, b.word, BtnKind::Primary, true, b.enabled, pal).clicked() {
+                        asked = Some(write(b.curve));
+                    }
+                });
+            }
+            status(ui, &own.line, pal);
+        });
+    }
+    footnote_of(ui, &own.footnote, pal);
+    asked
 }
 
 /// Draws one page of the kit into the page's column. Returns the write a click asks for.

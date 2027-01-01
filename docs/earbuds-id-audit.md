@@ -66,6 +66,16 @@ writes (`eq/tests.rs`).
 - **Tried:** the app's writes to a real `S2`, `S5`, `S7` and `T2` were recorded. On every other model nobody is known to have tried it, and the app and `dcx` say so.
 - **Not done:** the makers' named presets, the hearing test's curve (never), and switching their sound effects off with a curve of the own, which the app does.
 
+### TOZO
+
+Since 2027-01-01, 31 TOZO models take the ten-band curve (`000B` read, `100B` written) and six the "senior" curve with frequencies of its own (`0018`,
+`1018`): `earbuds/tozo_eq.rs`, from PairFree's reading of TOZO 5.5.2 (`docs/tozo/PROTOCOL.md` section 7; the app's function table and the marks that
+the maker's server gives each name, `data/tozo/`). The earbuds say their curve, so a change counts when they say the new one, and the curve first told on a
+link can be put back. Only the bands that are moved change, in the app's steps of 0.5 dB between -5 and +5; gains, Qs and frequencies that are not
+moved go back as told. The app's own numbers are not always such steps. A real AeroSound6 Pro's read, write and read-back were recorded (the tests use
+them); on every other model nobody is known to have tried it. Closed: every name that the server also puts on an Airoha or JuXin mark (their write
+carries filter coefficients, or another stack), the four that take only presets (`eq1`), and the NC9 Pro, which has no row.
+
 ## Recognised by
 
 The **whole** Bluetooth name (upper and lower case aside) and the serial port. That is not enough for a change:
@@ -91,7 +101,7 @@ codecs, LE Audio and Auracast (they drop the link), the fit test and draining wa
 
 | What | Why |
 | :--- | :--- |
-| The makers' equalizer presets, and any equalizer as a state | The earbuds cannot be asked for it (P); a curve of the own is only sent (above) |
+| The makers' equalizer presets, and any equalizer as a state on SOUNDPEATS and EarFun | The earbuds cannot be asked for it (P); a curve of the own is only sent (above) |
 | Two devices, on SOUNDPEATS and most EarFun models | Shown only: the change drops the link and on some models switches the codec or restarts the earbuds |
 | Scenes on the C30 | Its firmware answers and takes them differently (P, section 3.1) |
 | Movie mode on the Air5 Lite and Chasers | Works only together with two devices |
@@ -537,7 +547,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
   0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
 - **Closed:** the models on another chip maker's protocol (TOZO-NC2, -NC7, -NC9, -T10, -T6 and others, Gaming Pods, T9); names that exist with both; cases and speakers; noise control of the NC9 Pro and
   Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
-  earbuds); the equalizer.
+  earbuds); the equalizer's presets (the curve of the person's own is above).
 - **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
   under a long number of the maker's own, which we do not look for. The TOZO HT3 also talks over a serial channel (PatrickFanella/tozo-control `56a3891`); not built, because the service is not named.
 

@@ -4,8 +4,8 @@
 //! read the makers' apps (`PeatsAudio` 1.9.45, `EarFun` Audio 20.1.61) and name the class of each part: official under rule H2.
 //! The frames are checked against recordings of both apps' writes (`eq/tests.rs`). No code was copied.
 //!
-//! The curve is the steps of the maker's own sliders, in whole decibels: -6 to +6 dB, and -10 to +10 dB on the six-band `EarFun`
-//! models, whose app has that range. Each step is added to the model's own starting curve, and the master gain is the one the maker's
+//! A [`Curve`] is in tenths of a dB. Here it takes the steps of the maker's own sliders, whole decibels: -6 to +6 dB, and -10 to
+//! +10 dB on the six-band `EarFun` models, whose app has that range. Each step is added to the model's own starting curve, and the master gain is the one the maker's
 //! app sends, so nothing is louder than its app makes it. No older curve can be put back: the earbuds do not tell it.
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub const SOURCES: &[(&str, &str)] = &[
 /// The most bands a curve of any model has.
 pub const MAX_BANDS: usize = 16;
 
-/// A curve: the step of each of the model's sliders, in decibels.
+/// A curve: the gain of each of the model's sliders, in tenths of a dB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Curve {
     len: u8,
@@ -56,13 +56,13 @@ impl Curve {
         Self::new([0; MAX_BANDS].get(..bands)?)
     }
 
-    /// The steps, band by band.
+    /// The gains in tenths of a dB, band by band.
     #[must_use]
     pub fn steps(&self) -> &[i8] {
         self.steps.get(..usize::from(self.len)).unwrap_or_default()
     }
 
-    /// The same curve with band `at` at `step`; unchanged where there is no such band.
+    /// The same curve with band `at` at `step` tenths; unchanged where there is no such band.
     #[must_use]
     pub fn with(mut self, at: usize, step: i8) -> Self {
         if at < usize::from(self.len)
@@ -134,14 +134,14 @@ impl Spec {
         (self.min, self.max)
     }
 
-    /// Whether `curve` has one step for each slider, all in the range.
+    /// Whether `curve` has one whole number of dB for each slider, all in the range.
     #[must_use]
     pub fn takes(&self, curve: &Curve) -> bool {
         curve.steps().len() == self.bands.len()
-            && curve
-                .steps()
-                .iter()
-                .all(|s| (self.min..=self.max).contains(s))
+            && curve.steps().iter().all(|s| {
+                s.checked_rem(10) == Some(0)
+                    && (self.min..=self.max).contains(&s.checked_div(10).unwrap_or(i8::MAX))
+            })
     }
 
     /// The command and payload of each band, in order; `None` for a curve the model does not take.
@@ -153,13 +153,14 @@ impl Spec {
         let master = match self.master {
             [one] => *one,
             many => {
-                let peak = curve.steps().iter().copied().max()?;
+                let peak = curve.steps().iter().copied().max()?.checked_div(10)?;
                 let at = i16::from(peak).checked_sub(i16::from(self.min))?;
                 *many.get(usize::try_from(at).ok()?)?
             }
         };
         let sliders = self.bands.iter().zip(curve.steps()).map(|(b, step)| {
-            let gain = b.base.checked_add(i16::from(*step).checked_mul(60)?)?;
+            // A tenth of a dB is six of the wire's sixtieths.
+            let gain = b.base.checked_add(i16::from(*step).checked_mul(6)?)?;
             Some((b.hz3, b.q, gain))
         });
         let fixed = self.fixed.iter().map(|f| Some((f.hz3, f.q, f.gain)));

@@ -8,6 +8,7 @@ use dc_core::Part;
 
 use super::frame::Frame;
 use super::models::{Body, Model};
+use super::tozo_eq;
 use super::words::{Key, Press, Side, What};
 use super::{Ask, Cell, Heard, level};
 
@@ -34,6 +35,15 @@ pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
             version: format!("{a}.{b}.{c}"),
         },
         (BATTERY, levels) => return batteries(model, levels),
+        (command, bytes) if tozo_eq::kind(model).is_some_and(|k| k.question() == command) => {
+            let Some(kind) = tozo_eq::kind(model) else {
+                return Vec::new();
+            };
+            match tozo_eq::read(kind, bytes) {
+                Some((curve, hz)) => Heard::Curve(curve, hz),
+                None => return Vec::new(),
+            }
+        }
         (TOUCH, bytes) if bytes.len() == 10 => {
             return KEY_PLACES
                 .iter()

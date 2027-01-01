@@ -29,6 +29,7 @@ mod qcy;
 mod soundpeats;
 mod technics;
 mod tozo;
+pub mod tozo_eq;
 mod words;
 
 pub use words::{Choice, Key, Preset, Press, Side, What};
@@ -175,6 +176,8 @@ pub enum Heard {
     Form(Option<Protocol>),
     /// The byte a setting has.
     Setting(What, u8),
+    /// An equalizer curve the earbuds can say, with each band's frequency in tenths of a hertz.
+    Curve(eq::Curve, Vec<u32>),
     /// The question was understood and refused.
     Refused,
 }

@@ -1245,11 +1245,11 @@ async fn a_curve_goes_out_band_by_band_and_is_never_confirmed() {
         .map(|(p, at)| (at, band(p)));
     let e = h3(lines.collect()).await;
     let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
-    assert_eq!((own.lowest, own.highest), (-6, 6));
+    assert_eq!((own.lowest, own.highest), (-60, 60), "tenths of a dB");
     assert_eq!(own.frequencies.len(), 10);
     assert_eq!(own.sent, None);
     assert!(!own.untried, "the app's writes to a real H3 are recorded");
-    let choice = curve(&[2, 1, 0, 0, 0, 0, 0, 1, 2, 2]);
+    let choice = curve(&[20, 10, 0, 0, 0, 0, 0, 10, 20, 20]);
     assert_eq!(e.set(What::Curve, choice).await, NOT_CONFIRMED);
     let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
     let sent = own.sent.unwrap();
@@ -1260,7 +1260,7 @@ async fn a_curve_goes_out_band_by_band_and_is_never_confirmed() {
 #[tokio::test(start_paused = true)]
 async fn a_curve_out_of_range_or_of_another_size_sends_nothing() {
     let e = h3(Vec::new()).await;
-    for choice in [curve(&[7, 0, 0, 0, 0, 0, 0, 0, 0, 0]), curve(&[0; 8])] {
+    for choice in [curve(&[70, 0, 0, 0, 0, 0, 0, 0, 0, 0]), curve(&[0; 8])] {
         let outcome = e.set(What::Curve, choice).await;
         assert!(
             matches!(outcome, Err(ApiError::InvalidValue { .. })),
@@ -1278,6 +1278,44 @@ async fn before_the_model_is_known_no_curve_goes_out() {
     assert!(
         matches!(outcome, Err(ApiError::StateUnknown { .. })),
         "{outcome:?}"
+    );
+    e.check();
+}
+
+/// The recorded curve of a real `AeroSound6` Pro (`data/tozo/research/vectors.json`) is read, one band moved to 3.5 dB is written
+/// with the others as they were told, and it counts when the earbuds say it back.
+#[tokio::test(start_paused = true)]
+async fn a_tozo_curve_is_read_changed_and_read_back() {
+    const HELD: &str = "14 00 1d 00 32 00 1d 00 64 00 10 00 c8 00 08 00 90 01 00 01 20 03 07 01 40 06 09 01 80 0c 0f 01 00 19 10 01 00 32 1e 02";
+    let mut bands = hex(HELD);
+    bands[2] = 0x23;
+    let frame = |head: &str, body: &[u8]| {
+        let sum = body.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+        format!("{head}{} {sum:02x}", line(body))
+    };
+    let mut write = vec![1];
+    write.extend(&bands);
+    let lines = [
+        (200, frame("out 10 18 29", &write)),
+        (210, "in 10 18 01 00 00".to_owned()),
+        (1200, "out 00 18 00 00".to_owned()),
+        (1210, frame("in 00 18 28", &bands)),
+    ];
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect("TOZO AeroSound6 Pro", &after(AEROSOUND, &lines)).await;
+    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    let held = curve(&[29, 29, 16, 8, 0, 7, 9, 15, 16, 30]);
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(held)));
+    assert_eq!(own.frequencies[0], 200);
+    assert_eq!(own.before.map(Choice::Curve), Some(held));
+    let moved = curve(&[35, 29, 16, 8, 0, 7, 9, 15, 16, 30]);
+    assert_eq!(e.set(What::Curve, moved).await, CONFIRMED);
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(moved)));
+    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    assert_eq!(
+        own.before.map(Choice::Curve),
+        Some(held),
+        "the one to put back"
     );
     e.check();
 }

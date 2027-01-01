@@ -453,8 +453,8 @@ pub(crate) enum Change {
     Earbuds {
         /// The setting, as `dcx status --json` names it but with dashes: `noise-control`, `game-mode`, `left-double`.
         setting: String,
-        /// The value: `on`, `off`, `noise-cancelling`, `next`. A wrong one lists those there are. For `equalizer-curve`, a
-        /// step in dB for each slider, such as `2,0,-3`; `dcx status` says how many.
+        /// The value: `on`, `off`, `noise-cancelling`, `next`. A wrong one lists those there are. For `equalizer-curve`, the
+        /// gain in dB for each slider, such as `2,0,-3`; `dcx status` says how many.
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
