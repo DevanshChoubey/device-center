@@ -13,9 +13,7 @@ use std::time::{Duration, Instant};
 use dc_api::desktop::ambient::{self, NoSource, Quiet, Sound};
 use dc_api::desktop::polled::{Polled, Said};
 use dc_api::input_devices::{InputSnapshot, InputState};
-use dc_api::live_lights::{
-    Follower, Kept, Pace, Sequence, can_follow, load_kept, loudness, save_kept,
-};
+use dc_api::live_lights::{Follower, Kept, Pace, Sequence, Store, can_follow, loudness};
 use dc_core::input::Colour;
 use dc_core::{DeviceId, Timestamp};
 
@@ -90,17 +88,17 @@ struct Disk {
 }
 
 impl Disk {
-    fn start(dir: PathBuf, repaint: dc_api::Repaint) -> Self {
+    fn start(mut store: Store, repaint: dc_api::Repaint) -> Self {
         let (write, rest) = channel::<Vec<Kept>>();
         let (loaded, left) = channel();
         let (done, written) = channel();
         let thread = std::thread::Builder::new()
             .name("dc-followed-lights".to_owned())
             .spawn(move || {
-                let _ = loaded.send(load_kept(&dir));
+                let _ = loaded.send(store.load());
                 repaint();
                 while let Ok(next) = rest.recv() {
-                    let saved = save_kept(&dir, &next);
+                    let saved = store.save(&next);
                     if let Err(e) = &saved {
                         tracing::warn!(error = %e.kind(), "the old lights could not be kept");
                     }
@@ -270,9 +268,10 @@ impl LiveLights {
 }
 
 impl AppCore {
-    /// Keeps the old lights of what follows in `dir`, and puts back what an earlier run left followed.
-    pub fn keep_lights_in(&mut self, dir: PathBuf, repaint: dc_api::Repaint) {
-        self.live_lights.disk = Some(Disk::start(dir, repaint));
+    /// Keeps the old lights of what follows in `dir` and the colours sent last in `last_dir`, and puts back what an
+    /// earlier run left followed.
+    pub fn keep_lights_in(&mut self, dir: PathBuf, last_dir: PathBuf, repaint: dc_api::Repaint) {
+        self.live_lights.disk = Some(Disk::start(Store::new(dir, last_dir), repaint));
     }
 
     /// Before the app ends: following ends, and the old lights are waited for, for a short while. Whether to wait.

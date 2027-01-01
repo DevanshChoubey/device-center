@@ -129,8 +129,11 @@ fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
     let dir = tempfile::tempdir().unwrap();
     let noted = dir.path().join("lights-followed.json");
     let (mut rig, fake) = opened();
-    rig.core_mut()
-        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    rig.core_mut().keep_lights_in(
+        dir.path().to_owned(),
+        dir.path().to_owned(),
+        std::sync::Arc::new(|| {}),
+    );
     fake.0.lock().unwrap().applies = true;
     fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
     rig.click("Follow: Colours of my own");
@@ -147,9 +150,11 @@ fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
     next.0.lock().unwrap().list[0] = fake.0.lock().unwrap().list[0].clone();
     next.0.lock().unwrap().applies = true;
     next.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
-    again
-        .core_mut()
-        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    again.core_mut().keep_lights_in(
+        dir.path().to_owned(),
+        dir.path().to_owned(),
+        std::sync::Arc::new(|| {}),
+    );
     wait_for(&mut again, |_| {
         light_now(&next) == Some(LightEffect::Spectrum)
     });
@@ -218,10 +223,16 @@ fn a_left_over_light_that_could_not_be_read_is_read_again() {
         before: blue(),
         last: None,
     };
-    dc_api::live_lights::save_kept(dir.path(), &[kept]).expect("the note");
+    let here = dir.path().to_owned();
+    dc_api::live_lights::Store::new(here.clone(), here)
+        .save(&[kept])
+        .expect("the note");
     fake.0.lock().expect("the fake").read_ends = Some(Err(dc_api::ApiError::NotConnected));
-    rig.core_mut()
-        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    rig.core_mut().keep_lights_in(
+        dir.path().to_owned(),
+        dir.path().to_owned(),
+        std::sync::Arc::new(|| {}),
+    );
     // Away from the device's page, which reads it by itself.
     rig.click("Home");
     wait_for(&mut rig, |_| {
@@ -241,7 +252,7 @@ fn an_old_light_that_cannot_be_written_down_is_said_and_tried_again() {
     std::fs::write(&blocked, "in the way").expect("a file");
     let (mut rig, fake) = opened();
     rig.core_mut()
-        .keep_lights_in(blocked.clone(), std::sync::Arc::new(|| {}));
+        .keep_lights_in(blocked.clone(), blocked.clone(), std::sync::Arc::new(|| {}));
     {
         let mut state = fake.0.lock().expect("the fake");
         state.applies = true;

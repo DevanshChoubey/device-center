@@ -361,3 +361,34 @@ fn a_restore_that_was_not_confirmed_keeps_the_old_light() {
     follower.leave(DeviceId::from_bytes(ID));
     assert_eq!(follower.to_keep(), []);
 }
+
+// An hour of following is thousands of colours: the disk must not be made to sync for each.
+#[test]
+fn the_old_light_is_synced_once_and_the_colours_go_beside_it_unsynced() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = tempfile::tempdir().unwrap();
+    let mut store = Store::new(dir.path().to_owned(), runtime.path().to_owned());
+    let mut synced = 0;
+    for step in 0..100 {
+        let colour = Colour {
+            r: step,
+            g: 0,
+            b: 0,
+        };
+        synced += u32::from(store.save(&[left_behind(Some(colour))]).unwrap());
+    }
+    assert_eq!(synced, 1);
+    let old = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(old.contains("\"last\":null"), "{old}");
+    // The next start has both.
+    let mut next = Store::new(dir.path().to_owned(), runtime.path().to_owned());
+    assert_eq!(
+        next.load(),
+        [left_behind(Some(Colour { r: 99, g: 0, b: 0 }))]
+    );
+    // After a power cut the colour can be gone; the old light is not.
+    std::fs::remove_file(runtime.path().join(LAST)).unwrap();
+    assert_eq!(next.load(), [left_behind(None)]);
+    assert!(!next.save(&[]).unwrap());
+    assert!(!dir.path().join(FILE).exists());
+}

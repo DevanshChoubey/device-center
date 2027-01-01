@@ -660,6 +660,19 @@ fn on_wayland() -> bool {
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
 }
 
+/// Where small files go that are written often and need not outlast the computer: the session's runtime folder, which
+/// is in memory, where there is one; else `data`.
+fn runtime_dir(data: &std::path::Path) -> std::path::PathBuf {
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from) else {
+        return data.to_owned();
+    };
+    // In a Flatpak only its own folder there outlasts a run of the app.
+    match std::env::var_os("FLATPAK_ID") {
+        Some(id) => runtime.join("app").join(id),
+        None => runtime,
+    }
+}
+
 /// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes, which can follow the
 /// program in front once the person wants that.
 fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
@@ -695,7 +708,7 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     core.actions = actions::ActionHub::start(dir.clone(), downloads, waker.repaint());
     core.buttons = core::MouseButtons::start(dir.clone(), waker.repaint());
     core.watch_session_with(dc_api::desktop::session::in_front(waker.repaint()));
-    core.keep_lights_in(dir.clone(), waker.repaint());
+    core.keep_lights_in(dir.clone(), runtime_dir(&dir), waker.repaint());
     core.scenes = scenes::SceneHub::start(dir, downloads, waker.repaint());
     core
 }

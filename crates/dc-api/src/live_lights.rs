@@ -6,7 +6,7 @@
 //! for that light, and nothing is tried again by itself.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, LightZone, Unstored};
 use dc_core::{DeviceId, Reading, WriteState};
@@ -170,35 +170,91 @@ pub struct Kept {
     pub last: Option<Colour>,
 }
 
-/// Its file in the data folder.
+/// The file of the old lights, in the data folder.
 pub const FILE: &str = "lights-followed.json";
+/// The file of the colours sent last, in a folder that need not outlast the computer.
+pub const LAST: &str = "device-center-lights-last.json";
 const MAX_BYTES: usize = 64 * 1024;
 
-/// What an earlier run left followed; nothing when there is no file or it cannot be read. Never on the window's thread.
-#[must_use]
-pub fn load_kept(dir: &Path) -> Vec<Kept> {
-    ui_guard::may_block("reading the lights that followed");
-    disk::read(&dir.join(FILE), MAX_BYTES)
+fn read_list(path: &Path) -> Vec<Kept> {
+    disk::read(path, MAX_BYTES)
         .ok()
         .flatten()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
 
-/// Writes them, or takes the file away when there are none. Never on the window's thread.
-///
-/// # Errors
-/// [`std::io::Error`].
-pub fn save_kept(dir: &Path, kept: &[Kept]) -> std::io::Result<()> {
-    ui_guard::may_block("keeping the lights that follow");
-    if kept.is_empty() {
-        return match std::fs::remove_file(dir.join(FILE)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            Ok(()) | Err(_) => Ok(()),
-        };
+fn take_away(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        Ok(()) | Err(_) => Ok(()),
     }
-    let text = serde_json::to_string(kept).map_err(std::io::Error::other)?;
-    disk::replace(dir, FILE, &text)
+}
+
+/// What is kept of the lights that follow, on the disk. The old light of each is synced to the disk, and is written only
+/// when it changes. The colour sent last changes up to twice a second for hours: it goes to a file of its own that is
+/// not synced. Losing it in a power cut does no harm, since a light that forgets with the power forgets then, too.
+///
+/// Never used on the window's thread.
+#[derive(Debug)]
+pub struct Store {
+    dir: PathBuf,
+    last_dir: PathBuf,
+    /// The old lights as they are on the disk.
+    old: Option<Vec<Kept>>,
+}
+
+impl Store {
+    /// The old lights are kept in `dir`, the colours sent last in `last_dir`.
+    #[must_use]
+    pub fn new(dir: PathBuf, last_dir: PathBuf) -> Self {
+        Self {
+            dir,
+            last_dir,
+            old: None,
+        }
+    }
+
+    /// What an earlier run left followed; nothing when there is no file or it cannot be read.
+    pub fn load(&mut self) -> Vec<Kept> {
+        ui_guard::may_block("reading the lights that followed");
+        let mut kept = read_list(&self.dir.join(FILE));
+        self.old = Some(kept.clone());
+        let last = read_list(&self.last_dir.join(LAST));
+        for k in &mut kept {
+            let same = |l: &&Kept| (l.device, l.zone, l.before) == (k.device, k.zone, k.before);
+            k.last = last.iter().find(same).and_then(|l| l.last);
+        }
+        kept
+    }
+
+    /// Writes them, or takes the files away when there are none. Whether the file that is synced was written.
+    ///
+    /// # Errors
+    /// [`std::io::Error`] when the old lights could not be written.
+    pub fn save(&mut self, kept: &[Kept]) -> std::io::Result<bool> {
+        ui_guard::may_block("keeping the lights that follow");
+        let last_file = self.last_dir.join(LAST);
+        if kept.is_empty() {
+            take_away(&self.dir.join(FILE))?;
+            let _ = take_away(&last_file);
+            self.old = Some(Vec::new());
+            return Ok(false);
+        }
+        let old: Vec<Kept> = kept.iter().map(|k| Kept { last: None, ..*k }).collect();
+        let changed = self.old.as_ref() != Some(&old);
+        if changed {
+            let text = serde_json::to_string(&old).map_err(std::io::Error::other)?;
+            disk::replace(&self.dir, FILE, &text)?;
+            self.old = Some(old);
+        }
+        let last = serde_json::to_string(kept).map_err(std::io::Error::other)?;
+        if let Err(e) = disk::replace_unsynced(&self.last_dir, LAST, &last) {
+            // A light is then not put back after a crash; it is not written over either.
+            tracing::warn!(error = %e.kind(), "the colours sent last could not be kept");
+        }
+        Ok(changed)
+    }
 }
 
 /// How often a colour or an old light that did not show is asked again before it is given up.
