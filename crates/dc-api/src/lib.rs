@@ -91,6 +91,7 @@ pub mod headsets;
 mod hosts;
 pub mod huawei;
 pub mod input_devices;
+pub mod live_lights;
 pub mod jabra;
 pub mod jbl;
 pub mod json;
