@@ -36,6 +36,7 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         | Protocol::JblAb155
         | Protocol::JblAb1562
         | Protocol::JblAb158
+        | Protocol::TozoAiroha
         | Protocol::SkullcandyRail => {
             let known = |form: &Protocol| guard::name_of(*form, frame.command).is_some();
             return jbl::FORMS.iter().any(known) && jbl::only_numbers(frame);
@@ -173,6 +174,7 @@ impl EarbudsScrubber {
             | Protocol::JblAb155
             | Protocol::JblAb1562
             | Protocol::JblAb158
+            | Protocol::TozoAiroha
             | Protocol::SkullcandyRail => {
                 if let Some(rest) = raw.get_mut(at..) {
                     rest.fill(0);

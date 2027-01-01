@@ -228,6 +228,7 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                         | Protocol::JblAb155
                         | Protocol::JblAb1562
                         | Protocol::JblAb158
+                        | Protocol::TozoAiroha
                         | Protocol::SkullcandyRail,
                         _,
                     ) => continue,

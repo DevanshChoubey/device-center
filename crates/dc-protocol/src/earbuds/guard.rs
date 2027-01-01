@@ -379,6 +379,7 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::JblAb155
         | Protocol::JblAb1562
         | Protocol::JblAb158
+        | Protocol::TozoAiroha
         | Protocol::SkullcandyRail => Protocol::JblChip,
     }
 }
@@ -431,6 +432,8 @@ pub fn change(
         super::jbl::fits(model.protocol, what, &ask.payload)
     } else if model.protocol == Protocol::SkullcandyRail {
         super::skullcandy::fits(what, &ask.payload)
+    } else if model.protocol == Protocol::TozoAiroha {
+        super::tozo_airoha::fits(what, &ask.payload)
     } else {
         length == Some(ask.payload.len())
     };

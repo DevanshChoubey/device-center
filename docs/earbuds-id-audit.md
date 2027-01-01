@@ -519,7 +519,8 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
 - **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
   0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
-- **Closed:** the models on another chip maker's protocol (TOZO-NC2, -NC7, -NC9, -T10, -T6 and others, Gaming Pods, T9); names that exist with both; cases and speakers; noise control of the NC9 Pro and
+- **On Airoha's SDK** (TOZO-NC2, -NC7, -NC9, -T6, -T10, -T20 and their Pro and Plus forms; section 10.1, `AirohaBlemanager`, `HeadsetAirohaControl`): opened only with Airoha's serial service listed. Sent: which earbud leads 0CD4, its battery 0CD6, noise state 0901 and 0E06 on those the app has noise control for. The other earbud's battery, the firmware, the gain of TOZO's own pattern, the buttons and the equalizer are not built. Nobody that we know of has tried one.
+- **Closed:** the models on JuXin's protocol (Gaming Pods, T9, T9S); names that exist with both; cases and speakers; noise control of the NC9 Pro and
   Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
   earbuds); the equalizer.
 - **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
@@ -590,6 +591,21 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | TOZO Z6 | left, right | batteries and firmware only |
 | TOZO-A1 | left, right | batteries and firmware only |
 | TOZO-T12 | left, right | batteries and firmware only |
+| TOZO-NC2 | left, right | noise control |
+| TOZO-NC2 Pro | left, right | noise control |
+| TOZO-NC7 | left, right | noise control |
+| TOZO-NC7 Pro | left, right | noise control |
+| TOZO NC7 | left, right | noise control |
+| TOZO NC7 Pro | left, right | noise control |
+| TOZO-NC9 | left, right | noise control |
+| TOZO-NC9 Plus | left, right | noise control |
+| TOZO-NC9 Pro | left, right | noise control |
+| TOZO-NC9 Pro Max | left, right | noise control |
+| TOZO-T10 | left, right | batteries and firmware only |
+| TOZO-T10S | left, right | batteries and firmware only |
+| TOZO-T20 | left, right | batteries and firmware only |
+| TOZO-T6 | left, right | batteries and firmware only |
+| TOZO-T6S | left, right | batteries and firmware only |
 
 ## Older Pixel Buds
 

@@ -937,6 +937,7 @@ pub(crate) fn readers(
         EarbudsProtocol::Shokz,
         EarbudsProtocol::ShokzMeet2,
         EarbudsProtocol::SkullcandyRail,
+        EarbudsProtocol::TozoAiroha,
         EarbudsProtocol::Qcy,
         EarbudsProtocol::QcyNew,
         EarbudsProtocol::QcyItems,

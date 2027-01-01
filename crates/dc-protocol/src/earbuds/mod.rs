@@ -30,6 +30,7 @@ mod skullcandy;
 mod soundpeats;
 mod technics;
 mod tozo;
+mod tozo_airoha;
 mod words;
 
 pub use words::{Choice, Key, Preset, Press, Side, What};
@@ -87,6 +88,8 @@ pub enum Protocol {
     Shokz,
     /// The same on the `OpenMeet2`, whose mute reminder has numbers of its own.
     ShokzMeet2,
+    /// TOZO's products on Airoha's SDK.
+    TozoAiroha,
     /// Skullcandy's Rail and Rail ANC: Airoha's RACE with the maker's own noise states.
     SkullcandyRail,
 }
@@ -195,6 +198,7 @@ pub fn question(protocol: Protocol, what: What) -> Option<Ask> {
             Protocol::JblAb155
             | Protocol::JblAb1562
             | Protocol::JblAb158
+            | Protocol::TozoAiroha
             | Protocol::SkullcandyRail,
             _,
         ) => jbl::question(what, c.read),
@@ -223,6 +227,7 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Beats => beats::opening(),
         Protocol::Shokz | Protocol::ShokzMeet2 => shokz::opening(),
         Protocol::SkullcandyRail => skullcandy::opening(),
+        Protocol::TozoAiroha => tozo_airoha::opening(),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::opening(model.protocol)
         }
@@ -249,6 +254,7 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::Pixel2020
         | Protocol::PixelA
         | Protocol::JblChip
+        | Protocol::TozoAiroha
         | Protocol::SkullcandyRail => Vec::new(),
         Protocol::Beats => beats::batteries(),
         Protocol::Shokz | Protocol::ShokzMeet2 => shokz::batteries(model),
@@ -286,6 +292,7 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::Technics
         | Protocol::Haylou
         | Protocol::Beats
+        | Protocol::TozoAiroha
         | Protocol::SkullcandyRail => false,
     }
 }
@@ -311,6 +318,7 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Beats => beats::heard(model, frame.command, &frame.payload),
         Protocol::Shokz | Protocol::ShokzMeet2 => shokz::heard(model, frame),
         Protocol::SkullcandyRail => skullcandy::heard(model, frame),
+        Protocol::TozoAiroha => tozo_airoha::heard(model, frame),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::heard(model, frame)
         }
@@ -339,6 +347,7 @@ pub(crate) fn change(
         Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
         Protocol::Shokz | Protocol::ShokzMeet2 => Some(shokz::change(offer.what, byte)),
         Protocol::SkullcandyRail => Some(skullcandy::change(byte)),
+        Protocol::TozoAiroha => Some(tozo_airoha::change(byte)),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
             qcy::change(offer.what, byte, last)
         }
@@ -418,3 +427,5 @@ mod shokz_tests;
 mod skullcandy_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tozo_airoha_tests;

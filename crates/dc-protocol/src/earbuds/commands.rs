@@ -148,6 +148,7 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::JblAb155, What::VoiceAware, 0xC007, 0xC107, 1),
     command(Protocol::JblAb1562, What::Noise, 0x0901, 0x0E06, 4),
     command(Protocol::SkullcandyRail, What::Noise, 0x0901, 0x0E06, 5),
+    command(Protocol::TozoAiroha, What::Noise, 0x0901, 0x0E06, 5),
     command(Protocol::JblAb1562, What::Prompts, 0xC009, 0xC109, 1),
     command(Protocol::JblAb1562, What::VoiceAware, 0xC007, 0xC107, 1),
     command(Protocol::JblAb158, What::Noise, 0x0901, 0x0E06, 4),
@@ -232,6 +233,8 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::JblAb155, 0x0CD4, "which earbud leads"),
     (Protocol::JblAb155, 0x0CD6, "the battery of one earbud, or of the headphones"),
     (Protocol::JblAb155, 0x000B, "the battery of the case"),
+    (Protocol::TozoAiroha, 0x0CD4, "which earbud leads"),
+    (Protocol::TozoAiroha, 0x0CD6, "the battery of one earbud"),
     (Protocol::SkullcandyRail, 0x0CD4, "which earbud leads"),
     (Protocol::SkullcandyRail, 0x0CD6, "the battery of one earbud"),
     (Protocol::SkullcandyRail, 0x000B, "the battery of the case"),
@@ -351,6 +354,11 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "JBL Headphones 5.37.10 for Android",
             "AirohaConnector (which asks for the chip first), com.airoha.adapter.harman (AirohaDeviceStatusControl, AirohaAB1562DeviceStatusControl and its MmiStage classes) and RacePacket",
             pairfree!("docs/jbl/PROTOCOL.md"),
+        ),
+        Protocol::TozoAiroha => (
+            "TOZO 5.5.2 for Android",
+            "AirohaBlemanager and HeadsetAirohaControl (getAnc, setAncSetting), libmmi1562",
+            pairfree!("docs/tozo/PROTOCOL.md"),
         ),
         Protocol::SkullcandyRail => (
             "Skullcandy 5.0.6 for Android",

@@ -247,7 +247,8 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => Reach::Serial(AIROHA_UUID),
+        | Protocol::JblAb158
+        | Protocol::TozoAiroha => Reach::Serial(AIROHA_UUID),
         Protocol::SkullcandyRail => Reach::Serial(SKULLCANDY_UUID),
         Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
         Protocol::Qcy | Protocol::QcyNew => QCY,
@@ -291,6 +292,7 @@ pub fn serves(protocol: Protocol, service: Uuid128) -> bool {
         | Protocol::JblAb155
         | Protocol::JblAb1562
         | Protocol::JblAb158
+        | Protocol::TozoAiroha
         | Protocol::SkullcandyRail => Reach::Serial(service) == reach(protocol),
     }
 }
