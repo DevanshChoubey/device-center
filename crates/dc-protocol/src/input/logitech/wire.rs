@@ -1469,7 +1469,8 @@ pub(in crate::input) fn button_command(feature: u16, bytes: &[u8]) -> Option<u16
             let &[high, low, 0, ..] = params else {
                 return None;
             };
-            let known = [SPECIAL_BUTTONS, WIRELESS_STATUS].contains(&u16::from_be_bytes([high, low]));
+            let known =
+                [SPECIAL_BUTTONS, WIRELESS_STATUS].contains(&u16::from_be_bytes([high, low]));
             let zeros = params.iter().skip(3).all(|b| *b == 0);
             return (index == ROOT && number == 0 && known && zeros).then_some(LOOK_UP);
         }
@@ -1483,8 +1484,13 @@ pub(in crate::input) fn button_command(feature: u16, bytes: &[u8]) -> Option<u16
             (2, &[_, _, ..]) if rest_zero(2) => Some(CONTROL_GET),
             (3, &[high, low, flags, 0, 0, ..]) if rest_zero(3) => {
                 let cid = u16::from_be_bytes([high, low]);
-                let flags_known = [DIVERT, DIVERT_WITH_MOVEMENT, GIVE_BACK, GIVE_BACK_WITH_MOVEMENT]
-                    .contains(&flags);
+                let flags_known = [
+                    DIVERT,
+                    DIVERT_WITH_MOVEMENT,
+                    GIVE_BACK,
+                    GIVE_BACK_WITH_MOVEMENT,
+                ]
+                .contains(&flags);
                 (cid != 0 && !CLICKS.contains(&cid) && flags_known).then_some(CONTROL_SET)
             }
             _ => None,

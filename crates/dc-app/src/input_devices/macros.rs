@@ -208,7 +208,9 @@ impl InputHub {
                 | InputSub::OwnKeys
                 | InputSub::Colours
                 | InputSub::Access
-                | InputSub::Try(_),
+                | InputSub::Try(_)
+                | InputSub::AppButtons
+                | InputSub::AppButton(_),
             )
             | Route::Home
             | Route::Batteries
@@ -266,7 +268,9 @@ fn page_for(route: Route) -> MacroPage {
             | InputSub::OwnKeys
             | InputSub::Colours
             | InputSub::Access
-            | InputSub::Try(_),
+            | InputSub::Try(_)
+            | InputSub::AppButtons
+            | InputSub::AppButton(_),
         )
         | Route::Home
         | Route::Batteries

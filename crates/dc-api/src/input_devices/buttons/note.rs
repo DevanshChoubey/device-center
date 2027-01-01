@@ -34,13 +34,10 @@ pub(super) fn read(dir: &Path) -> Wanted {
         .filter(|b| b.len() <= MAX_BYTES)
         .and_then(|b| serde_json::from_slice::<Raw>(&b).ok())
         .filter(|r| r.version == VERSION);
-    raw.map(|r| {
-        r.devices
-            .into_iter()
-            .map(|d| (d.device, d.buttons.into_iter().collect()))
-            .collect()
-    })
-    .unwrap_or_default()
+    raw.into_iter()
+        .flat_map(|r| r.devices)
+        .map(|d| (d.device, d.buttons.into_iter().collect()))
+        .collect()
 }
 
 pub(super) fn write(dir: &Path, note: &Wanted) {

@@ -85,8 +85,9 @@ impl ButtonActions {
     #[must_use]
     pub fn programs(&self, mouse: DeviceId) -> Vec<&str> {
         let all = self.mice.get(&mouse);
-        all.map(|m| m.programs.keys().map(String::as_str).collect())
-            .unwrap_or_default()
+        all.into_iter()
+            .flat_map(|m| m.programs.keys().map(String::as_str))
+            .collect()
     }
 
     /// Whether any mouse has buttons for a program, so that the system has to say which one is in front.
@@ -128,7 +129,8 @@ impl ButtonActions {
             return Err(BindError::Program);
         }
         let mouse = self.mouse(id, name)?;
-        let count: usize = mouse.always.len() + mouse.programs.values().map(Set::len).sum::<usize>();
+        let sets = mouse.programs.values().chain([&mouse.always]);
+        let count: usize = sets.map(BTreeMap::len).sum();
         let set = match program {
             None => &mut mouse.always,
             Some(p) => mouse.program_mut(p)?,
@@ -152,8 +154,18 @@ impl ButtonActions {
     ///
     /// # Errors
     /// [`BindError`].
-    pub fn add_program(&mut self, id: DeviceId, name: &str, program: &str) -> Result<(), BindError> {
+    pub fn add_program(
+        &mut self,
+        id: DeviceId,
+        name: &str,
+        program: &str,
+    ) -> Result<(), BindError> {
         self.mouse(id, name)?.program_mut(program).map(|_| ())
+    }
+
+    /// Takes everything of a mouse away.
+    pub fn remove_mouse(&mut self, id: DeviceId) {
+        self.mice.remove(&id);
     }
 
     /// Takes the set of `program` away.
@@ -380,7 +392,8 @@ mod tests {
         let mut all = ButtonActions::default();
         all.set(id(1), "Mouse", None, PRESS, Some("A")).unwrap();
         all.set(id(1), "Mouse", None, LEFT, Some("B")).unwrap();
-        all.set(id(1), "Mouse", Some("Firefox"), PRESS, Some("C")).unwrap();
+        all.set(id(1), "Mouse", Some("Firefox"), PRESS, Some("C"))
+            .unwrap();
         assert_eq!(all.effective(id(1), None)[&PRESS], "A");
         let firefox = all.effective(id(1), Some("firefox"));
         assert_eq!((&firefox[&PRESS][..], &firefox[&LEFT][..]), ("C", "B"));
@@ -396,7 +409,10 @@ mod tests {
         let mut all = ButtonActions::default();
         for cid in [0x50, 0x51] {
             let slot = (cid, ButtonMove::Press);
-            assert_eq!(all.set(id(1), "M", None, slot, Some("A")), Err(BindError::Click));
+            assert_eq!(
+                all.set(id(1), "M", None, slot, Some("A")),
+                Err(BindError::Click)
+            );
         }
         assert_eq!(
             all.set(id(1), "M", Some("/usr/bin/x"), PRESS, Some("A")),
@@ -416,7 +432,10 @@ mod tests {
         std::fs::write(dir.path().join(FILE), "{\"version\":9,\"mice\":[]}").unwrap();
         assert!(ButtonActions::load(dir.path()).is_err());
         let other = tempfile::tempdir().unwrap();
-        assert_eq!(ButtonActions::load(other.path()).unwrap(), ButtonActions::default());
+        assert_eq!(
+            ButtonActions::load(other.path()).unwrap(),
+            ButtonActions::default()
+        );
     }
 
     #[test]

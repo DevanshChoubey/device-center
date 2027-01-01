@@ -5,6 +5,7 @@ use dc_api::input_devices::{
     KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, LightZone, Limits, LitWhile,
     LockKey, More, MoreForm, Offer, SensitivityCurve, SensorMode, WheelMode, rotations,
 };
+use dc_api::peripherals::Kind;
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{Freshness, ReadError, Reading, WriteState};
 
@@ -202,6 +203,12 @@ fn profile_in_use(settings: &InputSettings) -> Option<u16> {
     Some(u16::from(*number).saturating_add(1))
 }
 
+/// Whether the buttons of `s` can be given to actions while the app runs: a Logitech mouse that is on.
+#[must_use]
+pub fn has_app_buttons(s: &InputSnapshot) -> bool {
+    s.ids.0 == 0x046D && s.peripheral.kind == Kind::Mouse && s.state == InputState::On
+}
+
 /// The rows that lead to the pages about keys.
 fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let row = |title: &str, sub, page| InputRow::Open {
@@ -223,7 +230,16 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let jobs = keys::jobs_sub(s).map(|sub| row(JOBS_ROW, sub, InputSub::Jobs));
     let macros = super::macros::row_sub(s).filter(|_| keys.is_some());
     let macros = macros.map(|sub| row(super::macros::HEAD, sub, InputSub::Macros));
+    let buttons = has_app_buttons(s).then(|| {
+        let sub = "What a button does while Device Center runs".to_owned();
+        row(
+            crate::screens::mouse_buttons::HEAD,
+            sub,
+            InputSub::AppButtons,
+        )
+    });
     keys.into_iter()
+        .chain(buttons)
         .chain(macros)
         .chain(depths)
         .chain(jobs)

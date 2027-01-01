@@ -692,8 +692,19 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     core.one_colour = one_colour::OneColour::start(dir.clone(), waker.repaint());
     let downloads = checks::system_downloads;
     core.actions = actions::ActionHub::start(dir.clone(), downloads, waker.repaint());
+    core.buttons = core::MouseButtons::start(dir.clone(), waker.repaint());
     core.scenes = scenes::SceneHub::start(dir, downloads, waker.repaint());
     core
+}
+
+/// Gives the buttons of mice back once the app that started this copy is gone (`--give-back-buttons`).
+pub fn give_back_buttons() {
+    if let (Some(key), Ok(dir)) = (id_key(), boot::system_data_dir()) {
+        let pipe = std::io::stdin().lock();
+        if let Err(error) = dc_api::input_devices::buttons::give_back_after(pipe, key, &dir) {
+            tracing::warn!(%error, "the buttons could not be given back");
+        }
+    }
 }
 
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.

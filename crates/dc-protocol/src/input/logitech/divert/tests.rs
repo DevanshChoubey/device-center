@@ -54,7 +54,7 @@ impl Mouse {
                 };
                 put(&mut params, &[at, 0, 4]);
             }
-            (9, 0) => put(&mut params, &[self.buttons.len() as u8]),
+            (9, 0) => put(&mut params, &[u8::try_from(self.buttons.len()).unwrap()]),
             (9, 1) => {
                 let (cid, flags, more) = self.buttons[usize::from(p[0])];
                 let [h, l] = cid.to_be_bytes();
@@ -141,7 +141,12 @@ fn a_button_is_taken_for_a_time_and_counts_only_when_the_mouse_says_so() {
 #[test]
 fn what_the_mouse_cannot_do_is_not_asked_of_it() {
     let mut mouse = Mouse::new();
-    let wanted = vec![(0x0052, true), (0x0050, false), (0x005B, false), (0x0099, false)];
+    let wanted = vec![
+        (0x0052, true),
+        (0x0050, false),
+        (0x005B, false),
+        (0x0099, false),
+    ];
     let report = run(&mut mouse, Job::Take(wanted));
     assert_eq!(report.taken, Vec::<u16>::new());
     assert!(mouse.sent.iter().all(|r| !(r[2] == 9 && r[3] >> 4 == 3)));
@@ -159,10 +164,7 @@ fn buttons_are_given_back_and_the_mouse_confirms_it() {
     assert!(mouse.reporting.values().all(|f| *f == 0));
     // A look says which are still taken.
     run(&mut mouse, Job::Take(vec![(0x0052, false)]));
-    let report = run(
-        &mut mouse,
-        Job::Look(vec![(0x0052, false), (0x00C3, true)]),
-    );
+    let report = run(&mut mouse, Job::Look(vec![(0x0052, false), (0x00C3, true)]));
     assert_eq!(report.taken, [0x0052]);
 }
 
@@ -233,7 +235,10 @@ fn no_other_change_of_a_button_can_be_built() {
     for function in 4..16_u8 {
         let mut report = vec![0x11, 1, 9, (function << 4) | 0x0C];
         report.resize(20, 0);
-        assert!(Frame::logitech_buttons(0x1B04, report).is_err(), "{function}");
+        assert!(
+            Frame::logitech_buttons(0x1B04, report).is_err(),
+            "{function}"
+        );
     }
     // Bluetooth: the same in a long report without a receiver.
     let mut count = vec![0x11, 0xFF, 9, 0x0C];
@@ -248,7 +253,9 @@ fn every_command_about_the_buttons_has_logitechs_paper() {
         if sent.command & 0xFFF0 == 0xF120 {
             count += 1;
             assert!(
-                sent.proofs[0].url.ends_with("x1b04_specialkeysmsebuttons_v6.pdf"),
+                sent.proofs[0]
+                    .url
+                    .ends_with("x1b04_specialkeysmsebuttons_v6.pdf"),
                 "{}",
                 sent.name
             );
@@ -266,7 +273,10 @@ fn held(cids: &[u16]) -> Event {
 fn a_press_counts_when_it_goes_down_and_a_move_when_the_button_is_let_go() {
     let moves = |cid| cid == 0x00C3;
     let mut presses = Presses::default();
-    assert_eq!(presses.take(&held(&[0x0052]), moves), [(0x0052, ButtonMove::Press)]);
+    assert_eq!(
+        presses.take(&held(&[0x0052]), moves),
+        [(0x0052, ButtonMove::Press)]
+    );
     assert_eq!(presses.take(&held(&[0x0052]), moves), []);
     assert_eq!(presses.take(&held(&[]), moves), []);
     for (dx, dy, want) in [
@@ -280,9 +290,19 @@ fn a_press_counts_when_it_goes_down_and_a_move_when_the_button_is_let_go() {
         assert_eq!(presses.take(&held(&[0x00C3]), moves), [], "{dx} {dy}");
         // In two parts, as the mouse tells it.
         for _ in 0..2 {
-            presses.take(&Event::Moved { dx: dx / 2, dy: dy / 2 }, moves);
+            presses.take(
+                &Event::Moved {
+                    dx: dx / 2,
+                    dy: dy / 2,
+                },
+                moves,
+            );
         }
-        assert_eq!(presses.take(&held(&[]), moves), [(0x00C3, want)], "{dx} {dy}");
+        assert_eq!(
+            presses.take(&held(&[]), moves),
+            [(0x00C3, want)],
+            "{dx} {dy}"
+        );
     }
 }
 
@@ -305,7 +325,10 @@ fn only_what_the_mouse_says_by_itself_is_an_event() {
         r
     };
     let of = |r: &[u8]| event(model, 1, r, 9, Some(5));
-    assert_eq!(of(&report(9, 0x00, &[0, 0x52, 0, 0xC3])), Some(held(&[0x52, 0xC3])));
+    assert_eq!(
+        of(&report(9, 0x00, &[0, 0x52, 0, 0xC3])),
+        Some(held(&[0x52, 0xC3]))
+    );
     assert_eq!(of(&report(9, 0x00, &[])), Some(held(&[])));
     let moved = Some(Event::Moved { dx: -2, dy: 3 });
     assert_eq!(of(&report(9, 0x10, &[0xFF, 0xFE, 0, 3])), moved);

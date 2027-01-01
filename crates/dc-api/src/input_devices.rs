@@ -480,7 +480,14 @@ impl InputDevices {
         repaint: Repaint,
     ) -> Result<Self, ApiError> {
         let (dialogs, recording) = made_up::dialogs_for(made_up::without_waits(recording));
-        Self::with(Box::new(recorded(recording)?), key, clock, repaint, false, dialogs)
+        Self::with(
+            Box::new(recorded(recording)?),
+            key,
+            clock,
+            repaint,
+            false,
+            dialogs,
+        )
     }
 
     #[cfg(test)]

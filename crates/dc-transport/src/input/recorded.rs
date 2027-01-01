@@ -307,13 +307,11 @@ impl InputLink for Link {
                 .and_then(|device| device.steps.front())
                 .map(|step| matches!(step, Step::In(_) | Step::Unplug))
         });
-        match next {
-            Some(true) => self.fetch(),
-            Some(false) | None => {
-                std::thread::sleep(wait.min(std::time::Duration::from_millis(5)));
-                Ok(Vec::new())
-            }
+        if next == Some(true) {
+            return self.fetch();
         }
+        std::thread::sleep(wait.min(std::time::Duration::from_millis(5)));
+        Ok(Vec::new())
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {

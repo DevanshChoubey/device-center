@@ -29,7 +29,7 @@ pub use keys::{
     ready_list, ready_name, ready_page, ready_sub,
 };
 pub use names::{Board, Kind as ActionKind, Placed, stroke_name as stroke_words};
-pub use page::{InputGroup, InputPage, KeysRead, page, profile_is_unread};
+pub use page::{InputGroup, InputPage, KeysRead, has_app_buttons, page, profile_is_unread};
 pub use rows::{
     COLOURS, ColourRow, DpiRow, InputRow, Resolutions, StageColoursRow, StagesRow, Swatch,
     ZoneLights, colour_name, dpi_words, hex, stage_words,

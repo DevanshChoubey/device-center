@@ -77,6 +77,8 @@ fn title_of(page: InputSub, s: &input::Shown) -> &'static str {
         InputSub::Knobs => crate::view::input::extras::KNOBS,
         InputSub::Keys if input::part(s) == "button" => "Buttons",
         InputSub::Keys | InputSub::OwnKeys => "Keys",
+        InputSub::AppButtons => super::mouse_buttons::HEAD,
+        InputSub::AppButton(_) => "Button",
         InputSub::Macros | InputSub::Macro(_) | InputSub::NewMacro => {
             crate::view::input::macros::HEAD
         }

@@ -117,7 +117,10 @@ impl Talk {
     }
 
     /// What to send next; `None` when it is over.
-    #[expect(clippy::should_implement_trait, reason = "the same shape as a conversation")]
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "the same shape as a conversation"
+    )]
     pub fn next(&mut self) -> Option<Exchange> {
         if let Some(waiting) = self.line.waiting() {
             return Some(waiting);
@@ -179,7 +182,10 @@ impl Talk {
             Job::GiveBack(wanted) => self.give_back(wanted, out),
             Job::Look(wanted) => {
                 for (cid, movement) in wanted {
-                    if self.reporting(0, *cid)?.is_some_and(|f| diverted(f, *movement)) {
+                    if self
+                        .reporting(0, *cid)?
+                        .is_some_and(|f| diverted(f, *movement))
+                    {
                         out.taken.push(*cid);
                     }
                 }
@@ -195,7 +201,8 @@ impl Talk {
             let reply = self.line.call(SPECIAL_BUTTONS, 1, vec![at, 0, 0])?;
             let Ok(p) = reply else { continue };
             let (cid, flags) = (word(&p, 0), byte(&p, 4));
-            if flags & DIVERTABLE == 0 || flags & VIRTUAL != 0 || CLICKS.contains(&cid) || cid == 0 {
+            if flags & DIVERTABLE == 0 || flags & VIRTUAL != 0 || CLICKS.contains(&cid) || cid == 0
+            {
                 continue;
             }
             out.controls.push(Control {
@@ -209,7 +216,9 @@ impl Talk {
     /// The flags of the reporting of `cid`, asked in `round`.
     fn reporting(&self, round: u8, cid: u16) -> Walk<Option<u8>> {
         let [high, low] = cid.to_be_bytes();
-        let reply: Reply = self.line.call_in(round, SPECIAL_BUTTONS, 2, vec![high, low, 0])?;
+        let reply: Reply = self
+            .line
+            .call_in(round, SPECIAL_BUTTONS, 2, vec![high, low, 0])?;
         Ok(reply
             .ok()
             .filter(|p| word(p, 0) == cid)
@@ -231,12 +240,22 @@ impl Talk {
         self.list(out)?;
         for &(cid, movement) in wanted {
             // Only what the mouse itself says it can do.
-            let can = out.controls.iter().any(|c| c.cid == cid && (c.movement || !movement));
+            let can = out
+                .controls
+                .iter()
+                .any(|c| c.cid == cid && (c.movement || !movement));
             if !can {
                 continue;
             }
-            let flags = if movement { DIVERT_WITH_MOVEMENT } else { DIVERT };
-            if self.change(cid, flags)?.is_some_and(|f| diverted(f, movement)) {
+            let flags = if movement {
+                DIVERT_WITH_MOVEMENT
+            } else {
+                DIVERT
+            };
+            if self
+                .change(cid, flags)?
+                .is_some_and(|f| diverted(f, movement))
+            {
                 out.taken.push(cid);
             }
         }
@@ -288,13 +307,7 @@ pub enum Event {
 
 /// What `report` says of the mouse in `slot`; `None` when it says nothing of its buttons, or is an answer to a question.
 #[must_use]
-pub fn event(
-    model: &Model,
-    slot: u8,
-    report: &[u8],
-    index: u8,
-    back: Option<u8>,
-) -> Option<Event> {
+pub fn event(model: &Model, slot: u8, report: &[u8], index: u8, back: Option<u8>) -> Option<Event> {
     let device = match model.plug {
         crate::input::Plug::Cable | crate::input::Plug::Bluetooth => DIRECT,
         crate::input::Plug::Receiver => slot,
@@ -346,9 +359,9 @@ impl Presses {
         self.held.clear();
     }
 
-    /// Takes in one event; `moves` says of which buttons the movement counts. A press without movement counts when it
+    /// Takes in one event; `counts` says of which buttons the movement counts. A press without movement counts when it
     /// goes down; one with movement when it is let go.
-    pub fn take(&mut self, event: &Event, moves: impl Fn(u16) -> bool) -> Vec<(u16, ButtonMove)> {
+    pub fn take(&mut self, event: &Event, counts: impl Fn(u16) -> bool) -> Vec<(u16, ButtonMove)> {
         let mut out = Vec::new();
         match event {
             Event::Held(now) => {
@@ -363,7 +376,7 @@ impl Presses {
                     if self.held.iter().any(|h| h.0 == cid) {
                         continue;
                     }
-                    let moved = moves(cid).then_some((0, 0));
+                    let moved = counts(cid).then_some((0, 0));
                     if moved.is_none() {
                         out.push((cid, ButtonMove::Press));
                     }

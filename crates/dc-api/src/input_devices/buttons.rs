@@ -146,8 +146,7 @@ impl Listener {
     fn run(mut self, wake: &Receiver<()>) {
         self.note = locked(&self.board.note_in)
             .as_deref()
-            .map(note::read)
-            .unwrap_or_default();
+            .map_or_else(BTreeMap::new, note::read);
         loop {
             if self.stop.load(Ordering::Relaxed) {
                 return self.finish();
@@ -234,8 +233,11 @@ impl Listener {
     }
 
     fn publish(&self, id: DeviceId, state: ButtonsState) {
-        let old = locked(&self.board.states).insert(id, state.clone());
-        if old.as_ref() != Some(&state) {
+        let mut states = locked(&self.board.states);
+        let news = states.get(&id) != Some(&state);
+        states.insert(id, state);
+        drop(states);
+        if news {
             (self.repaint)();
         }
     }
@@ -331,10 +333,7 @@ impl InputDevices {
     #[must_use]
     pub fn take_button_presses(&self) -> Vec<ButtonPressed> {
         let watch = locked(&self.watch);
-        watch
-            .as_ref()
-            .map(|w| w.presses.try_iter().collect())
-            .unwrap_or_default()
+        watch.iter().flat_map(|w| w.presses.try_iter()).collect()
     }
 
     /// Starts this program again with `args` while buttons are taken, and that copy gives them back when this one
@@ -390,13 +389,13 @@ impl InputDevices {
 /// # Errors
 /// [`crate::ApiError::NotSupported`] where mice are not talked to.
 pub fn give_back_after(
-    mut pipe: impl std::io::Read,
+    pipe: impl std::io::Read,
     key: [u8; 32],
     data_dir: &std::path::Path,
 ) -> Result<(), crate::ApiError> {
     let mut rest = Vec::new();
     // Whatever comes is not read for anything; only its end says something.
-    let _ = (&mut pipe).take(1024).read_to_end(&mut rest);
+    let _ = pipe.take(1024).read_to_end(&mut rest);
     let bus = super::system()?;
     give_back_noted(&*bus, key, data_dir);
     Ok(())
@@ -417,7 +416,8 @@ fn give_back_noted(bus: &dyn InputBus, key: [u8; 32], data_dir: &std::path::Path
             break;
         }
         let place = interfaces.iter().find_map(|interface| {
-            let slot = (0..=6).find(|slot| super::known::device_of(&key, interface, *slot) == id)?;
+            let slot =
+                (0..=6).find(|slot| super::known::device_of(&key, interface, *slot) == id)?;
             Some(Place {
                 interface: interface.clone(),
                 slot,
@@ -425,10 +425,10 @@ fn give_back_noted(bus: &dyn InputBus, key: [u8; 32], data_dir: &std::path::Path
         });
         let Some(place) = place else { continue };
         let had = noted.get(&id).cloned().unwrap_or_default();
-        if let Some(given) = Session::new(place).give_all_back(bus, &gate, &had) {
-            if let Some(left) = noted.get_mut(&id) {
-                left.retain(|cid, _| !given.contains(cid));
-            }
+        if let Some(given) = Session::new(place).give_all_back(bus, &gate, &had)
+            && let Some(left) = noted.get_mut(&id)
+        {
+            left.retain(|cid, _| !given.contains(cid));
         }
     }
     noted.retain(|_, b| !b.is_empty());

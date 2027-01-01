@@ -2485,8 +2485,8 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 
 ## Mouse buttons (proposed 2027-01-01, for the coordinator under the owner's delegation)
 
-`mouse-buttons.js`; states `#scene=mb-*`, groups "Mouse buttons: …". Settings gets a row "Mouse buttons": the Logitech mice that are on, one mouse with its buttons,
-one button. No approved scene changes. Every page is one column, Home at the top left, with "‹ Settings" or "‹ Mouse buttons" beside it.
+`mouse-buttons.js`; states `#scene=mb-*`, groups "Mouse buttons: …". The page of a Logitech mouse that is on gets a row "Buttons in this app" under "Buttons"; it leads to
+the mouse with its buttons, then one button. No approved scene changes. Every page is one column, Home at the top left, with "‹ the mouse" beside it.
 
 - A button of a Logitech mouse can do an action (the same ones as a button or key with an action, "Actions"): per press, and for a button that can be held and moved also
   up, down, left and right. While no action is chosen, the button is the mouse's own and does what it always does.

@@ -213,9 +213,7 @@ impl Session {
         if report.given_back.len() < wanted_len {
             self.next = Instant::now().checked_add(AGAIN);
         }
-        self.given
-            .get_or_insert_default()
-            .extend(report.given_back);
+        self.given.get_or_insert_default().extend(report.given_back);
     }
 
     /// Gives back everything in `had` or taken now, and closes. Which were confirmed; `None` when the mouse could not

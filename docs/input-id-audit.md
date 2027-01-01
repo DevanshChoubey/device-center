@@ -1284,7 +1284,7 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | Stored profiles of keyboards | No second source for their layout |
 | Lights in the stored profiles of any other mouse | No two sources say which block is which light |
 | Switching onboard profiles off on a mouse that has its own | Known to do harm (above) |
-| Buttons by 1B04, 8110 | They need a program that runs all the time. Keys of a keyboard by 1C00 can be changed since 2026-12-26 (`docs/try-it.md`), the buttons of a mouse not: its left click is among them |
+| Buttons by 8110 | Not studied. The buttons of a mouse by 1B04 are [below](#buttons-that-report-to-the-app-1b04). Keys of a keyboard by 1C00 can be changed since 2026-12-26 (`docs/try-it.md`) |
 | Nano receivers (C52F, C534 and others), 27 MHz receivers | Not asked for in this step; on Linux the kernel runs C52F and C534 |
 | 046D:C095, C098, C09A, C09B (cabled) | No source gives their interface. They work through the receiver |
 | Cabled devices not in K's list | One source for the id, or no battery |
@@ -1297,7 +1297,25 @@ then. Steps, sources and the test that would settle it: [popular-mice.md](popula
 | 0x1990 | One source (S) |
 | 0x8071 lights | To write, the program takes the lights over, and there is no read-back. Looked at again on 2026-12-26: `docs/try-it.md`, "What stayed closed" |
 | 0x2121 how finely the wheel counts | The kernel sets it |
-| Firmware, reset, 1B04, pairing, register writes | Never; on `NEVER_SENT`. Another computer (1814) and keys kept in the keyboard (1C00) came off it on 2026-12-26 (owner; `docs/try-it.md`) |
+| Firmware, reset, pairing, register writes | Never; on `NEVER_SENT`. Another computer (1814) and keys kept in the keyboard (1C00) came off it on 2026-12-26 (owner; `docs/try-it.md`). 1B04 passes only as below |
+
+## Buttons that report to the app (1B04)
+
+Added 2027-01-01, on the owner's order to build mouse buttons. Code: `crates/dc-protocol/src/input/logitech/divert.rs` and `crates/dc-api/src/input_devices/buttons.rs`.
+
+**Sources, read 2027-01-01.** Official: Logitech's own paper `x1b04_specialkeysmsebuttons_v6.pdf` (the commands, their flags and events) and `x1d4b_wireless_device_status_v0.pdf` (the mouse being
+connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.zip`. Beside them pwr-Solaar/Solaar e7304c4c `lib/logitech_receiver/hidpp20.py` and PixlOne/logiops d3a6685e
+`ReprogControls.cpp`. Which buttons a mouse has, and what each allows, the mouse says itself (`getCidInfo`); that is what the rule H2 asks: nothing is guessed from another model.
+
+- **Sent:** `getCount`, `getCidInfo`, `getCidReporting`, and `setCidReporting` with exactly the flags 0x03, 0x33 (to the app, with the movement) and 0x02, 0x22 (back). The bits that keep a diversion in
+  the mouse (0x04, 0x08), a remap, analytics, raw wheel and `resetAllCidReportSettings` are refused by the guard. So are the left and right button (0x0050, 0x0051).
+- **Only mice,** decided by what the device says it is. Keyboards are never asked.
+- **Goes back:** when no action is chosen any more, when the app ends, by a copy of the app that holds a pipe when the app dies, and at the next start from a note on disk written before the first
+  diversion. A mouse that is switched off forgets it by itself.
+- **Read:** which of the taken buttons are held (never what is typed), and, only while a button with a movement is held, how far the mouse moved. A move under 50 counts of the sensor is a press. That number is our own.
+- **Not tried on any real mouse.** It is said on the page and in `dcx input buttons`.
+- **Not built:** macOS by Bluetooth (no channel) and a Unifying receiver under Linux (what is typed passes there).
+
 
 ## SteelSeries
 

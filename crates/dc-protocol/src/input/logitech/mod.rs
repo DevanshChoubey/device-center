@@ -35,7 +35,9 @@ pub use models::MODELS;
 pub(super) use models::has_battery;
 pub use never::NEVER_SENT;
 pub use wire::{MacroUse, SENT, command_of, command_of_feature};
-pub(super) use wire::{button_command, extra_command, is_not_stored, leaving_command, macro_command};
+pub(super) use wire::{
+    button_command, extra_command, is_not_stored, leaving_command, macro_command,
+};
 
 use wire::{
     BATTERY_STATUS, DEVICE_NAME, DIRECT, Heard, LAST_INDEX, MARK, NAME_BYTES, NAME_PART, ROOT,

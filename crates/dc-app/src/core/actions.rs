@@ -128,6 +128,7 @@ impl AppCore {
         if self.closing.is_some() {
             // Dropping it lets every key go.
             self.actions.done = None;
+            self.tick_mouse_buttons();
             return changed;
         }
         self.see_places();
@@ -139,6 +140,7 @@ impl AppCore {
         changed |= self.tick_playing();
         changed |= self.tick_giving();
         changed |= self.tick_deleting();
+        changed |= self.tick_mouse_buttons();
         changed
     }
 
@@ -152,7 +154,7 @@ impl AppCore {
     }
 
     /// Does an action. While another is being done, nothing.
-    fn start(&mut self, name: &str, does: &Does, by_key: bool) -> bool {
+    pub(super) fn start(&mut self, name: &str, does: &Does, by_key: bool) -> bool {
         if self.actions.done.is_some() {
             return false;
         }
@@ -285,6 +287,7 @@ impl AppCore {
                 self.drop_giving();
             }
             self.actions.change(|l| l.remove(&name));
+            self.buttons_follow_action(&name, None);
             self.actions.keys_due = true;
             self.send_keys();
         }
@@ -868,6 +871,9 @@ impl AppCore {
             .change(|l| l.keep(old.as_deref(), &name, does))?;
         // The page says why before it can be clicked.
         kept.ok()?;
+        if let Some(old) = old.as_ref().filter(|o| **o != name) {
+            self.buttons_follow_action(old, Some(&name));
+        }
         if let Some(giving) = &mut self.actions.giving
             && Some(&giving.name) == old.as_ref()
         {

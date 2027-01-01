@@ -1,4 +1,9 @@
 //! A made-up Bolt receiver with one mouse, laid out as Logitech's papers say (see `dc_protocol::input::logitech::divert`).
+#![expect(
+    clippy::many_single_char_names,
+    clippy::arithmetic_side_effects,
+    reason = "the bytes of a report, and deadlines of a test"
+)]
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -192,7 +197,9 @@ fn service(mouse: &Fake, dir: Option<&std::path::Path>) -> InputDevices {
 fn the_mouse(devices: &InputDevices) -> DeviceId {
     wait_for("the mouse is on", || {
         let list = devices.snapshots();
-        let on = list.iter().find(|s| s.state == crate::input_devices::InputState::On)?;
+        let on = list
+            .iter()
+            .find(|s| s.state == crate::input_devices::InputState::On)?;
         Some(on.peripheral.id)
     })
 }
@@ -337,8 +344,7 @@ fn a_keyboard_is_never_taken() {
     devices.watch_buttons(wanted(id));
     devices.list_buttons(id);
     std::thread::sleep(Duration::from_millis(1500));
-    let about_buttons =
-        keyboard.with(|m| m.sent.iter().filter(|r| r[2] == 9).count());
+    let about_buttons = keyboard.with(|m| m.sent.iter().filter(|r| r[2] == 9).count());
     assert_eq!(about_buttons, 0);
     assert!(devices.button_states().is_empty());
 }

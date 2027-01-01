@@ -1,0 +1,146 @@
+//! The buttons of a Logitech mouse that do actions while the app runs (design/mock/mouse-buttons.js, proposed
+//! 2027-01-01). The service is a fake one; nothing is tried on hardware. Texts are the mock's.
+
+mod rig;
+
+use dc_api::actions::{Does, Library};
+use dc_api::input_devices::buttons::{ButtonInfo, ButtonPressed, ButtonsState};
+use dc_api::input_devices::{InputField, InputSetting, InputSnapshot, Limits, Offer};
+use dc_api::peripherals::Kind;
+use dc_app::actions::ActionHub;
+use dc_app::route::{InputSub, Route};
+use dc_core::DeviceId;
+use dc_core::buttons::ButtonMove;
+use rig::Rig;
+use rig::inputs::*;
+
+const ROW: &str = "Buttons in this app";
+
+/// A Logitech mouse that is on.
+fn master() -> InputSnapshot {
+    let mut s = charged(device(7, "Logitech MX Master 3S", Kind::Mouse, false), 60);
+    s.ids = (0x046D, 0xB034);
+    let speed = Offer {
+        field: InputField::PointerSpeed,
+        limits: Limits::Range {
+            min: 20,
+            max: 195,
+            step: 1,
+        },
+        read_only: None,
+        kept: false,
+    };
+    s.settings = Some(settings(&[(speed, InputSetting::PointerSpeed(100))]));
+    s
+}
+
+fn the_id() -> DeviceId {
+    DeviceId::from_bytes([7; 16])
+}
+
+fn buttons() -> ButtonsState {
+    let button = |button, name: &str, movement| ButtonInfo {
+        button,
+        name: name.to_owned(),
+        movement,
+    };
+    ButtonsState {
+        buttons: vec![
+            button(0x52, "Middle button", false),
+            button(0xC3, "Thumb button", true),
+        ],
+        ..ButtonsState::default()
+    }
+}
+
+#[expect(clippy::unwrap_used, reason = "a test that cannot be set up must stop")]
+fn opened() -> (Rig, Fake) {
+    let (mut rig, fake) = page(master());
+    fake.0
+        .lock()
+        .unwrap()
+        .button_states
+        .insert(the_id(), buttons());
+    let mut library = Library::default();
+    library
+        .keep(None, "Open the office", Does::Scene("Office".to_owned()))
+        .unwrap();
+    rig.core_mut().actions = ActionHub::with(library);
+    (rig, fake)
+}
+
+#[test]
+fn only_a_logitech_mouse_has_the_row() {
+    let (rig, _) = page(master());
+    assert!(painted(&rig).iter().any(|t| t == ROW));
+    let mut other = master();
+    other.ids = (0x1532, 0x00AB);
+    let (rig, _) = page(other);
+    assert!(!painted(&rig).iter().any(|t| t == ROW));
+    let mut keys = master();
+    keys.peripheral.kind = Kind::Keyboard;
+    let (rig, _) = page(keys);
+    assert!(!painted(&rig).iter().any(|t| t == ROW));
+}
+
+#[test]
+fn an_action_chosen_for_a_button_is_asked_of_the_mouse_and_done_when_it_is_used() {
+    let (mut rig, fake) = opened();
+    rig.click(ROW);
+    rig.advance_ms(100);
+    let texts = ["Middle button", "Thumb button", "Does what it always does"];
+    shows("the buttons", &rig, &texts);
+    assert!(fake.0.lock().unwrap().wanted_buttons.is_empty());
+
+    rig.click("Thumb button");
+    rig.advance_ms(100);
+    shows(
+        "one button",
+        &rig,
+        &["Press", "Hold and move left", "Nothing"],
+    );
+    rig.click("Thumb button Hold and move left: Open the office");
+    rig.advance_ms(100);
+    let wanted = fake.0.lock().unwrap().wanted_buttons.clone();
+    assert_eq!(
+        wanted[&the_id()],
+        std::collections::BTreeMap::from([(0xC3, true)])
+    );
+
+    // It is used: the action is done.
+    fake.0.lock().unwrap().button_presses.push(ButtonPressed {
+        device: the_id(),
+        button: 0xC3,
+        way: ButtonMove::Press,
+    });
+    rig.advance_ms(100);
+    assert!(
+        rig.core_mut().actions.done().is_none(),
+        "nothing is chosen for a press"
+    );
+}
+
+#[test]
+fn a_button_that_cannot_be_moved_only_presses() {
+    let (mut rig, _) = opened();
+    rig.go(Route::Input(the_id(), InputSub::AppButton(0x52)));
+    rig.advance_ms(100);
+    shows("middle", &rig, &["Press", "Nothing"]);
+    assert!(!painted(&rig).iter().any(|t| t == "Hold and move up"));
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn pictures() {
+    let (mut rig, fake) = opened();
+    rig.snapshot("mouse_buttons_row_on_dark");
+    rig.click(ROW);
+    rig.advance_ms(100);
+    rig.snapshot("mouse_buttons_page_on_dark");
+    rig.click("Thumb button");
+    rig.advance_ms(100);
+    rig.click("Thumb button Press: Open the office");
+    rig.advance_ms(100);
+    rig.snapshot("mouse_buttons_one_on_dark");
+    drop(fake);
+}
