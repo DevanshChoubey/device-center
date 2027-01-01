@@ -2358,7 +2358,7 @@ The page "Depth" as for Wooting, without "Second jobs". The line while another p
 
 ## One-shot keys (VIA and Vial from version 11, 2027-01-01, two more rows on "Layers")
 
-"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next".
+"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next". Picture: `design/mock/review/034-one-shot-keys.png`.
 
 ## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
 
