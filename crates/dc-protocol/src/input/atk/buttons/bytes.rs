@@ -1,5 +1,7 @@
 //! The bytes of the buttons in both protocols, and what they mean.
 
+use crate::input::clicks::takes_the_right_click;
+
 use super::{
     Block, Identity, KeyAction, KeyChange, KeyStroke, LAYER, Layout, MediaKey, Model, MouseButton,
     MouseFunction, OtherAction, PROFILES, RawKey, RestorePlan, SHORTCUT, Series, V2,
@@ -306,6 +308,16 @@ pub(super) fn has_left(second: bool, keys: &[RawKey]) -> bool {
     keys.any(|k| PRESSED.contains(&k.position) && is_left(second, k.block))
 }
 
+/// Whether the buttons `after` have lost the right click that `before` had on one of them.
+pub(super) fn loses_right(second: bool, before: &[RawKey], after: &[RawKey]) -> bool {
+    let decode = if second { decode_second } else { decode_first };
+    let pressed = |keys: &[RawKey]| -> Vec<RawKey> {
+        let keys = keys.iter().filter(|k| PRESSED.contains(&k.position));
+        keys.copied().collect()
+    };
+    takes_the_right_click(&pressed(before), &pressed(after), |k| decode(k.block))
+}
+
 /// Whether these are all the buttons of such a mouse, with a left click, and `bytes` the keys that they press.
 pub(in crate::input) fn is_whole(
     layout: Layout,
@@ -359,7 +371,10 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();
-    for key in differing(backup, current) {
+    let mut wanted = differing(backup, current);
+    // A button that gets the left click goes first: halfway there is still one.
+    wanted.sort_by_key(|k| !is_left(second, k.block));
+    for key in wanted {
         if read_only(second, key.position, key.block).is_none() {
             put(&mut after, key);
             plan.writes.push(key);

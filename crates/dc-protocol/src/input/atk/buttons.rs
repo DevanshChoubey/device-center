@@ -38,7 +38,7 @@ mod bytes;
 
 use bytes::{
     KEYS, MAIN, NAMES, NO_WAY_BACK, PRESSED, SECOND_MOUSE, ZERO_IS_DEFAULT, can_go_back, count,
-    encode_first, encode_second, has_left, layout, pressed, read_only, written,
+    encode_first, encode_second, has_left, layout, loses_right, pressed, read_only, written,
 };
 pub(in crate::input) use bytes::{decode_first, decode_second, is_whole, plan};
 
@@ -406,6 +406,9 @@ impl Buttons {
         }
         if !has_left(second, &after) {
             return Err(NotChanged::LeftClick);
+        }
+        if loses_right(second, &reading.raw, &after) {
+            return Err(NotChanged::RightClick);
         }
         let asks = writes
             .into_iter()

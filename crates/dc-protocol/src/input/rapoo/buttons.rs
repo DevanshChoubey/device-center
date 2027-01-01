@@ -21,6 +21,7 @@ use dc_core::input_keys::{
     MouseFunction, OtherAction,
 };
 
+use super::super::clicks::takes_the_right_click;
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO, RawKey,
     RestorePlan,
@@ -503,6 +504,8 @@ impl Buttons {
     fn end(&mut self, outcome: KeyOutcome) {
         self.pending = None;
         self.questions.clear();
+        // Nothing that waits to be written goes out after the end: a change that was refused is one.
+        self.writes.clear();
         self.outcome = Some(outcome);
     }
 
@@ -663,6 +666,9 @@ impl Buttons {
             if !has_left(&self.asked) {
                 return Err(NotChanged::LeftClick);
             }
+        }
+        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+            return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {
             self.asked = keys;

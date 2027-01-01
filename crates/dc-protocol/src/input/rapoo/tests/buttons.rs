@@ -181,3 +181,23 @@ fn every_mouse_with_buttons_has_a_source() {
     assert_eq!(all.len(), 76);
     assert!(all.iter().all(|(_, fine)| *fine));
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // Another program gave the right click to the forward button only.
+    let mut mouse = mouse();
+    for (place, text) in [(0x0608, "03 00 04 00"), (0x0614, "03 00 02 00")] {
+        mouse.memory.extend((place..).zip(bytes(text)));
+    }
+    let mut backup = keys::back_up(&read_keys(&mut mouse)).unwrap();
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 5, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, []);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    let reading = read_keys(&mut mouse());
+    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
+}

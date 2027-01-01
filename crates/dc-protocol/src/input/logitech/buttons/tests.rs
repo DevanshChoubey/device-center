@@ -937,3 +937,18 @@ fn what_stores_a_profile_ends_a_change_that_must_not_be_stored() {
     assert_eq!(mouse.memory, before);
     assert!(end.values.iter().all(|(_, value)| value.is_err()));
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // Another program gave the right click to the third button only.
+    let mut mouse = Mouse::default();
+    let shape = mouse.shape();
+    mouse.put(|sector| {
+        shape.set_binding(sector, 0, 2, [0x80, 1, 0, 4]);
+        shape.set_binding(sector, 0, 3, [0x80, 1, 0, 2]);
+    });
+    let mut copy = copy_of(&mut mouse);
+    let outcome = change(&mut mouse, &mut copy, 3, KeyChange::Off);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.stored, 0);
+}

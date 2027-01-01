@@ -216,3 +216,35 @@ fn a_copy_survives_a_file_and_a_broken_one_is_refused() {
     assert_ne!(of_none, text);
     assert!(serde_json::from_str::<KeyBackup>(&of_none).is_err());
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    let mouse = model(0x5253, 0x1020);
+    let mut device = l7_pro();
+    // Another program gave the right click to the forward button and turned the right one off.
+    device.next[28..32].copy_from_slice(&[0x29, 0xFF, 0xFF, 0xFF]);
+    device.next[32..36].copy_from_slice(&[0x31, 2, 0, 0]);
+    let mut copy = copy(mouse, &mut device);
+    let dialog = change(mouse, 0, &mut copy, FORWARD, KeyChange::Off, now()).unwrap();
+    let (outcome, writes) = talk(dialog, &mut device);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(writes, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    let reading = reading(model(0x5253, 0x1020), &mut l7_pro());
+    crate::input::clicks::tests::a_left_click_at_every_cut(
+        &reading,
+        [0, 1, 3],
+        |mut block, place| {
+            // A button as new says only its place, so its click is written out.
+            if block[0] == 0 {
+                let usual = [0x01, 0x04, 0x02, 0x10, 0x08][usize::from(block[4])];
+                block[..4].copy_from_slice(&[1, usual, 0, 0]);
+            }
+            block[4] = place;
+            block
+        },
+    );
+}

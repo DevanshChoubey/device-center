@@ -333,3 +333,24 @@ fn a_mouse_that_does_not_take_it_or_goes_away_is_not_confirmed() {
     let outcome = end(talk.as_mut(), |f| mouse.reply(f));
     assert_eq!(outcome, KeyOutcome::NotRead(ReadError::NotConnected));
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // The right click is on the back button alone.
+    let mut mouse = First::r1();
+    mouse.memory[0x64..0x68].copy_from_slice(&hex("01 04 00 50"));
+    mouse.memory[0x6C..0x70].copy_from_slice(&hex("01 02 00 52"));
+    let mut backup = keys::back_up(&mouse.keys()).expect("whole");
+    let outcome = mouse.set(&mut backup, 3, KeyChange::Off);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.written.len(), 0);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    for reading in [First::r1().keys(), Second::nk().keys()] {
+        crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 2, 3], |block, _| {
+            block
+        });
+    }
+}

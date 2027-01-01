@@ -151,3 +151,22 @@ fn a_d3_is_read_too_and_nobody_tried_its_buttons() {
     let reading = read_keys(&mut mouse, D3);
     assert!(reading.not_tried);
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // Another program gave the right click to one of the side buttons only.
+    let mut mouse = mouse();
+    mouse.buttons.insert(0x01, bytes("01 00 02 00 00"));
+    mouse.buttons.insert(0x07, bytes("01 00 01 00 00"));
+    let mut backup = keys::back_up(&read_keys(&mut mouse, O3)).unwrap();
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 7, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    let reading = read_keys(&mut mouse(), O3);
+    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 2, 7], |block, _| block);
+}

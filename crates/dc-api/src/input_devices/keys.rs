@@ -521,6 +521,7 @@ pub(super) fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::OtherKeys => refused(OTHER_KEYS),
         NotChanged::BadBackup => refused(UNREADABLE),
         NotChanged::LeftClick => refused("no button would be left for the left click"),
+        NotChanged::RightClick => refused("no button would be left for the right click"),
         NotChanged::NoWayBack => refused("what this key does could not be put back later"),
         NotChanged::OtherPlaces => {
             refused("the keys of this keyboard are not where they are expected")

@@ -275,3 +275,21 @@ fn every_mouse_with_buttons_has_two_sources_or_an_official_one() {
         assert!(!is_offered(closed), "{closed:04x}");
     }
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // Another program gave the right click to the back button only.
+    const MOVED: &str = "12 05 00 00 f0 01 f2 01 f2 01 f1 01 e5 01 e6 01 e8 01 e9 01";
+    let mut mouse = Mouse::new(3, &[PAIRED, PROFILE, MOVED]);
+    let mut backup = copy(&mut mouse);
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 3, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, NOTHING);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    let reading = read_keys(&mut mouse());
+    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
+}

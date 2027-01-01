@@ -216,3 +216,22 @@ fn the_receiver_of_the_thorn_v2_of_the_54h20_says_which_revision_it_has() {
     assert_eq!(reading.offers.len(), 6);
     assert!(!reading.not_tried);
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // Another program gave the right click to the back button only.
+    let mut mouse = mouse(&AS_NEW);
+    mouse.keys.insert(2, bytes("01 01 03"));
+    mouse.keys.insert(4, bytes("01 01 02"));
+    let mut backup = copy(&mut mouse);
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 4, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, []);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+    let reading = read_keys(&mut mouse(&AS_NEW), THORN);
+    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [1, 3, 4], |block, _| block);
+}

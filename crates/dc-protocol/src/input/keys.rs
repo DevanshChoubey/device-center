@@ -1064,6 +1064,9 @@ pub enum NotChanged {
     /// No button would do the left click any more.
     #[error("no button would be left for the left click")]
     LeftClick,
+    /// No button would do the right click any more.
+    #[error("no button would be left for the right click")]
+    RightClick,
     /// What the key does now, or did in the backup, could not be written back.
     #[error("what this key does could not be put back later")]
     NoWayBack,

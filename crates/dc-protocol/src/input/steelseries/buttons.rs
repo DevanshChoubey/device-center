@@ -30,6 +30,7 @@ use dc_core::input_keys::{
 };
 
 use super::{READS, SENDS, SETTLE, body, packet};
+use crate::input::clicks::takes_the_right_click;
 use crate::input::guard::Frame;
 use crate::input::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
@@ -54,6 +55,7 @@ const LAYER: u8 = 0;
 const LIVE: u8 = 0;
 /// The left button, and with it the click.
 const LEFT: u8 = 1;
+const RIGHT: u8 = 2;
 /// The buttons a finger can press for a click, on every one of these mice.
 const PRESSED: std::ops::Range<u8> = 0..6;
 /// How long a mouse gets to take a change before it is asked.
@@ -650,12 +652,22 @@ impl Buttons {
         if writes.is_empty() {
             return self.compare();
         }
-        let mut after = raw;
+        let mut after = raw.clone();
         for key in &writes {
             put(&mut after, *key);
         }
         if !has_left(&after) {
             return self.end(KeyOutcome::Refused(NotChanged::LeftClick));
+        }
+        let clicked = |k: &RawKey| {
+            if PRESSED.contains(&k.position) && k.block.first() == Some(&RIGHT) {
+                KeyAction::Mouse(MouseButton::Right)
+            } else {
+                KeyAction::Off
+            }
+        };
+        if takes_the_right_click(&raw, &after, clicked) {
+            return self.end(KeyOutcome::Refused(NotChanged::RightClick));
         }
         let touched = |page: &usize| {
             let places = self.mouse.page(*page);

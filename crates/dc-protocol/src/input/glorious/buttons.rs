@@ -17,6 +17,7 @@ use dc_core::input_keys::{
     MouseButton, MouseFunction, OtherAction,
 };
 
+use super::super::clicks::takes_the_right_click;
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
@@ -450,6 +451,9 @@ impl Buttons {
             if !has_left(&self.asked) {
                 return Err(NotChanged::LeftClick);
             }
+        }
+        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+            return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {
             self.asked = keys;

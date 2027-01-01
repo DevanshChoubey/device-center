@@ -30,6 +30,7 @@ use dc_core::input_keys::{
 use super::settings::{Command, PROFILE, PROFILES, profiles};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
+use crate::input::clicks::takes_the_right_click;
 use crate::input::guard::{Frame, Refused};
 use crate::input::keys::printed;
 use crate::input::keys::{
@@ -1153,6 +1154,21 @@ impl Buttons {
                 }
                 self.asked = backup;
             }
+        }
+        let mut after = self.raw.clone();
+        for key in &self.writes {
+            put(&mut after, *key);
+        }
+        let clicked = |k: &RawKey| {
+            let pressed = k.layer == NORMAL && PRESSED.contains(&k.position);
+            if pressed {
+                decode(k.block)
+            } else {
+                KeyAction::Off
+            }
+        };
+        if self.mouse.kind == Kind::Mouse && takes_the_right_click(&self.raw, &after, clicked) {
+            return self.end(KeyOutcome::Refused(NotChanged::RightClick));
         }
         if self.only_looks {
             self.end(KeyOutcome::Read(self.reading(profile)));

@@ -15,6 +15,7 @@ use crate::headsets::descriptor::Descriptor;
 pub mod asus;
 pub mod atk;
 pub mod aula;
+mod clicks;
 pub mod corsair;
 pub mod extras;
 pub mod fetched;
