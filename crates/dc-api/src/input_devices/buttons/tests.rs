@@ -28,6 +28,8 @@ struct Mouse {
     deaf: u8,
     /// Where a button reports is never answered.
     never_says: bool,
+    /// No question is answered; what the mouse says by itself still comes.
+    silent: bool,
     /// Two mice by Bluetooth in place of one at a receiver, and how often each was opened.
     two_by_bluetooth: bool,
     opened: BTreeMap<Vec<u8>, usize>,
@@ -133,7 +135,7 @@ impl InputLink for Link {
             }
             let answer = reply(m, &bytes);
             let look = bytes[2] == 9 && bytes[3] >> 4 == 2;
-            (!(look && m.never_says)).then_some(answer)
+            (!(look && m.never_says) && !m.silent).then_some(answer)
         });
         self.answers.extend(answer);
         Ok(())
@@ -527,4 +529,24 @@ fn the_guard_is_started_for_a_left_over_note_and_again_when_it_dies() {
         (text.lines().count() >= 2).then_some(())
     });
     let _ = id;
+}
+
+#[test]
+fn a_mouse_that_does_not_answer_the_battery_question_is_still_heard() {
+    let mouse = Fake::new(3);
+    let devices = service(&mouse, None);
+    let id = the_mouse(&devices);
+    devices.watch_buttons(wanted(id));
+    taken(&devices, id, 2);
+    mouse.with(|m| m.silent = true);
+    devices.refresh();
+    wait_for("the mouse is not on", || {
+        let list = devices.snapshots();
+        let known = list.iter().find(|s| s.peripheral.id == id)?;
+        (known.state != crate::input_devices::InputState::On).then_some(())
+    });
+    // Its button still reports to the app, so it must still do what was chosen.
+    mouse.push(0x00, &[0, 0x52]);
+    let press = presses(&devices);
+    assert_eq!(press[0].button, 0x52);
 }

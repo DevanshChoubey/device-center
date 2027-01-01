@@ -1106,7 +1106,12 @@ impl Shared {
             .places
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        places.retain(|_, p| p.interface != known.interface);
+        // A mouse that gave no answer once is still there, and so is what it was told: only one whose interface is
+        // gone, or that is not behind it any more, is forgotten.
+        places.retain(|id, p| {
+            p.interface != known.interface
+                || known.plugged && known.snapshots.values().any(|s| s.peripheral.id == *id)
+        });
         for (slot, snapshot) in &known.snapshots {
             // Never a keyboard.
             let mouse = snapshot.peripheral.kind == crate::peripherals::Kind::Mouse;
