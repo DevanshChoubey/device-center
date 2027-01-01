@@ -2682,7 +2682,7 @@ The number of stages and the stage in use stay as they are: the sources have ano
 
 ## AULA
 
-Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. The battery is read, and by the cable the buttons (below); no other setting. The code is in `crates/dc-protocol/src/input/aula/`.
 
 | Source | Licence | Kind |
 | --- | --- | --- |

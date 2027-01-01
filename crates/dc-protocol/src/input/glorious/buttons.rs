@@ -4,9 +4,10 @@
 //! report, so no other button is in it. Then every button is read again, and only what the mouse says counts. The left and the right
 //! button are read and never written; the guard refuses it.
 //!
-//! derived-upstream, facts only: `andrewandneil/glorious-model-o3-tools` `518282c7` (MIT), made from recordings of Glorious CORE with
-//! a Model O 3 (`o3.py`, `BUTTONS`, `ACTIONS`), and `Virel0/glorious-linux` `821955be` (GPL-3.0), which reads the same of Glorious
-//! CORE 2.1.23 (`ModelV3DeviceHandler`, `MouseFunctionToHIDMap`). Both cover the two mice.
+//! derived-upstream, facts only: `Virel0/glorious-linux` `821955be` (GPL-3.0), which reads Glorious CORE 2.1.23
+//! (`ModelV3DeviceHandler`, `MouseFunctionToHIDMap`) and covers both mice; and for the Model O 3 alone
+//! `andrewandneil/glorious-model-o3-tools` `518282c7` (MIT), made from recordings of Glorious CORE with one (`o3.py`, `BUTTONS`,
+//! `ACTIONS`). The Model D 3 rests on the first, an official reading.
 
 use std::collections::VecDeque;
 use std::time::Duration;

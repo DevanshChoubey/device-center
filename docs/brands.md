@@ -33,7 +33,7 @@ On Linux the helper program asks them; on macOS they are listed and not opened, 
 fact about its interface, and the Sora V1 a second source. **Glorious** (Supported, Untested), on Linux, Windows and macOS: Model O 3 and D 3 Wireless with battery, DPI stages, polling rate, lift-off, motion sync and sleep; 11 older wireless ones with their battery
 ([input-id-audit.md](input-id-audit.md#glorious)). The Model O 2 and I 2 Wireless can not be asked for anything.
 **Newer Pulsar** mice (vendor 3710: X2 CrazyLight, X3, Xlite V4, Feinmann) speak three other protocols; [pulsar-mouse-linux](https://github.com/packerlschupfer/pulsar-mouse-linux) and OpenMouse have read them. Not built yet.
-**Redragon** M933-ULT (Supported, Untested), on Windows and, with the helper program, Linux: battery, DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync and ripple control. **AULA** V9 and X9 series (Supported, Untested), the same way: battery only. What is missing for the other mice of both
+**Redragon** M933-ULT (Supported, Untested), on Windows and, with the helper program, Linux: battery, DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync and ripple control. **AULA** V9 and X9 series (Supported, Untested), the same way: battery, and by the cable what the buttons do. What is missing for the other mice of both
 is in [input-id-audit.md](input-id-audit.md#redragon) and [the section after it](input-id-audit.md#aula).
 
 **Game controllers** are not in the table either: only their battery is read. PlayStation, Xbox, Nintendo, 8BitDo and Flydigi, what each system tells and
