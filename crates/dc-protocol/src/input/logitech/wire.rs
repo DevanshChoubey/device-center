@@ -56,6 +56,10 @@ pub(super) const EXTENDED_RATE: u16 = 0x8061;
 pub(super) const COLOR_LED_EFFECTS: u16 = 0x8070;
 pub(super) const MODE_STATUS: u16 = 0x8090;
 pub(super) const ONBOARD_PROFILES: u16 = 0x8100;
+/// Which buttons there are, and where they report to (`SpecialKeysMseButtons`). Only [`button_command`] knows it.
+pub(super) const SPECIAL_BUTTONS: u16 = 0x1B04;
+/// Says that the device is back and was set up anew.
+pub(super) const WIRELESS_STATUS: u16 = 0x1D4B;
 
 /// The features that may be looked up.
 const LOOKED_UP: &[u16] = &[
@@ -212,12 +216,30 @@ const LIGHT_EFFECT_INFO: u16 = 0xF072;
 /// Where a change of a light says whether it is stored, in the long report: after four bytes and twelve parameters.
 const KEEP_AT: usize = 16;
 const LIGHT_GET: u16 = 0xF073;
+/// Where a change of a button's reporting has its flags, in the long report.
+const DIVERT_AT: usize = 6;
+/// The flags that keep a diversion in the device, and say that it is meant: never sent.
+const KEEP_DIVERTED: u8 = 0x0C;
+/// The left and right button of a mouse: never diverted.
+pub(super) const CLICKS: [u16; 2] = [0x0050, 0x0051];
+/// The most buttons a device is asked about.
+pub(super) const BUTTONS: u8 = 64;
+/// The flags that are sent: to the app and not, with the movement while it is held too and not. Each bit that counts
+/// has its "this one is meant" beside it (0x02, 0x20).
+pub(super) const DIVERT: u8 = 0x03;
+pub(super) const DIVERT_WITH_MOVEMENT: u8 = 0x33;
+pub(super) const GIVE_BACK: u8 = 0x02;
+pub(super) const GIVE_BACK_WITH_MOVEMENT: u8 = 0x22;
 const LIGHT_SET: u16 = 0xF074;
 const BRIGHT_INFO: u16 = 0xF080;
 const BRIGHT_GET: u16 = 0xF081;
 const BRIGHT_SET: u16 = 0xF082;
 const HOST_NOW: u16 = 0xF090;
 pub(super) const FIND_KEYS: u16 = 0xF100;
+const CONTROLS_COUNT: u16 = 0xF120;
+const CONTROL_INFO: u16 = 0xF121;
+const CONTROL_GET: u16 = 0xF122;
+const CONTROL_SET: u16 = 0xF123;
 pub(super) const KEYS_CAN: u16 = 0xF101;
 pub(super) const KEYS_COUNT: u16 = 0xF102;
 pub(super) const KEY_NUMBER: u16 = 0xF103;
@@ -700,6 +722,37 @@ pub static SENT: &[Sent] = &[
         "which of its computers it is with",
         dump!("MX%20Keys%20S%20B378.text#L39-L42"),
         openlogi!("hosts_info.rs#L235-L245"),
+    ),
+    // The buttons of a mouse: only `button_command` makes these, and only a diversion that the device does not keep.
+    official(
+        CONTROLS_COUNT,
+        "how many buttons can be told apart",
+        Purpose::Ask,
+        paper!("x1b04_specialkeysmsebuttons_v6.pdf"),
+        solaar!("hidpp20.py#L529-L558"),
+    ),
+    official(
+        CONTROL_INFO,
+        "one button, and what it allows",
+        Purpose::Ask,
+        paper!("x1b04_specialkeysmsebuttons_v6.pdf"),
+        logiops!("backend/hidpp20/features/ReprogControls.cpp#L176-L186"),
+    ),
+    official(
+        CONTROL_GET,
+        "where one button reports to",
+        Purpose::Ask,
+        paper!("x1b04_specialkeysmsebuttons_v6.pdf"),
+        solaar!("hidpp20.py#L529-L558"),
+    ),
+    official(
+        CONTROL_SET,
+        "have one button report to this app until it is off",
+        Purpose::Change {
+            read_back: CONTROL_GET,
+        },
+        paper!("x1b04_specialkeysmsebuttons_v6.pdf"),
+        solaar!("hidpp20.py#L560-L616"),
     ),
     // What a keyboard keeps for its own keys, and its other computers: only `extra_command` makes these.
     ask(
@@ -1385,6 +1438,8 @@ pub fn command_of_feature(feature: u16, bytes: &[u8]) -> Option<u16> {
 pub(in crate::input) fn is_not_stored(command: u16, bytes: &[u8]) -> bool {
     match command {
         LEVEL_SET | PROFILE_SET | BRIGHT_SET => true,
+        // The bits that keep it in the device are never set ([`button_command`]).
+        CONTROL_SET => bytes.get(DIVERT_AT).is_some_and(|b| b & KEEP_DIVERTED == 0),
         LIGHT_SET => bytes.get(KEEP_AT) == Some(&0),
         // An open list: every other number may store something.
         _ => false,
@@ -1403,6 +1458,39 @@ fn exact_command(feature: u16, bytes: &[u8]) -> Option<u16> {
         [a, b, c] => short_command(feature, number, [a, b, c]),
         _ => long_command(feature, number, params),
     }
+}
+
+/// The number in [`SENT`] of `bytes`, a report to `feature` about the buttons of a mouse. [`command_of_feature`] knows
+/// none of these.
+pub(in crate::input) fn button_command(feature: u16, bytes: &[u8]) -> Option<u16> {
+    let find = |bytes: &[u8]| {
+        let (_, index, number, params) = parts(bytes)?;
+        if feature == ROOT_FEATURE {
+            let &[high, low, 0, ..] = params else {
+                return None;
+            };
+            let known = [SPECIAL_BUTTONS, WIRELESS_STATUS].contains(&u16::from_be_bytes([high, low]));
+            let zeros = params.iter().skip(3).all(|b| *b == 0);
+            return (index == ROOT && number == 0 && known && zeros).then_some(LOOK_UP);
+        }
+        if feature != SPECIAL_BUTTONS || !(1..=LAST_INDEX).contains(&index) {
+            return None;
+        }
+        let rest_zero = |from: usize| params.iter().skip(from).all(|b| *b == 0);
+        match (number, params) {
+            (0, _) if rest_zero(0) => Some(CONTROLS_COUNT),
+            (1, &[at, ..]) if at < BUTTONS && rest_zero(1) => Some(CONTROL_INFO),
+            (2, &[_, _, ..]) if rest_zero(2) => Some(CONTROL_GET),
+            (3, &[high, low, flags, 0, 0, ..]) if rest_zero(3) => {
+                let cid = u16::from_be_bytes([high, low]);
+                let flags_known = [DIVERT, DIVERT_WITH_MOVEMENT, GIVE_BACK, GIVE_BACK_WITH_MOVEMENT]
+                    .contains(&flags);
+                (cid != 0 && !CLICKS.contains(&cid) && flags_known).then_some(CONTROL_SET)
+            }
+            _ => None,
+        }
+    };
+    find(bytes).or_else(|| find(&shortened(bytes)?))
 }
 
 /// The number in [`SENT`] of `bytes`, a report to `feature` about the keys a keyboard keeps or its computers. [`command_of_feature`] knows
