@@ -514,7 +514,7 @@ pub enum KeyJob {
     TapHold {
         /// What a tap types.
         tap: KeyStroke,
-        /// How long a tap is at most, in milliseconds.
+        /// How long a tap is at most, in milliseconds; 0 where the keyboard has its own time ([`KeyJobs::own_tap_time`]).
         within: u16,
     },
     /// One press turns it on and the next one off. Also called toggle.
@@ -607,6 +607,9 @@ pub struct KeyJobs {
     pub by_letter: Option<PairRoom>,
     /// A tap types another key than holding.
     pub tap_hold: bool,
+    /// How long a tap is at most is the keyboard's own and cannot be chosen: [`KeyJob::TapHold::within`] is then 0.
+    #[serde(default)]
+    pub own_tap_time: bool,
     /// A key can do several things by how deep it is; `None` where it cannot, or that is not known.
     #[serde(default)]
     pub by_depth: Option<DepthJobs>,

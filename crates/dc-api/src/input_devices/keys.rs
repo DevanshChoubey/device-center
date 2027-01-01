@@ -1160,7 +1160,11 @@ impl InputKeys {
             self.letters_fit(job, position, same)?;
         }
         if let KeyJob::TapHold { within, .. } = job
-            && !(KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10))
+            && !(if self.jobs.own_tap_time {
+                within == 0
+            } else {
+                KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10)
+            })
         {
             return Err(ApiError::InvalidValue { what: "time" });
         }

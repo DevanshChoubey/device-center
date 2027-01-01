@@ -124,6 +124,7 @@ impl Values {
                 let code = *codes.get(usize::from(job.key))?;
                 let protected = matches!(job.kind, Kind::Other)
                     || matches!(job.kind, Kind::Stays(holds) if holds != code)
+                    || matches!(job.kind, Kind::ModTap { hold, .. } if hold != code)
                     || [Some(job.key), job.other].into_iter().flatten().any(|key| {
                         !codes
                             .get(usize::from(key))
@@ -205,6 +206,12 @@ fn known(all: &[Field]) -> Option<(Kind, Option<u8>)> {
                 return None;
             };
             job.job()?;
+            None
+        }
+        (2, [_, _]) => {
+            let Kind::ModTap { .. } = kind else {
+                return None;
+            };
             None
         }
         (3, [code]) => {

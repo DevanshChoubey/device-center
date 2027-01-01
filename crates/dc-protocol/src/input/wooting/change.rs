@@ -83,7 +83,8 @@ impl Change {
                 KeyJob::LastWins { .. }
                 | KeyJob::OneOf { .. }
                 | KeyJob::ByDepth(_)
-                | KeyJob::Stays { repeats: false },
+                | KeyJob::Stays { repeats: false }
+                | KeyJob::TapHold { within: 0, .. },
             ) => {}
             JobChange::Use(
                 KeyJob::None

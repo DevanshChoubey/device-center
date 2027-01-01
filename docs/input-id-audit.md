@@ -2885,7 +2885,10 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. A third field would set a second depth in an unknown unit. Those jobs stay locked. The two-field form is limited to the wired 60HE+ as described below |
 
 The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
-No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) is only shown.
+No source says what a key does when the other one is let go; the app does not say it either.
+
+- **Mod-tap** (field 2, since 2027-01-01). `{2: {1: tap code, 2: hold code}, 8: key, 9: 0}`: captured from Wootility 5.4.2 on a 60HE+ (`docs/captures/README.md` L103-L105 of the first project, five entries) and the same two numbers in the message descriptors of the app
+  (`AKC_ModTapItem` in the second). The hold code is the key's own code; a mod-tap that holds another code is only shown. A third field (a time) and a fourth (how it decides) have no known unit: we send neither, so the keyboard's own time counts, and one that has them is only shown. Nobody is known to have tried it through Device Center on any model.
 
 - **By depth (DKS).** The owner approved the wired 60HE+ only, on 2026-12-29. The three USB ids `1320`–`1322` represent its gamepad modes. The firmware must be 2.13.0, 2.14.1 or 2.14.2, the versions documented by the two projects above.
   [Wootility’s W and left Shift example](https://github.com/eng1n88r/wooting/blob/7d4c6ad09d78ffd783261ba93ac75233fbeece5d/docs/captures/README.md#L120-L130)

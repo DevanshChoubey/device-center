@@ -110,9 +110,10 @@ pub(crate) enum JobCommand {
         /// The key it types then, as for `dcx input key`.
         #[arg(value_parser = tap_of)]
         tap: KeyStroke,
-        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10.
-        #[arg(long, value_name = "MS", default_value_t = 200)]
-        within: u16,
+        /// Until when it counts as a tap, in milliseconds: 10 to 1000, in steps of 10; 200 when left out. Not on a Wooting, which has
+        /// its own time.
+        #[arg(long, value_name = "MS")]
+        within: Option<u16>,
     },
     /// One press turns the key on, the next one off.
     Stays {
@@ -181,6 +182,22 @@ fn tap_of(text: &str) -> Result<KeyStroke, String> {
     }
 }
 
+/// How long a tap is at most, as it is asked of a keyboard: 0 on one with its own time.
+fn tap_time(own: bool, within: Option<u16>) -> Result<u16, Failure> {
+    let text = match (own, within) {
+        (true, None) => return Ok(0),
+        (true, Some(_)) => "This keyboard has its own time for a tap. Leave out --within.",
+        (false, within) => {
+            let within = within.unwrap_or(200);
+            if KeyJob::TAP_MS.contains(&within) && within.is_multiple_of(10) {
+                return Ok(within);
+            }
+            "A tap is 10 to 1000 ms long, in steps of 10."
+        }
+    };
+    Err(Failure::new(USAGE, text))
+}
+
 /// `dcx input job`.
 pub(crate) fn job(
     devices: &InputDevices,
@@ -200,16 +217,10 @@ pub(crate) fn job(
             with: key_of(&has, other)?,
             counts: (*counts).into(),
         }),
-        JobCommand::TapHold { tap, within } => {
-            if !(KeyJob::TAP_MS.contains(within) && within.is_multiple_of(10)) {
-                let text = "A tap is 10 to 1000 ms long, in steps of 10.";
-                return Err(Failure::new(USAGE, text));
-            }
-            JobChange::Use(KeyJob::TapHold {
-                tap: *tap,
-                within: *within,
-            })
-        }
+        JobCommand::TapHold { tap, within } => JobChange::Use(KeyJob::TapHold {
+            tap: *tap,
+            within: tap_time(has.jobs.own_tap_time, *within)?,
+        }),
         JobCommand::Stays { repeat } => JobChange::Use(KeyJob::Stays { repeats: *repeat }),
         JobCommand::ByDepth { at, typed } => {
             let mut keys = [None; 4];

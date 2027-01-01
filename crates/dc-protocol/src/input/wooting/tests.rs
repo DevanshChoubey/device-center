@@ -80,6 +80,8 @@ struct Keyboard {
     reads: usize,
     sent: Vec<Vec<u8>>,
     waiting: VecDeque<Vec<u8>>,
+    /// What its keys type, place by place.
+    codes: Vec<u8>,
 }
 
 fn codes_of() -> Vec<u8> {
@@ -130,6 +132,7 @@ impl Keyboard {
             reads: 0,
             sent: Vec::new(),
             waiting: VecDeque::new(),
+            codes: codes_of(),
         }
     }
 
@@ -147,9 +150,14 @@ impl Keyboard {
 
     fn answer(&mut self, command: u8, status: u8, body: &[u8]) {
         let [low, high] = u16::try_from(body.len()).unwrap().to_le_bytes();
-        let mut report = vec![4, 0xD1, 0xDA, command, status, low, high];
+        // The smallest of the reports it fits in, from the fourth on.
+        let (number, size) = REPORTS[3..]
+            .iter()
+            .find(|(_, size)| body.len() + 6 <= *size)
+            .unwrap();
+        let mut report = vec![*number, 0xD1, 0xDA, command, status, low, high];
         report.extend(body);
-        report.resize(511, 0);
+        report.resize(size + 1, 0);
         self.waiting.push_back(report);
     }
 
@@ -169,7 +177,7 @@ impl Keyboard {
                 0x0B => vec![self.active],
                 0x27 => self.profile.base.clone(),
                 0x30 => {
-                    let codes = codes_of();
+                    let codes = self.codes.clone();
                     let rows = codes
                         .chunks(21)
                         .map(|row| Field::bytes(1, message(&[Field::bytes(1, row.to_vec())])));
@@ -368,6 +376,24 @@ fn a_firmware_whose_messages_are_not_known_is_not_asked_further() {
         assert_eq!(outcome, KeyOutcome::NotRead(ReadError::ModelNotRecognised));
         assert_eq!(keyboard.sent.len(), 1);
     }
+}
+
+#[test]
+fn one_depth_for_all_keys_goes_into_one_bigger_report_and_goes_back() {
+    let mut keyboard = Keyboard::new();
+    // A key that types in every place of the five rows of a 60% keyboard.
+    keyboard.codes = vec![0xFF; 126];
+    for place in 21..105 {
+        keyboard.codes[place] = 1;
+    }
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let all: Vec<u8> = (21..105).collect();
+    let reading = confirmed(keyboard.depths(&mut backup, &all, to(180)));
+    assert!(reading.depths.iter().all(|d| d.press == PressDepth(180)));
+    let report = keyboard.sent.iter().find(|s| s[3] == 0x15 && s.len() > 33);
+    assert!(report.is_some(), "a bigger report than the smallest one");
+    confirmed(keyboard.depths(&mut backup, &all, DepthChange::Original));
+    assert!(keyboard.profile.depths.is_empty());
 }
 
 #[test]

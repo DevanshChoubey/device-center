@@ -33,6 +33,7 @@ fn with_jobs(jobs: &[(KeyPosition, KeyJob)]) -> InputSnapshot {
     keys.jobs = KeyJobs {
         last_wins: true,
         tap_hold: true,
+        own_tap_time: false,
         stays: true,
         lets_go: true,
         repeats: true,

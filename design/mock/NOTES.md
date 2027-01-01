@@ -2272,6 +2272,7 @@ Scenes `in-more-two*`, on the same page. Keyboards that know more ways than "las
 - **"The deeper one"** is there only where the maker's firmware or app has it. Keychron has a second kind of it, with which both count when both are all the way down: that one is shown as "other" and not offered.
 - **What a key does when the other one is let go** is said only where the source shows it: for Keychron and Lemokey, not for Wooting. There "The deeper one" has the line "What happens when both are all the way down is not known." instead.
 - **A key that stays on** lets go after a longer press on Wooting, as on the first keyboards with this page, and keeps on Keychron.
+- **Tap and hold on Wooting** (2027-01-01) has no row "Counts as held after": the keyboard has its own time and no source says its unit. The words below the key say "How long a tap can be is the keyboard's own, and is set in the maker's app."
 
 ## Games (approved 2026-12-27 by the coordinator, under the owner's delegation)
 

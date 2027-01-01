@@ -603,7 +603,7 @@ impl Told<'_> {
             deep: is_deep.then(|| self.deep(draft, is_set, free)),
             letters: (!nothing).then(|| self.letters(&name, draft)).flatten(),
             full: (!nothing && !is_set).then(|| self.full(draft)).flatten(),
-            time: (!nothing && draft.kind == JobKind::TapHold).then(|| {
+            time: (!nothing && draft.kind == JobKind::TapHold && !self.keys.jobs.own_tap_time).then(|| {
                 let within = match has {
                     KeyJob::TapHold { within, .. } => within,
                     KeyJob::None
@@ -650,6 +650,14 @@ impl Told<'_> {
             )),
             JobKind::LastWins | JobKind::OneOfTwo | JobKind::TapHold | JobKind::ByDepth => None,
         }
+    }
+
+    /// What is said about a tap, and on a keyboard with its own time for it, that it has one.
+    fn own_time_too(&self, mut sub: String) -> String {
+        if self.keys.jobs.own_tap_time {
+            sub.push_str(" How long a tap can be is the keyboard's own, and is set in the maker's app.");
+        }
+        sub
     }
 
     /// Which keys belong to the pair, where it counts by letter.
@@ -761,7 +769,7 @@ impl Told<'_> {
             ),
             JobKind::TapHold => (
                 "When it is only tapped",
-                match self.does(draft.key) {
+                self.own_time_too(match self.does(draft.key) {
                     Some(KeyAction::Off | KeyAction::Other(_)) => {
                         "Held, it does what it did before. Tapped, it is this key.".to_owned()
                     }
@@ -775,7 +783,7 @@ impl Told<'_> {
                         "Held, it is {} as before. Tapped, it is this key.",
                         self.sentence(draft.key).unwrap_or_else(|| name.to_owned())
                     ),
-                },
+                }),
             ),
             JobKind::Nothing | JobKind::Stays | JobKind::ByDepth => return None,
         };
@@ -840,7 +848,11 @@ impl Told<'_> {
                     .and_then(|o| self.types(o))
                     .map(|tap| KeyJob::TapHold {
                         tap,
-                        within: draft.within,
+                        within: if self.keys.jobs.own_tap_time {
+                            0
+                        } else {
+                            draft.within
+                        },
                     })
             }
             JobKind::Stays => Some(KeyJob::Stays { repeats: false }),
