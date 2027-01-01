@@ -51,6 +51,9 @@ struct State {
     factory: Vec<u8>,
     modtap: Vec<u8>,
     toggle: Vec<u8>,
+    /// Its switch is on Mac: the third layer of the profile is in use, which has keys of its own.
+    mac: bool,
+    mac_map: Vec<u8>,
     /// The numbers of the changes it got.
     written: Vec<u8>,
     waiting: VecDeque<Vec<u8>>,
@@ -79,6 +82,8 @@ impl Keyboard {
             config,
             table: RECORD.repeat(4 * 128),
             maps: vec![factory.clone(); 4],
+            mac: false,
+            mac_map: factory.clone(),
             factory,
             modtap: vec![0; 4 * 256],
             toggle: vec![0; 4 * 128],
@@ -97,6 +102,10 @@ impl State {
         usize::from(self.profiles[2 + usize::from(self.profiles[0])])
     }
 
+    fn layer(&self) -> u8 {
+        u8::try_from(self.profile() * 4).unwrap() + if self.mac { 2 } else { 0 }
+    }
+
     fn respond(&mut self, sent: &[u8]) {
         let (command, count) = (sent[2], usize::from(sent[5]));
         let at = usize::from(u16::from_le_bytes([sent[6], sent[7]]));
@@ -111,11 +120,23 @@ impl State {
             0x04 => part(&self.profiles, 0),
             0x05 => part(&self.config, profile * 64),
             0x07 => part(&self.factory, 0),
-            0x08 => part(&self.maps[profile], profile * 4 * 512),
-            0x09 => write(&mut self.maps[profile], at - profile * 4 * 512),
+            0x08 | 0x09 => {
+                let start = usize::from(self.config[1]) * 512;
+                let mac = self.mac;
+                let map = if mac {
+                    &mut self.mac_map
+                } else {
+                    &mut self.maps[profile]
+                };
+                if command == 0x08 {
+                    part(map, start)
+                } else {
+                    write(map, at - start)
+                }
+            }
             0x0E => {
                 let data = write(&mut self.profiles, at);
-                self.config[1] = u8::try_from(self.profile() * 4).unwrap();
+                self.config[1] = self.layer();
                 data
             }
             0xA0 => part(&self.table, 0),
@@ -158,7 +179,7 @@ impl InputBus for Keyboard {
         // The first layer of the profile in use.
         self.with(|k| {
             k.waiting.clear();
-            k.config[1] = u8::try_from(k.profile() * 4).unwrap();
+            k.config[1] = k.layer();
         });
         Ok(Box::new(Link(self.clone())))
     }
@@ -283,4 +304,36 @@ fn another_profile_is_put_in_use_and_its_keys_are_shown() {
     assert_eq!(r.keys().changed, []);
     assert!(r.service.use_key_profile(r.id, 3).wait().is_err());
     assert_eq!(r.written(), [0_u8; 0]);
+}
+
+#[test]
+fn each_layer_has_its_own_copy_and_what_the_profile_has_goes_back_from_both() {
+    let r = Rig::new();
+    let a = KeyPosition(place(A).into());
+    let done = Ok(WriteOutcome::Confirmed);
+    let table = r.keyboard.with(|k| k.table.clone());
+    let to = DepthChange::To(PressDepth(200));
+    assert_eq!(r.service.set_depth(r.id, a, to).wait(), done);
+    r.clock.advance(2_000);
+    let change = KeyChange::Key(types(S));
+    assert_eq!(r.service.set_key(r.id, a, change).wait(), done);
+    let windows = r.keyboard.with(|k| k.maps[1].clone());
+    let mac = r.keyboard.with(|k| {
+        k.mac = true;
+        k.mac_map[usize::from(FN) * 3..][..3].copy_from_slice(&[0xF0, 0xFF, 3]);
+        k.mac_map.clone()
+    });
+    r.service.read_keys(r.id).wait().unwrap();
+    r.written();
+    // No key of Windows counts as a changed one here. The depth is changed, and goes back.
+    assert_eq!(r.keys().changed, []);
+    assert!(r.keys().has_backup);
+    r.clock.advance(2_000);
+    assert_eq!(r.service.restore_keys(r.id).wait(), done);
+    assert_eq!(r.written(), [0xA1]);
+    r.keyboard.with(|k| {
+        assert_eq!(k.mac_map, mac);
+        assert_eq!(k.maps[1], windows);
+        assert_eq!(k.table, table);
+    });
 }

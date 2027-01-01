@@ -28,7 +28,7 @@ use change::back;
 pub(in crate::input) use change::{Change, add_to, changed_jobs};
 use frame::{Ask, Heard, PROFILES, Part, heard};
 use values::{Values, reading};
-pub(in crate::input) use values::{decode, ends, is_whole};
+pub(in crate::input) use values::{decode, ends, has_layer, is_whole, joined};
 
 /// How long the keyboard gets to store a change before it is asked anything.
 const STORES: Duration = Duration::from_millis(200);
@@ -428,6 +428,7 @@ impl Keys {
             Part::Config(profile) => match config(profile, &all) {
                 Config::Layer(layer) => {
                     self.layer = layer;
+                    self.values.layer = Some(layer);
                     match self.switch() {
                         Ok(true) => return,
                         Ok(false) => Part::Factory,
@@ -525,7 +526,7 @@ impl Keys {
         }
         let asked = match (&self.job, &self.backup) {
             (Job::Read | Job::Use(_), _) => return self.end(KeyOutcome::Read(reading)),
-            (_, Some(backup)) if backup.profile() != self.values.profile => {
+            (_, Some(backup)) if backup.profile() != self.values.number() => {
                 Err(NotChanged::OtherProfile)
             }
             (Job::Change(change), Some(backup)) => change.plan(&self.values, backup, &reading),

@@ -8,6 +8,8 @@ use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
 const NOT_THIS: &str = "this key is not changed from here";
 const TURN_ON: &str = "turn rapid trigger on for this key first";
+const NO_KEYS: &str =
+    "the copy of before does not say which keys it is of; read the keys again first";
 const HAS_JOB: &str =
     "this key has a second job, which is kept in another place too; change it in M HUB";
 
@@ -92,6 +94,9 @@ impl Change {
             return Err(NotChanged::OtherDevice);
         }
         let old = Values::stored(backup.stored()).ok_or(NotChanged::BadBackup)?;
+        if old.layer.is_none() && !matches!(self.to, To::Depth(_)) {
+            return Err(NotChanged::ReadOnly(NO_KEYS));
+        }
         let mut new = now.clone();
         for key in &self.keys {
             let mut offers = reading.offers.iter();
@@ -106,7 +111,7 @@ impl Change {
             let to = match self.to {
                 To::Depth(to) => to,
                 To::Job(job) => {
-                    new.give(*key, job)?;
+                    new.give(*key, job, &old)?;
                     continue;
                 }
                 To::Key(to) => {
@@ -144,9 +149,22 @@ impl Change {
     }
 }
 
+const FUNCTION: u8 = 0xF0;
+
+/// The copy as far as it can be held against `now`: one whose keymap is not of the layer in use says nothing about keys.
+fn comparable(old: &Values, now: &Values) -> Values {
+    let mut old = old.clone();
+    if old.layer != now.layer {
+        old.map.clone_from(&now.map);
+        (old.modtap, old.toggle) = (Vec::new(), Vec::new());
+    }
+    old
+}
+
 /// How everything should be so that every key reacts and does as in `old`. A second job goes back with its slot, where the copy has the slots; one that
 /// is only shown, now or then, keeps what it does.
 pub(super) fn back(old: &Values, now: &Values) -> Values {
+    let old = &comparable(old, now);
     let mut to = now.clone();
     let mut moved = Vec::new();
     for key in now.places() {
@@ -158,6 +176,10 @@ pub(super) fn back(old: &Values, now: &Values) -> Values {
         let Some((then, has)) = entries else {
             continue;
         };
+        // The keyboard's own functions, Fn among them, are never written.
+        if then[0] == FUNCTION || has[0] == FUNCTION {
+            continue;
+        }
         let jobs = (old.job(key), now.job(key));
         match jobs {
             (None, None) => {
@@ -191,6 +213,7 @@ pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) 
     let Some((old, now)) = Values::stored(copy).zip(Values::stored(now)) else {
         return;
     };
+    let old = comparable(&old, &now);
     let to = back(&old, &now);
     // A key whose dead zone alone differs goes back, too.
     let differ = to.differing(&now);
@@ -216,6 +239,7 @@ pub(in crate::input) fn changed_jobs(copy: &[u8], now: &[u8]) -> Vec<(KeyPositio
     let Some((old, now)) = Values::stored(copy).zip(Values::stored(now)) else {
         return Vec::new();
     };
+    let old = comparable(&old, &now);
     if old.modtap.is_empty() || now.modtap.is_empty() {
         return Vec::new();
     }

@@ -740,6 +740,9 @@ impl KeyBackup {
         if self.has_profile_default() && he::has_slots(&reading.stored) {
             return true;
         }
+        if family(self.layout) == Family::MchoseHe && self.lacks_layer(reading) {
+            return true;
+        }
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
         let tops = reading.raw_depths.iter().any(|d| d.top.is_some());
@@ -764,6 +767,24 @@ impl KeyBackup {
             || ((none || pairs) && family(self.layout) == Family::Via)
     }
 
+    /// Whether this is a copy of an MCHOSE keyboard from before it was kept which layer its keys are of.
+    fn lacks_layer(&self, reading: &KeyReading) -> bool {
+        !mchose_he::has_layer(&self.stored) && mchose_he::has_layer(&reading.stored)
+    }
+
+    /// For a new copy of the keys of the other layer of a profile that `older` is a copy of: how the keys react and the slots are of the
+    /// whole profile, so they are as `older` has them. Only an MCHOSE keyboard keeps a copy for each layer.
+    pub fn take_profile_of(&mut self, older: &Self) -> bool {
+        if family(self.layout) != Family::MchoseHe || self.layout != older.layout {
+            return false;
+        }
+        let Some(whole) = mchose_he::joined(&self.stored, &older.stored) else {
+            return false;
+        };
+        (self.stored, self.keys, self.depths) = whole;
+        true
+    }
+
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
     /// nothing of ours changed it in between: without it, no such change is made. With one of `others`, the copies of
     /// such devices under other names, it can have been: what is not as in all of those that say it stays unknown.
@@ -771,6 +792,14 @@ impl KeyBackup {
     pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
+        }
+        if family(self.layout) == Family::MchoseHe && self.lacks_layer(reading) {
+            // Its keys can be those of the other layer: they are taken from now, before any is changed with this copy.
+            let Some(whole) = mchose_he::joined(&reading.stored, &self.stored) else {
+                return false;
+            };
+            (self.stored, self.keys, self.depths) = whole;
+            return true;
         }
         if family(self.layout) == Family::Razer {
             let same = |o: &&&Self| o.layout == self.layout && o.profile == self.profile;

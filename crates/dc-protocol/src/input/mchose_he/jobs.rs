@@ -216,15 +216,20 @@ impl Values {
     }
 
     /// Gives the key at `place` what is asked. It must have no second job, or be a pair with the same other key.
-    pub(super) fn give(&mut self, place: u8, change: JobChange) -> Result<(), NotChanged> {
+    pub(super) fn give(
+        &mut self,
+        place: u8,
+        change: JobChange,
+        first: &Self,
+    ) -> Result<(), NotChanged> {
         let JobChange::Use(job) = change else {
             return self.take_off(place);
         };
         match job {
-            KeyJob::LastWins { with } => self.pair(place, with, 0),
-            KeyJob::OneOf { with, counts } => self.pair(place, with, rule_of(counts)?),
-            KeyJob::TapHold { tap, within } => self.tap_hold(place, tap, within),
-            KeyJob::Stays { repeats: false } => self.stays(place),
+            KeyJob::LastWins { with } => self.pair(place, with, 0, first),
+            KeyJob::OneOf { with, counts } => self.pair(place, with, rule_of(counts)?, first),
+            KeyJob::TapHold { tap, within } => self.tap_hold(place, tap, within, first),
+            KeyJob::Stays { repeats: false } => self.stays(place, first),
             KeyJob::Stays { repeats: true } | KeyJob::None | KeyJob::ByDepth(_) | KeyJob::Other => {
                 Err(NotChanged::NotPossible)
             }
@@ -241,7 +246,13 @@ impl Values {
     }
 
     /// A pair of `place` and `with`, with `rule` as the key at `place` holds it.
-    fn pair(&mut self, place: u8, with: KeyPosition, rule: u8) -> Result<(), NotChanged> {
+    fn pair(
+        &mut self,
+        place: u8,
+        with: KeyPosition,
+        rule: u8,
+        original: &Self,
+    ) -> Result<(), NotChanged> {
         let no_way = NotChanged::NoWayBack;
         let with = u8::try_from(with.0).ok().filter(|p| *p < 128);
         let with = with.ok_or(NotChanged::NoSuchKey)?;
@@ -267,8 +278,10 @@ impl Values {
                 why
             }
         })?;
-        let first = Self::free(&self.modtap, 6, &[])?;
-        let second = Self::free(&self.modtap, 6, &[first])?;
+        let mut taken = used(&original.modtap, 6);
+        let first = Self::free(&self.modtap, 6, &taken)?;
+        taken.push(first);
+        let second = Self::free(&self.modtap, 6, &taken)?;
         self.set_slot(false, first, &[own, other].concat())
             .ok_or(no_way)?;
         self.set_slot(false, second, &[other, own].concat())
@@ -279,7 +292,13 @@ impl Values {
         self.set_rule(with, mirrored).ok_or(no_way)
     }
 
-    fn tap_hold(&mut self, place: u8, tap: KeyStroke, within: u16) -> Result<(), NotChanged> {
+    fn tap_hold(
+        &mut self,
+        place: u8,
+        tap: KeyStroke,
+        within: u16,
+        original: &Self,
+    ) -> Result<(), NotChanged> {
         let own = self.plain(place)?;
         let time = u8::try_from(within / 10).ok().filter(|time| {
             within.is_multiple_of(10) && (1..=LONGEST_TAP).contains(&u16::from(*time))
@@ -288,21 +307,28 @@ impl Values {
         // A tap types one key with one modifier at most.
         let typed = entry_of(KeyChange::Key(tap)).filter(|_| tap.modifiers().count_ones() <= 1);
         let typed = typed.ok_or(NotChanged::NotPossible)?;
-        let slot = Self::free(&self.modtap, 6, &[])?;
+        let slot = Self::free(&self.modtap, 6, &used(&original.modtap, 6))?;
         self.set_slot(false, slot, &[typed, own].concat())
             .ok_or(NotChanged::NoWayBack)?;
         self.set_entry(place, [MOD_TAP, slot, time])
             .ok_or(NotChanged::NoWayBack)
     }
 
-    fn stays(&mut self, place: u8) -> Result<(), NotChanged> {
+    fn stays(&mut self, place: u8, original: &Self) -> Result<(), NotChanged> {
         let own = self.plain(place)?;
-        let slot = Self::free(&self.toggle, 3, &[])?;
+        let slot = Self::free(&self.toggle, 3, &used(&original.toggle, 3))?;
         self.set_slot(true, slot, &own)
             .ok_or(NotChanged::NoWayBack)?;
         self.set_entry(place, [TOGGLE, slot, 0])
             .ok_or(NotChanged::NoWayBack)
     }
+}
+
+/// The slots that something is in, in a copy: they are left to what was there, which can be named by the keys of the other layer.
+fn used(table: &[u8], size: usize) -> Vec<u8> {
+    (0..SLOTS)
+        .filter(|slot| record(table, *slot, size).is_some_and(|r| r.iter().any(|b| *b != 0)))
+        .collect()
 }
 
 /// Which key counts, as the key that has the job holds it in its record.

@@ -8,6 +8,7 @@ use dc_core::input_keys::{
     KeyStroke, MediaKey, MoreKeys, MouseButton, OtherAction, PairWays, PressDepth, RapidMove,
 };
 
+use super::frame::PROFILES;
 use super::jobs;
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
 use crate::input::rongyuan::keymap;
@@ -191,6 +192,9 @@ pub(super) fn is_sound(from: usize, data: &[u8]) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(in crate::input) struct Values {
     pub(super) profile: u8,
+    /// The layer the keymap is of, counted through all profiles. `None` in a copy that does not say it: its keymap could be that of the
+    /// other layer of the profile, so nothing is written from it.
+    pub(super) layer: Option<u8>,
     pub(super) table: Vec<u8>,
     /// What the keys do now, and what they did when it was new, which says where they are.
     pub(super) map: Vec<u8>,
@@ -388,6 +392,12 @@ impl Values {
             && self.raw_depths().is_some()
     }
 
+    /// The number a copy of this has: the profile, and 4 more for its keys for a Mac, which are kept apart.
+    pub(super) fn number(&self) -> u8 {
+        let mac = self.layer.is_some_and(|layer| layer % 4 == 2);
+        self.profile.saturating_add(if mac { PROFILES } else { 0 })
+    }
+
     pub(super) fn to_store(&self) -> Vec<u8> {
         [
             &[self.profile][..],
@@ -396,6 +406,7 @@ impl Values {
             &self.factory,
             &self.modtap,
             &self.toggle,
+            self.layer.as_slice(),
         ]
         .concat()
     }
@@ -404,10 +415,16 @@ impl Values {
         let (profile, rest) = copy.split_first()?;
         let (table, rest) = rest.split_at_checked(TABLE)?;
         let (map, rest) = rest.split_at_checked(MAP)?;
-        let (factory, slots) = rest.split_at_checked(MAP)?;
+        let (factory, mut slots) = rest.split_at_checked(MAP)?;
+        let mut layer = None;
+        if slots.len() == MODTAP.saturating_add(TOGGLE).saturating_add(1) {
+            let (last, before) = slots.split_last()?;
+            (layer, slots) = (Some(*last), before);
+        }
         let (modtap, toggle) = slots.split_at_checked(MODTAP).unwrap_or((slots, &[]));
         let values = Self {
             profile: *profile,
+            layer,
             table: table.to_vec(),
             map: map.to_vec(),
             factory: factory.to_vec(),
@@ -480,7 +497,7 @@ pub(super) fn reading(
         layout: Some(Layout::MchoseHe { vendor, product }),
         offers: offers.collect(),
         map: KeyMap {
-            profile: values.profile,
+            profile: values.number(),
             keys: raw
                 .iter()
                 .map(|key| KeyBinding {
@@ -546,6 +563,49 @@ pub(in crate::input) fn ends(copy: &[u8]) -> Vec<(u8, KeyEnds)> {
     values.places().into_iter().filter_map(one).collect()
 }
 
+/// A copy of the keys of one layer, as `keys` has them, with what belongs to the whole profile as an older copy `profile` of the same
+/// profile has it: how the keys react, and the slots that no key of the layer names. Both are bytes of copies.
+pub(in crate::input) fn joined(
+    keys: &[u8],
+    profile: &[u8],
+) -> Option<(Vec<u8>, Vec<RawKey>, Vec<RawDepth>)> {
+    let mut new = Values::stored(keys)?;
+    let old = Values::stored(profile).filter(|old| old.profile == new.profile)?;
+    new.table.clone_from(&old.table);
+    for (toggle, size) in [(false, 6), (true, 3)] {
+        let (from, kinds): (&[u8], &[u8]) = if toggle {
+            (&old.toggle, &[0x91])
+        } else {
+            (&old.modtap, &[0x92, 0x93, 0x94, 0x95])
+        };
+        let named: Vec<u8> = new
+            .map
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|[kind, ..]| kinds.contains(kind))
+            .map(|[_, slot, _]| *slot)
+            .collect();
+        let to = if toggle {
+            &mut new.toggle
+        } else {
+            &mut new.modtap
+        };
+        for (slot, (to, was)) in (0_u8..32).zip(to.chunks_mut(size).zip(from.chunks(size))) {
+            if !named.contains(&slot) && to.len() == was.len() {
+                to.copy_from_slice(was);
+            }
+        }
+    }
+    let (raw, depths) = (new.raw_keys()?, new.raw_depths()?);
+    Some((new.to_store(), raw, depths))
+}
+
+/// Whether the bytes of a copy say which layer its keymap is of.
+pub(in crate::input) fn has_layer(copy: &[u8]) -> bool {
+    Values::stored(copy).is_some_and(|v| v.layer.is_some())
+}
+
 /// Whether a copy is whole.
 pub(in crate::input) fn is_whole(
     profile: u8,
@@ -554,7 +614,7 @@ pub(in crate::input) fn is_whole(
     depths: &[RawDepth],
 ) -> bool {
     Values::stored(copy).is_some_and(|v| {
-        v.profile == profile
+        v.number() == profile
             && v.raw_keys().as_deref() == Some(keys)
             && v.raw_depths().as_deref() == Some(depths)
     })

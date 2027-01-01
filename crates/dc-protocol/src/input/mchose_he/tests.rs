@@ -1126,3 +1126,52 @@ fn a_profile_that_is_not_taken_or_there_already_or_missing_is_said_so() {
     assert_eq!(outcome, refused);
     assert!(keyboard.sent.iter().all(|r| r[2] != 0x0E));
 }
+
+/// The keyboard as its switch for a Mac leaves it: the third layer of the profile, with other keys on it, Fn among them.
+fn turn_to_mac(keyboard: &mut Keyboard) -> Vec<u8> {
+    let mut mac = keyboard.factory.clone();
+    mac[usize::from(FN) * 3..][..3].copy_from_slice(&[0xF0, 0xFF, 3]);
+    mac[usize::from(place(A)) * 3 + 2] = D;
+    keyboard.map.clone_from(&mac);
+    keyboard.config[1] = 6;
+    mac
+}
+
+#[test]
+fn a_copy_of_the_keys_for_windows_is_never_written_to_those_for_a_mac() {
+    let mut keyboard = Keyboard::new();
+    let first = keyboard.read();
+    let mut backup = back_up(&first).unwrap();
+    confirmed(give(&mut keyboard, &mut backup, A, KeyChange::Off));
+    let mac = turn_to_mac(&mut keyboard);
+    let reading = keyboard.read();
+    // Each layer has a copy of its own.
+    assert_ne!(reading.map.profile, first.map.profile);
+    let refused = KeyOutcome::Refused(NotChanged::OtherProfile);
+    let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
+    assert_eq!(keyboard.talk(dialog), refused);
+    assert_eq!(give(&mut keyboard, &mut backup, S, KeyChange::Off), refused);
+    assert_eq!(keyboard.map, mac);
+    assert!(keyboard.sent.iter().all(|r| r[2] != 0x09));
+}
+
+#[test]
+fn a_copy_that_does_not_say_which_layer_it_is_of_puts_back_depths_and_no_keys() {
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    confirmed(keyboard.depths(&mut backup, &[W], to(200)));
+    // As a file of before: the same without the last byte of its bytes.
+    let mut file = serde_json::to_value(&backup).unwrap();
+    file["profile_bytes"].as_array_mut().unwrap().pop();
+    let mut old: KeyBackup = serde_json::from_value(file).unwrap();
+    keyboard.map[usize::from(place(A)) * 3 + 2] = D;
+    let map = keyboard.map.clone();
+    let dialog = restore(keyboard.model(), 0, &mut old, later()).unwrap();
+    confirmed(keyboard.talk(dialog));
+    assert_eq!(keyboard.table[Keyboard::at(place(W))], RECORD);
+    assert_eq!(keyboard.map, map);
+    // Nothing of its keymap is an original: a key is not changed against it.
+    let refused = give(&mut keyboard, &mut old, S, KeyChange::Off);
+    assert!(matches!(refused, KeyOutcome::Refused(_)), "{refused:?}");
+    assert_eq!(keyboard.map, map);
+}
