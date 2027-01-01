@@ -1,5 +1,7 @@
 //! The settings and their values, in our words.
 
+use super::eq::Curve;
+
 /// Which earbud a key is on.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -153,6 +155,8 @@ pub enum What {
     AutoOff,
     /// The equalizer preset.
     Equalizer,
+    /// An equalizer curve of the person's own.
+    Curve,
     /// What the connection is best at.
     Connection,
     /// What happens when an earbud is taken out.
@@ -298,6 +302,8 @@ pub enum Choice {
     Tones,
     /// An equalizer preset.
     Preset(Preset),
+    /// An equalizer curve of the person's own, which is sent and never read back.
+    Curve(Curve),
     /// A value this app does not know, as the earbuds sent it.
     Unknown(u8),
 }
@@ -358,6 +364,7 @@ impl What {
             Self::CaseTones => "Case sounds".to_owned(),
             Self::VoiceAware => "VoiceAware".to_owned(),
             Self::Prompts => "Voice prompts".to_owned(),
+            Self::Curve => "Your own equalizer".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -397,6 +404,7 @@ impl What {
             Self::CaseTones => "case-sounds".to_owned(),
             Self::VoiceAware => "voice-aware".to_owned(),
             Self::Prompts => "voice-prompts".to_owned(),
+            Self::Curve => "equalizer-curve".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }
@@ -459,6 +467,10 @@ impl Choice {
             Self::Spoken => "Voice",
             Self::Tones => "Tones",
             Self::Preset(preset) => preset.word().0,
+            Self::Curve(curve) => {
+                let steps = curve.steps().iter().map(|s| format!("{s:+}"));
+                return format!("{} dB", steps.collect::<Vec<_>>().join(" "));
+            }
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
         };
         word.to_owned()
@@ -518,6 +530,10 @@ impl Choice {
             Self::AmbientAware => "ambient-aware",
             Self::Tones => "tones",
             Self::Preset(preset) => preset.word().1,
+            Self::Curve(curve) => {
+                let steps = curve.steps().iter().map(ToString::to_string);
+                return steps.collect::<Vec<_>>().join(",");
+            }
             Self::Unknown(raw) => return format!("unknown-{raw}"),
         };
         word.to_owned()

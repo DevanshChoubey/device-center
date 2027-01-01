@@ -17,7 +17,7 @@ use tokio::sync::oneshot;
 use tokio::time::sleep;
 
 use super::*;
-use crate::earbuds::{EarbudsSetting, earbuds_profile};
+use crate::earbuds::{Curve, EarbudsSetting, earbuds_profile};
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -1209,4 +1209,75 @@ async fn a_jbl_of_another_model_or_chip_is_left_alone() {
         assert!(e.set(What::Noise, Choice::Off).await.is_err());
         e.check();
     }
+}
+
+/// The ten writes of the owner's saved curve (+2, +1, 0, 0, 0, 0, 0, +1, +2, +2) on an H3: its recorded starting curve and the
+/// steps, at the master gain of -2 dB (`docs/soundpeats/PROTOCOL.md` section 11, and the layout of section 4).
+const H3_CURVE: [&str; 10] = [
+    "a1 ff 88 00 96 01 4a 08 00",
+    "a2 ff 88 01 e0 fe d4 19 99",
+    "a3 ff 88 04 1a ff 64 0b 33",
+    "a4 ff 88 09 60 00 de 10 00",
+    "a5 ff 88 12 c0 01 4a 10 00",
+    "a6 ff 88 20 d0 01 86 18 00",
+    "a7 ff 88 35 e8 ff 6a 1c cc",
+    "a8 ff 88 5d c0 ff 6a 60 00",
+    "a9 ff 88 8c a0 00 c0 18 00",
+    "aa ff 88 c7 38 00 6c 18 00",
+];
+
+fn band(payload: &str) -> String {
+    let bytes = hex(payload);
+    let mut out = vec![0xFF, 4, 0, 9, 0, 0x1D, 0x0E, 0x01];
+    out.extend(bytes);
+    format!("out{}", line(&out))
+}
+
+fn curve(steps: &[i8]) -> Choice {
+    Choice::Curve(Curve::new(steps).unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_curve_goes_out_band_by_band_and_is_never_confirmed() {
+    let lines = H3_CURVE
+        .iter()
+        .zip((200_u32..).step_by(50))
+        .map(|(p, at)| (at, band(p)));
+    let e = h3(lines.collect()).await;
+    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    assert_eq!((own.lowest, own.highest), (-6, 6));
+    assert_eq!(own.frequencies.len(), 10);
+    assert_eq!(own.sent, None);
+    assert!(!own.untried, "the app's writes to a real H3 are recorded");
+    let choice = curve(&[2, 1, 0, 0, 0, 0, 0, 1, 2, 2]);
+    assert_eq!(e.set(What::Curve, choice).await, NOT_CONFIRMED);
+    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    let sent = own.sent.unwrap();
+    assert_eq!(Choice::Curve(sent.curve), choice);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_curve_out_of_range_or_of_another_size_sends_nothing() {
+    let e = h3(Vec::new()).await;
+    for choice in [curve(&[7, 0, 0, 0, 0, 0, 0, 0, 0, 0]), curve(&[0; 8])] {
+        let outcome = e.set(What::Curve, choice).await;
+        assert!(
+            matches!(outcome, Err(ApiError::InvalidValue { .. })),
+            "{outcome:?}"
+        );
+    }
+    e.check();
+}
+
+/// Until the earbuds told which model they are, nobody knows which curve is theirs.
+#[tokio::test(start_paused = true)]
+async fn before_the_model_is_known_no_curve_goes_out() {
+    let e = connect(H3, &[(0, sent(0x0309, ""))]).await;
+    let outcome = e.set(What::Curve, curve(&[0; 10])).await;
+    assert!(
+        matches!(outcome, Err(ApiError::StateUnknown { .. })),
+        "{outcome:?}"
+    );
+    e.check();
 }

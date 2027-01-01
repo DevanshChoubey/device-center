@@ -10,6 +10,7 @@
 //! copied from any of the projects.
 
 pub mod commands;
+pub mod eq;
 pub mod frame;
 pub mod guard;
 pub mod models;

@@ -25,6 +25,11 @@
   /* JBL with Airoha's chips (2026-12-29): the words of the other JBL page. */
   const JBL_MODES = [["off", "off", "Off"], ["talk", "transparency", "TalkThru"], ["ambient", "transparency", "Ambient Aware", "Ambient"], ["nc", "nc", "Noise Cancelling"]];
   const JBL_MODE = { off: "Off", talk: "TalkThru", ambient: "Ambient Aware", nc: "Noise cancelling" };
+  /* The equalizer of the person's own (2027-01-01): what is sent is never read back, so the sliders are a draft. */
+  const EQ_HZ = ["50 Hz", "160 Hz", "350 Hz", "800 Hz", "1.6 kHz", "2.8 kHz", "4.6 kHz", "8 kHz", "12 kHz", "17 kHz"];
+  const EQ_NOTE = "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.";
+  const ownEq = () => [{ title: "Your own equalizer", rows: EQ_HZ.map((hz, i) => ({ type: "slider", key: "eq" + i, title: hz, value: 0, min: -6, max: 6, step: 1, words: v => (v > 0 ? "+" : "") + v + " dB" })) },
+    { title: "", rows: [{ type: "sendcurve", key: "curve" }] }];
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
@@ -34,7 +39,7 @@
           { title: "Noise control", rows: [strip(), pick("kind", "Noise cancelling", "Standard", ["Standard", "Indoor", "Outdoor", "Traffic"]), pick("in", "Transparency lets in", "Standard", ["Voices", "Standard"])] },
           { title: "Sound", rows: [game()] },
           { title: "Controls", rows: [sw("touch", "Touch controls", "on")] }, ...gestures(ACTIONS),
-          { title: "Device", rows: [two()] }] }) },
+          { title: "Device", rows: [two()] }, ...ownEq()], note: EQ_NOTE }) },
       { id: B, name: "Coast Clips", model: "SOUNDPEATS POP Clip", brand: "SOUNDPEATS", cls: "earbuds", tone: "#2f8fe0", parts: parts(64, 66, 90), about: { firmware: "0.8.7" },
         page: () => ({ groups: [
           { title: "Sound", rows: [game(), sw("movie", "Movie mode", "off"), sw("dyn", "Dynamic equalizer", "on")] },
@@ -98,6 +103,9 @@
       "peats-reading": ["Reading", { dev: A, f: { "kit.state": "reading" } }],
       "peats-noanswer": ["No answer", { dev: A, f: { "kit.state": "noanswer" } }],
       "peats-lost": ["Link lost", { dev: A, f: { "kit.link": "stale" } }],
+      "peats-eq": ["Own equalizer", { dev: A }],
+      "peats-eq-wait": ["Curve being sent", { dev: A, f: { "curve.send": "wait" } }],
+      "peats-eq-sent": ["Curve sent", { dev: A, f: { "curve.send": "sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB" } }],
       "peats-clip": ["No noise control, not tried", { dev: B }],
       "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
       "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],

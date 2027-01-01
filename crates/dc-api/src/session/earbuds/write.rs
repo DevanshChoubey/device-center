@@ -62,6 +62,14 @@ impl Session {
         while let Ok(bytes) = self.rx.try_recv() {
             self.receive(&bytes);
         }
+        if let Setting::Earbuds(EarbudsSetting {
+            choice: Choice::Curve(curve),
+            what: What::Curve,
+        }) = setting
+        {
+            self.send_curve(curve, reply);
+            return;
+        }
         match self.begin(setting) {
             Ok(setting) => {
                 // Time for the question in flight, then the change's own.
@@ -82,7 +90,7 @@ impl Session {
 
     fn begin(&mut self, setting: Setting) -> Result<EarbudsSetting, ApiError> {
         let setting = own(setting, self.model.name)?;
-        if self.write.is_some() {
+        if self.write.is_some() || self.sending.is_some() {
             return Err(ApiError::WritePending);
         }
         let EarbudsSetting { what, choice } = setting;
@@ -231,6 +239,7 @@ const fn feature(what: What) -> &'static str {
         What::Microphone => "microphone",
         What::AutoOff => "automatic power off",
         What::Equalizer => "equalizer preset",
+        What::Curve => "equalizer of your own",
         What::Connection => "connection",
         What::TakenOut => "setting for taking an earbud out",
         What::AdaptiveCancelling => "adaptive noise cancelling",

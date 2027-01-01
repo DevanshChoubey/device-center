@@ -6,23 +6,26 @@
 //! `screens::headphones` around this.
 
 use dc_api::airpods::AirpodsSetting;
+use dc_api::earbuds::{Choice as EarbudsChoice, Curve, EarbudsSetting, What};
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::DeviceId;
 use egui::{Color32, Id, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
-use super::input::unread::Sends;
+use super::input::unread::{Sends, status};
 use super::sony_touch::{note_line, pick_specs, write_line};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::theme::size::GROUP_TITLE_MARGIN_TOP;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
+use crate::view::input::unread::SEND;
 use crate::view::kit::{Choice, ModeStrip, Page, Row, Skeleton, Slider, Switch, Value};
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerButton, BannerKind, banner, banner_with_actions};
-use crate::widgets::button::BtnKind;
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::chips::ChipSpec;
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{StripOutcome, modes_kit, modes_loading};
@@ -68,7 +71,10 @@ pub fn show(
     };
     let own = own_link(ui, device, svgs, pal);
     let kit = draw(ui, core, device, &page, svgs, pal);
-    own.or_else(|| sends(ui, core, device, svgs, pal)).or(kit)
+    let curve = own_equalizer(ui, core, device, svgs, pal);
+    own.or_else(|| sends(ui, core, device, svgs, pal))
+        .or(curve)
+        .or(kit)
 }
 
 /// The banner of a link to `AirPods` that is chosen by hand, over their page.
@@ -125,6 +131,53 @@ fn sends(
     let what = draw.rows(ui, &page, svgs)?;
     let setting = Setting::Airpods(AirpodsSetting::Send(what));
     Some(Intent::Write(device.id, setting))
+}
+
+/// The equalizer that is sent and never read back, under the page: the sliders keep a draft until it is sent.
+fn own_equalizer(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Intent> {
+    let (at, tz) = core.now();
+    let key = Id::new(("own-equalizer", device.id));
+    let draft: Option<Curve> = ui.data(|d| d.get_temp(key));
+    let now = Now { at, tz };
+    let own = crate::view::brands::earbuds::own_equalizer(device, &core.writes, &now, draft)?;
+    // Not `draw_page`: what the tests noted of the page above stays.
+    let draw = Draw {
+        name: display_name(device),
+        tone: hero_tone(core.devices(), device),
+        pal,
+    };
+    let moved = ui
+        .push_id(("own-equalizer", device.id), |ui| {
+            draw.page(ui, &own.page, svgs)
+        })
+        .inner;
+    if let Some(curve) = moved {
+        ui.data_mut(|d| d.insert_temp(key, curve));
+        ui.ctx().request_repaint();
+    }
+    let mut send = false;
+    ui.add_space(GROUP_TITLE_MARGIN_TOP);
+    group(ui, pal, |ui| {
+        let spec = spec("Send this curve", Some("Nothing is sent until then"), None);
+        row_with(ui, svgs, &spec, pal, |ui| {
+            send = btn(ui, SEND, BtnKind::Primary, true, own.enabled, pal).clicked();
+        });
+        status(ui, &own.line, pal);
+    });
+    footnote_of(ui, &own.footnote, pal);
+    send.then(|| {
+        let setting = Setting::Earbuds(EarbudsSetting {
+            what: What::Curve,
+            choice: EarbudsChoice::Curve(own.curve),
+        });
+        Intent::Write(device.id, setting)
+    })
 }
 
 /// Draws one page of the kit into the page's column. Returns the write a click asks for.

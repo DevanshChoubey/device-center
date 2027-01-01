@@ -622,6 +622,17 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         say(&render_airpods::sent(what))?;
         return Ok(0);
     }
+    if let Setting::Earbuds(dc_api::earbuds::EarbudsSetting {
+        what: dc_api::earbuds::What::Curve,
+        ..
+    }) = setting
+    {
+        ticket
+            .wait()
+            .map_err(|e| Failure::new(1, api_error(&s, &e)))?;
+        say("Sent. The earbuds can't confirm it.")?;
+        return Ok(0);
+    }
     let answer = wait_for_write(app, &s, &ticket)?;
     match answer {
         Ok(WriteOutcome::Confirmed) => {

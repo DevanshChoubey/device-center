@@ -29,8 +29,10 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod curve;
 mod write;
 
+use self::curve::Sending;
 use self::write::Write;
 use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe};
@@ -77,6 +79,8 @@ pub(crate) async fn run_earbuds(
         owed: Vec::new(),
         doubtful: false,
         write: None,
+        sending: None,
+        code: None,
         leader: None,
         roles: [None; 2],
         sequence: 0,
@@ -131,6 +135,10 @@ struct Session {
     doubtful: bool,
     /// The change in flight.
     write: Option<Write>,
+    /// The equalizer curve that is going out.
+    sending: Option<Sending>,
+    /// The firmware code the earbuds told, for the makers that have one.
+    code: Option<String>,
     /// Which earbud leads, and the levels of the leading one and the other.
     leader: Option<Side>,
     roles: [Option<RoleLevel>; 2],
@@ -157,13 +165,17 @@ impl Session {
         self.start();
         loop {
             self.opening_over();
-            self.pump().await?;
+            self.band().await?;
+            if self.sending.is_none() {
+                self.pump().await?;
+            }
             if self.asked.is_none() {
                 first_read_over(&self.state);
             }
             let due = [
                 self.asked.as_ref().map(|(_, due)| *due),
                 self.write.as_ref().map(Write::next),
+                self.sending.as_ref().map(Sending::next),
             ];
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(&chunk.ok_or(Stop::LinkLost)?),
@@ -319,6 +331,8 @@ impl Session {
             return;
         }
         self.stage = Stage::Ready;
+        let own = crate::earbuds::own_curve(self.model, self.code.as_deref());
+        self.readings(|e| e.curve = own);
         let left = batteries(self.model);
         self.opening_left |= !left.is_empty();
         for ask in left {
@@ -454,6 +468,7 @@ impl Session {
     /// The earbuds told the code of a model.
     fn known(&mut self, code: Option<&str>) {
         if self.model.is_code(code) {
+            self.code = code.map(str::to_owned);
             self.ready();
         } else if self.stage != Stage::OtherModel {
             self.other_model();
@@ -570,6 +585,7 @@ impl Session {
             s.make_stale(now);
         });
         self.not_confirmed();
+        self.sending = None;
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             if let SessionCommand::Set(_, reply) = command {

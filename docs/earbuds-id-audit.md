@@ -50,6 +50,22 @@ Gadgetbridge has newer support for some EarFun models. Its repository could not 
 
 The bytes of each value differ per model; they are in `models/`.
 
+## Own equalizer
+
+Since 2027-01-01, SOUNDPEATS, TRUEFREE and EarFun take a curve of the person's own, through "Send" only (rule H2): the earbuds cannot be asked for their
+equalizer, so no curve is shown as theirs, nothing is confirmed and no older curve can be put back. The code is `crates/dc-protocol/src/earbuds/eq.rs`, the
+numbers per model `eq/table.rs`, both from PairFree `67877f47` (`docs/soundpeats/PROTOCOL.md` section 4 and `data/soundpeats/devices.json`;
+`docs/earfun/PROTOCOL.md` section 6 and `data/earfun/`), which reads the makers' apps and names the classes. The tests compare our frames with the apps' own
+writes (`eq/tests.rs`).
+
+- **Sent:** one frame per band, on the Qualcomm models under GAIA vendor `001D` command `0E 01` or `0E 02`, on EarFun's own frame `20 95`; about 50 ms apart.
+- **Range:** the maker's sliders, -6 to +6 dB on the makers' starting curve, -10 to +10 dB on the six-band EarFun models. PairFree offers 12 dB on some models; both SOUNDPEATS
+  apps stop at 6, so it is not done here. The master gain is the one the app sends, so nothing is louder than the app makes it.
+- **SOUNDPEATS goes by the firmware code** the earbuds told. The H3 (`S5`) has the starting curve that its real pair was sent, not the one of the server's data, which differs
+  (a real device beats the official source). Nine codes have no curve in the data or one that the write cannot carry, among them the Echo headphones.
+- **Tried:** the app's writes to a real `S2`, `S5`, `S7` and `T2` were recorded. On every other model nobody is known to have tried it, and the app and `dcx` say so.
+- **Not done:** the makers' named presets, the hearing test's curve (never), and switching their sound effects off with a curve of the own, which the app does.
+
 ## Recognised by
 
 The **whole** Bluetooth name (upper and lower case aside) and the serial port. That is not enough for a change:
@@ -75,7 +91,7 @@ codecs, LE Audio and Auracast (they drop the link), the fit test and draining wa
 
 | What | Why |
 | :--- | :--- |
-| Equalizer, all of them | The earbuds cannot be asked for it (P), so the old curve cannot be kept and no change can be confirmed |
+| The makers' equalizer presets, and any equalizer as a state | The earbuds cannot be asked for it (P); a curve of the own is only sent (above) |
 | Two devices, on SOUNDPEATS and most EarFun models | Shown only: the change drops the link and on some models switches the codec or restarts the earbuds |
 | Scenes on the C30 | Its firmware answers and takes them differently (P, section 3.1) |
 | Movie mode on the Air5 Lite and Chasers | Works only together with two devices |

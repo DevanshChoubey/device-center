@@ -2482,3 +2482,10 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
+
+## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
+
+Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
+six-band EarFun models), a card with "Send this curve" and a "Send" button, and a footnote. A slider only moves the draft; nothing is sent until "Send". No curve is ever shown as the earbuds', and there is no old one to put back.
+New copy: "Your own equalizer", "Send this curve", "Nothing is sent until then", "Sending your curve…", "Sent at {time}: {curve}. The earbuds can't confirm it.", "These earbuds do not say what their equalizer is, so Device Center
+shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.", and on models nobody is known to have tried "As far as we know, nobody has tried this on this model yet."

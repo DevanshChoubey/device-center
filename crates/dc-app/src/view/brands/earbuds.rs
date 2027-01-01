@@ -6,16 +6,19 @@
 //! The mock is `design/mock/brands/earbuds.js`.
 
 use dc_api::earbuds::{
-    Choice, EarbudsReadings, EarbudsSetting, Model, Offer, Side, What, change_refused, model_of,
-    settings_not_tried,
+    Choice, Curve, EarbudsReadings, EarbudsSetting, Model, Offer, OwnCurve, Side, What,
+    change_refused, model_of, settings_not_tried,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
-use dc_core::{DeviceClass, ReadError, Reading};
+use dc_core::{DeviceClass, LinkState, ReadError, Reading};
 
+use crate::view::galaxy::WriteLine;
+use crate::view::input::unread::UnreadLine;
 use crate::view::kit::{
-    CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Kit, Page, Segment, unrecognised,
+    CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Group as Card, Kit, Page, Range, Row,
+    Segment, Slider, unrecognised,
 };
-use crate::view::time::Now;
+use crate::view::time::{Now, clock_time};
 use crate::writes::Writes;
 
 /// The line under the game mode switch (the approved one of the OPPO page).
@@ -78,6 +81,7 @@ const fn line(what: What) -> Option<&'static str> {
         | What::Microphone
         | What::AutoOff
         | What::Equalizer
+        | What::Curve
         | What::Connection
         | What::TakenOut
         | What::AdaptiveCancelling
@@ -118,6 +122,7 @@ impl Group {
             | What::DynamicEq
             | What::Bass
             | What::Equalizer
+            | What::Curve
             | What::Connection
             | What::Delay
             | What::Microphone
@@ -265,6 +270,136 @@ fn segments(offer: &Offer) -> Vec<Segment<Choice>> {
             Segment::new(*face, label, *choice).short(short)
         })
         .collect()
+}
+
+/// The equalizer of the person's own, which is sent and never read back: the sliders of a draft, and what was sent.
+pub struct OwnEqualizer {
+    /// A slider per band; each step sets the draft.
+    pub page: Page<Curve>,
+    /// The curve the sliders show, which "Send" sends.
+    pub curve: Curve,
+    /// Whether anything can be sent now.
+    pub enabled: bool,
+    /// The line beside the button.
+    pub line: UnreadLine,
+    /// What is said under the button.
+    pub footnote: String,
+}
+
+/// The equalizer of `s` with the sliders at `draft`, the maker's standard curve where there is none; `None` for a device
+/// without one.
+pub fn own_equalizer(
+    s: &DeviceSnapshot,
+    writes: &Writes,
+    now: &Now,
+    draft: Option<Curve>,
+) -> Option<OwnEqualizer> {
+    let own = s.earbuds.as_ref()?.curve.as_ref()?;
+    let bands = own.frequencies.len();
+    let curve = draft
+        .filter(|c| c.steps().len() == bands)
+        .or_else(|| Curve::flat(bands))?;
+    let enabled = matches!(s.link, LinkState::Connected { .. }) && !writes.pending(s.id);
+    let rows = own
+        .frequencies
+        .iter()
+        .zip(curve.steps())
+        .enumerate()
+        .map(|(at, (tenths, step))| Row::Slider(band(own, curve, at, *tenths, *step, enabled)))
+        .collect();
+    let mut footnote = "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and cannot \
+                        put an older one back. The sliders start at the maker's standard curve."
+        .to_owned();
+    if own.untried {
+        footnote.push_str(" As far as we know, nobody has tried this on this model yet.");
+    }
+    let page = Page::Groups {
+        groups: vec![Card {
+            title: "Your own equalizer".to_owned(),
+            rows,
+            note: None,
+        }],
+        footnote: None,
+    };
+    Some(OwnEqualizer {
+        page,
+        curve,
+        enabled,
+        line: sent_line(s, own, writes, now),
+        footnote,
+    })
+}
+
+fn band(
+    own: &OwnCurve,
+    curve: Curve,
+    at: usize,
+    tenths: u32,
+    step: i8,
+    enabled: bool,
+) -> Slider<Curve> {
+    let targets = (own.lowest..=own.highest)
+        .map(|s| curve.with(at, s))
+        .collect();
+    Slider {
+        title: frequency(tenths),
+        sub: None,
+        value: i32::from(step),
+        words: if step == 0 {
+            "0 dB".to_owned()
+        } else {
+            format!("{step:+} dB")
+        },
+        range: Range::new(i32::from(own.lowest), i32::from(own.highest)),
+        enabled,
+        notes: Vec::new(),
+        targets,
+        line: WriteLine::None,
+        retry: None,
+    }
+}
+
+/// `31.5 Hz`, `1 kHz`.
+fn frequency(tenths: u32) -> String {
+    let (hz, tenth) = (tenths / 10, tenths % 10);
+    if hz >= 1000 {
+        match (hz / 1000, hz % 1000 / 100) {
+            (k, 0) => format!("{k} kHz"),
+            (k, part) => format!("{k}.{part} kHz"),
+        }
+    } else if tenth == 0 {
+        format!("{hz} Hz")
+    } else {
+        format!("{hz}.{tenth} Hz")
+    }
+}
+
+fn sent_line(s: &DeviceSnapshot, own: &OwnCurve, writes: &Writes, now: &Now) -> UnreadLine {
+    let curve = |setting: &Setting| {
+        if let Setting::Earbuds(EarbudsSetting {
+            what: What::Curve,
+            choice: Choice::Curve(curve),
+        }) = setting
+        {
+            return Some(*curve);
+        }
+        None
+    };
+    if writes.outstanding(s.id).and_then(curve).is_some() {
+        return UnreadLine::Waits("Sending your curve\u{2026}".to_owned());
+    }
+    if let Some((setting, error)) = writes.refusal_of(s.id)
+        && curve(setting).is_some()
+    {
+        return UnreadLine::Failed(crate::view::kit::sentence(&error.to_string()), true);
+    }
+    own.sent.map_or(UnreadLine::None, |sent| {
+        let time = clock_time(sent.at, &now.tz);
+        let what = Choice::Curve(sent.curve).label();
+        UnreadLine::Sent(format!(
+            "Sent at {time}: {what}. The earbuds can't confirm it."
+        ))
+    })
 }
 
 fn words(choice: Choice) -> String {

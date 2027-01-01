@@ -6,6 +6,7 @@
 use thiserror::Error;
 
 use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
+use super::eq::{self, Curve};
 use super::models::Model;
 use super::{Ask, Choice, Protocol, What, frame};
 
@@ -401,6 +402,29 @@ pub fn change(
         return Err(Refused::Command);
     }
     encode(model.protocol, &ask, sequence)
+}
+
+/// The bytes of the equalizer `curve` of the person's own, one frame per band, for a `model` that told the firmware code `code`.
+/// The earbuds cannot say how their equalizer is, so nothing is read first and nothing confirms it (rule H2, "Send").
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one or a curve it does not take, [`Refused::Command`] for a command that is not
+/// of the equalizer.
+pub fn curve(model: &Model, code: Option<&str>, curve: &Curve) -> Result<Vec<Vec<u8>>, Refused> {
+    let spec = eq::spec(model, code).ok_or(Refused::NotOnModel)?;
+    let frames = spec.frames(curve).ok_or(Refused::NotOnModel)?;
+    frames
+        .into_iter()
+        .map(|(command, payload)| {
+            let never = NEVER_SENT
+                .iter()
+                .any(|n| n.protocol == never_of(model.protocol) && n.command == command);
+            if never || !eq::COMMANDS.contains(&command) {
+                return Err(Refused::Command);
+            }
+            frame::band(model.protocol, command, &payload).ok_or(Refused::Command)
+        })
+        .collect()
 }
 
 #[cfg(test)]

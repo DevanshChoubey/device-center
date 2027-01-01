@@ -5,9 +5,11 @@
 
 use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timestamp, WriteState};
 
+pub use dc_protocol::earbuds::eq::Curve;
 pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
+use dc_protocol::earbuds::eq;
 use dc_protocol::earbuds::models::{Reach, all, reach};
 use dc_transport::LinkProfile;
 
@@ -30,6 +32,47 @@ pub struct EarbudsSettingReading {
 pub struct EarbudsReadings {
     /// The settings.
     pub settings: Vec<EarbudsSettingReading>,
+    /// The equalizer of the person's own, once the earbuds have told that they are a model which has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curve: Option<OwnCurve>,
+}
+
+/// An equalizer that is sent and never read back: what its sliders are, and what was sent on this link. It is never shown as
+/// how the earbuds are set.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OwnCurve {
+    /// Each slider's frequency, in tenths of a hertz.
+    pub frequencies: Vec<u32>,
+    /// The lowest step of a slider, in dB.
+    pub lowest: i8,
+    /// The highest.
+    pub highest: i8,
+    /// Nobody is known to have tried a curve on this model.
+    pub untried: bool,
+    /// What was sent last, and when.
+    pub sent: Option<SentCurve>,
+}
+
+/// A curve that went out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SentCurve {
+    /// The curve.
+    pub curve: Curve,
+    /// When the last band went out.
+    pub at: Timestamp,
+}
+
+/// The equalizer of `model`, which told the firmware code `code`.
+pub(crate) fn own_curve(model: &Model, code: Option<&str>) -> Option<OwnCurve> {
+    let spec = eq::spec(model, code)?;
+    let (lowest, highest) = spec.range();
+    Some(OwnCurve {
+        frequencies: spec.frequencies().collect(),
+        lowest,
+        highest,
+        untried: eq::untried(code),
+        sent: None,
+    })
 }
 
 /// A change a front end can ask for.
@@ -50,7 +93,10 @@ impl EarbudsReadings {
                 reading: reading.clone(),
             })
             .collect();
-        Self { settings }
+        Self {
+            settings,
+            curve: None,
+        }
     }
 
     /// The reading of `what`, if the model has it.
@@ -103,6 +149,12 @@ pub fn setting_by_key(model: &Model, key: &str) -> Option<&'static Offer> {
 /// # Errors
 /// The names there are, for a person.
 pub fn named_change(setting: &str, value: &str) -> Result<EarbudsSetting, String> {
+    if setting == What::Curve.key() {
+        return curve_of(value).map(|curve| EarbudsSetting {
+            what: What::Curve,
+            choice: Choice::Curve(curve),
+        });
+    }
     let named = || all().flat_map(Model::offers);
     let list = |mut names: Vec<String>| {
         names.sort();
@@ -129,6 +181,16 @@ pub fn named_change(setting: &str, value: &str) -> Result<EarbudsSetting, String
         },
         |choice| Ok(EarbudsSetting { what, choice }),
     )
+}
+
+/// The curve that `value` names: a step in dB for each slider, such as `2,0,-3`.
+fn curve_of(value: &str) -> Result<Curve, String> {
+    let steps: Result<Vec<i8>, _> = value.split(',').map(|s| s.trim().parse()).collect();
+    steps.ok().as_deref().and_then(Curve::new).ok_or_else(|| {
+        format!(
+            "`{value}` is not a curve; give a whole number of dB for each slider, such as 2,0,-3"
+        )
+    })
 }
 
 /// Why `what` cannot be changed while the earbuds report `current`, or `None`.
@@ -166,6 +228,7 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::Microphone
             | What::AutoOff
             | What::Equalizer
+            | What::Curve
             | What::Connection
             | What::AdaptiveCancelling
             | What::Delay

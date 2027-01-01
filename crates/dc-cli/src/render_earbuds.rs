@@ -1,7 +1,9 @@
 //! What `dcx` prints for the settings of the devices in `dc_api::earbuds`.
 
 use dc_api::DeviceSnapshot;
-use dc_api::earbuds::{Choice, EarbudsReadings, EarbudsSetting, model_of, settings_not_tried};
+use dc_api::earbuds::{
+    Choice, EarbudsReadings, EarbudsSetting, OwnCurve, model_of, settings_not_tried,
+};
 use dc_core::Freshness;
 
 use crate::render::{reading, unrecognised, write_state};
@@ -27,11 +29,34 @@ pub(crate) fn lines(s: &DeviceSnapshot, e: &EarbudsReadings) -> Vec<(String, Str
         }
     }
     lines.extend(
+        e.curve
+            .as_ref()
+            .map(|own| ("Your own equalizer".to_owned(), curve(own))),
+    );
+    lines.extend(
         model
             .and_then(settings_not_tried)
             .map(|text| ("Changes".to_owned(), text)),
     );
     lines
+}
+
+/// What is said of the equalizer that is sent and never read back.
+fn curve(own: &OwnCurve) -> String {
+    let mut text = format!(
+        "{} sliders, {:+} to {:+} dB, sent with `dcx set <device> earbuds equalizer-curve`. The earbuds cannot say how it is set.",
+        own.frequencies.len(),
+        own.lowest,
+        own.highest
+    );
+    if let Some(sent) = own.sent {
+        let sent = Choice::Curve(sent.curve).label();
+        text = format!("{text} Sent on this link: {sent}; not confirmed.");
+    }
+    if own.untried {
+        text.push_str(" As far as we know, nobody has tried this on this model yet.");
+    }
+    text
 }
 
 /// The last value the device reported for the setting asked for, or why there is none.
