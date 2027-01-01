@@ -1745,3 +1745,9 @@ Read 2026-12-18 from the private clone's newer tag (PN-OPPO-425 to PN-OPPO-430).
   `0x0403 <id> <00|01>` is acknowledged `00`, the buds push `0x0503 01 <id> <value>`, and `0x010D 01 <id>` reads the
   written value back. This app has no setting for either id (the row's `features` never list them), so nothing is
   added: the replies' pairs for `28` and `37` are skipped as ids this app does not handle.
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **DIZO:** PairFree `data/oneplus/realme.json` (a reading of realme Link 5.8.811) has settings for the DIZO GoPods and Wireless, so "no settings known" is no longer true. Not built: the GoPods are listed on the plain serial service, which needs checking first. The GoPods D use another protocol that needs a key of the maker's.

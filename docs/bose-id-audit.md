@@ -313,3 +313,10 @@ reports, stays not recognised even when another service of it names its brand. N
   every published table does; those may share one origin. ncr/omarchy-headphones `a342576` (`PROTOCOL.md`,
   `docs/captures/bose-qc35.txt` section D) says the reverse: the owner of one QC35 heard 3 as the quietest, in two rounds
   with the values not named. No such report for the QC35 II. Not changed: it needs an owner of each to compare the two.
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Sport Open, Sport Open (2025), Ultra Open Earbuds (2nd Gen):** HellzYeahh/earshot `2da98aa` (`docs/bose-models.md` L26-L41, L206) lists them in the app's product table. Whether that opens the asked-for settings under the ruling of 2026-12-28 is for the coordinator. Not changed.
+- **QuietControl 30:** one source for the noise level (Denton-L/based-connect `ef66145`). SoundSport, Pulse, Free: nothing.

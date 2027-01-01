@@ -427,3 +427,9 @@ same bytes mean something else in another one.
 | v2 | C1 | 0x68 | 0x40 | `NcAsmInquiredType::NC_TEST_MODE` | noise-cancelling test mode, write; mos9527 ProtocolV2T1.hpp L1146, BudsLink sonyConfig.js L106 |
 | both | C1 | 0x98 | every | `PayloadTypeV2.SYSTEM_CONTROL_SET / ALERT_SET_PARAM` | reboots the device (reboot builds [0x98, 0x00, 0x16, 0x01] on v2, SonyProtocolImplV2.java L698-708, and [0x98, 0x01, 0x02, 0x01] on v1, SonyProtocolImplV1.java L668-678) and applies connect-two-devices ([0x98, 0x00, 0x06, 0x01], SonyProtocolImplV2.java L393-405); Gadgetbridge |
 | v2 | C1 | 0x0F | every | `GET_TEST` | device test-mode read; mos9527 ProtocolV2T1.hpp L386 |
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Sources allow, not built:** the choice of sound quality or stable link (`E6`/`E8`; PairFree `docs/sony/PROTOCOL.md` L200 and mos9527 `ProtocolV2T1.hpp`). It can drop the link. A few more switches the reading lists (standby when idle, battery safe and others) were not matched to models.

@@ -828,3 +828,11 @@ deletion of user data in the vendor's app; Gadgetbridge sends it at connect as a
   08.61, `00 01` with 04.88). No recording has one earbud alone, so what else changes in that state is not seen.
 - Older firmware may send a shorter state (PairFree infers it from the vendor's app; no recording). Every
   reading would then say the layout is not supported, and nothing would be written.
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Sources allow, not built:** P40i immersive experience (`12 81`, values 0 to 2, read back in the state; `CmmBtCmdService.Z`, PairFree `docs/soundcore/PROTOCOL.md` L1051); V20i lights (`0E 82` to `0E 87`).
+- **Models not in this list that the reading has:** A30i (A3958, the clearest: `A3958CmdService.M0` for `06 81`), Life Note C (A3943), Life Q20+ (A3045), and others not looked at one by one. Their service UUIDs for recognition were not checked.
+- **Life Note 3, P3 and Liberty 2 Pro:** the reading does name app classes for touch controls (`A3933DeviceManager`, `A3909DeviceManager`), but the action numbers are still only OpenSCQ30's.

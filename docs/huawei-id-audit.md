@@ -236,3 +236,13 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
   need the confirmation dialog.
 - **Dual connection, sound quality, the gestures of the other models, the user's own presets**: not read. The first two can drop the link.
 - **Glasses** (Eyewear, W Buds): not earbuds this app lists.
+
+## Looked at again 2027-01-01
+
+Source: PairFree `67877f4`, `data/honor/devices.json` (the product data of HONOR AI Space 10.63.11.300) and `docs/honor/PROTOCOL.md` L33-L40.
+
+- **Honor earbuds known by name only.** The app's data gives noise control (`2B 2A`, `2B 04`, modes 0 to 2) to the Earbuds 2 Lite (and 2 SE, its Chinese name), S2 (there the X10 Lite), 4, X9 and X10 Pro.
+  **Still closed:** nothing is changed until the device's own model number is checked, and no source says what these report. The two Honor products whose report is known end in `00` and the app's product id (`00USFY`, `00L001`).
+  Needed: one model answer (`01 07`) from each, or the owner's word that this pattern is enough (a wrong number only means nothing is changed).
+- **CHOICE Earbuds X5:** the app's data has it, but a real one was changed with a one-byte `2B 04` (Nezerkill/honor-earbuds `470d310`), not the app's two bytes. Closed.
+- **Huawei, sources allow, not built:** FreeBuds 3 and FreeLace Pro noise control with the older read `2B 05`; FreeBuds 3i double tap and press and hold; FreeBuds Studio touch lock (`01 2D`, `01 2C`). From `docs/huawei/PROTOCOL.md` L118-L213.

@@ -760,3 +760,10 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | Brand | What is missing |
 | :--- | :--- |
 | boAt | One reading of its app exists (PairFree, `docs/boat/PROTOCOL.md`), for five chip families. BES models need a key agreement and encryption; JieLi models a key inside the maker's app, which we do not take. The simple family (WuQi) names a service that a real Nirvana Ion does not list (its issue 336). Needed: a recording of the app with one WuQi or Bluetrum model |
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Baseus: sources allow much more than the Bowie MH1, not built** (PairFree, `docs/baseus/`). Noise control on about 50 models and game mode on about 36: models whose serial frames carry a length and a CRC (`TRANSPORT.md` L16-L45), models over Bluetooth LE, and direct serial ones (whose message lengths that reading takes from the MH1, an assumption). Commands in `COMMANDS.md`. Gadgetbridge also has the Bowie MC1 from a recording.
+- **QCY: nothing new.** The 10 shared names need the advert's maker id, which our link does not pass on (`docs/qcy/PROTOCOL.md` L27-L56). The T13 Pro is an eleventh such name.
