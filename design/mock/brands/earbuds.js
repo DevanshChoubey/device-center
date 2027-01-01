@@ -32,6 +32,11 @@
     { title: "", rows: [{ type: "sendcurve", key: "curve" }] }];
   /* The sliders keep the curve that was sent. */
   const SENT = Object.fromEntries([2, 1, 0, 0, 0, 0, 0, 1, 2, 2].map((v, i) => ["eq" + i, String(v)]));
+  /* TOZO and 1MORE say their curve: a slider is sent when let go, and the curve from before can be put back. */
+  const READ_HZ = ["31 Hz", "62 Hz", "125 Hz", "250 Hz", "500 Hz", "1 kHz", "2 kHz", "4 kHz", "8 kHz", "16 kHz"];
+  const readEq = () => [{ title: "Your own equalizer", rows: READ_HZ.map((hz, i) => ({ type: "slider", key: "rq" + i, title: hz, value: [2, 1, 0, 0, 0, 0, 0, 0.5, 1, 1.5][i], min: -5, max: 5, step: 0.5, words: v => (v > 0 ? "+" : "") + v + " dB" })) },
+    { title: "", rows: [{ type: "backcurve", key: "back" }] }];
+  const READ_NOTE = "The sliders show what the earbuds last said. As far as we know, nobody has tried this on this model yet.";
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
@@ -54,6 +59,8 @@
           { title: "Controls", rows: [sw("ear", "In-ear detection", "on")] }, ...gestures(EAR_TAPS, EAR_LONG),
           { title: "Device", rows: [{ ...two(), sub: "Only shown: on this model a change restarts the earbuds or also changes the sound quality. Change it in the maker's app." }, pick("off", "Automatic power off", "Never", ["After 5 min", "After 10 min", "After 30 min", "After 60 min", "After 120 min", "Never"])] }],
           note: note("noise control, noise cancelling, transparency lets in, game mode, in-ear detection, microphone, automatic power off, gestures") }) },
+      { id: "tozo", name: "Fern Buds", model: "TOZO NC9", brand: "TOZO", cls: "earbuds", tone: "#3aa37a", parts: parts(85, 80, 60), about: { firmware: "1.4.2" },
+        page: () => ({ groups: [...readEq()], note: READ_NOTE }) },
       { id: D, name: "Cedar Buds", model: "1MORE PistonBuds PRO Q30", brand: "1MORE", cls: "earbuds", tone: "#c9a227", parts: parts(72, 70, 55), about: { firmware: "1.2.1a" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [pick("nc", "Noise control", "Adaptive", ["Off", "Adaptive", "Strong noise cancelling", "Mild noise cancelling", "Against wind", "Transparency"])] },
@@ -109,6 +116,7 @@
       "peats-eq-wait": ["Curve being sent", { dev: A, f: { "curve.send": "wait", ...SENT } }],
       "peats-eq-sent": ["Curve sent", { dev: A, f: { "curve.send": "sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB", ...SENT } }],
       "peats-eq-cut": ["Link dropped while sending", { dev: A, f: { "curve.send": "cut", ...SENT } }],
+      "tozo-eq": ["Curve read back, with Put back", { dev: "tozo" }],
       "peats-clip": ["No noise control, not tried", { dev: B }],
       "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
       "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],

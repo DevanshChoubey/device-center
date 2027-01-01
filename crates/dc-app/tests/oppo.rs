@@ -572,9 +572,9 @@ fn a_saved_curve_looks_as_drawn() {
         );
         rig.at("14:28:02");
         rig.show(Screen::Device);
-        rig.scroll(1_150.0);
+        rig.scroll(620.0);
         rig.snapshot(&format!("oppo_curve_{theme}"));
-        rig.scroll(650.0);
+        rig.scroll(800.0);
         rig.snapshot(&format!("oppo_curve_end_{theme}"));
         results.extend(rig.take_snapshot_results());
     }

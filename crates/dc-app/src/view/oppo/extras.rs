@@ -167,13 +167,13 @@ fn custom(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
             .value()
             .is_some_and(|list| list.iter().any(|p| curve_changeable(ctx.model, p)));
     let start = if changeable {
-        "You can change a saved curve at the end of this page; add or delete one"
+        "You can change a saved curve below; add or delete one"
     } else {
         "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them"
     };
     let words = List {
         title: CUSTOM_ROW,
-        empty: NO_CUSTOM,
+        empty: format!("{NO_CUSTOM} Save one in the {} app first.", ctx.brand),
         note: format!("{start} in the {} app.", ctx.brand),
     };
     list(ctx, &o.custom_eq, now, words, preset_row)
@@ -185,7 +185,7 @@ fn devices(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
     }
     let words = List {
         title: DEVICES_GROUP,
-        empty: NO_DEVICES,
+        empty: NO_DEVICES.to_owned(),
         note: format!(
             "The list comes from the earbuds. Device Center only reads it. Change it in the {} app.",
             ctx.brand
@@ -197,7 +197,7 @@ fn devices(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
 /// What a list the earbuds keep is called.
 struct List {
     title: &'static str,
-    empty: &'static str,
+    empty: String,
     note: String,
 }
 
@@ -214,7 +214,7 @@ fn list<T>(
     let (rows, entries, note) = match r {
         Reading::Value { value, .. } if value.is_empty() => one(ExtraRow::Item {
             name: words.title.to_owned(),
-            line: Some(words.empty.to_owned()),
+            line: Some(words.empty),
             value: NONE.to_owned(),
         }),
         Reading::Value { value, .. } => (value.iter().map(entry).collect(), true, Some(words.note)),

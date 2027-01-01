@@ -26,7 +26,7 @@ use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
 use crate::view::oppo::curve::{SAVE, curves};
-use crate::view::oppo::extras::{ExtraRow, groups};
+use crate::view::oppo::extras::{CUSTOM_ROW, ExtraRow, groups};
 use crate::view::oppo::sections::{Section, sections};
 use crate::view::oppo::{
     BassRow, Control, EQ_ROW, EqChips, LEVEL_ROW, Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage,
@@ -84,15 +84,22 @@ pub fn show(
                 }
             };
             let extras = groups(device, &core.writes, &now);
-            let more = sections_of(ui, &sections(&model, extras), tone, svgs, pal);
+            let sections = sections(&model, extras);
+            // The saved curves stand right below the group that lists them.
+            let listed = sections
+                .iter()
+                .position(|s| s.rows.iter().any(|r| r.title() == Some(CUSTOM_ROW)));
+            let (above, below) = sections.split_at(listed.map_or(0, |at| at.saturating_add(1)));
+            let first = sections_of(ui, above, tone, svgs, pal);
             let curve = saved_curves(ui, core, device, svgs, pal);
-            curve.or(write).or(more)
+            let rest = sections_of(ui, below, tone, svgs, pal);
+            curve.or(write).or(first).or(rest)
         })
         .inner;
     write.map(|w| Intent::Write(device.id, w))
 }
 
-/// The saved curves the earbuds keep, under the page: the sliders keep a draft until it is saved.
+/// The saved curves the earbuds keep: the sliders keep a draft until it is saved.
 fn saved_curves(
     ui: &mut Ui,
     core: &AppCore,

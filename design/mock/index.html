@@ -2181,7 +2181,7 @@ const opLinkRow = ([k, key, title, sub, now = "Off"]) => { if (k !== "link") ret
 function opSections(d, eq, sound, controls, note, lone, title = "Sound") {
   const join = lone && (eq.length || sound.length);
   const first = [...eq, ...oxCustom(d), ...sound, ...(join ? controls : []), ...oxHear(d)], rest = join ? [] : controls;
-  return `${first.length ? fgrp(title, first, rest.length ? "" : note) : ""}${rest.length ? fgrp("Controls", rest, note) : ""}`;
+  return `${first.length ? fgrp(title, first, rest.length ? "" : note) + oxChange(d) : ""}${rest.length ? fgrp("Controls", rest, note) : ""}`;
 }
 const OP_MODELS = {
   buds4: { model: "OnePlus Buds 4", brand: "OnePlus", adaptive: true, eq: ["Balanced", "Vocal", "Bass"], bass: true,
@@ -2253,7 +2253,7 @@ function opBass(d, lock) {
 function pageOppoMore(d0, m0) {
   const m = { ...m0, sound: (m0.sound || []).map(opLinkRow), controls: (m0.controls || []).map(opLinkRow) };
   const d = { ...d0, model: m.model, brand: m.brand }, live = isLiveish(d);
-  const tail = `${oxDevices(d)}${oxChange(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+  const tail = `${oxDevices(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", (m.eqRow || m.eq === false || m.noise ? [...(m.noise === false ? [] : ["Noise control"]), ...(m.eq ? ["EQ preset"] : []), ...[...m.sound, ...m.controls].map(x => x[1])] : ["Noise control", "EQ preset", "Bass level"]).map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
   if (m.readOnly === "unconfirmed") {
@@ -2320,7 +2320,7 @@ function pageOppo(d0) {
   const st = fv("op"), live = isLiveish(d), why = ST_LINE[st], earlier = st === "earlier";
   const lock = opWaiting() || earlier;
   const top = earlier ? `<div class="banner warn">${I.warn}<span class="grow">Connected · values from 14:29</span></div>` : ""; /* G40 (h), regular weight */
-  const tail = `${oxDevices(d)}${oxChange(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
+  const tail = `${oxDevices(d)}<div class="group-title">More</div><div class="group">${oxMore(d)}${row({ icon: I.about, color: "#8e8e93", title: "About", sub: `Firmware ${d.about.firmware}`, link: true, go: "sub:about" })}</div>
     <div class="group-title"> </div><div class="group">${byName() ? "" : oxFindRow(d)}${discRow(d)}${row({ title: "Forget This Device…", danger: true, act: "forget" })}</div>`;
   const rows = ["Noise control", "EQ preset", "Bass level", "Spatial audio", "In-ear detection", "Dual connection", "Dynamic bass"];
   if (!live) return `${hero(d)}${linkBanner(d)}${oxBanner(d)}${fgrp("Settings", rows.map(t => fr(t, "Not connected", fdash)), "Changes are off while not connected.")}${tail}`;
@@ -2383,6 +2383,8 @@ function kitRow(d, r, c) {
   }
   if (r.type === "reason") return [`<div class="status-line">${kitSay(r.text)}</div>`];
   /* A curve that is sent and never read back (brands/earbuds.js): a button. f: "key.send": "wait" | "sent=V". */
+  /* An equalizer the earbuds say back (brands/earbuds.js): the curve from before the first change can be put back. */
+  if (r.type === "backcurve") return [fr("The curve from before", "What the earbuds had when this connection began", `<button class="btn small" ${c.lock ? "disabled" : ""}>Put back</button>`)];
   if (r.type === "sendcurve") {
     const [st, what] = fv(`${d.id}.${r.key}.send`, "").split("="), busy = st === "wait";
     const line = st === "cut" ? `<div class="status-line err" role="status">The link dropped while the curve was going out, so only part of it may have been taken. Send it again.</div>` : busy ? fwait("Sending your curve…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${what}. The ${kitWord(d)} can't confirm it.</div>` : "";
@@ -2421,7 +2423,7 @@ function kitRow(d, r, c) {
   return [];
 }
 function kitSkeleton(r) {
-  if (r.type === "reason" || r.type === "send" || r.type === "sendcurve") return "";
+  if (r.type === "reason" || r.type === "send" || r.type === "sendcurve" || r.type === "backcurve") return "";
   if (r.type !== "modes") return skValueRow(r.title, r.type === "switch" ? 40 : 120);
   return `<div class="modes sk-modes" style="--n:${r.options.length}" aria-busy="true">${r.options.map(() => sk("100%", 46, 999)).join("")}${vh(`${r.title}: not read yet`)}</div><div class="mode-status" aria-busy="true">${sk(170, 10, 5)}${vh("Not read yet")}</div>`;
 }
@@ -2521,9 +2523,9 @@ function oxCustom(d) {
   const st = fv("ox"), why = oxWhy(d);
   if (st === "reading") return [skValueRow("Custom presets", 120)];
   if (why) return [fr("Custom presets", why, fdash)];
-  if (st === "empty") return [fr("Custom presets", "The earbuds keep none.", oxVal("None"))];
+  if (st === "empty") return [fr("Custom presets", `The earbuds keep none. Save one in the ${oxBrand(d)} app first.`, oxVal("None"))];
   /* The presets stand under a row that names them and says why they are only shown. */
-  return [fr("Custom presets", st === "ro" ? `Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the ${oxBrand(d)} app.` : `You can change a saved curve at the end of this page; add or delete one in the ${oxBrand(d)} app.`, ""),
+  return [fr("Custom presets", st === "ro" ? `Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the ${oxBrand(d)} app.` : `You can change a saved curve below; add or delete one in the ${oxBrand(d)} app.`, ""),
     fr("Custom1", "62 Hz -2 · 250 Hz 0 · 1000 Hz +2 · 4000 Hz +1 · 8000 Hz 0 · 16000 Hz +3", oxVal("Not in use")), fr("Late night", "62 Hz +4 · 250 Hz +2 · 1000 Hz 0 · 4000 Hz 0 · 8000 Hz -1 · 16000 Hz -3", oxVal("Not in use"))];
 }
 /* The change of a saved curve (proposed 2027-01-01), a card per curve under the page: the sliders are a draft until "Save". f "ox.curve": "" as listed | "draft"
@@ -2539,7 +2541,7 @@ function oxChange(d) {
   const act = (t, c, off) => `<button class="btn small ${c}" ${off ? "disabled" : ""}>${t}</button>`;
   const save = fr("Save this curve", "Nothing is sent until then", `${act("Flat", "", busy)}${act("Save", "primary", busy || st === "" || st === "saved")}`);
   const back = st === "saved" ? fr("The curve from before", "What it was before the first change", act("Put back", "", busy)) : "";
-  return `${fgrp("Change “Custom1”", rows)}<div class="group">${save}${back}${line}</div><p class="footnote">Saving also selects this curve. The numbers are the earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds.</p>`;
+  return `${fgrp("Change “Custom1”", rows)}<div class="group-title"> </div><div class="group">${save}${back}${line}</div><p class="footnote">Saving also selects this curve. The numbers are the earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds.</p>`;
 }
 function oxHear(d) {
   if (oxOff(d)) return [];

@@ -176,8 +176,11 @@ fn an_empty_list_says_so() {
     o.custom_eq = list_of(Vec::new());
     o.hosts = list_of(Vec::new());
     let all = groups_of(&s);
+    // Where a curve could be changed, the line says where one is made.
+    let none = "The earbuds keep none. Save one in the OnePlus app first.";
+    assert!(none.starts_with(NO_CUSTOM));
     for (title, row, line) in [
-        (CUSTOM_ROW, CUSTOM_ROW, NO_CUSTOM),
+        (CUSTOM_ROW, CUSTOM_ROW, none),
         (DEVICES_GROUP, DEVICES_GROUP, NO_DEVICES),
     ] {
         let g = group(&all, title);

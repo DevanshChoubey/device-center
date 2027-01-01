@@ -1,5 +1,5 @@
 //! The change of a curve the earbuds already keep (design/mock/index.html `oxChange`, scenes
-//! `oppo-extra…`; proposed 2027-01-01): per saved preset a slider for each band, "Save", "Flat", and
+//! `oppo-extra…`; approved 2027-01-01 by the coordinator, under the owner's delegation): per saved preset a slider for each band, "Save", "Flat", and
 //! "Put back" to what the curve was before this app first changed it.
 //!
 //! The sliders start at what the earbuds list. A moved slider is a draft: nothing is sent until
