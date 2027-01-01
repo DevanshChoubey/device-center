@@ -68,7 +68,7 @@ mod two_devices;
 use batteries::Batteries;
 pub use live_lights::{Follow, LiveLights};
 pub use mouse_buttons::Mouse;
-pub(crate) use mouse_buttons::MouseButtons;
+pub(crate) use mouse_buttons::{MouseButtons, own_job};
 pub use sound_presets::{PresetIntent, SoundPresets};
 
 /// What one [`AppCore::tick`] found.
@@ -1633,7 +1633,7 @@ impl AppCore {
         }
         // What a game changed goes back while the devices are still connected.
         // The lights come back first: a game set them before the screen went off.
-        if self.close_dark() || self.close_games() {
+        if self.close_dark() || self.close_games() || self.close_lights() {
             return CloseStep::Wait;
         }
         // A manager that came up a moment ago must be shut down too, not dropped unseen.

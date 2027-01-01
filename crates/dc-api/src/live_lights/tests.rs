@@ -86,7 +86,10 @@ fn a_light_that_the_device_stores_is_left_alone() {
 fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
     let mut follower = Follower::default();
     let now = [device(true, confirmed(LightEffect::Spectrum, None))];
+    follower.step(&now, BLUE, 1000);
+    follower.saved(&follower.to_keep());
     let sent = follower.step(&now, BLUE, 1000);
+    follower.sent(sent[0].0, &sent[0].1, 1000);
     assert_eq!(
         sent,
         [(
@@ -101,7 +104,9 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
     assert_eq!(follower.step(&shows, BLUE, 5000), []);
     let close = Colour { r: 2, g: 2, b: 250 };
     assert_eq!(follower.step(&shows, close, 9000), []);
-    assert_eq!(follower.step(&shows, RED, 9500).len(), 1);
+    let again = follower.step(&shows, RED, 9500);
+    assert_eq!(again.len(), 1);
+    follower.sent(again[0].0, &again[0].1, 9500);
     // While it waits, nothing more is sent.
     let waits = [device(
         true,
@@ -118,7 +123,7 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
 fn a_light_that_did_not_take_a_colour_is_left_and_said() {
     let mut follower = Follower::default();
     let before = [device(true, confirmed(LightEffect::Spectrum, None))];
-    assert_eq!(follower.step(&before, RED, 0).len(), 1);
+    assert_eq!(follow(&mut follower, &before, RED, 0), 1);
     let refused = [device(
         true,
         WriteState::NotConfirmed {
@@ -135,9 +140,9 @@ fn a_light_that_did_not_take_a_colour_is_left_and_said() {
 fn stopping_puts_back_what_was_there() {
     let mut follower = Follower::default();
     let before = [device(true, confirmed(LightEffect::Spectrum, None))];
-    follower.step(&before, RED, 0);
+    follow(&mut follower, &before, RED, 0);
     let shows = [device(true, confirmed(LightEffect::Static, Some(RED)))];
-    let back = follower.restore(&shows);
+    let back = follower.restore(&shows, 1000);
     assert_eq!(
         back,
         [(
@@ -145,11 +150,15 @@ fn stopping_puts_back_what_was_there() {
             light(LightEffect::Spectrum, None)
         )]
     );
+    follower.sent_back(back[0].0, 1000);
+    // Gone once the device shows it.
+    assert!(!follower.is_empty());
+    assert_eq!(follower.restore(&before, 2000), []);
     assert!(follower.is_empty());
     // A device that nothing was sent to is not touched.
     let mut idle = Follower::default();
     idle.step(&shows, RED, 0);
-    assert_eq!(idle.restore(&shows), []);
+    assert_eq!(idle.restore(&shows, 0), []);
 }
 
 #[test]
@@ -190,4 +199,92 @@ fn loudness_keeps_a_faint_glow() {
     assert_eq!(loudness(RED, 100), RED);
     assert_eq!(loudness(RED, 50), Colour { r: 127, g: 0, b: 0 });
     assert_eq!(loudness(RED, 0), Colour { r: 20, g: 0, b: 0 });
+}
+
+const ID: [u8; 16] = [1; 16];
+
+fn showing(colour: Colour) -> [InputSnapshot; 1] {
+    [device(true, confirmed(LightEffect::Static, Some(colour)))]
+}
+
+fn spectrum() -> [InputSnapshot; 1] {
+    [device(true, confirmed(LightEffect::Spectrum, None))]
+}
+
+/// One step with what is kept on the disk and what was asked taken by the device's queue, as the app does it.
+fn follow(follower: &mut Follower, devices: &[InputSnapshot], colour: Colour, now: u64) -> usize {
+    follower.step(devices, colour, now);
+    follower.saved(&follower.to_keep());
+    let out = follower.step(devices, colour, now);
+    for (id, setting) in &out {
+        follower.sent(*id, setting, now);
+    }
+    out.len()
+}
+
+#[test]
+fn nothing_is_sent_before_the_old_light_is_kept() {
+    let mut follower = Follower::default();
+    assert_eq!(follower.step(&spectrum(), RED, 0), []);
+    let kept = follower.to_keep();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].before.effect, LightEffect::Spectrum);
+    follower.saved(&kept);
+    assert_eq!(follower.step(&spectrum(), RED, 10).len(), 1);
+}
+
+#[test]
+fn the_old_light_is_kept_until_the_device_shows_it_again() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    // The device's queue was full: nothing was sent, so it is asked again.
+    assert_eq!(follower.restore(&showing(RED), 10_000).len(), 1);
+    assert_eq!(follower.restore(&showing(RED), 10_100).len(), 1);
+    let back = follower.restore(&showing(RED), 10_200);
+    follower.sent_back(back[0].0, 10_200);
+    assert_eq!(follower.to_keep().len(), 1, "not confirmed yet");
+    assert_eq!(follower.restore(&showing(RED), 10_300), []);
+    assert_eq!(follower.restore(&spectrum(), 11_000), []);
+    assert!(follower.is_empty());
+}
+
+#[test]
+fn a_light_changed_by_hand_is_left_alone_until_the_person_chooses_again() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    follower.leave(DeviceId::from_bytes(ID));
+    assert_eq!(follow(&mut follower, &showing(BLUE), RED, 10_000), 0);
+    assert_eq!(follower.restore(&showing(BLUE), 20_000), []);
+    follower.choose();
+    follow(&mut follower, &showing(BLUE), RED, 30_000);
+    assert_eq!(follower.to_keep()[0].before.colour, Some(BLUE));
+}
+
+#[test]
+fn a_followed_colour_is_never_taken_for_the_old_light() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    follower.choose();
+    follow(&mut follower, &showing(RED), BLUE, 10_000);
+    assert_eq!(follower.to_keep()[0].before.effect, LightEffect::Spectrum);
+}
+
+#[test]
+fn what_an_earlier_run_left_followed_goes_back() {
+    let mut follower = Follower::default();
+    let before = Light {
+        effect: LightEffect::Spectrum,
+        colour: None,
+        second: None,
+        speed: None,
+    };
+    follower.recover(vec![Kept {
+        device: DeviceId::from_bytes(ID),
+        zone: LightZone::Whole,
+        before,
+    }]);
+    // The mouse is away: it stays kept.
+    assert_eq!(follower.restore(&[], 0), []);
+    assert_eq!(follower.to_keep().len(), 1);
+    assert_eq!(follower.restore(&showing(RED), 10).len(), 1);
 }

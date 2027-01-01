@@ -49,7 +49,6 @@ impl AppCore {
 
     /// The person chose something else for the devices, such as a scene: nothing more is sent for a colour.
     pub(super) fn cut_lights(&mut self) {
-        self.live_lights.cut();
         self.one_colour.start_over();
         if let Some(run) = &mut self.one_colour.run {
             run.cut();
@@ -88,6 +87,12 @@ impl AppCore {
 
     /// Its part of a tick: the readings, the disk, and the next step of the run.
     pub(super) fn tick_one_colour(&mut self) -> bool {
+        // One colour on all is a change by hand of each.
+        if self.one_colour.step == Step::Sending {
+            for id in self.followers().into_iter().map(|f| f.0) {
+                self.live_lights.leave(id);
+            }
+        }
         let followed = self.tick_live_lights();
         let mut changed = self.one_colour.poll() | followed;
         // Both read devices aside, and a reading is told only once: a scene goes first. What is on its way is answered.

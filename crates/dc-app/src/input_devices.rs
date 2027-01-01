@@ -993,10 +993,14 @@ impl InputHub {
     }
 
     /// The same for a game or for the program in front: the device must not store it.
-    pub(crate) fn request_for_now(&mut self, id: DeviceId, setting: InputSetting) {
+    pub(crate) fn request_for_now(&mut self, id: DeviceId, setting: InputSetting) -> bool {
+        if self.busy(id) || self.service.is_none() {
+            return false;
+        }
         self.send_with(id, Change::Setting(setting), |service, id, setting| {
             service.set_for_now(id, setting)
         });
+        true
     }
 
     /// Asks for a change of one key, at once: its original can be put back at any time. For all of them the dialog

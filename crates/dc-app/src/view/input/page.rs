@@ -207,7 +207,13 @@ fn profile_in_use(settings: &InputSettings) -> Option<u16> {
 /// Whether the buttons of `s` can be given to actions while the app runs: a Logitech mouse that is on.
 #[must_use]
 pub fn has_app_buttons(s: &InputSnapshot) -> bool {
-    s.ids.0 == 0x046D && s.peripheral.kind == Kind::Mouse && s.state == InputState::On
+    is_app_mouse(s) && s.state == InputState::On
+}
+
+/// Whether `s` is a Logitech mouse, which has a page of its buttons also while it is away.
+#[must_use]
+pub fn is_app_mouse(s: &InputSnapshot) -> bool {
+    s.ids.0 == 0x046D && s.peripheral.kind == Kind::Mouse
 }
 
 /// The row to the page of the lights that follow, in the Lighting group of a device that can.
@@ -245,11 +251,13 @@ fn open_rows(s: &InputSnapshot, read: KeysRead<'_>) -> Vec<InputRow> {
     let macros = macros.map(|sub| row(super::macros::HEAD, sub, InputSub::Macros));
     let buttons = has_app_buttons(s).then(|| {
         let sub = "What a button does while Device Center runs".to_owned();
-        row(
-            crate::screens::mouse_buttons::HEAD,
-            sub,
-            InputSub::AppButtons,
-        )
+        // A mouse with stored buttons has a row "Buttons" already.
+        let title = if keys.is_some() {
+            crate::screens::mouse_buttons::HEAD
+        } else {
+            "Buttons"
+        };
+        row(title, sub, InputSub::AppButtons)
     });
     keys.into_iter()
         .chain(buttons)

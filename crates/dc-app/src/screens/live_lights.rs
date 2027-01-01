@@ -2,14 +2,15 @@
 
 use dc_api::desktop::ambient::NoSource;
 use dc_api::live_lights::Pace;
+use dc_core::DeviceId;
 use dc_core::input::Colour;
-use egui::Ui;
+use egui::{Color32, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
 use super::home::HEAD_PAD_TOP;
 use super::scenes::{head, lead, spec};
-use super::sony_touch::pick_specs;
+use super::sony_touch::{PICK_PAD, pick_specs};
 use crate::core::AppCore;
 use crate::core::Follow;
 use crate::paint::svg::Svgs;
@@ -72,12 +73,13 @@ fn of([r, g, b]: [u8; 3]) -> Colour {
     Colour { r, g, b }
 }
 
-/// A group of chips under a title; the one that was clicked.
+/// A group of chips under a title; the one that was clicked. `dots`: each chip is one of [`COLOURS`] and shows it.
 fn chips(
     ui: &mut Ui,
     title: &str,
     labels: &[&str],
     on: impl Fn(usize) -> bool,
+    dots: bool,
     pal: &Palette,
 ) -> Option<usize> {
     let mut clicked = None;
@@ -91,11 +93,15 @@ fn chips(
                 on: on(i),
                 pending: false,
                 enabled: true,
-                dot: None,
+                dot: COLOURS
+                    .get(i)
+                    .filter(|_| dots)
+                    .map(|(_, [r, g, b])| Color32::from_rgb(*r, *g, *b)),
             })
             .collect();
         let names: Vec<String> = labels.iter().map(|l| format!("{title}: {l}")).collect();
         ui.push_id(title, |ui| {
+            ui.add_space(PICK_PAD.1);
             clicked = pick_specs(ui, &specs, &names, pal.accent, pal);
         });
     });
@@ -114,13 +120,13 @@ fn own(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<In
     let chosen = &state.sequence.colours;
     let on = |i: usize| colour_at(i).is_some_and(|c| chosen.contains(&c));
     let title = "Colours, in the order you choose them";
-    if let Some(c) = chips(ui, title, &labels, on, pal).and_then(colour_at) {
+    if let Some(c) = chips(ui, title, &labels, on, true, pal).and_then(colour_at) {
         intent = Some(ask(LiveIntent::Toggle(c)));
     }
     let paces = ["Slow", "Medium", "Fast"];
     let now = state.sequence.pace;
     let on = |i: usize| Pace::ALL.get(i) == Some(&now);
-    if let Some(p) = chips(ui, "How fast", &paces, on, pal).and_then(|i| Pace::ALL.get(i)) {
+    if let Some(p) = chips(ui, "How fast", &paces, on, false, pal).and_then(|i| Pace::ALL.get(i)) {
         intent = Some(ask(LiveIntent::Pace(*p)));
     }
     group_title(ui, "Change", pal);
@@ -150,17 +156,20 @@ fn sound(ui: &mut Ui, core: &AppCore, pal: &Palette) -> Option<Intent> {
     let now = core.live_lights.colour;
     let labels: Vec<&str> = COLOURS.iter().map(|(l, _)| *l).collect();
     let on = |i: usize| colour_at(i) == Some(now);
-    let clicked = chips(ui, "Colour", &labels, on, pal).and_then(colour_at);
+    let clicked = chips(ui, "Colour", &labels, on, true, pal).and_then(colour_at);
     clicked.map(|c| ask(LiveIntent::Colour(c)))
 }
 
-/// Draws the page.
-pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+/// Why something does not follow, above the choices.
+fn banners(
+    ui: &mut Ui,
+    core: &AppCore,
+    all: &[(DeviceId, String)],
+    svgs: &mut Svgs,
+    pal: &Palette,
+) {
     let state = &core.live_lights;
     let follow = state.follow();
-    ui.add_space(HEAD_PAD_TOP);
-    head(ui, HEAD, pal);
-    lead(ui, LEAD, pal);
     let failed = state.failed();
     match (follow, state.no) {
         (Follow::Screen, Some(_)) => {
@@ -180,9 +189,10 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
                 "The sound cannot be read here.",
                 match no {
                     NoSource::NoProgram => {
-                        "On Linux it needs the program parec (PulseAudio or PipeWire)."
+                        "On Linux it needs the programs parec and pactl (PulseAudio or PipeWire)."
                     }
                     NoSource::NotHere => "This works on Linux.",
+                    NoSource::Sandbox => "Sound is not available in the Flatpak.",
                 },
                 svgs,
                 pal,
@@ -190,7 +200,15 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         }
         _ => {}
     }
-    let all = core.followers();
+    if let Some(why) = state.quiet() {
+        let title = "It does not follow right now.";
+        let text = format!("{why} It is tried again.");
+        banner(ui, BannerKind::Warn, title, &text, svgs, pal);
+    }
+    if follow != Follow::Off && core.lights_paused() {
+        let text = "A game, a scene or the dark screen has the lights.";
+        banner(ui, BannerKind::Info, "Paused.", text, svgs, pal);
+    }
     for (_, name) in all.iter().filter(|(id, _)| failed.contains(id)) {
         banner(
             ui,
@@ -201,10 +219,22 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             pal,
         );
     }
+}
+
+/// Draws the page.
+pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let state = &core.live_lights;
+    let follow = state.follow();
+    ui.add_space(HEAD_PAD_TOP);
+    head(ui, HEAD, pal);
+    lead(ui, LEAD, pal);
+    let failed = state.failed();
+    let all = core.followers();
+    banners(ui, core, &all, svgs, pal);
     let mut intent = None;
     let sources: Vec<&str> = SOURCES.iter().map(|(_, l)| *l).collect();
     let on = |i: usize| SOURCES.get(i).is_some_and(|s| s.0 == follow);
-    if let Some(i) = chips(ui, "Follow", &sources, on, pal) {
+    if let Some(i) = chips(ui, "Follow", &sources, on, false, pal) {
         intent = SOURCES.get(i).map(|(f, _)| ask(LiveIntent::Follow(*f)));
     }
     if follow == Follow::Own {
@@ -219,7 +249,9 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
             row(ui, svgs, &spec(NOTHING_CAN, Some(NOTHING_CAN_SUB)), pal);
         }
         for (id, name) in &all {
-            let sub = if failed.contains(id) {
+            let sub = if state.left(*id) {
+                "Paused: its light was changed. Choose again to follow."
+            } else if failed.contains(id) {
                 "Did not take a colour"
             } else if follow == Follow::Off {
                 "Can follow"

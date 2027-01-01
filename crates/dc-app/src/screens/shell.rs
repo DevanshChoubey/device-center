@@ -534,7 +534,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 let read = core.input_devices.keys_read_ended(*now);
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
-                    InputSub::AppButtons | InputSub::AppButton(_) => input::has_app_buttons(s),
+                    InputSub::AppButtons | InputSub::AppButton(_) => input::is_app_mouse(s),
                     InputSub::FollowLights => dc_api::live_lights::can_follow(s),
                     InputSub::Depth | InputSub::Ready(_) => input::has_depths(s, read),
                     InputSub::Jobs => input::has_jobs(s, read),

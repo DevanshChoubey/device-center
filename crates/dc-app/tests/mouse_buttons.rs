@@ -14,7 +14,9 @@ use dc_core::buttons::ButtonMove;
 use rig::Rig;
 use rig::inputs::*;
 
-const ROW: &str = "Buttons in this app";
+// The labels are those of the mock as approved on 2027-01-01 (design/mock/NOTES.md, "Mouse buttons").
+const ROW: &str = "Buttons";
+const ROW_SUB: &str = "What a button does while Device Center runs";
 
 /// A Logitech mouse that is on.
 fn master() -> InputSnapshot {
@@ -72,15 +74,15 @@ fn opened() -> (Rig, Fake) {
 #[test]
 fn only_a_logitech_mouse_has_the_row() {
     let (rig, _) = page(master());
-    assert!(painted(&rig).iter().any(|t| t == ROW));
+    assert!(painted(&rig).iter().any(|t| t == ROW_SUB));
     let mut other = master();
     other.ids = (0x1532, 0x00AB);
     let (rig, _) = page(other);
-    assert!(!painted(&rig).iter().any(|t| t == ROW));
+    assert!(!painted(&rig).iter().any(|t| t == ROW_SUB));
     let mut keys = master();
     keys.peripheral.kind = Kind::Keyboard;
     let (rig, _) = page(keys);
-    assert!(!painted(&rig).iter().any(|t| t == ROW));
+    assert!(!painted(&rig).iter().any(|t| t == ROW_SUB));
 }
 
 #[test]
@@ -97,7 +99,13 @@ fn an_action_chosen_for_a_button_is_asked_of_the_mouse_and_done_when_it_is_used(
     shows(
         "one button",
         &rig,
-        &["Press", "Hold and move left", "Nothing"],
+        &[
+            "Press",
+            "Hold and move left",
+            "As always",
+            "No action",
+            "Copy",
+        ],
     );
     rig.click("Thumb button Hold and move left: Open the office");
     rig.advance_ms(100);
@@ -125,7 +133,7 @@ fn a_button_that_cannot_be_moved_only_presses() {
     let (mut rig, _) = opened();
     rig.go(Route::Input(the_id(), InputSub::AppButton(0x52)));
     rig.advance_ms(100);
-    shows("middle", &rig, &["Press", "Nothing"]);
+    shows("middle", &rig, &["Press", "As always"]);
     assert!(!painted(&rig).iter().any(|t| t == "Hold and move up"));
 }
 
@@ -142,6 +150,10 @@ fn pictures() {
     rig.click("Thumb button Press: Open the office");
     rig.advance_ms(100);
     rig.snapshot("mouse_buttons_one_on_dark");
+    // The chips wrap in a narrow window.
+    rig.resize(900.0, 1800.0, 1.0);
+    rig.advance_ms(100);
+    rig.snapshot("mouse_buttons_one_narrow_on_dark");
     drop(fake);
 }
 
@@ -157,11 +169,47 @@ fn several_actions_are_chosen_in_their_order_and_nothing_takes_them_away() {
             .button_choice(the_id(), 0x52, ButtonMove::Press),
         ["Open the office"]
     );
-    rig.click("Middle button Press: Nothing");
+    rig.click("Middle button Press: As always");
     assert_eq!(
         rig.core_mut()
             .button_choice(the_id(), 0x52, ButtonMove::Press)
             .len(),
         0
+    );
+}
+
+#[test]
+fn a_held_and_moved_button_keeps_doing_its_own_job_when_pressed() {
+    let (mut rig, fake) = opened();
+    let back = {
+        let mut state = buttons();
+        state.buttons[1] = ButtonInfo {
+            button: 0x53,
+            name: "Back".to_owned(),
+            movement: true,
+        };
+        state
+    };
+    fake.0.lock().unwrap().button_states.insert(the_id(), back);
+    rig.go(Route::Input(the_id(), InputSub::AppButton(0x53)));
+    rig.advance_ms(100);
+    rig.click("Back Hold and move left: Copy");
+    rig.advance_ms(100);
+    assert!(
+        !painted(&rig)
+            .iter()
+            .any(|t| t.starts_with("While holding and moving")),
+        "Back is done by the app itself"
+    );
+    // The thumb button has no job of its own that the app could do: that is said.
+    let (mut rig, _) = opened();
+    rig.go(Route::Input(the_id(), InputSub::AppButton(0xC3)));
+    rig.advance_ms(100);
+    rig.click("Thumb button Hold and move left: Copy");
+    rig.advance_ms(100);
+    assert!(
+        painted(&rig)
+            .iter()
+            .any(|t| t.starts_with("While holding and moving"))
     );
 }

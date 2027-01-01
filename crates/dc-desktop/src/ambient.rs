@@ -16,7 +16,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::polled::{Look, Polled, poll};
+use crate::polled::{Look, Polled, poll_again};
 
 #[cfg(target_os = "linux")]
 mod sound;
@@ -25,14 +25,29 @@ mod x11;
 
 /// How often the screen is looked at: slow, so that it costs little.
 pub const SCREEN_EVERY: Duration = Duration::from_millis(500);
+/// How long before a screen that could not be read is tried again.
+const AGAIN: Duration = Duration::from_secs(3);
 
 /// Why there is no such source here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoSource {
     /// This system or desktop does not give it.
     NotHere,
-    /// A program that is needed is not installed (`parec`).
+    /// A program that is needed is not installed (`parec` or `pactl`).
     NoProgram,
+    /// The app is in a Flatpak sandbox, where the sound is not available to it.
+    Sandbox,
+}
+
+/// Why no level is heard now although the sound is followed. It is tried again by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quiet {
+    /// Nothing was heard yet.
+    NotYet,
+    /// There is no monitor of an output to listen to, or the stream would be on something else, such as a microphone.
+    NoMonitor,
+    /// `parec` ended or could not connect.
+    NotRunning,
 }
 
 /// Whether the screen's colour can be read on this computer. It asks the system nothing.
@@ -49,10 +64,11 @@ pub fn can_read_screen() -> Result<(), NoSource> {
     if can { Ok(()) } else { Err(NoSource::NotHere) }
 }
 
-/// Looks at the screen's average colour, red, green and blue, until the answer is dropped.
+/// Looks at the screen's average colour, red, green and blue, until the answer is dropped. One look that fails says
+/// [`crate::polled::Said::NotHere`], and it is tried again.
 #[must_use]
 pub fn screen_colour(changed: Arc<dyn Fn() + Send + Sync>) -> Polled<[u8; 3]> {
-    poll("dc-screen-colour", SCREEN_EVERY, look, changed)
+    poll_again("dc-screen-colour", SCREEN_EVERY, AGAIN, look, changed)
 }
 
 #[cfg(target_os = "linux")]
@@ -101,6 +117,10 @@ impl Sound {
     )]
     pub fn start(changed: Arc<dyn Fn() + Send + Sync>) -> Result<Self, NoSource> {
         #[cfg(target_os = "linux")]
+        if crate::sandbox::in_flatpak(std::path::Path::new(crate::sandbox::FLATPAK_INFO)) {
+            return Err(NoSource::Sandbox);
+        }
+        #[cfg(target_os = "linux")]
         return sound::Recording::start(changed).map(|inner| Self { inner });
         #[cfg(not(target_os = "linux"))]
         {
@@ -109,12 +129,14 @@ impl Sound {
         }
     }
 
-    /// How loud it is now, from 0 to 100; `None` when nothing was heard yet or it ended.
-    #[must_use]
-    pub fn level(&self) -> Option<u8> {
+    /// How loud it is now, from 0 to 100.
+    ///
+    /// # Errors
+    /// [`Quiet`]: why nothing is heard now.
+    pub fn level(&self) -> Result<u8, Quiet> {
         #[cfg(target_os = "linux")]
-        return self.inner.level();
+        return self.inner.heard();
         #[cfg(not(target_os = "linux"))]
-        None
+        Err(Quiet::NotRunning)
     }
 }

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
+use dc_api::actions::{Does, Ready};
 use dc_api::button_actions::{ButtonActions, Set, Slot};
 use dc_api::input_devices::{InputState, buttons::Wanted};
 use dc_api::peripherals::Kind;
@@ -21,6 +22,16 @@ use crate::screens::mouse_buttons::ButtonsIntent;
 
 /// Logitech's number: the only mice whose buttons can report to the app.
 const LOGITECH: u16 = 0x046D;
+
+/// What a button does by itself, where the app can do the same.
+pub(crate) fn own_job(button: u16) -> Option<Ready> {
+    match button {
+        0x0052 => Some(Ready::MiddleClick),
+        0x0053 => Some(Ready::Back),
+        0x0056 => Some(Ready::Forward),
+        _ => None,
+    }
+}
 
 /// A mouse whose buttons can be given to actions.
 #[derive(Debug, Clone)]
@@ -46,8 +57,8 @@ pub(crate) struct MouseButtons {
     pub(crate) queue: VecDeque<String>,
     /// The mouse for which the next program in front is wanted.
     pub(crate) adding: Option<DeviceId>,
-    /// The program whose buttons the page shows; `None` is "Always".
-    pub(crate) shown: Option<String>,
+    /// The program whose buttons the page of one mouse shows; none is "Always". Forgotten when the page is left.
+    shown: Option<(DeviceId, String)>,
 }
 
 impl MouseButtons {
@@ -128,8 +139,16 @@ impl MouseButtons {
             self.change(|k| {
                 let _ = k.add_program(id, &name, program);
             });
-            self.shown = Some(program.to_owned());
+            self.shown = Some((id, program.to_owned()));
         }
+    }
+
+    /// The program whose buttons the page of `mouse` shows.
+    pub(crate) fn shown(&self, mouse: DeviceId) -> Option<&str> {
+        self.shown
+            .as_ref()
+            .filter(|(id, _)| *id == mouse)
+            .map(|(_, p)| p.as_str())
     }
 
     /// The system is not asked any more.
@@ -152,16 +171,42 @@ impl AppCore {
         .collect()
     }
 
-    /// The actions a button has for the program in front, those that are on.
+    /// The actions a button has for the program in front, those that can be done. A button that is held and moved no
+    /// longer does its own job in the mouse, so a press of it without a choice does that job here, where the app can.
     fn buttons_now(&self, mouse: DeviceId) -> Set {
         let program = self.buttons.program.as_deref();
-        let library = self.actions.library();
         let mut set = self.buttons.kept.effective(mouse, program);
         for all in set.values_mut() {
-            all.retain(|name| library.get(name).is_some_and(|a| a.on));
+            all.retain(|name| self.does_of(name).is_some());
         }
         set.retain(|_, all| !all.is_empty());
+        let moved: Vec<u16> = set.keys().filter(|k| k.1.moves()).map(|k| k.0).collect();
+        for button in moved {
+            if let Some(own) = own_job(button) {
+                set.entry((button, ButtonMove::Press))
+                    .or_insert_with(|| vec![own.id()]);
+            }
+        }
         set
+    }
+
+    /// What a kept choice does: a ready one, or an action of the person that is on.
+    fn does_of(&self, name: &str) -> Option<(String, Does)> {
+        if let Some(ready) = Ready::of_id(name) {
+            return ready.does().map(|d| (ready.label().to_owned(), d));
+        }
+        let action = self.actions.library().get(name).filter(|a| a.on)?;
+        Some((action.name.clone(), action.does.clone()))
+    }
+
+    /// Whether something chosen for the mouse presses keys.
+    #[must_use]
+    pub(crate) fn buttons_type(&self, mouse: DeviceId) -> bool {
+        let set = self.buttons.kept.effective(mouse, None);
+        set.values()
+            .flatten()
+            .filter_map(|name| self.does_of(name))
+            .any(|(_, does)| does.types())
     }
 
     /// The part of a tick for them. Whether there is anything new to draw.
@@ -191,8 +236,27 @@ impl AppCore {
             }
         }
         self.input_devices.watch_buttons(wanted);
-        if let Route::Input(id, InputSub::AppButtons | InputSub::AppButton(_)) = *self.route() {
+        let open = if let Route::Input(id, InputSub::AppButtons | InputSub::AppButton(_)) =
+            *self.route()
+        {
+            Some(id)
+        } else {
+            None
+        };
+        if let Some(id) = open {
             self.input_devices.list_buttons(id);
+        }
+        // A program chosen or waited for on the page of one mouse is none for another.
+        if self
+            .buttons
+            .shown
+            .as_ref()
+            .is_some_and(|s| Some(s.0) != open)
+        {
+            self.buttons.shown = None;
+        }
+        if self.buttons.adding.is_some_and(|a| Some(a) != open) {
+            self.buttons.adding = None;
         }
         for press in self.input_devices.take_button_presses() {
             self.used_button(press.device, (press.button, press.way));
@@ -214,7 +278,7 @@ impl AppCore {
         while self.actions.done().is_none()
             && let Some(name) = self.buttons.queue.pop_front()
         {
-            let Some(does) = self.actions.library().get(&name).map(|a| a.does.clone()) else {
+            let Some((name, does)) = self.does_of(&name) else {
                 continue;
             };
             changed = true;
@@ -236,7 +300,7 @@ impl AppCore {
                 action,
             } => {
                 let name = self.button_mice().into_iter().find(|m| m.id == mouse)?.name;
-                let program = self.buttons.shown.clone();
+                let program = self.buttons.shown(mouse).map(str::to_owned);
                 self.buttons.change(|k| {
                     let slot = (button, way);
                     // A click adds it after the others, or takes it away; "Nothing" takes all away.
@@ -249,7 +313,9 @@ impl AppCore {
                     let _ = k.set(mouse, &name, program.as_deref(), slot, &steps);
                 });
             }
-            ButtonsIntent::Program(program) => self.buttons.shown = program,
+            ButtonsIntent::Program(mouse, program) => {
+                self.buttons.shown = program.map(|p| (mouse, p));
+            }
             ButtonsIntent::AddProgram(mouse) => {
                 self.buttons.adding = mouse;
             }
@@ -273,7 +339,7 @@ impl AppCore {
     /// The chosen actions of one way of a button, on the page's program.
     #[must_use]
     pub fn button_choice(&self, mouse: DeviceId, button: u16, way: ButtonMove) -> &[String] {
-        let program = self.buttons.shown.as_deref();
+        let program = self.buttons.shown(mouse);
         self.buttons.kept.chosen(mouse, program, (button, way))
     }
 }

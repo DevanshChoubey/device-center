@@ -5,12 +5,15 @@
 //! Only the colour of a light is changed. Each change is confirmed by the device as any other; one that is not ends it
 //! for that light, and nothing is tried again by itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, LightZone, Unstored};
 use dc_core::{DeviceId, Reading, WriteState};
+use serde::{Deserialize, Serialize};
 
 use crate::input_devices::{InputSnapshot, InputState};
+use crate::{disk, ui_guard};
 
 /// The shortest time between two changes of one device.
 pub const APART_MS: u64 = 500;
@@ -153,26 +156,108 @@ pub fn can_follow(s: &InputSnapshot) -> bool {
     !lights_of(s).is_empty()
 }
 
+/// The old light of a device that follows, as it is kept on the disk until the device shows it again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// The device.
+    pub device: DeviceId,
+    /// Which of its lights.
+    pub zone: LightZone,
+    /// What it showed before it followed.
+    pub before: Light,
+}
+
+/// Its file in the data folder.
+pub const FILE: &str = "lights-followed.json";
+const MAX_BYTES: usize = 64 * 1024;
+
+/// What an earlier run left followed; nothing when there is no file or it cannot be read. Never on the window's thread.
+#[must_use]
+pub fn load_kept(dir: &Path) -> Vec<Kept> {
+    ui_guard::may_block("reading the lights that followed");
+    disk::read(&dir.join(FILE), MAX_BYTES)
+        .ok()
+        .flatten()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// Writes them, or takes the file away when there are none. Never on the window's thread.
+///
+/// # Errors
+/// [`std::io::Error`].
+pub fn save_kept(dir: &Path, kept: &[Kept]) -> std::io::Result<()> {
+    ui_guard::may_block("keeping the lights that follow");
+    if kept.is_empty() {
+        return match std::fs::remove_file(dir.join(FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            Ok(()) | Err(_) => Ok(()),
+        };
+    }
+    let text = serde_json::to_string(kept).map_err(std::io::Error::other)?;
+    disk::replace(dir, FILE, &text)
+}
+
+/// How often a colour or an old light that did not show is asked again before it is given up.
+const TRIES: u8 = 3;
+/// How long a device has to show the old light before it is asked again.
+const BACK_WAIT_MS: u64 = 3000;
+
 #[derive(Debug, Clone)]
 struct Followed {
     /// What it showed before, to go back to.
     before: Light,
+    /// Whether that is on the disk: nothing is sent before.
+    saved: bool,
+    /// Whether a colour was sent to it.
+    changed: bool,
+    /// The colour that was asked last and did not show yet.
     asked: Option<Colour>,
-    /// When it was last asked.
     at_ms: u64,
+    /// When the old light was last asked for.
+    back_at: Option<u64>,
+    misses: u8,
     /// It did not take a colour: nothing more is sent to it.
     failed: bool,
+}
+
+impl Followed {
+    fn new(before: Light) -> Self {
+        Self {
+            before,
+            saved: false,
+            changed: false,
+            asked: None,
+            at_ms: 0,
+            back_at: None,
+            misses: 0,
+            failed: false,
+        }
+    }
 }
 
 /// What follows and what was sent to it.
 #[derive(Debug, Default)]
 pub struct Follower {
     lights: BTreeMap<(DeviceId, LightZone), Followed>,
+    /// Devices whose light something else set: left as they are until the person chooses again.
+    left: BTreeSet<DeviceId>,
+}
+
+fn waits(s: &InputSnapshot) -> bool {
+    let all = s.settings.iter().flat_map(|x| x.values.values());
+    let mut all = all.map(Reading::value);
+    all.any(|r| matches!(r, Some(WriteState::Pending { .. })))
+}
+
+fn same_light(a: &Light, b: &Light) -> bool {
+    a.effect == b.effect && a.colour == b.colour
 }
 
 impl Follower {
     /// The changes to ask for now, so that every light that can follow shows `colour`. At most one for each device, and
-    /// none while one waits.
+    /// none while one waits. A light whose old value is not on the disk yet gets nothing ([`Self::saved`]). What the
+    /// caller could send, it says with [`Self::sent`].
     pub fn step(
         &mut self,
         devices: &[InputSnapshot],
@@ -182,70 +267,134 @@ impl Follower {
         let mut out = Vec::new();
         for s in devices {
             let id = s.peripheral.id;
-            let all = lights_of(s);
-            let waits = s
-                .settings
-                .iter()
-                .flat_map(|x| x.values.values())
-                .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })));
+            if self.left.contains(&id) {
+                continue;
+            }
             let recently = self.lights.iter().any(|((d, _), f)| {
                 *d == id && f.asked.is_some() && now_ms.saturating_sub(f.at_ms) < APART_MS
             });
-            if waits || recently {
+            if waits(s) || recently {
                 continue;
             }
             // The one that waited longest.
             let mut due: Option<(LightZone, u64)> = None;
-            for (zone, value) in all {
-                let Some(state) = value.value() else { continue };
-                let light = match state {
-                    WriteState::Confirmed(InputSetting::Light(_, light)) => light,
-                    WriteState::NotConfirmed { .. } => {
+            for (zone, value) in lights_of(s) {
+                let light = match value.value() {
+                    Some(WriteState::Confirmed(InputSetting::Light(_, light))) => light,
+                    Some(WriteState::NotConfirmed { .. }) => {
                         if let Some(f) = self.lights.get_mut(&(id, zone))
-                            && f.asked.is_some()
+                            && f.changed
                         {
                             f.failed = true;
                         }
                         continue;
                     }
-                    WriteState::Confirmed(_) | WriteState::Pending { .. } => continue,
+                    Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None => continue,
                 };
-                let followed = self.lights.entry((id, zone)).or_insert_with(|| Followed {
-                    before: *light,
-                    asked: None,
-                    at_ms: 0,
-                    failed: false,
-                });
+                let followed = self
+                    .lights
+                    .entry((id, zone))
+                    .or_insert_with(|| Followed::new(*light));
+                followed.back_at = None;
+                if let Some(asked) = followed.asked.take()
+                    && light.colour != Some(asked)
+                {
+                    // It was sent and does not show: refused, or lost.
+                    followed.misses = followed.misses.saturating_add(1);
+                    followed.failed |= followed.misses >= TRIES;
+                } else {
+                    followed.misses = 0;
+                }
                 let same = light.effect == LightEffect::Static
                     && light.colour.is_some_and(|c| apart(c, colour) < LEAST);
-                if followed.failed || same {
+                if followed.failed || !followed.saved || same {
                     continue;
                 }
                 if due.is_none_or(|(_, at)| followed.at_ms < at) {
                     due = Some((zone, followed.at_ms));
                 }
             }
-            if let Some((zone, _)) = due
-                && let Some(f) = self.lights.get_mut(&(id, zone))
-            {
-                f.asked = Some(colour);
-                f.at_ms = now_ms;
+            if let Some((zone, _)) = due {
                 out.push((id, InputSetting::Light(zone, colour_light(colour))));
             }
         }
         out
     }
 
-    /// The person chose again: a light that did not take a colour is tried once more.
-    pub fn try_again(&mut self) {
-        for f in self.lights.values_mut() {
-            f.failed = false;
+    /// A change of [`Self::step`] went to the device.
+    pub fn sent(&mut self, id: DeviceId, setting: &InputSetting, now_ms: u64) {
+        if let InputSetting::Light(zone, light) = setting
+            && let Some(f) = self.lights.get_mut(&(id, *zone))
+        {
+            f.asked = light.colour;
+            f.at_ms = now_ms;
+            f.changed = true;
         }
     }
 
-    /// The person set the lights of this device themselves: it is left as they made it.
-    pub fn forget(&mut self, id: DeviceId) {
-        self.lights.retain(|(d, _), _| *d != id);
+    /// What is to be on the disk: the old light of everything that may have to go back.
+    #[must_use]
+    pub fn to_keep(&self) -> Vec<Kept> {
+        self.lights
+            .iter()
+            .filter(|((id, _), _)| !self.left.contains(id))
+            .map(|((device, zone), f)| Kept {
+                device: *device,
+                zone: *zone,
+                before: f.before,
+            })
+            .collect()
+    }
+
+    /// These are on the disk now.
+    pub fn saved(&mut self, kept: &[Kept]) {
+        for k in kept {
+            if let Some(f) = self.lights.get_mut(&(k.device, k.zone))
+                && f.before == k.before
+            {
+                f.saved = true;
+            }
+        }
+    }
+
+    /// What an earlier run left followed: it goes back.
+    pub fn recover(&mut self, kept: Vec<Kept>) {
+        for k in kept {
+            self.lights.entry((k.device, k.zone)).or_insert_with(|| {
+                let mut f = Followed::new(k.before);
+                f.saved = true;
+                f.changed = true;
+                f
+            });
+        }
+    }
+
+    /// The person chose what to follow: what was left or failed is followed again, from what it shows now.
+    pub fn choose(&mut self) {
+        let left = std::mem::take(&mut self.left);
+        self.lights.retain(|(id, _), _| !left.contains(id));
+        for f in self.lights.values_mut() {
+            f.failed = false;
+            f.misses = 0;
+            f.asked = None;
+            f.back_at = None;
+        }
+    }
+
+    /// Something else set the lights of this device, such as the person by hand or a scene: it is left as it is.
+    pub fn leave(&mut self, id: DeviceId) {
+        self.left.insert(id);
+    }
+
+    /// The same for every device that follows.
+    pub fn leave_all(&mut self) {
+        self.left.extend(self.lights.keys().map(|k| k.0));
+    }
+
+    /// The devices that are left alone since something else set their light.
+    #[must_use]
+    pub fn left(&self) -> &BTreeSet<DeviceId> {
+        &self.left
     }
 
     /// The devices with a light that did not take a colour.
@@ -261,39 +410,89 @@ impl Follower {
         ids
     }
 
-    /// Ends it: what puts back what each light showed before, for those that were changed. One device has one change at a
-    /// time, so this is called until it is empty.
-    pub fn restore(&mut self, devices: &[InputSnapshot]) -> Vec<(DeviceId, InputSetting)> {
+    /// Ends it: what puts back what each light showed before. An entry is kept until the device shows the old light; one
+    /// change at a time for each device, so this is called until [`Self::restoring`] is false. A device that is away keeps
+    /// its entry. What the caller could send, it says with [`Self::sent_back`].
+    pub fn restore(
+        &mut self,
+        devices: &[InputSnapshot],
+        now_ms: u64,
+    ) -> Vec<(DeviceId, InputSetting)> {
         let mut out = Vec::new();
-        let mut seen = Vec::new();
+        let mut seen = BTreeSet::new();
+        let left = &self.left;
         self.lights.retain(|(id, zone), f| {
-            if f.asked.is_none() {
-                return false;
+            // What was never changed, or was set by something else since, stays as it is.
+            if !f.changed || left.contains(id) {
+                return left.contains(id);
             }
             let device = devices.iter().find(|s| s.peripheral.id == *id);
-            // One that is gone gets its stored light back when it has power again.
             let Some(device) = device.filter(|s| s.state == InputState::On) else {
-                return false;
-            };
-            let waits = device
-                .settings
-                .iter()
-                .flat_map(|x| x.values.values())
-                .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })));
-            if waits || seen.contains(id) {
                 return true;
+            };
+            let value = lights_of(device)
+                .into_iter()
+                .find(|(z, _)| z == zone)
+                .and_then(|(_, r)| r.value());
+            match value {
+                Some(WriteState::Confirmed(InputSetting::Light(_, now)))
+                    if same_light(now, &f.before) =>
+                {
+                    return false;
+                }
+                Some(WriteState::NotConfirmed { .. }) if f.back_at.is_some() => return false,
+                Some(WriteState::Pending { .. }) | None => return true,
+                Some(_) => {}
             }
-            seen.push(*id);
-            out.push((*id, InputSetting::Light(*zone, f.before)));
-            false
+            let due = f
+                .back_at
+                .is_none_or(|at| now_ms.saturating_sub(at) >= BACK_WAIT_MS);
+            if f.misses >= TRIES && due {
+                return false;
+            }
+            if due && !waits(device) && seen.insert(*id) {
+                out.push((*id, InputSetting::Light(*zone, f.before)));
+            }
+            true
         });
         out
+    }
+
+    /// A change of [`Self::restore`] went to the device.
+    pub fn sent_back(&mut self, id: DeviceId, now_ms: u64) {
+        let due = self.lights.iter_mut().find(|((d, _), f)| {
+            *d == id
+                && f.changed
+                && f.back_at
+                    .is_none_or(|at| now_ms.saturating_sub(at) >= BACK_WAIT_MS)
+        });
+        if let Some((_, f)) = due {
+            if f.back_at.is_none() {
+                f.misses = 0;
+            }
+            f.back_at = Some(now_ms);
+            f.misses = f.misses.saturating_add(1);
+        }
+    }
+
+    /// Whether a device that is on still has to show its old light.
+    #[must_use]
+    pub fn restoring(&self, devices: &[InputSnapshot]) -> bool {
+        self.lights.iter().any(|((id, _), f)| {
+            let on = |s: &InputSnapshot| s.peripheral.id == *id && s.state == InputState::On;
+            f.changed && !self.left.contains(id) && devices.iter().any(on)
+        })
+    }
+
+    /// The devices whose old light is kept.
+    pub fn devices(&self) -> impl Iterator<Item = DeviceId> {
+        self.lights.keys().map(|k| k.0)
     }
 
     /// Whether anything is still to be put back or followed.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.lights.is_empty()
+        self.lights.keys().all(|(id, _)| self.left.contains(id))
     }
 }
 

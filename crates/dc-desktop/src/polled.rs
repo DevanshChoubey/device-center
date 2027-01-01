@@ -103,6 +103,55 @@ pub(crate) fn poll<T: Copy + PartialEq + Send + 'static>(
     }
 }
 
+/// As [`poll`], for what can fail once and work again: after a look that failed it says [`Said::NotHere`], waits
+/// `pause` and opens anew.
+pub(crate) fn poll_again<T: Copy + PartialEq + Send + 'static>(
+    name: &str,
+    every: Duration,
+    pause: Duration,
+    open: impl Fn() -> Option<Look<T>> + Send + 'static,
+    changed: Arc<dyn Fn() + Send + Sync>,
+) -> Polled<T> {
+    let said = Arc::new(Mutex::new(Said::NotYet));
+    let slot = Arc::clone(&said);
+    let (until, ended) = channel::<()>();
+    let put = move |new: Said<T>| {
+        let mut now = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let differs = *now != new;
+        *now = new;
+        drop(now);
+        if differs {
+            changed();
+        }
+    };
+    let never = put.clone();
+    let spawned = std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            loop {
+                if let Some(mut look) = open() {
+                    while let Some(now) = look() {
+                        put(Said::Is(now));
+                        if ended.recv_timeout(every) != Err(RecvTimeoutError::Timeout) {
+                            return;
+                        }
+                    }
+                }
+                put(Said::NotHere);
+                if ended.recv_timeout(pause) != Err(RecvTimeoutError::Timeout) {
+                    return;
+                }
+            }
+        });
+    if spawned.is_err() {
+        never(Said::NotHere);
+    }
+    Polled {
+        said,
+        _until: Some(until),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -148,5 +197,23 @@ mod tests {
         let stops = || Some(Box::new(|| None) as Look<bool>);
         let stopped = poll("test", every, stops, quiet());
         until(|| stopped.said() == Said::NotHere);
+    }
+
+    #[test]
+    fn one_that_is_tried_again_comes_back_after_a_failed_look() {
+        let looks = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&looks);
+        let open = move || {
+            let counted = Arc::clone(&counted);
+            let look = move || {
+                // The third look fails, once.
+                let n = counted.fetch_add(1, Ordering::Relaxed);
+                (n != 2).then_some(n > 2)
+            };
+            Some(Box::new(look) as Look<bool>)
+        };
+        let every = Duration::from_millis(1);
+        let polled = poll_again("test", every, every, open, Arc::new(|| {}));
+        until(|| polled.said() == Said::Is(true));
     }
 }

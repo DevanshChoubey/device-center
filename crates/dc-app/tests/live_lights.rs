@@ -3,6 +3,7 @@
 
 mod rig;
 
+use dc_api::WriteOutcome;
 use dc_api::input_devices::{
     Colour, InputField, InputSetting, InputSnapshot, Light, LightEffect, LightZone, Limits, Offer,
 };
@@ -98,4 +99,70 @@ fn pictures() {
     rig.click("Colours, in the order you choose them: Blue");
     rig.advance_ms(100);
     rig.snapshot("live_lights_own_on_dark");
+}
+
+fn light_now(fake: &Fake) -> Option<LightEffect> {
+    match fake.0.lock().unwrap().sets.last() {
+        Some(InputSetting::Light(_, light)) => Some(light.effect),
+        _ => None,
+    }
+}
+
+#[test]
+fn quitting_puts_the_old_light_back() {
+    let (mut rig, fake) = opened();
+    // The device has what it is asked to have.
+    fake.0.lock().unwrap().applies = true;
+    fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
+    rig.click("Follow: Colours of my own");
+    rig.click("Colours, in the order you choose them: Blue");
+    rig.advance_ms(2000);
+    assert_eq!(light_now(&fake), Some(LightEffect::Static));
+    let _ = rig.core_mut().begin_close();
+    rig.advance_ms(2000);
+    assert_eq!(light_now(&fake), Some(LightEffect::Spectrum));
+}
+
+#[test]
+fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let noted = dir.path().join("lights-followed.json");
+    let (mut rig, fake) = opened();
+    rig.core_mut()
+        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    fake.0.lock().unwrap().applies = true;
+    fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
+    rig.click("Follow: Colours of my own");
+    rig.click("Colours, in the order you choose them: Blue");
+    wait_for(&mut rig, || light_now(&fake) == Some(LightEffect::Static));
+    let kept = std::fs::read_to_string(&noted).unwrap();
+    assert!(
+        kept.contains("spectrum") || kept.contains("Spectrum"),
+        "{kept}"
+    );
+
+    // The app dies; the next one finds the note.
+    let (mut again, next) = page(mouse(true));
+    next.0.lock().unwrap().list[0] = fake.0.lock().unwrap().list[0].clone();
+    next.0.lock().unwrap().applies = true;
+    next.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
+    again
+        .core_mut()
+        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    wait_for(&mut again, || {
+        light_now(&next) == Some(LightEffect::Spectrum)
+    });
+    wait_for(&mut again, || !noted.exists());
+}
+
+/// Moves the rig's time until `done`; the note is written on a thread of its own.
+fn wait_for(rig: &mut Rig, mut done: impl FnMut() -> bool) {
+    for _ in 0..200 {
+        rig.advance_ms(600);
+        if done() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("it never came");
 }
