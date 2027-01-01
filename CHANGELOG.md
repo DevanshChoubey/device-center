@@ -8,6 +8,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 ### Fixed
 
 - Linux: Add a device and `dcx scan` missed devices that the system's own Bluetooth list showed. Devices heard over Bluetooth Low Energy are now listed, devices without a name are counted in one line, and everything already paired with the computer has its own group with its state, also devices Device Center has no controls for. The page says how to put a device in pairing mode. An audio device heard over Low Energy only cannot be paired yet, and the page says so. Not checked on a real computer.
+- Soundcore: a change could be called "did not confirm" although the earbuds took it, because they were asked only once, right after it. A state that still has the old value is now asked for again for up to 5 seconds; the change itself is never sent twice.
+- "Check my device" shows Soundcore equalizer changes and states whole, with the serial number hidden.
 
 ### Added
 
@@ -22,11 +24,6 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 - Linux: `zbus` is updated to versions without RUSTSEC-2026-0752, a lock that could stop a program from answering other programs of the desktop until it is started again.
 - `dcx --trace-frames` masks serial numbers, Bluetooth addresses and the names of paired devices where it knows their place, as `dcx record` does. Until 0.1.33 it printed them as they are: look for them in a trace you shared.
-
-### Fixed
-
-- Soundcore: a change could be called "did not confirm" although the earbuds took it, because they were asked only once, right after it. A state that still has the old value is now asked for again for up to 5 seconds; the change itself is never sent twice.
-- "Check my device" shows Soundcore equalizer changes and states whole, with the serial number hidden.
 
 ## 0.1.33
 
