@@ -1077,7 +1077,7 @@ pub enum NotChanged {
     #[error("how far this key must move for rapid trigger is not a distance this app knows")]
     Steps,
     /// The keyboard has no such function for a key.
-    #[error("a key of this keyboard cannot do this")]
+    #[error("this key or button cannot do this")]
     NotPossible,
     /// What the key did before is not known: the copy was made while it played a macro of this app.
     #[error("what this button did before is not known; choose something else for it")]

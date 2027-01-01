@@ -529,7 +529,7 @@ pub(super) fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::Steps => refused(
             "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is. Set both distances first",
         ),
-        NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
+        NotChanged::NotPossible => refused("this key or button cannot do this"),
         NotChanged::MacroGone => {
             refused("the macro is not in this mouse any more, so the button was not changed")
         }
