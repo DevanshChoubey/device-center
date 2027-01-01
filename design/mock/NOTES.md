@@ -2507,3 +2507,5 @@ No row "On the keyboard" (the keyboard's effect does not say whether the colours
 ## 034: which profile of a keyboard is in use
 
 Scene `in-keys-profile` (`inputs.js`, `profilePick`), picture `review/034-keyboard-profile.png`. On the keys page of a keyboard that goes through several profiles of its own and where another one can be put in use (MCHOSE magnetic), a group "Profile" above the keys: a line of what it means, and the profiles as one strip. A click on another one asks the keyboard; the page then shows that profile's keys once it confirms. Keyboards without this show no such group.
+
+Approved 2027-01-01 by the coordinator, under the owner's delegation: the profile group above (`034-keyboard-profile`), the zones (`034-zones`, scene `in-colours-zones`), the brightness of the key colours (`in-colours-brightness`) and the three light rows of the Aerox 3 Wireless in `try-it.js`.
