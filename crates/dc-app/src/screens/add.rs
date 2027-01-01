@@ -22,11 +22,13 @@ use crate::theme::size::{HERO_ART_SIZE, HERO_BORDER_RADIUS};
 use crate::theme::text::{FOOTNOTE, HERO_MODEL, HERO_NAME, HOME_SUB, HOME_TITLE};
 use crate::theme::tokens::{GALAXY_TONE, OFF_TONE, Palette};
 use crate::view::add::{
-    AddView, ArtKind, CapsuleKind, FlowButton, FlowPage, HeroView, NoteTone, NoteView, RowButton,
-    RowView, ToneKind, add_view, list_behind, tip_text,
+    AddView, ArtKind, CapsuleKind, FlowButton, FlowPage, HeroView, NoteTone, NoteView,
+    PAIRED_TITLE, PairedButton, PairedRow, RowButton, RowView, ToneKind, add_view, list_behind,
+    nameless_line, paired_rows, tip_text,
 };
 use crate::view::device::{FreshKind, FreshLine};
 use crate::view::skeleton::{MODEL_NOT_READ_YET, SEARCHING};
+use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
 use crate::widgets::button::{BtnKind, btn, btn_sized};
 use crate::widgets::empty_state::empty_state;
@@ -42,7 +44,9 @@ const TITLE: &str = "Add a device";
 /// The head's line under the title (design/mock/index.html:1154).
 const LEAD: &str = "Put the device in pairing mode. Only devices you choose are paired.";
 /// The note under the list (design/mock/index.html:1153).
-const NOTE: &str = "Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Only devices seen in this scan are listed. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.";
+const NOTE: &str = "Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Nearby lists only devices seen in this scan. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.";
+/// The note right under the list (mock `ADD_HELP`).
+const HELP: &str = "Not in the list? It has to be in pairing mode and close to this computer. For most earbuds: open the case and hold its button until the light blinks.";
 /// The list's title (design/mock/index.html:1186).
 const NEARBY: &str = "Nearby \u{b7} scanning";
 /// The list's title once the scan has ended (G76).
@@ -135,8 +139,53 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
         | AddView::NotReported { .. }
         | AddView::Failed { .. }) => shown.clone(),
     };
-    let intent = page(ui, &drawn, svgs, pal);
-    intent.map(Intent::Add)
+    let mut intent = page(ui, &drawn, svgs, pal).map(Intent::Add);
+    if matches!(drawn, AddView::Scanning { .. } | AddView::ScanEmpty) {
+        let (at, tz) = core.now();
+        let rows = paired_rows(core.devices(), &Now { at, tz }, |id| core.link_request(id));
+        if !rows.is_empty() {
+            intent = paired_group(ui, &rows, svgs, pal).or(intent);
+        }
+        footnote_of(ui, NOTE, pal);
+    }
+    intent
+}
+
+/// "Already paired with this computer".
+fn paired_group(ui: &mut Ui, rows: &[PairedRow], svgs: &mut Svgs, pal: &Palette) -> Option<Intent> {
+    let mut intent = None;
+    group_title(ui, PAIRED_TITLE, pal);
+    group(ui, pal, |ui| {
+        for r in rows {
+            let spec = RowSpec {
+                icon: None,
+                title: &r.name,
+                sub: Some(&r.sub),
+                value: None,
+                chevron: false,
+                danger: false,
+            };
+            row_with(ui, svgs, &spec, pal, |ui| {
+                ui.spacing_mut().item_spacing.x = ROW_ACTIONS_GAP;
+                // Right to left: the button, then the tag before it.
+                let button = match r.button {
+                    PairedButton::Open => Some(("Open", Intent::Add(AddIntent::Open(r.id)))),
+                    PairedButton::Connect => Some(("Connect", Intent::Connect(r.id))),
+                    PairedButton::None => None,
+                };
+                if let Some((text, pressed)) = button {
+                    let response = btn(ui, text, BtnKind::Plain, true, true, pal);
+                    let named = format!("{text} {}", r.name);
+                    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &named));
+                    if response.clicked() {
+                        intent = Some(pressed);
+                    }
+                }
+                tag(ui, r.tag, r.tag_kind, pal);
+            });
+        }
+    });
+    intent
 }
 
 /// What the list page draws (see [`AddView::Scanning`]).
@@ -144,6 +193,7 @@ pub fn show(ui: &mut Ui, core: &AppCore, svgs: &mut Svgs, pal: &Palette) -> Opti
 struct ScanPage<'a> {
     rows: &'a [RowView],
     all: bool,
+    nameless: usize,
     cancelled: Option<&'a str>,
     refused: Option<&'a (String, String)>,
     not_seen: Option<&'a (String, String)>,
@@ -214,6 +264,7 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
         AddView::Scanning {
             rows,
             all,
+            nameless,
             cancelled,
             refused,
             not_seen,
@@ -223,6 +274,7 @@ fn page(ui: &mut Ui, view: &AddView, svgs: &mut Svgs, pal: &Palette) -> Option<A
             &ScanPage {
                 rows,
                 all: *all,
+                nameless: *nameless,
                 cancelled: cancelled.as_deref(),
                 refused: refused.as_ref(),
                 not_seen: not_seen.as_ref(),
@@ -268,7 +320,7 @@ fn scan_empty(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
                 icon: None,
                 title: "No devices found yet",
                 sub: Some(
-                    "Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.",
+                    "Check that the device is on, close to this computer and in pairing mode. For most earbuds: open the case and hold its button until the light blinks.",
                 ),
                 value: None,
                 chevron: false,
@@ -287,7 +339,6 @@ fn scan_empty(ui: &mut Ui, svgs: &mut Svgs, pal: &Palette) {
             },
         );
     });
-    footnote_of(ui, NOTE, pal);
 }
 
 /// The list of devices, the "show all" line and the note (mock :1186-1188).
@@ -295,6 +346,7 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
     let ScanPage {
         rows,
         all,
+        nameless,
         cancelled,
         refused,
         not_seen,
@@ -351,22 +403,34 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
     // offers them (gap row for the filtered-empty list).
     // While the scan runs, one more row is a placeholder for the next device found (mock
     // `skAddRow` after the rows, design/mock/index.html:1269, commit c447411).
-    if !rows.is_empty() || !ended {
+    if !rows.is_empty() || nameless > 0 || !ended {
         group(ui, pal, |ui| {
             for r in rows {
                 if let Some(i) = scan_row(ui, r, svgs, pal) {
                     intent = Some(i);
                 }
             }
+            if nameless > 0 {
+                let title = nameless_line(nameless);
+                let spec = RowSpec {
+                    icon: None,
+                    title: &title,
+                    sub: None,
+                    value: None,
+                    chevron: false,
+                    danger: false,
+                };
+                row_with(ui, svgs, &spec, pal, |_| {});
+            }
             if !ended {
                 scan_row_loading(ui, svgs, pal);
             }
         });
     }
-    if let Some(i) = (!ended).then(|| more_line(ui, all, pal)).flatten() {
-        intent = Some(i);
+    if !ended {
+        footnote_of(ui, HELP, pal);
+        intent = more_line(ui, all, pal).or(intent);
     }
-    footnote_of(ui, NOTE, pal);
     intent
 }
 
@@ -439,7 +503,10 @@ fn scan_row(ui: &mut Ui, r: &RowView, svgs: &mut Svgs, pal: &Palette) -> Option<
             // Right to left: the button, then the tag before it.
             let kind = match r.button {
                 RowButton::Pair => BtnKind::Primary,
-                RowButton::PairAsAudio | RowButton::Open | RowButton::None => BtnKind::Plain,
+                RowButton::PairAsAudio
+                | RowButton::PairOnly
+                | RowButton::Open
+                | RowButton::None => BtnKind::Plain,
             };
             // A bonded device the manager does not list has no button (G74).
             if r.button != RowButton::None {
@@ -449,7 +516,7 @@ fn scan_row(ui: &mut Ui, r: &RowView, svgs: &mut Svgs, pal: &Palette) -> Option<
                 response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, &named));
                 if response.clicked() {
                     intent = match r.button {
-                        RowButton::Pair | RowButton::PairAsAudio => {
+                        RowButton::Pair | RowButton::PairAsAudio | RowButton::PairOnly => {
                             Some(AddIntent::Pick(r.target.id))
                         }
                         RowButton::Open => Some(AddIntent::Open(r.target.id)),

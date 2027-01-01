@@ -34,9 +34,9 @@ const AUDIO_SERVICES: [u16; 6] = [0x110B, 0x1108, 0x111E, 0x1850, 0x184E, 0x1854
 /// Whether the LE Appearance or the services of `n` say it is an audio device.
 fn announces_audio(n: &Nearby) -> bool {
     n.appearance.is_some_and(audio_appearance)
-        || n.uuids.iter().any(|uuid| {
-            assigned_number(uuid).is_some_and(|short| AUDIO_SERVICES.contains(&short))
-        })
+        || n.uuids
+            .iter()
+            .any(|uuid| assigned_number(uuid).is_some_and(|short| AUDIO_SERVICES.contains(&short)))
 }
 
 /// Whether a GAP Appearance is an audio device: Audio Sink, Audio Source (generic and microphone),

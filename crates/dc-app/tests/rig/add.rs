@@ -34,6 +34,9 @@ use super::{Rig, SIZE, START, STEP_MS, ThemeMode, UnknownState, epoch_ms, system
 
 /// A scan step far in the future, so a script's scan channel stays open for the whole test.
 const HOLD: u64 = 3_000_000_000;
+/// The class of a classic device that is not for audio (major class 1, computer). A device with no
+/// class at all is one heard over Bluetooth LE only.
+const COMPUTER: Option<u32> = Some(0x0000_010C);
 /// The class of an audio/video device (Class of Device, major class 4).
 const AUDIO_VIDEO: Option<u32> = Some(0x0024_0404);
 
@@ -65,7 +68,7 @@ pub fn addr_of(name: &str) -> BtAddr {
 }
 
 fn nearby(name: &str, paired: bool) -> Nearby {
-    let class = if name == TV { None } else { AUDIO_VIDEO };
+    let class = if name == TV { COMPUTER } else { AUDIO_VIDEO };
     Nearby {
         addr: addr_of(name),
         name: Some(name.to_owned()),
@@ -113,6 +116,46 @@ pub fn script_gbp_leaves(ms: u64) -> RadioScript {
     let mut s = script(false, Vec::new());
     let stopped = s.scan.len().saturating_sub(1);
     s.scan.insert(stopped, (ms, ScanEvent::Gone(addr_of(GBP))));
+    s
+}
+
+/// The scene `scan-le` of the mock: the mock's devices, an earbud and a mouse heard over Bluetooth
+/// LE only, four nameless devices, and two paired devices that are not in the scan.
+pub fn script_low_energy() -> RadioScript {
+    let mut s = script(false, Vec::new());
+    let stopped = s.scan.len().saturating_sub(1);
+    // The Appearance: 0x0941 an earbud, 0x03C2 a mouse (Bluetooth Assigned Numbers).
+    let heard = [
+        (10, Some("Buds Air"), Some(0x0941)),
+        (11, Some("Travel Mouse"), Some(0x03C2)),
+        (12, None, None),
+        (13, None, None),
+        (14, None, None),
+        (15, None, None),
+    ];
+    for (n, name, appearance) in heard {
+        let device = Nearby {
+            addr: BtAddr([2, 0, 0, 0, 0, n]),
+            name: name.map(str::to_owned),
+            class: None,
+            uuids: Vec::new(),
+            modalias: None,
+            appearance,
+            paired: false,
+        };
+        s.scan.insert(stopped, (0, ScanEvent::Found(device)));
+    }
+    s.paired = [(20, "Clip Mic", true), (21, "Car Kit", false)]
+        .into_iter()
+        .map(|(n, name, connected)| PairedDevice {
+            addr: BtAddr([2, 0, 0, 0, 0, n]),
+            name: Some(name.to_owned()),
+            modalias: None,
+            uuids: vec![SPP_UUID],
+            connected,
+            identity_known: true,
+        })
+        .collect();
     s
 }
 
@@ -567,13 +610,14 @@ enum AddStep {
 use AddStep::{Click, Wait};
 
 /// The states of the checklist, in its order.
-const STATES: [&str; 27] = [
+const STATES: [&str; 28] = [
     "scan",
     "scan-unpaired",
     "confirm-buds2",
     "confirm-xm5",
     "not-on-this-platform",
     "scan-all",
+    "scan-le",
     "scan-empty",
     "bt-off",
     "no-adapter",
@@ -612,6 +656,7 @@ fn plan_of(state: &str) -> Option<(RadioScript, Vec<AddStep>)> {
         "scan" => (script(true, Vec::new()), Vec::new()),
         "scan-unpaired" => (script(false, Vec::new()), Vec::new()),
         "scan-all" => (script(true, Vec::new()), vec![Click("Show all nearby")]),
+        "scan-le" => (script_low_energy(), vec![Click("Show all nearby")]),
         "scan-empty" => (empty_script(), Vec::new()),
         "bt-off" => (adapter_script(AdapterState::PoweredOff), Vec::new()),
         "no-adapter" => (adapter_script(AdapterState::NoAdapter), Vec::new()),

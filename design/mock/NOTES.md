@@ -2478,7 +2478,7 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
   the light blinks." The empty list says the same in its row.
 - **Already paired with this computer**: a group of its own with every device the system has paired, named model or not, each with its state
   ("Connected", "Not connected", ...), "Open" for one in the sidebar, "Connect" for one Device Center has no controls for that is not connected. A
-  connect that failed has the same banner as on a device's page. A paired device is no longer a row of Nearby once it is in this group.
+  connect that failed is said in the row's line, in the words of the banner on a device's page. A paired device is no longer a row of Nearby once it is in this group.
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."

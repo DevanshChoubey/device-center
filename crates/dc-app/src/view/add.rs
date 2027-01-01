@@ -9,13 +9,17 @@ use std::fmt;
 
 use dc_api::sennheiser::{Body, SENNHEISER_MODELS};
 use dc_api::{
-    AdapterView, CancelReason, Hint, NearbyRow, PairDone, PairFailure, PairView, Prompt,
-    Recognition, ScanView, Support,
+    AdapterView, CancelReason, DeviceSnapshot, Hint, NearbyRow, PairDone, PairFailure, PairView,
+    Prompt, Recognition, ScanView, Support,
 };
 use dc_core::{Brand, DeviceId};
 
 use crate::add::{AddFlow, AddIntent, FlowStep, Notice};
-use crate::view::device::brand_model_label;
+use crate::link_requests::LinkRequest;
+use crate::view::device::{Scope, brand_model_label};
+use crate::view::headphones::request_link_banner;
+use crate::view::home::{Standing, device_standing};
+use crate::view::time::Now;
 
 /// The device shown for a page: a scanned row, as the flow's pages name it.
 #[derive(Clone, PartialEq, Eq)]
@@ -28,6 +32,8 @@ pub struct Target {
     pub hint: Option<Hint>,
     /// Whether it looks like an audio device.
     pub audio_looking: bool,
+    /// Whether it was heard over Bluetooth LE only.
+    pub low_energy: bool,
 }
 
 impl fmt::Debug for Target {
@@ -41,6 +47,7 @@ impl fmt::Debug for Target {
             )
             .field("hinted", &self.hint.is_some())
             .field("audio_looking", &self.audio_looking)
+            .field("low_energy", &self.low_energy)
             .finish()
     }
 }
@@ -96,6 +103,7 @@ impl Target {
                 .to_owned(),
             hint: row.hint,
             audio_looking: row.audio_looking,
+            low_energy: row.low_energy,
         }
     }
 
@@ -260,6 +268,13 @@ impl Target {
         }
     }
 
+    /// Whether it was heard over Bluetooth LE only and is not an audio device: nothing may call it
+    /// one.
+    #[must_use]
+    pub fn not_audio(&self) -> bool {
+        self.low_energy && !self.audio_looking
+    }
+
     /// Whether it pairs as a normal audio device with no controls: no hint, or a model whose
     /// protocol is not ported.
     #[must_use]
@@ -299,6 +314,8 @@ pub enum RowButton {
     Pair,
     /// "Pair as audio".
     PairAsAudio,
+    /// "Pair", for a device that is not an audio device.
+    PairOnly,
     /// "Open", for a device already paired and listed in the sidebar.
     Open,
     /// No button: the device is bonded with the OS but the manager does not list it (gap G74).
@@ -310,7 +327,7 @@ impl RowButton {
     #[must_use]
     pub fn text(self) -> &'static str {
         match self {
-            Self::Pair => "Pair",
+            Self::Pair | Self::PairOnly => "Pair",
             Self::PairAsAudio => "Pair as audio",
             Self::Open => "Open",
             Self::None => "",
@@ -402,6 +419,8 @@ pub enum AddView {
         rows: Vec<RowView>,
         /// Whether every device is shown, not only audio ones.
         all: bool,
+        /// How many devices are only counted, as they have no name.
+        nameless: usize,
         /// `"Pairing cancelled. <name> was not paired."` (the device's name).
         cancelled: Option<String>,
         /// The bold sentence of a refused `pair` call (ruling 20) and the rest.
@@ -501,6 +520,8 @@ pub const CONFIRM_PARAGRAPH: &str = "Make sure it is in pairing mode and close t
 pub const PAIR_PART: &str = "Whole device";
 /// Controls of a device whose model is not ported or not recognised (mock :1200).
 pub const CONTROLS_NONE: &str = "None until it is recognised, normal audio device";
+/// Controls of a device that is not an audio device (mock note "Add a device: all devices").
+pub const CONTROLS_NOT_AUDIO: &str = "None. Device Center has no controls for it.";
 /// Controls of an in-app model (mock :1200).
 pub const CONTROLS_IN_APP: &str =
     "Only if it is confirmed as that model once paired. Untested on hardware.";
@@ -513,7 +534,9 @@ impl ConfirmFacts {
             || "Not recognised".to_owned(),
             |m| format!("Likely {m} (from its name)"),
         );
-        let controls = if target.audio_only() {
+        let controls = if target.not_audio() {
+            CONTROLS_NOT_AUDIO
+        } else if target.audio_only() {
             CONTROLS_NONE
         } else {
             CONTROLS_IN_APP
@@ -523,7 +546,7 @@ impl ConfirmFacts {
             paragraph: CONFIRM_PARAGRAPH,
             model,
             controls,
-            button: if target.audio_only() {
+            button: if target.audio_only() && !target.not_audio() {
                 "Pair as Audio"
             } else {
                 "Pair"
@@ -740,6 +763,7 @@ fn list_view(flow: &AddFlow) -> AddView {
     AddView::Scanning {
         rows,
         all: flow.all(),
+        nameless: nameless(&scan, flow.all(), flow),
         cancelled,
         refused,
         not_seen,
@@ -747,13 +771,43 @@ fn list_view(flow: &AddFlow) -> AddView {
     }
 }
 
-fn rows_of(scan: &ScanView, all: bool, flow: &AddFlow) -> Vec<RowView> {
+/// The rows of the scan that Nearby is about: what the audio filter shows, less the paired devices
+/// that have their own group.
+fn nearby<'a>(
+    scan: &'a ScanView,
+    all: bool,
+    flow: &'a AddFlow,
+) -> impl Iterator<Item = &'a NearbyRow> {
     scan.rows
         .iter()
-        .filter(|r| r.audio_looking || all)
+        .filter(move |r| (r.audio_looking || all) && !(r.paired && flow.is_listed(r.id)))
+}
+
+fn rows_of(scan: &ScanView, all: bool, flow: &AddFlow) -> Vec<RowView> {
+    nearby(scan, all, flow)
+        .filter(|r| !r.counted_only())
         .map(|r| row_view(r, flow.is_listed(r.id)))
         .collect()
 }
+
+/// How many devices Nearby only counts, as they have no name.
+fn nameless(scan: &ScanView, all: bool, flow: &AddFlow) -> usize {
+    nearby(scan, all, flow).filter(|r| r.counted_only()).count()
+}
+
+/// The line that stands for `count` nameless devices.
+#[must_use]
+pub fn nameless_line(count: usize) -> String {
+    format!("{count} more without a name")
+}
+
+/// The line under an audio device that cannot be paired yet.
+pub const LOW_ENERGY_AUDIO: &str = "Heard over Bluetooth Low Energy only, so its sound cannot be paired yet. Keep it in pairing mode: Pair appears when it also answers classic Bluetooth.";
+/// The tag of such a device.
+pub const LOW_ENERGY_TAG: &str = "Low Energy only";
+/// The line under a device heard over Bluetooth LE that is not for audio.
+pub const LOW_ENERGY_OTHER: &str =
+    "Seen over Bluetooth Low Energy. Does not look like an audio device. Pairs without controls.";
 
 fn row_view(row: &NearbyRow, listed: bool) -> RowView {
     let target = Target::of(row);
@@ -772,6 +826,20 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
             )
         };
         ("Paired".to_owned(), TagKind::Ok, sub.to_owned(), button)
+    } else if !row.pairable() {
+        (
+            LOW_ENERGY_TAG.to_owned(),
+            TagKind::Plain,
+            LOW_ENERGY_AUDIO.to_owned(),
+            RowButton::None,
+        )
+    } else if row.low_energy {
+        (
+            "Not an audio device".to_owned(),
+            TagKind::Plain,
+            LOW_ENERGY_OTHER.to_owned(),
+            RowButton::PairOnly,
+        )
     } else {
         match row.hint {
             Some(h) => match h.support {
@@ -810,6 +878,111 @@ fn row_view(row: &NearbyRow, listed: bool) -> RowView {
     };
     RowView {
         target,
+        tag,
+        tag_kind,
+        sub,
+        button,
+    }
+}
+
+/// The title of the group of paired devices.
+pub const PAIRED_TITLE: &str = "Already paired with this computer";
+/// The line of a paired device Device Center knows no model of.
+pub const PAIRED_NO_CONTROLS: &str = "Device Center has no controls for it.";
+/// The line of a paired device whose model the system has not told yet.
+pub const PAIRED_NOT_KNOWN: &str =
+    "Model not known yet. Device Center asks it once it is connected.";
+
+/// The button of a paired device's row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairedButton {
+    /// "Open": it is in the sidebar.
+    Open,
+    /// "Connect": it has no page, and it is not connected.
+    Connect,
+    /// No button.
+    None,
+}
+
+/// One row of "Already paired with this computer".
+#[derive(Clone, PartialEq, Eq)]
+pub struct PairedRow {
+    /// The device.
+    pub id: DeviceId,
+    /// Its name.
+    pub name: String,
+    /// Where it stands on the link.
+    pub tag: &'static str,
+    /// The tag's colour.
+    pub tag_kind: TagKind,
+    /// The line under the name.
+    pub sub: String,
+    /// The button.
+    pub button: PairedButton,
+}
+
+/// Every device the system has paired, by name, each with its state. `request` gives the connect
+/// request of a device that has no page of its own.
+#[must_use]
+pub fn paired_rows(
+    devices: &[DeviceSnapshot],
+    now: &Now,
+    request: impl Fn(DeviceId) -> Option<LinkRequest>,
+) -> Vec<PairedRow> {
+    let mut rows: Vec<PairedRow> = devices
+        .iter()
+        .map(|d| paired_row(d, now, request(d.id)))
+        .collect();
+    rows.sort_by_cached_key(|r| (r.name.to_lowercase(), r.id));
+    rows
+}
+
+fn paired_row(device: &DeviceSnapshot, now: &Now, request: Option<LinkRequest>) -> PairedRow {
+    let standing = device_standing(device);
+    let connecting = matches!(standing, Standing::Connecting | Standing::Reconnecting)
+        || (request == Some(LinkRequest::Connecting) && !standing.is_up());
+    let (tag, tag_kind) = if connecting && standing != Standing::Reconnecting {
+        ("Connecting\u{2026}", TagKind::Plain)
+    } else {
+        match standing {
+            Standing::Up => ("Connected", TagKind::Ok),
+            Standing::NotResponding => ("Not responding", TagKind::Warn),
+            Standing::Lost => ("Link lost", TagKind::Warn),
+            Standing::Reconnecting => ("Reconnecting\u{2026}", TagKind::Plain),
+            Standing::Connecting => ("Connecting\u{2026}", TagKind::Plain),
+            Standing::NotConnected => ("Not connected", TagKind::Plain),
+        }
+    };
+    let (sub, button) = if let Some(model) = device.model {
+        let model = device
+            .brand
+            .map_or_else(|| model.to_owned(), |b| brand_model_label(b, model));
+        (
+            format!("{model}. It is in the sidebar."),
+            PairedButton::Open,
+        )
+    } else {
+        let button = if standing.is_up() || connecting {
+            PairedButton::None
+        } else {
+            PairedButton::Connect
+        };
+        let about = if device.identified {
+            PAIRED_NO_CONTROLS
+        } else {
+            PAIRED_NOT_KNOWN
+        };
+        // What became of a Connect pressed here, in the words of a device's page.
+        let failed = request
+            .filter(|r| *r != LinkRequest::Connecting)
+            .and_then(|r| request_link_banner(device, now, Scope::Device, r));
+        let sub = failed.map_or_else(|| about.to_owned(), |b| format!("{} {}", b.bold, b.rest));
+        (sub, button)
+    };
+    let name = device.name.as_deref().map(str::trim);
+    PairedRow {
+        id: device.id,
+        name: name.filter(|n| !n.is_empty()).unwrap_or(UNNAMED).to_owned(),
         tag,
         tag_kind,
         sub,
@@ -1092,6 +1265,24 @@ fn audio_only_page(
     }
 }
 
+/// The banner's text after pairing: `audio`, unless the device is not an audio device.
+fn no_controls(target: &Target, audio: &str) -> String {
+    if target.not_audio() {
+        "Device Center shows no controls for it.".to_owned()
+    } else {
+        audio.to_owned()
+    }
+}
+
+/// The capsule of a paired device with no controls.
+fn paired_capsule(target: &Target) -> &'static str {
+    if target.not_audio() {
+        "Paired"
+    } else {
+        "Paired \u{b7} audio only"
+    }
+}
+
 /// The pairing page: found, the pairing step for `waiting`, then connecting.
 fn pairing_page(target: &Target, waiting: &Waiting, cancellable: bool) -> FlowPage {
     let (second, third) = match waiting {
@@ -1283,12 +1474,17 @@ pub fn flow_page(view: &AddView) -> Option<FlowPage> {
             target,
             *listed,
             "No supported model",
-            "Paired \u{b7} audio only",
+            paired_capsule(target),
             Some(NoteView {
                 tone: NoteTone::Info,
-                bold: format!("Paired. {} matches no model Device Center supports.", target.name),
-                rest: "It works as a normal audio device. Device Center shows no controls for it."
-                    .to_owned(),
+                bold: format!(
+                    "Paired. {} matches no model Device Center supports.",
+                    target.name
+                ),
+                rest: no_controls(
+                    target,
+                    "It works as a normal audio device. Device Center shows no controls for it.",
+                ),
             }),
             step(
                 StepKind::Bad,
@@ -1300,12 +1496,14 @@ pub fn flow_page(view: &AddView) -> Option<FlowPage> {
             target,
             *listed,
             "Model not reported",
-            "Paired \u{b7} audio only",
+            paired_capsule(target),
             Some(NoteView {
                 tone: NoteTone::Info,
                 bold: format!("Paired. {} did not report its model.", target.name),
-                rest: "Device Center cannot tell whether it is supported, so it shows no controls. It works as a normal audio device."
-                    .to_owned(),
+                rest: no_controls(
+                    target,
+                    "Device Center cannot tell whether it is supported, so it shows no controls. It works as a normal audio device.",
+                ),
             }),
             step(
                 StepKind::Bad,
@@ -1407,6 +1605,7 @@ mod tests {
                 support: Support::CliOnly,
             }),
             audio_looking: true,
+            low_energy: false,
         }
     }
 
@@ -1468,6 +1667,7 @@ mod tests {
                 support: Support::CliOnly,
             }),
             audio_looking: true,
+            low_energy: false,
         };
         assert_eq!(target.art(), ArtKind::Earbuds);
         assert_eq!(target.tone(), ToneKind::Neutral);
@@ -1486,6 +1686,7 @@ mod tests {
                 support: Support::CliOnly,
             }),
             audio_looking: true,
+            low_energy: false,
         };
         assert!(!target.audio_only());
         assert_eq!(ConfirmFacts::of(&target).controls, CONTROLS_IN_APP);
@@ -1534,6 +1735,7 @@ mod tests {
                 support: Support::InApp,
             }),
             audio_looking: true,
+            low_energy: false,
         };
         assert_eq!(target.art(), ArtKind::Earbuds);
         assert_eq!(target.tone(), ToneKind::Neutral);
@@ -1548,6 +1750,7 @@ mod tests {
             name: "Galaxy Buds Pro".to_owned(),
             hint: None,
             audio_looking: true,
+            low_energy: false,
         };
         let page = flow_page(&AddView::NotConnected {
             target,
@@ -1573,6 +1776,7 @@ mod tests {
             name: "Galaxy Buds Pro".to_owned(),
             hint: None,
             audio_looking: true,
+            low_energy: false,
         };
         let page = flow_page(&AddView::Success {
             target,
