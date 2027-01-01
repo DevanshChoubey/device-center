@@ -2044,7 +2044,8 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Macros:** changing them is not built.
+- **Choosing the profile** (2027-01-01) is offered only where somebody switched it on a real one and read it back: A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro (2,8), command `0F` with the numbers 0 to 3 (atk-control's reading of ATK HUB, and hrtz), and on the Atlantis generation of Lamzu and on Pulsar (see their section). Not on the second protocol, whose command for it nobody gives.
 - **Performance mode of the second protocol** (`1F`): AC takes it from another project. **Long range of the second:** its numbers mean something else there.
 
 ### Not certain
@@ -2561,7 +2562,9 @@ Tried by others: on a Lamzu Atlantis Mini all of it, on an OG V2 DPI, rate and l
 **Linux:** the interface with the settings also has system and media keys, and which others nobody says for every one, so there is no rule for it and the helper program asks. **Windows** opens only the collection FF02:0002. **macOS:** listed, not opened.
 
 **Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** macros, colours,
-light, profiles, performance mode.
+light, performance mode.
+
+**Choosing the profile** (2027-01-01). Four profiles, read with `0E` and set with `0F` (0 to 3). Atlantis: Lamzu's web app (`lamzuctl` `d16e85ae`, section 14) and an Atlantis Mini switched and back (OpenMouse, `lamzu-atlantis-testing.md`, "Onboard profiles"). Pulsar: Fusion 1.3.3 and what it writes (`pulsar-mouse-linux`, `nordic.py`). Nobody is known to have switched it on a Pulsar of these. The Redragon M933-ULT has only the question.
 
 **Buttons** (2027-01-01, owner's yes for the button commands of these brands). The same four bytes at `60` as the mice of ATK, and the keys of a button at `100`; `atk/buttons.rs`.
 
@@ -2603,7 +2606,9 @@ so there C and M are two sources; nobody is known to have changed anything on on
 
 An answer does not say which stage it is of, so another question comes between two stages. **Linux:** no source lists every collection of the interface, so there is no rule for it and the helper program asks. **Windows** opens only FF01:0001. **macOS:** listed, not opened.
 
-**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
+**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages.
+
+**Buttons stay closed** (2027-01-01). Only [ClickSync](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js) has a button map, for a Sora V3, and it is an ordinary source with nobody's real change. OpenMouse, ninjutso-rs and the battery projects have none for the TEN or the Sora V3. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
 
 **Not listed, and what is missing:** the **Sora V2** (1915:AE11 to AE16, receivers AE1C, AE8C and AE8A): four projects read its battery with feature report 5 on usage page FFA0, and none says the usage or the interface; one report of "Check my device" would settle it. The **Sora V1** (248A:5B2E, 5B2F):
 one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/ninjutso-sora-v1-testing.md)); its battery can be read, its settings can not.

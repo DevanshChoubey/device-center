@@ -33,10 +33,14 @@ pub(super) const RADIO_SLEEPS: [u16; 6] = [10, 30, 60, 120, 180, 240];
 /// How many bytes two colours have, which are written together.
 pub(super) const COLOURS: u8 = 8;
 pub(super) const LIGHT: LightZone = LightZone::Stages;
+/// How many profiles these mice have.
+const PROFILES: u16 = 4;
 
 /// A setting of these mice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Item {
+    /// Which of its four profiles the mouse uses.
+    Profile,
     Stages,
     Colours,
     Rate,
@@ -58,7 +62,8 @@ pub(super) enum Item {
 }
 
 /// What is offered, in the order it is shown, and what it rests on.
-pub(super) const ITEMS: [(InputField, Item, Part); 14] = [
+pub(super) const ITEMS: [(InputField, Item, Part); 15] = [
+    (InputField::Profile, Item::Profile, Part::Profile),
     (InputField::DpiStages, Item::Stages, Part::Stages),
     (InputField::StageColours, Item::Colours, Part::Colours),
     (InputField::PollingRate, Item::Rate, Part::Rate),
@@ -78,6 +83,7 @@ pub(super) const ITEMS: [(InputField, Item, Part); 14] = [
 /// The value of an [`Item`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Value {
+    Profile(u8),
     Stages(DpiStages),
     Colours(Vec<Colour>),
     Rate(u16),
@@ -101,6 +107,7 @@ impl Value {
     pub(super) fn of(setting: &InputSetting) -> Option<Self> {
         let (_, item, _) = ITEMS.iter().find(|i| i.0 == setting.field())?;
         match (item, setting) {
+            (Item::Profile, InputSetting::Profile(v @ 0..=3)) => Some(Self::Profile(*v)),
             (Item::Stages, InputSetting::DpiStages(v)) => Some(Self::Stages(v.clone())),
             (Item::Colours, InputSetting::StageColours(v)) => Some(Self::Colours(v.clone())),
             (Item::Rate, InputSetting::PollingRate(v)) => Some(Self::Rate(*v)),
@@ -123,6 +130,7 @@ impl Value {
 
     pub(super) fn setting(self) -> InputSetting {
         match self {
+            Self::Profile(v) => InputSetting::Profile(v),
             Self::Stages(v) => InputSetting::DpiStages(v),
             Self::Colours(v) => InputSetting::StageColours(v),
             Self::Rate(v) => InputSetting::PollingRate(v),
@@ -160,6 +168,8 @@ pub(super) struct Held {
     pub(super) firmware: Option<(u8, u8)>,
     /// Whether its radio reaches further, 0 or 1.
     pub(super) range: Option<u8>,
+    /// The profile in use, from 0, where it was asked for.
+    pub(super) profile: Option<u8>,
 }
 
 /// What they mean for the mouse they are of.
@@ -484,7 +494,8 @@ impl<'a> View<'a> {
         match item {
             Item::LiftOff if has_scale(self.sensor()) => Part::Heights,
             Item::Sleep if self.has_radio_sleep() => Part::RadioSleep,
-            Item::Stages
+            Item::Profile
+            | Item::Stages
             | Item::Colours
             | Item::Rate
             | Item::LiftOff
@@ -555,6 +566,7 @@ impl<'a> View<'a> {
 
     pub(super) fn value(self, item: Item) -> Option<Value> {
         match item {
+            Item::Profile => self.held.profile.map(Value::Profile),
             Item::Stages => self.dpi_stages().map(Value::Stages),
             Item::Colours => self.colours().map(Value::Colours),
             Item::Rate => self.rate().map(Value::Rate),
@@ -575,6 +587,7 @@ impl<'a> View<'a> {
     /// The values `item` takes on this mouse, when it gave one now.
     pub(super) fn limits(self, item: Item) -> Option<Limits> {
         Some(match self.value(item)? {
+            Value::Profile(_) => Limits::Choices((0..PROFILES).collect()),
             Value::Stages(now) => {
                 let used = u8::try_from(now.stages.len()).ok()?;
                 let number = if self.counts() {
@@ -640,11 +653,22 @@ impl<'a> View<'a> {
         })
     }
 
+    /// Whether the person can choose the profile: the mice whose maker's program switches it, and the ATK mice on which somebody
+    /// was seen to switch it and back.
+    pub(super) fn switches_profiles(self) -> bool {
+        match self.series() {
+            Some(Series::Atlantis | Series::Pulsar) => true,
+            Some(Series::M933) => false,
+            None => super::super::keep::supported(self.model, self.identity),
+        }
+    }
+
     pub(super) fn offers(self) -> Vec<Offer> {
         let offer = |(field, item, part): &(InputField, Item, Part)| {
             let limits = self.limits(*item)?;
             let part = self.rests_on(*item, *part);
-            is_based(self.bases(), part).then(|| Offer {
+            let there = *item != Item::Profile || self.switches_profiles();
+            (there && is_based(self.bases(), part)).then(|| Offer {
                 field: *field,
                 limits,
                 read_only: None,
@@ -682,6 +706,7 @@ impl<'a> View<'a> {
             data: pair(value).to_vec(),
         };
         Some(vec![match wanted {
+            Value::Profile(profile) => Ask::SetProfile(*profile),
             Value::Stages(stages) => return self.stage_writes(stages),
             Value::Colours(colours) => return self.colour_writes(colours),
             Value::Rate(hz) => one(AT_RATE, RATES.iter().find(|r| r.0 == *hz)?.1),
@@ -837,7 +862,9 @@ impl<'a> View<'a> {
             | Value::Colours(_)
             | Value::SensorMode(_)
             | Value::Rotation(_)
-            | Value::Range(_) => return None,
+            | Value::Range(_)
+            // Which command chooses a profile nobody saw.
+            | Value::Profile(_) => return None,
         }])
     }
 

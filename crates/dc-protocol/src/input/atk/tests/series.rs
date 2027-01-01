@@ -73,6 +73,8 @@ fn a_real_maya_is_read_as_its_makers_program_showed_it() {
     let known = maya().read(MAYA_RECEIVER);
     let same = |rate| {
         [
+            // It says 0 to the question which profile it uses (`lamzu-atlantis-testing.md`, `0x0e`).
+            InputSetting::Profile(0),
             stages(&[1600], 0),
             InputSetting::PollingRate(rate),
             InputSetting::LiftOff(LiftOff::Low),
@@ -92,6 +94,7 @@ fn a_real_maya_is_read_as_its_makers_program_showed_it() {
     assert_eq!(limits(&known, InputField::PollingRate), Some(rates));
     // Its owner changed all but these three.
     let new = [
+        InputField::Profile,
         InputField::SleepAfter,
         InputField::StraightLines,
         InputField::RippleControl,
@@ -144,6 +147,7 @@ fn a_pulsar_sleeps_by_another_place_and_changes_its_stage_only_by_its_button() {
         let mut mouse = x2h();
         let known = mouse.read(ids);
         let expected = [
+            InputSetting::Profile(0),
             stages(&[400, 800, 1600, 3200], 1),
             InputSetting::PollingRate(1000),
             InputSetting::LiftOff(LiftOff::Low),
@@ -154,7 +158,10 @@ fn a_pulsar_sleeps_by_another_place_and_changes_its_stage_only_by_its_button() {
             InputSetting::RippleControl(false),
         ];
         assert_eq!(all(&known), expected);
-        assert_eq!(known.not_tried, [InputField::SleepAfter]);
+        assert_eq!(
+            known.not_tried,
+            [InputField::Profile, InputField::SleepAfter]
+        );
         assert!(known.stage_by_button);
         assert!(known.moves_stage(&stages(&[400, 800, 1600, 3200], 2)));
         let fixed = Limits::Dpi {
@@ -273,8 +280,8 @@ fn a_mouse_that_does_not_say_which_it_is_has_the_name_of_its_series_and_nobody_t
         assert_eq!((found.presence, found.percent), (Presence::On, Some(20)));
         let mut talk = settings::read(listed(ids), 0).expect("has settings");
         let known = talk_with(talk.as_mut(), &mut reply);
-        assert_eq!(known.offers.len(), 8);
-        assert_eq!(known.not_tried.len(), 8);
+        assert_eq!(known.offers.len(), 9);
+        assert_eq!(known.not_tried.len(), 9);
     }
     // One of the maker's that no list has.
     let mut mouse = maya();
@@ -321,7 +328,7 @@ fn a_setting_whose_check_byte_is_wrong_is_not_offered() {
     mouse.memory[0xB2] ^= 1;
     let known = mouse.read(X2H_RECEIVER);
     let fields: Vec<_> = known.offers.iter().map(|o| o.field).collect();
-    assert_eq!(fields.len(), 6);
+    assert_eq!(fields.len(), 7);
     assert!(!fields.contains(&InputField::SleepAfter));
     assert!(!fields.contains(&InputField::RippleControl));
 }
@@ -466,4 +473,18 @@ fn a_pulsar_has_five_buttons_and_none_of_them_scrolls() {
         "{outcome:?}"
     );
     assert_eq!(mouse.written, [(0x6C, hex("02 02 00 51"))]);
+}
+
+#[test]
+fn the_profile_of_an_atlantis_is_chosen_and_read_back() {
+    let mut mouse = maya();
+    let known = mouse.read(MAYA_RECEIVER);
+    let choices = Limits::Choices(vec![0, 1, 2, 3]);
+    assert_eq!(limits(&known, InputField::Profile), Some(choices));
+    let done = mouse.change(MAYA_RECEIVER, &known, &InputSetting::Profile(2));
+    assert_eq!(
+        value(&done, InputField::Profile),
+        Some(InputSetting::Profile(2))
+    );
+    assert_eq!(mouse.profile, 2);
 }
