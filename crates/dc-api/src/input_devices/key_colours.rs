@@ -318,7 +318,7 @@ impl Worker {
         let _lock = whole::lock(&dir, LOCK)
             .map_err(|_| refused(NOT_KEPT))?
             .ok_or(refused(OTHER))?;
-        let mut all = load(&dir).map_err(|_| refused(UNREADABLE))?;
+        let all = load(&dir).map_err(|_| refused(UNREADABLE))?;
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
         // Where each profile has lights of its own, which one is in use says which copy counts.
@@ -343,23 +343,10 @@ impl Worker {
                 return Err(refused(NO_ORIGINAL));
             }
         };
+        let zones = matches!(wish, Wish::Zone(..) | Wish::ZoneLook(..));
         let effect = matches!(wish, Wish::Show | Wish::ShowZones | Wish::EffectBack(_));
-        let kept = if let Some(old) = old {
-            old
-        } else {
-            let said = match said {
-                Some(said) => said,
-                None => desk.ask_key_colours(known, slot)?,
-            };
-            let had = said.copy().clone();
-            all.push(Kept {
-                device: id,
-                made: desk.clock.now(),
-                had: had.clone(),
-            });
-            save(&dir, &all).map_err(|_| refused(NOT_KEPT))?;
-            had
-        };
+        let mut copies = Copies { dir: &dir, all, id };
+        let kept = copies.before_a_change(&desk, known, slot, said, old, zones)?;
         let model = known.interface.model;
         let talk = key_colours::change(model, known.interface.ids, wish, profile);
         let talk = talk.ok_or(refused(NOT_SENT))?;
@@ -387,6 +374,57 @@ impl Worker {
             tracing::warn!(%error, "the settings were not read after the effect was changed");
         }
         Ok(painted)
+    }
+}
+
+/// The copies on the disk, and whose change is asked.
+struct Copies<'a> {
+    dir: &'a Path,
+    all: Vec<Kept>,
+    id: DeviceId,
+}
+
+impl Copies<'_> {
+    /// The copy to go back to, on the disk before anything is sent: `old`, completed where `zones` are to be changed and it has
+    /// none, or one of what `said` or the keyboard says now.
+    fn before_a_change(
+        &mut self,
+        desk: &Desk<'_>,
+        known: &mut Known,
+        slot: u8,
+        said: Option<key_colours::KeyColours>,
+        old: Option<LightCopy>,
+        zones: bool,
+    ) -> Result<LightCopy, ApiError> {
+        let not_kept = |_| refused(NOT_KEPT);
+        if let Some(mut old) = old {
+            // A copy of an older version has no zones. It is completed before one is changed.
+            if zones && old.has_no_zones() {
+                let said = desk.ask_key_colours(known, slot)?;
+                let (id, profile) = (self.id, said.profile());
+                let mut copies = self.all.iter_mut();
+                let kept = copies.find(|k| k.device == id && k.had.profile() == profile);
+                if let Some(kept) = kept
+                    && kept.had.take_zones_of(said.copy())
+                {
+                    old.clone_from(&kept.had);
+                    save(self.dir, &self.all).map_err(not_kept)?;
+                }
+            }
+            return Ok(old);
+        }
+        let said = match said {
+            Some(said) => said,
+            None => desk.ask_key_colours(known, slot)?,
+        };
+        let had = said.copy().clone();
+        self.all.push(Kept {
+            device: self.id,
+            made: desk.clock.now(),
+            had: had.clone(),
+        });
+        save(self.dir, &self.all).map_err(not_kept)?;
+        Ok(had)
     }
 }
 

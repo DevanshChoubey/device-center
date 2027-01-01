@@ -63,6 +63,23 @@ pub struct ZoneLook {
 }
 
 impl LightCopy {
+    /// Whether it says nothing of zones.
+    #[must_use]
+    pub fn has_no_zones(&self) -> bool {
+        self.zones.is_empty()
+    }
+
+    /// Takes the zones and their lists from `now` into a copy that has none, as one of an older version: before the first change of a
+    /// zone. Whether something was added.
+    pub fn take_zones_of(&mut self, now: &Self) -> bool {
+        if !self.zones.is_empty() || now.zones.is_empty() {
+            return false;
+        }
+        self.zones.clone_from(&now.zones);
+        self.lists.clone_from(&now.lists);
+        true
+    }
+
     /// The profile these are the lights of ([`KeyColours::profile`]).
     #[must_use]
     pub fn profile(&self) -> Option<u8> {

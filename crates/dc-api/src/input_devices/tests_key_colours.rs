@@ -24,6 +24,8 @@ struct State {
     /// How often colours were written, and the copies on the disk at the first time.
     writes: usize,
     stubborn: bool,
+    /// The zone of every light, and the two lists of five effects; `None` for a keyboard without zones.
+    zones: Option<(Vec<u8>, Vec<[u8; 8]>)>,
     unplugged: bool,
     /// Where the copy has to be before anything is written.
     copy: std::path::PathBuf,
@@ -39,6 +41,30 @@ impl Keyboard {
 }
 
 impl State {
+    fn zones_of(&mut self, command: u8, sent: &[u8], answer: &mut [u8]) {
+        let (zones, lists) = self.zones.as_mut().unwrap();
+        let data = &sent[3..];
+        let (from, count) = (usize::from(data[0]), usize::from(data[1]));
+        match command {
+            12 => answer[4..4 + count].copy_from_slice(&zones[from..from + count]),
+            13 => {
+                assert!(self.copy.exists(), "the old zones are not on the disk");
+                zones[from..from + count].copy_from_slice(&data[2..2 + count]);
+            }
+            14 => {
+                for n in 0..usize::from(data[2]) {
+                    answer[4 + n * 8..][..8].copy_from_slice(&lists[from * 5 + count + n]);
+                }
+            }
+            _ => {
+                assert!(self.copy.exists(), "the old effects are not on the disk");
+                for n in 0..usize::from(data[2]) {
+                    lists[from * 5 + count + n] = data[3 + n * 8..][..8].try_into().unwrap();
+                }
+            }
+        }
+    }
+
     /// The first 84 places have a light each.
     fn respond(&mut self, sent: &[u8]) -> Vec<u8> {
         let mut answer = sent.to_vec();
@@ -55,8 +81,9 @@ impl State {
                 answer[3] = 0;
                 match command {
                     1 => answer[4..6].copy_from_slice(&[1, 0]),
-                    // This one has no zones.
-                    11 => answer[3] = 1,
+                    11 if self.zones.is_none() => answer[3] = 1,
+                    11 => answer[4..6].copy_from_slice(&[2, 5]),
+                    12..=15 => self.zones_of(command, sent, &mut answer),
                     2 => self.flash = self.ram.clone(),
                     5 => answer[4] = 84,
                     6 => {
@@ -138,6 +165,7 @@ fn rig() -> Rig {
         effect: 5,
         writes: 0,
         stubborn: false,
+        zones: None,
         unplugged: false,
         copy: dir.path().join("key-colours.json"),
     })));
@@ -229,4 +257,46 @@ fn without_a_copy_there_is_nothing_to_put_back_and_unplugged_it_says_nothing() {
             .is_err()
     );
     assert_eq!(rig.keyboard.with(|k| k.writes), 0);
+}
+
+/// A copy of an older version has the colours and no zones. It must not count as all that the keyboard had.
+#[test]
+fn a_copy_without_zones_is_completed_before_the_first_change_of_a_zone() {
+    let rig = rig();
+    let mut lists = vec![[0_u8; 8]; 10];
+    // The maker's rotation of the first zone: two effects that take turns.
+    lists[0] = [5, 0, 255, 127, 0x88, 0x13, 0, 0];
+    lists[1] = [2, 10, 255, 127, 0x88, 0x13, 0, 0];
+    lists[5] = [2, 0, 255, 127, 0x88, 0x13, 0, 0];
+    let had = (vec![0_u8; 84], lists);
+    rig.keyboard.with(|k| k.zones = Some(had.clone()));
+    // A change of a colour makes the copy; then it is as an older version wrote it.
+    let done = Ok(Painted::Confirmed);
+    assert_eq!(rig.service.paint_keys(rig.id, vec![(W, RED)]).wait(), done);
+    let file = rig.keyboard.with(|k| k.copy.clone());
+    let mut kept: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let light = kept[0]["had"].as_object_mut().unwrap();
+    light.remove("zones");
+    light.remove("lists");
+    std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
+    rig.service.read_key_colours(rig.id).wait().unwrap();
+    assert!(
+        !rig.colours().zones.changed,
+        "nothing was saved to put back"
+    );
+
+    let look = ZoneLook {
+        effect: 1,
+        colour: RED,
+        speed: 127,
+    };
+    assert_eq!(rig.service.set_zone_look(rig.id, 0, look).wait(), done);
+    assert_eq!(
+        rig.service.put_keys_in_zone(rig.id, vec![W], 1).wait(),
+        done
+    );
+    assert!(rig.colours().zones.changed);
+    assert_eq!(rig.service.put_zones_back(rig.id).wait(), done);
+    assert_eq!(rig.keyboard.with(|k| k.zones.clone()), Some(had));
 }
