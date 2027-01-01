@@ -51,6 +51,8 @@ fn codes_of() -> Vec<u8> {
 struct Keyboard {
     stored: Light,
     ram: Light,
+    /// What all keys have: field 5 is Tachyon mode.
+    tachyon: bool,
     deaf: bool,
     live_at: usize,
     reads: usize,
@@ -69,6 +71,7 @@ impl Keyboard {
         Self {
             stored: light.clone(),
             ram: light,
+            tachyon: false,
             deaf: false,
             live_at: usize::MAX,
             reads: 0,
@@ -93,6 +96,7 @@ impl Keyboard {
             let body = match command {
                 0x01 => vec![2, 14, 1],
                 0x0B => vec![0],
+                0x27 => message(&[Field::number(5, u8::from(self.tachyon))]),
                 0x30 => message(
                     &codes_of()
                         .chunks(21)
@@ -260,5 +264,39 @@ fn a_report_about_a_moving_key_ends_it_and_silence_is_not_believed() {
 fn a_colour_keeps_its_bits() {
     for value in [0, 0xFFFF, 0xF800, 0x07E0, 0x001F, 0x1234] {
         assert_eq!(to_565(from_565(value)), value);
+    }
+}
+
+/// "Tachyon (also sets field 9 = 1 and limits brightness to 179)": `eng1n88r/wooting` 7d4c6ad0, `docs/protocol.md` L120-L121.
+#[test]
+fn with_tachyon_mode_on_the_brightness_stays_within_its_limit() {
+    let mut keyboard = Keyboard::new();
+    keyboard.tachyon = true;
+    keyboard.stored.core = core(100);
+    keyboard.ram.core = core(100);
+    let end = keyboard.wish(Wish::Brightness(180));
+    assert!(
+        matches!(end, End::Refused(why) if why.contains("Tachyon")),
+        "{end:?}"
+    );
+    assert_eq!(keyboard.changes(), [] as [u8; 0]);
+    assert!(matches!(
+        keyboard.wish(Wish::Brightness(179)),
+        End::Confirmed(_)
+    ));
+    assert_eq!(keyboard.stored.core, core(179));
+}
+
+/// `OpenMouse` 518e27c7, `src/wooting/index.ts`: the `UwU` has `hasRGB: false`, the `UwU` RGB `true`.
+#[test]
+fn a_model_without_coloured_lights_is_offered_no_colours() {
+    for (product, lit) in [
+        (0x1500, false),
+        (0x1502, false),
+        (0x1510, true),
+        (0x1320, true),
+    ] {
+        let model = find(0x31E3, product).unwrap();
+        assert_eq!(has(model, (0x31E3, product)), lit, "{product:04X}");
     }
 }

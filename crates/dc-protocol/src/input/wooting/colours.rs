@@ -29,6 +29,12 @@ const COLS: usize = 21;
 
 const ONLY_COLOURS: &str = "on this keyboard only colours and brightness are changed from here";
 const NOT_A_KEY: &str = "this key has no light of its own";
+/// "Tachyon (also sets field 9 = 1 and limits brightness to 179)": `eng1n88r/wooting` 7d4c6ad0, `docs/protocol.md` L120-L121. The number
+/// of the field is the same in the app's own descriptors (`OpenMouse` 518e27c7, `docs/wooting-support.md` L103).
+const TACHYON_FIELD: u32 = 5;
+const TACHYON_MOST: u8 = 179;
+const TOO_BRIGHT: &str =
+    "with Tachyon mode on, the brightness of this keyboard goes to 70% at most";
 const OTHER_COPY: &str = "the copy is of a keyboard with other lights";
 const OTHER_PROFILE: &str = "another profile of the keyboard is in use now; read the colours again";
 
@@ -141,6 +147,8 @@ enum Step {
     Version,
     Active,
     Codes,
+    /// What all keys have, for a brightness: with Tachyon mode on it has a limit.
+    Base,
     Core,
     First,
     Second,
@@ -196,6 +204,8 @@ pub(in crate::input) struct Colours {
     now: Light,
     asked: Option<Light>,
     writes: Vec<Ask>,
+    /// Tachyon mode is on; asked only for a brightness.
+    tachyon: bool,
     wrote: bool,
     end: Option<End>,
 }
@@ -219,6 +229,7 @@ impl Colours {
             now: Light::default(),
             asked: None,
             writes: Vec::new(),
+            tachyon: false,
             wrote: false,
             end: None,
         })
@@ -230,6 +241,7 @@ impl Colours {
             Step::Version => Some(Ask::Version),
             Step::Active => Some(Ask::Active),
             Step::Codes => Some(Ask::Codes(slot)),
+            Step::Base => Some(Ask::Base(slot)),
             Step::Core => Some(Ask::Core(slot)),
             Step::First => Some(Ask::ColoursA(slot)),
             Step::Second => Some(Ask::ColoursB(slot)),
@@ -300,6 +312,18 @@ impl Colours {
                         .filter(|(_, code)| *code != NOTHING)
                         .map(|(place, _)| (place, place))
                         .collect();
+                    self.go_to(if matches!(self.wish, Some(Wish::Brightness(_))) {
+                        Step::Base
+                    } else {
+                        Step::Core
+                    });
+                }
+                None => self.fail(ReadError::NotReported),
+            },
+            Step::Base => match fields(message) {
+                Some(all) => {
+                    let on = all.iter().find_map(|f| f.is(TACHYON_FIELD));
+                    self.tachyon = on.unwrap_or(0) != 0;
                     self.go_to(Step::Core);
                 }
                 None => self.fail(ReadError::NotReported),
@@ -410,6 +434,9 @@ impl Colours {
                 }
             }
             Wish::Brightness(new) => {
+                if self.tachyon && *new > TACHYON_MOST {
+                    return Err(TOO_BRIGHT);
+                }
                 asked.core = with_brightness(&asked.core, *new).ok_or(ONLY_COLOURS)?;
             }
             Wish::Show

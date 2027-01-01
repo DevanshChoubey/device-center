@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use dc_api::ApiError;
 use dc_api::input_devices::{
-    Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyOffer, KeyPosition, KeySet, Painted,
-    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_in_565, key_colour_shown,
+    Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours, KeyOffer,
+    KeyPosition, KeySet, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_in_565,
+    key_colour_shown,
 };
 
 use super::super::galaxy::WriteLine;
@@ -643,10 +644,15 @@ impl Told<'_> {
 
     fn footnote(&self, is_live: bool, clock: &Now) -> String {
         if is_live && self.now.shown.is_none() {
+            let lights = if dc_api::input_devices::key_lights_seen(self.s.ids) {
+                String::new()
+            } else {
+                format!("{KEY_LIGHTS_NOT_SEEN} ")
+            };
             return format!(
                 "The keyboard keeps this itself, in the profile in use, also on another computer. These colours are seen while its effect is \
                  the one for single colours, which is chosen in the maker's app. Saving stores all the lights of the profile, so colours or \
-                 brightness that another program chose and did not save are kept too, or replaced. {KEY_COLOURS_NOT_TRIED} A change counts only \
+                 brightness that another program chose and did not save are kept too, or replaced. {lights}{KEY_COLOURS_NOT_TRIED} A change counts only \
                  when the keyboard confirms it."
             );
         }

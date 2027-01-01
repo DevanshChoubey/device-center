@@ -94,6 +94,15 @@ pub const ZONES_NOT_TRIED: &str = "As far as we know, nobody has tried to change
 pub const KEY_COLOURS_NOT_TRIED: &str =
     "As far as we know, nobody has tried to change the colours of single keys on this model yet.";
 
+/// Said on a Wooting on which nobody saw which light belongs to which key.
+pub const KEY_LIGHTS_NOT_SEEN: &str = "Which light belongs to which key was seen on a 60HE+ only: look whether the right key lights up.";
+
+/// Whether somebody saw on this model which light belongs to which key; asked of keyboards that store before they can be asked.
+#[must_use]
+pub fn key_lights_seen((_, product): (u16, u16)) -> bool {
+    product & 0xFFF0 == 0x1320
+}
+
 /// How a keyboard with 16-bit colours, such as a Wooting, shows `colour`.
 #[must_use]
 pub fn key_colour_in_565(colour: Colour) -> Colour {

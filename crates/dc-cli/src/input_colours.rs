@@ -5,8 +5,8 @@ use std::io::Write as _;
 use clap::Subcommand;
 use dc_api::Ticket;
 use dc_api::input_devices::{
-    Colour, InputDevices, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyPosition, Painted,
-    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, has_key_colours,
+    Colour, InputDevices, InputKeys, KEY_COLOURS_NOT_TRIED, KEY_LIGHTS_NOT_SEEN, KeyColours,
+    KeyPosition, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, has_key_colours,
 };
 use dc_core::DeviceId;
 
@@ -119,7 +119,7 @@ pub(crate) fn run(
     let keys = device.keys.as_ref().ok_or_else(no_keys)?;
     let now = said(devices, id)?;
     let Some(command) = command else {
-        return list(keys, &now);
+        return list(keys, &now, device.ids);
     };
     if let Some(warning) = warning(command, now.stores_before_reading()) {
         writeln!(std::io::stderr().lock(), "{warning}")?;
@@ -277,7 +277,7 @@ fn wanted_of(
     Ok(all)
 }
 
-fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
+fn list(keys: &InputKeys, now: &KeyColours, ids: (u16, u16)) -> Result<u8, Failure> {
     let hex = |c: &Colour| format!("{:02x}{:02x}{:02x}", c.r, c.g, c.b);
     for (key, colour) in &now.keys {
         let old = now.originals.iter().find(|(k, c)| k == key && c != colour);
@@ -298,6 +298,9 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
             ))?;
         }
         say(WOOTING_LIGHTS)?;
+        if !dc_api::input_devices::key_lights_seen(ids) {
+            say(KEY_LIGHTS_NOT_SEEN)?;
+        }
     }
     for (zone, (look, more)) in (1_u8..).zip(&now.zones.looks) {
         let keys = now

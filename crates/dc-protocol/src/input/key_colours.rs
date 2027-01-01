@@ -286,7 +286,8 @@ pub fn is_listed(ids: (u16, u16)) -> bool {
 
 fn wooting_of((vendor, product): (u16, u16)) -> Option<&'static Model> {
     let mut models = wooting::MODELS.iter();
-    models.find(|m| (m.vendor, m.product) == (vendor, product))
+    // The UwU without RGB has no coloured lights (`OpenMouse` 518e27c7, `src/wooting/index.ts`, `hasRGB: false`).
+    models.find(|m| (m.vendor, m.product) == (vendor, product) && m.product & 0xFFF0 != 0x1500)
 }
 
 /// The same for one that speaks VIA.
