@@ -1317,6 +1317,26 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
 - **Not built:** macOS by Bluetooth (no channel) and a Unifying receiver under Linux (what is typed passes there).
 
 
+## Lights that follow (no new commands)
+
+Added 2027-01-01. `crates/dc-api/src/live_lights.rs` changes a light's colour through the same change as the one a game or the program in front makes (`set_for_now`): it goes out only
+where a change is **known not to be stored** (`dc_protocol::input::unstored`, with each entry's source), and the guard lets nothing else through. Today: Razer Basilisk V3 (0099), V3 Pro (00AA,
+00AB) and V3 Pro 35K (00CC, 00CD), VIA keyboards, and Logitech devices whose light the device says is not kept. A change the device does not confirm ends it for that light. No SteelSeries,
+Corsair or other light is changed by it. The screen (X11, Windows) and the sound level (Linux, `parec`) are read only while it is on and are kept nowhere. Not tried on a device.
+
+**Left out of G HUB, Options+ and Synapse, and why**
+
+| What | Why |
+|---|---|
+| Logitech's newer lights (8071, G502 X Plus and others) | On `NEVER_SENT`: the program takes the lights over and nothing reads them back. Logitech's papers `x8071_rgbeffects_v4.pdf` and `x8081_perkeylighting_v0.pdf` are public (mevdschee/logirgb 210216ec); opening it needs a yes from the owner |
+| Razer lift-off distance and calibration (0B 02 to 0D) | Calibration never. The distance (0B 0B) waits for the owner; the sources disagree on its bytes |
+| Razer own effects for each key (Chroma Studio) | Keyboards: not this work's files; custom frames are not studied here |
+| Logitech's Actions Ring | It needs a menu window at the pointer that takes no focus, which Wayland gives no program; not built |
+| Effects that follow a game or Hue lamps | Each game has its own integration with the maker's program; Hue would use the network |
+| Microphone effects | [A plan](research/microphone-effects.md) |
+| Headset THX and equalizer the headset does not have | A virtual sound device on Windows and macOS; on Linux the sound correction of Bluetooth headphones exists (`soundfix`) |
+| Lua scripts, Flow, sharing and accounts, firmware, Logitech feature 0003 | Left out on purpose |
+
 ## SteelSeries
 
 Vendor `1038`. Batteries of wireless mice and keyboards, and the settings and buttons of those that can tell them. Read
