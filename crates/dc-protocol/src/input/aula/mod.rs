@@ -1,4 +1,4 @@
-//! AULA mice of the V9 and X9 series (Evision), by their cable or their receiver. Only the battery is read.
+//! AULA mice of the V9 and X9 series (Evision), by their cable or their receiver: the battery, and by the cable the buttons.
 //!
 //! Report 4 of 63 bytes out and in, on usage page FF1C; the answer repeats the command. The interface also sends keys, so the app does not open it where
 //! the system hands over all of it: on Linux the helper program asks.
@@ -6,6 +6,8 @@
 //! derived-upstream, facts only: `shDavlatbek/aulaar` `564ad4e8` (GPL-2.0), `docs/PROTOCOL.md`, which reads AULA HUB (`hub.aulacn.com`), the module
 //! `vision` of its SDK; and that a relative of these mice repeats the command in that place: `OpenMouse-Project/mouse-protocol` `ef29e64d` (AGPL-3.0),
 //! `src/wallhack/index.ts`. What is open and what is not: `docs/input-id-audit.md`, "AULA".
+
+pub(super) mod buttons;
 
 use std::time::Duration;
 
@@ -25,6 +27,16 @@ const VENDOR: u16 = 0x320F;
 pub const ONLINE: u16 = 0xAA;
 /// The battery in percent.
 pub const BATTERY: u16 = 0x1A;
+/// The beginning and the end of a transfer of a table.
+pub const BEGIN: u16 = 0x01;
+/// See [`BEGIN`].
+pub const END: u16 = 0x02;
+/// The buttons as they were when the mouse was new.
+pub const BUTTONS_NEW: u16 = 0x07;
+/// The buttons as they are now.
+pub const BUTTONS_NOW: u16 = 0x08;
+/// Writing the buttons.
+pub const SET_BUTTONS: u16 = 0x09;
 /// How often a question is sent; each further time only after a silence.
 const SENDS: u8 = 3;
 /// The most reports read after one question: a mouse also says things nobody asked for.
@@ -99,11 +111,25 @@ const fn asks(command: u16, name: &'static str, first: &'static str, second: &'s
     }
 }
 
-/// What is sent: questions alone. Beside each are its place in the list of commands, and how one is built.
+const fn part(command: u16, name: &'static str, line: &'static str) -> Sent {
+    Sent {
+        purpose: Purpose::Change {
+            read_back: BUTTONS_NOW,
+        },
+        ..asks(command, name, line, hub!("L73"))
+    }
+}
+
+/// What is sent: questions, and the buttons. Beside each are its place in the list of commands, and how one is built.
 #[rustfmt::skip]
 pub const SENT: &[Sent] = &[
     asks(ONLINE, "whether the receiver reaches its mouse", hub!("L98"), hub!("L73")),
     asks(BATTERY, "battery", hub!("L97"), hub!("L73")),
+    asks(BUTTONS_NEW, "the buttons of when it was new", hub!("L93"), hub!("L141")),
+    asks(BUTTONS_NOW, "the buttons", hub!("L93"), hub!("L141")),
+    part(BEGIN, "begin a transfer", hub!("L92")),
+    part(END, "end a transfer", hub!("L92")),
+    part(SET_BUTTONS, "write the buttons", hub!("L94")),
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -116,11 +142,6 @@ pub const NEVER_SENT: &[NeverSent] = &[
         0x06,
         "settings",
         "it writes the whole block; not offered yet",
-    ),
-    never(
-        0x09,
-        "buttons",
-        "it can take the left button away; not offered yet",
     ),
     never(0x0D, "factory reset", "it erases what the person set"),
     never(0x15, "macros", "macros are left alone"),
@@ -136,12 +157,36 @@ fn report(command: u16, by_cable: bool) -> Vec<u8> {
     report
 }
 
+/// The report of a part of a transfer of the buttons, by the cable. A table that is written goes behind the length, the place
+/// and a zero.
+fn table_report(command: u16, table: &[u8]) -> Vec<u8> {
+    let number = u8::try_from(command).unwrap_or(0);
+    let piece = if matches!(command, BEGIN | END) {
+        56
+    } else {
+        u8::try_from(buttons::TABLE).unwrap_or(0)
+    };
+    let mut report = vec![VISION, 0, 0, number, piece, 0, 0, 0];
+    report.extend_from_slice(table);
+    report.resize(VISION_LENGTH, 0);
+    report
+}
+
 /// The command of `bytes`, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let command = u16::from(*bytes.get(3)?);
     let known = SENT.iter().any(|s| s.command == command);
-    let ours = [true, false].iter().any(|c| report(command, *c) == bytes);
+    let asks = matches!(command, ONLINE | BATTERY);
+    let ours = match command {
+        // The whole table, and one that keeps a left and a right click.
+        SET_BUTTONS => {
+            let table = bytes.get(8..8 + buttons::TABLE)?;
+            buttons::may_write(table) && table_report(command, table) == bytes
+        }
+        BEGIN | END | BUTTONS_NEW | BUTTONS_NOW => table_report(command, &[]) == bytes,
+        _ => asks && [true, false].iter().any(|c| report(command, *c) == bytes),
+    };
     (known && ours).then_some(command)
 }
 

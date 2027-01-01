@@ -190,6 +190,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Lamzu { .. }
         | Layout::Rapoo(_)
         | Layout::Glorious(_)
+        | Layout::Aula(_)
         | Layout::Wooting(_)
         | Layout::MchoseHe { .. } => None,
     }
