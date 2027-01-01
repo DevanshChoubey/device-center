@@ -276,15 +276,11 @@ impl AppCore {
     }
 
     /// Before the app ends: following ends, and the old lights are waited for, for a short while. Whether to wait.
-    ///
-    /// Nothing else runs the app then, with no window: the answers of the devices are taken in here.
     pub(super) fn close_lights(&mut self) -> bool {
         let now = self.clock.now();
         if self.live_lights.follow != Follow::Off {
             self.live_lights.choose(Follow::Off, now);
         }
-        let system = self.batteries.others(&self.devices, &[], &[]);
-        self.input_devices.tick(&system);
         let millis = u64::try_from(now.as_millis()).unwrap_or(0);
         self.live_lights.keep(millis);
         let list = self.input_devices.list().to_vec();
