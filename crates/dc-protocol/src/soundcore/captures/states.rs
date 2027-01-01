@@ -250,6 +250,10 @@ const LISTED: &[(SoundcoreModelId, &[u16])] = &[
         &[0x0101, 0x0283, 0x0187, 0x0183, 0x0481],
     ),
     (SoundcoreModelId::A20i, &[0x0101, 0x0283, 0x0183, 0x0481]),
+    // Built by the maker's app with the classes of the A3948 (PairFree `PROTOCOL_RESEARCH_2026_11_13.md:55`, 67877f4, read 2027-01-01).
+    (SoundcoreModelId::LifeP2Mini, &[0x0101, 0x0183, 0x0481]),
+    // The maker's app has its noise control (PairFree `docs/soundcore/PROTOCOL.md:733-739`, 67877f4, read 2027-01-01).
+    (SoundcoreModelId::P31i, &[0x0101, 0x0681]),
     (
         SoundcoreModelId::R60iNc,
         &[0x0101, 0x0681, 0x0481, 0x0186, 0x0183, 0x1082, 0x0387],

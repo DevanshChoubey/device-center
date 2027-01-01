@@ -363,6 +363,13 @@ type Pins = &'static [(&'static str, &'static str)];
 /// The entries of [`pinned`].
 const PINNED: &[(SoundcoreModelId, Pins)] = &[
     (
+        SoundcoreModelId::P31i,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2027-01-01",
+        )],
+    ),
+    (
         SoundcoreModelId::LifeTune,
         &[(
             "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
@@ -975,7 +982,11 @@ fn every_entry_says_what_kind_of_source_it_has() {
         }
         if let Source::Command { url, date, .. } = second {
             assert!(url.contains("/blob/") && url.contains("#L"), "{label}");
-            assert!(date.starts_with("2026-12-"), "{label}");
+            // read when the entry was written
+            assert!(
+                date.starts_with("2026-12-") || date.starts_with("2027-"),
+                "{label}"
+            );
         }
     }
     official.sort_unstable_by_key(|(m, id)| (format!("{m:?}"), *id));
@@ -999,6 +1010,8 @@ fn every_entry_says_what_kind_of_source_it_has() {
             (SoundcoreModelId::LifeDot2s, 0x0101),
             (SoundcoreModelId::LifeNote3, 0x0101),
             (SoundcoreModelId::LifeNote3s, 0x0101),
+            (SoundcoreModelId::LifeP2Mini, 0x0183),
+            (SoundcoreModelId::LifeP2Mini, 0x0481),
             (SoundcoreModelId::LifeQ30, 0x0681),
             (SoundcoreModelId::LifeQ35, 0x0101),
             (SoundcoreModelId::LifeQ35, 0x0681),
@@ -1009,6 +1022,7 @@ fn every_entry_says_what_kind_of_source_it_has() {
             (SoundcoreModelId::P20i, 0x0187),
             (SoundcoreModelId::P20i, 0x0283),
             (SoundcoreModelId::P20i, 0x0481),
+            (SoundcoreModelId::P31i, 0x0681),
             (SoundcoreModelId::R50iVi, 0x0101),
             (SoundcoreModelId::R50iVi, 0x0183),
             (SoundcoreModelId::R50iVi, 0x0187),

@@ -42,7 +42,6 @@ const fn source(name: &'static str, id: u16, url: &'static str) -> Source {
     }
 }
 
-const OPENSCQ30: &str = "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1202.rs#L51";
 const OPENSCQ30_P40I: &str = "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L42";
 
 /// All of them.
@@ -59,12 +58,6 @@ pub static TRIED: &[Tried] = &[
         ),
     },
     // The rest of the block goes back byte for byte.
-    Tried {
-        model: "P31i",
-        trial: BudsTrial::NoiseMode,
-        sends: &["06 81: the block that was read, with 00 first"],
-        source: source("06 81, the sound modes", 0x0681, OPENSCQ30),
-    },
     Tried {
         model: "P40i",
         trial: BudsTrial::NoiseMode,
