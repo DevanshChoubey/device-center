@@ -8,8 +8,19 @@ Mice, keyboards and headsets with a USB receiver need no pairing: plug the recei
 
 ## In the app
 
-Put the device in pairing mode, open **Add device**, and pick it from the list. The
-list shows a guess at the model from the name ("Likely Galaxy Buds Pro"), and by default only
+Put the device in pairing mode (for most earbuds: open the case and hold its button until the light
+blinks), open **Add device**, and pick it from the list.
+
+**Nearby** lists only what this scan hears, over classic Bluetooth and Bluetooth Low Energy. A device
+that is not in pairing mode, or is busy with another device, usually stays silent and is not listed.
+A row goes about 30 seconds after the device was last heard (BlueZ's default). Devices without a
+name are only counted ("4 more without a name"). An audio device that so far is heard over Low
+Energy only has no Pair button, as its sound needs classic Bluetooth.
+
+**Already paired with this computer** lists every device the system has paired, also those Device
+Center has no controls for, with its state and "Open" or "Connect".
+
+The list shows a guess at the model from the name ("Likely Galaxy Buds Pro"), and by default only
 devices that look like audio devices; "Show all nearby" lists the rest. The app then shows what it
 is about to do (the device, the model guess, what controls it would get, and that it pairs the
 device with this computer, marks it trusted and connects it) and pairs only after you confirm. If
@@ -22,6 +33,7 @@ as the model.
 
 ```bash
 dcx scan                  # nearby devices: short id, name, model guess
+dcx scan --all            # also those that do not look like audio devices
 dcx pair a1b2c3d4         # short id from `dcx scan`, or the exact name
 ```
 

@@ -5,6 +5,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ## Unreleased
 
+### Fixed
+
+- Linux: Add a device and `dcx scan` missed devices that the system's own Bluetooth list showed. Devices heard over Bluetooth Low Energy are now listed, devices without a name are counted in one line, and everything already paired with the computer has its own group with its state, also devices Device Center has no controls for. The page says how to put a device in pairing mode. An audio device heard over Low Energy only cannot be paired yet, and the page says so. Not checked on a real computer.
+
 ### Added
 
 - Soundcore: the R50i VI is a model of its own now, and the R50i and P25i are recognised by the services they list. The A20i, P20i, P25i, R50i and R50i VI can change the touch tone, the equalizer presets and what a single, double and long press does; all but the A20i gaming mode, and the A20i a curve of your own. No source says which service the R50i VI opens, so it is tried by its name and changed only once its state names it. A real R50i VI reads on Linux; no change has been tried on a real one.
