@@ -1,16 +1,19 @@
 //! How loud the default output plays, from `parec` on its monitor: 8000 values a second, of which only a level is kept.
 //!
 //! **Never a microphone.** The source is named: the monitor of the default output. After `parec` began, `pactl` is asked
-//! which source its stream is on, and again every two seconds; only a stream on a monitor is listened to. When that
-//! cannot be seen, nothing is listened to. `pactl` is asked with `LC_ALL=C`.
+//! which source its stream is on; only a stream on a monitor is listened to. It is asked again before each level is
+//! given, so that a level measured after the stream was moved is never used. When that cannot be seen, nothing is
+//! listened to. `pactl` is asked with `LC_ALL=C`, and not waited for for long.
+//!
+//! Stopping waits for nothing: the thread is told, its `parec` is ended, and it ends by itself.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{NoSource, Quiet};
 
@@ -18,8 +21,10 @@ use super::{NoSource, Quiet};
 const PART: usize = 1600;
 /// The mean value of a loud sound, which counts as 100.
 const LOUD: u64 = 8000;
-/// How often, in parts, the source of the stream is looked at again: every two seconds.
-const LOOK_EVERY: u32 = 20;
+/// After how many parts the source of the stream is looked at again and a level is given: twice a second.
+const LOOK_EVERY: u32 = 5;
+/// How long `pactl` has to answer.
+const PACTL_WITHIN: Duration = Duration::from_secs(2);
 /// How long before it is tried again.
 const AGAIN: Duration = Duration::from_secs(3);
 /// How long the stream is waited for in `pactl`'s list.
@@ -31,9 +36,27 @@ struct Shared {
     /// The `parec` that runs, so that dropping can end its output.
     child: Mutex<Option<Child>>,
     changed: Arc<dyn Fn() + Send + Sync>,
+    stopping: AtomicBool,
 }
 
 impl Shared {
+    fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+
+    /// Keeps the `parec` that just began, so that stopping ends it; one that began too late is ended here.
+    fn hold(&self, mut child: Child) -> bool {
+        let mut held = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.stopping() {
+            drop(held);
+            let _ = child.kill();
+            let _ = child.wait();
+            return false;
+        }
+        *held = Some(child);
+        true
+    }
+
     fn say(&self, now: Result<u8, Quiet>) {
         let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
         let differs = *heard != now;
@@ -67,7 +90,6 @@ struct Programs {
 pub(super) struct Recording {
     shared: Arc<Shared>,
     stop: Sender<()>,
-    thread: Option<JoinHandle<()>>,
 }
 
 impl Recording {
@@ -97,18 +119,15 @@ impl Recording {
             heard: Mutex::new(Err(Quiet::NotYet)),
             child: Mutex::new(None),
             changed,
+            stopping: AtomicBool::new(false),
         });
         let theirs = Arc::clone(&shared);
         let (stop, stopped) = channel();
-        let thread = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("dc-sound-level".to_owned())
             .spawn(move || run(&programs, &theirs, &stopped))
             .map_err(|_| NoSource::NotHere)?;
-        Ok(Self {
-            shared,
-            stop,
-            thread: Some(thread),
-        })
+        Ok(Self { shared, stop })
     }
 
     pub(super) fn heard(&self) -> Result<u8, Quiet> {
@@ -122,12 +141,10 @@ impl Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
+        self.shared.stopping.store(true, Ordering::SeqCst);
         let _ = self.stop.send(());
-        // Its output ends, and with it the reading.
+        // Its output ends, and with it the reading. The thread is not waited for: this can be the window's.
         self.shared.end_child();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -145,24 +162,47 @@ fn run(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) {
     }
 }
 
-fn asked(pactl: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new(pactl)
+/// What `pactl` says; `None` when it failed, took too long, or nobody wants to know any more.
+fn asked(pactl: &Path, shared: &Shared, args: &[&str]) -> Option<String> {
+    if shared.stopping() {
+        return None;
+    }
+    let mut child = Command::new(pactl)
         .args(args)
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let mut out = child.stdout.take()?;
+    let (send, said) = channel();
+    let reader = std::thread::Builder::new().spawn(move || {
+        let mut text = Vec::new();
+        let _ = send.send(out.read_to_end(&mut text).ok().map(|_| text));
+    });
+    let until = Instant::now().checked_add(PACTL_WITHIN);
+    let text = loop {
+        match said.recv_timeout(STEP) {
+            Ok(text) => break text,
+            Err(RecvTimeoutError::Timeout)
+                if !shared.stopping() && until.is_some_and(|u| Instant::now() < u) => {}
+            Err(_) => break None,
+        }
+    };
+    if reader.is_err() || text.is_none() {
+        let _ = child.kill();
+    }
+    let done = child.wait().ok()?;
+    let text = text.filter(|_| done.success())?;
+    Some(String::from_utf8_lossy(&text).into_owned())
 }
 
 /// The monitor of the default output, when there is one.
-fn monitor(pactl: &Path) -> Option<String> {
-    let sink = asked(pactl, &["get-default-sink"])?;
+fn monitor(pactl: &Path, shared: &Shared) -> Option<String> {
+    let sink = asked(pactl, shared, &["get-default-sink"])?;
     let wanted = format!("{}.monitor", sink.trim());
-    let sources = asked(pactl, &["list", "short", "sources"])?;
+    let sources = asked(pactl, shared, &["list", "short", "sources"])?;
     let there = sources
         .lines()
         .any(|l| l.split('\t').nth(1) == Some(wanted.as_str()));
@@ -170,10 +210,10 @@ fn monitor(pactl: &Path) -> Option<String> {
 }
 
 /// Whether the stream of the program `pid` is on the source `monitor`; `None` while it is not listed.
-fn on_monitor(pactl: &Path, pid: u32, monitor: &str) -> Option<bool> {
-    let outputs = asked(pactl, &["list", "source-outputs"])?;
+fn on_monitor(pactl: &Path, shared: &Shared, pid: u32, monitor: &str) -> Option<bool> {
+    let outputs = asked(pactl, shared, &["list", "source-outputs"])?;
     let source = source_of(&outputs, pid)?;
-    let sources = asked(pactl, &["list", "short", "sources"])?;
+    let sources = asked(pactl, shared, &["list", "short", "sources"])?;
     let name = sources.lines().find_map(|l| {
         let mut parts = l.split('\t');
         (parts.next()?.trim() == source).then(|| parts.next())?
@@ -194,7 +234,11 @@ fn source_of(outputs: &str, pid: u32) -> Option<&str> {
 
 /// One run of `parec`; why it ended, or `None` when it was asked to.
 fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Option<Quiet> {
-    let Some(monitor) = monitor(&programs.pactl) else {
+    let found = monitor(&programs.pactl, shared);
+    if shared.stopping() {
+        return None;
+    }
+    let Some(monitor) = found else {
         return Some(Quiet::NoMonitor);
     };
     let child = Command::new(&programs.parec)
@@ -215,14 +259,16 @@ fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Optio
     };
     let pid = child.id();
     let out = child.stdout.take();
-    *shared.child.lock().unwrap_or_else(PoisonError::into_inner) = Some(child);
+    if !shared.hold(child) {
+        return None;
+    }
     let Some(mut out) = out else {
         return Some(Quiet::NotRunning);
     };
     // Nothing of it is counted before it is seen to be on the monitor.
     let mut seen = None;
     for _ in 0..APPEARS {
-        seen = on_monitor(&programs.pactl, pid, &monitor);
+        seen = on_monitor(&programs.pactl, shared, pid, &monitor);
         if seen.is_some() {
             break;
         }
@@ -230,6 +276,9 @@ fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Optio
             Err(RecvTimeoutError::Timeout) => {}
             Ok(()) | Err(RecvTimeoutError::Disconnected) => return None,
         }
+    }
+    if shared.stopping() {
+        return None;
     }
     match seen {
         Some(true) => {}
@@ -239,15 +288,18 @@ fn listen(programs: &Programs, shared: &Shared, stopped: &Receiver<()>) -> Optio
     let mut part = [0_u8; PART];
     let mut parts = 0_u32;
     while out.read_exact(&mut part).is_ok() {
-        shared.say(Ok(level_of(&part)));
         parts = parts.wrapping_add(1);
-        if parts.is_multiple_of(LOOK_EVERY)
-            && (on_monitor(&programs.pactl, pid, &monitor) != Some(true)
-                || self::monitor(&programs.pactl).as_ref() != Some(&monitor))
+        if !parts.is_multiple_of(LOOK_EVERY) {
+            continue;
+        }
+        // Looked at after it was measured: a level of anything but the monitor is thrown away.
+        if on_monitor(&programs.pactl, shared, pid, &monitor) != Some(true)
+            || self::monitor(&programs.pactl, shared).as_ref() != Some(&monitor)
         {
             // Moved, or another output is the default now: begun anew.
-            return Some(Quiet::NotRunning);
+            return (!shared.stopping()).then_some(Quiet::NotRunning);
         }
+        shared.say(Ok(level_of(&part)));
     }
     match stopped.try_recv() {
         Ok(()) => None,
