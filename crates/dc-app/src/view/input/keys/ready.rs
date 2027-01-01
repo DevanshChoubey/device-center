@@ -318,7 +318,8 @@ impl Told<'_> {
             | KeyRequest::Deeper(..)
             | KeyRequest::Macro(_)
             | KeyRequest::PutAllBack
-            | KeyRequest::Keep => false,
+            | KeyRequest::Keep
+            | KeyRequest::Profile(_) => false,
         };
         let ended = match self.ask {
             Ask::Ended(requested, end) => Some((*requested, end.is_err())),

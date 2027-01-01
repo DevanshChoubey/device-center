@@ -168,7 +168,7 @@ fn keys_are_painted_after_a_copy_and_get_their_colours_back() {
     rig.service.read_key_colours(rig.id).wait().unwrap();
     let before = rig.colours();
     assert!(before.originals.is_empty() && before.changed().is_empty());
-    assert!(!before.shown && !before.other_effect);
+    assert!(before.shown == Some(false) && !before.other_effect);
     let old = rig.keyboard.with(|k| k.ram.clone());
 
     let painted = rig.service.paint_keys(rig.id, vec![(W, RED), (A, RED)]);
@@ -194,10 +194,10 @@ fn showing_them_keeps_the_old_effect() {
     let show = rig.service.show_key_colours(rig.id);
     assert_eq!(show.wait(), Ok(Painted::Confirmed));
     let now = rig.colours();
-    assert!(now.shown && now.other_effect && now.changed().is_empty());
+    assert!(now.shown == Some(true) && now.other_effect && now.changed().is_empty());
     let back = rig.service.put_effect_back(rig.id);
     assert_eq!(back.wait(), Ok(Painted::Confirmed));
-    assert!(!rig.colours().shown && !rig.colours().other_effect);
+    assert!(rig.colours().shown == Some(false) && !rig.colours().other_effect);
     assert_eq!(rig.keyboard.with(|k| (k.effect, k.writes)), (5, 0));
 }
 

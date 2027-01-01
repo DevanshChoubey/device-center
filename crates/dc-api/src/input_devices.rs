@@ -53,8 +53,9 @@ pub use dc_core::input::{
 pub use dc_core::input_keys::{
     ComputerKey, Counts, DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction,
     KeyBinding, KeyChange, KeyDeeper, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer,
-    KeyPosition, KeySet, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction, OtherAction,
-    PairRoom, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves, SecondPress,
+    KeyPosition, KeyProfiles, KeySet, KeyStroke, MediaKey, MoreKeys, MouseButton, MouseFunction,
+    OtherAction, PairRoom, PairWays, PressDepth, RapidDistances, RapidMove, RapidMoves,
+    SecondPress,
 };
 pub use dc_core::layers::{KeyLayers, LayerKey, NoWay, does as layer_action, of as layer_key};
 pub use dc_core::macros::Macro;
@@ -70,7 +71,7 @@ pub use json::{
     macro_outcome as json_macro_outcome, outcome as json_outcome,
 };
 pub use key_colours::{
-    KEY_COLOURS_NOT_TRIED, KeyColours, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook,
+    KEY_COLOURS_NOT_TRIED, KeyColours, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, Zones,
     has_key_colours, key_colour_in_565, key_colour_shown,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
@@ -1128,6 +1129,8 @@ mod tests_logitech;
 mod tests_macros;
 #[cfg(test)]
 mod tests_mchose;
+#[cfg(test)]
+mod tests_mchose_he;
 #[cfg(test)]
 mod tests_one_colour;
 #[cfg(all(test, feature = "desktop"))]

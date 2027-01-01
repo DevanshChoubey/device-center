@@ -490,7 +490,10 @@ impl Told<'_> {
             not_sent: self.not_sent(free),
             line,
             retry: retry.filter(|_| free),
-            shown: self.now.knows_effect.then(|| self.on_the_keyboard(free)),
+            shown: self
+                .now
+                .shown
+                .map(|shown| self.on_the_keyboard(shown, free)),
             brightness: self.brightness(free),
             zones: self.zones(&chosen, free),
             footnote: self.footnote(is_live, clock),
@@ -527,12 +530,12 @@ impl Told<'_> {
     }
 
     fn zones(&self, chosen: &[KeyPosition], free: bool) -> Option<ZonesView> {
-        if self.now.zones.is_empty() {
+        if self.now.zones.keys.is_empty() {
             return None;
         }
         let it = name(self.s);
         let rows = (0_u8..)
-            .zip(&self.now.looks)
+            .zip(&self.now.zones.looks)
             .map(|(zone, (look, more))| {
                 let number = u16::from(zone).saturating_add(1);
                 let effect = ZONE_EFFECTS.iter().find(|(n, _)| *n == look.effect);
@@ -541,7 +544,7 @@ impl Told<'_> {
                     (_, Some((_, words))) => words,
                     (_, None) => "an effect of the keyboard's own",
                 };
-                let keys = self.now.zones.iter().filter(|z| z.1 == zone).count();
+                let keys = self.now.zones.keys.iter().filter(|z| z.1 == zone).count();
                 let turns = match more {
                     0 => String::new(),
                     1 => " Another effect takes turns with it, set in the maker's app; choosing one here takes that out.".to_owned(),
@@ -586,12 +589,12 @@ impl Told<'_> {
             rows,
             keys: chosen.to_vec(),
             enabled: free,
-            shown: if self.now.zones_shown {
+            shown: if self.now.zones.shown {
                 ("The keyboard shows the zones", false)
             } else {
                 ("The keyboard shows something else", true)
             },
-            back: self.now.zones_changed,
+            back: self.now.zones.changed,
             line,
             footnote: format!(
                 "The keyboard keeps this itself. A change is stored at once, and what the keyboard had before the first one here is kept on this \
@@ -618,7 +621,7 @@ impl Told<'_> {
             "Sent, not confirmed yet.".to_owned()
         } else {
             let keys = keys_in_words(n);
-            let too = if self.now.knows_effect {
+            let too = if self.now.shown.is_some() {
                 ""
             } else {
                 " Saving also keeps colours and brightness that were chosen elsewhere and not saved, or replaces them."
@@ -634,7 +637,7 @@ impl Told<'_> {
     }
 
     fn footnote(&self, is_live: bool, clock: &Now) -> String {
-        if is_live && !self.now.knows_effect {
+        if is_live && self.now.shown.is_none() {
             return format!(
                 "The keyboard keeps this itself, in the profile in use, also on another computer. These colours are seen while its effect is \
                  the one for single colours, which is chosen in the maker's app. Saving stores all the lights of the profile, so colours or \
@@ -718,9 +721,9 @@ impl Told<'_> {
         }
     }
 
-    fn on_the_keyboard(&self, free: bool) -> ShownRow {
+    fn on_the_keyboard(&self, is_shown: bool, free: bool) -> ShownRow {
         let it = name(self.s);
-        let button = match (self.now.shown, self.now.other_effect) {
+        let button = match (is_shown, self.now.other_effect) {
             (false, _) => Some(("Show them", ColourStep::Show)),
             (true, true) => Some(("Put the old effect back", ColourStep::OldEffect)),
             (true, false) => None,
@@ -753,12 +756,12 @@ impl Told<'_> {
             ) => (WriteLine::None, None),
         };
         ShownRow {
-            title: if self.now.shown {
+            title: if is_shown {
                 "The keyboard shows these colours"
             } else {
                 "The keyboard shows something else"
             },
-            sub: if self.now.shown {
+            sub: if is_shown {
                 "Its effect is \"Colour of each key\"."
             } else {
                 "Its effect is another one now. These colours are seen while it is \"Colour of each key\"."

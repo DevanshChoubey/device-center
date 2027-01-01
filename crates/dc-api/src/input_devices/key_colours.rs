@@ -31,31 +31,36 @@ const OTHER: &str =
     "another Device Center, the app or dcx, changes such colours now; try again when it is done";
 const NO_ORIGINAL: &str = "nothing was changed here, so there is nothing to put back";
 
+/// The zones of a keyboard: each key is in one, and each zone has an effect of its own.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Zones {
+    /// The zone of each key, from 0; empty for a keyboard without zones.
+    pub keys: Vec<(KeyPosition, u8)>,
+    /// What each zone shows, and how many more effects take turns with it in the maker's app.
+    pub looks: Vec<(ZoneLook, usize)>,
+    /// Whether the keyboard shows the zones: its effect is the one for them.
+    pub shown: bool,
+    /// Whether the zones or their effects are others than before the first change here.
+    pub changed: bool,
+}
+
 /// The colours of the keys, as the keyboard said at that time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyColours {
     /// Each key that has a light, with its colour at full brightness.
     pub keys: Vec<(KeyPosition, Colour)>,
-    /// Whether the keyboard shows them: another effect hides them.
-    pub shown: bool,
+    /// Whether the keyboard shows them: another effect hides them. `None` where its effect does not say.
+    pub shown: Option<bool>,
     /// What the keys had before the first change here; empty when nothing was changed here.
     pub originals: Vec<(KeyPosition, Colour)>,
     /// Whether the effect is another one than before that change.
     pub other_effect: bool,
-    /// The zone of each key, from 0; empty for a keyboard without zones.
-    pub zones: Vec<(KeyPosition, u8)>,
-    /// What each zone shows, and how many more effects take turns with it in the maker's app.
-    pub looks: Vec<(ZoneLook, usize)>,
-    /// Whether the keyboard shows the zones: its effect is the one for them.
-    pub zones_shown: bool,
     /// The brightness of the whole light, where it is changed on this page.
     pub brightness: Option<u8>,
     /// What it was before the first change here; `None` when nothing was changed here.
     pub original_brightness: Option<u8>,
-    /// Whether the keyboard's effect says that these colours are seen. Where not, [`Self::shown`] says nothing.
-    pub knows_effect: bool,
-    /// Whether the zones or their effects are others than before the first change here.
-    pub zones_changed: bool,
+    /// The zones, on a keyboard that has them; else empty.
+    pub zones: Zones,
     /// When it was asked.
     pub read_at: Timestamp,
     /// The keyboard was not away since then.
@@ -185,17 +190,18 @@ impl Shared {
     ) {
         let colours = KeyColours {
             keys: said.keys(),
-            shown: said.are_shown(),
+            shown: said.knows_effect().then(|| said.are_shown()),
             originals: kept.map_or_else(Vec::new, |kept| said.colours_in(kept)),
             other_effect: kept.is_some_and(|kept| !said.has_the_effect_of(kept)),
             brightness: said.brightness(),
             original_brightness: kept
                 .and_then(dc_protocol::input::key_colours::KeyColours::brightness_in),
-            knows_effect: said.knows_effect(),
-            zones: said.zones(),
-            looks: said.looks(),
-            zones_shown: said.are_zones_shown(),
-            zones_changed: kept.is_some_and(|kept| !said.has_the_zones_of(kept)),
+            zones: Zones {
+                keys: said.zones(),
+                looks: said.looks(),
+                shown: said.are_zones_shown(),
+                changed: kept.is_some_and(|kept| !said.has_the_zones_of(kept)),
+            },
             read_at,
             current: true,
         };

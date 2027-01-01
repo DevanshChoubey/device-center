@@ -19,7 +19,7 @@ use super::*;
 use crate::headsets::descriptor;
 use crate::input::keys::{
     back_up, change, change_depths, change_job, changed_bottoms, changed_depths, changed_jobs,
-    changed_rapid, changed_tops, depths_as_before, read, restore,
+    changed_rapid, changed_tops, depths_as_before, read, restore, use_profile,
 };
 use crate::input::{ask, find, guard, opened_only_for_settings};
 
@@ -149,6 +149,15 @@ impl Keyboard {
             0xA0 => part(&self.table, 0),
             0xA4 => part(&self.modtap, 0),
             0xA6 => part(&self.toggle, 0),
+            0x0E => {
+                let data = sent[9..9 + count].to_vec();
+                if !self.deaf {
+                    self.profiles.copy_from_slice(&data);
+                    // The settings of a profile name its first layer.
+                    self.config[1] = data[2 + usize::from(data[0])] * 4;
+                }
+                data
+            }
             0xA5 | 0xA7 => {
                 let data = sent[9..9 + count].to_vec();
                 let table = if command == 0xA5 {
@@ -1071,4 +1080,49 @@ fn a_job_is_not_given_where_it_cannot_be() {
     confirmed(jobs_of(&mut keyboard, &mut backup, A, stays));
     refused(jobs_of(&mut keyboard, &mut backup, A, pair(D)));
     assert!(keyboard.sent.iter().all(|s| s[2] != 0x09));
+}
+
+#[test]
+fn another_profile_is_put_in_use_with_the_rest_of_the_list_as_it_was() {
+    let mut keyboard = Keyboard::new();
+    let said = keyboard.profiles.clone();
+    let model = keyboard.model();
+    let outcome = keyboard.talk(use_profile(model, 2).unwrap());
+    let KeyOutcome::Confirmed(reading) = outcome else {
+        panic!("{outcome:?}");
+    };
+    // The third of the three, with its keys.
+    assert_eq!(reading.map.profile, 2);
+    let profiles = reading.more.profiles.unwrap();
+    assert_eq!(
+        (profiles.in_use, profiles.count, profiles.not_tried),
+        (2, 3, false)
+    );
+    let writes: Vec<&Vec<u8>> = keyboard.sent.iter().filter(|r| r[2] == 0x0E).collect();
+    let [write] = writes.as_slice() else {
+        panic!("{writes:02X?}");
+    };
+    assert_eq!(write[9], 2);
+    assert_eq!(write[10..], said[1..]);
+    // Nothing else of the keyboard is changed.
+    let changes = [0x09, 0xA1, 0xA5, 0xA7];
+    assert!(keyboard.sent.iter().all(|r| !changes.contains(&r[2])));
+}
+
+#[test]
+fn a_profile_that_is_not_taken_or_there_already_or_missing_is_said_so() {
+    let mut keyboard = Keyboard::new();
+    keyboard.deaf = true;
+    let model = keyboard.model();
+    let outcome = keyboard.talk(use_profile(model, 0).unwrap());
+    assert!(matches!(outcome, KeyOutcome::Differs(..)), "{outcome:?}");
+    keyboard.deaf = false;
+    let outcome = keyboard.talk(use_profile(model, 1).unwrap());
+    assert!(matches!(outcome, KeyOutcome::Read(_)), "{outcome:?}");
+    assert!(keyboard.sent.iter().all(|r| r[2] != 0x0E));
+    // It has three of them.
+    let outcome = keyboard.talk(use_profile(model, 3).unwrap());
+    let refused = KeyOutcome::Refused(NotChanged::NotPossible);
+    assert_eq!(outcome, refused);
+    assert!(keyboard.sent.iter().all(|r| r[2] != 0x0E));
 }

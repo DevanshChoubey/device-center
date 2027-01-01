@@ -1,6 +1,7 @@
 //! The reports: 64 bytes without a number, `55 command 00 sum length place place 00`, then up to 56 bytes of one table. The keyboard answers with `AA` in
 //! front and the same head; the answer to a change has the bytes that were sent. The sum is that of all bytes from the length on.
 
+use super::in_use;
 use super::values::{MAP, MODTAP, TABLE, TOGGLE, is_sound, is_sound_map, is_sound_slots};
 
 /// How many bytes of a table one report has.
@@ -13,6 +14,11 @@ pub(super) const PROFILES: u8 = 4;
 const LAYER: u16 = 512;
 /// The settings of one profile that are no table of keys.
 const CONFIG: usize = 64;
+
+/// Whether this is a list of the profiles as it is written: one report, whose place in the list is one it has.
+fn is_sound_profiles(data: &[u8]) -> bool {
+    data.len() == PIECE && in_use(data).is_some()
+}
 
 /// What is read or written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,11 +65,12 @@ impl Part {
     /// The number that changes it, for the parts that are changed.
     fn change(self) -> Option<u8> {
         match self {
+            Self::Profiles => Some(0x0E),
             Self::Table(_) => Some(0xA1),
             Self::Map(_) => Some(0x09),
             Self::ModTap(_) => Some(0xA5),
             Self::Toggle(_) => Some(0xA7),
-            Self::Info | Self::Profiles | Self::Config(_) | Self::Factory => None,
+            Self::Info | Self::Config(_) | Self::Factory => None,
         }
     }
 
@@ -74,7 +81,8 @@ impl Part {
             Self::Map(_) => is_sound_map(from, data),
             Self::ModTap(_) => is_sound_slots(from, data, 6),
             Self::Toggle(_) => is_sound_slots(from, data, 3),
-            Self::Info | Self::Profiles | Self::Config(_) | Self::Factory => false,
+            Self::Profiles => from == 0 && is_sound_profiles(data),
+            Self::Info | Self::Config(_) | Self::Factory => false,
         }
     }
 

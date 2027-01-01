@@ -1483,6 +1483,7 @@ fn fun60_more(caps: KeyAction) -> InputSnapshot {
         held: 2,
         not_tried: true,
         layers: None,
+        profiles: None,
     };
     if let Reading::Value { value, .. } = &mut keys.map {
         let mut all = value.keys.iter_mut();
@@ -1838,5 +1839,39 @@ fn layer_keys_match_their_snapshots() {
             rig.snapshot(&format!("input_keys_via_{name}_{theme}"));
             results.extend(rig.take_snapshot_results());
         }
+    }
+}
+
+/// An MCHOSE magnetic keyboard, made up like the others, that goes through three profiles, with Caps Lock changed.
+fn mchose_profiles() -> InputSnapshot {
+    let mut s = fun60_more(KeyAction::Off);
+    s.peripheral.name = Some("MCHOSE Ace 68 Air III".to_owned());
+    s.keys.as_mut().unwrap().more.profiles = Some(dc_api::input_devices::KeyProfiles {
+        in_use: 1,
+        count: 3,
+        not_tried: false,
+    });
+    s
+}
+
+#[test]
+fn another_profile_of_a_keyboard_is_asked_for_from_the_keys_page() {
+    let (mut rig, fake) = open_in(&mchose_profiles(), InputSub::Keys, ThemeMode::Dark);
+    shows("profiles", &rig, &["Profile 1", "Profile 2", "Profile 3"]);
+    // The one in use asks for nothing.
+    rig.click("Profile 2");
+    assert_eq!(fake.key_sets(), []);
+    rig.click("Profile 3");
+    assert_eq!(fake.key_sets(), [KeyRequest::Profile(2)]);
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn the_profiles_of_a_keyboard_match_their_snapshots() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let (mut rig, _) = open_in(&mchose_profiles(), InputSub::Keys, mode);
+        rig.snapshot(&format!("input_keys_profile_{theme}"));
+        results.extend(rig.take_snapshot_results());
     }
 }

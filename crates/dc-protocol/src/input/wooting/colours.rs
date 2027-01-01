@@ -40,7 +40,8 @@ pub(in crate::input) fn to_565(Colour { r, g, b }: Colour) -> u16 {
 pub(in crate::input) fn from_565(value: u16) -> Colour {
     let byte = |bits: u16, width: u32| {
         let value = u8::try_from(bits).unwrap_or(0);
-        value << (8 - width) | value >> width.saturating_mul(2).saturating_sub(8)
+        let up = 8_u32.saturating_sub(width);
+        value.wrapping_shl(up) | value.wrapping_shr(width.saturating_mul(2).saturating_sub(8))
     };
     Colour {
         r: byte(value >> 11 & 0x1F, 5),

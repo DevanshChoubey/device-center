@@ -525,7 +525,8 @@ impl Told<'_> {
                     | KeyRequest::Macro(_)
                     | KeyRequest::Ready(_)
                     | KeyRequest::Unready
-                    | KeyRequest::Keep,
+                    | KeyRequest::Keep
+                    | KeyRequest::Profile(_),
                 )
                 | None => false,
             },

@@ -27,6 +27,12 @@ pub(crate) enum KeysCommand {
     /// Store how the keys react now in the keyboard, in the profile in use. For a keyboard that forgets it when it is unplugged; nothing else is
     /// stored. `restore` puts back what the profile had.
     Keep,
+    /// Put another of the keyboard's own profiles in use, on a keyboard where that is offered. No key is changed by it.
+    Profile {
+        /// Its number, as `dcx input keys <device>` counts them.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=4))]
+        number: u8,
+    },
     /// Say which copy the device goes back to, when `dcx input keys <device>` shows an older one: the device was at
     /// another USB port or connected in another way, or it is another one of the same model. Changes nothing on it.
     UseCopy {
@@ -326,6 +332,23 @@ pub(crate) fn keys(
             let outcome = devices.keep_keys(device.peripheral.id).wait();
             tell(devices, device, outcome.map_err(|e| failed(&e))?, json)
         }
+        Some(KeysCommand::Profile { number }) => {
+            let device = find(devices, device)?;
+            let has = read(devices, &device)?;
+            if has.more.profiles.is_some_and(|p| p.not_tried) {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "As far as we know, nobody has tried to change the profile of this model yet."
+                )?;
+            }
+            let outcome = devices.use_key_profile(device.peripheral.id, number.saturating_sub(1));
+            tell(
+                devices,
+                device,
+                outcome.wait().map_err(|e| failed(&e))?,
+                json,
+            )
+        }
         Some(KeysCommand::Restore { copy }) => {
             if let Some(copy) = copy {
                 choose_copy(devices, device, copy)?;
@@ -349,6 +372,10 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
         say(&input_devices::json_device(&device))?;
     } else {
         say(&line(&device))?;
+        if let Some(profiles) = device.keys.as_ref().and_then(|k| k.more.profiles) {
+            let (number, count) = (u16::from(profiles.in_use).saturating_add(1), profiles.count);
+            say(&format!("Profile {number} of {count} is in use."))?;
+        }
         for text in device.keys.iter().flat_map(key_lines) {
             say(&text)?;
         }

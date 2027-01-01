@@ -133,7 +133,6 @@ impl Lights {
     pub(super) fn rest(self) -> Vec<u8> {
         match self {
             Self::Version | Self::Count | Self::Store | Self::Zones => Vec::new(),
-            Self::Regions(from, count) => vec![from, count],
             Self::SetRegions(from, count, regions) => {
                 let mut rest = vec![from, count];
                 rest.extend(regions.iter().take(count.into()));
@@ -146,7 +145,7 @@ impl Lights {
                 rest
             }
             Self::Row(row) => [&[row][..], &COLUMNS].concat(),
-            Self::Colours(from, count) => vec![from, count],
+            Self::Colours(from, count) | Self::Regions(from, count) => vec![from, count],
             Self::Set(piece) => {
                 let colours = piece.colours.iter().take(piece.count.into());
                 let mut rest = vec![piece.from, piece.count];
@@ -509,6 +508,32 @@ impl Dialog {
                     *asked.lights.get_mut(at).ok_or(NOT_A_KEY)? = *old;
                 }
             }
+            Wish::Zone(..) | Wish::ZoneLook(..) | Wish::ZonesBack(_) => {
+                self.wanted_zones(wish, &mut asked)?;
+            }
+            Wish::Show => asked.effect = EFFECT,
+            Wish::Brightness(_) => {
+                return Err("the brightness of this keyboard is on the page before");
+            }
+            Wish::ShowZones => {
+                if asked.zones.is_empty() {
+                    return Err(NO_ZONES);
+                }
+                asked.effect = ZONES_EFFECT;
+            }
+            Wish::EffectBack(copy) => asked.effect = copy.effect,
+        }
+        Ok(asked)
+    }
+
+    /// The same for a wish about the zones.
+    fn wanted_zones(&self, wish: &Wish, asked: &mut LightCopy) -> Result<(), &'static str> {
+        let light = |position: KeyPosition| {
+            let of = |(place, _): &&(u8, u8)| KeyPosition::from(*place) == position;
+            let found = self.places.iter().find(of);
+            found.map(|(_, at)| usize::from(*at)).ok_or(NOT_A_KEY)
+        };
+        match wish {
             Wish::Zone(keys, zone) => {
                 if asked.zones.is_empty() || *zone >= ZONES {
                     return Err(NO_ZONES);
@@ -546,19 +571,14 @@ impl Dialog {
                 asked.zones.clone_from(&copy.zones);
                 asked.lists.clone_from(&copy.lists);
             }
-            Wish::Show => asked.effect = EFFECT,
-            Wish::Brightness(_) => {
-                return Err("the brightness of this keyboard is on the page before");
-            }
-            Wish::ShowZones => {
-                if asked.zones.is_empty() {
-                    return Err(NO_ZONES);
-                }
-                asked.effect = ZONES_EFFECT;
-            }
-            Wish::EffectBack(copy) => asked.effect = copy.effect,
+            Wish::Paint(..)
+            | Wish::Back(..)
+            | Wish::Show
+            | Wish::ShowZones
+            | Wish::EffectBack(_)
+            | Wish::Brightness(_) => {}
         }
-        Ok(asked)
+        Ok(())
     }
 
     /// The messages for that, the last one first. Lights that stay as they are are sent only between two that change.
@@ -613,7 +633,9 @@ impl Dialog {
         for zone in 0..ZONES {
             for slot in (0..SLOTS).step_by(LIST_AT_ONCE.into()) {
                 let count = SLOTS.saturating_sub(slot).min(LIST_AT_ONCE);
-                let start = usize::from(zone) * usize::from(SLOTS) + usize::from(slot);
+                let start = usize::from(zone)
+                    .saturating_mul(SLOTS.into())
+                    .saturating_add(slot.into());
                 let range = start..start.saturating_add(count.into());
                 let Some(entries) = asked.lists.get(range.clone()) else {
                     return;

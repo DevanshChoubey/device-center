@@ -11,7 +11,9 @@
 mod rig;
 
 use dc_api::ApiError;
-use dc_api::input_devices::{Colour, InputState, KeyColours, KeyPosition, Painted, ZoneLook};
+use dc_api::input_devices::{
+    Colour, InputState, KeyColours, KeyPosition, Painted, ZoneLook, Zones,
+};
 use dc_app::route::{InputSub, Route};
 use dc_app::view::input::key_colours::PaintAsk;
 use rig::inputs::*;
@@ -35,7 +37,7 @@ fn says(red: &[KeyPosition], kept: bool) -> KeyColours {
     let now = |k: &KeyPosition| (*k, if red.contains(k) { LIT } else { BLUE });
     KeyColours {
         keys: all.iter().map(now).collect(),
-        shown: true,
+        shown: Some(true),
         originals: if kept {
             all.iter().map(|k| (*k, BLUE)).collect()
         } else {
@@ -44,11 +46,7 @@ fn says(red: &[KeyPosition], kept: bool) -> KeyColours {
         other_effect: false,
         brightness: None,
         original_brightness: None,
-        knows_effect: true,
-        zones: Vec::new(),
-        looks: Vec::new(),
-        zones_shown: false,
-        zones_changed: false,
+        zones: Zones::default(),
         read_at: at("14:30"),
         current: true,
     }
@@ -60,14 +58,14 @@ const GREEN: Colour = rgb(0, 0xFF, 0);
 fn zoned() -> KeyColours {
     let mut now = says(&[], true);
     let zone = |k: &KeyPosition| u8::from(WASD.contains(k));
-    now.zones = now.keys.iter().map(|(k, _)| (*k, zone(k))).collect();
+    now.zones.keys = now.keys.iter().map(|(k, _)| (*k, zone(k))).collect();
     let look = |effect, colour| ZoneLook {
         effect,
         colour,
         speed: 127,
     };
-    now.looks = vec![(look(4, BLUE), 1), (look(1, GREEN), 0)];
-    now.zones_changed = true;
+    now.zones.looks = vec![(look(4, BLUE), 1), (look(1, GREEN), 0)];
+    now.zones.changed = true;
     now
 }
 
@@ -116,7 +114,7 @@ fn keys_go_to_a_zone_and_a_zone_gets_an_effect() {
 
 fn hidden(red: &[KeyPosition]) -> KeyColours {
     let mut now = says(red, true);
-    now.shown = false;
+    now.shown = Some(false);
     now
 }
 
@@ -398,7 +396,7 @@ fn the_pages_match_their_snapshots() {
 /// A Wooting: it does not say whether the colours are seen, and its brightness is changed here.
 fn wooting() -> KeyColours {
     let mut now = says(&[], true);
-    (now.knows_effect, now.shown) = (false, false);
+    now.shown = None;
     (now.brightness, now.original_brightness) = (Some(128), Some(255));
     now
 }

@@ -1,6 +1,7 @@
 //! `dcx input colours`: the colour of each key, on keyboards that keep one for every light.
 
 use clap::Subcommand;
+use dc_api::Ticket;
 use dc_api::input_devices::{
     Colour, InputDevices, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyPosition, Painted,
     ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, has_key_colours,
@@ -115,70 +116,29 @@ pub(crate) fn run(
     let no_keys = || Failure::new(1, "The keyboard did not say which keys it has.");
     let keys = device.keys.as_ref().ok_or_else(no_keys)?;
     let now = said(devices, id)?;
-    let ticket = match command {
-        None => return list(keys, &now),
-        Some(ColoursCommand::Set { keys: wanted }) => {
-            devices.paint_keys(id, wanted_of(keys, &now, wanted)?)
-        }
-        Some(ColoursCommand::Back { keys: named }) => {
-            let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
-            let all = if named.is_empty() {
-                now.changed()
-            } else {
-                all?
-            };
-            if all.is_empty() {
-                say("No key has another colour than before the first change here.")?;
-                return Ok(0);
-            }
-            devices.put_key_colours_back(id, all)
-        }
-        Some(ColoursCommand::Show) => devices.show_key_colours(id),
-        Some(ColoursCommand::OldEffect) => devices.put_effect_back(id),
-        Some(ColoursCommand::Brightness { percent }) => {
-            let level = (u16::from(*percent).saturating_mul(255).saturating_add(50)) / 100;
-            let level = u8::try_from(level).unwrap_or(u8::MAX);
-            devices.set_key_brightness(id, level)
-        }
-        Some(ColoursCommand::Zone { zone, keys: named }) => {
-            let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
-            devices.put_keys_in_zone(id, all?, zone.saturating_sub(1))
-        }
-        Some(ColoursCommand::ZoneEffect {
-            zone,
-            effect,
-            colour,
-            speed,
-        }) => {
-            let look = ZoneLook {
-                effect: *effect,
-                colour: *colour,
-                speed: *speed,
-            };
-            devices.set_zone_look(id, zone.saturating_sub(1), look)
-        }
-        Some(ColoursCommand::ShowZones) => devices.show_zones(id),
-        Some(ColoursCommand::ZonesBack) => devices.put_zones_back(id),
+    let Some(command) = command else {
+        return list(keys, &now);
+    };
+    let Some(ticket) = send(devices, id, keys, &now, command)? else {
+        return Ok(0);
     };
     let about_zones = matches!(
         command,
-        Some(
-            ColoursCommand::Zone { .. }
-                | ColoursCommand::ZoneEffect { .. }
-                | ColoursCommand::ShowZones
-                | ColoursCommand::ZonesBack
-        )
+        ColoursCommand::Zone { .. }
+            | ColoursCommand::ZoneEffect { .. }
+            | ColoursCommand::ShowZones
+            | ColoursCommand::ZonesBack
     );
     match ticket.wait().map_err(|e| failed(&e))? {
         Painted::Confirmed => {
             say("Confirmed by the keyboard.")?;
             let after = said(devices, id)?;
             if about_zones {
-                if !after.zones_shown {
+                if !after.zones.shown {
                     say(ZONES_HIDDEN)?;
                 }
                 say(ZONES_NOT_TRIED)?;
-            } else if after.knows_effect && !after.shown {
+            } else if after.shown == Some(false) {
                 say(HIDDEN)?;
             }
             Ok(0)
@@ -196,6 +156,60 @@ pub(crate) fn run(
             Ok(NOT_CONFIRMED)
         }
     }
+}
+
+/// Asks the keyboard for the change of `command`; `None` when there is nothing to change.
+fn send(
+    devices: &InputDevices,
+    id: DeviceId,
+    keys: &InputKeys,
+    now: &KeyColours,
+    command: &ColoursCommand,
+) -> Result<Option<Ticket<Painted>>, Failure> {
+    Ok(Some(match command {
+        ColoursCommand::Set { keys: wanted } => {
+            devices.paint_keys(id, wanted_of(keys, now, wanted)?)
+        }
+        ColoursCommand::Back { keys: named } => {
+            let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
+            let all = if named.is_empty() {
+                now.changed()
+            } else {
+                all?
+            };
+            if all.is_empty() {
+                say("No key has another colour than before the first change here.")?;
+                return Ok(None);
+            }
+            devices.put_key_colours_back(id, all)
+        }
+        ColoursCommand::Show => devices.show_key_colours(id),
+        ColoursCommand::OldEffect => devices.put_effect_back(id),
+        ColoursCommand::Brightness { percent } => {
+            let level = (u16::from(*percent).saturating_mul(255).saturating_add(50)) / 100;
+            let level = u8::try_from(level).unwrap_or(u8::MAX);
+            devices.set_key_brightness(id, level)
+        }
+        ColoursCommand::Zone { zone, keys: named } => {
+            let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
+            devices.put_keys_in_zone(id, all?, zone.saturating_sub(1))
+        }
+        ColoursCommand::ZoneEffect {
+            zone,
+            effect,
+            colour,
+            speed,
+        } => {
+            let look = ZoneLook {
+                effect: *effect,
+                colour: *colour,
+                speed: *speed,
+            };
+            devices.set_zone_look(id, zone.saturating_sub(1), look)
+        }
+        ColoursCommand::ShowZones => devices.show_zones(id),
+        ColoursCommand::ZonesBack => devices.put_zones_back(id),
+    }))
 }
 
 const ZONES_HIDDEN: &str = "The keyboard shows another effect now, so the zones are not seen. `dcx input colours <device> show-zones` changes that.";
@@ -246,8 +260,8 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
         let old = old.map_or_else(String::new, |(_, c)| format!(" (was {})", hex(c)));
         say(&format!("{}: {}{old}", name(keys, *key), hex(colour)))?;
     }
-    if now.knows_effect {
-        say(if now.shown {
+    if let Some(shown) = now.shown {
+        say(if shown {
             "The keyboard shows these colours."
         } else {
             HIDDEN
@@ -256,14 +270,15 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
         if let Some(level) = now.brightness {
             say(&format!(
                 "Brightness: {}%",
-                (u16::from(level) * 100 + 127) / 255
+                u16::from(level).saturating_mul(100).saturating_add(127) / 255
             ))?;
         }
         say(WOOTING_LIGHTS)?;
     }
-    for (zone, (look, more)) in (1_u8..).zip(&now.looks) {
+    for (zone, (look, more)) in (1_u8..).zip(&now.zones.looks) {
         let keys = now
             .zones
+            .keys
             .iter()
             .filter(|z| z.1 == zone.saturating_sub(1))
             .count();
@@ -278,8 +293,8 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
             look.speed
         ))?;
     }
-    if !now.looks.is_empty() {
-        say(if now.zones_shown {
+    if !now.zones.looks.is_empty() {
+        say(if now.zones.shown {
             "The keyboard shows the zones."
         } else {
             ZONES_HIDDEN

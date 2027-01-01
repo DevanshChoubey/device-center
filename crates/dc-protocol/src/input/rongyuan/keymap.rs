@@ -2223,6 +2223,7 @@ fn besides(board: &Board) -> MoreKeys {
         held: if board.old { 0 } else { HELD },
         layers: None,
         not_tried: true,
+        profiles: None,
     }
 }
 

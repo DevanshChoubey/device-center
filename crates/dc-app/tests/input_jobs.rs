@@ -800,3 +800,38 @@ fn pairs_by_letter_match_their_snapshots() {
         }
     }
 }
+
+/// An MCHOSE magnetic keyboard, made up like the others, with a tap and hold on A.
+#[cfg(feature = "snapshots")]
+fn mchose() -> InputSnapshot {
+    let tap_hold = KeyJob::TapHold {
+        tap: KeyStroke::new(0, 0x29).unwrap(),
+        within: 200,
+    };
+    let mut s = with_jobs(&[(A, tap_hold)]);
+    s.peripheral.name = Some("MCHOSE Ace 68 Air III".to_owned());
+    s
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn an_mchose_keyboard_and_a_mod_tap_of_a_wooting_look_as_the_other_second_jobs() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+        let (mut rig, _) = open_in(&mchose(), mode);
+        rig.click("A");
+        rig.resize(1140.0, 1000.0, 1.0);
+        rig.snapshot(&format!("input_jobs_mchose_{theme}"));
+        results.extend(rig.take_snapshot_results());
+
+        let mut wooting = wooting_plus();
+        let keys = wooting.keys.as_mut().unwrap();
+        (keys.jobs.tap_hold, keys.jobs.own_tap_time) = (true, true);
+        let (mut rig, _) = open_in(&wooting, mode);
+        rig.click("W");
+        rig.click("Tap and hold");
+        rig.resize(1140.0, 1000.0, 1.0);
+        rig.snapshot(&format!("input_jobs_wooting_mod_tap_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}

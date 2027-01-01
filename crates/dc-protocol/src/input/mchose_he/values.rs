@@ -513,6 +513,7 @@ pub(super) fn reading(
             held: 3,
             layers: None,
             not_tried: !tried[2],
+            profiles: None,
         },
         layer_not_tried: false,
         layer_unsure: false,

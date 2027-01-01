@@ -391,6 +391,7 @@ impl InputService for InputDevices {
             KeyRequest::Deeper(position, change) => self.set_deeper(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
             KeyRequest::Keep => self.keep_keys(id),
+            KeyRequest::Profile(at) => self.use_key_profile(id, at),
             KeyRequest::Ready(set) => self.use_ready_set(id, set),
             KeyRequest::Unready => self.leave_ready_set(id),
             // A macro is given with `give_macro`, which reads it back first.
@@ -602,7 +603,8 @@ fn buttons_of(change: &Change) -> Buttons {
         Change::Keys(KeyRequest::One(position, _) | KeyRequest::Macro(position)) => {
             Buttons::One(*position)
         }
-        Change::Keys(KeyRequest::PutAllBack)
+        // What every key does is then that of the other profile.
+        Change::Keys(KeyRequest::PutAllBack | KeyRequest::Profile(_))
         | Change::Copy(_)
         | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
         Change::Keys(
@@ -956,7 +958,8 @@ impl InputHub {
             | KeyRequest::Deeper(..)
             | KeyRequest::Ready(_)
             | KeyRequest::Unready
-            | KeyRequest::Keep => {
+            | KeyRequest::Keep
+            | KeyRequest::Profile(_) => {
                 self.send(id, Change::Keys(requested));
             }
             KeyRequest::PutAllBack => self.putting_back = Some(id),

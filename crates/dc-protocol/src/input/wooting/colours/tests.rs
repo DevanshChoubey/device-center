@@ -156,10 +156,11 @@ impl Keyboard {
 
     fn colours(&mut self) -> KeyColours {
         let model = find(IDS.0, IDS.1).unwrap();
-        match self.talk(read(model, IDS).unwrap()) {
-            End::Read(said) => said,
-            other => panic!("{other:?}"),
-        }
+        let end = self.talk(read(model, IDS).unwrap());
+        let End::Read(said) = end else {
+            panic!("{end:?}");
+        };
+        said
     }
 
     /// Whether each message was a change, by its number.

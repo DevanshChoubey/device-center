@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthChange, JobChange, KeyChange, KeyPosition};
+use dc_core::input_keys::{DepthChange, JobChange, KeyChange, KeyPosition, KeyProfiles};
 
 use crate::headsets::descriptor::{Descriptor, OutputReport};
 
@@ -90,6 +90,11 @@ fn tried(product: u16) -> [bool; 3] {
     }
 }
 
+/// Whether somebody was seen to change the profile in use on this model: "Hardware checks" in the source.
+fn switch_tried(product: u16) -> bool {
+    product == 0x2132
+}
+
 /// The number of `bytes` in our lists, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
@@ -139,6 +144,11 @@ pub static SENT: &[Sent] = &[
     ),
     read_there(0xA6, "the slots of keys that stay on", Purpose::Ask),
     read_there(
+        0x0E,
+        "which profile is in use, changed",
+        Purpose::Change { read_back: 0x04 },
+    ),
+    read_there(
         0xA1,
         "set how the keys react",
         Purpose::Change { read_back: 0xA0 },
@@ -176,7 +186,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x06, "settings of a profile, with the debug mode", TELLS),
     never(0x0B, "colours of the keys", NOT_NEEDED),
     never(0x0D, "macros", NOT_NEEDED),
-    never(0x0E, "profiles", NOT_NEEDED),
     never(0x5F, "firmware", FIRMWARE),
     never(0x80, "firmware", FIRMWARE),
     never(0x81, "firmware", FIRMWARE),
@@ -228,6 +237,8 @@ enum Job {
     Read,
     Change(Change),
     Restore,
+    /// Puts the profile at this place of the list in use.
+    Use(u8),
 }
 
 /// Where it stands.
@@ -260,6 +271,8 @@ pub(in crate::input) struct Keys {
     asked: Option<Values>,
     writes: Vec<Ask>,
     wrote: bool,
+    /// The list of the profiles, as the keyboard last said it.
+    profiles: Vec<u8>,
     outcome: Option<KeyOutcome>,
 }
 
@@ -279,6 +292,7 @@ impl Keys {
             asked: None,
             writes: Vec::new(),
             wrote: false,
+            profiles: Vec::new(),
             outcome: None,
         }
     }
@@ -295,6 +309,11 @@ impl Keys {
     ) -> Result<Self, NotChanged> {
         let change = Change::depths(positions, change)?;
         Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
+    /// Puts the profile at place `at` of the keyboard's list in use, and reads its keys.
+    pub(in crate::input) fn use_profile(model: &'static Model, at: u8) -> Self {
+        Self::new(model, Job::Use(at), None)
     }
 
     pub(in crate::input) fn change_key(
@@ -374,7 +393,10 @@ impl Keys {
                     Step::Write(next)
                 } else {
                     let maps = |a: &Ask| matches!(a, Ask::Write(Part::Map(_), ..));
-                    let part = if self.writes.iter().any(maps) {
+                    let profiles = |a: &Ask| matches!(a, Ask::Write(Part::Profiles, ..));
+                    let part = if self.writes.iter().any(profiles) {
+                        Part::Profiles
+                    } else if self.writes.iter().any(maps) {
                         Part::Map(self.layer)
                     } else {
                         Part::Table(self.values.profile)
@@ -398,6 +420,7 @@ impl Keys {
             Part::Profiles => match in_use(&all) {
                 Some(profile) => {
                     self.values.profile = profile;
+                    self.profiles.clone_from(&all);
                     Part::Config(profile)
                 }
                 None => return self.fail(ReadError::ModelNotRecognised),
@@ -405,7 +428,11 @@ impl Keys {
             Part::Config(profile) => match config(profile, &all) {
                 Config::Layer(layer) => {
                     self.layer = layer;
-                    Part::Factory
+                    match self.switch() {
+                        Ok(true) => return,
+                        Ok(false) => Part::Factory,
+                        Err(why) => return self.end(KeyOutcome::Refused(why)),
+                    }
                 }
                 // It tells how deep keys are, although nothing came yet.
                 Config::Tells => return self.fail(ReadError::ControlChannelBusy),
@@ -435,9 +462,40 @@ impl Keys {
         self.go_to(Step::Read(next, 0));
     }
 
+    /// Writes the list with another place in use, once. Whether something goes out now.
+    fn switch(&mut self) -> Result<bool, NotChanged> {
+        let Job::Use(at) = self.job else {
+            return Ok(false);
+        };
+        if self.wrote || self.profiles.first() == Some(&at) {
+            return Ok(false);
+        }
+        // The other bytes go back as they were read.
+        let mut list = self.profiles.clone();
+        if let Some(place) = list.first_mut() {
+            *place = at;
+        }
+        let write = Ask::Write(Part::Profiles, 0, list);
+        let report = write.report().ok_or(NotChanged::NotPossible)?;
+        Ask::of(&report).ok_or(NotChanged::NotPossible)?;
+        self.writes = vec![write];
+        self.go_to(Step::Listen);
+        self.reads = READS;
+        Ok(true)
+    }
+
     fn reading(&self) -> KeyReading {
         let ids = (self.model.vendor, self.model.product);
-        reading(ids, self.firmware, tried(self.model.product), &self.values)
+        let mut reading = reading(ids, self.firmware, tried(self.model.product), &self.values);
+        reading.more.profiles = match self.profiles.as_slice() {
+            [at, count, ..] => Some(KeyProfiles {
+                in_use: *at,
+                count: *count,
+                not_tried: !switch_tried(self.model.product),
+            }),
+            _ => None,
+        };
+        reading
     }
 
     fn all_is_read(&mut self) {
@@ -446,6 +504,13 @@ impl Keys {
             return self.fail(ReadError::NotReported);
         }
         let reading = self.reading();
+        if let Job::Use(at) = self.job {
+            return self.end(match (self.profiles.first() == Some(&at), self.wrote) {
+                (true, true) => KeyOutcome::Confirmed(reading),
+                (true, false) => KeyOutcome::Read(reading),
+                (false, _) => KeyOutcome::Differs(reading, Vec::new()),
+            });
+        }
         if let Some(asked) = &self.asked {
             let wrong: Vec<KeyPosition> = asked
                 .differing(&self.values)
@@ -459,7 +524,7 @@ impl Keys {
             });
         }
         let asked = match (&self.job, &self.backup) {
-            (Job::Read, _) => return self.end(KeyOutcome::Read(reading)),
+            (Job::Read | Job::Use(_), _) => return self.end(KeyOutcome::Read(reading)),
             (_, Some(backup)) if backup.profile() != self.values.profile => {
                 Err(NotChanged::OtherProfile)
             }

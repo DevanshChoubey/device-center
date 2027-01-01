@@ -107,6 +107,19 @@ pub struct MoreKeys {
     pub layers: Option<KeyLayers>,
     /// Nobody is known to have tried these on the model.
     pub not_tried: bool,
+    /// The profiles of a keyboard whose keys are kept by profile, where another one can be put in use from here.
+    pub profiles: Option<KeyProfiles>,
+}
+
+/// The profiles that a keyboard goes through, and which one is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyProfiles {
+    /// The one in use, counted from 0 in the order the keyboard has them.
+    pub in_use: u8,
+    /// How many there are.
+    pub count: u8,
+    /// Nobody is known to have changed the one in use on the model.
+    pub not_tried: bool,
 }
 
 /// A button of a mouse, or a step of its wheel.

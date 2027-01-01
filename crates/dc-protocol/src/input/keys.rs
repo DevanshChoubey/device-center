@@ -1282,6 +1282,32 @@ pub fn change(
     Ok(dialog)
 }
 
+/// Puts the profile at place `at` of the keyboard's own list in use, and reads the keys that it then has. No key is changed by it, so no copy is needed.
+///
+/// # Errors
+/// [`NotChanged::Model`] for a model where this is not done from here. Then nothing is sent.
+pub fn use_profile(model: &'static Model, at: u8) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    match model.family {
+        Family::MchoseHe => Ok(Box::new(mchose_he::Keys::use_profile(model, at))),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Via
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Atk
+        | Family::Mchose
+        | Family::Wooting
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => Err(NotChanged::Model),
+    }
+}
+
 /// Changes how far one magnetic key of `model` is pressed when it counts as pressed, or whether it has rapid trigger, in
 /// the profile of `backup`, which must be the one in use. What the key does, and when it is let go, stays as it is.
 ///

@@ -2503,3 +2503,7 @@ No row "On the keyboard" (the keyboard's effect does not say whether the colours
 ## Lights of an Aerox 3 Wireless (2027-01-01, the "Send" page, three more rows under "Lighting")
 
 "Upper light", "Middle light" and "Lower light", each with ten colours by name and "Send". As everything on that page, no colour is shown as the one the mouse has.
+
+## 034: which profile of a keyboard is in use
+
+Scene `in-keys-profile` (`inputs.js`, `profilePick`), picture `review/034-keyboard-profile.png`. On the keys page of a keyboard that goes through several profiles of its own and where another one can be put in use (MCHOSE magnetic), a group "Profile" above the keys: a line of what it means, and the profiles as one strip. A click on another one asks the keyboard; the page then shows that profile's keys once it confirms. Keyboards without this show no such group.
