@@ -2356,6 +2356,10 @@ The same two pages, with the footnotes of a keyboard that stores a change. Where
 
 The page "Depth" as for Wooting, without "Second jobs". The line while another program reads the keyboard names "M HUB". The rule for Linux is that of `in-access-depths`.
 
+## One-shot keys (VIA and Vial from version 11, 2027-01-01, two more rows on "Layers")
+
+"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next".
+
 ## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
 
 Two more kinds on the page about keys, "Layers" and "Tap and hold", for keyboards that speak version 11 or newer, and for Vial.
