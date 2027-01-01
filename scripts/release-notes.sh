@@ -53,8 +53,8 @@ the current user (no administrator rights needed) and adds Device Center to the 
 > [!NOTE]
 > **Windows and macOS are not yet tested on real hardware; reports are welcome.** What has been
 > tested is listed in \`docs/devices.md\`. There, device-center reaches paired devices on an
-> RFCOMM link (Sony, Galaxy Buds and most others); AirPods and Beats (L2CAP) and Edifier
-> (Bluetooth LE) are Linux only.
+> RFCOMM link (Sony, Galaxy Buds and most others); on macOS, AirPods need "Connect" on their page; Windows has no AirPods, only the battery of some Beats. Edifier
+> (Bluetooth LE) is Linux only.
 > **Pair the device in the system's Bluetooth settings first.** Adding a device from
 > device-center is Linux only; on Windows and macOS a paired device then appears in the app's
 > sidebar. On Windows, Connect and Disconnect work for Bluetooth audio devices only. On macOS,

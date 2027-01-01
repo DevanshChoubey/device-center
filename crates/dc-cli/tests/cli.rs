@@ -20,6 +20,7 @@
     reason = "integration-test helpers outside #[test] functions; stderr shows a failing run's output"
 )]
 
+use std::fmt::Write as _;
 #[cfg(unix)]
 use std::io::{BufRead as _, Read as _};
 use std::path::{Path, PathBuf};
@@ -2752,6 +2753,28 @@ fn soundcore_line<'a>(text: &'a str, label: &str) -> &'a str {
     galaxy_line(text, label)
 }
 
+// our rule D7: a person pastes a trace into a report as easily as a recording. The owner's R50i VI showed its serial number
+// in one on 2026-12-31.
+#[test]
+fn trace_frames_masks_a_serial_number_and_paired_devices() {
+    let env = Env::new();
+    let fixture = env.fixture("soundcore.txt", SOUNDCORE_INIT);
+    let out = env.run(&[
+        "--replay",
+        path(&fixture),
+        "--trace-frames",
+        "status",
+        "Pocket Earbuds",
+    ]);
+    let text = stderr(&out);
+    assert!(text.contains("out 08 ee 00 00 00 01 01 0a 00 02"), "{text}");
+    // the state is there, with the firmware and the model code, without the rest of the serial number ("FICTION00001")
+    assert!(text.contains("30 38 2e 36 31 30 38 2e 36 30"), "{text}");
+    assert!(!text.contains("46 49 43 54 49 4f 4e"), "{text}");
+    // "Desk Laptop", a computer the earbuds are paired with
+    assert!(!text.contains("44 65 73 6b"), "{text}");
+}
+
 #[test]
 fn soundcore_status_shows_every_reading_with_freshness() {
     let env = Env::new();
@@ -2866,9 +2889,12 @@ fn soundcore_set_not_confirmed_exits_3_and_names_the_value_it_is_still_on() {
         .lines()
         .find_map(|l| l.strip_prefix("140 in "))
         .unwrap();
-    let tail = format!(
-        "1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n1250 out {SOUNDCORE_OUT_STATE}\n1300 in {state}\n"
-    );
+    // the state is read again while it has the old value, and it keeps it
+    let mut tail = format!("1000 out {SOUNDCORE_SET_TOUCH_TONE_OFF}\n");
+    for asked in [1_250, 1_800, 2_850, 4_900] {
+        let at = asked + 50;
+        let _ = writeln!(tail, "{asked} out {SOUNDCORE_OUT_STATE}\n{at} in {state}");
+    }
     let fixture = env.fixture("liberty.txt", &format!("{SOUNDCORE_INIT}{tail}"));
     let out = env.run(&[
         "--replay",

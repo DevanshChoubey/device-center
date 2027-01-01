@@ -121,6 +121,18 @@ pub enum Silence {
     },
 }
 
+/// What puts a device in the lists of devices.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ListedBy {
+    /// Its model, once it is recognised: an unrecognised device is in no list.
+    #[default]
+    Model,
+    /// Its paired Bluetooth name is one this app tries a model by, so it is listed whether or not
+    /// a state of its own has named the model. The name claims nothing else: no model, battery or
+    /// setting (rule A1).
+    Name,
+}
+
 /// Everything known about one device, as of the moment it was published.
 ///
 /// Every reading carries its freshness or a typed reason it has none (rules A1, A2). A setting
@@ -140,6 +152,9 @@ pub struct DeviceSnapshot {
     /// identified yet" until the OS reads them (rule A1). Always `true` on a device whose model
     /// is recognised.
     pub identified: bool,
+    /// What puts it in the lists of devices before a model is recognised.
+    #[serde(default)]
+    pub listed_by: ListedBy,
     /// Kind of device, if recognised.
     pub class: Option<DeviceClass>,
     /// The maker, if the model is recognised.
@@ -411,6 +426,13 @@ impl DeviceSnapshot {
         shown
     }
 
+    /// Whether the lists of devices show it: its model is recognised, or it is tried by its name.
+    /// One definition for the app, its tray and its Batteries page.
+    #[must_use]
+    pub fn listed(&self) -> bool {
+        self.model.is_some() || self.listed_by == ListedBy::Name
+    }
+
     /// A device that is not connected and has never been read: no model parts known
     /// ([`DeviceSnapshot::parts`] empty; the device manager fills them from the model), no
     /// battery parts read yet, no brand or listening modes (the device manager fills them from
@@ -426,6 +448,7 @@ impl DeviceSnapshot {
             name,
             model,
             identified: true,
+            listed_by: ListedBy::Model,
             class,
             brand: None,
             listening_modes: &[],

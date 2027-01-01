@@ -7,12 +7,14 @@ use super::super::eq::{
     PRESETS,
 };
 use super::super::frame::{Direction, Frame, encode};
-use super::super::guard::{MODE_FIELDS, Refusal};
+use super::super::guard::{MODE_FIELDS, Refusal, check_model, not_tried};
 use super::super::messages::{
     AmbientMode, CycleSet, GestureAction, MODE_FIELD_NAMES, Message, MessageError, ModeField,
     Request, SoundModes, SoundcoreAutoPowerOff, decode,
 };
-use super::super::models::{Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel};
+use super::super::models::{
+    Button, Flag, Press, SOUNDCORE_MODELS, Side, SoundcoreModel, SoundcoreModelId,
+};
 use super::frames_of;
 use super::states::{model_of, state};
 
@@ -349,6 +351,119 @@ fn short_equalizer_writes_are_built_the_same() {
     }
     let flat = Request::SetEqualizerDrc(EqChange::Custom([0; 8]));
     assert_eq!(built(row(0x3004), &flat).1, sent(A3004, 0x0283)[0]);
+}
+
+// derived-upstream: OpenSCQ30 lib/src/devices/soundcore/a3948.rs (`equalizer_with_drc_tws(common_settings_type_2())`, whose own
+// curve is preset fefe; `touch_tone`; the buttons in the order left and right single, double, long), b9d2bab; PairFree
+// data/soundcore/devices.json `A3948`, 67877f4. No recording of a write from an A20i.
+#[test]
+fn the_a3948_settings_are_sent() {
+    let a20i = row(0x3948);
+    for on in [false, true] {
+        let frame = Request::SetFlag(Flag::TouchTone, on).frame(a20i).unwrap();
+        assert_eq!((frame.command, frame.body), (0x0183, vec![u8::from(on)]));
+    }
+    let preset = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Piano));
+    let same = preset.frame(row(0x3949)).unwrap();
+    assert_eq!(preset.frame(a20i).unwrap(), same);
+    let own = Request::SetEqualizerDrc(EqChange::Custom([1; 8]));
+    let frame = own.frame(a20i).unwrap();
+    assert_eq!(
+        (frame.command, frame.body.len(), &frame.body[..2]),
+        (0x0283, 22, &[0xfe, 0xfe][..])
+    );
+    let button = Button {
+        press: Press::Double,
+        side: Side::Right,
+    };
+    let change = Request::SetGesture {
+        button,
+        action: GestureAction::Next,
+        current_raw: 0x36,
+    };
+    let frame = change.frame(a20i).unwrap();
+    assert_eq!((frame.command, frame.body), (0x0481, vec![1, 0, 0x33]));
+}
+
+/// A P20i row by its service, and the R50i VI, which no service names.
+fn a3949_rows() -> [&'static SoundcoreModel; 2] {
+    let vi = SOUNDCORE_MODELS
+        .iter()
+        .find(|m| m.id == SoundcoreModelId::R50iVi)
+        .unwrap();
+    [row(0x3949), vi]
+}
+
+// derived-upstream: OpenSCQ30 lib/src/devices/soundcore/a3949.rs `r50i_set_eq_matches_soundcore_app`, b9d2bab: Piano on an R50i, the
+// preset, the curve and the curve after correction. PairFree data/soundcore/test_vectors.json, 67877f4, has the same case. For the R50i
+// VI (no vector of its own) derived: the maker's app uses the P20i's classes for it (PairFree PROTOCOL.md:642).
+#[test]
+fn the_a3949_equalizer_write_is_that_of_the_vendors_app() {
+    let body = vec![
+        0x0e, 0x00, 0x78, 0x96, 0x96, 0x8c, 0xa0, 0xaa, 0x96, 0xa0, 0x78, 0x00, 0x77, 0x7b, 0x7a,
+        0x78, 0x7b, 0x7c, 0x78, 0x7d, 0x78, 0x00,
+    ];
+    let request = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Piano));
+    for model in a3949_rows() {
+        let frame = request.frame(model).unwrap();
+        assert_eq!(
+            (frame.command, frame.body),
+            (0x0283, body.clone()),
+            "{}",
+            model.name
+        );
+    }
+}
+
+// derived-upstream: OpenSCQ30 a3949.rs (`equalizer_with_drc_tws` with no custom preset, `gaming_mode`, `touch_tone`, the buttons in the
+// order left and right single, double, long, with the presses 2, 0 and 1 and the actions without sound modes), b9d2bab; the commands
+// 01 87, 01 83 and 04 81: PairFree docs/soundcore/CMM2_COMMANDS.md:22, :25 and :64, 67877f4.
+#[test]
+fn the_a3949_settings_are_sent() {
+    for model in a3949_rows() {
+        for (flag, id) in [(Flag::GamingMode, 0x0187), (Flag::TouchTone, 0x0183)] {
+            for on in [false, true] {
+                let frame = Request::SetFlag(flag, on).frame(model).unwrap();
+                assert_eq!((frame.command, frame.body), (id, vec![u8::from(on)]));
+            }
+        }
+        for (press, wire) in [(Press::Single, 2), (Press::Double, 0), (Press::Long, 1)] {
+            for side in [Side::Left, Side::Right] {
+                let button = Button { press, side };
+                let set = |action| Request::SetGesture {
+                    button,
+                    action,
+                    current_raw: 0x66,
+                };
+                for (action, id) in [
+                    (GestureAction::VolumeUp, 0),
+                    (GestureAction::VolumeDown, 1),
+                    (GestureAction::Previous, 2),
+                    (GestureAction::Next, 3),
+                    (GestureAction::VoiceAssistant, 5),
+                    (GestureAction::PlayPause, 6),
+                    (GestureAction::NoAction, 0x0f),
+                ] {
+                    let frame = set(action).frame(model).unwrap();
+                    let body = vec![side.wire(), wire, 0x60 | id];
+                    assert_eq!((frame.command, frame.body), (0x0481, body), "{press:?}");
+                }
+                // no noise control on these earbuds
+                assert!(set(GestureAction::NoiseControl).frame(model).is_err());
+            }
+        }
+        // no custom curve, not the disputed preset, and nothing the sources do not have
+        let flat = Request::SetEqualizerDrc(EqChange::Custom([0; 8]));
+        assert!(flat.frame(model).is_err(), "{}", model.name);
+        let rock = Request::SetEqualizerDrc(EqChange::Preset(EqPreset::Rock));
+        assert!(rock.frame(model).is_err(), "{}", model.name);
+        for id in [
+            0x0186, 0x0281, 0x0387, 0x0681, 0x0682, 0x1082, 0x0b01, 0x017f,
+        ] {
+            assert!(check_model(model, id).is_err(), "{} {id:04x}", model.name);
+        }
+        assert!(not_tried(model), "{}", model.name);
+    }
 }
 
 /// The hearing test bytes of the state in a capture.

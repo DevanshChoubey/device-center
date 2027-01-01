@@ -231,6 +231,9 @@ fn tag(row: &NearbyRow) -> String {
     if row.paired {
         return "Paired".to_owned();
     }
+    if !row.pairable() {
+        return "Low Energy only, sound cannot be paired yet".to_owned();
+    }
     match row.hint {
         Some(h) => match h.support {
             Support::NotPorted => format!("Likely {} (controls not supported yet)", h.model),
@@ -351,11 +354,16 @@ pub(crate) async fn run_scan_with(
         .filter(|r| all || r.audio_looking || r.paired)
         .collect();
     let hidden = view.rows.len().saturating_sub(shown.len());
-    for row in &shown {
+    let (nameless, listed): (Vec<&NearbyRow>, Vec<&NearbyRow>) =
+        shown.iter().partition(|r| r.counted_only() && !r.paired);
+    for row in &listed {
         outln(
             t,
             &format!("{}  {}  {}", row.id.short(), name_of(row), tag(row)),
         );
+    }
+    if !nameless.is_empty() {
+        outln(t, &format!("{} more without a name", nameless.len()));
     }
     // No devices (mock :1160 without its "yet"; interim copy, G65) or only hidden ones (mock :1188).
     match (shown.is_empty(), hidden) {
@@ -411,6 +419,10 @@ fn facts(row: &NearbyRow) -> String {
                 }
                 Support::NotPorted => "None until it is recognised, normal audio device",
             },
+        ),
+        None if row.low_energy && !row.audio_looking => (
+            "Not recognised".to_owned(),
+            "None. Device Center has no controls for it.",
         ),
         None => (
             "Not recognised".to_owned(),

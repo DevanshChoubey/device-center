@@ -43,7 +43,7 @@ use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
-use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, GalaxySetting, ListedBy, Setting, WriteOutcome};
 
 mod discovery;
 mod kind;
@@ -55,7 +55,7 @@ mod steady;
 mod supervisor;
 mod table;
 
-pub(crate) use kind::Kind;
+pub(crate) use kind::{Kind, row_in_use};
 use refusal::{Refusal, clear_refusals, mark_refused_events_closed, refusal};
 use table::relist;
 
@@ -255,6 +255,18 @@ struct Entry {
     link: link_change::LinkRequests,
 }
 
+impl Entry {
+    /// What a front end is told of the device: its state, and whether its name alone lists it.
+    /// That is a fact about the kind, so no session has to keep it.
+    fn snapshot(&self) -> DeviceSnapshot {
+        let mut s = self.state.borrow().clone();
+        if self.kind.tried_by_name() {
+            s.listed_by = ListedBy::Name;
+        }
+        s
+    }
+}
+
 /// State shared by the manager task, the supervisors and the front-end handle.
 pub(crate) struct Shared {
     devices: Mutex<BTreeMap<DeviceId, Entry>>,
@@ -367,7 +379,7 @@ impl Shared {
 
     /// A copy of the snapshot of device `id`, if the manager lists it.
     pub(crate) fn snapshot_of(&self, id: DeviceId) -> Option<DeviceSnapshot> {
-        self.devices().get(&id).map(|e| e.state.borrow().clone())
+        self.devices().get(&id).map(Entry::snapshot)
     }
 
     /// Whether the manager lists device `id` now.
@@ -408,7 +420,7 @@ impl Shared {
         let devices = self.devices();
         let entry = devices.get(&id)?;
         let connected = *entry.os_connected.borrow();
-        Some(f(entry.state.borrow().clone(), entry.kind, connected))
+        Some(f(entry.snapshot(), entry.kind, connected))
     }
 
     /// The numbers of the maker and the product of device `id`, if the system has them.
@@ -555,7 +567,7 @@ impl DeviceManager {
             .shared
             .devices()
             .values()
-            .map(|e| e.state.borrow().clone())
+            .map(Entry::snapshot)
             .collect();
         sort(&mut list);
         list
@@ -736,7 +748,7 @@ impl DeviceManager {
                 | Kind::Pixel(_)
                 | Kind::Nothing { .. }
                 | Kind::Soundcore(..)
-                | Kind::MaybeSoundcore(_)
+                | Kind::MaybeSoundcore(..)
                 | Kind::Bose(_)
                 | Kind::Oppo { .. }
                 | Kind::Cambridge
@@ -977,7 +989,9 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         Kind::Bose(model) if let Some(reason) = bose_nothing_sent(model) => {
             Err(ApiError::NotSupported { reason })
         }
-        Kind::MaybeSoundcore(_) if entry.state.borrow().soundcore.is_none() => {
+        Kind::MaybeSoundcore(..)
+            if entry.state.borrow().soundcore.is_none() && entry.state.borrow().gfps.is_none() =>
+        {
             Err(ApiError::NotSupported {
                 reason: if entry.state.borrow().identified {
                     NOT_RECOGNISED
@@ -1000,7 +1014,7 @@ fn session_of(entry: Option<&Entry>) -> Result<&mpsc::Sender<SessionCommand>, Ap
         | Kind::Galaxy(..)
         | Kind::Nothing { .. }
         | Kind::Soundcore(..)
-        | Kind::MaybeSoundcore(_)
+        | Kind::MaybeSoundcore(..)
         | Kind::Bose(_)
         | Kind::Pixel(_)
         | Kind::Oppo { .. }

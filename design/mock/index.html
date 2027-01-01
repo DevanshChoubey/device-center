@@ -705,7 +705,7 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
     <nav class="nav" id="nav"></nav>
     <div class="sidebar-foot">
       <button class="add-btn" data-go="add" id="addBtn"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 4.5v11M4.5 10h11"/></svg><span class="lbl">Add device</span></button>
-      <button class="gear-btn" data-go="settings" id="gearBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6"/></svg></button>
+      <button class="gear-btn" data-go="settings" id="gearBtn" title="Settings" aria-label="Settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8.45 4.2L8.69 1.7 11.31 1.7 11.55 4.2A6 6 0 0 1 13 4.8L14.94 3.2 16.8 5.06 15.2 7A6 6 0 0 1 15.8 8.45L18.3 8.69 18.3 11.31 15.8 11.55A6 6 0 0 1 15.2 13L16.8 14.94 14.94 16.8 13 15.2A6 6 0 0 1 11.55 15.8L11.31 18.3 8.69 18.3 8.45 15.8A6 6 0 0 1 7 15.2L5.06 16.8 3.2 14.94 4.8 13A6 6 0 0 1 4.2 11.55L1.7 11.31 1.7 8.69 4.2 8.45A6 6 0 0 1 4.8 7L3.2 5.06 5.06 3.2 7 4.8A6 6 0 0 1 8.45 4.2z" stroke-linejoin="round"/><circle cx="10" cy="10" r="2.5"/></svg></button>
     </div>
   </aside>
   <section class="main">
@@ -1687,7 +1687,7 @@ function pageGSub(d) {
    Add device (proposed): scan, pick, confirm, pair, passkey, result. In-app pairing, Linux first.
    ================================================================================= */
 const ADD_STATES = [
-  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-first", "Scanning, first seconds (shimmer)"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
+  ["scan", "Scanning, devices found"], ["scan-all", "Scanning, all nearby devices shown"], ["scan-le", "Scanning, Bluetooth Low Energy and nameless devices"], ["scan-first", "Scanning, first seconds (shimmer)"], ["scan-empty", "Scanning, nothing found yet"], ["bt-off", "Bluetooth is off"], ["no-adapter", "No Bluetooth adapter"],
   ["bt-unavailable", "Bluetooth service not running"], ["confirm-galaxy", "Confirm pairing: Galaxy Buds Pro"], ["confirm-audio", "Confirm pairing: not recognised"],
   ["pairing", "Pairing in progress"], ["passkey-compare", "Passkey: compare the code"], ["passkey-enter", "Passkey: type a code"], ["passkey-show", "Passkey: type it on the device"],
   ["success", "Paired"], ["success-checking", "Paired, checking the model"], ["success-nomatch", "Paired, matches no supported model"], ["success-noinfo", "Paired, model information not reported"], ["fail-mismatch", "Failed: you said the codes did not match"], ["fail-timeout", "Failed: timed out"], ["fail-rejected", "Failed: rejected"], ["fail-notmode-galaxy", "Failed: not reached (Galaxy Buds Pro)"],
@@ -1696,6 +1696,25 @@ const ADD_STATES = [
 ];
 const DEFAULT_TARGET = { "success-checking": "xm5", "success-noinfo": "xm5", "success-nomatch": "xm5", "fail-mismatch": "xm5", "confirm-galaxy": "gbp", "confirm-audio": "audio", pairing: "gbp", "passkey-compare": "xm5", "passkey-enter": "xm5", "passkey-show": "audio", success: "gbp",
   "fail-timeout": "gbp", "fail-rejected": "gbp", "fail-notmode-galaxy": "gbp", "fail-notmode-xm5": "xm5", "fail-notmode-other": "audio", cancelled: "gbp", "refused-denied": "gbp" };
+/* ---------- Add a device: all devices (approved 2027-01-01 by the coordinator, under the owner's delegation) ----------
+   Nearby lists what this scan heard, over classic Bluetooth and Bluetooth Low Energy. A device this computer is already paired
+   with is in its own group below, with its state. Nameless devices are only counted. */
+const ADD_HELP = "Not in the list? It has to be in pairing mode and close to this computer. For most earbuds: open the case and hold its button until the light blinks.";
+const LE_AUDIO_SUB = "Heard over Bluetooth Low Energy only, so its sound cannot be paired yet. Keep it in pairing mode: Pair appears when it also answers classic Bluetooth.";
+const ADD_LE_ROWS = [
+  { name: "Buds Air", tag: ["Low Energy only", ""], sub: LE_AUDIO_SUB, btn: "" },
+  { name: "Travel Mouse", tag: ["Not an audio device", ""], sub: "Seen over Bluetooth Low Energy. Does not look like an audio device. Pairs without controls.", btn: "Pair" },
+];
+const ADD_PAIRED = [
+  { name: "Clip Mic", tag: ["Connected", "ok"], sub: "Device Center has no controls for it.", btn: "" },
+  { name: "Car Kit", tag: ["Not connected", ""], sub: "Device Center has no controls for it.", btn: "Connect" },
+];
+const pairedRow = r => `<div class="row noicon"><span class="row-main"><span class="row-title">${r.name}</span><span class="row-sub">${r.sub}</span></span><span class="row-actions"><span class="tag ${r.tag[1]}">${r.tag[0]}</span>${r.btn ? `<button class="btn small" ${r.btn === "Open" ? 'data-add="open"' : ""}>${r.btn}</button>` : ""}</span></div>`;
+function pairedGroup() {
+  const gbp = S.mock.gpaired === "yes" ? [{ name: TARGETS.gbp.name, tag: ["Not connected", ""], sub: `${TARGETS.gbp.model}. It is in the sidebar.`, btn: "Open" }] : [];
+  const rows = ADD_PAIRED.concat(gbp).sort((a, b) => a.name < b.name ? -1 : 1);
+  return `<div class="group-title">Already paired with this computer</div><div class="group">${rows.map(pairedRow).join("")}</div>`;
+}
 const TARGETS = {
   gbp: { name: "Galaxy Buds Pro", model: "Samsung Galaxy Buds Pro", cls: "earbuds", tone: "#ec6aa5", tag: ["Likely Galaxy Buds Pro", "likely"], sub: "From its name only. Confirmed as a Galaxy Buds Pro, or not, once it is paired.", btn: "Pair", tip: "galaxy" },
   xm5: { name: "WH-1000XM5", model: "Sony WH-1000XM5", cls: "headphones", tone: "#6c7bff", tag: ["Likely WH-1000XM5", "likely"], sub: "From its name only. Confirmed as a Sony WH-1000XM5, or not, once it is paired.", btn: "Pair", tip: "xm5" },
@@ -1718,9 +1737,9 @@ const I2 = {
   dot: '<svg viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="1.6"/></svg>'
 };
 function addRow(id) {
-  const t = TARGETS[id], paired = id === "gbp" && S.mock.gpaired === "yes";
-  return `<div class="row noicon"><span class="row-main"><span class="row-title">${t.name}</span><span class="row-sub">${paired ? "Already paired with this computer. It is in the sidebar." : t.sub}</span></span>
-    <span class="row-actions">${paired ? '<span class="tag ok">Paired</span><button class="btn small" data-add="open">Open</button>' : `<span class="tag ${t.tag[1]}">${t.tag[0]}</span><button class="btn small ${t.btn === "Pair" ? "primary" : ""}" data-add="pick:${id}">${t.btn}</button>`}</span></div>`;
+  const t = TARGETS[id];
+  return `<div class="row noicon"><span class="row-main"><span class="row-title">${t.name}</span><span class="row-sub">${t.sub}</span></span>
+    <span class="row-actions"><span class="tag ${t.tag[1]}">${t.tag[0]}</span><button class="btn small ${t.btn === "Pair" ? "primary" : ""}" data-add="pick:${id}">${t.btn}</button></span></div>`;
 }
 const emptyState = (icon, h, p, extra) => `<div class="group"><div class="empty"><div class="ico">${icon}</div><h2>${h}</h2><p>${p}</p>${extra || ""}</div></div>`;
 function stepRow(kind, text, sub) {
@@ -1744,13 +1763,13 @@ const skAddRow = () => `<div class="row noicon" aria-busy="true"><span class="ro
 function pageAdd() {
   const st = S.mock.add, t = TARGETS[addTargetId()];
   const head = `<div class="home-head"><h1>Add a device</h1><p>Put the device in pairing mode. Only devices you choose are paired.</p></div>`;
-  const note = `<p class="footnote">Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Only devices seen in this scan are listed. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.</p>`;
+  const note = `<p class="footnote">Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Nearby lists only devices seen in this scan. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.</p>`;
   switch (st) {
     case "bt-off": return head + emptyState(I2.bt, "Bluetooth is off", "Turn Bluetooth on in your system settings. This page starts scanning by itself when it is on.");
     case "no-adapter": return head + emptyState(I2.bt, "No Bluetooth adapter found", "Connect a Bluetooth adapter or check that it is enabled. Device Center looks again when one appears.");
     case "bt-unavailable": return head + emptyState(I.warn, "The Bluetooth service of this computer is not running", "Devices show up again when it is.", '<p style="margin-top:12px;font-size:12px;color:var(--text-3a)">Bluetooth error: the Bluetooth service did not answer.</p>');
     case "scan-first": return head + `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${skAddRow()}${skAddRow()}${skAddRow()}</div>` + note;
-    case "scan-empty": return head + `<div class="group-title">Nearby · scanning</div><div class="group"><div class="row noicon"><span class="row-main"><span class="row-title">No devices found yet</span><span class="row-sub">Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.</span></span><span class="spin-s"></span></div></div>` + note;
+    case "scan-empty": return head + `<div class="group-title">Nearby · scanning</div><div class="group"><div class="row noicon"><span class="row-main"><span class="row-title">No devices found yet</span><span class="row-sub">Check that the device is on, close to this computer and in pairing mode. For most earbuds: open the case and hold its button until the light blinks.</span></span><span class="spin-s"></span></div></div>` + pairedGroup() + note;
     case "pairing": case "passkey-compare": case "passkey-enter": case "passkey-show": {
       const waiting = st === "pairing" ? stepRow("busy", "Pairing with this computer…", "Stops by itself after 60 seconds") : stepRow("busy", "Waiting for you…", st === "passkey-compare" ? "Confirm the code" : st === "passkey-enter" ? "Type the code" : "Type the code on the device");
       return `${flowHero(t, '<span class="fresh"><i></i>Pairing…</span>', t.tone)}
@@ -1777,12 +1796,16 @@ function pageAdd() {
     case "fail-rejected": return failPage(t, "Pairing was rejected.", `${t.name} refused the pairing, or did not accept the code it was given.`);
     case "fail-notmode-galaxy": case "fail-notmode-xm5": case "fail-notmode-other": return failPage(t, `Could not reach ${t.name}.`, "It may be switched off, out of range or not in pairing mode. Device Center cannot tell which.");
   }
-  const all = st === "scan-all", rows = ["gbp", "xm5", "buds2", "audio"].concat(all ? ["tv"] : []).map(addRow).join("") + skAddRow();
-  const more = `<p class="footnote"><button class="btn small" data-add="${all ? "audioonly" : "showall"}">${all ? "Show audio devices only" : "Show all nearby"}</button> ${all ? "" : "· other devices seen in this scan are hidden"}</p>`;
+  const all = st === "scan-all", le = st === "scan-le";
+  const ids = ["gbp", "xm5", "buds2", "audio"].concat(all || le ? ["tv"] : []).filter(id => id !== "gbp" || S.mock.gpaired !== "yes");
+  const leRows = le ? ADD_LE_ROWS.map(pairedRow).join("") + `<div class="row noicon"><span class="row-main"><span class="row-title">4 more without a name</span></span></div>` : "";
+  const rows = ids.map(addRow).join("") + leRows + skAddRow();
+  const help = `<p class="footnote">${ADD_HELP}</p>`;
+  const more = `<p class="footnote"><button class="btn small" data-add="${all || le ? "audioonly" : "showall"}">${all || le ? "Show audio devices only" : "Show all nearby"}</button> ${all || le ? "" : "· other devices seen in this scan are hidden"}</p>`;
   /* A pairing the system's privacy settings refused (macOS, Windows): G119's words (G120, approved by the coordinator 2026-12-06). */
   const denied = st === "refused-denied" ? `<div class="banner err">${I.warn}<span class="grow"><b>Device Center is not allowed to use Bluetooth.</b> Allow it in the system's privacy settings, then try again.</span></div>` : "";
   return head + (st === "cancelled" ? `<div class="banner info">${I.info}<span class="grow"><b>Pairing cancelled.</b> ${t.name} was not paired.</span></div>` : "") + denied +
-    `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + more + note;
+    `<div class="group-title" style="display:flex;align-items:center;gap:10px">Nearby · scanning <span class="spin-s"></span></div><div class="group">${rows}</div>` + help + more + pairedGroup() + note;
 }
 function addDialog() {
   if (S.view !== "add") return "";

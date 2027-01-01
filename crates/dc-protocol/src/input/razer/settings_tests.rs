@@ -897,10 +897,11 @@ proptest! {
             bytes[CHECKSUM] = checksum(&bytes);
             if let Some(id) = setting_command_of(&bytes) {
                 prop_assert!(SENT.iter().any(|s| s.command == id));
-                // One bit makes a question of a change. Then it is, whole, one we ask ourselves.
-                let questions = has::of(V3_PRO).unwrap().fields().into_iter();
+                // One changed byte makes a question of a change. Then it is, whole, one we ask ourselves, of this or
+                // another model (`02 17` becomes `02 B0`, the wheel of three modes).
+                let questions = has::all().flat_map(|m| m.fields().into_iter().map(|f| (m.ways(), f)));
                 let ours = questions
-                    .filter_map(|f| wire::ask(Polling::Classic, f, 1))
+                    .filter_map(|(ways, f)| wire::ask(ways, f, 1))
                     .any(|ask| bytes == report(bytes[TRANSACTION], &ask));
                 prop_assert_eq!(id & 0x80 != 0, ours);
             }

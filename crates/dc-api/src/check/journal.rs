@@ -29,7 +29,7 @@ const STEPS: usize = 40;
 const QUESTIONS: usize = 60;
 /// Messages kept from the start of a link, and as many from its end.
 const LINES: usize = 40;
-/// Bytes kept of one message.
+/// Bytes kept of one message, but for one that is known to be numbers ([`wire::Told::whole`]).
 const BYTES: usize = 80;
 
 /// A question of the app, or a change it asked for.
@@ -455,15 +455,17 @@ impl<S: Masker> Reader<S> {
             self.keep_unread(direction, bytes.len());
             return;
         };
-        let content = match told.left_out {
-            Some(what) => Content::LeftOut {
+        let content = if let Some(what) = told.left_out {
+            Content::LeftOut {
                 code: told.code.clone(),
                 what,
-            },
-            None => Content::Shown {
-                bytes: bytes.iter().take(BYTES).copied().collect(),
-                more: bytes.len().saturating_sub(BYTES),
-            },
+            }
+        } else {
+            let kept = if told.whole { bytes.len() } else { BYTES };
+            Content::Shown {
+                bytes: bytes.iter().take(kept).copied().collect(),
+                more: bytes.len().saturating_sub(kept),
+            }
         };
         self.pen.write(|link, at| {
             link.told(at, direction, &told);

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use dc_api::testing::{AdapterState, ScanEvent};
+use dc_api::testing::{AdapterState, Nearby, ScanEvent};
 use tokio::time::Instant;
 
 use super::*;
@@ -244,4 +244,98 @@ async fn a_name_cannot_draw_over_the_list() {
     );
     // The header, the one row: nothing else.
     assert_eq!(t.out.lines().count(), 2, "{:?}", t.out);
+}
+
+/// A device heard over Bluetooth LE only: no Class. The Appearance values are the Bluetooth
+/// Assigned Numbers' (0x0941 earbud, 0x03C2 mouse).
+fn low_energy(n: u8, name: Option<&str>, appearance: Option<u16>) -> (u64, ScanEvent) {
+    let device = Nearby {
+        name: name.map(str::to_owned),
+        appearance,
+        ..nearby(n, "", None, false)
+    };
+    (0, ScanEvent::Found(device))
+}
+
+// The words are the app's (mock `ADD_LE_ROWS`, approved 2027-01-01).
+#[tokio::test(start_paused = true)]
+async fn scan_counts_nameless_devices_and_says_what_cannot_be_paired() {
+    let m = start(radio(
+        vec![
+            low_energy(1, Some("Buds Air"), Some(0x0941)),
+            low_energy(2, Some("Travel Mouse"), Some(0x03C2)),
+            low_energy(3, None, None),
+            low_energy(4, None, None),
+        ],
+        Vec::new(),
+    ));
+    let mut t = Fake::answering(&[]);
+    assert_eq!(scan_for(&m, 3, true, &mut t).await, 0);
+    assert!(
+        t.out
+            .contains("  Buds Air  Low Energy only, sound cannot be paired yet\n"),
+        "{}",
+        t.out
+    );
+    assert!(
+        t.out.contains("  Travel Mouse  Not an audio device\n"),
+        "{}",
+        t.out
+    );
+    assert!(t.out.contains("\n2 more without a name\n"), "{}", t.out);
+    assert!(!t.out.contains("(no name)"), "{}", t.out);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pair_refuses_audio_heard_over_low_energy_only() {
+    let m = start(radio(
+        vec![low_energy(1, Some("Buds Air"), Some(0x0941))],
+        Vec::new(),
+    ));
+    let mut t = Fake::answering(&["y"]);
+    assert_eq!(pair(&m, "Buds Air", &mut t).await, 2);
+    assert!(
+        t.err.contains("only over Bluetooth Low Energy") && t.err.contains("Nothing was paired."),
+        "{}",
+        t.err
+    );
+    assert!(!t.out.contains("[y/N]"), "{}", t.out);
+}
+
+#[tokio::test(start_paused = true)]
+async fn pairing_a_low_energy_mouse_does_not_call_it_an_audio_device() {
+    let m = start(radio(
+        vec![low_energy(1, Some("Travel Mouse"), Some(0x03C2))],
+        Vec::new(),
+    ));
+    let mut t = Fake::answering(&["n"]);
+    assert_eq!(pair(&m, "Travel Mouse", &mut t).await, 2);
+    assert!(
+        t.out
+            .contains("Controls  None. Device Center has no controls for it.\n"),
+        "{}",
+        t.out
+    );
+    assert!(!t.out.contains("audio"), "{}", t.out);
+}
+
+// A dual-mode device can be heard over Low Energy before it answers the classic inquiry: `pair`
+// waits for that answer instead of refusing at once.
+#[tokio::test(start_paused = true)]
+async fn pair_waits_for_the_classic_answer_of_a_device_heard_over_low_energy() {
+    let classic = nearby(1, "Buds Air", AUDIO_VIDEO, false);
+    let m = start(radio(
+        vec![
+            low_energy(1, Some("Buds Air"), Some(0x0941)),
+            (4000, ScanEvent::Changed(classic)),
+        ],
+        Vec::new(),
+    ));
+    let mut t = Fake::answering(&["n"]);
+    assert_eq!(pair(&m, "Buds Air", &mut t).await, 2);
+    assert!(
+        t.out.contains("Pair Buds Air with this computer? [y/N] "),
+        "{}",
+        t.out
+    );
 }

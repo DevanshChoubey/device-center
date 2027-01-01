@@ -41,7 +41,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dc_core::{Clock, DeviceId, LinkState, ReadError, Timestamp};
+use dc_core::{Clock, DeviceId, LinkState, ReadError, Reading, Timestamp};
 use dc_protocol::airpods::models::{AAP_PSM, AirpodsModel};
 use dc_protocol::bose::models::BoseModel;
 use dc_protocol::edifier::catalog::EdifierModel;
@@ -63,7 +63,7 @@ use tracing::{Instrument as _, Span, debug, info};
 
 use super::EVENTS_CLOSED_HINT;
 use super::discovery::Discovery;
-use super::kind::{not_identified_snapshot, not_recognised_snapshot};
+use super::kind::{not_identified_snapshot, not_recognised_snapshot, row_in_use};
 use super::link_change::Gate;
 use super::refusal::Refusal;
 use super::steady::ShortSessions;
@@ -76,7 +76,7 @@ use crate::check::journal::Ended;
 use crate::earbuds::{earbuds_profile, earbuds_unreadable, on_low_energy, settings_unsupported};
 use crate::edifier::{edifier_model_unreadable, edifier_profile, edifier_unsupported};
 use crate::galaxy_snapshot::{galaxy_refused, galaxy_refused_events_closed, galaxy_unreadable};
-use crate::gfps_snapshot::gfps_unreadable;
+use crate::gfps_snapshot::{gfps_snapshot, gfps_unreadable};
 use crate::huawei::{HuaweiModel, huawei_unreadable};
 use crate::jabra::jabra_unreadable;
 use crate::jbl::{
@@ -165,11 +165,17 @@ pub(crate) enum SessionKind {
         /// The RFCOMM service the control channel is on.
         profile: Uuid128,
     },
-    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port. The session checks it with
-    /// one state request.
+    /// A device that may be a Soundcore model by its name, reached over RFCOMM on the serial port or on a vendor service
+    /// that no model is known by. The session checks it with one state request.
     MaybeSoundcore {
         /// The model it may be.
         model: &'static SoundcoreModel,
+        /// The service that is tried; the serial port is tried after it.
+        profile: Uuid128,
+        /// The Fast Pair service of one that is asked before Fast Pair, and read over it when no state names it.
+        fast_pair: Option<Uuid128>,
+        /// Whether the device lists the serial port, which is then tried after a vendor service.
+        serial: bool,
     },
     /// An OPPO-family device (`OnePlus`, Realme), reached over RFCOMM on the family service. The
     /// model is not known until the session reads the product id.
@@ -260,6 +266,7 @@ impl SessionKind {
             | Self::Galaxy { profile, .. }
             | Self::Nothing { profile, .. }
             | Self::Soundcore { profile, .. }
+            | Self::MaybeSoundcore { profile, .. }
             | Self::Oppo { profile }
             | Self::Jabra { profile, .. }
             | Self::Gfps { profile } => LinkProfile::Rfcomm { service: *profile },
@@ -276,9 +283,7 @@ impl SessionKind {
             Self::Bose { model } => LinkProfile::Rfcomm {
                 service: model.service(),
             },
-            Self::Cambridge | Self::MaybeSoundcore { .. } | Self::Huawei { .. } => {
-                LinkProfile::Rfcomm { service: SPP_UUID }
-            }
+            Self::Cambridge | Self::Huawei { .. } => LinkProfile::Rfcomm { service: SPP_UUID },
             Self::Earbuds { model, .. } => earbuds_profile(model),
             Self::Vivo { .. } => LinkProfile::Rfcomm { service: VIVO_UUID },
             Self::Airpods { .. } => LinkProfile::L2cap { psm: AAP_PSM },
@@ -317,7 +322,8 @@ impl SessionKind {
             Self::Soundcore { model, .. } => {
                 run_soundcore(link, model, clock, state, commands).await
             }
-            Self::MaybeSoundcore { model } => {
+            Self::MaybeSoundcore { model, .. } => {
+                let model = row_in_use(model, &state.borrow());
                 if self.unchecked(&state.borrow()) {
                     // still being set up: a front end waits for the model and shows nothing of it
                     state.send_modify(|s| {
@@ -426,9 +432,9 @@ impl SessionKind {
             Self::Pixel { model } => pixel_unreadable(s, model, error),
             Self::Nothing { by_name, .. } => nothing_unreadable(s, *by_name, error),
             Self::Soundcore { model, .. } => soundcore_unreadable(s, model, error),
-            Self::MaybeSoundcore { model } => {
+            Self::MaybeSoundcore { model, .. } => {
                 if !self.unchecked(s) {
-                    soundcore_unreadable(s, model, error);
+                    soundcore_unreadable(s, row_in_use(model, s), error);
                 }
             }
             Self::Bose { model } => bose_unreadable(s, model, error),
@@ -459,7 +465,17 @@ impl SessionKind {
         match self {
             Self::Edifier { model } => edifier_unsupported(s, model, NO_EDIFIER_CHANNEL),
             Self::MaybeSoundcore { .. } => {
+                let why = why_not_read(s);
                 *s = not_recognised_snapshot(s.id, s.name.take(), s.link);
+                if let Some(reason) = why {
+                    s.listening = Reading::Unsupported {
+                        reason: reason.clone(),
+                    };
+                    s.equalizer = Reading::Unsupported {
+                        reason: reason.clone(),
+                    };
+                    s.firmware = Reading::Unsupported { reason };
+                }
             }
             Self::Earbuds { model, .. } if on_low_energy(model) => {
                 self.unreadable(s, &ReadError::NotConnected);
@@ -487,6 +503,14 @@ impl SessionKind {
             | Self::Huawei { .. }
             | Self::Jabra { .. } => self.unreadable(s, &ReadError::NoReply),
         }
+    }
+}
+
+/// What the check of a device tried by its name said of a state it could not use.
+fn why_not_read(s: &DeviceSnapshot) -> Option<String> {
+    match &s.firmware {
+        Reading::Unsupported { reason } => Some(reason.clone()),
+        Reading::Value { .. } | Reading::Error(_) => None,
     }
 }
 
@@ -725,6 +749,7 @@ impl Supervisor {
             }
             Err(error) if self.jbl_goes_on_over_fast_pair(jbl_not_opened(&error)) => Ok(()),
             Err(error) if self.earbuds_go_on_over_fast_pair(&error) => Ok(()),
+            Err(_) if self.asks_elsewhere() => Ok(()),
             Err(error) => {
                 self.own_open_failed(&error);
                 self.open_failed(error).await
@@ -781,6 +806,49 @@ impl Supervisor {
         true
     }
 
+    /// What is tried after a service that did not name the model: the serial port after a vendor service, where the device
+    /// lists it, and then Fast Pair, where it has that. `false` when nothing is left, or the device was not tried by its
+    /// name. Each step is taken once on a connection.
+    fn asks_elsewhere(&mut self) -> bool {
+        if !self.unchecked() {
+            return false;
+        }
+        let SessionKind::MaybeSoundcore {
+            model,
+            profile,
+            fast_pair,
+            serial,
+        } = self.target.kind
+        else {
+            return false;
+        };
+        if profile != SPP_UUID && serial {
+            info!("the service did not name the model; asking on the serial port");
+            self.target.kind = SessionKind::MaybeSoundcore {
+                model,
+                profile: SPP_UUID,
+                fast_pair,
+                serial,
+            };
+        } else if let Some(profile) = fast_pair {
+            info!("no state named the model; going on over Fast Pair");
+            self.target.kind = SessionKind::Gfps { profile };
+            self.state.send_modify(|s| {
+                let why = why_not_read(s);
+                *s = gfps_snapshot(s.id, s.name.take());
+                s.link = LinkState::Connecting;
+                if let Some(reason) = why {
+                    s.equalizer = Reading::Unsupported { reason };
+                }
+            });
+        } else {
+            return false;
+        }
+        self.attempt = 0;
+        self.busy_since = None;
+        true
+    }
+
     /// Why the JBL link that just ended is not used, if its session found that.
     fn jbl_refused(&self) -> Option<String> {
         self.state.borrow().jbl.as_ref()?.link_refused.clone()
@@ -803,8 +871,11 @@ impl Supervisor {
         if end.initialised && matches!(self.target.kind, SessionKind::Jbl { .. }) {
             self.discovery.link_lost();
         }
-        // asked once: another try would send again to a device that did not name the model
+        // each service is asked once: another try would send again to a device that did not name the model
         if self.unchecked() {
+            if self.asks_elsewhere() {
+                return Ok(());
+            }
             return self.no_channel().await;
         }
         if end.initialised && self.short.starts_over(opened.elapsed()) {

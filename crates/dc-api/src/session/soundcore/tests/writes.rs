@@ -94,7 +94,13 @@ async fn a_flag_write_is_confirmed_by_the_state() {
 #[tokio::test(start_paused = true)]
 async fn a_report_of_another_value_is_not_confirmed_and_shows_the_device_value() {
     // the state still says touch tone on
-    let mut h = start(&write_fixture(SET_TOUCH_TONE_OFF, Some(STATE)), None).await;
+    // the state is read again while it has the old value (`read_back.rs`), and it keeps it
+    let mut text = write_fixture(SET_TOUCH_TONE_OFF, Some(STATE));
+    for asked in [1_800, 2_850, 4_900] {
+        let at = asked + 50;
+        let _ = writeln!(text, "{asked} out {OUT_STATE}\n{at} in {STATE}");
+    }
+    let mut h = start(&text, None).await;
     h.init_done().await;
     h.at(1_000).await;
     let answer = h
@@ -113,9 +119,10 @@ async fn a_report_of_another_value_is_not_confirmed_and_shows_the_device_value()
                 requested: false,
                 last_confirmed: true,
             },
-            freshness: snapshot_at(1_300),
+            freshness: snapshot_at(4_950),
         }
     );
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
 #[tokio::test(start_paused = true)]

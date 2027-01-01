@@ -34,6 +34,7 @@ const V20I: &str = capture!("a3876_03.15.txt");
 const SPACE_2: &str = capture!("d1402_02.59.txt");
 const SPACE_ONE: &str = capture!("a3035_06.90.txt");
 const SPACE_ONE_PRO: &str = capture!("a3062_03.37.txt");
+const R50I: &str = capture!("a3949_19.43.txt");
 const SPACE_Q45: &str = capture!("a3040_06.34.txt");
 
 /// One write, and the state with `after` at the offset as the answer.
@@ -436,4 +437,78 @@ async fn the_equalizer_is_not_changed_while_hear_id_is_on() {
         Err(ApiError::NotSupported { reason })
     );
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// derived-upstream: OpenSCQ30 a3949.rs (the commands and `r50i_set_eq_matches_soundcore_app` for Piano), b9d2bab, on the recorded
+// state of an R50i; the states after are derived, with the changed bytes.
+#[tokio::test(start_paused = true)]
+async fn the_settings_of_the_r50i_are_confirmed_by_the_state() {
+    const PIANO: &str = "0e 00 78 96 96 8c a0 aa 96 a0 78 00 77 7b 7a 78 7b 7c 78 7d 78 00";
+    let touch = |press, side, action| S::Gesture {
+        button: Button { press, side },
+        action,
+    };
+    for (setting, command, body, at, reported) in [
+        (S::Flag(Flag::GamingMode, true), "01 87", "01", 71, "01"),
+        (S::Flag(Flag::TouchTone, true), "01 83", "01", 72, "01"),
+        (
+            S::EqPreset(EqPreset::Piano),
+            "02 83",
+            PIANO,
+            32,
+            "0e 00 78 96 96 8c a0 aa 96 a0 78 00",
+        ),
+        (
+            touch(Press::Single, Side::Right, GestureAction::VolumeUp),
+            "04 81",
+            "01 02 f0",
+            58,
+            "f0",
+        ),
+        (
+            touch(Press::Double, Side::Left, GestureAction::Next),
+            "04 81",
+            "00 00 63",
+            60,
+            "63",
+        ),
+        (
+            touch(Press::Long, Side::Left, GestureAction::PlayPause),
+            "04 81",
+            "00 01 36",
+            64,
+            "36",
+        ),
+    ] {
+        takes([0x39, 0x49], R50I, setting, (command, body), (at, reported)).await;
+    }
+}
+
+// derived-upstream: OpenSCQ30 a3948.rs (`touch_tone`, `equalizer_with_drc_tws`, the buttons), b9d2bab, on the recorded state of
+// an A20i (dc-protocol captures/a3948_24.56.txt); the states after are derived, with the changed bytes.
+#[tokio::test(start_paused = true)]
+async fn the_settings_of_the_a20i_are_confirmed_by_the_state() {
+    const A20I: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3948_24.56.txt");
+    const PIANO: &str = "0e 00 78 96 96 8c a0 aa 96 a0 78 00 77 7b 7a 78 7b 7c 78 7d 78 00";
+    let next = S::Gesture {
+        button: Button {
+            press: Press::Double,
+            side: Side::Right,
+        },
+        action: GestureAction::Next,
+    };
+    for (setting, command, body, at, reported) in [
+        (S::Flag(Flag::TouchTone, true), "01 83", "01", 72, "01"),
+        (
+            S::EqPreset(EqPreset::Piano),
+            "02 83",
+            PIANO,
+            32,
+            "0e 00 78 96 96 8c a0 aa 96 a0 78 00",
+        ),
+        (next, "04 81", "01 00 63", 62, "63"),
+    ] {
+        takes([0x39, 0x48], A20I, setting, (command, body), (at, reported)).await;
+    }
 }

@@ -36,6 +36,7 @@ mod offer;
 mod older_firmware;
 mod opened;
 mod other_model;
+mod read_back;
 mod reads;
 mod recorded;
 mod repeats;

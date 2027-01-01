@@ -69,6 +69,8 @@ pub(crate) struct Told {
     pub(crate) left_out: Option<&'static str>,
     /// What the answer says about itself: refused, too short, the product number in it.
     pub(crate) note: Option<String>,
+    /// Its bytes are known to be numbers, and all of them are kept.
+    pub(crate) whole: bool,
 }
 
 const NAMES: &str = "names of devices";
@@ -86,6 +88,7 @@ impl Told {
             code,
             left_out: None,
             note: None,
+            whole: false,
         }
     }
 
@@ -142,7 +145,7 @@ pub(crate) fn tell(family: Family, dir: FrameDirection, bytes: &[u8]) -> Option<
     }
     // Some of Edifier's payloads are sent with every bit pattern turned over (`edifier::frame`).
     let turned = family == Family::Edifier && holds_text(&plain(bytes));
-    if told.left_out.is_none() && (holds_text(bytes) || turned) {
+    if told.left_out.is_none() && !told.whole && (holds_text(bytes) || turned) {
         told.left_out = Some(TEXT);
     }
     Some(told)
@@ -370,12 +373,30 @@ fn soundcore_message(to_device: bool, bytes: &[u8]) -> Option<Told> {
     };
     let frame = one_good(soundcore::frame::Decoder::new(dir).push(bytes))?;
     let left_out = (!to_device && frame.command == 0x0B01).then_some(NAMES);
-    let told = Told::new(
+    let mut told = Told::new(
         asks_or(to_device),
         frame.command.into(),
         hex4(frame.command),
     );
+    told.whole = soundcore_numbers(to_device, &frame);
     Some(told.without(left_out))
+}
+
+/// The fewest `*` in a row that say a masker has taken the serial number out of a state.
+const MASKED_SERIAL: usize = 8;
+
+/// Whether a Soundcore message is one whose bytes are numbers, though some of them read as letters: an equalizer change with
+/// presets and curves alone (`02 81`: 10 bytes; `02 83`: one channel or two), and a state whose serial number is masked.
+fn soundcore_numbers(to_device: bool, frame: &soundcore::frame::Frame) -> bool {
+    match (to_device, frame.command) {
+        (true, 0x0281) => frame.body.len() == 10,
+        (true, 0x0283) => matches!(frame.body.len(), 22 | 42),
+        (false, 0x0101) => frame
+            .body
+            .windows(MASKED_SERIAL)
+            .any(|run| run.iter().all(|b| *b == b'*')),
+        _ => false,
+    }
 }
 
 fn bose_message(to_device: bool, bytes: &[u8]) -> Option<Told> {

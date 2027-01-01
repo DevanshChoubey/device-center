@@ -181,10 +181,10 @@ pub use scan::{AdapterView, Hint, NearbyRow, Scan, ScanView, Support, likely_mod
 pub use snapshot::{
     AmbientCustom, AncState, AutoPowerOff, ConversationTimeout, CycleSet, DeviceSnapshot, EqPreset,
     Equalizer, GalaxyEq, GalaxyReadings, GalaxySetting, GfpsReadings, GfpsSetting, Listed,
-    ListeningMode, NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost, PowerOffTime,
-    Setting, SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout, SpeakToChatConfig,
-    TenBandEqualizer, TenBandPreset, TouchAction, TouchChoices, TouchFunction, TouchFunctions,
-    TouchHold, WearState, WriteOutcome,
+    ListedBy, ListeningMode, NcAsmSetting, NcCycle, NoiseControl, NoiseCycle, PairedHost,
+    PowerOffTime, Setting, SettingsSupport, Silence, Speak2ChatSensitivity, Speak2ChatTimeout,
+    SpeakToChatConfig, TenBandEqualizer, TenBandPreset, TouchAction, TouchChoices, TouchFunction,
+    TouchFunctions, TouchHold, WearState, WriteOutcome,
 };
 pub use ticket::{Repaint, Ticket};
 pub use touch::{

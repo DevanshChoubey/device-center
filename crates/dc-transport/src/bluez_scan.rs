@@ -5,22 +5,28 @@
 //!
 //! Provenance of the listing rule:
 //! ```text
-//! derived-doc: BlueZ doc/org.bluez.Adapter.rst `SetDiscoveryFilter` Transport "bredr"
-//! ("BR/EDR inquiry only"; filters of several clients are merged, so each client checks
-//! results) and doc/org.bluez.Device.rst `AddressType` ("public" for BR/EDR and dual-mode
-//! devices), `Class` and `RSSI` (both optional),
-//! https://github.com/bluez/bluez/blob/79162c1089110c896cb48118c3f7eb0db1fa0f2b/doc/, read 2026-11-30.
-//! That a Class marks a BR/EDR inquiry result is not in those docs: unverified, pending the
-//! owner's observed fixture (review check 1). The Bluetooth Core Specification HCI Inquiry
-//! Result events (each carries Class_Of_Device) are not yet read and are not cited as a source.
+//! derived-doc: BlueZ doc/org.bluez.Adapter.rst `SetDiscoveryFilter` (Transport "auto": "use LE,
+//! BREDR, or both"; filters of several clients are merged, so each client checks results),
+//! doc/org.bluez.Device.rst `Class`, `Appearance` and `RSSI` (all optional), and src/adapter.c
+//! `merge_discovery_filters`, `btd_adapter_device_found`, `device_is_discoverable`,
+//! `discovery_cleanup`, src/device.c `set_temporary_timer` and src/main.c
+//! `DEFAULT_TEMPORARY_TIMEOUT`, https://github.com/bluez/bluez at commit 51e6460b, read
+//! 2027-01-01. That a Class marks a BR/EDR inquiry answer is an inference from
+//! `btd_adapter_device_found` (the Class is set only when a report carries one): unverified on
+//! hardware. The Bluetooth Core Specification HCI Inquiry Result events are not yet read and
+//! are not cited as a source.
 //! ```
 //! The adapter and error mapping is Task 9's "BlueZ scan rules" (spec §5.1).
 //!
 //! Rules:
-//! - A device is listed only while BlueZ reports an RSSI and a Class of Device for it:
-//!   remembered devices that are not in range come with no RSSI and stay unlisted, and discovery
-//!   is limited to BR/EDR inquiry, so a Class (not the address type, which is "public" for
-//!   BR/EDR devices) is what marks a listable device.
+//! - A device is listed only while BlueZ reports an RSSI for it: a remembered device that was not
+//!   heard in this scan has none and stays unlisted. Discovery is classic and Bluetooth LE. A
+//!   device heard over LE is reported only while it announces itself as discoverable, and has no
+//!   Class of Device until it also answers a classic inquiry.
+//! - How long a row stays: BlueZ keeps the RSSI for as long as discovery runs, so a row does not
+//!   go between two inquiries. A device BlueZ does not store (never paired or connected) is
+//!   removed by BlueZ 30 s after it was last heard (`TemporaryTimeout`, its default), and the
+//!   row goes with it.
 //! - When the event channel closes, every row ever listed is stale: the consumer clears its list
 //!   and reopens the scan (the scan task ended, e.g. a consumer that did not read for too long;
 //!   it never leaves rows standing).
@@ -32,7 +38,7 @@
 //!   counts again, counted from discovery's restart: BlueZ invalidates every RSSI when the last discovery client goes (src/adapter.c
 //!   `discovery_cleanup`, commit 79162c10, read 2026-11-30), and a row that vanished behind the
 //!   pairing screen would make a Retry fail (whole-branch review A, I2, and its ruling). A row
-//!   whose BlueZ device object is removed, or that loses its Class, is still `Gone` at once.
+//!   whose BlueZ device object is removed, or that had a Class and loses it, is still `Gone` at once.
 //! - Only named errors reach the screen as themselves: `org.bluez.Error.NotReady` is the adapter
 //!   (BlueZ answers it when the adapter is not powered), the D-Bus and systemd errors of a missing,
 //!   stopped or masked bluetooth.service are the mock's "the Bluetooth service did not answer",
@@ -117,8 +123,13 @@ impl SeenFilter {
     pub(crate) fn update(&mut self, facts: Facts, rssi_held: bool) -> Option<ScanEvent> {
         let Facts { nearby, rssi } = facts;
         let key = nearby.addr.0;
+        let lost_class = nearby.class.is_none()
+            && self
+                .listed
+                .get(&key)
+                .is_some_and(|kept| kept.class.is_some());
         if rssi.is_none()
-            && nearby.class.is_some()
+            && !lost_class
             && rssi_held
             && let Some(kept) = self.listed.get_mut(&key)
         {
@@ -128,9 +139,8 @@ impl SeenFilter {
             kept.paired = nearby.paired;
             return Some(ScanEvent::Changed(kept.clone()));
         }
-        // In range (RSSI) and a Class of Device: BR/EDR inquiry reports Class, LE-only devices
-        // never have one: unverified, pending the observed fixture (see the module doc).
-        if rssi.is_none() || nearby.class.is_none() {
+        // Heard in this scan (RSSI). A Class that was there and is gone unlists too.
+        if rssi.is_none() || lost_class {
             return self
                 .listed
                 .remove(&key)
@@ -248,6 +258,16 @@ impl StartTracker {
     }
 }
 
+/// What the scan asks BlueZ to look for: classic and Bluetooth LE, with no other condition, which
+/// BlueZ runs as a plain discovery (see the module doc).
+fn discovery_filter() -> DiscoveryFilter {
+    DiscoveryFilter {
+        transport: DiscoveryTransport::Auto,
+        duplicate_data: false,
+        ..DiscoveryFilter::default()
+    }
+}
+
 /// Whether a failed start means BlueZ is busy (our own or another discovery is still active).
 pub(crate) fn is_busy(e: &bluer::Error) -> bool {
     e.kind == ErrorKind::InProgress || e.message.to_ascii_lowercase().contains("busy")
@@ -278,7 +298,7 @@ pub(crate) enum SupInput {
 /// What the supervisor wants done.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum SupAction {
-    /// Start discovery (BR/EDR filter).
+    /// Start discovery (classic and LE).
     StartDiscovery,
     /// Drop the discovery stream.
     StopDiscovery,
@@ -538,7 +558,7 @@ pub(crate) trait Backend: Send + Sync + 'static {
     /// Looks up the default adapter and whether it is powered, opening the scan's D-Bus
     /// connection first when there is none.
     fn lookup(&self) -> BoxFuture<'_, Result<bool, LookupFailure>>;
-    /// `SetDiscoveryFilter` (BR/EDR) and `StartDiscovery`, on the adapter of the last lookup
+    /// `SetDiscoveryFilter` (classic and LE) and `StartDiscovery`, on the adapter of the last lookup
     /// (or, with none cached, one it looks up itself). The returned future is run in its own
     /// task and is never dropped half-way.
     fn start(&self) -> BoxFuture<'static, StartResult>;
@@ -626,12 +646,8 @@ impl Backend for BluerBackend {
                 },
             };
             drop(conn);
-            let filter = DiscoveryFilter {
-                transport: DiscoveryTransport::BrEdr,
-                ..DiscoveryFilter::default()
-            };
             let started = async {
-                adapter.set_discovery_filter(filter).await?;
+                adapter.set_discovery_filter(discovery_filter()).await?;
                 adapter.discover_devices().await
             }
             .await;
@@ -700,19 +716,15 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
         };
     }
     let rssi = read!(device.rssi());
-    let class = read!(device.class());
     let mut nearby = Nearby {
         addr: BtAddr(address.0),
         name: None,
-        class,
+        class: read!(device.class()),
         uuids: Vec::new(),
         modalias: None,
+        appearance: None,
         paired: false,
     };
-    if class.is_none() {
-        // A row the filter will not list needs no more than these two reads.
-        return Ok(Some(Facts { nearby, rssi }));
-    }
     // A row held through a pause (no RSSI) still follows its Paired property (wf2 review N1).
     nearby.paired = read!(device.is_paired());
     if rssi.is_some() {
@@ -724,6 +736,7 @@ async fn read_facts(adapter: &Adapter, address: Address) -> Result<Option<Facts>
             .collect();
         uuids.sort_by_key(|u| u.0);
         nearby.uuids = uuids;
+        nearby.appearance = read!(device.appearance());
         // A malformed modalias is an unknown one.
         nearby.modalias = match call(device.modalias()).await {
             Ok(m) => m.map(|m| modalias_string(&m.source, m.vendor, m.product, m.device)),
@@ -839,7 +852,7 @@ impl Run {
         }
     }
 
-    /// Starts BR/EDR discovery in its own task, which is never cancelled: a start dropped after
+    /// Starts discovery in its own task, which is never cancelled: a start dropped after
     /// BlueZ got `StartDiscovery` would leave a discovery session that nothing stops. The result
     /// comes back through `starting`; one that nobody wants any more is dropped there.
     fn start(&mut self) {
@@ -941,7 +954,8 @@ impl Run {
             }
         };
         let event = if let Some(facts) = facts {
-            if facts.nearby.class.is_some() && self.tracked.insert(address) {
+            // Every device is watched: one BlueZ knows with no RSSI yet is listed once it is heard.
+            if self.tracked.insert(address) {
                 // A device that cannot be watched is not watched; the sweep still re-reads it.
                 if let Some(stream) = self.backend.watch(address).await {
                     self.devices.push(stream);
@@ -1186,6 +1200,7 @@ mod tests {
                 class: Some(0x0024_0404),
                 uuids: Vec::new(),
                 modalias: None,
+                appearance: None,
                 paired: false,
             },
             rssi,
@@ -1230,13 +1245,57 @@ mod tests {
         assert_eq!(f.listed(), vec![ADDR]);
     }
 
-    #[test]
-    fn le_devices_without_a_class_are_not_listed() {
-        let mut f = SeenFilter::default();
-        let mut le = facts(Some(-40));
+    /// A device with no Class of Device, as one heard over Bluetooth LE only has.
+    fn le_facts(rssi: Option<i16>) -> Facts {
+        let mut le = facts(rssi);
         le.nearby.class = None;
-        assert_eq!(f.update(le, false), None);
-        assert_eq!(f.listed(), Vec::new());
+        le
+    }
+
+    // derived-doc: BlueZ doc/org.bluez.Device.rst `Class` and `RSSI`, both optional, and src/adapter.c
+    // `btd_adapter_device_found`, which sets the Class only when the report carries one, so a device that
+    // announces itself over Bluetooth LE has an RSSI and no Class (commit 51e6460b, read 2027-01-01). The
+    // owner asked for such devices to be listed (2027-01-01); this replaces
+    // `le_devices_without_a_class_are_not_listed`, which held the rule that hid them.
+    #[test]
+    fn a_device_without_a_class_is_listed_while_it_has_an_rssi() {
+        let mut f = SeenFilter::default();
+        assert_eq!(
+            f.update(le_facts(Some(-40)), false),
+            Some(ScanEvent::Found(le_facts(None).nearby))
+        );
+        assert_eq!(f.listed(), vec![ADDR]);
+        assert_eq!(f.update(le_facts(None), false), Some(ScanEvent::Gone(ADDR)));
+        // Known to BlueZ and not heard in this scan: not listed.
+        assert_eq!(f.update(le_facts(None), false), None);
+    }
+
+    // As the module doc's pause rule: BlueZ invalidates every RSSI when discovery stops, for a
+    // device heard over Bluetooth LE as for any other (src/adapter.c `discovery_cleanup`).
+    #[test]
+    fn a_held_row_without_a_class_stays_through_a_pause() {
+        let mut f = SeenFilter::default();
+        f.update(le_facts(Some(-40)), false);
+        assert_eq!(f.update(le_facts(None), true), None);
+        assert_eq!(f.listed(), vec![ADDR]);
+    }
+
+    // derived-doc: BlueZ doc/org.bluez.Adapter.rst `SetDiscoveryFilter` Transport "auto" ("use LE,
+    // BREDR, or both") and src/adapter.c `merge_discovery_filters`, which treats a filter with no
+    // UUIDs, RSSI, pathloss or pattern, with the adapter's own scan type and no duplicate data, as a
+    // plain discovery: LE devices are then reported only while they announce that they are
+    // discoverable (`device_is_discoverable`), so beacons stay out (commit 51e6460b, read
+    // 2027-01-01).
+    #[test]
+    fn discovery_asks_for_classic_and_low_energy_and_nothing_else() {
+        let filter = discovery_filter();
+        assert_eq!(filter.transport, DiscoveryTransport::Auto);
+        assert!(!filter.duplicate_data);
+        assert!(!filter.discoverable);
+        assert!(filter.uuids.is_empty());
+        assert_eq!(filter.rssi, None);
+        assert_eq!(filter.pathloss, None);
+        assert_eq!(filter.pattern, None);
     }
 
     #[test]

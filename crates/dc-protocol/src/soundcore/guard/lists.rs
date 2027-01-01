@@ -152,6 +152,19 @@ const fn official(
     }
 }
 
+/// An official line read on 2026-12-31.
+const fn read_2026_12_31(mut entry: ModelSend) -> ModelSend {
+    if let Source::Command { name, id, url, .. } = entry.second {
+        entry.second = Source::Command {
+            name,
+            id,
+            url,
+            date: "2026-12-31",
+        };
+    }
+    entry
+}
+
 const fn at_line(id: u16, name: &'static str, url: &'static str) -> Source {
     Source::Command {
         name,
@@ -167,6 +180,58 @@ const A3936: &str = "crates/dc-protocol/src/soundcore/captures/a3936_06.43.txt";
 const A3959: &str = "crates/dc-protocol/src/soundcore/captures/a3959_01.65.txt";
 /// The vendor's app with a Q20i.
 const A3004: &str = "crates/dc-protocol/src/soundcore/captures/a3004_05.08_app.txt";
+
+/// The A3969 has no parser or command service of its own.
+const A3969_REGISTRY: &str = "the maker's app 5.0.35 builds the A3969 with the classes and data source of the A3949: PairFree \
+     docs/soundcore/PROTOCOL.md:642, 67877f4";
+
+/// The equalizer write of the A3949 and the A3969: the maker's app takes `02 83` with the curve after correction for them.
+const fn a3949_equalizer(first: &'static str) -> ModelSend {
+    read_2026_12_31(official(
+        0x0283,
+        first,
+        "setEqDetailsCallback, 02 83",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/CMM2_COMMANDS.md#L50",
+        SourceKind::Official {
+            app: "Soundcore 5.0.35",
+            place: "CmmBtCmdService.q6 through A3948CmdService (PairFree data/completeness.json soundcore-openscq30-layouts-vs-app)",
+        },
+    ))
+}
+const A3949_STATE: SourceKind = SourceKind::Official {
+    app: "Soundcore 3.3.0 and 5.0.35",
+    place: "the switch read by A3948AnalysisService.e1, the command in the table of Cmm2CmdData",
+};
+const fn a3949_gaming_mode(first: &'static str) -> ModelSend {
+    read_2026_12_31(official(
+        0x0187,
+        first,
+        "setDeviceGameModeCallback, 01 87",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/CMM2_COMMANDS.md#L25",
+        A3949_STATE,
+    ))
+}
+const fn a3949_touch_tone(first: &'static str) -> ModelSend {
+    read_2026_12_31(official(
+        0x0183,
+        first,
+        "setMoreTouchToneCallback, 01 83",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/CMM2_COMMANDS.md#L22",
+        A3949_STATE,
+    ))
+}
+const fn a3949_buttons(first: &'static str) -> ModelSend {
+    read_2026_12_31(official(
+        0x0481,
+        first,
+        "setCustomBtnDetailsCallback, 04 81",
+        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/CMM2_COMMANDS.md#L64",
+        SourceKind::Official {
+            app: "Soundcore 3.3.0 and 5.0.35",
+            place: "the touch block read by A3948AnalysisService.e1, the command in the table of Cmm2CmdData",
+        },
+    ))
+}
 
 /// The noise control write that `PairFree` built with the vendor's own code for the Liberty 4 (app 3.3.0, `A3953CmdService.q1`): each byte.
 const A3953_WRITE: Source = Source::Command {
@@ -791,17 +856,57 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::A20i,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3948.rs and common/device.rs:73 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3948_24.56.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3948.rs and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3948_24.56.txt",
+            ),
+            a3949_equalizer(
+                "OpenSCQ30 a3948.rs equalizer_with_drc_tws with common_settings_type_2, its own curve too, b9d2bab",
+            ),
+            a3949_touch_tone(
+                "OpenSCQ30 a3948.rs touch_tone and common/packet/outbound.rs:44, b9d2bab",
+            ),
+            a3949_buttons("OpenSCQ30 a3948.rs BUTTON_CONFIGURATION_SETTINGS, b9d2bab"),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::P20i,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3949.rs and common/device.rs:73 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3949_08.30.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3949.rs and common/device.rs:73 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3949_08.30.txt",
+            ),
+            a3949_equalizer(
+                "OpenSCQ30 a3949.rs equalizer_with_drc_tws, b9d2bab, whose r50i_set_eq_matches_soundcore_app has the bytes",
+            ),
+            a3949_gaming_mode(
+                "OpenSCQ30 a3949.rs gaming_mode and common/packet/outbound.rs:43, b9d2bab",
+            ),
+            a3949_touch_tone(
+                "OpenSCQ30 a3949.rs touch_tone and common/packet/outbound.rs:44, b9d2bab",
+            ),
+            a3949_buttons("OpenSCQ30 a3949.rs BUTTON_CONFIGURATION_SETTINGS, b9d2bab"),
+        ]),
+    },
+    ModelSends {
+        model: SoundcoreModelId::R50iVi,
+        sends: Sends::Only(&[
+            read_2026_12_31(official(
+                0x0101,
+                A3969_REGISTRY,
+                "x, a0()",
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/CMM2_COMMANDS.md#L9",
+                SourceKind::Official {
+                    app: "Soundcore 5.0.35",
+                    place: "A3969 in the model registry, built with A3948CmdService and A3948AnalysisService",
+                },
+            )),
+            a3949_equalizer(A3969_REGISTRY),
+            a3949_gaming_mode(A3969_REGISTRY),
+            a3949_touch_tone(A3969_REGISTRY),
+            a3949_buttons(A3969_REGISTRY),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::C50i,
@@ -1725,8 +1830,11 @@ pub const MODE_FIELDS: &[ModeFields] = &[
     },
 ];
 
-/// Models whose changes two separate sources have, neither of which says that a real one took them.
+/// Models whose changes the sources have, none of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::A20i,
+    SoundcoreModelId::P20i,
+    SoundcoreModelId::R50iVi,
     SoundcoreModelId::LifeTune,
     SoundcoreModelId::LifeQ35,
     SoundcoreModelId::LifeTunePro,
@@ -1767,11 +1875,24 @@ pub const OFF_PRESETS: &[OffPreset] = &[OffPreset {
 }];
 
 /// Models whose own curve is not set.
-pub const OFF_OWN_CURVES: &[OffOwnCurve] = &[OffOwnCurve {
-    model: SoundcoreModelId::SpaceOne,
-    others: "HeadphoneCatalyst (943c229) took its bytes from OpenSCQ30 and says that a real one took its presets, not a curve",
-    reason: "not confirmed on this model yet, so Device Center does not set it",
-}];
+pub const OFF_OWN_CURVES: &[OffOwnCurve] = &[
+    OffOwnCurve {
+        model: SoundcoreModelId::SpaceOne,
+        others: "HeadphoneCatalyst (943c229) took its bytes from OpenSCQ30 and says that a real one took its presets, not a curve",
+        reason: "not confirmed on this model yet, so Device Center does not set it",
+    },
+    no_own_curve(SoundcoreModelId::P20i),
+    no_own_curve(SoundcoreModelId::R50iVi),
+];
+
+/// Earbuds that take presets alone.
+const fn no_own_curve(model: SoundcoreModelId) -> OffOwnCurve {
+    OffOwnCurve {
+        model,
+        others: "OpenSCQ30 a3949.rs, b9d2bab: the device does not support custom presets",
+        reason: "these earbuds have no custom equalizer, so Device Center does not set one",
+    }
+}
 
 /// On/off settings that are shown but not written.
 pub const OFF_FLAGS: &[OffFlag] = &[OffFlag {
@@ -1860,4 +1981,24 @@ pub const OFF_ACTIONS: &[OffActions] = &[
         others: "these earbuds have no noise control, and neither source lists it (OpenSCQ30 a3876.rs:150-190, b9d2bab; Gadgetbridge SoundcoreV20iCoordinator.kt:60-69, a96c488)",
         reason: "not confirmed on this model yet, so Device Center does not set it",
     },
+    no_noise_control(SoundcoreModelId::A20i, Press::Single),
+    no_noise_control(SoundcoreModelId::A20i, Press::Double),
+    no_noise_control(SoundcoreModelId::A20i, Press::Long),
+    no_noise_control(SoundcoreModelId::P20i, Press::Single),
+    no_noise_control(SoundcoreModelId::P20i, Press::Double),
+    no_noise_control(SoundcoreModelId::P20i, Press::Long),
+    no_noise_control(SoundcoreModelId::R50iVi, Press::Single),
+    no_noise_control(SoundcoreModelId::R50iVi, Press::Double),
+    no_noise_control(SoundcoreModelId::R50iVi, Press::Long),
 ];
+
+/// A press of earbuds that have no noise control.
+const fn no_noise_control(model: SoundcoreModelId, press: Press) -> OffActions {
+    OffActions {
+        model,
+        press,
+        actions: &[GestureAction::NoiseControl],
+        others: "OpenSCQ30 a3949.rs, b9d2bab: every press takes the actions without sound modes",
+        reason: "these earbuds have no noise control",
+    }
+}

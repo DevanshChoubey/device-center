@@ -79,12 +79,12 @@ operation, check status again before choosing a new action. The command never re
 ## Recording and replaying
 
 `--replay <fixture>` runs any command on a recorded fixture instead of Bluetooth, and `--trace-frames`
-prints every raw frame to stderr, tagged with the device's short id (an AirPods packet that may hold
+prints every frame to stderr, tagged with the device's short id (an AirPods packet that may hold
 microphone sound shows only its type, subtype and length). `record` replaces the address
-and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`, and masks Bluetooth
-addresses and paired-device names it finds inside Sony frames; anything it finds but cannot
-mask is named in a `# warning:` line. Other personal data is not masked: fill in the firmware,
-OS and date lines, and check every line before sharing a recording.
+and name in the file's header with `02:00:00:00:00:01` and `Studio Cans`. Both mask the serial numbers,
+Bluetooth addresses and names of paired devices that Device Center knows the place of; anything `record` finds
+but cannot mask is named in a `# warning:` line. Until 0.1.33 `--trace-frames` masked nothing. Other personal data
+is not masked: check every line before sharing a trace or a recording, and fill in the firmware, OS and date lines.
 
 ## Temporary keyboard pictures
 

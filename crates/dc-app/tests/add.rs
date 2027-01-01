@@ -15,7 +15,7 @@ use dc_api::testing::{
 use rig::add::{
     adapter_script, addr_of, asks_for, compares, empty_script, fails, galaxy_pairs, names,
     pairs_after, pairs_not_connected, pairs_to_no_match, pairs_unresolved, script,
-    script_gbp_leaves, script_scan_ends, script_tv_only, shows_code, sony_pairs,
+    script_gbp_leaves, script_low_energy, script_scan_ends, script_tv_only, shows_code, sony_pairs,
 };
 use rig::{Rig, Screen, ThemeMode};
 
@@ -53,7 +53,7 @@ fn hides(rig: &Rig, texts: &[&str]) {
     }
 }
 
-const FOOTNOTE: &str = "Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Only devices seen in this scan are listed. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.";
+const FOOTNOTE: &str = "Pairing uses your computer's Bluetooth. Scanning stops when you leave this page. Nearby lists only devices seen in this scan. Labels before pairing come from the name alone: Device Center confirms the model once the device is paired, and only then talks to it.";
 const PAIR_EFFECT_TEXT: &str =
     "Pairs it with this computer, marks it trusted and connects it. You can unpair it later.";
 // Ruling 18: the mock's sub line (:1109, "a Galaxy Buds Pro") with "<brand label> <model>"
@@ -185,15 +185,17 @@ fn show_all_lists_other_devices() {
     shows(&rig, &["Show all nearby"]);
 }
 
-// mock :1182 (addRow, paired), :1193 (open).
+// mock `pairedGroup` and note "Add a device: all devices" (approved 2027-01-01): a paired device is
+// in its own group with its state, no longer a row of Nearby.
 #[test]
 fn already_paired_row_opens() {
     let (mut rig, _) = on(script(true, vec![]));
     shows(
         &rig,
         &[
-            "Paired",
-            "Already paired with this computer. It is in the sidebar.",
+            "Already paired with this computer",
+            "Not connected",
+            "Samsung Galaxy Buds Pro. It is in the sidebar.",
             "Open Galaxy Buds Pro",
         ],
     );
@@ -214,7 +216,7 @@ fn scan_empty_row() {
         &rig,
         &[
             "No devices found yet",
-            "Check that the device is on and in pairing mode, and close to this computer. Devices already paired are in the sidebar.",
+            "Check that the device is on, close to this computer and in pairing mode. For most earbuds: open the case and hold its button until the light blinks.",
             FOOTNOTE,
         ],
     );
@@ -1348,6 +1350,7 @@ state_tests! {
     state_confirm_xm5 => "confirm-xm5",
     state_not_on_this_platform => "not-on-this-platform",
     state_scan_all => "scan-all",
+    state_scan_le => "scan-le",
     state_scan_empty => "scan-empty",
     state_bt_off => "bt-off",
     state_no_adapter => "no-adapter",
@@ -1381,4 +1384,79 @@ fn the_state_tests_cover_every_rig_state() {
     tested.sort();
     rig.sort();
     assert_eq!(tested, rig);
+}
+
+// mock `ADD_LE_ROWS`, `ADD_HELP` and `ADD_PAIRED` (scene `scan-le`, approved 2027-01-01).
+#[test]
+fn low_energy_and_nameless_devices_are_explained() {
+    let (mut rig, _) = on(script_low_energy());
+    shows(
+        &rig,
+        &[
+            "Buds Air",
+            "Low Energy only",
+            "Heard over Bluetooth Low Energy only, so its sound cannot be paired yet. Keep it in pairing mode: Pair appears when it also answers classic Bluetooth.",
+            "Not in the list? It has to be in pairing mode and close to this computer. For most earbuds: open the case and hold its button until the light blinks.",
+        ],
+    );
+    // An audio device heard over Low Energy only has no button, and a mouse is hidden by the audio
+    // filter, as are the four nameless devices.
+    hides(
+        &rig,
+        &["Pair Buds Air", "Travel Mouse", "more without a name"],
+    );
+    rig.add_click("Show all nearby");
+    shows(
+        &rig,
+        &[
+            "Travel Mouse",
+            "Seen over Bluetooth Low Energy. Does not look like an audio device. Pairs without controls.",
+            "Pair Travel Mouse",
+            "4 more without a name",
+        ],
+    );
+    hides(&rig, &["Pair as audio Travel Mouse", "Unnamed device"]);
+    rig.add_click("Pair Travel Mouse");
+    shows(
+        &rig,
+        &["None. Device Center has no controls for it.", "Pair"],
+    );
+    hides(
+        &rig,
+        &[
+            "Pair as Audio",
+            "None until it is recognised, normal audio device",
+        ],
+    );
+}
+
+// mock `pairedGroup`: a paired device of no model is listed with its state, and "Connect" only
+// while it is not connected.
+#[test]
+fn paired_devices_without_controls_are_listed_with_their_state() {
+    let (rig, _) = on(script_low_energy());
+    shows(
+        &rig,
+        &[
+            "Already paired with this computer",
+            "Car Kit",
+            "Clip Mic",
+            "Connected",
+            "Not connected",
+            "Device Center has no controls for it.",
+            "Connect Car Kit",
+        ],
+    );
+    hides(&rig, &["Connect Clip Mic", "Open Car Kit", "Open Clip Mic"]);
+}
+
+// mock `pairedGroup` and note "Add a device: all devices": "Connect" asks the system, and the row
+// says what became of it, in the words of a device's page (gap G119's copy). The scripted radio
+// cannot connect anything, which is the "not on this system" answer.
+#[test]
+fn connect_in_the_paired_group_says_what_became_of_it() {
+    let (mut rig, _) = on(script_low_energy());
+    rig.add_click("Connect Car Kit");
+    rig.add_run_ms(2000);
+    assert!(rig.says("Device Center cannot connect devices on this system. Connect Car Kit in your Bluetooth settings."));
 }

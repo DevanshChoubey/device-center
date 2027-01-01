@@ -42,7 +42,7 @@ pub(crate) struct Cli {
     #[cfg(feature = "replay")]
     #[arg(long, global = true, value_name = "FIXTURE")]
     pub(crate) replay: Vec<PathBuf>,
-    /// Print every raw frame to stderr. Frames can contain personal data.
+    /// Print every frame to stderr, with known personal data masked. Check them before sharing.
     #[arg(long, global = true)]
     pub(crate) trace_frames: bool,
     /// Write diagnostics of device-center's own code to stderr at this level (off by default).

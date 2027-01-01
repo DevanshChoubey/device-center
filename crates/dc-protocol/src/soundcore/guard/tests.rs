@@ -983,6 +983,9 @@ fn every_entry_says_what_kind_of_source_it_has() {
     assert_eq!(
         official,
         [
+            (SoundcoreModelId::A20i, 0x0183),
+            (SoundcoreModelId::A20i, 0x0283),
+            (SoundcoreModelId::A20i, 0x0481),
             (SoundcoreModelId::Liberty2ProPlus, 0x0101),
             (SoundcoreModelId::Liberty4, 0x0481),
             (SoundcoreModelId::Liberty4, 0x0681),
@@ -1002,6 +1005,15 @@ fn every_entry_says_what_kind_of_source_it_has() {
             (SoundcoreModelId::LifeTune, 0x0681),
             (SoundcoreModelId::LifeTunePro, 0x0101),
             (SoundcoreModelId::LifeTunePro, 0x0681),
+            (SoundcoreModelId::P20i, 0x0183),
+            (SoundcoreModelId::P20i, 0x0187),
+            (SoundcoreModelId::P20i, 0x0283),
+            (SoundcoreModelId::P20i, 0x0481),
+            (SoundcoreModelId::R50iVi, 0x0101),
+            (SoundcoreModelId::R50iVi, 0x0183),
+            (SoundcoreModelId::R50iVi, 0x0187),
+            (SoundcoreModelId::R50iVi, 0x0283),
+            (SoundcoreModelId::R50iVi, 0x0481),
         ]
     );
 }

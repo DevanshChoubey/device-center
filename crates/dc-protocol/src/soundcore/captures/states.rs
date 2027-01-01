@@ -246,6 +246,11 @@ const LISTED: &[(SoundcoreModelId, &[u16])] = &[
     ),
     (SoundcoreModelId::V20i, &[0x0101, 0x0186, 0x0187, 0x0481]),
     (
+        SoundcoreModelId::P20i,
+        &[0x0101, 0x0283, 0x0187, 0x0183, 0x0481],
+    ),
+    (SoundcoreModelId::A20i, &[0x0101, 0x0283, 0x0183, 0x0481]),
+    (
         SoundcoreModelId::R60iNc,
         &[0x0101, 0x0681, 0x0481, 0x0186, 0x0183, 0x1082, 0x0387],
     ),

@@ -26,8 +26,10 @@
 //!   another length is `Unsupported` with the length. Nothing from a payload reaches a log.
 //! - A refresh runs the init requests again, without the connect delay.
 //! - A page of the host list that is not the next one expected discards the partial list.
-//! - A write is sent once; 250 ms later the state is requested once, and the write is confirmed only
-//!   when the state (or a sound-modes push) shows the value. No reply is `NotConfirmed`, never a retry.
+//! - A write is sent once; 250 ms later the state is requested, and the write is confirmed only
+//!   when the state (or a sound-modes push) shows the value. A state that still has the old value is
+//!   asked for again after 0.5, 1 and 2 s, within one reply wait: only the read is repeated. No reply is
+//!   `NotConfirmed`, never a retry.
 //!   One write at a time; others wait in a short queue or are refused with `WritePending`.
 //! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
 //!   marked pending and sent, with no await between the three. Each state pays off one owed
@@ -48,13 +50,13 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::time::Duration;
 
-use dc_core::{Clock, Freshness, LinkState, ReadError};
+use dc_core::{Clock, Freshness, LinkState, ReadError, Reading};
 use dc_protocol::soundcore::eq::{EqBlock, Equalizer, HearingBytes};
 use dc_protocol::soundcore::frame::{Decoder, Direction, Frame, encode};
 use dc_protocol::soundcore::messages::{
     Message, Request, SoundModes, SoundcoreHost, State, decode,
 };
-use dc_protocol::soundcore::models::{SoundcoreModel, row};
+use dc_protocol::soundcore::models::{SoundcoreModel, row, rows_a_state_may_name};
 use dc_transport::Link;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
@@ -118,6 +120,20 @@ pub(crate) async fn run_maybe_soundcore(
     let mut session = Session::new(link, model, clock, state, commands);
     session.unchecked = unchecked;
     session.run().instrument(span).await
+}
+
+/// Why a state named none of the rows a device tried as `model` may be.
+fn not_named(model: &SoundcoreModel, body: &[u8]) -> String {
+    let (len, expected) = (body.len(), model.layout.body_len);
+    if model.layout.covers(body) {
+        "its status names another model than its Bluetooth name does, so nothing of it is read or changed"
+            .to_owned()
+    } else {
+        format!(
+            "its status has a layout this app does not know ({len} bytes, expected {expected}), so nothing of it is read \
+             or changed; a report made with dcx --trace-frames shows the layout"
+        )
+    }
 }
 
 /// How long a first state request waits before it is sent again (`OpenSCQ30` sends it up to three
@@ -358,20 +374,46 @@ impl Session {
         self.after_state().await
     }
 
-    /// A frame of a device that no state has named yet: only a state of the model counts, and makes it that model.
+    /// A frame of a device that no state has named yet: only a state counts, whose serial number names one of the rows the
+    /// device may be. A state of a length the row does not have is not read, and is said to be so.
     fn check_frame(&mut self, frame: &Frame) {
-        let model = self.model;
-        if let Ok(Message::State(state)) = decode(frame, model) {
-            self.unchecked = false;
-            let now = self.clock.now();
-            self.state.send_modify(|s| {
-                soundcore_identified(s, model);
-                s.link = LinkState::Connected { since: now };
-            });
-            self.state_read(*state);
-        } else if frame.command == 0x0101 {
-            self.state_count = self.state_count.wrapping_add(1);
+        if frame.command != 0x0101 {
+            return;
         }
+        for row in rows_a_state_may_name(self.model) {
+            match decode(frame, row) {
+                Ok(Message::State(state)) => {
+                    self.identified_as(row);
+                    self.state_read(*state);
+                    return;
+                }
+                Ok(Message::StateLayoutNotPorted { len })
+                    if row.is_named_by_serial(&frame.body) =>
+                {
+                    self.identified_as(row);
+                    self.state_not_readable();
+                    self.state
+                        .send_modify(|s| apply_layout_not_ported(s, row, len));
+                    return;
+                }
+                Ok(_) | Err(_) => {}
+            }
+        }
+        self.state_count = self.state_count.wrapping_add(1);
+        let reason = not_named(self.model, &frame.body);
+        self.state
+            .send_modify(|s| s.firmware = Reading::Unsupported { reason });
+    }
+
+    /// The state named `model`: the session is that model's from here.
+    fn identified_as(&mut self, model: &'static SoundcoreModel) {
+        self.unchecked = false;
+        self.model = model;
+        let now = self.clock.now();
+        self.state.send_modify(|s| {
+            soundcore_identified(s, model);
+            s.link = LinkState::Connected { since: now };
+        });
     }
 
     /// Waits for the state asked for until `due`. The first request of a link is repeated while nothing answers it: some

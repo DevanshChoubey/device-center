@@ -1,7 +1,7 @@
 # Maintainer: Device Center contributors <https://github.com/DevanshChoubey/device-center>
 # Version, checksums and .SRCINFO are written by scripts/aur.py of the project.
 pkgname=device-center
-pkgver=0.1.32
+pkgver=0.1.33
 pkgrel=1
 pkgdesc='Battery, noise control and settings of headphones, mice and keyboards: desktop app and command line'
 arch=('x86_64' 'aarch64')
@@ -26,7 +26,7 @@ optdepends=('vulkan-driver: draw the window with Vulkan'
 options=('!lto' '!debug')
 # This project's source with the sources of all crates: the build needs no network.
 source=("$url/releases/download/v$pkgver/$pkgname-$pkgver-vendor.tar.gz")
-sha256sums=('c9080df91ac0fca905de9daf78a6162954d18fd5a32aeca16384e2a714b357fa')
+sha256sums=('34538ee59d5eda2c29311c1a2dc5bee3072f6fb9b5400db7ec644b84f25c5f66')
 
 prepare() {
   export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"

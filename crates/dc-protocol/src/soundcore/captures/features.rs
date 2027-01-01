@@ -143,10 +143,10 @@ fn a_state_that_names_another_model_is_not_read() {
     }
 }
 
-// The codes are those of the captures above and of `issues.rs` (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
+// The codes are those of the captures above, of `issues.rs` and of the R50i VI, which has the layout of the P20i (docs/soundcore-id-audit.md, "Not settled"): each row has a place for the serial number, or
 // its state could never be read.
 #[test]
-fn thirty_one_models_must_be_named_by_their_state() {
+fn thirty_two_models_must_be_named_by_their_state() {
     let mut checked: Vec<_> = SOUNDCORE_MODELS
         .iter()
         .filter(|m| m.layout.body_len > 0 && m.layout.code_in_serial)
@@ -185,6 +185,7 @@ fn thirty_one_models_must_be_named_by_their_state() {
         [0x39, 0x57],
         [0x39, 0x59],
         [0x39, 0x68],
+        [0x39, 0x69],
     ];
     assert_eq!(checked, codes.map(|code| (code, true)));
 }
