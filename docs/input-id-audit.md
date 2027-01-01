@@ -2330,9 +2330,44 @@ What a change holds beside the setting goes back as it was read: the colour of a
 **Lift-off is closed on every model**, though R and S changed it on real mice. Its command (`51 35`) is the one that calibrates: ASUS Gear Link's function for it is called `setCalibration` (R, "Where GearLink is safer"), the height goes with the surface and its three
 calibration values, and one byte, the type, separates a new height from the start of a calibration. Calibration is never sent, so this is not either, and the question for it (`12 06`), which nothing else needs, is not asked.
 
+### Buttons
+
+Added 2026-01-01 (owner's yes for the button commands of these brands). The code is in `asus/buttons.rs`. `12 05 00` answers two bytes for each of eight buttons, in the
+order left, right, wheel click, back, forward, DPI, wheel up, wheel down: what it does and its kind (0 a key, 1 a mouse action). `51 21 00 00 <button> 01 <code> <kind>` sets one, where
+`<button>` is the code it had when new (`f0 f1 f2 e4 e5 e6 e8 e9`). Then the buttons are read again, and only when the mouse says the new one is it stored (`50 03`). The left and the
+right button are read and never written: the guard takes no other source than `f2 e4 e5 e6 e8 e9`.
+
+| Source | Read and write |
+| --- | --- |
+| G-Helper `ddece35f`, `AsusMouse.cs` (`ReadAndLogButtonBindings`, `GetSetButtonBindingPacket`, `ButtonSlots`) | both |
+| libratbag `f77322f9`, `src/asus.c`, `data/devices/asus-*` (with ratbag-python, by the same author: **one** source) | both |
+| ASUS Gear Link, as `rigstats` `0cc3106d`, lines 1881-1895, reads it, and what its author did on a Harpe Ace on 2026-10-18 | both, official and a real device |
+| ASUS Gear Link, captured by [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/asus-harpe-ace-mini.md) on a Harpe Ace Mini | write, official and a real device |
+| `squire-gear` `b1062ce2`, `protocol.json` 235: a Keris II Origin answered `12 05` with these eight | read, a real device |
+
+**Offered, by cable, own receiver and Omni receiver:** ROG Keris II Origin (1C0C), Harpe Ace Aim Lab Edition (1A92), Harpe Ace Mini (1B63), Gladius III Wireless AimPoint (1A70),
+Keris Wireless AimPoint (1A66), Strix Impact III Wireless (1AD7), Strix Impact III (1A88), Gladius III (197B), Gladius III Wireless (197D), Keris Wireless (195E), Keris (195C),
+Gladius II Core (18DD), Gladius II Origin PNK LTD (18CD), Strix Impact II (18E1), Strix Impact II Electro Punk (1956), Strix Impact II Wireless (1947), TUF Gaming M4 Air (1A03).
+Only the Harpe Ace Aim Lab Edition and the Harpe Ace Mini are known to have had a button changed; on the others the app and `dcx` say that nobody is known to have.
+
+**What a button can get:** the left, right and wheel click, back, forward, scroll up and down, the next DPI stage, and one key without Ctrl or Shift (the numbers that G-Helper and
+libratbag share: letters, digits, Enter, Escape, Backspace, Tab, Space, minus and the keys beside them, F1 to F12, Home, Page up, Delete, Page down, the arrows, number pad 1 to 9).
+**Closed:**
+
+- **Off:** G-Helper sends `00 00`, libratbag and Gear Link's capture `FF 01`. Two ordinary sources disagree, so it is offered only on the Harpe Ace Aim Lab Edition (`00 00`, done on a real
+  one) and the Harpe Ace Mini (`FF 01`, Gear Link).
+- **Media keys:** only G-Helper has their numbers for other mice than the Mini, and the reading of Gear Link for the Harpe Ace counts them differently.
+- **Double click, sniper, rapid fire, keys with modifiers:** one source, or a second command (`51 22`, not sent).
+- A button that does something else is shown, and left as it is.
+
+**Mice without buttons here, and why:** where the sources have other places (Gladius II, which has one more; Pugio and Pugio II, whose order differs), write-only buttons (Chakram X,
+Spatha X), one source only (Keris II Ace, Harpe II Ace and Extreme Edition 20, Harpe Ace Extreme, EVA Editions, M4 Wireless, TX, MD200, MD301, KJP), or no known profile number
+(Gladius II Origin, Gladius II Wireless, Chakram, Chakram Core, Strix Carry, Strix Impact, TUF M3, TUF M3 Gen II, TUF Mini Miku), so that a copy could not be told from that of another profile.
+Whether a Harpe Ace Mini answers `12 05` is not certain: Gear Link never asks it. A mouse that does not answer as above shows no buttons and gets none changed.
+
 ### Never sent
 
-Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
+Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), rapid fire (`51 22`), and every other number. **No question is
 tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after another and stayed broken, also after a reset and new firmware.
 
 ### Not known

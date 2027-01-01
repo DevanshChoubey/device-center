@@ -19,6 +19,7 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting};
 use super::super::settings::{Dialog, Settings, change, read};
 use super::super::{Found, Model, ask, find};
 
+mod buttons;
 mod guard;
 mod listing;
 mod power;
@@ -119,6 +120,15 @@ impl Mouse {
         match (a[0], a[1]) {
             (0x50, 0x02) => *self.at([0x12, 0, 0], 10) = a[2],
             (0x50, 0x03) => {}
+            // `51 21 00 00 <button> 01 <code> <kind>`.
+            (0x51, 0x21) => {
+                let slot = ["f0", "f1", "f2", "e4", "e5", "e6", "e8", "e9"]
+                    .iter()
+                    .position(|c| bytes(c) == [a[4]])
+                    .unwrap();
+                let map = self.says.get_mut(&[0x12, 5, 0]).unwrap();
+                map[4 + 2 * slot..][..2].copy_from_slice(&a[6..8]);
+            }
             (0x51, 0x31) => self.keep_field(a[2], &a[4..]),
             (0x51, 0x28) => {
                 let zones = if a[2] == 3 { vec![0] } else { vec![a[2]] };

@@ -186,6 +186,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Logitech { .. }
         | Layout::Atk { .. }
         | Layout::Mchose(_)
+        | Layout::Asus(_)
         | Layout::Wooting(_)
         | Layout::MchoseHe { .. } => None,
     }
