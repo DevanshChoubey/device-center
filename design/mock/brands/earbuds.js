@@ -78,6 +78,27 @@
           { title: "Controls", rows: [{ type: "value", key: "ear", title: "In-ear detection", value: "On", sub: "It is not certain how these earbuds take this change" }] },
           { title: "Device", rows: [sw("case", "Case sounds", "on")] }],
           note: note("noise cancelling with one earbud, case sounds") }) },
+      /* Shokz (2027-01-01): the same page; only the switch and choice rows are new. */
+      { id: "shokzpro", name: "Lane Buds", model: "OpenFit Pro by Shokz", brand: "Shokz", cls: "earbuds", tone: "#e0702f", parts: parts(80, 80, 55), about: { firmware: "1.0.0" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [strip({ options: MODES.filter(m => m[0] !== "transparency") })] },
+          { title: "Sound", rows: [sw("spatial", "Spatial audio", "off"), pick("delay", "Audio delay", "Standard", ["Standard", "Low delay", "Steadier link"])] },
+          { title: "Controls", rows: [sw("ear", "In-ear detection", "on")] }],
+          note: note("noise control, spatial audio, in-ear detection, audio delay") }) },
+      { id: "shokzdots", name: "Dot Buds", model: "OpenDots 2 by Shokz", brand: "Shokz", cls: "earbuds", tone: "#e0702f", parts: parts(70, 60, 90), about: { firmware: "1.0.0" },
+        page: () => ({ groups: [
+          { title: "Sound", rows: [sw("spatial", "Spatial audio", "on"), sw("mono", "Both channels in one earbud", "off")] },
+          { title: "Controls", rows: [sw("ear", "In-ear detection", "on"), sw("swap", "Wear either earbud in either ear", "on")] },
+          { title: "Device", rows: [sw("drop", "Alert when an earbud drops", "off")] }],
+          note: note("spatial audio, in-ear detection, drop alert, both channels in one earbud, either earbud in either ear") }) },
+      { id: "shokzair", name: "Air Buds", model: "OpenFit Air by Shokz", brand: "Shokz", cls: "earbuds", tone: "#e0702f", parts: parts(90, 90, 40), about: { firmware: "1.0.0" },
+        page: () => ({ groups: [
+          { title: "Controls", rows: [sw("mistouch", "Ignore touches while fitting", "on"), sw("hold", "Hold to change the volume", "off")] }],
+          note: note("ignoring touches while fitting, hold to change the volume") }) },
+      { id: "shokzmeet", name: "Desk Phones", model: "OpenMeet2 by Shokz", brand: "Shokz", cls: "headphones", tone: "#e0702f", parts: [{ key: "one", label: "Headphones", pct: 70 }], about: { firmware: "1.0.0" },
+        page: () => ({ groups: [
+          { title: "Device", rows: [sw("keys", "Button sounds", "on"), sw("busy", "Busy light", "on"), sw("refuse", "Refuse calls", "off"), sw("muted", "Reminder while muted", "on"), sw("lift", "Lift the microphone to mute", "on")] }],
+          note: note("button sounds, busy light, refusing calls, mute reminder, lift to mute") }) },
       { id: "jblbuds", name: "Alley Buds", model: "JBL Live Buds 3", brand: "JBL", cls: "earbuds", tone: "#e0702f", parts: parts(80, 75, 63), about: { firmware: "v8.1.5" },
         page: () => ({ groups: [
           { title: "Noise control", rows: [strip({ options: JBL_MODES, words: v => JBL_MODE[v] || v })] },
@@ -108,7 +129,11 @@
       "beats-serial": ["Beats over the serial port (Windows and macOS)", { dev: "beatsfit" }],
       "jbl-airoha": ["JBL with Airoha's chip: Live Buds 3", { dev: "jblbuds" }],
       "jbl-airoha-wait": ["Its mode waiting", { dev: "jblbuds", f: { nc: "nc>talk" } }],
-      "jbl-tune": ["Tune 770NC", { dev: "jbltune" }]
+      "jbl-tune": ["Tune 770NC", { dev: "jbltune" }],
+      "shokz-pro": ["Shokz OpenFit Pro", { dev: "shokzpro" }],
+      "shokz-dots": ["Shokz OpenDots 2", { dev: "shokzdots" }],
+      "shokz-air": ["Shokz OpenFit Air", { dev: "shokzair" }],
+      "shokz-meet": ["Shokz OpenMeet2", { dev: "shokzmeet" }]
     }
   });
 })();

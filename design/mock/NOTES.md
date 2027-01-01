@@ -2490,3 +2490,4 @@ The labels new to that page: "Microphone noise reduction in calls", "Ignore touc
 "Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
 "Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
 "Steadier link". Nobody is known to have tried a change, which the page says as for the others.
+Scenes `shokz-pro`, `shokz-dots`, `shokz-air`, `shokz-meet` in `brands/earbuds.js`. Pictures: `review/shokz-*.png`.
