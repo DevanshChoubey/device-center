@@ -83,6 +83,18 @@ const fn lamzu(place: &'static str) -> Basis {
     }
 }
 
+/// Pulsar's own program: its data file, and what it was seen to write, with buttons changed on a real Xlite V3.
+const fn fusion(place: &'static str) -> Basis {
+    Basis::Official {
+        place,
+        read_in: (
+            "packerlschupfer/pulsar-mouse-linux",
+            "7c7198d4b419eddbb7fef17ce00a9910d9a4998a",
+            "src/pulsar_mouse/drivers/nordic.py",
+        ),
+    }
+}
+
 /// Two programs whose authors each changed it on a mouse of their own: an X2H Mini and an X2A Custom.
 const fn pulsar(in_cli: &'static str) -> Basis {
     Basis::Separate([
@@ -369,6 +381,44 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
             ),
         ]),
     ),
+    (
+        ATLANTIS,
+        Part::Buttons,
+        Basis::Separate([
+            (
+                "DenzoNL/lamzuctl",
+                "88559734f3a59c9a44b6708cdd4e79cd6695d382",
+                "PROTOCOL.md, Function Types (from Ka enum), 96 KeyFunction",
+            ),
+            (
+                "LeadSun/lamzu-cfg",
+                LAMZU_CFG,
+                "src/atlantis.rs, action_from_raw",
+            ),
+        ]),
+    ),
+    (
+        ATLANTIS,
+        Part::Keys,
+        Basis::Separate([
+            (
+                "DenzoNL/lamzuctl",
+                "88559734f3a59c9a44b6708cdd4e79cd6695d382",
+                "PROTOCOL.md, Function Types (from Ka enum), 256 ShortcutKey",
+            ),
+            ("LeadSun/lamzu-cfg", LAMZU_CFG, "src/atlantis.rs, COMBOS"),
+        ]),
+    ),
+    (
+        PULSAR,
+        Part::Buttons,
+        fusion("Pulsar Fusion 1.3.3, Cfg.ini KM, rcKey1-5, slots from 0x60"),
+    ),
+    (
+        PULSAR,
+        Part::Keys,
+        fusion("Pulsar Fusion 1.3.3, ShortcutKey records from 0x100"),
+    ),
     (PULSAR, Part::Rate, pulsar("pulsar_battery/cli.py, polling")),
     (
         PULSAR,
@@ -494,6 +544,8 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (false, 2, 54, EVERYTHING_BUT_KEYS),
     (false, 2, 67, &[Rate, Stages, Light, Buttons]),
     (false, 2, 83, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, SensorMode]),
+    // A Pulsar Xlite V3 by its receiver: `pulsar-mouse-linux` `7c7198d4`, `nordic.py`, "Status".
+    (false, 6, 7, &[Buttons, Keys]),
     // Pulsar X2H Mini: `OpenMouse` `ef29e64d`, `docs/pulsar-x2h-mini-testing.md`.
     (false, 6, 0x0D, &[Rate, Stages, LiftOff, Debounce, Straight, Motion, Ripple]),
     // Redragon M933-ULT, by its cable and behind its receiver: `docs/redragon-m933-ult.md`.
@@ -546,10 +598,12 @@ mod tests {
                 let of = |b: &&(u8, Part, Basis)| (b.0, b.1) == (protocol, part);
                 let bases: Vec<_> = BASES.iter().filter(of).collect();
                 // The second protocol's mice with a light were never seen: none is offered there. It has one time to sleep.
-                // The mice of Lamzu and Pulsar have no light, buttons or heights here.
+                // The mice of Lamzu and Pulsar have no light or heights here, and no two sources say the M933's buttons.
                 let of_series = [ATLANTIS, PULSAR, M933].contains(&protocol);
                 let none = if of_series {
-                    FIRST.contains(&part) || [Heights, Buttons, Keys].contains(&part)
+                    FIRST.contains(&part)
+                        || part == Heights
+                        || protocol == M933 && [Buttons, Keys].contains(&part)
                 } else {
                     protocol == V2 && FIRST.contains(&part)
                 };

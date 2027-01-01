@@ -2551,8 +2551,19 @@ Tried by others: on a Lamzu Atlantis Mini all of it, on an OG V2 DPI, rate and l
 
 **Linux:** the interface with the settings also has system and media keys, and which others nobody says for every one, so there is no rule for it and the helper program asks. **Windows** opens only the collection FF02:0002. **macOS:** listed, not opened.
 
-**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** buttons, macros, colours,
-light, profiles, performance mode. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** macros, colours,
+light, profiles, performance mode.
+
+**Buttons** (2027-01-01, owner's yes for the button commands of these brands). The same four bytes at `60` as the mice of ATK, and the keys of a button at `100`; `atk/buttons.rs`.
+
+| | Buttons | Sources |
+| --- | --- | --- |
+| Atlantis generation of Lamzu | left, right, wheel, back, forward, the DPI button on the bottom | Lamzu's web app, the kinds "from Ka enum", 96 and 256: [lamzuctl 88559734](https://github.com/DenzoNL/lamzuctl/blob/88559734f3a59c9a44b6708cdd4e79cd6695d382/PROTOCOL.md) (later kept only as its section 14); [lamzu-cfg](https://github.com/LeadSun/lamzu-cfg/blob/51c087919f731d55ef593b8006030b8aecc97676/src/atlantis.rs), on an Atlantis Mini Pro |
+| Pulsar | left, right, wheel, back, forward | Pulsar's Fusion 1.3.3, `Cfg.ini` (KM 10: `rcKey1-5`), with what Fusion and Pulsar's web app write, as [pulsar-mouse-linux](https://github.com/packerlschupfer/pulsar-mouse-linux/blob/7c7198d4b419eddbb7fef17ce00a9910d9a4998a/src/pulsar_mouse/drivers/nordic.py) reads them; buttons and key combinations written on a real Xlite V3 |
+
+The left and the right button are never changed. A Pulsar button gets no wheel or sideways scroll (its program has no such kind). The second pair on the right side of the X2A and X2 Custom models (KM 14) is not shown: which slot is which rests on one user's reading. Tried by
+somebody only on the Pulsar Xlite V3; on the others the app and `dcx` say that nobody is known to have.
+**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
 
 ## Ninjutso
 

@@ -2,8 +2,8 @@
 
 use super::{
     Block, Identity, KeyAction, KeyChange, KeyStroke, LAYER, Layout, MediaKey, Model, MouseButton,
-    MouseFunction, OtherAction, PROFILES, RawKey, RestorePlan, SHORTCUT, V2, WRITABLE_BUTTONS, add,
-    check, differing, identities, protocol, put, sums,
+    MouseFunction, OtherAction, PROFILES, RawKey, RestorePlan, SHORTCUT, Series, V2,
+    WRITABLE_BUTTONS, add, check, differing, identities, protocol, put, sums,
 };
 
 /// The buttons a finger can press for a click.
@@ -56,6 +56,9 @@ pub(super) fn layout(model: &Model, identity: Identity) -> Layout {
 
 /// How many buttons are read: the mouse has five or six.
 pub(super) fn count(second: bool, cid: u8, mid: u32) -> u8 {
+    if let Some(series) = Series::by_number(cid).filter(|_| !second) {
+        return series.buttons().unwrap_or(0);
+    }
     let has_bottom = |r: &identities::Row| r.5 & identities::NO_BOTTOM == 0;
     let mut rows = identities::ROWS.iter();
     let row = rows.find(|r| (r.0, r.1, r.2) == (second, cid, mid));
