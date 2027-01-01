@@ -25,8 +25,11 @@ pub const MAX_PROGRAMS: usize = 20;
 /// A button and a way of using it.
 pub type Slot = (u16, ButtonMove);
 
-/// The actions of the buttons of one set: the usual one, or that of one program.
-pub type Set = BTreeMap<Slot, String>;
+/// The actions of the buttons of one set: the usual one, or that of one program. Each button and way has its actions in
+/// the order they are done.
+pub type Set = BTreeMap<Slot, Vec<String>>;
+/// The most actions one way of one button does.
+pub const MAX_STEPS: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 struct Mouse {
@@ -72,13 +75,12 @@ impl ButtonActions {
 
     /// What is chosen in exactly this set, without what another one says.
     #[must_use]
-    pub fn chosen(&self, mouse: DeviceId, program: Option<&str>, slot: Slot) -> Option<&str> {
-        let m = self.mice.get(&mouse)?;
-        let set = match program {
-            None => &m.always,
-            Some(p) => m.program(p)?.1,
-        };
-        set.get(&slot).map(String::as_str)
+    pub fn chosen(&self, mouse: DeviceId, program: Option<&str>, slot: Slot) -> &[String] {
+        let set = self.mice.get(&mouse).and_then(|m| match program {
+            None => Some(&m.always),
+            Some(p) => m.program(p).map(|p| p.1),
+        });
+        set.and_then(|s| s.get(&slot)).map_or(&[], Vec::as_slice)
     }
 
     /// The programs with buttons of their own.
@@ -110,7 +112,7 @@ impl ButtonActions {
         Ok(mouse)
     }
 
-    /// Gives `slot` of the mouse the action of this name, or none, in the set of `program` or the usual one.
+    /// Gives `slot` of the mouse these actions, done in this order, or none, in the set of `program` or the usual one.
     ///
     /// # Errors
     /// [`BindError`].
@@ -120,13 +122,16 @@ impl ButtonActions {
         name: &str,
         program: Option<&str>,
         slot: Slot,
-        action: Option<&str>,
+        actions: &[String],
     ) -> Result<(), BindError> {
         if matches!(slot.0, 0x50 | 0x51) {
             return Err(BindError::Click);
         }
         if program.is_some_and(|p| !crate::scenes::valid_program(p)) {
             return Err(BindError::Program);
+        }
+        if actions.len() > MAX_STEPS {
+            return Err(BindError::Full);
         }
         let mouse = self.mouse(id, name)?;
         let sets = mouse.programs.values().chain([&mouse.always]);
@@ -135,16 +140,13 @@ impl ButtonActions {
             None => &mut mouse.always,
             Some(p) => mouse.program_mut(p)?,
         };
-        match action {
-            Some(action) => {
-                if !set.contains_key(&slot) && count >= MAX_BINDINGS {
-                    return Err(BindError::Full);
-                }
-                set.insert(slot, action.to_owned());
+        if actions.is_empty() {
+            set.remove(&slot);
+        } else {
+            if !set.contains_key(&slot) && count >= MAX_BINDINGS {
+                return Err(BindError::Full);
             }
-            None => {
-                set.remove(&slot);
-            }
+            set.insert(slot, actions.to_vec());
         }
         self.tidy(id);
         Ok(())
@@ -180,7 +182,7 @@ impl ButtonActions {
     /// An action was renamed.
     pub fn renamed(&mut self, old: &str, new: &str) {
         self.each_set(|set| {
-            for action in set.values_mut().filter(|a| *a == old) {
+            for action in set.values_mut().flatten().filter(|a| *a == old) {
                 new.clone_into(action);
             }
         });
@@ -188,7 +190,12 @@ impl ButtonActions {
 
     /// An action was deleted.
     pub fn forget(&mut self, name: &str) {
-        self.each_set(|set| set.retain(|_, a| a != name));
+        self.each_set(|set| {
+            for all in set.values_mut() {
+                all.retain(|a| a != name);
+            }
+            set.retain(|_, all| !all.is_empty());
+        });
         let ids: Vec<DeviceId> = self.mice.keys().copied().collect();
         for id in ids {
             self.tidy(id);
@@ -238,6 +245,7 @@ impl ButtonActions {
     pub fn to_text(&self) -> String {
         let bindings = |set: &Set, program: Option<&str>| -> Vec<RawBinding> {
             set.iter()
+                .flat_map(|(slot, all)| all.iter().map(move |a| (slot, a)))
                 .map(|((button, way), action)| RawBinding {
                     button: *button,
                     way: way.word().to_owned(),
@@ -291,13 +299,10 @@ impl ButtonActions {
                     continue;
                 };
                 let slot = (b.button, way);
-                let _ = all.set(
-                    m.device,
-                    &m.name,
-                    b.program.as_deref(),
-                    slot,
-                    Some(&b.action),
-                );
+                // Lines of one button and way are its actions in their order.
+                let mut steps = all.chosen(m.device, b.program.as_deref(), slot).to_vec();
+                steps.push(b.action);
+                let _ = all.set(m.device, &m.name, b.program.as_deref(), slot, &steps);
             }
         }
         Ok(all)
@@ -384,20 +389,28 @@ mod tests {
         DeviceId::from_bytes([n; 16])
     }
 
+    fn steps(all: &[&str]) -> Vec<String> {
+        all.iter().map(|a| (*a).to_owned()).collect()
+    }
+
     const PRESS: Slot = (0x52, ButtonMove::Press);
     const LEFT: Slot = (0xC3, ButtonMove::Left);
 
     #[test]
     fn a_program_has_its_own_and_else_the_usual_ones() {
         let mut all = ButtonActions::default();
-        all.set(id(1), "Mouse", None, PRESS, Some("A")).unwrap();
-        all.set(id(1), "Mouse", None, LEFT, Some("B")).unwrap();
-        all.set(id(1), "Mouse", Some("Firefox"), PRESS, Some("C"))
+        all.set(id(1), "Mouse", None, PRESS, &steps(&["A"]))
             .unwrap();
-        assert_eq!(all.effective(id(1), None)[&PRESS], "A");
+        all.set(id(1), "Mouse", None, LEFT, &steps(&["B"])).unwrap();
+        all.set(id(1), "Mouse", Some("Firefox"), PRESS, &steps(&["C"]))
+            .unwrap();
+        assert_eq!(all.effective(id(1), None)[&PRESS], ["A"]);
         let firefox = all.effective(id(1), Some("firefox"));
-        assert_eq!((&firefox[&PRESS][..], &firefox[&LEFT][..]), ("C", "B"));
-        assert_eq!(all.effective(id(1), Some("code"))[&PRESS], "A");
+        assert_eq!(
+            (&firefox[&PRESS][..], &firefox[&LEFT][..]),
+            (&steps(&["C"])[..], &steps(&["B"])[..])
+        );
+        assert_eq!(all.effective(id(1), Some("code"))[&PRESS], ["A"]);
         assert!(all.effective(id(2), None).is_empty());
         assert!(all.follows_programs());
         all.remove_program(id(1), "FIREFOX");
@@ -410,12 +423,12 @@ mod tests {
         for cid in [0x50, 0x51] {
             let slot = (cid, ButtonMove::Press);
             assert_eq!(
-                all.set(id(1), "M", None, slot, Some("A")),
+                all.set(id(1), "M", None, slot, &steps(&["A"])),
                 Err(BindError::Click)
             );
         }
         assert_eq!(
-            all.set(id(1), "M", Some("/usr/bin/x"), PRESS, Some("A")),
+            all.set(id(1), "M", Some("/usr/bin/x"), PRESS, &steps(&["A"])),
             Err(BindError::Program)
         );
         assert_eq!(all, ButtonActions::default());
@@ -425,7 +438,8 @@ mod tests {
     fn it_goes_to_a_file_and_comes_back() {
         let dir = tempfile::tempdir().unwrap();
         let mut all = ButtonActions::default();
-        all.set(id(1), "Mouse", None, LEFT, Some("A")).unwrap();
+        all.set(id(1), "Mouse", None, LEFT, &steps(&["A", "B"]))
+            .unwrap();
         all.add_program(id(1), "Mouse", "code").unwrap();
         all.save(dir.path()).unwrap();
         assert_eq!(ButtonActions::load(dir.path()).unwrap(), all);
@@ -441,9 +455,10 @@ mod tests {
     #[test]
     fn a_renamed_or_deleted_action_is_followed() {
         let mut all = ButtonActions::default();
-        all.set(id(1), "Mouse", None, PRESS, Some("A")).unwrap();
+        all.set(id(1), "Mouse", None, PRESS, &steps(&["A"]))
+            .unwrap();
         all.renamed("A", "B");
-        assert_eq!(all.effective(id(1), None)[&PRESS], "B");
+        assert_eq!(all.effective(id(1), None)[&PRESS], ["B"]);
         all.forget("B");
         assert_eq!(all, ButtonActions::default());
     }
@@ -451,11 +466,13 @@ mod tests {
     #[test]
     fn a_mouse_at_another_port_is_known_by_its_name_only_when_it_is_the_only_one() {
         let mut all = ButtonActions::default();
-        all.set(id(1), "Mouse", None, PRESS, Some("A")).unwrap();
+        all.set(id(1), "Mouse", None, PRESS, &steps(&["A"]))
+            .unwrap();
         assert!(!all.adopt(id(3), "Other", &[]));
         assert!(all.adopt(id(2), "Mouse", &[id(2)]));
-        assert_eq!(all.effective(id(2), None)[&PRESS], "A");
-        all.set(id(1), "Mouse", None, PRESS, Some("A")).unwrap();
+        assert_eq!(all.effective(id(2), None)[&PRESS], ["A"]);
+        all.set(id(1), "Mouse", None, PRESS, &steps(&["A"]))
+            .unwrap();
         assert!(!all.adopt(id(3), "Mouse", &[]));
     }
 }

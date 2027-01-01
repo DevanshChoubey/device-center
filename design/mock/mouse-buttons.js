@@ -17,7 +17,7 @@ const MBT = (() => {
   const way = (t, on) => `<div class="group-title">${t}</div><div class="group">${chips(ACTIONS, on, t)}</div>`;
   const row = () => `${head("Logitech MX Master 3S")}${grp("Buttons", [line("Buttons in this app", "What a button does while Device Center runs", "", { to: "mouse" })])}`;
   const buttonRows = [["Middle button", "Does what it always does"], ["Back", "Press: Copy and paste"], ["Forward", "Does what it always does"],
-    ["Thumb button", "Press: Open Files · Hold and move left: Office"], ["Button behind the wheel", "Does what it always does"]];
+    ["Thumb button", "Press: Open Files, then Office · Hold and move left: Office"], ["Button behind the wheel", "Does what it always does"]];
   const programs = () => at() === "adding" ? `<div class="status-line" role="status"><span class="spin-s"></span><span class="acn-grow">Switch to the program now. Device Center takes the next one that comes to the front.</span><button class="btn small" data-fx="mbt::mouse:">Cancel</button></div>` : `<div class="f-pick"><span class="chips" role="group" aria-label="Program">${["Always", "firefox", "code"].map((p, i) => `<button class="chip" aria-pressed="${i === (at() === "program" ? 1 : 0)}" data-fx="mbt::${i === 1 ? "program" : "mouse"}:">${p}</button>`).join("")}<button class="chip" aria-pressed="false" data-fx="mbt::adding:">Add a program…</button></span></div>`;
   const mouse = () => `${head("Logitech MX Master 3S")}${at() === "notconfirmed" ? banner("warn", "The mouse did not confirm every button.", "The others work. Device Center tries again.") : ""}${at() === "gnome" ? banner("info", "This desktop does not say which program is in front.", "Buttons do the same in every program.") : ""}
     ${at() === "reading" ? `<div class="group"><div class="status-line" role="status"><span class="spin-s"></span><span>Asking the mouse which buttons it has…</span></div></div>` : `
@@ -27,7 +27,7 @@ const MBT = (() => {
   const button = () => `${head("Thumb button")}${lead("Choose what Thumb button of Logitech MX Master 3S does.")}
     ${way("Press", 1)}
     ${at() === "simple" ? "" : ["Hold and move up", "Hold and move down", "Hold and move left", "Hold and move right"].map((t, i) => way(t, i === 2 ? 3 : 0)).join("")}
-    <p class="footnote">${at() === "simple" ? "This button cannot be held and moved. " : MOVES + " "}${FOOT}</p>`;
+    <p class="footnote">Choose several and they are done one after the other, in the order you choose them. If one fails, the rest is not done. ${at() === "simple" ? "This button cannot be held and moved. " : MOVES + " "}${FOOT}</p>`;
   const page = () => ({ row, mouse, program: mouse, adding: mouse, notconfirmed: mouse, gnome: mouse, reading: mouse, button, simple: button })[at()]();
   const V = k => ({ view: "mousebuttons", f: { mbt: k } });
   const states = {

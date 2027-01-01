@@ -5,7 +5,7 @@
 //! buttons. The system is asked which program is in front only while some mouse has buttons for a program, or while one
 //! is being added (`core::programs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -42,6 +42,8 @@ pub(crate) struct MouseButtons {
     pub(crate) failed: bool,
     /// The program in front, while it is followed.
     program: Option<String>,
+    /// The actions of the used button that are still to be done, one after the other.
+    pub(crate) queue: VecDeque<String>,
     /// The mouse for which the next program in front is wanted.
     pub(crate) adding: Option<DeviceId>,
     /// The program whose buttons the page shows; `None` is "Always".
@@ -155,7 +157,10 @@ impl AppCore {
         let program = self.buttons.program.as_deref();
         let library = self.actions.library();
         let mut set = self.buttons.kept.effective(mouse, program);
-        set.retain(|_, name| library.get(name).is_some_and(|a| a.on));
+        for all in set.values_mut() {
+            all.retain(|name| library.get(name).is_some_and(|a| a.on));
+        }
+        set.retain(|_, all| !all.is_empty());
         set
     }
 
@@ -190,20 +195,35 @@ impl AppCore {
             self.input_devices.list_buttons(id);
         }
         for press in self.input_devices.take_button_presses() {
-            changed |= self.used_button(press.device, (press.button, press.way));
+            self.used_button(press.device, (press.button, press.way));
         }
+        changed |= self.next_step();
         changed
     }
 
-    /// A button was used: its action is done.
-    fn used_button(&mut self, mouse: DeviceId, slot: Slot) -> bool {
-        let Some(name) = self.buttons_now(mouse).remove(&slot) else {
-            return false;
-        };
-        let Some(does) = self.actions.library().get(&name).map(|a| a.does.clone()) else {
-            return false;
-        };
-        self.start(&name, &does, true)
+    /// A button was used: its actions are done. One that comes while others wait takes their place.
+    fn used_button(&mut self, mouse: DeviceId, slot: Slot) {
+        if let Some(all) = self.buttons_now(mouse).remove(&slot) {
+            self.buttons.queue = all.into();
+        }
+    }
+
+    /// Begins the next action, when none is being done.
+    fn next_step(&mut self) -> bool {
+        let mut changed = false;
+        while self.actions.done().is_none()
+            && let Some(name) = self.buttons.queue.pop_front()
+        {
+            let Some(does) = self.actions.library().get(&name).map(|a| a.does.clone()) else {
+                continue;
+            };
+            changed = true;
+            // A scene is put on at once; what types or opens goes on, and the next one waits.
+            if !self.start(&name, &does, true) {
+                self.buttons.queue.clear();
+            }
+        }
+        changed
     }
 
     /// Does what the pages asked for.
@@ -219,7 +239,14 @@ impl AppCore {
                 let program = self.buttons.shown.clone();
                 self.buttons.change(|k| {
                     let slot = (button, way);
-                    let _ = k.set(mouse, &name, program.as_deref(), slot, action.as_deref());
+                    // A click adds it after the others, or takes it away; "Nothing" takes all away.
+                    let mut steps = k.chosen(mouse, program.as_deref(), slot).to_vec();
+                    match action {
+                        None => steps.clear(),
+                        Some(a) if steps.contains(&a) => steps.retain(|s| *s != a),
+                        Some(a) => steps.push(a),
+                    }
+                    let _ = k.set(mouse, &name, program.as_deref(), slot, &steps);
                 });
             }
             ButtonsIntent::Program(program) => self.buttons.shown = program,
@@ -243,9 +270,9 @@ impl AppCore {
         });
     }
 
-    /// The chosen action of one way of a button, on the page's program.
+    /// The chosen actions of one way of a button, on the page's program.
     #[must_use]
-    pub fn button_choice(&self, mouse: DeviceId, button: u16, way: ButtonMove) -> Option<&str> {
+    pub fn button_choice(&self, mouse: DeviceId, button: u16, way: ButtonMove) -> &[String] {
         let program = self.buttons.shown.as_deref();
         self.buttons.kept.chosen(mouse, program, (button, way))
     }

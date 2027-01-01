@@ -26,14 +26,15 @@ pub(crate) enum ButtonsCommand {
         #[arg(long)]
         program: Option<String>,
     },
-    /// Give one way of a button an action of Device Center, or `nothing`.
+    /// Give one way of a button actions of Device Center, done one after the other, or `nothing`.
     Set {
         /// The button, by its name from `list` or its number, such as 0x52.
         button: String,
         /// `press`, or `up`, `down`, `left`, `right` while the button is held.
         way: String,
-        /// The name of the action (`dcx action list`), or `nothing`.
-        action: String,
+        /// The names of the actions (`dcx action list`) in their order, or `nothing`.
+        #[arg(required = true, num_args = 1..)]
+        actions: Vec<String>,
         /// Only while this program is in front.
         #[arg(long)]
         program: Option<String>,
@@ -65,7 +66,7 @@ pub(crate) fn run(
         Some(ButtonsCommand::Set {
             button,
             way,
-            action,
+            actions: named,
             program,
         }) => {
             let info = button_of(&state, button)?;
@@ -77,16 +78,22 @@ pub(crate) fn run(
                     format!("{} cannot be held and moved.", info.name),
                 ));
             }
-            let action = (action != "nothing").then_some(action.as_str());
-            if let Some(action) = action {
+            let mut steps = named.clone();
+            if steps == ["nothing"] {
+                steps.clear();
+            }
+            if !steps.is_empty() {
                 let library = actions::load(&dir)
                     .map_err(|e| Failure::new(1, format!("The actions cannot be read: {e}")))?;
-                if library.get(action).is_none() {
-                    let why = format!("There is no action called {action}. See `dcx action list`.");
-                    return Err(Failure::new(USAGE, why));
+                for step in &steps {
+                    if library.get(step).is_none() {
+                        let why =
+                            format!("There is no action called {step}. See `dcx action list`.");
+                        return Err(Failure::new(USAGE, why));
+                    }
                 }
             }
-            kept.set(id, &name, program.as_deref(), (info.button, way), action)
+            kept.set(id, &name, program.as_deref(), (info.button, way), &steps)
                 .map_err(|e| Failure::new(USAGE, e.to_string()))?;
             save(&kept, &dir)?;
             say(&format!(
@@ -163,8 +170,8 @@ fn list(
         let chosen: Vec<String> = ButtonMove::ALL
             .into_iter()
             .filter_map(|way| {
-                let action = set.get(&(b.button, way))?;
-                Some(format!("{}: {action}", way.word()))
+                let all = set.get(&(b.button, way))?;
+                Some(format!("{}: {}", way.word(), all.join(" then ")))
             })
             .collect();
         let does = if chosen.is_empty() {

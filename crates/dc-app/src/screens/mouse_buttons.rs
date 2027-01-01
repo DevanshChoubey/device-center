@@ -32,6 +32,8 @@ const LEAD: &str = "A button of a Logitech mouse can do an action: open somethin
      the button does what it always does.";
 const FOOT: &str = "The left and right button are never given to an action, and keyboards are never touched. Nothing is \
      kept in the mouse. Nobody is known to have tried this on your model.";
+const SEVERAL: &str = "Choose several and they are done one after the other, in the order you choose them. If one fails, the \
+     rest is not done.";
 const MOVES: &str = "While you hold a button that has a movement, Device Center is told how far the mouse moved. It reads \
      nothing else of what you do with the mouse. Pressing it without moving does only what is chosen for Press.";
 const NOT_MOVABLE: &str = "This button cannot be held and moved.";
@@ -179,8 +181,8 @@ fn summary(core: &AppCore, mouse: DeviceId, button: &ButtonInfo) -> String {
     let said: Vec<String> = ButtonMove::ALL
         .into_iter()
         .filter_map(|way| {
-            let action = core.button_choice(mouse, button.button, way)?;
-            Some(format!("{}: {action}", way_words(way)))
+            let all = core.button_choice(mouse, button.button, way);
+            (!all.is_empty()).then(|| format!("{}: {}", way_words(way), all.join(", then ")))
         })
         .collect();
     if said.is_empty() {
@@ -307,7 +309,11 @@ pub(super) fn one_button(
                 .enumerate()
                 .map(|(i, label)| ChipSpec {
                     label,
-                    on: chosen.map_or(i == 0, |c| i > 0 && *label == c),
+                    on: if chosen.is_empty() {
+                        i == 0
+                    } else {
+                        i > 0 && chosen.iter().any(|c| c == label)
+                    },
                     pending: false,
                     enabled: true,
                     dot: None,
@@ -337,6 +343,6 @@ pub(super) fn one_button(
         });
     }
     let first = if info.movement { MOVES } else { NOT_MOVABLE };
-    footnote_of(ui, &format!("{first} {FOOT}"), pal);
+    footnote_of(ui, &format!("{SEVERAL} {first} {FOOT}"), pal);
     intent
 }

@@ -144,3 +144,24 @@ fn pictures() {
     rig.snapshot("mouse_buttons_one_on_dark");
     drop(fake);
 }
+
+#[test]
+fn several_actions_are_chosen_in_their_order_and_nothing_takes_them_away() {
+    let (mut rig, _) = opened();
+    rig.go(Route::Input(the_id(), InputSub::AppButton(0x52)));
+    rig.advance_ms(100);
+    let first = "Middle button Press: Open the office";
+    rig.click(first);
+    assert_eq!(
+        rig.core_mut()
+            .button_choice(the_id(), 0x52, ButtonMove::Press),
+        ["Open the office"]
+    );
+    rig.click("Middle button Press: Nothing");
+    assert_eq!(
+        rig.core_mut()
+            .button_choice(the_id(), 0x52, ButtonMove::Press)
+            .len(),
+        0
+    );
+}

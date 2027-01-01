@@ -176,6 +176,10 @@ impl AppCore {
             return done.playing.now() != before;
         };
         if let Some(done) = self.actions.done.take() {
+            if !ended.worked() {
+                // The other actions of the same button wait no longer.
+                self.buttons.queue.clear();
+            }
             if !done.by_key {
                 self.actions.tried = Some(Tried {
                     name: done.name,
