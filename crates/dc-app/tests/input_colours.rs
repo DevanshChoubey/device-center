@@ -443,3 +443,10 @@ fn a_keyboard_that_stores_before_it_can_be_asked_is_not_said_to_have_stored_noth
     // The way back is there.
     rig.click("Put the originals back");
 }
+
+#[test]
+fn a_brightness_is_saved_at_a_click_so_what_that_replaces_is_said_before() {
+    let (rig, fake) = open(&wooting());
+    assert!(has(&rig, "One click saves all the lights of the profile"));
+    assert_eq!(paints(&fake), vec![]);
+}

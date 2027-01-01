@@ -3,7 +3,7 @@
 use egui::{Align, Layout, Sense, Ui, UiBuilder, vec2};
 
 use super::super::headphones::footnote_of;
-use super::super::sony_touch::write_line;
+use super::super::sony_touch::{note_line, write_line};
 use super::keys::{Cell, back_icon};
 use super::light::{Picked as Swatch, Picker, ink};
 use super::{Intent, Page, notice, opened, page_of, plain};
@@ -135,6 +135,7 @@ impl Page<'_> {
                 step = Some(ColourStep::Brightness(old));
             }
         });
+        note_line(ui, view.note, self.pal);
         let labels: Vec<&str> = LEVELS.iter().map(|(words, _)| *words).collect();
         if let Some(clicked) = self.chips_from(ui, (0.0, 0.0), &labels, view.on, view.enabled)
             && let Some((_, level)) = LEVELS.get(clicked)

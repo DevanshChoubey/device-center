@@ -1,5 +1,7 @@
 //! `dcx input colours`: the colour of each key, on keyboards that keep one for every light.
 
+use std::io::Write as _;
+
 use clap::Subcommand;
 use dc_api::Ticket;
 use dc_api::input_devices::{
@@ -119,6 +121,9 @@ pub(crate) fn run(
     let Some(command) = command else {
         return list(keys, &now);
     };
+    if let Some(warning) = warning(command, now.stores_before_reading()) {
+        writeln!(std::io::stderr().lock(), "{warning}")?;
+    }
     let Some(ticket) = send(devices, id, keys, &now, command)? else {
         return Ok(0);
     };
@@ -161,6 +166,20 @@ pub(crate) fn run(
             Ok(NOT_CONFIRMED)
         }
     }
+}
+
+/// What to know before a change that saves more than was asked for, on a keyboard that stores all the lights of the profile at once.
+fn warning(command: &ColoursCommand, stores_before_reading: bool) -> Option<&'static str> {
+    let saves = matches!(
+        command,
+        ColoursCommand::Set { .. }
+            | ColoursCommand::Back { .. }
+            | ColoursCommand::Brightness { .. }
+    );
+    (saves && stores_before_reading).then_some(
+        "This saves all the lights of the profile: colours or brightness that another program chose and did not save are kept too, or \
+         replaced.",
+    )
 }
 
 /// Asks the keyboard for the change of `command`; `None` when there is nothing to change.
@@ -312,6 +331,18 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_that_saves_all_lights_is_warned_of() {
+        let set = ColoursCommand::Set { keys: Vec::new() };
+        let back = ColoursCommand::Back { keys: Vec::new() };
+        let dimmer = ColoursCommand::Brightness { percent: 50 };
+        for command in [&set, &back, &dimmer] {
+            assert!(warning(command, true).is_some_and(|w| w.contains("all the lights")));
+            assert_eq!(warning(command, false), None);
+        }
+        assert_eq!(warning(&ColoursCommand::Show, true), None);
+    }
 
     #[test]
     fn every_zone_effect_has_a_word_of_its_own() {

@@ -2517,3 +2517,7 @@ Scene `in-more-half` (`magnetic.js`). A change that was cut off can leave a key 
 ## 034: a Wooting that did not take a colour
 
 The line about saving of the key colours (`in-colours`) says on a keyboard that stores before it can be asked (Wooting): "{keyboard} did not take the colour of {keys}. It had already stored the change, so what it did take is kept. Putting the originals back undoes it." Without keys to name: "did not confirm the change, and can have stored it or a part of it. The page shows what it says now." Keychron keeps "and none was stored", which is true there.
+
+## 034: a brightness of a Wooting saves the profile at a click
+
+In `in-colours-brightness` the Brightness group has a line above its chips: "One click saves all the lights of the profile: colours or brightness that another program chose and did not save are kept too, or replaced." `dcx` says the same before a colour or brightness change.
