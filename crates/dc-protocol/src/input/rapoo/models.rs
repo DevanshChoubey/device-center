@@ -170,7 +170,7 @@ macro_rules! teardown {
         )
     };
 }
-pub(super) use {openmouse, rvt, vt2, vt7};
+pub(super) use {ahub, openmouse, rvt, vt2, vt7};
 
 const fn model(line: Line, product: u16, plug: Plug, name: &'static str) -> Model {
     Model {

@@ -31,6 +31,7 @@ use super::lamzu::buttons as lamzu;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
 use super::mchose_he;
+use super::rapoo::buttons as rapoo;
 use super::razer::buttons;
 use super::razer::hall;
 use super::rongyuan::keymap;
@@ -135,6 +136,8 @@ pub enum Layout {
     Mchose(u16),
     /// An ASUS mouse, by the USB product id of its cable.
     Asus(u16),
+    /// A Rapoo mouse, by the USB product id of its cable.
+    Rapoo(u16),
     /// A Lamzu or `WLmouse` mouse, by the USB ids of its cable.
     Lamzu {
         /// USB vendor id.
@@ -180,6 +183,7 @@ fn family(layout: Layout) -> Family {
         Layout::Mchose(_) => Family::Mchose,
         Layout::Asus(_) => Family::Asus,
         Layout::Lamzu { .. } => Family::Lamzu,
+        Layout::Rapoo(_) => Family::Rapoo,
         Layout::Wooting(_) => Family::Wooting,
         Layout::MchoseHe { .. } => Family::MchoseHe,
     }
@@ -586,11 +590,11 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Asus => depths.is_empty() && asus::is_whole(layout, profile, &keys),
             Family::Lamzu => depths.is_empty() && lamzu::is_whole(layout, profile, &keys),
+            Family::Rapoo => depths.is_empty() && rapoo::is_whole(layout, profile, &keys),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
             Family::Corsair
             | Family::CorsairNxp
-            | Family::Rapoo
             | Family::Ninjutso
             | Family::Glorious
             | Family::Aula => false,
@@ -1155,12 +1159,12 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
         Family::Asus => Some(Box::new(asus::Buttons::read(model)?)),
         Family::Lamzu => Some(Box::new(lamzu::Buttons::read(model)?)),
+        Family::Rapoo => Some(Box::new(rapoo::Buttons::read(model)?)),
         Family::Wooting if ids != (model.vendor, model.product) => None,
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => None,
@@ -1206,7 +1210,8 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         | Family::Atk
         | Family::Mchose
         | Family::Asus
-        | Family::Lamzu => family(backup.layout) == model.family,
+        | Family::Lamzu
+        | Family::Rapoo => family(backup.layout) == model.family,
         Family::Wooting => backup.layout == Layout::Wooting(wooting::layout(model)),
         Family::MchoseHe => {
             let (vendor, product) = (model.vendor, model.product);
@@ -1219,7 +1224,6 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         }
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => {
@@ -1280,11 +1284,11 @@ pub fn change(
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
         Family::Asus => Box::new(asus::Buttons::change(model, backup, position, change)?),
         Family::Lamzu => Box::new(lamzu::Buttons::change(model, backup, position, change)?),
+        Family::Rapoo => Box::new(rapoo::Buttons::change(model, backup, position, change)?),
         Family::Wooting
         | Family::MchoseHe
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => {
@@ -1605,6 +1609,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
         Family::Asus => asus::plan(&backup.keys, &current.raw),
         Family::Lamzu => lamzu::plan(&backup.keys, &current.raw),
+        Family::Rapoo => rapoo::plan(&backup.keys, &current.raw),
         family @ (Family::Wooting | Family::MchoseHe) => {
             let mut plan = RestorePlan {
                 writes: Vec::new(),
@@ -1624,7 +1629,6 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         }
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => {
@@ -1683,11 +1687,11 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Mchose => Meaning::Of(mchose::decode),
         Family::Asus => Meaning::Of(asus::decode),
         Family::Lamzu => Meaning::Of(lamzu::decode),
+        Family::Rapoo => Meaning::Of(rapoo::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
         Family::MchoseHe => Meaning::Of(mchose_he::decode),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => Meaning::Unknown,
@@ -2009,11 +2013,11 @@ pub fn restore(
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
         Family::Asus => Box::new(asus::Buttons::restore(model, backup)),
         Family::Lamzu => Box::new(lamzu::Buttons::restore(model, backup)),
+        Family::Rapoo => Box::new(rapoo::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula => {

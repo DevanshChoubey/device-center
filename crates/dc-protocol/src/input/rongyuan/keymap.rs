@@ -188,6 +188,7 @@ fn id_of(layout: Layout) -> Option<u32> {
         | Layout::Mchose(_)
         | Layout::Asus(_)
         | Layout::Lamzu { .. }
+        | Layout::Rapoo(_)
         | Layout::Wooting(_)
         | Layout::MchoseHe { .. } => None,
     }

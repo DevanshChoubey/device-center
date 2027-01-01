@@ -2435,10 +2435,19 @@ that when its receiver was pulled out (2, `docs/battery.md` 5).
 - **Rate by the cable on the first 4K and HSDM line:** T writes the third byte, C the first and the third.
 - **Settings of the first VT9 Pro (nRF52):** 9 found resolutions in steps of 50, C reads them as they are.
 - **Settings of the MT760:** its memory is laid out differently (M). M changed them on a real one; not built.
-- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, buttons, macros.
+- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, macros.
 
 Not listed: the revision B of the first line (such as 1227, 4427) except that VT3 Pro, because C gives them other commands and a VT3 Pro of that revision took the first ones (T); the cafe mice (ESM...), VT2 RT, VT7 SE, VT1 SE, VT2 Ultra, the office mice other than the MT760, keyboards,
 and 3040, a receiver that waits for new firmware.
+
+### Buttons
+
+Added 2027-01-01 (owner's yes for the button commands of these brands). `rapoo/buttons.rs`. Four bytes for each button at `4 * number` of a profile: 0 left, 1 wheel click, 2 right, 3 DPI up, 4 DPI down, 5 forward, 6 back, 13 the bottom button. A change writes those four bytes and then every button is read again, twice.
+
+**Which buttons** a mouse has: A HUB 1.0.19's `RapooDevice.dll` and its layout files, as `Catalog.g.cs` of [rapoo-control](https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/uno/RapooControl/Device/Catalog.g.cs) has them (official), 76 mice of the nRF54 and first 4K/HSDM lines. **What the bytes are:** the same app (`Protocol.cs`) and Rapoo's web driver, as [rapoo-vt7max-linux](https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md) and [rvt](https://github.com/matheusgomes062/rvt/blob/e0454e07ef93cd9252156a12663d8c7f72dd438e/docs/PROTOCOL.md) read it on two VT7 MAX. Only on the VT7 MAX is one known to have been changed; on the others the app and `dcx` say that nobody is known to have.
+
+**A button can get:** a mouse button, a key with modifiers, DPI up, down or next, or nothing. The left and right button are never written.
+**Closed:** media keys (rapoo-vt7max-linux writes them low byte first, `rvt` and A HUB high byte first), the wheel (two ways to write it), macros (a button that plays one is shown and left), profile names and switching, the 11 newer mice that A HUB 1.0.19 does not list (VT2 Air MAX V2, Gen 3 models and others), the first VT9 Pro and the office mice.
 
 ### Never sent
 
