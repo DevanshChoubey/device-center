@@ -72,6 +72,7 @@ fn nearby(name: &str, paired: bool) -> Nearby {
         class,
         uuids: Vec::new(),
         modalias: None,
+        appearance: None,
         paired,
     }
 }
