@@ -242,6 +242,6 @@ commands too.
 Source: PairFree `67877f47`, `docs/edifier/PROTOCOL.md` section 4 (Edifier Connect 8.5.8).
 
 - **Touch controls: sources allow them, not built.** The earbuds say their group in byte 16 of the capability answer (`D8`), and the app's table gives the gestures and actions of 82 groups. Needed: that question, the table, and a page with a choice per gesture.
-- **Noise control of the 19 models from the maker's list: sources allow it, not built.** Byte 0 of the same answer names the group of modes.
+- **Noise control of the models from the maker's list: built 2027-01-01.** The noise control report names the group in its first byte, so the capability question is not needed: the listed models are asked `CC`, and the group's menu (`edifier/menus.rs`, the app's `getANC`) gives the modes. A group without a menu is never changed. Not asked: the NeoBuds Pro (its older frame names no group) and the LolliClip (a clip like the FitClip Ultra, which drops the link on this question). Nobody is known to have tried one; the app and `dcx` say so.
 - **Power-off timer (`D1` to `D3`): closed.** On the never-sent list; the owner decides.
 - **Voice prompts, LHDC, wind noise reduction, power off without audio, status light, two devices, LDAC, in-ear detection: closed.** No source says which model has which.

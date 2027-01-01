@@ -90,7 +90,7 @@ impl EdifierReadings {
         }
         let p = model.protocol;
         Self {
-            noise_control: has(p.noise.is_some(), why),
+            noise_control: has(p.noise.is_some() || p.asks_group, why),
             sound_mode: has(p.sound_modes.is_some(), why),
             equalizer: has(p.equalizer.is_some(), why),
             ldac: has(p.ldac, why),

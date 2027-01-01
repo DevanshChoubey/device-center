@@ -430,3 +430,52 @@ async fn neobuds_pro_3_change_noise_control_in_their_own_group() {
     assert!(note.is_some_and(|text| text.contains("noise control")));
     e.check();
 }
+
+// derived-doc: the frames have the layout of real devices' with values of ours; the groups are the app's
+// (`dc_protocol::edifier::menus`).
+#[tokio::test(start_paused = true)]
+async fn a_listed_model_takes_the_modes_of_the_group_it_reports() {
+    let e = connect(
+        "X5 Lite",
+        &[&[
+            (0, "out aa ec c6 00 00 5c"),
+            (50, "in bb ec c6 00 03 01 00 01 72"),
+            (350, "out aa ec f2 00 00 88"),
+            (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
+            (700, "out aa ec cc 00 00 62"),
+            (750, "in bb ec cc 00 02 10 01 86"),
+            (3000, "out aa ec c1 00 02 10 05 6e"),
+            (3050, "in bb ec cc 00 02 10 05 8a"),
+        ]],
+    )
+    .await;
+    assert_eq!(
+        confirmed(&e.readings().noise_control),
+        Some(NoiseMode::Deep)
+    );
+    assert!(e.readings().noise_modes.contains(&NoiseMode::Off));
+    assert_eq!(e.set(NOISE_OFF).await, Ok(WriteOutcome::Confirmed));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_group_the_app_has_no_menu_for_is_never_changed() {
+    let e = connect(
+        "X5 Lite",
+        &[&[
+            (0, "out aa ec c6 00 00 5c"),
+            (50, "in bb ec c6 00 03 01 00 01 72"),
+            (350, "out aa ec f2 00 00 88"),
+            (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
+            (700, "out aa ec cc 00 00 62"),
+            (750, "in bb ec cc 00 02 63 01 d9"),
+        ]],
+    )
+    .await;
+    assert!(matches!(
+        e.readings().noise_control,
+        Reading::Unsupported { .. }
+    ));
+    assert!(e.set(NOISE_OFF).await.is_err());
+    e.check();
+}

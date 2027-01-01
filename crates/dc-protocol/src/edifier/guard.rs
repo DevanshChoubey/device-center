@@ -350,7 +350,7 @@ pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refu
         Request::DeviceState => ask(DEVICE_STATE, true),
         Request::Battery => ask(BATTERY, true),
         Request::Version => ask(VERSION, protocol.version),
-        Request::NoiseControl => ask(NOISE_QUERY, protocol.noise.is_some()),
+        Request::NoiseControl => ask(NOISE_QUERY, protocol.noise.is_some() || protocol.asks_group),
         Request::SetNoiseControl(mode) => protocol
             .noise
             .and_then(|n| n.payload(mode))
@@ -679,7 +679,7 @@ mod tests {
             ("WH700NB Pro", Request::Battery),
             ("WH700NB Pro", Request::SetNoiseControl(NoiseMode::Deep)),
             ("WH950NB", Request::DeviceState),
-            ("WH950NB", Request::NoiseControl),
+            ("NeoBuds Pro", Request::NoiseControl),
             ("WH950NB", Request::SetNoiseControl(NoiseMode::Deep)),
             ("LolliClip", Request::NoiseControl),
         ] {

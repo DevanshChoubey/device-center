@@ -34,9 +34,10 @@ use std::time::Duration;
 use dc_core::{
     Battery, Clock, Freshness, LinkState, Part, PartReading, ReadError, Reading, WriteState,
 };
-use dc_protocol::edifier::catalog::{BatterySource, EdifierModel, UNKNOWN, row};
+use dc_protocol::edifier::catalog::{BatterySource, EdifierModel, Protocol, UNKNOWN, row};
 use dc_protocol::edifier::frame::{Decoder, Frame};
 use dc_protocol::edifier::guard::encode_for;
+use dc_protocol::edifier::menus::menu;
 use dc_protocol::edifier::messages::{About, Batteries, Message, Noise, Request, decode_for};
 use dc_transport::Link;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -94,6 +95,7 @@ pub(crate) async fn run_edifier_model(
         commands,
         decoder: Decoder::of(model.protocol.dialect),
         model,
+        protocol: *model.protocol,
         questions: VecDeque::new(),
         next_question: None,
         wait_until: None,
@@ -132,6 +134,8 @@ struct Session {
     commands: mpsc::Receiver<SessionCommand>,
     decoder: Decoder,
     model: &'static EdifierModel,
+    /// What the device speaks and has: the model's, with the noise modes of the group it reports.
+    protocol: Protocol,
     /// What is still to be asked, and when the next one goes out.
     questions: VecDeque<Request>,
     next_question: Option<Instant>,
@@ -155,7 +159,7 @@ impl Session {
 
     async fn serve(&mut self) -> Result<Infallible, Stop> {
         self.start();
-        let version = self.model.protocol.version.then_some(Request::Version);
+        let version = self.protocol.version.then_some(Request::Version);
         self.ask(version.into_iter().chain(self.changing())).await?;
         loop {
             if self.wait_until.is_none() {
@@ -181,10 +185,10 @@ impl Session {
 
     /// The questions about what can change: all a refresh asks.
     fn changing(&self) -> Vec<Request> {
-        let p = self.model.protocol;
+        let p = self.protocol;
         [
             Some(p.battery_command()),
-            p.noise.map(|_| Request::NoiseControl),
+            (p.noise.is_some() || p.asks_group).then_some(Request::NoiseControl),
             p.sound_modes.map(|_| Request::SoundMode),
             p.equalizer.map(|_| Request::Equalizer),
             p.ldac.then_some(Request::Ldac),
@@ -227,6 +231,7 @@ impl Session {
     async fn allow(&mut self, tried: bool) -> Result<(), Stop> {
         if let Some(model) = row(self.model.name, tried) {
             self.model = model;
+            self.protocol = *model.protocol;
             self.refresh().await?;
         }
         Ok(())
@@ -275,7 +280,7 @@ impl Session {
     }
 
     async fn send(&self, request: Request) -> Result<(), Stop> {
-        match encode_for(self.model.protocol, request) {
+        match encode_for(&self.protocol, request) {
             Ok(bytes) => self.tx.send(bytes).await.map_err(|_| Stop::LinkLost),
             Err(error) => {
                 debug!(%error, "request not sent");
@@ -327,14 +332,14 @@ impl Session {
         let answer = Freshness::Snapshot {
             read_at: self.clock.now(),
         };
-        let message = decode_for(self.model.protocol, frame);
+        let message = decode_for(&self.protocol, frame);
         self.initialised |= !matches!(message, Message::Other(_));
         match message {
             Message::Other(_) => {}
             Message::Plain { about, first } => self.sent_plain(about, first),
             Message::DeviceState(batteries) => {
                 // Headphones that are asked for one battery have no left, right and case.
-                if self.model.protocol.battery == BatterySource::DeviceState {
+                if self.protocol.battery == BatterySource::DeviceState {
                     self.batteries(batteries, freshness);
                 }
             }
@@ -441,12 +446,7 @@ impl Session {
     }
 
     fn sound_mode(&mut self, byte: Result<u8, usize>, freshness: Freshness) {
-        let value = chosen(
-            self.model.protocol.sound_modes,
-            byte,
-            SOUND,
-            "sound mode length",
-        );
+        let value = chosen(self.protocol.sound_modes, byte, SOUND, "sound mode length");
         let wanted = self.write.as_ref().and_then(|w| match w.change {
             EdifierSetting::SoundMode(mode) => Some(mode),
             EdifierSetting::NoiseControl(_) | EdifierSetting::Equalizer(_) => None,
@@ -458,12 +458,7 @@ impl Session {
         let value = if byte == Ok(EQ_NONE) {
             Err(Reading::Error(ReadError::NotReported))
         } else {
-            chosen(
-                self.model.protocol.equalizer,
-                byte,
-                EQUALIZER,
-                "equalizer length",
-            )
+            chosen(self.protocol.equalizer, byte, EQUALIZER, "equalizer length")
         };
         let wanted = self.write.as_ref().and_then(|w| match w.change {
             EdifierSetting::Equalizer(preset) => Some(preset),
@@ -474,7 +469,10 @@ impl Session {
 
     fn noise_control(&mut self, noise: Result<Noise, usize>, freshness: Freshness) {
         // A model without noise control is never asked, and what it says of it is not read.
-        let Some(known) = self.model.protocol.noise else {
+        if self.protocol.noise.is_none() && self.protocol.asks_group {
+            self.learn_group(noise.ok());
+        }
+        let Some(known) = self.protocol.noise else {
             return;
         };
         let value = match noise {
@@ -493,6 +491,23 @@ impl Session {
             EdifierSetting::SoundMode(_) | EdifierSetting::Equalizer(_) => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.noise_control);
+    }
+
+    /// The device's first report names its group, which says what its modes are.
+    fn learn_group(&mut self, noise: Option<Noise>) {
+        let Some(noise) = noise else {
+            return;
+        };
+        let Some(control) = menu(noise.group) else {
+            self.readings(|e| {
+                e.noise_control = Reading::Unsupported {
+                    reason: OTHER_GROUP.to_owned(),
+                };
+            });
+            return;
+        };
+        self.protocol.noise = Some(control);
+        self.readings(|e| e.noise_modes = control.modes.settable.to_vec());
     }
 
     /// A report of a setting: it confirms the change in flight to that setting (`wanted`), or keeps
@@ -566,7 +581,7 @@ impl Session {
             return Err(ApiError::WritePending);
         }
         let now = self.clock.now();
-        let p = model.protocol;
+        let p = self.protocol;
         // What it is, and what to call it when the device has it but is not known to take this value.
         let (feature, changing, has, takes) = match change {
             EdifierSetting::NoiseControl(mode) => (

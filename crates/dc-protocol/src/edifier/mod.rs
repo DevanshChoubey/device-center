@@ -11,6 +11,7 @@
 pub mod catalog;
 pub mod frame;
 pub mod guard;
+pub mod menus;
 pub mod messages;
 pub mod models;
 pub mod scrub;
