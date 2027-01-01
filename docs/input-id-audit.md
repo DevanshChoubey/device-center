@@ -1310,8 +1310,10 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
 - **Sent:** `getCount`, `getCidInfo`, `getCidReporting`, and `setCidReporting` with exactly the flags 0x03, 0x33 (to the app, with the movement) and 0x02, 0x22 (back). The bits that keep a diversion in
   the mouse (0x04, 0x08), a remap, analytics, raw wheel and `resetAllCidReportSettings` are refused by the guard. So are the left and right button (0x0050, 0x0051).
 - **Only mice,** decided by what the device says it is. Keyboards are never asked.
-- **Goes back:** when no action is chosen any more, when the app ends, by a copy of the app that holds a pipe when the app dies, and at the next start from a note on disk written before the first
-  diversion. A mouse that is switched off forgets it by itself.
+- **Goes back:** when no action is chosen any more, when the app ends, by a copy of the app that holds a pipe when the app dies (in a session of its own, started again if it dies), and at the next start from
+  a note on disk written before the first diversion. A mouse that is switched off forgets it by itself.
+- **One owner:** only the app takes and gives back buttons, and holds a lock beside the note while it runs. `dcx` does neither then, and refuses `set` and `clear`. A button whose answer is lost is asked
+  about again, three times in all, and then given back, with the reason on the page.
 - **Read:** which of the taken buttons are held (never what is typed), and, only while a button with a movement is held, how far the mouse moved. A move under 50 counts of the sensor is a press. That number is our own.
 - **Not tried on any real mouse.** It is said on the page and in `dcx input buttons`.
 - **Not built:** macOS by Bluetooth and a Unifying receiver under Linux (what is typed passes there). On macOS no Bluetooth device is opened at all, by this listener or anything else in the input
@@ -1323,7 +1325,9 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
 
 Added 2027-01-01. `crates/dc-api/src/live_lights.rs` changes a light's colour through the same change as the one a game or the program in front makes (`set_for_now`): it goes out only
 where a change is **known not to be stored** (`dc_protocol::input::unstored`, with each entry's source), and the guard lets nothing else through. Today: Razer Basilisk V3 (0099), V3 Pro (00AA,
-00AB) and V3 Pro 35K (00CC, 00CD), VIA keyboards, and Logitech devices whose light the device says is not kept. A change the device does not confirm ends it for that light. No SteelSeries,
+00AB) and V3 Pro 35K (00CC, 00CD), VIA keyboards, and Logitech devices whose light the device says is not kept. A change the device does not confirm ends it for that light. The light
+from before is written to disk first and put back when following stops, at quit and at the next start; a change by hand ends it for that device, and a scene, a game or a dark screen pauses it. For the
+sound only the monitor of the default output is recorded, and the app checks that the system did connect it there; otherwise it records nothing. No SteelSeries,
 Corsair or other light is changed by it. The screen (X11, Windows) and the sound level (Linux, `parec`) are read only while it is on and are kept nowhere. Not tried on a device.
 
 **Left out of G HUB, Options+ and Synapse, and why**

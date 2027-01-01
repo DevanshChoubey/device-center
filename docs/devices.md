@@ -908,9 +908,13 @@ the helper never asks the keyboard, and overwrites whatever it sends there.
   press, or hold and move) is below. At a Unifying receiver under Linux there are no settings: what is typed would pass through
   ([why](input-id-audit.md#linux-the-kernels-part)).
 - **Logitech mouse buttons in this app** (2027-01-01): a Logitech mouse that lists its buttons (feature 1B04) can have an action on a button: a press, or hold and move up, down, left or right, also
-  different per program in front. The app takes only those buttons, only while it runs and only until the mouse is switched off; it gives them back when it ends, after a crash, and when no action
-  is chosen. Never the left or right button, never a keyboard. While a button with a movement is held, how far the mouse moved is read and nothing else. Nothing is stored in the mouse.
-  On Linux and Windows; not on macOS by Bluetooth; not at a Unifying receiver under Linux. Not tried on a device.
+  different per program in front. Start at "Buttons" on the mouse's own page. Ready choices: Back, Forward, middle click, copy, paste and undo; on Windows and macOS also all windows and the
+  desktops beside (media and volume keys cannot be pressed yet). The app takes only those buttons, only while it runs and only until the mouse is switched off; it gives them back when it ends, after
+  a crash, and when no action is chosen. While it runs, `dcx input buttons set` and `clear` are refused. Never the left or right button, never a keyboard. While a button with a movement is held,
+  how far the mouse moved is read and nothing else. Nothing is stored in the mouse. On Linux and Windows; not on macOS by Bluetooth; not at a Unifying receiver under Linux. Not tried on a device.
+- **Lights that follow** (2027-01-01): a mouse or keyboard whose light changes are not stored in it can take the colour of the screen (X11, Windows), follow how loud the computer plays (Linux with
+  `parec` and `pactl`, not in the Flatpak; only the output is listened to, never a microphone) or go through colours of your own. The old light is put back when you stop, when the app quits, and at
+  the next start after a crash. Changing the light by hand ends following for that device; a scene, a game or a dark screen pauses it. Not tried on a device.
 - **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the
   profile in use, after a copy of it was made. Not tested by us.
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.
