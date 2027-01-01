@@ -2464,3 +2464,21 @@ and the same "Try now", with only the rows that model offers (the timer; for the
 ## The Settings button shows a gear (approved 2026-12-31 by the coordinator, under the owner's delegation)
 
 A closed cog with 8 blunt teeth and a hole, in place of a ring with loose rays, which looked like a light and dark switch. Same size, place and label.
+
+## Add a device: all devices (approved 2027-01-01 by the coordinator, under the owner's delegation)
+
+The owner saw one device where his system's Bluetooth list showed many. Scenes `scan`, `scan-all`, `scan-le` (new), `scan-empty`.
+
+- **Nearby** lists what this scan heard, over classic Bluetooth and Bluetooth Low Energy. An audio device heard over Low Energy only has no button
+  ("Heard over Bluetooth Low Energy only, so its sound cannot be paired yet. Keep it in pairing mode: Pair appears when it also answers classic
+  Bluetooth."): its sound needs the classic connection. Anything else heard over Low Energy pairs, with "Pair".
+- **Nameless devices** are one line, "4 more without a name", never addresses. A nameless classic audio device keeps its "Unnamed device" row, as it
+  can be paired.
+- Under the list: "Not in the list? It has to be in pairing mode and close to this computer. For most earbuds: open the case and hold its button until
+  the light blinks." The empty list says the same in its row.
+- **Already paired with this computer**: a group of its own with every device the system has paired, named model or not, each with its state
+  ("Connected", "Not connected", ...), "Open" for one in the sidebar, "Connect" for one Device Center has no controls for that is not connected. A
+  connect that failed is said in the row's line, in the words of the banner on a device's page. A paired device is no longer a row of Nearby once it is in this group.
+- A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
+  pairing, no line claims that it works as an audio device.
+- The footnote says "Nearby lists only devices seen in this scan."

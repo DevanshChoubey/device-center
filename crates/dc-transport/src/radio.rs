@@ -55,12 +55,15 @@ pub struct Nearby {
     pub addr: BtAddr,
     /// The name it advertises, if any.
     pub name: Option<String>,
-    /// The Class of Device, if known.
+    /// The Class of Device, if known. A classic (BR/EDR) inquiry answer carries one; a device
+    /// heard over Bluetooth LE only has none.
     pub class: Option<u32>,
     /// The service UUIDs it advertises.
     pub uuids: Vec<Uuid128>,
     /// The BlueZ-style modalias, if known.
     pub modalias: Option<String>,
+    /// The GAP Appearance it announces over Bluetooth LE, if any.
+    pub appearance: Option<u16>,
     /// Whether the OS already has a bond with it.
     pub paired: bool,
 }
@@ -75,6 +78,7 @@ impl fmt::Debug for Nearby {
             .field("class", &self.class)
             .field("uuids", &self.uuids.len())
             .field("modalias", &self.modalias)
+            .field("appearance", &self.appearance)
             .field("paired", &self.paired)
             .finish()
     }

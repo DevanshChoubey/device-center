@@ -375,7 +375,7 @@ impl AddFlow {
         else {
             return;
         };
-        if row.paired {
+        if row.paired || !row.pairable() {
             return;
         }
         self.notice = None;
@@ -474,7 +474,7 @@ impl AddFlow {
         } else {
             self.scan_view()
                 .and_then(|v| v.rows.into_iter().find(|r| r.id == id))
-                .filter(|r| !r.paired)
+                .filter(|r| !r.paired && r.pairable())
         };
         self.wake_at = None;
         if let Some(row) = fresh {

@@ -141,6 +141,7 @@ fn nearby(n: u8, name: &str, class: Option<u32>, paired: bool) -> Nearby {
         class,
         uuids: Vec::new(),
         modalias: None,
+        appearance: None,
         paired,
     }
 }
