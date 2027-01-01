@@ -16,6 +16,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Security
 
+- Linux: `zbus` is updated to versions without RUSTSEC-2026-0752, a lock that could stop a program from answering other programs of the desktop until it is started again.
 - `dcx --trace-frames` masks serial numbers, Bluetooth addresses and the names of paired devices where it knows their place, as `dcx record` does. Until 0.1.33 it printed them as they are: look for them in a trace you shared.
 
 ## 0.1.33
