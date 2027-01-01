@@ -58,8 +58,6 @@ const BOTTOM: u8 = 13;
 enum Layouts {
     B0,
     B1,
-    B3,
-    B6,
 }
 
 impl Layouts {
@@ -68,8 +66,6 @@ impl Layouts {
         match self {
             Self::B0 => &[MIDDLE, BACK, FORWARD, BOTTOM],
             Self::B1 => &[MIDDLE, BACK, FORWARD, DPI_UP, DPI_DOWN, BOTTOM],
-            Self::B3 => &[MIDDLE, BACK, FORWARD, DPI_UP, DPI_DOWN],
-            Self::B6 => &[MIDDLE, BACK, FORWARD, DPI_UP, BOTTOM],
         }
     }
 }
@@ -138,21 +134,6 @@ const LAYOUTS: &[(u16, Layouts, &str)] = &[
     (0x4B01, Layouts::B0, ahub!("L56")), // VT9S MAX V2
     (0x46AA, Layouts::B0, ahub!("L55")), // VT9S Pro V2
     (0x4653, Layouts::B0, ahub!("L39")), // VT9S V2
-    (0x4400, Layouts::B1, ahub!("L103")), // VT9 Air HSDM
-    (0x4405, Layouts::B1, ahub!("L105")), // VT9 Pro HSDM
-    (0x4414, Layouts::B1, ahub!("L107")), // VT1 Pro HSDM
-    (0x4415, Layouts::B6, ahub!("L109")), // VT3 Pro HSDM
-    (0x4431, Layouts::B6, ahub!("L110")), // VT3 Pro HSDM
-    (0x4433, Layouts::B1, ahub!("L111")), // VT1 Pro MAX HSDM
-    (0x4434, Layouts::B1, ahub!("L113")), // VT1 Air MAX HSDM
-    (0x4444, Layouts::B6, ahub!("L115")), // VT3 Pro MAX HSDM
-    (0x4402, Layouts::B3, ahub!("L116")), // VT0 Pro 4K
-    (0x4403, Layouts::B3, ahub!("L118")), // VT0 Mini 4K
-    (0x4407, Layouts::B1, ahub!("L120")), // V20 Pro 4K
-    (0x4410, Layouts::B1, ahub!("L122")), // V200 Pro 4K
-    (0x4411, Layouts::B1, ahub!("L124")), // VT9 Pro 4K
-    (0x4412, Layouts::B1, ahub!("L126")), // VT2 Pro 4K
-    (0x4413, Layouts::B1, ahub!("L128")), // V30 Pro 4K
 ];
 
 /// The buttons that somebody changed on a real mouse of this model: a VT7 MAX.
@@ -161,8 +142,9 @@ const TRIED: &[u16] = &[0x4616];
 fn layout_of(mouse: &Mouse) -> Option<(u16, Layouts)> {
     let mut all = LAYOUTS.iter();
     let known = all.find(|l| l.0 == mouse.cable && basis(l).lacks(l.0).is_none());
-    // Of the older and the office mice only the battery is read.
-    let kept = matches!(mouse.line, Line::Nordic | Line::Lossy);
+    // Of the older and the office mice only the battery is read. Of the Realtek mice no source says whether the buttons are kept
+    // per profile, and their profile in use is not asked: closed.
+    let kept = mouse.line == Line::Nordic;
     known.filter(|_| kept).map(|l| (l.0, l.1))
 }
 

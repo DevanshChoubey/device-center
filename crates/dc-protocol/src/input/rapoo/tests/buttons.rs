@@ -178,7 +178,7 @@ fn media_keys_and_the_wheel_are_not_written() {
 #[test]
 fn every_mouse_with_buttons_has_a_source() {
     let all = super::super::buttons::listed();
-    assert_eq!(all.len(), 76);
+    assert_eq!(all.len(), 61);
     assert!(all.iter().all(|(_, fine)| *fine));
 }
 
@@ -200,4 +200,19 @@ fn the_only_right_click_stays_wherever_it_sits() {
 fn a_put_back_that_stops_halfway_keeps_a_left_click() {
     let reading = read_keys(&mut mouse());
     crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
+}
+
+/// The mice with Realtek's chip (their cables begin with 44): no source says whether their buttons are kept per profile, and which
+/// profile is in use is not asked, so a change could land in another one. `SR-G-ai/rapoo-control`, `docs/PROTOCOL.md`, has a question
+/// for the profile (`B7`) and gives the memory without one.
+#[test]
+fn the_buttons_of_the_realtek_mice_are_not_read() {
+    let realtek = crate::input::models().filter(|m| (0x4400..0x4500).contains(&m.product));
+    let mut count = 0;
+    for model in realtek {
+        let ids = (model.vendor, model.product);
+        assert!(keys::read(model, 0, ids).is_none(), "{}", model.name);
+        count += 1;
+    }
+    assert_eq!(count, 15);
 }
