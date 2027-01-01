@@ -10,6 +10,7 @@ use dc_core::input::Colour;
 use dc_core::input_keys::KeyPosition;
 use dc_core::{DeviceId, Timestamp};
 use dc_protocol::input::key_colours::{self, End, LightCopy, Talk, Wish};
+pub use dc_protocol::input::key_colours::{ZONE_EFFECTS, ZoneLook};
 use serde::{Deserialize, Serialize};
 
 use super::backups::Failure;
@@ -41,6 +42,14 @@ pub struct KeyColours {
     pub originals: Vec<(KeyPosition, Colour)>,
     /// Whether the effect is another one than before that change.
     pub other_effect: bool,
+    /// The zone of each key, from 0; empty for a keyboard without zones.
+    pub zones: Vec<(KeyPosition, u8)>,
+    /// What each zone shows, and how many more effects take turns with it in the maker's app.
+    pub looks: Vec<(ZoneLook, usize)>,
+    /// Whether the keyboard shows the zones: its effect is the one for them.
+    pub zones_shown: bool,
+    /// Whether the zones or their effects are others than before the first change here.
+    pub zones_changed: bool,
     /// When it was asked.
     pub read_at: Timestamp,
     /// The keyboard was not away since then.
@@ -58,6 +67,9 @@ impl KeyColours {
         self.keys.iter().filter(differs).map(|(k, _)| *k).collect()
     }
 }
+
+/// Said wherever zones can be changed.
+pub const ZONES_NOT_TRIED: &str = "As far as we know, nobody has tried to change the zones of this model with another program than the maker's.";
 
 /// Said wherever they can be changed: the maker's firmware says how, and nobody was seen to do it with another program.
 pub const KEY_COLOURS_NOT_TRIED: &str =
@@ -101,6 +113,13 @@ pub(super) enum Paint {
     Show,
     /// The effect of then.
     OldEffect,
+    /// These keys in this zone.
+    Zone(Vec<KeyPosition>, u8),
+    /// What this zone shows.
+    Look(u8, ZoneLook),
+    ShowZones,
+    /// The zones and their effects of before the first change.
+    ZonesBack,
 }
 
 #[derive(Default)]
@@ -155,6 +174,10 @@ impl Shared {
             shown: said.are_shown(),
             originals: kept.map_or_else(Vec::new, |kept| said.colours_in(kept)),
             other_effect: kept.is_some_and(|kept| !said.has_the_effect_of(kept)),
+            zones: said.zones(),
+            looks: said.looks(),
+            zones_shown: said.are_zones_shown(),
+            zones_changed: kept.is_some_and(|kept| !said.has_the_zones_of(kept)),
             read_at,
             current: true,
         };
@@ -204,6 +227,35 @@ impl InputDevices {
         self.paint(id, Paint::OldEffect)
     }
 
+    /// Puts these keys in the zone `zone`, from 0.
+    #[must_use]
+    pub fn put_keys_in_zone(
+        &self,
+        id: DeviceId,
+        keys: Vec<KeyPosition>,
+        zone: u8,
+    ) -> Ticket<Painted> {
+        self.paint(id, Paint::Zone(keys, zone))
+    }
+
+    /// Has the zone `zone` show `look`, and nothing else in turn with it.
+    #[must_use]
+    pub fn set_zone_look(&self, id: DeviceId, zone: u8, look: ZoneLook) -> Ticket<Painted> {
+        self.paint(id, Paint::Look(zone, look))
+    }
+
+    /// Chooses the effect that shows the zones.
+    #[must_use]
+    pub fn show_zones(&self, id: DeviceId) -> Ticket<Painted> {
+        self.paint(id, Paint::ShowZones)
+    }
+
+    /// Puts back the zones and their effects of before the first change here.
+    #[must_use]
+    pub fn put_zones_back(&self, id: DeviceId) -> Ticket<Painted> {
+        self.paint(id, Paint::ZonesBack)
+    }
+
     fn paint(&self, id: DeviceId, paint: Paint) -> Ticket<Painted> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
@@ -243,9 +295,15 @@ impl Worker {
             (Paint::Show, _) => Wish::Show,
             (Paint::Originals(keys), Some(old)) => Wish::Back(keys, old.clone()),
             (Paint::OldEffect, Some(old)) => Wish::EffectBack(old.clone()),
-            (Paint::Originals(_) | Paint::OldEffect, None) => return Err(refused(NO_ORIGINAL)),
+            (Paint::Zone(keys, zone), _) => Wish::Zone(keys, zone),
+            (Paint::Look(zone, look), _) => Wish::ZoneLook(zone, look),
+            (Paint::ShowZones, _) => Wish::ShowZones,
+            (Paint::ZonesBack, Some(old)) => Wish::ZonesBack(old.clone()),
+            (Paint::Originals(_) | Paint::OldEffect | Paint::ZonesBack, None) => {
+                return Err(refused(NO_ORIGINAL));
+            }
         };
-        let effect = matches!(wish, Wish::Show | Wish::EffectBack(_));
+        let effect = matches!(wish, Wish::Show | Wish::ShowZones | Wish::EffectBack(_));
         let kept = if let Some(old) = old {
             old
         } else {

@@ -2491,3 +2491,7 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
+
+## Zones of Keychron and Lemokey keyboards (2027-01-01, the page of the colour of each key)
+
+A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.

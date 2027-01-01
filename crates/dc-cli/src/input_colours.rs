@@ -3,7 +3,7 @@
 use clap::Subcommand;
 use dc_api::input_devices::{
     Colour, InputDevices, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyPosition, Painted,
-    has_key_colours,
+    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, has_key_colours,
 };
 use dc_core::DeviceId;
 
@@ -30,6 +30,59 @@ pub(crate) enum ColoursCommand {
     Show,
     /// Choose the effect again that the keyboard had before the first change here.
     OldEffect,
+    /// Put keys in a zone, on a keyboard that has zones.
+    Zone {
+        /// 1 or 2.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
+        zone: u8,
+        /// Keys as `dcx input keys` lists them.
+        #[arg(required = true)]
+        keys: Vec<String>,
+    },
+    /// Have a zone show one effect. Effects that the maker's app had in turn with it are taken out; zones-back brings them again.
+    ZoneEffect {
+        /// 1 or 2.
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
+        zone: u8,
+        /// The effect: one-colour, breathing, all-colours, moving, typing-heat, pressed-key or splash.
+        #[arg(value_parser = effect_of)]
+        effect: u8,
+        /// Its colour, six hex digits.
+        #[arg(value_parser = colour)]
+        colour: Colour,
+        /// From 0 to 255.
+        #[arg(long, default_value_t = 127)]
+        speed: u8,
+    },
+    /// Choose the effect that shows the zones.
+    ShowZones,
+    /// Put back the zones and their effects of before the first change here.
+    ZonesBack,
+}
+
+/// The words of `dcx` for the effects of [`ZONE_EFFECTS`], in their order.
+const EFFECT_WORDS: [&str; 7] = [
+    "one-colour",
+    "breathing",
+    "all-colours",
+    "moving",
+    "typing-heat",
+    "pressed-key",
+    "splash",
+];
+
+fn effect_of(text: &str) -> Result<u8, String> {
+    let at = EFFECT_WORDS.iter().position(|word| *word == text);
+    let found = at.and_then(|at| ZONE_EFFECTS.get(at));
+    found
+        .map(|(number, _)| *number)
+        .ok_or_else(|| format!("an effect is one of {}", EFFECT_WORDS.join(", ")))
+}
+
+fn word_of(number: u8) -> &'static str {
+    let at = ZONE_EFFECTS.iter().position(|(n, _)| *n == number);
+    at.and_then(|at| EFFECT_WORDS.get(at))
+        .map_or("an effect of the keyboard's own", |word| word)
 }
 
 fn pair(text: &str) -> Result<(String, Colour), String> {
@@ -76,11 +129,45 @@ pub(crate) fn run(
         }
         Some(ColoursCommand::Show) => devices.show_key_colours(id),
         Some(ColoursCommand::OldEffect) => devices.put_effect_back(id),
+        Some(ColoursCommand::Zone { zone, keys: named }) => {
+            let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
+            devices.put_keys_in_zone(id, all?, zone.saturating_sub(1))
+        }
+        Some(ColoursCommand::ZoneEffect {
+            zone,
+            effect,
+            colour,
+            speed,
+        }) => {
+            let look = ZoneLook {
+                effect: *effect,
+                colour: *colour,
+                speed: *speed,
+            };
+            devices.set_zone_look(id, zone.saturating_sub(1), look)
+        }
+        Some(ColoursCommand::ShowZones) => devices.show_zones(id),
+        Some(ColoursCommand::ZonesBack) => devices.put_zones_back(id),
     };
+    let about_zones = matches!(
+        command,
+        Some(
+            ColoursCommand::Zone { .. }
+                | ColoursCommand::ZoneEffect { .. }
+                | ColoursCommand::ShowZones
+                | ColoursCommand::ZonesBack
+        )
+    );
     match ticket.wait().map_err(|e| failed(&e))? {
         Painted::Confirmed => {
             say("Confirmed by the keyboard.")?;
-            if !said(devices, id)?.shown {
+            let after = said(devices, id)?;
+            if about_zones {
+                if !after.zones_shown {
+                    say(ZONES_HIDDEN)?;
+                }
+                say(ZONES_NOT_TRIED)?;
+            } else if !after.shown {
                 say(HIDDEN)?;
             }
             Ok(0)
@@ -99,6 +186,8 @@ pub(crate) fn run(
         }
     }
 }
+
+const ZONES_HIDDEN: &str = "The keyboard shows another effect now, so the zones are not seen. `dcx input colours <device> show-zones` changes that.";
 
 const HIDDEN: &str = "The keyboard shows another effect now, so these colours are not seen. `dcx input colours <device> show` changes that.";
 
@@ -149,6 +238,30 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
     } else {
         HIDDEN
     })?;
+    for (zone, (look, more)) in (1_u8..).zip(&now.looks) {
+        let keys = now
+            .zones
+            .iter()
+            .filter(|z| z.1 == zone.saturating_sub(1))
+            .count();
+        let turns = match more {
+            0 => String::new(),
+            n => format!(", {n} more in turn with it"),
+        };
+        say(&format!(
+            "Zone {zone}: {} {} speed {}{turns}; {keys} keys",
+            word_of(look.effect),
+            hex(&look.colour),
+            look.speed
+        ))?;
+    }
+    if !now.looks.is_empty() {
+        say(if now.zones_shown {
+            "The keyboard shows the zones."
+        } else {
+            ZONES_HIDDEN
+        })?;
+    }
     say(KEY_COLOURS_NOT_TRIED)?;
     Ok(0)
 }
@@ -156,6 +269,16 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_zone_effect_has_a_word_of_its_own() {
+        assert_eq!(EFFECT_WORDS.len(), ZONE_EFFECTS.len());
+        for ((number, _), word) in ZONE_EFFECTS.iter().zip(EFFECT_WORDS) {
+            assert_eq!(effect_of(word), Ok(*number));
+            assert_eq!(word_of(*number), word);
+        }
+        assert!(effect_of("rainbow").is_err());
+    }
 
     #[test]
     fn a_key_and_its_colour_are_one_word() {

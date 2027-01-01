@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyOffer, KeyPosition, KeySet, Painted,
-    key_colour_shown,
+    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_shown,
 };
 
 use super::super::galaxy::WriteLine;
@@ -22,6 +22,11 @@ use super::{InputState, Shown, name};
 pub const COLOURS_HEAD: &str = "Colours";
 /// The title of the row, and of the drawing.
 pub const COLOUR_OF_EACH_KEY: &str = "Colour of each key";
+/// The zones.
+pub const ZONES: &str = "Zones";
+/// The row that puts keys into a zone.
+pub const PUT_KEYS_IN: &str = "Put the chosen keys in";
+
 /// The other parts.
 pub const ON_THE_KEYBOARD: &str = "On the keyboard";
 /// The buttons.
@@ -45,6 +50,14 @@ pub enum ColourStep {
     Show,
     /// Choose the effect of before the first change here.
     OldEffect,
+    /// These keys in this zone, from 0.
+    Zone(Vec<KeyPosition>, u8),
+    /// What this zone shows.
+    Look(u8, ZoneLook),
+    /// Choose the effect that shows the zones.
+    ShowZones,
+    /// Put the zones and their effects back.
+    ZonesBack,
 }
 
 /// What the service is asked for.
@@ -56,6 +69,14 @@ pub enum PaintAsk {
     Show,
     /// The effect of before.
     OldEffect,
+    /// These keys in this zone.
+    Zone(Vec<KeyPosition>, u8),
+    /// What this zone shows.
+    Look(u8, ZoneLook),
+    /// The effect that shows the zones.
+    ShowZones,
+    /// The zones of before.
+    ZonesBack,
 }
 
 /// The same, for the line about it.
@@ -67,6 +88,8 @@ pub enum ColourAsk {
     Show,
     /// The effect of before.
     OldEffect,
+    /// Something about the zones.
+    Zones,
 }
 
 /// How things stand here.
@@ -146,6 +169,78 @@ pub struct ShownRow {
     pub retry: Option<ColourStep>,
 }
 
+/// One zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZoneRow {
+    /// Its number, from 0.
+    pub zone: u8,
+    /// "Zone 1: Breathing".
+    pub title: String,
+    /// How many keys are in it, and what else takes turns with its effect.
+    pub sub: String,
+    /// The effects that can be chosen, and whether each is the one now.
+    pub effects: Vec<(u8, &'static str, bool)>,
+    /// Its colour.
+    pub colour: Colour,
+    /// What it shows now, from which a chosen effect or colour is made.
+    pub look: ZoneLook,
+}
+
+impl ZoneRow {
+    /// What a click on this effect does.
+    #[must_use]
+    pub fn with_effect(&self, effect: u8) -> ColourStep {
+        ColourStep::Look(
+            self.zone,
+            ZoneLook {
+                effect,
+                ..self.with_usual()
+            },
+        )
+    }
+
+    /// What a click on this colour does.
+    #[must_use]
+    pub fn with_colour(&self, colour: Colour) -> ColourStep {
+        ColourStep::Look(
+            self.zone,
+            ZoneLook {
+                colour,
+                ..self.with_usual()
+            },
+        )
+    }
+
+    /// A zone that shows nothing gets the middle speed and an effect with one colour.
+    fn with_usual(&self) -> ZoneLook {
+        let mut look = self.look;
+        if look.effect == 0 {
+            look.effect = 1;
+            look.speed = 127;
+        }
+        look
+    }
+}
+
+/// "Zones".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZonesView {
+    /// The zones.
+    pub rows: Vec<ZoneRow>,
+    /// The chosen keys, for the buttons that put them in a zone.
+    pub keys: Vec<KeyPosition>,
+    /// Whether something can be asked now.
+    pub enabled: bool,
+    /// Whether the keyboard shows the zones, and the button that has it do so.
+    pub shown: (&'static str, bool),
+    /// Whether the zones can go back.
+    pub back: bool,
+    /// How the last one went.
+    pub line: WriteLine,
+    /// Below them.
+    pub footnote: String,
+}
+
 /// The page.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColoursView {
@@ -179,6 +274,8 @@ pub struct ColoursView {
     pub retry: Option<ColourStep>,
     /// Whether the colours are seen.
     pub shown: ShownRow,
+    /// The zones, on a keyboard that has them.
+    pub zones: Option<ZonesView>,
     /// Below everything.
     pub footnote: String,
 }
@@ -364,9 +461,77 @@ impl Told<'_> {
             line,
             retry: retry.filter(|_| free),
             shown: self.on_the_keyboard(free),
+            zones: self.zones(&chosen, free),
             footnote: self.footnote(is_live, clock),
             choice,
         }
+    }
+
+    fn zones(&self, chosen: &[KeyPosition], free: bool) -> Option<ZonesView> {
+        if self.now.zones.is_empty() {
+            return None;
+        }
+        let it = name(self.s);
+        let rows = (0_u8..)
+            .zip(&self.now.looks)
+            .map(|(zone, (look, more))| {
+                let number = u16::from(zone).saturating_add(1);
+                let effect = ZONE_EFFECTS.iter().find(|(n, _)| *n == look.effect);
+                let shows = match (look.effect, effect) {
+                    (0, _) => "nothing",
+                    (_, Some((_, words))) => words,
+                    (_, None) => "an effect of the keyboard's own",
+                };
+                let keys = self.now.zones.iter().filter(|z| z.1 == zone).count();
+                let turns = match more {
+                    0 => String::new(),
+                    1 => " Another effect takes turns with it, set in the maker's app; choosing one here takes that out.".to_owned(),
+                    n => format!(" {n} more effects take turns with it, set in the maker's app; choosing one here takes them out."),
+                };
+                ZoneRow {
+                    zone,
+                    title: format!("Zone {number}: {shows}"),
+                    sub: format!("{} in it.{turns}", keys_in_words(keys)),
+                    effects: ZONE_EFFECTS
+                        .iter()
+                        .map(|(n, words)| (*n, *words, *n == look.effect))
+                        .collect(),
+                    colour: seen_as(look.colour),
+                    look: *look,
+                }
+            })
+            .collect();
+        let line = match (&self.state.waits, self.state.ended) {
+            (Some(ColourAsk::Zones), _) => {
+                WriteLine::Waiting(format!("Waiting for {it} to confirm the zones\u{2026}"))
+            }
+            (_, Some((ColourAsk::Zones, end))) => match end {
+                Ok(Painted::Confirmed) => WriteLine::None,
+                Ok(Painted::NotConfirmed(_)) => WriteLine::NotConfirmed {
+                    text: format!("{it} did not confirm the zones. Above is what it said last."),
+                },
+                Err(error) => WriteLine::Refused(sentence(&error.to_string())),
+            },
+            (Some(ColourAsk::Save(_) | ColourAsk::Show | ColourAsk::OldEffect) | None, _) => {
+                WriteLine::None
+            }
+        };
+        Some(ZonesView {
+            rows,
+            keys: chosen.to_vec(),
+            enabled: free,
+            shown: if self.now.zones_shown {
+                ("The keyboard shows the zones", false)
+            } else {
+                ("The keyboard shows something else", true)
+            },
+            back: self.now.zones_changed,
+            line,
+            footnote: format!(
+                "The keyboard keeps this itself. A change is stored at once, and what the keyboard had before the first one here is kept on this \
+                 computer. {ZONES_NOT_TRIED}"
+            ),
+        })
     }
 
     fn has_now(&self, chosen: &[KeyPosition], colour: Option<Colour>) -> String {
@@ -500,7 +665,8 @@ impl Told<'_> {
                     Err(error) => (WriteLine::Refused(sentence(&error.to_string())), None),
                 }
             }
-            (Some(ColourAsk::Save(_)), _) | (None, Some((ColourAsk::Save(_), _)) | None) => {
+            (Some(ColourAsk::Save(_) | ColourAsk::Zones), _)
+            | (None, Some((ColourAsk::Save(_) | ColourAsk::Zones, _)) | None) => {
                 (WriteLine::None, None)
             }
         };

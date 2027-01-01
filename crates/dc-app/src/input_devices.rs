@@ -496,6 +496,10 @@ impl InputService for InputDevices {
             PaintAsk::Keys(keys) => self.paint_keys(id, keys),
             PaintAsk::Show => self.show_key_colours(id),
             PaintAsk::OldEffect => self.put_effect_back(id),
+            PaintAsk::Zone(keys, zone) => self.put_keys_in_zone(id, keys, zone),
+            PaintAsk::Look(zone, look) => self.set_zone_look(id, zone, look),
+            PaintAsk::ShowZones => self.show_zones(id),
+            PaintAsk::ZonesBack => self.put_zones_back(id),
         };
         Box::new(move || ticket.poll())
     }

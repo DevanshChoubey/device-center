@@ -399,7 +399,10 @@ fn the_zones_of_the_keys_and_their_effects_are_read() {
     assert_eq!((zone(W), zone(A)), (1, 0));
     let looks = colours.looks();
     assert_eq!(looks.len(), 2);
-    assert_eq!((looks[0].0.effect, looks[1].0.effect, looks[0].1), (5, 2, 0));
+    assert_eq!(
+        (looks[0].0.effect, looks[1].0.effect, looks[0].1),
+        (5, 2, 0)
+    );
     assert!(!colours.are_zones_shown());
     assert_eq!(keyboard.changes(), NOTHING_SENT);
 }
@@ -419,7 +422,10 @@ fn keys_go_to_a_zone_which_gets_an_effect_and_both_come_back() {
         colour: GREEN,
         speed: 100,
     };
-    assert!(matches!(keyboard.wish(Wish::ZoneLook(1, look)), End::Confirmed(_)));
+    assert!(matches!(
+        keyboard.wish(Wish::ZoneLook(1, look)),
+        End::Confirmed(_)
+    ));
     // The first place has it, and the others are empty.
     assert_eq!(keyboard.lists[5][..4], [1, 85, 255, 100]);
     assert!(keyboard.lists[6..10].iter().all(|e| e[0] == 0));
@@ -430,10 +436,16 @@ fn keys_go_to_a_zone_which_gets_an_effect_and_both_come_back() {
         keyboard.wish(Wish::ZonesBack(copy.clone())),
         End::Confirmed(_)
     ));
-    assert!(matches!(keyboard.wish(Wish::EffectBack(copy.clone())), End::Confirmed(_)));
+    assert!(matches!(
+        keyboard.wish(Wish::EffectBack(copy.clone())),
+        End::Confirmed(_)
+    ));
     let after = keyboard.read();
     assert!(after.has_the_zones_of(&copy) && after.has_the_effect_of(&copy));
-    assert_eq!(keyboard.stored, 3, "once for each change of lights or zones");
+    assert_eq!(
+        keyboard.stored, 3,
+        "once for each change of lights or zones"
+    );
 }
 
 #[test]
@@ -442,7 +454,10 @@ fn a_keyboard_without_zones_keeps_its_colours_and_is_given_no_zone() {
     keyboard.no_zones = true;
     let colours = keyboard.read();
     assert!(colours.zones().is_empty() && colours.looks().is_empty());
-    assert!(matches!(keyboard.wish(Wish::Zone(vec![W], 1)), End::Refused(_)));
+    assert!(matches!(
+        keyboard.wish(Wish::Zone(vec![W], 1)),
+        End::Refused(_)
+    ));
     assert_eq!(keyboard.changes(), NOTHING_SENT);
     assert!(matches!(
         keyboard.wish(Wish::Paint(vec![(W, RED)], None)),

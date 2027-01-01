@@ -74,6 +74,10 @@ impl InputHub {
             }
             ColourStep::Show => (ColourAsk::Show, PaintAsk::Show),
             ColourStep::OldEffect => (ColourAsk::OldEffect, PaintAsk::OldEffect),
+            ColourStep::Zone(keys, zone) => (ColourAsk::Zones, PaintAsk::Zone(keys, zone)),
+            ColourStep::Look(zone, look) => (ColourAsk::Zones, PaintAsk::Look(zone, look)),
+            ColourStep::ShowZones => (ColourAsk::Zones, PaintAsk::ShowZones),
+            ColourStep::ZonesBack => (ColourAsk::Zones, PaintAsk::ZonesBack),
         };
         self.colours.ended.remove(&id);
         if let Some(service) = &self.service {

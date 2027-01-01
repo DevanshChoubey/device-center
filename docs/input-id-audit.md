@@ -2767,6 +2767,10 @@ colours has the number 23.
 - **Not asked:** the bit of `A7 01` that says that a keyboard has these commands. The list and `A8 01` decide it.
 - **Never sent:** which lights belong to which zone and what the zones do (`A8 0D`, `0F`), and the lamps (`A8 04`). **Not built:** the kinds of the effect (`A8 07`, `08`), and zones.
 
+### Zones of Keychron and Lemokey
+
+Added 2027-01-01 from the maker's firmware, `Keychron/qmk_firmware` 57e682ca, `keyboards/keychron/common/rgb/keychron_rgb.c` L212-L280, `mixed_rgb.c` and `keychron_rgb_type.h`; **no keyboard was read or changed**. `A8 0B` says how many zones and how many effects in the list of each (2 and 5; else nothing of this is shown), `0C`/`0D` the zone of every light, `0E`/`0F` the effects of a zone (effect, hue, saturation, speed, time in ms); effect 24 shows them, `A8 02` keeps them. The guard takes no other zone, nothing beyond the last light, no place beyond the fifth and no effect from 24 on in a list. A copy of zones and lists is on the disk with the colours before the first change. Effect numbers are those of the 21 animations that all 171 listed keyboards have.
+
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
@@ -2968,7 +2972,6 @@ Looked at for "build what the makers' apps do". Each of these is on a never-sent
 | MCHOSE | DKS and rapid snap pairs (`A3`, `93`) | DKS not built; what a rapid snap pair does is not said |
 | Keychron | another magnetic profile (`A9 11`) | on the never-sent list: "the keys of the keyboard do that" |
 | Keychron | game controller (`A9 20` to `23`) | "not verified", and `A9 23` stops the typing |
-| Keychron | zones with an effect each (`A8 0B` to `0F`) | the maker's firmware has them (`keyboards/keychron/common/rgb/keychron_rgb.c` 57e682ca), `A80D` and `A80F` are only "not built"; a page for zones, effects and times is not built |
 | VIA, Vial | knobs of plain VIA (`15`), Vial's further functions (`FE 0D`), unlocking, macros | unchanged |
 | MonsGeek, Akko | report rate, key colours, live light | on the never-sent list as "changes the device" or "not a setting"; `03` is also stored and not used on one model |
 | SteelSeries | buttons of the Aerox 3, Aerox 5 and Prime Wireless | nothing reads them back, so no way back |

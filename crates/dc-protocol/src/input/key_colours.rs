@@ -92,7 +92,10 @@ impl KeyColours {
     /// What each zone shows, and how many more effects take turns with it in the maker's app; empty for a keyboard without zones.
     #[must_use]
     pub fn looks(&self) -> Vec<(ZoneLook, usize)> {
-        let (all, _) = self.had.lists.as_chunks::<{ via::colours::SLOTS as usize }>();
+        let (all, _) = self
+            .had
+            .lists
+            .as_chunks::<{ via::colours::SLOTS as usize }>();
         all.iter()
             .map(|list| {
                 let mut set = list.iter().filter(|e| e[0] != 0);

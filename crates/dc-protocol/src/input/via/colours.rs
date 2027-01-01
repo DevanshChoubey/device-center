@@ -190,11 +190,13 @@ impl Lights {
             }
             0x0B => Some(Self::Zones),
             0x0C => {
-                let fits = (1..=REGIONS_ASKED).contains(&second) && first.checked_add(second)? <= MOST;
+                let fits =
+                    (1..=REGIONS_ASKED).contains(&second) && first.checked_add(second)? <= MOST;
                 fits.then_some(Self::Regions(first, second))
             }
             0x0D => {
-                let fits = (1..=REGIONS_SET).contains(&second) && first.checked_add(second)? <= MOST;
+                let fits =
+                    (1..=REGIONS_SET).contains(&second) && first.checked_add(second)? <= MOST;
                 let values = after.get(3..)?.get(..usize::from(second))?;
                 let mut all = [0; REGIONS_SET as usize];
                 all.get_mut(..values.len())?.copy_from_slice(values);
@@ -522,7 +524,9 @@ impl Dialog {
                 let [a, b, c, d] = TIME.to_le_bytes();
                 let first = [look.effect, hue, saturation, look.speed, a, b, c, d];
                 let start = usize::from(*zone).saturating_mul(SLOTS.into());
-                let places = asked.lists.get_mut(start..start.saturating_add(SLOTS.into()));
+                let places = asked
+                    .lists
+                    .get_mut(start..start.saturating_add(SLOTS.into()));
                 let places = places.ok_or(NO_ZONES)?;
                 // The same again changes nothing, not even the time.
                 let has = places.first().is_some_and(|f| f[..4] == first[..4]);
@@ -585,7 +589,9 @@ impl Dialog {
         let differs = |at: &usize| asked.zones.get(*at) != self.now.zones.get(*at);
         let mut at = 0_usize;
         while let Some(from) = (at..asked.zones.len()).find(differs) {
-            let end = from.saturating_add(REGIONS_SET.into()).min(asked.zones.len());
+            let end = from
+                .saturating_add(REGIONS_SET.into())
+                .min(asked.zones.len());
             let last = (from..end).rev().find(differs).unwrap_or(from);
             let zones = asked.zones.get(from..=last).unwrap_or_default();
             let mut all = [0; REGIONS_SET as usize];
