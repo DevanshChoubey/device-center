@@ -35,6 +35,10 @@ pub struct EarbudsReadings {
     /// The equalizer of the person's own, once the earbuds have told that they are a model which has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curve: Option<OwnCurve>,
+    /// A curve whose sending the link cut off: only part of it may have been taken. It stays until a curve goes out whole, also
+    /// over a new link, because the earbuds cannot say what they hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut_short: Option<Curve>,
 }
 
 /// The equalizer of the person's own: what its sliders are, and either what the earbuds say it is or, where they cannot, what
@@ -119,6 +123,7 @@ impl EarbudsReadings {
         Self {
             settings,
             curve: None,
+            cut_short: None,
         }
     }
 
@@ -403,13 +408,19 @@ pub(crate) fn earbuds_unreadable(s: &mut DeviceSnapshot, model: &Model, why: &Re
         })
         .collect();
     s.firmware = Reading::Error(why.clone());
-    s.earbuds = Some(EarbudsReadings::new(model, &Reading::Error(why.clone())));
+    let cut_short = s.earbuds.as_ref().and_then(|e| e.cut_short);
+    let mut readings = EarbudsReadings::new(model, &Reading::Error(why.clone()));
+    readings.cut_short = cut_short;
+    s.earbuds = Some(readings);
 }
 
 /// The settings of `s` are not read, for `reason`; the batteries stay.
 pub(crate) fn settings_unsupported(s: &mut DeviceSnapshot, model: &Model, reason: &str) {
     s.settings = SettingsSupport::ReadingsOnly;
-    s.earbuds = Some(EarbudsReadings::new(model, &no(reason)));
+    let cut_short = s.earbuds.as_ref().and_then(|e| e.cut_short);
+    let mut readings = EarbudsReadings::new(model, &no(reason));
+    readings.cut_short = cut_short;
+    s.earbuds = Some(readings);
 }
 
 fn no<T>(reason: &str) -> Reading<T> {

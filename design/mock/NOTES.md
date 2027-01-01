@@ -2494,3 +2494,7 @@ On TOZO models the earbuds say their curve (2027-01-01): the same group, but the
 a row "The curve from before" with "What the earbuds had when this connection began" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
 earbuds to confirm your curve…", "The earbuds did not confirm the change. The sliders show what they last said."
 1MORE models with a custom curve have the same group (whole dB, -3 to +3), refused with "Choose the Custom equalizer preset first; the curve is heard only with it." while another preset is on.
+
+**Approved 2027-01-01 by the coordinator, under the owner's delegation** ("Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun"), with three changes, made: the sliders keep the curve that was sent (`peats-eq-sent`);
+a "Flat" button beside "Send" only moves the draft to the maker's standard curve; and after a link dropped with part of the bands out, "The link dropped while the curve was going out, so only part of it may have been
+taken. Send it again." (`peats-eq-cut`).

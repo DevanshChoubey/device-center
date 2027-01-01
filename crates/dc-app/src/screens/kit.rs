@@ -181,6 +181,13 @@ fn own_equalizer(
                     if btn(ui, b.word, BtnKind::Primary, true, b.enabled, pal).clicked() {
                         asked = Some(write(b.curve));
                     }
+                    // Only the draft moves; nothing is sent.
+                    if let Some(flat) = b.flat
+                        && btn(ui, "Flat", BtnKind::Plain, true, b.enabled, pal).clicked()
+                    {
+                        ui.data_mut(|d| d.insert_temp(key, flat));
+                        ui.ctx().request_repaint();
+                    }
                 });
             }
             status(ui, &own.line, pal);

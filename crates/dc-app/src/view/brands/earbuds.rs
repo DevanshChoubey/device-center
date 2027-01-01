@@ -298,7 +298,12 @@ pub struct OwnButton {
     pub curve: Curve,
     /// Whether it can be pressed.
     pub enabled: bool,
+    /// What "Flat" beside it moves the draft to: the maker's standard curve. `None` for no such button.
+    pub flat: Option<Curve>,
 }
+
+/// What is said after the link dropped while a curve was going out.
+const CUT_SHORT: &str = "The link dropped while the curve was going out, so only part of it may have been taken. Send it again.";
 
 /// The equalizer of `s`; `None` for a device without one. Where the earbuds cannot say their curve, the sliders are at `draft`,
 /// or at the maker's standard curve.
@@ -308,14 +313,18 @@ pub fn own_equalizer(
     now: &Now,
     draft: Option<Curve>,
 ) -> Option<OwnEqualizer> {
-    let own = s.earbuds.as_ref()?.curve.as_ref()?;
+    let readings = s.earbuds.as_ref()?;
+    let own = readings.curve.as_ref()?;
     let connected = matches!(s.link, LinkState::Connected { .. });
     let idle = connected && !writes.pending(s.id);
     if let Some(reading) = &own.reading {
         return read_back(s, own, reading, writes, idle);
     }
     let bands = own.frequencies.len();
+    // The sliders keep what was last sent, or what was being sent when the link dropped.
     let curve = draft
+        .or(readings.cut_short)
+        .or_else(|| own.sent.map(|sent| sent.curve))
         .filter(|c| c.steps().len() == bands)
         .or_else(|| Curve::flat(bands))?;
     Some(OwnEqualizer {
@@ -327,8 +336,12 @@ pub fn own_equalizer(
             word: SEND,
             curve,
             enabled: idle,
+            flat: Curve::flat(bands),
         }),
-        line: sent_line(s, own, writes, now),
+        line: readings.cut_short.map_or_else(
+            || sent_line(s, own, writes, now),
+            |_| UnreadLine::Failed(CUT_SHORT.to_owned(), true),
+        ),
         footnote: footnote(
             own,
             "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and \
@@ -385,6 +398,7 @@ fn read_back(
             word: "Put back",
             curve: before,
             enabled,
+            flat: None,
         });
     let mut footnote = footnote(own, "The sliders show what the earbuds last said.");
     if !live {

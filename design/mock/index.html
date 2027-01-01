@@ -2385,8 +2385,8 @@ function kitRow(d, r, c) {
   /* A curve that is sent and never read back (brands/earbuds.js): a button. f: "key.send": "wait" | "sent=V". */
   if (r.type === "sendcurve") {
     const [st, what] = fv(`${d.id}.${r.key}.send`, "").split("="), busy = st === "wait";
-    const line = busy ? fwait("Sending your curve…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${what}. The ${kitWord(d)} can't confirm it.</div>` : "";
-    return [`<div class="row noicon side"><span class="row-main"><span class="row-title">Send this curve</span><span class="row-sub">Nothing is sent until then</span></span><button class="btn small primary" ${busy || c.lock ? "disabled" : ""} data-fx="${d.id}.${r.key}.send:wait:sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB">Send</button></div>`, line];
+    const line = st === "cut" ? `<div class="status-line err" role="status">The link dropped while the curve was going out, so only part of it may have been taken. Send it again.</div>` : busy ? fwait("Sending your curve…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${what}. The ${kitWord(d)} can't confirm it.</div>` : "";
+    return [`<div class="row noicon side"><span class="row-main"><span class="row-title">Send this curve</span><span class="row-sub">Nothing is sent until then</span></span><button class="btn small" ${busy || c.lock ? "disabled" : ""}>Flat</button><button class="btn small primary" ${busy || c.lock ? "disabled" : ""} data-fx="${d.id}.${r.key}.send:wait:sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB">Send</button></div>`, line];
   }
   const val = (v, sub) => fr(r.title, sub, `<span class="row-value">${v == null ? "—" : v}</span>`);
   if (r.type === "value" && !r.key) return [val(r.value, r.value == null ? kitSay(r.sub) : r.sub)];

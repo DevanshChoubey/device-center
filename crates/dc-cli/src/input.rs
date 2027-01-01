@@ -850,6 +850,7 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
         | ApiError::InvalidValue { .. }
         | ApiError::Refused { .. }
         | ApiError::ChangedMore { .. }
+        | ApiError::SentInPart
         | ApiError::ControlChannelBusy
         | ApiError::HeldBySystem
         | ApiError::ConnectionRefused

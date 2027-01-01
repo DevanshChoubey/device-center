@@ -624,7 +624,7 @@ impl Session {
             s.make_stale(now);
         });
         self.not_confirmed();
-        self.sending = None;
+        self.cut_short();
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             if let SessionCommand::Set(_, reply) = command {

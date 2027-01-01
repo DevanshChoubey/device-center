@@ -1014,7 +1014,9 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
-        ApiError::ChangedMore { .. } => format!("{}.", capitalised(&e.to_string())),
+        ApiError::ChangedMore { .. } | ApiError::SentInPart => {
+            format!("{}.", capitalised(&e.to_string()))
+        }
         ApiError::ControlChannelBusy => render::busy(s),
         ApiError::HeldBySystem => format!(
             "The computer's own Bluetooth service is using the control channel of {device}. Turn \

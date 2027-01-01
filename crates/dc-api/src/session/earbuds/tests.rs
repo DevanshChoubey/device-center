@@ -1350,3 +1350,25 @@ async fn a_1more_curve_waits_for_the_custom_preset() {
     );
     e.check();
 }
+
+/// The link drops after the first two bands: the earbuds may hold part of the curve, which is said, and stays said over a new
+/// snapshot, because the earbuds cannot tell.
+#[tokio::test(start_paused = true)]
+async fn a_curve_cut_off_by_the_link_is_said_to_be_taken_in_part() {
+    let lines = H3_CURVE
+        .iter()
+        .zip((200_u32..).step_by(50))
+        .map(|(p, at)| (at, band(p)));
+    let e = h3(lines.take(2).collect()).await;
+    let choice = curve(&[20, 10, 0, 0, 0, 0, 0, 10, 20, 20]);
+    let (outcome, ()) = tokio::join!(e.set(What::Curve, choice), async {
+        sleep(Duration::from_millis(75)).await;
+        e.commands.send(SessionCommand::Close).await.unwrap();
+    });
+    assert!(matches!(outcome, Err(ApiError::SentInPart)), "{outcome:?}");
+    let mut s = e.state.borrow().clone();
+    let cut = |s: &DeviceSnapshot| s.earbuds.as_ref().unwrap().cut_short.map(Choice::Curve);
+    assert_eq!(cut(&s), Some(choice));
+    earbuds_unreadable(&mut s, model_by_name(H3).unwrap(), &ReadError::NotConnected);
+    assert_eq!(cut(&s), Some(choice));
+}

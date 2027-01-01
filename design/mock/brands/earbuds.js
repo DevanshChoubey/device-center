@@ -30,6 +30,8 @@
   const EQ_NOTE = "These earbuds do not say what their equalizer is, so Device Center shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.";
   const ownEq = () => [{ title: "Your own equalizer", rows: EQ_HZ.map((hz, i) => ({ type: "slider", key: "eq" + i, title: hz, value: 0, min: -6, max: 6, step: 1, words: v => (v > 0 ? "+" : "") + v + " dB" })) },
     { title: "", rows: [{ type: "sendcurve", key: "curve" }] }];
+  /* The sliders keep the curve that was sent. */
+  const SENT = Object.fromEntries([2, 1, 0, 0, 0, 0, 0, 1, 2, 2].map((v, i) => ["eq" + i, String(v)]));
   const A = "peats", B = "peatsclip", C = "earfun", D = "more", E = "az100";
   KIT.brand({
     group: "SOUNDPEATS and EarFun settings",
@@ -104,8 +106,9 @@
       "peats-noanswer": ["No answer", { dev: A, f: { "kit.state": "noanswer" } }],
       "peats-lost": ["Link lost", { dev: A, f: { "kit.link": "stale" } }],
       "peats-eq": ["Own equalizer", { dev: A }],
-      "peats-eq-wait": ["Curve being sent", { dev: A, f: { "curve.send": "wait" } }],
-      "peats-eq-sent": ["Curve sent", { dev: A, f: { "curve.send": "sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB" } }],
+      "peats-eq-wait": ["Curve being sent", { dev: A, f: { "curve.send": "wait", ...SENT } }],
+      "peats-eq-sent": ["Curve sent", { dev: A, f: { "curve.send": "sent=+2 +1 0 0 0 0 0 +1 +2 +2 dB", ...SENT } }],
+      "peats-eq-cut": ["Link dropped while sending", { dev: A, f: { "curve.send": "cut", ...SENT } }],
       "peats-clip": ["No noise control, not tried", { dev: B }],
       "earfun": ["EarFun Air Pro 4, not tried", { dev: C }],
       "more": ["1MORE PistonBuds PRO Q30: more than five modes", { dev: D }],

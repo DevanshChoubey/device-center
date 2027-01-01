@@ -31,6 +31,7 @@ fn device(model: &str) -> DeviceSnapshot {
     };
     s.earbuds = Some(EarbudsReadings {
         curve: None,
+        cut_short: None,
         settings: model
             .offers()
             .map(|offer| EarbudsSettingReading {

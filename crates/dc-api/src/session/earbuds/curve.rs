@@ -21,6 +21,8 @@ const GAP: Duration = Duration::from_millis(50);
 pub(super) struct Sending {
     frames: VecDeque<Vec<u8>>,
     curve: Curve,
+    /// Some band has gone out.
+    begun: bool,
     /// When the next band goes out.
     next: Instant,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
@@ -45,6 +47,7 @@ impl Session {
                 self.sending = Some(Sending {
                     frames,
                     curve,
+                    begun: false,
                     next: Instant::now(),
                     reply,
                 });
@@ -92,6 +95,7 @@ impl Session {
         if let Some(frame) = sending.frames.pop_front() {
             sending.next = now.checked_add(GAP).unwrap_or(now);
             self.tx.send(frame).await.map_err(|_| Stop::LinkLost)?;
+            sending.begun = true;
         }
         if let Some(done) = self.sending.take_if(|s| s.frames.is_empty()) {
             let sent = SentCurve {
@@ -99,6 +103,7 @@ impl Session {
                 at: self.clock.now(),
             };
             self.readings(|e| {
+                e.cut_short = None;
                 if let Some(own) = e.curve.as_mut() {
                     own.sent = Some(sent);
                 }
@@ -107,5 +112,19 @@ impl Session {
             let _ = done.reply.send(Ok(WriteOutcome::NotConfirmed));
         }
         Ok(())
+    }
+
+    /// The session ends with a curve on its way. With a band gone out, the earbuds may hold part of it.
+    pub(super) fn cut_short(&mut self) {
+        let Some(sending) = self.sending.take() else {
+            return;
+        };
+        let error = if sending.begun {
+            self.readings(|e| e.cut_short = Some(sending.curve));
+            ApiError::SentInPart
+        } else {
+            ApiError::NotConnected
+        };
+        let _ = sending.reply.send(Err(error));
     }
 }
