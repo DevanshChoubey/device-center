@@ -484,10 +484,21 @@ async fn a_1more_preset_is_changed_and_frames_are_counted() {
         at += 10;
         lines.push((at, frame("in", command, number, answer)));
     }
-    lines.push((200, frame("out", 0x0069, 8, "05")));
-    lines.push((210, frame("in", 0x0069, 8, "01")));
-    lines.push((1200, frame("out", 0x006A, 9, "")));
-    lines.push((1210, frame("in", 0x006A, 9, "05")));
+    // The custom curve is asked for after the settings: each band's frequency, and every band at 0 dB.
+    lines.push((
+        at,
+        frame(
+            "out",
+            0x0054,
+            8,
+            "00 14 00 41 00 a0 01 68 03 20 0a f0 11 f8 17 70 21 34 3e 80",
+        ),
+    ));
+    lines.push((at + 10, frame("in", 0x0054, 8, "01 08 fc 00 14 00 32 01 07 6c 00 41 00 50 01 05 14 00 a0 00 64 01 05 dc 01 68 00 64 01 07 3a 03 20 00 50 01 09 c4 0a f0 00 50 01 05 78 11 f8 00 c8 01 03 20 17 70 00 fa 01 05 dc 21 34 00 c8 01 07 d0 3e 80 00 78")));
+    lines.push((200, frame("out", 0x0069, 9, "05")));
+    lines.push((210, frame("in", 0x0069, 9, "01")));
+    lines.push((1200, frame("out", 0x006A, 10, "")));
+    lines.push((1210, frame("in", 0x006A, 10, "05")));
     let e = connect("1MORE PistonBuds PRO Q30", &lines).await;
     assert_eq!(e.levels()[2], (Part::Case, Some(40)));
     assert_eq!(
@@ -1316,6 +1327,26 @@ async fn a_tozo_curve_is_read_changed_and_read_back() {
         own.before.map(Choice::Curve),
         Some(held),
         "the one to put back"
+    );
+    e.check();
+}
+
+/// The 1MORE curve is heard only with the custom preset, so it is changed only then; nothing is sent otherwise.
+#[tokio::test(start_paused = true)]
+async fn a_1more_curve_waits_for_the_custom_preset() {
+    const Q30: &str = include_str!("../../../../dc-app/tests/fixtures/1more_q30_init_derived.txt");
+    let e = connect("1MORE PistonBuds PRO Q30", &after(Q30, &[])).await;
+    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    assert_eq!((own.lowest, own.highest, own.stride), (-30, 30, 10));
+    assert_eq!(own.frequencies.len(), 10);
+    assert_eq!(
+        e.value(What::Curve),
+        Some(WriteState::Confirmed(curve(&[0; 10])))
+    );
+    let outcome = e.set(What::Curve, curve(&[10; 10])).await;
+    assert!(
+        matches!(outcome, Err(ApiError::Refused { .. })),
+        "{outcome:?}"
     );
     e.check();
 }

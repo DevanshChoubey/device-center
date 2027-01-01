@@ -14,6 +14,8 @@ pub mod eq;
 pub mod frame;
 pub mod guard;
 pub mod models;
+pub mod onemore_eq;
+pub mod readable;
 pub mod scrub;
 
 mod baseus;
@@ -275,6 +277,11 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
 /// What `frame` says of `model`. Empty for a message that says nothing we know.
 #[must_use]
 pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
+    if let Some((curve, frequencies)) =
+        readable::form(model).and_then(|f| f.read(frame.command, &frame.payload))
+    {
+        return vec![Heard::Curve(curve, frequencies)];
+    }
     match model.protocol {
         Protocol::Soundpeats => soundpeats::heard(model, frame),
         Protocol::EarfunGaia => earfun::gaia_heard(model, frame),

@@ -10,7 +10,7 @@ pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
 use dc_protocol::earbuds::models::{Reach, all, reach};
-use dc_protocol::earbuds::{eq, tozo_eq};
+use dc_protocol::earbuds::{eq, readable};
 use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
@@ -70,12 +70,13 @@ pub struct SentCurve {
 
 /// The equalizer of `model`, which told the firmware code `code`.
 pub(crate) fn own_curve(model: &Model, code: Option<&str>) -> Option<OwnCurve> {
-    if tozo_eq::kind(model).is_some() {
+    if let Some(form) = readable::form(model) {
+        let (lowest, highest, stride) = form.range();
         return Some(OwnCurve {
             frequencies: Vec::new(),
-            lowest: -tozo_eq::MAX_TENTHS,
-            highest: tozo_eq::MAX_TENTHS,
-            stride: tozo_eq::STEP_TENTHS.unsigned_abs(),
+            lowest,
+            highest,
+            stride: stride.unsigned_abs(),
             // The maker's app writing it to a real AeroSound6 Pro is recorded; on no other model.
             untried: model.name != "TOZO AeroSound6 Pro",
             sent: None,
@@ -248,7 +249,7 @@ fn tenths(text: &str) -> Option<i8> {
 /// Whether the model has an equalizer of the person's own, before the earbuds told anything.
 fn has_own_curve(model: &Model) -> bool {
     let codes = model.codes.iter().map(|c| Some(*c));
-    tozo_eq::kind(model).is_some()
+    readable::form(model).is_some()
         || codes
             .chain(model.codes.is_empty().then_some(None))
             .any(|code| eq::spec(model, code).is_some())

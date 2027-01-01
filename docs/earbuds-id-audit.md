@@ -76,6 +76,23 @@ moved go back as told. The app's own numbers are not always such steps. A real A
 them); on every other model nobody is known to have tried it. Closed: every name that the server also puts on an Airoha or JuXin mark (their write
 carries filter coefficients, or another stack), the four that take only presets (`eq1`), and the NC9 Pro, which has no row.
 
+### 1MORE
+
+Since 2027-01-01, 17 1MORE models with a custom curve in the maker's app take it (`0054` read, `0053` written; `earbuds/onemore_eq.rs`, from PairFree
+`docs/1more/PROTOCOL.md`, "Custom EQ", and `data/1more/devices.json`). -3 to +3 dB; a moved band goes in whole dB, one left alone goes back as told. It is
+changed only while the earbuds say that the Custom preset is on, where the model has presets. The Q12 is left out (twelve bands, and the app's read writes
+a fixed length). Nobody is known to have tried it.
+
+### Closed, looked at 2027-01-01
+
+| Brand | Why no curve of the person's own | What would open it |
+| :--- | :--- | :--- |
+| QCY | QCY's app adds a base gain of the model's panel to the curve it writes (`basedb`: 0 in most of the bundled panels, -5 in two), and no source says which model has which (PairFree `docs/qcy/PROTOCOL.md` section 7). Without it a curve could be louder than the app makes it. The parametric form has a master gain that the app computes from the summed response | the panel's `basedb` for each model |
+| Technics | the custom curve is a write to the chip's memory (`0A01`), which is never sent | the owner's yes |
+| Moondrop, Baseus | the writes of a curve are on the never-sent list (`0A06` to `0A08`; Baseus `31`, "cannot be read back", from before "Send") | the owner's yes |
+| Edifier, Haylou | no source for a curve of the person's own | a source |
+| Motorola | not built: the sources allow it (PairFree `docs/motorola/PROTOCOL.md`, opcodes 773 and 774, read back), and it needs the list of sets (769) read first | building it |
+
 ## Recognised by
 
 The **whole** Bluetooth name (upper and lower case aside) and the serial port. That is not enough for a change:

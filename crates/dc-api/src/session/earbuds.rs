@@ -20,7 +20,7 @@ use dc_core::{
 };
 use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::{Model, at_first, in_form};
-use dc_protocol::earbuds::tozo_eq;
+use dc_protocol::earbuds::readable;
 use dc_protocol::earbuds::{
     Ask, Cell, Heard, Protocol, Side, What, batteries, guard, heard, opening, question, replaces,
     tells_firmware,
@@ -250,7 +250,7 @@ impl Session {
     /// The question for `what`.
     fn question_of(&self, what: What) -> Option<Ask> {
         if what == What::Curve {
-            return tozo_eq::kind(self.model).map(|kind| Ask::read(kind.question()));
+            return readable::form(self.model).map(readable::Form::question);
         }
         question(self.model.protocol, what)
     }

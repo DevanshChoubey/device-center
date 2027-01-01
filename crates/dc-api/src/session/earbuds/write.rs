@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
-use dc_protocol::earbuds::{Choice, What, carried, guard, tozo_eq};
+use dc_protocol::earbuds::{Choice, Preset, What, carried, guard, readable};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::debug;
@@ -66,7 +66,7 @@ impl Session {
             choice: Choice::Curve(curve),
             what: What::Curve,
         }) = setting
-            && tozo_eq::kind(self.model).is_none()
+            && readable::form(self.model).is_none()
         {
             self.send_curve(curve, reply);
             return;
@@ -96,7 +96,7 @@ impl Session {
         }
         let EarbudsSetting { what, choice } = setting;
         let offer = self.model.offer(what);
-        let has = offer.is_some() || (what == What::Curve && tozo_eq::kind(self.model).is_some());
+        let has = offer.is_some() || (what == What::Curve && readable::form(self.model).is_some());
         if !has {
             return Err(ApiError::FeatureNotOnModel {
                 feature: feature(what),
@@ -117,6 +117,12 @@ impl Session {
         let Some(current) = current else {
             return Err(unknown);
         };
+        // The curve is heard only while the custom preset is on, where a model has presets.
+        if what == What::Curve && self.preset_other_than_custom() {
+            return Err(ApiError::Refused {
+                reason: "choose the Custom equalizer preset first; the curve is heard only with it",
+            });
+        }
         if let Some(reason) = offer.and_then(|offer| change_refused(offer, current)) {
             return Err(ApiError::Refused { reason });
         }
@@ -138,6 +144,18 @@ impl Session {
             }
         });
         if begun { Ok(setting) } else { Err(unknown) }
+    }
+
+    /// Whether the model has a custom preset and the earbuds did not last say that it is on.
+    fn preset_other_than_custom(&self) -> bool {
+        let custom = Choice::Preset(Preset::Custom);
+        let offer = self.model.offer(What::Equalizer);
+        if offer.is_none_or(|o| o.byte(custom).is_none()) {
+            return false;
+        }
+        let state = self.state.borrow();
+        let reading = state.earbuds.as_ref().and_then(|e| e.get(What::Equalizer));
+        reading.and_then(|r| r.value().map(|w| *w.shown())) != Some(custom)
     }
 
     /// The bytes of a change that waits to be sent. It is asked for them once.

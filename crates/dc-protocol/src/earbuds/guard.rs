@@ -8,7 +8,7 @@ use thiserror::Error;
 use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
 use super::eq::{self, Curve};
 use super::models::Model;
-use super::tozo_eq;
+use super::readable;
 use super::{Ask, Choice, Protocol, What, frame};
 
 /// Why something is not sent.
@@ -433,8 +433,8 @@ pub fn curve(model: &Model, code: Option<&str>, curve: &Curve) -> Result<Vec<Vec
 /// # Errors
 /// [`Refused::NotOnModel`] for a model without one.
 pub fn curve_question(model: &Model, sequence: u16) -> Result<Vec<u8>, Refused> {
-    let kind = tozo_eq::kind(model).ok_or(Refused::NotOnModel)?;
-    own_frame(model, &Ask::read(kind.question()), sequence)
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    own_frame(model, &form.question(), sequence)
 }
 
 /// The change of that equalizer to `curve`, built on `last`, the payload the earbuds last answered the question with.
@@ -447,8 +447,8 @@ pub fn curve_change(
     last: &[u8],
     sequence: u16,
 ) -> Result<Vec<u8>, Refused> {
-    let kind = tozo_eq::kind(model).ok_or(Refused::NotOnModel)?;
-    let ask = tozo_eq::change(kind, curve, last).ok_or(Refused::NotReadYet)?;
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    let ask = form.change(curve, last).ok_or(Refused::NotReadYet)?;
     own_frame(model, &ask, sequence)
 }
 
