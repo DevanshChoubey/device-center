@@ -150,8 +150,13 @@ pub(crate) fn run(
         Painted::NotConfirmed(wrong) => {
             let names: Vec<&str> = wrong.iter().map(|key| name(keys, *key)).collect();
             let names = names.join(", ");
+            let stored = if now.stores_before_reading() {
+                "The change was already stored, so what it did take is kept; `dcx input colours <device> back` puts the old colours back."
+            } else {
+                "It was not told to store any of them."
+            };
             say(&format!(
-                "The keyboard did not take the colour of: {names}. It was not told to store any of them."
+                "The keyboard did not take the colour of: {names}. {stored}"
             ))?;
             Ok(NOT_CONFIRMED)
         }

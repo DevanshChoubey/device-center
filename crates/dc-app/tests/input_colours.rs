@@ -420,3 +420,26 @@ fn a_keyboard_that_has_its_brightness_here_says_what_saving_keeps() {
     rig.click("Put it back");
     assert_eq!(paints(&fake).last(), Some(&PaintAsk::Brightness(255)));
 }
+
+#[test]
+fn a_keyboard_that_stores_before_it_can_be_asked_is_not_said_to_have_stored_nothing() {
+    let (mut rig, fake) = open(&wooting());
+    rig.click("W A S D");
+    rig.click("Colour: Red");
+    rig.click("Save");
+    let end = Ok(Painted::NotConfirmed(vec![W]));
+    let mut now = wooting();
+    for key in &mut now.keys {
+        if WASD.contains(&key.0) && key.0 != W {
+            key.1 = LIT;
+        }
+    }
+    ends(&mut rig, &fake, end, now);
+    assert!(!has(&rig, "none was stored"));
+    assert!(has(
+        &rig,
+        "did not take the colour of W. It had already stored the change"
+    ));
+    // The way back is there.
+    rig.click("Put the originals back");
+}

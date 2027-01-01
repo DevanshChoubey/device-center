@@ -705,6 +705,13 @@ impl Told<'_> {
         let failed = |text| (WriteLine::NotConfirmed { text }, Some(ColourStep::Save));
         match end {
             Ok(Painted::Confirmed) => (WriteLine::None, None),
+            Ok(Painted::NotConfirmed(wrong))
+                if wrong.is_empty() && self.now.stores_before_reading() =>
+            {
+                failed(format!(
+                    "{it} did not confirm the change, and can have stored it or a part of it. The page shows what it says now."
+                ))
+            }
             Ok(Painted::NotConfirmed(wrong)) if wrong.is_empty() => failed(format!(
                 "{it} did not confirm the colours. What its keys have now is not known until it is read again."
             )),
@@ -712,8 +719,13 @@ impl Told<'_> {
                 let wrong = KeySet::of(wrong.iter().copied()).unwrap_or_default();
                 let physical = keys.physical().filter(|o| wrong.contains(o.position));
                 let names: Vec<_> = physical.map(names::plain_name).collect();
+                let kept = if self.now.stores_before_reading() {
+                    ". It had already stored the change, so what it did take is kept. Putting the originals back undoes it."
+                } else {
+                    ", and none was stored."
+                };
                 failed(format!(
-                    "{it} did not take the colour of {}, and none was stored. The drawing has what you chose.",
+                    "{it} did not take the colour of {}{kept} The drawing has what you chose.",
                     few(&names)
                 ))
             }

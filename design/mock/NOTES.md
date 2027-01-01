@@ -2513,3 +2513,7 @@ Approved 2027-01-01 by the coordinator, under the owner's delegation: the profil
 ## 034: half of a second job
 
 Scene `in-more-half` (`magnetic.js`). A change that was cut off can leave a key with half of a second job (MCHOSE). The page of the jobs then shows, in place of the kinds, what happened and "Take it off", which gives the key back what it had. "Put every original back" undoes it as well.
+
+## 034: a Wooting that did not take a colour
+
+The line about saving of the key colours (`in-colours`) says on a keyboard that stores before it can be asked (Wooting): "{keyboard} did not take the colour of {keys}. It had already stored the change, so what it did take is kept. Putting the originals back undoes it." Without keys to name: "did not confirm the change, and can have stored it or a part of it. The page shows what it says now." Keychron keeps "and none was stored", which is true there.

@@ -68,6 +68,14 @@ pub struct KeyColours {
 }
 
 impl KeyColours {
+    /// Whether the keyboard stores a change before it can be asked whether it took it, as a Wooting does: what it took is then kept,
+    /// also when it did not take everything.
+    #[must_use]
+    pub fn stores_before_reading(&self) -> bool {
+        // Only such a keyboard does not say whether the colours are seen.
+        self.shown.is_none()
+    }
+
     /// The keys that have another colour than before the first change here.
     #[must_use]
     pub fn changed(&self) -> Vec<KeyPosition> {
