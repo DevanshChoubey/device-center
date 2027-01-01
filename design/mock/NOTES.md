@@ -2505,7 +2505,7 @@ taken. Send it again." (`peats-eq-cut`).
 ("Sound"), not at the end of the page. Where the earbuds keep no curve, the row says "The earbuds keep none. Save one in the {brand} app first." Scene `tozo-eq` draws the read-back equalizer of TOZO and 1MORE with
 its "Put back", as approved with the SOUNDPEATS changes.
 
-Scenes `oppo-extra`, `-curve-draft`, `-curve-wait`, `-curve-failed`, `-curve-saved`; pictures `review/oppo-extra-curve-saved.*.png`. The owner allowed changing saved curves, never adding or deleting one. Under the page, per saved
+Scenes `oppo-extra`, `-curve-draft`, `-curve-wait`, `-curve-failed`, `-curve-saved`; pictures `review/oppo-extra-curve-saved.*.png`. The owner allowed changing saved curves, never adding or deleting one. Right below the preset list, per saved
 curve: a card "Change “Name”" with a slider per band in the earbuds' own steps, then "Save this curve" with "Flat" and "Save", a row "The curve from before" with "Put back" once the curve differs from what it was before the
 first change, and a footnote. A slider only moves the draft; "Save" is off until something moved. The note under "Custom presets" now says where to change one.
 New copy: "Save this curve", "Nothing is sent until then", "Save", "Saving your curve…", "Not saved yet. The earbuds still have their own curve.", "The earbuds did not confirm the change. The sliders start at what they
