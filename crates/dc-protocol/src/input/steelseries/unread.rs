@@ -326,7 +326,7 @@ pub(in crate::input) static SENT: &[Sent] = &[
         COLOUR,
         "send the colour of a light, by cable",
         steelmc!("mice.json#L335"),
-        seen(rivalcfg!("aerox3_wireless_wired.py#L53-L79")),
+        code(rivalcfg!("aerox3_wireless_wired.py#L53-L79")),
     ),
     listed(
         COLOUR | BY_RECEIVER,

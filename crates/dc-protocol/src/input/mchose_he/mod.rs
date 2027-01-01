@@ -82,20 +82,20 @@ pub fn is_its_interface(d: &Descriptor) -> bool {
     alone && one(&d.inputs) && one(&d.outputs) && d.features.is_empty() && !d.has_typed()
 }
 
-/// Whether somebody was seen to change depths on this model, and rapid trigger: "Hardware checks" in the source.
-fn tried(product: u16) -> [bool; 3] {
-    // Depth, rapid trigger, and what a key does (`docs/mchose-support.md` there, "Hardware checks").
-    match product {
-        0x2116 => [true, true, true],
+/// Whether somebody was seen to change depths on this model with this firmware, rapid trigger, and a key that types another: "Hardware
+/// checks" in the source, which has the Ace 68 II on firmware 121 and the Ace 68 Air III on 116.
+fn tried(product: u16, firmware: u16) -> [bool; 3] {
+    match (product, firmware) {
+        (0x2116, 0x0121) => [true, true, true],
         // The depth of one key, and one entry of the keymap.
-        0x2132 => [true, false, true],
+        (0x2132, 0x0116) => [true, false, true],
         _ => [false, false, false],
     }
 }
 
 /// Whether somebody was seen to change the profile in use on this model: "Hardware checks" in the source.
-fn switch_tried(product: u16) -> bool {
-    product == 0x2132
+fn switch_tried(product: u16, firmware: u16) -> bool {
+    (product, firmware) == (0x2132, 0x0116)
 }
 
 /// The number of `bytes` in our lists, when it is exactly a report we build.
@@ -522,12 +522,17 @@ impl Keys {
 
     fn reading(&self) -> KeyReading {
         let ids = (self.model.vendor, self.model.product);
-        let mut reading = reading(ids, self.firmware, tried(self.model.product), &self.values);
+        let mut reading = reading(
+            ids,
+            self.firmware,
+            tried(self.model.product, self.firmware),
+            &self.values,
+        );
         reading.more.profiles = match self.profiles.as_slice() {
             [at, count, ..] => Some(KeyProfiles {
                 in_use: *at,
                 count: *count,
-                not_tried: !switch_tried(self.model.product),
+                not_tried: !switch_tried(self.model.product, self.firmware),
             }),
             _ => None,
         };

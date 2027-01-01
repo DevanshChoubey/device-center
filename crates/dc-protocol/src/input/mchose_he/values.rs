@@ -535,13 +535,14 @@ pub(super) fn reading(
             mouse: true,
             held: 3,
             layers: None,
-            not_tried: !tried[2],
+            // Of the entries only one that types a key was seen to be written.
+            not_tried: true,
             profiles: None,
             half: values.half(),
         },
         layer_not_tried: false,
         layer_unsure: false,
-        media_not_tried: !tried[2],
+        media_not_tried: true,
         functions: Vec::new(),
         depths_not_tried: !tried[0],
         rapid_not_tried: !tried[1],
@@ -551,7 +552,8 @@ pub(super) fn reading(
             one_of: Some(PairWays::Known),
             tap_hold: true,
             stays: true,
-            not_tried: !tried[2],
+            // Their entries were written, and no second job was seen at work.
+            not_tried: true,
             ..KeyJobs::default()
         },
         kept: true,

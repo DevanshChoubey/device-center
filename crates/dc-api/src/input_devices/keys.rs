@@ -1950,6 +1950,8 @@ impl Desk<'_> {
         | KeyOutcome::Differs(reading, _) = &heard.outcome
             && !(known.interface.model.family == Family::Wooting
                 && matches!(heard.outcome, KeyOutcome::Differs(..)))
+            // Another profile put in use finishes nothing of a change of it that was cut off.
+            && !matches!(requested, KeyRequest::Profile(_))
             && let Some(id) = known.snapshots.get(&slot).map(|s| s.peripheral.id)
         {
             let profile_done = matches!(

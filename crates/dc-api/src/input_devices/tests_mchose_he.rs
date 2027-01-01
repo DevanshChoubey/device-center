@@ -387,3 +387,25 @@ fn half_a_pair_is_undone_by_taking_it_off_by_original_and_by_put_back() {
         assert_eq!(r.keyboard.with(|k| k.maps[1].clone()), map, "way {way}");
     }
 }
+
+#[test]
+fn putting_another_profile_in_use_finishes_nothing_of_a_change_that_was_cut_off() {
+    let r = Rig::new();
+    let done = Ok(WriteOutcome::Confirmed);
+    assert_eq!(r.service.use_key_profile(r.id, 2).wait(), done);
+    // A change of a depth in the third profile that no answer comes to.
+    r.keyboard.with(|k| k.changes_left = 0);
+    r.clock.advance(2_000);
+    let a = KeyPosition(place(A).into());
+    let to = DepthChange::To(PressDepth(200));
+    assert_ne!(r.service.set_depth(r.id, a, to).wait(), done);
+    r.keyboard.with(|k| k.changes_left = usize::MAX);
+    r.service.read_keys(r.id).wait().unwrap();
+    assert!(r.keys().cut_off);
+    assert_eq!(r.service.use_key_profile(r.id, 1).wait(), done);
+    assert_eq!(r.service.use_key_profile(r.id, 2).wait(), done);
+    assert!(
+        r.keys().cut_off,
+        "it was put in use, and nothing was finished"
+    );
+}

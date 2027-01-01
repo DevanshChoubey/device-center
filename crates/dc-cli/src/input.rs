@@ -103,7 +103,7 @@ pub(crate) enum InputCommand {
         what: Option<input_send::What>,
         /// One of the values listed for it; `never` for a time.
         #[arg(value_parser = input_send::value_of)]
-        value: Option<u16>,
+        value: Option<input_send::Given>,
         /// Then have it keep in its memory everything it has now, also what another program set. It does not say whether it did.
         #[arg(long, requires = "what")]
         keep: bool,

@@ -327,18 +327,28 @@ fn it_tells_how_every_key_reacts_in_the_profile_in_use() {
 
 #[test]
 fn every_model_says_who_tried_it() {
-    for (ids, [depths, rapid]) in [
-        (PRO, [true, true]),
-        (AIR, [true, false]),
-        ((0x41E4, 0x2120), [false, false]),
-        ((0x3837, 0x3024), [false, false]),
-        ((0x3837, 0x300D), [false, false]),
+    // "Hardware checks" of the source: the Ace 68 II on firmware 121, the Ace 68 Air III on 116.
+    for (ids, firmware, [depths, rapid, keys]) in [
+        (PRO, 0x21, [true, true, true]),
+        (PRO, 0x16, [false, false, false]),
+        (AIR, 0x16, [true, false, true]),
+        (AIR, 0x21, [false, false, false]),
+        ((0x41E4, 0x2120), 0x16, [false, false, false]),
+        ((0x3837, 0x3024), 0x16, [false, false, false]),
+        ((0x3837, 0x300D), 0x16, [false, false, false]),
     ] {
         let mut keyboard = Keyboard::new();
-        keyboard.ids = ids;
+        (keyboard.ids, keyboard.info[0]) = (ids, firmware);
         let reading = keyboard.read();
-        let said = [!reading.depths_not_tried, !reading.rapid_not_tried];
-        assert_eq!(said, [depths, rapid], "{ids:04X?}");
+        let said = [
+            !reading.depths_not_tried,
+            !reading.rapid_not_tried,
+            !reading.not_tried,
+        ];
+        assert_eq!(said, [depths, rapid, keys], "{ids:04X?} {firmware:02X}");
+        // Of the entries only one that types a key was seen to be written: no media key, mouse button or several keys.
+        assert!(reading.media_not_tried && reading.more.not_tried);
+        assert!(reading.jobs.not_tried);
         assert!(back_up(&reading).is_some());
     }
     assert_eq!(MODELS.len(), 5);
