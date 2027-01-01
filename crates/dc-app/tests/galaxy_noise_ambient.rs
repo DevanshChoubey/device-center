@@ -242,6 +242,11 @@ fn custom_written_as_one_set() {
         ),
         1
     );
+}
+
+#[test]
+fn a_moved_custom_slider_asks_for_the_whole_set() {
+    // derived-doc and derived-upstream: as `custom_written_as_one_set`.
     // The page: move the Right volume slider to 3 (a click a quarter of the track from its end).
     let mut rig = Rig::new(
         "galaxy_mock_write_custom_never_derived.txt",
@@ -254,10 +259,18 @@ fn custom_written_as_one_set() {
     assert_eq!(sliders.len(), 3);
     let (track, _, value) = sliders[1];
     assert_eq!(value, 2.0);
+    let before = rig.written_chunks().len();
     rig.click_at(egui::pos2(
         track.left() + track.width() * 0.75,
         track.center().y,
     ));
+    // The page asks for the write as the slider is let go.
+    let id = rig.device().id;
+    assert!(
+        rig.core().write_pending(id),
+        "the click reached no slider: {sliders:?}, now {:?}",
+        rig.sliders()
+    );
     rig.at("14:28:02");
     let custom_of = |rig: &Rig| {
         let galaxy = rig.device().galaxy.as_ref().expect("galaxy");
@@ -286,7 +299,11 @@ fn custom_written_as_one_set() {
         ..
     } = custom
     else {
-        panic!("a write was made: {custom:?}");
+        panic!(
+            "a write was made: {custom:?}; sent since the click: {:02x?}; still waiting: {}",
+            &rig.written_chunks()[before..],
+            rig.core().write_pending(id)
+        );
     };
     assert_eq!(
         requested,
