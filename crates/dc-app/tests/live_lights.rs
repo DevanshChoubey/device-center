@@ -101,6 +101,7 @@ fn pictures() {
     rig.snapshot("live_lights_own_on_dark");
 }
 
+#[expect(clippy::unwrap_used, reason = "a test that cannot be set up must stop")]
 fn light_now(fake: &Fake) -> Option<LightEffect> {
     match fake.0.lock().unwrap().sets.last() {
         Some(InputSetting::Light(_, light)) => Some(light.effect),
@@ -155,6 +156,7 @@ fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
     wait_for(&mut again, || !noted.exists());
 }
 
+#[expect(clippy::panic, reason = "a test that waits in vain must stop")]
 /// Moves the rig's time until `done`; the note is written on a thread of its own.
 fn wait_for(rig: &mut Rig, mut done: impl FnMut() -> bool) {
     for _ in 0..200 {

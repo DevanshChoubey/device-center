@@ -1314,7 +1314,9 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
   diversion. A mouse that is switched off forgets it by itself.
 - **Read:** which of the taken buttons are held (never what is typed), and, only while a button with a movement is held, how far the mouse moved. A move under 50 counts of the sensor is a press. That number is our own.
 - **Not tried on any real mouse.** It is said on the page and in `dcx input buttons`.
-- **Not built:** macOS by Bluetooth (no channel) and a Unifying receiver under Linux (what is typed passes there).
+- **Not built:** macOS by Bluetooth and a Unifying receiver under Linux (what is typed passes there). On macOS no Bluetooth device is opened at all, by this listener or anything else in the input
+  transport: an interface is taken only when it is on USB (`crates/dc-transport/src/input/macos.rs`, `inspect`, with its test), and the Bluetooth channel is built for Linux alone. So nothing of
+  a Bluetooth mouse passes through the app there.
 
 
 ## Lights that follow (no new commands)
