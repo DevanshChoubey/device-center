@@ -35,12 +35,15 @@ fn away() -> Rig {
 
 #[test]
 fn it_is_in_the_sidebar_and_on_home_as_not_connected() {
-    let mut rig = away();
+    let rig = away();
     assert!(rig.says_exactly(NAME));
     assert!(rig.says("Not connected \u{b7} not read yet"));
     assert!(!rig.says("No devices yet"));
     #[cfg(feature = "snapshots")]
-    rig.snapshot("listed_by_name_home_dark");
+    {
+        let mut rig = rig;
+        rig.snapshot("listed_by_name_home_dark");
+    }
 }
 
 #[test]
