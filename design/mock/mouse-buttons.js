@@ -11,7 +11,7 @@ const MBT = (() => {
   const banner = (cls, bold, rest) => `<div class="banner ${cls}" role="status">${cls === "info" ? I.info : I.warn}<span class="grow"><b>${bold}</b> ${rest || ""}</span></div>`;
   const chips = (all, on, name) => `<div class="f-pick" style="padding-top:14px"><span class="chips" role="group" aria-label="${name}">${all.map((t, i) => `<button class="chip" aria-pressed="${i === on}" data-fx="mbt::button:">${t}</button>`).join("")}</span></div>`;
   const LEAD = "A button of a Logitech mouse can do an action: open something, type a text, press keys, put a scene on or use the mouse. It works only while Device Center is running. Closed, or when the mouse is switched off and on, the button does what it always does.";
-  const FOOT = "The left and right button are never given to an action, and keyboards are never touched. Nothing is kept in the mouse. Nobody is known to have tried this on your model.";
+  const FOOT = "The left and right button are never given to an action, and keyboards are never touched. Nothing is kept in the mouse. Where two people are logged in at once, only the one in front takes the buttons on Linux; on Windows and macOS each one's Device Center can take them. Nobody is known to have tried this on your model.";
   const MOVES = "While you hold a button that has a movement, Device Center is told how far the mouse moved. It reads nothing else of what you do with the mouse. Pressing it without moving does only what is chosen for Press.";
   /* Ready choices, as this system can do them (Windows and macOS also have all windows and the desktops beside), then the
      person's own actions. Media and volume keys cannot be pressed yet. */

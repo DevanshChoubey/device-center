@@ -353,7 +353,10 @@ fn a_restore_that_was_not_confirmed_keeps_the_old_light() {
         now += 10_000;
     }
     assert_eq!(follower.to_keep().len(), 1, "still to be put back");
-    assert!(!follower.restoring(&refused), "nobody waits for it any more");
+    assert!(
+        !follower.restoring(&refused),
+        "nobody waits for it any more"
+    );
     // Until the person chooses another light.
     follower.leave(DeviceId::from_bytes(ID));
     assert_eq!(follower.to_keep(), []);

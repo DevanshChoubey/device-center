@@ -135,7 +135,7 @@ fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
     fake.0.lock().unwrap().set_ends = Some(Ok(WriteOutcome::Confirmed));
     rig.click("Follow: Colours of my own");
     rig.click("Colours, in the order you choose them: Blue");
-    wait_for(&mut rig, || light_now(&fake) == Some(LightEffect::Static));
+    wait_for(&mut rig, |_| light_now(&fake) == Some(LightEffect::Static));
     let kept = std::fs::read_to_string(&noted).unwrap();
     assert!(
         kept.contains("spectrum") || kept.contains("Spectrum"),
@@ -150,21 +150,114 @@ fn the_old_light_is_on_disk_and_goes_back_at_the_next_start() {
     again
         .core_mut()
         .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
-    wait_for(&mut again, || {
+    wait_for(&mut again, |_| {
         light_now(&next) == Some(LightEffect::Spectrum)
     });
-    wait_for(&mut again, || !noted.exists());
+    wait_for(&mut again, |_| !noted.exists());
 }
 
 #[expect(clippy::panic, reason = "a test that waits in vain must stop")]
 /// Moves the rig's time until `done`; the note is written on a thread of its own.
-fn wait_for(rig: &mut Rig, mut done: impl FnMut() -> bool) {
+fn wait_for(rig: &mut Rig, mut done: impl FnMut(&Rig) -> bool) {
     for _ in 0..200 {
         rig.advance_ms(600);
-        if done() {
+        if done(rig) {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     panic!("it never came");
+}
+
+#[expect(clippy::expect_used, reason = "a test that cannot be set up must stop")]
+fn following_blue() -> (Rig, Fake) {
+    let (mut rig, fake) = opened();
+    {
+        let mut state = fake.0.lock().expect("the fake");
+        // The device has what it is asked to have, and can be read.
+        state.applies = true;
+        state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+        state.read_ends = Some(Ok(()));
+    }
+    rig.click("Follow: Colours of my own");
+    rig.click("Colours, in the order you choose them: Blue");
+    (rig, fake)
+}
+
+// From the tray with no window: nothing ticks the app then.
+#[test]
+fn quitting_with_no_window_puts_the_old_light_back() {
+    let (mut rig, fake) = following_blue();
+    rig.advance_ms(2000);
+    assert_eq!(light_now(&fake), Some(LightEffect::Static));
+    let (_waker, wakes) = dc_app::run_loop::Waker::new();
+    dc_app::run_loop::shut_down(rig.core_mut(), &wakes);
+    assert_eq!(light_now(&fake), Some(LightEffect::Spectrum));
+}
+
+#[test]
+fn a_followed_light_is_read_again_to_see_what_others_did() {
+    let (mut rig, fake) = following_blue();
+    rig.advance_ms(2000);
+    let before = fake.0.lock().expect("the fake").reads.len();
+    rig.advance_ms(25_000);
+    let after = fake.0.lock().expect("the fake").reads.len();
+    assert!(after >= before + 2, "{before} then {after}");
+}
+
+#[test]
+fn a_left_over_light_that_could_not_be_read_is_read_again() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut unread = mouse(true);
+    unread.settings = None;
+    let (mut rig, fake) = page(unread);
+    let id = fake.0.lock().expect("the fake").list[0].peripheral.id;
+    let kept = dc_api::live_lights::Kept {
+        device: id,
+        zone: LightZone::Whole,
+        before: blue(),
+        last: None,
+    };
+    dc_api::live_lights::save_kept(dir.path(), &[kept]).expect("the note");
+    fake.0.lock().expect("the fake").read_ends = Some(Err(dc_api::ApiError::NotConnected));
+    rig.core_mut()
+        .keep_lights_in(dir.path().to_owned(), std::sync::Arc::new(|| {}));
+    // Away from the device's page, which reads it by itself.
+    rig.click("Home");
+    wait_for(&mut rig, |_| {
+        !fake.0.lock().expect("the fake").reads.is_empty()
+    });
+    let first = fake.0.lock().expect("the fake").reads.len();
+    wait_for(&mut rig, |_| {
+        fake.0.lock().expect("the fake").reads.len() > first
+    });
+}
+
+#[test]
+fn an_old_light_that_cannot_be_written_down_is_said_and_tried_again() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let blocked = dir.path().join("data");
+    // A file where the folder belongs.
+    std::fs::write(&blocked, "in the way").expect("a file");
+    let (mut rig, fake) = opened();
+    rig.core_mut()
+        .keep_lights_in(blocked.clone(), std::sync::Arc::new(|| {}));
+    {
+        let mut state = fake.0.lock().expect("the fake");
+        state.applies = true;
+        state.set_ends = Some(Ok(WriteOutcome::Confirmed));
+        state.read_ends = Some(Ok(()));
+    }
+    rig.click("Follow: Colours of my own");
+    rig.click("Colours, in the order you choose them: Blue");
+    wait_for(&mut rig, |rig| {
+        painted_says(rig, "The old light could not be written down.")
+    });
+    assert_eq!(light_now(&fake), None, "nothing is sent without it");
+    std::fs::remove_file(&blocked).expect("out of the way");
+    wait_for(&mut rig, |_| light_now(&fake) == Some(LightEffect::Static));
+}
+
+fn painted_says(rig: &Rig, words: &str) -> bool {
+    painted(rig).iter().any(|t| t.contains(words))
 }

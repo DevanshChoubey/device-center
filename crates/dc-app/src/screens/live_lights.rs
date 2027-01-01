@@ -205,6 +205,16 @@ fn banners(
         let text = format!("{why} It is tried again.");
         banner(ui, BannerKind::Warn, title, &text, svgs, pal);
     }
+    if state.unkept() {
+        banner(
+            ui,
+            BannerKind::Warn,
+            "The old light could not be written down.",
+            "No light follows without it. It is tried again.",
+            svgs,
+            pal,
+        );
+    }
     if follow != Follow::Off && core.lights_paused() {
         let text = "A game, a scene or the dark screen has the lights.";
         banner(ui, BannerKind::Info, "Paused.", text, svgs, pal);

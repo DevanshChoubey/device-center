@@ -1314,6 +1314,8 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
   a note on disk written before the first diversion. A mouse that is switched off forgets it by itself.
 - **One owner:** only the app takes and gives back buttons, and holds a lock beside the note while it runs. `dcx` does neither then, and refuses `set` and `clear`. A button whose answer is lost is asked
   about again, three times in all, and then given back, with the reason on the page.
+- **Two people logged in:** the lock is per data folder, so it does not stop a second person's app. On Linux the app asks `loginctl` whether its session is the one in front and takes buttons only then. Windows
+  and macOS are not asked: there each one's app can take the same mouse. The page says so.
 - **Read:** which of the taken buttons are held (never what is typed), and, only while a button with a movement is held, how far the mouse moved. A move under 50 counts of the sensor is a press. That number is our own.
 - **Not tried on any real mouse.** It is said on the page and in `dcx input buttons`.
 - **Not built:** macOS by Bluetooth and a Unifying receiver under Linux (what is typed passes there). On macOS no Bluetooth device is opened at all, by this listener or anything else in the input
@@ -1326,7 +1328,9 @@ connected again), both in mevdschee/logirgb 210216ec, `research/drive-download.z
 Added 2027-01-01. `crates/dc-api/src/live_lights.rs` changes a light's colour through the same change as the one a game or the program in front makes (`set_for_now`): it goes out only
 where a change is **known not to be stored** (`dc_protocol::input::unstored`, with each entry's source), and the guard lets nothing else through. Today: Razer Basilisk V3 (0099), V3 Pro (00AA,
 00AB) and V3 Pro 35K (00CC, 00CD), VIA keyboards, and Logitech devices whose light the device says is not kept. A change the device does not confirm ends it for that light. The light
-from before is written to disk first and put back when following stops, at quit and at the next start; a change by hand ends it for that device, and a scene, a game or a dark screen pauses it. For the
+from before is written to disk first and put back when following stops, at quit and at the next start; a change by hand ends it for that device, a scene ends it for the lights it sets, and a game or a dark screen pauses it. The last colour sent is on the disk too: the old light goes back only while the device shows what was sent. While lights
+follow, they are read again every 10 seconds, so that what another program set ends following; a moving colour can write over it before that. A refused old light stays on the disk until it shows or the person
+chooses another. A level of sound is used only after the stream was seen to be on the monitor after it was measured. For the
 sound only the monitor of the default output is recorded, and the app checks that the system did connect it there; otherwise it records nothing. No SteelSeries,
 Corsair or other light is changed by it. The screen (X11, Windows) and the sound level (Linux, `parec`) are read only while it is on and are kept nowhere. Not tried on a device.
 

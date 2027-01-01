@@ -4,7 +4,7 @@
 //! It is off at each start. The screen and the sound are read only while one of them is chosen, and what was read is not
 //! kept.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::desktop::ambient::{self, NoSource, Quiet, Sound};
 use dc_api::desktop::polled::{Polled, Said};
+use dc_api::input_devices::{InputSnapshot, InputState};
 use dc_api::live_lights::{
     Follower, Kept, Pace, Sequence, can_follow, load_kept, loudness, save_kept,
 };
@@ -25,6 +26,11 @@ use crate::screens::live_lights::LiveIntent;
 const LOOK: Duration = Duration::from_millis(500);
 /// How long quitting waits for the old lights.
 const CLOSE_WITHIN: Duration = Duration::from_secs(3);
+/// How often a light that follows is read again, to see what something else set, and how long a device that could not be
+/// read is left alone before it is asked again.
+const READ_AGAIN_MS: u64 = 10_000;
+/// How long before the old lights are written again after that failed.
+const WRITE_AGAIN_MS: u64 = 5000;
 
 /// What is followed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -60,8 +66,8 @@ pub struct LiveLights {
     since: Option<Timestamp>,
     /// Why the chosen source cannot be read.
     pub(crate) no: Option<NoSource>,
-    /// The devices whose settings were asked for while something is chosen.
-    asked: BTreeSet<DeviceId>,
+    /// When the settings of each device were last asked for.
+    asked: BTreeMap<DeviceId, u64>,
     changed: Option<Arc<dyn Fn() + Send + Sync>>,
     disk: Option<Disk>,
     /// When quitting gives up on a light that does not come back.
@@ -73,10 +79,14 @@ struct Disk {
     write: Sender<Vec<Kept>>,
     /// What an earlier run left, once it was read.
     left: Receiver<Vec<Kept>>,
-    written: Receiver<Vec<Kept>>,
+    /// What was written, or `None` when that failed.
+    written: Receiver<Option<Vec<Kept>>>,
     /// What was last handed over.
     sent: Option<Vec<Kept>>,
     read: bool,
+    /// When the last write failed, until one succeeds.
+    failed_at: Option<u64>,
+    unkept: bool,
 }
 
 impl Disk {
@@ -90,15 +100,12 @@ impl Disk {
                 let _ = loaded.send(load_kept(&dir));
                 repaint();
                 while let Ok(next) = rest.recv() {
-                    match save_kept(&dir, &next) {
-                        Ok(()) => {
-                            let _ = done.send(next);
-                            repaint();
-                        }
-                        Err(e) => {
-                            tracing::warn!(error = %e.kind(), "the old lights could not be kept");
-                        }
+                    let saved = save_kept(&dir, &next);
+                    if let Err(e) = &saved {
+                        tracing::warn!(error = %e.kind(), "the old lights could not be kept");
                     }
+                    let _ = done.send(saved.is_ok().then_some(next));
+                    repaint();
                 }
             });
         if let Err(e) = thread {
@@ -110,6 +117,8 @@ impl Disk {
             written,
             sent: None,
             read: false,
+            failed_at: None,
+            unkept: false,
         }
     }
 }
@@ -129,7 +138,7 @@ impl Default for LiveLights {
             sound: None,
             since: None,
             no: None,
-            asked: BTreeSet::new(),
+            asked: BTreeMap::new(),
             changed: None,
             disk: None,
             closing: None,
@@ -146,6 +155,11 @@ impl LiveLights {
     /// The devices whose light did not take a colour.
     pub(crate) fn failed(&self) -> Vec<DeviceId> {
         self.follower.failed()
+    }
+
+    /// Whether the old light of something that is to follow could not be written to the disk.
+    pub(crate) fn unkept(&self) -> bool {
+        self.disk.as_ref().is_some_and(|d| d.unkept)
     }
 
     fn stop_sources(&mut self) {
@@ -220,18 +234,31 @@ impl LiveLights {
     }
 
     /// Keeps the old lights on the disk; a light gets a colour only once its old one is there.
-    fn keep(&mut self) {
-        let kept = self.follower.to_keep();
+    fn keep(&mut self, now_ms: u64) {
         let Some(disk) = &mut self.disk else {
+            let kept = self.follower.to_keep();
             self.follower.saved(&kept);
             return;
         };
         if let Ok(left) = disk.left.try_recv() {
+            // What is there is not written again; with nothing there and nothing to keep, no file is touched.
+            disk.sent = Some(left.clone());
             self.follower.recover(left);
             disk.read = true;
         }
         while let Ok(written) = disk.written.try_recv() {
-            self.follower.saved(&written);
+            disk.unkept = written.is_none();
+            match written {
+                Some(written) => self.follower.saved(&written),
+                None => disk.failed_at = Some(now_ms),
+            }
+        }
+        if disk
+            .failed_at
+            .is_some_and(|at| now_ms.saturating_sub(at) >= WRITE_AGAIN_MS)
+        {
+            disk.failed_at = None;
+            disk.sent = None;
         }
         // Nothing is written over before what an earlier run left was read.
         let now = self.follower.to_keep();
@@ -248,22 +275,59 @@ impl AppCore {
         self.live_lights.disk = Some(Disk::start(dir, repaint));
     }
 
-    /// Before the window closes: following ends, and the old lights are waited for, for a short while. Whether to
-    /// wait.
+    /// Before the app ends: following ends, and the old lights are waited for, for a short while. Whether to wait.
+    ///
+    /// Nothing else runs the app then, with no window: the answers of the devices are taken in here.
     pub(super) fn close_lights(&mut self) -> bool {
+        let now = self.clock.now();
         if self.live_lights.follow != Follow::Off {
-            let now = self.clock.now();
             self.live_lights.choose(Follow::Off, now);
         }
-        let list = self.input_devices.list();
-        if !self.live_lights.follower.restoring(list) {
+        let system = self.batteries.others(&self.devices, &[], &[]);
+        self.input_devices.tick(&system);
+        let millis = u64::try_from(now.as_millis()).unwrap_or(0);
+        self.live_lights.keep(millis);
+        let list = self.input_devices.list().to_vec();
+        if !self.live_lights.follower.restoring(&list) {
             return false;
         }
         let until = *self.live_lights.closing.get_or_insert_with(|| {
             let now = Instant::now();
             now.checked_add(CLOSE_WITHIN).unwrap_or(now)
         });
+        self.put_lights_as_before(&list, millis);
         Instant::now() < until
+    }
+
+    /// Asks for what is to go back to its old light.
+    fn put_lights_as_before(&mut self, list: &[InputSnapshot], millis: u64) {
+        for (id, setting) in self.live_lights.follower.restore(list, millis) {
+            if self.input_devices.request_for_now(id, setting) {
+                self.live_lights.follower.sent_back(id, millis);
+            }
+        }
+    }
+
+    /// Reads the devices whose lights follow or have to go back, now and then: something else can have set them, and one
+    /// that could not be read is asked again.
+    fn read_followers(&mut self, list: &[InputSnapshot], millis: u64) {
+        let follow = self.live_lights.follow;
+        let old: BTreeSet<DeviceId> = self.live_lights.follower.devices().collect();
+        for s in list {
+            let id = s.peripheral.id;
+            let unknown = follow != Follow::Off && s.known_lit && s.settings.is_none();
+            if s.state != InputState::On || !(unknown || old.contains(&id)) {
+                continue;
+            }
+            let recently = self.live_lights.asked.get(&id).copied();
+            // What is known of one that starts to follow is taken as it is; it is read again later.
+            if recently.is_none() && s.settings.is_some() {
+                self.live_lights.asked.insert(id, millis);
+            } else if recently.is_none_or(|at| millis.saturating_sub(at) >= READ_AGAIN_MS) {
+                self.live_lights.asked.insert(id, millis);
+                self.input_devices.read_aside(id, false);
+            }
+        }
     }
 
     /// Whether a game, a scene or the dark screen has the lights now.
@@ -283,35 +347,28 @@ impl AppCore {
             self.live_lights.stop_sources();
             return false;
         }
-        self.live_lights.keep();
+        let millis = u64::try_from(now.as_millis()).unwrap_or(0);
+        self.live_lights.keep(millis);
         let list = self.input_devices.list().to_vec();
         let follow = self.live_lights.follow;
-        // Lights are known only once a device was read.
-        let old: BTreeSet<DeviceId> = self.live_lights.follower.devices().collect();
-        for s in &list {
-            let id = s.peripheral.id;
-            let wanted = (follow != Follow::Off && s.known_lit) || old.contains(&id);
-            if wanted && s.settings.is_none() && self.live_lights.asked.insert(id) {
-                self.input_devices.read_aside(id, false);
-            }
-        }
+        self.read_followers(&list, millis);
         if self.lights_paused() {
             return false;
         }
-        let millis = u64::try_from(now.as_millis()).unwrap_or(0);
         // The page is drawn again when a device answers, not when it is asked.
         if follow == Follow::Off {
-            for (id, setting) in self.live_lights.follower.restore(&list, millis) {
-                if self.input_devices.request_for_now(id, setting) {
-                    self.live_lights.follower.sent_back(id, millis);
-                }
-            }
+            self.put_lights_as_before(&list, millis);
             return false;
         }
         let Some(colour) = self.live_lights.colour_now(now) else {
             return false;
         };
-        for (id, setting) in self.live_lights.follower.step(&list, colour, millis) {
+        // A device that is being read gets nothing until it said what it shows.
+        let read: Vec<InputSnapshot> = list
+            .into_iter()
+            .filter(|s| !self.input_devices.reads_aside(s.peripheral.id))
+            .collect();
+        for (id, setting) in self.live_lights.follower.step(&read, colour, millis) {
             if self.input_devices.request_for_now(id, setting.clone()) {
                 self.live_lights.follower.sent(id, &setting, millis);
             }

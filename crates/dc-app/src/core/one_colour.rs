@@ -1,6 +1,7 @@
 //! One colour on all mice and keyboards in the app's state: it is sent through the same requests as the pages of the
 //! devices make. The rules and the order are `dc_api::one_colour`.
 
+use crate::view::input::key_colours::ColourStep;
 use std::time::Duration;
 
 use dc_api::input_devices::InputState;
@@ -60,6 +61,14 @@ impl AppCore {
         self.live_lights.leave(id);
         if let Some(run) = &mut self.one_colour.run {
             run.leave_alone(id);
+        }
+    }
+
+    /// The colours of single keys are a change by hand as well, once one goes to the keyboard.
+    pub(crate) fn colours_by_hand(&mut self, id: DeviceId, step: &ColourStep) {
+        match step {
+            ColourStep::Save | ColourStep::Show | ColourStep::OldEffect => self.leave_lights_of(id),
+            ColourStep::Pick(_) | ColourStep::Cancel => {}
         }
     }
 

@@ -17,6 +17,7 @@ use dc_transport::input::{HidError, InputBus, InputLink, Interface};
 use super::*;
 
 #[derive(Default)]
+#[expect(clippy::struct_excessive_bools, reason = "switches of a made-up mouse")]
 struct Mouse {
     /// 3 is a mouse, 0 a keyboard.
     kind: u8,
@@ -135,7 +136,7 @@ impl InputLink for Link {
             }
             let answer = reply(m, &bytes);
             let look = bytes[2] == 9 && bytes[3] >> 4 == 2;
-            (!(look && m.never_says) && !m.silent).then_some(answer)
+            (!(m.silent || look && m.never_says)).then_some(answer)
         });
         self.answers.extend(answer);
         Ok(())

@@ -220,6 +220,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             None
         }
         Some(Intent::KeyColours(id, step)) => {
+            core.colours_by_hand(id, &step);
             core.input_devices.apply_colours(id, step);
             ui.ctx().request_repaint();
             None
