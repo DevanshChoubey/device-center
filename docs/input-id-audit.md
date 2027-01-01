@@ -2473,7 +2473,7 @@ ids and what each mouse has in `models.rs`, the commands and the never-sent list
 | L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md): Lamzu's web app Aurora 1.0.40, its list of mice and receivers (`device_db.rs`) and its commands; its author changed a Maya X on Windows | MIT | official, and a real device |
 | W | [Creationsss/wl-mouse 946cc06f](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json): the list of mice in WL MOUSE HUB 1.0.47, as it is | AGPL-3.0 | official |
 | H | [ARTJ1/WLMouseHub 3166992d](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md): the commands of that app, tried on a HUAN | none | official, and a real device |
-| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): a Thorn V2 on Linux, every setting written and read back | MIT | a real device |
+| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): on Linux a Thorn V2 of the 54H20, revision 2 (mouse id 0040, `model.rs` 4), behind its 8000 Hz receiver, every setting written and read back; by its cable it was only read | MIT | a real device |
 | B | [man1akmn/BeastHub b366ffbe](https://github.com/man1akmn/BeastHub/tree/b366ffbe): a Beast Max behind its receiver | MIT | a real device |
 | M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-inca-testing.md): an Inca 8K behind its receiver, with its answers | AGPL-3.0 | a real device |
 
@@ -2501,7 +2501,9 @@ polling rate, sleep and debounce. A change is of the profile in use.
 
 Rate: 125 to 1000 Hz by the cable of most; from 500 to 8000 Hz on the Lamzu receivers of 8000 Hz and the cables of the nRF54H20 and LM20 lines; from 125 to 8000 Hz on the receivers of WLmouse and the cables of the HUAN, HUAN M, Beast G and Beast X V2.
 
-Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+Tried by others: everything on a Thorn V2 (54H20, revision 2) (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+
+**Corrected 2027-01-02:** until then the app took the older Thorn V2 (37B0:0021) for the mouse of source A, and showed its settings as tried. No source says that anybody changed anything on an 0021; it now says that nobody is known to have. The 8000 Hz receiver 0032 comes with both revisions of the 54H20 one, so it is asked which mouse it has.
 
 ### What stays closed
 
@@ -2512,12 +2514,12 @@ Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate
 ### Buttons
 
 Added 2027-01-01 (owner's yes for the button commands of these brands). `lamzu/buttons.rs`. Class 3, command 0, for the profile in use: `[profile, button, 0, kind, length, bytes]`; the question sends kind `FF` and length 10. Buttons: 1 left, 2 right,
-3 wheel click, 4 back, 5 forward; on the Thorn V2 also 20, the DPI button. Both makers' web apps say this: [Lamzu's](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md) (12.1 to 12.4, `sm.SetButton`, official)
-and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). The maker's `env-models.json` gives every model the same five buttons (`KeyBindingSeq`). The DPI button is there only on the Thorn V2, where
+3 wheel click, 4 back, 5 forward; on the Thorn V2 of the 54H20, revision 2, also 20, the DPI button. Both makers' web apps say this: [Lamzu's](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md) (12.1 to 12.4, `sm.SetButton`, official)
+and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). The maker's `env-models.json` gives every model the same five buttons (`KeyBindingSeq`). The DPI button is there only on that revision (id 0040), where
 [lamzu-hub-linux](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6) changed it on a real one; on the other models it has no second source that a person can press it, so it is not shown.
 
 **A button can get:** a mouse button, a key with Ctrl, Shift, Alt or the logo key, a media key, DPI up, down or next, or nothing. The left and the right button are read and never written; the guard takes no other number than 3, 4, 5 and 20.
-**Closed:** macros, rapid fire (type 2, shown as it is), polling, lift-off and performance cycling. On the Thorn V2 the app says nothing is untried; on every other mouse that nobody is known to have tried.
+**Closed:** macros, rapid fire (type 2, shown as it is), polling, lift-off and performance cycling. On that revision the app says nothing is untried; on every other mouse that nobody is known to have tried.
 
 ### Never sent
 

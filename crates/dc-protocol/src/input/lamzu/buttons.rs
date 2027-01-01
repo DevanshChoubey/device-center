@@ -8,8 +8,8 @@
 //!
 //! Sources, both of the makers' web apps: `DenzoNL/lamzuctl` `d16e85ae`, `PROTOCOL.md` 12 (Lamzu's Aurora 1.0.40, `index-CG8bcIP7.js`),
 //! and `ARTJ1/WLMouseHub` `3166992d`, `docs/PROTOCOL.md` (WL MOUSE HUB 1.0.47). The maker's data file `env-models.json` gives each
-//! model five buttons (`KeyBindingSeq` `01;04;05;02;03`). A Thorn V2 has a sixth, the DPI button, changed on a real one by
-//! `ak4duy/lamzu-hub-linux` `f0755ac6`.
+//! model five buttons (`KeyBindingSeq` `01;04;05;02;03`). The Thorn V2 of the 54H20, revision 2
+//! (id 0040), has a sixth, the DPI button, changed on a real one by `ak4duy/lamzu-hub-linux` `f0755ac6`.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -50,8 +50,9 @@ const FIVE: [(u8, &str); 5] = [
     (5, "Forward button"),
 ];
 const SIXTH: (u8, &str) = (DPI_BUTTON, "DPI button");
-/// A Thorn V2, by its cable: the one mouse whose sixth button somebody was seen to change.
-const THORN_V2: (u16, u16) = (0x37B0, 0x0021);
+/// The Thorn V2 of the 54H20, revision 2, by its cable: the one mouse whose sixth button somebody was seen to change
+/// (`lamzu-hub-linux` `f0755ac6`, `model.rs` 4). The older Thorn V2, 0021, is another mouse.
+const THORN_V2: (u16, u16) = (0x37B0, 0x0040);
 const MAIN: &str = "the left and right buttons stay as they are";
 const NO_WAY_BACK: &str = "what it does now could not be put back from here";
 

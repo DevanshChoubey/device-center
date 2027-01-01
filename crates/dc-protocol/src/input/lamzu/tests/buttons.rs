@@ -21,12 +21,12 @@ const AS_NEW: [(u8, &str); 6] = [
     (5, "01 01 05"),
     (0x14, "07 01 06"),
 ];
-/// The receiver of a Thorn V2.
-const THORN: (u16, u16) = (0x37B0, 0x0023);
+/// The receiver of 8000 Hz that a Thorn V2 of the 54H20, revision 2, comes with: the mouse that was tried.
+const THORN: (u16, u16) = (0x37B0, 0x002E);
 
 fn mouse(buttons: &[(u8, &str)]) -> Mouse {
     let mut mouse = Mouse::inca();
-    mouse.paired = bytes("00 00 37 b0 00 21");
+    mouse.paired = bytes("00 00 37 b0 00 40");
     mouse.keys = buttons.iter().map(|(b, text)| (*b, bytes(text))).collect();
     mouse
 }
@@ -196,4 +196,23 @@ fn a_mouse_that_does_not_say_its_buttons_shows_none() {
     let dialog = keys::read(model(THORN.0, THORN.1), 0, THORN).unwrap();
     let outcome = run(&mut mouse, dialog);
     assert_eq!(outcome, KeyOutcome::NotRead(ReadError::NoReply));
+}
+
+/// `ak4duy/lamzu-hub-linux` `f0755ac6`, `model.rs`: the mouse it changed every setting on says 0040. The older Thorn V2 (0021)
+/// is another mouse, and neither its sixth button nor a try of it is in any source.
+#[test]
+fn the_older_thorn_v2_has_five_buttons_and_nobody_tried_it() {
+    let mut mouse = mouse(&AS_NEW);
+    mouse.paired = bytes("00 00 37 b0 00 21");
+    let reading = read_keys(&mut mouse, (0x37B0, 0x0023));
+    assert_eq!(reading.offers.len(), 5);
+    assert!(reading.not_tried);
+}
+
+#[test]
+fn the_receiver_of_the_thorn_v2_of_the_54h20_says_which_revision_it_has() {
+    let mut mouse = mouse(&AS_NEW);
+    let reading = read_keys(&mut mouse, (0x37B0, 0x0032));
+    assert_eq!(reading.offers.len(), 6);
+    assert!(!reading.not_tried);
 }
