@@ -2584,7 +2584,7 @@ light, performance mode.
 
 The left and the right button are never changed. A Pulsar button gets no wheel or sideways scroll (its program has no such kind). The second pair on the right side of the X2A and X2 Custom models (KM 14) is not shown: which slot is which rests on one user's reading. Tried by
 somebody only on the Pulsar Xlite V3; on the others the app and `dcx` say that nobody is known to have.
-**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source: looked at again 2027-01-02. Its comparison of memory after changes in Redragon's app is not a reading of that app which names the place in it, and "Try it" is built for single settings, not for a map of buttons. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
 
 ## Ninjutso
 
@@ -2617,7 +2617,7 @@ An answer does not say which stage it is of, so another question comes between t
 
 **Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages.
 
-**Buttons stay closed** (2027-01-01). Only [ClickSync](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js) has a button map, for a Sora V3, and it is an ordinary source with nobody's real change. OpenMouse, ninjutso-rs and the battery projects have none for the TEN or the Sora V3. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
+**Buttons stay closed** (2027-01-01). Only [ClickSync](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js) has a button map, for a Sora V3, and it is an ordinary source with nobody's real change. OpenMouse, ninjutso-rs and the battery projects have none for the TEN or the Sora V3. Looked at again 2027-01-02: one ordinary source allows no more than "Try it", which is built for single settings, not for a map of buttons. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
 
 **Not listed, and what is missing:** the **Sora V2** (1915:AE11 to AE16, receivers AE1C, AE8C and AE8A): four projects read its battery with feature report 5 on usage page FFA0, and none says the usage or the interface; one report of "Check my device" would settle it. The **Sora V1** (248A:5B2E, 5B2F):
 one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/ninjutso-sora-v1-testing.md)); its battery can be read, its settings can not.
