@@ -410,18 +410,7 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
                     intent = Some(i);
                 }
             }
-            if nameless > 0 {
-                let title = nameless_line(nameless);
-                let spec = RowSpec {
-                    icon: None,
-                    title: &title,
-                    sub: None,
-                    value: None,
-                    chevron: false,
-                    danger: false,
-                };
-                row_with(ui, svgs, &spec, pal, |_| {});
-            }
+            nameless_row(ui, nameless, svgs, pal);
             if !ended {
                 scan_row_loading(ui, svgs, pal);
             }
@@ -432,6 +421,23 @@ fn scanning(ui: &mut Ui, page: &ScanPage<'_>, svgs: &mut Svgs, pal: &Palette) ->
         intent = more_line(ui, all, pal).or(intent);
     }
     intent
+}
+
+/// The one row that stands for the devices with no name, if there are any.
+fn nameless_row(ui: &mut Ui, nameless: usize, svgs: &mut Svgs, pal: &Palette) {
+    if nameless == 0 {
+        return;
+    }
+    let title = nameless_line(nameless);
+    let spec = RowSpec {
+        icon: None,
+        title: &title,
+        sub: None,
+        value: None,
+        chevron: false,
+        danger: false,
+    };
+    row_with(ui, svgs, &spec, pal, |_| {});
 }
 
 /// The placeholder row of a scan that is still running (mock `skAddRow`, :1232): a title block

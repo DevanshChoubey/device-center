@@ -76,21 +76,8 @@ pub(crate) async fn run_pair_with(
         }
     };
     let name = name_of(&row);
-    if row.paired {
-        errln(
-            t,
-            &format!("{name} is already paired with this computer. `dcx list` shows it."),
-        );
-        return REFUSED;
-    }
-    if !row.pairable() {
-        errln(
-            t,
-            &format!(
-                "{name} is heard only over Bluetooth Low Energy, so its sound cannot be paired \
-                 yet. Keep it in pairing mode and try again. Nothing was paired."
-            ),
-        );
+    if let Some(why) = not_to_be_paired(&row, &name) {
+        errln(t, &why);
         return REFUSED;
     }
     out(t, &facts(&row));
@@ -121,6 +108,22 @@ pub(crate) async fn run_pair_with(
     // The scan lives until here: pairing needs its row.
     drop(scan);
     code
+}
+
+/// Why the row is not offered for pairing, if it is not.
+fn not_to_be_paired(row: &NearbyRow, name: &str) -> Option<String> {
+    if row.paired {
+        Some(format!(
+            "{name} is already paired with this computer. `dcx list` shows it."
+        ))
+    } else if !row.pairable() {
+        Some(format!(
+            "{name} is heard only over Bluetooth Low Energy, so its sound cannot be paired yet. \
+             Keep it in pairing mode and try again. Nothing was paired."
+        ))
+    } else {
+        None
+    }
 }
 
 /// What looking for the named device found.
