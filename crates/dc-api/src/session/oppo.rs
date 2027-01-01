@@ -100,7 +100,7 @@ use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::oppo::model_of;
-use crate::oppo_curves::Curves;
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 
 /// How long to wait for the acknowledgement of the event registration: the Air 7 and Air 7 Pro never
@@ -208,6 +208,8 @@ struct Session {
     write: Option<PendingWrite>,
     /// Where a curve is kept before it is changed.
     curves: Curves,
+    /// How many custom curve lists this link has given.
+    list_replies: u32,
     /// The status the earbuds refused a change with.
     refused: Option<u8>,
     /// The status byte of the last write acknowledgement, `None` if it carried none.
@@ -312,6 +314,7 @@ impl Session {
             awaiting: None,
             write: None,
             curves: Curves::default(),
+            list_replies: 0,
             refused: None,
             ack_status: None,
             watchdog,
@@ -386,7 +389,6 @@ impl Session {
             restart(s, now);
         });
         self.by_name = named.filter(|_| kept);
-        self.show_kept_curves();
     }
 
     /// The upstream init: handshake, registration, product id, version, then the readings of the
@@ -846,6 +848,10 @@ impl Session {
                 } else {
                     self.state
                         .send_modify(|s| apply(s, model, &message, freshness, true));
+                }
+                if matches!(message, Message::CustomEq(_)) {
+                    self.list_replies = self.list_replies.wrapping_add(1);
+                    self.show_kept_curves();
                 }
             }
             Err(error) => {

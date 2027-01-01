@@ -59,6 +59,45 @@ impl Form {
         }
     }
 
+    /// The write that gives the earbuds the curve of the answer `before` again, byte for byte; `None` where that answer is
+    /// no curve, or has a band past the app's range.
+    #[must_use]
+    pub fn put_back(self, before: &[u8]) -> Option<Ask> {
+        match self {
+            Self::Tozo(kind) => tozo_eq::put_back(kind, before),
+            Self::OneMore(bands) => bands.put_back(before),
+            Self::Motorola(bands) => motorola_eq::put_back(bands, before),
+        }
+    }
+
+    /// Whether the answers `one` and `other` have the same bytes where the gains are, whatever the rest says.
+    #[must_use]
+    pub fn same_gains(self, one: &[u8], other: &[u8]) -> bool {
+        let gains = |payload: &[u8]| -> Option<Vec<u8>> {
+            let picked = match self {
+                Self::Tozo(tozo_eq::Kind::Ten) => payload.get(..10)?.to_vec(),
+                Self::Tozo(tozo_eq::Kind::Senior) => {
+                    payload.as_chunks::<4>().0.iter().map(|b| b[2]).collect()
+                }
+                Self::OneMore(_) => payload
+                    .as_chunks::<7>()
+                    .0
+                    .iter()
+                    .flat_map(|[_, g0, g1, ..]| [*g0, *g1])
+                    .collect(),
+                Self::Motorola(_) => payload
+                    .get(13..)?
+                    .as_chunks::<16>()
+                    .0
+                    .iter()
+                    .flat_map(|record| record.get(4..8).unwrap_or_default().to_vec())
+                    .collect(),
+            };
+            Some(picked)
+        };
+        gains(one).is_some_and(|one| gains(other) == Some(one))
+    }
+
     /// The lowest and highest gain and the step of a moved band, in tenths of a dB.
     #[must_use]
     pub const fn range(self) -> (i8, i8, i8) {

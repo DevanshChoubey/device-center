@@ -231,6 +231,18 @@ impl CustomCurve {
 /// Why no curve is changed where the earbuds keep none: this app does not add one.
 pub const CUSTOM_EQ_NONE_SAVED: &str = "these earbuds keep no curve of your own, and Device Center does not add one. Save one in the maker's app first";
 
+/// Why no curve is changed where two saved curves have one number: a change could reach the other.
+pub const CUSTOM_EQ_SAME_NUMBER: &str =
+    "the earbuds list two curves under one number, so Device Center only shows them";
+
+/// Why a curve is not changed that differs from the one shown when the change was asked for.
+pub const CUSTOM_EQ_CHANGED: &str =
+    "this curve changed on the earbuds meanwhile, so nothing was sent. Look at it again";
+
+/// Why a curve is not changed whose name leaves no room for the curve in one message.
+pub const CUSTOM_EQ_NAME_LONG: &str =
+    "this curve's name is too long to send back, so Device Center only shows it";
+
 /// Why no curve is changed while the curve as it is cannot be saved on this computer.
 pub const CUSTOM_EQ_NOT_SAVED_HERE: &str =
     "the curve as it is now could not be saved on this computer, so nothing was sent";
@@ -571,6 +583,14 @@ fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
         }
         OppoSetting::CustomEq(_) => None,
     }
+}
+
+/// Whether two of `list` have one number: then none of them is changed ([`CUSTOM_EQ_SAME_NUMBER`]).
+#[must_use]
+pub fn same_number(list: &[CustomPreset]) -> bool {
+    let mut ids: Vec<u8> = list.iter().map(|p| p.id).collect();
+    ids.sort_unstable();
+    ids.windows(2).any(|w| matches!(w, [a, b] if a == b))
 }
 
 /// Whether this app changes the saved curve `preset` of `model`: it has the bands and a range the

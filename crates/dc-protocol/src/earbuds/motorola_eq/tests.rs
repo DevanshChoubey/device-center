@@ -79,3 +79,14 @@ fn whole_numbers_are_written_as_read() {
         assert_eq!(tenths(whole(value).unwrap()), Some(i32::from(value) * 10));
     }
 }
+
+// A gain between the app's whole dB goes back with its own bytes; one past the range does not.
+#[test]
+fn a_curve_between_the_steps_is_put_back_as_read() {
+    let before = payload([TWO_AND_A_HALF, ZERO, MINUS_10, ZERO, ZERO]);
+    let ask = put_back(5, &before).unwrap();
+    assert_eq!((ask.command, ask.payload), (0x0306, before));
+    // 10.02 dB.
+    let loud = payload([[0xEC, 0x51, 0x20, 0x41], ZERO, ZERO, ZERO, ZERO]);
+    assert_eq!(put_back(5, &loud), None);
+}

@@ -1246,8 +1246,11 @@ pub const HEYMELODY_CURVES: [u32; 38] = [
 ];
 
 /// The realme models whose saved curves are changed ([`REALME_CURVE_SOURCE`]).
-pub const REALME_CURVES: [u32; 7] = [
-    0x06_1012, 0x06_3C12, 0x06_5852, 0x06_6452, 0x06_6812, 0x06_4812, 0x06_4C12,
+pub const REALME_CURVES: [u32; 28] = [
+    0x06_1012, 0x06_3C12, 0x06_5852, 0x06_6452, 0x06_6812, 0x06_4812, 0x06_4C12, 0x05_1C52,
+    0x05_2052, 0x06_6012, 0x06_7052, 0x06_7852, 0x06_2012, 0x06_1C12, 0x06_3412, 0x06_3012,
+    0x06_6C12, 0x06_5C12, 0x06_5452, 0x06_5052, 0x06_7452, 0x06_2412, 0x05_0C12, 0x05_0812,
+    0x05_1412, 0x05_1812, 0x06_4012, 0x06_3812,
 ];
 
 /// The bands of a curve of the models of [`TEN_BAND_CURVES`], in Hz.
@@ -1255,6 +1258,12 @@ pub const TEN_BANDS: [u16; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000,
 
 /// The bands of a curve of every other model, in Hz.
 pub const SIX_BANDS: [u16; 6] = [62, 250, 1000, 4000, 8000, 16_000];
+
+/// The bands of a curve of the models of [`REALME_PRO_CURVES`], in Hz.
+pub const REALME_PRO_BANDS: [u16; 6] = [100, 170, 400, 4300, 9500, 12_000];
+
+/// The realme Buds Air 5 Pro and Air6 Pro, whose configs list other frequencies ([`REALME_CURVE_SOURCE`]).
+pub const REALME_PRO_CURVES: [u32; 2] = [0x06_1C12, 0x06_3012];
 
 /// The models whose catalogue entry lists ten bands ([`HEYMELODY_CURVE_SOURCE`], `eq.frequencies`).
 pub const TEN_BAND_CURVES: [u32; 10] = [

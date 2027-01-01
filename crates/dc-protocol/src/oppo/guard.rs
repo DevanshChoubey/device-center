@@ -34,8 +34,8 @@ pub use lists::{
     ANSWERED, BY_LINK, CURVE_CHANGE, CURVE_LIMIT, DUAL_WRITES, FIND_WRITES, FUNCTIONS,
     GAME_SHORT_BITMAP, GESTURE_WRITES, HEARING_WRITES, HEYMELODY_CURVE_SOURCE, HEYMELODY_CURVES,
     INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL, PRESETS_READ_BACK,
-    READ_BACK, REALME_CURVE_SOURCE, REALME_CURVES, SENT, SIX_BANDS, SWITCHES, TEN_BAND_CURVES,
-    TEN_BANDS,
+    READ_BACK, REALME_CURVE_SOURCE, REALME_CURVES, REALME_PRO_BANDS, REALME_PRO_CURVES, SENT,
+    SIX_BANDS, SWITCHES, TEN_BAND_CURVES, TEN_BANDS,
 };
 #[cfg(test)]
 pub(in crate::oppo) use official::tests::presets_of as makers_presets;
@@ -369,6 +369,8 @@ pub fn curve_bands(product_id: u32) -> Option<&'static [u16]> {
     listed.then(|| {
         if TEN_BAND_CURVES.contains(&product_id) {
             &TEN_BANDS[..]
+        } else if REALME_PRO_CURVES.contains(&product_id) {
+            &REALME_PRO_BANDS[..]
         } else {
             &SIX_BANDS[..]
         }

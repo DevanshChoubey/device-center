@@ -174,5 +174,31 @@ pub fn change(kind: Kind, curve: &Curve, last: &[u8]) -> Option<Ask> {
     })
 }
 
+/// The write that gives the earbuds the curve of the answer `before` again: its own bytes, whatever the step, in the app's
+/// range. `None` for another shape, or a gain past the range.
+#[must_use]
+pub fn put_back(kind: Kind, before: &[u8]) -> Option<Ask> {
+    let (curve, _) = read(kind, before)?;
+    if !curve
+        .steps()
+        .iter()
+        .all(|g| (-MAX_TENTHS..=MAX_TENTHS).contains(g))
+    {
+        return None;
+    }
+    let payload = match kind {
+        Kind::Ten => {
+            let mut out = before.get(..BANDS.checked_mul(2)?)?.to_vec();
+            out.push(1);
+            out
+        }
+        Kind::Senior => std::iter::once(1).chain(before.iter().copied()).collect(),
+    };
+    Some(Ask {
+        command: kind.change(),
+        payload,
+    })
+}
+
 #[cfg(test)]
 mod tests;

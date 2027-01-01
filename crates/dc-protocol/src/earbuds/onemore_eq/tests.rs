@@ -76,3 +76,16 @@ fn each_listed_name_is_a_1more_model() {
     }
     assert_eq!(all().filter(|m| bands(m).is_some()).count(), MODELS.len());
 }
+
+// A gain between two tenths of a dB (0.29 dB) is shown cut to a tenth, and goes back with its own bytes.
+#[test]
+fn a_curve_between_tenths_is_put_back_as_read() {
+    let mut raw = [1200; 10];
+    raw[0] = 1229;
+    let before = answer(raw);
+    assert_eq!(aero().read(&before).unwrap().0.steps()[0], 2);
+    assert_eq!(aero().put_back(&before).unwrap().payload, before);
+    // Past 3 dB is not sent, even where it still shows as 3.
+    raw[0] = 1501;
+    assert_eq!(aero().put_back(&answer(raw)), None);
+}

@@ -41,6 +41,16 @@ pub(crate) fn lines(s: &DeviceSnapshot, e: &EarbudsReadings) -> Vec<(String, Str
     lines
 }
 
+/// A gain in tenths of a dB, as `equalizer-curve` takes it.
+fn gain(tenths: i8) -> String {
+    let sign = if tenths < 0 { "-" } else { "" };
+    let size = tenths.unsigned_abs();
+    match size % 10 {
+        0 => format!("{sign}{}", size / 10),
+        part => format!("{sign}{}.{part}", size / 10),
+    }
+}
+
 /// What is said of the equalizer of the person's own.
 fn curve(own: &OwnCurve) -> String {
     let decibels = |tenths: i8| i32::from(tenths) / 10;
@@ -64,6 +74,15 @@ fn curve(own: &OwnCurve) -> String {
             own.frequencies.len()
         ),
     };
+    let shown = own.reading.as_ref().and_then(|said| said.value());
+    let differs = |old| shown.is_some_and(|w| *w.shown() != Choice::Curve(old));
+    if let Some(old) = own.before.filter(|old| differs(*old)) {
+        let gains: Vec<String> = old.steps().iter().map(|g| gain(*g)).collect();
+        text = format!(
+            "{text} Before the first change: put it back with `dcx set <device> earbuds equalizer-curve {}`.",
+            gains.join(",")
+        );
+    }
     if let Some(sent) = own.sent {
         let sent = Choice::Curve(sent.curve).label();
         text = format!("{text} Sent on this link: {sent}; not confirmed.");
@@ -90,5 +109,17 @@ fn words(choice: Choice) -> String {
         unrecognised(raw)
     } else {
         choice.label()
+    }
+}
+
+#[cfg(test)]
+mod gain_tests {
+    use super::gain;
+
+    // As `equalizer-curve` reads them back: tenths where there are any, and the sign of a gain under 1 dB.
+    #[test]
+    fn a_gain_is_written_as_the_command_takes_it() {
+        let words: Vec<String> = [29, 30, 0, -5, -35].into_iter().map(gain).collect();
+        assert_eq!(words, ["2.9", "3", "0", "-0.5", "-3.5"]);
     }
 }

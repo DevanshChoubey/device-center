@@ -63,18 +63,26 @@ writes (`eq/tests.rs`).
   apps stop at 6, so it is not done here. The master gain is the one the app sends, so nothing is louder than the app makes it.
 - **SOUNDPEATS goes by the firmware code** the earbuds told. The H3 (`S5`) has the starting curve that its real pair was sent, not the one of the server's data, which differs
   (a real device beats the official source). Nine codes have no curve in the data or one that the write cannot carry, among them the Echo headphones.
-- **Tried:** the app's writes to a real `S2`, `S5`, `S7` and `T2` were recorded. On every other model nobody is known to have tried it, and the app and `dcx` say so.
+- **Tried:** the app's writes to a real `S2`, `S5`, `S7`, `T2`, `S19` and `S22` were recorded. On every other model nobody is known to have tried it, and the app and `dcx` say so.
 - **Not done:** the makers' named presets, the hearing test's curve (never), and switching their sound effects off with a curve of the own, which the app does.
 
 ### TOZO
 
 Since 2027-01-01, 31 TOZO models take the ten-band curve (`000B` read, `100B` written) and six the "senior" curve with frequencies of its own (`0018`,
 `1018`): `earbuds/tozo_eq.rs`, from PairFree's reading of TOZO 5.5.2 (`docs/tozo/PROTOCOL.md` section 7; the app's function table and the marks that
-the maker's server gives each name, `data/tozo/`). The earbuds say their curve, so a change counts when they say the new one, and the curve first told on a
-link can be put back. Only the bands that are moved change, in the app's steps of 0.5 dB between -5 and +5; gains, Qs and frequencies that are not
+the maker's server gives each name, `data/tozo/`). The earbuds say their curve, so a change counts when they say the new one, and the curve from before the first change
+can be put back ("Old copies", below). Only the bands that are moved change, in the app's steps of 0.5 dB between -5 and +5; gains, Qs and frequencies that are not
 moved go back as told. The app's own numbers are not always such steps. A real AeroSound6 Pro's read, write and read-back were recorded (the tests use
 them); on every other model nobody is known to have tried it. Closed: every name that the server also puts on an Airoha or JuXin mark (their write
 carries filter coefficients, or another stack), the four that take only presets (`eq1`), and the NC9 Pro, which has no row.
+Checked name by name on 2027-01-01 against `server_products.json` and the function table of `commands.json`: each of the 31 has `custom_eq` and no `eq1` or
+`eq3` on every mark the server gives its name, each of the six has `eq3`, and none of those marks is on an Airoha or JuXin stack.
+
+### Old copies (TOZO, 1MORE, Motorola)
+
+Before the first change the curve's answer, byte for byte, is kept on this computer (`saved-curves.json`); nothing is sent where it cannot be. It stands
+over links and restarts while the earbuds hold what this app sent; another curve was made elsewhere and becomes the new old copy. "Put back" writes those very
+bytes, whatever the app's step, within the maker's range, and counts only when the earbuds say the same gain bytes.
 
 ### 1MORE
 

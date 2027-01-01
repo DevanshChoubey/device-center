@@ -39,6 +39,7 @@ use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe};
 use super::sony_v1::SessionEnd;
 use crate::earbuds::{Choice, Curve, EarbudsReadings, earbuds_unreadable, settings_unsupported};
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot};
 
 /// How long a question waits for its answer before the next one goes out.
@@ -62,6 +63,7 @@ pub(crate) async fn run_earbuds(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    curves: Curves,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
     let model = at_first(model);
@@ -81,6 +83,7 @@ pub(crate) async fn run_earbuds(
         doubtful: false,
         write: None,
         sending: None,
+        curves,
         code: None,
         leader: None,
         roles: [None; 2],
@@ -136,6 +139,8 @@ struct Session {
     doubtful: bool,
     /// The change in flight.
     write: Option<Write>,
+    /// Where a curve is kept before it is changed.
+    curves: Curves,
     /// The equalizer curve that is going out.
     sending: Option<Sending>,
     /// The firmware code the earbuds told, for the makers that have one.
@@ -456,7 +461,7 @@ impl Session {
                     self.value(*what, *byte, freshness);
                 }
                 Heard::Curve(curve, frequencies) if self.stage == Stage::Ready => {
-                    self.curve_told(*curve, frequencies, freshness);
+                    self.curve_told(*curve, frequencies, &frame.payload, freshness);
                 }
                 Heard::Setting(..) | Heard::Curve(..) | Heard::Refused => {}
             }
@@ -575,11 +580,22 @@ impl Session {
     }
 
     /// The earbuds said how their equalizer of the person's own is.
-    fn curve_told(&mut self, curve: Curve, frequencies: &[u32], freshness: Freshness) {
+    fn curve_told(
+        &mut self,
+        curve: Curve,
+        frequencies: &[u32],
+        payload: &[u8],
+        freshness: Freshness,
+    ) {
+        // A put back counts only when the earbuds have the very bytes again, not just the same tenths.
+        if self.not_put_back(curve, payload) {
+            self.doubtful = true;
+        }
+        let before = self.old_copy(curve).and_then(|old| self.curve_of(&old));
         self.readings(|e| {
             if let Some(own) = e.curve.as_mut() {
                 frequencies.clone_into(&mut own.frequencies);
-                own.before.get_or_insert(curve);
+                own.before = before;
             }
         });
         self.told(What::Curve, Choice::Curve(curve), freshness);

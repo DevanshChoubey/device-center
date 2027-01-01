@@ -356,7 +356,7 @@ fn paced(buds: Buds, name: &str, earlier: Option<DeviceSnapshot>) -> Paced {
         clock,
         state_tx,
         commands_rx,
-        crate::oppo_curves::Curves::default(),
+        crate::saved_curves::Curves::default(),
     ));
     Paced {
         writes,

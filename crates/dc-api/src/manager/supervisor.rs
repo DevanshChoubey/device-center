@@ -262,7 +262,7 @@ struct Given {
     /// The fixed Xiaomi handshake challenge of a replay, if any.
     challenge: Option<[u8; 16]>,
     /// Where a curve is kept before it is changed.
-    curves: crate::oppo_curves::Curves,
+    curves: crate::saved_curves::Curves,
 }
 
 impl SessionKind {
@@ -353,7 +353,9 @@ impl SessionKind {
                 run_airpods(link, reopen, clock, model, state, commands).await
             }
             Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
-            Self::Earbuds { model, .. } => run_earbuds(link, model, clock, state, commands).await,
+            Self::Earbuds { model, .. } => {
+                run_earbuds(link, model, clock, state, commands, given.curves).await
+            }
             Self::Vivo { model } => run_vivo(link, model, clock, state, commands).await,
             Self::Jbl { model, address, .. } => {
                 run_jbl(link, model, *address, clock, state, commands).await

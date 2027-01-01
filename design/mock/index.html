@@ -2384,7 +2384,7 @@ function kitRow(d, r, c) {
   if (r.type === "reason") return [`<div class="status-line">${kitSay(r.text)}</div>`];
   /* A curve that is sent and never read back (brands/earbuds.js): a button. f: "key.send": "wait" | "sent=V". */
   /* An equalizer the earbuds say back (brands/earbuds.js): the curve from before the first change can be put back. */
-  if (r.type === "backcurve") return [fr("The curve from before", "What the earbuds had when this connection began", `<button class="btn small" ${c.lock ? "disabled" : ""}>Put back</button>`)];
+  if (r.type === "backcurve") return [fr("The curve from before", "What it was before the first change", `<button class="btn small" ${c.lock ? "disabled" : ""}>Put back</button>`)];
   if (r.type === "sendcurve") {
     const [st, what] = fv(`${d.id}.${r.key}.send`, "").split("="), busy = st === "wait";
     const line = st === "cut" ? `<div class="status-line err" role="status">The link dropped while the curve was going out, so only part of it may have been taken. Send it again.</div>` : busy ? fwait("Sending your curve…") : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${what}. The ${kitWord(d)} can't confirm it.</div>` : "";

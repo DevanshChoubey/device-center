@@ -119,8 +119,10 @@ pub struct Spec {
 }
 
 /// The firmware codes whose curve the maker's app was recorded writing to a real pair (PairFree `data/soundpeats/test_vectors.json`,
-/// `eq_layout`, and `docs/soundpeats/PROTOCOL.md` section 11). On every other model nobody is known to have tried it.
-const RECORDED: &[&str] = &["S2", "S5", "S7", "T2"];
+/// `eq_layout`, `docs/soundpeats/PROTOCOL.md` section 11, and for S19 and S22 the "curves `PeatsAudio` sent" of
+/// `data/soundpeats/reports/S19_0.2.9_recording.txt` and `S22_0.7.5_recording.txt`). On every other model nobody is known to
+/// have tried it.
+const RECORDED: &[&str] = &["S19", "S2", "S22", "S5", "S7", "T2"];
 
 impl Spec {
     /// Each slider's frequency, in tenths of a hertz.

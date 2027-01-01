@@ -145,5 +145,23 @@ pub fn change(bands: usize, curve: &Curve, last: &[u8]) -> Option<Ask> {
     })
 }
 
+/// The write that gives the earbuds the curve of the answer `before` again: its own bytes. `None` for another shape, or a
+/// gain past the app's range.
+#[must_use]
+pub fn put_back(bands: usize, before: &[u8]) -> Option<Ask> {
+    read(bands, before)?;
+    // The bits of a number without its sign grow with its size.
+    let most = u32::from_le_bytes(whole(max_tenths(bands).checked_div(STEP_TENTHS)?)?);
+    let records = before.get(HEAD..)?.as_chunks::<RECORD>().0;
+    let inside = records.iter().all(|record| {
+        let [_, _, _, _, g0, g1, g2, g3, ..] = *record;
+        u32::from_le_bytes([g0, g1, g2, g3]) & 0x7FFF_FFFF <= most
+    });
+    inside.then(|| Ask {
+        command: WRITE,
+        payload: before.to_vec(),
+    })
+}
+
 #[cfg(test)]
 mod tests;

@@ -470,7 +470,8 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
 - **Which models.** The rows whose entry has `customEq` (PN-OPPO-371, 43 entries) and BudsLink's Buds Air 7 and Air 7
   Pro (`customEqSupport`, deviceConfigs/RealmeBudsAir7.js L17, RealmeBudsAir7Pro.js L17), which the private source's
   entries leave out. That is a dispute on the row, not on a byte: the list is only read, and only where the link's
-  bitmap sets bit 34, so the earbuds settle it themselves (`oppo/models/sound.rs`, `CUSTOM_EQ_MODELS`, 45 rows).
+  bitmap sets bit 34, so the earbuds settle it themselves (`oppo/models/sound.rs`, `CUSTOM_EQ_MODELS`: these 45 rows,
+  and the 21 of realme Link below).
 - **Read only where the bitmap lists it.** The private notes' source reads it only where bit 34 is set (PN-OPPO-369,
   PN-OPPO-370). Where the link has no bitmap byte for bit 34 (no answer, another status, a status alone) it is not
   read and says the capabilities were not read; where bit 34 is clear it says the earbuds do not list it. The next
@@ -492,18 +493,25 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
   names action 1 "add" and 2 "save and use" (`CATALOG_MAPPING.md`); the private notes (PN-OPPO-368) and BudsLink
   `setCustomEq` (opoBudsSocket.js L710-733, opoBudsConfig.js L103-108: add `01`, modify `02`, delete `03`, request
   `05`) give the same layout. `rbc` L48 names the command only.
-- **Which models.** The 45 rows whose list is read, each with `eq.custom` in the maker's own data: 38 in PairFree
-  `data/oneplus/devices.json` (HeyMelody's catalogue), 7 realme in `data/oneplus/realme.json` (realme Link 5.8.811),
-  67877f47 (`HEYMELODY_CURVES`, `REALME_CURVES`). Only with the bands of the model's catalogue entry (ten on the ten
-  models of `TEN_BAND_CURVES`, six on the rest) and a range inside -6 to +6 (`CURVE_LIMIT`); a list that reports other
-  bands or a wider range is shown only.
+- **Which models.** The 66 rows whose list is read, each with `eq.custom` in the maker's own data: 38 in PairFree
+  `data/oneplus/devices.json` (HeyMelody's catalogue), 28 realme in `data/oneplus/realme.json` (realme Link 5.8.811),
+  67877f47 (`HEYMELODY_CURVES`, `REALME_CURVES`). 21 of those 28 were added on 2027-01-01: neither the private notes nor
+  BudsLink gives them a curve, realme Link's own configs do, and the earbuds still have to list bit 34 before anything is
+  read. Left out: TechLife Buds T200 Lite (`067C52`), which is no row of the model table. Only with the bands of the
+  model's catalogue entry (ten on the ten models of `TEN_BAND_CURVES`; 100, 170, 400, 4300, 9500, 12000 Hz on the Air 5
+  Pro and Air6 Pro; else six) and a range inside -6 to +6 (`CURVE_LIMIT`); a list that reports other bands or a wider
+  range is shown only.
 - **Selection.** The maker's app "saves and uses" and rbc "stores and makes active"; PairFree also says selection is a
   separate operation. The app says that saving selects the curve, does not count the selected flag in the confirmation,
   and reads the preset in use (`010F`) afterwards, so what is shown is what the earbuds say.
-- **Order of a change.** Read the list; refuse unless the curve is in it and the list decodes whole; save the curve as it
-  is on this computer (`oppo-curves.json`, the first per device and preset; nothing is sent if that fails); send once;
-  read the list until the curve is the new one and every other curve is unchanged, or 5 s. Anything else is "not
-  confirmed". Put back sends the saved gains the same way.
+- **Order of a change.** Read the list; refuse unless the curve is in it as it was shown (name and gains), the list
+  decodes whole and no two curves have one number; keep the curve as it is on this computer; send once; read the list
+  until the curve is the new one and every other curve is unchanged, or 5 s. Anything else is "not confirmed". A refusal
+  is followed by a read too.
+- **The old copy** (`saved-curves.json`, per device and preset number): the gains and the name. It stands while the
+  earbuds hold what this app sent, or what it was; a curve with other gains or another name was changed or made elsewhere
+  and becomes the new old copy before anything is sent over it. Put back is offered only onto a curve with the same number
+  and name that holds what this app left there. Nothing is sent where the file cannot be written.
 - **Nobody is known to have tried it** on a real pair, and the app and `dcx` say so.
 - **Earbuds with no saved curve** are sent nothing: this app does not add one.
 - **Not read.** The push `0506` (a preset changed) is not decoded; the scrubber masks it.

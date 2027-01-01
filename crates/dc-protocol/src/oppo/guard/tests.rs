@@ -2210,5 +2210,10 @@ fn every_model_whose_curves_change_has_a_maker_s_source() {
     assert!(TEN_BAND_CURVES.iter().all(|m| HEYMELODY_CURVES.contains(m)));
     assert_eq!(curve_bands(0x06_4414), Some(&SIX_BANDS[..]));
     assert_eq!(curve_bands(0x06_7814), Some(&TEN_BANDS[..]));
+    assert_eq!(curve_bands(0x06_1C12), Some(&REALME_PRO_BANDS[..]));
+    assert_eq!(
+        curve_bands(0x06_3012),
+        Some(&[100, 170, 400, 4300, 9500, 12_000][..])
+    );
     assert_eq!(curve_bands(0x05_0410), None);
 }

@@ -79,6 +79,24 @@ impl Bands {
         Some((Curve::new(&gains)?, hz))
     }
 
+    /// The write that gives the earbuds the curve of the answer `before` again: its own bytes, fractions of a tenth and
+    /// all. `None` for another shape, or a band past the app's range.
+    #[must_use]
+    pub fn put_back(&self, before: &[u8]) -> Option<Ask> {
+        self.read(before)?;
+        let most = u16::from(MAX_TENTHS.unsigned_abs()).checked_mul(10)?;
+        let inside = before
+            .as_chunks::<RECORD>()
+            .0
+            .iter()
+            .zip(self.zero)
+            .all(|([_, g0, g1, ..], zero)| u16::from_be_bytes([*g0, *g1]).abs_diff(zero) <= most);
+        inside.then(|| Ask {
+            command: WRITE,
+            payload: before.to_vec(),
+        })
+    }
+
     /// The change to `curve`, built on `last`, the answer the earbuds last gave. `None` where a band that changes is not a whole
     /// dB of the app's range, or `last` is no curve.
     #[must_use]

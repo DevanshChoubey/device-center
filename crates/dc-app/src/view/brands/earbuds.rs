@@ -394,7 +394,7 @@ fn read_back(
         .filter(|before| *before != shown)
         .map(|before| OwnButton {
             title: "The curve from before",
-            sub: "What the earbuds had when this connection began",
+            sub: "What it was before the first change",
             word: "Put back",
             curve: before,
             enabled,

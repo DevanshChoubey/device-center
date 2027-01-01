@@ -25,7 +25,7 @@ use crate::theme::size::GROUP_TITLE_MARGIN_TOP;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
-use crate::view::oppo::curve::{SAVE, curves};
+use crate::view::oppo::curve::{Draft, SAVE, curves};
 use crate::view::oppo::extras::{CUSTOM_ROW, ExtraRow, groups};
 use crate::view::oppo::sections::{Section, sections};
 use crate::view::oppo::{
@@ -109,7 +109,7 @@ fn saved_curves(
 ) -> Option<Setting> {
     let key = |preset: u8| Id::new(("oppo-curve", device.id, preset));
     let cards = curves(device, &core.writes, |preset| {
-        ui.data(|d| d.get_temp::<CustomCurve>(key(preset)))
+        ui.data(|d| d.get_temp::<Draft>(key(preset)))
     });
     let draw = Draw {
         name: display_name(device),
@@ -119,8 +119,14 @@ fn saved_curves(
     let setting = |curve| Setting::Oppo(OppoSetting::CustomEq(curve));
     let mut asked = None;
     for card in cards {
-        let keep = |ui: &mut Ui, curve: CustomCurve| {
-            ui.data_mut(|d| d.insert_temp(key(card.preset), curve));
+        let keep = |ui: &mut Ui, curve: CustomCurve, sent: bool| {
+            let draft = Draft {
+                curve,
+                from: card.now,
+                name: card.name.clone(),
+                sent,
+            };
+            ui.data_mut(|d| d.insert_temp(key(card.preset), draft));
             ui.ctx().request_repaint();
         };
         let moved = ui
@@ -129,7 +135,7 @@ fn saved_curves(
             })
             .inner;
         if let Some(curve) = moved {
-            keep(ui, curve);
+            keep(ui, curve, false);
         }
         ui.add_space(GROUP_TITLE_MARGIN_TOP);
         group(ui, pal, |ui| {
@@ -141,13 +147,14 @@ fn saved_curves(
                 pal,
                 |ui| {
                     if btn(ui, SAVE, BtnKind::Primary, true, card.save, pal).clicked() {
+                        keep(ui, card.draft, true);
                         asked = Some(setting(card.draft));
                     }
                     // Only the sliders move; nothing is sent.
                     if let Some(flat) = card.flat
                         && btn(ui, "Flat", BtnKind::Plain, true, card.enabled, pal).clicked()
                     {
-                        keep(ui, flat);
+                        keep(ui, flat, false);
                     }
                 },
             );
@@ -160,7 +167,7 @@ fn saved_curves(
                     pal,
                     |ui| {
                         if btn(ui, "Put back", BtnKind::Plain, true, card.enabled, pal).clicked() {
-                            ui.data_mut(|d| d.remove::<CustomCurve>(key(card.preset)));
+                            ui.data_mut(|d| d.remove::<Draft>(key(card.preset)));
                             asked = Some(setting(before));
                         }
                     },

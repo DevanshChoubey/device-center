@@ -8,7 +8,7 @@
 //! Lockstep replay makes every write part of the expectation: an extra, missing or re-sent frame
 //! is a mismatch and closes the link.
 
-use crate::oppo_curves::Curves;
+use crate::saved_curves::Curves;
 use std::fmt::Write as _;
 use std::pin::Pin;
 use std::sync::Arc;

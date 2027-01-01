@@ -18,6 +18,7 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::earbuds::{Curve, EarbudsSetting, earbuds_profile};
+use crate::saved_curves::Curves;
 use crate::session::COMMAND_CAPACITY;
 use crate::snapshot::SettingsSupport;
 use crate::{Setting, WriteOutcome};
@@ -100,6 +101,18 @@ struct Device {
 }
 
 async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
+    connect_keeping(name, lines, Curves::default()).await
+}
+
+/// A folder for old copies of curves, and the store that keeps them there.
+fn store() -> (tempfile::TempDir, Curves) {
+    let dir = tempfile::tempdir().unwrap();
+    let curves = Curves::default();
+    curves.keep_in(dir.path());
+    (dir, curves)
+}
+
+async fn connect_keeping(name: &str, lines: &[(u32, String)], curves: Curves) -> Device {
     let model = model_by_name(name).unwrap();
     let mut text = format!("# provenance: derived-doc\n# model: {name}\n");
     for (at, frame) in lines {
@@ -124,7 +137,7 @@ async fn connect(name: &str, lines: &[(u32, String)]) -> Device {
     earbuds_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_earbuds(link, model, clock, state_tx, rx));
+    tokio::spawn(run_earbuds(link, model, clock, state_tx, rx, curves));
     sleep(Duration::from_millis(200)).await;
     Device {
         transport,
@@ -1293,40 +1306,105 @@ async fn before_the_model_is_known_no_curve_goes_out() {
     e.check();
 }
 
-/// The recorded curve of a real `AeroSound6` Pro (`data/tozo/research/vectors.json`) is read, one band moved to 3.5 dB is written
-/// with the others as they were told, and it counts when the earbuds say it back.
-#[tokio::test(start_paused = true)]
-async fn a_tozo_curve_is_read_changed_and_read_back() {
-    const HELD: &str = "14 00 1d 00 32 00 1d 00 64 00 10 00 c8 00 08 00 90 01 00 01 20 03 07 01 40 06 09 01 80 0c 0f 01 00 19 10 01 00 32 1e 02";
-    let mut bands = hex(HELD);
+/// The recorded curve of a real `AeroSound6` Pro (`data/tozo/research/vectors.json`).
+const AERO_HELD: &str = "14 00 1d 00 32 00 1d 00 64 00 10 00 c8 00 08 00 90 01 00 01 20 03 07 01 40 06 09 01 80 0c 0f 01 00 19 10 01 00 32 1e 02";
+
+/// A TOZO frame.
+fn tozo_frame(head: &str, body: &[u8]) -> String {
+    let sum = body.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
+    format!("{head}{} {sum:02x}", line(body))
+}
+
+/// [`AERO_HELD`] with the first band at 3.5 dB.
+fn aero_moved() -> Vec<u8> {
+    let mut bands = hex(AERO_HELD);
     bands[2] = 0x23;
-    let frame = |head: &str, body: &[u8]| {
-        let sum = body.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
-        format!("{head}{} {sum:02x}", line(body))
-    };
+    bands
+}
+
+/// The write of the senior curve `bands`, saved, and its answers: acknowledged, then asked for and told.
+fn aero_write(at: u32, bands: &[u8]) -> Vec<(u32, String)> {
     let mut write = vec![1];
-    write.extend(&bands);
-    let lines = [
-        (200, frame("out 10 18 29", &write)),
-        (210, "in 10 18 01 00 00".to_owned()),
-        (1200, "out 00 18 00 00".to_owned()),
-        (1210, frame("in 00 18 28", &bands)),
-    ];
+    write.extend(bands);
+    vec![
+        (at, tozo_frame("out 10 18 29", &write)),
+        (at.saturating_add(10), "in 10 18 01 00 00".to_owned()),
+        (at.saturating_add(1000), "out 00 18 00 00".to_owned()),
+        (at.saturating_add(1010), tozo_frame("in 00 18 28", bands)),
+    ]
+}
+
+async fn aero(lines: &[(u32, String)], curves: Curves) -> Device {
     let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
-    let e = connect("TOZO AeroSound6 Pro", &after(AEROSOUND, &lines)).await;
-    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
-    let held = curve(&[29, 29, 16, 8, 0, 7, 9, 15, 16, 30]);
-    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(held)));
-    assert_eq!(own.frequencies[0], 200);
-    assert_eq!(own.before.map(Choice::Curve), Some(held));
-    let moved = curve(&[35, 29, 16, 8, 0, 7, 9, 15, 16, 30]);
-    assert_eq!(e.set(What::Curve, moved).await, CONFIRMED);
-    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(moved)));
-    let own = e.state.borrow().earbuds.clone().unwrap().curve.unwrap();
+    connect_keeping("TOZO AeroSound6 Pro", &after(AEROSOUND, &lines), curves).await
+}
+
+fn own_curve_of(e: &Device) -> crate::earbuds::OwnCurve {
+    e.state.borrow().earbuds.clone().unwrap().curve.unwrap()
+}
+
+fn held() -> Choice {
+    curve(&[29, 29, 16, 8, 0, 7, 9, 15, 16, 30])
+}
+
+fn moved() -> Choice {
+    curve(&[35, 29, 16, 8, 0, 7, 9, 15, 16, 30])
+}
+
+/// The recorded curve is read, one band moved to 3.5 dB is written with the others as they were told, and it counts when the
+/// earbuds say it back. The old curve has gains between the app's steps: it goes back with the very bytes that were read.
+#[tokio::test(start_paused = true)]
+async fn a_tozo_curve_is_changed_and_put_back_byte_for_byte() {
+    let (_dir, curves) = store();
+    let lines = [
+        aero_write(200, &aero_moved()),
+        aero_write(1210, &hex(AERO_HELD)),
+    ]
+    .concat();
+    let e = aero(&lines, curves).await;
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(held())));
+    assert_eq!(own_curve_of(&e).frequencies[0], 200);
+    assert_eq!(own_curve_of(&e).before, None, "nothing was changed yet");
+    assert_eq!(e.set(What::Curve, moved()).await, CONFIRMED);
+    assert_eq!(own_curve_of(&e).before.map(Choice::Curve), Some(held()));
+    assert_eq!(e.set(What::Curve, held()).await, CONFIRMED);
+    assert_eq!(e.value(What::Curve), Some(WriteState::Confirmed(held())));
+    assert_eq!(own_curve_of(&e).before, None, "it is back");
+    e.check();
+}
+
+/// The old copy is on disk: a later link, or a later start of the app, still offers it while the earbuds hold what was sent,
+/// and not over a curve that something else made.
+#[tokio::test(start_paused = true)]
+async fn the_old_curve_outlives_the_link() {
+    let (_dir, curves) = store();
+    let e = aero(&aero_write(200, &aero_moved()), curves.clone()).await;
+    assert_eq!(e.set(What::Curve, moved()).await, CONFIRMED);
+    let later = |bands: &[u8]| {
+        let mut text = AEROSOUND.to_owned();
+        let held = tozo_frame("", &hex(AERO_HELD));
+        text = text.replace(held.trim(), tozo_frame("", bands).trim());
+        text
+    };
+    let text = later(&aero_moved());
+    assert_ne!(text, AEROSOUND);
+    let e = connect_keeping("TOZO AeroSound6 Pro", &after(&text, &[]), curves.clone()).await;
+    assert_eq!(own_curve_of(&e).before.map(Choice::Curve), Some(held()));
+    let mut foreign = aero_moved();
+    foreign[6] = 0x05;
+    let text = later(&foreign);
+    let e = connect_keeping("TOZO AeroSound6 Pro", &after(&text, &[]), curves).await;
+    assert_eq!(own_curve_of(&e).before, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn no_curve_is_sent_while_the_old_one_cannot_be_saved() {
+    let e = aero(&[], Curves::default()).await;
     assert_eq!(
-        own.before.map(Choice::Curve),
-        Some(held),
-        "the one to put back"
+        e.set(What::Curve, moved()).await,
+        Err(ApiError::Refused {
+            reason: crate::oppo::CUSTOM_EQ_NOT_SAVED_HERE
+        })
     );
     e.check();
 }

@@ -7,10 +7,10 @@ use std::path::Path;
 use super::nord3::{AIR7_PRO_BITMAP, nord3_with};
 use super::*;
 use crate::oppo::{
-    CUSTOM_EQ_BANDS_NOT_KNOWN, CUSTOM_EQ_NONE_SAVED, CUSTOM_EQ_NOT_SAVED_HERE, CustomCurve,
-    OppoSetting,
+    CUSTOM_EQ_BANDS_NOT_KNOWN, CUSTOM_EQ_CHANGED, CUSTOM_EQ_NAME_LONG, CUSTOM_EQ_NONE_SAVED,
+    CUSTOM_EQ_NOT_SAVED_HERE, CUSTOM_EQ_SAME_NUMBER, CustomCurve, OppoSetting,
 };
-use crate::oppo_curves::Curves;
+use crate::saved_curves::{Curve, Curves};
 
 const BANDS: [u16; 6] = [62, 250, 1000, 4000, 8000, 16000];
 const OLD: [i8; 6] = [-6, -1, 0, 1, 2, 6];
@@ -86,6 +86,17 @@ fn kept_in(dir: &Path) -> Curves {
     curves
 }
 
+/// The old copy kept in `dir` for preset 4, named "C", while the earbuds hold `gains`.
+fn kept(dir: &Path, gains: [i8; 6]) -> Option<Vec<i8>> {
+    let now = Curve {
+        slot: 4,
+        name: "C",
+        mark: gains.iter().map(|g| g.to_ne_bytes()[0]).collect(),
+    };
+    let old = kept_in(dir).before(DeviceId::from_bytes(ID), &now)?;
+    Some(old.iter().map(|b| i8::from_ne_bytes([*b])).collect())
+}
+
 fn gains(s: &DeviceSnapshot, id: u8) -> Vec<i8> {
     let list = s.oppo.as_ref().unwrap().custom_eq.value().unwrap();
     let preset = list.iter().find(|p| p.id == id).unwrap();
@@ -106,7 +117,7 @@ async fn a_curve_is_kept_sent_once_and_confirmed_by_the_list() {
     assert_eq!(gains(&s, 4), NEW);
     let old = CustomCurve::new(4, &OLD).unwrap();
     assert_eq!(s.oppo.as_ref().unwrap().custom_before, [old]);
-    assert_eq!(kept_in(dir.path()).of(DeviceId::from_bytes(ID)), [old]);
+    assert_eq!(kept(dir.path(), NEW), Some(OLD.to_vec()));
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
@@ -160,6 +171,97 @@ async fn earbuds_with_no_saved_curve_are_sent_nothing() {
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }
 
+// The curve was edited in the maker's app since this app last wrote it: what the earbuds hold now is kept before it is
+// written over, and that is what can be put back.
+#[tokio::test(start_paused = true)]
+async fn a_curve_changed_elsewhere_becomes_the_old_copy() {
+    let foreign = [4, 4, 4, 4, 4, 4];
+    let dir = tempfile::tempdir().unwrap();
+    // This app once took [1; 6] to [2; 6]; the earbuds now list OLD, which is neither.
+    let now = Curve {
+        slot: 4,
+        name: "C",
+        mark: vec![1; 6],
+    };
+    kept_in(dir.path())
+        .keep(DeviceId::from_bytes(ID), &now, &[1; 6], &[2; 6])
+        .unwrap();
+    assert_eq!(
+        kept(dir.path(), foreign),
+        None,
+        "a foreign curve gets no offer"
+    );
+    let after = [preset(4, true, NEW), preset(5, false, OLD)];
+    let script = sent(&after)
+        .push_step(step(0x010F, &[], &[0x00, 0x04]))
+        .push_step(step(0x0124, &[], &BASS_ONE));
+    let (_h, outcome, s) = write(&script, kept_in(dir.path())).await;
+    assert_eq!(outcome, Ok(WriteOutcome::Confirmed));
+    let old = CustomCurve::new(4, &OLD).unwrap();
+    assert_eq!(s.oppo.as_ref().unwrap().custom_before, [old]);
+    assert_eq!(kept(dir.path(), NEW), Some(OLD.to_vec()));
+}
+
+// The list read right before has other gains than the one shown: nothing is sent.
+#[tokio::test(start_paused = true)]
+async fn a_curve_that_changed_since_it_was_shown_is_not_written_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let changed = [preset(4, false, NEW), preset(5, true, OLD)];
+    let script = listed(&before()).push_step(at(0x0122, &[], &list(&changed), 1000));
+    let (h, outcome, _) = write(&script, kept_in(dir.path())).await;
+    assert_eq!(
+        outcome,
+        Err(ApiError::NotSupported {
+            reason: CUSTOM_EQ_CHANGED
+        })
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
+// Two curves under one number: a change could reach the other, so none of the list is changed.
+#[tokio::test(start_paused = true)]
+async fn two_curves_with_one_number_are_only_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    for number in [4, 5] {
+        let twice = [
+            preset(4, false, OLD),
+            preset(number, false, NEW),
+            preset(5, true, OLD),
+        ];
+        let (h, outcome, _) = write(&listed(&twice), kept_in(dir.path())).await;
+        assert_eq!(
+            outcome,
+            Err(ApiError::NotSupported {
+                reason: CUSTOM_EQ_SAME_NUMBER
+            })
+        );
+        h.at(9000).await;
+        assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_name_that_leaves_no_room_for_the_curve_says_so() {
+    let mut long = vec![0x00, 0xFA, 0x06, 0x04, 230];
+    long.extend([b'n'; 230]);
+    long.push(6);
+    for hz in BANDS {
+        long.extend(hz.to_le_bytes());
+        long.push(0);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (h, outcome, _) = write(&listed(&[long]), kept_in(dir.path())).await;
+    assert_eq!(
+        outcome,
+        Err(ApiError::NotSupported {
+            reason: CUSTOM_EQ_NAME_LONG
+        })
+    );
+    h.at(9000).await;
+    assert_eq!(h.transport.mismatches(), Vec::<String>::new());
+}
+
 // The list read right before differs from the one shown: the curve to change is gone.
 #[tokio::test(start_paused = true)]
 async fn a_curve_that_is_gone_before_the_change_is_not_sent() {
@@ -179,15 +281,18 @@ async fn a_curve_that_is_gone_before_the_change_is_not_sent() {
 #[tokio::test(start_paused = true)]
 async fn a_change_the_earbuds_refuse_says_so() {
     let dir = tempfile::tempdir().unwrap();
+    // Refused, and the list is read again: it shows what the earbuds keep now.
+    let now = [preset(4, false, NEW), preset(5, true, OLD)];
     let script = listed(&before())
         .push_step(at(0x0122, &[], &list(&before()), 1000))
-        .push_step(step(0x0418, &CHANGE, &[0x01]));
+        .push_step(step(0x0418, &CHANGE, &[0x01]))
+        .push_step(step(0x0122, &[], &list(&now)));
     let (h, outcome, s) = write(&script, kept_in(dir.path())).await;
     assert!(
         matches!(outcome, Err(ApiError::Refused { .. })),
         "{outcome:?}"
     );
-    assert_eq!(gains(&s, 4), OLD);
+    assert_eq!(gains(&s, 4), NEW);
     h.at(9000).await;
     assert_eq!(h.transport.mismatches(), Vec::<String>::new());
 }

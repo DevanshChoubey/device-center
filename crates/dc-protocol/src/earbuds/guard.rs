@@ -452,6 +452,16 @@ pub fn curve_change(
     own_frame(model, &ask, sequence)
 }
 
+/// The change that gives that equalizer the curve of the answer `before` again, byte for byte.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one, [`Refused::NotReadYet`] for an answer that is no curve of its range.
+pub fn curve_put_back(model: &Model, before: &[u8], sequence: u16) -> Result<Vec<u8>, Refused> {
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    let ask = form.put_back(before).ok_or(Refused::NotReadYet)?;
+    own_frame(model, &ask, sequence)
+}
+
 /// A frame of the equalizer: checked against what is never sent, like every other.
 fn own_frame(model: &Model, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
     let never = NEVER_SENT

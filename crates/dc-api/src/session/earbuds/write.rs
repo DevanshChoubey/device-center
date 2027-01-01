@@ -13,7 +13,9 @@ use tokio::time::Instant;
 use tracing::debug;
 
 use super::{Session, Stage, WAIT};
-use crate::earbuds::{EarbudsSetting, change_refused};
+use crate::earbuds::{Curve, EarbudsSetting, change_refused};
+use crate::oppo::CUSTOM_EQ_NOT_SAVED_HERE;
+use crate::saved_curves::Curve as Kept;
 use crate::session::reading::{time_out, update};
 use crate::{ApiError, Setting, WriteOutcome};
 
@@ -27,12 +29,28 @@ const ASK_AGAIN: Duration = Duration::from_secs(3);
 #[derive(Debug)]
 pub(super) struct Write {
     setting: EarbudsSetting,
+    /// The old copy that goes back, where this change is a put back.
+    put_back: Option<Vec<u8>>,
     /// When the change went out.
     sent: Option<Instant>,
     /// When the value is asked for next.
     ask_at: Instant,
     due: Instant,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
+}
+
+/// A curve's values as the store tells curves apart.
+fn mark(curve: Curve) -> Vec<u8> {
+    curve.steps().iter().map(|g| g.to_ne_bytes()[0]).collect()
+}
+
+/// The earbuds' one curve of the person's own.
+fn kept_curve(curve: Curve) -> Kept<'static> {
+    Kept {
+        slot: 0,
+        name: "",
+        mark: mark(curve),
+    }
 }
 
 impl Write {
@@ -77,6 +95,7 @@ impl Session {
                 let due = after(Instant::now(), WAIT.saturating_mul(2));
                 self.write = Some(Write {
                     setting,
+                    put_back: None,
                     sent: None,
                     ask_at: due,
                     due,
@@ -136,6 +155,14 @@ impl Session {
                 });
             }
         }
+        // A curve the earbuds say is on the disk before it is written over.
+        if let Choice::Curve(curve) = choice
+            && !self.keep_before(curve)
+        {
+            return Err(ApiError::Refused {
+                reason: CUSTOM_EQ_NOT_SAVED_HERE,
+            });
+        }
         let now = self.clock.now();
         let mut begun = false;
         self.readings(|e| {
@@ -161,10 +188,21 @@ impl Session {
     /// The bytes of a change that waits to be sent. It is asked for them once.
     pub(super) fn change_to_send(&mut self) -> Option<Vec<u8>> {
         let setting = self.write.as_ref().filter(|w| w.sent.is_none())?.setting;
-        let bytes = self.bytes(setting);
+        // Once more: what the earbuds have may have changed while the question in flight was waited for.
+        let (kept, put_back) = if let Choice::Curve(curve) = setting.choice {
+            (self.keep_before(curve), self.put_back_of(curve))
+        } else {
+            (true, None)
+        };
+        let bytes = if kept {
+            self.bytes(setting)
+        } else {
+            Err(guard::Refused::NotReadYet)
+        };
         self.sequence = self.sequence.wrapping_add(1);
         let write = self.write.as_mut()?;
         let now = Instant::now();
+        write.put_back = put_back;
         write.sent = Some(now);
         write.due = after(now, TIME);
         write.ask_at = after(now, FIRST_ASK);
@@ -178,6 +216,9 @@ impl Session {
         {
             let told = self.last.iter().find(|f| f.command == ask.command);
             let told = told.ok_or(guard::Refused::NotReadYet)?;
+            if let Some(before) = self.put_back_of(curve) {
+                return guard::curve_put_back(self.model, &before, self.sequence);
+            }
             return guard::curve_change(self.model, &curve, &told.payload, self.sequence);
         }
         let last = carried(self.model, setting.what, setting.choice, &self.last);
@@ -188,6 +229,55 @@ impl Session {
             last,
             self.sequence,
         )
+    }
+
+    /// The curve of an answer to the curve's question.
+    pub(super) fn curve_of(&self, payload: &[u8]) -> Option<Curve> {
+        let form = readable::form(self.model)?;
+        let (curve, _) = form.read(form.question().command, payload)?;
+        Some(curve)
+    }
+
+    /// The old copy kept for these earbuds that can be put back while they hold `now`.
+    pub(super) fn old_copy(&self, now: Curve) -> Option<Vec<u8>> {
+        let device = self.state.borrow().id;
+        self.curves.before(device, &kept_curve(now))
+    }
+
+    /// The old copy that a change to `wanted` puts back, if it is one.
+    fn put_back_of(&self, wanted: Curve) -> Option<Vec<u8>> {
+        let (now, _) = self.told_curve()?;
+        self.old_copy(now)
+            .filter(|old| self.curve_of(old) == Some(wanted))
+    }
+
+    /// The curve the earbuds last told, and the answer it was in.
+    fn told_curve(&self) -> Option<(Curve, &[u8])> {
+        let question = readable::form(self.model)?.question();
+        let told = self.last.iter().find(|f| f.command == question.command)?;
+        Some((self.curve_of(&told.payload)?, &told.payload))
+    }
+
+    /// Before `wanted` is written: the curve the earbuds have is on the disk, or an older one that it came from.
+    fn keep_before(&self, wanted: Curve) -> bool {
+        let Some((now, payload)) = self.told_curve() else {
+            return false;
+        };
+        let device = self.state.borrow().id;
+        self.curves
+            .keep(device, &kept_curve(now), payload, &mark(wanted))
+            .is_ok()
+    }
+
+    /// Whether a put back is in flight and `payload`, which reads as the curve asked for, does not have its bytes.
+    pub(super) fn not_put_back(&self, told: Curve, payload: &[u8]) -> bool {
+        let Some(write) = &self.write else {
+            return false;
+        };
+        let (Some(old), Some(form)) = (&write.put_back, readable::form(self.model)) else {
+            return false;
+        };
+        write.setting.choice == Choice::Curve(told) && !form.same_gains(payload, old)
     }
 
     /// Whether `choice` is what the change in flight asked for, and the change went out.

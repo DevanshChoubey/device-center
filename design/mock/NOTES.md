@@ -2491,7 +2491,7 @@ New copy: "Your own equalizer", "Send this curve", "Nothing is sent until then",
 shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.", and on models nobody is known to have tried "As far as we know, nobody has tried this on this model yet."
 
 On TOZO models the earbuds say their curve (2027-01-01): the same group, but the sliders show what the earbuds last said (bands of 0.5 dB, -5 to +5 dB, tenths as told), a slider is sent when let go, and under them
-a row "The curve from before" with "What the earbuds had when this connection began" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
+a row "The curve from before" with "What it was before the first change" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
 earbuds to confirm your curve…", "The earbuds did not confirm the change. The sliders show what they last said."
 1MORE models with a custom curve have the same group (whole dB, -3 to +3), refused with "Choose the Custom equalizer preset first; the curve is heard only with it." while another preset is on.
 

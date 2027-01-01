@@ -84,3 +84,19 @@ fn each_listed_name_is_a_tozo_model_with_one_form() {
         TEN.len() + SENIOR.len()
     );
 }
+
+// The recorded curve has gains between the app's steps (2.9, 2.9, 1.6 ...): a changed curve cannot go back band by band, but
+// the bytes that were read can.
+#[test]
+fn a_curve_between_the_steps_is_put_back_as_read() {
+    let (old, _) = read(Kind::Senior, &hex(HELD)).unwrap();
+    assert_eq!(change(Kind::Senior, &old, &hex(READ_BACK)), None);
+    let ask = put_back(Kind::Senior, &hex(HELD)).unwrap();
+    assert_eq!(ask.command, 0x1018);
+    assert_eq!(ask.payload[0], 1);
+    assert_eq!(ask.payload[1..], hex(HELD));
+    // A gain past the range is not sent, whoever had it.
+    let mut loud = hex(HELD);
+    loud[2] = 51;
+    assert_eq!(put_back(Kind::Senior, &loud), None);
+}

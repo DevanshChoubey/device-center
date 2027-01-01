@@ -6,7 +6,9 @@
 //! "Save", and the line says so. Only the list the earbuds give afterwards says that it was taken.
 //! The steps are the earbuds' own, never decibels.
 
-use dc_api::oppo::{CUSTOM_EQ_UNTRIED, CustomCurve, CustomPreset, OppoSetting, curve_changeable};
+use dc_api::oppo::{
+    CUSTOM_EQ_UNTRIED, CustomCurve, CustomPreset, OppoSetting, curve_changeable, same_number,
+};
 use dc_api::{DeviceSnapshot, Setting, WriteOutcome};
 use dc_core::{Freshness, Reading};
 
@@ -20,6 +22,20 @@ use crate::writes::Writes;
 /// The button that sends the sliders' curve.
 pub const SAVE: &str = "Save";
 
+/// Where a person moved the sliders of one curve. It stands only while the earbuds list the curve it was moved from, under
+/// the same name; once it was sent, only while its answer is awaited.
+#[derive(Clone)]
+pub struct Draft {
+    /// The sliders.
+    pub curve: CustomCurve,
+    /// The curve listed when they were moved.
+    pub from: CustomCurve,
+    /// Its name then: the person's own words, so this has no `Debug`.
+    pub name: String,
+    /// "Save" was pressed.
+    pub sent: bool,
+}
+
 /// One saved curve with its sliders.
 pub struct CurveCard {
     /// The preset's id.
@@ -28,6 +44,10 @@ pub struct CurveCard {
     pub page: Page<CustomCurve>,
     /// What "Save" sends.
     pub draft: CustomCurve,
+    /// The curve the earbuds list.
+    pub now: CustomCurve,
+    /// Its name.
+    pub name: String,
     /// Whether "Save" can be pressed: the sliders differ from what the earbuds list.
     pub save: bool,
     /// What "Flat" moves the sliders to; `None` where 0 is outside the range.
@@ -42,13 +62,13 @@ pub struct CurveCard {
     pub footnote: String,
 }
 
-/// The cards of `s`, one per saved curve that can be changed; `draft` is what a preset's sliders
-/// were moved to. None while the link is down, the list is not current or only the name says which
+/// The cards of `s`, one per saved curve that can be changed; `draft` is where a preset's sliders
+/// were moved. None while the link is down, the list is not current or only the name says which
 /// model these are.
 pub fn curves(
     s: &DeviceSnapshot,
     writes: &Writes,
-    draft: impl Fn(u8) -> Option<CustomCurve>,
+    draft: impl Fn(u8) -> Option<Draft>,
 ) -> Vec<CurveCard> {
     let (Some((model, _)), Some(o), true) = (drawn_model(s), s.oppo.as_ref(), link_is_connected(s))
     else {
@@ -57,7 +77,7 @@ pub fn curves(
     let Reading::Value { value, freshness } = &o.custom_eq else {
         return Vec::new();
     };
-    if o.by_name.is_some() || matches!(freshness, Freshness::Stale { .. }) {
+    if o.by_name.is_some() || matches!(freshness, Freshness::Stale { .. }) || same_number(value) {
         return Vec::new();
     }
     let enabled = !writes.pending(s.id);
@@ -68,7 +88,10 @@ pub fn curves(
             let now: Vec<i8> = preset.bands.iter().map(|b| b.gain).collect();
             let now = CustomCurve::new(preset.id, &now)?;
             let fits = |c: &CustomCurve| c.gains().len() == preset.bands.len();
-            let shown = draft(preset.id).filter(fits).unwrap_or(now);
+            let stands = |d: &Draft| {
+                d.from == now && d.name == preset.name && fits(&d.curve) && (!d.sent || !enabled)
+            };
+            let shown = draft(preset.id).filter(stands).map_or(now, |d| d.curve);
             let flat = (preset.min <= 0 && preset.max >= 0)
                 .then(|| CustomCurve::new(preset.id, &vec![0; preset.bands.len()]))
                 .flatten();
@@ -88,6 +111,8 @@ pub fn curves(
                 preset: preset.id,
                 page: sliders(preset, shown, enabled),
                 draft: shown,
+                now,
+                name: preset.name.clone(),
                 save: enabled && shown != now,
                 flat,
                 before,

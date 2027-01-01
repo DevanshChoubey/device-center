@@ -1,0 +1,193 @@
+//! A curve of earbuds as it was before this app changed it, kept on this computer so it can be put back.
+//!
+//! One small file in the app's folder: per device and saved curve, the bytes the curve had, and the values this app has sent
+//! since. While the earbuds hold one of those, the old copy stands. A curve that is something else, or has another name, was
+//! changed or made elsewhere: it becomes the new old copy before anything is sent over it. No change is sent while the file
+//! cannot be written.
+//!
+//! A saved curve's name is the person's own words: it is kept in this file only, to tell one curve from another under the same
+//! number, and never logged.
+
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use dc_core::DeviceId;
+
+use crate::disk;
+
+const FILE: &str = "saved-curves.json";
+/// More than every curve of many devices takes.
+const LIMIT: usize = 256 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    device: DeviceId,
+    /// The number of the curve on the device; 0 where it has one.
+    slot: u8,
+    name: String,
+    /// The old copy: what is sent to put it back.
+    before: Vec<u8>,
+    /// The old copy's values, as [`Curve::mark`] says them.
+    mark: Vec<u8>,
+    /// The values the device may hold because of this app: those before its last send, and those it sent.
+    ours: Vec<Vec<u8>>,
+}
+
+/// A curve as the device holds it now.
+pub(crate) struct Curve<'a> {
+    /// The number of the curve on the device.
+    pub(crate) slot: u8,
+    /// Its name; empty where it has none.
+    pub(crate) name: &'a str,
+    /// Its values, to tell it from another: what this app would send reads back as this.
+    pub(crate) mark: Vec<u8>,
+}
+
+/// The store; without a folder nothing is kept, so nothing is changed.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Curves(Arc<Mutex<Option<PathBuf>>>);
+
+impl Curves {
+    /// Keeps the curves in this folder from now on.
+    pub(crate) fn keep_in(&self, dir: &Path) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(dir.to_owned());
+    }
+
+    /// Before the values `wanted` are sent over `now`, whose bytes are `bytes`: makes sure that an old copy is on the disk. An
+    /// error means that it is not: the file cannot be written, or holds what this app cannot read, which is never written over.
+    pub(crate) fn keep(
+        &self,
+        device: DeviceId,
+        now: &Curve<'_>,
+        bytes: &[u8],
+        wanted: &[u8],
+    ) -> std::io::Result<()> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = dir.as_deref() else {
+            return Err(ErrorKind::NotFound.into());
+        };
+        let mut all = read(dir)?;
+        let at = all
+            .iter()
+            .position(|s| s.device == device && s.slot == now.slot);
+        let old = at.map(|at| all.remove(at)).filter(|s| s.holds(now));
+        let (before, mark) = old.map_or_else(
+            || (bytes.to_vec(), now.mark.clone()),
+            |s| (s.before, s.mark),
+        );
+        all.push(Saved {
+            device,
+            slot: now.slot,
+            name: now.name.to_owned(),
+            before,
+            mark,
+            ours: vec![now.mark.clone(), wanted.to_vec()],
+        });
+        disk::replace(dir, FILE, &serde_json::to_string(&all)?)
+    }
+
+    /// The old copy to offer for the curve the device holds now: one of the same number and name, while the device holds what
+    /// this app left there, and that is not the old copy already.
+    pub(crate) fn before(&self, device: DeviceId, now: &Curve<'_>) -> Option<Vec<u8>> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = read(dir.as_deref()?).ok()?;
+        let saved = all
+            .into_iter()
+            .find(|s| s.device == device && s.slot == now.slot)?;
+        (saved.holds(now) && saved.mark != now.mark).then_some(saved.before)
+    }
+}
+
+impl Saved {
+    /// Whether `now` is this curve as this app left it, or as it was before.
+    fn holds(&self, now: &Curve<'_>) -> bool {
+        self.name == now.name && (self.mark == now.mark || self.ours.contains(&now.mark))
+    }
+}
+
+fn read(dir: &Path) -> std::io::Result<Vec<Saved>> {
+    match disk::read(&dir.join(FILE), LIMIT) {
+        Ok(Some(bytes)) if bytes.len() <= LIMIT => Ok(serde_json::from_slice(&bytes)?),
+        Ok(_) => Err(ErrorKind::InvalidData.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device() -> DeviceId {
+        DeviceId::from_bytes([1; 16])
+    }
+
+    fn curve(name: &str, value: u8) -> Curve<'_> {
+        Curve {
+            slot: 4,
+            name,
+            mark: vec![value],
+        }
+    }
+
+    fn store() -> (tempfile::TempDir, Curves) {
+        let dir = tempfile::tempdir().unwrap();
+        let curves = Curves::default();
+        curves.keep_in(dir.path());
+        (dir, curves)
+    }
+
+    /// Sends `wanted` over `now`, whose bytes are its mark.
+    fn send(curves: &Curves, now: &Curve<'_>, wanted: u8) {
+        curves.keep(device(), now, &now.mark, &[wanted]).unwrap();
+    }
+
+    #[test]
+    fn the_old_copy_stands_while_the_device_holds_what_this_app_sent() {
+        let (_dir, curves) = store();
+        send(&curves, &curve("Gym", 1), 2);
+        // Taken, then another send; then one that was refused, so the device still holds the third value.
+        send(&curves, &curve("Gym", 2), 3);
+        send(&curves, &curve("Gym", 3), 4);
+        send(&curves, &curve("Gym", 3), 5);
+        for held in [3, 5] {
+            assert_eq!(curves.before(device(), &curve("Gym", held)), Some(vec![1]));
+        }
+        assert_eq!(
+            curves.before(device(), &curve("Gym", 1)),
+            None,
+            "it is back"
+        );
+    }
+
+    // Edited, or made anew under the same number, in the maker's app: what is there now is the old copy, and the earlier one
+    // is never offered over it.
+    #[test]
+    fn a_curve_changed_elsewhere_is_kept_before_it_is_written_over() {
+        let (_dir, curves) = store();
+        send(&curves, &curve("Gym", 1), 2);
+        for foreign in [curve("Gym", 7), curve("Run", 2)] {
+            assert_eq!(curves.before(device(), &foreign), None);
+            send(&curves, &foreign, 9);
+            let after = Curve {
+                mark: vec![9],
+                ..foreign
+            };
+            assert_eq!(curves.before(device(), &after), Some(foreign.mark));
+        }
+    }
+
+    #[test]
+    fn nothing_is_kept_without_a_folder_or_over_a_file_this_app_cannot_read() {
+        let now = curve("Gym", 1);
+        assert!(Curves::default().keep(device(), &now, &[1], &[2]).is_err());
+        let (dir, curves) = store();
+        std::fs::write(dir.path().join(FILE), "not it").unwrap();
+        assert!(curves.keep(device(), &now, &[1], &[2]).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(FILE)).unwrap(),
+            "not it"
+        );
+    }
+}

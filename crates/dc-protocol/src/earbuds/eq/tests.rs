@@ -289,3 +289,14 @@ fn every_source_is_a_pinned_reading() {
         );
     }
 }
+
+// The maker's app was recorded writing curves to these (PairFree 67877f47 `data/soundpeats/`), so nobody is told that nobody
+// tried it.
+#[test]
+fn a_code_with_a_recorded_write_is_not_untried() {
+    for code in ["S2", "S5", "S7", "T2", "S19", "S22"] {
+        assert!(!crate::earbuds::eq::untried(Some(code)), "{code}");
+    }
+    assert!(crate::earbuds::eq::untried(Some("S1")));
+    assert!(crate::earbuds::eq::untried(None));
+}
