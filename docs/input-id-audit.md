@@ -2497,11 +2497,21 @@ Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate
 
 - **A resolution for each direction:** the maker's app writes the stages again after it. A mouse that has it on takes no change of its stages here.
 - **No row in the app, or nobody tried it:** angle of the sensor, glass mode, frame rate, high-speed mode, light of the receiver, light, distance.
-- **Buttons and macros:** not built yet.
+- **Macros:** not built. A button that plays one is shown and left as it is.
+
+### Buttons
+
+Added 2027-01-01 (owner's yes for the button commands of these brands). `lamzu/buttons.rs`. Class 3, command 0, for the profile in use: `[profile, button, 0, kind, length, bytes]`; the question sends kind `FF` and length 10. Buttons: 1 left, 2 right,
+3 wheel click, 4 back, 5 forward; on the Thorn V2 also 20, the DPI button. Both makers' web apps say this: [Lamzu's](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md) (12.1 to 12.4, `sm.SetButton`, official)
+and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). The maker's `env-models.json` gives every model the same five buttons (`KeyBindingSeq`). The DPI button is there only on the Thorn V2, where
+[lamzu-hub-linux](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6) changed it on a real one; on the other models it has no second source that a person can press it, so it is not shown.
+
+**A button can get:** a mouse button, a key with Ctrl, Shift, Alt or the logo key, a media key, DPI up, down or next, or nothing. The left and the right button are read and never written; the guard takes no other number than 3, 4, 5 and 20.
+**Closed:** macros, rapid fire (type 2, shown as it is), polling, lift-off and performance cycling. On the Thorn V2 the app says nothing is untried; on every other mouse that nobody is known to have tried.
 
 ### Never sent
 
-Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, buttons, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
+Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
 
 ### Not known
 

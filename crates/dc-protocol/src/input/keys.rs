@@ -27,6 +27,7 @@ use thiserror::Error;
 use super::asus::buttons as asus;
 use super::atk::buttons as atk;
 use super::atk::has_buttons as has_atk_buttons;
+use super::lamzu::buttons as lamzu;
 use super::logitech::buttons as logitech;
 use super::mchose::buttons as mchose;
 use super::mchose_he;
@@ -134,6 +135,13 @@ pub enum Layout {
     Mchose(u16),
     /// An ASUS mouse, by the USB product id of its cable.
     Asus(u16),
+    /// A Lamzu or `WLmouse` mouse, by the USB ids of its cable.
+    Lamzu {
+        /// USB vendor id.
+        vendor: u16,
+        /// USB product id.
+        product: u16,
+    },
     /// A Wooting keyboard, by the first of the USB product ids of its model.
     Wooting(u16),
     /// An MCHOSE magnetic keyboard. The map of one model is not written to another.
@@ -171,6 +179,7 @@ fn family(layout: Layout) -> Family {
         Layout::Atk { .. } => Family::Atk,
         Layout::Mchose(_) => Family::Mchose,
         Layout::Asus(_) => Family::Asus,
+        Layout::Lamzu { .. } => Family::Lamzu,
         Layout::Wooting(_) => Family::Wooting,
         Layout::MchoseHe { .. } => Family::MchoseHe,
     }
@@ -576,11 +585,11 @@ impl TryFrom<Stored> for KeyBackup {
             Family::Atk => depths.is_empty() && atk::is_whole(layout, profile, &keys, &bytes),
             Family::Mchose => depths.is_empty() && mchose::is_whole(layout, profile, &keys),
             Family::Asus => depths.is_empty() && asus::is_whole(layout, profile, &keys),
+            Family::Lamzu => depths.is_empty() && lamzu::is_whole(layout, profile, &keys),
             Family::Wooting => wooting::is_whole(profile, &keys, &bytes, &depths),
             Family::MchoseHe => mchose_he::is_whole(profile, &keys, &bytes, &depths),
             Family::Corsair
             | Family::CorsairNxp
-            | Family::Lamzu
             | Family::Rapoo
             | Family::Ninjutso
             | Family::Glorious
@@ -1145,12 +1154,12 @@ pub fn read(model: &'static Model, slot: u8, ids: (u16, u16)) -> Option<Box<dyn 
         Family::Atk => Some(Box::new(atk::Buttons::read(model))),
         Family::Mchose => Some(Box::new(mchose::Buttons::read(model)?)),
         Family::Asus => Some(Box::new(asus::Buttons::read(model)?)),
+        Family::Lamzu => Some(Box::new(lamzu::Buttons::read(model)?)),
         Family::Wooting if ids != (model.vendor, model.product) => None,
         Family::Wooting => Some(Box::new(wooting::Keys::read(model))),
         Family::MchoseHe => Some(Box::new(mchose_he::Keys::read(model))),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
@@ -1196,7 +1205,8 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         | Family::Logitech
         | Family::Atk
         | Family::Mchose
-        | Family::Asus => family(backup.layout) == model.family,
+        | Family::Asus
+        | Family::Lamzu => family(backup.layout) == model.family,
         Family::Wooting => backup.layout == Layout::Wooting(wooting::layout(model)),
         Family::MchoseHe => {
             let (vendor, product) = (model.vendor, model.product);
@@ -1209,7 +1219,6 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
         }
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
@@ -1270,11 +1279,11 @@ pub fn change(
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
         Family::Asus => Box::new(asus::Buttons::change(model, backup, position, change)?),
+        Family::Lamzu => Box::new(lamzu::Buttons::change(model, backup, position, change)?),
         Family::Wooting
         | Family::MchoseHe
         | Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
@@ -1595,6 +1604,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
         Family::Asus => asus::plan(&backup.keys, &current.raw),
+        Family::Lamzu => lamzu::plan(&backup.keys, &current.raw),
         family @ (Family::Wooting | Family::MchoseHe) => {
             let mut plan = RestorePlan {
                 writes: Vec::new(),
@@ -1614,7 +1624,6 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         }
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
@@ -1673,11 +1682,11 @@ fn meaning(layout: Layout) -> Meaning {
         Family::Atk => Meaning::Of(atk::decode_first),
         Family::Mchose => Meaning::Of(mchose::decode),
         Family::Asus => Meaning::Of(asus::decode),
+        Family::Lamzu => Meaning::Of(lamzu::decode),
         Family::Wooting => Meaning::Of(wooting::decode),
         Family::MchoseHe => Meaning::Of(mchose_he::decode),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
@@ -1999,11 +2008,11 @@ pub fn restore(
         Family::Atk => Box::new(atk::Buttons::restore(model, backup)),
         Family::Mchose => Box::new(mchose::Buttons::restore(model, backup)),
         Family::Asus => Box::new(asus::Buttons::restore(model, backup)),
+        Family::Lamzu => Box::new(lamzu::Buttons::restore(model, backup)),
         Family::Wooting => Box::new(wooting::Keys::restore(model, backup)),
         Family::MchoseHe => Box::new(mchose_he::Keys::restore(model, backup)),
         Family::Corsair
         | Family::CorsairNxp
-        | Family::Lamzu
         | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious

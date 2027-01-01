@@ -1,9 +1,11 @@
 //! The reports: how one is built, what answers it, and which ones may be sent.
 
 use super::{
-    ASKS, BATTERY, DEBOUNCE, DPI, LIFT, PAIRED, PROFILE, RATE, RIPPLE, SLEEP, SPLIT, STAGE,
-    STRAIGHT, SYNC,
+    ASKS, BATTERY, BUTTON, DEBOUNCE, DPI, LIFT, PAIRED, PROFILE, RATE, RIPPLE, SLEEP, SPLIT, STAGE,
+    STRAIGHT, SYNC, buttons,
 };
+/// How long the question for a button says its answer is: five bytes in front and ten of the button.
+const BUTTON_ASKED: u8 = 15;
 
 /// The length of a report.
 pub(super) const LENGTH: usize = 64;
@@ -49,6 +51,8 @@ fn length(command: u16, data: usize) -> u8 {
         PAIRED => 6,
         DPI => 10,
         SLEEP => 3,
+        BUTTON => BUTTON_ASKED,
+        c if c == BUTTON ^ ASKS => u8::try_from(data).unwrap_or(0),
         c if c == DPI ^ ASKS => 26,
         c if c & ASKS != 0 => 2,
         _ => u8::try_from(data).unwrap_or(0),
@@ -107,6 +111,19 @@ fn may(command: u16, data: &[u8]) -> bool {
         RATE | STAGE | STRAIGHT | LIFT | SYNC | RIPPLE | SPLIT | DEBOUNCE | SLEEP => {
             profile && zero(1)
         }
+        // One button: its number, then the words for "all of it".
+        BUTTON => {
+            profile
+                && buttons::readable(second)
+                && matches!(data, [_, _, 0, 0xFF, 10, ..])
+                && zero(5)
+        }
+        _ if command == BUTTON ^ ASKS => {
+            profile
+                && buttons::writable(second)
+                && matches!(data, [_, _, 0, kind, length, ..]
+                    if buttons::may_do(*kind, *length) && zero(5 + usize::from(*length)))
+        }
         _ => profile && may_set(command | ASKS, second, data),
     }
 }
@@ -153,6 +170,8 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         c if c == LIFT ^ ASKS => matches!(said, 2 | 3),
         c if c == PROFILE ^ ASKS => *said == 1,
         c if c == SLEEP ^ ASKS => *said == 3,
+        // Five bytes in front of those of the button, as many as it says itself.
+        c if c == BUTTON ^ ASKS => data.get(4).is_some_and(|n| *said == n.saturating_add(5)),
         c => *said == length(c, 2),
     };
     let ours = bytes.len() == LENGTH && *target == right && long;
