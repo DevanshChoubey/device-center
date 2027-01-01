@@ -57,7 +57,11 @@ pub(super) mod tests {
             held.iter_mut().find(same).unwrap().block = write.block;
             let clicks =
                 |k: &keys::RawKey| k.layer == 0 && moved(k.block, main) == moved(left, main);
-            assert!(held.iter().any(clicks), "none after write {}", count + 1);
+            assert!(
+                held.iter().any(clicks),
+                "none after write {}",
+                count.saturating_add(1)
+            );
         }
     }
 }
