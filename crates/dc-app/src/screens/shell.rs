@@ -398,6 +398,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_one_colour(step)
         }
+        Some(Intent::Live(step)) => {
+            core.apply_live_lights(step);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Buttons(step)) => {
             let to = core.apply_mouse_buttons(step);
             ui.ctx().request_repaint();
@@ -530,6 +535,7 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
                     InputSub::AppButtons | InputSub::AppButton(_) => input::has_app_buttons(s),
+                    InputSub::FollowLights => dc_api::live_lights::can_follow(s),
                     InputSub::Depth | InputSub::Ready(_) => input::has_depths(s, read),
                     InputSub::Jobs => input::has_jobs(s, read),
                     InputSub::Access => input::access::access_page(s).is_some(),
@@ -904,6 +910,7 @@ fn screen(
         Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
             InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
             InputSub::AppButtons => super::mouse_buttons::mouse(ui, core, id, svgs, pal),
+            InputSub::FollowLights => super::live_lights::show(ui, core, svgs, pal),
             InputSub::AppButton(button) => {
                 super::mouse_buttons::one_button(ui, core, id, button, pal)
             }

@@ -665,6 +665,7 @@ fn on_wayland() -> bool {
 fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
     use dc_api::desktop::running::{Running, Started};
     let changed = waker.repaint();
+    core.watch_lights_with(waker.repaint());
     core.watch_programs_with(Box::new(move || {
         dc_api::desktop::front::Front::start(std::sync::Arc::clone(&changed))
     }));

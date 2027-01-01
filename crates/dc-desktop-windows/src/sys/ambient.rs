@@ -1,8 +1,8 @@
 //! The main screen shrunk to one dot.
 
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel,
-    HALFTONE, ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
+    CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetPixel, HALFTONE,
+    ReleaseDC, SRCCOPY, SelectObject, SetStretchBltMode, StretchBlt,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
 
@@ -30,11 +30,7 @@ pub fn screen_colour() -> Option<[u8; 3]> {
     colour
 }
 
-fn shrunk(
-    screen: windows::Win32::Graphics::Gdi::HDC,
-    width: i32,
-    height: i32,
-) -> Option<[u8; 3]> {
+fn shrunk(screen: windows::Win32::Graphics::Gdi::HDC, width: i32, height: i32) -> Option<[u8; 3]> {
     // SAFETY: a context compatible with the screen's, deleted below.
     let memory = unsafe { CreateCompatibleDC(Some(screen)) };
     if memory.is_invalid() {

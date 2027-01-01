@@ -120,6 +120,7 @@ pub fn page(
     let rows = Rows {
         settings,
         open: open_rows(s, keys_read),
+        follow_row: follow_row(s),
         ask,
         name: name(s),
         word: it,
@@ -207,6 +208,18 @@ fn profile_in_use(settings: &InputSettings) -> Option<u16> {
 #[must_use]
 pub fn has_app_buttons(s: &InputSnapshot) -> bool {
     s.ids.0 == 0x046D && s.peripheral.kind == Kind::Mouse && s.state == InputState::On
+}
+
+/// The row to the page of the lights that follow, in the Lighting group of a device that can.
+fn follow_row(s: &InputSnapshot) -> Vec<InputRow> {
+    let can = dc_api::live_lights::can_follow(s);
+    can.then(|| InputRow::Open {
+        title: crate::screens::live_lights::HEAD.to_owned(),
+        sub: crate::screens::live_lights::ROW_SUB.to_owned(),
+        page: InputSub::FollowLights,
+    })
+    .into_iter()
+    .collect()
 }
 
 /// The rows that lead to the pages about keys.
@@ -379,6 +392,8 @@ struct Rows<'a> {
     settings: &'a InputSettings,
     /// What leads to the pages about keys.
     open: Vec<InputRow>,
+    /// The row to the lights that follow, for a device whose light can.
+    follow_row: Vec<InputRow>,
     ask: Ask<'a>,
     name: String,
     word: &'static str,
@@ -609,7 +624,7 @@ impl Rows<'_> {
                 all(&WHEEL),
                 lost(|f| f == InputField::ScrollReversed),
             ),
-            ("Lighting", self.lights(), lost(is_light)),
+            ("Lighting", self.lighting(), lost(is_light)),
             ("Sleep", all(&sleep), Some("In minutes without use.")),
             (
                 connection,
@@ -1327,6 +1342,11 @@ impl Rows<'_> {
     }
 
     // ---- The lights
+
+    /// The lights, and the way to the page of those that follow.
+    fn lighting(&self) -> Vec<InputRow> {
+        [self.lights(), self.follow_row.clone()].concat()
+    }
 
     fn lights(&self) -> Vec<InputRow> {
         let mut zones: Vec<LightZone> = Vec::new();

@@ -138,7 +138,13 @@ fn stopping_puts_back_what_was_there() {
     follower.step(&before, RED, 0);
     let shows = [device(true, confirmed(LightEffect::Static, Some(RED)))];
     let back = follower.restore(&shows);
-    assert_eq!(back, [(DeviceId::from_bytes([1; 16]), light(LightEffect::Spectrum, None))]);
+    assert_eq!(
+        back,
+        [(
+            DeviceId::from_bytes([1; 16]),
+            light(LightEffect::Spectrum, None)
+        )]
+    );
     assert!(follower.is_empty());
     // A device that nothing was sent to is not touched.
     let mut idle = Follower::default();
@@ -158,9 +164,23 @@ fn a_sequence_steps_and_fades() {
     assert_eq!(sequence.at(1000), Some(BLUE));
     assert_eq!(sequence.at(2000), Some(RED));
     sequence.fade = true;
-    assert_eq!(sequence.at(500), Some(Colour { r: 127, g: 0, b: 127 }));
+    assert_eq!(
+        sequence.at(500),
+        Some(Colour {
+            r: 127,
+            g: 0,
+            b: 127
+        })
+    );
     // Back to the first after the last.
-    assert_eq!(sequence.at(1500), Some(Colour { r: 127, g: 0, b: 127 }));
+    assert_eq!(
+        sequence.at(1500),
+        Some(Colour {
+            r: 127,
+            g: 0,
+            b: 127
+        })
+    );
     sequence.colours.clear();
     assert_eq!(sequence.at(5), None);
 }

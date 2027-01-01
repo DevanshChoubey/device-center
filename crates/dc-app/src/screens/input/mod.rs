@@ -465,7 +465,8 @@ impl Page<'_> {
                         | InputSub::Access
                         | InputSub::Try(_)
                         | InputSub::AppButtons
-                        | InputSub::AppButton(_) => Icon::Hand,
+                        | InputSub::AppButton(_)
+                        | InputSub::FollowLights => Icon::Hand,
                     };
                     let spec = RowSpec {
                         icon: Some((icon, self.tone)),

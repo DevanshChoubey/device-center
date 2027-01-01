@@ -90,7 +90,7 @@ fn an_action_chosen_for_a_button_is_asked_of_the_mouse_and_done_when_it_is_used(
     rig.advance_ms(100);
     let texts = ["Middle button", "Thumb button", "Does what it always does"];
     shows("the buttons", &rig, &texts);
-    assert!(fake.0.lock().unwrap().wanted_buttons.is_empty());
+    assert_eq!(fake.0.lock().unwrap().wanted_buttons.len(), 0);
 
     rig.click("Thumb button");
     rig.advance_ms(100);

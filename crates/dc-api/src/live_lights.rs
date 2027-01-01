@@ -7,9 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use dc_core::input::{
-    Colour, InputField, InputSetting, Light, LightEffect, LightZone, Unstored,
-};
+use dc_core::input::{Colour, InputField, InputSetting, Light, LightEffect, LightZone, Unstored};
 use dc_core::{DeviceId, Reading, WriteState};
 
 use crate::input_devices::{InputSnapshot, InputState};
@@ -185,9 +183,11 @@ impl Follower {
         for s in devices {
             let id = s.peripheral.id;
             let all = lights_of(s);
-            let waits = s.settings.iter().flat_map(|x| x.values.values()).any(|r| {
-                matches!(r.value(), Some(WriteState::Pending { .. }))
-            });
+            let waits = s
+                .settings
+                .iter()
+                .flat_map(|x| x.values.values())
+                .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })));
             let recently = self.lights.iter().any(|((d, _), f)| {
                 *d == id && f.asked.is_some() && now_ms.saturating_sub(f.at_ms) < APART_MS
             });
@@ -236,6 +236,18 @@ impl Follower {
         out
     }
 
+    /// The person chose again: a light that did not take a colour is tried once more.
+    pub fn try_again(&mut self) {
+        for f in self.lights.values_mut() {
+            f.failed = false;
+        }
+    }
+
+    /// The person set the lights of this device themselves: it is left as they made it.
+    pub fn forget(&mut self, id: DeviceId) {
+        self.lights.retain(|(d, _), _| *d != id);
+    }
+
     /// The devices with a light that did not take a colour.
     #[must_use]
     pub fn failed(&self) -> Vec<DeviceId> {
@@ -263,9 +275,11 @@ impl Follower {
             let Some(device) = device.filter(|s| s.state == InputState::On) else {
                 return false;
             };
-            let waits = device.settings.iter().flat_map(|x| x.values.values()).any(
-                |r| matches!(r.value(), Some(WriteState::Pending { .. })),
-            );
+            let waits = device
+                .settings
+                .iter()
+                .flat_map(|x| x.values.values())
+                .any(|r| matches!(r.value(), Some(WriteState::Pending { .. })));
             if waits || seen.contains(id) {
                 return true;
             }

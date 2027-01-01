@@ -210,7 +210,8 @@ impl InputHub {
                 | InputSub::Access
                 | InputSub::Try(_)
                 | InputSub::AppButtons
-                | InputSub::AppButton(_),
+                | InputSub::AppButton(_)
+                | InputSub::FollowLights,
             )
             | Route::Home
             | Route::Batteries
@@ -270,7 +271,8 @@ fn page_for(route: Route) -> MacroPage {
             | InputSub::Access
             | InputSub::Try(_)
             | InputSub::AppButtons
-            | InputSub::AppButton(_),
+            | InputSub::AppButton(_)
+            | InputSub::FollowLights,
         )
         | Route::Home
         | Route::Batteries

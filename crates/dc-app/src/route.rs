@@ -58,6 +58,8 @@ pub enum InputSub {
     AppButtons,
     /// One of those buttons, by its number.
     AppButton(u16),
+    /// Lights that follow the screen, the sound or a sequence.
+    FollowLights,
     /// The macros that a mouse stores.
     Macros,
     /// One of them.

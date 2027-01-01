@@ -49,6 +49,7 @@ impl AppCore {
 
     /// The person chose something else for the devices, such as a scene: nothing more is sent for a colour.
     pub(super) fn cut_lights(&mut self) {
+        self.live_lights.cut();
         self.one_colour.start_over();
         if let Some(run) = &mut self.one_colour.run {
             run.cut();
@@ -57,6 +58,7 @@ impl AppCore {
 
     /// The person set the lights of this device themselves: a run leaves them so.
     pub(super) fn leave_lights_of(&mut self, id: DeviceId) {
+        self.live_lights.leave(id);
         if let Some(run) = &mut self.one_colour.run {
             run.leave_alone(id);
         }
@@ -86,7 +88,8 @@ impl AppCore {
 
     /// Its part of a tick: the readings, the disk, and the next step of the run.
     pub(super) fn tick_one_colour(&mut self) -> bool {
-        let mut changed = self.one_colour.poll();
+        let followed = self.tick_live_lights();
+        let mut changed = self.one_colour.poll() | followed;
         // Both read devices aside, and a reading is told only once: a scene goes first. What is on its way is answered.
         if self.scenes.run.is_some() || self.closing.is_some() {
             if self.one_colour.step == Step::Sending {
@@ -195,7 +198,8 @@ impl AppCore {
     /// When the run has to be looked at again though nothing comes: while a device rests, or the disk answered at once.
     pub(super) fn one_colour_due(&self) -> Option<Duration> {
         let waits = self.one_colour.step == Step::Sending || self.one_colour.back_wanted;
-        waits.then_some(RESTS)
+        // The lights that follow are looked at from the same tick.
+        waits.then_some(RESTS).or_else(|| self.live_lights_due())
     }
 
     /// What is kept, once it was read.

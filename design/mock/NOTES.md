@@ -2494,3 +2494,9 @@ the mouse with its buttons, then one button. No approved scene changes. Every pa
   page of a scene. Where the desktop says no program is in front, there is no "For" and a line says so.
 - **What is read:** while a button with a movement is held, how far the mouse moved. Said on the page of the button.
 - The page says that nobody is known to have tried this on the model.
+
+## Lights that follow (proposed 2027-01-01, for the coordinator under the owner's delegation)
+
+`live-lights.js`; states `#scene=lv-*`, groups "Lights that follow: …". In the Lighting group of a mouse or keyboard whose light changes are not stored in it, a row "Lights that
+follow"; it opens one page for all such devices. No approved scene changes. Off until the person chooses a source, and off again at each start. The screen and the sound are read only
+while it is on, stay on this computer and are never stored; the page says so. A device that did not take a colour is left and said; nothing is tried again by itself.
