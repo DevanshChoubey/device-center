@@ -18,6 +18,7 @@ mod bose_offer;
 mod bose_own;
 mod bose_snapshot;
 pub mod buds_trials;
+pub mod button_actions;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
