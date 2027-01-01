@@ -20,10 +20,11 @@ const BASS: u16 = 0x031C;
 const IN_EAR: u16 = 0x0402;
 
 /// The number of the question whose answer a report repeats.
-pub(super) const REPORTS: [(u16, u16); 7] = [
+pub(super) const REPORTS: [(u16, u16); 8] = [
     (0x0009, BATTERY),
     (0x0204, NOISE),
     (0x0308, PRESET),
+    (super::motorola_eq::REPORT, super::motorola_eq::READ),
     (0x0310, SPATIAL),
     (0x0312, GAME),
     (0x031E, BASS),

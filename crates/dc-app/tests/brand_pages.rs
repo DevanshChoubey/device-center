@@ -11,7 +11,7 @@ use dc_app::route::SubPage;
 use rig::{Rig, Screen, ThemeMode};
 
 /// The picture's name and the session. Two of a brand where the page differs much by model.
-const PAGES: [(&str, &str); 25] = [
+const PAGES: [(&str, &str); 26] = [
     ("airpods_pro_2", "airpods_pro_2_init_derived.txt"),
     ("cambridge_a100", "cambridge_a100_init_derived.txt"),
     ("cmf_buds_pro_2", "nothing_cmf_buds_pro_2_init_derived.txt"),
@@ -45,6 +45,7 @@ const PAGES: [(&str, &str); 25] = [
         "tozo_aerosound6_pro",
         "tozo_aerosound6_pro_init_derived.txt",
     ),
+    ("motorola_buds_2", "motorola_buds_2_init_derived.txt"),
     ("vivo_tws_4", "vivo_tws_4_init_derived.txt"),
 ];
 

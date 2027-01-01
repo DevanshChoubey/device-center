@@ -91,7 +91,7 @@ a fixed length). Nobody is known to have tried it.
 | Technics | the custom curve is a write to the chip's memory (`0A01`), which is never sent | the owner's yes |
 | Moondrop, Baseus | the writes of a curve are on the never-sent list (`0A06` to `0A08`; Baseus `31`, "cannot be read back", from before "Send") | the owner's yes |
 | Edifier, Haylou | no source for a curve of the person's own | a source |
-| Motorola | not built: the sources allow it (PairFree `docs/motorola/PROTOCOL.md`, opcodes 773 and 774, read back), and it needs the list of sets (769) read first | building it |
+| Motorola | built 2027-01-01 (section "Motorola") | nothing |
 
 ## Recognised by
 
@@ -346,7 +346,10 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `HEAD length command type result length sequence payload CRC-32 TAIL` on Motorola's own service `fc9d9fe0-4899-11ee-be56-0242ac120002`.
 - **Sent:** protocol version 0000, batteries 0005 (they also tell charging), noise control 0200/0201, equalizer preset 0302/0303, spatial audio 030A/030B, game mode 030E/030F, bass boost 031C/031D, in-ear detection 0402/0403.
 - **Firmware** is not shown: it comes in one answer with three serial numbers.
-- **Closed:** the preset "Manual" and curves, head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
+- **Own curve (2027-01-01):** the preset "Manual" (63, shown as Custom) and its curve, read with 0305 (773) and written with 0306 (774), the report 0309 (777) read as the answer. Left and right gain, each band's type, frequency and Q go back as told;
+  only a moved band's gain changes, in whole dB, -10 to +10 with five bands (moto buds 2 ultra, `five_band`) and -3 to +3 with ten. The change is refused while another preset is on. Nobody is known to have tried it. The list of sets (769) is not
+  asked: earbuds without set 63 do not answer 773, and nothing is written without that answer.
+- **Closed:** head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
 
 | Model | Settings |
 | :--- | :--- |

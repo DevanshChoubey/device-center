@@ -25,6 +25,7 @@ mod haylou;
 mod jbl;
 mod moondrop;
 mod motorola;
+pub mod motorola_eq;
 mod onemore;
 mod pixel;
 mod qcy;

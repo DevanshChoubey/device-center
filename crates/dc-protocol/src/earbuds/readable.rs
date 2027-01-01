@@ -3,7 +3,7 @@
 
 use super::eq::Curve;
 use super::models::Model;
-use super::{Ask, onemore_eq, tozo_eq};
+use super::{Ask, motorola_eq, onemore_eq, tozo_eq};
 
 /// The form of a model's curve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +12,8 @@ pub enum Form {
     Tozo(tozo_eq::Kind),
     /// 1MORE's, with the model's bands.
     OneMore(&'static onemore_eq::Bands),
+    /// Motorola's, with so many bands.
+    Motorola(usize),
 }
 
 /// The form `model` takes, if its earbuds say their curve.
@@ -20,6 +22,7 @@ pub fn form(model: &Model) -> Option<Form> {
     tozo_eq::kind(model)
         .map(Form::Tozo)
         .or_else(|| onemore_eq::bands(model).map(Form::OneMore))
+        .or_else(|| motorola_eq::bands(model).map(Form::Motorola))
 }
 
 impl Form {
@@ -29,6 +32,7 @@ impl Form {
         match self {
             Self::Tozo(kind) => Ask::read(kind.question()),
             Self::OneMore(bands) => bands.question(),
+            Self::Motorola(_) => motorola_eq::question(),
         }
     }
 
@@ -41,6 +45,7 @@ impl Form {
         match self {
             Self::Tozo(kind) => tozo_eq::read(kind, payload),
             Self::OneMore(bands) => bands.read(payload),
+            Self::Motorola(bands) => motorola_eq::read(bands, payload),
         }
     }
 
@@ -50,6 +55,7 @@ impl Form {
         match self {
             Self::Tozo(kind) => tozo_eq::change(kind, curve, last),
             Self::OneMore(bands) => bands.change(curve, last),
+            Self::Motorola(bands) => motorola_eq::change(bands, curve, last),
         }
     }
 
@@ -66,6 +72,11 @@ impl Form {
                 -onemore_eq::MAX_TENTHS,
                 onemore_eq::MAX_TENTHS,
                 onemore_eq::STEP_TENTHS,
+            ),
+            Self::Motorola(bands) => (
+                motorola_eq::max_tenths(bands).wrapping_neg(),
+                motorola_eq::max_tenths(bands),
+                motorola_eq::STEP_TENTHS,
             ),
         }
     }
