@@ -148,3 +148,52 @@ fn only_exactly_one_whole_message_is_told() {
         assert_eq!(tell(Family::Oppo, to, &more), None, "{more:02x?}");
     }
 }
+
+// observed: the "Check my device" report of the owner's `soundcore R50i VI`, 2027-01-01 (dc-protocol
+// captures/a3969_18.46_equalizer.txt): the equalizer change and the state were left out as text, and the state was cut short of
+// the bytes of gaming mode and the touch tone. Both are numbers. derived: the state with its serial number as a masker leaves it.
+#[test]
+fn the_numbers_of_a_soundcore_equalizer_and_state_are_shown_whole() {
+    use dc_protocol::soundcore::frame::{Direction, Frame, encode};
+    const EXCHANGE: &str =
+        include_str!("../../../dc-protocol/src/soundcore/captures/a3969_18.46_equalizer.txt");
+    let body = |start: &str| -> Vec<u8> {
+        let line = EXCHANGE
+            .lines()
+            .find_map(|l| l.strip_prefix(start))
+            .unwrap();
+        line.split_whitespace()
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    };
+    let told = |dir: FrameDirection, command: u16, body: Vec<u8>| {
+        let to = match dir {
+            FrameDirection::ToDevice => Direction::HostToDevice,
+            FrameDirection::FromDevice => Direction::DeviceToHost,
+        };
+        let bytes = encode(to, &Frame { command, body }).unwrap();
+        tell(Family::Soundcore, dir, &bytes).unwrap()
+    };
+    // Acoustic as the state of the report has it: its bytes are letters and signs
+    let acoustic = [
+        0x01, 0x00, 0xa0, 0x82, 0x8c, 0x8c, 0xa0, 0xa0, 0xa0, 0x8c, 0x78, 0x00,
+    ];
+    let mut set = body("> 0283 ");
+    set[2..10].copy_from_slice(&[0x77, 0x7b, 0x7a, 0x78, 0x7b, 0x7c, 0x78, 0x7d]);
+    let shown = told(FrameDirection::ToDevice, 0x0283, set);
+    assert_eq!((shown.left_out, shown.whole), (None, true));
+
+    let mut state = body("< 0101 ");
+    state[32..44].copy_from_slice(&acoustic);
+    state[44..52].copy_from_slice(b"wxyzwxyz");
+    let mut masked = state.clone();
+    masked[20..32].fill(b'*');
+    let shown = told(FrameDirection::FromDevice, 0x0101, masked);
+    assert_eq!((shown.left_out, shown.whole), (None, true));
+
+    // a state whose serial number is not masked, and a body of another length, are held to the rule as before
+    let unmasked = told(FrameDirection::FromDevice, 0x0101, state);
+    assert_eq!((unmasked.left_out, unmasked.whole), (Some("text"), false));
+    let named = told(FrameDirection::ToDevice, 0x0283, b"Mias Buds".to_vec());
+    assert_eq!((named.left_out, named.whole), (Some("text"), false));
+}

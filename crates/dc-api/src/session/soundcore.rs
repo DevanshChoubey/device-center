@@ -26,8 +26,10 @@
 //!   another length is `Unsupported` with the length. Nothing from a payload reaches a log.
 //! - A refresh runs the init requests again, without the connect delay.
 //! - A page of the host list that is not the next one expected discards the partial list.
-//! - A write is sent once; 250 ms later the state is requested once, and the write is confirmed only
-//!   when the state (or a sound-modes push) shows the value. No reply is `NotConfirmed`, never a retry.
+//! - A write is sent once; 250 ms later the state is requested, and the write is confirmed only
+//!   when the state (or a sound-modes push) shows the value. A state that still has the old value is
+//!   asked for again after 0.5, 1 and 2 s, within one reply wait: only the read is repeated. No reply is
+//!   `NotConfirmed`, never a retry.
 //!   One write at a time; others wait in a short queue or are refused with `WritePending`.
 //! - A write waits out the TX gap and takes in every frame that is waiting before it is built,
 //!   marked pending and sent, with no await between the three. Each state pays off one owed

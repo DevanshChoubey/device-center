@@ -1,6 +1,8 @@
 //! Writes to the models whose commands a recording of the vendor's app has (`guard::MODEL_SENDS`): sent once, confirmed by
 //! the state, and refused where two sources do not agree. The Liberty 4 and the Life Q30 have two sources and no recording of the vendor's app.
 
+use std::fmt::Write as _;
+
 use dc_protocol::soundcore::eq::{EqPreset, EqState};
 use dc_protocol::soundcore::messages::{
     AmbientMode, CycleSet, GestureAction, NcMode, SoundcoreAutoPowerOff, TransparencyMode,
@@ -515,9 +517,13 @@ async fn a_liberty_4_pro_in_airplane_mode_shows_no_mode() {
 async fn a_mode_the_state_does_not_show_is_not_confirmed() {
     let state = frame_hex(0x0101, body_of(LIBERTY_4));
     let set = to_device("06 81", "00 30 00 00 01 01");
-    let text = format!(
-        "# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n1000 out {set}\n1250 out {OUT_STATE}\n1300 in {state}\n"
-    );
+    let mut text =
+        format!("# provenance: observed\n100 out {OUT_STATE}\n140 in {state}\n1000 out {set}\n");
+    // the state is read again while it has the old mode (`read_back.rs`)
+    for asked in [1_250, 1_800, 2_850, 4_900] {
+        let at = asked + 50;
+        let _ = writeln!(text, "{asked} out {OUT_STATE}\n{at} in {state}");
+    }
     let mut h = start_model(row([0x39, 0x53]), &text, None).await;
     h.until("the state", |s| s.firmware.value().is_some()).await;
     h.at(1_000).await;
