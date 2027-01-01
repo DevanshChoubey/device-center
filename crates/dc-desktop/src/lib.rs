@@ -19,6 +19,7 @@
 
 #[cfg(target_os = "linux")]
 mod bus;
+pub mod ambient;
 pub mod caps;
 pub mod codec;
 mod error;

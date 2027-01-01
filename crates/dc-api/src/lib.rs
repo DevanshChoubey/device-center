@@ -52,6 +52,7 @@ pub mod control;
 /// the headset microphone and codec (`dc-desktop`), for front ends, which import only this crate (rule C1).
 #[cfg(feature = "desktop")]
 pub mod desktop {
+    pub use dc_desktop::ambient;
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
     pub use dc_desktop::{

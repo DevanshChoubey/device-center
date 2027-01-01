@@ -10,6 +10,7 @@
 //! ([`match_headsets`]). Not reached by tests on Windows hardware (rule E5): the pure parts are
 //! tested on every target, the calls by the owner's hardware checklist.
 
+pub mod ambient;
 mod error;
 pub mod front;
 pub mod hotkey;

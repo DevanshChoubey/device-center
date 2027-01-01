@@ -79,7 +79,7 @@ fn confirmed(effect: LightEffect, colour: Option<Colour>) -> WriteState<InputSet
 fn a_light_that_the_device_stores_is_left_alone() {
     let stored = device(false, confirmed(LightEffect::Static, Some(RED)));
     assert!(!can_follow(&stored));
-    assert!(Follower::default().step(&[stored], BLUE, 0).is_empty());
+    assert_eq!(Follower::default().step(&[stored], BLUE, 0), []);
 }
 
 #[test]
@@ -95,12 +95,12 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
         )]
     );
     // Too soon after the last one.
-    assert!(follower.step(&now, RED, 1200).is_empty());
+    assert_eq!(follower.step(&now, RED, 1200), []);
     // It shows it: nothing more, also for a colour that differs a little.
     let shows = [device(true, confirmed(LightEffect::Static, Some(BLUE)))];
-    assert!(follower.step(&shows, BLUE, 5000).is_empty());
+    assert_eq!(follower.step(&shows, BLUE, 5000), []);
     let close = Colour { r: 2, g: 2, b: 250 };
-    assert!(follower.step(&shows, close, 9000).is_empty());
+    assert_eq!(follower.step(&shows, close, 9000), []);
     assert_eq!(follower.step(&shows, RED, 9500).len(), 1);
     // While it waits, nothing more is sent.
     let waits = [device(
@@ -111,7 +111,7 @@ fn a_colour_is_sent_one_at_a_time_and_not_again_while_it_is_the_same() {
             since: Timestamp::from_millis(0),
         },
     )];
-    assert!(follower.step(&waits, BLUE, 20_000).is_empty());
+    assert_eq!(follower.step(&waits, BLUE, 20_000), []);
 }
 
 #[test]
@@ -126,9 +126,9 @@ fn a_light_that_did_not_take_a_colour_is_left_and_said() {
             last_confirmed: light(LightEffect::Spectrum, None),
         },
     )];
-    assert!(follower.step(&refused, BLUE, 10_000).is_empty());
+    assert_eq!(follower.step(&refused, BLUE, 10_000), []);
     assert_eq!(follower.failed().len(), 1);
-    assert!(follower.step(&before, BLUE, 20_000).is_empty(), "not tried again");
+    assert_eq!(follower.step(&before, BLUE, 20_000), [], "not tried again");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn stopping_puts_back_what_was_there() {
     // A device that nothing was sent to is not touched.
     let mut idle = Follower::default();
     idle.step(&shows, RED, 0);
-    assert!(idle.restore(&shows).is_empty());
+    assert_eq!(idle.restore(&shows), []);
 }
 
 #[test]
