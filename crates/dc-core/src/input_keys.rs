@@ -109,6 +109,9 @@ pub struct MoreKeys {
     pub not_tried: bool,
     /// The profiles of a keyboard whose keys are kept by profile, where another one can be put in use from here.
     pub profiles: Option<KeyProfiles>,
+    /// Keys with half of a second job, as a change leaves them that was cut off. Taking the job off gives them back what they had. A
+    /// change leaves two such keys at most; where there are more, the others show once these are mended.
+    pub half: [Option<KeyPosition>; 2],
 }
 
 /// The profiles that a keyboard goes through, and which one is in use.

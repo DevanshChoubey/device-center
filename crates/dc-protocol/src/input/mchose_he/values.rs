@@ -392,6 +392,12 @@ impl Values {
             && self.raw_depths().is_some()
     }
 
+    /// The first two keys with half of a second job.
+    fn half(&self) -> [Option<dc_core::input_keys::KeyPosition>; 2] {
+        let mut half = self.places().into_iter().filter(|p| self.is_half(*p));
+        [half.next(), half.next()].map(|p| p.map(dc_core::input_keys::KeyPosition::from))
+    }
+
     /// The number a copy of this has: the profile, and 4 more for its keys for a Mac, which are kept apart.
     pub(super) fn number(&self) -> u8 {
         let mac = self.layer.is_some_and(|layer| layer % 4 == 2);
@@ -531,6 +537,7 @@ pub(super) fn reading(
             layers: None,
             not_tried: !tried[2],
             profiles: None,
+            half: values.half(),
         },
         layer_not_tried: false,
         layer_unsure: false,

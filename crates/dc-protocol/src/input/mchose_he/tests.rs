@@ -72,6 +72,8 @@ struct Keyboard {
     /// Of four profiles.
     modtap: Vec<u8>,
     toggle: Vec<u8>,
+    /// How many more changes it takes; it answers none after them.
+    changes_left: usize,
     /// It says yes to a change and does nothing.
     deaf: bool,
     mute_from: usize,
@@ -106,6 +108,7 @@ impl Keyboard {
             factory,
             modtap: vec![0; 4 * 256],
             toggle: vec![0; 4 * 128],
+            changes_left: usize::MAX,
             deaf: false,
             mute_from: usize::MAX,
             live_at: usize::MAX,
@@ -128,6 +131,12 @@ impl Keyboard {
     fn respond(&mut self, sent: &[u8]) {
         assert_eq!((sent.len(), sent[0], sent[1], sent[3]), (65, 0, 0x55, 0));
         let (command, count) = (sent[2], usize::from(sent[5]));
+        if [0x09, 0x0E, 0xA1, 0xA5, 0xA7].contains(&command) {
+            let Some(left) = self.changes_left.checked_sub(1) else {
+                return;
+            };
+            self.changes_left = left;
+        }
         let at = usize::from(u16::from_le_bytes([sent[6], sent[7]]));
         let sum = sent[5..].iter().fold(0_u8, |sum, b| sum.wrapping_add(*b));
         assert_eq!(sum, sent[4]);
@@ -1174,4 +1183,102 @@ fn a_copy_that_does_not_say_which_layer_it_is_of_puts_back_depths_and_no_keys() 
     let refused = give(&mut keyboard, &mut old, S, KeyChange::Off);
     assert!(matches!(refused, KeyOutcome::Refused(_)), "{refused:?}");
     assert_eq!(keyboard.map, map);
+}
+
+/// The job that `kind` names, for the key at W: with S for a pair.
+fn job_of(kind: usize) -> KeyJob {
+    let tap = KeyStroke::new(0, 0x29).unwrap();
+    let with = KeyPosition::from(place(S));
+    [
+        KeyJob::LastWins { with },
+        KeyJob::TapHold { tap, within: 200 },
+        KeyJob::Stays { repeats: false },
+    ][kind]
+}
+
+/// The copy as it is read from its file by a program that was started again.
+fn restarted(copy: &KeyBackup) -> KeyBackup {
+    serde_json::from_str(&serde_json::to_string(copy).unwrap()).unwrap()
+}
+
+/// A change that was cut off is undone, and the keys react and do as in the copy.
+fn undone(keyboard: &mut Keyboard, copy: &KeyBackup, map: &[u8], table: &[u8], at: &str) {
+    keyboard.changes_left = usize::MAX;
+    let mut copy = restarted(copy);
+    let dialog = restore(keyboard.model(), 0, &mut copy, later()).unwrap();
+    let outcome = keyboard.talk(dialog);
+    assert!(
+        matches!(outcome, KeyOutcome::Confirmed(_) | KeyOutcome::Read(_)),
+        "{at}: {outcome:?}"
+    );
+    assert_eq!(keyboard.map, map, "{at}");
+    assert_eq!(keyboard.table, table, "{at}");
+}
+
+#[test]
+fn a_second_job_cut_off_after_any_change_is_undone_from_the_copy() {
+    for kind in 0..3 {
+        for remove in [false, true] {
+            for cut in 0.. {
+                let mut keyboard = Keyboard::new();
+                let plain = (keyboard.map.clone(), keyboard.table.clone());
+                let mut before = back_up(&keyboard.read()).unwrap();
+                let job = JobChange::Use(job_of(kind));
+                if remove {
+                    confirmed(jobs_of(&mut keyboard, &mut before, W, job));
+                }
+                // The copy of a keyboard that had the job before anything was done here.
+                let had = back_up(&keyboard.read()).unwrap();
+                let with = (keyboard.map.clone(), keyboard.table.clone());
+                keyboard.changes_left = cut;
+                let change = if remove { JobChange::Off } else { job };
+                let outcome = jobs_of(&mut keyboard, &mut restarted(&before), W, change);
+                let whole = matches!(outcome, KeyOutcome::Confirmed(_));
+                let at = format!("kind {kind}, remove {remove}, cut {cut}");
+                let (map, table) = (keyboard.map.clone(), keyboard.table.clone());
+                let (slots, toggles) = (keyboard.modtap.clone(), keyboard.toggle.clone());
+                undone(&mut keyboard, &before, &plain.0, &plain.1, &at);
+                if remove {
+                    (keyboard.map, keyboard.table) = (map, table);
+                    (keyboard.modtap, keyboard.toggle) = (slots, toggles);
+                    undone(&mut keyboard, &had, &with.0, &with.1, &at);
+                }
+                if whole {
+                    break;
+                }
+                assert!(cut < 12, "{at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn one_key_of_a_half_made_pair_goes_back_with_original_and_with_taking_the_job_off() {
+    for cut in 0..8 {
+        for (usage, take_off) in [(W, false), (W, true), (S, false), (S, true)] {
+            let mut keyboard = Keyboard::new();
+            let map = keyboard.map.clone();
+            let copy = back_up(&keyboard.read()).unwrap();
+            keyboard.changes_left = cut;
+            let job = JobChange::Use(job_of(0));
+            let _ = jobs_of(&mut keyboard, &mut restarted(&copy), W, job);
+            keyboard.changes_left = usize::MAX;
+            let entry = |m: &[u8], u: u8| m[usize::from(place(u)) * 3..][..3].to_vec();
+            // Nothing arrived for this key; or all of the keymap did, and the pair is a whole one.
+            let whole = [W, S]
+                .iter()
+                .all(|u| entry(&keyboard.map, *u) != entry(&map, *u));
+            if entry(&keyboard.map, usage) == entry(&map, usage) || whole {
+                continue;
+            }
+            let mut copy = restarted(&copy);
+            let outcome = if take_off {
+                jobs_of(&mut keyboard, &mut copy, usage, JobChange::Off)
+            } else {
+                give(&mut keyboard, &mut copy, usage, KeyChange::Original)
+            };
+            confirmed(outcome);
+            assert_eq!(entry(&keyboard.map, usage), entry(&map, usage), "{cut}");
+        }
+    }
 }

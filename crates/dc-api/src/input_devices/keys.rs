@@ -1142,6 +1142,8 @@ impl InputKeys {
         let has = self.job_of_free(position)?;
         let JobChange::Use(job) = change else {
             return match has {
+                // Half of a job of ours, which a change that was cut off left, is taken off.
+                Some(KeyJob::Other) if self.more.half.contains(&Some(position)) => Ok(()),
                 Some(KeyJob::Other) => Err(refused(BY_PRESS)),
                 Some(_) => Ok(()),
                 None => Err(refused(NO_JOBS)),

@@ -2224,6 +2224,7 @@ fn besides(board: &Board) -> MoreKeys {
         layers: None,
         not_tried: true,
         profiles: None,
+        half: [None; 2],
     }
 }
 

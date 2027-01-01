@@ -54,6 +54,8 @@ struct State {
     /// Its switch is on Mac: the third layer of the profile is in use, which has keys of its own.
     mac: bool,
     mac_map: Vec<u8>,
+    /// How many more changes it takes; it answers none after them.
+    changes_left: usize,
     /// The numbers of the changes it got.
     written: Vec<u8>,
     waiting: VecDeque<Vec<u8>>,
@@ -82,6 +84,7 @@ impl Keyboard {
             config,
             table: RECORD.repeat(4 * 128),
             maps: vec![factory.clone(); 4],
+            changes_left: usize::MAX,
             mac: false,
             mac_map: factory.clone(),
             factory,
@@ -114,6 +117,12 @@ impl State {
             all[from..from + count].copy_from_slice(&sent[9..9 + count]);
             sent[9..9 + count].to_vec()
         };
+        if [0x09, 0x0E, 0xA1, 0xA5, 0xA7].contains(&command) {
+            let Some(left) = self.changes_left.checked_sub(1) else {
+                return;
+            };
+            self.changes_left = left;
+        }
         let profile = self.profile();
         let data = match command {
             0x03 => INFO.to_vec(),
@@ -336,4 +345,38 @@ fn each_layer_has_its_own_copy_and_what_the_profile_has_goes_back_from_both() {
         assert_eq!(k.maps[1], windows);
         assert_eq!(k.table, table);
     });
+}
+
+#[test]
+fn half_a_pair_is_undone_by_taking_it_off_by_original_and_by_put_back() {
+    let (a, with) = (KeyPosition(place(A).into()), KeyPosition(place(S).into()));
+    let pair = JobChange::Use(KeyJob::LastWins { with });
+    for way in 0..3 {
+        let r = Rig::new();
+        let map = r.keyboard.with(|k| k.maps[1].clone());
+        // The two slots and one of the two pieces of the keymap arrive.
+        let slots = 1;
+        r.keyboard.with(|k| k.changes_left = slots + 1);
+        let end = r.service.set_job(r.id, a, pair).wait();
+        assert_ne!(end, Ok(WriteOutcome::Confirmed));
+        r.keyboard.with(|k| k.changes_left = usize::MAX);
+        assert_ne!(
+            r.keyboard.with(|k| k.maps[1].clone()),
+            map,
+            "one key has it"
+        );
+        r.clock.advance(2_000);
+        r.service.read_keys(r.id).wait().unwrap();
+        let half = [a, with]
+            .into_iter()
+            .find(|p| r.keys().changed_jobs.iter().any(|(at, _)| at == p))
+            .unwrap();
+        let end = match way {
+            0 => r.service.set_job(r.id, half, JobChange::Off).wait(),
+            1 => r.service.set_key(r.id, half, KeyChange::Original).wait(),
+            _ => r.service.restore_keys(r.id).wait(),
+        };
+        assert_eq!(end, Ok(WriteOutcome::Confirmed), "way {way}");
+        assert_eq!(r.keyboard.with(|k| k.maps[1].clone()), map, "way {way}");
+    }
 }

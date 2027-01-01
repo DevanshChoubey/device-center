@@ -108,6 +108,14 @@ impl Change {
             let is = now.record(*key).ok_or(no_way)?;
             let was = old.record(*key).ok_or(no_way)?;
             let on = is.read().ok_or(no_way)?.on;
+            let off = matches!(
+                self.to,
+                To::Key(KeyChange::Original) | To::Job(JobChange::Off)
+            );
+            if off && now.is_half(*key) {
+                new.undo(&old, *key)?;
+                continue;
+            }
             let to = match self.to {
                 To::Depth(to) => to,
                 To::Job(job) => {
@@ -180,30 +188,24 @@ pub(super) fn back(old: &Values, now: &Values) -> Values {
         if then[0] == FUNCTION || has[0] == FUNCTION {
             continue;
         }
-        let jobs = (old.job(key), now.job(key));
-        match jobs {
-            (None, None) => {
-                let _ = to.set_entry(key, then);
-            }
-            (was, is) => {
-                let shown = |j: &Option<(Job, _)>| matches!(j, Some((Job::Other, _)));
-                if !old.modtap.is_empty()
-                    && !shown(&was)
-                    && !shown(&is)
-                    && (then != has || was != is)
-                {
-                    let _ = to.set_entry(key, then);
-                    moved.push((was.map(|j| j.0), is.map(|j| j.0)));
-                }
-            }
+        let (was, is) = (old.job(key), now.job(key));
+        if was.is_none() && is.is_none() {
+            let _ = to.set_entry(key, then);
+            continue;
+        }
+        // A job that is only shown stays. Half of one of ours is what a change that was cut off left behind, and goes back.
+        let shown = |j: &Option<(Job, _)>| matches!(j, Some((Job::Other, _)));
+        if !old.modtap.is_empty()
+            && !shown(&was)
+            && (!shown(&is) || now.is_half(key))
+            && (then != has || was != is)
+        {
+            moved.push(key);
         }
     }
-    // The slots that are no longer named, then those that are named again.
-    for (_, is) in &moved {
-        to.clear_slot(*is);
-    }
-    for (was, _) in &moved {
-        to.copy_slot(old, *was);
+    // Their slots go back with them. One that no key names any more is emptied.
+    for key in moved {
+        let _ = to.go_back(old, key);
     }
     to
 }

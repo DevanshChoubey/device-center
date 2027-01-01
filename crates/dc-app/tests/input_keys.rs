@@ -1484,6 +1484,7 @@ fn fun60_more(caps: KeyAction) -> InputSnapshot {
         not_tried: true,
         layers: None,
         profiles: None,
+        half: [None; 2],
     };
     if let Reading::Value { value, .. } = &mut keys.map {
         let mut all = value.keys.iter_mut();

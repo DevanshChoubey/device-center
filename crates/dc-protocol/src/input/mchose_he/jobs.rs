@@ -165,28 +165,59 @@ impl Values {
         self.set_record(place, record)
     }
 
-    /// Empties the slot of a job.
-    pub(super) fn clear_slot(&mut self, job: Option<Job>) {
-        let _ = match job {
-            Some(Job::ModTap { slot, .. } | Job::Pair { slot, .. }) => {
-                self.set_slot(false, slot, &[0; 6])
-            }
-            Some(Job::Stays { slot }) => self.set_slot(true, slot, &[0; 3]),
-            Some(Job::Other) | None => None,
-        };
+    /// Whether the key at `place` has half of a job of a kind that is made here, as a change leaves it that was cut off: the entry of one
+    /// key of a pair without that of the other, say.
+    pub(super) fn is_half(&self, place: u8) -> bool {
+        matches!(self.job(place), Some((Job::Other, _)))
+            && matches!(entry(&self.map, place), Some([MOD_TAP | PAIR | TOGGLE, ..]))
     }
 
-    /// Takes the slot of a job of `other` back as it is there.
-    pub(super) fn copy_slot(&mut self, other: &Self, job: Option<Job>) {
-        let (toggle, slot, size) = match job {
-            Some(Job::ModTap { slot, .. } | Job::Pair { slot, .. }) => (false, slot, 6),
-            Some(Job::Stays { slot }) => (true, slot, 3),
-            Some(Job::Other) | None => return,
+    /// Takes the slot that `entry` names back as `other` has it.
+    fn copy_slot(&mut self, other: &Self, [kind, slot, _]: [u8; 3]) {
+        let (toggle, size) = match kind {
+            MOD_TAP | PAIR => (false, 6),
+            TOGGLE => (true, 3),
+            _ => return,
         };
         let table = if toggle { &other.toggle } else { &other.modtap };
-        if let Some(bytes) = record(table, slot, size).map(<[u8]>::to_vec) {
+        let bytes = record(table, slot, size).filter(|_| slot < SLOTS);
+        if let Some(bytes) = bytes.map(<[u8]>::to_vec) {
             let _ = self.set_slot(toggle, slot, &bytes);
         }
+    }
+
+    /// Makes the entry of the key at `place` what it was in `first`, and the slots that it names then and now what they were.
+    pub(super) fn go_back(&mut self, first: &Self, place: u8) -> Option<()> {
+        let (then, has) = (entry(&first.map, place)?, entry(&self.map, place)?);
+        self.set_entry(place, then)?;
+        self.copy_slot(first, has);
+        self.copy_slot(first, then);
+        Some(())
+    }
+
+    /// Undoes what is half made at the key at `place`, and at the other key of a pair, from the copy `first`.
+    pub(super) fn undo(&mut self, first: &Self, place: u8) -> Result<(), NotChanged> {
+        if first.modtap.is_empty() {
+            return Err(NotChanged::ReadOnly(NOT_OURS));
+        }
+        let names = |at: u8| entry(&self.map, at).filter(|e| e[0] == PAIR).map(|e| e[2]);
+        let keys: Vec<u8> = self
+            .places()
+            .into_iter()
+            .filter(|at| {
+                *at == place
+                    || (self.is_half(*at)
+                        && (names(*at) == Some(place) || names(place) == Some(*at)))
+            })
+            .collect();
+        for key in keys {
+            let rule = first.record(key).map(|r| r.0[1] >> 4);
+            self.go_back(first, key).ok_or(NotChanged::NoWayBack)?;
+            if let Some(rule) = rule {
+                self.set_rule(key, rule).ok_or(NotChanged::NoWayBack)?;
+            }
+        }
+        Ok(())
     }
 
     /// Takes the second job of the key at `place` off: it, and the other key of a pair, type what they typed beside it.

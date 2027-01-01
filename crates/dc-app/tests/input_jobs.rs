@@ -835,3 +835,14 @@ fn an_mchose_keyboard_and_a_mod_tap_of_a_wooting_look_as_the_other_second_jobs()
         results.extend(rig.take_snapshot_results());
     }
 }
+
+#[test]
+fn half_of_a_second_job_is_said_and_can_be_taken_off() {
+    let mut s = with_jobs(&[(A, KeyJob::Other)]);
+    s.keys.as_mut().unwrap().more.half = [Some(A), None];
+    let (mut rig, fake) = open(&s);
+    rig.click("A");
+    assert!(says(&rig, "has only half of a second job"));
+    rig.click("Take it off");
+    assert_eq!(fake.key_sets(), [KeyRequest::Job(A, JobChange::Off)]);
+}

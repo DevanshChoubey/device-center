@@ -3,8 +3,8 @@
 
 use dc_api::ApiError;
 use dc_api::input_devices::{
-    Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyOffer, KeyPosition, KeyRequest,
-    KeyStroke, PairWays, is_single, second_point_note,
+    Counts, InputSnapshot, JobChange, KeyAction, KeyJob, KeyJobs, KeyOffer, KeyPosition,
+    KeyRequest, KeyStroke, PairWays, is_single, second_point_note,
 };
 
 use super::by_depth::{DeepDraft, DeepView, deep_view, why_not};
@@ -330,6 +330,37 @@ pub fn jobs_page(
     }
 }
 
+/// The kinds of a second job that a key can be given, each with the choice that a click on it begins.
+fn kinds_of(
+    jobs: KeyJobs,
+    draft: JobDraft,
+    key: KeyPosition,
+) -> impl Iterator<Item = (JobKind, JobDraft)> {
+    let all = [
+        (true, JobKind::Nothing),
+        (jobs.last_wins && jobs.one_of.is_none(), JobKind::LastWins),
+        (jobs.one_of.is_some(), JobKind::OneOfTwo),
+        (jobs.tap_hold, JobKind::TapHold),
+        (jobs.stays, JobKind::Stays),
+        (jobs.by_depth.is_some(), JobKind::ByDepth),
+    ];
+    let shown = all.into_iter().filter(move |k| k.0 || draft.kind == k.1);
+    shown.map(move |(_, kind)| {
+        let deep = DeepDraft::new(jobs.by_depth);
+        (kind, JobDraft::new(key, kind).deep(deep))
+    })
+}
+
+/// What is said of a key that a change left with half of a second job.
+fn half_of_a_job(name: &str) -> (&'static str, String) {
+    (
+        "Half of a second job",
+        format!(
+            "A change was cut off, and {name} has only half of a second job. Taking it off gives it back what it had."
+        ),
+    )
+}
+
 impl Told<'_> {
     pub(super) fn job(&self, position: KeyPosition) -> Option<KeyJob> {
         self.keys.job(position)
@@ -554,12 +585,13 @@ impl Told<'_> {
         let (key, name) = (offer.position, names::plain_name(offer));
         let has = self.job(key).unwrap_or(KeyJob::None);
         let is_set = has != KeyJob::None;
+        let half = self.keys.more.half.contains(&Some(key));
         let fixed = match (&offer.read_only, has) {
             (Some(why), _) => Some(format!(
                 "It gets no second job here: {}.",
                 why.trim_end_matches('.')
             )),
-            (None, KeyJob::Other) => Some(
+            (None, KeyJob::Other) if !half => Some(
                 "It has a job that Device Center does not know well enough, and leaves alone."
                     .to_owned(),
             ),
@@ -567,20 +599,8 @@ impl Told<'_> {
         };
         let free = self.enabled && self.chose();
         let jobs = self.keys.jobs;
-        let kinds = [
-            (true, JobKind::Nothing),
-            (jobs.last_wins && jobs.one_of.is_none(), JobKind::LastWins),
-            (jobs.one_of.is_some(), JobKind::OneOfTwo),
-            (jobs.tap_hold, JobKind::TapHold),
-            (jobs.stays, JobKind::Stays),
-            (jobs.by_depth.is_some(), JobKind::ByDepth),
-        ];
-        let kinds = kinds.into_iter().filter(|k| k.0 || draft.kind == k.1);
-        let kinds = kinds.map(|(_, kind)| {
-            let deep = DeepDraft::new(jobs.by_depth);
-            (kind, JobDraft::new(key, kind).deep(deep))
-        });
-        let nothing = fixed.is_some();
+        let kinds = kinds_of(jobs, draft, key);
+        let nothing = fixed.is_some() || half;
         let is_deep = !nothing && draft.kind == JobKind::ByDepth;
         let other_deep = is_deep && !draft.deep.is(has, jobs.by_depth);
         let another =
@@ -591,7 +611,9 @@ impl Told<'_> {
                 .then(|| self.way(&name, draft, free)),
             kinds: if nothing { Vec::new() } else { kinds.collect() },
             kind: draft.kind,
-            what: if nothing {
+            what: if half && fixed.is_none() {
+                Some(half_of_a_job(&name))
+            } else if nothing {
                 None
             } else {
                 self.what(&name, draft.kind, has)
@@ -625,7 +647,7 @@ impl Told<'_> {
             warns: !nothing && draft.kind.is_pair(),
             use_it: (another || (!nothing && !is_set && draft.kind != JobKind::Nothing))
                 .then(|| self.use_it(draft, free)),
-            off: (is_set && !nothing && !another)
+            off: (half && fixed.is_none() || is_set && !nothing && !another)
                 .then_some((free, KeyRequest::Job(key, JobChange::Off))),
             name,
             fixed,
