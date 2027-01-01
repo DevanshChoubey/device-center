@@ -78,6 +78,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
 mod answers;
+mod curve;
 mod find;
 mod identity;
 mod paced;
@@ -99,6 +100,7 @@ use super::sony_v1::SessionEnd;
 use super::watchdog::{Watchdog, until};
 use super::{COMMAND_CAPACITY, SessionCommand};
 use crate::oppo::model_of;
+use crate::oppo_curves::Curves;
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Silence};
 
 /// How long to wait for the acknowledgement of the event registration: the Air 7 and Air 7 Pro never
@@ -135,12 +137,12 @@ pub(crate) async fn run_oppo(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    curves: Curves,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
-    Session::new(link, service, clock, state, commands)
-        .run()
-        .instrument(span)
-        .await
+    let mut session = Session::new(link, service, clock, state, commands);
+    session.curves = curves;
+    session.run().instrument(span).await
 }
 
 /// Why the session ends.
@@ -204,6 +206,8 @@ struct Session {
     awaiting: Option<Awaiting>,
     /// The write in flight, if any.
     write: Option<PendingWrite>,
+    /// Where a curve is kept before it is changed.
+    curves: Curves,
     /// The status the earbuds refused a change with.
     refused: Option<u8>,
     /// The status byte of the last write acknowledgement, `None` if it carried none.
@@ -307,6 +311,7 @@ impl Session {
             seq: 0,
             awaiting: None,
             write: None,
+            curves: Curves::default(),
             refused: None,
             ack_status: None,
             watchdog,
@@ -381,6 +386,7 @@ impl Session {
             restart(s, now);
         });
         self.by_name = named.filter(|_| kept);
+        self.show_kept_curves();
     }
 
     /// The upstream init: handshake, registration, product id, version, then the readings of the
@@ -715,6 +721,31 @@ impl Session {
             }
         }
         Ok(answered)
+    }
+
+    /// Sends a frame that is no [`Request`] and waits up to `wait` for its reply.
+    async fn send_frame(
+        &mut self,
+        seq: u8,
+        reply: u16,
+        bytes: Vec<u8>,
+        wait: Duration,
+    ) -> Result<(), Stop> {
+        self.seq = seq;
+        let now = Instant::now();
+        self.awaiting = Some(Awaiting {
+            command: reply,
+            seq,
+            target: None,
+            answered: false,
+        });
+        self.tx.send(bytes).await.map_err(|_| Stop::LinkLost)?;
+        self.pump_until(now.checked_add(wait).unwrap_or(now), |s| {
+            s.awaiting.as_ref().is_none_or(|a| a.answered)
+        })
+        .await?;
+        self.awaiting = None;
+        Ok(())
     }
 
     fn handle_frame(&mut self, frame: &Frame) {

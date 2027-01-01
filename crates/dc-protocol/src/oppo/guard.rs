@@ -31,9 +31,11 @@ mod official;
 mod two_sources;
 
 pub use lists::{
-    ANSWERED, BY_LINK, DUAL_WRITES, FIND_WRITES, FUNCTIONS, GAME_SHORT_BITMAP, GESTURE_WRITES,
-    HEARING_WRITES, INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL,
-    PRESETS_READ_BACK, READ_BACK, SENT, SWITCHES,
+    ANSWERED, BY_LINK, CURVE_CHANGE, CURVE_LIMIT, DUAL_WRITES, FIND_WRITES, FUNCTIONS,
+    GAME_SHORT_BITMAP, GESTURE_WRITES, HEARING_WRITES, HEYMELODY_CURVE_SOURCE, HEYMELODY_CURVES,
+    INIT_SENT, MORE_COMMANDS, MORE_SWITCHES, NEVER_SENT, OFF, PRESETS_BY_MODEL, PRESETS_READ_BACK,
+    READ_BACK, REALME_CURVE_SOURCE, REALME_CURVES, SENT, SIX_BANDS, SWITCHES, TEN_BAND_CURVES,
+    TEN_BANDS,
 };
 #[cfg(test)]
 pub(in crate::oppo) use official::tests::presets_of as makers_presets;
@@ -354,6 +356,69 @@ pub fn set_eq_preset(model: &OppoModel, id: u8) -> Request {
         Some(_) => Request::SetModelEqPreset(model.product_id, id),
         None => Request::SetEqPreset(id),
     }
+}
+
+/// The command that keeps the custom curves.
+pub const CUSTOM_EQ_SET: u16 = 0x0418;
+
+/// The bands of a saved curve of the model `product_id`, in Hz; `None` where its curves are not
+/// changed.
+#[must_use]
+pub fn curve_bands(product_id: u32) -> Option<&'static [u16]> {
+    let listed = HEYMELODY_CURVES.contains(&product_id) || REALME_CURVES.contains(&product_id);
+    listed.then(|| {
+        if TEN_BAND_CURVES.contains(&product_id) {
+            &TEN_BANDS[..]
+        } else {
+            &SIX_BANDS[..]
+        }
+    })
+}
+
+/// The frame that changes one curve the earbuds of the model `product_id` already keep. The only
+/// way `0x0418` leaves this app: `payload` is `<action> <min> <max> <id> <name length> <name>
+/// <band count>` and per band `<frequency, u16 little-endian> <gain>`.
+///
+/// # Errors
+/// [`Refusal::NeverSent`] for any action but [`CURVE_CHANGE`]: adding and deleting are never sent.
+/// [`Refusal::NotListed`] for a model whose curves are not changed. [`Refusal::Payload`] for a
+/// record that is not exactly that layout with this model's bands, a name that is not text, a range
+/// outside [`CURVE_LIMIT`] or a gain outside the record's range.
+pub fn encode_custom_eq(product_id: u32, seq: u8, payload: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let payload_refused = Refusal::Payload(CUSTOM_EQ_SET);
+    if payload.first() != Some(&CURVE_CHANGE) {
+        return Err(Refusal::NeverSent("Custom EQ create / save / delete"));
+    }
+    let Some(bands) = curve_bands(product_id) else {
+        return Err(Refusal::NotListed(CUSTOM_EQ_SET));
+    };
+    if !one_curve(payload, bands) {
+        return Err(payload_refused);
+    }
+    frame::assemble(CUSTOM_EQ_SET, seq, payload).map_err(|_| payload_refused)
+}
+
+/// Whether `payload`, action byte included, is one curve with exactly `bands`.
+fn one_curve(payload: &[u8], bands: &[u16]) -> bool {
+    let signed = |raw| i8::from_ne_bytes([raw]);
+    let [_, min, max, _, name_len, rest @ ..] = payload else {
+        return false;
+    };
+    let (min, max) = (signed(*min), signed(*max));
+    let Some((name, [count, rest @ ..])) = rest.split_at_checked(usize::from(*name_len)) else {
+        return false;
+    };
+    let (entries, left) = rest.as_chunks::<3>();
+    -CURVE_LIMIT <= min
+        && min <= max
+        && max <= CURVE_LIMIT
+        && std::str::from_utf8(name).is_ok()
+        && usize::from(*count) == bands.len()
+        && entries.len() == bands.len()
+        && left.is_empty()
+        && entries.iter().zip(bands).all(|([lo, hi, gain], hz)| {
+            u16::from_le_bytes([*lo, *hi]) == *hz && (min..=max).contains(&signed(*gain))
+        })
 }
 
 fn check(command: u16, payload: &[u8]) -> Result<(), Refusal> {

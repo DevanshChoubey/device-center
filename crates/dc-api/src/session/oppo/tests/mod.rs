@@ -8,6 +8,7 @@
 //! Lockstep replay makes every write part of the expectation: an extra, missing or re-sent frame
 //! is a mismatch and closes the link.
 
+use crate::oppo_curves::Curves;
 use std::fmt::Write as _;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -35,6 +36,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 mod answers;
 mod bass;
 mod confirm;
+mod curve;
 mod enco;
 mod find;
 mod gestures;
@@ -560,11 +562,30 @@ pub(super) fn start_after(
     Box::pin(start_from(text, disconnect_ms, Some(earlier), OPPO_UUID))
 }
 
+/// [`start`] with a place to keep curves before they change.
+pub(super) fn start_keeping(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    curves: Curves,
+) -> Pin<Box<dyn Future<Output = Harness> + '_>> {
+    Box::pin(start_with(text, disconnect_ms, None, OPPO_UUID, curves))
+}
+
 async fn start_from(
     text: &str,
     disconnect_ms: Option<u64>,
     earlier: Option<DeviceSnapshot>,
     service: Uuid128,
+) -> Harness {
+    start_with(text, disconnect_ms, earlier, service, Curves::default()).await
+}
+
+async fn start_with(
+    text: &str,
+    disconnect_ms: Option<u64>,
+    earlier: Option<DeviceSnapshot>,
+    service: Uuid128,
+    curves: Curves,
 ) -> Harness {
     let device = PairedDevice {
         addr: ADDR,
@@ -599,7 +620,7 @@ async fn start_from(
     });
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    let task = tokio::spawn(run_oppo(link, service, clock, state_tx, rx));
+    let task = tokio::spawn(run_oppo(link, service, clock, state_tx, rx, curves));
     Harness {
         transport,
         state,

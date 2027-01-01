@@ -101,9 +101,10 @@ pub(crate) enum OppoChange {
         /// On or off.
         state: OnOff,
     },
-    /// A custom equalizer preset's gains, one per band in the order `dcx status` lists them, in
-    /// the earbuds' own steps. Read only on every model for now: the device API says why, after
-    /// checking the preset, the band count and the range the earbuds reported.
+    /// Change a curve the earbuds already keep: one gain per band in the order `dcx status` lists
+    /// them, in the earbuds' own steps. The curve is also selected. What it was before the first
+    /// change is kept on this computer and shown by `dcx status` with the command that puts it back.
+    /// No curve is added or deleted. As far as we know, nobody has tried this on these earbuds.
     EqCustom {
         /// The preset's id, as `dcx status` shows it.
         preset: u8,

@@ -257,6 +257,14 @@ pub(super) const CHANNEL_NOT_OPENED: &str = "the device's control channel could 
 
 mod apple;
 
+/// What the manager hands some sessions.
+struct Given {
+    /// The fixed Xiaomi handshake challenge of a replay, if any.
+    challenge: Option<[u8; 16]>,
+    /// Where a curve is kept before it is changed.
+    curves: crate::oppo_curves::Curves,
+}
+
 impl SessionKind {
     /// How to open this device's control channel.
     pub(super) fn profile(&self) -> LinkProfile {
@@ -300,13 +308,12 @@ impl SessionKind {
         }
     }
 
-    /// Runs the session over `link` until it ends. `challenge` is the fixed Xiaomi handshake
-    /// challenge of a replay, if any.
+    /// Runs the session over `link` until it ends.
     async fn run(
         &self,
         link: dc_transport::Link,
         reopen: Reopen,
-        challenge: Option<[u8; 16]>,
+        given: Given,
         clock: Clock,
         state: watch::Sender<DeviceSnapshot>,
         commands: mpsc::Receiver<SessionCommand>,
@@ -334,9 +341,11 @@ impl SessionKind {
             }
             Self::Bose { model } => run_bose(link, model, clock, state, commands).await,
             Self::Gfps { .. } => run_gfps(link, clock, state, commands).await,
-            Self::Oppo { profile } => run_oppo(link, *profile, clock, state, commands).await,
+            Self::Oppo { profile } => {
+                run_oppo(link, *profile, clock, state, commands, given.curves).await
+            }
             Self::Cambridge => run_cambridge(link, clock, state, commands).await,
-            Self::Xiaomi => run_xiaomi(link, clock, challenge, state, commands).await,
+            Self::Xiaomi => run_xiaomi(link, clock, given.challenge, state, commands).await,
             Self::Sennheiser { older } => {
                 run_sennheiser(link, clock, *older, state, commands).await
             }
@@ -974,7 +983,10 @@ impl Supervisor {
         let session = self.target.kind.run(
             link,
             self.reopen(),
-            self.shared.config().xiaomi_challenge,
+            Given {
+                challenge: self.shared.config().xiaomi_challenge,
+                curves: self.shared.curves.clone(),
+            },
             self.shared.clock().clone(),
             self.state.clone(),
             rx,

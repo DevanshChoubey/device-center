@@ -2498,3 +2498,12 @@ earbuds to confirm your curve…", "The earbuds did not confirm the change. The 
 **Approved 2027-01-01 by the coordinator, under the owner's delegation** ("Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun"), with three changes, made: the sliders keep the curve that was sent (`peats-eq-sent`);
 a "Flat" button beside "Send" only moves the draft to the maker's standard curve; and after a link dropped with part of the bands out, "The link dropped while the curve was going out, so only part of it may have been
 taken. Send it again." (`peats-eq-cut`).
+
+## Changing a saved curve on OnePlus, OPPO and realme (proposed 2027-01-01)
+
+Scenes `oppo-extra`, `-curve-draft`, `-curve-wait`, `-curve-failed`, `-curve-saved`; pictures `review/oppo-extra-curve-saved.*.png`. The owner allowed changing saved curves, never adding or deleting one. Under the page, per saved
+curve: a card "Change “Name”" with a slider per band in the earbuds' own steps, then "Save this curve" with "Flat" and "Save", a row "The curve from before" with "Put back" once the curve differs from what it was before the
+first change, and a footnote. A slider only moves the draft; "Save" is off until something moved. The note under "Custom presets" now says where to change one.
+New copy: "Save this curve", "Nothing is sent until then", "Save", "Saving your curve…", "Not saved yet. The earbuds still have their own curve.", "The earbuds did not confirm the change. The sliders start at what they
+last listed.", "What it was before the first change", "You can change a saved curve at the end of this page; add or delete one in the {brand} app.", and the footnote "Saving also selects this curve. The numbers are the
+earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds."

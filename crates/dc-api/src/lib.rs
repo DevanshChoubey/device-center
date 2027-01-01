@@ -99,6 +99,7 @@ mod not_tried;
 pub mod nothing;
 pub mod one_colour;
 pub mod oppo;
+mod oppo_curves;
 mod pairing;
 pub mod passive;
 pub mod pause;

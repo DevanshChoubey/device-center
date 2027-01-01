@@ -159,6 +159,10 @@ impl App {
         } else {
             start_replay(replay, clock.clone(), repaint, config)?
         };
+        // Where a curve of the earbuds is kept before it is changed; a replay changes no device.
+        if replay.is_empty() {
+            manager.keep_curves_in(&data_dir()?);
+        }
         manager.listed().wait().map_err(|e| listing_failure(&e))?;
         let recorded_from = if replay.is_empty() {
             RecordedFrom::Device

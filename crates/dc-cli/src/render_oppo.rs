@@ -3,8 +3,8 @@
 
 use dc_api::DeviceSnapshot;
 use dc_api::oppo::{
-    AncLevel, CustomPreset, Host, HostState, NoiseMode, OppoEqPreset, OppoReadings, OppoSetting,
-    Side, Tones,
+    AncLevel, CUSTOM_EQ_UNTRIED, CustomPreset, Host, HostState, NoiseMode, OppoEqPreset,
+    OppoReadings, OppoSetting, Side, Tones,
 };
 use dc_core::{Freshness, Reading, WriteState};
 
@@ -105,19 +105,7 @@ pub(crate) fn lines(o: &OppoReadings) -> Vec<(String, String)> {
             ),
         );
     }
-    // One line per preset the earbuds reported, with the list's freshness.
-    if let Reading::Value { value, freshness } = &o.custom_eq {
-        for preset in value {
-            lines.push((
-                format!("Custom EQ {}", preset.id),
-                format!(
-                    "{}  {}",
-                    custom_preset(preset),
-                    crate::render::freshness(*freshness)
-                ),
-            ));
-        }
-    }
+    lines.extend(curve_lines(o));
     lines.push(setting(
         "Dual connection devices",
         reading(&o.hosts, |hosts| host_count(hosts.len())),
@@ -164,7 +152,7 @@ pub(crate) fn confirmed_value(
         }
         // No reading: only the acknowledgement says it was taken.
         OppoSetting::Find(_) => Err(FIND_NO_READING.to_owned()),
-        // Never written: what the list says now.
+        // What the list says now.
         OppoSetting::CustomEq(curve) => match &o.custom_eq {
             Reading::Value { value, freshness } => value
                 .iter()
@@ -216,6 +204,48 @@ fn custom_count(n: usize) -> String {
         1 => "1 custom preset".to_owned(),
         n => format!("{n} custom presets"),
     }
+}
+
+/// One line per preset the earbuds reported, with the list's freshness, each followed by the curve
+/// kept from before the first change; then that nobody has tried a change.
+fn curve_lines(o: &OppoReadings) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    let Reading::Value { value, freshness } = &o.custom_eq else {
+        return lines;
+    };
+    for preset in value {
+        lines.push((
+            format!("Custom EQ {}", preset.id),
+            format!(
+                "{}  {}",
+                custom_preset(preset),
+                crate::render::freshness(*freshness)
+            ),
+        ));
+        if let Some(line) = before_line(o, preset) {
+            lines.push((format!("Custom EQ {} before", preset.id), line));
+        }
+    }
+    if !value.is_empty() {
+        lines.push(("Custom EQ changes".to_owned(), CUSTOM_EQ_UNTRIED.to_owned()));
+    }
+    lines
+}
+
+/// The curve `preset` had before this app first changed it, with the command that puts it back;
+/// `None` where nothing is kept for it or it has those gains now.
+fn before_line(o: &OppoReadings, preset: &CustomPreset) -> Option<String> {
+    let old = o.custom_before.iter().find(|c| c.preset() == preset.id)?;
+    let now = preset.bands.iter().map(|b| b.gain);
+    if old.gains().len() != preset.bands.len() || now.eq(old.gains().iter().copied()) {
+        return None;
+    }
+    let gains: Vec<String> = old.gains().iter().map(ToString::to_string).collect();
+    let gains = gains.join(" ");
+    Some(format!(
+        "{gains}  (put back: dcx set <device> oppo eq-custom {} {gains})",
+        preset.id
+    ))
 }
 
 /// A custom preset as the earbuds reported it: name, whether it is selected, the range of a gain in
@@ -319,6 +349,7 @@ mod tests {
             auto_answer: e(),
             hearing_profile: e(),
             custom_eq: e(),
+            custom_before: Vec::new(),
             hosts: e(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| e()),
             product_id: None,
@@ -376,6 +407,30 @@ mod tests {
     }
 
     // The Custom1 list of derived-private: PN-OPPO-376 (one preset, id 4, `FA 06`, six bands), and
+    // A curve kept from before the first change is listed with the command that puts it back, and only while it differs.
+    #[test]
+    fn the_curve_from_before_is_listed_with_its_way_back() {
+        use dc_api::oppo::{CustomBand, CustomCurve};
+        let preset = CustomPreset {
+            id: 4,
+            name: "Gym".to_owned(),
+            selected: true,
+            min: -6,
+            max: 6,
+            bands: vec![CustomBand { hz: 62, gain: 3 }],
+        };
+        let mut o = all_not_connected();
+        o.custom_before = vec![CustomCurve::new(4, &[-2]).unwrap()];
+        assert_eq!(
+            before_line(&o, &preset).unwrap(),
+            "-2  (put back: dcx set <device> oppo eq-custom 4 -2)"
+        );
+        o.custom_before = vec![CustomCurve::new(4, &[3]).unwrap()];
+        assert_eq!(before_line(&o, &preset), None);
+        o.custom_before.clear();
+        assert_eq!(before_line(&o, &preset), None);
+    }
+
     // a hearing profile reported off.
     #[test]
     fn custom_eq_and_hearing_lines_show_what_the_earbuds_reported() {
@@ -723,6 +778,7 @@ mod tests {
             auto_answer: unsupported(),
             hearing_profile: unsupported(),
             custom_eq: unsupported(),
+            custom_before: Vec::new(),
             hosts: unsupported(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| unsupported()),
             product_id: None,

@@ -545,6 +545,41 @@ fn nord_buds_4_has_the_hearing_profile_and_its_touch_page() {
     assert_eq!(rig.written_chunks().len(), before, "it is on already");
 }
 
+// design/mock/index.html `oxChange`: a saved curve has its sliders under the page. "Flat" only
+// moves them; nothing is sent until "Save".
+#[test]
+fn a_saved_curve_is_drawn_and_a_draft_sends_nothing() {
+    let mut rig = nord("oppo_nord4_curve_derived.txt");
+    assert!(rig.has("Change \u{201c}Gym\u{201d}"));
+    assert!(rig.has("Save this curve"));
+    assert!(!rig.has("Put back"), "nothing was changed yet");
+    rig.scroll(1_800.0);
+    let before = rig.written_chunks().len();
+    rig.click("Flat");
+    assert!(rig.has("Not saved yet. The earbuds still have their own curve."));
+    assert_eq!(rig.written_chunks().len(), before, "only the sliders moved");
+}
+
+#[cfg(feature = "snapshots")]
+#[test]
+fn a_saved_curve_looks_as_drawn() {
+    let mut results = egui_kittest::SnapshotResults::new();
+    for (mode, theme) in [(ThemeMode::Light, "light"), (ThemeMode::Dark, "dark")] {
+        let mut rig = Rig::new(
+            "oppo_nord4_curve_derived.txt",
+            ReplayOptions::default(),
+            mode,
+        );
+        rig.at("14:28:02");
+        rig.show(Screen::Device);
+        rig.scroll(1_150.0);
+        rig.snapshot(&format!("oppo_curve_{theme}"));
+        rig.scroll(650.0);
+        rig.snapshot(&format!("oppo_curve_end_{theme}"));
+        results.extend(rig.take_snapshot_results());
+    }
+}
+
 /// Scrolls to the end of the page: More and the rows under it are below the window's first 780
 /// points, where a click does not reach them.
 fn to_the_end(rig: &mut Rig) {

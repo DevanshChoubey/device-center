@@ -37,10 +37,10 @@ use crate::widgets::switch::{SwitchState, switch};
 const DASH: &str = "\u{2014}";
 
 /// What the rows are drawn with.
-struct Draw<'a> {
-    name: String,
-    tone: Color32,
-    pal: &'a Palette,
+pub(super) struct Draw<'a> {
+    pub(super) name: String,
+    pub(super) tone: Color32,
+    pub(super) pal: &'a Palette,
 }
 
 fn spec<'a>(title: &'a str, sub: Option<&'a str>, value: Option<&'a str>) -> RowSpec<'a> {
@@ -264,7 +264,7 @@ pub(super) fn draw_row<S: Clone>(
 }
 
 impl Draw<'_> {
-    fn page<S: Clone>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
+    pub(super) fn page<S: Clone>(&self, ui: &mut Ui, page: &Page<S>, svgs: &mut Svgs) -> Option<S> {
         let pal = self.pal;
         match page {
             Page::Notice(text) => {

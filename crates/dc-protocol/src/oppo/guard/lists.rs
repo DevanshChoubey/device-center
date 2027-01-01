@@ -516,8 +516,9 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "Golden Sound ear-scan data",
         "changes stored hearing data",
     ),
-    // No owner line names custom curves (derived-private: PN-OPPO-374), and saving one also selects
-    // it, which one source denies (docs/oppo-id-audit.md, "Custom equalizer").
+    // Creates, saves over and deletes. One action of it, a change of a curve the earbuds already keep,
+    // has its own door ([`super::encode_custom_eq`]), which the owner opened on 2027-01-01
+    // (`CURVE_CHANGE`); every other action stays here, and the general encoder takes none.
     never(
         0x0418,
         0x0418,
@@ -1207,3 +1208,60 @@ const ALL_LEVELS: &[NoiseMode] = &[
     cancelling(AncLevel::Mid),
     cancelling(AncLevel::High),
 ];
+
+/// The one action of `0x0418` this app sends: `02`, a change of a curve the earbuds already keep. It
+/// also selects that curve. `01` adds one, `03` deletes one, and neither is ever sent.
+///
+/// The owner's yes, given 2027-01-01 and passed on by the session that coordinates the work: asked
+/// "May the app change saved EQ curves on `OnePlus`, OPPO and realme earbuds, but never delete them?",
+/// the owner answered "Open EQ changes" (`docs/oppo-id-audit.md`, "Custom equalizer").
+pub const CURVE_CHANGE: u8 = 0x02;
+
+/// Where the change of [`CURVE_CHANGE`] comes from for the `OnePlus` and OPPO models of
+/// [`HEYMELODY_CURVES`]: the maker's own app has a custom equalizer for each (`eq.custom`), and its
+/// command is `0x0418` with action 2 and one record.
+pub const HEYMELODY_CURVE_SOURCE: Source = Source::Command {
+    name: "custom EQ 0418 (operation, min, max, id, name, bands), HeyMelody 117.6.6; eq.custom in data/oneplus/devices.json",
+    id: 0x0418,
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47/docs/oneplus/PROTOCOL.md#L147",
+    date: "2027-01-01",
+};
+
+/// [`HEYMELODY_CURVE_SOURCE`] for the realme models of [`REALME_CURVES`], from realme Link 5.8.811's
+/// configs (`eq.custom`) and section 14 of the same reading: `0418`, as `HeyMelody`'s.
+pub const REALME_CURVE_SOURCE: Source = Source::Command {
+    name: "custom equalizer 0418, realme Link 5.8.811; eq.custom in data/oneplus/realme.json",
+    id: 0x0418,
+    url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47/docs/oneplus/PROTOCOL.md#L251",
+    date: "2027-01-01",
+};
+
+/// The `OnePlus` and OPPO models whose saved curves are changed ([`HEYMELODY_CURVE_SOURCE`]).
+pub const HEYMELODY_CURVES: [u32; 38] = [
+    0x05_0C14, 0x06_0C14, 0x06_1014, 0x06_1414, 0x06_1814, 0x06_2014, 0x06_2414, 0x06_2814,
+    0x06_2C14, 0x06_3014, 0x06_3414, 0x06_3C14, 0x06_4014, 0x06_4414, 0x06_4814, 0x06_4C14,
+    0x06_5014, 0x06_5414, 0x06_5854, 0x06_6054, 0x06_6414, 0x06_6814, 0x06_7014, 0x06_7410,
+    0x06_7414, 0x06_7814, 0x06_8C10, 0x06_9850, 0x06_A850, 0x06_AC50, 0x06_BC10, 0x06_C010,
+    0x06_C410, 0x06_C810, 0x06_D810, 0x06_E810, 0x06_EC10, 0x06_F450,
+];
+
+/// The realme models whose saved curves are changed ([`REALME_CURVE_SOURCE`]).
+pub const REALME_CURVES: [u32; 7] = [
+    0x06_1012, 0x06_3C12, 0x06_5852, 0x06_6452, 0x06_6812, 0x06_4812, 0x06_4C12,
+];
+
+/// The bands of a curve of the models of [`TEN_BAND_CURVES`], in Hz.
+pub const TEN_BANDS: [u16; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000];
+
+/// The bands of a curve of every other model, in Hz.
+pub const SIX_BANDS: [u16; 6] = [62, 250, 1000, 4000, 8000, 16_000];
+
+/// The models whose catalogue entry lists ten bands ([`HEYMELODY_CURVE_SOURCE`], `eq.frequencies`).
+pub const TEN_BAND_CURVES: [u32; 10] = [
+    0x06_6414, 0x06_6814, 0x06_7014, 0x06_7414, 0x06_7814, 0x06_C410, 0x06_C810, 0x06_D810,
+    0x06_E810, 0x06_EC10,
+];
+
+/// The widest range a curve is given: every range the sources report lies in -6 to +6 steps
+/// (derived-private: PN-OPPO-368; utkarshhxd/realme-buds-control `buds/protocol.py` L96-99, e095201).
+pub const CURVE_LIMIT: i8 = 6;

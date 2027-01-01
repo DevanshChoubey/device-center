@@ -1,8 +1,8 @@
 //! What an OPPO-family page has beside its approved rows (gap G142; design/mock/index.html
 //! `oxCustom`, `oxHear`, `oxDevices`, scenes `oppo-extra…`, approved 2026-12-21 by the coordinator, under
 //! the owner's delegation): the custom equalizer presets, the hearing profile switch and the devices
-//! the earbuds list for dual connection. The presets and the devices are only read: no change of either is ever sent
-//! (`docs/oppo-id-audit.md`, "Custom equalizer" and "Dual connection").
+//! the earbuds list for dual connection. The devices are only read. The presets are listed here; a saved curve is
+//! changed in [`super::curve`] (`docs/oppo-id-audit.md`, "Custom equalizer" and "Dual connection").
 //!
 //! The first two stand in "Sound" ([`super::sections`]), the devices in a group of their own. They
 //! are drawn only while the link is connected, each from its own reading, so one that
@@ -12,7 +12,7 @@
 use std::fmt;
 
 use dc_api::DeviceSnapshot;
-use dc_api::oppo::{CustomPreset, Feature, Host, HostState, OppoReadings};
+use dc_api::oppo::{CustomPreset, Feature, Host, HostState, OppoReadings, curve_changeable};
 use dc_core::Reading;
 
 use super::{
@@ -161,13 +161,20 @@ fn custom(ctx: &Ctx<'_>, o: &OppoReadings, now: &Now) -> Option<Extra> {
     if !ctx.model.has_custom_eq() {
         return None;
     }
+    let changeable = ctx.model.has_custom_eq()
+        && !ctx.by_name_only_read
+        && o.custom_eq
+            .value()
+            .is_some_and(|list| list.iter().any(|p| curve_changeable(ctx.model, p)));
+    let start = if changeable {
+        "You can change a saved curve at the end of this page; add or delete one"
+    } else {
+        "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them"
+    };
     let words = List {
         title: CUSTOM_ROW,
         empty: NO_CUSTOM,
-        note: format!(
-            "Device Center only shows custom presets. The numbers are the earbuds' own steps, not decibels. Change them in the {} app.",
-            ctx.brand
-        ),
+        note: format!("{start} in the {} app.", ctx.brand),
     };
     list(ctx, &o.custom_eq, now, words, preset_row)
 }
