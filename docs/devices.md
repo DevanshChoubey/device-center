@@ -798,8 +798,9 @@ published recordings; the ten newly read models use Soundcore's published app pa
   that lists neither is tried by its name.
 - **Life Dot 2S and Life A2 NC:** some may list a vendor UUID of a variant, which is not recognised yet, because only one source names it.
 - **A20i, P20i / P25i / R50i and R50i VI:** the touch tone, the equalizer presets (every one but Rock) and the touch actions (single,
-  double and long press, each side) are changed; gaming mode on the last two, and a curve of your own on the A20i. A state of a real
-  `soundcore R50i VI` was read (Linux, firmware 18.46, one earbud); no change is known to have been tried on a real one. No source
+  double and long press, each side) are changed; gaming mode on the last two, and a curve of your own on the A20i. On a real
+  `soundcore R50i VI` (Linux, firmware 18.46) the equalizer was changed and read back on 2027-01-01; its touch tone and touch actions
+  are not tried yet, nor is any change of the other two. No source
   names the R50i VI's service: it is tried by its name, and sent nothing but the state request unless its state names it.
 - **Liberty 4 NC:** `dcx status` shows battery left, right and case, firmware, noise control and its levels,
   transparency, the equalizer, every touch gesture, the noise control cycle, the on/off settings,
@@ -835,8 +836,8 @@ published recordings; the ten newly read models use Soundcore's published app pa
   firmware between them a low level is not shown, because its scale is not known.
 - A firmware whose status has an unsupported length shows no values and changes nothing; `dcx` says why.
 - Writes are confirmed by the device or not at all: `dcx set` sends the setting once, asks for the
-  state once 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
-  shows the value. A device that does not answer shows `Not confirmed`; nothing is re-sent.
+  state 250 ms later, and prints `Confirmed` only when the state (or a sound-modes push)
+  shows the value. A state that still has the old value is asked for again, three times at most within 5 s. A device that does not answer shows `Not confirmed`; nothing is re-sent.
 - A battery level of 0 shows "not reported", never 0%, until a capture shows what a bud in its case
   reports. On the models whose lowest level stands for one step, level 0 is that step. An earbud that the state says is
   not connected shows "not reported" too.

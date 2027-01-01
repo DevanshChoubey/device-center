@@ -558,14 +558,25 @@ Stays closed, and why:
 Read 2026-12-31. The R50i VI (A3969) is a model of its own. The maker's app builds it with the service and state classes of the A3948,
 as it does the A3949 (PairFree `docs/soundcore/PROTOCOL.md:642`, `67877f4`, a reading of Soundcore 5.0.35), so both rows share a layout and take the same
 changes. The A20i (A3948) takes them too, but for gaming mode, which it does not have: those classes are its own, and OpenSCQ30
-`a3948.rs` has the same settings. Nobody is known to have tried a change on any of the three (`NOT_TRIED`).
+`a3948.rs` has the same settings. On the R50i VI the equalizer was changed and read back on a real pair; its touch tone and touch
+actions, and every change of the other two, are not known to have been tried. All three stay on `NOT_TRIED`.
 
 **Seen on real devices.** The owner's `soundcore R50i VI` on Linux, 2026-12-31, firmware 18.46, the right earbud alone
 (`captures/a3969_18.46_one_earbud.txt`): 88 bytes in the layout of the A3948, and a serial number that starts with `3948`, the A20i's
 code, not `3969`. So for that exact name `3948` and `3969` both name the R50i VI; without it `3948` stays the A20i. It reported
 gaming mode off and the touch tone on. With one earbud the touch controls that apply are those for one earbud alone, which had
 nothing for each left press; a write then would change those (OpenSCQ30 `button_configuration.rs`), but none is recorded, so no
-touch control is changed until both earbuds are linked. The state with both earbuds is not seen: ours is derived from an R50i's.
+touch control is changed until both earbuds are linked.
+
+**Changed on the real pair**, 2027-01-01, firmware 18.46, both earbuds (`captures/a3969_18.46_equalizer.txt`). The equalizer
+(`0x0283`) was changed and read back. The earbuds acknowledge it within 60 ms (once after 540 ms), and a state asked for 250 ms
+after the change may still hold the old equalizer, so a state with the old value is asked for again (below). Gaming mode (`0x0187`)
+was read back once without an acknowledgement: the app sent "off" right after "on", and its switch sends the opposite of what the
+state last said; the byte itself is cut from the report. Touch tone and touch actions are not tried yet.
+
+A state with the value from before the change does not decide it, on every Soundcore model: the state is asked for again after
+0.5, 1 and 2 s, within one reply wait (5 s) of the first request. Only the read is repeated, never the change. A state with
+the wanted value confirms at once, one with a third value is the answer, and an acknowledgement alone never confirms.
 
 | Command | Setting | Evidence |
 | :--- | :--- | :--- |

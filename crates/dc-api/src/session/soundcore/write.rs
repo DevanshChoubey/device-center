@@ -4,10 +4,11 @@
 //! Writes in the Soundcore session: refuse, mark pending, send once, confirm by asking again.
 //!
 //! The earbuds acknowledge a setter with nothing we can read, so a write sends its SET once,
-//! waits one TX gap (250 ms), sends one `01 01` (owner ruling 2) and counts as applied only when
-//! the device's report shows the requested value. A sound modes push (`06 01`) settles the
-//! sound-mode readings the same way. A report that differs, or no report within the reply wait,
-//! ends it as `NotConfirmed`. The SET and the GET are never re-sent. There is one write at a
+//! waits one TX gap (250 ms), sends `01 01` (owner ruling 2) and counts as applied only when
+//! the device's report shows the requested value. A report that still has the old value is not
+//! the last word: `01 01` is sent again after each of `READ_AGAIN`, within one reply wait. A sound modes push (`06 01`) settles the
+//! sound-mode readings the same way. A report of a third value, the old value in the last report, or
+//! no report within the reply wait, ends it as `NotConfirmed`. The SET is never re-sent. There is one write at a
 //! time, and none starts while a state request is unanswered: its reply might predate the SET
 //! and could not be told from the confirmation.
 //!
@@ -33,6 +34,9 @@
 //!
 //! Every refusal happens before a byte is sent, on the readings the device last reported on this
 //! link. The volume limiter, LDAC and the host list have no setting (owner ruling 1).
+
+use std::time::Duration;
+use tokio::time::Instant;
 
 use dc_core::{Freshness, Reading, Timestamp, WriteState};
 use dc_protocol::soundcore::eq::{
@@ -125,11 +129,23 @@ pub(super) enum Want {
     AutoPowerOff(SoundcoreAutoPowerOff),
 }
 
+/// How long after a state that still has the old value the state is asked for again, each time. A `soundcore R50i VI`
+/// (firmware 18.46) acknowledges `02 83` at once and may still report the old equalizer 250 ms after the change.
+const READ_AGAIN: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+];
+
 /// The write in flight.
 #[derive(Debug)]
 pub(super) struct PendingWrite {
     want: Want,
-    /// The id of its read-back request: only the state that pays it off decides the write.
+    /// What the setting was when the write was sent.
+    before: Option<Want>,
+    /// Whether the state is asked for again when the read-back in flight still has [`Self::before`].
+    again: bool,
+    /// The id of its last read-back request: only the state that pays it off decides the write.
     own: u64,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
@@ -529,6 +545,8 @@ trait Slot {
     fn is_pending(&self) -> bool;
     /// Whether the device confirmed exactly the requested value.
     fn is_confirmed(&self) -> bool;
+    /// The value the device last reported, as a write would want it.
+    fn shown(&self) -> Option<Want>;
     /// When the pending write was sent, for [`Self::reopen`].
     fn waiting_since(&self) -> Option<Timestamp>;
     /// What was just applied is not the answer: the write waits again.
@@ -537,13 +555,15 @@ trait Slot {
     fn fail(&mut self);
 }
 
-struct Target<'a, T> {
+struct Target<'a, T, W> {
     reading: &'a mut Reading<WriteState<T>>,
     want: T,
     feature: &'static str,
+    /// Makes a [`Want`] of a value of this reading.
+    wrap: W,
 }
 
-impl<T: Clone + PartialEq> Slot for Target<'_, T> {
+impl<T: Clone + PartialEq, W: Fn(T) -> Want> Slot for Target<'_, T, W> {
     fn start(&mut self, now: Timestamp) -> Result<(), ApiError> {
         let feature = self.feature;
         match &mut *self.reading {
@@ -578,6 +598,12 @@ impl<T: Clone + PartialEq> Slot for Target<'_, T> {
         )
     }
 
+    fn shown(&self) -> Option<Want> {
+        self.reading
+            .value()
+            .map(|value| (self.wrap)(value.shown().clone()))
+    }
+
     fn waiting_since(&self) -> Option<Timestamp> {
         waiting_since(self.reading)
     }
@@ -595,42 +621,58 @@ fn target<'a, T: Clone + PartialEq + 'a>(
     reading: &'a mut Reading<WriteState<T>>,
     want: T,
     feature: &'static str,
+    wrap: impl Fn(T) -> Want + 'a,
 ) -> Box<dyn Slot + 'a> {
     Box::new(Target {
         reading,
         want,
         feature,
+        wrap,
     })
 }
 
 /// The reading `want` is about. `None` when the model has no such gesture or flag.
 fn slot<'a>(r: &'a mut SoundcoreReadings, want: &Want) -> Option<Box<dyn Slot + 'a>> {
     let slot = match want {
-        Want::Ambient(v) => target(&mut r.ambient, *v, SOUND_MODES),
-        Want::NcMode(v) => target(&mut r.nc_mode, *v, SOUND_MODES),
-        Want::ManualLevel(v) => target(&mut r.manual_level, *v, SOUND_MODES),
-        Want::Transparency(v) => target(&mut r.transparency, *v, SOUND_MODES),
-        Want::Transport(v) => target(&mut r.transport, *v, SOUND_MODES),
-        Want::WindNoise(v) => target(&mut r.wind_noise, *v, SOUND_MODES),
-        Want::EnvironmentDetection(v) => target(&mut r.environment_detection, *v, SOUND_MODES),
-        Want::Equalizer(v) => target(&mut r.equalizer, *v, EQUALIZER),
+        Want::Ambient(v) => target(&mut r.ambient, *v, SOUND_MODES, Want::Ambient),
+        Want::NcMode(v) => target(&mut r.nc_mode, *v, SOUND_MODES, Want::NcMode),
+        Want::ManualLevel(v) => target(&mut r.manual_level, *v, SOUND_MODES, Want::ManualLevel),
+        Want::Transparency(v) => target(&mut r.transparency, *v, SOUND_MODES, Want::Transparency),
+        Want::Transport(v) => target(&mut r.transport, *v, SOUND_MODES, Want::Transport),
+        Want::WindNoise(v) => target(&mut r.wind_noise, *v, SOUND_MODES, Want::WindNoise),
+        Want::EnvironmentDetection(v) => target(
+            &mut r.environment_detection,
+            *v,
+            SOUND_MODES,
+            Want::EnvironmentDetection,
+        ),
+        Want::Equalizer(v) => target(&mut r.equalizer, *v, EQUALIZER, Want::Equalizer),
         Want::Gesture(button, v) => {
             let g = r.gestures.iter_mut().find(|g| g.button == *button)?;
-            target(&mut g.reading, *v, GESTURE)
+            let button = *button;
+            target(&mut g.reading, *v, GESTURE, move |v| {
+                Want::Gesture(button, v)
+            })
         }
-        Want::Cycle(v) => target(&mut r.cycle, *v, CYCLE),
+        Want::Cycle(v) => target(&mut r.cycle, *v, CYCLE, Want::Cycle),
         Want::Flag(flag, v) => {
             let f = r.flags.iter_mut().find(|f| f.flag == *flag)?;
-            target(&mut f.reading, *v, FLAG)
+            let flag = *flag;
+            target(&mut f.reading, *v, FLAG, move |v| Want::Flag(flag, v))
         }
-        Want::AutoPowerOff(v) => target(&mut r.auto_power_off, *v, AUTO_POWER_OFF),
+        Want::AutoPowerOff(v) => target(
+            &mut r.auto_power_off,
+            *v,
+            AUTO_POWER_OFF,
+            Want::AutoPowerOff,
+        ),
     };
     Some(slot)
 }
 
 impl Session {
-    /// One write: refuse it, or mark it pending, send the SET once, wait the TX gap, send one
-    /// `01 01` and answer when the device reports or the reply wait is over.
+    /// One write: refuse it, or mark it pending, send the SET once, wait the TX gap, send
+    /// `01 01` (see [`Self::read_back`]) and answer when the device reports or the reply wait is over.
     pub(super) async fn set(
         &mut self,
         setting: Setting,
@@ -659,26 +701,24 @@ impl Session {
         // A write sent inside the short ghost of a quarantined write (brief ruling 3b-d) is
         // quarantined whatever happens to it meanwhile.
         let echo_at_send = self.echo_live();
-        let own = self.next_owed_id;
         // `begin` and the send are one step: no await, so no frame is handled in between.
-        let (request, want) = match self.begin(setting) {
+        let (request, want, before) = match self.begin(setting) {
             Ok(planned) => planned,
             Err(error) => {
                 let _ = reply.send(Err(error));
                 return Ok(());
             }
         };
-        self.write = Some(PendingWrite { want, own, reply });
+        let own = self.next_owed_id;
+        self.write = Some(PendingWrite {
+            want,
+            before,
+            again: false,
+            own,
+            reply,
+        });
         self.send_now(&request).await?;
-        let due = self.request(&Request::GetState).await?;
-        self.state_due = Some(due);
-        // The request is owed only when it was sent: a request that was not sent has no reply.
-        let own = (self.next_owed_id > own).then_some(own);
-        let reported = self
-            .pump_until(due, move |s| {
-                own.is_some_and(|id| s.paid_upto > id) || s.push_settled != pushes
-            })
-            .await?;
+        let (reported, due) = self.read_back(pushes).await?;
         // A ghost live at the decision quarantines it (brief amendment 3b): the reply may be one
         // that was forgotten early, not the answer to this write's read-back.
         // A sound-modes push is never a reply to a request: it may decide inside a ghost.
@@ -698,8 +738,52 @@ impl Session {
         Ok(())
     }
 
+    /// Asks for the state until it decides the write in flight. One that still has the value from before the change is
+    /// asked for again after each of [`READ_AGAIN`], all within the reply wait of the first time: a read is repeated, never
+    /// the change. Returns whether the device reported, and until when its last reply counts.
+    async fn read_back(&mut self, pushes: u32) -> Result<(bool, Instant), Stop> {
+        let mut gaps = READ_AGAIN.iter();
+        let mut end = None;
+        loop {
+            let gap = gaps.next();
+            let id = self.next_owed_id;
+            if let Some(write) = &mut self.write {
+                (write.own, write.again) = (id, gap.is_some());
+            }
+            let asked = self.request(&Request::GetState).await?;
+            let last = *end.get_or_insert(asked);
+            let due = asked.min(last);
+            self.state_due = Some(due);
+            // The request is owed only when it was sent: a request that was not sent has no reply.
+            let sent = self.next_owed_id > id;
+            let reported = self
+                .pump_until(due, move |s| {
+                    sent && s.paid_upto > id || s.push_settled != pushes
+                })
+                .await?;
+            // still pending: the state had the old value. While a ghost is live no later state would confirm either.
+            let next = gap.and_then(|gap| Instant::now().checked_add(*gap));
+            let Some(next) =
+                next.filter(|&at| reported && !self.settled() && !self.ghost_live() && at < last)
+            else {
+                return Ok((reported, due));
+            };
+            // no state decides the write until it is asked for again
+            let unasked = self.next_owed_id;
+            if let Some(write) = &mut self.write {
+                write.own = unasked;
+            }
+            if self
+                .pump_until(next, move |s| s.push_settled != pushes)
+                .await?
+            {
+                return Ok((true, due));
+            }
+        }
+    }
+
     /// Checks the setting and, if it can be written, marks it pending, in one step.
-    fn begin(&self, setting: Setting) -> Result<(Request, Want), ApiError> {
+    fn begin(&self, setting: Setting) -> Result<(Request, Want, Option<Want>), ApiError> {
         let setting = match setting {
             Setting::Soundcore(setting) => setting,
             // A Soundcore session has no settings of another brand.
@@ -759,8 +843,9 @@ impl Session {
                     return Err(ApiError::NotSupported { reason });
                 }
                 let mut slot = slot(r, &want).ok_or(ApiError::InvalidValue { what: "setting" })?;
+                let before = slot.shown();
                 slot.start(now)?;
-                Ok((request, want))
+                Ok((request, want, before))
             });
             result.is_ok()
         });
@@ -785,19 +870,23 @@ impl Session {
     }
 
     /// Shows a state. One that is not the reply to the read-back of the write in flight leaves it
-    /// waiting.
+    /// waiting, and so does one that still has the old value while the state is to be asked for again.
     pub(super) fn show_state(&mut self, state: &State, freshness: Freshness) {
         let model = self.model;
-        let early = self.write.as_ref().filter(|w| self.paid_upto <= w.own);
+        let write = self.write.as_ref();
+        let early = write.is_some_and(|w| self.paid_upto <= w.own);
         self.state.send_modify(|s| {
-            let since = early
+            let since = write
                 .and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
                 .and_then(|slot| slot.waiting_since());
             apply_state(s, model, state, freshness);
-            if let Some(since) = since
-                && let Some(mut slot) = early.and_then(|w| slot(s.soundcore.as_mut()?, &w.want))
+            if let Some((w, since)) = write.zip(since)
+                && let Some(mut slot) = s.soundcore.as_mut().and_then(|r| slot(r, &w.want))
             {
-                slot.reopen(since);
+                let old = w.again && w.before.as_ref() != Some(&w.want) && slot.shown() == w.before;
+                if early || old {
+                    slot.reopen(since);
+                }
             }
         });
     }
