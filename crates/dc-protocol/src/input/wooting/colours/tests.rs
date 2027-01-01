@@ -151,7 +151,7 @@ impl Keyboard {
 
     fn wish(&mut self, wish: Wish) -> End {
         let model = find(IDS.0, IDS.1).unwrap();
-        self.talk(change(model, IDS, wish).unwrap())
+        self.talk(change(model, IDS, wish, None).unwrap())
     }
 
     fn colours(&mut self) -> KeyColours {

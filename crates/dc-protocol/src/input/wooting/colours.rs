@@ -30,6 +30,7 @@ const COLS: usize = 21;
 const ONLY_COLOURS: &str = "on this keyboard only colours and brightness are changed from here";
 const NOT_A_KEY: &str = "this key has no light of its own";
 const OTHER_COPY: &str = "the copy is of a keyboard with other lights";
+const OTHER_PROFILE: &str = "another profile of the keyboard is in use now; read the colours again";
 
 /// A colour as the keyboard has it: five bits of red, six of green, five of blue.
 pub(in crate::input) fn to_565(Colour { r, g, b }: Colour) -> u16 {
@@ -162,8 +163,9 @@ impl Light {
         self.first.iter().chain(&self.second).copied()
     }
 
-    fn copy(&self) -> LightCopy {
+    fn copy(&self, profile: u8) -> LightCopy {
         LightCopy {
+            profile: Some(profile),
             lights: self
                 .all()
                 .map(|c| {
@@ -183,6 +185,8 @@ impl Light {
 pub(in crate::input) struct Colours {
     model: &'static Model,
     wish: Option<Wish>,
+    /// Nothing is changed unless this profile is in use, when it is given.
+    only: Option<u8>,
     step: Step,
     reads: u8,
     sends: u8,
@@ -197,10 +201,15 @@ pub(in crate::input) struct Colours {
 }
 
 impl Colours {
-    pub(in crate::input) fn begin(model: &'static Model, wish: Option<Wish>) -> Box<dyn Talk> {
+    pub(in crate::input) fn begin(
+        model: &'static Model,
+        wish: Option<Wish>,
+        only: Option<u8>,
+    ) -> Box<dyn Talk> {
         Box::new(Self {
             model,
             wish,
+            only,
             step: Step::Version,
             reads: 0,
             sends: SENDS,
@@ -254,7 +263,7 @@ impl Colours {
     }
 
     fn state(&self) -> KeyColours {
-        KeyColours::of(self.places.clone(), self.now.copy())
+        KeyColours::of(self.places.clone(), self.now.copy(self.slot))
     }
 
     fn take(&mut self, message: &[u8]) {
@@ -271,6 +280,9 @@ impl Colours {
                     // A change goes only into the profile that was read first.
                     if self.asked.is_some() && *slot != self.slot {
                         return self.fail(ReadError::NotReported);
+                    }
+                    if self.only.is_some_and(|only| only != *slot) {
+                        return self.end_with(End::Refused(OTHER_PROFILE));
                     }
                     self.slot = *slot;
                     self.go_to(if self.asked.is_some() {
@@ -374,7 +386,7 @@ impl Colours {
                     let at = has(position)?;
                     let old = copy
                         .as_ref()
-                        .filter(|c| c.rgb565)
+                        .filter(|c| c.rgb565 && c.profile == Some(self.slot))
                         .map(|c| from_copy(c, at))
                         .transpose()?;
                     let new = match old {
@@ -388,6 +400,9 @@ impl Colours {
             Wish::Back(keys, copy) => {
                 if !copy.rgb565 {
                     return Err(OTHER_COPY);
+                }
+                if copy.profile != Some(self.slot) {
+                    return Err(OTHER_PROFILE);
                 }
                 for position in keys {
                     let at = has(position)?;

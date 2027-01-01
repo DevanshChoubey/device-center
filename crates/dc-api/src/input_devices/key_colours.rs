@@ -304,7 +304,9 @@ impl Worker {
         let said = desk.ask_key_colours(known, slot)?;
         let dir = shared.key_colours().dir.clone();
         let kept = dir.and_then(|dir| load(&dir).ok()).unwrap_or_default();
-        let kept = kept.iter().find(|k| k.device == id).map(|k| &k.had);
+        let mut all = kept.iter();
+        let kept = all.find(|k| k.device == id && k.had.profile() == said.profile());
+        let kept = kept.map(|k| &k.had);
         shared.take_key_colours(id, &said, kept, desk.clock.now());
         Ok(())
     }
@@ -319,7 +321,14 @@ impl Worker {
         let mut all = load(&dir).map_err(|_| refused(UNREADABLE))?;
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
-        let old = all.iter().find(|k| k.device == id).map(|k| k.had.clone());
+        // Where each profile has lights of its own, which one is in use says which copy counts.
+        let said = key_colours::has_profiles(known.interface.model)
+            .then(|| desk.ask_key_colours(known, slot))
+            .transpose()?;
+        let profile = said.as_ref().and_then(key_colours::KeyColours::profile);
+        let mut copies = all.iter();
+        let old = copies.find(|k| k.device == id && k.had.profile() == profile);
+        let old = old.map(|k| k.had.clone());
         let wish = match (paint, &old) {
             (Paint::Keys(keys), old) => Wish::Paint(keys, old.clone()),
             (Paint::Show, _) => Wish::Show,
@@ -338,7 +347,10 @@ impl Worker {
         let kept = if let Some(old) = old {
             old
         } else {
-            let said = desk.ask_key_colours(known, slot)?;
+            let said = match said {
+                Some(said) => said,
+                None => desk.ask_key_colours(known, slot)?,
+            };
             let had = said.copy().clone();
             all.push(Kept {
                 device: id,
@@ -349,7 +361,7 @@ impl Worker {
             had
         };
         let model = known.interface.model;
-        let talk = key_colours::change(model, known.interface.ids, wish);
+        let talk = key_colours::change(model, known.interface.ids, wish, profile);
         let talk = talk.ok_or(refused(NOT_SENT))?;
         let end = desk.talk_key_colours(known, slot, talk)?;
         let at = desk.clock.now();

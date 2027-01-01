@@ -262,6 +262,7 @@ const NOTHING: LightCopy = LightCopy {
     lists: Vec::new(),
     rgb565: false,
     brightness: None,
+    profile: None,
 };
 
 impl Dialog {

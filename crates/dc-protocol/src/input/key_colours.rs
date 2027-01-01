@@ -34,6 +34,9 @@ pub struct LightCopy {
     /// The brightness of the whole light, where this program changes it.
     #[serde(default)]
     pub(super) brightness: Option<u8>,
+    /// The profile these are the lights of, on a keyboard where each one has its own and this program says which: a Wooting.
+    #[serde(default)]
+    pub(super) profile: Option<u8>,
 }
 
 /// The effects that can be given to a zone, by their number and what they do: those of the firmware's list that a person can tell apart by this name.
@@ -59,9 +62,23 @@ pub struct ZoneLook {
     pub speed: u8,
 }
 
+impl LightCopy {
+    /// The profile these are the lights of ([`KeyColours::profile`]).
+    #[must_use]
+    pub fn profile(&self) -> Option<u8> {
+        self.profile
+    }
+}
+
 impl KeyColours {
     pub(super) fn of(places: Vec<(u8, u8)>, had: LightCopy) -> Self {
         Self { places, had }
+    }
+
+    /// The profile these are the lights of, on a keyboard where each one has its own copy ([`has_profiles`]).
+    #[must_use]
+    pub fn profile(&self) -> Option<u8> {
+        self.had.profile
     }
 
     /// The brightness of the whole light, where this program changes it.
@@ -279,10 +296,21 @@ pub fn has(model: &Model, ids: (u16, u16)) -> bool {
     }
 }
 
-fn talk(model: &Model, ids: (u16, u16), wish: Option<Wish>) -> Option<Box<dyn Talk>> {
+/// Whether each profile of the keyboard has its lights of its own, which [`KeyColours::profile`] then names: a copy is kept of each.
+#[must_use]
+pub fn has_profiles(model: &Model) -> bool {
+    model.family == Family::Wooting
+}
+
+fn talk(
+    model: &Model,
+    ids: (u16, u16),
+    wish: Option<Wish>,
+    profile: Option<u8>,
+) -> Option<Box<dyn Talk>> {
     has(model, ids).then_some(())?;
     match wooting_of(ids) {
-        Some(model) => Some(wooting::colours::Colours::begin(model, wish)),
+        Some(model) => Some(wooting::colours::Colours::begin(model, wish, profile)),
         None => Some(via::colours::Dialog::begin(ids, wish)),
     }
 }
@@ -290,11 +318,17 @@ fn talk(model: &Model, ids: (u16, u16), wish: Option<Wish>) -> Option<Box<dyn Ta
 /// Asks it for all of them. `None` for one without any.
 #[must_use]
 pub fn read(model: &Model, ids: (u16, u16)) -> Option<Box<dyn Talk>> {
-    talk(model, ids, None)
+    talk(model, ids, None, None)
 }
 
-/// Reads them, changes what is wanted, reads them again, and has the keyboard store them once, when every light is as it should be.
+/// Reads them, changes what is wanted, reads them again, and has the keyboard store them once, when every light is as it should be. With
+/// `profile` nothing is changed when another one is in use by then: the copy that is kept is of that one.
 #[must_use]
-pub fn change(model: &Model, ids: (u16, u16), wish: Wish) -> Option<Box<dyn Talk>> {
-    talk(model, ids, Some(wish))
+pub fn change(
+    model: &Model,
+    ids: (u16, u16),
+    wish: Wish,
+    profile: Option<u8>,
+) -> Option<Box<dyn Talk>> {
+    talk(model, ids, Some(wish), profile)
 }

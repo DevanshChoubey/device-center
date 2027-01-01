@@ -171,7 +171,7 @@ impl Keyboard {
     }
 
     fn wish(&mut self, wish: Wish) -> End {
-        self.talk(change(&MODEL, K2, wish).unwrap())
+        self.talk(change(&MODEL, K2, wish, None).unwrap())
     }
 
     /// The messages that changed something.
