@@ -1333,6 +1333,8 @@ Short names, with where each comes from.
 | Q | OpenMouse-Project/mouse-protocol `da38edb5`, `src/steelseries/` | battery from R; the other commands from GG's definition files; for the mice below it says that it had no device |
 | H | HeyOkay/HaloBattery `ee15d11b`, K kboeckler/mouse-monitor `e05e7639`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf` | battery commands from R or GG: they add real readings, not a source |
 
+**Lights of the Aerox 3 Wireless** (since 2027-01-01, "Send"): `21 01 zone r g b` by cable, `61` by the receiver, zones 0 to 2 from the top of the strip; not kept without power. rivalcfg 189ff05f `aerox3_wireless_wired.py` (colour commands), gort818 aa1020d4 `aerox3-wireless.txt` L17-L23 (seen), steelmc `mice.json`. Only 1838, 183A and 187A; nothing goes to the Dragon Lore by its receiver (1878).
+
 ### Models
 
 All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1, the Rival 5 on 0. R and W give every mouse of a row the same command and
@@ -2976,7 +2978,6 @@ Looked at for "build what the makers' apps do". Each of these is on a never-sent
 | VIA, Vial | knobs of plain VIA (`15`), Vial's further functions (`FE 0D`), unlocking, macros | unchanged |
 | MonsGeek, Akko | report rate, key colours, live light | on the never-sent list as "changes the device" or "not a setting"; `03` is also stored and not used on one model |
 | SteelSeries | buttons of the Aerox 3, Aerox 5 and Prime Wireless | nothing reads them back, so no way back |
-| SteelSeries | zone colours of the Aerox 3 Wireless (`61`) | two sources agree and it could be sent as the other settings of this mouse are ("Send"); not built |
 | SteelSeries | macros stored in the device | no source |
 | Corsair | brightness, DPI and DPI stage of the Scimitar RGB Elite without software mode (`01 02`, `01 21`, `01 22`, `01 4F`) | two sources, one real (above, "Needs the owner's yes"); on the never-sent list as "settings are only read here" |
 

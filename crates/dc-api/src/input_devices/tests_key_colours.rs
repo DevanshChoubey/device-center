@@ -55,6 +55,8 @@ impl State {
                 answer[3] = 0;
                 match command {
                     1 => answer[4..6].copy_from_slice(&[1, 0]),
+                    // This one has no zones.
+                    11 => answer[3] = 1,
                     2 => self.flash = self.ram.clone(),
                     5 => answer[4] = 84,
                     6 => {

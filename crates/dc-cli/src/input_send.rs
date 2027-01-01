@@ -2,8 +2,9 @@
 
 use clap::ValueEnum;
 use dc_api::input_devices::{
-    InputDevices, KEEP_PROFILE_WARNING, Sending, Unread, keeps_by_switching_profiles,
-    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
+    InputDevices, KEEP_PROFILE_WARNING, LIGHT_COLOURS, Sending, Unread,
+    keeps_by_switching_profiles, not_tried_to_send, unread_line, unread_offers, unread_title,
+    unread_value,
 };
 
 use crate::input::{failed, find};
@@ -20,6 +21,12 @@ pub(crate) enum What {
     Sleep,
     /// Seconds until its lights get dark, or `never`. Also sets full brightness and turns their smart mode off.
     Dim,
+    /// The upper light of an Aerox 3 Wireless: off, red, orange, yellow, green, cyan, blue, purple, pink or white.
+    TopLight,
+    /// The middle one, with the same colours.
+    MiddleLight,
+    /// The lower one, with the same colours.
+    BottomLight,
 }
 
 impl What {
@@ -29,6 +36,9 @@ impl What {
             Unread::Dpi => Self::Dpi,
             Unread::SleepAfter => Self::Sleep,
             Unread::DimAfter => Self::Dim,
+            Unread::TopLight => Self::TopLight,
+            Unread::MiddleLight => Self::MiddleLight,
+            Unread::BottomLight => Self::BottomLight,
         }
     }
 
@@ -38,6 +48,9 @@ impl What {
             Self::Dpi => Unread::Dpi,
             Self::Sleep => Unread::SleepAfter,
             Self::Dim => Unread::DimAfter,
+            Self::TopLight => Unread::TopLight,
+            Self::MiddleLight => Unread::MiddleLight,
+            Self::BottomLight => Unread::BottomLight,
         }
     }
 
@@ -47,10 +60,16 @@ impl What {
     }
 }
 
-/// A number, or `never`, which is 0.
+/// A number, `never` which is 0, or the name of a colour of a light.
 pub(crate) fn value_of(text: &str) -> Result<u16, String> {
     if text.eq_ignore_ascii_case("never") {
         return Ok(0);
+    }
+    let colour = LIGHT_COLOURS
+        .iter()
+        .position(|(name, _)| text.eq_ignore_ascii_case(name));
+    if let Some(at) = colour.and_then(|at| u16::try_from(at).ok()) {
+        return Ok(at);
     }
     let number = text.parse().ok().filter(|n| *n != 0);
     number.ok_or_else(|| "give a number, or never".to_owned())

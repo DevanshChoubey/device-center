@@ -139,7 +139,8 @@ fn a_rival_5_tells_its_rate_and_its_dpi_can_only_be_sent() {
 fn what_was_sent_is_told_with_its_time_and_never_as_what_the_mouse_has() {
     let Rig(mouse, service, id) = rig(0x1838);
     let snapshot = service.snapshots().remove(0);
-    assert_eq!(unread_offers(&snapshot).len(), 4);
+    // Rate, DPI, sleep, dimming, and since 2027-01-01 its three lights.
+    assert_eq!(unread_offers(&snapshot).len(), 7);
     assert_eq!((service.last_sent(id), service.can_keep(id)), (None, false));
     let at = Timestamp::from_millis(7000);
     let note = SentNote { what: RATE, at };

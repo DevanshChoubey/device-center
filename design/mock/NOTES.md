@@ -2499,3 +2499,7 @@ A group "Zones" below "On the keyboard", on keyboards that say they have them: p
 ## Wooting: colours and brightness (2027-01-01, the page of the colour of each key)
 
 No row "On the keyboard" (the keyboard's effect does not say whether the colours are seen); a group "Brightness" with 25, 50, 75 and 100 percent and "Put it back"; the words before saving say that saving also keeps what was chosen elsewhere. Scene `in-colours-brightness`; picture: `crates/dc-app/tests/snapshots/input_colours_brightness_dark.png`.
+
+## Lights of an Aerox 3 Wireless (2027-01-01, the "Send" page, three more rows under "Lighting")
+
+"Upper light", "Middle light" and "Lower light", each with ten colours by name and "Send". As everything on that page, no colour is shown as the one the mouse has.
