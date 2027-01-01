@@ -383,9 +383,7 @@ fn one_depth_for_all_keys_goes_into_one_bigger_report_and_goes_back() {
     let mut keyboard = Keyboard::new();
     // A key that types in every place of the five rows of a 60% keyboard.
     keyboard.codes = vec![0xFF; 126];
-    for place in 21..105 {
-        keyboard.codes[place] = 1;
-    }
+    keyboard.codes[21..105].fill(1);
     let mut backup = back_up(&keyboard.read()).unwrap();
     let all: Vec<u8> = (21..105).collect();
     let reading = confirmed(keyboard.depths(&mut backup, &all, to(180)));
@@ -393,7 +391,7 @@ fn one_depth_for_all_keys_goes_into_one_bigger_report_and_goes_back() {
     let report = keyboard.sent.iter().find(|s| s[3] == 0x15 && s.len() > 33);
     assert!(report.is_some(), "a bigger report than the smallest one");
     confirmed(keyboard.depths(&mut backup, &all, DepthChange::Original));
-    assert!(keyboard.profile.depths.is_empty());
+    assert_eq!(keyboard.profile.depths, [] as [u8; 0]);
 }
 
 #[test]

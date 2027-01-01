@@ -172,7 +172,11 @@ impl Kind {
             (TOGGLE, _) => u8::try_from(value(1)).map_or(Self::Other, Self::Stays),
             // A third and a fourth number, a time and another way, have no known unit: such a job is only shown.
             (MOD_TAP, _) if all.iter().all(|f| f.number <= 2) => {
-                let code = |n| u8::try_from(value(n)).ok().filter(|c| *c != NOTHING && *c != 0);
+                let code = |n| {
+                    u8::try_from(value(n))
+                        .ok()
+                        .filter(|c| *c != NOTHING && *c != 0)
+                };
                 code(1)
                     .zip(code(2))
                     .map_or(Self::Other, |(tap, hold)| Self::ModTap { tap, hold })
@@ -188,10 +192,9 @@ impl Kind {
             KeyJob::OneOf { counts, .. } => Some(Self::OneOf(counts)),
             KeyJob::Stays { repeats: false } => Some(Self::Stays(code)),
             KeyJob::ByDepth(job) => Dks::wanted(&job).map(Self::ByDepth),
-            KeyJob::TapHold { tap, within: 0 } => code_of(tap).map(|tap| Self::ModTap {
-                tap,
-                hold: code,
-            }),
+            KeyJob::TapHold { tap, within: 0 } => {
+                code_of(tap).map(|tap| Self::ModTap { tap, hold: code })
+            }
             KeyJob::Stays { repeats: true }
             | KeyJob::None
             | KeyJob::TapHold { .. }
@@ -638,10 +641,12 @@ fn shown_job(values: &Values, depth: &RawDepth, codes: &[u8], dks: bool) -> Opti
     if let Some((tap, hold)) = values.mod_tap(depth.position) {
         // One that holds another key than its own stays as it is.
         let own = codes.get(usize::from(depth.position)).copied();
-        return Some(match action(tap) {
-            KeyAction::Key(tap) if own == Some(hold) => KeyJob::TapHold { tap, within: 0 },
-            _ => KeyJob::Other,
-        });
+        if own == Some(hold)
+            && let KeyAction::Key(tap) = action(tap)
+        {
+            return Some(KeyJob::TapHold { tap, within: 0 });
+        }
+        return Some(KeyJob::Other);
     }
     let job = keymap::jobs::any(depth)?;
     let own = codes.get(usize::from(depth.position)).copied();

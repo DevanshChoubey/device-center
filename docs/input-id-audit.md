@@ -2953,6 +2953,29 @@ A report is `55 command 00 sum length place place 00` and up to 56 bytes; the ke
 - **Not here:** polling rate and lights, both in the settings block `06` that also has the debug mode; DKS and rapid snap pairs; Steps of 0.001 mm: the source says that an Ace 68 II accepts them and its keys then stop working. A key that has them is shown with them, and gets
   steps of 0.01 mm when its distance is changed.
 
+### What stayed closed on keyboards (2027-01-01)
+
+Looked at for "build what the makers' apps do". Each of these is on a never-sent list for more than "not built yet", or needs a way of its own that was not built; none was opened.
+
+| Keyboard | What | Why it stayed |
+| --- | --- | --- |
+| Wooting | what the keys do (`114`, `14` out) | on the never-sent list as "not verified". Since: a capture from Wootility on a 60HE+ (`eng1n88r/wooting` 7d4c6ad0, "Key codes recovered") and the app's message descriptors (OpenMouse 518e27c7); the report header for `14` has one source. An empty message means "default keys" |
+| Wooting | use another profile (`17`) | on the never-sent list: "the keys of the keyboard do that" |
+| Wooting | one depth as the base of all keys (`111`) | on the never-sent list: "it changes every key that has nothing of its own". One depth for all keys is there without it: "All keys" gives every key a depth of its own |
+| Wooting | lights (`16`, `0E`, `0F`, save `08`) | not on a list; not built. The save also stores the colours the keyboard has now, which can be a preview of another program |
+| MCHOSE | polling rate and lights | both in the settings block `05`/`06`, which has the debug mode; `06` is on the never-sent list for that |
+| MCHOSE | other profiles (`0E`) | not built: a settings page reads by itself, and this interface is opened only when a person asks for the keys |
+| MCHOSE | DKS and rapid snap pairs (`A3`, `93`) | DKS not built; what a rapid snap pair does is not said |
+| Keychron | another magnetic profile (`A9 11`) | on the never-sent list: "the keys of the keyboard do that" |
+| Keychron | game controller (`A9 20` to `23`) | "not verified", and `A9 23` stops the typing |
+| Keychron | zones with an effect each (`A8 0B` to `0F`) | the maker's firmware has them (`keyboards/keychron/common/rgb/keychron_rgb.c` 57e682ca), `A80D` and `A80F` are only "not built"; a page for zones, effects and times is not built |
+| VIA, Vial | knobs of plain VIA (`15`), Vial's further functions (`FE 0D`), unlocking, macros | unchanged |
+| MonsGeek, Akko | report rate, key colours, live light | on the never-sent list as "changes the device" or "not a setting"; `03` is also stored and not used on one model |
+| SteelSeries | buttons of the Aerox 3, Aerox 5 and Prime Wireless | nothing reads them back, so no way back |
+| SteelSeries | zone colours of the Aerox 3 Wireless (`61`) | two sources agree and it could be sent as the other settings of this mouse are ("Send"); not built |
+| SteelSeries | macros stored in the device | no source |
+| Corsair | brightness, DPI and DPI stage of the Scimitar RGB Elite without software mode (`01 02`, `01 21`, `01 22`, `01 4F`) | two sources, one real (above, "Needs the owner's yes"); on the never-sent list as "settings are only read here" |
+
 ### Not offered: AULA MINI60HE MAX
 
 0C45:80A1, by cable. [OpenMouse-Project/keyboard-protocol 518e27c7](https://github.com/OpenMouse-Project/keyboard-protocol/blob/518e27c777f96b905e8960cfd5da4227adeb420c/docs/aula-hfd-support.md) (`docs/aula-hfd-support.md`) has its commands for depth,

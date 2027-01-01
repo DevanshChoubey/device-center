@@ -132,7 +132,11 @@ pub static SENT: &[Sent] = &[
     read_there(0x07, "what the keys did when it was new", Purpose::Ask),
     read_there(0x08, "what the keys do", Purpose::Ask),
     read_there(0xA0, "how the keys react", Purpose::Ask),
-    read_there(0xA4, "the slots of tap and hold, and of pairs", Purpose::Ask),
+    read_there(
+        0xA4,
+        "the slots of tap and hold, and of pairs",
+        Purpose::Ask,
+    ),
     read_there(0xA6, "the slots of keys that stay on", Purpose::Ask),
     read_there(
         0xA1,

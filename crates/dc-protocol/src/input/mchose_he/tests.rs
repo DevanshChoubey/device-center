@@ -18,8 +18,8 @@ use super::values::{MAP, Record};
 use super::*;
 use crate::headsets::descriptor;
 use crate::input::keys::{
-    back_up, change, change_depths, change_job, changed_bottoms, changed_depths, changed_jobs, changed_rapid,
-    changed_tops, depths_as_before, read, restore,
+    back_up, change, change_depths, change_job, changed_bottoms, changed_depths, changed_jobs,
+    changed_rapid, changed_tops, depths_as_before, read, restore,
 };
 use crate::input::{ask, find, guard, opened_only_for_settings};
 
@@ -817,7 +817,15 @@ proptest! {
 }
 
 fn give(keyboard: &mut Keyboard, backup: &mut KeyBackup, usage: u8, to: KeyChange) -> KeyOutcome {
-    let dialog = change(keyboard.model(), 0, backup, place(usage).into(), to, later()).unwrap();
+    let dialog = change(
+        keyboard.model(),
+        0,
+        backup,
+        place(usage).into(),
+        to,
+        later(),
+    )
+    .unwrap();
     keyboard.talk(dialog)
 }
 
@@ -871,13 +879,28 @@ fn a_key_with_a_second_job_and_the_fn_key_are_left_as_they_are() {
         give(&mut keyboard, &mut backup, A, KeyChange::Off),
         KeyOutcome::Refused(NotChanged::ReadOnly(_))
     ));
-    let off = change(keyboard.model(), 0, &mut backup, FN.into(), KeyChange::Off, later());
+    let off = change(
+        keyboard.model(),
+        0,
+        &mut backup,
+        FN.into(),
+        KeyChange::Off,
+        later(),
+    );
     let refused = keyboard.talk(off.unwrap());
-    assert!(matches!(refused, KeyOutcome::Refused(NotChanged::ReadOnly(_))));
+    assert!(matches!(
+        refused,
+        KeyOutcome::Refused(NotChanged::ReadOnly(_))
+    ));
     assert!(keyboard.sent.iter().all(|s| s[2] != 0x09));
 }
 
-fn jobs_of(keyboard: &mut Keyboard, backup: &mut KeyBackup, usage: u8, to: JobChange) -> KeyOutcome {
+fn jobs_of(
+    keyboard: &mut Keyboard,
+    backup: &mut KeyBackup,
+    usage: u8,
+    to: JobChange,
+) -> KeyOutcome {
     let model = keyboard.model();
     let dialog = change_job(model, backup, place(usage).into(), to, later()).unwrap();
     keyboard.talk(dialog)
@@ -895,7 +918,11 @@ fn slot(keyboard: &Keyboard, slot: usize) -> [u8; 6] {
 fn a_pair_is_two_slots_two_entries_and_a_rule_and_goes_away_byte_for_byte() {
     let mut keyboard = Keyboard::new();
     let mut backup = back_up(&keyboard.read()).unwrap();
-    let before = (keyboard.map.clone(), keyboard.modtap.clone(), keyboard.table.clone());
+    let before = (
+        keyboard.map.clone(),
+        keyboard.modtap.clone(),
+        keyboard.table.clone(),
+    );
     let pair = JobChange::Use(KeyJob::OneOf {
         with: place(D).into(),
         counts: Counts::This,
@@ -908,25 +935,56 @@ fn a_pair_is_two_slots_two_entries_and_a_rule_and_goes_away_byte_for_byte() {
     // The first holds the rule as chosen, the second holds it mirrored; the kind of the switch stays.
     let rule = |usage: u8| keyboard.table[Keyboard::at(place(usage))][1] >> 4;
     assert_eq!((rule(A), rule(D)), (1, 2));
-    assert_eq!(depth(&reading, A).job, Some(KeyJob::OneOf { with: place(D).into(), counts: Counts::This }));
-    assert_eq!(depth(&reading, D).job, Some(KeyJob::OneOf { with: place(A).into(), counts: Counts::Other }));
+    assert_eq!(
+        depth(&reading, A).job,
+        Some(KeyJob::OneOf {
+            with: place(D).into(),
+            counts: Counts::This
+        })
+    );
+    assert_eq!(
+        depth(&reading, D).job,
+        Some(KeyJob::OneOf {
+            with: place(A).into(),
+            counts: Counts::Other
+        })
+    );
     // What the key types is what is shown, not the job.
     let typed = KeyAction::Key(KeyStroke::new(0, A).unwrap());
     assert_eq!(reading.map.action(place(A).into()), Some(typed));
     assert_eq!(changed_jobs(&backup, &reading).unwrap().len(), 2);
     // The same two keys in another way, without taking it off.
-    let last = JobChange::Use(KeyJob::LastWins { with: place(D).into() });
+    let last = JobChange::Use(KeyJob::LastWins {
+        with: place(D).into(),
+    });
     confirmed(jobs_of(&mut keyboard, &mut backup, A, last));
-    assert_eq!((keyboard.table[Keyboard::at(place(A))][1] >> 4, keyboard.table[Keyboard::at(place(D))][1] >> 4), (0, 0));
+    assert_eq!(
+        (
+            keyboard.table[Keyboard::at(place(A))][1] >> 4,
+            keyboard.table[Keyboard::at(place(D))][1] >> 4
+        ),
+        (0, 0)
+    );
     confirmed(jobs_of(&mut keyboard, &mut backup, D, JobChange::Off));
-    assert_eq!((keyboard.map.clone(), keyboard.modtap.clone(), keyboard.table.clone()), before);
+    assert_eq!(
+        (
+            keyboard.map.clone(),
+            keyboard.modtap.clone(),
+            keyboard.table.clone()
+        ),
+        before
+    );
 }
 
 #[test]
 fn tap_and_hold_and_a_key_that_stays_use_their_own_tables_and_go_away() {
     let mut keyboard = Keyboard::new();
     let mut backup = back_up(&keyboard.read()).unwrap();
-    let before = (keyboard.map.clone(), keyboard.modtap.clone(), keyboard.toggle.clone());
+    let before = (
+        keyboard.map.clone(),
+        keyboard.modtap.clone(),
+        keyboard.toggle.clone(),
+    );
     let hold = JobChange::Use(KeyJob::TapHold {
         tap: KeyStroke::new(0, D).unwrap(),
         within: 200,
@@ -934,27 +992,56 @@ fn tap_and_hold_and_a_key_that_stays_use_their_own_tables_and_go_away() {
     let reading = confirmed(jobs_of(&mut keyboard, &mut backup, A, hold));
     assert_eq!(slot(&keyboard, 0), [0x10, 0, D, 0x10, 0, A]);
     assert_eq!(entry_at(&keyboard, A), [0x92, 0, 20]);
-    assert_eq!(depth(&reading, A).job, Some(KeyJob::TapHold { tap: KeyStroke::new(0, D).unwrap(), within: 200 }));
+    assert_eq!(
+        depth(&reading, A).job,
+        Some(KeyJob::TapHold {
+            tap: KeyStroke::new(0, D).unwrap(),
+            within: 200
+        })
+    );
     let stays = JobChange::Use(KeyJob::Stays { repeats: false });
     let reading = confirmed(jobs_of(&mut keyboard, &mut backup, S, stays));
     assert_eq!(entry_at(&keyboard, S), [0x91, 0, 0]);
     assert_eq!(keyboard.toggle[128..131], [0x10, 0, S]);
-    assert_eq!(depth(&reading, S).job, Some(KeyJob::Stays { repeats: false }));
+    assert_eq!(
+        depth(&reading, S).job,
+        Some(KeyJob::Stays { repeats: false })
+    );
     confirmed(jobs_of(&mut keyboard, &mut backup, A, JobChange::Off));
     confirmed(jobs_of(&mut keyboard, &mut backup, S, JobChange::Off));
-    assert_eq!((keyboard.map.clone(), keyboard.modtap.clone(), keyboard.toggle.clone()), before);
+    assert_eq!(
+        (
+            keyboard.map.clone(),
+            keyboard.modtap.clone(),
+            keyboard.toggle.clone()
+        ),
+        before
+    );
 }
 
 #[test]
 fn everything_of_a_job_goes_back_with_put_back() {
     let mut keyboard = Keyboard::new();
     let mut backup = back_up(&keyboard.read()).unwrap();
-    let before = (keyboard.map.clone(), keyboard.modtap.clone(), keyboard.table.clone());
-    let pair = JobChange::Use(KeyJob::LastWins { with: place(D).into() });
+    let before = (
+        keyboard.map.clone(),
+        keyboard.modtap.clone(),
+        keyboard.table.clone(),
+    );
+    let pair = JobChange::Use(KeyJob::LastWins {
+        with: place(D).into(),
+    });
     confirmed(jobs_of(&mut keyboard, &mut backup, A, pair));
     let dialog = restore(keyboard.model(), 0, &mut backup, later()).unwrap();
     confirmed(keyboard.talk(dialog));
-    assert_eq!((keyboard.map.clone(), keyboard.modtap.clone(), keyboard.table.clone()), before);
+    assert_eq!(
+        (
+            keyboard.map.clone(),
+            keyboard.modtap.clone(),
+            keyboard.table.clone()
+        ),
+        before
+    );
 }
 
 #[test]
@@ -964,13 +1051,21 @@ fn a_job_is_not_given_where_it_cannot_be() {
     let at = usize::from(place(S)) * 3;
     keyboard.map[at..at + 3].copy_from_slice(&[0x30, 0xCD, 0]);
     let mut backup = back_up(&keyboard.read()).unwrap();
-    let refused = |outcome: KeyOutcome| assert!(matches!(outcome, KeyOutcome::Refused(_)), "{outcome:?}");
+    let refused =
+        |outcome: KeyOutcome| assert!(matches!(outcome, KeyOutcome::Refused(_)), "{outcome:?}");
     let stays = JobChange::Use(KeyJob::Stays { repeats: false });
     refused(jobs_of(&mut keyboard, &mut backup, S, stays));
-    let pair = |with: u8| JobChange::Use(KeyJob::LastWins { with: place(with).into() });
+    let pair = |with: u8| {
+        JobChange::Use(KeyJob::LastWins {
+            with: place(with).into(),
+        })
+    };
     refused(jobs_of(&mut keyboard, &mut backup, A, pair(S)));
     refused(jobs_of(&mut keyboard, &mut backup, A, pair(A)));
-    let long = JobChange::Use(KeyJob::TapHold { tap: KeyStroke::new(0, D).unwrap(), within: 2000 });
+    let long = JobChange::Use(KeyJob::TapHold {
+        tap: KeyStroke::new(0, D).unwrap(),
+        within: 2000,
+    });
     refused(jobs_of(&mut keyboard, &mut backup, A, long));
     // A second job that is there keeps the key.
     confirmed(jobs_of(&mut keyboard, &mut backup, A, stays));

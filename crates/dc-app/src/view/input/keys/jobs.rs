@@ -603,23 +603,24 @@ impl Told<'_> {
             deep: is_deep.then(|| self.deep(draft, is_set, free)),
             letters: (!nothing).then(|| self.letters(&name, draft)).flatten(),
             full: (!nothing && !is_set).then(|| self.full(draft)).flatten(),
-            time: (!nothing && draft.kind == JobKind::TapHold && !self.keys.jobs.own_tap_time).then(|| {
-                let within = match has {
-                    KeyJob::TapHold { within, .. } => within,
-                    KeyJob::None
-                    | KeyJob::LastWins { .. }
-                    | KeyJob::OneOf { .. }
-                    | KeyJob::Stays { .. }
-                    | KeyJob::ByDepth(_)
-                    | KeyJob::Other => draft.within,
-                };
-                let (first, last) = TapTime::ENDS;
-                let at = within.checked_div(10).and_then(|w| i8::try_from(w).ok());
-                TapTime {
-                    at: at.unwrap_or(last).clamp(first, last),
-                    draft: (free && !is_set).then_some(draft),
-                }
-            }),
+            time: (!nothing && draft.kind == JobKind::TapHold && !self.keys.jobs.own_tap_time)
+                .then(|| {
+                    let within = match has {
+                        KeyJob::TapHold { within, .. } => within,
+                        KeyJob::None
+                        | KeyJob::LastWins { .. }
+                        | KeyJob::OneOf { .. }
+                        | KeyJob::Stays { .. }
+                        | KeyJob::ByDepth(_)
+                        | KeyJob::Other => draft.within,
+                    };
+                    let (first, last) = TapTime::ENDS;
+                    let at = within.checked_div(10).and_then(|w| i8::try_from(w).ok());
+                    TapTime {
+                        at: at.unwrap_or(last).clamp(first, last),
+                        draft: (free && !is_set).then_some(draft),
+                    }
+                }),
             warns: !nothing && draft.kind.is_pair(),
             use_it: (another || (!nothing && !is_set && draft.kind != JobKind::Nothing))
                 .then(|| self.use_it(draft, free)),
@@ -655,7 +656,9 @@ impl Told<'_> {
     /// What is said about a tap, and on a keyboard with its own time for it, that it has one.
     fn own_time_too(&self, mut sub: String) -> String {
         if self.keys.jobs.own_tap_time {
-            sub.push_str(" How long a tap can be is the keyboard's own, and is set in the maker's app.");
+            sub.push_str(
+                " How long a tap can be is the keyboard's own, and is set in the maker's app.",
+            );
         }
         sub
     }

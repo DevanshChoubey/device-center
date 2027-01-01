@@ -11,7 +11,7 @@
 
 use dc_core::input_keys::{Counts, JobChange, KeyChange, KeyJob, KeyPosition, KeyStroke};
 
-use super::values::{Values, entry};
+use super::values::{Values, entry, entry_of};
 use crate::input::keys::NotChanged;
 use crate::input::rongyuan::keymap;
 
@@ -25,7 +25,8 @@ const LONGEST_TAP: u16 = 100;
 
 const HAS_JOB: &str = "this key has a second job already; take that off first";
 const OTHER_HAS_JOB: &str = "the other key has a second job already; take that off first";
-const NO_KEY: &str = "this key does not type a key now, and it is not known how it works with a second job";
+const NO_KEY: &str =
+    "this key does not type a key now, and it is not known how it works with a second job";
 const SAME: &str = "a key cannot be a pair with itself";
 const NO_ROOM: &str = "this keyboard has no room for another key of that kind; take one off first";
 const NOT_OURS: &str = "this key has a job that is only shown here; change that in M HUB";
@@ -137,7 +138,7 @@ impl Values {
         })
     }
 
-    fn free(&self, table: &[u8], size: usize, taken: &[u8]) -> Result<u8, NotChanged> {
+    fn free(table: &[u8], size: usize, taken: &[u8]) -> Result<u8, NotChanged> {
         (0..SLOTS)
             .filter(|slot| !taken.contains(slot))
             .find(|slot| record(table, *slot, size).is_some_and(|r| r.iter().all(|b| *b == 0)))
@@ -182,11 +183,7 @@ impl Values {
             Some(Job::Stays { slot }) => (true, slot, 3),
             Some(Job::Other) | None => return,
         };
-        let table = if toggle {
-            &other.toggle
-        } else {
-            &other.modtap
-        };
+        let table = if toggle { &other.toggle } else { &other.modtap };
         if let Some(bytes) = record(table, slot, size).map(<[u8]>::to_vec) {
             let _ = self.set_slot(toggle, slot, &bytes);
         }
@@ -223,99 +220,98 @@ impl Values {
         let JobChange::Use(job) = change else {
             return self.take_off(place);
         };
-        let no_way = NotChanged::NoWayBack;
-        let has = self.job(place);
-        let partner = match job {
-            KeyJob::LastWins { with } | KeyJob::OneOf { with, .. } => {
-                let with = u8::try_from(with.0).ok().filter(|p| *p < 128);
-                let with = with.ok_or(NotChanged::NoSuchKey)?;
-                if with == place {
-                    return Err(NotChanged::ReadOnly(SAME));
-                }
-                Some(with)
+        match job {
+            KeyJob::LastWins { with } => self.pair(place, with, 0),
+            KeyJob::OneOf { with, counts } => self.pair(place, with, rule_of(counts)?),
+            KeyJob::TapHold { tap, within } => self.tap_hold(place, tap, within),
+            KeyJob::Stays { repeats: false } => self.stays(place),
+            KeyJob::Stays { repeats: true } | KeyJob::None | KeyJob::ByDepth(_) | KeyJob::Other => {
+                Err(NotChanged::NotPossible)
             }
-            KeyJob::None
-            | KeyJob::TapHold { .. }
-            | KeyJob::Stays { .. }
-            | KeyJob::ByDepth(_)
-            | KeyJob::Other => None,
-        };
-        // The same two keys in another way: only which counts changes.
-        let same = match has {
-            Some((Job::Pair { with, .. }, _)) => partner == Some(with),
-            Some((Job::ModTap { .. } | Job::Stays { .. } | Job::Other, _)) | None => false,
-        };
-        let rule = match job {
-            KeyJob::LastWins { .. } => Some(0),
-            KeyJob::OneOf { counts, .. } => Some(match counts {
-                Counts::This => 1,
-                Counts::Other => 2,
-                Counts::Neither => 3,
-                Counts::Deeper => return Err(NotChanged::NotPossible),
-            }),
-            KeyJob::None
-            | KeyJob::TapHold { .. }
-            | KeyJob::Stays { .. }
-            | KeyJob::ByDepth(_)
-            | KeyJob::Other => None,
-        };
-        let mirrored = |rule: u8| match rule {
+        }
+    }
+
+    /// What the key at `place`, which must have no second job, types.
+    fn plain(&self, place: u8) -> Result<[u8; 3], NotChanged> {
+        if self.job(place).is_some() {
+            return Err(NotChanged::ReadOnly(HAS_JOB));
+        }
+        let own = entry(&self.map, place).filter(|e| types(*e));
+        own.ok_or(NotChanged::ReadOnly(NO_KEY))
+    }
+
+    /// A pair of `place` and `with`, with `rule` as the key at `place` holds it.
+    fn pair(&mut self, place: u8, with: KeyPosition, rule: u8) -> Result<(), NotChanged> {
+        let no_way = NotChanged::NoWayBack;
+        let with = u8::try_from(with.0).ok().filter(|p| *p < 128);
+        let with = with.ok_or(NotChanged::NoSuchKey)?;
+        if with == place {
+            return Err(NotChanged::ReadOnly(SAME));
+        }
+        // The second key holds the rule mirrored.
+        let mirrored = match rule {
             1 => 2,
             2 => 1,
             other => other,
         };
-        if let (true, Some(rule), Some(with)) = (same, rule, partner) {
+        // The same two keys in another way: only which counts changes.
+        if matches!(self.job(place), Some((Job::Pair { with: has, .. }, _)) if has == with) {
             self.set_rule(place, rule).ok_or(no_way)?;
-            return self.set_rule(with, mirrored(rule)).ok_or(no_way);
+            return self.set_rule(with, mirrored).ok_or(no_way);
         }
-        if has.is_some() {
-            return Err(NotChanged::ReadOnly(HAS_JOB));
-        }
-        let own = entry(&self.map, place)
-            .filter(|e| types(*e))
-            .ok_or(NotChanged::ReadOnly(NO_KEY))?;
-        match (job, partner, rule) {
-            (KeyJob::LastWins { .. } | KeyJob::OneOf { .. }, Some(with), Some(rule)) => {
-                if self.job(with).is_some() {
-                    return Err(NotChanged::ReadOnly(OTHER_HAS_JOB));
-                }
-                let other = entry(&self.map, with)
-                    .filter(|e| types(*e))
-                    .ok_or(NotChanged::ReadOnly(NO_KEY))?;
-                let first = self.free(&self.modtap, 6, &[])?;
-                let second = self.free(&self.modtap, 6, &[first])?;
-                self.set_slot(false, first, &[own, other].concat())
-                    .ok_or(no_way)?;
-                self.set_slot(false, second, &[other, own].concat())
-                    .ok_or(no_way)?;
-                self.set_entry(place, [PAIR, first, with]).ok_or(no_way)?;
-                self.set_entry(with, [PAIR, second, place]).ok_or(no_way)?;
-                self.set_rule(place, rule).ok_or(no_way)?;
-                self.set_rule(with, mirrored(rule)).ok_or(no_way)
+        let own = self.plain(place)?;
+        let other = self.plain(with).map_err(|why| {
+            if why == NotChanged::ReadOnly(HAS_JOB) {
+                NotChanged::ReadOnly(OTHER_HAS_JOB)
+            } else {
+                why
             }
-            (KeyJob::TapHold { tap, within }, _, _) => {
-                let time = u8::try_from(within / 10)
-                    .ok()
-                    .filter(|t| within.is_multiple_of(10) && (1..=LONGEST_TAP).contains(&u16::from(*t)))
-                    .ok_or(NotChanged::NotPossible)?;
-                // A tap types one key with one modifier at most.
-                if tap.modifiers().count_ones() > 1 {
-                    return Err(NotChanged::NotPossible);
-                }
-                let tap = crate::input::mchose_he::values::entry_of(KeyChange::Key(tap))
-                    .ok_or(NotChanged::NotPossible)?;
-                let slot = self.free(&self.modtap, 6, &[])?;
-                self.set_slot(false, slot, &[tap, own].concat())
-                    .ok_or(no_way)?;
-                self.set_entry(place, [MOD_TAP, slot, time]).ok_or(no_way)
-            }
-            (KeyJob::Stays { repeats: false }, _, _) => {
-                let slot = self.free(&self.toggle, 3, &[])?;
-                self.set_slot(true, slot, &own).ok_or(no_way)?;
-                self.set_entry(place, [TOGGLE, slot, 0]).ok_or(no_way)
-            }
-            _ => Err(NotChanged::NotPossible),
-        }
+        })?;
+        let first = Self::free(&self.modtap, 6, &[])?;
+        let second = Self::free(&self.modtap, 6, &[first])?;
+        self.set_slot(false, first, &[own, other].concat())
+            .ok_or(no_way)?;
+        self.set_slot(false, second, &[other, own].concat())
+            .ok_or(no_way)?;
+        self.set_entry(place, [PAIR, first, with]).ok_or(no_way)?;
+        self.set_entry(with, [PAIR, second, place]).ok_or(no_way)?;
+        self.set_rule(place, rule).ok_or(no_way)?;
+        self.set_rule(with, mirrored).ok_or(no_way)
+    }
+
+    fn tap_hold(&mut self, place: u8, tap: KeyStroke, within: u16) -> Result<(), NotChanged> {
+        let own = self.plain(place)?;
+        let time = u8::try_from(within / 10).ok().filter(|time| {
+            within.is_multiple_of(10) && (1..=LONGEST_TAP).contains(&u16::from(*time))
+        });
+        let time = time.ok_or(NotChanged::NotPossible)?;
+        // A tap types one key with one modifier at most.
+        let typed = entry_of(KeyChange::Key(tap)).filter(|_| tap.modifiers().count_ones() <= 1);
+        let typed = typed.ok_or(NotChanged::NotPossible)?;
+        let slot = Self::free(&self.modtap, 6, &[])?;
+        self.set_slot(false, slot, &[typed, own].concat())
+            .ok_or(NotChanged::NoWayBack)?;
+        self.set_entry(place, [MOD_TAP, slot, time])
+            .ok_or(NotChanged::NoWayBack)
+    }
+
+    fn stays(&mut self, place: u8) -> Result<(), NotChanged> {
+        let own = self.plain(place)?;
+        let slot = Self::free(&self.toggle, 3, &[])?;
+        self.set_slot(true, slot, &own)
+            .ok_or(NotChanged::NoWayBack)?;
+        self.set_entry(place, [TOGGLE, slot, 0])
+            .ok_or(NotChanged::NoWayBack)
+    }
+}
+
+/// Which key counts, as the key that has the job holds it in its record.
+fn rule_of(counts: Counts) -> Result<u8, NotChanged> {
+    match counts {
+        Counts::This => Ok(1),
+        Counts::Other => Ok(2),
+        Counts::Neither => Ok(3),
+        Counts::Deeper => Err(NotChanged::NotPossible),
     }
 }
 

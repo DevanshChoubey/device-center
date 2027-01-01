@@ -256,7 +256,8 @@ fn other(entry: [u8; 3]) -> KeyAction {
     let found = match entry {
         [0x20, mask, 0] => {
             let mut all = BUTTONS.iter();
-            all.find(|(m, _)| *m == mask).map(|(_, b)| KeyAction::Mouse(*b))
+            all.find(|(m, _)| *m == mask)
+                .map(|(_, b)| KeyAction::Mouse(*b))
         }
         [0x21, 0, 1] => Some(KeyAction::Mouse(MouseButton::WheelUp)),
         [0x21, 0, 0xFF] => Some(KeyAction::Mouse(MouseButton::WheelDown)),
@@ -295,10 +296,13 @@ pub(super) fn is_sound_slots(from: usize, data: &[u8], size: usize) -> bool {
     let skip = from.next_multiple_of(size).saturating_sub(from);
     let whole = data.get(skip..).unwrap_or_default().chunks_exact(size);
     // The slots end before the piece of a profile does; the rest is kept as it was read.
-    let end = 32_usize.saturating_mul(size).saturating_sub(from.saturating_add(skip));
-    whole
-        .take(end.checked_div(size).unwrap_or(0))
-        .all(|slot| slot.chunks_exact(3).all(|e| e.first().is_some_and(|k| KINDS.contains(k))))
+    let end = 32_usize
+        .saturating_mul(size)
+        .saturating_sub(from.saturating_add(skip));
+    whole.take(end.checked_div(size).unwrap_or(0)).all(|slot| {
+        let (entries, _) = slot.as_chunks::<3>();
+        entries.iter().all(|[kind, ..]| KINDS.contains(kind))
+    })
 }
 
 pub(super) fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {

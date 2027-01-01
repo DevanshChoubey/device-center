@@ -8,7 +8,8 @@ use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
 const NOT_THIS: &str = "this key is not changed from here";
 const TURN_ON: &str = "turn rapid trigger on for this key first";
-const HAS_JOB: &str = "this key has a second job, which is kept in another place too; change it in M HUB";
+const HAS_JOB: &str =
+    "this key has a second job, which is kept in another place too; change it in M HUB";
 
 /// What is to be another way, and of which keys.
 #[derive(Debug, Clone)]
@@ -24,7 +25,7 @@ enum To {
     Job(JobChange),
 }
 
-fn place(&KeyPosition(position): &KeyPosition) -> Result<u8, NotChanged> {
+fn place(KeyPosition(position): KeyPosition) -> Result<u8, NotChanged> {
     let place = u8::try_from(position).ok().filter(|p| *p < 128);
     place.ok_or(NotChanged::NoSuchKey)
 }
@@ -34,7 +35,11 @@ impl Change {
         positions: &[KeyPosition],
         to: DepthChange,
     ) -> Result<Self, NotChanged> {
-        let keys: Vec<u8> = positions.iter().map(place).collect::<Result<_, _>>()?;
+        let keys: Vec<u8> = positions
+            .iter()
+            .copied()
+            .map(place)
+            .collect::<Result<_, _>>()?;
         if keys.is_empty() {
             return Err(NotChanged::NoSuchKey);
         }
@@ -63,7 +68,7 @@ impl Change {
             return Err(NotChanged::NotPossible);
         }
         Ok(Self {
-            keys: vec![place(&position)?],
+            keys: vec![place(position)?],
             to: To::Key(to),
         })
     }
@@ -71,7 +76,7 @@ impl Change {
     /// A key's second job.
     pub(in crate::input) fn job(position: KeyPosition, to: JobChange) -> Result<Self, NotChanged> {
         Ok(Self {
-            keys: vec![place(&position)?],
+            keys: vec![place(position)?],
             to: To::Job(to),
         })
     }
@@ -160,7 +165,10 @@ pub(super) fn back(old: &Values, now: &Values) -> Values {
             }
             (was, is) => {
                 let shown = |j: &Option<(Job, _)>| matches!(j, Some((Job::Other, _)));
-                if !old.modtap.is_empty() && !shown(&was) && !shown(&is) && (then != has || was != is)
+                if !old.modtap.is_empty()
+                    && !shown(&was)
+                    && !shown(&is)
+                    && (then != has || was != is)
                 {
                     let _ = to.set_entry(key, then);
                     moved.push((was.map(|j| j.0), is.map(|j| j.0)));

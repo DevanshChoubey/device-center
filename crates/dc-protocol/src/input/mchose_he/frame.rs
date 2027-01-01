@@ -48,17 +48,11 @@ impl Part {
             Self::Map(layer) if layer < PROFILES.checked_mul(4)? => {
                 (0x08, times(layer, LAYER)?, MAP)
             }
-            Self::ModTap(profile) if profile < PROFILES => {
-                (0xA4, times(profile, 256)?, MODTAP)
+            Self::ModTap(profile) if profile < PROFILES => (0xA4, times(profile, 256)?, MODTAP),
+            Self::Toggle(profile) if profile < PROFILES => (0xA6, times(profile, 128)?, TOGGLE),
+            Self::Config(_) | Self::Table(_) | Self::Map(_) | Self::ModTap(_) | Self::Toggle(_) => {
+                return None;
             }
-            Self::Toggle(profile) if profile < PROFILES => {
-                (0xA6, times(profile, 128)?, TOGGLE)
-            }
-            Self::Config(_)
-            | Self::Table(_)
-            | Self::Map(_)
-            | Self::ModTap(_)
-            | Self::Toggle(_) => return None,
         })
     }
 
@@ -86,8 +80,14 @@ impl Part {
 
     /// Every part there is.
     fn all() -> impl Iterator<Item = Self> {
-        let profiles = (0..PROFILES)
-            .flat_map(|p| [Self::Config(p), Self::Table(p), Self::ModTap(p), Self::Toggle(p)]);
+        let profiles = (0..PROFILES).flat_map(|p| {
+            [
+                Self::Config(p),
+                Self::Table(p),
+                Self::ModTap(p),
+                Self::Toggle(p),
+            ]
+        });
         let layers = (0..PROFILES.saturating_mul(4)).map(Self::Map);
         let others = [Self::Info, Self::Profiles, Self::Factory];
         others.into_iter().chain(profiles).chain(layers)
