@@ -2633,7 +2633,11 @@ itself on Linux (with the rule file), Windows and macOS.
 | Motion sync | yes |
 | Sleep | never to 60 minutes |
 
-Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light, buttons. **Never sent:** firmware, serial number, buttons, the stage it begins with.
+Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light. **Never sent:** firmware, serial number, the stage it begins with.
+
+**Buttons** (2027-01-01, owner's yes for the button commands of these brands), `glorious/buttons.rs`: command `BB 18` for one button, `98` to read it: its number (0 left, 1 right, 2 wheel click, 7 forward, 8 back, 19 DPI; 21, the dock's, is not shown) and five bytes. O's
+`o3.py` (`BUTTONS`, `ACTIONS`, made from recordings of Glorious CORE with a Model O 3) and V's reading of CORE 2.1.23 (`MouseFunctionToHIDMap`). Offered: a mouse button, scroll up and down, a key with modifiers, a media key, DPI up and down, nothing. The left and the
+right button are read and never written. A button can also turn modifiers only, which is shown. **Closed:** DPI shift, macros, the function numbered `8 2`, which one reading calls lighting and the other profile. Nobody is known to have changed a button on a Model D 3; on the O 3 its author did.
 
 **Battery only**, by cable and receiver, 258A with interface 2 and the collection FFFF:0000 alone: Model O Wireless (2011, 2022), O- Wireless (2013, 2024), D Wireless (2012, 2023), D- Wireless (2014, 2025), O Pro Wireless (2015, 2027), O 2 Pro (2019, 2033), D 2 Pro (201A, 2034), O 2 Pro 4K/8K (201B, 2035), D 2 Pro
 4K/8K (201C, 2036), Series One Pro (2018, 2031), Series Two Pro (201D, 2039). Their settings can be written and not read, so nothing is changed on them. One project has the ids of the Model O and D the other way round; B, M and K do not.
