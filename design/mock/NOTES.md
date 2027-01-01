@@ -2511,3 +2511,5 @@ first change, and a footnote. A slider only moves the draft; "Save" is off until
 New copy: "Save this curve", "Nothing is sent until then", "Save", "Saving your curve…", "Not saved yet. The earbuds still have their own curve.", "The earbuds did not confirm the change. The sliders start at what they
 last listed.", "What it was before the first change", "You can change a saved curve below; add or delete one in the {brand} app.", and the footnote "Saving also selects this curve. The numbers are the
 earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds."
+
+Both pictures, `tozo-eq` and `oppo-extra-curve-saved` in its new place, **approved 2027-01-01 by the coordinator, under the owner's delegation**.
