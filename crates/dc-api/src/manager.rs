@@ -43,7 +43,7 @@ use crate::pairing::{self, Pairing};
 use crate::scan::Scan;
 use crate::session::SessionCommand;
 use crate::ticket::{Completer, Repaint, Ticket};
-use crate::{ApiError, DeviceSnapshot, GalaxySetting, Setting, WriteOutcome};
+use crate::{ApiError, DeviceSnapshot, GalaxySetting, ListedBy, Setting, WriteOutcome};
 
 mod discovery;
 mod kind;
@@ -255,6 +255,18 @@ struct Entry {
     link: link_change::LinkRequests,
 }
 
+impl Entry {
+    /// What a front end is told of the device: its state, and whether its name alone lists it.
+    /// That is a fact about the kind, so no session has to keep it.
+    fn snapshot(&self) -> DeviceSnapshot {
+        let mut s = self.state.borrow().clone();
+        if self.kind.tried_by_name() {
+            s.listed_by = ListedBy::Name;
+        }
+        s
+    }
+}
+
 /// State shared by the manager task, the supervisors and the front-end handle.
 pub(crate) struct Shared {
     devices: Mutex<BTreeMap<DeviceId, Entry>>,
@@ -367,7 +379,7 @@ impl Shared {
 
     /// A copy of the snapshot of device `id`, if the manager lists it.
     pub(crate) fn snapshot_of(&self, id: DeviceId) -> Option<DeviceSnapshot> {
-        self.devices().get(&id).map(|e| e.state.borrow().clone())
+        self.devices().get(&id).map(Entry::snapshot)
     }
 
     /// Whether the manager lists device `id` now.
@@ -408,7 +420,7 @@ impl Shared {
         let devices = self.devices();
         let entry = devices.get(&id)?;
         let connected = *entry.os_connected.borrow();
-        Some(f(entry.state.borrow().clone(), entry.kind, connected))
+        Some(f(entry.snapshot(), entry.kind, connected))
     }
 
     /// The numbers of the maker and the product of device `id`, if the system has them.
@@ -555,7 +567,7 @@ impl DeviceManager {
             .shared
             .devices()
             .values()
-            .map(|e| e.state.borrow().clone())
+            .map(Entry::snapshot)
             .collect();
         sort(&mut list);
         list

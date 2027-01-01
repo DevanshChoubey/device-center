@@ -325,6 +325,13 @@ impl Kind {
         }
     }
 
+    /// Whether the device is tried by its exact name, so that its model is known only once a
+    /// state of its own names it. The other kinds recognised by name have their model from the
+    /// start.
+    pub(super) fn tried_by_name(self) -> bool {
+        matches!(self, Self::MaybeSoundcore(..))
+    }
+
     /// The matched model's name, if the table has one. A family whose session learns the model
     /// from the device has none here.
     pub(super) fn model_name(self) -> Option<&'static str> {

@@ -27,6 +27,7 @@ mod jbl;
 mod json;
 mod lifecycle;
 mod link_change;
+mod listed_by_name;
 mod nothing;
 mod nothing_ear1;
 mod nothing_pacing;

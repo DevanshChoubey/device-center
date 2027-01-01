@@ -16,7 +16,7 @@ use dc_core::{Brand, DeviceId};
 
 use crate::add::{AddFlow, AddIntent, FlowStep, Notice};
 use crate::link_requests::LinkRequest;
-use crate::view::device::{Scope, brand_model_label};
+use crate::view::device::{Scope, brand_model_label, model_label};
 use crate::view::headphones::request_link_banner;
 use crate::view::home::{Standing, device_standing};
 use crate::view::time::Now;
@@ -953,12 +953,10 @@ fn paired_row(device: &DeviceSnapshot, now: &Now, request: Option<LinkRequest>) 
             Standing::NotConnected => ("Not connected", TagKind::Plain),
         }
     };
-    let (sub, button) = if let Some(model) = device.model {
-        let model = device
-            .brand
-            .map_or_else(|| model.to_owned(), |b| brand_model_label(b, model));
+    let (sub, button) = if device.listed() {
+        let about = model_label(device);
         (
-            format!("{model}. It is in the sidebar."),
+            format!("{about}. It is in the sidebar."),
             PairedButton::Open,
         )
     } else {

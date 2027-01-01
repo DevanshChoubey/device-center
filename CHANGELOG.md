@@ -7,6 +7,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Fixed
 
+- A paired device that is known by its name until it is read, such as a soundcore R50i VI, was missing from the sidebar, Home and the Batteries page when it was not connected as Device Center started. It is listed under "Not connected" with its own name, and nothing of a model is shown until it connects. Not checked on a real device.
 - Linux: Add a device and `dcx scan` missed devices that the system's own Bluetooth list showed. Devices heard over Bluetooth Low Energy are now listed, devices without a name are counted in one line, and everything already paired with the computer has its own group with its state, also devices Device Center has no controls for. The page says how to put a device in pairing mode. An audio device heard over Low Energy only cannot be paired yet, and the page says so. Not checked on a real computer.
 - Soundcore: a change could be called "did not confirm" although the earbuds took it, because they were asked only once, right after it. A state that still has the old value is now asked for again for up to 5 seconds; the change itself is never sent twice.
 - "Check my device" shows Soundcore equalizer changes and states whole, with the serial number hidden.

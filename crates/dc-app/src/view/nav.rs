@@ -279,7 +279,10 @@ fn line(snapshot: &DeviceSnapshot, link: &LinkView, parts: &[BatteryView], now: 
         };
     }
     // design/mock/index.html:845: nothing read since the app started.
-    if status(snapshot) == Some(GalaxyStatus::Unread) {
+    // The same words for a device listed by its name that has not named its model yet.
+    let unread_by_name =
+        snapshot.model.is_none() && matches!(link, LinkView::NotConnected { last_seen: None });
+    if status(snapshot) == Some(GalaxyStatus::Unread) || unread_by_name {
         return NavSub::Seen(UNREAD_SUB.to_owned());
     }
     match *link {

@@ -346,13 +346,10 @@ impl HomeView {
 }
 
 /// The devices that are listed, each with its position among them (the position fixes its tone,
-/// plan call 7). Only recognised devices count (plan call 8).
+/// plan call 7). Only recognised devices count (plan call 8), and those tried by their name
+/// ([`DeviceSnapshot::listed`]).
 pub(crate) fn recognised(devices: &[DeviceSnapshot]) -> Vec<(usize, &DeviceSnapshot)> {
-    devices
-        .iter()
-        .filter(|d| d.model.is_some())
-        .enumerate()
-        .collect()
+    devices.iter().filter(|d| d.listed()).enumerate().collect()
 }
 
 /// Whether the values are current: the link is up and the newest value was pushed or polled on
