@@ -165,6 +165,9 @@ pub struct Kept {
     pub zone: LightZone,
     /// What it showed before it followed.
     pub before: Light,
+    /// The colour that was sent to it last. It goes back only while it shows that one: anything else was chosen since.
+    #[serde(default)]
+    pub last: Option<Colour>,
 }
 
 /// Its file in the data folder.
@@ -200,6 +203,8 @@ pub fn save_kept(dir: &Path, kept: &[Kept]) -> std::io::Result<()> {
 
 /// How often a colour or an old light that did not show is asked again before it is given up.
 const TRIES: u8 = 3;
+/// How many of the colours sent last a device may still show.
+const OURS: usize = 3;
 /// How long a device has to show the old light before it is asked again.
 const BACK_WAIT_MS: u64 = 3000;
 
@@ -211,6 +216,8 @@ struct Followed {
     saved: bool,
     /// Whether a colour was sent to it.
     changed: bool,
+    /// The colours sent last, the newest first.
+    ours: [Option<Colour>; OURS],
     /// The colour that was asked last and did not show yet.
     asked: Option<Colour>,
     at_ms: u64,
@@ -227,6 +234,7 @@ impl Followed {
             before,
             saved: false,
             changed: false,
+            ours: [None; OURS],
             asked: None,
             at_ms: 0,
             back_at: None,
@@ -252,6 +260,15 @@ fn waits(s: &InputSnapshot) -> bool {
 
 fn same_light(a: &Light, b: &Light) -> bool {
     a.effect == b.effect && a.colour == b.colour
+}
+
+impl Followed {
+    /// Whether `now` is what this app left on the light: one of the colours it sent, or what was there before. Anything
+    /// else was set by somebody else, by hand or with another program.
+    fn explains(&self, now: &Light) -> bool {
+        let sent = now.effect == LightEffect::Static && now.colour.is_some();
+        same_light(now, &self.before) || sent && self.ours.contains(&now.colour)
+    }
 }
 
 impl Follower {
@@ -296,6 +313,10 @@ impl Follower {
                     .entry((id, zone))
                     .or_insert_with(|| Followed::new(*light));
                 followed.back_at = None;
+                if followed.changed && !followed.explains(light) {
+                    self.left.insert(id);
+                    break;
+                }
                 if let Some(asked) = followed.asked.take()
                     && light.colour != Some(asked)
                 {
@@ -314,7 +335,7 @@ impl Follower {
                     due = Some((zone, followed.at_ms));
                 }
             }
-            if let Some((zone, _)) = due {
+            if let Some((zone, _)) = due.filter(|_| !self.left.contains(&id)) {
                 out.push((id, InputSetting::Light(zone, colour_light(colour))));
             }
         }
@@ -329,6 +350,10 @@ impl Follower {
             f.asked = light.colour;
             f.at_ms = now_ms;
             f.changed = true;
+            f.ours.rotate_right(1);
+            if let Some(newest) = f.ours.first_mut() {
+                *newest = light.colour;
+            }
         }
     }
 
@@ -342,6 +367,7 @@ impl Follower {
                 device: *device,
                 zone: *zone,
                 before: f.before,
+                last: f.ours.first().copied().flatten(),
             })
             .collect()
     }
@@ -349,6 +375,7 @@ impl Follower {
     /// These are on the disk now.
     pub fn saved(&mut self, kept: &[Kept]) {
         for k in kept {
+            // Only the old light has to be there before a colour goes out.
             if let Some(f) = self.lights.get_mut(&(k.device, k.zone))
                 && f.before == k.before
             {
@@ -364,6 +391,9 @@ impl Follower {
                 let mut f = Followed::new(k.before);
                 f.saved = true;
                 f.changed = true;
+                if let Some(newest) = f.ours.first_mut() {
+                    *newest = k.last;
+                }
                 f
             });
         }
@@ -440,15 +470,19 @@ impl Follower {
                 {
                     return false;
                 }
-                Some(WriteState::NotConfirmed { .. }) if f.back_at.is_some() => return false,
+                // Something else was chosen since: that stays.
+                Some(WriteState::Confirmed(InputSetting::Light(_, now))) if !f.explains(now) => {
+                    return false;
+                }
                 Some(WriteState::Pending { .. }) | None => return true,
-                Some(_) => {}
+                Some(WriteState::Confirmed(_) | WriteState::NotConfirmed { .. }) => {}
             }
             let due = f
                 .back_at
                 .is_none_or(|at| now_ms.saturating_sub(at) >= BACK_WAIT_MS);
-            if f.misses >= TRIES && due {
-                return false;
+            // After a few tries it is not asked again; the old light stays on the disk for the next start.
+            if f.back_at.is_some() && f.misses >= TRIES {
+                return true;
             }
             if due && !waits(device) && seen.insert(*id) {
                 out.push((*id, InputSetting::Light(*zone, f.before)));
@@ -480,7 +514,8 @@ impl Follower {
     pub fn restoring(&self, devices: &[InputSnapshot]) -> bool {
         self.lights.iter().any(|((id, _), f)| {
             let on = |s: &InputSnapshot| s.peripheral.id == *id && s.state == InputState::On;
-            f.changed && !self.left.contains(id) && devices.iter().any(on)
+            let gave_up = f.back_at.is_some() && f.misses >= TRIES;
+            f.changed && !gave_up && !self.left.contains(id) && devices.iter().any(on)
         })
     }
 

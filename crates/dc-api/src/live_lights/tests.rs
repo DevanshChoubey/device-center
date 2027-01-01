@@ -282,9 +282,79 @@ fn what_an_earlier_run_left_followed_goes_back() {
         device: DeviceId::from_bytes(ID),
         zone: LightZone::Whole,
         before,
+        last: Some(RED),
     }]);
     // The mouse is away: it stays kept.
     assert_eq!(follower.restore(&[], 0), []);
     assert_eq!(follower.to_keep().len(), 1);
     assert_eq!(follower.restore(&showing(RED), 10).len(), 1);
+}
+
+fn left_behind(last: Option<Colour>) -> Kept {
+    Kept {
+        device: DeviceId::from_bytes(ID),
+        zone: LightZone::Whole,
+        before: Light {
+            effect: LightEffect::Spectrum,
+            colour: None,
+            second: None,
+            speed: None,
+        },
+        last,
+    }
+}
+
+#[test]
+fn a_choice_made_since_the_last_run_is_not_written_over() {
+    let mut follower = Follower::default();
+    follower.recover(vec![left_behind(Some(RED))]);
+    assert_eq!(follower.restore(&showing(BLUE), 0), []);
+    assert_eq!(follower.to_keep(), [], "nothing is left to put back");
+    // Nothing was ever sent: whatever it shows now is the person's.
+    let mut follower = Follower::default();
+    follower.recover(vec![left_behind(None)]);
+    assert_eq!(follower.restore(&showing(BLUE), 0), []);
+}
+
+#[test]
+fn the_last_followed_colour_is_kept_too() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    assert_eq!(follower.to_keep()[0].last, Some(RED));
+}
+
+#[test]
+fn a_colour_that_another_program_set_ends_following() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    assert_eq!(follower.step(&showing(RED), RED, 1000), []);
+    let green = Colour { r: 0, g: 255, b: 0 };
+    assert_eq!(follow(&mut follower, &showing(green), BLUE, 10_000), 0);
+    assert!(follower.left().contains(&DeviceId::from_bytes(ID)));
+}
+
+#[test]
+fn a_restore_that_was_not_confirmed_keeps_the_old_light() {
+    let mut follower = Follower::default();
+    follow(&mut follower, &spectrum(), RED, 0);
+    let refused = [device(
+        true,
+        WriteState::NotConfirmed {
+            requested: light(LightEffect::Spectrum, None),
+            last_confirmed: light(LightEffect::Static, Some(RED)),
+        },
+    )];
+    let mut now = 10_000;
+    for _ in 0..6 {
+        for (id, _) in follower.restore(&showing(RED), now) {
+            follower.sent_back(id, now);
+        }
+        follower.restore(&refused, now + 10);
+        now += 10_000;
+    }
+    assert_eq!(follower.to_keep().len(), 1, "still to be put back");
+    assert!(!follower.restoring(&refused), "nobody waits for it any more");
+    // Until the person chooses another light.
+    follower.leave(DeviceId::from_bytes(ID));
+    assert_eq!(follower.to_keep(), []);
 }
