@@ -53,6 +53,9 @@ const PLACES: [(u8, &str); 8] = [
     (0xE8, "Wheel up"),
     (0xE9, "Wheel down"),
 ];
+/// The last place: wheel down. It is never turned off, so that a reply that was only partly filled, which ends in zeros, is not
+/// taken for buttons that are off.
+const LAST: u8 = COUNT - 1;
 /// The places a finger can press for a click.
 const PRESSED: std::ops::Range<u8> = 0..6;
 /// The places that are written.
@@ -114,6 +117,8 @@ struct Offered {
     off: Off,
     /// Somebody changed a button on a real one.
     tried: bool,
+    /// How many of the eight places are shown and changed, from the first: as many as the source lists for the model.
+    places: u8,
     /// Two separate sources for this model, or an official one and another.
     sources: [&'static str; 2],
 }
@@ -123,6 +128,7 @@ const fn offered(product: u16, sources: [&'static str; 2]) -> Offered {
         product,
         off: Off::Closed,
         tried: false,
+        places: COUNT,
         sources,
     }
 }
@@ -138,7 +144,8 @@ const OFFERED: &[Offered] = &[
     Offered { off: Off::Disabled, tried: true,
         ..offered(0x1B63, [openmouse!("docs/asus-harpe-ace-mini.md#L136"), ghelper!("Models/HarpeAceMini.cs#L7")]) },
     offered(0x1A70, [ratbag_python!("asus-rog-gladius3-wireless-aimpoint.device#L3"), ghelper!("Models/GladiusIIIAimpoint.cs#L6")]),
-    offered(0x1A66, [ratbag!("data/devices/asus-rog-keris-wireless-aimpoint.device#L3"), ghelper!("Models/KerisWirelssAimpoint.cs#L6")]),
+    // libratbag lists seven and does not say which the seventh is: the six that are certain.
+    Offered { places: 6, ..offered(0x1A66, [ratbag!("data/devices/asus-rog-keris-wireless-aimpoint.device#L3"), ghelper!("Models/KerisWirelssAimpoint.cs#L6")]) },
     offered(0x1AD7, [ratbag!("data/devices/asus-rog-strix-impact3-wireless.device#L3"), ghelper!("Models/StrixImpactIIIWireless.cs#L7")]),
     offered(0x1A88, [ratbag!("data/devices/asus-rog-strix-impact3.device#L3"), ghelper!("Models/StrixImpactIII.cs#L6")]),
     offered(0x197B, [ratbag_python!("asus-rog-gladius3.device#L3"), ghelper!("Models/GladiusIIIWireless.cs#L96")]),
@@ -150,7 +157,7 @@ const OFFERED: &[Offered] = &[
     offered(0x18E1, [ratbag!("data/devices/asus-rog-strix-impact2.device#L3"), ghelper!("Models/StrixImpactII.cs#L6")]),
     offered(0x1956, [ratbag_python!("asus-rog-strix-impact2-electro-punk.device#L3"), ghelper!("Models/StrixImpactII.cs#L185")]),
     offered(0x1947, [ratbag!("data/devices/asus-rog-strix-impact2-wireless.device#L3"), ghelper!("Models/StrixImpactIIWireless.cs#L6")]),
-    offered(0x1A03, [ratbag!("data/devices/asus-tuf-gaming-m4-air.device#L3"), ghelper!("Models/TUFM4Air.cs#L6")]),
+    Offered { places: 6, ..offered(0x1A03, [ratbag!("data/devices/asus-tuf-gaming-m4-air.device#L3"), ghelper!("Models/TUFM4Air.cs#L6")]) },
 ];
 
 impl Offered {
@@ -195,9 +202,9 @@ pub(in crate::input) fn decode(block: Block) -> KeyAction {
 }
 
 /// The bytes that make a button of this mouse do `change`.
-fn encode(off: Off, change: KeyChange) -> Option<Block> {
+fn encode(off: Off, place: u8, change: KeyChange) -> Option<Block> {
     match change {
-        KeyChange::Off => off.block(),
+        KeyChange::Off => off.block().filter(|_| place != LAST),
         KeyChange::Mouse(button) => {
             let code = match button {
                 MouseButton::Left => 0xF0,
@@ -257,11 +264,17 @@ pub(in crate::input) fn is_whole(layout: Layout, profile: u8, keys: &[RawKey]) -
 }
 
 /// What puts the buttons back.
-pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
+pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKey]) -> RestorePlan {
+    let mut places = 0;
+    if let Layout::Asus(product) = layout {
+        places = row(product).map_or(0, |r| r.places);
+    }
     let (mut writes, mut left_out) = (Vec::new(), Vec::new());
     for key in differing(backup, current) {
         let now = current.iter().find(|k| k.position == key.position);
-        let changeable = read_only(&key).is_none() && now.is_some_and(|k| read_only(k).is_none());
+        let changeable = key.position < places
+            && read_only(&key).is_none()
+            && now.is_some_and(|k| read_only(k).is_none());
         if changeable {
             writes.push(key);
         } else {
@@ -283,7 +296,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
 /// The answer to `12 05`: after what it repeats, two bytes for each button. `None` when it is not that of a mouse with these buttons.
 fn buttons(answer: &[u8]) -> Option<Vec<RawKey>> {
     let mut pairs = answer.get(4..)?.as_chunks::<2>().0.iter();
-    (0..COUNT)
+    let keys: Option<Vec<RawKey>> = (0..COUNT)
         .map(|position| {
             let [code, kind] = *pairs.next()?;
             matches!(kind, KEYBOARD | MOUSE).then_some(RawKey {
@@ -292,7 +305,11 @@ fn buttons(answer: &[u8]) -> Option<Vec<RawKey>> {
                 block: bytes(code, kind),
             })
         })
-        .collect()
+        .collect();
+    keys.filter(|k| {
+        k.last()
+            .is_some_and(|last| last.block != bytes(0, KEYBOARD))
+    })
 }
 
 /// What the dialog is for.
@@ -376,13 +393,17 @@ impl Buttons {
         let Layout::Asus(product) = backup.layout() else {
             return Err(NotChanged::OtherDevice);
         };
-        let off = row(product).ok_or(NotChanged::Model)?.off;
+        let row = row(product).ok_or(NotChanged::Model)?;
         let mut keys = backup.keys().iter();
         let original = keys.find(|k| KeyPosition::from(k.position) == position);
         let original = original.ok_or(NotChanged::NoSuchKey)?;
+        if original.position >= row.places {
+            return Err(NotChanged::NoSuchKey);
+        }
         if !WRITABLE.contains(&original.position) {
             return Err(NotChanged::ReadOnly(MAIN));
         }
+        let off = row.off;
         match change {
             KeyChange::Original if read_only(original).is_none() => {}
             KeyChange::Original => return Err(NotChanged::NoWayBack),
@@ -391,7 +412,7 @@ impl Buttons {
             | KeyChange::Media(_)
             | KeyChange::Function(_)
             | KeyChange::Off => {
-                encode(off, change).ok_or(NotChanged::NotPossible)?;
+                encode(off, original.position, change).ok_or(NotChanged::NotPossible)?;
             }
         }
         Ok(Self::new(
@@ -442,7 +463,9 @@ impl Buttons {
         let offered = self.offered?;
         let layout = Layout::Asus(offered.product);
         let whole = is_whole(layout, self.profile, &raw);
-        let offers = raw.iter().filter_map(|key| {
+        let places = self.offered.map_or(0, |o| o.places);
+        let shown = raw.iter().filter(|key| key.position < places);
+        let offers = shown.filter_map(|key| {
             let name = PLACES.get(usize::from(key.position))?.1;
             let why = read_only(key).or((!whole).then_some(NO_WAY_BACK));
             Some(KeyOffer {
@@ -575,14 +598,14 @@ impl Buttons {
                     | KeyChange::Mouse(_)
                     | KeyChange::Media(_)
                     | KeyChange::Function(_)
-                    | KeyChange::Off => encode(off, *change),
+                    | KeyChange::Off => encode(off, now.position, *change),
                 };
                 let block = block.ok_or(NotChanged::NotPossible)?;
                 if now.block != block {
                     self.writes.push_back(RawKey { block, ..*now });
                 }
             }
-            Job::Restore => self.writes = plan(&keys, &reading.raw).writes.into(),
+            Job::Restore => self.writes = plan(layout, &keys, &reading.raw).writes.into(),
         }
         for key in &self.writes {
             put(&mut self.asked, *key);

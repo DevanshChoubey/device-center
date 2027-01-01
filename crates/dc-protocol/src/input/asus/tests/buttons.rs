@@ -293,3 +293,37 @@ fn a_put_back_that_stops_halfway_keeps_a_left_click() {
     let reading = read_keys(&mut mouse());
     crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
 }
+
+/// A reply that was filled with zeros only in part ends in zeros. No button is ever turned off on the last place, wheel down, so that
+/// such a reply is not read as buttons that are off.
+#[test]
+fn an_answer_that_ends_in_zeros_is_not_buttons_that_are_off() {
+    const PART: &str = "12 05 00 00 f0 01 f1 01 f2 01 e4 01 e5 01 e6 01 00 00 00 00";
+    let mut mouse = Mouse::new(3, &[PAIRED, PROFILE, PART]);
+    let dialog = keys::read(model(RECEIVER), 0, (0x0B05, RECEIVER)).unwrap();
+    let outcome = run(&mut mouse, dialog);
+    assert!(matches!(outcome, KeyOutcome::NotRead(_)), "{outcome:?}");
+}
+
+#[test]
+fn a_mouse_for_which_the_source_lists_six_buttons_is_offered_six() {
+    for product in [0x1A66, 0x1A03] {
+        let mut mouse = Mouse::new(0, &[PROFILE, MAP]);
+        let dialog = keys::read(model(product), 0, (0x0B05, product)).unwrap();
+        let KeyOutcome::Read(reading) = run(&mut mouse, dialog) else {
+            panic!("not read");
+        };
+        let places: Vec<u16> = reading.offers.iter().map(|o| o.position.0).collect();
+        assert_eq!(places, [0, 1, 2, 3, 4, 5], "{product:04x}");
+        let mut backup = keys::back_up(&reading).unwrap();
+        let refused = keys::change(
+            model(product),
+            0,
+            &mut backup,
+            KeyPosition(6),
+            KeyChange::Mouse(MouseButton::Middle),
+            dc_core::Timestamp::from_millis(0),
+        );
+        assert!(refused.is_err(), "{product:04x}");
+    }
+}

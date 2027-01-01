@@ -1613,7 +1613,7 @@ pub fn plan(backup: &KeyBackup, current: &KeyReading) -> Result<RestorePlan, Not
         Family::SteelSeries => steelseries::plan(&backup.keys, &current.raw),
         Family::Atk => atk::plan(backup.layout, &backup.keys, &current.raw),
         Family::Mchose => mchose::plan(&backup.keys, &current.raw),
-        Family::Asus => asus::plan(&backup.keys, &current.raw),
+        Family::Asus => asus::plan(backup.layout, &backup.keys, &current.raw),
         Family::Lamzu => lamzu::plan(&backup.keys, &current.raw),
         Family::Rapoo => rapoo::plan(&backup.keys, &current.raw),
         Family::Glorious => glorious::plan(&backup.keys, &current.raw),

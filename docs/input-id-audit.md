@@ -2366,6 +2366,11 @@ Spatha X), one source only (Keris II Ace, Harpe II Ace and Extreme Edition 20, H
 (Gladius II Origin, Gladius II Wireless, Chakram, Chakram Core, Strix Carry, Strix Impact, TUF M3, TUF M3 Gen II, TUF Mini Miku), so that a copy could not be told from that of another profile.
 Whether a Harpe Ace Mini answers `12 05` is not certain: Gear Link never asks it. A mouse that does not answer as above shows no buttons and gets none changed.
 
+**Corrected 2027-01-02:**
+- A Keris Wireless AimPoint (1A66) and a TUF M4 Air (1A03) are offered the first six places: left, right, wheel click, back, forward, DPI. [libratbag's files](https://github.com/libratbag/libratbag/tree/f77322f9/data/devices) list 7 and 6 buttons for them; which the seventh of the Keris is, nothing says.
+- libratbag lists 5 buttons for the Harpe Ace Aim Lab Edition (1A92). The official reading says more: [RIGStats](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), "Button bindings", reads ASUS Gear Link, whose eight are left, right, wheel click, back, forward, DPI, wheel up and wheel down, and its author changed them on one. All eight stay.
+- Wheel down is never turned off. A reply to `12 05` that ends in `00 00` was only partly filled: it is an error, and no copy is made of it.
+
 ### Never sent
 
 Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), rapid fire (`51 22`), and every other number. **No question is
