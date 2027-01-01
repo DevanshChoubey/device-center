@@ -13,7 +13,7 @@ use dc_core::{Brand, DeviceId};
 use dc_protocol::galaxy::buds_on;
 use dc_protocol::hint::{NameMatch, sony_family_by_model};
 use dc_protocol::jabra::models::JabraModel;
-use dc_protocol::model::Family;
+use dc_protocol::model::{Family, Uuid128};
 use dc_transport::{AdapterState, BtAddr, Nearby, ScanEvent, ScanSession};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
@@ -25,6 +25,36 @@ use crate::manager::{Shared, cancelled};
 
 /// The major device class of audio/video devices (bits 8 to 12 of the Class of Device).
 const MAJOR_CLASS_AUDIO_VIDEO: u32 = 0x04;
+
+/// The service numbers of a device that takes or makes sound itself: Audio Sink, headset and
+/// handsfree unit (classic), and Published Audio Capabilities, Audio Stream Control and Hearing
+/// Access (LE Audio). The sides a phone or computer has (Audio Source, the gateways) are left out.
+const AUDIO_SERVICES: [u16; 6] = [0x110B, 0x1108, 0x111E, 0x1850, 0x184E, 0x1854];
+
+/// Whether the LE Appearance or the services of `n` say it is an audio device.
+fn announces_audio(n: &Nearby) -> bool {
+    n.appearance.is_some_and(audio_appearance)
+        || n.uuids.iter().any(|uuid| {
+            assigned_number(uuid).is_some_and(|short| AUDIO_SERVICES.contains(&short))
+        })
+}
+
+/// Whether a GAP Appearance is an audio device: Audio Sink, Audio Source (generic and microphone),
+/// Wearable Audio Device or Hearing aid. The category is in the bits above the lowest six.
+fn audio_appearance(appearance: u16) -> bool {
+    matches!(appearance >> 6, 0x21 | 0x25 | 0x29) || matches!(appearance, 0x0880 | 0x0881)
+}
+
+/// The 16-bit number of a service UUID made from the Bluetooth base UUID, if it is one.
+fn assigned_number(uuid: &Uuid128) -> Option<u16> {
+    const BASE: [u8; 12] = [
+        0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
+    ];
+    match uuid.0 {
+        [0, 0, high, low, rest @ ..] if rest == BASE => Some(u16::from_be_bytes([high, low])),
+        _ => None,
+    }
+}
 
 /// What the app can do with a device once it is listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,8 +163,28 @@ pub struct NearbyRow {
     pub hint: Option<Hint>,
     /// Whether the OS already has a bond with it.
     pub paired: bool,
-    /// Whether its class is audio/video or its name has a hint; the app decides what to show.
+    /// Whether its class, its name, its LE Appearance or its services say audio; the app decides
+    /// what to show.
     pub audio_looking: bool,
+    /// Whether it was heard over Bluetooth LE only (it has no Class of Device).
+    pub low_energy: bool,
+}
+
+impl NearbyRow {
+    /// Whether a list only counts this device instead of showing a row: it has no name, and is not
+    /// an audio device that answered a classic inquiry.
+    #[must_use]
+    pub fn counted_only(&self) -> bool {
+        self.name.as_deref().is_none_or(|n| n.trim().is_empty())
+            && (self.low_energy || !self.audio_looking)
+    }
+
+    /// Whether pairing it now can work: sound needs the classic connection, so an audio device
+    /// heard over LE only cannot be paired yet.
+    #[must_use]
+    pub fn pairable(&self) -> bool {
+        !(self.low_energy && self.audio_looking)
+    }
 }
 
 impl fmt::Debug for NearbyRow {
@@ -153,6 +203,7 @@ impl fmt::Debug for NearbyRow {
             .field("hinted", &self.hint.is_some())
             .field("paired", &self.paired)
             .field("audio_looking", &self.audio_looking)
+            .field("low_energy", &self.low_energy)
             .finish()
     }
 }
@@ -353,7 +404,8 @@ impl Rows {
             name: n.name.clone(),
             hint,
             paired: n.paired,
-            audio_looking: audio_class || hint.is_some(),
+            audio_looking: audio_class || hint.is_some() || announces_audio(n),
+            low_energy: n.class.is_none(),
         }
     }
 
@@ -532,5 +584,127 @@ mod nothing_tests {
         assert_eq!(hint.model, "Nothing Ear (a)");
         assert_eq!(hint.brand, Brand::Nothing);
         assert_eq!(hint.support, Support::CliOnly);
+    }
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    fn nearby(class: Option<u32>) -> Nearby {
+        Nearby {
+            addr: BtAddr([2, 0, 0, 0, 0, 1]),
+            name: Some("Thing".to_owned()),
+            class,
+            uuids: Vec::new(),
+            modalias: None,
+            appearance: None,
+            paired: false,
+        }
+    }
+
+    fn row(n: &Nearby) -> NearbyRow {
+        Rows {
+            key: [7; 32],
+            list: Vec::new(),
+        }
+        .row_of(n)
+    }
+
+    fn assigned(short: u16) -> Uuid128 {
+        let mut b = [
+            0, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0x80, 0x5f, 0x9b, 0x34, 0xfb,
+        ];
+        let [high, low] = short.to_be_bytes();
+        b[2] = high;
+        b[3] = low;
+        Uuid128(b)
+    }
+
+    // derived-doc: BlueZ src/shared/util.c `appearance_table` (the Appearance is the category in
+    // bits 6 to 15 and a sub-category: Audio Sink 0x21, Audio Source 0x22 with Microphone 1,
+    // Wearable Audio Device 0x25, Hearing aid 0x29), commit 51e6460b, read 2027-01-01.
+    #[test]
+    fn an_audio_appearance_looks_like_audio() {
+        for appearance in [0x0840, 0x0841, 0x0880, 0x0881, 0x0941, 0x0943, 0x0A41] {
+            let n = Nearby {
+                appearance: Some(appearance),
+                ..nearby(None)
+            };
+            assert!(row(&n).audio_looking, "{appearance:#06x}");
+        }
+        // Generic phone, keyboard, mouse, watch, and an alarm (an Audio Source that is no audio
+        // device to a person).
+        for appearance in [0x0040, 0x03C1, 0x03C2, 0x00C0, 0x0882] {
+            let n = Nearby {
+                appearance: Some(appearance),
+                ..nearby(None)
+            };
+            assert!(!row(&n).audio_looking, "{appearance:#06x}");
+        }
+    }
+
+    // derived-doc: BlueZ lib/bluetooth/uuid.h (Audio Sink 110B, headset 1108, handsfree 111E,
+    // PACS 1850, ASCS 184E) and src/shared/util.c (Hearing Aid 1854), commit 51e6460b, read
+    // 2027-01-01. A phone has Audio Source (110A) and the gateway sides, which do not count.
+    #[test]
+    fn an_audio_service_looks_like_audio() {
+        for short in [0x110B, 0x1108, 0x111E, 0x1850, 0x184E, 0x1854] {
+            let n = Nearby {
+                uuids: vec![assigned(short)],
+                ..nearby(None)
+            };
+            assert!(row(&n).audio_looking, "{short:#06x}");
+        }
+        for short in [0x110A, 0x1112, 0x111F, 0x1812, 0x180F] {
+            let n = Nearby {
+                uuids: vec![assigned(short)],
+                ..nearby(None)
+            };
+            assert!(!row(&n).audio_looking, "{short:#06x}");
+        }
+    }
+
+    // A device with no Class was heard over Bluetooth LE only. Its sound cannot be paired from
+    // that, as audio over classic Bluetooth needs the classic connection.
+    #[test]
+    fn only_audio_heard_over_low_energy_alone_cannot_be_paired() {
+        let le_audio = Nearby {
+            appearance: Some(0x0941),
+            ..nearby(None)
+        };
+        assert!(row(&le_audio).low_energy);
+        assert!(!row(&le_audio).pairable());
+        let le_mouse = Nearby {
+            appearance: Some(0x03C2),
+            ..nearby(None)
+        };
+        assert!(row(&le_mouse).pairable());
+        let classic = nearby(Some(0x0024_0404));
+        assert!(!row(&classic).low_energy);
+        assert!(row(&classic).pairable());
+    }
+
+    // Nameless devices are counted, not listed, except a classic audio device, which was listed
+    // (as "Unnamed device") before and can be paired.
+    #[test]
+    fn a_nameless_device_is_only_counted_unless_it_is_classic_audio() {
+        for (class, counted) in [
+            (Some(0x0024_0404), false),
+            (Some(0x0000_0104), true),
+            (None, true),
+        ] {
+            let n = Nearby {
+                name: None,
+                ..nearby(class)
+            };
+            assert_eq!(row(&n).counted_only(), counted, "{class:?}");
+        }
+        let blank = Nearby {
+            name: Some("  ".to_owned()),
+            ..nearby(None)
+        };
+        assert!(row(&blank).counted_only());
+        assert!(!row(&nearby(None)).counted_only());
     }
 }
