@@ -24,6 +24,13 @@ pub(crate) fn plugged_id(key: &[u8; 32], identity: &[u8]) -> DeviceId {
     peripheral_id(key, Source::InputDevice, identity)
 }
 
+/// The id of the device in `slot` of what is plugged in.
+pub(super) fn device_of(key: &[u8; 32], interface: &dc_transport::input::Interface, slot: u8) -> DeviceId {
+    let mut identity = interface.identity.clone();
+    identity.extend_from_slice(format!(" slot {slot}").as_bytes());
+    peripheral_id(key, Source::InputDevice, &identity)
+}
+
 pub(crate) fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
@@ -56,14 +63,12 @@ impl Known {
         let interface = &self.interface;
         let only_ours = interface.model.family == Family::Logitech && !self.system_battery;
         let snapshot = self.snapshots.entry(slot).or_insert_with(|| {
-            let mut identity = interface.identity.clone();
-            identity.extend_from_slice(format!(" slot {slot}").as_bytes());
             InputSnapshot {
                 plugged: plugged_id(key, &interface.identity),
                 ids: interface.ids,
                 peripheral: Peripheral {
                     presence: crate::peripherals::Presence::Told,
-                    id: peripheral_id(key, Source::InputDevice, &identity),
+                    id: device_of(key, interface, slot),
                     name: Some(interface.name.clone().unwrap_or_else(|| {
                         format!("{} {}", interface.model.maker, interface.model.name)
                     })),

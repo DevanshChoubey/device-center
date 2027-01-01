@@ -328,7 +328,11 @@ impl InputLink for Link {
     }
 
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
-        let next = next_report(&mut self.notifications, self.limit)?;
+        self.listen(self.limit)
+    }
+
+    fn listen(&mut self, wait: Duration) -> Result<Vec<u8>, HidError> {
+        let next = next_report(&mut self.notifications, wait)?;
         Ok(next.map_or_else(Vec::new, |n| restored(&n)))
     }
 }

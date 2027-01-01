@@ -300,6 +300,22 @@ impl InputLink for Link {
         }
     }
 
+    fn listen(&mut self, wait: std::time::Duration) -> Result<Vec<u8>, HidError> {
+        // Only what the device says next; a question of ours, or nothing more, is silence.
+        let next = self.recording.with(|d| {
+            d.get(self.index)
+                .and_then(|device| device.steps.front())
+                .map(|step| matches!(step, Step::In(_) | Step::Unplug))
+        });
+        match next {
+            Some(true) => self.fetch(),
+            Some(false) | None => {
+                std::thread::sleep(wait.min(std::time::Duration::from_millis(5)));
+                Ok(Vec::new())
+            }
+        }
+    }
+
     fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
         match self.step()? {
             Step::In(bytes) => Ok(bytes),
