@@ -72,6 +72,8 @@ struct Keyboard {
     /// Of four profiles.
     modtap: Vec<u8>,
     toggle: Vec<u8>,
+    /// The profile, other than the one in use, whose settings have the keyboard tell which key moves.
+    tells_in: Option<usize>,
     /// How many more changes it takes; it answers none after them.
     changes_left: usize,
     /// It says yes to a change and does nothing.
@@ -108,6 +110,7 @@ impl Keyboard {
             factory,
             modtap: vec![0; 4 * 256],
             toggle: vec![0; 4 * 128],
+            tells_in: None,
             changes_left: usize::MAX,
             deaf: false,
             mute_from: usize::MAX,
@@ -144,7 +147,20 @@ impl Keyboard {
         let data = match command {
             0x03 => self.info.clone(),
             0x04 => part(&self.profiles, 0),
-            0x05 => part(&self.config, usize::from(self.profiles[0]) * 64),
+            // The settings of each profile; only those of the one in use are held whole.
+            0x05 => {
+                let profile = at / 64;
+                let mut config = self.config.clone();
+                if profile != usize::from(self.profiles[2 + usize::from(self.profiles[0])]) {
+                    config[1] = u8::try_from(profile * 4).unwrap();
+                    config[7] = if self.tells_in == Some(profile) {
+                        0x08
+                    } else {
+                        0
+                    };
+                }
+                config[..count].to_vec()
+            }
             0x07 => part(&self.factory, 0),
             0x08 => part(&self.map, usize::from(self.config[1]) * 512),
             0x09 => {
@@ -1280,5 +1296,33 @@ fn one_key_of_a_half_made_pair_goes_back_with_original_and_with_taking_the_job_o
             confirmed(outcome);
             assert_eq!(entry(&keyboard.map, usage), entry(&map, usage), "{cut}");
         }
+    }
+}
+
+#[test]
+fn no_profile_is_put_in_use_in_which_the_keyboard_would_tell_which_key_moves() {
+    let mut keyboard = Keyboard::new();
+    keyboard.tells_in = Some(2);
+    let model = keyboard.model();
+    let outcome = keyboard.talk(use_profile(model, 2).unwrap());
+    assert!(
+        matches!(outcome, KeyOutcome::Refused(NotChanged::ReadOnly(_))),
+        "{outcome:?}"
+    );
+    assert!(keyboard.sent.iter().all(|r| r[2] != 0x0E));
+    // Nor one whose settings do not come.
+    keyboard.tells_in = None;
+    for mute in 1..6 {
+        keyboard.mute_from = mute;
+        let _ = keyboard.talk(use_profile(model, 2).unwrap());
+        let read_them = keyboard
+            .sent
+            .iter()
+            .take(mute)
+            .any(|r| r[2] == 0x05 && r[6] == 128);
+        assert!(
+            read_them || keyboard.sent.iter().all(|r| r[2] != 0x0E),
+            "{mute}"
+        );
     }
 }

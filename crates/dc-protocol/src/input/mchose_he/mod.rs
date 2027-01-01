@@ -30,6 +30,9 @@ use frame::{Ask, Heard, PROFILES, Part, heard};
 use values::{Values, reading};
 pub(in crate::input) use values::{decode, ends, has_layer, is_whole, joined};
 
+/// Why a profile is not put in use.
+const TELLS_THERE: &str =
+    "in that profile the keyboard is set to tell which key moves; turn that off in M HUB first";
 /// How long the keyboard gets to store a change before it is asked anything.
 const STORES: Duration = Duration::from_millis(200);
 /// How many reports are read for one question, and how often it is sent.
@@ -273,6 +276,8 @@ pub(in crate::input) struct Keys {
     wrote: bool,
     /// The list of the profiles, as the keyboard last said it.
     profiles: Vec<u8>,
+    /// The settings of the profile that is to be put in use are being read.
+    checking: bool,
     outcome: Option<KeyOutcome>,
 }
 
@@ -293,6 +298,7 @@ impl Keys {
             writes: Vec::new(),
             wrote: false,
             profiles: Vec::new(),
+            checking: false,
             outcome: None,
         }
     }
@@ -425,13 +431,31 @@ impl Keys {
                 }
                 None => return self.fail(ReadError::ModelNotRecognised),
             },
+            Part::Config(profile) if self.checking => {
+                self.checking = false;
+                return match config(profile, &all) {
+                    // Only a profile in which it is seen not to tell is put in use.
+                    Config::Layer(_) => {
+                        if let Err(why) = self.switch() {
+                            self.end(KeyOutcome::Refused(why));
+                        }
+                    }
+                    Config::Tells => {
+                        self.end(KeyOutcome::Refused(NotChanged::ReadOnly(TELLS_THERE)));
+                    }
+                    Config::Unknown => self.fail(ReadError::ModelNotRecognised),
+                };
+            }
             Part::Config(profile) => match config(profile, &all) {
                 Config::Layer(layer) => {
                     self.layer = layer;
                     self.values.layer = Some(layer);
-                    match self.switch() {
-                        Ok(true) => return,
-                        Ok(false) => Part::Factory,
+                    match self.to_switch_to() {
+                        Ok(Some(target)) => {
+                            self.checking = true;
+                            Part::Config(target)
+                        }
+                        Ok(None) => Part::Factory,
                         Err(why) => return self.end(KeyOutcome::Refused(why)),
                     }
                 }
@@ -463,14 +487,25 @@ impl Keys {
         self.go_to(Step::Read(next, 0));
     }
 
-    /// Writes the list with another place in use, once. Whether something goes out now.
-    fn switch(&mut self) -> Result<bool, NotChanged> {
+    /// The profile that is still to be put in use, if any.
+    fn to_switch_to(&self) -> Result<Option<u8>, NotChanged> {
         let Job::Use(at) = self.job else {
-            return Ok(false);
+            return Ok(None);
         };
         if self.wrote || self.profiles.first() == Some(&at) {
-            return Ok(false);
+            return Ok(None);
         }
+        let there = self.profiles.get(1).is_some_and(|count| at < *count);
+        let order = self.profiles.get(2..).unwrap_or_default();
+        let profile = order.get(usize::from(at)).filter(|_| there);
+        profile.copied().ok_or(NotChanged::NotPossible).map(Some)
+    }
+
+    /// Writes the list with another place in use.
+    fn switch(&mut self) -> Result<(), NotChanged> {
+        let Job::Use(at) = self.job else {
+            return Err(NotChanged::NotPossible);
+        };
         // The other bytes go back as they were read.
         let mut list = self.profiles.clone();
         if let Some(place) = list.first_mut() {
@@ -482,7 +517,7 @@ impl Keys {
         self.writes = vec![write];
         self.go_to(Step::Listen);
         self.reads = READS;
-        Ok(true)
+        Ok(())
     }
 
     fn reading(&self) -> KeyReading {

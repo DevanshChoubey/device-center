@@ -127,7 +127,14 @@ impl State {
         let data = match command {
             0x03 => INFO.to_vec(),
             0x04 => part(&self.profiles, 0),
-            0x05 => part(&self.config, profile * 64),
+            // Of another profile, as of this one but its layer.
+            0x05 => {
+                let mut config = self.config.clone();
+                if at / 64 != profile {
+                    config[1] = u8::try_from(at / 64 * 4).unwrap();
+                }
+                config[..count].to_vec()
+            }
             0x07 => part(&self.factory, 0),
             0x08 | 0x09 => {
                 let start = usize::from(self.config[1]) * 512;
