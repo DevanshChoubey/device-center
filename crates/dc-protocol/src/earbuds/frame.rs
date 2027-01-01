@@ -98,7 +98,7 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Baseus => baseus(pending),
         Protocol::Earfun => earfun(pending),
         Protocol::OneMore => onemore(pending),
-        Protocol::Technics => race(pending),
+        Protocol::Technics | Protocol::SkullcandyRail => race(pending),
         Protocol::Haylou => haylou_frame(pending),
         Protocol::Qcy | Protocol::QcyNew => rcsp(pending),
         Protocol::QcyItems | Protocol::QcyItemsOld => qcy_items(pending),
@@ -873,7 +873,7 @@ pub(super) fn assemble(
             out.extend(payload);
             Some(out)
         }
-        Protocol::Technics => race_bytes(command, payload),
+        Protocol::Technics | Protocol::SkullcandyRail => race_bytes(command, payload),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             let (command, payload) = jbl::on_the_wire(command, payload)?;
             race_bytes(command, &payload)
@@ -951,7 +951,8 @@ impl Decoder {
                     | Protocol::JblAb1562
                     | Protocol::JblAb158
                     | Protocol::Shokz
-                    | Protocol::ShokzMeet2 => out.push(frame),
+                    | Protocol::ShokzMeet2
+                    | Protocol::SkullcandyRail => out.push(frame),
                 }
             }
         }

@@ -274,7 +274,7 @@ words! {
         Jabra: "jabra",
         Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun", OneMore: "1more", Technics: "technics", Moondrop: "moondrop",
         Motorola: "motorola", Baseus: "baseus", Haylou: "haylou", Qcy: "qcy", Tozo: "tozo",
-        Shokz: "shokz",
+        Shokz: "shokz", Skullcandy: "skullcandy",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",

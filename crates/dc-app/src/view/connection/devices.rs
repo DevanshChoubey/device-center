@@ -160,6 +160,7 @@ pub fn devices_group(device: &DeviceSnapshot, now: &Now) -> DevicesGroup {
             | Brand::Qcy
             | Brand::Tozo
             | Brand::Shokz
+            | Brand::Skullcandy
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

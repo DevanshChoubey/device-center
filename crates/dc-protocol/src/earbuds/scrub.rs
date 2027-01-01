@@ -32,7 +32,11 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::Pixel2020 | Protocol::PixelA => {
             return guard::name_of(protocol, frame.command).is_some() && pixel::only_numbers(frame);
         }
-        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+        Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158
+        | Protocol::SkullcandyRail => {
             let known = |form: &Protocol| guard::name_of(*form, frame.command).is_some();
             return jbl::FORMS.iter().any(known) && jbl::only_numbers(frame);
         }
@@ -168,7 +172,8 @@ impl EarbudsScrubber {
             | Protocol::JblChip
             | Protocol::JblAb155
             | Protocol::JblAb1562
-            | Protocol::JblAb158 => {
+            | Protocol::JblAb158
+            | Protocol::SkullcandyRail => {
                 if let Some(rest) = raw.get_mut(at..) {
                     rest.fill(0);
                 }

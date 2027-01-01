@@ -683,6 +683,7 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Qcy
             | Brand::Tozo
             | Brand::Shokz
+            | Brand::Skullcandy
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

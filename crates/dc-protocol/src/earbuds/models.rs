@@ -17,6 +17,7 @@ mod pixel;
 mod qcy;
 mod qcy_items;
 mod shokz;
+mod skullcandy;
 mod soundpeats;
 mod technics;
 mod tozo;
@@ -57,6 +58,8 @@ pub enum Maker {
     Beats,
     /// Shokz.
     Shokz,
+    /// Skullcandy.
+    Skullcandy,
     /// JBL.
     Jbl,
 }
@@ -141,6 +144,7 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(beats::BEATS)
         .chain(jbl::JBL)
         .chain(shokz::SHOKZ)
+        .chain(skullcandy::SKULLCANDY)
 }
 
 /// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
@@ -244,6 +248,7 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::JblAb155
         | Protocol::JblAb1562
         | Protocol::JblAb158 => Reach::Serial(AIROHA_UUID),
+        Protocol::SkullcandyRail => Reach::Serial(SKULLCANDY_UUID),
         Protocol::Haylou => Reach::Serial(HAYLOU_UUID),
         Protocol::Qcy | Protocol::QcyNew => QCY,
         Protocol::QcyItems | Protocol::QcyItemsOld => QCY_ITEMS,
@@ -285,9 +290,15 @@ pub fn serves(protocol: Protocol, service: Uuid128) -> bool {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => Reach::Serial(service) == reach(protocol),
+        | Protocol::JblAb158
+        | Protocol::SkullcandyRail => Reach::Serial(service) == reach(protocol),
     }
 }
+
+/// Airoha's serial service as the Skullcandy SDK has it for the Rail.
+pub const SKULLCANDY_UUID: Uuid128 = Uuid128([
+    0xFF, 0xEE, 0xDD, 0xCC, 0xBB, 0xAA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00,
+]);
 
 /// The serial service of Haylou's maker, as HL Control names it.
 pub const HAYLOU_UUID: Uuid128 = Uuid128::from_short(0xFD3D);

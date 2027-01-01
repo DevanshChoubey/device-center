@@ -83,9 +83,9 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | QCY | Supported (Untested) | a public reading of the maker's app and reports of real ones, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Names that two products share | 133 models: batteries, firmware and settings; 61 with JieLi's chips, 72 with others. **Missing:** 10 names (among them T5, T7, T8, T13) that a product with each kind of chip has; the chip is in the advert, which our link does not pass on |
 | TOZO | Supported (Untested) | a public reading of the maker's app and recordings of a real one, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | GATT on the LE address whose advert holds the paired address, Linux only; else Google Fast Pair | Models on other protocols | 63 models: batteries, firmware and settings. Not reached: earbuds that do not advertise while they are connected (a real NC9 Pro) |
 | JBL | Supported (Untested) | public projects, facts only (no BudsLink module) | GATT on the LE address named after the device, Linux only; else Google Fast Pair | M6 (rest) | **Settings in `dcx` and the app:** 65 models, listed in [jbl-id-audit.md](jbl-id-audit.md); the first of them: Live 770NC (noise control, equalizer presets, spatial sound, low-volume equalizer, balance, VoiceAware, voice prompts, automatic power off), Tune Flex 2 and Tune Buds 2 (noise control and its level, equalizer presets, balance, voice prompts), Wave Buds 2 and TUNE BUDS (noise control, balance, voice prompts). Every other JBL model is read over Fast Pair, if it has it. [jbl-id-audit.md](jbl-id-audit.md); not tested on hardware. 11 more models on Airoha's chips have a serial link on all three systems and another page: [earbuds-id-audit.md](earbuds-id-audit.md) |
-| Bang & Olufsen | Research needed | None known | Not known | Later | None |
-| Marshall | Research needed | None known | Not known | Later | None |
-| Skullcandy | Research needed | None known | Not known | Later | None |
+| Bang & Olufsen | Research needed | battery alone, see "Searched 2027-01-01" below | Not known for settings | Later | None |
+| Marshall | Research needed | three public readings of the maker's apps and measurements on two devices, see "Searched 2027-01-01" below | Bluetooth LE (GATT) on an address of its own, which asks for a second pairing | Later | Not built: each setting is a characteristic of its own, which our link cannot yet read, and most need the second pairing |
+| Skullcandy | Supported (Untested) | a public reading of the maker's app and its SDK, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (Airoha's serial service and the whole name) | None | Rail and Rail ANC: battery of the leading earbud and the case, and noise control (on the Rail: transparency), in the app and `dcx`. Nobody that we know of has tried one. The maker's other models: see "Left out" there |
 | Shokz | Supported (Untested) | a public reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the serial service the app takes for the model, and the whole name) | None | 24 models: batteries and firmware, and on 15 of them settings such as spatial audio, in-ear detection and noise cancelling, in the app and `dcx`. Nobody that we know of has tried one. Not built: button controls, equalizers, automatic power off |
 | Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 26 change settings, 5 battery and firmware only, 1 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars, EarLink, OpenFreebuds and PairFree (Honor's app), facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 3 Pro also its level, AI awareness, gestures and wearing detection, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 7 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
@@ -135,6 +135,21 @@ them.
 - Transport is read from how each upstream socket class connects (`socketByProfile.js`,
   `socketByGatt.js`). A family marked RFCOMM opens a service UUID through the BlueZ profile
   manager.
+
+## Searched 2027-01-01: Marshall and Bang & Olufsen
+
+GitHub repositories and code, and the web. Not searched: Gadgetbridge (its host refused the clone) and Reddit (not reachable). Nothing was tried on hardware.
+
+**Marshall.** Sources: marsian83/mars `a623c03`, `src/extensions/marshall/CONTEXT.md` (GPL-3.0; the Android app 3.9.2, and measured on an Emberton II speaker and a MAJOR V);
+c0ffee-audio/marshall-protocol `d4fb1f0` (no licence file; the Android app 3.7.1); lakafior/marsmall `604985a`, `docs/PROTOCOL.md` (MPL-2.0; the iOS app and measurements on a MAJOR V).
+They agree on the characteristics and on noise control (`0013`: 0 off, 1 noise cancelling, 2 transparency); they disagree on the equalizer presets from 8 up.
+The Bluetooth LE side names the classic address in its advert (company `065A`), so the way we find a second address would work. Missing for us: a link that reads
+single characteristics (these do not notify reliably), and the second pairing that all but the battery and the device information asks for, which is the owner's decision.
+Needed from an owner: the model and firmware, whether BlueZ shows the characteristics without pairing, and what noise control reads in each mode.
+
+**Bang & Olufsen.** One measurement: a Beoplay Portal answers the standard battery characteristic `2A19` without pairing (ferloom/Wireless-Device-Battery-Monitor, pull request 1063, `0b52cbf`).
+The maker's published Linux source names a service `52f2589a-3d84-49d8-a8bf-8923caf382c6` and no commands. No public source has noise control or equalizer commands.
+Needed from an owner: a recording of the maker's app switching noise control once each way, with the model and firmware.
 
 ## Models by family
 
@@ -292,7 +307,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, Shokz, QCY and TOZO (not in BudsLink, 378)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, Shokz, Skullcandy, QCY and TOZO (not in BudsLink, 380)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 

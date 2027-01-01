@@ -88,6 +88,12 @@ pub enum Tip {
     Other,
 }
 
+/// Whether the model of the makers' shared list with this name is worn as headphones.
+fn headband(model: &str) -> bool {
+    dc_api::earbuds::model_by_name(model)
+        .is_some_and(|m| m.body == dc_api::earbuds::Body::Headphones)
+}
+
 impl Target {
     /// The target of a scanned row.
     #[must_use]
@@ -161,8 +167,8 @@ impl Target {
                 | Brand::Qcy
                 | Brand::Tozo
                 | Brand::Shokz
-                    if dc_api::earbuds::model_by_name(h.model)
-                        .is_some_and(|m| m.body == dc_api::earbuds::Body::Headphones) =>
+                | Brand::Skullcandy
+                    if headband(h.model) =>
                 {
                     ArtKind::Headphones
                 }
@@ -197,6 +203,7 @@ impl Target {
                 | Brand::Qcy
                 | Brand::Tozo
                 | Brand::Shokz
+                | Brand::Skullcandy
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor
@@ -251,6 +258,7 @@ impl Target {
                 | Brand::Qcy
                 | Brand::Tozo
                 | Brand::Shokz
+                | Brand::Skullcandy
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor

@@ -375,9 +375,11 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Beats
         | Protocol::Shokz => protocol,
         Protocol::ShokzMeet2 => Protocol::Shokz,
-        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
-            Protocol::JblChip
-        }
+        Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158
+        | Protocol::SkullcandyRail => Protocol::JblChip,
     }
 }
 
@@ -427,6 +429,8 @@ pub fn change(
     let length = of(model.protocol, what).map(|c| c.length);
     let fits = if model.maker == super::models::Maker::Jbl {
         super::jbl::fits(model.protocol, what, &ask.payload)
+    } else if model.protocol == Protocol::SkullcandyRail {
+        super::skullcandy::fits(what, &ask.payload)
     } else {
         length == Some(ask.payload.len())
     };

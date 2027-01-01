@@ -86,7 +86,8 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
+        | Protocol::JblAb158
+        | Protocol::SkullcandyRail => vec![Ask::read(TARGET_FIRMWARE), Ask::read(0xC100)],
     }
 }
 

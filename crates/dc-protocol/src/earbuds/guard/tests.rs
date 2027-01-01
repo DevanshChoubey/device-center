@@ -220,14 +220,15 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                             vec![0, *byte]
                         }
                     }
-                    // `serial_tests.rs` and `jbl_tests.rs` have the answers.
+                    // `serial_tests.rs`, `jbl_tests.rs` and `skullcandy_tests.rs` have the answers.
                     (
                         Protocol::Pixel2020
                         | Protocol::PixelA
                         | Protocol::JblChip
                         | Protocol::JblAb155
                         | Protocol::JblAb1562
-                        | Protocol::JblAb158,
+                        | Protocol::JblAb158
+                        | Protocol::SkullcandyRail,
                         _,
                     ) => continue,
                     (Protocol::Technics, What::Noise) => vec![0, *byte, 50, 60],

@@ -722,6 +722,23 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | OpenComm2 by Shokz_II | one | batteries and firmware only |
 | OpenComm2 by Shokz_MER | one | batteries and firmware only |
 
+## Skullcandy
+
+- **Source:** the maker's app, Skullcandy 5.0.6 for Android, as read by PairFree `67877f47` (`docs/skullcandy/PROTOCOL.md`, sections 9, 14 and 16), which names the classes (rule H2, one official source). Read 2027-01-01.
+- **Tried on a real one:** by nobody that we know of. The app and `dcx` say so.
+- **Link:** Airoha's serial service as the SDK has it for the Rail, `FFEEDDCC-BBAA-9988-7766-554433221100`. The Rail ANC's entry cannot be read and is taken to be the same: a Rail ANC that does not list it is not opened. The name alone ("Rail") opens nothing.
+- **Frames:** Airoha's RACE, as JBL's models with these chips.
+- **Sent:** which earbud leads 0CD4, its battery 0CD6, the case 000B; noise state 0901 (read) and 0E06, in the AB1562's forms.
+- **Battery:** the leading earbud and the case. The other earbud's comes only after asking to be told of changes, which is not sent.
+- **Not built:** the strength sliders, multipoint (no read of it), buttons, equalizer, voice control.
+- **Left out:** the other models of the app: Grind, Grind Fuel, Push Active and Crusher ANC 2 speak text lines (`AT.UIAUDIO`) whose reply lines do not say which setting they answer; Method 360 and 540 ANC and Crusher 1080 ANC speak Skullcandy's own remote calls, some behind a second pairing; the Qualcomm and BES models and the rest have no service named for them.
+- **Needed from an owner:** a recording of the app with one of them: the service it opens, the battery answers, and noise control switched once each way.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Rail | left, right, case | noise control |
+| Rail ANC | left, right, case | noise control |
+
 ## Looked at and not built
 
 | Brand | What is missing |

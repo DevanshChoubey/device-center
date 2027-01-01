@@ -94,6 +94,8 @@ pub enum Brand {
     Tozo,
     /// Shokz.
     Shokz,
+    /// Skullcandy.
+    Skullcandy,
 }
 
 /// A stable 16-byte device identifier.

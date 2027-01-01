@@ -214,6 +214,7 @@ fn brand_label(brand: dc_core::Brand) -> &'static str {
         dc_core::Brand::Qcy => "QCY",
         dc_core::Brand::Tozo => "TOZO",
         dc_core::Brand::Shokz => "Shokz",
+        dc_core::Brand::Skullcandy => "Skullcandy",
     }
 }
 

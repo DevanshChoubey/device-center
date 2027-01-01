@@ -203,7 +203,8 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             out.extend(b"TAIL");
             out
         }
-        Earbuds::Technics
+        Earbuds::SkullcandyRail
+        | Earbuds::Technics
         | Earbuds::JblChip
         | Earbuds::JblAb155
         | Earbuds::JblAb1562
@@ -431,7 +432,7 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => (0x8300..=0x83FF).collect(),
         Family::Earbuds(Earbuds::Moondrop) => (0..=0x20FF).collect(),
         Family::Earbuds(Earbuds::Beats) => (0x0100..=0x01FF).chain(0x0400..=0x05FF).collect(),
-        Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
+        Family::Earbuds(Earbuds::Technics | Earbuds::SkullcandyRail) => (0..=0xFF)
             .chain(0x0900..=0x0901)
             .chain(0x0CD0..=0x0CDF)
             .collect(),

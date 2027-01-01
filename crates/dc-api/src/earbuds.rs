@@ -223,6 +223,7 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Baseus => Brand::Baseus,
         Maker::Haylou => Brand::Haylou,
         Maker::Shokz => Brand::Shokz,
+        Maker::Skullcandy => Brand::Skullcandy,
         Maker::Qcy => Brand::Qcy,
         Maker::Tozo => Brand::Tozo,
         Maker::Google => Brand::Google,

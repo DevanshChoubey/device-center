@@ -1,0 +1,14 @@
+# provenance: derived-doc
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f47, docs/skullcandy/PROTOCOL.md sections 14 and 16 (a reading of the Skullcandy app 5.0.6); the values are ours; read 2027-01-01
+# model: Rail ANC
+# address: 02:00:00:00:00:01
+# name: Rail ANC
+# note: the times are ours
+0 out 05 5a 02 00 d4 0c
+10 in 05 5b 04 00 d4 0c 00 00
+10 out 05 5a 03 00 d6 0c 00
+20 in 05 5b 05 00 d6 0c 00 00 50
+20 out 05 5a 02 00 0b 00
+30 in 05 5b 04 00 0b 00 00 46
+30 out 05 5a 04 00 01 09 05 00
+40 in 05 5b 06 00 01 09 05 00 00 01
