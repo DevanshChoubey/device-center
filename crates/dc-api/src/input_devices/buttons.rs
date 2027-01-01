@@ -13,9 +13,10 @@ mod note;
 mod session;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io::Read as _;
 use std::path::PathBuf;
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -88,10 +89,12 @@ pub(super) struct Board {
     /// The mice whose buttons are asked for a page.
     listing: Mutex<BTreeSet<DeviceId>>,
     states: Mutex<BTreeMap<DeviceId, ButtonsState>>,
-    /// What the mouse has to be given back, also after a crash.
+    /// Where what has to be given back is noted, also after a crash. Only for the program that owns the buttons.
     note_in: Mutex<Option<PathBuf>>,
-    /// The program that gives the buttons back if this one dies.
-    guard: Mutex<Option<Vec<String>>>,
+    /// Held while this program owns the buttons: one at a time takes them and gives them back.
+    owner: Mutex<Option<File>>,
+    /// The program that gives the buttons back if this one dies, with its arguments.
+    guard: Mutex<Option<(PathBuf, Vec<String>)>>,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -99,15 +102,39 @@ fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Board {
-    /// Whether there are buttons that were taken and not given back.
-    pub(super) fn has_note(&self) -> bool {
-        let dir = locked(&self.note_in).clone();
-        dir.is_some_and(|d| !note::read(&d).is_empty())
+    /// Takes the buttons as this program's, if no other one has them. Whether it has them now.
+    fn own(&self) -> bool {
+        let Some(dir) = locked(&self.note_in).clone() else {
+            return true;
+        };
+        let mut owner = locked(&self.owner);
+        if owner.is_none() {
+            *owner = lock_in(&dir);
+        }
+        owner.is_some()
     }
+}
 
-    pub(super) fn set_note_dir(&self, dir: &std::path::Path) {
-        *locked(&self.note_in) = Some(dir.to_owned());
-    }
+/// Its file in the data folder that is locked by the program that owns the buttons.
+const LOCK: &str = "buttons.lock";
+
+/// The lock on the buttons, when no other program holds it. The system lets go of it when the program ends.
+fn lock_in(dir: &std::path::Path) -> Option<File> {
+    std::fs::create_dir_all(dir).ok()?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK))
+        .ok()?;
+    file.try_lock().ok()?;
+    Some(file)
+}
+
+/// Whether a Device Center runs that owns the buttons of mice: then only it may change what they do.
+#[must_use]
+pub fn app_runs(data_dir: &std::path::Path) -> bool {
+    lock_in(data_dir).is_none()
 }
 
 /// The listening thread.
@@ -139,18 +166,21 @@ struct Listener {
     repaint: crate::Repaint,
     sessions: BTreeMap<DeviceId, Session>,
     note: Wanted,
-    child: Option<ChildStdin>,
+    /// Whether the note was read, which is once this program owns the buttons.
+    owns: bool,
+    /// The copy that gives back after a crash, and when it was last started.
+    child: Option<Child>,
+    started: Option<Instant>,
 }
 
 impl Listener {
     fn run(mut self, wake: &Receiver<()>) {
-        self.note = locked(&self.board.note_in)
-            .as_deref()
-            .map_or_else(BTreeMap::new, note::read);
         loop {
             if self.stop.load(Ordering::Relaxed) {
                 return self.finish();
             }
+            self.own();
+            self.watch_guard();
             self.match_sessions();
             let busy = self.step();
             let rest = if busy { Duration::ZERO } else { IDLE };
@@ -158,6 +188,31 @@ impl Listener {
                 Ok(()) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return self.finish(),
             }
+        }
+    }
+
+    /// Reads what an earlier run left, once this program owns the buttons.
+    fn own(&mut self) {
+        if self.owns || !self.board.own() {
+            return;
+        }
+        self.owns = true;
+        let dir = locked(&self.board.note_in).clone();
+        self.note = dir.as_deref().map_or_else(BTreeMap::new, note::read);
+    }
+
+    /// Starts the guard while anything is noted, also what an earlier run left, and again when it died.
+    fn watch_guard(&mut self) {
+        if let Some(child) = &mut self.child
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            self.child = None;
+        }
+        let soon = self
+            .started
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+        if !self.note.is_empty() && self.child.is_none() && !soon {
+            self.start_guard();
         }
     }
 
@@ -183,7 +238,12 @@ impl Listener {
 
     /// Does one thing for each mouse. Whether anything is being listened to.
     fn step(&mut self) -> bool {
-        let wanted = locked(&self.board.wanted).clone();
+        // Nothing is taken while another program has the buttons, such as the guard of a run that ended.
+        let wanted = if self.owns {
+            locked(&self.board.wanted).clone()
+        } else {
+            Wanted::new()
+        };
         let listing = locked(&self.board.listing).clone();
         let mut listening = false;
         let mut done = Vec::new();
@@ -259,27 +319,28 @@ impl Listener {
         if let Some(dir) = dir {
             note::write(&dir, &self.note);
         }
-        if !self.note.is_empty() && self.child.is_none() {
-            self.start_guard();
-        }
+        self.watch_guard();
     }
 
     fn start_guard(&mut self) {
-        let Some(args) = locked(&self.board.guard).clone() else {
+        let Some((program, args)) = locked(&self.board.guard).clone() else {
             return;
         };
-        let Ok(program) = std::env::current_exe() else {
-            return;
-        };
-        let child = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        match child {
-            // Its stdin ends when this program does, however that ends. It is not waited for.
-            Ok(mut child) => self.child = child.stdin.take(),
+            .stderr(Stdio::null());
+        // A group of its own, so that Ctrl-C does not end both. It asks for a session of its own as well.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0000_0200);
+        #[cfg(target_os = "macos")]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        self.started = Some(Instant::now());
+        match command.spawn() {
+            // Its stdin ends when this program does, however that ends: it is kept, and never written.
+            Ok(child) => self.child = Some(child),
             Err(e) => tracing::warn!(error = %e.kind(), "the button guard could not be started"),
         }
     }
@@ -339,7 +400,17 @@ impl InputDevices {
     /// Starts this program again with `args` while buttons are taken, and that copy gives them back when this one
     /// dies ([`give_back_after`]).
     pub fn guard_buttons_with(&self, args: Vec<String>) {
-        *locked(&self.shared.buttons.guard) = Some(args);
+        *locked(&self.shared.buttons.guard) = std::env::current_exe().ok().map(|p| (p, args));
+    }
+
+    /// Makes this program the one that takes buttons and gives them back, as the app is and `dcx` is not: what is
+    /// taken is noted in `data_dir`, and what an earlier run left there is given back.
+    pub fn own_buttons(&self, data_dir: &std::path::Path) {
+        *locked(&self.shared.buttons.note_in) = Some(data_dir.to_owned());
+        let own = self.shared.buttons.own();
+        if !own || !note::read(data_dir).is_empty() {
+            self.start_watch();
+        }
     }
 
     /// Starts or wakes the thread.
@@ -364,7 +435,9 @@ impl InputDevices {
             repaint: Arc::clone(&self.shared.repaint),
             sessions: BTreeMap::new(),
             note: BTreeMap::new(),
+            owns: false,
             child: None,
+            started: None,
         };
         let thread = std::thread::Builder::new()
             .name("mouse-buttons".to_owned())
@@ -396,6 +469,20 @@ pub fn give_back_after(
     let mut rest = Vec::new();
     // Whatever comes is not read for anything; only its end says something.
     let _ = pipe.take(1024).read_to_end(&mut rest);
+    if note::read(data_dir).is_empty() {
+        return Ok(());
+    }
+    // A Device Center that started meanwhile owns them now, and gives back itself.
+    let until = Instant::now().checked_add(Duration::from_secs(5));
+    let _owner = loop {
+        if let Some(lock) = lock_in(data_dir) {
+            break lock;
+        }
+        if until.is_none_or(|u| Instant::now() >= u) {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
     let bus = super::system()?;
     give_back_noted(&*bus, key, data_dir);
     Ok(())

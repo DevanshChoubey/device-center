@@ -24,6 +24,13 @@ struct Mouse {
     events: VecDeque<Vec<u8>>,
     sent: Vec<Vec<u8>>,
     away: bool,
+    /// So many changes of a button get no answer and are not taken.
+    deaf: u8,
+    /// Where a button reports is never answered.
+    never_says: bool,
+    /// Two mice by Bluetooth in place of one at a receiver, and how often each was opened.
+    two_by_bluetooth: bool,
+    opened: BTreeMap<Vec<u8>, usize>,
 }
 
 #[derive(Clone)]
@@ -57,7 +64,7 @@ impl Fake {
 /// What the mouse answers to `q`.
 fn reply(m: &mut Mouse, q: &[u8]) -> Vec<u8> {
     let (device, index, byte) = (q[1], q[2], q[3]);
-    if device != 1 {
+    if device != 1 && !(m.two_by_bluetooth && device == 0xFF) {
         return vec![0x10, device, 0x8F, index, byte, 0x08, 0];
     }
     let p = &q[4..];
@@ -119,7 +126,14 @@ impl InputLink for Link {
                 return None;
             }
             m.sent.push(bytes.clone());
-            Some(reply(m, &bytes))
+            let change = bytes[2] == 9 && bytes[3] >> 4 == 3;
+            if change && m.deaf > 0 {
+                m.deaf -= 1;
+                return None;
+            }
+            let answer = reply(m, &bytes);
+            let look = bytes[2] == 9 && bytes[3] >> 4 == 2;
+            (!(look && m.never_says)).then_some(answer)
         });
         self.answers.extend(answer);
         Ok(())
@@ -152,12 +166,27 @@ fn interface() -> Interface {
     }
 }
 
+fn by_bluetooth(n: u8) -> Interface {
+    Interface {
+        model: find(0x046D, 0xB034).unwrap(),
+        ids: (0x046D, 0xB034),
+        name: None,
+        identity: vec![n],
+        node: format!("0005:{n}"),
+        layout: None,
+    }
+}
+
 impl InputBus for Fake {
     fn interfaces(&self) -> Result<Vec<Interface>, HidError> {
+        if self.with(|m| m.two_by_bluetooth) {
+            return Ok(vec![by_bluetooth(1), by_bluetooth(2)]);
+        }
         Ok(vec![interface()])
     }
 
-    fn open(&self, _: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+    fn open(&self, which: &Interface) -> Result<Box<dyn InputLink>, HidError> {
+        self.with(|m| *m.opened.entry(which.identity.clone()).or_default() += 1);
         Ok(Box::new(Link {
             mouse: self.clone(),
             answers: VecDeque::new(),
@@ -187,10 +216,10 @@ fn service(mouse: &Fake, dir: Option<&std::path::Path>) -> InputDevices {
         true,
     )
     .unwrap();
-    if let Some(dir) = dir {
-        devices.shared.buttons.set_note_dir(dir);
-    }
     devices.listen_on(Some(Box::new(mouse.clone())));
+    if let Some(dir) = dir {
+        devices.own_buttons(dir);
+    }
     devices
 }
 
@@ -363,4 +392,139 @@ fn listing_changes_nothing() {
     });
     assert!(state.taken.is_empty() && mouse.with(|m| m.reporting.is_empty()));
     assert!(state.buttons[1].movement);
+}
+
+/// The service as `dcx` and the app start it: with the data folder, before anybody says who owns the buttons.
+fn started_in(mouse: &Fake, dir: &std::path::Path) -> InputDevices {
+    let begin = crate::input_devices::Begin {
+        open: true,
+        dialogs: crate::input_devices::settings::Dialogs::REAL,
+        recorded: true,
+        data_dir: Some(dir),
+    };
+    let devices = InputDevices::begin(
+        Box::new(mouse.clone()),
+        KEY,
+        Clock::system(),
+        Arc::new(|| {}),
+        &begin,
+    )
+    .unwrap();
+    devices.listen_on(Some(Box::new(mouse.clone())));
+    devices
+}
+
+#[test]
+fn a_program_beside_the_app_never_gives_back_what_the_app_took() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Fake::new(3);
+    mouse.with(|m| {
+        m.reporting.insert(0x52, 0x01);
+    });
+    let id = crate::input_devices::known::device_of(&KEY, &interface(), 1);
+    let noted = BTreeMap::from([(id, BTreeMap::from([(0x52, false)]))]);
+    note::write(dir.path(), &noted);
+    // `dcx input buttons list` while the app runs.
+    let dcx = started_in(&mouse, dir.path());
+    the_mouse(&dcx);
+    dcx.list_buttons(id);
+    wait_for("the buttons are named", || {
+        dcx.button_states()
+            .remove(&id)
+            .filter(|s| !s.buttons.is_empty())
+    });
+    drop(dcx);
+    assert_eq!(
+        mouse.reporting(0x52),
+        0x01,
+        "the app's button was given back"
+    );
+    assert_eq!(note::read(dir.path()), noted, "the app's note was changed");
+}
+
+#[test]
+fn one_unanswered_change_does_not_leave_a_button_dead() {
+    let mouse = Fake::new(3);
+    mouse.with(|m| m.deaf = 1);
+    let devices = service(&mouse, None);
+    let id = the_mouse(&devices);
+    devices.watch_buttons(wanted(id));
+    taken(&devices, id, 2);
+}
+
+#[test]
+fn a_button_that_is_never_confirmed_goes_back() {
+    let mouse = Fake::new(3);
+    mouse.with(|m| m.never_says = true);
+    let devices = service(&mouse, None);
+    let id = the_mouse(&devices);
+    devices.watch_buttons(BTreeMap::from([(id, BTreeMap::from([(0x52, false)]))]));
+    wait_for("it was diverted", || {
+        (mouse.reporting(0x52) == 1).then_some(())
+    });
+    wait_for("it is given back", || {
+        (mouse.reporting(0x52) == 0).then_some(())
+    });
+    wait_for("it is said", || {
+        devices
+            .button_states()
+            .get(&id)
+            .and_then(|s| s.problem.clone())
+    });
+}
+
+#[test]
+fn talking_with_one_bluetooth_mouse_leaves_the_listening_to_the_other() {
+    let mouse = Fake::new(3);
+    mouse.with(|m| m.two_by_bluetooth = true);
+    let devices = service(&mouse, None);
+    let ids = wait_for("both are on", || {
+        let list = devices.snapshots();
+        let on: Vec<DeviceId> = list
+            .iter()
+            .filter(|s| s.state == crate::input_devices::InputState::On)
+            .map(|s| s.peripheral.id)
+            .collect();
+        (on.len() == 2).then_some(on)
+    });
+    let first = crate::input_devices::known::device_of(&KEY, &by_bluetooth(1), 0);
+    let other = *ids.iter().find(|i| **i != first).unwrap();
+    devices.watch_buttons(wanted(first));
+    taken(&devices, first, 2);
+    let before = mouse.with(|m| m.opened[&vec![1]]);
+    let _ = devices.read_settings(other).wait();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mouse.with(|m| m.opened[&vec![1]]), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_guard_is_started_for_a_left_over_note_and_again_when_it_dies() {
+    let dir = tempfile::tempdir().unwrap();
+    let mouse = Fake::new(3);
+    let id = crate::input_devices::known::device_of(&KEY, &interface(), 1);
+    // Of a mouse that is not here: it stays noted.
+    let away = DeviceId::from_bytes([9; 16]);
+    let noted = BTreeMap::from([(away, BTreeMap::from([(0x52, false)]))]);
+    note::write(dir.path(), &noted);
+    let log = dir.path().join("started");
+    let devices = InputDevices::on(
+        Box::new(mouse.clone()),
+        KEY,
+        Clock::system(),
+        Arc::new(|| {}),
+        true,
+    )
+    .unwrap();
+    *devices.shared.buttons.guard.lock().unwrap() = Some((
+        "sh".into(),
+        vec!["-c".to_owned(), format!("echo x >> {}", log.display())],
+    ));
+    devices.listen_on(Some(Box::new(mouse.clone())));
+    devices.own_buttons(dir.path());
+    wait_for("it is started, and again", || {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        (text.lines().count() >= 2).then_some(())
+    });
+    let _ = id;
 }

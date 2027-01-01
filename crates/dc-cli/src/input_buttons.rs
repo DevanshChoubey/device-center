@@ -7,7 +7,7 @@ use clap::Subcommand;
 use dc_api::actions;
 use dc_api::button_actions::ButtonActions;
 use dc_api::input_devices::InputDevices;
-use dc_api::input_devices::buttons::{ButtonInfo, ButtonsState};
+use dc_api::input_devices::buttons::{ButtonInfo, ButtonsState, app_runs};
 use dc_core::DeviceId;
 use dc_core::buttons::ButtonMove;
 
@@ -17,6 +17,8 @@ use crate::{Failure, USAGE, app, say};
 /// How long the mouse is waited for.
 const LIMIT: Duration = Duration::from_secs(10);
 const NOT_TRIED: &str = "Nobody is known to have tried this on your model.";
+
+const RUNNING: &str = "Device Center is running: change the buttons there, or quit it first.";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ButtonsCommand {
@@ -56,8 +58,16 @@ pub(crate) fn run(
     let device = find(devices, query)?;
     let id = device.peripheral.id;
     let name = device.peripheral.name.clone().unwrap_or_default();
-    let state = asked(devices, id)?;
     let dir = app::data_dir()?;
+    let changes = matches!(
+        command,
+        Some(ButtonsCommand::Set { .. } | ButtonsCommand::Clear { .. })
+    );
+    // The app holds what was chosen while it runs, and would write over a change made beside it.
+    if changes && app_runs(&dir) {
+        return Err(Failure::new(1, RUNNING));
+    }
+    let state = asked(devices, id)?;
     let mut kept = ButtonActions::load(&dir)
         .map_err(|e| Failure::new(1, format!("What was chosen cannot be read: {e}")))?;
     match command {

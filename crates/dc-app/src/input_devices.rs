@@ -225,6 +225,8 @@ impl Services {
         devices.guard_buttons_with(vec![crate::args::GIVE_BACK_BUTTONS.to_owned()]);
         if let Some(dir) = data_dir {
             devices.keep_backups_in(dir);
+            // The app takes buttons and gives them back; `dcx` does not.
+            devices.own_buttons(dir);
         }
         Ok(Self { devices, connected })
     }

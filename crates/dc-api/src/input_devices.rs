@@ -442,10 +442,6 @@ impl InputDevices {
             .listener_bus
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = bus;
-        // What a run that ended without giving its buttons back had taken, goes back now.
-        if self.shared.buttons.has_note() {
-            self.start_watch();
-        }
     }
 
     /// As [`Self::start`], on a recording of `dc_transport::input::RecordedInput` (tests and `--replay`).
@@ -546,7 +542,6 @@ impl InputDevices {
         });
         if let Some(dir) = begin.data_dir {
             shared.take_turns_in(dir);
-            shared.buttons.set_note_dir(dir);
         }
         let gate = Arc::new(buttons::Gate::default());
         let bus: Box<dyn InputBus> = Box::new(buttons::Gated {

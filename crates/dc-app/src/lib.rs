@@ -700,6 +700,8 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
 
 /// Gives the buttons of mice back once the app that started this copy is gone (`--give-back-buttons`).
 pub fn give_back_buttons() {
+    // Ctrl-C or a closed terminal of the app must not end this copy with it.
+    dc_api::desktop::session::leave();
     if let (Some(key), Ok(dir)) = (id_key(), boot::system_data_dir()) {
         let pipe = std::io::stdin().lock();
         if let Err(error) = dc_api::input_devices::buttons::give_back_after(pipe, key, &dir) {

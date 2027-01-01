@@ -40,6 +40,7 @@ pub mod running;
 pub mod sandbox;
 pub mod screen;
 pub mod service;
+pub mod session;
 pub mod shortcuts;
 pub mod soundfix;
 pub mod tray;

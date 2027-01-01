@@ -55,6 +55,7 @@ pub mod desktop {
     pub use dc_desktop::ambient;
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
+    pub use dc_desktop::session;
     pub use dc_desktop::{
         DesktopError, caps, codec, front, games, login, mic, notify, output, player, polled,
         programs, running, sandbox, screen, service, shortcuts, soundfix, tray,

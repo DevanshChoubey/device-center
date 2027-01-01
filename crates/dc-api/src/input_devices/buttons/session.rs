@@ -14,6 +14,11 @@ use super::bus::Gate;
 use super::{ButtonInfo, ButtonsState, Place};
 use crate::input_devices::talk::exchange;
 
+/// How soon a mouse is asked again after one answer did not come, and how often before its buttons are given back.
+const RETRY: Duration = Duration::from_secs(1);
+const TRIES: u8 = 3;
+/// Why a button that the mouse did not confirm does what it always does.
+const UNSURE: &str = "the mouse did not confirm every button, so those were given back; if one does nothing, switch the mouse off and on";
 /// How long before a mouse that gave no answer is asked again.
 const AGAIN: Duration = Duration::from_secs(5);
 /// How often it is asked whether its buttons still report to us: a mouse that was off in between has them back.
@@ -40,6 +45,8 @@ pub(super) struct Session {
     tried: BTreeMap<u16, bool>,
     problem: Option<String>,
     listed: bool,
+    /// Conversations in a row that did not end as they should.
+    misses: u8,
 }
 
 impl Drop for Session {
@@ -70,6 +77,7 @@ impl Session {
             tried: BTreeMap::new(),
             problem: None,
             listed: false,
+            misses: 0,
         }
     }
 
@@ -100,7 +108,7 @@ impl Session {
         if self.heard {
             self.heard = false;
             if let Some(gate) = &self.gate {
-                gate.let_go();
+                gate.let_go(&self.place.interface.identity);
             }
         }
     }
@@ -109,14 +117,14 @@ impl Session {
         let bluetooth = self.place.interface.model.plug == Plug::Bluetooth;
         if self.link.is_some() {
             // The other thread wants to talk with it.
-            if bluetooth && !gate.free() {
+            if bluetooth && !gate.free(&self.place.interface.identity) {
                 self.close();
                 self.presses.forget();
             }
             return self.link.is_some();
         }
         if bluetooth {
-            if !gate.hear() {
+            if !gate.hear(&self.place.interface.identity) {
                 return false;
             }
             self.heard = true;
@@ -146,7 +154,9 @@ impl Session {
         // A mouse that was away has its own buttons again.
         self.taken.clear();
         self.presses.forget();
-        self.next = Instant::now().checked_add(AGAIN);
+        self.misses = self.misses.saturating_add(1);
+        let wait = if self.misses < TRIES { RETRY } else { AGAIN };
+        self.next = Instant::now().checked_add(wait);
     }
 
     /// Has the conversation over the open link.
@@ -264,7 +274,7 @@ impl Session {
         let list = desired.is_empty() && unwanted.is_empty() && !self.listed;
         let take = !missing.is_empty();
         let work = !unwanted.is_empty() || take || look || list;
-        let may = changed || self.next.is_none_or(|n| now >= n);
+        let may = changed || look || self.next.is_none_or(|n| now >= n);
         if work && may && self.open(bus, gate) {
             self.next = None;
             self.tried = desired.clone();
@@ -301,23 +311,58 @@ impl Session {
                 self.taken.insert(*cid, *movement);
             }
         }
-        if missing.iter().any(|m| !report.taken.contains(&m.0)) {
-            if self.problem.is_none() {
+        self.look = Instant::now().checked_add(LOOK);
+        // What the mouse says it cannot do is not a lost answer.
+        let lost: Vec<(u16, bool)> = missing
+            .iter()
+            .filter(|(cid, movement)| {
+                let can = |b: &ButtonInfo| b.button == *cid && (b.movement || !movement);
+                !report.taken.contains(cid)
+                    && (self.buttons.is_empty() || self.buttons.iter().any(can))
+            })
+            .copied()
+            .collect();
+        if lost.is_empty() {
+            self.misses = 0;
+            if missing.iter().any(|m| !report.taken.contains(&m.0)) {
                 self.problem = Some("the mouse did not confirm every button".to_owned());
+                self.next = Instant::now().checked_add(LOOK);
             }
+            return;
+        }
+        self.misses = self.misses.saturating_add(1);
+        if self.misses < TRIES {
+            self.next = Instant::now().checked_add(RETRY);
+        } else {
+            self.misses = 0;
+            // It may have taken one without our hearing it: then it must not stay dead.
+            self.give_back(lost);
+            self.problem = Some(UNSURE.to_owned());
             self.next = Instant::now().checked_add(LOOK);
         }
-        self.look = Instant::now().checked_add(LOOK);
     }
 
     /// A mouse that was off in between, or that another program changed, reports its buttons to itself again.
     fn check_taken(&mut self) {
         let all: Vec<(u16, bool)> = self.taken.iter().map(|(c, m)| (*c, *m)).collect();
-        if let Some(report) = self.converse(Job::Look(all)) {
-            if report.failed.is_none() {
-                self.taken.retain(|cid, _| report.taken.contains(cid));
-            }
+        let Some(report) = self.converse(Job::Look(all.clone())) else {
+            return;
+        };
+        if report.failed.is_none() {
+            self.misses = 0;
+            self.taken.retain(|cid, _| report.taken.contains(cid));
             self.look = Instant::now().checked_add(LOOK);
+            return;
+        }
+        self.misses = self.misses.saturating_add(1);
+        if self.misses < TRIES {
+            self.look = Instant::now().checked_add(RETRY);
+        } else {
+            self.misses = 0;
+            self.give_back(all);
+            self.taken.clear();
+            self.problem = Some(UNSURE.to_owned());
+            self.next = Instant::now().checked_add(LOOK);
         }
     }
 
