@@ -694,6 +694,7 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     let downloads = checks::system_downloads;
     core.actions = actions::ActionHub::start(dir.clone(), downloads, waker.repaint());
     core.buttons = core::MouseButtons::start(dir.clone(), waker.repaint());
+    core.watch_session_with(dc_api::desktop::session::in_front(waker.repaint()));
     core.keep_lights_in(dir.clone(), waker.repaint());
     core.scenes = scenes::SceneHub::start(dir, downloads, waker.repaint());
     core

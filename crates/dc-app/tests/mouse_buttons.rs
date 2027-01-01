@@ -4,6 +4,7 @@
 mod rig;
 
 use dc_api::actions::{Does, Library};
+use dc_api::desktop::polled::{Polled, Said};
 use dc_api::input_devices::buttons::{ButtonInfo, ButtonPressed, ButtonsState};
 use dc_api::input_devices::{InputField, InputSetting, InputSnapshot, Limits, Offer};
 use dc_api::peripherals::Kind;
@@ -212,4 +213,23 @@ fn a_held_and_moved_button_keeps_doing_its_own_job_when_pressed() {
             .iter()
             .any(|t| t.starts_with("While holding and moving"))
     );
+}
+
+// Two people logged in at once each have their own data folder, so no lock of ours keeps them apart.
+#[test]
+fn no_button_is_taken_while_another_persons_session_is_in_front() {
+    let (mut rig, fake) = opened();
+    let (front, set) = Polled::fake(Said::Is(true));
+    rig.core_mut().watch_session_with(front);
+    rig.go(Route::Input(the_id(), InputSub::AppButton(0x52)));
+    rig.advance_ms(100);
+    rig.click("Middle button Press: Open the office");
+    rig.advance_ms(100);
+    assert!(!fake.0.lock().unwrap().wanted_buttons.is_empty());
+    set(Said::Is(false));
+    rig.advance_ms(100);
+    assert!(fake.0.lock().unwrap().wanted_buttons.is_empty());
+    set(Said::Is(true));
+    rig.advance_ms(100);
+    assert!(!fake.0.lock().unwrap().wanted_buttons.is_empty());
 }

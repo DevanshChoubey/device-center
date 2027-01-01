@@ -11,6 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use dc_api::actions::{Does, Ready};
 use dc_api::button_actions::{ButtonActions, Set, Slot};
+use dc_api::desktop::polled::{Polled, Said};
 use dc_api::input_devices::{InputState, buttons::Wanted};
 use dc_api::peripherals::Kind;
 use dc_core::DeviceId;
@@ -59,6 +60,8 @@ pub(crate) struct MouseButtons {
     pub(crate) adding: Option<DeviceId>,
     /// The program whose buttons the page of one mouse shows; none is "Always". Forgotten when the page is left.
     shown: Option<(DeviceId, String)>,
+    /// Whether this person's session is in front, where the system says it.
+    front: Option<Polled<bool>>,
 }
 
 impl MouseButtons {
@@ -209,6 +212,17 @@ impl AppCore {
             .any(|(_, does)| does.types())
     }
 
+    /// Has no button taken while another person's session is in front.
+    pub fn watch_session_with(&mut self, front: Polled<bool>) {
+        self.buttons.front = Some(front);
+    }
+
+    /// Whether another person may be at the computer, as far as the system says.
+    fn behind(&self) -> bool {
+        let front = self.buttons.front.as_ref();
+        front.is_some_and(|f| matches!(f.said(), Said::NotYet | Said::Is(false)))
+    }
+
     /// The part of a tick for them. Whether there is anything new to draw.
     pub(super) fn tick_mouse_buttons(&mut self) -> bool {
         let mut changed = self.buttons.poll();
@@ -226,7 +240,8 @@ impl AppCore {
             });
         }
         let mut wanted = Wanted::new();
-        for mouse in &mice {
+        let taking = if self.behind() { &[][..] } else { &mice[..] };
+        for mouse in taking {
             let mut of: BTreeMap<u16, bool> = BTreeMap::new();
             for (button, way) in self.buttons_now(mouse.id).keys() {
                 *of.entry(*button).or_default() |= way.moves();

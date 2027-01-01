@@ -32,7 +32,9 @@ const LEAD: &str = "A button of a Logitech mouse can do an action: open somethin
      or use the mouse. It works only while Device Center is running. Closed, or when the mouse is switched off and on, \
      the button does what it always does.";
 const FOOT: &str = "The left and right button are never given to an action, and keyboards are never touched. Nothing is \
-     kept in the mouse. Nobody is known to have tried this on your model.";
+     kept in the mouse. Where two people are logged in at once, each one's Device Center can take the same mouse; on \
+     Linux only the one in front does, where the system says which that is. Nobody is known to have tried this on your \
+     model.";
 const SEVERAL: &str = "Choose several and they are done one after the other, in the order you choose them. If one fails, the \
      rest is not done.";
 const MOVES: &str = "While you hold a button that has a movement, Device Center is told how far the mouse moved. It reads \
