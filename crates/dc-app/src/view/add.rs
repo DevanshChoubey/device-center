@@ -160,6 +160,7 @@ impl Target {
                 | Brand::Haylou
                 | Brand::Qcy
                 | Brand::Tozo
+                | Brand::Shokz
                     if dc_api::earbuds::model_by_name(h.model)
                         .is_some_and(|m| m.body == dc_api::earbuds::Body::Headphones) =>
                 {
@@ -195,6 +196,7 @@ impl Target {
                 | Brand::Haylou
                 | Brand::Qcy
                 | Brand::Tozo
+                | Brand::Shokz
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor
@@ -248,6 +250,7 @@ impl Target {
                 | Brand::Haylou
                 | Brand::Qcy
                 | Brand::Tozo
+                | Brand::Shokz
                 | Brand::Iqoo
                 | Brand::Huawei
                 | Brand::Honor

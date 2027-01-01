@@ -8,7 +8,7 @@ use dc_core::{Brand, DeviceClass, Part, PartReading, ReadError, Reading, Timesta
 pub use dc_protocol::earbuds::models::{Body, Maker, Model, model_by_name};
 pub use dc_protocol::earbuds::{Choice, Key, Offer, Preset, Press, Side, What};
 
-use dc_protocol::earbuds::models::{Reach, all, reach};
+use dc_protocol::earbuds::models::{Reach, all, reach, reach_of};
 use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
@@ -181,6 +181,17 @@ pub fn settings_not_tried(model: &Model) -> Option<String> {
             | What::OneEarbud
             | What::CaseTones
             | What::Prompts
+            | What::CallNoise
+            | What::Mistouch
+            | What::HoldVolume
+            | What::SwapSides
+            | What::DropAlert
+            | What::OneEarStereo
+            | What::ButtonSounds
+            | What::BusyLight
+            | What::RefuseCalls
+            | What::MuteReminder
+            | What::LiftToMute
             | What::TakenOut => offer.what.label().to_lowercase(),
             // JBL's own word.
             What::VoiceAware => offer.what.label(),
@@ -211,6 +222,7 @@ pub const fn brand(model: &Model) -> Brand {
         Maker::Motorola => Brand::Motorola,
         Maker::Baseus => Brand::Baseus,
         Maker::Haylou => Brand::Haylou,
+        Maker::Shokz => Brand::Shokz,
         Maker::Qcy => Brand::Qcy,
         Maker::Tozo => Brand::Tozo,
         Maker::Google => Brand::Google,
@@ -221,7 +233,7 @@ pub const fn brand(model: &Model) -> Brand {
 
 /// How a model's control channel is opened.
 pub(crate) fn earbuds_profile(model: &Model) -> LinkProfile {
-    match reach(model.protocol) {
+    match reach_of(model) {
         Reach::Serial(service) => LinkProfile::Rfcomm { service },
         Reach::LowEnergy(le) => LinkProfile::Gatt {
             claim: le.claim,

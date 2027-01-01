@@ -212,6 +212,14 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                         | Protocol::Beats,
                         _,
                     ) => vec![*byte],
+                    // A status of 0 comes first, but for the switches of the OpenMeet.
+                    (Protocol::Shokz | Protocol::ShokzMeet2, _) => {
+                        if matches!(read, 0x13..=0x15) {
+                            vec![*byte]
+                        } else {
+                            vec![0, *byte]
+                        }
+                    }
                     // `serial_tests.rs` and `jbl_tests.rs` have the answers.
                     (
                         Protocol::Pixel2020

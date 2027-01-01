@@ -681,6 +681,47 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | JBL LIVE FREE 2 TWS | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL Reflect Aero | left, right, case | noise control, VoiceAware, voice prompts |
 
+## Shokz
+
+- **Source:** the maker's app, Shokz 6.3.0 for Android, as read by PairFree `67877f47` (`docs/shokz/PROTOCOL.md`, `data/shokz/research/FINDINGS.md`, sections 1, 2, 3 and 5), which names the classes and screens (rule H2, one official
+  source). Gadgetbridge `a96c488` (`service/devices/shokz`) asks the batteries the same way and reads a level the same way. Read 2027-01-01.
+- **Tried on a real one:** by nobody that we know of. The app and `dcx` say so.
+- **Link:** the serial service the model's app takes: the serial port for the OpenFit and OpenFit SE, `FC4A` for the newer ones, `FEF0` for the rest. Recognised by the whole Bluetooth name.
+- **Frames:** `A5 5A`, the length, a CRC-16/MAXIM and fields of four bytes: the direction (1 set, 2 get, 3 told by the earbuds), the command and the value.
+- **Sent:** firmware 02, batteries 03, case 0B; for each setting its own read, and a change (the command with bit `0x4000`) with one byte and three bytes of 0. A change counts when the value is read back.
+- **Battery:** the earbuds tell a level 0 to 9, which is 10 to 100 percent; the case a percentage.
+- **Never sent:** what resets, renames, finds the earbuds by sound, erases what is stored, sets up Wi-Fi or updates the firmware. Each has its reason in `guard.rs`.
+- **Not built:** the button controls (one choice writes two messages), the equalizers (another page), automatic power off, and two devices at once (turning it off needs this computer's address).
+- **Left out:** the original OpenRun Pro, which speaks another protocol, and names too short to be told from another device. The case of the OpenFit 2 AI is read on another scale, so it is not shown.
+- **Needed from an owner:** a recording of the app with one model, with its firmware: the opening answers, and one change of each setting with the value read back.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| OpenFit by Shokz | left, right, case | batteries and firmware only |
+| OpenFit SE by Shokz | left, right, case | batteries and firmware only |
+| OpenFit Air by Shokz | left, right, case | volume on hold, ignoring touches while fitting |
+| OpenFit Air SE by Shokz | left, right, case | volume on hold, ignoring touches while fitting |
+| OpenFit 2 by Shokz | left, right, case | spatial audio |
+| OpenFit 2+ by Shokz | left, right, case | spatial audio, call noise reduction |
+| OpenFit 2 SE by Shokz | left, right, case | spatial audio |
+| OpenFit Pro by Shokz | left, right, case | noise control, spatial audio, in-ear detection, audio delay |
+| OpenFit 2 AI by Shokz | left, right | batteries and firmware only |
+| OpenFit Air 2 by Shokz | left, right, case | call noise reduction, audio delay |
+| OpenDots ONE by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction |
+| OpenDots ONE SE by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction |
+| OpenDots 2 by Shokz | left, right, case | spatial audio, in-ear detection, drop alert, both channels in one earbud, either earbud in either ear |
+| OpenDots Air by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction, either earbud in either ear |
+| OpenRun Pro 2 by Shokz | one | batteries and firmware only |
+| OpenRun Pro 2s by Shokz | one | spatial audio |
+| OpenRun Air 2 by Shokz | one | call noise reduction |
+| OpenSwim Pro by Shokz | one | batteries and firmware only |
+| OpenSwim Pro 2 by Shokz | one | batteries and firmware only |
+| OpenTri by Shokz | one | batteries and firmware only |
+| OpenMeet by Shokz | one | button sounds, busy light, refusing calls, mute reminder |
+| OpenMeet2 by Shokz | one | button sounds, busy light, refusing calls, mute reminder, lift to mute |
+| OpenComm2 by Shokz_II | one | batteries and firmware only |
+| OpenComm2 by Shokz_MER | one | batteries and firmware only |
+
 ## Looked at and not built
 
 | Brand | What is missing |

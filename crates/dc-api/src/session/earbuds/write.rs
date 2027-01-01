@@ -245,6 +245,17 @@ const fn feature(what: What) -> &'static str {
         What::CaseTones => "case sounds",
         What::VoiceAware => "VoiceAware",
         What::Prompts => "voice prompts",
+        What::CallNoise => "microphone noise reduction in calls",
+        What::Mistouch => "ignoring touches while fitting",
+        What::HoldVolume => "holding to change the volume",
+        What::SwapSides => "wearing either side",
+        What::DropAlert => "drop alert",
+        What::OneEarStereo => "one-earbud stereo",
+        What::ButtonSounds => "button sounds",
+        What::BusyLight => "busy light",
+        What::RefuseCalls => "refusing calls",
+        What::MuteReminder => "mute reminder",
+        What::LiftToMute => "lift to mute",
         What::Key(_) => "gesture",
     }
 }

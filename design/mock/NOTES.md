@@ -2482,3 +2482,11 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
+
+## Shokz on the earbuds page (2027-01-01, for the coordinator's approval)
+
+No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
+The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
+"Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
+"Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
+"Steadier link". Nobody is known to have tried a change, which the page says as for the others.

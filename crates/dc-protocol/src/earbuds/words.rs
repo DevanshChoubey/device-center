@@ -187,6 +187,28 @@ pub enum What {
     VoiceAware,
     /// What the messages of the device are.
     Prompts,
+    /// The microphone's own noise reduction in calls.
+    CallNoise,
+    /// Ignores touches while the earbuds are being fitted.
+    Mistouch,
+    /// Holding a button keeps changing the volume.
+    HoldVolume,
+    /// Either earbud can go in either ear.
+    SwapSides,
+    /// A warning when an earbud falls out.
+    DropAlert,
+    /// Both sides of the sound in one earbud.
+    OneEarStereo,
+    /// A sound at each press of a button.
+    ButtonSounds,
+    /// The light that shows others that you are in a call.
+    BusyLight,
+    /// Calls are refused.
+    RefuseCalls,
+    /// A reminder while the microphone is muted.
+    MuteReminder,
+    /// Lifting the microphone arm mutes it.
+    LiftToMute,
     /// What a gesture does.
     Key(Key),
 }
@@ -298,6 +320,10 @@ pub enum Choice {
     Tones,
     /// An equalizer preset.
     Preset(Preset),
+    /// Sound that follows the picture closely.
+    LowLatency,
+    /// A link that drops less.
+    HighStability,
     /// A value this app does not know, as the earbuds sent it.
     Unknown(u8),
 }
@@ -358,6 +384,17 @@ impl What {
             Self::CaseTones => "Case sounds".to_owned(),
             Self::VoiceAware => "VoiceAware".to_owned(),
             Self::Prompts => "Voice prompts".to_owned(),
+            Self::CallNoise => "Microphone noise reduction in calls".to_owned(),
+            Self::Mistouch => "Ignore touches while fitting".to_owned(),
+            Self::HoldVolume => "Hold to change the volume".to_owned(),
+            Self::SwapSides => "Wear either earbud in either ear".to_owned(),
+            Self::DropAlert => "Alert when an earbud drops".to_owned(),
+            Self::OneEarStereo => "Both channels in one earbud".to_owned(),
+            Self::ButtonSounds => "Button sounds".to_owned(),
+            Self::BusyLight => "Busy light".to_owned(),
+            Self::RefuseCalls => "Refuse calls".to_owned(),
+            Self::MuteReminder => "Reminder while muted".to_owned(),
+            Self::LiftToMute => "Lift the microphone to mute".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -397,6 +434,17 @@ impl What {
             Self::CaseTones => "case-sounds".to_owned(),
             Self::VoiceAware => "voice-aware".to_owned(),
             Self::Prompts => "voice-prompts".to_owned(),
+            Self::CallNoise => "call-noise-reduction".to_owned(),
+            Self::Mistouch => "mistouch-prevention".to_owned(),
+            Self::HoldVolume => "hold-volume".to_owned(),
+            Self::SwapSides => "swap-sides".to_owned(),
+            Self::DropAlert => "drop-alert".to_owned(),
+            Self::OneEarStereo => "one-ear-stereo".to_owned(),
+            Self::ButtonSounds => "button-sounds".to_owned(),
+            Self::BusyLight => "busy-light".to_owned(),
+            Self::RefuseCalls => "refuse-calls".to_owned(),
+            Self::MuteReminder => "mute-reminder".to_owned(),
+            Self::LiftToMute => "lift-to-mute".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
     }
@@ -458,6 +506,8 @@ impl Choice {
             Self::AmbientAware => "Ambient Aware",
             Self::Spoken => "Voice",
             Self::Tones => "Tones",
+            Self::LowLatency => "Low delay",
+            Self::HighStability => "Steadier link",
             Self::Preset(preset) => preset.word().0,
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
         };
@@ -517,6 +567,8 @@ impl Choice {
             Self::TalkThru => "talkthru",
             Self::AmbientAware => "ambient-aware",
             Self::Tones => "tones",
+            Self::LowLatency => "low-delay",
+            Self::HighStability => "high-stability",
             Self::Preset(preset) => preset.word().1,
             Self::Unknown(raw) => return format!("unknown-{raw}"),
         };

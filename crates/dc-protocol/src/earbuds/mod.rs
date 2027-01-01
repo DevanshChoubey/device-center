@@ -25,6 +25,7 @@ mod motorola;
 mod onemore;
 mod pixel;
 mod qcy;
+mod shokz;
 mod soundpeats;
 mod technics;
 mod tozo;
@@ -81,6 +82,10 @@ pub enum Protocol {
     JblAb1562,
     /// The same with a later chip.
     JblAb158,
+    /// Shokz: fields of four bytes behind a length and a CRC.
+    Shokz,
+    /// The same on the `OpenMeet2`, whose mute reminder has numbers of its own.
+    ShokzMeet2,
 }
 
 /// A setting of a model.
@@ -209,6 +214,7 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Tozo => tozo::opening(),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::opening(),
         Protocol::Beats => beats::opening(),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::opening(),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::opening(model.protocol)
         }
@@ -236,6 +242,7 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::PixelA
         | Protocol::JblChip => Vec::new(),
         Protocol::Beats => beats::batteries(),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::batteries(model),
         Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => jbl::batteries(model),
         Protocol::Technics => technics::batteries(model),
     }
@@ -262,7 +269,9 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => true,
+        | Protocol::JblAb158
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2 => true,
         // Beats tell it in a block with the serial numbers.
         Protocol::Motorola | Protocol::Technics | Protocol::Haylou | Protocol::Beats => false,
     }
@@ -287,6 +296,7 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Tozo => tozo::heard(model, frame),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::heard(frame.command, &frame.payload),
         Protocol::Beats => beats::heard(model, frame.command, &frame.payload),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::heard(model, frame),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::heard(model, frame)
         }
@@ -313,6 +323,7 @@ pub(crate) fn change(
         Protocol::Baseus => Some(baseus::change(offer.what, byte)),
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
+        Protocol::Shokz | Protocol::ShokzMeet2 => Some(shokz::change(offer.what, byte)),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
             qcy::change(offer.what, byte, last)
         }
@@ -386,5 +397,7 @@ mod jbl_tests;
 mod le_tests;
 #[cfg(test)]
 mod serial_tests;
+#[cfg(test)]
+mod shokz_tests;
 #[cfg(test)]
 mod tests;

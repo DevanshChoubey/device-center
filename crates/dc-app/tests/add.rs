@@ -592,6 +592,7 @@ fn session_of(brand: Brand) -> Option<&'static str> {
         Brand::Motorola => "motorola_buds_2_init_derived.txt",
         Brand::Baseus => "baseus_mh1_init_derived.txt",
         Brand::Haylou => "haylou_s40_init_derived.txt",
+        Brand::Shokz => "shokz_openfit_air_init_derived.txt",
         Brand::Qcy => "qcy_h3_pro_init_derived.txt",
         Brand::Tozo => "tozo_aerosound6_pro_init_derived.txt",
     })
@@ -633,6 +634,7 @@ fn every_brand_the_add_flow_promises_controls_for_has_its_page() {
         Brand::Motorola,
         Brand::Baseus,
         Brand::Haylou,
+        Brand::Shokz,
         Brand::Qcy,
         Brand::Tozo,
     ] {

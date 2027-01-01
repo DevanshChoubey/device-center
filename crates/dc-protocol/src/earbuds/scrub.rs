@@ -36,6 +36,14 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
             let known = |form: &Protocol| guard::name_of(*form, frame.command).is_some();
             return jbl::FORMS.iter().any(known) && jbl::only_numbers(frame);
         }
+        // The batteries and switches are a few numbers; the firmware is text, which is a version.
+        Protocol::Shokz | Protocol::ShokzMeet2 => {
+            let known = guard::name_of(protocol, frame.command).is_some()
+                || matches!(frame.command, 0x8003 | 0x8007);
+            let version = frame.command == 0x0002
+                && text(frame.payload.get(1..).unwrap_or(&[])).is_some_and(|t| is_version(&t));
+            return known && (frame.payload.len() <= 5 || version);
+        }
         // Only single numbers are read; the others hold its address.
         Protocol::Haylou => {
             return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 1;
@@ -170,6 +178,13 @@ impl EarbudsScrubber {
                 if let Some(old) =
                     raw.get_mut(at.saturating_add(len)..at.saturating_add(len).saturating_add(4))
                 {
+                    old.copy_from_slice(&crc.to_le_bytes());
+                }
+            }
+            Protocol::Shokz | Protocol::ShokzMeet2 => {
+                let end = at.saturating_add(len);
+                let crc = crate::earbuds::frame::shokz_crc(raw.get(12..end).unwrap_or(&[]));
+                if let Some(old) = raw.get_mut(10..12) {
                     old.copy_from_slice(&crc.to_le_bytes());
                 }
             }

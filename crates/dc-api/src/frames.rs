@@ -31,7 +31,7 @@ use dc_protocol::bose::scrub::BoseScrubber;
 use dc_protocol::cambridge::models::{CambridgeMatch, match_cambridge};
 use dc_protocol::cambridge::scrub::CambridgeScrubber;
 use dc_protocol::earbuds::Protocol as EarbudsProtocol;
-use dc_protocol::earbuds::models::{Model as EarbudsModel, Reach, detect as detect_earbuds, reach};
+use dc_protocol::earbuds::models::{Model as EarbudsModel, detect as detect_earbuds, serves};
 use dc_protocol::earbuds::scrub::EarbudsScrubber;
 use dc_protocol::edifier::models::EDIFIER_UUID;
 use dc_protocol::edifier::scrub::EdifierScrubber;
@@ -555,7 +555,7 @@ impl Tap {
                 TapScrubber::Cambridge(CambridgeScrubber::new())
             }
             None if let Some(protocol) = earbuds
-                && Reach::Serial(service) == reach(protocol) =>
+                && serves(protocol, service) =>
             {
                 TapScrubber::Earbuds(EarbudsScrubber::new(protocol), protocol)
             }
@@ -934,6 +934,8 @@ pub(crate) fn readers(
         EarbudsProtocol::Motorola,
         EarbudsProtocol::Baseus,
         EarbudsProtocol::Haylou,
+        EarbudsProtocol::Shokz,
+        EarbudsProtocol::ShokzMeet2,
         EarbudsProtocol::Qcy,
         EarbudsProtocol::QcyNew,
         EarbudsProtocol::QcyItems,

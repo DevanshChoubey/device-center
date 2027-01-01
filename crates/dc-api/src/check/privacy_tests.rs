@@ -162,6 +162,29 @@ fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<
 }
 
 /// [`frame`] of the brands that share one module.
+/// As `earbuds::frame` lays it out: an answer has bit 15 in its number and direction 2.
+fn shokz_frame(to_device: bool, n: u16, payload: &[u8]) -> Vec<u8> {
+    let len = u8::try_from(payload.len()).unwrap();
+    let size = u32::from(len);
+    let number = u32::from(n) | if to_device { 0 } else { 0x8000 };
+    let mut body = Vec::new();
+    for field in [1, size + 32, 2, 4, 2, 3, 4, number, 4, size] {
+        body.extend(field.to_le_bytes());
+    }
+    body.extend(payload);
+    let mut crc: u16 = 0;
+    for byte in &body {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ if crc & 1 == 0 { 0 } else { 0xA001 };
+        }
+    }
+    let mut out = vec![0xA5, 0x5A, len + 44, 0, 1, 0, 0, 0, len + 40, 0];
+    out.extend((!crc).to_le_bytes());
+    out.extend(body);
+    out
+}
+
 fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<u8>> {
     let [high, low] = n.to_be_bytes();
     let len = u8::try_from(payload.len()).unwrap();
@@ -171,10 +194,7 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             with(&[0xFF, 4, 0, len, 0x00, 0x0A, high, low])
         }
         Earbuds::Moondrop => with(&[0xFF, 4, 0, len, 0x00, 0x1D, high, low]),
-        Earbuds::Baseus => {
-            let number = u8::try_from(n).ok()?;
-            with(&[if to_device { 0xBA } else { 0xAA }, number])
-        }
+        Earbuds::Baseus => with(&[if to_device { 0xBA } else { 0xAA }, u8::try_from(n).ok()?]),
         Earbuds::Motorola => {
             let kind = if to_device { 0x80 } else { 0x20 };
             let body = [high, low, kind, 0, len, 0, 0, 0];
@@ -200,6 +220,7 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             let xor = head.iter().fold(0, |x, b| x ^ b);
             with(&[&head[..], &[xor]].concat())
         }
+        Earbuds::Shokz | Earbuds::ShokzMeet2 => shokz_frame(to_device, n, payload),
         Earbuds::Haylou => {
             let kind = if to_device { 0xC0 } else { 0x00 };
             let status: &[u8] = if to_device { &[] } else { &[0] };
@@ -381,7 +402,9 @@ fn no_message_of_any_family_brings_a_name_an_address_or_a_serial_number() {
 /// The numbers whose payload some masker lets through, or takes apart as a list.
 fn read_numbers(family: Family) -> Vec<u16> {
     match family {
-        Family::Sony => (0..=0x01FF).collect(),
+        Family::Sony | Family::Earbuds(Earbuds::Shokz | Earbuds::ShokzMeet2) => {
+            (0..=0x01FF).collect()
+        }
         Family::Galaxy(_)
         | Family::Airpods
         | Family::Edifier

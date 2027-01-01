@@ -86,7 +86,7 @@ Bose, then the rest). "Later" means no milestone is set yet.
 | Bang & Olufsen | Research needed | None known | Not known | Later | None |
 | Marshall | Research needed | None known | Not known | Later | None |
 | Skullcandy | Research needed | None known | Not known | Later | None |
-| Shokz | Research needed | None known | Not known | Later | None |
+| Shokz | Supported (Untested) | a public reading of the maker's app, facts only ([earbuds-id-audit.md](earbuds-id-audit.md)); not in BudsLink | RFCOMM (the serial service the app takes for the model, and the whole name) | None | 24 models: batteries and firmware, and on 15 of them settings such as spatial audio, in-ear detection and noise cancelling, in the app and `dcx`. Nobody that we know of has tried one. Not built: button controls, equalizers, automatic power off |
 | Huawei | Supported (Untested) | OpenFreebuds, HuaweiPods, LibreBuds and others, facts only | RFCOMM (serial UUID and the whole Bluetooth name) | M6 (rest) | 32 models: 26 change settings, 5 battery and firmware only, 1 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Honor | Supported (Untested) | MFBuds, my-x5s-pro, HyperEars, EarLink, OpenFreebuds and PairFree (Honor's app), facts only | RFCOMM, as Huawei, with its own list of commands | M6 (rest) | 13 models: the CHOICE Earbuds X5 Pro and X5s Pro change the noise control mode, the Earbuds 3 Pro also its level, AI awareness, gestures and wearing detection, the Earbuds 4, FlyPods 3 and Magic Earbuds battery and firmware only, 7 known by name only, [huawei-id-audit.md](huawei-id-audit.md); not tested on hardware by us |
 | Audeze | Supported (Untested) | audezectl, HeadsetControl and others, facts only ([headset-id-audit.md](headset-id-audit.md)) | USB dongle, not Bluetooth | None | The first Maxwell: battery, sidetone, power-off timer, equalizer preset; Maxwell 2: battery, sidetone, noise filter, equalizer preset |
@@ -292,7 +292,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, QCY and TOZO (not in BudsLink, 354)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, Shokz, QCY and TOZO (not in BudsLink, 378)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 

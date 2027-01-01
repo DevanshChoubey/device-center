@@ -92,6 +92,8 @@ pub enum Brand {
     Qcy,
     /// TOZO.
     Tozo,
+    /// Shokz.
+    Shokz,
 }
 
 /// A stable 16-byte device identifier.

@@ -943,6 +943,44 @@ fn a_silence_check_needs_the_host_list() {
     }
 }
 
+/// Every entry whose source is the maker's own.
+const OFFICIAL: [(SoundcoreModelId, u16); 34] = [
+    (SoundcoreModelId::A20i, 0x0183),
+    (SoundcoreModelId::A20i, 0x0283),
+    (SoundcoreModelId::A20i, 0x0481),
+    (SoundcoreModelId::Liberty2ProPlus, 0x0101),
+    (SoundcoreModelId::Liberty4, 0x0481),
+    (SoundcoreModelId::Liberty4, 0x0681),
+    (SoundcoreModelId::LibertyAir2Pro, 0x0101),
+    (SoundcoreModelId::LibertyAir2Pro, 0x0681),
+    (SoundcoreModelId::Life2Neo, 0x0101),
+    (SoundcoreModelId::LifeA2Nc, 0x0101),
+    (SoundcoreModelId::LifeA2Nc, 0x0681),
+    (SoundcoreModelId::LifeDot2Nc, 0x0101),
+    (SoundcoreModelId::LifeDot2Nc, 0x0681),
+    (SoundcoreModelId::LifeDot2s, 0x0101),
+    (SoundcoreModelId::LifeNote3, 0x0101),
+    (SoundcoreModelId::LifeNote3s, 0x0101),
+    (SoundcoreModelId::LifeP2Mini, 0x0183),
+    (SoundcoreModelId::LifeP2Mini, 0x0481),
+    (SoundcoreModelId::LifeQ30, 0x0681),
+    (SoundcoreModelId::LifeQ35, 0x0101),
+    (SoundcoreModelId::LifeQ35, 0x0681),
+    (SoundcoreModelId::LifeTune, 0x0681),
+    (SoundcoreModelId::LifeTunePro, 0x0101),
+    (SoundcoreModelId::LifeTunePro, 0x0681),
+    (SoundcoreModelId::P20i, 0x0183),
+    (SoundcoreModelId::P20i, 0x0187),
+    (SoundcoreModelId::P20i, 0x0283),
+    (SoundcoreModelId::P20i, 0x0481),
+    (SoundcoreModelId::P31i, 0x0681),
+    (SoundcoreModelId::R50iVi, 0x0101),
+    (SoundcoreModelId::R50iVi, 0x0183),
+    (SoundcoreModelId::R50iVi, 0x0187),
+    (SoundcoreModelId::R50iVi, 0x0283),
+    (SoundcoreModelId::R50iVi, 0x0481),
+];
+
 // Rule H2, per model: a command a model is listed for is one we send at all, is never sent to it on
 // one source, and is listed once.
 #[test]
@@ -991,45 +1029,7 @@ fn every_entry_says_what_kind_of_source_it_has() {
     }
     official.sort_unstable_by_key(|(m, id)| (format!("{m:?}"), *id));
     official.dedup();
-    assert_eq!(
-        official,
-        [
-            (SoundcoreModelId::A20i, 0x0183),
-            (SoundcoreModelId::A20i, 0x0283),
-            (SoundcoreModelId::A20i, 0x0481),
-            (SoundcoreModelId::Liberty2ProPlus, 0x0101),
-            (SoundcoreModelId::Liberty4, 0x0481),
-            (SoundcoreModelId::Liberty4, 0x0681),
-            (SoundcoreModelId::LibertyAir2Pro, 0x0101),
-            (SoundcoreModelId::LibertyAir2Pro, 0x0681),
-            (SoundcoreModelId::Life2Neo, 0x0101),
-            (SoundcoreModelId::LifeA2Nc, 0x0101),
-            (SoundcoreModelId::LifeA2Nc, 0x0681),
-            (SoundcoreModelId::LifeDot2Nc, 0x0101),
-            (SoundcoreModelId::LifeDot2Nc, 0x0681),
-            (SoundcoreModelId::LifeDot2s, 0x0101),
-            (SoundcoreModelId::LifeNote3, 0x0101),
-            (SoundcoreModelId::LifeNote3s, 0x0101),
-            (SoundcoreModelId::LifeP2Mini, 0x0183),
-            (SoundcoreModelId::LifeP2Mini, 0x0481),
-            (SoundcoreModelId::LifeQ30, 0x0681),
-            (SoundcoreModelId::LifeQ35, 0x0101),
-            (SoundcoreModelId::LifeQ35, 0x0681),
-            (SoundcoreModelId::LifeTune, 0x0681),
-            (SoundcoreModelId::LifeTunePro, 0x0101),
-            (SoundcoreModelId::LifeTunePro, 0x0681),
-            (SoundcoreModelId::P20i, 0x0183),
-            (SoundcoreModelId::P20i, 0x0187),
-            (SoundcoreModelId::P20i, 0x0283),
-            (SoundcoreModelId::P20i, 0x0481),
-            (SoundcoreModelId::P31i, 0x0681),
-            (SoundcoreModelId::R50iVi, 0x0101),
-            (SoundcoreModelId::R50iVi, 0x0183),
-            (SoundcoreModelId::R50iVi, 0x0187),
-            (SoundcoreModelId::R50iVi, 0x0283),
-            (SoundcoreModelId::R50iVi, 0x0481),
-        ]
-    );
+    assert_eq!(official, OFFICIAL);
 }
 
 #[test]

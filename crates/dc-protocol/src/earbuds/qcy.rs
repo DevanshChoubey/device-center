@@ -77,6 +77,8 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::Baseus
         | Protocol::Technics
         | Protocol::Haylou
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2
         | Protocol::Tozo
         | Protocol::Pixel2020
         | Protocol::PixelA
@@ -385,6 +387,17 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::CaseTones
         | What::VoiceAware
         | What::Prompts
+        | What::CallNoise
+        | What::Mistouch
+        | What::HoldVolume
+        | What::SwapSides
+        | What::DropAlert
+        | What::OneEarStereo
+        | What::ButtonSounds
+        | What::BusyLight
+        | What::RefuseCalls
+        | What::MuteReminder
+        | What::LiftToMute
         | What::SpatialAudio
         | What::Equalizer
         | What::Cancelling

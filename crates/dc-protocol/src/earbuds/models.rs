@@ -16,6 +16,7 @@ mod onemore;
 mod pixel;
 mod qcy;
 mod qcy_items;
+mod shokz;
 mod soundpeats;
 mod technics;
 mod tozo;
@@ -54,6 +55,8 @@ pub enum Maker {
     Google,
     /// Beats, by Apple.
     Beats,
+    /// Shokz.
+    Shokz,
     /// JBL.
     Jbl,
 }
@@ -137,6 +140,7 @@ pub fn all() -> impl Iterator<Item = &'static Model> {
         .chain(pixel::PIXEL)
         .chain(beats::BEATS)
         .chain(jbl::JBL)
+        .chain(shokz::SHOKZ)
 }
 
 /// The model of a Bluetooth name. It must match whole. Upper and lower case count only where two models differ by nothing
@@ -229,7 +233,10 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::OneMore
         | Protocol::Moondrop
         | Protocol::Baseus
-        | Protocol::Beats => Reach::Serial(SPP_UUID),
+        | Protocol::Beats
+        // Each Shokz model has its own service: see [`reach_of`].
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2 => Reach::Serial(SPP_UUID),
         Protocol::Pixel2020 | Protocol::PixelA => Reach::Serial(PIXEL_UUID),
         Protocol::Motorola => Reach::Serial(MOTOROLA_UUID),
         Protocol::Technics
@@ -241,6 +248,44 @@ pub const fn reach(protocol: Protocol) -> Reach {
         Protocol::Qcy | Protocol::QcyNew => QCY,
         Protocol::QcyItems | Protocol::QcyItemsOld => QCY_ITEMS,
         Protocol::Tozo => TOZO,
+    }
+}
+
+/// How the earbuds of `model` are reached: as [`reach`] says, but for a maker whose models have services of their own.
+#[must_use]
+pub fn reach_of(model: &Model) -> Reach {
+    if model.maker == Maker::Shokz {
+        return Reach::Serial(shokz::service(model.name));
+    }
+    reach(model.protocol)
+}
+
+/// Whether the earbuds of `protocol` are talked to over the serial service `service`.
+#[must_use]
+pub fn serves(protocol: Protocol, service: Uuid128) -> bool {
+    match protocol {
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::SERVICES.contains(&service),
+        Protocol::Soundpeats
+        | Protocol::EarfunGaia
+        | Protocol::Earfun
+        | Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Motorola
+        | Protocol::Baseus
+        | Protocol::Technics
+        | Protocol::Haylou
+        | Protocol::Qcy
+        | Protocol::QcyNew
+        | Protocol::QcyItems
+        | Protocol::QcyItemsOld
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA
+        | Protocol::Beats
+        | Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158 => Reach::Serial(service) == reach(protocol),
     }
 }
 
@@ -268,7 +313,7 @@ pub const AIROHA_UUID: Uuid128 = Uuid128([
 #[must_use]
 pub fn detect(facts: &DeviceFacts<'_>) -> Option<&'static Model> {
     let model = beats_by_id(facts).or_else(|| facts.name.and_then(model_by_name))?;
-    let there = match reach(model.protocol) {
+    let there = match reach_of(model) {
         Reach::Serial(service) => facts.uuids.contains(&service),
         Reach::LowEnergy(_) => true,
     };

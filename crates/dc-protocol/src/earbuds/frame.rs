@@ -23,7 +23,7 @@
 //! - Beats: `FF B2`, length of the whole (2), sequence (1 to 255), command (2), payload, CRC-32 (4), each with the lowest byte first.
 //! - `EarFun`'s own: `EF`, command (2), length, payload, the sum of length and payload, `FE`.
 
-use super::{Protocol, baseus, guard, haylou, jbl, moondrop, motorola, pixel, qcy, tozo};
+use super::{Protocol, baseus, guard, haylou, jbl, moondrop, motorola, pixel, qcy, shokz, tozo};
 use crate::gaia;
 use crate::pixel::hdlc::crc32;
 
@@ -106,10 +106,128 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Pixel2020 => pixel_frame(pixel::Slot::First, pending),
         Protocol::PixelA => pixel_frame(pixel::Slot::Second, pending),
         Protocol::Beats => beats_frame(pending),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz_frame(pending),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl_frame(pending)
         }
     }
+}
+
+/// The start of a Shokz frame, and the bytes before the value.
+const SHOKZ_START: [u8; 2] = [0xA5, 0x5A];
+const SHOKZ_HEAD: usize = 52;
+/// Longer than any value these models send to what we ask.
+const SHOKZ_MOST: usize = 512;
+const SHOKZ_SET: u32 = 1;
+const SHOKZ_GET: u32 = 2;
+const SHOKZ_NOTIFY: u32 = 3;
+
+/// CRC-16/MAXIM: polynomial 8005 reflected, starting at 0, inverted at the end.
+pub(super) fn shokz_crc(bytes: &[u8]) -> u16 {
+    let mut crc: u16 = 0;
+    for byte in bytes {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    !crc
+}
+
+fn word(bytes: &[u8], at: usize) -> Option<u32> {
+    let four = bytes.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes(four.try_into().ok()?))
+}
+
+/// `A5 5A`, the length of the whole less 8, `01 00 00 00`, the length of what follows the CRC, the CRC of it, and ten words
+/// among which the direction (28), the command (40) and the length of the value (48).
+fn shokz_frame(pending: &mut Vec<u8>) -> Option<Piece> {
+    if let Some(other) = before(pending, &SHOKZ_START) {
+        return Some(other);
+    }
+    let [_, _, low, high, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let total = usize::from(u16::from_le_bytes([low, high])).saturating_add(8);
+    if !(SHOKZ_HEAD..=SHOKZ_HEAD.saturating_add(SHOKZ_MOST)).contains(&total) {
+        // Not a frame: only its first byte is given up, a real one may follow inside.
+        return Some(Piece::Other(pending.drain(..1).collect()));
+    }
+    if pending.len() < total {
+        return None;
+    }
+    let raw: Vec<u8> = pending.drain(..total).collect();
+    let decoded = shokz_value(&raw);
+    Some(match decoded {
+        Some(frame) => Piece::Frame {
+            frame,
+            raw,
+            payload_at: SHOKZ_HEAD,
+        },
+        None => Piece::Other(raw),
+    })
+}
+
+fn shokz_value(raw: &[u8]) -> Option<Frame> {
+    let crc = u16::from_le_bytes([*raw.get(10)?, *raw.get(11)?]);
+    if crc != shokz_crc(raw.get(12..)?) {
+        return None;
+    }
+    let (direction, command) = (word(raw, 28)?, word(raw, 40)?);
+    let length = usize::try_from(word(raw, 48)?).ok()?;
+    let value = raw.get(SHOKZ_HEAD..SHOKZ_HEAD.checked_add(length)?)?;
+    if SHOKZ_HEAD.checked_add(length)? != raw.len() {
+        return None;
+    }
+    // A reply has the command with bit 15; what is reported has none.
+    let id = u16::try_from(command).ok()? & 0x7FFF;
+    let command = match direction {
+        SHOKZ_GET => id,
+        SHOKZ_SET => id | shokz::CHANGE,
+        SHOKZ_NOTIFY => id | shokz::REPORTED,
+        _ => return None,
+    };
+    Some(Frame {
+        command,
+        payload: value.to_vec(),
+    })
+}
+
+/// A request: a change has bit 14 in its number.
+fn shokz_bytes(command: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let (direction, id) = if command & shokz::CHANGE == 0 {
+        (SHOKZ_GET, command)
+    } else {
+        (SHOKZ_SET, command & !shokz::CHANGE)
+    };
+    let n = u32::try_from(payload.len()).ok()?;
+    let mut body = Vec::new();
+    for field in [
+        1,
+        n.checked_add(32)?,
+        2,
+        4,
+        direction,
+        3,
+        4,
+        u32::from(id),
+        4,
+        n,
+    ] {
+        body.extend(field.to_le_bytes());
+    }
+    body.extend(payload);
+    let mut out = SHOKZ_START.to_vec();
+    out.extend(u16::try_from(n.checked_add(44)?).ok()?.to_le_bytes());
+    out.extend([1, 0, 0, 0]);
+    out.extend(u16::try_from(n.checked_add(40)?).ok()?.to_le_bytes());
+    out.extend(shokz_crc(&body).to_le_bytes());
+    out.extend(body);
+    Some(out)
 }
 
 /// Nothing marks where one starts, so after a length that cannot be right all that has come is given up.
@@ -761,6 +879,7 @@ pub(super) fn assemble(
             race_bytes(command, &payload)
         }
         Protocol::Haylou => haylou_bytes(command, payload, sequence.to_le_bytes()[0]),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz_bytes(command, payload),
         Protocol::Qcy | Protocol::QcyNew => rcsp_bytes(command, payload, sequence.to_le_bytes()[0]),
         Protocol::QcyItems | Protocol::QcyItemsOld => qcy_items_bytes(command, payload),
         Protocol::Tozo => {
@@ -830,7 +949,9 @@ impl Decoder {
                     | Protocol::JblChip
                     | Protocol::JblAb155
                     | Protocol::JblAb1562
-                    | Protocol::JblAb158 => out.push(frame),
+                    | Protocol::JblAb158
+                    | Protocol::Shokz
+                    | Protocol::ShokzMeet2 => out.push(frame),
                 }
             }
         }
