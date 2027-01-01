@@ -4,8 +4,8 @@
 //! maker's app.
 
 use dc_core::input_keys::{
-    DepthLimits, KeyAction, KeyBinding, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer, KeyStroke,
-    OtherAction, PressDepth, RapidMove,
+    DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer,
+    KeyStroke, MediaKey, MoreKeys, MouseButton, OtherAction, PressDepth, RapidMove,
 };
 
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
@@ -21,7 +21,6 @@ const LEAST: usize = 60;
 
 const FN: &str = "the Fn key always stays the Fn key";
 const NOT_THIS: &str = "this key is for the keyboard itself, and is not changed from here";
-const ONLY_REACT: &str = "on this keyboard only how deep a key must go and how it reacts are changed from here, not what it does";
 
 /// The keys along the rows of a small keyboard, by the numbers that they type.
 const ROWS: &[u8] = &[
@@ -210,6 +209,62 @@ const TYPES: u8 = 1;
 const LAYER: u8 = 2;
 const OTHER: u8 = 3;
 
+/// The kinds of an entry that M HUB has (`src/mchose/keymap.ts` of the source): key, mouse, wheel, media, system, macro, the second jobs and the
+/// keyboard's own functions.
+const KINDS: &[u8] = &[
+    0x00, 0x10, 0x20, 0x21, 0x30, 0x40, 0x70, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0xF0,
+];
+
+/// Whether an entry is one that the keyboard keeps elsewhere, too: a second job, with its slot or its partner.
+pub(super) fn is_second_job(entry: [u8; 3]) -> bool {
+    matches!(entry[0], 0x90..=0x95)
+}
+
+/// The mouse buttons of an entry `20 mask 00`.
+const BUTTONS: [(u8, MouseButton); 5] = [
+    (1, MouseButton::Left),
+    (2, MouseButton::Right),
+    (4, MouseButton::Middle),
+    (8, MouseButton::Back),
+    (16, MouseButton::Forward),
+];
+
+/// The entry for what a person asks, or `None` for what these keyboards cannot be given from here.
+pub(super) fn entry_of(change: KeyChange) -> Option<[u8; 3]> {
+    Some(match change {
+        KeyChange::Key(key) => [0x10, key.modifiers(), key.usage()],
+        KeyChange::Off => [0x10, 0, 0],
+        KeyChange::Mouse(MouseButton::WheelUp) => [0x21, 0, 1],
+        KeyChange::Mouse(MouseButton::WheelDown) => [0x21, 0, 0xFF],
+        KeyChange::Mouse(button) => {
+            let mut all = BUTTONS.iter();
+            [0x20, all.find(|(_, b)| *b == button)?.0, 0]
+        }
+        KeyChange::Media(media) => {
+            let [low, high] = media.usage().to_le_bytes();
+            [0x30, low, high]
+        }
+        KeyChange::Function(_) | KeyChange::Original => return None,
+    })
+}
+
+/// What an entry says that is no key.
+fn other(entry: [u8; 3]) -> KeyAction {
+    let found = match entry {
+        [0x20, mask, 0] => {
+            let mut all = BUTTONS.iter();
+            all.find(|(m, _)| *m == mask).map(|(_, b)| KeyAction::Mouse(*b))
+        }
+        [0x21, 0, 1] => Some(KeyAction::Mouse(MouseButton::WheelUp)),
+        [0x21, 0, 0xFF] => Some(KeyAction::Mouse(MouseButton::WheelDown)),
+        [0x30, low, high] => {
+            MediaKey::from_usage(u16::from_le_bytes([low, high])).map(KeyAction::Media)
+        }
+        _ => None,
+    };
+    found.unwrap_or(KeyAction::Other(OtherAction::Unknown))
+}
+
 /// What the bytes of a key in a copy say.
 pub(in crate::input) fn decode(block: crate::input::razer::buttons::Block) -> KeyAction {
     match block {
@@ -217,15 +272,31 @@ pub(in crate::input) fn decode(block: crate::input::razer::buttons::Block) -> Ke
         [TYPES, _, modifiers, usage, ..] => KeyStroke::new(modifiers, usage)
             .map_or(KeyAction::Other(OtherAction::Unknown), KeyAction::Key),
         [LAYER, ..] => KeyAction::Other(OtherAction::Layer),
+        [OTHER, kind, one, two, ..] => other([kind, one, two]),
         _ => KeyAction::Other(OtherAction::Unknown),
     }
 }
 
-fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
+/// Whether these bytes of a keymap, from `from` on, can be sent: every whole entry in them is of a kind that M HUB has.
+pub(super) fn is_sound_map(from: usize, data: &[u8]) -> bool {
+    let skip = from.next_multiple_of(3).saturating_sub(from);
+    let (whole, _) = data.get(skip..).unwrap_or_default().as_chunks::<3>();
+    // A piece of nothing but zeros would take every key in it away; the keyboard's own entries are never all so.
+    let filled = whole.iter().any(|e| *e != [0, 0, 0]);
+    filled && whole.iter().all(|e| KINDS.contains(&e[0]))
+}
+
+pub(super) fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
     map.as_chunks::<3>().0.get(usize::from(place)).copied()
 }
 
 impl Values {
+    pub(super) fn set_entry(&mut self, place: u8, entry: [u8; 3]) -> Option<()> {
+        let (all, _) = self.map.as_chunks_mut::<3>();
+        *all.get_mut(usize::from(place))? = entry;
+        Some(())
+    }
+
     pub(super) fn record(&self, place: u8) -> Option<Record> {
         let (all, _) = self.table.as_chunks::<EACH>();
         all.get(usize::from(place)).copied().map(Record)
@@ -313,11 +384,13 @@ impl Values {
         values.is_known().then_some(values)
     }
 
-    /// The keys that do not react the same in both.
+    /// The keys that do not react or do the same in both.
     pub(super) fn differing(&self, now: &Self) -> Vec<u8> {
         let places = self.places().into_iter();
         places
-            .filter(|p| self.record(*p) != now.record(*p))
+            .filter(|p| {
+                self.record(*p) != now.record(*p) || entry(&self.map, *p) != entry(&now.map, *p)
+            })
             .collect()
     }
 
@@ -347,7 +420,7 @@ impl Values {
 pub(super) fn reading(
     (vendor, product): (u16, u16),
     firmware: u16,
-    tried: [bool; 2],
+    tried: [bool; 3],
     values: &Values,
 ) -> KeyReading {
     let raw = values.raw_keys().unwrap_or_default();
@@ -393,17 +466,22 @@ pub(super) fn reading(
             })
             .collect(),
         limits: Some(LIMITS),
-        not_tried: false,
-        fixed: Some(ONLY_REACT),
+        not_tried: !tried[2],
+        fixed: None,
         rapid_needs_one: false,
         let_go: false,
         top: true,
         farthest_move: None,
         one_move: false,
-        more: dc_core::input_keys::MoreKeys::default(),
+        more: MoreKeys {
+            mouse: true,
+            held: 3,
+            layers: None,
+            not_tried: !tried[2],
+        },
         layer_not_tried: false,
         layer_unsure: false,
-        media_not_tried: false,
+        media_not_tried: !tried[2],
         functions: Vec::new(),
         depths_not_tried: !tried[0],
         rapid_not_tried: !tried[1],

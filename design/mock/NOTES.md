@@ -2340,6 +2340,10 @@ that the request went out. Unsupported files say “Save it as a PNG first.” U
 "Presses again after" and "Lets go after" are one slider, "Reacts again after" (**approved 2026-12-28 by the coordinator, under the owner's delegation**), with "How far it must move, down or up: the same for both". The left Windows key and Fn have no depth, nor have the keys without a magnet. With another firmware
 than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of `in-access-depths`.
 
+## MCHOSE magnetic keyboards: the page "Keys" (2027-01-01, no new screen)
+
+The keyboards that had only "Depth" get the page "Keys" as for the other magnetic keyboards: a key, mouse buttons and wheel, media, nothing, and "Original". Fn, keys with a second job and places without a key say why they cannot be changed. The app says that nobody is known to have tried it on the model, except Ace 68 Air III and Ace 68 II.
+
 ## Magnetic keys of Wooting (no page of its own)
 
 The same two pages, with the footnotes of a keyboard that stores a change. Where the content differs:

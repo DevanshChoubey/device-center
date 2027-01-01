@@ -1,7 +1,7 @@
 //! The reports: 64 bytes without a number, `55 command 00 sum length place place 00`, then up to 56 bytes of one table. The keyboard answers with `AA` in
 //! front and the same head; the answer to a change has the bytes that were sent. The sum is that of all bytes from the length on.
 
-use super::values::{MAP, TABLE, is_sound};
+use super::values::{MAP, TABLE, is_sound, is_sound_map};
 
 /// How many bytes of a table one report has.
 pub(super) const PIECE: usize = 56;
@@ -64,6 +64,8 @@ pub(super) enum Ask {
     Read(Part, usize, usize),
     /// New bytes for the table of a profile, from there on.
     Write(u8, usize, Vec<u8>),
+    /// New bytes for what the keys do in this layer, from there on.
+    WriteMap(u8, usize, Vec<u8>),
 }
 
 fn sum(bytes: &[u8]) -> u8 {
@@ -76,9 +78,14 @@ impl Ask {
         let (part, from) = match self {
             Self::Read(part, from, _) => (*part, *from),
             Self::Write(profile, from, _) => (Part::Table(*profile), *from),
+            Self::WriteMap(layer, from, _) => (Part::Map(*layer), *from),
         };
         let (question, start, _) = part.place()?;
-        let command = if self.changes() { 0xA1 } else { question };
+        let command = match self {
+            Self::Read(..) => question,
+            Self::Write(..) => 0xA1,
+            Self::WriteMap(..) => 0x09,
+        };
         Some((command, start.checked_add(u16::try_from(from).ok()?)?))
     }
 
@@ -92,7 +99,7 @@ impl Ask {
         let [low, high] = at.to_le_bytes();
         let (count, data): (usize, &[u8]) = match self {
             Self::Read(_, _, count) => (*count, &[]),
-            Self::Write(_, _, data) => (data.len(), data),
+            Self::Write(_, _, data) | Self::WriteMap(_, _, data) => (data.len(), data),
         };
         let length = u8::try_from(count).ok().filter(|_| count <= PIECE)?;
         let sum = sum(&[length, low, high]).wrapping_add(sum(data));
@@ -104,7 +111,7 @@ impl Ask {
 
     /// Whether it changes something.
     pub(super) fn changes(&self) -> bool {
-        matches!(self, Self::Write(..))
+        matches!(self, Self::Write(..) | Self::WriteMap(..))
     }
 
     /// The questions for a whole part.
@@ -117,13 +124,26 @@ impl Ask {
     /// The changes that make the table of a profile `new` from `old`: the pieces that differ. Each has 56 bytes; the last one starts so that it ends with the
     /// table, as that of the maker's app.
     pub(super) fn writes(profile: u8, old: &[u8], new: &[u8]) -> Vec<Self> {
+        Self::pieces(old, new)
+            .map(|(from, piece)| Self::Write(profile, from, piece))
+            .collect()
+    }
+
+    /// The same for what the keys do in one layer.
+    pub(super) fn map_writes(layer: u8, old: &[u8], new: &[u8]) -> Vec<Self> {
+        Self::pieces(old, new)
+            .map(|(from, piece)| Self::WriteMap(layer, from, piece))
+            .collect()
+    }
+
+    fn pieces<'a>(old: &'a [u8], new: &'a [u8]) -> impl Iterator<Item = (usize, Vec<u8>)> + 'a {
         let pieces = (0..new.len()).step_by(PIECE).filter_map(|from| {
             let from = from.min(new.len().checked_sub(PIECE)?);
             let range = from..from.checked_add(PIECE)?;
             let piece = new.get(range.clone())?;
-            (piece != old.get(range)?).then(|| Self::Write(profile, from, piece.to_vec()))
+            (piece != old.get(range)?).then(|| (from, piece.to_vec()))
         });
-        pieces.collect()
+        pieces
     }
 
     /// What has this report, when it is one that may be sent.
@@ -135,12 +155,19 @@ impl Ask {
         let mut asks = Part::all().filter_map(|part| {
             let (question, start, length) = part.place()?;
             let from = usize::from(at.checked_sub(start)?);
-            if let (0xA1, Part::Table(profile)) = (*command, part) {
+            let piece = || {
                 let last = length.checked_sub(PIECE)?;
-                let piece = count == PIECE && from <= last && (from % PIECE == 0 || from == last);
-                let data = data.get(..count)?;
-                return (piece && is_sound(from, data))
-                    .then(|| Self::Write(profile, from, data.to_vec()));
+                let whole = count == PIECE && from <= last && (from % PIECE == 0 || from == last);
+                whole.then(|| data.get(..count)).flatten()
+            };
+            if let (0xA1, Part::Table(profile)) = (*command, part) {
+                let data = piece()?;
+                return is_sound(from, data).then(|| Self::Write(profile, from, data.to_vec()));
+            }
+            if let (0x09, Part::Map(layer)) = (*command, part) {
+                let data = piece()?;
+                return is_sound_map(from, data)
+                    .then(|| Self::WriteMap(layer, from, data.to_vec()));
             }
             let ask = Self::Read(part, from, count);
             (*command == question && Self::whole(part).contains(&ask)).then_some(ask)
@@ -182,7 +209,7 @@ pub(super) fn heard<'a>(ask: Option<&Ask>, report: &'a [u8]) -> Heard<'a> {
             // Only the first answer was seen shorter than asked for.
             Ask::Read(Part::Info, _, wanted) => data.len() <= *wanted,
             Ask::Read(_, _, wanted) => data.len() == *wanted,
-            Ask::Write(_, _, sent) => sent == data,
+            Ask::Write(_, _, sent) | Ask::WriteMap(_, _, sent) => sent == data,
         };
         let same = *command == asked && u16::from_le_bytes([*low, *high]) == at;
         (sound && whole && same).then_some(data)

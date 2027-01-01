@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthChange, KeyPosition};
+use dc_core::input_keys::{DepthChange, KeyChange, KeyPosition};
 
 use crate::headsets::descriptor::{Descriptor, OutputReport};
 
@@ -79,12 +79,13 @@ pub fn is_its_interface(d: &Descriptor) -> bool {
 }
 
 /// Whether somebody was seen to change depths on this model, and rapid trigger: "Hardware checks" in the source.
-fn tried(product: u16) -> [bool; 2] {
+fn tried(product: u16) -> [bool; 3] {
+    // Depth, rapid trigger, and what a key does (`docs/mchose-support.md` there, "Hardware checks").
     match product {
-        0x2116 => [true, true],
-        // The depth of one key.
-        0x2132 => [true, false],
-        _ => [false, false],
+        0x2116 => [true, true, true],
+        // The depth of one key, and one entry of the keymap.
+        0x2132 => [true, false, true],
+        _ => [false, false, false],
     }
 }
 
@@ -135,6 +136,11 @@ pub static SENT: &[Sent] = &[
         "set how the keys react",
         Purpose::Change { read_back: 0xA0 },
     ),
+    read_there(
+        0x09,
+        "set what the keys do",
+        Purpose::Change { read_back: 0x08 },
+    ),
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -151,7 +157,6 @@ const TELLS: &str = "the block has the debug mode, in which the keyboard tells w
 #[rustfmt::skip]
 pub static NEVER_SENT: &[NeverSent] = &[
     never(0x06, "settings of a profile, with the debug mode", TELLS),
-    never(0x09, "what the keys do", NOT_NEEDED),
     never(0x0B, "colours of the keys", NOT_NEEDED),
     never(0x0D, "macros", NOT_NEEDED),
     never(0x0E, "profiles", NOT_NEEDED),
@@ -277,6 +282,16 @@ impl Keys {
         Ok(Self::new(model, Job::Change(change), Some(backup)))
     }
 
+    pub(in crate::input) fn change_key(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: KeyChange,
+    ) -> Result<Self, NotChanged> {
+        let change = Change::key(position, change)?;
+        Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
         Self::new(model, Job::Restore, Some(backup))
     }
@@ -333,7 +348,13 @@ impl Keys {
                 self.go_to(if next < self.writes.len() {
                     Step::Write(next)
                 } else {
-                    Step::Read(Part::Table(self.values.profile), 0)
+                    let maps = |a: &Ask| matches!(a, Ask::WriteMap(..));
+                    let part = if self.writes.iter().any(maps) {
+                        Part::Map(self.layer)
+                    } else {
+                        Part::Table(self.values.profile)
+                    };
+                    Step::Read(part, 0)
                 });
             }
             Step::Listen | Step::Over => {}
@@ -425,7 +446,8 @@ impl Keys {
 
     /// Writes what is not as it should be: each piece at most once.
     fn start(&mut self, asked: Values, reading: KeyReading) {
-        let writes = Ask::writes(asked.profile, &self.values.table, &asked.table);
+        let mut writes = Ask::writes(asked.profile, &self.values.table, &asked.table);
+        writes.extend(Ask::map_writes(self.layer, &self.values.map, &asked.map));
         if writes.is_empty() {
             return self.end(KeyOutcome::Read(reading));
         }

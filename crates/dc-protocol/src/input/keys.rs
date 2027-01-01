@@ -1263,8 +1263,10 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::MchoseHe => Box::new(mchose_he::Keys::change_key(
+            model, backup, position, change,
+        )?),
         Family::Wooting
-        | Family::MchoseHe
         | Family::Corsair
         | Family::CorsairNxp
         | Family::Asus

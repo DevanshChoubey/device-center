@@ -9,8 +9,8 @@ use std::collections::VecDeque;
 
 use dc_core::Timestamp;
 use dc_core::input_keys::{
-    JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, OtherAction, PressDepth,
-    RapidDistances, RapidMove,
+    JobChange, KeyAction, KeyChange, KeyDepth, KeyJob, KeyStroke, MediaKey, MouseButton,
+    OtherAction, PressDepth, RapidDistances, RapidMove,
 };
 use proptest::prelude::*;
 
@@ -133,6 +133,14 @@ impl Keyboard {
             0x05 => part(&self.config, usize::from(self.profiles[0]) * 64),
             0x07 => part(&self.factory, 0),
             0x08 => part(&self.map, usize::from(self.config[1]) * 512),
+            0x09 => {
+                let data = sent[9..9 + count].to_vec();
+                let from = at - usize::from(self.config[1]) * 512;
+                if !self.deaf {
+                    self.map[from..from + count].copy_from_slice(&data);
+                }
+                data
+            }
             0xA0 => part(&self.table, 0),
             0xA1 => {
                 let data = sent[9..9 + count].to_vec();
@@ -260,7 +268,7 @@ fn it_tells_how_every_key_reacts_in_the_profile_in_use() {
     let of = |place: u8| reading.map.action(place.into()).unwrap();
     assert_eq!(of(place(A)), KeyAction::Key(KeyStroke::new(0, A).unwrap()));
     assert_eq!(of(FN), KeyAction::Other(OtherAction::Layer));
-    assert!(reading.kept && reading.fixed.is_some() && !reading.jobs.last_wins);
+    assert!(reading.kept && reading.fixed.is_none() && !reading.jobs.last_wins);
     assert_eq!(keyboard.changes(), [] as [usize; 0]);
 }
 
@@ -529,15 +537,10 @@ fn what_cannot_be_is_not_sent() {
     let empty = (0..128).find(|p| *p != FN && printed().iter().all(|k| k.0 != *p));
     let none = KeyOutcome::Refused(NotChanged::NoSuchKey);
     assert_eq!(change_of(empty.unwrap()), none);
-    let off = change(
-        model,
-        0,
-        &mut backup,
-        place(A).into(),
-        KeyChange::Off,
-        later(),
-    );
-    assert_eq!(off.err(), Some(NotChanged::Model));
+    // A function of a mouse is nothing that these keyboards can be given.
+    let dpi = KeyChange::Function(dc_core::input_keys::MouseFunction::DpiUp);
+    let refused = change(model, 0, &mut backup, place(A).into(), dpi, later());
+    assert_eq!(refused.err(), Some(NotChanged::NotPossible));
     let with = place(D).into();
     let pair = JobChange::Use(KeyJob::LastWins { with });
     let job = change_job(model, &mut backup, place(A).into(), pair, later());
@@ -788,4 +791,65 @@ proptest! {
         }
         prop_assert_eq!(same, bytes);
     }
+}
+
+fn give(keyboard: &mut Keyboard, backup: &mut KeyBackup, usage: u8, to: KeyChange) -> KeyOutcome {
+    let dialog = change(keyboard.model(), 0, backup, place(usage).into(), to, later()).unwrap();
+    keyboard.talk(dialog)
+}
+
+/// The bytes of a key in what the keys do, in the second profile's first layer, which the keyboard is on.
+fn entry_at(keyboard: &Keyboard, usage: u8) -> [u8; 3] {
+    let at = usize::from(place(usage)) * 3;
+    keyboard.map[at..at + 3].try_into().unwrap()
+}
+
+// derived-upstream: `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/mchose-support.md` "Key actions" and `src/mchose/keymap.ts`: `10 modifiers usage`,
+// `20 mask 00`, `30 usage low high`, and `0x08`/`0x09` for the keymap of a layer at 512 bytes each.
+#[test]
+fn what_a_key_does_is_changed_in_the_layer_in_use_and_goes_back() {
+    let mut keyboard = Keyboard::new();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let before = keyboard.map.clone();
+    let cases: [(KeyChange, [u8; 3]); 4] = [
+        (KeyChange::Key(KeyStroke::new(1, S).unwrap()), [0x10, 1, S]),
+        (KeyChange::Mouse(MouseButton::Right), [0x20, 2, 0]),
+        (KeyChange::Media(MediaKey::PlayPause), [0x30, 0xCD, 0]),
+        (KeyChange::Off, [0x10, 0, 0]),
+    ];
+    for (to, entry) in cases {
+        let reading = confirmed(give(&mut keyboard, &mut backup, A, to));
+        assert_eq!(entry_at(&keyboard, A), entry);
+        let action = reading.map.action(place(A).into()).unwrap();
+        assert_eq!(action == KeyAction::Off, to == KeyChange::Off);
+    }
+    // The write is 09, and it goes into the layer of the profile, 512 bytes a layer.
+    let writes: Vec<u16> = keyboard
+        .sent
+        .iter()
+        .filter(|s| s[2] == 0x09)
+        .map(|s| u16::from_le_bytes([s[6], s[7]]))
+        .collect();
+    assert!(!writes.is_empty() && writes.iter().all(|at| (4 * 512..5 * 512).contains(at)));
+    assert_eq!(keyboard.map.len(), before.len());
+    confirmed(give(&mut keyboard, &mut backup, A, KeyChange::Original));
+    assert_eq!(keyboard.map, before);
+    // The profile of the copy, and its depths, were not touched.
+    assert!(keyboard.sent.iter().all(|s| s[2] != 0xA1));
+}
+
+#[test]
+fn a_key_with_a_second_job_and_the_fn_key_are_left_as_they_are() {
+    let mut keyboard = Keyboard::new();
+    let at = usize::from(place(A)) * 3;
+    keyboard.map[at..at + 3].copy_from_slice(&[0x92, 0, 20]);
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    assert!(matches!(
+        give(&mut keyboard, &mut backup, A, KeyChange::Off),
+        KeyOutcome::Refused(NotChanged::ReadOnly(_))
+    ));
+    let off = change(keyboard.model(), 0, &mut backup, FN.into(), KeyChange::Off, later());
+    let refused = keyboard.talk(off.unwrap());
+    assert!(matches!(refused, KeyOutcome::Refused(NotChanged::ReadOnly(_))));
+    assert!(keyboard.sent.iter().all(|s| s[2] != 0x09));
 }
