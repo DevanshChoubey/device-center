@@ -1,8 +1,9 @@
 //! What is written for a change, and to get back to a copy.
 
-use dc_core::input_keys::{DepthChange, KeyChange, KeyPosition};
+use dc_core::input_keys::{DepthChange, JobChange, KeyChange, KeyJob, KeyPosition};
 
-use super::values::{LIMITS, MOST_DEAD, Values, entry, entry_of, is_second_job};
+use super::jobs::Job;
+use super::values::{LIMITS, MOST_DEAD, Values, entry, entry_of};
 use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 
 const NOT_THIS: &str = "this key is not changed from here";
@@ -20,6 +21,7 @@ pub(in crate::input) struct Change {
 enum To {
     Depth(DepthChange),
     Key(KeyChange),
+    Job(JobChange),
 }
 
 fn place(&KeyPosition(position): &KeyPosition) -> Result<u8, NotChanged> {
@@ -66,6 +68,14 @@ impl Change {
         })
     }
 
+    /// A key's second job.
+    pub(in crate::input) fn job(position: KeyPosition, to: JobChange) -> Result<Self, NotChanged> {
+        Ok(Self {
+            keys: vec![place(&position)?],
+            to: To::Job(to),
+        })
+    }
+
     /// How everything should be, from how it is `now`.
     pub(super) fn plan(
         &self,
@@ -90,9 +100,12 @@ impl Change {
             let on = is.read().ok_or(no_way)?.on;
             let to = match self.to {
                 To::Depth(to) => to,
+                To::Job(job) => {
+                    new.give(*key, job)?;
+                    continue;
+                }
                 To::Key(to) => {
-                    let has = entry(&now.map, *key).ok_or(no_way)?;
-                    if is_second_job(has) {
+                    if now.job(*key).is_some() {
                         return Err(NotChanged::ReadOnly(HAS_JOB));
                     }
                     let wanted = match to {
@@ -126,22 +139,41 @@ impl Change {
     }
 }
 
-/// How everything should be so that every key reacts and does as in `old`. A key with a second job, now or then, keeps what it does: its job is
-/// also kept elsewhere.
+/// How everything should be so that every key reacts and does as in `old`. A second job goes back with its slot, where the copy has the slots; one that
+/// is only shown, now or then, keeps what it does.
 pub(super) fn back(old: &Values, now: &Values) -> Values {
     let mut to = now.clone();
+    let mut moved = Vec::new();
     for key in now.places() {
         if let Some(record) = old.record(key) {
             // Both tables have 128 places.
             let _ = to.set_record(key, record);
         }
         let entries = entry(&old.map, key).zip(entry(&now.map, key));
-        if let Some((then, has)) = entries
-            && !is_second_job(then)
-            && !is_second_job(has)
-        {
-            let _ = to.set_entry(key, then);
+        let Some((then, has)) = entries else {
+            continue;
+        };
+        let jobs = (old.job(key), now.job(key));
+        match jobs {
+            (None, None) => {
+                let _ = to.set_entry(key, then);
+            }
+            (was, is) => {
+                let shown = |j: &Option<(Job, _)>| matches!(j, Some((Job::Other, _)));
+                if !old.modtap.is_empty() && !shown(&was) && !shown(&is) && (then != has || was != is)
+                {
+                    let _ = to.set_entry(key, then);
+                    moved.push((was.map(|j| j.0), is.map(|j| j.0)));
+                }
+            }
         }
+    }
+    // The slots that are no longer named, then those that are named again.
+    for (_, is) in &moved {
+        to.clear_slot(*is);
+    }
+    for (was, _) in &moved {
+        to.copy_slot(old, *was);
     }
     to
 }
@@ -154,17 +186,36 @@ pub(in crate::input) fn add_to(plan: &mut RestorePlan, copy: &[u8], now: &[u8]) 
     let to = back(&old, &now);
     // A key whose dead zone alone differs goes back, too.
     let differ = to.differing(&now);
+    let was = now.raw_depths().unwrap_or_default();
     let depths = to.raw_depths().unwrap_or_default().into_iter();
     plan.depths = depths
         .filter(|d| {
-            differ.contains(&d.position) && to.record(d.position) != now.record(d.position)
+            differ.contains(&d.position)
+                && (to.record(d.position) != now.record(d.position) || !was.contains(d))
         })
         .collect();
     let keys = to.raw_keys().unwrap_or_default().into_iter();
     plan.writes = keys
-        .filter(|k| entry(&to.map, k.position) != entry(&now.map, k.position))
+        .filter(|k| to.typed(k.position) != now.typed(k.position))
         .collect();
     let left = old.differing(&to);
     plan.left_out
         .extend(left.into_iter().map(KeyPosition::from));
+}
+
+/// The second jobs that differ between a copy and `now`, each as it was in the copy; nothing for a copy without the slots.
+pub(in crate::input) fn changed_jobs(copy: &[u8], now: &[u8]) -> Vec<(KeyPosition, KeyJob)> {
+    let Some((old, now)) = Values::stored(copy).zip(Values::stored(now)) else {
+        return Vec::new();
+    };
+    if old.modtap.is_empty() || now.modtap.is_empty() {
+        return Vec::new();
+    }
+    now.places()
+        .into_iter()
+        .filter_map(|place| {
+            let (then, has) = (old.shown_job(place)?, now.shown_job(place)?);
+            (then != has).then(|| (KeyPosition::from(place), then))
+        })
+        .collect()
 }

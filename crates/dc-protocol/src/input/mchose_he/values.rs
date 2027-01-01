@@ -5,9 +5,10 @@
 
 use dc_core::input_keys::{
     DepthLimits, KeyAction, KeyBinding, KeyChange, KeyDepth, KeyEnds, KeyJobs, KeyMap, KeyOffer,
-    KeyStroke, MediaKey, MoreKeys, MouseButton, OtherAction, PressDepth, RapidMove,
+    KeyStroke, MediaKey, MoreKeys, MouseButton, OtherAction, PairWays, PressDepth, RapidMove,
 };
 
+use super::jobs;
 use crate::input::keys::{KeyReading, Layout, RawDepth, RawJob, RawKey};
 use crate::input::rongyuan::keymap;
 
@@ -16,6 +17,10 @@ pub(super) const TABLE: usize = 1024;
 const EACH: usize = 8;
 /// What the keys do: three bytes each.
 pub(super) const MAP: usize = 384;
+/// The 32 slots of tap and hold and of the pairs, six bytes each, and the bytes of one profile.
+pub(super) const MODTAP: usize = 256;
+/// The 32 slots of the keys that stay on, three bytes each, and the bytes of one profile.
+pub(super) const TOGGLE: usize = 128;
 /// Every model has at least 68 keys.
 const LEAST: usize = 60;
 
@@ -190,6 +195,9 @@ pub(in crate::input) struct Values {
     /// What the keys do now, and what they did when it was new, which says where they are.
     pub(super) map: Vec<u8>,
     pub(super) factory: Vec<u8>,
+    /// The slots of tap and hold and of the pairs, and of the keys that stay on. Both empty in a copy of before 2027-01-01.
+    pub(super) modtap: Vec<u8>,
+    pub(super) toggle: Vec<u8>,
 }
 
 /// What an entry of three bytes does, in a form of our own: the first byte says what, the others are the entry.
@@ -214,11 +222,6 @@ const OTHER: u8 = 3;
 const KINDS: &[u8] = &[
     0x00, 0x10, 0x20, 0x21, 0x30, 0x40, 0x70, 0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0xF0,
 ];
-
-/// Whether an entry is one that the keyboard keeps elsewhere, too: a second job, with its slot or its partner.
-pub(super) fn is_second_job(entry: [u8; 3]) -> bool {
-    matches!(entry[0], 0x90..=0x95)
-}
 
 /// The mouse buttons of an entry `20 mask 00`.
 const BUTTONS: [(u8, MouseButton); 5] = [
@@ -286,6 +289,18 @@ pub(super) fn is_sound_map(from: usize, data: &[u8]) -> bool {
     filled && whole.iter().all(|e| KINDS.contains(&e[0]))
 }
 
+/// Whether these bytes of a table of slots of `size` bytes each, from `from` on, can be sent: every whole slot in them has entries of kinds that M HUB
+/// has.
+pub(super) fn is_sound_slots(from: usize, data: &[u8], size: usize) -> bool {
+    let skip = from.next_multiple_of(size).saturating_sub(from);
+    let whole = data.get(skip..).unwrap_or_default().chunks_exact(size);
+    // The slots end before the piece of a profile does; the rest is kept as it was read.
+    let end = 32_usize.saturating_mul(size).saturating_sub(from.saturating_add(skip));
+    whole
+        .take(end.checked_div(size).unwrap_or(0))
+        .all(|slot| slot.chunks_exact(3).all(|e| e.first().is_some_and(|k| KINDS.contains(k))))
+}
+
 pub(super) fn entry(map: &[u8], place: u8) -> Option<[u8; 3]> {
     map.as_chunks::<3>().0.get(usize::from(place)).copied()
 }
@@ -327,7 +342,7 @@ impl Values {
             Some(RawKey {
                 layer: 0,
                 position: place,
-                block: block(entry(&self.map, place)?),
+                block: block(self.typed(place)?),
             })
         };
         self.places().into_iter().map(one).collect()
@@ -337,9 +352,14 @@ impl Values {
     pub(super) fn raw_depths(&self) -> Option<Vec<RawDepth>> {
         let one = |place: u8| {
             let reacts = self.record(place).filter(|r| r.is_key())?.read()?;
-            // More than one action, and every kind of pair.
-            let other = matches!(entry(&self.map, place), Some([0x90..=0x95, ..]));
-            let job = if other { keymap::jobs::BY_DEPTH } else { 0 };
+            let (job, partner, hold, tap) = if self.modtap.is_empty() {
+                // A copy without the slots: a key with a second job is only known to have one.
+                let other = matches!(entry(&self.map, place), Some([0x90..=0x95, ..]));
+                let job = if other { keymap::jobs::BY_DEPTH } else { 0 };
+                (job, keymap::jobs::NOBODY, 0, [0; 4])
+            } else {
+                jobs::raw(self, place)
+            };
             Some(RawDepth {
                 position: place,
                 count: reacts.depth,
@@ -349,11 +369,7 @@ impl Values {
                 ends: None,
                 top: None,
                 deep: None,
-                job: Some(RawJob {
-                    partner: keymap::jobs::NOBODY,
-                    hold: 0,
-                    tap: [0; 4],
-                }),
+                job: Some(RawJob { partner, hold, tap }),
             })
         };
         self.places().into_iter().map(one).collect()
@@ -362,24 +378,37 @@ impl Values {
     /// Whether everything in it is known, and there are as many keys as such a keyboard has.
     pub(super) fn is_known(&self) -> bool {
         (self.table.len(), self.map.len(), self.factory.len()) == (TABLE, MAP, MAP)
+            && [(0, 0), (MODTAP, TOGGLE)].contains(&(self.modtap.len(), self.toggle.len()))
             && self.places().len() >= LEAST
             && self.raw_keys().is_some()
             && self.raw_depths().is_some()
     }
 
     pub(super) fn to_store(&self) -> Vec<u8> {
-        [&[self.profile][..], &self.table, &self.map, &self.factory].concat()
+        [
+            &[self.profile][..],
+            &self.table,
+            &self.map,
+            &self.factory,
+            &self.modtap,
+            &self.toggle,
+        ]
+        .concat()
     }
 
     pub(super) fn stored(copy: &[u8]) -> Option<Self> {
         let (profile, rest) = copy.split_first()?;
         let (table, rest) = rest.split_at_checked(TABLE)?;
-        let (map, factory) = rest.split_at_checked(MAP)?;
+        let (map, rest) = rest.split_at_checked(MAP)?;
+        let (factory, slots) = rest.split_at_checked(MAP)?;
+        let (modtap, toggle) = slots.split_at_checked(MODTAP).unwrap_or((slots, &[]));
         let values = Self {
             profile: *profile,
             table: table.to_vec(),
             map: map.to_vec(),
             factory: factory.to_vec(),
+            modtap: modtap.to_vec(),
+            toggle: toggle.to_vec(),
         };
         values.is_known().then_some(values)
     }
@@ -389,7 +418,9 @@ impl Values {
         let places = self.places().into_iter();
         places
             .filter(|p| {
-                self.record(*p) != now.record(*p) || entry(&self.map, *p) != entry(&now.map, *p)
+                self.record(*p) != now.record(*p)
+                    || entry(&self.map, *p) != entry(&now.map, *p)
+                    || self.job(*p) != now.job(*p)
             })
             .collect()
     }
@@ -462,7 +493,7 @@ pub(super) fn reading(
                 rapid: keymap::is_rapid(d.mode.unwrap_or(0)),
                 moves: keymap::moves(d),
                 ends: values.record(d.position).map(Record::ends),
-                job: keymap::jobs::job(d),
+                job: values.shown_job(d.position),
             })
             .collect(),
         limits: Some(LIMITS),
@@ -486,7 +517,14 @@ pub(super) fn reading(
         depths_not_tried: !tried[0],
         rapid_not_tried: !tried[1],
         letter_jobs: Vec::new(),
-        jobs: KeyJobs::default(),
+        jobs: KeyJobs {
+            last_wins: true,
+            one_of: Some(PairWays::Known),
+            tap_hold: true,
+            stays: true,
+            not_tried: !tried[2],
+            ..KeyJobs::default()
+        },
         kept: true,
         firmware: Some(firmware),
         raw,

@@ -1484,7 +1484,9 @@ pub fn change_job(
             Box::new(letters::Letters::change(backup, position, change)?)
         }
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
-        Family::MchoseHe => return Err(NotChanged::NotPossible),
+        Family::MchoseHe => Box::new(mchose_he::Keys::change_job(
+            model, backup, position, change,
+        )?),
         Family::Wooting => {
             let change = wooting::Change::job(model, position, change)?;
             Box::new(wooting::Keys::change(model, backup, change))
@@ -1931,6 +1933,9 @@ pub fn changed_jobs(
     }
     if via::ids(backup.layout).is_some_and(he::is) {
         return Ok(he::changed_jobs(&backup.stored, &current.stored));
+    }
+    if family(backup.layout) == Family::MchoseHe {
+        return Ok(mchose_he::changed_jobs(&backup.stored, &current.stored));
     }
     if family(backup.layout) == Family::Wooting {
         let (then, now) = (&backup.stored, &current.stored);

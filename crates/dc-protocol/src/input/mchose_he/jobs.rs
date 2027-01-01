@@ -1,0 +1,356 @@
+//! The second jobs of a key: a pair of which one counts, tap and hold, and a key that stays on.
+//!
+//! Source: `OpenMouse-Project/keyboard-protocol` 518e27c7, `docs/mchose-support.md` "Rapid snap and SOCD pairs" and "Key actions", and
+//! `src/mchose/advanced.ts`: a reading of M HUB, the maker's app. Its authors made an SOCD pair, a rapid snap pair, a mod-tap and a toggle on a real
+//! Ace 68 Air III and Ace 68 II, read them back, and removed them again byte for byte.
+//!
+//! A key with one has an entry `type slot number` in the keymap. Mod-tap (`92`) names a slot of the table of 32 (tap, hold) and how long a tap is at
+//! most, in steps of 10 ms. A pair (`94`, SOCD) has a slot for each key, `{ tap: its own, hold: the other's }`, and names the other key; which of them
+//! counts is in the upper half of byte 1 of each key's travel record: 0 the last, 1 this one, 2 the other, 3 neither. A key that stays (`91`) names a
+//! slot of the table of what it holds. The other kinds (`90` DKS, `93` rapid snap, `95` layer tap) are only shown.
+
+use dc_core::input_keys::{Counts, JobChange, KeyChange, KeyJob, KeyPosition, KeyStroke};
+
+use super::values::{Values, entry};
+use crate::input::keys::NotChanged;
+use crate::input::rongyuan::keymap;
+
+const MOD_TAP: u8 = 0x92;
+const PAIR: u8 = 0x94;
+const TOGGLE: u8 = 0x91;
+/// The slots of each table.
+const SLOTS: u8 = 32;
+/// How long a tap is at most, in the steps of the keyboard.
+const LONGEST_TAP: u16 = 100;
+
+const HAS_JOB: &str = "this key has a second job already; take that off first";
+const OTHER_HAS_JOB: &str = "the other key has a second job already; take that off first";
+const NO_KEY: &str = "this key does not type a key now, and it is not known how it works with a second job";
+const SAME: &str = "a key cannot be a pair with itself";
+const NO_ROOM: &str = "this keyboard has no room for another key of that kind; take one off first";
+const NOT_OURS: &str = "this key has a job that is only shown here; change that in M HUB";
+
+/// What a key's second job is, as far as it is changed here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Job {
+    /// With its slot, what a tap types, and how long in steps of 10 ms.
+    ModTap { slot: u8, tap: [u8; 3], time: u8 },
+    /// With its slot and the place of the other key.
+    Pair { slot: u8, with: u8 },
+    /// With its slot.
+    Stays { slot: u8 },
+    /// Only shown.
+    Other,
+}
+
+/// The bytes of slot `slot` of a table of `record` bytes each.
+fn record(table: &[u8], slot: u8, record: usize) -> Option<&[u8]> {
+    let from = usize::from(slot).checked_mul(record)?;
+    table.get(from..from.checked_add(record)?)
+}
+
+fn three(bytes: &[u8]) -> Option<[u8; 3]> {
+    bytes.first_chunk().copied()
+}
+
+/// Whether an entry types one key, as a second job needs.
+fn types(entry: [u8; 3]) -> bool {
+    matches!(entry, [0x10, held, usage] if held != 0 || usage != 0)
+}
+
+impl Values {
+    /// The second job of the key at `place`, with what the key types beside it. `None` for a key without one.
+    pub(super) fn job(&self, place: u8) -> Option<(Job, Option<[u8; 3]>)> {
+        let [kind, slot, number] = entry(&self.map, place)?;
+        if !matches!(kind, 0x90..=0x95) {
+            return None;
+        }
+        let modtap = || record(&self.modtap, slot, 6).filter(|_| slot < SLOTS);
+        let known = match kind {
+            MOD_TAP => modtap().and_then(|r| {
+                let (tap, hold) = (three(r)?, three(r.get(3..)?)?);
+                let job = Job::ModTap {
+                    slot,
+                    tap,
+                    time: number,
+                };
+                (types(tap) && types(hold)).then_some((job, hold))
+            }),
+            PAIR => modtap().and_then(|r| {
+                let own = three(r)?;
+                let back = entry(&self.map, number)?;
+                let paired = number != place && back[0] == PAIR && back[2] == place;
+                (paired && types(own)).then_some((Job::Pair { slot, with: number }, own))
+            }),
+            TOGGLE => record(&self.toggle, slot, 3)
+                .filter(|_| slot < SLOTS)
+                .and_then(three)
+                .filter(|held| types(*held))
+                .map(|held| (Job::Stays { slot }, held)),
+            _ => None,
+        };
+        Some(known.map_or((Job::Other, None), |(job, own)| (job, Some(own))))
+    }
+
+    /// What the key types beside its second job, or what its entry says.
+    pub(super) fn typed(&self, place: u8) -> Option<[u8; 3]> {
+        match self.job(place) {
+            Some((_, Some(own))) => Some(own),
+            Some((_, None)) | None => entry(&self.map, place),
+        }
+    }
+
+    /// The job in the words of the rest of this program.
+    pub(super) fn shown_job(&self, place: u8) -> Option<KeyJob> {
+        let Some((job, _)) = self.job(place) else {
+            return Some(KeyJob::None);
+        };
+        Some(match job {
+            Job::ModTap { tap, time, .. } => match tap_key(tap) {
+                Some(tap) => KeyJob::TapHold {
+                    tap,
+                    within: u16::from(time).saturating_mul(10),
+                },
+                None => KeyJob::Other,
+            },
+            Job::Pair { with, .. } => {
+                let with = KeyPosition::from(with);
+                match self.record(place)?.0[1] >> 4 {
+                    0 => KeyJob::LastWins { with },
+                    1 => KeyJob::OneOf {
+                        with,
+                        counts: Counts::This,
+                    },
+                    2 => KeyJob::OneOf {
+                        with,
+                        counts: Counts::Other,
+                    },
+                    3 => KeyJob::OneOf {
+                        with,
+                        counts: Counts::Neither,
+                    },
+                    _ => KeyJob::Other,
+                }
+            }
+            Job::Stays { .. } => KeyJob::Stays { repeats: false },
+            Job::Other => KeyJob::Other,
+        })
+    }
+
+    fn free(&self, table: &[u8], size: usize, taken: &[u8]) -> Result<u8, NotChanged> {
+        (0..SLOTS)
+            .filter(|slot| !taken.contains(slot))
+            .find(|slot| record(table, *slot, size).is_some_and(|r| r.iter().all(|b| *b == 0)))
+            .ok_or(NotChanged::ReadOnly(NO_ROOM))
+    }
+
+    fn set_slot(&mut self, toggle: bool, slot: u8, bytes: &[u8]) -> Option<()> {
+        let table = if toggle {
+            &mut self.toggle
+        } else {
+            &mut self.modtap
+        };
+        let from = usize::from(slot).checked_mul(bytes.len())?;
+        table
+            .get_mut(from..from.checked_add(bytes.len())?)?
+            .copy_from_slice(bytes);
+        Some(())
+    }
+
+    /// Which of the two keys counts: the upper half of byte 1 of the record of each.
+    fn set_rule(&mut self, place: u8, rule: u8) -> Option<()> {
+        let mut record = self.record(place)?;
+        record.0[1] = record.0[1] & 0x0F | rule << 4;
+        self.set_record(place, record)
+    }
+
+    /// Empties the slot of a job.
+    pub(super) fn clear_slot(&mut self, job: Option<Job>) {
+        let _ = match job {
+            Some(Job::ModTap { slot, .. } | Job::Pair { slot, .. }) => {
+                self.set_slot(false, slot, &[0; 6])
+            }
+            Some(Job::Stays { slot }) => self.set_slot(true, slot, &[0; 3]),
+            Some(Job::Other) | None => None,
+        };
+    }
+
+    /// Takes the slot of a job of `other` back as it is there.
+    pub(super) fn copy_slot(&mut self, other: &Self, job: Option<Job>) {
+        let (toggle, slot, size) = match job {
+            Some(Job::ModTap { slot, .. } | Job::Pair { slot, .. }) => (false, slot, 6),
+            Some(Job::Stays { slot }) => (true, slot, 3),
+            Some(Job::Other) | None => return,
+        };
+        let table = if toggle {
+            &other.toggle
+        } else {
+            &other.modtap
+        };
+        if let Some(bytes) = record(table, slot, size).map(<[u8]>::to_vec) {
+            let _ = self.set_slot(toggle, slot, &bytes);
+        }
+    }
+
+    /// Takes the second job of the key at `place` off: it, and the other key of a pair, type what they typed beside it.
+    pub(super) fn take_off(&mut self, place: u8) -> Result<(), NotChanged> {
+        let no_way = NotChanged::NoWayBack;
+        let Some((job, own)) = self.job(place) else {
+            return Ok(());
+        };
+        let own = own.ok_or(NotChanged::ReadOnly(NOT_OURS))?;
+        match job {
+            Job::ModTap { slot, .. } => self.set_slot(false, slot, &[0; 6]),
+            Job::Stays { slot } => self.set_slot(true, slot, &[0; 3]),
+            Job::Pair { slot, with } => {
+                let Some((Job::Pair { slot: other, .. }, Some(back))) = self.job(with) else {
+                    return Err(no_way);
+                };
+                self.set_entry(with, back).ok_or(no_way)?;
+                self.set_rule(with, 0).ok_or(no_way)?;
+                self.set_rule(place, 0).ok_or(no_way)?;
+                self.set_slot(false, slot, &[0; 6]).ok_or(no_way)?;
+                self.set_slot(false, other, &[0; 6])
+            }
+            Job::Other => return Err(NotChanged::ReadOnly(NOT_OURS)),
+        }
+        .ok_or(no_way)?;
+        self.set_entry(place, own).ok_or(no_way)
+    }
+
+    /// Gives the key at `place` what is asked. It must have no second job, or be a pair with the same other key.
+    pub(super) fn give(&mut self, place: u8, change: JobChange) -> Result<(), NotChanged> {
+        let JobChange::Use(job) = change else {
+            return self.take_off(place);
+        };
+        let no_way = NotChanged::NoWayBack;
+        let has = self.job(place);
+        let partner = match job {
+            KeyJob::LastWins { with } | KeyJob::OneOf { with, .. } => {
+                let with = u8::try_from(with.0).ok().filter(|p| *p < 128);
+                let with = with.ok_or(NotChanged::NoSuchKey)?;
+                if with == place {
+                    return Err(NotChanged::ReadOnly(SAME));
+                }
+                Some(with)
+            }
+            KeyJob::None
+            | KeyJob::TapHold { .. }
+            | KeyJob::Stays { .. }
+            | KeyJob::ByDepth(_)
+            | KeyJob::Other => None,
+        };
+        // The same two keys in another way: only which counts changes.
+        let same = match has {
+            Some((Job::Pair { with, .. }, _)) => partner == Some(with),
+            Some((Job::ModTap { .. } | Job::Stays { .. } | Job::Other, _)) | None => false,
+        };
+        let rule = match job {
+            KeyJob::LastWins { .. } => Some(0),
+            KeyJob::OneOf { counts, .. } => Some(match counts {
+                Counts::This => 1,
+                Counts::Other => 2,
+                Counts::Neither => 3,
+                Counts::Deeper => return Err(NotChanged::NotPossible),
+            }),
+            KeyJob::None
+            | KeyJob::TapHold { .. }
+            | KeyJob::Stays { .. }
+            | KeyJob::ByDepth(_)
+            | KeyJob::Other => None,
+        };
+        let mirrored = |rule: u8| match rule {
+            1 => 2,
+            2 => 1,
+            other => other,
+        };
+        if let (true, Some(rule), Some(with)) = (same, rule, partner) {
+            self.set_rule(place, rule).ok_or(no_way)?;
+            return self.set_rule(with, mirrored(rule)).ok_or(no_way);
+        }
+        if has.is_some() {
+            return Err(NotChanged::ReadOnly(HAS_JOB));
+        }
+        let own = entry(&self.map, place)
+            .filter(|e| types(*e))
+            .ok_or(NotChanged::ReadOnly(NO_KEY))?;
+        match (job, partner, rule) {
+            (KeyJob::LastWins { .. } | KeyJob::OneOf { .. }, Some(with), Some(rule)) => {
+                if self.job(with).is_some() {
+                    return Err(NotChanged::ReadOnly(OTHER_HAS_JOB));
+                }
+                let other = entry(&self.map, with)
+                    .filter(|e| types(*e))
+                    .ok_or(NotChanged::ReadOnly(NO_KEY))?;
+                let first = self.free(&self.modtap, 6, &[])?;
+                let second = self.free(&self.modtap, 6, &[first])?;
+                self.set_slot(false, first, &[own, other].concat())
+                    .ok_or(no_way)?;
+                self.set_slot(false, second, &[other, own].concat())
+                    .ok_or(no_way)?;
+                self.set_entry(place, [PAIR, first, with]).ok_or(no_way)?;
+                self.set_entry(with, [PAIR, second, place]).ok_or(no_way)?;
+                self.set_rule(place, rule).ok_or(no_way)?;
+                self.set_rule(with, mirrored(rule)).ok_or(no_way)
+            }
+            (KeyJob::TapHold { tap, within }, _, _) => {
+                let time = u8::try_from(within / 10)
+                    .ok()
+                    .filter(|t| within.is_multiple_of(10) && (1..=LONGEST_TAP).contains(&u16::from(*t)))
+                    .ok_or(NotChanged::NotPossible)?;
+                // A tap types one key with one modifier at most.
+                if tap.modifiers().count_ones() > 1 {
+                    return Err(NotChanged::NotPossible);
+                }
+                let tap = crate::input::mchose_he::values::entry_of(KeyChange::Key(tap))
+                    .ok_or(NotChanged::NotPossible)?;
+                let slot = self.free(&self.modtap, 6, &[])?;
+                self.set_slot(false, slot, &[tap, own].concat())
+                    .ok_or(no_way)?;
+                self.set_entry(place, [MOD_TAP, slot, time]).ok_or(no_way)
+            }
+            (KeyJob::Stays { repeats: false }, _, _) => {
+                let slot = self.free(&self.toggle, 3, &[])?;
+                self.set_slot(true, slot, &own).ok_or(no_way)?;
+                self.set_entry(place, [TOGGLE, slot, 0]).ok_or(no_way)
+            }
+            _ => Err(NotChanged::NotPossible),
+        }
+    }
+}
+
+/// The key a tap types, when it is one this program knows.
+fn tap_key([kind, held, usage]: [u8; 3]) -> Option<KeyStroke> {
+    let tap = KeyStroke::new(held, usage).filter(|_| kind == 0x10)?;
+    (tap.modifiers().count_ones() <= 1).then_some(tap)
+}
+
+/// What a job is in the numbers that the rest of this program has for magnetic keys: the mode bits, the other key, how long a tap is, and what a
+/// tap types.
+pub(super) fn raw(values: &Values, place: u8) -> (u8, u8, u8, [u8; 4]) {
+    let nobody = keymap::jobs::NOBODY;
+    let none = (0, nobody, 0, [0; 4]);
+    match values.shown_job(place) {
+        Some(KeyJob::None) | None => none,
+        Some(KeyJob::LastWins { with }) => (
+            keymap::jobs::LAST_WINS,
+            u8::try_from(with.0).unwrap_or(nobody),
+            0,
+            [0; 4],
+        ),
+        Some(KeyJob::OneOf { with, counts }) => (
+            keymap::jobs::one_of(counts),
+            u8::try_from(with.0).unwrap_or(nobody),
+            0,
+            [0; 4],
+        ),
+        Some(KeyJob::TapHold { tap, within }) => (
+            keymap::jobs::TAP_HOLD,
+            nobody,
+            u8::try_from(within / 10).unwrap_or(0),
+            keymap::encode(KeyChange::Key(tap)).unwrap_or_default(),
+        ),
+        Some(KeyJob::Stays { .. }) => (keymap::jobs::STAYS, nobody, 0, [0; 4]),
+        Some(KeyJob::ByDepth(_) | KeyJob::Other) => (keymap::jobs::BY_DEPTH, nobody, 0, [0; 4]),
+    }
+}

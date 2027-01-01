@@ -2342,7 +2342,7 @@ than 4.16.8 the page says so and nothing is sent. The rule for Linux is that of 
 
 ## MCHOSE magnetic keyboards: the page "Keys" (2027-01-01, no new screen)
 
-The keyboards that had only "Depth" get the page "Keys" as for the other magnetic keyboards: a key, mouse buttons and wheel, media, nothing, and "Original". Fn, keys with a second job and places without a key say why they cannot be changed. The app says that nobody is known to have tried it on the model, except Ace 68 Air III and Ace 68 II.
+The keyboards that had only "Depth" get the page "Keys" as for the other magnetic keyboards: a key, mouse buttons and wheel, media, nothing, and "Original". Fn, keys with a second job and places without a key say why they cannot be changed. The app says that nobody is known to have tried it on the model, except Ace 68 Air III and Ace 68 II. The page "Second jobs" is the one the other magnetic keyboards have: one of two (with "Last key wins"), tap and hold with a time, and a key that stays on.
 
 ## Magnetic keys of Wooting (no page of its own)
 

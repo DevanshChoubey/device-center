@@ -11,7 +11,7 @@
 use std::time::Duration;
 
 use dc_core::ReadError;
-use dc_core::input_keys::{DepthChange, KeyChange, KeyPosition};
+use dc_core::input_keys::{DepthChange, JobChange, KeyChange, KeyPosition};
 
 use crate::headsets::descriptor::{Descriptor, OutputReport};
 
@@ -21,10 +21,11 @@ use super::{Channel, Conversation, Exchange, Family, Found, Kind, Model, Plug, P
 
 mod change;
 mod frame;
+mod jobs;
 mod values;
 
 use change::back;
-pub(in crate::input) use change::{Change, add_to};
+pub(in crate::input) use change::{Change, add_to, changed_jobs};
 use frame::{Ask, Heard, PROFILES, Part, heard};
 use values::{Values, reading};
 pub(in crate::input) use values::{decode, ends, is_whole};
@@ -131,6 +132,8 @@ pub static SENT: &[Sent] = &[
     read_there(0x07, "what the keys did when it was new", Purpose::Ask),
     read_there(0x08, "what the keys do", Purpose::Ask),
     read_there(0xA0, "how the keys react", Purpose::Ask),
+    read_there(0xA4, "the slots of tap and hold, and of pairs", Purpose::Ask),
+    read_there(0xA6, "the slots of keys that stay on", Purpose::Ask),
     read_there(
         0xA1,
         "set how the keys react",
@@ -140,6 +143,16 @@ pub static SENT: &[Sent] = &[
         0x09,
         "set what the keys do",
         Purpose::Change { read_back: 0x08 },
+    ),
+    read_there(
+        0xA5,
+        "set the slots of tap and hold, and of pairs",
+        Purpose::Change { read_back: 0xA4 },
+    ),
+    read_there(
+        0xA7,
+        "set the slots of keys that stay on",
+        Purpose::Change { read_back: 0xA6 },
     ),
 ];
 
@@ -167,8 +180,6 @@ pub static NEVER_SENT: &[NeverSent] = &[
     never(0x83, "firmware", FIRMWARE),
     never(0x84, "firmware", FIRMWARE),
     never(0xA3, "several actions of a key", NOT_NEEDED),
-    never(0xA5, "tap and hold, and pairs", NOT_NEEDED),
-    never(0xA7, "keys that stay on", NOT_NEEDED),
     never(0xA8, "start of the calibration", CALIBRATES),
     never(0xA9, "end of the calibration", CALIBRATES),
     never(0xB1, "calibration once more", CALIBRATES),
@@ -292,6 +303,16 @@ impl Keys {
         Ok(Self::new(model, Job::Change(change), Some(backup)))
     }
 
+    pub(in crate::input) fn change_job(
+        model: &'static Model,
+        backup: &KeyBackup,
+        position: KeyPosition,
+        change: JobChange,
+    ) -> Result<Self, NotChanged> {
+        let change = Change::job(position, change)?;
+        Ok(Self::new(model, Job::Change(change), Some(backup)))
+    }
+
     pub(in crate::input) fn restore(model: &'static Model, backup: &KeyBackup) -> Self {
         Self::new(model, Job::Restore, Some(backup))
     }
@@ -348,7 +369,7 @@ impl Keys {
                 self.go_to(if next < self.writes.len() {
                     Step::Write(next)
                 } else {
-                    let maps = |a: &Ask| matches!(a, Ask::WriteMap(..));
+                    let maps = |a: &Ask| matches!(a, Ask::Write(Part::Map(_), ..));
                     let part = if self.writes.iter().any(maps) {
                         Part::Map(self.layer)
                     } else {
@@ -396,6 +417,14 @@ impl Keys {
             }
             Part::Table(_) => {
                 self.values.table = all;
+                Part::ModTap(self.values.profile)
+            }
+            Part::ModTap(_) => {
+                self.values.modtap = all;
+                Part::Toggle(self.values.profile)
+            }
+            Part::Toggle(_) => {
+                self.values.toggle = all;
                 return self.all_is_read();
             }
         };
@@ -444,10 +473,34 @@ impl Keys {
         }
     }
 
+    /// The pieces that make what is there `asked`. A slot is filled before a key names it, and emptied only after no key names it any more.
+    fn writes_for(&self, asked: &Values) -> Vec<Ask> {
+        let now = &self.values;
+        let profile = asked.profile;
+        // Every slot with what is to be in it, and with what is in it now where it is to be emptied.
+        let between = |old: &[u8], new: &[u8], size: usize| {
+            let mut all = new.to_vec();
+            for (slot, was) in all.chunks_mut(size).zip(old.chunks(size)) {
+                if slot.iter().all(|b| *b == 0) {
+                    slot.copy_from_slice(was);
+                }
+            }
+            all
+        };
+        let modtap = between(&now.modtap, &asked.modtap, 6);
+        let toggle = between(&now.toggle, &asked.toggle, 3);
+        let mut writes = Ask::writes(Part::ModTap(profile), &now.modtap, &modtap);
+        writes.extend(Ask::writes(Part::Toggle(profile), &now.toggle, &toggle));
+        writes.extend(Ask::writes(Part::Map(self.layer), &now.map, &asked.map));
+        writes.extend(Ask::writes(Part::ModTap(profile), &modtap, &asked.modtap));
+        writes.extend(Ask::writes(Part::Toggle(profile), &toggle, &asked.toggle));
+        writes.extend(Ask::writes(Part::Table(profile), &now.table, &asked.table));
+        writes
+    }
+
     /// Writes what is not as it should be: each piece at most once.
     fn start(&mut self, asked: Values, reading: KeyReading) {
-        let mut writes = Ask::writes(asked.profile, &self.values.table, &asked.table);
-        writes.extend(Ask::map_writes(self.layer, &self.values.map, &asked.map));
+        let writes = self.writes_for(&asked);
         if writes.is_empty() {
             return self.end(KeyOutcome::Read(reading));
         }
