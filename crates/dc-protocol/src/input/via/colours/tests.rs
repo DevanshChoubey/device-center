@@ -9,7 +9,7 @@ use dc_core::input::Colour;
 
 use super::super::{MESSAGE, MODEL};
 use super::*;
-use crate::input::key_colours::{change, has, read};
+use crate::input::key_colours::{ZoneLook, change, has, read};
 use crate::input::{Family, guard};
 
 /// A Keychron K2 HE: 6 rows, 16 columns, 84 keys and 84 lights (`k2_he/ansi/config.h`).
@@ -27,6 +27,11 @@ struct Keyboard {
     flash: Vec<[u8; 3]>,
     effect: [u8; 2],
     count: u8,
+    /// The zone of every light, and the two lists of five effects.
+    zones: Vec<u8>,
+    lists: Vec<[u8; 8]>,
+    /// It knows nothing of zones.
+    no_zones: bool,
     /// How often it wrote to the memory that lasts.
     stored: usize,
     /// This light does not take a colour.
@@ -50,6 +55,15 @@ impl Keyboard {
             ram: lights,
             effect: [2, 2],
             count: 84,
+            zones: vec![0; 84],
+            // What the firmware puts there (`keychron_rgb.c`, `eeconfig_reset_custom_rgb`).
+            lists: {
+                let mut lists = vec![[0; 8]; 10];
+                lists[0] = [5, 0, 255, 127, 0x88, 0x13, 0, 0];
+                lists[5] = [2, 0, 255, 127, 0x88, 0x13, 0, 0];
+                lists
+            },
+            no_zones: false,
             stored: 0,
             stubborn: None,
             mute_from: usize::MAX,
@@ -98,6 +112,33 @@ impl Keyboard {
                             }
                         }
                     }
+                    11 if self.no_zones => answer[3] = 1,
+                    11 => answer[4..6].copy_from_slice(&[2, 5]),
+                    12 => {
+                        let from = usize::from(data[0]);
+                        let all = &self.zones[from..from + usize::from(data[1])];
+                        answer[4..4 + all.len()].copy_from_slice(all);
+                    }
+                    13 => {
+                        let from = usize::from(data[0]);
+                        for n in 0..usize::from(data[1]) {
+                            assert!(data[2 + n] < 2, "no such zone");
+                            self.zones[from + n] = data[2 + n];
+                        }
+                    }
+                    14 => {
+                        let from = usize::from(data[0]) * 5 + usize::from(data[1]);
+                        for n in 0..usize::from(data[2]) {
+                            answer[4 + n * 8..][..8].copy_from_slice(&self.lists[from + n]);
+                        }
+                    }
+                    15 => {
+                        let from = usize::from(data[0]) * 5 + usize::from(data[1]);
+                        for n in 0..usize::from(data[2]) {
+                            let entry = data[3 + n * 8..][..8].try_into().unwrap();
+                            self.lists[from + n] = entry;
+                        }
+                    }
                     other => panic!("{other:02X} is never sent"),
                 }
             }
@@ -135,7 +176,7 @@ impl Keyboard {
 
     /// The messages that changed something.
     fn changes(&self) -> Vec<&[u8]> {
-        let changes = |s: &&Vec<u8>| matches!(s[1..3], [7 | 9, _] | [0xA8, 2 | 10]);
+        let changes = |s: &&Vec<u8>| matches!(s[1..3], [7 | 9, _] | [0xA8, 2 | 10 | 13 | 15]);
         self.sent.iter().filter(changes).map(|s| &s[1..]).collect()
     }
 
@@ -267,13 +308,20 @@ fn no_message_reaches_beyond_the_last_light() {
     assert!(allowed(&[0x0A, 103, 9]) && allowed(&[0x0A, 111, 1]) && allowed(&[0x09, 103, 9]));
     assert!(!allowed(&[0x0A, 104, 9]) && !allowed(&[0x0A, 112, 1]) && !allowed(&[0x09, 104, 9]));
     assert!(!allowed(&[0x0A, 0, 0]) && !allowed(&[0x0A, 0, 10]) && !allowed(&[0x0A, 250, 9]));
-    // The lamps, the kind of light and the zones.
-    for command in [3, 4, 7, 8, 11, 12, 13, 14, 15, 16] {
+    // The lamps and the kind of light.
+    for command in [3, 4, 7, 8, 16] {
         assert!(
             !allowed(&[command]) && !allowed(&[command, 0, 1]),
             "{command}"
         );
     }
+    // The zones: no zone but the two, nothing beyond the last light or the last place of a list, and in a list no effect from the zones on.
+    assert!(allowed(&[12, 0, 29]) && allowed(&[13, 0, 2, 1, 0]) && allowed(&[14, 1, 3, 2]));
+    assert!(!allowed(&[12, 100, 29]) && !allowed(&[12, 0, 30]) && !allowed(&[13, 0, 2, 2, 0]));
+    assert!(!allowed(&[13, 0, 29]) && !allowed(&[14, 2, 0, 1]) && !allowed(&[14, 0, 3, 3]));
+    assert!(allowed(&[15, 0, 0, 1, 23, 0, 0, 0, 0, 0, 0, 0]));
+    assert!(!allowed(&[15, 0, 0, 1, 24, 0, 0, 0, 0, 0, 0, 0]));
+    assert!(!allowed(&[15, 0, 5, 1, 1, 0, 0, 0, 0, 0, 0, 0]));
     let lines = LIGHTS.lines().filter(|l| !l.starts_with('#'));
     let counts = lines.map(|l| l.split(' ').nth(2).unwrap().parse::<u8>().unwrap());
     let counts: Vec<_> = counts.collect();
@@ -308,6 +356,8 @@ fn black_a_place_without_a_key_and_a_copy_of_another_are_refused() {
     let copy = LightCopy {
         lights: vec![[0; 3]; 61],
         effect: 1,
+        zones: Vec::new(),
+        lists: Vec::new(),
     };
     let black = Colour { r: 0, g: 0, b: 0 };
     let wishes = [
@@ -336,4 +386,66 @@ fn the_colour_of_the_copy_is_its_bytes() {
     assert_eq!(keyboard.of(W), [0, 255, 7]);
     assert!(matches!(keyboard.wish(paint(old)), End::Confirmed(_)));
     assert_eq!(keyboard.of(W), [171, 254, 7]);
+}
+
+const GREEN: Colour = Colour { r: 0, g: 255, b: 0 };
+
+#[test]
+fn the_zones_of_the_keys_and_their_effects_are_read() {
+    let mut keyboard = Keyboard::new();
+    keyboard.zones[light_of(W.0.into()).unwrap()] = 1;
+    let colours = keyboard.read();
+    let zone = |key| colours.zones().into_iter().find(|z| z.0 == key).unwrap().1;
+    assert_eq!((zone(W), zone(A)), (1, 0));
+    let looks = colours.looks();
+    assert_eq!(looks.len(), 2);
+    assert_eq!((looks[0].0.effect, looks[1].0.effect, looks[0].1), (5, 2, 0));
+    assert!(!colours.are_zones_shown());
+    assert_eq!(keyboard.changes(), NOTHING_SENT);
+}
+
+// derived-upstream: `Keychron/qmk_firmware` 57e682ca, `keyboards/keychron/common/rgb/keychron_rgb.c` L212-L280.
+#[test]
+fn keys_go_to_a_zone_which_gets_an_effect_and_both_come_back() {
+    let mut keyboard = Keyboard::new();
+    let copy = keyboard.read().copy().clone();
+    let end = keyboard.wish(Wish::Zone(vec![W, A], 1));
+    let End::Confirmed(said) = end else {
+        panic!("{end:?}");
+    };
+    assert_eq!(said.zones().into_iter().filter(|z| z.1 == 1).count(), 2);
+    let look = ZoneLook {
+        effect: 1,
+        colour: GREEN,
+        speed: 100,
+    };
+    assert!(matches!(keyboard.wish(Wish::ZoneLook(1, look)), End::Confirmed(_)));
+    // The first place has it, and the others are empty.
+    assert_eq!(keyboard.lists[5][..4], [1, 85, 255, 100]);
+    assert!(keyboard.lists[6..10].iter().all(|e| e[0] == 0));
+    assert_eq!(keyboard.lists[0][0], 5, "the other zone is as it was");
+    assert!(matches!(keyboard.wish(Wish::ShowZones), End::Confirmed(_)));
+    assert_eq!(keyboard.effect[0], 24);
+    assert!(matches!(
+        keyboard.wish(Wish::ZonesBack(copy.clone())),
+        End::Confirmed(_)
+    ));
+    assert!(matches!(keyboard.wish(Wish::EffectBack(copy.clone())), End::Confirmed(_)));
+    let after = keyboard.read();
+    assert!(after.has_the_zones_of(&copy) && after.has_the_effect_of(&copy));
+    assert_eq!(keyboard.stored, 3, "once for each change of lights or zones");
+}
+
+#[test]
+fn a_keyboard_without_zones_keeps_its_colours_and_is_given_no_zone() {
+    let mut keyboard = Keyboard::new();
+    keyboard.no_zones = true;
+    let colours = keyboard.read();
+    assert!(colours.zones().is_empty() && colours.looks().is_empty());
+    assert!(matches!(keyboard.wish(Wish::Zone(vec![W], 1)), End::Refused(_)));
+    assert_eq!(keyboard.changes(), NOTHING_SENT);
+    assert!(matches!(
+        keyboard.wish(Wish::Paint(vec![(W, RED)], None)),
+        End::Confirmed(_)
+    ));
 }

@@ -581,6 +581,36 @@ pub static SENT: &[Sent] = &[
         Purpose::Change { read_back: 0xA809 },
         common!("rgb/keychron_rgb.c#L196-L209"),
     ),
+    lights(
+        0xA80B,
+        "how many zones it has",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L212-L217"),
+    ),
+    lights(
+        0xA80C,
+        "the zones of a few lights",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L219-L227"),
+    ),
+    lights(
+        0xA80D,
+        "set the zones of a few lights",
+        Purpose::Change { read_back: 0xA80C },
+        common!("rgb/keychron_rgb.c#L229-L239"),
+    ),
+    lights(
+        0xA80E,
+        "the effects of a zone",
+        Purpose::Ask,
+        common!("rgb/keychron_rgb.c#L242-L258"),
+    ),
+    lights(
+        0xA80F,
+        "set the effects of a zone",
+        Purpose::Change { read_back: 0xA80E },
+        common!("rgb/keychron_rgb.c#L260-L280"),
+    ),
     not_seen(
         0xA901,
         "the version of the magnetic keys",

@@ -23,6 +23,34 @@ pub struct KeyColours {
 pub struct LightCopy {
     pub(super) lights: Vec<[u8; 3]>,
     pub(super) effect: u8,
+    /// The zone of every light, and the lists of the zones; both empty for a keyboard without them, and in a copy of before 2027-01-01.
+    #[serde(default)]
+    pub(super) zones: Vec<u8>,
+    #[serde(default)]
+    pub(super) lists: Vec<[u8; 8]>,
+}
+
+/// The effects that can be given to a zone, by their number and what they do: those of the firmware's list that a person can tell apart by this name.
+/// The numbers are those of the keyboards in the list, which all have the same animations (`scripts/keychron-colours.py`).
+pub const ZONE_EFFECTS: &[(u8, &str)] = &[
+    (1, "One colour"),
+    (2, "Breathing"),
+    (4, "All colours"),
+    (5, "Colours that move"),
+    (16, "Heat of typing"),
+    (18, "Lights a pressed key"),
+    (21, "Splash from a key"),
+];
+
+/// What a zone shows: the first effect of its list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZoneLook {
+    /// The number of the effect, as in [`ZONE_EFFECTS`]; 0 for none.
+    pub effect: u8,
+    /// Its colour, at full brightness.
+    pub colour: Colour,
+    /// From 0 to 255.
+    pub speed: u8,
 }
 
 impl KeyColours {
@@ -43,6 +71,52 @@ impl KeyColours {
             Some((KeyPosition::from(*place), via::colour_of(hue, saturation)))
         };
         self.places.iter().filter_map(of).collect()
+    }
+
+    /// The zone of each key, from 0; empty for a keyboard without zones.
+    #[must_use]
+    pub fn zones(&self) -> Vec<(KeyPosition, u8)> {
+        self.zones_in(&self.had)
+    }
+
+    /// The zone that the same keys have in `copy`.
+    #[must_use]
+    pub fn zones_in(&self, copy: &LightCopy) -> Vec<(KeyPosition, u8)> {
+        let of = |(place, light): &(u8, u8)| {
+            let zone = copy.zones.get(usize::from(*light))?;
+            Some((KeyPosition::from(*place), *zone))
+        };
+        self.places.iter().filter_map(of).collect()
+    }
+
+    /// What each zone shows, and how many more effects take turns with it in the maker's app; empty for a keyboard without zones.
+    #[must_use]
+    pub fn looks(&self) -> Vec<(ZoneLook, usize)> {
+        let (all, _) = self.had.lists.as_chunks::<{ via::colours::SLOTS as usize }>();
+        all.iter()
+            .map(|list| {
+                let mut set = list.iter().filter(|e| e[0] != 0);
+                let [effect, hue, saturation, speed, ..] = set.next().copied().unwrap_or([0; 8]);
+                let look = ZoneLook {
+                    effect,
+                    colour: via::colour_of(hue, saturation),
+                    speed,
+                };
+                (look, set.count())
+            })
+            .collect()
+    }
+
+    /// Whether the keyboard shows the zones: its effect is the one for it.
+    #[must_use]
+    pub fn are_zones_shown(&self) -> bool {
+        !self.had.zones.is_empty() && self.had.effect == via::colours::ZONES_EFFECT
+    }
+
+    /// Whether the zones and their lists are as in `copy`.
+    #[must_use]
+    pub fn has_the_zones_of(&self, copy: &LightCopy) -> bool {
+        copy.zones.is_empty() || (self.had.zones == copy.zones && self.had.lists == copy.lists)
     }
 
     /// Whether the keyboard shows them: its effect is the one for it.
@@ -75,6 +149,14 @@ pub enum Wish {
     Show,
     /// The effect that is in the copy.
     EffectBack(LightCopy),
+    /// These keys in this zone, from 0.
+    Zone(Vec<KeyPosition>, u8),
+    /// This zone shows this, and nothing else in turn with it.
+    ZoneLook(u8, ZoneLook),
+    /// The effect that shows the zones.
+    ShowZones,
+    /// The zones and their lists as in the copy.
+    ZonesBack(LightCopy),
 }
 
 /// How a conversation ended.
