@@ -4,7 +4,7 @@ Every frame that the shared earbuds module sends or reads, with its sources. Wri
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's, 11 Beats and 11 of JBL. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, 56 of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's, 11 Beats and 11 of JBL. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
 Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
@@ -314,11 +314,81 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 
 ## Baseus
 
-- **Source:** PairFree `67877f47`, `docs/baseus/PROTOCOL.md`: Baseus 2.18.0, classes named (**official**), and recordings of that app with a **real Bowie MH1**, firmware 1.0.18.
-- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. Nothing says how long an answer is, so only the eight that are known are read; what comes with another one is dropped and asked again at the next look.
-- **Sent:** firmware 19, battery 02, noise control 33/34 (off, transparency, five scenes), game mode 23/24, bass boost 53/54.
-- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit, and the other
-  Baseus models: their answers have other lengths and nobody has recorded them.
+- **Source:** PairFree `67877f47`, a published reading of Baseus 2.18.0 for Android (`com.baseus.intelligent`, **official**), read 2027-01-01. `data/baseus/catalogue.json` has each model's transport, form, panel rows and other names
+  (`DeviceManager.t`, `H0`, `Q0`); `docs/baseus/COMMANDS.md` the commands (`EarphoneFunctionShowFragmentNewUI.Query/Setting/ResultHandle`, `NoiseReduceDataModel`); `BaseusAnc.kt` the scenes and strengths of each
+  model's noise control (`NoiseReduceDataModel.f`, `DeviceManager.l`); `docs/baseus/TRANSPORT.md` the two serial framings (`BluetoothDataWriteManager.c`, `HeadPhoneDataResolveManager.b`, `d` and `f`).
+  Recordings of the app with a **real Bowie MH1**, firmware 1.0.18, are in `docs/baseus/PROTOCOL.md`.
+- **Tried on a real one:** the Bowie MH1 alone, by somebody with the vendor's app, not with ours. The app and `dcx` say so for every model.
+- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. The unwrapped models say nothing about the length, so only the answers whose length the app's handlers use are read
+  (PairFree takes them from the MH1 for every model, which is an assumption); what comes with another is dropped and asked again. The wrapped models: `78 9C`, the length of the whole, `02`, a category, the
+  length of the message, the message, and CRC-16/MODBUS of all before it, high byte first.
+- **Sent:** firmware 19, battery 02, the case's battery 27 (earbuds), noise control 33/34, game mode 23/24, bass boost 53/54.
+- **Noise control:** off `00 ff`, transparency `02 ff` (or the kind the earbuds last told), noise cancelling `01 scene`: adaptive 68, indoor 66, outdoor 67, commuting 65, travelling 6C, or a strength 1 to 10 where the
+  app has a slider. A model for which the app has no list of scenes has one "noise cancelling", sent with `ff`. A value the model does not offer is shown as unrecognised and not replaced.
+- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit,
+  sleep mode, find sound, resets and pairing. The Sleep SK1 (other frames) and the test model are not listed. Bass BH1 NC and EH10 NC get "adaptive" from firmware 1.1.16 in the app; it is not offered, so one
+  that reports it shows an unrecognised value.
+- **Bluetooth LE models are not built** (83, of which 29 have noise control and 5 game mode). The app finds them in a Bluetooth LE scan by name; their address there is not the paired one, and no answer
+  that may be read tells it (`AA80`, which holds an address, is on the never-sent list). device-center opens a second address only when something proves whose it is.
+
+| Model | Form | Settings |
+| :--- | :--- | :--- |
+| Baseus AS01 | earbuds | batteries and firmware only |
+| Baseus Bass 1+ | earbuds | batteries and firmware only |
+| Baseus Bass BC1 | earbuds | batteries and firmware only |
+| Baseus Bass BD1 | earbuds | batteries and firmware only |
+| Baseus Bass BF1 | earbuds | batteries and firmware only |
+| Baseus Bass BH1 | headphones | batteries and firmware only |
+| Baseus Bass BH1 Air | headphones | noise control, game mode |
+| Baseus Bass BH1 Lite | headphones | batteries and firmware only |
+| Baseus Bass BH1 NC | headphones | noise control, game mode |
+| Baseus Bass BP1 Pro | earbuds | noise control, game mode |
+| Baseus Bass BS1 | earbuds | batteries and firmware only |
+| Baseus Bass BS1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BS1 NC | earbuds | noise control, game mode |
+| Baseus Bass BS2 Lite | earbuds | batteries and firmware only |
+| Baseus Bass E19s | earbuds | batteries and firmware only |
+| Baseus Bass EH10 NC | headphones | noise control, game mode |
+| Baseus Bass EP10 Pro | earbuds | noise control, game mode |
+| Baseus Bass TWS 1 | earbuds | batteries and firmware only |
+| Baseus Bowie E3 2025 | earbuds | batteries and firmware only |
+| Baseus Bowie M3s | earbuds | noise control, game mode |
+| Baseus Bowie MA10s | earbuds | noise control, game mode |
+| Baseus Bowie MC1 | earbuds | batteries and firmware only |
+| Baseus Bowie MC1 Pro | earbuds | batteries and firmware only |
+| Baseus Bowie MC2 Air | earbuds | game mode |
+| Baseus Bowie MC2 S | earbuds | game mode |
+| Baseus Bowie MC2 S 先锋版 | earbuds | game mode |
+| Baseus Bowie MF1 | earbuds | batteries and firmware only |
+| Baseus Bowie MH1 | headphones | noise control, game mode, bass boost |
+| Baseus Eli 15i Fit | earbuds | batteries and firmware only |
+| Baseus Eli Sport2 | earbuds | batteries and firmware only |
+| Baseus NoraClip Air | earbuds | game mode |
+| Baseus AS01 Air | earbuds | batteries and firmware only |
+| Baseus Bass BC1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BC1 星光版 | earbuds | batteries and firmware only |
+| Baseus Bass BC2 | earbuds | batteries and firmware only |
+| Baseus Bass BC2s | earbuds | batteries and firmware only |
+| Baseus Bass BF1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BP1 NC | earbuds | noise control, game mode |
+| Baseus Bass BP1 Ultra | earbuds | noise control, game mode |
+| Baseus Bass BS2 NC | earbuds | noise control, game mode |
+| Baseus Bass EP10 NC | earbuds | noise control, game mode |
+| Baseus Bass EP10 Ultra | earbuds | noise control, game mode |
+| Baseus Bass GH03 | headphones | game mode, bass boost |
+| Baseus Bass W04 | earbuds | batteries and firmware only |
+| Baseus Bass WM01s | earbuds | game mode |
+| Baseus Bass WM02s | earbuds | game mode |
+| Baseus BH1 NC Lite | headphones | noise control, game mode |
+| Baseus Bowie M4s | earbuds | noise control, game mode |
+| Baseus Bowie MC2 | earbuds | game mode |
+| Baseus Bowie MC2 NC | earbuds | noise control, game mode |
+| Baseus Bowie MP1 | earbuds | noise control, game mode |
+| Baseus Bowie MS1 | earbuds | noise control, game mode |
+| Baseus EH10 NC Lite | headphones | noise control, game mode |
+| Baseus Inspire XC1 | earbuds | game mode |
+| Baseus Inspire XH1 | headphones | noise control, game mode |
+| Baseus Inspire XP1 | earbuds | noise control, game mode |
 
 ## Haylou
 
@@ -765,5 +835,5 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 
 PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
 
-- **Baseus: sources allow much more than the Bowie MH1, not built** (PairFree, `docs/baseus/`). Noise control on about 50 models and game mode on about 36: models whose serial frames carry a length and a CRC (`TRANSPORT.md` L16-L45), models over Bluetooth LE, and direct serial ones (whose message lengths that reading takes from the MH1, an assumption). Commands in `COMMANDS.md`. Gadgetbridge also has the Bowie MC1 from a recording.
+- **Baseus: the serial models are built (2027-01-01), see above; the Bluetooth LE ones are not.** What was found first (PairFree, `docs/baseus/`): Noise control on about 50 models and game mode on about 36: models whose serial frames carry a length and a CRC (`TRANSPORT.md` L16-L45), models over Bluetooth LE, and direct serial ones (whose message lengths that reading takes from the MH1, an assumption). Commands in `COMMANDS.md`. Gadgetbridge also has the Bowie MC1 from a recording.
 - **QCY: nothing new.** The 10 shared names need the advert's maker id, which our link does not pass on (`docs/qcy/PROTOCOL.md` L27-L56). The T13 Pro is an eleventh such name.

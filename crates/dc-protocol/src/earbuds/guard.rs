@@ -156,6 +156,30 @@ pub static NEVER_SENT: &[Never] = &[
     never(Protocol::Baseus, 0x80, "Bluetooth addresses"),
     never(Protocol::Baseus, 0x94, "volume limit"),
     never(Protocol::Baseus, 0x97, "two devices"),
+    never(Protocol::BaseusWrapped, 0x01, "asks for everything, with Bluetooth addresses"),
+    never(Protocol::BaseusWrapped, 0x22, "buttons"),
+    never(Protocol::BaseusWrapped, 0x31, "writes an equalizer curve, which cannot be read back"),
+    never(Protocol::BaseusWrapped, 0x75, "codec: drops the link"),
+    never(Protocol::BaseusWrapped, 0x79, "sleep mode"),
+    never(Protocol::BaseusWrapped, 0x80, "Bluetooth addresses"),
+    never(Protocol::BaseusWrapped, 0x94, "volume limit"),
+    never(Protocol::BaseusWrapped, 0x97, "two devices"),
+    never(Protocol::Baseus, 0x10, "a sound in the ear"),
+    never(Protocol::BaseusWrapped, 0x10, "a sound in the ear"),
+    never(Protocol::Baseus, 0x1A, "firmware update"),
+    never(Protocol::BaseusWrapped, 0x1A, "firmware update"),
+    never(Protocol::Baseus, 0x37, "restores the default controls"),
+    never(Protocol::BaseusWrapped, 0x37, "restores the default controls"),
+    never(Protocol::Baseus, 0x3C, "starts pairing"),
+    never(Protocol::BaseusWrapped, 0x3C, "starts pairing"),
+    never(Protocol::Baseus, 0x3D, "connects or forgets another device"),
+    never(Protocol::BaseusWrapped, 0x3D, "connects or forgets another device"),
+    never(Protocol::Baseus, 0x3E, "names and addresses of other devices"),
+    never(Protocol::BaseusWrapped, 0x3E, "names and addresses of other devices"),
+    never(Protocol::Baseus, 0x4D, "a hearing profile"),
+    never(Protocol::BaseusWrapped, 0x4D, "a hearing profile"),
+    never(Protocol::Baseus, 0x7F, "measures the ear"),
+    never(Protocol::BaseusWrapped, 0x7F, "measures the ear"),
     never(Protocol::Technics, 0x0001, "provisions the model id"),
     never(Protocol::Technics, 0x0003, "writes the colour"),
     never(Protocol::Technics, 0x0005, "voice prompt language"),
@@ -365,6 +389,7 @@ const fn never_of(protocol: Protocol) -> Protocol {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Technics
         | Protocol::Haylou
         | Protocol::Qcy

@@ -237,6 +237,7 @@ pub const fn reach(protocol: Protocol) -> Reach {
         | Protocol::OneMore
         | Protocol::Moondrop
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Beats
         // Each Shokz model has its own service: see [`reach_of`].
         | Protocol::Shokz
@@ -278,6 +279,7 @@ pub fn serves(protocol: Protocol, service: Uuid128) -> bool {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Technics
         | Protocol::Haylou
         | Protocol::Qcy

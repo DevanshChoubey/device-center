@@ -194,6 +194,7 @@ fn an_answer_with_a_changed_value_reads_as_that_value() {
                     // A question cannot carry a value on the other three; `le_tests.rs` has the answers.
                     (
                         Protocol::Baseus
+                        | Protocol::BaseusWrapped
                         | Protocol::Haylou
                         | Protocol::Qcy
                         | Protocol::QcyNew

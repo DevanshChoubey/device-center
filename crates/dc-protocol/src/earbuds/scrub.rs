@@ -15,6 +15,10 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::Soundpeats | Protocol::EarfunGaia => 0x0309,
         Protocol::Moondrop => 0x0005,
         // The battery and the settings alone are read; the numbers are small.
+        Protocol::BaseusWrapped => {
+            let records = super::baseus::records(&frame.payload);
+            return !records.is_empty() && records.iter().all(|r| passes(Protocol::Baseus, r));
+        }
         Protocol::Motorola | Protocol::Baseus | Protocol::Beats => {
             return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 5;
         }
@@ -86,6 +90,32 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
     guard::name_of(protocol, frame.command).is_some() && small
 }
 
+/// Blanks what the messages inside a wrapped Baseus one carry and keeps their numbers and lengths, so that it is still one.
+/// Where the lengths do not add up, all is blanked.
+fn blank_records(body: &mut [u8]) {
+    let Some((head, rest)) = body.split_at_mut_checked(2) else {
+        body.fill(0);
+        return;
+    };
+    if matches!(head, [_, 0x1B | 0x4D]) {
+        rest.fill(0);
+        return;
+    }
+    let mut rest = rest;
+    while let Some((length, tail)) = rest.split_first_mut() {
+        let length = usize::from(*length);
+        if length > tail.len() {
+            tail.fill(0);
+            return;
+        }
+        let (message, next) = tail.split_at_mut(length);
+        if let Some(payload) = message.get_mut(1..) {
+            payload.fill(0);
+        }
+        rest = next;
+    }
+}
+
 /// `1.2.3`, `v1.2`, or `S5_20250605_V0.4.9`.
 fn is_version(text: &str) -> bool {
     let numbers = |v: &str| {
@@ -153,7 +183,11 @@ impl EarbudsScrubber {
             return;
         }
         if let Some(payload) = raw.get_mut(at..at.saturating_add(len)) {
-            payload.fill(0);
+            if self.protocol == Protocol::BaseusWrapped {
+                blank_records(payload);
+            } else {
+                payload.fill(0);
+            }
         }
         match self.protocol {
             Protocol::Soundpeats
@@ -198,6 +232,13 @@ impl EarbudsScrubber {
             Protocol::Tozo => {
                 if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
                     *sum = 0;
+                }
+            }
+            Protocol::BaseusWrapped => {
+                let end = at.saturating_add(len);
+                let crc = crate::earbuds::frame::modbus_crc(raw.get(..end).unwrap_or(&[]));
+                if let Some(old) = raw.get_mut(end..end.saturating_add(2)) {
+                    old.copy_from_slice(&crc.to_be_bytes());
                 }
             }
             Protocol::Motorola => {

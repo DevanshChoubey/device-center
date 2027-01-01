@@ -933,6 +933,7 @@ pub(crate) fn readers(
         EarbudsProtocol::Moondrop,
         EarbudsProtocol::Motorola,
         EarbudsProtocol::Baseus,
+        EarbudsProtocol::BaseusWrapped,
         EarbudsProtocol::Haylou,
         EarbudsProtocol::Shokz,
         EarbudsProtocol::ShokzMeet2,

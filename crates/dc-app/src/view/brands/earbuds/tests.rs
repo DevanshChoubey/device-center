@@ -199,9 +199,10 @@ fn every_noise_control_of_a_model_is_on_its_strip() {
         let Some(offer) = model.offer(What::Noise) else {
             continue;
         };
-        // 1MORE's and Baseus' have strengths or places too, up to eight: a list, with the same words.
+        // 1MORE's and Baseus' have strengths or places too, more than a strip holds: a list, with the same words.
         let strip = segments(offer).len() == offer.values.len() && offer.values.len() <= 5;
-        let list = [Choice::Mild, Choice::Indoor]
+        // The strip has words for two levels, not for a third.
+        let list = [Choice::Mild, Choice::Indoor, Choice::Level(3)]
             .iter()
             .any(|c| offer.byte(*c).is_some());
         assert_eq!(strip, !list, "{}", model.name);

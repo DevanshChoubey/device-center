@@ -87,6 +87,9 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::Baseus, What::Noise, 0x33, 0x34, 2),
     command(Protocol::Baseus, What::GameMode, 0x23, 0x24, 1),
     command(Protocol::Baseus, What::Bass, 0x53, 0x54, 1),
+    command(Protocol::BaseusWrapped, What::Noise, 0x33, 0x34, 2),
+    command(Protocol::BaseusWrapped, What::GameMode, 0x23, 0x24, 1),
+    command(Protocol::BaseusWrapped, What::Bass, 0x53, 0x54, 1),
     command(Protocol::Technics, What::Noise, 0x000A, 0x000B, 3),
     command(Protocol::Technics, What::AdaptiveCancelling, 0x0067, 0x0068, 1),
     command(Protocol::Technics, What::Ambient, 0x0021, 0x0022, 2),
@@ -206,6 +209,10 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::Motorola, 0x0005, "the batteries"),
     (Protocol::Baseus, 0x02, "the battery"),
     (Protocol::Baseus, 0x19, "the firmware"),
+    (Protocol::Baseus, 0x27, "the battery of the case"),
+    (Protocol::BaseusWrapped, 0x02, "the battery"),
+    (Protocol::BaseusWrapped, 0x19, "the firmware"),
+    (Protocol::BaseusWrapped, 0x27, "the battery of the case"),
     (Protocol::Technics, 0x0000, "the model id"),
     (Protocol::Technics, 0x0CD4, "which earbud leads"),
     (Protocol::Technics, 0x0CD6, "the battery of one earbud, or of the headphones"),
@@ -322,6 +329,7 @@ macro_rules! pairfree {
 }
 
 /// The maker's app, the place in it, and who read it; `None` for Haylou.
+#[expect(clippy::too_many_lines, reason = "one arm for each maker: a table")]
 fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match protocol {
         Protocol::Haylou => return None,
@@ -394,6 +402,11 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "Baseus 2.18.0 for Android",
             "ClassicBtDataRwManager and BluetoothDataWriteManager",
             pairfree!("docs/baseus/PROTOCOL.md"),
+        ),
+        Protocol::BaseusWrapped => (
+            "Baseus 2.18.0 for Android",
+            "HeadPhoneDataResolveManager.d and f",
+            pairfree!("docs/baseus/TRANSPORT.md"),
         ),
         Protocol::Technics => (
             "Technics Audio Connect 5.0.1 for Android",

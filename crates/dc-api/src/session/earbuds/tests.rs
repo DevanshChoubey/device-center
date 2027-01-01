@@ -1210,3 +1210,68 @@ async fn a_jbl_of_another_model_or_chip_is_left_alone() {
         e.check();
     }
 }
+
+/// A message of a wrapped Baseus model, as `BaseusTalk`'s tests build one (PairFree 67877f47): `78 9C`, the length, `02`, a
+/// category, the size, the record, CRC-16/MODBUS high byte first.
+fn baseus_frame(category: u8, record: &[u8]) -> String {
+    let len = u8::try_from(record.len()).unwrap();
+    let mut out = vec![0x78, 0x9C, 0, len.wrapping_add(9), 2, category, len];
+    out.extend(record);
+    let mut crc: u16 = 0xFFFF;
+    for byte in &out {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    out.extend(crc.to_be_bytes());
+    line(&out)
+}
+
+fn baseus_in(record: &str) -> String {
+    format!("in{}", baseus_frame(1, &hex(record)))
+}
+
+fn baseus_out(category: u8, record: &str) -> String {
+    format!("out{}", baseus_frame(category, &hex(record)))
+}
+
+/// Derived from the reading's layouts with values of ours: a Bowie M4s is read and changed, and the kind of transparency that it
+/// told goes back with the change.
+#[tokio::test(start_paused = true)]
+async fn a_wrapped_baseus_is_read_and_changed() {
+    let lines = [
+        (0, baseus_out(1, "19")),
+        (10, baseus_in("19 00 10 12 10 12")),
+        (10, baseus_out(1, "02")),
+        (20, baseus_in("02 46 00 50 01")),
+        (20, baseus_out(1, "27")),
+        (30, baseus_in("27 5a")),
+        (30, baseus_out(1, "33")),
+        (40, baseus_in("33 01 66 02")),
+        (40, baseus_out(1, "23")),
+        (50, baseus_in("23 00")),
+        (1200, baseus_out(3, "34 02 02")),
+        (2200, baseus_out(1, "33")),
+        (2210, baseus_in("33 02 ff 02")),
+    ];
+    let e = connect("Baseus Bowie M4s", &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(70)),
+            (Part::Right, Some(80)),
+            (Part::Case, Some(90))
+        ]
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::Indoor));
+    assert_eq!(e.value(What::GameMode), is(Choice::Off));
+    assert_eq!(e.set(NOISE, Choice::Transparency).await, CONFIRMED);
+    assert_eq!(e.value(NOISE), is(Choice::Transparency));
+    e.check();
+}

@@ -185,6 +185,37 @@ fn shokz_frame(to_device: bool, n: u16, payload: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A wrapped Baseus message with `n` as its number. A payload too long for one byte of length is not sent.
+fn baseus_wrapped(n: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let n = u8::try_from(n).ok()?;
+    let len = u8::try_from(payload.len()).ok()?;
+    let head = [
+        0x78,
+        0x9C,
+        0,
+        len.checked_add(10)?,
+        2,
+        1,
+        len.checked_add(1)?,
+        n,
+    ];
+    let mut out = [&head[..], payload].concat();
+    let mut crc: u16 = 0xFFFF;
+    for byte in &out {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    out.extend(crc.to_be_bytes());
+    Some(out)
+}
+
+#[expect(clippy::too_many_lines, reason = "one arm for each maker: a table")]
 fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<u8>> {
     let [high, low] = n.to_be_bytes();
     let len = u8::try_from(payload.len()).unwrap();
@@ -195,6 +226,7 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
         }
         Earbuds::Moondrop => with(&[0xFF, 4, 0, len, 0x00, 0x1D, high, low]),
         Earbuds::Baseus => with(&[if to_device { 0xBA } else { 0xAA }, u8::try_from(n).ok()?]),
+        Earbuds::BaseusWrapped => return baseus_wrapped(n, payload),
         Earbuds::Motorola => {
             let kind = if to_device { 0x80 } else { 0x20 };
             let body = [high, low, kind, 0, len, 0, 0, 0];
@@ -412,7 +444,11 @@ fn read_numbers(family: Family) -> Vec<u16> {
         | Family::Edifier
         | Family::Jbl
         | Family::Earbuds(
-            Earbuds::OneMore | Earbuds::Baseus | Earbuds::Pixel2020 | Earbuds::PixelA,
+            Earbuds::OneMore
+            | Earbuds::Baseus
+            | Earbuds::BaseusWrapped
+            | Earbuds::Pixel2020
+            | Earbuds::PixelA,
         ) => (0..=0xFF).collect(),
         Family::Nothing => numbers().filter(|n| n >> 12 >= 4).collect(),
         Family::Soundcore => (0x0000..=0x12FF).collect(),

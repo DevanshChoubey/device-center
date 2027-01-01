@@ -54,6 +54,8 @@ pub enum Protocol {
     Motorola,
     /// Baseus: a number and a payload, with nothing that says how long it is.
     Baseus,
+    /// Baseus' models that wrap those messages with a length and a CRC.
+    BaseusWrapped,
     /// Technics: Airoha's RACE frames with Panasonic's commands. Other makers' devices with the same chip take other
     /// meanings from the same numbers, so the model id comes before anything else.
     Technics,
@@ -216,7 +218,7 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::OneMore => onemore::opening(),
         Protocol::Moondrop => moondrop::opening(model),
         Protocol::Motorola => motorola::opening(),
-        Protocol::Baseus => baseus::opening(),
+        Protocol::Baseus | Protocol::BaseusWrapped => baseus::opening(model),
         Protocol::Technics => vec![Ask::read(technics::MODEL)],
         Protocol::Haylou => haylou::opening(),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
@@ -245,6 +247,7 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Haylou
         | Protocol::Qcy
         | Protocol::QcyNew
@@ -274,6 +277,7 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::OneMore
         | Protocol::Moondrop
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Qcy
         | Protocol::QcyNew
         | Protocol::QcyItems
@@ -307,7 +311,7 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::OneMore => onemore::heard(model, frame),
         Protocol::Moondrop => moondrop::heard(frame),
         Protocol::Motorola => motorola::heard(frame),
-        Protocol::Baseus => baseus::heard(frame),
+        Protocol::Baseus | Protocol::BaseusWrapped => baseus::heard(model, frame),
         Protocol::Technics => technics::heard(model, frame),
         Protocol::Haylou => haylou::heard(frame),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
@@ -342,7 +346,7 @@ pub(crate) fn change(
         Protocol::OneMore => onemore::change(offer.what, byte),
         Protocol::Moondrop => moondrop::change(offer.what, byte),
         Protocol::Motorola => motorola::change(offer.what, byte),
-        Protocol::Baseus => Some(baseus::change(offer.what, byte)),
+        Protocol::Baseus | Protocol::BaseusWrapped => Some(baseus::change(offer.what, byte, last)),
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
         Protocol::Shokz | Protocol::ShokzMeet2 => Some(shokz::change(offer.what, byte)),
@@ -415,6 +419,8 @@ fn text(bytes: &[u8]) -> Option<String> {
     fine.then(|| text.to_owned())
 }
 
+#[cfg(test)]
+mod baseus_tests;
 #[cfg(test)]
 mod jbl_tests;
 #[cfg(test)]

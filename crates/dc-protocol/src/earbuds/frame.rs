@@ -96,6 +96,7 @@ pub(super) fn take(protocol: Protocol, pending: &mut Vec<u8>) -> Option<Piece> {
         Protocol::Moondrop => moondrop(pending),
         Protocol::Motorola => motorola(pending),
         Protocol::Baseus => baseus(pending),
+        Protocol::BaseusWrapped => baseus_wrapped(pending),
         Protocol::Earfun => earfun(pending),
         Protocol::OneMore => onemore(pending),
         Protocol::Technics | Protocol::TozoAiroha | Protocol::SkullcandyRail => race(pending),
@@ -418,6 +419,80 @@ fn baseus(pending: &mut Vec<u8>) -> Option<Piece> {
         frame,
         raw: pending.drain(..total).collect(),
         payload_at: 2,
+    })
+}
+
+/// The start of a wrapped Baseus message.
+const BASEUS_WRAP: [u8; 2] = [0x78, 0x9C];
+/// No message of these is longer.
+const BASEUS_WRAPPED_MOST: usize = 1024;
+/// The number of a whole wrapped message, before it is taken apart.
+const BASEUS_WHOLE: u16 = 0x789C;
+/// The writes; every other number that is sent is a read. The app's classifier (`data/baseus/opcodes.json`) has the category of
+/// each (`TRANSPORT.md`, "Wrapped RFCOMM").
+const BASEUS_WRITES: [u8; 3] = [0x24, 0x34, 0x54];
+
+/// CRC-16/MODBUS: polynomial 8005 reflected, starting at ffff.
+pub(super) fn modbus_crc(bytes: &[u8]) -> u16 {
+    let mut crc: u16 = 0xFFFF;
+    for byte in bytes {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    crc
+}
+
+/// `78 9C`, the length of the whole, `02`, a category, the length of the message, the message, and the CRC of all before it,
+/// high byte first.
+fn baseus_wrapped_bytes(command: u8, payload: &[u8]) -> Option<Vec<u8>> {
+    let category = if BASEUS_WRITES.contains(&command) {
+        3
+    } else {
+        1
+    };
+    let length = u8::try_from(payload.len().checked_add(1)?).ok()?;
+    let total = u16::try_from(usize::from(length).checked_add(9)?).ok()?;
+    let mut out = BASEUS_WRAP.to_vec();
+    out.extend(total.to_be_bytes());
+    out.extend([2, category, length, command]);
+    out.extend(payload);
+    out.extend(modbus_crc(&out).to_be_bytes());
+    Some(out)
+}
+
+fn baseus_wrapped(pending: &mut Vec<u8>) -> Option<Piece> {
+    if let Some(other) = before(pending, &BASEUS_WRAP) {
+        return Some(other);
+    }
+    let [_, _, high, low, ..] = *pending.as_slice() else {
+        return None;
+    };
+    let total = usize::from(u16::from_be_bytes([high, low]));
+    if !(8..=BASEUS_WRAPPED_MOST).contains(&total) {
+        return Some(Piece::Other(pending.drain(..1).collect()));
+    }
+    if pending.len() < total {
+        return None;
+    }
+    let raw: Vec<u8> = pending.drain(..total).collect();
+    let (body, crc) = raw.split_at_checked(total.saturating_sub(2))?;
+    if crc != modbus_crc(body).to_be_bytes() {
+        return Some(Piece::Other(raw));
+    }
+    let frame = Frame {
+        command: BASEUS_WHOLE,
+        payload: body.get(4..)?.to_vec(),
+    };
+    Some(Piece::Frame {
+        frame,
+        raw,
+        payload_at: 4,
     })
 }
 
@@ -854,6 +929,7 @@ pub(super) fn assemble(
             out.extend(payload);
             Some(out)
         }
+        Protocol::BaseusWrapped => baseus_wrapped_bytes(u8::try_from(command).ok()?, payload),
         Protocol::Earfun => {
             let mut body = vec![u8::try_from(payload.len()).ok()?];
             body.extend(payload);
@@ -931,6 +1007,7 @@ impl Decoder {
         while let Some(piece) = take(self.protocol, &mut self.pending) {
             if let Piece::Frame { frame, .. } = piece {
                 match self.protocol {
+                    Protocol::BaseusWrapped => out.extend(baseus::records(&frame.payload)),
                     Protocol::Qcy
                     | Protocol::QcyNew
                     | Protocol::QcyItems

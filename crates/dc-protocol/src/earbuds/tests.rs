@@ -553,7 +553,6 @@ fn the_audit_says_of_each_model_what_its_list_has() {
             models::Maker::Technics
                 | models::Maker::Moondrop
                 | models::Maker::Motorola
-                | models::Maker::Baseus
                 | models::Maker::Haylou
                 | models::Maker::Google
                 | models::Maker::Beats

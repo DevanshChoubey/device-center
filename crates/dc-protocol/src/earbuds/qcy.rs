@@ -75,6 +75,7 @@ pub(super) fn opening(protocol: Protocol) -> Vec<Ask> {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Technics
         | Protocol::Haylou
         | Protocol::Shokz
