@@ -83,6 +83,16 @@ pub(crate) async fn run_pair_with(
         );
         return REFUSED;
     }
+    if !row.pairable() {
+        errln(
+            t,
+            &format!(
+                "{name} is heard only over Bluetooth Low Energy, so its sound cannot be paired \
+                 yet. Keep it in pairing mode and try again. Nothing was paired."
+            ),
+        );
+        return REFUSED;
+    }
     out(t, &facts(&row));
     out(t, &format!("Pair {name} with this computer? [y/N] "));
     let confirmed = tokio::select! {
@@ -154,7 +164,13 @@ async fn find(scan: &mut Scan, query: &str, interrupt: &mut Interrupt<'_>) -> Fo
         if !rows.is_empty() && first_match.is_none() {
             first_match = Some(Instant::now());
         }
-        let wake = first_match.map_or(limit, |at| at.checked_add(MATCH_SETTLE).unwrap_or(at));
+        // A device heard over Low Energy first answers classic inquiry later: wait for that.
+        let settled = first_match.map_or(limit, |at| at.checked_add(MATCH_SETTLE).unwrap_or(at));
+        let wake = if rows.iter().any(|r| !r.pairable()) {
+            limit.max(settled)
+        } else {
+            settled
+        };
         if Instant::now() >= wake {
             return match rows.as_slice() {
                 [] => Found::Nothing,
