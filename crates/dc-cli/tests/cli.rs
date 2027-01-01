@@ -20,8 +20,8 @@
     reason = "integration-test helpers outside #[test] functions; stderr shows a failing run's output"
 )]
 
-#[cfg(unix)]
 use std::fmt::Write as _;
+#[cfg(unix)]
 use std::io::{BufRead as _, Read as _};
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
