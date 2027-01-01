@@ -29,6 +29,8 @@ const NO_KEY: &str =
     "this key does not type a key now, and it is not known how it works with a second job";
 const SAME: &str = "a key cannot be a pair with itself";
 const NO_ROOM: &str = "this keyboard has no room for another key of that kind; take one off first";
+const SHARED_RULE: &str = "the other keys of this profile, for a Mac or for Windows, have a pair of this key with another rule; \
+                           which key counts is the same for both";
 const NOT_OURS: &str = "this key has a job that is only shown here; change that in M HUB";
 
 /// What a key's second job is, as far as it is changed here.
@@ -158,6 +160,20 @@ impl Values {
         Some(())
     }
 
+    /// Whether the other layer of the profile has the key at `place` in a pair: its rule is then that pair's, too.
+    fn shares_rule(&self, place: u8) -> bool {
+        matches!(entry(&self.other, place), Some([0x93 | PAIR, ..]))
+    }
+
+    /// Whether the rule of the key at `place` can be `rule`: not another one than a pair of the other layer has.
+    fn rule_fits(&self, place: u8, rule: u8) -> Result<(), NotChanged> {
+        let has = self.record(place).map(|r| r.0[1] >> 4);
+        if self.shares_rule(place) && has != Some(rule) {
+            return Err(NotChanged::ReadOnly(SHARED_RULE));
+        }
+        Ok(())
+    }
+
     /// Which of the two keys counts: the upper half of byte 1 of the record of each.
     fn set_rule(&mut self, place: u8, rule: u8) -> Option<()> {
         let mut record = self.record(place)?;
@@ -235,8 +251,11 @@ impl Values {
                     return Err(no_way);
                 };
                 self.set_entry(with, back).ok_or(no_way)?;
-                self.set_rule(with, 0).ok_or(no_way)?;
-                self.set_rule(place, 0).ok_or(no_way)?;
+                for key in [with, place] {
+                    if !self.shares_rule(key) {
+                        self.set_rule(key, 0).ok_or(no_way)?;
+                    }
+                }
                 self.set_slot(false, slot, &[0; 6]).ok_or(no_way)?;
                 self.set_slot(false, other, &[0; 6])
             }
@@ -296,6 +315,8 @@ impl Values {
             2 => 1,
             other => other,
         };
+        self.rule_fits(place, rule)?;
+        self.rule_fits(with, mirrored)?;
         // The same two keys in another way: only which counts changes.
         if matches!(self.job(place), Some((Job::Pair { with: has, .. }, _)) if has == with) {
             self.set_rule(place, rule).ok_or(no_way)?;

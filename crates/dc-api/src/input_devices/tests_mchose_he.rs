@@ -137,8 +137,9 @@ impl State {
             }
             0x07 => part(&self.factory, 0),
             0x08 | 0x09 => {
-                let start = usize::from(self.config[1]) * 512;
-                let mac = self.mac;
+                // The layer that is asked for, whichever is in use.
+                let start = at / 512 * 512;
+                let mac = (at / 512) % 4 == 2;
                 let map = if mac {
                     &mut self.mac_map
                 } else {

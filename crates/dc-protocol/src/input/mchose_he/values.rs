@@ -202,6 +202,9 @@ pub(in crate::input) struct Values {
     /// The slots of tap and hold and of the pairs, and of the keys that stay on. Both empty in a copy of before 2027-01-01.
     pub(super) modtap: Vec<u8>,
     pub(super) toggle: Vec<u8>,
+    /// The keymap of the other layer of the profile, read before a second job is changed: the rule of a pair is the same for both
+    /// layers. Empty otherwise, and in no copy.
+    pub(super) other: Vec<u8>,
 }
 
 /// What an entry of three bytes does, in a form of our own: the first byte says what, the others are the entry.
@@ -436,6 +439,7 @@ impl Values {
             factory: factory.to_vec(),
             modtap: modtap.to_vec(),
             toggle: toggle.to_vec(),
+            other: Vec::new(),
         };
         values.is_known().then_some(values)
     }

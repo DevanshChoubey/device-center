@@ -69,6 +69,8 @@ struct Keyboard {
     table: Vec<u8>,
     map: Vec<u8>,
     factory: Vec<u8>,
+    /// The keymap of the other layer of the profile in use, for a Mac.
+    other_map: Vec<u8>,
     /// Of four profiles.
     modtap: Vec<u8>,
     toggle: Vec<u8>,
@@ -107,6 +109,7 @@ impl Keyboard {
             config,
             table: RECORD.repeat(4 * 128),
             map: factory.clone(),
+            other_map: factory.clone(),
             factory,
             modtap: vec![0; 4 * 256],
             toggle: vec![0; 4 * 128],
@@ -131,6 +134,33 @@ impl Keyboard {
         from..from + 8
     }
 
+    /// The settings of each profile; only those of the one in use are held whole.
+    fn settings_at(&self, at: usize, count: usize) -> Vec<u8> {
+        let profile = at / 64;
+        let mut config = self.config.clone();
+        if profile != usize::from(self.profiles[2 + usize::from(self.profiles[0])]) {
+            config[1] = u8::try_from(profile * 4).unwrap();
+            config[7] = if self.tells_in == Some(profile) {
+                0x08
+            } else {
+                0
+            };
+        }
+        config[..count].to_vec()
+    }
+
+    /// The keymap of the layer in use, or of the other one of its profile.
+    fn keymap_at(&self, at: usize, count: usize) -> Vec<u8> {
+        let start = usize::from(self.config[1]) * 512;
+        let other = usize::from(self.config[1] ^ 2) * 512;
+        let (map, from) = if (other..other + 512).contains(&at) {
+            (&self.other_map, other)
+        } else {
+            (&self.map, start)
+        };
+        map[at - from..at - from + count].to_vec()
+    }
+
     fn respond(&mut self, sent: &[u8]) {
         assert_eq!((sent.len(), sent[0], sent[1], sent[3]), (65, 0, 0x55, 0));
         let (command, count) = (sent[2], usize::from(sent[5]));
@@ -147,22 +177,9 @@ impl Keyboard {
         let data = match command {
             0x03 => self.info.clone(),
             0x04 => part(&self.profiles, 0),
-            // The settings of each profile; only those of the one in use are held whole.
-            0x05 => {
-                let profile = at / 64;
-                let mut config = self.config.clone();
-                if profile != usize::from(self.profiles[2 + usize::from(self.profiles[0])]) {
-                    config[1] = u8::try_from(profile * 4).unwrap();
-                    config[7] = if self.tells_in == Some(profile) {
-                        0x08
-                    } else {
-                        0
-                    };
-                }
-                config[..count].to_vec()
-            }
+            0x05 => self.settings_at(at, count),
             0x07 => part(&self.factory, 0),
-            0x08 => part(&self.map, usize::from(self.config[1]) * 512),
+            0x08 => self.keymap_at(at, count),
             0x09 => {
                 let data = sent[9..9 + count].to_vec();
                 let from = at - usize::from(self.config[1]) * 512;
@@ -1335,4 +1352,34 @@ fn no_profile_is_put_in_use_in_which_the_keyboard_would_tell_which_key_moves() {
             "{mute}"
         );
     }
+}
+
+#[test]
+fn the_rule_of_a_pair_that_the_keys_for_a_mac_use_stays_as_it_is() {
+    let mut keyboard = Keyboard::new();
+    // For a Mac the two are a pair in which A counts: 94, slot, the other key; the rule in the upper half of byte 1.
+    let (a, d) = (place(A), place(D));
+    keyboard.other_map[usize::from(a) * 3..][..3].copy_from_slice(&[0x94, 30, d]);
+    keyboard.other_map[usize::from(d) * 3..][..3].copy_from_slice(&[0x94, 31, a]);
+    keyboard.table[Keyboard::at(a)][1] |= 0x10;
+    keyboard.table[Keyboard::at(d)][1] |= 0x20;
+    let table = keyboard.table.clone();
+    let mut backup = back_up(&keyboard.read()).unwrap();
+    let pair = |counts| {
+        JobChange::Use(KeyJob::OneOf {
+            with: d.into(),
+            counts,
+        })
+    };
+    let refused = jobs_of(&mut keyboard, &mut backup, A, pair(Counts::Neither));
+    assert!(
+        matches!(refused, KeyOutcome::Refused(NotChanged::ReadOnly(_))),
+        "{refused:?}"
+    );
+    confirmed(jobs_of(&mut keyboard, &mut backup, A, pair(Counts::This)));
+    confirmed(jobs_of(&mut keyboard, &mut backup, A, JobChange::Off));
+    assert_eq!(
+        keyboard.table, table,
+        "taking it off leaves the rule to the Mac keys"
+    );
 }

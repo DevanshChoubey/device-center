@@ -33,6 +33,11 @@ fn place(KeyPosition(position): KeyPosition) -> Result<u8, NotChanged> {
 }
 
 impl Change {
+    /// Whether it is about a second job.
+    pub(super) fn is_of_a_job(&self) -> bool {
+        matches!(self.to, To::Job(_))
+    }
+
     pub(in crate::input) fn depths(
         positions: &[KeyPosition],
         to: DepthChange,

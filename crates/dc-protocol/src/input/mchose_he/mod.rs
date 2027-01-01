@@ -467,6 +467,10 @@ impl Keys {
                 self.values.factory = all;
                 Part::Map(self.layer)
             }
+            Part::Map(layer) if layer != self.layer => {
+                self.values.other = all;
+                return self.all_is_read();
+            }
             Part::Map(_) => {
                 self.values.map = all;
                 Part::Table(self.values.profile)
@@ -481,7 +485,14 @@ impl Keys {
             }
             Part::Toggle(_) => {
                 self.values.toggle = all;
-                return self.all_is_read();
+                // The rule of a pair is shared with the other layer of the profile.
+                if matches!(&self.job, Job::Change(change) if change.is_of_a_job())
+                    && self.values.other.is_empty()
+                {
+                    Part::Map(self.layer ^ 2)
+                } else {
+                    return self.all_is_read();
+                }
             }
         };
         self.go_to(Step::Read(next, 0));
