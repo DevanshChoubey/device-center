@@ -699,7 +699,11 @@ fn allowed(report: &[u8], length: usize) -> bool {
 fn only_these_reports_may_be_sent() {
     let question = |command, slot| allowed(&[1, 0xD1, 0xDA, command, slot], QUESTION);
     for command in 0..=255 {
-        let ours = [0x01, 0x0B, 0x26, 0x27, 0x30, 0x31, 0x34, 0x35, 0x3D].contains(&command);
+        // 08 stores the lights, and 23, 24 and 32 read them (`colours.rs`).
+        let ours = [
+            0x01, 0x08, 0x0B, 0x23, 0x24, 0x26, 0x27, 0x30, 0x31, 0x32, 0x34, 0x35, 0x3D,
+        ]
+        .contains(&command);
         assert_eq!(question(command, 0), ours, "{command:02X}");
         assert!(!question(command, 4));
     }
@@ -727,6 +731,13 @@ fn only_these_reports_may_be_sent() {
     ));
     assert!(change(0x1D, 1, &WASD, 33) && !change(0x1D, 0, &WASD, 33));
     assert!(change(0x18, 0, &PAIR, 33) && !change(0x18, 1, &PAIR, 33));
+    // The lights are written for now only, and only in the shape that they have.
+    for kind in [0x0E, 0x0F, 0x16] {
+        assert!(
+            !change(kind, 1, &BASE, 33) && !change(kind, 0, &BASE, 33) && !change(kind, 0, &[], 33),
+            "{kind:02X}"
+        );
+    }
     // What all keys have, what they do, the device, a wrong group.
     for kind in [0x07, 0x0B, 0x11, 0x12, 0x14, 0x17, 0x1A, 0x1B, 0x28] {
         assert!(

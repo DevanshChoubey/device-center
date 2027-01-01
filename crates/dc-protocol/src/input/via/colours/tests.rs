@@ -358,6 +358,7 @@ fn black_a_place_without_a_key_and_a_copy_of_another_are_refused() {
         effect: 1,
         zones: Vec::new(),
         lists: Vec::new(),
+        ..LightCopy::default()
     };
     let black = Colour { r: 0, g: 0, b: 0 };
     let wishes = [

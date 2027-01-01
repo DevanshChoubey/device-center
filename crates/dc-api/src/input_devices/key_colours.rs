@@ -48,6 +48,12 @@ pub struct KeyColours {
     pub looks: Vec<(ZoneLook, usize)>,
     /// Whether the keyboard shows the zones: its effect is the one for them.
     pub zones_shown: bool,
+    /// The brightness of the whole light, where it is changed on this page.
+    pub brightness: Option<u8>,
+    /// What it was before the first change here; `None` when nothing was changed here.
+    pub original_brightness: Option<u8>,
+    /// Whether the keyboard's effect says that these colours are seen. Where not, [`Self::shown`] says nothing.
+    pub knows_effect: bool,
     /// Whether the zones or their effects are others than before the first change here.
     pub zones_changed: bool,
     /// When it was asked.
@@ -74,6 +80,12 @@ pub const ZONES_NOT_TRIED: &str = "As far as we know, nobody has tried to change
 /// Said wherever they can be changed: the maker's firmware says how, and nobody was seen to do it with another program.
 pub const KEY_COLOURS_NOT_TRIED: &str =
     "As far as we know, nobody has tried to change the colours of single keys on this model yet.";
+
+/// How a keyboard with 16-bit colours, such as a Wooting, shows `colour`.
+#[must_use]
+pub fn key_colour_in_565(colour: Colour) -> Colour {
+    key_colours::shown_in_565(colour)
+}
 
 /// How a key shows `colour`; `None` for black, which no light shows.
 #[must_use]
@@ -113,6 +125,8 @@ pub(super) enum Paint {
     Show,
     /// The effect of then.
     OldEffect,
+    /// The brightness of the whole light.
+    Brightness(u8),
     /// These keys in this zone.
     Zone(Vec<KeyPosition>, u8),
     /// What this zone shows.
@@ -174,6 +188,10 @@ impl Shared {
             shown: said.are_shown(),
             originals: kept.map_or_else(Vec::new, |kept| said.colours_in(kept)),
             other_effect: kept.is_some_and(|kept| !said.has_the_effect_of(kept)),
+            brightness: said.brightness(),
+            original_brightness: kept
+                .and_then(dc_protocol::input::key_colours::KeyColours::brightness_in),
+            knows_effect: said.knows_effect(),
             zones: said.zones(),
             looks: said.looks(),
             zones_shown: said.are_zones_shown(),
@@ -225,6 +243,12 @@ impl InputDevices {
     #[must_use]
     pub fn put_effect_back(&self, id: DeviceId) -> Ticket<Painted> {
         self.paint(id, Paint::OldEffect)
+    }
+
+    /// Sets the brightness of the whole light, from 0 to 255, on a keyboard that has it here.
+    #[must_use]
+    pub fn set_key_brightness(&self, id: DeviceId, brightness: u8) -> Ticket<Painted> {
+        self.paint(id, Paint::Brightness(brightness))
     }
 
     /// Puts these keys in the zone `zone`, from 0.
@@ -295,6 +319,7 @@ impl Worker {
             (Paint::Show, _) => Wish::Show,
             (Paint::Originals(keys), Some(old)) => Wish::Back(keys, old.clone()),
             (Paint::OldEffect, Some(old)) => Wish::EffectBack(old.clone()),
+            (Paint::Brightness(level), _) => Wish::Brightness(level),
             (Paint::Zone(keys, zone), _) => Wish::Zone(keys, zone),
             (Paint::Look(zone, look), _) => Wish::ZoneLook(zone, look),
             (Paint::ShowZones, _) => Wish::ShowZones,

@@ -42,6 +42,9 @@ fn says(red: &[KeyPosition], kept: bool) -> KeyColours {
             Vec::new()
         },
         other_effect: false,
+        brightness: None,
+        original_brightness: None,
+        knows_effect: true,
         zones: Vec::new(),
         looks: Vec::new(),
         zones_shown: false,
@@ -346,6 +349,10 @@ fn the_pages_match_their_snapshots() {
         rig.advance_ms(100);
         rig.snapshot(&format!("input_colours_zones_{theme}"));
         results.extend(rig.take_snapshot_results());
+        let (mut rig, _) = open_in(&wooting(), mode);
+        rig.advance_ms(100);
+        rig.snapshot(&format!("input_colours_brightness_{theme}"));
+        results.extend(rig.take_snapshot_results());
         for (name, now, clicks, end) in [
             ("one", says(&[], false), &[][..], None),
             ("draft", says(&[], false), &draft, None),
@@ -386,4 +393,32 @@ fn the_pages_match_their_snapshots() {
         rig.snapshot(&format!("input_colours_narrow_{theme}"));
         results.extend(rig.take_snapshot_results());
     }
+}
+
+/// A Wooting: it does not say whether the colours are seen, and its brightness is changed here.
+fn wooting() -> KeyColours {
+    let mut now = says(&[], true);
+    (now.knows_effect, now.shown) = (false, false);
+    (now.brightness, now.original_brightness) = (Some(128), Some(255));
+    now
+}
+
+#[test]
+fn a_keyboard_that_has_its_brightness_here_says_what_saving_keeps() {
+    let (mut rig, fake) = open(&wooting());
+    shows("wooting", &rig, &["Brightness", "Now 50%"]);
+    hides("wooting", &rig, &["On the keyboard", "Show them"]);
+    rig.click("W A S D");
+    rig.click("Colour: Red");
+    assert!(has(
+        &rig,
+        "Saving also keeps colours and brightness that were chosen elsewhere"
+    ));
+    rig.click("Cancel");
+    rig.click("75%");
+    assert_eq!(paints(&fake).last(), Some(&PaintAsk::Brightness(191)));
+    ends(&mut rig, &fake, Ok(Painted::Confirmed), wooting());
+    fake.0.lock().unwrap().paint_ends = None;
+    rig.click("Put it back");
+    assert_eq!(paints(&fake).last(), Some(&PaintAsk::Brightness(255)));
 }

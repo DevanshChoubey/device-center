@@ -30,6 +30,12 @@ pub(crate) enum ColoursCommand {
     Show,
     /// Choose the effect again that the keyboard had before the first change here.
     OldEffect,
+    /// Set the brightness of the whole light, in percent, on a Wooting.
+    Brightness {
+        /// 0 to 100.
+        #[arg(value_parser = clap::value_parser!(u8).range(0..=100))]
+        percent: u8,
+    },
     /// Put keys in a zone, on a keyboard that has zones.
     Zone {
         /// 1 or 2.
@@ -129,6 +135,11 @@ pub(crate) fn run(
         }
         Some(ColoursCommand::Show) => devices.show_key_colours(id),
         Some(ColoursCommand::OldEffect) => devices.put_effect_back(id),
+        Some(ColoursCommand::Brightness { percent }) => {
+            let level = (u16::from(*percent).saturating_mul(255).saturating_add(50)) / 100;
+            let level = u8::try_from(level).unwrap_or(u8::MAX);
+            devices.set_key_brightness(id, level)
+        }
         Some(ColoursCommand::Zone { zone, keys: named }) => {
             let all: Result<Vec<_>, _> = named.iter().map(|key| key_of(keys, key)).collect();
             devices.put_keys_in_zone(id, all?, zone.saturating_sub(1))
@@ -167,7 +178,7 @@ pub(crate) fn run(
                     say(ZONES_HIDDEN)?;
                 }
                 say(ZONES_NOT_TRIED)?;
-            } else if !after.shown {
+            } else if after.knows_effect && !after.shown {
                 say(HIDDEN)?;
             }
             Ok(0)
@@ -188,6 +199,8 @@ pub(crate) fn run(
 }
 
 const ZONES_HIDDEN: &str = "The keyboard shows another effect now, so the zones are not seen. `dcx input colours <device> show-zones` changes that.";
+
+const WOOTING_LIGHTS: &str = "These colours are seen while its effect is the one for single colours, which is chosen in the maker's app. Saving stores all the lights of the profile: colours or brightness that another program chose and did not save are kept too, or replaced.";
 
 const HIDDEN: &str = "The keyboard shows another effect now, so these colours are not seen. `dcx input colours <device> show` changes that.";
 
@@ -233,11 +246,21 @@ fn list(keys: &InputKeys, now: &KeyColours) -> Result<u8, Failure> {
         let old = old.map_or_else(String::new, |(_, c)| format!(" (was {})", hex(c)));
         say(&format!("{}: {}{old}", name(keys, *key), hex(colour)))?;
     }
-    say(if now.shown {
-        "The keyboard shows these colours."
+    if now.knows_effect {
+        say(if now.shown {
+            "The keyboard shows these colours."
+        } else {
+            HIDDEN
+        })?;
     } else {
-        HIDDEN
-    })?;
+        if let Some(level) = now.brightness {
+            say(&format!(
+                "Brightness: {}%",
+                (u16::from(level) * 100 + 127) / 255
+            ))?;
+        }
+        say(WOOTING_LIGHTS)?;
+    }
     for (zone, (look, more)) in (1_u8..).zip(&now.looks) {
         let keys = now
             .zones

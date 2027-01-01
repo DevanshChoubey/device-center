@@ -8,7 +8,7 @@ use dc_core::input::Colour;
 use dc_core::input_keys::KeyPosition;
 use serde::{Deserialize, Serialize};
 
-use super::{Exchange, Family, Model, via};
+use super::{Exchange, Family, Model, via, wooting};
 
 /// What the keyboard says of its colours.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub struct KeyColours {
 }
 
 /// The same as it goes to the disk: the bytes of every light, and the number of the effect.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LightCopy {
     pub(super) lights: Vec<[u8; 3]>,
     pub(super) effect: u8,
@@ -28,6 +28,12 @@ pub struct LightCopy {
     pub(super) zones: Vec<u8>,
     #[serde(default)]
     pub(super) lists: Vec<[u8; 8]>,
+    /// The colours are 16-bit red, green and blue, low byte first, and not a hue, saturation and brightness.
+    #[serde(default)]
+    pub(super) rgb565: bool,
+    /// The brightness of the whole light, where this program changes it.
+    #[serde(default)]
+    pub(super) brightness: Option<u8>,
 }
 
 /// The effects that can be given to a zone, by their number and what they do: those of the firmware's list that a person can tell apart by this name.
@@ -54,6 +60,34 @@ pub struct ZoneLook {
 }
 
 impl KeyColours {
+    pub(super) fn of(places: Vec<(u8, u8)>, had: LightCopy) -> Self {
+        Self { places, had }
+    }
+
+    /// The brightness of the whole light, where this program changes it.
+    #[must_use]
+    pub fn brightness(&self) -> Option<u8> {
+        self.had.brightness
+    }
+
+    /// Whether its effect says that these colours are seen. Where it does not, [`Self::are_shown`] says nothing.
+    #[must_use]
+    pub fn knows_effect(&self) -> bool {
+        !self.had.rgb565
+    }
+
+    /// Whether the brightness is the one in `copy`.
+    #[must_use]
+    pub fn has_the_brightness_of(&self, copy: &LightCopy) -> bool {
+        copy.brightness.is_none() || self.had.brightness == copy.brightness
+    }
+
+    /// The brightness in `copy`.
+    #[must_use]
+    pub fn brightness_in(copy: &LightCopy) -> Option<u8> {
+        copy.brightness
+    }
+
     /// The keys, each with its colour at full brightness: how bright they are is the brightness of the whole light.
     #[must_use]
     pub fn keys(&self) -> Vec<(KeyPosition, Colour)> {
@@ -67,8 +101,13 @@ impl KeyColours {
             return Vec::new();
         }
         let of = |(place, light): &(u8, u8)| {
-            let [hue, saturation, _] = *copy.lights.get(usize::from(*light))?;
-            Some((KeyPosition::from(*place), via::colour_of(hue, saturation)))
+            let [first, second, _] = *copy.lights.get(usize::from(*light))?;
+            let colour = if copy.rgb565 {
+                wooting::colours::from_565(u16::from_le_bytes([first, second]))
+            } else {
+                via::colour_of(first, second)
+            };
+            Some((KeyPosition::from(*place), colour))
         };
         self.places.iter().filter_map(of).collect()
     }
@@ -152,6 +191,8 @@ pub enum Wish {
     Show,
     /// The effect that is in the copy.
     EffectBack(LightCopy),
+    /// The brightness of the whole light.
+    Brightness(u8),
     /// These keys in this zone, from 0.
     Zone(Vec<KeyPosition>, u8),
     /// This zone shows this, and nothing else in turn with it.
@@ -197,26 +238,63 @@ pub fn shown(colour: Colour) -> Option<Colour> {
     via::nearest_colour(colour)
 }
 
+/// How a keyboard with 16-bit colours shows `colour`.
+#[must_use]
+pub fn shown_in_565(colour: Colour) -> Colour {
+    wooting::colours::from_565(wooting::colours::to_565(colour))
+}
+
 /// Whether the keyboard with these USB ids has a colour for each key.
 #[must_use]
 pub fn is_listed(ids: (u16, u16)) -> bool {
-    via::colours::lights_of(ids).is_some()
+    via::colours::lights_of(ids).is_some() || wooting_of(ids).is_some()
+}
+
+fn wooting_of((vendor, product): (u16, u16)) -> Option<&'static Model> {
+    let mut models = wooting::MODELS.iter();
+    models.find(|m| (m.vendor, m.product) == (vendor, product))
 }
 
 /// The same for one that speaks VIA.
 #[must_use]
 pub fn has(model: &Model, ids: (u16, u16)) -> bool {
-    model.family == Family::Via && is_listed(ids)
+    match model.family {
+        Family::Via => via::colours::lights_of(ids).is_some(),
+        Family::Wooting => wooting_of(ids).is_some(),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Atk
+        | Family::Mchose
+        | Family::MchoseHe
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => false,
+    }
+}
+
+fn talk(model: &Model, ids: (u16, u16), wish: Option<Wish>) -> Option<Box<dyn Talk>> {
+    has(model, ids).then_some(())?;
+    match wooting_of(ids) {
+        Some(model) => Some(wooting::colours::Colours::begin(model, wish)),
+        None => Some(via::colours::Dialog::begin(ids, wish)),
+    }
 }
 
 /// Asks it for all of them. `None` for one without any.
 #[must_use]
 pub fn read(model: &Model, ids: (u16, u16)) -> Option<Box<dyn Talk>> {
-    has(model, ids).then(|| via::colours::Dialog::begin(ids, None))
+    talk(model, ids, None)
 }
 
 /// Reads them, changes what is wanted, reads them again, and has the keyboard store them once, when every light is as it should be.
 #[must_use]
 pub fn change(model: &Model, ids: (u16, u16), wish: Wish) -> Option<Box<dyn Talk>> {
-    has(model, ids).then(|| via::colours::Dialog::begin(ids, Some(wish)))
+    talk(model, ids, Some(wish))
 }

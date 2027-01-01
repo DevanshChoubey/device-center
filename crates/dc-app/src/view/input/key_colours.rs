@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use dc_api::ApiError;
 use dc_api::input_devices::{
     Colour, InputKeys, KEY_COLOURS_NOT_TRIED, KeyColours, KeyOffer, KeyPosition, KeySet, Painted,
-    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_shown,
+    ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook, key_colour_in_565, key_colour_shown,
 };
 
 use super::super::galaxy::WriteLine;
@@ -22,6 +22,11 @@ use super::{InputState, Shown, name};
 pub const COLOURS_HEAD: &str = "Colours";
 /// The title of the row, and of the drawing.
 pub const COLOUR_OF_EACH_KEY: &str = "Colour of each key";
+/// The brightness of the whole light.
+pub const BRIGHTNESS: &str = "Brightness";
+/// Its choices, with the level each sends.
+pub const LEVELS: [(&str, u8); 4] = [("25%", 64), ("50%", 128), ("75%", 191), ("100%", 255)];
+
 /// The zones.
 pub const ZONES: &str = "Zones";
 /// The row that puts keys into a zone.
@@ -58,6 +63,8 @@ pub enum ColourStep {
     ShowZones,
     /// Put the zones and their effects back.
     ZonesBack,
+    /// The brightness of the whole light.
+    Brightness(u8),
 }
 
 /// What the service is asked for.
@@ -77,6 +84,8 @@ pub enum PaintAsk {
     ShowZones,
     /// The zones of before.
     ZonesBack,
+    /// The brightness of the whole light.
+    Brightness(u8),
 }
 
 /// The same, for the line about it.
@@ -90,6 +99,8 @@ pub enum ColourAsk {
     OldEffect,
     /// Something about the zones.
     Zones,
+    /// The brightness.
+    Brightness,
 }
 
 /// How things stand here.
@@ -167,6 +178,21 @@ pub struct ShownRow {
     pub line: WriteLine,
     /// What "Try again" does.
     pub retry: Option<ColourStep>,
+}
+
+/// "Brightness", on a keyboard whose brightness is changed here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrightnessView {
+    /// "Now 75%".
+    pub now: String,
+    /// The choice that is in use.
+    pub on: Option<usize>,
+    /// What "Put it back" sends, while the brightness is another one than before.
+    pub back: Option<u8>,
+    /// Whether something can be asked now.
+    pub enabled: bool,
+    /// How the last one went.
+    pub line: WriteLine,
 }
 
 /// One zone.
@@ -272,8 +298,10 @@ pub struct ColoursView {
     pub line: WriteLine,
     /// What "Try again" does.
     pub retry: Option<ColourStep>,
-    /// Whether the colours are seen.
-    pub shown: ShownRow,
+    /// Whether the colours are seen; `None` where the keyboard does not say.
+    pub shown: Option<ShownRow>,
+    /// The brightness, where it is changed here.
+    pub brightness: Option<BrightnessView>,
     /// The zones, on a keyboard that has them.
     pub zones: Option<ZonesView>,
     /// Below everything.
@@ -301,7 +329,9 @@ fn of(all: &[(KeyPosition, Colour)], key: KeyPosition) -> Option<Colour> {
 /// The colour of the page that a light shows as `c`: a light has a hue and a saturation only, so its red is not quite the red that was chosen.
 fn seen_as(c: Colour) -> Colour {
     let named = COLOURS.iter().map(|(named, _)| *named);
-    let mut same = named.filter(|named| *named == c || key_colour_shown(*named) == Some(c));
+    let mut same = named.filter(|named| {
+        *named == c || key_colour_shown(*named) == Some(c) || key_colour_in_565(*named) == c
+    });
     same.next().unwrap_or(c)
 }
 
@@ -460,11 +490,40 @@ impl Told<'_> {
             not_sent: self.not_sent(free),
             line,
             retry: retry.filter(|_| free),
-            shown: self.on_the_keyboard(free),
+            shown: self.now.knows_effect.then(|| self.on_the_keyboard(free)),
+            brightness: self.brightness(free),
             zones: self.zones(&chosen, free),
             footnote: self.footnote(is_live, clock),
             choice,
         }
+    }
+
+    fn brightness(&self, free: bool) -> Option<BrightnessView> {
+        let level = self.now.brightness?;
+        let percent = (u16::from(level).saturating_mul(100).saturating_add(127)) / 255;
+        let it = name(self.s);
+        let line = match (&self.state.waits, self.state.ended) {
+            (Some(ColourAsk::Brightness), _) => WriteLine::Waiting(format!(
+                "Waiting for {it} to confirm the brightness\u{2026}"
+            )),
+            (None, Some((ColourAsk::Brightness, end))) => match end {
+                Ok(Painted::Confirmed) => WriteLine::None,
+                Ok(Painted::NotConfirmed(_)) => WriteLine::NotConfirmed {
+                    text: format!(
+                        "{it} did not confirm the brightness. Above is what it said last."
+                    ),
+                },
+                Err(error) => WriteLine::Refused(sentence(&error.to_string())),
+            },
+            _ => WriteLine::None,
+        };
+        Some(BrightnessView {
+            now: format!("Now {percent}%"),
+            on: LEVELS.iter().position(|(_, l)| *l == level),
+            back: self.now.original_brightness.filter(|old| *old != level),
+            enabled: free,
+            line,
+        })
     }
 
     fn zones(&self, chosen: &[KeyPosition], free: bool) -> Option<ZonesView> {
@@ -512,9 +571,16 @@ impl Told<'_> {
                 },
                 Err(error) => WriteLine::Refused(sentence(&error.to_string())),
             },
-            (Some(ColourAsk::Save(_) | ColourAsk::Show | ColourAsk::OldEffect) | None, _) => {
-                WriteLine::None
-            }
+            (
+                Some(
+                    ColourAsk::Save(_)
+                    | ColourAsk::Show
+                    | ColourAsk::OldEffect
+                    | ColourAsk::Brightness,
+                )
+                | None,
+                _,
+            ) => WriteLine::None,
         };
         Some(ZonesView {
             rows,
@@ -552,7 +618,14 @@ impl Told<'_> {
             "Sent, not confirmed yet.".to_owned()
         } else {
             let keys = keys_in_words(n);
-            format!("Not sent yet: {keys}. The keyboard stores them all at once when you save.")
+            let too = if self.now.knows_effect {
+                ""
+            } else {
+                " Saving also keeps colours and brightness that were chosen elsewhere and not saved, or replaces them."
+            };
+            format!(
+                "Not sent yet: {keys}. The keyboard stores them all at once when you save.{too}"
+            )
         };
         Some(NotSent {
             text,
@@ -561,6 +634,14 @@ impl Told<'_> {
     }
 
     fn footnote(&self, is_live: bool, clock: &Now) -> String {
+        if is_live && !self.now.knows_effect {
+            return format!(
+                "The keyboard keeps this itself, in the profile in use, also on another computer. These colours are seen while its effect is \
+                 the one for single colours, which is chosen in the maker's app. Saving stores all the lights of the profile, so colours or \
+                 brightness that another program chose and did not save are kept too, or replaced. {KEY_COLOURS_NOT_TRIED} A change counts only \
+                 when the keyboard confirms it."
+            );
+        }
         if is_live {
             return format!(
                 "The keyboard keeps this itself, also on another computer. How bright the keys are is the brightness on the page before. Its memory \
@@ -665,10 +746,11 @@ impl Told<'_> {
                     Err(error) => (WriteLine::Refused(sentence(&error.to_string())), None),
                 }
             }
-            (Some(ColourAsk::Save(_) | ColourAsk::Zones), _)
-            | (None, Some((ColourAsk::Save(_) | ColourAsk::Zones, _)) | None) => {
-                (WriteLine::None, None)
-            }
+            (Some(ColourAsk::Save(_) | ColourAsk::Zones | ColourAsk::Brightness), _)
+            | (
+                None,
+                Some((ColourAsk::Save(_) | ColourAsk::Zones | ColourAsk::Brightness, _)) | None,
+            ) => (WriteLine::None, None),
         };
         ShownRow {
             title: if self.now.shown {

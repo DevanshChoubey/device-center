@@ -2358,7 +2358,7 @@ The page "Depth" as for Wooting, without "Second jobs". The line while another p
 
 ## One-shot keys (VIA and Vial from version 11, 2027-01-01, two more rows on "Layers")
 
-"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next". Picture: `design/mock/review/034-one-shot-keys.png`.
+"Another layer for the next key" (a chip for each layer above that of the key) and "A modifier for the next key" (chips of Ctrl, Shift, Alt and Win, as "Held, it is"). A cap shows "L2 next" or "Shift next". Picture: `design/mock/review/034-one-shot-keys.png`. Approved 2027-01-01 by the coordinator, under the owner's delegation.
 
 ## Layer keys, tap and hold (VIA and Vial keyboards; `layer-keys.js`)
 
@@ -2495,3 +2495,7 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 ## Zones of Keychron and Lemokey keyboards (2027-01-01, the page of the colour of each key)
 
 A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.
+
+## Wooting: colours and brightness (2027-01-01, the page of the colour of each key)
+
+No row "On the keyboard" (the keyboard's effect does not say whether the colours are seen); a group "Brightness" with 25, 50, 75 and 100 percent and "Put it back"; the words before saving say that saving also keeps what was chosen elsewhere. Scene `in-colours-brightness`; picture: `crates/dc-app/tests/snapshots/input_colours_brightness_dark.png`.

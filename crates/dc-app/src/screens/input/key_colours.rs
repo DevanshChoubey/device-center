@@ -15,8 +15,9 @@ use crate::theme::text::ROW_SUB;
 use crate::theme::tokens::Palette;
 use crate::view::headset::Banner;
 use crate::view::input::key_colours::{
-    CANCEL, COLOUR_OF_EACH_KEY, COLOURS_HEAD, ColourStep, ColoursView, NotSent, ON_THE_KEYBOARD,
-    PUT_KEYS_IN, SAVE, ZONES, ZonesView, colours_line, colours_page,
+    BRIGHTNESS, BrightnessView, CANCEL, COLOUR_OF_EACH_KEY, COLOURS_HEAD, ColourStep, ColoursView,
+    LEVELS, NotSent, ON_THE_KEYBOARD, PUT_KEYS_IN, SAVE, ZONES, ZonesView, colours_line,
+    colours_page,
 };
 use crate::view::input::{self, Drawing, Picked, Shown};
 use crate::view::time::Now;
@@ -109,6 +110,39 @@ impl Page<'_> {
             Some(Swatch::Off) | None => None,
         };
         back.clone().filter(|_| clicked).or(picked)
+    }
+
+    fn brightness(
+        &self,
+        ui: &mut Ui,
+        view: &BrightnessView,
+        svgs: &mut Svgs,
+    ) -> Option<ColourStep> {
+        let mut step = None;
+        let spec = plain(&view.now, None, None);
+        row_with(ui, svgs, &spec, self.pal, |ui| {
+            if let Some(old) = view.back
+                && btn(
+                    ui,
+                    "Put it back",
+                    BtnKind::Plain,
+                    true,
+                    view.enabled,
+                    self.pal,
+                )
+                .clicked()
+            {
+                step = Some(ColourStep::Brightness(old));
+            }
+        });
+        let labels: Vec<&str> = LEVELS.iter().map(|(words, _)| *words).collect();
+        if let Some(clicked) = self.chips_from(ui, (0.0, 0.0), &labels, view.on, view.enabled)
+            && let Some((_, level)) = LEVELS.get(clicked)
+        {
+            step = Some(ColourStep::Brightness(*level));
+        }
+        let again = write_line(ui, &view.line, None, self.pal);
+        step.or(again)
     }
 
     /// "Zones": the keys of each, what each shows, and whether the keyboard shows them.
@@ -251,20 +285,28 @@ pub fn show(
             step = asked.or(again).or(step.take());
         });
     }
-    group_title(ui, ON_THE_KEYBOARD, pal);
-    group(ui, pal, |ui| {
-        let r = &view.shown;
-        let spec = plain(r.title, Some(r.sub), None);
-        let mut clicked = false;
-        row_with(ui, svgs, &spec, pal, |ui| {
-            if let Some((label, _)) = &r.button {
-                clicked = btn(ui, label, BtnKind::Plain, true, r.enabled, pal).clicked();
-            }
+    if let Some(r) = &view.shown {
+        group_title(ui, ON_THE_KEYBOARD, pal);
+        group(ui, pal, |ui| {
+            let spec = plain(r.title, Some(r.sub), None);
+            let mut clicked = false;
+            row_with(ui, svgs, &spec, pal, |ui| {
+                if let Some((label, _)) = &r.button {
+                    clicked = btn(ui, label, BtnKind::Plain, true, r.enabled, pal).clicked();
+                }
+            });
+            let again = write_line(ui, &r.line, r.retry.as_ref(), pal);
+            let does = r.button.as_ref().map(|(_, does)| does.clone());
+            step = does.filter(|_| clicked).or(again).or(step.take());
         });
-        let again = write_line(ui, &r.line, r.retry.as_ref(), pal);
-        let does = r.button.as_ref().map(|(_, does)| does.clone());
-        step = does.filter(|_| clicked).or(again).or(step.take());
-    });
+    }
+    if let Some(light) = &view.brightness {
+        group_title(ui, BRIGHTNESS, pal);
+        group(ui, pal, |ui| {
+            let asked = draw.brightness(ui, light, svgs);
+            step = asked.or(step.take());
+        });
+    }
     if let Some(zones) = &view.zones {
         group_title(ui, ZONES, pal);
         group(ui, pal, |ui| {

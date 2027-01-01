@@ -261,6 +261,8 @@ const NOTHING: LightCopy = LightCopy {
     effect: 0,
     zones: Vec::new(),
     lists: Vec::new(),
+    rgb565: false,
+    brightness: None,
 };
 
 impl Dialog {
@@ -545,6 +547,9 @@ impl Dialog {
                 asked.lists.clone_from(&copy.lists);
             }
             Wish::Show => asked.effect = EFFECT,
+            Wish::Brightness(_) => {
+                return Err("the brightness of this keyboard is on the page before");
+            }
             Wish::ShowZones => {
                 if asked.zones.is_empty() {
                     return Err(NO_ZONES);

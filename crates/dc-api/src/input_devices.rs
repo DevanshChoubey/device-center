@@ -71,7 +71,7 @@ pub use json::{
 };
 pub use key_colours::{
     KEY_COLOURS_NOT_TRIED, KeyColours, Painted, ZONE_EFFECTS, ZONES_NOT_TRIED, ZoneLook,
-    has_key_colours, key_colour_shown,
+    has_key_colours, key_colour_in_565, key_colour_shown,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
 pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};

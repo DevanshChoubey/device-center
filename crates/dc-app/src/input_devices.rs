@@ -500,6 +500,7 @@ impl InputService for InputDevices {
             PaintAsk::Look(zone, look) => self.set_zone_look(id, zone, look),
             PaintAsk::ShowZones => self.show_zones(id),
             PaintAsk::ZonesBack => self.put_zones_back(id),
+            PaintAsk::Brightness(level) => self.set_key_brightness(id, level),
         };
         Box::new(move || ticket.poll())
     }

@@ -2917,6 +2917,8 @@ No source says what a key does when the other one is let go; the app does not sa
   source sent one. What was not taken is told, because it is read back.
 - **Not here:** the One, the Two and the first 60HE. Their older firmware has another usage page and other reports.
 
+**Lights** (since 2027-01-01; both projects, `docs/protocol.md` L93-L115 and `docs/wooting-support.md` L290-L346): `32` the core of the light and `23`, `24` the colours of the rows (16 bit), written with outputs `16`, `0E`, `0F` and stored with `08`. Changed here: the colour of single keys and the brightness. The core and both pages go out as they were read, with the change, before `08`, which saves all of the profile's lights; so what another program chose and had not stored is replaced, or, where reads give the memory in use, stored. Both are said before saving. The effect is not changed: the sources differ on what "Static" is. Nobody is known to have tried it through Device Center.
+
 ### Magnetic keys of MCHOSE
 
 Five keyboards, by cable. The source is a reading of the maker's app M HUB (`www.mchose.com.cn/cizhou`, `main.7d734adfcc65efb81c4d.js`, command set `glw`), checked on real keyboards by its authors:
@@ -2966,7 +2968,6 @@ Looked at for "build what the makers' apps do". Each of these is on a never-sent
 | Wooting | what the keys do (`114`, `14` out) | on the never-sent list as "not verified". Since: a capture from Wootility on a 60HE+ (`eng1n88r/wooting` 7d4c6ad0, "Key codes recovered") and the app's message descriptors (OpenMouse 518e27c7); the report header for `14` has one source. An empty message means "default keys" |
 | Wooting | use another profile (`17`) | on the never-sent list: "the keys of the keyboard do that" |
 | Wooting | one depth as the base of all keys (`111`) | on the never-sent list: "it changes every key that has nothing of its own". One depth for all keys is there without it: "All keys" gives every key a depth of its own |
-| Wooting | lights (`16`, `0E`, `0F`, save `08`) | not on a list; not built. The save also stores the colours the keyboard has now, which can be a preview of another program |
 | MCHOSE | polling rate and lights | both in the settings block `05`/`06`, which has the debug mode; `06` is on the never-sent list for that |
 | MCHOSE | other profiles (`0E`) | not built: a settings page reads by itself, and this interface is opened only when a person asks for the keys |
 | MCHOSE | DKS and rapid snap pairs (`A3`, `93`) | DKS not built; what a rapid snap pair does is not said |
