@@ -236,3 +236,12 @@ version pass when their length is the one read; every other payload is set to ze
 masked. Bytes outside a frame are zeroed and counted as not masked.
 A recording of the serial service takes both frame versions, and passes the battery, sound mode, equalizer and LDAC
 commands too.
+
+## Looked at again 2027-01-01: settings besides noise control
+
+Source: PairFree `67877f47`, `docs/edifier/PROTOCOL.md` section 4 (Edifier Connect 8.5.8).
+
+- **Touch controls: sources allow them, not built.** The earbuds say their group in byte 16 of the capability answer (`D8`), and the app's table gives the gestures and actions of 82 groups. Needed: that question, the table, and a page with a choice per gesture.
+- **Noise control of the 19 models from the maker's list: sources allow it, not built.** Byte 0 of the same answer names the group of modes.
+- **Power-off timer (`D1` to `D3`): closed.** On the never-sent list; the owner decides.
+- **Voice prompts, LHDC, wind noise reduction, power off without audio, status light, two devices, LDAC, in-ear detection: closed.** No source says which model has which.
