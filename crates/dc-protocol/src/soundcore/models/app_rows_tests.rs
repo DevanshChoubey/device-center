@@ -140,6 +140,12 @@ fn a_service_that_no_row_knows_does_not_hide_the_name() {
     }
 }
 
+// The P40i's one change rests on the app's reading alone: nobody is known to have tried it.
+#[test]
+fn nobody_is_known_to_have_tried_a_change_of_the_p40i() {
+    assert!(not_tried(row("P40i")));
+}
+
 // derived-doc: the layout the sources give the A3045 has 67 bytes or 60; 70 is a length seen on the Life Q30 alone.
 #[test]
 fn the_life_q20_plus_takes_no_state_of_70_bytes() {

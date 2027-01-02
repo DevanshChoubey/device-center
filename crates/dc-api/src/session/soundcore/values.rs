@@ -300,6 +300,10 @@ fn plain_switch(raw: u8, what: &'static str, freshness: Freshness) -> Reading<bo
     }
 }
 
+/// A state of older firmware ends before the immersive byte.
+const NO_IMMERSIVE: &str =
+    "this firmware's status does not say how the immersive experience is set";
+
 /// Why the automatic power off is not shown: the state of this firmware ends before it.
 pub(super) const NO_AUTO_POWER_OFF: &str =
     "the status of this firmware does not say what its automatic power off is set to";
@@ -458,6 +462,11 @@ pub(crate) fn apply_state(
     } else if model.layout.auto_power_off.is_some() {
         readings.auto_power_off = gap_of(NO_AUTO_POWER_OFF);
     }
+    if let Some(immersive) = state.immersive {
+        observe(&mut readings.immersive, immersive, freshness);
+    } else if model.layout.immersive.is_some() {
+        readings.immersive = gap_of(NO_IMMERSIVE);
+    }
     if let Some((enabled, db, refresh)) = state.volume_limit {
         readings.volume_limit = match switch(enabled, "volume limit") {
             Ok(enabled) => Reading::Value {
@@ -541,6 +550,9 @@ fn visit_state(s: &mut DeviceSnapshot, model: &SoundcoreModel, v: &mut impl Visi
     }
     if l.auto_power_off.is_some() {
         v.reading(&mut r.auto_power_off);
+    }
+    if l.immersive.is_some() {
+        v.reading(&mut r.immersive);
     }
     if l.limit_volume.is_some() {
         v.reading(&mut r.volume_limit);
@@ -738,6 +750,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         cycle,
         flags,
         auto_power_off,
+        immersive,
         volume_limit,
         ldac,
         multipoint,
@@ -761,6 +774,7 @@ fn visit_soundcore(r: &mut SoundcoreReadings, v: &mut impl Visitor) {
         v.reading(reading);
     }
     v.reading(auto_power_off);
+    v.reading(immersive);
     v.reading(volume_limit);
     v.reading(ldac);
     v.reading(multipoint);

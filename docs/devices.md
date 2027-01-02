@@ -244,7 +244,7 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Soundcore | Liberty 4 NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 5 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; recognised only, nothing is read: it uses a newer protocol |
 | Earbuds | Soundcore | Space A40 | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
-| Earbuds | Soundcore | P40i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; display only: the app and `dcx` show what it reports and change nothing |
+| Earbuds | Soundcore | P40i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | Liberty 3 Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | P30i / R50i NC | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
 | Earbuds | Soundcore | A30i | 🟡 | 🟡 | 🟡 | | | not tested on hardware; some settings in the app (G131) and `dcx` |
@@ -840,7 +840,9 @@ published recordings; the ten newly read models use Soundcore's published app pa
   are one scale of 1 to 11, so a new mode goes to its end of it (1 transparency, 6 normal, 11 noise cancelling: the places an owner set and read back on firmware
   04.29). Another strength is set in the Soundcore app or by touch. In airplane mode the earbuds report a place that nobody explains: then no mode is shown and
   none is set.
-- **Display only (11):** P40i, Life Note 3S, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i and Sleep A30. The app and `dcx` show what they report and change nothing.
+- **Immersive experience (P40i):** off, game mode or movie mode, read and changed, from the Soundcore app alone; nobody is known to
+  have tried it. Nothing else is changed on these earbuds.
+- **Display only (10):** Life Note 3S, Life Note 3, AeroClip, C50i, Liberty 2 Pro, Liberty 2 Pro+, Life Dot 2S, Life 2 Neo, Q11i and Sleep A30. The app and `dcx` show what they report and change nothing.
 - **Recognised only (3):** Liberty 5 Pro, C30i and Vortex. Nothing is sent, so no battery or setting is shown. Liberty 5 Pro uses a newer protocol; no recording of either of the others is published.
 - The app's page for these devices (G131) has the settings `dcx` has, shows the values alone where nothing is changed,
   and gives the reason for what cannot be changed. A model that is only recognised has a notice instead.

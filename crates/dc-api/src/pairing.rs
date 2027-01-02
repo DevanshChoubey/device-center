@@ -1257,6 +1257,7 @@ mod recognise_tests {
                 "P20i / P25i / R50i",
                 "P30i / R50i NC",
                 "P31i",
+                "P40i",
                 "Q20i",
                 "R50i VI",
                 "R60i NC",

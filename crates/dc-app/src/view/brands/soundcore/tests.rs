@@ -3,7 +3,7 @@
 //! tests give it; an expected reason is the one the session refuses with (`guard.rs`, `write.rs`);
 //! an expected line is the mock's (design/mock/brands/soundcore.js, G131).
 
-use dc_api::soundcore::{Button, Press, Side};
+use dc_api::soundcore::{Button, Immersive, Press, Side};
 use dc_api::testing::soundcore_state;
 use dc_core::Freshness;
 
@@ -642,4 +642,25 @@ fn gains_and_bands_are_worded() {
     assert_eq!(gains, ["+1.7 dB", "-0.5 dB", "0 dB", "+6 dB", "-6 dB"]);
     assert_eq!(words::hertz(100), "100 Hz");
     assert_eq!(words::hertz(12_800), "12.8 kHz");
+}
+
+// design/mock/brands/soundcore.js, scene `soundcore-immersive`: the P40i's one change, and that nobody tried it.
+#[test]
+fn the_immersive_experience_of_the_p40i_is_a_row_of_chips() {
+    let (groups, footnote) = drawn(&device(P40I));
+    let row = choice(&groups, "Immersive experience");
+    assert_eq!(labels(row), ["Off", "Game mode", "Movie mode"]);
+    assert_eq!(on(row), Some("Off"));
+    assert_eq!(
+        row.write(1),
+        Some(Setting::Soundcore(SoundcoreSetting::Immersive(
+            Immersive::Game
+        )))
+    );
+    let note = footnote.unwrap_or_default();
+    assert!(note.contains("nobody has tried"), "{note}");
+    // What is only shown says why, and nothing of what the row's absence would mean.
+    let said = format!("{groups:?}");
+    assert!(!said.contains("Not offered"), "{said}");
+    assert!(!said.contains("not available on P40i"), "{said}");
 }

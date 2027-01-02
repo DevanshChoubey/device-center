@@ -958,7 +958,7 @@ fn a_silence_check_needs_the_host_list() {
 }
 
 /// Every entry whose source is the maker's own.
-const OFFICIAL: [(SoundcoreModelId, u16); 37] = [
+const OFFICIAL: [(SoundcoreModelId, u16); 38] = [
     (SoundcoreModelId::A20i, 0x0183),
     (SoundcoreModelId::A20i, 0x0283),
     (SoundcoreModelId::A20i, 0x0481),
@@ -991,6 +991,7 @@ const OFFICIAL: [(SoundcoreModelId, u16); 37] = [
     (SoundcoreModelId::P20i, 0x0283),
     (SoundcoreModelId::P20i, 0x0481),
     (SoundcoreModelId::P31i, 0x0681),
+    (SoundcoreModelId::P40i, 0x1281),
     (SoundcoreModelId::R50iVi, 0x0101),
     (SoundcoreModelId::R50iVi, 0x0183),
     (SoundcoreModelId::R50iVi, 0x0187),

@@ -13,8 +13,8 @@ use dc_protocol::soundcore::eq::{
 };
 use dc_protocol::soundcore::guard::{MODE_FIELDS, mode_only, not_tried, nothing_sent, read_only};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, SOUND_MODES_LENGTH, SoundModes,
-    SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
+    AmbientMode, CycleSet, Gesture, GestureAction, Immersive, NcMode, SOUND_MODES_LENGTH,
+    SoundModes, SoundcoreAutoPowerOff, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, SOUNDCORE_MODELS, SoundcoreModel};
 
@@ -71,6 +71,7 @@ fn stand_in(model: &SoundcoreModel, r: &SoundcoreReadings) -> SoundcoreReadings 
     };
     known(&mut all.cycle, all_modes);
     known(&mut all.auto_power_off, SoundcoreAutoPowerOff::Off);
+    known(&mut all.immersive, Immersive::Off);
     for flag in &mut all.flags {
         known(&mut flag.reading, false);
     }
@@ -224,7 +225,8 @@ impl SoundcoreOffer {
             SoundcoreSetting::Gesture { .. }
             | SoundcoreSetting::NoiseCycle(_)
             | SoundcoreSetting::Flag(..)
-            | SoundcoreSetting::AutoPowerOff(_) => None,
+            | SoundcoreSetting::AutoPowerOff(_)
+            | SoundcoreSetting::Immersive(_) => None,
         }
     }
 
@@ -314,6 +316,15 @@ impl SoundcoreOffer {
             GestureAction::NoAction,
         ];
         self.accepted(&all, |action| SoundcoreSetting::Gesture { button, action })
+    }
+
+    /// What the immersive experience can be set to, off first; empty on a model without it.
+    #[must_use]
+    pub fn immersive_modes(&self) -> Vec<Immersive> {
+        self.accepted(
+            &[Immersive::Off, Immersive::Game, Immersive::Movie],
+            SoundcoreSetting::Immersive,
+        )
     }
 
     /// The automatic power off times the model takes, "off" first.

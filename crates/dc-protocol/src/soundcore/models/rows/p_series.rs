@@ -43,6 +43,8 @@ pub(in super::super) const P40I: SoundcoreModel = SoundcoreModel {
             flag(Flag::LowBatteryPrompt, 142, [0x10, 0x82]),
         ],
         auto_power_off: Some(139),
+        // PairFree 67877f47 `docs/soundcore/PROTOCOL.md` L1051: the byte after the auto power off bytes.
+        immersive: Some(141),
         limit_volume: Some(136),
         ambient_cycle: Some(118),
         sound_modes: Some((119, &ModesFormat::P40I)),

@@ -467,7 +467,8 @@ fn soundcore(setting: &SoundcoreSetting) -> Words {
         | SoundcoreSetting::EnvironmentDetection(_)
         | SoundcoreSetting::Gesture { .. }
         | SoundcoreSetting::NoiseCycle(_)
-        | SoundcoreSetting::AutoPowerOff(_) => other(),
+        | SoundcoreSetting::AutoPowerOff(_)
+        | SoundcoreSetting::Immersive(_) => other(),
     }
 }
 

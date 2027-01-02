@@ -20,6 +20,46 @@ pub enum AmbientMode {
     Unknown(u8),
 }
 
+/// The immersive experience of a model that has it: off, or the kind of material.
+///
+/// derived-doc: PairFree 67877f47 `docs/soundcore/PROTOCOL.md` L1051, a reading of Soundcore 5.0.35 (`CmmBtCmdService.Z`,
+/// `HomeImmersiveItemBinder.r`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Immersive {
+    /// Off.
+    Off,
+    /// Game mode.
+    Game,
+    /// Movie mode.
+    Movie,
+    /// A value the app does not have.
+    Unknown(u8),
+}
+
+impl Immersive {
+    /// The status that the high four bits of the state byte hold; the low four are the last mode.
+    #[must_use]
+    pub fn of_state(byte: u8) -> Self {
+        match byte >> 4 {
+            0 => Self::Off,
+            1 => Self::Game,
+            2 => Self::Movie,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// The byte of `12 81`, or `None` for a value that is not sent.
+    #[must_use]
+    pub fn wire(self) -> Option<u8> {
+        match self {
+            Self::Off => Some(0),
+            Self::Game => Some(1),
+            Self::Movie => Some(2),
+            Self::Unknown(_) => None,
+        }
+    }
+}
+
 /// How noise cancelling is driven (`NcMode`, `soundcoreConfig.js:55-59`). The byte of each is in the
 /// model's [`super::modes::ModesFormat`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

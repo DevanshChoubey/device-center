@@ -218,11 +218,13 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ) => return None,
         ("Space A40", S::Flag(Flag::SurroundSound, _)) => NOT_YET,
         // what its reading says on firmware 01.64 (`the_low_battery_prompt_is_refused_for_the_reason_it_is_not_shown`)
-        ("P30i / R50i NC", S::Flag(Flag::LowBatteryPrompt, _)) => {
+        ("P30i / R50i NC" | "P40i", S::Flag(Flag::LowBatteryPrompt, _)) => {
             "it is not known which firmware of this model has this setting"
         }
         // no source has these on the model (docs/soundcore-id-audit.md, "Settings that can be changed")
-        ("Space A40" | "P30i / R50i NC" | "Q20i", S::Flag(..)) => return lacks("setting"),
+        // the P40i has this byte, which nothing confirms for a change
+        ("P40i", S::Flag(Flag::TouchTone, _)) => ONE_SOURCE,
+        ("Space A40" | "P30i / R50i NC" | "Q20i" | "P40i", S::Flag(..)) => return lacks("setting"),
         ("Space A40", S::AutoPowerOff(_) | S::NoiseCycle(_)) => NO_COMMAND,
         ("Space A40", S::Transport(_)) => return lacks("transport mode"),
         // the state these tests read, a3936_05.33.txt, has 0 where the recorded earbuds have ff (`recorded.rs` has their writes)
@@ -242,6 +244,8 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::AutoPowerOff(_)) => return lacks("auto power off"),
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
+        // its one change is the immersive experience (`immersive.rs`); the sources do not have these on it
+        ("P40i", _) => ONE_SOURCE,
         _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })

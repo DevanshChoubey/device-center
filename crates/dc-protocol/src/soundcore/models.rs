@@ -312,6 +312,8 @@ pub struct StateLayout {
     pub flags: &'static [FlagSlot],
     /// Auto power off: enabled byte, then a duration index (`autoPowerOff.offset`).
     pub auto_power_off: Option<usize>,
+    /// The immersive experience byte: status in the high four bits, the last mode in the low four.
+    pub immersive: Option<usize>,
     /// Volume limit: enabled, dB, refresh rate (`limitHighVolume.offset`).
     pub limit_volume: Option<usize>,
     /// The touch gestures in [`SoundcoreModel::button_order`] (`buttons.offset`), and their format.
@@ -674,6 +676,7 @@ const LAYOUT: StateLayout = StateLayout {
         },
     ],
     auto_power_off: Some(154),
+    immersive: None,
     limit_volume: Some(149),
     buttons: Some((109, &ButtonFormat::LIBERTY_4_NC)),
     ambient_cycle: Some(125),

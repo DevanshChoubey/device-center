@@ -321,6 +321,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
         cycle,
         flags,
         auto_power_off,
+        immersive,
         volume_limit,
         ldac,
         multipoint,
@@ -339,6 +340,7 @@ fn soundcore_readings(r: &mut SoundcoreReadings, reason: &str) {
     for GestureReading { button: _, reading } in gestures {
         one(reading, reason);
     }
+    one(immersive, reason);
     one(cycle, reason);
     for FlagReading { flag: _, reading } in flags {
         one(reading, reason);

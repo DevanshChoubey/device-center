@@ -6,7 +6,7 @@
 )]
 
 use dc_api::soundcore::{
-    AmbientMode, Button, CycleSet, EqPreset, Flag, GestureAction, NcMode, Press, Side,
+    AmbientMode, Button, CycleSet, EqPreset, Flag, GestureAction, Immersive, NcMode, Press, Side,
     SoundcoreAutoPowerOff, SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
 };
 
@@ -217,6 +217,15 @@ pub(super) fn flag(f: Flag) -> &'static str {
         Flag::WearingTone => "Wearing tone",
         Flag::TouchLock => "Touch lock",
         Flag::LowBatteryPrompt => "Low battery prompt",
+    }
+}
+
+pub(super) fn immersive(v: &Immersive) -> String {
+    match v {
+        Immersive::Off => "Off".to_owned(),
+        Immersive::Game => "Game mode".to_owned(),
+        Immersive::Movie => "Movie mode".to_owned(),
+        Immersive::Unknown(raw) => unrecognised(u32::from(*raw)),
     }
 }
 

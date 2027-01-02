@@ -90,7 +90,8 @@ pub(super) fn option_off(
         | SoundcoreSetting::Gesture { .. }
         | SoundcoreSetting::NoiseCycle(_)
         | SoundcoreSetting::Flag(..)
-        | SoundcoreSetting::AutoPowerOff(_) => return None,
+        | SoundcoreSetting::AutoPowerOff(_)
+        | SoundcoreSetting::Immersive(_) => return None,
     };
     (!taken).then_some(reason)
 }

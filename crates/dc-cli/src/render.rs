@@ -804,6 +804,7 @@ mod tests {
             cycle: unread(),
             flags: vec![],
             auto_power_off: unread(),
+            immersive: unread(),
             volume_limit: unread(),
             ldac: unread(),
             multipoint: unread(),

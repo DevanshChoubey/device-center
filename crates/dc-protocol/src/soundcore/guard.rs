@@ -510,7 +510,12 @@ pub fn check_request(request: &Request, model: &SoundcoreModel) -> Result<(), Re
             .filter(|o| o.model == model.id && o.press == button.press)
             .find(|o| o.actions.contains(action))
             .map(|o| o.reason),
-        Request::GetState | Request::GetLdac | Request::GetHosts | Request::SetCycle { .. } => None,
+        Request::GetState
+        | Request::GetLdac
+        | Request::GetHosts
+        | Request::SetCycle { .. }
+        // The values are checked where the frame is built.
+        | Request::SetImmersive(_) => None,
     };
     match model_off(model).or(off) {
         Some(reason) => Err(Refusal::Disabled { reason }),

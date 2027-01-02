@@ -54,7 +54,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | OnePlus | 32 | 18, and some settings on 13 more |
 | OPPO | 58 | 13, and some settings on 37 more |
 | realme | 45 | 23, and some settings on 11 more |
-| Soundcore | 45, of these 3 by name only | 29 |
+| Soundcore | 45, of these 3 by name only | 30 |
 | Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | 5 | 5: noise control on the Pro, Pro 2 and 2a, and more by model |
 | Sennheiser | 19 | 19 |

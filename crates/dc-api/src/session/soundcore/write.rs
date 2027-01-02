@@ -44,8 +44,8 @@ use dc_protocol::soundcore::eq::{
 };
 use dc_protocol::soundcore::guard::{Refusal, mode_field_off, mode_only, read_only};
 use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, GestureAction, MessageError, ModeField, NcMode, OnByte,
-    Request, SoundModes, SoundcoreAutoPowerOff, State, TransparencyMode, TransportMode,
+    AmbientMode, CycleSet, Gesture, GestureAction, Immersive, MessageError, ModeField, NcMode,
+    OnByte, Request, SoundModes, SoundcoreAutoPowerOff, State, TransparencyMode, TransportMode,
 };
 use dc_protocol::soundcore::models::{Button, Feature, Flag, SoundcoreModel};
 use tokio::sync::oneshot;
@@ -111,6 +111,7 @@ const GESTURE: &str = "touch control";
 const CYCLE: &str = "noise control cycle";
 const FLAG: &str = "setting";
 const AUTO_POWER_OFF: &str = "auto power off";
+const IMMERSIVE: &str = "immersive experience";
 
 /// What the device must report to confirm the write in flight.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +128,7 @@ pub(super) enum Want {
     Cycle(CycleSet),
     Flag(Flag, bool),
     AutoPowerOff(SoundcoreAutoPowerOff),
+    Immersive(Immersive),
 }
 
 /// How long after a state that still has the old value the state is asked for again, each time. A `soundcore R50i VI`
@@ -240,6 +242,17 @@ pub(super) fn request_for(
             usable(&readings.auto_power_off, AUTO_POWER_OFF)?;
             (Request::SetAutoPowerOff(v), Want::AutoPowerOff(v))
         }
+        SoundcoreSetting::Immersive(v) => {
+            on_model(model.layout.immersive, IMMERSIVE, model)?;
+            let now = usable(&readings.immersive, IMMERSIVE)?;
+            // A value the app does not have is not written over.
+            if matches!(now.shown(), Immersive::Unknown(_)) {
+                return Err(ApiError::Refused {
+                    reason: "the immersive experience says something device-center does not set, so it is not changed",
+                });
+            }
+            (Request::SetImmersive(v), Want::Immersive(v))
+        }
     };
     // The model's table and ranges are the protocol's to judge; the frame is not kept.
     request
@@ -303,7 +316,8 @@ fn mode_field(setting: SoundcoreSetting) -> Option<ModeField> {
         | SoundcoreSetting::Gesture { .. }
         | SoundcoreSetting::NoiseCycle(_)
         | SoundcoreSetting::Flag(..)
-        | SoundcoreSetting::AutoPowerOff(_) => None,
+        | SoundcoreSetting::AutoPowerOff(_)
+        | SoundcoreSetting::Immersive(_) => None,
     }
 }
 
@@ -666,6 +680,7 @@ fn slot<'a>(r: &'a mut SoundcoreReadings, want: &Want) -> Option<Box<dyn Slot + 
             AUTO_POWER_OFF,
             Want::AutoPowerOff,
         ),
+        Want::Immersive(v) => target(&mut r.immersive, *v, IMMERSIVE, Want::Immersive),
     };
     Some(slot)
 }

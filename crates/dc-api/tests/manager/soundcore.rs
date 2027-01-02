@@ -347,7 +347,7 @@ async fn models_with_a_capture_are_recognised_by_uuid() {
         assert_eq!(s.model, Some(model));
         assert_eq!(s.brand, Some(Brand::Soundcore));
         // the others have settings with two sources (guard::MODEL_SENDS)
-        let settings = if ["P40i", "AeroClip", "Liberty 2 Pro"].contains(&model) {
+        let settings = if ["AeroClip", "Liberty 2 Pro"].contains(&model) {
             SettingsSupport::ReadingsOnly
         } else {
             SettingsSupport::CliOnly

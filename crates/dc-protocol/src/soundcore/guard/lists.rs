@@ -413,6 +413,14 @@ pub const SENT_IDS: &[SentId] = &[
         0x0186,
         "https://github.com/Omega-Destroyer/PairFree/blob/46e760b52cf5f172083491f3366afd7da3ee820b/docs/soundcore/CMM2_COMMANDS.md#L24",
     ),
+    // The maker's app alone is enough (H2); OpenSCQ30 sends it too.
+    sent(
+        0x1281,
+        "SET_IMMERSIVE_EXPERIENCE",
+        "set_immersive_experience (a3955/packets/outbound.rs)",
+        0x1281,
+        "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955/packets/outbound.rs#L15-L17",
+    ),
     sent(
         0x0481,
         "SET_BUTTON_ACTION",
@@ -621,10 +629,22 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::P40i,
-        sends: Sends::Only(&[state_request(
-            "OpenSCQ30 a3955.rs:27 (RequestState), b9d2bab",
-            "crates/dc-protocol/src/soundcore/captures/a3955_01.61.txt",
-        )]),
+        sends: Sends::Only(&[
+            state_request(
+                "OpenSCQ30 a3955.rs:27 (RequestState), b9d2bab",
+                "crates/dc-protocol/src/soundcore/captures/a3955_01.61.txt",
+            ),
+            official(
+                0x1281,
+                "OpenSCQ30 a3955/packets/outbound.rs:15-17, b9d2bab",
+                "CmmBtCmdService.Z immersive experience",
+                "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L1051",
+                SourceKind::Official {
+                    app: "Soundcore 5.0.35",
+                    place: "CmmBtCmdService.Z and HomeImmersiveItemBinder.r",
+                },
+            ),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::Liberty3Pro,
@@ -2014,6 +2034,7 @@ pub const MODE_FIELDS: &[ModeFields] = &[
 
 /// Models whose changes the sources have, none of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::P40i,
     SoundcoreModelId::A30i,
     SoundcoreModelId::LifeQ20Plus,
     SoundcoreModelId::P31i,

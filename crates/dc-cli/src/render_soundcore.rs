@@ -4,8 +4,8 @@
 //! reported" there, never 0%.
 
 use dc_api::soundcore::{
-    AmbientMode, CycleSet, EqPreset, EqState, Flag, Gesture, GestureAction, HearIdKind, NcMode,
-    Press, RefreshRate, Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings,
+    AmbientMode, CycleSet, EqPreset, EqState, Flag, Gesture, GestureAction, HearIdKind, Immersive,
+    NcMode, Press, RefreshRate, Side, SoundcoreAutoPowerOff, SoundcoreHost, SoundcoreReadings,
     SoundcoreSetting, TransparencyMode, TransportMode, VolumeLimit,
 };
 use dc_core::{Freshness, Reading, WriteState};
@@ -64,6 +64,10 @@ pub(crate) fn lines(r: &SoundcoreReadings) -> Vec<(String, String)> {
         add(flag_label(f.flag), write(&f.reading));
     }
     add(
+        "Immersive experience",
+        reading(&r.immersive, |w| write_state(w, |v| immersive(*v))),
+    );
+    add(
         "Auto power off",
         reading(&r.auto_power_off, |w| write_state(w, |v| power_off(*v))),
     );
@@ -120,6 +124,7 @@ pub(crate) fn confirmed_value(
         SoundcoreSetting::NoiseCycle(_) => confirmed(&r.cycle, |v| cycle(*v)),
         SoundcoreSetting::Flag(which, _) => flag(which),
         SoundcoreSetting::AutoPowerOff(_) => confirmed(&r.auto_power_off, |v| power_off(*v)),
+        SoundcoreSetting::Immersive(_) => confirmed(&r.immersive, |v| immersive(*v)),
     }
 }
 
@@ -290,6 +295,15 @@ fn flag_label(f: Flag) -> &'static str {
         Flag::WearingTone => "Wearing tone",
         Flag::TouchLock => "Touch lock",
         Flag::LowBatteryPrompt => "Low battery prompt",
+    }
+}
+
+fn immersive(v: Immersive) -> String {
+    match v {
+        Immersive::Off => "Off".to_owned(),
+        Immersive::Game => "Game mode".to_owned(),
+        Immersive::Movie => "Movie mode".to_owned(),
+        Immersive::Unknown(raw) => format!("Unrecognised value ({raw})"),
     }
 }
 

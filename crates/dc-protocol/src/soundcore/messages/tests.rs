@@ -428,6 +428,7 @@ fn no_sensitive_request_exists() {
         Request::SetSoundModes(state().sound_modes.unwrap()),
         Request::SetFlag(Flag::TouchTone, true),
         Request::SetAutoPowerOff(SoundcoreAutoPowerOff::Off),
+        Request::SetImmersive(Immersive::Game),
         Request::SetGesture {
             button: button(Press::Single, Side::Left),
             action: GestureAction::Next,
@@ -465,14 +466,21 @@ fn no_sensitive_request_exists() {
             | Request::SetSoundModes(_)
             | Request::SetFlag(..)
             | Request::SetAutoPowerOff(_)
+            | Request::SetImmersive(_)
             | Request::SetGesture { .. }
             | Request::SetCycle { .. }
             | Request::SetEqualizer(_)
             | Request::SetEqualizerDrc(_)
             | Request::SetEqualizerWithHearing { .. } => {}
         }
-        // the Liberty 4 NC has another equalizer command
-        let frame = if matches!(request, Request::SetEqualizerDrc(_)) {
+        // the Liberty 4 NC has another equalizer command, and only the P40i has the immersive experience
+        let p40i = SOUNDCORE_MODELS
+            .iter()
+            .find(|m| m.id == SoundcoreModelId::P40i)
+            .unwrap();
+        let frame = if matches!(request, Request::SetImmersive(_)) {
+            request.frame(p40i)
+        } else if matches!(request, Request::SetEqualizerDrc(_)) {
             request.build(p30i)
         } else if matches!(request, Request::SetEqualizerWithHearing { .. }) {
             request.frame(a40)

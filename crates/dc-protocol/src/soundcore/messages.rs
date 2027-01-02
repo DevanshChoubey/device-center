@@ -30,8 +30,8 @@ pub use modes::{
     LevelAt, MODE_FIELD_NAMES, ModeField, ModesFormat, SOUND_MODES_LENGTH, SoundModes, WindByte,
 };
 pub use values::{
-    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
-    SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
+    AmbientMode, CycleSet, Gesture, GestureAction, Immersive, NcMode, RefreshRate,
+    SoundcoreAutoPowerOff, SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
 };
 
 /// Commands (`Cmd`, `CmdDual`, `Rsp`; `soundcoreConfig.js:21-47`).
@@ -42,6 +42,7 @@ mod cmd {
     pub(super) const SOUND_MODES_CHANGED: u16 = 0x0601;
     pub(super) const SET_SOUND_MODES: u16 = 0x0681;
     pub(super) const SET_AUTO_POWER_OFF: u16 = 0x0186;
+    pub(super) const SET_IMMERSIVE: u16 = 0x1281;
     pub(super) const SET_BUTTON_ACTION: u16 = 0x0481;
     pub(super) const SET_AMBIENT_CYCLE: u16 = 0x0682;
     pub(super) const SET_EQUALIZER: u16 = 0x0387;
@@ -128,6 +129,8 @@ pub struct State {
     pub flags: Vec<(Flag, u8)>,
     /// The auto power off setting.
     pub auto_power_off: Option<SoundcoreAutoPowerOff>,
+    /// The immersive experience, on a model that has it.
+    pub immersive: Option<Immersive>,
     /// The volume limiter bytes: enabled, dB, refresh rate (raw).
     pub volume_limit: Option<(u8, u8, u8)>,
     /// Each gesture with its action; empty when the layout has no gestures.
@@ -333,6 +336,11 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
             ))
         })
         .transpose()?;
+    let immersive = l
+        .immersive
+        .filter(|_| body.len() >= l.body_len)
+        .map(|offset| at(offset).map(Immersive::of_state))
+        .transpose()?;
     let volume_limit = l
         .limit_volume
         .map(|offset| {
@@ -362,6 +370,7 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
         dual_enabled: opt(l.dual_enabled)?,
         flags,
         auto_power_off,
+        immersive,
         volume_limit,
         gestures,
         cycle: opt(l.ambient_cycle)?,
@@ -460,6 +469,8 @@ pub enum Request {
     SetFlag(Flag, bool),
     /// Set the auto power off (`01 86`).
     SetAutoPowerOff(SoundcoreAutoPowerOff),
+    /// Set the immersive experience (`12 81`).
+    SetImmersive(Immersive),
     /// Set a gesture (`04 81`). `current_raw` is the byte as reported, whose high nibble is kept.
     SetGesture {
         /// Which gesture.
@@ -533,6 +544,21 @@ impl Request {
             Request::SetAutoPowerOff(setting) => {
                 let body = auto_power_off_body(*setting, model)?;
                 Ok(frame(cmd::SET_AUTO_POWER_OFF, body))
+            }
+            Request::SetImmersive(value) => {
+                if model.layout.immersive.is_none() {
+                    return Err(MessageError::NotOnModel {
+                        what: "immersive experience",
+                    });
+                }
+                let byte = value.wire().ok_or(MessageError::Unknown {
+                    what: "immersive experience",
+                    raw: match value {
+                        Immersive::Unknown(raw) => *raw,
+                        Immersive::Off | Immersive::Game | Immersive::Movie => 0,
+                    },
+                })?;
+                Ok(frame(cmd::SET_IMMERSIVE, vec![byte]))
             }
             Request::SetGesture {
                 button,

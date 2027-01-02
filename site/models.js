@@ -1303,7 +1303,7 @@ window.siteModels = [
 ["Soundcore","P20i / P25i / R50i","change"],
 ["Soundcore","P30i / R50i NC","change"],
 ["Soundcore","P31i","change"],
-["Soundcore","P40i","shown"],
+["Soundcore","P40i","change"],
 ["Soundcore","Q11i","shown"],
 ["Soundcore","Q20i","change"],
 ["Soundcore","R50i VI","change"],

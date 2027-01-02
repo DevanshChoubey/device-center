@@ -84,7 +84,9 @@ fn a_soundcore_block_goes_back_byte_for_byte_but_for_the_mode() {
         assert_eq!(tried(name).unwrap().trial, BudsTrial::NoiseMode);
         let plain = SOUNDCORE_MODELS.iter().find(|m| m.name == name).unwrap();
         let open = soundcore(plain.id, true).unwrap();
-        assert!(read_only(plain).is_some() && read_only(open).is_none());
+        // The P40i has one change of its own (the immersive experience), and its plain row is not sent the noise command.
+        assert!(check_model(plain, 0x0681).is_err() && check_model(open, 0x0681).is_ok());
+        assert!(read_only(open).is_none());
         let had = block(plain);
         let (_, format) = open.layout.sound_modes.unwrap();
         let reported = SoundModes::decode(&had, format).unwrap();

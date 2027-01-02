@@ -6,7 +6,7 @@
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
 use dc_api::soundcore::{
-    AmbientMode, CycleSet, EqPreset, Flag, GestureAction, NcMode, Press, Side,
+    AmbientMode, CycleSet, EqPreset, Flag, GestureAction, Immersive, NcMode, Press, Side,
     SoundcoreAutoPowerOff, SoundcoreSetting, TransparencyMode, TransportMode,
 };
 
@@ -125,6 +125,11 @@ pub(crate) enum SoundcoreChange {
     LowBatteryPrompt {
         /// On or off.
         state: OnOff,
+    },
+    /// The immersive experience: off, game or movie (P40i).
+    Immersive {
+        /// Which.
+        mode: ImmersiveArg,
     },
     /// Automatic power off: off, or after a time such as 10m, 30m or 1h.
     AutoPowerOff {
@@ -410,6 +415,17 @@ fn cycle(modes: &[CycleArg]) -> CycleSet {
 
 /// `off`, or a time: `10m` minutes or `1h` hours. Which times a model has is the device API's
 /// to say.
+/// An immersive experience.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum ImmersiveArg {
+    /// None.
+    Off,
+    /// Game mode.
+    Game,
+    /// Movie mode.
+    Movie,
+}
+
 fn parse_power_off(text: &str) -> Result<SoundcoreAutoPowerOff, String> {
     if text.eq_ignore_ascii_case("off") {
         return Ok(SoundcoreAutoPowerOff::Off);
@@ -469,6 +485,11 @@ impl SoundcoreChange {
             Self::TouchLock { state } => flag(Flag::TouchLock, state),
             Self::LowBatteryPrompt { state } => flag(Flag::LowBatteryPrompt, state),
             Self::AutoPowerOff { when } => SoundcoreSetting::AutoPowerOff(*when),
+            Self::Immersive { mode } => SoundcoreSetting::Immersive(match mode {
+                ImmersiveArg::Off => Immersive::Off,
+                ImmersiveArg::Game => Immersive::Game,
+                ImmersiveArg::Movie => Immersive::Movie,
+            }),
         };
         Ok(Setting::Soundcore(soundcore))
     }

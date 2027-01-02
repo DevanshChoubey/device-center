@@ -526,7 +526,8 @@ fn soundcore(setting: &SoundcoreSetting) -> bool {
         SoundcoreSetting::EnvironmentDetection(_)
         | SoundcoreSetting::Gesture { .. }
         | SoundcoreSetting::NoiseCycle(_)
-        | SoundcoreSetting::AutoPowerOff(_) => false,
+        | SoundcoreSetting::AutoPowerOff(_)
+        | SoundcoreSetting::Immersive(_) => false,
     }
 }
 

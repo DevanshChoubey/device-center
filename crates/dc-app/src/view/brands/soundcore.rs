@@ -12,9 +12,9 @@ mod mode_tests;
 mod tests;
 
 use dc_api::soundcore::{
-    AmbientMode, CycleSet, EQ_BAND_HZ, EQ_RANGE_DB, EqPreset, EqState, Flag, GestureAction, NcMode,
-    SoundcoreAutoPowerOff, SoundcoreOffer, SoundcoreReadings, SoundcoreSetting, TransparencyMode,
-    TransportMode, preset_curve, whole_db,
+    AmbientMode, CycleSet, EQ_BAND_HZ, EQ_RANGE_DB, EqPreset, EqState, Flag, GestureAction,
+    Immersive, NcMode, SoundcoreAutoPowerOff, SoundcoreOffer, SoundcoreReadings, SoundcoreSetting,
+    TransparencyMode, TransportMode, preset_curve, whole_db,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
@@ -310,7 +310,13 @@ impl<'a, 'b> Rows<'a, 'b> {
         } else {
             ("Transport", "Used by the Transportation type")
         };
-        let transport = (self.offer.transport_modes(), TransportMode::Plane);
+        // Where nothing is offered, the row is asked about a value that the model's own scale has.
+        let otherwise = if self.offer.has_kinds_of_place() {
+            TransportMode::Transport
+        } else {
+            TransportMode::Plane
+        };
+        let transport = (self.offer.transport_modes(), otherwise);
         self.choice(
             title,
             Some(sub),
@@ -525,11 +531,24 @@ impl<'a, 'b> Rows<'a, 'b> {
                 SoundcoreSetting::Flag(flag, on)
             });
         }
+        let immersive = self.offer.immersive_modes();
+        self.choice(
+            "Immersive experience",
+            None,
+            &r.immersive,
+            (immersive, Immersive::Off),
+            words::immersive,
+            SoundcoreSetting::Immersive,
+        );
         let times = self.offer.power_off_times();
-        for (left, reason) in self
-            .offer
-            .left_out(&words::POWER_OFF.map(SoundcoreSetting::AutoPowerOff))
-        {
+        // What is left out is said of a setting that is changed, not of one that is only shown.
+        let left_out = if times.is_empty() {
+            Vec::new()
+        } else {
+            self.offer
+                .left_out(&words::POWER_OFF.map(SoundcoreSetting::AutoPowerOff))
+        };
+        for (left, reason) in left_out {
             if let SoundcoreSetting::AutoPowerOff(time) = left {
                 let name = format!("Auto power off after {}", words::power_off(&time));
                 self.left_out.push((name, reason));

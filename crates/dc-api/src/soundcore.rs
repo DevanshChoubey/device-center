@@ -16,8 +16,8 @@ use dc_protocol::soundcore::models::{Body, Feature, SoundcoreModel};
 
 pub use dc_protocol::soundcore::eq::{EqPreset, EqState, HearIdKind};
 pub use dc_protocol::soundcore::messages::{
-    AmbientMode, CycleSet, Gesture, GestureAction, NcMode, RefreshRate, SoundcoreAutoPowerOff,
-    SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
+    AmbientMode, CycleSet, Gesture, GestureAction, Immersive, NcMode, RefreshRate,
+    SoundcoreAutoPowerOff, SoundcoreHost, TransparencyMode, TransportMode, VolumeLimit,
 };
 pub use dc_protocol::soundcore::models::{Button, Flag, Press, Side};
 
@@ -80,6 +80,8 @@ pub struct SoundcoreReadings {
     pub flags: Vec<FlagReading>,
     /// Automatic power off.
     pub auto_power_off: Reading<WriteState<SoundcoreAutoPowerOff>>,
+    /// The immersive experience (off, game or movie), on a model that has it.
+    pub immersive: Reading<WriteState<Immersive>>,
     /// The volume limiter. Read-only in this app (owner ruling).
     pub volume_limit: Reading<VolumeLimit>,
     /// LDAC on or off.
@@ -137,6 +139,8 @@ pub enum SoundcoreSetting {
     Flag(Flag, bool),
     /// Set automatic power off.
     AutoPowerOff(SoundcoreAutoPowerOff),
+    /// Set the immersive experience.
+    Immersive(Immersive),
 }
 
 /// The centre of each band of the custom equalizer curve, in Hz.
@@ -336,6 +340,7 @@ impl SoundcoreReadings {
             cycle: field(model, l.ambient_cycle, None, why),
             flags,
             auto_power_off: field(model, l.auto_power_off, Some(Feature::AutoPowerOff), why),
+            immersive: field(model, l.immersive, None, why),
             volume_limit: field(model, l.limit_volume, None, why),
             ldac: if model.ldac {
                 blank(model, why)
@@ -383,6 +388,7 @@ impl SoundcoreReadings {
             stale_write.apply(&mut flag.reading);
         }
         stale_write.apply(&mut self.auto_power_off);
+        stale_write.apply(&mut self.immersive);
         stale(&mut self.volume_limit, since);
         stale(&mut self.ldac, since);
         stale(&mut self.multipoint, since);

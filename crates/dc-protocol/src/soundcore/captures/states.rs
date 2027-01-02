@@ -216,6 +216,8 @@ fn a_state_of_another_length_is_not_read() {
 
 /// The commands each model may be sent, written out here: the state, and what a recording of the vendor's app or two separate sources have.
 const LISTED: &[(SoundcoreModelId, &[u16])] = &[
+    // The maker's app alone (rule H2): the immersive experience. No real one was recorded answering it.
+    (SoundcoreModelId::P40i, &[0x0101, 0x1281]),
     (
         SoundcoreModelId::SpaceA40,
         &[0x0101, 0x0681, 0x0481, 0x0183, 0x0187, 0x0387],

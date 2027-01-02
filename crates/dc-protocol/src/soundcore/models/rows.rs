@@ -97,6 +97,7 @@ const HEAD: StateLayout = StateLayout {
     dual_enabled: None,
     flags: &[],
     auto_power_off: None,
+    immersive: None,
     limit_volume: None,
     buttons: None,
     ambient_cycle: None,

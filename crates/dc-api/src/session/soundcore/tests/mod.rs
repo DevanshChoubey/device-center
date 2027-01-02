@@ -31,6 +31,7 @@ use crate::{ApiError, DeviceSnapshot, Setting, WriteOutcome};
 
 mod controls;
 mod headphones;
+mod immersive;
 mod noise_options;
 mod offer;
 mod older_firmware;
