@@ -16,20 +16,8 @@ use super::super::words::{Choice, Press, Side, What};
 use super::super::{Offer, Protocol};
 use super::{Body, Maker, Model, ONE_ZERO, Values, plain, press};
 
-static AIROHA_NOISE: &[Offer] = &[plain(
-    What::Noise,
-    &[
-        (Choice::Off, 0),
-        (Choice::NoiseCancelling, 1),
-        (Choice::Transparency, 2),
-    ],
-)];
-
-const fn airoha(
-    name: &'static str,
-    names: &'static [&'static str],
-    groups: &'static [&'static [Offer]],
-) -> Model {
+/// A product on Airoha's SDK: its battery alone is read.
+const fn airoha(name: &'static str, names: &'static [&'static str]) -> Model {
     Model {
         name,
         maker: Maker::Tozo,
@@ -38,7 +26,7 @@ const fn airoha(
         body: Body::EarbudsOnly,
         codes: &[],
         tried: &[],
-        groups,
+        groups: &[],
     }
 }
 
@@ -219,19 +207,13 @@ pub(super) static TOZO: &[Model] = &[
     tozo("TOZO Z6", &["TOZO Z6"], Body::EarbudsOnly, &[]),
     tozo("TOZO-A1", &["TOZO-A1"], Body::EarbudsOnly, &[]),
     tozo("TOZO-T12", &["TOZO-T12"], Body::EarbudsOnly, &[]),
-    airoha("TOZO-NC2", &["TOZO-NC2"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC2 Pro", &["TOZO-NC2 Pro"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC7", &["TOZO-NC7"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC7 Pro", &["TOZO-NC7 Pro"], &[AIROHA_NOISE]),
-    airoha("TOZO NC7", &["TOZO NC7"], &[AIROHA_NOISE]),
-    airoha("TOZO NC7 Pro", &["TOZO NC7 Pro"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC9", &["TOZO-NC9"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC9 Plus", &["TOZO-NC9 Plus"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC9 Pro", &["TOZO-NC9 Pro"], &[AIROHA_NOISE]),
-    airoha("TOZO-NC9 Pro Max", &["TOZO-NC9 Pro Max"], &[AIROHA_NOISE]),
-    airoha("TOZO-T10", &["TOZO-T10"], &[]),
-    airoha("TOZO-T10S", &["TOZO-T10S"], &[]),
-    airoha("TOZO-T20", &["TOZO-T20"], &[]),
-    airoha("TOZO-T6", &["TOZO-T6"], &[]),
-    airoha("TOZO-T6S", &["TOZO-T6S"], &[]),
+    airoha("TOZO-NC2", &["TOZO-NC2"]),
+    airoha("TOZO-NC2 Pro", &["TOZO-NC2 Pro"]),
+    airoha("TOZO-NC7", &["TOZO-NC7"]),
+    airoha("TOZO-NC7 Pro", &["TOZO-NC7 Pro"]),
+    airoha("TOZO NC7", &["TOZO NC7"]),
+    airoha("TOZO NC7 Pro", &["TOZO NC7 Pro"]),
+    airoha("TOZO-NC9 Plus", &["TOZO-NC9 Plus"]),
+    airoha("TOZO-NC9 Pro Max", &["TOZO-NC9 Pro Max"]),
+    airoha("TOZO-T20", &["TOZO-T20"]),
 ];

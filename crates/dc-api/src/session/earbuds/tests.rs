@@ -1275,3 +1275,128 @@ async fn a_wrapped_baseus_is_read_and_changed() {
     assert_eq!(e.value(NOISE), is(Choice::Transparency));
     e.check();
 }
+
+/// A Shokz frame as `PairFree` 67877f47 `docs/shokz/PROTOCOL.md` lays it out: direction 1 set, 2 get, 3 told of its own.
+fn shokz(way: &str, direction: u32, id: u32, value: &[u8]) -> String {
+    let n = u32::try_from(value.len()).unwrap();
+    let mut body = Vec::new();
+    for field in [1, n.wrapping_add(32), 2, 4, direction, 3, 4, id, 4, n] {
+        body.extend(field.to_le_bytes());
+    }
+    body.extend(value);
+    let mut crc: u16 = 0;
+    for byte in &body {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    let mut out = vec![0xA5, 0x5A];
+    out.extend(u16::try_from(n.wrapping_add(44)).unwrap().to_le_bytes());
+    out.extend([1, 0, 0, 0]);
+    out.extend(u16::try_from(n.wrapping_add(40)).unwrap().to_le_bytes());
+    out.extend((!crc).to_le_bytes());
+    out.extend(body);
+    format!("{way}{}", line(&out))
+}
+
+/// The start of an `OpenFit Air`'s link.
+fn air_start() -> Vec<(u32, String)> {
+    vec![
+        (0, shokz("out", 2, 0x02, &[])),
+        (10, shokz("in", 2, 0x02, b"\x001.2")),
+        (10, shokz("out", 2, 0x03, &[])),
+        (20, shokz("in", 2, 0x03, &[0, 7, 9])),
+        (20, shokz("out", 2, 0x0B, &[])),
+        (30, shokz("in", 2, 0x0B, &[0, 55])),
+        (30, shokz("out", 2, 0x27, &[])),
+        (40, shokz("in", 2, 0x27, &[0, 1])),
+        (40, shokz("out", 2, 0x36, &[])),
+        (50, shokz("in", 2, 0x36, &[0, 0])),
+    ]
+}
+
+/// Rule H5: only an acknowledgement, an old message again, a late answer, an update nobody asked for, and a change with its
+/// read-back. The values are ours.
+#[tokio::test(start_paused = true)]
+async fn a_shokz_change_counts_only_when_read_back() {
+    let mut lines = air_start();
+    lines.extend([
+        (1000, shokz("out", 1, 0x28, &[0, 0, 0, 0])),
+        // the earbuds only say that they took it, and then the old value again
+        (1010, shokz("in", 1, 0x28, &[0])),
+        (2000, shokz("out", 2, 0x27, &[])),
+        (2010, shokz("in", 2, 0x27, &[0, 1])),
+        (5000, shokz("out", 2, 0x27, &[])),
+        // late, with the new value
+        (7000, shokz("in", 2, 0x27, &[0, 0])),
+        // told of their own
+        (9000, shokz("in", 3, 0x03, &[3, 4])),
+    ]);
+    let e = connect("OpenFit Air by Shokz", &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(80)),
+            (Part::Right, Some(100)),
+            (Part::Case, Some(55))
+        ]
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(What::HoldVolume), is(Choice::Off));
+    assert_eq!(e.set(What::HoldVolume, Choice::On).await, CONFIRMED);
+    assert_eq!(e.value(What::HoldVolume), is(Choice::On));
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        e.levels()[..2],
+        [(Part::Left, Some(40)), (Part::Right, Some(50))]
+    );
+    e.check();
+}
+
+/// The Airoha SDK models and the Rail: the leading earbud's battery alone, an answer that is only a status, the level told
+/// later and again, and one told of its own. The other earbud is not asked, which is said as such.
+#[tokio::test(start_paused = true)]
+async fn the_ones_that_ask_one_earbud_say_so_of_the_other() {
+    for (name, case) in [("TOZO-NC9 Plus", false), ("Rail ANC", true)] {
+        let mut lines = vec![
+            (0, race(0x5A, 0x0CD4, "")),
+            (10, race(0x5B, 0x0CD4, "00 01")),
+            (10, race(0x5A, 0x0CD6, "00")),
+            (20, race(0x5B, 0x0CD6, "00")),
+            (20, race(0x5D, 0x0CD6, "00 00 50")),
+            // the same again, and late
+            (30, race(0x5D, 0x0CD6, "00 00 50")),
+        ];
+        if case {
+            lines.extend([
+                (40, race(0x5A, 0x000B, "")),
+                (50, race(0x5B, 0x000B, "00 28")),
+            ]);
+        }
+        // a level of their own, and one about the earbud that was not asked about
+        lines.extend([
+            (4000, race(0x5D, 0x0CD6, "00 00 46")),
+            (4010, race(0x5D, 0x0CD6, "00 01 11")),
+        ]);
+        let e = connect(name, &lines).await;
+        sleep(Duration::from_secs(5)).await;
+        assert_eq!(
+            e.levels()[..2],
+            [(Part::Left, None), (Part::Right, Some(70))]
+        );
+        let state = e.state.borrow();
+        let left = &state.battery[0].reading;
+        assert!(
+            matches!(left, Reading::Unsupported { .. }),
+            "{name}: {left:?}"
+        );
+        drop(state);
+        assert!(e.set(NOISE, Choice::Off).await.is_err(), "{name}");
+        e.check();
+    }
+}

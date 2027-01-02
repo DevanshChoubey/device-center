@@ -442,10 +442,12 @@ async fn a_listed_model_takes_the_modes_of_the_group_it_reports() {
             (50, "in bb ec c6 00 03 01 00 01 72"),
             (350, "out aa ec f2 00 00 88"),
             (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
-            (700, "out aa ec cc 00 00 62"),
-            (750, "in bb ec cc 00 02 10 01 86"),
-            (3000, "out aa ec c1 00 02 10 05 6e"),
-            (3050, "in bb ec cc 00 02 10 05 8a"),
+            (700, "out aa ec d8 00 00 6e"),
+            (750, "in bb ec d8 00 01 05 85"),
+            (1100, "out aa ec cc 00 00 62"),
+            (1150, "in bb ec cc 00 02 05 02 7c"),
+            (3000, "out aa ec c1 00 02 05 01 5f"),
+            (3050, "in bb ec cc 00 02 05 01 7b"),
         ]],
     )
     .await;
@@ -467,8 +469,10 @@ async fn a_group_the_app_has_no_menu_for_is_never_changed() {
             (50, "in bb ec c6 00 03 01 00 01 72"),
             (350, "out aa ec f2 00 00 88"),
             (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
-            (700, "out aa ec cc 00 00 62"),
-            (750, "in bb ec cc 00 02 63 01 d9"),
+            (700, "out aa ec d8 00 00 6e"),
+            (750, "in bb ec d8 00 01 05 85"),
+            (1100, "out aa ec cc 00 00 62"),
+            (1150, "in bb ec cc 00 02 63 01 d9"),
         ]],
     )
     .await;
@@ -476,6 +480,32 @@ async fn a_group_the_app_has_no_menu_for_is_never_changed() {
         e.readings().noise_control,
         Reading::Unsupported { .. }
     ));
+    assert!(e.set(NOISE_OFF).await.is_err());
+    e.check();
+}
+
+// derived-doc: PairFree 67877f47 docs/edifier/PROTOCOL.md: the app asks `D8` on connect and takes the noise control group from
+// the low four bits of its first byte. The frames are laid out as real devices' with values of ours.
+#[tokio::test(start_paused = true)]
+async fn a_listed_model_is_asked_about_noise_only_after_the_capability_answer_names_a_group() {
+    let start = [
+        (0, "out aa ec c6 00 00 5c"),
+        (50, "in bb ec c6 00 03 01 00 01 72"),
+        (350, "out aa ec f2 00 00 88"),
+        (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
+        (700, "out aa ec d8 00 00 6e"),
+    ];
+    // No group: nothing about noise control is ever sent.
+    let none = [(750, "in bb ec d8 00 01 00 80")];
+    let e = connect("X5 Lite", &[&start, &none]).await;
+    assert!(matches!(
+        e.readings().noise_control,
+        Reading::Unsupported { .. }
+    ));
+    assert!(e.set(NOISE_OFF).await.is_err());
+    e.check();
+    // No answer at all: the same.
+    let e = connect("X5 Lite", &[&start]).await;
     assert!(e.set(NOISE_OFF).await.is_err());
     e.check();
 }

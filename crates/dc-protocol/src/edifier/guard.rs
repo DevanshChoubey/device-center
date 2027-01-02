@@ -19,8 +19,8 @@ use thiserror::Error;
 use super::catalog::{FAMILY, Protocol};
 use super::frame::assemble_in;
 use super::messages::{
-    BATTERY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET, Request,
-    SOUND_QUERY, SOUND_SET, VERSION,
+    BATTERY, CAPABILITY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET,
+    Request, SOUND_QUERY, SOUND_SET, VERSION,
 };
 use crate::wire::Source;
 
@@ -136,6 +136,25 @@ pub static SENT: &[Sent] = &[
         second: [
             OBSERVED,
             hyperears!("Query ANC (cmd 0xCC / 204)", 0xCC, "92"),
+        ],
+    },
+    // The capability answer, which says whether a listed model has noise control at all (PairFree 67877f47
+    // `docs/edifier/PROTOCOL.md` L126-L131: Edifier Connect 8.5.8 reads it on connect, official).
+    Sent {
+        command: CAPABILITY,
+        what: "ask what the device can do (which noise control group, if any)",
+        upstream: "not in BudsLink",
+        second: [
+            Source::Command {
+                name: "device_function_query",
+                id: 0xD8,
+                url: concat!(
+                    "https://github.com/Omega-Destroyer/PairFree/blob/",
+                    "67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L128"
+                ),
+                date: "2027-01-01",
+            },
+            hyperears!("device_function_query", 0xD8, "196"),
         ],
     },
     Sent {
@@ -366,6 +385,7 @@ pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refu
             protocol.equalizer.and_then(|c| c.settable_byte(preset)),
         ),
         Request::Ldac => ask(LDAC_QUERY, protocol.ldac),
+        Request::Capability => ask(CAPABILITY, protocol.asks_group),
     };
     let (command, payload) = built.ok_or(Refusal::NotOnModel)?;
     assemble_in(protocol.dialect, command, &payload).ok_or(Refusal::TooLong)

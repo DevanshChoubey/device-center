@@ -21,32 +21,32 @@ fn says(name: &str, command: u16, payload: &[u8]) -> Vec<Heard> {
     heard(model(name), &frame)
 }
 
+/// The reading writes filter 4 for the outside sound and reads 9 to 11 as it, and on Airoha's chips 4 is a noise cancelling
+/// filter: it contradicts itself, so noise control is closed. It is not read either.
 #[test]
-fn the_noise_state_is_read_from_the_module_as_the_app_reads_it() {
-    let read = |state| says("Rail ANC", 0x0901, &[5, 0, 0, state]);
-    for (state, ours) in [(1, 1), (4, 1), (9, 2), (11, 2), (0, 0), (5, 0)] {
+fn noise_control_is_closed() {
+    for name in ["Rail", "Rail ANC"] {
+        assert_eq!(model(name).offers().count(), 0, "{name}");
         assert_eq!(
-            read(state),
-            [Heard::Setting(What::Noise, ours)],
-            "state {state}"
+            guard::change(model(name), What::Noise, Choice::Off, None, 0),
+            Err(guard::Refused::NotOnModel)
         );
+        assert_eq!(super::question(Protocol::SkullcandyRail, What::Noise), None);
     }
-    assert_eq!(says("Rail ANC", 0x0901, &[5, 0, 2]), [Heard::Refused]);
 }
 
+/// Only the battery of the earbud that was asked about is taken: TOZO's reading of the same reply has the two levels there
+/// where this one has the role and the level (`docs/earbuds-id-audit.md`, TOZO).
 #[test]
-fn each_choice_is_written_in_the_form_of_the_chip() {
-    for (choice, payload) in [
-        (Choice::NoiseCancelling, &[0, 0x0A, 3, 0, 1][..]),
-        (Choice::Transparency, &[0, 0x0A, 4, 4, 1]),
-        (Choice::Off, &[0, 0x0B, 1]),
-    ] {
-        let bytes = guard::change(model("Rail ANC"), What::Noise, choice, None, 0).unwrap();
-        assert_eq!(&bytes[..2], [0x05, 0x5A], "{choice:?}");
-        assert_eq!(&bytes[4..6], [0x06, 0x0E], "{choice:?}");
-        assert_eq!(&bytes[6..], payload, "{choice:?}");
-    }
-    assert!(guard::change(model("Rail"), What::Noise, Choice::NoiseCancelling, None, 0).is_err());
+fn only_the_asked_earbuds_battery_is_taken() {
+    assert_eq!(says("Rail", 0x0CD6, &[0, 1, 70]), []);
+    assert_eq!(
+        says("Rail", 0x0CD6, &[0, 0, 70]),
+        [Heard::Role {
+            leads: true,
+            level: Some(70)
+        }]
+    );
 }
 
 /// The name "Rail" is common, so the model is taken only with the service.

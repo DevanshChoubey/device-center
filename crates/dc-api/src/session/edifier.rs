@@ -64,6 +64,9 @@ const EQ_NONE: u8 = 0xFF;
 /// How long a named model is given before the next question.
 const GAP: Duration = Duration::from_millis(350);
 /// The answer of a group whose modes are not known.
+/// Why noise control is not asked of a listed model whose capability answer names no group.
+const NO_GROUP: &str =
+    "these earbuds do not say that they have noise control device-center knows, so it is not asked";
 const OTHER_GROUP: &str = "these earbuds use noise control modes device-center does not know";
 
 /// [`run_edifier_model`] for a device whose model is not known.
@@ -101,6 +104,7 @@ pub(crate) async fn run_edifier_model(
         wait_until: None,
         write: None,
         initialised: false,
+        noise_named: false,
     };
     session.run().instrument(span).await
 }
@@ -144,6 +148,9 @@ struct Session {
     write: Option<Write>,
     /// The device sent something we read.
     initialised: bool,
+    /// The capability answer named a noise control group that has a menu. Only then is a listed model asked about noise
+    /// control: some earbuds drop the link at that question.
+    noise_named: bool,
 }
 
 impl Session {
@@ -188,7 +195,8 @@ impl Session {
         let p = self.protocol;
         [
             Some(p.battery_command()),
-            (p.noise.is_some() || p.asks_group).then_some(Request::NoiseControl),
+            (p.noise.is_none() && p.asks_group && !self.noise_named).then_some(Request::Capability),
+            (p.noise.is_some() || self.noise_named).then_some(Request::NoiseControl),
             p.sound_modes.map(|_| Request::SoundMode),
             p.equalizer.map(|_| Request::Equalizer),
             p.ldac.then_some(Request::Ldac),
@@ -353,6 +361,7 @@ impl Session {
             Message::Ldac(byte) => self.readings(|e| e.ldac = ldac(byte, answer)),
             Message::NoiseControl(noise) => self.noise_control(noise, freshness),
             Message::NoiseSet(_) => self.taken(Request::NoiseControl).await?,
+            Message::Capability(group) => self.capability(group.ok().flatten()),
             Message::SoundModeSet => self.taken(Request::SoundMode).await?,
             Message::EqualizerSet => self.taken(Request::Equalizer).await?,
             Message::Version(numbers) => {
@@ -491,6 +500,30 @@ impl Session {
             EdifierSetting::SoundMode(_) | EdifierSetting::Equalizer(_) => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.noise_control);
+    }
+
+    /// What the device can do. Without a named group with a menu, noise control is never asked of it.
+    fn capability(&mut self, group: Option<u8>) {
+        if self.protocol.noise.is_some() || !self.protocol.asks_group || self.noise_named {
+            return;
+        }
+        if group.and_then(menu).is_none() {
+            self.readings(|e| {
+                e.noise_control = Reading::Unsupported {
+                    reason: NO_GROUP.to_owned(),
+                };
+            });
+            return;
+        }
+        self.noise_named = true;
+        self.questions.push_back(Request::NoiseControl);
+        let now = Instant::now();
+        self.next_question
+            .get_or_insert(now.checked_add(GAP).unwrap_or(now));
+        let until = now
+            .checked_add(GAP.saturating_add(REPLY_WAIT))
+            .unwrap_or(now);
+        self.wait_until = Some(self.wait_until.map_or(until, |at| at.max(until)));
     }
 
     /// The device's first report names its group, which says what its modes are.

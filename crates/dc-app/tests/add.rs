@@ -559,7 +559,7 @@ fn success_xm5_has_controls() {
 }
 
 /// A session of a model of `brand` that dc-api changes; `None` while it changes none (no iQOO model
-/// was tried). Without a wildcard, so a new brand is added here and its page is looked at below.
+/// was tried, and no Skullcandy model has a setting). Without a wildcard, so a new brand is added here and its page is looked at below.
 fn session_of(brand: Brand) -> Option<&'static str> {
     Some(match brand {
         Brand::Sony => "sony_v2_xm5_init_derived.txt",
@@ -593,7 +593,8 @@ fn session_of(brand: Brand) -> Option<&'static str> {
         Brand::Baseus => "baseus_mh1_init_derived.txt",
         Brand::Haylou => "haylou_s40_init_derived.txt",
         Brand::Shokz => "shokz_openfit_air_init_derived.txt",
-        Brand::Skullcandy => "skullcandy_rail_anc_init_derived.txt",
+        // Noise control of the Rail and Rail ANC is closed since 2027-01-01, and they have nothing else to change.
+        Brand::Skullcandy => return None,
         Brand::Qcy => "qcy_h3_pro_init_derived.txt",
         Brand::Tozo => "tozo_aerosound6_pro_init_derived.txt",
     })

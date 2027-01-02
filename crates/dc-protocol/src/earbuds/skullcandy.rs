@@ -6,8 +6,7 @@
 
 use super::frame::Frame;
 use super::models::Model;
-use super::words::What;
-use super::{Ask, Heard, Protocol, jbl};
+use super::{Ask, Heard, jbl};
 
 const LEADER: u16 = 0x0CD4;
 const BATTERY: u16 = 0x0CD6;
@@ -26,36 +25,11 @@ pub(super) fn opening() -> Vec<Ask> {
     ]
 }
 
-/// The state is one byte: 1 to 4 noise cancelling, 9 to 11 the outside sound, anything else off. Ours: 1, 2 and 0.
+/// Noise control is closed: the reading writes filter 4 for the outside sound and reads 9 to 11 as it, and on these chips 4 is
+/// a noise cancelling filter, so neither can be trusted. Only the battery of the earbud that was asked about is taken.
 pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
-    if frame.command == jbl::NOISE {
-        return match frame.payload.as_slice() {
-            [5, 0, 0, filter, ..] => vec![Heard::Setting(What::Noise, state(*filter))],
-            [5, 0, _, ..] => vec![Heard::Refused],
-            _ => Vec::new(),
-        };
+    if frame.command == BATTERY && !matches!(frame.payload.as_slice(), [_, 0, ..]) {
+        return Vec::new();
     }
     jbl::heard(model, frame)
-}
-
-const fn state(filter: u8) -> u8 {
-    match filter {
-        1..=4 => 1,
-        9..=11 => 2,
-        _ => 0,
-    }
-}
-
-/// The forms of the AB1562: noise cancelling is filter 3 of kind 0, the outside sound filter 4 of kind 4.
-pub(super) fn change(byte: u8) -> Vec<u8> {
-    match byte {
-        1 => vec![0, 0x0A, 3, 0, 1],
-        2 => vec![0, 0x0A, 4, 4, 1],
-        _ => vec![0, 0x0B, 1],
-    }
-}
-
-/// Whether a change has a length that the app sends.
-pub(super) fn fits(what: What, payload: &[u8]) -> bool {
-    jbl::fits(Protocol::JblAb1562, what, payload)
 }

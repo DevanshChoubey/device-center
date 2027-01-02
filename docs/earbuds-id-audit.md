@@ -589,7 +589,10 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
 - **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
   0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
-- **On Airoha's SDK** (TOZO-NC2, -NC7, -NC9, -T6, -T10, -T20 and their Pro and Plus forms; section 10.1, `AirohaBlemanager`, `HeadsetAirohaControl`): opened only with Airoha's serial service listed. Sent: which earbud leads 0CD4, its battery 0CD6, noise state 0901 and 0E06 on those the app has noise control for. The other earbud's battery, the firmware, the gain of TOZO's own pattern, the buttons and the equalizer are not built. Nobody that we know of has tried one.
+- **On Airoha's SDK** (TOZO-NC2, -NC7, -T20 and their Pro, Plus and Max forms of the NC7 and NC9; section 10.1, `AirohaBlemanager`, `HeadsetAirohaControl`): opened only with Airoha's serial service listed. Sent: which earbud leads 0CD4 and that earbud's battery 0CD6. The other earbud's battery is not asked for (it needs a command that passes others on), and the page says that the model does not report it. Nobody that we know of has tried one.
+- **Noise control of these is closed (2027-01-01).** TOZO's app writes `0E06 00 0A <filter> 00 01` for noise cancelling (mode byte 0), and all its 25 products on this SDK are on AB1562 chips (`data/tozo/server_products.json`). The same project's reading of JBL's app has mode 1 on the AB1562 (`docs/jbl/PROTOCOL.md`, "Noise on"), and a real Wave Beam 2 dropped its link on 0 (issue 317). Known harm stays closed (H2); the off and transparency writes of the same command are closed with it, as one noise control is not offered by halves. Open it only with a source that says what mode byte a TOZO AB1562 takes.
+- **`0CD6` has two readings.** TOZO's says the agent's level and then its partner's; Airoha's own SDK stage as read in JBL's, Denon's, Dell's and Fairbuds' apps says status, the role that was asked about, and its level, which also matches the question having a role byte. The second is followed, and only an answer about the asked role (0) is taken, as TOZO's reading would put another level there.
+- **`TOZO-NC9`, `-NC9 Pro`, `-T10`, `-T10S`, `-T6`, `-T6S` are closed altogether:** each name is sold on TOZO's own protocol and on Airoha's SDK, which the advert's mark tells apart, and our link does not pass the mark on.
 - **Closed:** the models on JuXin's protocol (Gaming Pods, T9, T9S); names that exist with both; cases and speakers; noise control of the NC9 Pro and
   Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
   earbuds); the equalizer.
@@ -661,21 +664,15 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | TOZO Z6 | left, right | batteries and firmware only |
 | TOZO-A1 | left, right | batteries and firmware only |
 | TOZO-T12 | left, right | batteries and firmware only |
-| TOZO-NC2 | left, right | noise control |
-| TOZO-NC2 Pro | left, right | noise control |
-| TOZO-NC7 | left, right | noise control |
-| TOZO-NC7 Pro | left, right | noise control |
-| TOZO NC7 | left, right | noise control |
-| TOZO NC7 Pro | left, right | noise control |
-| TOZO-NC9 | left, right | noise control |
-| TOZO-NC9 Plus | left, right | noise control |
-| TOZO-NC9 Pro | left, right | noise control |
-| TOZO-NC9 Pro Max | left, right | noise control |
-| TOZO-T10 | left, right | batteries and firmware only |
-| TOZO-T10S | left, right | batteries and firmware only |
-| TOZO-T20 | left, right | batteries and firmware only |
-| TOZO-T6 | left, right | batteries and firmware only |
-| TOZO-T6S | left, right | batteries and firmware only |
+| TOZO-NC2 | leading earbud | batteries and firmware only |
+| TOZO-NC2 Pro | leading earbud | batteries and firmware only |
+| TOZO-NC7 | leading earbud | batteries and firmware only |
+| TOZO-NC7 Pro | leading earbud | batteries and firmware only |
+| TOZO NC7 | leading earbud | batteries and firmware only |
+| TOZO NC7 Pro | leading earbud | batteries and firmware only |
+| TOZO-NC9 Plus | leading earbud | batteries and firmware only |
+| TOZO-NC9 Pro Max | leading earbud | batteries and firmware only |
+| TOZO-T20 | leading earbud | batteries and firmware only |
 
 ## Older Pixel Buds
 
@@ -751,7 +748,7 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
   - *SafeSound, the sound limiter, Personi-Fi*: hearing. *Hi-Res, LE Audio*: they drop the link. *Finding the earbuds*: a sound in the ear.
 - **Not built yet:** balance and the levels of noise cancelling and Ambient Aware (sliders, which this page does not have).
 - **Left out:** the Quantum models (a dongle, and settings of their own), Club Pro+, Reflect Mini NC and Live Free NC+ (no file says what they have).
-- **Weak points:** on a model with an AB1562 or AB1563 (the Wave Beam 2 has one) the battery of the earbud that does not lead stays "not reported", because it is reached only with 0D01; over Fast Pair it was shown before. Which chip the Tune models have is not known.
+- **Weak points:** on a model with an AB1562 or AB1563 (the Wave Beam 2 has one) only the leading earbud's battery is shown, and the other one says that the model does not report it, because it is reached only with 0D01; over Fast Pair it was shown before. Which chip the Tune models have is not known.
 
 | Model | Batteries | Settings |
 | :--- | :--- | :--- |
@@ -762,7 +759,7 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | JBL Live Buds 3 | left, right, case | noise control, spatial audio, VoiceAware, voice prompts, automatic power off |
 | JBL Tour Pro 3 | left, right, case | noise control, VoiceAware, voice prompts, automatic power off |
 | JBL Endurance Race 2 | left, right, case | noise control, VoiceAware, voice prompts |
-| JBL Wave Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL Wave Beam 2 | leading earbud, case | noise control, VoiceAware, voice prompts |
 | JBL Vibe Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL LIVE FREE 2 TWS | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL Reflect Aero | left, right, case | noise control, VoiceAware, voice prompts |
@@ -775,7 +772,7 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 - **Link:** the serial service the model's app takes: the serial port for the OpenFit and OpenFit SE, `FC4A` for the newer ones, `FEF0` for the rest. Recognised by the whole Bluetooth name.
 - **Frames:** `A5 5A`, the length, a CRC-16/MAXIM and fields of four bytes: the direction (1 set, 2 get, 3 told by the earbuds), the command and the value.
 - **Sent:** firmware 02, batteries 03, case 0B; for each setting its own read, and a change (the command with bit `0x4000`) with one byte and three bytes of 0. A change counts when the value is read back.
-- **Battery:** the earbuds tell a level 0 to 9, which is 10 to 100 percent; the case a percentage.
+- **Battery:** the earbuds tell a level of 1 to 9, which is 20 to 100 percent; the case a percentage. The app's formula makes 0 into 10 percent, but the same project's session takes 1 and above alone, so 0 is shown as not known.
 - **Never sent:** what resets, renames, finds the earbuds by sound, erases what is stored, sets up Wi-Fi or updates the firmware. Each has its reason in `guard.rs`.
 - **Not built:** the button controls (one choice writes two messages), the equalizers (another page), automatic power off, and two devices at once (turning it off needs this computer's address).
 - **Left out:** the original OpenRun Pro, which speaks another protocol, and names too short to be told from another device. The case of the OpenFit 2 AI is read on another scale, so it is not shown.
@@ -814,16 +811,17 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 - **Tried on a real one:** by nobody that we know of. The app and `dcx` say so.
 - **Link:** Airoha's serial service as the SDK has it for the Rail, `FFEEDDCC-BBAA-9988-7766-554433221100`. The Rail ANC's entry cannot be read and is taken to be the same: a Rail ANC that does not list it is not opened. The name alone ("Rail") opens nothing.
 - **Frames:** Airoha's RACE, as JBL's models with these chips.
-- **Sent:** which earbud leads 0CD4, its battery 0CD6, the case 000B; noise state 0901 (read) and 0E06, in the AB1562's forms.
-- **Battery:** the leading earbud and the case. The other earbud's comes only after asking to be told of changes, which is not sent.
+- **Sent:** which earbud leads 0CD4, its battery 0CD6, the case 000B.
+- **Noise control is closed (2027-01-01).** The reading writes filter 4 for transparency and reads 9 to 11 as it. On Airoha's chips 4 is a noise cancelling filter, so the reading contradicts itself; and it writes mode byte 0, which a real AB1562 of another maker dropped its link on.
+- **Battery:** the leading earbud and the case. The other earbud's comes only after asking to be told of changes, which is not sent; the page says that the model does not report it.
 - **Not built:** the strength sliders, multipoint (no read of it), buttons, equalizer, voice control.
 - **Left out:** the other models of the app: Grind, Grind Fuel, Push Active and Crusher ANC 2 speak text lines (`AT.UIAUDIO`) whose reply lines do not say which setting they answer; Method 360 and 540 ANC and Crusher 1080 ANC speak Skullcandy's own remote calls, some behind a second pairing; the Qualcomm and BES models and the rest have no service named for them.
 - **Needed from an owner:** a recording of the app with one of them: the service it opens, the battery answers, and noise control switched once each way.
 
 | Model | Batteries | Settings |
 | :--- | :--- | :--- |
-| Rail | left, right, case | noise control |
-| Rail ANC | left, right, case | noise control |
+| Rail | leading earbud, case | batteries and firmware only |
+| Rail ANC | leading earbud, case | batteries and firmware only |
 
 ## Looked at and not built
 

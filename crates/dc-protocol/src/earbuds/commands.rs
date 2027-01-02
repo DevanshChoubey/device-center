@@ -150,8 +150,6 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::JblAb155, What::Prompts, 0xC009, 0xC109, 1),
     command(Protocol::JblAb155, What::VoiceAware, 0xC007, 0xC107, 1),
     command(Protocol::JblAb1562, What::Noise, 0x0901, 0x0E06, 4),
-    command(Protocol::SkullcandyRail, What::Noise, 0x0901, 0x0E06, 5),
-    command(Protocol::TozoAiroha, What::Noise, 0x0901, 0x0E06, 5),
     command(Protocol::JblAb1562, What::Prompts, 0xC009, 0xC109, 1),
     command(Protocol::JblAb1562, What::VoiceAware, 0xC007, 0xC107, 1),
     command(Protocol::JblAb158, What::Noise, 0x0901, 0x0E06, 4),

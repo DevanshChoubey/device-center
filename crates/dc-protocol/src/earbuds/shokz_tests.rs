@@ -30,6 +30,16 @@ fn cell(part: Part, level: Option<u8>) -> Heard {
     })
 }
 
+/// A level of 0 is not known: the app's formula makes it 10 percent, but the same project's session takes 1 and above
+/// alone (`ShokzSession.takeValue`), so nobody can say what an earbud means by it.
+#[test]
+fn a_level_of_nothing_is_not_ten_percent() {
+    assert_eq!(
+        says("OpenFit Air by Shokz", 0x0003, &[0, 0, 1]),
+        [cell(Part::Left, None), cell(Part::Right, Some(20))]
+    );
+}
+
 /// A level of 0 to 9 is 10 to 100 percent; the case tells a percentage; anything else is not a level.
 #[test]
 fn the_batteries_read_as_the_app_reads_them() {

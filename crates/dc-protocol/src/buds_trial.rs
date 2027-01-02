@@ -42,6 +42,7 @@ const fn source(name: &'static str, id: u16, url: &'static str) -> Source {
     }
 }
 
+const OPENSCQ30_P31I: &str = "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/d1202.rs#L51";
 const OPENSCQ30_P40I: &str = "https://github.com/Oppzippy/OpenSCQ30/blob/b9d2bab0ce94dfd4cfe24ecded80b8c50150f817/lib/src/devices/soundcore/a3955.rs#L42";
 
 /// All of them.
@@ -96,6 +97,21 @@ pub static TRIED: &[Tried] = &[
         ),
     },
 ];
+
+/// What could be tried once and needs no trial now, as the change has an official source. Nothing here is offered; it is only
+/// there so that a trial which an older version left unfinished can still put its old value back.
+static RETIRED: &[Tried] = &[Tried {
+    model: "P31i",
+    trial: BudsTrial::NoiseMode,
+    sends: &["06 81: the block that was read, with the old mode first"],
+    source: source("06 81, the sound modes", 0x0681, OPENSCQ30_P31I),
+}];
+
+/// The trial of `model` that an older version had, if it had one.
+#[must_use]
+pub fn retired(model: &str) -> Option<&'static Tried> {
+    RETIRED.iter().find(|t| t.model == model)
+}
 
 /// What can be tried on the model with this name.
 #[must_use]

@@ -530,24 +530,3 @@ async fn the_noise_control_of_a_p31i_is_confirmed_by_the_state() {
     )
     .await;
 }
-
-// derived-upstream: OpenSCQ30 a3944.rs (`touch_tone`, the buttons), b9d2bab, on the recorded state of a Life P2 Mini (dc-protocol
-// captures/a3944_02.27.txt); the states after are derived, with the changed bytes.
-#[tokio::test(start_paused = true)]
-async fn the_settings_of_the_p2_mini_are_confirmed_by_the_state() {
-    const P2: &str =
-        include_str!("../../../../../dc-protocol/src/soundcore/captures/a3944_02.27.txt");
-    let next = S::Gesture {
-        button: Button {
-            press: Press::Double,
-            side: Side::Left,
-        },
-        action: GestureAction::Next,
-    };
-    for (setting, command, body, at, reported) in [
-        (S::Flag(Flag::TouchTone, false), "01 83", "00", 72, "00"),
-        (next, "04 81", "00 00 63", 60, "63"),
-    ] {
-        takes([0x39, 0x44], P2, setting, (command, body), (at, reported)).await;
-    }
-}

@@ -455,10 +455,6 @@ pub fn change(
     let length = of(model.protocol, what).map(|c| c.length);
     let fits = if model.maker == super::models::Maker::Jbl {
         super::jbl::fits(model.protocol, what, &ask.payload)
-    } else if model.protocol == Protocol::SkullcandyRail {
-        super::skullcandy::fits(what, &ask.payload)
-    } else if model.protocol == Protocol::TozoAiroha {
-        super::tozo_airoha::fits(what, &ask.payload)
     } else {
         length == Some(ask.payload.len())
     };

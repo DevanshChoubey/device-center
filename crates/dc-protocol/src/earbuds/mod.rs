@@ -236,6 +236,16 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
     }
 }
 
+/// Whether the battery of the earbud that does not lead is asked for. Where it is not, the model does not report it: it is
+/// reached through a command that passes others on, or only after asking to be told of changes, and neither is sent.
+#[must_use]
+pub const fn asks_the_other_earbud(protocol: Protocol) -> bool {
+    !matches!(
+        protocol,
+        Protocol::TozoAiroha | Protocol::SkullcandyRail | Protocol::JblAb1562
+    )
+}
+
 /// What to ask as soon as the model is known: the batteries, where they are not in the opening.
 #[must_use]
 pub fn batteries(model: &models::Model) -> Vec<Ask> {
@@ -350,8 +360,8 @@ pub(crate) fn change(
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
         Protocol::Shokz | Protocol::ShokzMeet2 => Some(shokz::change(offer.what, byte)),
-        Protocol::SkullcandyRail => Some(skullcandy::change(byte)),
-        Protocol::TozoAiroha => Some(tozo_airoha::change(byte)),
+        // Noise control of these is closed, and they have nothing else to change.
+        Protocol::SkullcandyRail | Protocol::TozoAiroha => None,
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
             qcy::change(offer.what, byte, last)
         }

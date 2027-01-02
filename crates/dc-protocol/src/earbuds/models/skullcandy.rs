@@ -4,25 +4,10 @@
 //! Left out: every other model of the app's catalogue, which speaks text lines, Skullcandy's own remote calls, Qualcomm's or BES's
 //! protocols, or whose service is not known (`docs/earbuds-id-audit.md`).
 
-use super::super::Offer;
 use super::super::Protocol;
-use super::super::words::{Choice, What};
-use super::{Body, Maker, Model, first, plain};
+use super::{Body, Maker, Model, first};
 
-static TRANSPARENCY: &[Offer] = &[plain(
-    What::Noise,
-    &[(Choice::Off, 0), (Choice::Transparency, 2)],
-)];
-static NOISE: &[Offer] = &[plain(
-    What::Noise,
-    &[
-        (Choice::Off, 0),
-        (Choice::NoiseCancelling, 1),
-        (Choice::Transparency, 2),
-    ],
-)];
-
-const fn skullcandy(names: &'static [&'static str], groups: &'static [&'static [Offer]]) -> Model {
+const fn skullcandy(names: &'static [&'static str]) -> Model {
     Model {
         name: first(names),
         maker: Maker::Skullcandy,
@@ -31,11 +16,11 @@ const fn skullcandy(names: &'static [&'static str], groups: &'static [&'static [
         body: Body::Earbuds,
         codes: &[],
         tried: &[],
-        groups,
+        groups: &[],
     }
 }
 
 pub(super) static SKULLCANDY: &[Model] = &[
-    skullcandy(&["Rail", "S2RLW-Q740"], &[TRANSPARENCY]),
-    skullcandy(&["Rail ANC", "S2IPW-P740"], &[NOISE]),
+    skullcandy(&["Rail", "S2RLW-Q740"]),
+    skullcandy(&["Rail ANC", "S2IPW-P740"]),
 ];

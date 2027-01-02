@@ -5,8 +5,7 @@
 
 use super::frame::Frame;
 use super::models::Model;
-use super::words::What;
-use super::{Ask, Heard, Protocol, jbl};
+use super::{Ask, Heard, jbl};
 
 const LEADER: u16 = 0x0CD4;
 const BATTERY: u16 = 0x0CD6;
@@ -23,33 +22,10 @@ pub(super) fn opening() -> Vec<Ask> {
     ]
 }
 
-/// The state is the raw filter: 0 off, 1 to 3 noise cancelling, 9 the outside sound. Ours: 0, 1 and 2.
+/// Noise control is closed (see `tozo_airoha_tests.rs`). Only the battery of the earbud that was asked about is taken.
 pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
-    if frame.command == jbl::NOISE {
-        let state = match frame.payload.as_slice() {
-            [5, 0, 0, 0, ..] => 0,
-            [5, 0, 0, 1..=3, ..] => 1,
-            [5, 0, 0, 9, ..] => 2,
-            [5, 0, 0, ..] => return Vec::new(),
-            [5, 0, _, ..] => return vec![Heard::Refused],
-            _ => return Vec::new(),
-        };
-        return vec![Heard::Setting(What::Noise, state)];
+    if frame.command == BATTERY && !matches!(frame.payload.as_slice(), [_, 0, ..]) {
+        return Vec::new();
     }
     jbl::heard(model, frame)
-}
-
-/// The app's forms: noise cancelling is filter 1, the outside sound filter 9 of kind 4. The app then writes a gain, which is
-/// 0 for both; that second message is not sent, so a gain set in TOZO's own pattern stays.
-pub(super) fn change(byte: u8) -> Vec<u8> {
-    match byte {
-        1 => vec![0, 0x0A, 1, 0, 1],
-        2 => vec![0, 0x0A, 9, 4, 1],
-        _ => vec![0, 0x0B, 1],
-    }
-}
-
-/// Whether a change has a length that the app sends.
-pub(super) fn fits(what: What, payload: &[u8]) -> bool {
-    jbl::fits(Protocol::JblAb1562, what, payload)
 }

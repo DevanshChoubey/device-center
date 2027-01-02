@@ -1247,7 +1247,6 @@ mod recognise_tests {
                 "Liberty Air 2 Pro",
                 "Life A2 NC",
                 "Life Dot 2 NC",
-                "Life P2 Mini",
                 "Life P3",
                 "Life Q30 / Q30",
                 "Life Q35",

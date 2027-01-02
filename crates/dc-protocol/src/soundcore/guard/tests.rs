@@ -944,7 +944,7 @@ fn a_silence_check_needs_the_host_list() {
 }
 
 /// Every entry whose source is the maker's own.
-const OFFICIAL: [(SoundcoreModelId, u16); 34] = [
+const OFFICIAL: [(SoundcoreModelId, u16); 32] = [
     (SoundcoreModelId::A20i, 0x0183),
     (SoundcoreModelId::A20i, 0x0283),
     (SoundcoreModelId::A20i, 0x0481),
@@ -961,8 +961,6 @@ const OFFICIAL: [(SoundcoreModelId, u16); 34] = [
     (SoundcoreModelId::LifeDot2s, 0x0101),
     (SoundcoreModelId::LifeNote3, 0x0101),
     (SoundcoreModelId::LifeNote3s, 0x0101),
-    (SoundcoreModelId::LifeP2Mini, 0x0183),
-    (SoundcoreModelId::LifeP2Mini, 0x0481),
     (SoundcoreModelId::LifeQ30, 0x0681),
     (SoundcoreModelId::LifeQ35, 0x0101),
     (SoundcoreModelId::LifeQ35, 0x0681),
@@ -1070,4 +1068,19 @@ fn a3951_family_only_writes_documented_noise_control() {
         assert_mode_is_taken(model, &[0, 0, 0, 0]);
         assert!(carried_off(model, &[0, 0, 0, 11]).is_some());
     }
+}
+
+// rule H2: OpenSCQ30 alone names these two settings for the Life P2 Mini, and the maker's app shows only that it builds the
+// A3944 with the A3948's classes, which the reading itself says does not prove equal abilities.
+#[test]
+fn the_life_p2_mini_is_only_read() {
+    let sends = MODEL_SENDS
+        .iter()
+        .find(|s| s.model == SoundcoreModelId::LifeP2Mini)
+        .unwrap();
+    let Sends::Only(sends) = sends.sends else {
+        panic!("{sends:?}");
+    };
+    let ids: Vec<u16> = sends.iter().map(|s| s.id).collect();
+    assert_eq!(ids, [0x0101]);
 }

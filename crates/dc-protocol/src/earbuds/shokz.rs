@@ -38,9 +38,12 @@ pub(super) fn batteries(model: &Model) -> Vec<Ask> {
     }
 }
 
-/// A level as it is sent: 0 to 9 are 10 to 100.
+/// A level as it is sent: 1 to 9 are 20 to 100. 0 is not known: the app's formula makes it 10, but the same project's session
+/// takes 1 and above alone, and an unknown level is never shown as one.
 fn step(raw: u8) -> Option<u8> {
-    (raw <= 9).then(|| raw.saturating_add(1).saturating_mul(10))
+    (1..=9)
+        .contains(&raw)
+        .then(|| raw.saturating_add(1).saturating_mul(10))
 }
 
 fn cell(part: Part, raw: u8) -> Heard {
