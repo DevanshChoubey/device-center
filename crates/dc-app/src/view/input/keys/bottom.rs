@@ -61,7 +61,8 @@ impl Told<'_> {
                 _,
                 Some(
                     KeyWrite::NotConfirmed { requested, .. }
-                    | KeyWrite::OtherChanged { requested, .. },
+                    | KeyWrite::OtherChanged { requested, .. }
+                    | KeyWrite::NotStored { requested },
                 ),
             ) => Some(*requested),
             (Ask::Nothing | Ask::Busy | Ask::Waiting(_), Some(KeyWrite::Pending { .. }) | None) => {

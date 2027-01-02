@@ -2626,3 +2626,25 @@ in Edifier's app". Nobody is known to have tried a change, which the page says a
 
 The footnote of the page of the Earbuds 2 SE, 2 Lite, 4, X9 and X10 Pro ends: "Turning noise cancelling on uses the strength last
 heard on this computer, which may be older than one set on the phone." No layout changes.
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: in that line, from five keys on, the first three are named and "and N more" follows. For one key the line also names only what works (the coordinator's review points): "Give it a key on the keys page." for a half on the keys for a Mac that the saved copy has too, and "Put all back" for a whole second job that the saved copy has already.
+
+## A button that works and was not stored (approved 2027-01-02 by the coordinator, under the owner's delegation)
+
+Scene `in-buttons-unstored`, on the page of a mouse's buttons. An ASUS mouse keeps a change of a button only after it is told to store it. Where
+the change was read back and the mouse did not say that it stored it (through the Omni receiver on Linux it never does), the line under the button
+says, as a notice and not as a failure: "It works now. The mouse did not say that it stored it, so it may be gone after you unplug the mouse or
+switch it off." No "Try again".
+
+## Settings of the first profile only (approved 2027-01-02 by the coordinator, under the owner's delegation)
+
+Scene `in-mouse-first-profile`. Rapoo mice with Realtek's chip keep profiles and do not tell which is in use. Their settings are read and changed in
+the first one, and the page and `dcx` say: "These are the settings of the first profile. This mouse does not tell which profile is in use, so if
+another one is, nothing changes until you switch back." No stage is marked as the one in use and none can be chosen: that is not known.
+Under "DPI stages" the page says "This mouse does not tell which one is in use.", and nothing of a DPI button: no source says that every one of
+these has one. A scene that holds another stage sets the values and says that the stage was left as it is.
+
+## An action that was not deleted because the put back is not stored
+
+Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete` that says an original was not confirmed, with the sentence of
+`in-buttons-unstored` instead, after the name of the mouse. The action stays; deleting it again is the person's choice.

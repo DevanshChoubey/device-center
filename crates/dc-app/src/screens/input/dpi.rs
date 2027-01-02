@@ -232,7 +232,11 @@ impl Page<'_> {
         if let Some(draft) = draft {
             return self.edit(ui, r, &draft, svgs);
         }
-        let sub = "The DPI button goes through these. Choose one to use it now.";
+        let sub = if r.unmarked {
+            "This mouse does not tell which one is in use."
+        } else {
+            "The DPI button goes through these. Choose one to use it now."
+        };
         let mut open = false;
         row_with(
             ui,
@@ -261,9 +265,9 @@ impl Page<'_> {
         let places = places(ui, r.now.stages.len());
         let mut clicked = None;
         for (i, (dpi, rect)) in r.now.stages.iter().zip(places).enumerate() {
-            let on = usize::from(r.now.active) == i;
+            let on = !r.unmarked && usize::from(r.now.active) == i;
             let waits = r.waits.is_some_and(|w| usize::from(w) == i) && !on;
-            if self.tile(ui, rect, (i, *dpi), (on, waits, r.enabled)) {
+            if self.tile(ui, rect, (i, *dpi), (on, waits, r.enabled && !r.unmarked)) {
                 clicked = Some(i);
             }
         }

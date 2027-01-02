@@ -74,6 +74,7 @@ fn removing_a_stage_keeps_the_one_in_use() {
     let now = list(&[400, 800, 1600], 1);
     let row = StagesRow {
         now: now.clone(),
+        unmarked: false,
         waits: None,
         takes: RAZER,
         most: 5,
@@ -99,6 +100,11 @@ fn removing_a_stage_keeps_the_one_in_use() {
     };
     assert_eq!((fixed.removed(&now, 0), fixed.added(&now)), (None, None));
     assert_eq!(row.choose(1), None, "it is in use");
+    let unmarked = StagesRow {
+        unmarked: true,
+        ..row.clone()
+    };
+    assert_eq!(unmarked.choose(0), None, "which one is in use is not known");
     assert_eq!(row.save(&now), None, "nothing is changed");
     let fast = list(&[20_000], 0);
     assert_eq!(row.added(&fast), Some(list(&[20_000, 30_000], 0)));

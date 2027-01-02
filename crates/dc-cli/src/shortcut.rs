@@ -246,9 +246,10 @@ fn mode_outcome(
             render::name(s),
             render::mode(mode)
         )]),
-        (Ok(WriteOutcome::Confirmed | WriteOutcome::NotConfirmed), still) => {
-            Err(mode_failed(s, still))
-        }
+        (
+            Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored | WriteOutcome::NotConfirmed),
+            still,
+        ) => Err(mode_failed(s, still)),
         (Err(e), _) => Err(Failure::new(1, api_error(s, &e))),
     }
 }

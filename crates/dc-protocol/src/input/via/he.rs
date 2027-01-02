@@ -614,6 +614,7 @@ impl Magnetic {
             }
             KeyOutcome::Read(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::NotRead(_)
             | KeyOutcome::Refused(_)
             | KeyOutcome::Differs(..)
@@ -685,6 +686,7 @@ impl KeyDialog for Magnetic {
                 | KeyOutcome::NotRead(_)
                 | KeyOutcome::Refused(_)
                 | KeyOutcome::Confirmed(_)
+                | KeyOutcome::NotStored(_)
                 | KeyOutcome::Differs(..)
                 | KeyOutcome::OtherChanged(..) => KeyOutcome::NotRead(ReadError::NotReadYet),
             },

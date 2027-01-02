@@ -7,6 +7,8 @@ use dc_core::{LinkState, Percent, Timestamp};
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
+use dc_core::input_keys::{KeyChange, KeyPosition, MouseButton};
+
 use super::*;
 use crate::peripherals::Charge;
 
@@ -41,16 +43,42 @@ struct State {
     /// What opening it says: a refusal on Linux without the helper program.
     refusal: Option<HidError>,
     changes: Vec<Vec<u8>>,
+    store: Store,
+}
+
+/// What it does when it is told to store.
+#[derive(Default, PartialEq, Eq)]
+enum Store {
+    #[default]
+    Does,
+    Refuses,
+    /// It says nothing to it.
+    Silent,
+    /// It is unplugged before it takes it.
+    Unplugs,
 }
 
 impl State {
     fn respond(&mut self, frame: &[u8]) -> Vec<u8> {
         let (number, body) = (frame[0], &frame[1..]);
+        if body.starts_with(&[0x50, 0x03]) {
+            self.changes.push(body[..6].to_vec());
+            if self.store == Store::Unplugs {
+                self.unplugged = true;
+                return Vec::new();
+            }
+            if self.store == Store::Silent {
+                return Vec::new();
+            }
+        }
         let mut said = match (number, body) {
             (1, _) => bytes(&self.paired),
             _ if self.asleep => bytes("ff aa"),
+            (_, [0x50, 0x03, ..]) if self.store == Store::Refuses => bytes("ff aa"),
             (_, [0x50 | 0x51, ..]) => {
-                self.changes.push(body[..6].to_vec());
+                if is_not_the_save(body) {
+                    self.changes.push(body[..6].to_vec());
+                }
                 if !self.forgetful {
                     self.keep(body);
                 }
@@ -70,11 +98,23 @@ impl State {
     fn keep(&mut self, a: &[u8]) {
         let sensor = self.says.get_mut(&[0x12, 4, 0][..]).unwrap();
         match a[..3] {
+            // `51 21 00 00 <button> 01 <code> <kind>`, for the buttons of `KEYS`.
+            [0x51, 0x21, _] => {
+                let codes = [0xF0, 0xF1, 0xF2, 0xE4, 0xE5, 0xE6, 0xE8, 0xE9];
+                let slot = codes.iter().position(|c| *c == a[4]).unwrap();
+                let map = self.says.get_mut(&[0x12, 5, 0][..]).unwrap();
+                map[slot.saturating_mul(2).saturating_add(4)..][..2].copy_from_slice(&a[6..8]);
+            }
             [0x51, 0x31, 4] => sensor[12] = sensor[12] & 0xF8 | a[4],
             [0x51, 0x31, 0] => sensor[4..6].copy_from_slice(&a[4..6]),
             _ => {}
         }
     }
+}
+
+/// Every change but the command to store, which is noted whatever becomes of it.
+fn is_not_the_save(body: &[u8]) -> bool {
+    !body.starts_with(&[0x50, 0x03])
 }
 
 #[derive(Clone)]
@@ -304,4 +344,286 @@ fn a_stage_that_only_the_button_chooses_is_refused_with_that_reason() {
     assert!(reason.contains("button on this mouse"), "{reason}");
     assert_eq!(rig.mouse.with(|m| m.changes.len()), 0);
     assert_eq!(rig.set(stages(900, 0)), Ok(WriteOutcome::Confirmed));
+}
+
+/// The buttons of a Keris II Origin, as `protocol.json` 235 has them.
+const KEYS: &str = "12 05 00 00 f0 01 f1 01 f2 01 e4 01 e5 01 e6 01 e8 01 e9 01";
+
+fn with_keys() -> (Rig, DeviceId, tempfile::TempDir) {
+    let mut says = SAYS.to_vec();
+    says.push(KEYS);
+    let rig = rig(Mouse::new(0x1ACE, PAIRED, &says));
+    let dir = tempfile::tempdir().unwrap();
+    rig.service.keep_backups_in(dir.path());
+    let id = rig.one().peripheral.id;
+    rig.service.read_keys(id).wait().unwrap();
+    (rig, id, dir)
+}
+
+impl Rig {
+    fn store(&self, store: Store) {
+        self.mouse.with(|m| m.store = store);
+    }
+
+    /// The back button as the third one: what is asked in these tests.
+    fn to_back(&self, id: DeviceId) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        let to = KeyChange::Mouse(MouseButton::Back);
+        self.service.set_key(id, KeyPosition(2), to).wait()
+    }
+
+    fn says_not_stored(&self) -> bool {
+        let keys = self.one().keys.unwrap();
+        matches!(keys.change, Some(KeyWrite::NotStored { .. }))
+    }
+
+    /// The changes sent since the last time this was asked.
+    fn sent(&self) -> Vec<Vec<u8>> {
+        self.mouse.with(|m| std::mem::take(&mut m.changes))
+    }
+}
+
+#[test]
+fn a_button_that_was_changed_and_not_stored_is_told_as_that() {
+    for store in [Store::Refuses, Store::Silent] {
+        let (rig, id, _dir) = with_keys();
+        rig.store(store);
+        let done = rig.to_back(id);
+        assert_eq!(done, Ok(WriteOutcome::NotStored));
+        assert!(rig.says_not_stored());
+        let json = super::json::outcome(&rig.one(), WriteOutcome::NotStored);
+        assert!(json.contains(r#""outcome":"not-stored""#), "{json}");
+    }
+}
+
+#[test]
+fn asking_again_stores_again_and_the_warning_goes_only_with_an_answer() {
+    let save = bytes("50 03 00 00 00 00");
+    let (rig, id, _dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    rig.sent();
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(rig.sent(), std::slice::from_ref(&save));
+    // What is refused in between takes nothing back.
+    let left = rig.service.set_key(id, KeyPosition(0), KeyChange::Off);
+    assert!(left.wait().is_err());
+    assert!(rig.says_not_stored());
+    rig.store(Store::Does);
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), std::slice::from_ref(&save));
+    assert!(!rig.says_not_stored());
+    // Once stored, nothing is sent for what it does already.
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn putting_back_says_when_it_was_not_stored() {
+    let (rig, id, _dir) = with_keys();
+    rig.to_back(id).unwrap();
+    rig.store(Store::Refuses);
+    rig.clock.advance(2_000);
+    let done = rig.service.restore_keys(id).wait();
+    assert_eq!(done, Ok(WriteOutcome::NotStored));
+    assert!(rig.says_not_stored());
+}
+
+/// The same mouse after this program was started again, `days` later: the memory of a mouse rests between changes.
+fn restarted(mouse: &Mouse, dir: &tempfile::TempDir, days: i64) -> (Rig, DeviceId) {
+    let rig = rig(mouse.clone());
+    rig.clock.advance(days.saturating_mul(86_400_000));
+    rig.service.keep_backups_in(dir.path());
+    let id = rig.one().peripheral.id;
+    (rig, id)
+}
+
+impl Rig {
+    /// The mouse now uses this profile.
+    fn profile(&self, number: u8) {
+        self.mouse.with(|m| {
+            let said = m.says.get_mut(&bytes(PROFILE)[..3]).unwrap();
+            said[10] = number;
+        });
+    }
+
+    fn read_keys(&self, id: DeviceId) {
+        self.clock.advance(2_000);
+        self.service.read_keys(id).wait().unwrap();
+    }
+
+    /// The back button does what it did when it was new.
+    fn as_new(&self, id: DeviceId) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        let to = KeyChange::Original;
+        self.service.set_key(id, KeyPosition(2), to).wait()
+    }
+
+    /// It lost its power: what it did not store is gone.
+    fn forgets(&self) {
+        let mut answer = bytes(KEYS);
+        answer.resize(64, 0);
+        self.mouse
+            .with(|m| m.says.insert(answer[..3].to_vec(), answer));
+    }
+}
+
+#[test]
+fn what_one_profile_did_not_store_is_not_stored_from_another() {
+    let save = bytes("50 03 00 00 00 00");
+    let (rig, id, _dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    rig.sent();
+    rig.store(Store::Does);
+    rig.profile(1);
+    rig.read_keys(id);
+    assert!(!rig.says_not_stored());
+    // It does that already there, and nothing of ours waits there.
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), Vec::<Vec<u8>>::new());
+    rig.profile(0);
+    rig.read_keys(id);
+    assert!(rig.says_not_stored());
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), [save]);
+}
+
+#[test]
+fn a_change_that_was_not_stored_is_still_told_after_a_restart() {
+    let save = bytes("50 03 00 00 00 00");
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+
+    // Also when nothing is read before it is asked again, as by a second run of `dcx`.
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(second.sent(), std::slice::from_ref(&save));
+
+    let (third, id) = restarted(&first.mouse, &dir, 2);
+    third.read_keys(id);
+    assert!(third.says_not_stored());
+    third.store(Store::Does);
+    assert_eq!(third.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(third.sent(), std::slice::from_ref(&save));
+
+    let (fourth, id) = restarted(&first.mouse, &dir, 3);
+    fourth.read_keys(id);
+    assert!(!fourth.says_not_stored());
+    assert_eq!(fourth.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(fourth.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_change_that_the_mouse_lost_is_forgotten() {
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    first.forgets();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    assert_eq!(second.as_new(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+    assert!(!second.says_not_stored());
+}
+
+fn note_of(dir: &tempfile::TempDir, id: DeviceId) -> std::path::PathBuf {
+    dir.path()
+        .join("key-backups")
+        .join(format!("{id}-0.unstored"))
+}
+
+// A damaged note says only that nobody knows: nothing is sent because of it.
+#[test]
+fn a_note_that_cannot_be_read_does_not_mean_stored_and_sends_nothing() {
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    let note = note_of(&dir, id);
+    assert!(note.is_file(), "the note is beside the copy");
+    std::fs::write(&note, "not a note").unwrap();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.store(Store::Does);
+    second.read_keys(id);
+    assert!(second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+    assert!(second.says_not_stored());
+    // A real change stores as usual, and then all of it is stored.
+    assert_eq!(second.as_new(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent().last(), Some(&bytes("50 03 00 00 00 00")));
+    assert!(!note.exists());
+}
+
+#[test]
+fn only_what_a_put_back_wrote_is_noted() {
+    let (first, id, dir) = with_keys();
+    first.to_back(id).unwrap();
+    let changed = first.mouse.with(|m| m.says[&bytes(KEYS)[..3]].clone());
+    first.store(Store::Refuses);
+    first.clock.advance(2_000);
+    let done = first.service.restore_keys(id).wait();
+    assert_eq!(done, Ok(WriteOutcome::NotStored));
+    // It lost its power: the button does again what was stored.
+    let key = changed[..3].to_vec();
+    first.mouse.with(|m| m.says.insert(key, changed));
+    first.sent();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(!second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_change_that_was_cut_off_before_it_was_stored_is_stored_when_asked_again() {
+    let save = bytes("50 03 00 00 00 00");
+    let (first, id, dir) = with_keys();
+    first.store(Store::Unplugs);
+    assert_eq!(first.to_back(id), Ok(WriteOutcome::NotConfirmed));
+    first.mouse.with(|m| m.unplugged = false);
+    first.store(Store::Does);
+    first.sent();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), [save]);
+}
+
+// The id is the receiver's, and another mouse can be paired with it later.
+#[test]
+fn a_note_of_another_mouse_behind_the_receiver_says_nothing_of_this_one() {
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    let note = note_of(&dir, id);
+    let text = std::fs::read_to_string(&note).unwrap();
+    let other = text.replacen(r#""Asus":"#, r#""Asus":1"#, 1);
+    assert_ne!(other, text);
+    std::fs::write(&note, other).unwrap();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(!second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+}
+
+// The app and `dcx` can run at once: one that drops a part of a note does not bring back what the other took away.
+#[test]
+fn a_note_that_another_program_took_away_does_not_come_back() {
+    let (rig, id, dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    let backups = backups::Backups::in_data_dir(dir.path());
+    let read = backups.unstored(id, 0).unwrap();
+    backups.note_unstored(id, 0, None, None).unwrap();
+    backups
+        .note_unstored(id, 0, Some(&read), Some(&read))
+        .unwrap();
+    assert_eq!(backups.unstored(id, 0), None);
 }

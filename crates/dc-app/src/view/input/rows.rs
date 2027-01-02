@@ -203,6 +203,8 @@ impl DpiRow {
 pub struct StagesRow {
     /// What the mouse confirmed.
     pub now: DpiStages,
+    /// Which stage is in use is not known: none is marked, and none is chosen.
+    pub unmarked: bool,
     /// The stage a write that waits chooses.
     pub waits: Option<u8>,
     /// The values it takes.
@@ -227,7 +229,7 @@ impl StagesRow {
     pub fn choose(&self, index: usize) -> Option<InputSetting> {
         let active = u8::try_from(index).ok()?;
         self.now.stages.get(index)?;
-        (self.enabled && active != self.now.active).then(|| {
+        (self.enabled && !self.unmarked && active != self.now.active).then(|| {
             InputSetting::DpiStages(DpiStages {
                 stages: self.now.stages.clone(),
                 active,

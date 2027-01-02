@@ -377,6 +377,8 @@ pub enum Deleting {
     PutsBack(Vec<Place>),
     /// This device did not confirm the original of this button, so the action was not deleted.
     NotBack(Place),
+    /// This device does what its original does and did not say that it stored it, so the action was not deleted.
+    NotStored(Place),
 }
 
 /// The installed programs, for the page that opens one.

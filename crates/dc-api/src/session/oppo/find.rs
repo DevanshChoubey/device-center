@@ -77,12 +77,17 @@ impl Session {
         let now = self.clock.now();
         self.show_sound(|sound| match (action, outcome) {
             (FindAction::Start, Ok(WriteOutcome::Confirmed)) => FindSound::Accepted { at: now },
-            (FindAction::Start, Ok(WriteOutcome::NotConfirmed)) => FindSound::Sent {
-                at: sound.sent_at().unwrap_or(now),
-            },
+            (FindAction::Start, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)) => {
+                FindSound::Sent {
+                    at: sound.sent_at().unwrap_or(now),
+                }
+            }
             (FindAction::Start, Err(_)) => before,
             (FindAction::Stop, Ok(WriteOutcome::Confirmed)) => FindSound::Quiet,
-            (FindAction::Stop, Ok(WriteOutcome::NotConfirmed) | Err(_)) => sound.stop_given_up(),
+            (
+                FindAction::Stop,
+                Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) | Err(_),
+            ) => sound.stop_given_up(),
         });
     }
 

@@ -745,7 +745,11 @@ impl Play {
         }
         let on = matches!(self.phase, Phase::On(_));
         let says =
-            says(places, id, item).filter(|_| on && *result == Ok(WriteOutcome::Confirmed))?;
+            // One that was not stored is there all the same, so it has to go back.
+            says(places, id, item).filter(|_| {
+                let there = Ok(WriteOutcome::Confirmed);
+                on && (*result == there || *result == Ok(WriteOutcome::NotStored))
+            })?;
         let title = words::title(item);
         let held = self.held.as_mut()?;
         let one = held

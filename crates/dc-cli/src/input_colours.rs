@@ -42,7 +42,7 @@ pub(crate) enum ColoursCommand {
     },
     /// Put keys in a zone, on a keyboard that has zones.
     // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
-    #[command(hide = true)]
+    #[command(hide = !ZONES_ARE_CHANGED)]
     Zone {
         /// 1 or 2.
         #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
@@ -53,7 +53,7 @@ pub(crate) enum ColoursCommand {
     },
     /// Have a zone show one effect. Effects that the maker's app had in turn with it are taken out; zones-back brings them again.
     // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
-    #[command(hide = true)]
+    #[command(hide = !ZONES_ARE_CHANGED)]
     ZoneEffect {
         /// 1 or 2.
         #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
@@ -70,11 +70,11 @@ pub(crate) enum ColoursCommand {
     },
     /// Choose the effect that shows the zones.
     // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
-    #[command(hide = true)]
+    #[command(hide = !ZONES_ARE_CHANGED)]
     ShowZones,
     /// Put back the zones and their effects of before the first change here.
     // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
-    #[command(hide = true)]
+    #[command(hide = !ZONES_ARE_CHANGED)]
     ZonesBack,
 }
 
@@ -367,10 +367,9 @@ mod tests {
             .map(clap::Command::get_name)
             .collect();
         assert!(listed.contains(&"set"), "{listed:?}");
-        assert!(
-            !listed.iter().any(|name| name.contains("zone")),
-            "{listed:?}"
-        );
+        // Listed exactly when they work, so that one switch says both.
+        let zones = listed.iter().filter(|name| name.contains("zone")).count();
+        assert_eq!(zones, if ZONES_ARE_CHANGED { 4 } else { 0 }, "{listed:?}");
     }
 
     #[test]

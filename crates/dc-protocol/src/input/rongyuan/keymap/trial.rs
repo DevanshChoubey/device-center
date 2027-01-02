@@ -430,6 +430,7 @@ impl JobTrial {
             }
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
+            | KeyOutcome::NotStored(reading)
             | KeyOutcome::Differs(reading, _)
             | KeyOutcome::OtherChanged(reading, _)
                 if writing =>
@@ -451,6 +452,7 @@ impl JobTrial {
             }
             KeyOutcome::Read(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..)
             | KeyOutcome::Refused(_)

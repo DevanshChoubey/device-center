@@ -274,7 +274,7 @@ impl BudsHub {
             changed = true;
             match result {
                 Ok(WriteOutcome::Confirmed) => {}
-                Ok(WriteOutcome::NotConfirmed) => {
+                Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
                     ended.insert(*id, Change::NotConfirmed(*value));
                 }
                 Err(error) => {

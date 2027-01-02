@@ -644,7 +644,7 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
             }
             Ok(0)
         }
-        Ok(WriteOutcome::NotConfirmed) => {
+        Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             let now = app.device(s.id).unwrap_or(s);
             say(&not_confirmed(&now, setting))?;
             if let Some(note) = dc_api::huawei::worn_only_note(&now) {

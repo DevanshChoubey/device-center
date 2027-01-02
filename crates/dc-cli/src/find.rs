@@ -121,7 +121,7 @@ fn outcome_line(outcome: WriteOutcome) -> (&'static str, u8) {
              show whether they ring. Press Enter to stop.",
             0,
         ),
-        WriteOutcome::NotConfirmed => (
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => (
             "Not confirmed: the earbuds did not acknowledge it, so they may or may not be ringing. \
              It is not sent again. Press Enter to stop.",
             NOT_CONFIRMED,
@@ -152,7 +152,7 @@ async fn stop_after_wait(
             let _ = t.write("The earbuds acknowledged the stop.\n");
             Ok(start_code)
         }
-        Ok(WriteOutcome::NotConfirmed) => {
+        Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             let _ = t.write(&format!(
                 "Not confirmed: the stop was sent, but the earbuds did not acknowledge it. If \
                  they still ring, run `dcx set {} oppo find stop`.\n",
