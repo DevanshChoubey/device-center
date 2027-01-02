@@ -232,7 +232,8 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
             "this device reports HearID data, and it is not known how to send that back, so this app does not change its \
              equalizer: that could damage a hearing profile"
         }
-        ("Space A40", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
+        // The P40i's one change is the immersive experience (`immersive.rs`): the sources do not have these on it.
+        ("Space A40" | "P40i", _) | ("Q20i", S::WindNoise(_)) => ONE_SOURCE,
         ("P30i / R50i NC", S::Transparency(_)) => {
             return lacks("transparency mode");
         }
@@ -244,8 +245,6 @@ fn refusal_of(model: &SoundcoreModel, setting: SoundcoreSetting) -> Option<ApiEr
         ("Q20i", S::AutoPowerOff(_)) => return lacks("auto power off"),
         ("Q20i", S::NoiseCycle(_)) => return lacks("noise control cycle"),
         ("P30i / R50i NC" | "Q20i", _) => return None,
-        // its one change is the immersive experience (`immersive.rs`); the sources do not have these on it
-        ("P40i", _) => ONE_SOURCE,
         _ => "Device Center only shows the settings of this model",
     };
     Some(ApiError::NotSupported { reason })

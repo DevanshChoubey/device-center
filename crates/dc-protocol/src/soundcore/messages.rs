@@ -19,7 +19,7 @@ use thiserror::Error;
 use super::eq::{EqBlock, EqChange, EqError, EqLayout, EqSet, Equalizer, HearingBytes, encode_set};
 use super::frame::Frame;
 use super::guard::{self, Refusal};
-use super::models::{Body, Button, Feature, Flag, SoundcoreModel};
+use super::models::{Body, Button, Feature, Flag, SoundcoreModel, StateLayout};
 
 mod buttons;
 mod modes;
@@ -292,6 +292,20 @@ fn decode_gestures(
         .collect()
 }
 
+/// The immersive experience of a state, on a model that has it: none where the state is shorter than the model's, and
+/// `too_short` where it has that length and no such byte.
+fn decode_immersive(
+    body: &[u8],
+    l: &StateLayout,
+    too_short: MessageError,
+) -> Result<Option<Immersive>, MessageError> {
+    let Some(offset) = l.immersive.filter(|_| body.len() >= l.body_len) else {
+        return Ok(None);
+    };
+    let byte = body.get(offset).ok_or(too_short)?;
+    Ok(Some(Immersive::of_state(*byte)))
+}
+
 fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageError> {
     let l = &model.layout;
     let second = |offset: usize| (model.body == Body::Earbuds).then(|| offset.saturating_add(1));
@@ -336,11 +350,7 @@ fn decode_state(body: &[u8], model: &SoundcoreModel) -> Result<State, MessageErr
             ))
         })
         .transpose()?;
-    let immersive = l
-        .immersive
-        .filter(|_| body.len() >= l.body_len)
-        .map(|offset| at(offset).map(Immersive::of_state))
-        .transpose()?;
+    let immersive = decode_immersive(body, l, too_short)?;
     let volume_limit = l
         .limit_volume
         .map(|offset| {
@@ -545,21 +555,7 @@ impl Request {
                 let body = auto_power_off_body(*setting, model)?;
                 Ok(frame(cmd::SET_AUTO_POWER_OFF, body))
             }
-            Request::SetImmersive(value) => {
-                if model.layout.immersive.is_none() {
-                    return Err(MessageError::NotOnModel {
-                        what: "immersive experience",
-                    });
-                }
-                let byte = value.wire().ok_or(MessageError::Unknown {
-                    what: "immersive experience",
-                    raw: match value {
-                        Immersive::Unknown(raw) => *raw,
-                        Immersive::Off | Immersive::Game | Immersive::Movie => 0,
-                    },
-                })?;
-                Ok(frame(cmd::SET_IMMERSIVE, vec![byte]))
-            }
+            Request::SetImmersive(value) => immersive_frame(*value, model),
             Request::SetGesture {
                 button,
                 action,
@@ -610,6 +606,22 @@ impl Request {
             }
         }
     }
+}
+
+/// `12 81` with the value, for a model that has the immersive experience.
+fn immersive_frame(value: Immersive, model: &SoundcoreModel) -> Result<Frame, MessageError> {
+    const WHAT: &str = "immersive experience";
+    if model.layout.immersive.is_none() {
+        return Err(MessageError::NotOnModel { what: WHAT });
+    }
+    let byte = value.wire().ok_or(MessageError::Unknown {
+        what: WHAT,
+        raw: match value {
+            Immersive::Unknown(raw) => raw,
+            Immersive::Off | Immersive::Game | Immersive::Movie => 0,
+        },
+    })?;
+    Ok(frame(cmd::SET_IMMERSIVE, vec![byte]))
 }
 
 /// The body of an auto power off request: on or off, then the index of the time in the model's

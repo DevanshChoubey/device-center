@@ -65,7 +65,7 @@ async fn it_is_read_from_the_high_half_of_the_byte_and_changed_once_the_state_sa
         "1000 out {SET_GAME}\n1250 out {OUT_STATE}\n1300 in {}\n",
         state_with_byte(0x11)
     );
-    let mut h = connected(0x02, &rest).await;
+    let h = connected(0x02, &rest).await;
     h.at(1_000).await;
     assert_eq!(
         h.set(GAME).await.await.unwrap(),
