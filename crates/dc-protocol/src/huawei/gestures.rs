@@ -186,7 +186,7 @@ pub struct Offer {
     pub kind: Kind,
     /// The values Huawei's app offers and this app has a word for. Empty for the pinches, which do one thing or nothing.
     pub values: &'static [u8],
-    /// The line in `data/huawei/devices.json`; for a [`walrus`] gesture, the line in `docs/huawei/PROTOCOL.md`.
+    /// The line in `data/huawei/devices.json`; for a `walrus` gesture, the line in `docs/huawei/PROTOCOL.md`.
     pub line: u16,
     /// Whether a project ticks it as tried on a real pair of this model (`OpenFreebuds` d362277, `docs/devices`).
     pub tried: bool,
@@ -487,7 +487,7 @@ pub static GESTURES: &[Row] = &[
     },
 ];
 
-/// What says that a model's gesture is one of the [`walrus`] kind: the values and what they do.
+/// What says that a model's gesture is one of the `walrus` kind: the values and what they do.
 pub const WALRUS_BASIS: Basis = Basis::Official {
     app: "HUAWEI AI Life 11.0.2.305",
     place: "the gestures of the product ZA02 (Walrus)",

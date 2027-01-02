@@ -24,7 +24,7 @@ pub(crate) enum Gesture {
     PressAndHoldRight,
     /// The noise modes press and hold steps through, one setting.
     PressAndHoldModes,
-    /// Press and hold that is a choice of noise modes, one setting (FreeBuds 3i).
+    /// Press and hold that is a choice of noise modes, one setting.
     PressAndHoldCycle,
     /// The noise modes press and hold on the left earbud steps through.
     PressAndHoldModesLeft,
