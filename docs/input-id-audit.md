@@ -2102,6 +2102,14 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Sleep on other mice of the first protocol:** they too can have a time at `BB`. Nobody measured which of the two counts there, and nothing disagrees with ATK HUB, so its place is used.
 - The level is what ATK HUB prints as a percentage. How the mouse works it out nobody says.
 
+### Stored macros of the R1 family: not built (2027-01-02)
+
+**What is known.** [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/tree/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/atk) transcribes ATK HUB 3.2.29 (`atkPackAtkR1MacroTable`, `setR1ButtonMacro`): twelve slots of 384 bytes from `0x0300`, each a header of 31 bytes, the number of actions, five bytes per action (key, mouse button or wheel, and a delay), and a check byte; a button plays one with the record `06 <slot> <third byte>`. [vxe-ctl](https://github.com/Konzumik/vxe-ctl/blob/a3aeeb6de3736f61e420ac7a820b20d277d21a47/src/buttons.rs) writes the same record with 0 as the third byte.
+
+**What is missing: the third byte that plays a macro exactly once.** OpenMouse calls 0 "loop count", beside 253 to 255 for the ways that go on, says that the record has no place for the count, and was not seen to give a button a macro (its recovery test filled a slot and assigned it to none). vxe-ctl writes 0 and says nothing of what it does. [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs), for another mouse of the same protocol, has the number of repeats in that byte, 1 for once; another mouse proves nothing here, and by it 0 would be no number at all. The app never starts a macro that may not stop, so nothing is built. **What would settle it:** ATK HUB's own code or a recording of it giving a button a macro that plays once on an R1, or a person with one who reads the record after choosing "once" in ATK HUB.
+
+Also not said: how Ctrl, Shift, Alt and the logo key are written in an action.
+
 ## MCHOSE
 
 Mice only. Added 2026-12-26 from published sources; **nothing here was tried by us**. MCHOSE has four protocols; which one a mouse speaks is in
