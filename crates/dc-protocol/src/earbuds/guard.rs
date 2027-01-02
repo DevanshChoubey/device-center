@@ -6,7 +6,9 @@
 use thiserror::Error;
 
 use super::commands::{COMMANDS, MORE_CHANGES, QUESTIONS, of};
+use super::eq::{self, Curve};
 use super::models::Model;
+use super::readable;
 use super::{Ask, Choice, Protocol, What, frame};
 
 /// Why something is not sent.
@@ -462,6 +464,74 @@ pub fn change(
         return Err(Refused::Command);
     }
     encode(model.protocol, &ask, sequence)
+}
+
+/// The bytes of the equalizer `curve` of the person's own, one frame per band, for a `model` that told the firmware code `code`.
+/// The earbuds cannot say how their equalizer is, so nothing is read first and nothing confirms it (rule H2, "Send").
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one or a curve it does not take, [`Refused::Command`] for a command that is not
+/// of the equalizer.
+pub fn curve(model: &Model, code: Option<&str>, curve: &Curve) -> Result<Vec<Vec<u8>>, Refused> {
+    let spec = eq::spec(model, code).ok_or(Refused::NotOnModel)?;
+    let frames = spec.frames(curve).ok_or(Refused::NotOnModel)?;
+    frames
+        .into_iter()
+        .map(|(command, payload)| {
+            let never = NEVER_SENT
+                .iter()
+                .any(|n| n.protocol == never_of(model.protocol) && n.command == command);
+            if never || !eq::COMMANDS.contains(&command) {
+                return Err(Refused::Command);
+            }
+            frame::band(model.protocol, command, &payload).ok_or(Refused::Command)
+        })
+        .collect()
+}
+
+/// The question for the equalizer of a model that can say it.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one.
+pub fn curve_question(model: &Model, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    own_frame(model, &form.question(), sequence)
+}
+
+/// The change of that equalizer to `curve`, built on `last`, the payload the earbuds last answered the question with.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one, [`Refused::NotReadYet`] for a curve that cannot be built on `last`.
+pub fn curve_change(
+    model: &Model,
+    curve: &Curve,
+    last: &[u8],
+    sequence: u16,
+) -> Result<Vec<u8>, Refused> {
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    let ask = form.change(curve, last).ok_or(Refused::NotReadYet)?;
+    own_frame(model, &ask, sequence)
+}
+
+/// The change that gives that equalizer the curve of the answer `before` again, byte for byte.
+///
+/// # Errors
+/// [`Refused::NotOnModel`] for a model without one, [`Refused::NotReadYet`] for an answer that is no curve of its range.
+pub fn curve_put_back(model: &Model, before: &[u8], sequence: u16) -> Result<Vec<u8>, Refused> {
+    let form = readable::form(model).ok_or(Refused::NotOnModel)?;
+    let ask = form.put_back(before).ok_or(Refused::NotReadYet)?;
+    own_frame(model, &ask, sequence)
+}
+
+/// A frame of the equalizer: checked against what is never sent, like every other.
+fn own_frame(model: &Model, ask: &Ask, sequence: u16) -> Result<Vec<u8>, Refused> {
+    let never = NEVER_SENT
+        .iter()
+        .any(|n| n.protocol == never_of(model.protocol) && n.command == ask.command);
+    if never {
+        return Err(Refused::Command);
+    }
+    frame::assemble(model.protocol, ask.command, &ask.payload, sequence).ok_or(Refused::Command)
 }
 
 #[cfg(test)]

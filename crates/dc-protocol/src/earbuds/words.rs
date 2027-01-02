@@ -1,5 +1,7 @@
 //! The settings and their values, in our words.
 
+use super::eq::Curve;
+
 /// Which earbud a key is on.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -153,6 +155,8 @@ pub enum What {
     AutoOff,
     /// The equalizer preset.
     Equalizer,
+    /// An equalizer curve of the person's own.
+    Curve,
     /// What the connection is best at.
     Connection,
     /// What happens when an earbud is taken out.
@@ -324,6 +328,8 @@ pub enum Choice {
     LowLatency,
     /// A link that drops less.
     HighStability,
+    /// An equalizer curve of the person's own, which is sent and never read back.
+    Curve(Curve),
     /// A value this app does not know, as the earbuds sent it.
     Unknown(u8),
 }
@@ -395,6 +401,7 @@ impl What {
             Self::RefuseCalls => "Refuse calls".to_owned(),
             Self::MuteReminder => "Reminder while muted".to_owned(),
             Self::LiftToMute => "Lift the microphone to mute".to_owned(),
+            Self::Curve => "Your own equalizer".to_owned(),
             Self::Key(Key { side, press }) => format!("{} {}", side.word().0, press.word().0),
         }
     }
@@ -445,8 +452,23 @@ impl What {
             Self::RefuseCalls => "refuse-calls".to_owned(),
             Self::MuteReminder => "mute-reminder".to_owned(),
             Self::LiftToMute => "lift-to-mute".to_owned(),
+            Self::Curve => "equalizer-curve".to_owned(),
             Self::Key(Key { side, press }) => format!("{}-{}", side.word().1, press.word().1),
         }
+    }
+}
+
+/// A gain in tenths of a dB as a number of dB: `-3.5`, `0`; `plus` goes before a raise.
+fn tenths(gain: i8, plus: &str) -> String {
+    let sign = match gain.signum() {
+        1 => plus,
+        -1 => "-",
+        _ => "",
+    };
+    let size = gain.unsigned_abs();
+    match (size / 10, size % 10) {
+        (whole, 0) => format!("{sign}{whole}"),
+        (whole, part) => format!("{sign}{whole}.{part}"),
     }
 }
 
@@ -509,6 +531,10 @@ impl Choice {
             Self::LowLatency => "Low delay",
             Self::HighStability => "Steadier link",
             Self::Preset(preset) => preset.word().0,
+            Self::Curve(curve) => {
+                let steps = curve.steps().iter().map(|s| tenths(*s, "+"));
+                return format!("{} dB", steps.collect::<Vec<_>>().join(" "));
+            }
             Self::Unknown(raw) => return format!("Unrecognised ({raw})"),
         };
         word.to_owned()
@@ -570,6 +596,10 @@ impl Choice {
             Self::LowLatency => "low-delay",
             Self::HighStability => "high-stability",
             Self::Preset(preset) => preset.word().1,
+            Self::Curve(curve) => {
+                let steps = curve.steps().iter().map(|s| tenths(*s, ""));
+                return steps.collect::<Vec<_>>().join(",");
+            }
             Self::Unknown(raw) => return format!("unknown-{raw}"),
         };
         word.to_owned()

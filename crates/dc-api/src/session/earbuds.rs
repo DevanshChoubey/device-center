@@ -20,6 +20,7 @@ use dc_core::{
 };
 use dc_protocol::earbuds::frame::{Decoder, Frame};
 use dc_protocol::earbuds::models::{Model, at_first, in_form};
+use dc_protocol::earbuds::readable;
 use dc_protocol::earbuds::{
     Ask, Cell, Heard, Protocol, Side, What, asks_the_other_earbud, batteries, guard, heard,
     opening, question, replaces, tells_firmware,
@@ -29,13 +30,16 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span};
 
+mod curve;
 mod write;
 
+use self::curve::Sending;
 use self::write::Write;
 use super::SessionCommand;
 use super::reading::{asked_again, first_read_over, observe};
 use super::sony_v1::SessionEnd;
-use crate::earbuds::{EarbudsReadings, earbuds_unreadable, settings_unsupported};
+use crate::earbuds::{Choice, Curve, EarbudsReadings, earbuds_unreadable, settings_unsupported};
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot};
 
 /// How long a question waits for its answer before the next one goes out.
@@ -62,6 +66,7 @@ pub(crate) async fn run_earbuds(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    curves: Curves,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
     let model = at_first(model);
@@ -80,6 +85,9 @@ pub(crate) async fn run_earbuds(
         owed: Vec::new(),
         doubtful: false,
         write: None,
+        sending: None,
+        curves,
+        code: None,
         leader: None,
         roles: [None; 2],
         sequence: 0,
@@ -134,6 +142,12 @@ struct Session {
     doubtful: bool,
     /// The change in flight.
     write: Option<Write>,
+    /// Where a curve is kept before it is changed.
+    curves: Curves,
+    /// The equalizer curve that is going out.
+    sending: Option<Sending>,
+    /// The firmware code the earbuds told, for the makers that have one.
+    code: Option<String>,
     /// Which earbud leads, and the levels of the leading one and the other.
     leader: Option<Side>,
     roles: [Option<RoleLevel>; 2],
@@ -160,13 +174,17 @@ impl Session {
         self.start();
         loop {
             self.opening_over();
-            self.pump().await?;
+            self.band().await?;
+            if self.sending.is_none() {
+                self.pump().await?;
+            }
             if self.asked.is_none() {
                 first_read_over(&self.state);
             }
             let due = [
                 self.asked.as_ref().map(|(_, due)| *due),
                 self.write.as_ref().map(Write::next),
+                self.sending.as_ref().map(Sending::next),
             ];
             tokio::select! {
                 chunk = self.rx.recv() => self.receive(&chunk.ok_or(Stop::LinkLost)?),
@@ -219,7 +237,13 @@ impl Session {
             let Some(ask) = self.queue.pop_front() else {
                 return Ok(());
             };
-            match guard::ask(self.model, &ask, self.sequence) {
+            let bytes = if self.question_of(What::Curve).as_ref() == Some(&ask) {
+                self.curve_asked();
+                guard::curve_question(self.model, self.sequence)
+            } else {
+                guard::ask(self.model, &ask, self.sequence)
+            };
+            match bytes {
                 Ok(bytes) => {
                     let now = Instant::now();
                     self.sequence = self.sequence.wrapping_add(1);
@@ -232,6 +256,14 @@ impl Session {
         Ok(())
     }
 
+    /// The question for `what`.
+    fn question_of(&self, what: What) -> Option<Ask> {
+        if what == What::Curve {
+            return readable::form(self.model).map(readable::Form::question);
+        }
+        question(self.model.protocol, what)
+    }
+
     /// Asks `ask` unless it is waiting or in flight already.
     fn ask(&mut self, ask: Ask) {
         let in_flight = self.asked.as_ref().is_some_and(|(a, _)| *a == ask);
@@ -242,9 +274,12 @@ impl Session {
 
     fn ask_settings(&mut self) {
         for offer in self.model.offers() {
-            if let Some(ask) = question(self.model.protocol, offer.what) {
+            if let Some(ask) = self.question_of(offer.what) {
                 self.ask(ask);
             }
+        }
+        if let Some(ask) = self.question_of(What::Curve) {
+            self.ask(ask);
         }
     }
 
@@ -268,6 +303,13 @@ impl Session {
             debug!(command = ask.command, "no answer");
             self.owed.push((ask.command, now));
             self.unanswered(&ask);
+            let curve = self.question_of(What::Curve).as_ref() == Some(&ask);
+            if curve && self.waits_for_curve() {
+                // Nothing is written over a curve that was not read.
+                self.refuse(ApiError::StateUnknown {
+                    feature: "equalizer of your own",
+                });
+            }
         }
         self.write_timer(now);
     }
@@ -275,11 +317,15 @@ impl Session {
     /// No answer came to `ask` in time. A value read earlier on this link stays, with its time.
     fn unanswered(&self, ask: &Ask) {
         let protocol = self.model.protocol;
+        let curve = self.question_of(What::Curve).as_ref() == Some(ask);
         self.readings(|e| {
             for setting in &mut e.settings {
                 if question(protocol, setting.what).as_ref() == Some(ask) {
                     no_reply(&mut setting.reading);
                 }
+            }
+            if curve && let Some(reading) = e.get_mut(What::Curve) {
+                no_reply(reading);
             }
         });
     }
@@ -322,6 +368,8 @@ impl Session {
             return;
         }
         self.stage = Stage::Ready;
+        let own = crate::earbuds::own_curve(self.model, self.code.as_deref());
+        self.readings(|e| e.curve = own);
         let left = batteries(self.model);
         self.opening_left |= !left.is_empty();
         for ask in left {
@@ -423,7 +471,10 @@ impl Session {
                 Heard::Setting(what, byte) if self.stage == Stage::Ready => {
                     self.value(*what, *byte, freshness);
                 }
-                Heard::Setting(..) | Heard::Refused => {}
+                Heard::Curve(curve, frequencies) if self.stage == Stage::Ready => {
+                    self.curve_told(*curve, frequencies, &frame.payload, freshness);
+                }
+                Heard::Setting(..) | Heard::Curve(..) | Heard::Refused => {}
             }
         }
         if self.stage == Stage::Ready {
@@ -457,6 +508,7 @@ impl Session {
     /// The earbuds told the code of a model.
     fn known(&mut self, code: Option<&str>) {
         if self.model.is_code(code) {
+            self.code = code.map(str::to_owned);
             self.ready();
         } else if self.stage != Stage::OtherModel {
             self.other_model();
@@ -545,7 +597,38 @@ impl Session {
         let Some(offer) = self.model.offer(what) else {
             return;
         };
-        let choice = offer.choice(byte);
+        self.told(what, offer.choice(byte), freshness);
+    }
+
+    /// The earbuds said how their equalizer of the person's own is.
+    fn curve_told(
+        &mut self,
+        curve: Curve,
+        frequencies: &[u32],
+        payload: &[u8],
+        freshness: Freshness,
+    ) {
+        // A put back counts only when the earbuds have the very bytes again, not just the same tenths.
+        if self.not_put_back(curve, payload) {
+            self.doubtful = true;
+        }
+        let before = self.old_copy(payload).and_then(|old| self.curve_of(&old));
+        self.readings(|e| {
+            if let Some(own) = e.curve.as_mut() {
+                frequencies.clone_into(&mut own.frequencies);
+                own.before = before;
+            }
+        });
+        let sent = self.write.is_some() && !self.waits_for_curve();
+        self.told(What::Curve, Choice::Curve(curve), freshness);
+        if sent && self.write.is_none() {
+            self.keep_as_left(payload);
+        }
+        self.read_before_write(curve, payload);
+    }
+
+    /// The earbuds said that `what` is `choice`.
+    fn told(&mut self, what: What, choice: Choice, freshness: Freshness) {
         if self.confirms(what, choice) {
             self.readings(|e| {
                 if let Some(reading) = e.get_mut(what) {
@@ -572,6 +655,9 @@ impl Session {
     /// The session ends: every value turns stale and no change is left waiting.
     fn finish(&mut self, stop: Stop) {
         let now = self.clock.now();
+        if self.waits_for_curve() {
+            self.refuse(ApiError::NotConnected);
+        }
         self.state.send_modify(|s| {
             s.awaiting_first_read = false;
             s.link = match stop {
@@ -583,6 +669,7 @@ impl Session {
             s.make_stale(now);
         });
         self.not_confirmed();
+        self.cut_short();
         self.commands.close();
         while let Ok(command) = self.commands.try_recv() {
             if let SessionCommand::Set(_, reply) = command {

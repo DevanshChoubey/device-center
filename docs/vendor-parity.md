@@ -47,7 +47,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Macros, text blocks, opening programs [GH1] | medium | yes. While the app runs, on every device whose keys can be changed: `desktop/typing.rs`, `api/actions/`, `docs/actions.md`. Stored in the mouse, since 2026-12-25: `protocol/input/logitech/macros.rs` | app; a simple macro also device | not tried with a real mouse; no mouse clicks in an action; endless repeat only in a macro of the mouse |
 | G-Shift, a second set of buttons [GH3: only the name was seen] | medium | yes, on mice with profiles in memory; `protocol/input/logitech/buttons.rs` | device | not tried by us |
 | Lua scripts [GH6] | low | no | app | left out on purpose, see below |
-| Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; keyboards only brightness; `protocol/input/logitech/dialog.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
+| Lights: effects per device, following the screen or the sound [GH2] | medium | partly: off, one colour, breathing, all colours, on devices without profiles in memory; following the sound (Linux), the screen (X11, Windows) or own colours where the device does not keep the change; keyboards only brightness; `protocol/input/logitech/dialog.rs`, `api/live_lights.rs` | device; screen and sound: app | newer lights (8071) cannot be read back |
 | Headset: equalizer, lights | medium | partly: equalizer on the G933, G935 and PRO X 2, lights on the G733, G933 and G935; `protocol/headsets/guard/logitech.rs`, `pro_x_2.rs` | device | G HUB's list has the equalizer in the headset for no other model; there the app does it |
 | Headset: sidetone, power-off time | low | yes: both on six models; `protocol/headsets/models.rs` | device | G HUB's side not verified |
 | Microphone effects (Blue VO!CE): noise reduction, gate, equalizer [GH4] | medium | no; `desktop/mic.rs` only mutes | app | not built; a sound engine of its own |
@@ -60,9 +60,9 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Works over Bluetooth and on the Unifying receiver (not verified, but widely known) | high | yes over Bluetooth Low Energy, on Linux and Windows; Unifying devices have no settings on Linux; `protocol/input/logitech/mod.rs`, [input-id-audit.md](input-id-audit.md) | device | on Linux what is typed can pass the same interface as the Unifying settings |
-| What the buttons do, per program [LO1] | high | no: these mice have no profiles in memory; `protocol/input/logitech/buttons.rs` | app | needs a program that runs all the time (feature 1B04) |
-| Gestures: hold a button and move (not verified) | medium | no | app | the same |
-| Smart Actions and the Actions Ring [LO1] | medium | no | app | not built |
+| What the buttons do, per program [LO1] | high | partly: actions while the app runs, also per program, Linux and Windows (feature 1B04); `api/input_devices/buttons.rs`, [input-id-audit.md](input-id-audit.md) | app | not tried with a real mouse; not on macOS; play, tracks and volume are not ready choices |
+| Gestures: hold a button and move (not verified) | medium | partly: the same way, on buttons that report movement; `api/input_devices/buttons.rs` | app | the same |
+| Smart Actions and the Actions Ring [LO1] | medium | partly: several actions one after another on a button; no ring | app | the ring needs a window at the pointer, which Wayland gives no program |
 | Pointer speed (DPI) | medium | partly: on a Bolt or Lightspeed receiver; `protocol/input/logitech/dialog.rs` | device; may be lost when switched off | hardly tried |
 | Wheel in steps or free, how fast a turn frees it, how strongly it holds | medium | yes; `protocol/input/logitech/office.rs` | device | not tried by us |
 | Thumb wheel, scroll direction (not verified) | medium | yes; `protocol/input/logitech/office.rs` | device | the kernel sets the usual scroll direction again when the mouse connects |
@@ -88,7 +88,7 @@ MonsGeek M1 V5 TMR. A Logitech G502 X Lightspeed was seen by a user, reading onl
 | Rotation of the sensor, dynamic sensitivity (not verified) | low | Viper V3 Pro and V4 Pro; `protocol/input/razer/plain.rs` | device | not tried by us |
 | How the wheel turns in fine steps; lamps of the receiver; small screen (not verified) | low | Naga V3 Pro; Viper V4 Pro; brightness on the BlackWidow V4 Pro 75%; `protocol/input/razer/plain.rs` | device | not tried by us; one source or none for other models |
 | Chroma Studio: own effects, for each key [RZ6] | medium | no; `dc-core/src/input.rs` has one light for each zone | app | not built |
-| Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | no | app | not built; games talk to Razer's own program |
+| Chroma with games, sound, the screen, Hue lamps [RZ6, RZ7] | medium | partly: one colour that follows the sound (Linux) or the screen (X11, Windows) on the Basilisk V3, V3 Pro and V3 Pro 35K; `api/live_lights.rs` | app | not tried; games talk to Razer's own program |
 | Lift-off distance, calibration to a mat [RZ2, RZ3] | low | no; `protocol/input/razer/lists.rs` (never sent: calibration `0B 02`, `04`, `05`, `08`, `09`, `0C`, `0D`, and the distance `0B 0B`) | device | the distance waits for the owner; the sources do not agree on its bytes ([input-id-audit.md](input-id-audit.md)) |
 | Rapid Trigger, press depth, Snap Tap [RZ8]: stored in the Huntsman V3 Pro, elsewhere Synapse must run | medium, for players | partly: Huntsman V3 Pro family, one key or several, one pair, rapid trigger all the way, until it is unplugged. A click keeps them in the profile in use, but not rapid trigger all the way. Huntsman V2 Analog and Mini Analog: press depth, the same way; `protocol/input/razer/hall.rs` | device or app | never tried by us |
 | Headset sound: THX Spatial, equalizer [RZ9] | medium | partly: the stored presets of some models, and the ten bands of the BlackShark V3 X; `protocol/headsets/models.rs` | app, equalizer partly device `?` | not built |
@@ -491,7 +491,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Noise control | high | yes on confirmed models; `api/oppo.rs` | device | the same |
 | Controls: what two or three taps do [HM1] | medium | yes on confirmed models; `protocol/oppo/gestures.rs` | device | the same |
 | Equalizer presets (HeyMelody's side: not verified) | high | yes on confirmed models; `api/oppo.rs` | device | |
-| Own equalizer (not verified) | medium | read only; `protocol/oppo/custom_eq.rs` | device | no owner's report names it |
+| Own equalizer (not verified) | medium | yes, on 66 models with realme's: changing a curve that is already saved, never adding or deleting one; `protocol/oppo/custom_eq.rs`, `api/session/oppo/curve.rs` | device | nobody is known to have tried it |
 | Golden Sound, personal noise cancelling [HM1, HM2] | low | partly: a stored profile on and off; `api/oppo.rs` | app, then device | the test is left out: hearing |
 | Hi-Res sound [HM2] | medium | read only; `api/oppo.rs` | device | restarts the link, so nothing confirms it |
 | Two devices at once [HM2] | high | partly: where an owner named it; `api/oppo.rs` | device | |
@@ -710,7 +710,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
 | Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
 | Voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
-| Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
 | Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |
 | Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |
 | "Voice assistant" as an action | the same | (b) `03` or `04` | the app choosing it once | `oppo/gestures.rs` |
@@ -749,9 +748,9 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Two devices where LDAC ends it, LDAC, sleep mode, equalizer, gestures of the older JieLi models and of those with ZR's chips, in-ear detection `2C` | QCY | (e) the first two restart the earbuds; (b) for sleep mode; (g) the rest is not built | for sleep mode a listener; else building | `earbuds/models/qcy.rs`, `qcy_items.rs` |
 | Everything | TOZO on Airoha's and JuXin's protocols | (g) not built | building | `earbuds/models/tozo.rs` |
 | Noise control | TOZO NC9 Pro, Open X2 Pro | (g) a mark of theirs is explained nowhere | an owner who says which modes the maker's app shows | the same |
-| Spatial audio, LDAC, equalizer | TOZO | (e) the first two may restart the earbuds; (g) the equalizer is not built | a page that says so first | the same |
+| Spatial audio, LDAC | TOZO | (e) they may restart the earbuds (the own equalizer is there on 37 models since 2027-01-02) | a page that says so first | the same |
 | Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |
-| Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
+| Equalizer, presets | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it. Their own curve can be sent since 2027-01-02, without a shown state | nothing: "Send" would do for the presets too | `earbuds/guard.rs` |
 | Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
 | Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |
 | Touch controls | Some older SOUNDPEATS models | (a) that the switch is written the other way round is inferred | the app switching it once | the same |

@@ -248,3 +248,21 @@ fn pictures() {
         }
     }
 }
+
+// From the tray with no window: nothing ticks the app then.
+#[test]
+fn quitting_with_no_window_brings_the_lights_back() {
+    let mut scene = scene(ThemeMode::Dark);
+    scene.rig.go(Route::Settings);
+    scene.rig.click_switch(s::DARK);
+    scene.rig.go(Route::Home);
+    say(&scene.screen, Said::Is(true));
+    assert_eq!(scene.lights(), [InputSetting::Brightness(ZONE, 0)]);
+    let (_waker, wakes) = dc_app::run_loop::Waker::new();
+    dc_app::run_loop::shut_down(scene.rig.core_mut(), &wakes);
+    let all = scene.fake.sets();
+    assert!(
+        matches!(all.last(), Some(InputSetting::Brightness(ZONE, percent)) if *percent > 0),
+        "{all:?}"
+    );
+}

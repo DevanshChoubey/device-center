@@ -31,7 +31,8 @@ use crate::pixel::hdlc::crc32;
 const VENDOR: u16 = 0x000A;
 /// The frame version both makers' apps send.
 const VERSION: u8 = 0x04;
-/// Moondrop's settings have the chip maker's own vendor number; only the greeting has [`VENDOR`].
+/// Moondrop's settings, and the equalizer bands of the Qualcomm models, have the chip maker's own vendor number; only
+/// Moondrop's greeting has [`VENDOR`].
 const MOONDROP_VENDOR: u16 = 0x001D;
 /// The bits that say question, report, answer or error.
 const KIND: u16 = 0x0180;
@@ -893,6 +894,40 @@ fn rcsp_bytes(command: u16, payload: &[u8], sequence: u8) -> Option<Vec<u8>> {
 
 fn sum(bytes: &[u8]) -> u8 {
     bytes.iter().fold(0, |sum: u8, b| sum.wrapping_add(*b))
+}
+
+/// The bytes of one band of an equalizer curve. On the Qualcomm models it goes under the chip maker's own vendor number. Only
+/// [`super::guard`] calls this.
+pub(super) fn band(protocol: Protocol, command: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    match protocol {
+        Protocol::Soundpeats | Protocol::EarfunGaia => {
+            gaia::assemble_version(VERSION, MOONDROP_VENDOR, command, payload)
+        }
+        Protocol::Earfun => assemble(protocol, command, payload, 0),
+        Protocol::OneMore
+        | Protocol::Moondrop
+        | Protocol::Motorola
+        | Protocol::Baseus
+        | Protocol::BaseusWrapped
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail
+        | Protocol::Technics
+        | Protocol::Haylou
+        | Protocol::Qcy
+        | Protocol::QcyNew
+        | Protocol::QcyItems
+        | Protocol::QcyItemsOld
+        | Protocol::Tozo
+        | Protocol::Pixel2020
+        | Protocol::PixelA
+        | Protocol::Beats
+        | Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158 => None,
+    }
 }
 
 /// The bytes of a request. Only [`super::guard`] calls this.

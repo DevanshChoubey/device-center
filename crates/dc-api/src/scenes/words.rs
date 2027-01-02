@@ -534,7 +534,7 @@ pub(super) const fn earbuds(what: What) -> &'static str {
         What::Cancelling => "Noise cancelling",
         What::Ambient => TRANSPARENCY,
         What::GameMode => GAME,
-        What::Equalizer => EQUALIZER,
+        What::Equalizer | What::Curve => EQUALIZER,
         What::Connection => "Connection",
         What::AdaptiveCancelling => "Adaptive noise cancelling",
         What::Delay => "Audio delay",

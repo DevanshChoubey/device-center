@@ -212,6 +212,15 @@ impl Line {
         })
     }
 
+    /// The same for what is about the buttons of a mouse, which nothing else may send.
+    pub(super) fn send_buttons(&mut self, question: Question) -> Option<Exchange> {
+        self.send_if(question, |feature, report| {
+            // The ping is the one of everything else.
+            Frame::logitech(feature, report.clone())
+                .or_else(|_| Frame::logitech_buttons(feature, report))
+        })
+    }
+
     /// The same; also the way to another computer.
     pub(super) fn send_leaving(&mut self, question: Question) -> Option<Exchange> {
         self.send_if(question, |feature, report| {

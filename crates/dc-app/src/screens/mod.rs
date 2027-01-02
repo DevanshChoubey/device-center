@@ -98,7 +98,9 @@ mod hero;
 pub mod home;
 pub mod input;
 pub mod kit;
+pub mod live_lights;
 pub mod microphone;
+pub mod mouse_buttons;
 pub mod music;
 mod notices;
 pub mod one_colour;
@@ -245,6 +247,10 @@ pub enum Intent {
     OneColour(crate::one_colour::OneIntent),
     /// Something a page about actions asks for.
     Action(crate::actions::ActionIntent),
+    /// A step on the pages of the buttons of mice.
+    Buttons(mouse_buttons::ButtonsIntent),
+    /// A step on the page of the lights that follow.
+    Live(live_lights::LiveIntent),
     /// "Report that it works": a step of it.
     Report(report::ReportIntent),
     /// A change of the shortcuts' keys (Settings, Shortcuts).

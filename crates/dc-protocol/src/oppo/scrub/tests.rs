@@ -659,3 +659,18 @@ fn a_broken_batch_keeps_nothing_unknown() {
         );
     }
 }
+
+// A change of a saved curve carries the preset's name, which is the person's own words.
+#[test]
+fn a_curve_change_keeps_its_bands_and_masks_the_name() {
+    let payload = [
+        0x02, 0xFA, 0x06, 0x04, 0x03, b'G', b'y', b'm', 0x01, 0x3E, 0x00, 0x02,
+    ];
+    let masked = scrubbed(0x0418, &payload);
+    let mut wanted = payload;
+    wanted[5..8].fill(b'*');
+    assert!(masked.ends_with(&wanted), "{masked:02x?}");
+    // A name that runs past the end cannot be placed: nothing of it stays.
+    let broken = scrubbed(0x0418, &[0x02, 0xFA, 0x06, 0x04, 0x40, b'G']);
+    assert!(broken.ends_with(&[0; 6]), "{broken:02x?}");
+}

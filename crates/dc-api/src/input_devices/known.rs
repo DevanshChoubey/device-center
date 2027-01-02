@@ -24,6 +24,17 @@ pub(crate) fn plugged_id(key: &[u8; 32], identity: &[u8]) -> DeviceId {
     peripheral_id(key, Source::InputDevice, identity)
 }
 
+/// The id of the device in `slot` of what is plugged in.
+pub(super) fn device_of(
+    key: &[u8; 32],
+    interface: &dc_transport::input::Interface,
+    slot: u8,
+) -> DeviceId {
+    let mut identity = interface.identity.clone();
+    identity.extend_from_slice(format!(" slot {slot}").as_bytes());
+    peripheral_id(key, Source::InputDevice, &identity)
+}
+
 pub(crate) fn kind_of(kind: input::Kind) -> Kind {
     match kind {
         input::Kind::Mouse => Kind::Mouse,
@@ -55,50 +66,46 @@ impl Known {
         let system_entries = self.entries_of(slot);
         let interface = &self.interface;
         let only_ours = interface.model.family == Family::Logitech && !self.system_battery;
-        let snapshot = self.snapshots.entry(slot).or_insert_with(|| {
-            let mut identity = interface.identity.clone();
-            identity.extend_from_slice(format!(" slot {slot}").as_bytes());
-            InputSnapshot {
-                plugged: plugged_id(key, &interface.identity),
-                ids: interface.ids,
-                peripheral: Peripheral {
-                    presence: crate::peripherals::Presence::Told,
-                    id: peripheral_id(key, Source::InputDevice, &identity),
-                    name: Some(interface.name.clone().unwrap_or_else(|| {
-                        format!("{} {}", interface.model.maker, interface.model.name)
-                    })),
-                    kind: kind_of(kind),
-                    source: Source::InputDevice,
-                    link: LinkState::NotConnected { last_seen: None },
-                    batteries: if input::has_battery(interface.model) {
-                        vec![PartReading {
-                            part: Part::Single,
-                            reading: Reading::Error(ReadError::NotReadYet),
-                        }]
-                    } else {
-                        Vec::new()
-                    },
-                },
-                slot,
-                system_entries: None,
-                state: InputState::NotReadYet,
-                access: None,
-                by_cable: interface.model.plug == Plug::Cable,
-                by_bluetooth: interface.model.plug == Plug::Bluetooth,
-                only_ours,
-                battery_from_system: self.system_battery,
-                known_lit: false,
-                told_lights: if dc_protocol::input::unread::only_told(interface.model) {
-                    super::ToldLights::NotLooked
+        let snapshot = self.snapshots.entry(slot).or_insert_with(|| InputSnapshot {
+            plugged: plugged_id(key, &interface.identity),
+            ids: interface.ids,
+            peripheral: Peripheral {
+                presence: crate::peripherals::Presence::Told,
+                id: device_of(key, interface, slot),
+                name: Some(interface.name.clone().unwrap_or_else(|| {
+                    format!("{} {}", interface.model.maker, interface.model.name)
+                })),
+                kind: kind_of(kind),
+                source: Source::InputDevice,
+                link: LinkState::NotConnected { last_seen: None },
+                batteries: if input::has_battery(interface.model) {
+                    vec![PartReading {
+                        part: Part::Single,
+                        reading: Reading::Error(ReadError::NotReadYet),
+                    }]
                 } else {
-                    super::ToldLights::No
+                    Vec::new()
                 },
-                settings: None,
-                keys: None,
-                stores_macros: stores_macros(kind_of(kind), interface.model, slot),
-                macros: None,
-                macro_stage: None,
-            }
+            },
+            slot,
+            system_entries: None,
+            state: InputState::NotReadYet,
+            access: None,
+            by_cable: interface.model.plug == Plug::Cable,
+            by_bluetooth: interface.model.plug == Plug::Bluetooth,
+            only_ours,
+            battery_from_system: self.system_battery,
+            known_lit: false,
+            told_lights: if dc_protocol::input::unread::only_told(interface.model) {
+                super::ToldLights::NotLooked
+            } else {
+                super::ToldLights::No
+            },
+            settings: None,
+            keys: None,
+            stores_macros: stores_macros(kind_of(kind), interface.model, slot),
+            macros: None,
+            macro_stage: None,
         });
         // A driver of the system can begin to see to it after it was first asked.
         snapshot.only_ours = only_ours;

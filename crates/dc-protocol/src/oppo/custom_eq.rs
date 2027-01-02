@@ -15,8 +15,9 @@
 //! the sources call them dB, and one warns that a step may not be one dB (`docs/oppo-id-audit.md`),
 //! so this app shows the steps and the range the earbuds report, nothing converted.
 //!
-//! A curve is device state: what the list read on the link says, never a default. This app only
-//! reads it; no change is sent (`docs/oppo-id-audit.md`, "Custom equalizer").
+//! A curve is device state: what the list read on the link says, never a default. The only change is
+//! one of a curve already saved ([`change_payload`], `guard::encode_custom_eq`); no curve is added or
+//! deleted (`docs/oppo-id-audit.md`, "Custom equalizer").
 
 use std::fmt;
 
@@ -60,6 +61,31 @@ impl fmt::Debug for CustomPreset {
             .field("bands", &self.bands)
             .finish()
     }
+}
+
+/// The `0x0418` payload that gives `preset` the gains `gains`, everything else as the earbuds
+/// reported it. `None` for another count of gains than it has bands, or a name this app cannot send
+/// back byte for byte (it was not UTF-8).
+#[must_use]
+pub fn change_payload(preset: &CustomPreset, gains: &[i8]) -> Option<Vec<u8>> {
+    if gains.len() != preset.bands.len() || preset.name.contains(char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
+    let byte = |signed: i8| signed.to_ne_bytes()[0];
+    let mut out = vec![
+        super::guard::CURVE_CHANGE,
+        byte(preset.min),
+        byte(preset.max),
+        preset.id,
+        u8::try_from(preset.name.len()).ok()?,
+    ];
+    out.extend_from_slice(preset.name.as_bytes());
+    out.push(u8::try_from(preset.bands.len()).ok()?);
+    for (band, gain) in preset.bands.iter().zip(gains) {
+        out.extend_from_slice(&band.hz.to_le_bytes());
+        out.push(byte(*gain));
+    }
+    Some(out)
 }
 
 const fn signed(byte: u8) -> i8 {

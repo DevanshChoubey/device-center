@@ -30,6 +30,8 @@ fn device(model: &str) -> DeviceSnapshot {
         since: at("2026-11-25T14:00:00Z"),
     };
     s.earbuds = Some(EarbudsReadings {
+        curve: None,
+        cut_short: None,
         settings: model
             .offers()
             .map(|offer| EarbudsSettingReading {

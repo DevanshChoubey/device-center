@@ -610,7 +610,7 @@ model by model, and why it is changed or only read:
   read, and no change is ever sent to it; the app shows its values with a footnote that says so
   (G125). The DIZO entries carry no settings, so only their battery is read.
 - **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings: every confirmed
-  model has one. Gestures, the hearing profile, custom equalizer presets (read only), find my earbuds and the dual
+  model has one. Gestures, the hearing profile, custom equalizer presets (a saved curve can be changed, none is added or deleted), find my earbuds and the dual
   connection device list are on that page too (G142), where the model has them. On some models game
   mode, 3D audio and dual connection are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
   switch them; until then they are shown, with the reason.
@@ -909,9 +909,18 @@ the helper never asks the keyboard, and overwrites whatever it sends there.
   Not tried on a device by us: every setting says so.
 - **What these have,** by Bluetooth and at a Bolt or Lightspeed receiver, where the device lists it: DPI or the pointer speed, the wheel in steps or free, how fast a turn frees it, the direction of the
   wheel and of the thumb wheel, whether F1 to F12 need Fn, and the light of the keys (automatic or a level; MX Keys S and others whose
-  light a program can set). Also how strongly the wheel holds (MX Anywhere 3, MX Master 4), the light of the keys on or off (MX Keys, MX Mechanical), and performance mode (G305). Not yet: what the buttons do
-  ([what that needs](research/input/logitech-buttons-live.md)). At a Unifying receiver under Linux there are no settings: what is typed would pass through
+  light a program can set). Also how strongly the wheel holds (MX Anywhere 3, MX Master 4), the light of the keys on or off (MX Keys, MX Mechanical), and performance mode (G305). What the buttons do while the app runs (a
+  press, or hold and move) is below. At a Unifying receiver under Linux there are no settings: what is typed would pass through
   ([why](input-id-audit.md#linux-the-kernels-part)).
+- **Logitech mouse buttons in this app** (2027-01-01): a Logitech mouse that lists its buttons (feature 1B04) can have an action on a button: a press, or hold and move up, down, left or right, also
+  different per program in front. Start at "Buttons" on the mouse's own page. Ready choices: Back, Forward, middle click, copy, paste and undo; on Windows and macOS also all windows and the
+  desktops beside (media and volume keys cannot be pressed yet). The app takes only those buttons, only while it runs and only until the mouse is switched off; it gives them back when it ends, after
+  a crash, and when no action is chosen. While it runs, `dcx input buttons set` and `clear` are refused. Where two people are logged in at once, each one's Device Center can take the same mouse; on Linux only the one in front does, where the system says which that is. Never the left or right button, never a keyboard. While a button with a movement is held,
+  how far the mouse moved is read and nothing else. Nothing is stored in the mouse. On Linux and Windows; not on macOS by Bluetooth; not at a Unifying receiver under Linux. Not tried on a device.
+- **Lights that follow** (2027-01-01): a mouse or keyboard whose light changes are not stored in it can take the colour of the screen (X11, Windows), follow how loud the computer plays (Linux with
+  `parec` and `pactl`, not in the Flatpak; only the output is listened to, never a microphone) or go through colours of your own. The old light is put back when you stop, when the app quits, and at
+  the next start after a crash, if the device still shows what was sent last. A change by hand, by a scene or seen from another program ends following for that device; a game or a dark screen
+  pauses it. Another program's change is seen when the light is next read (every 10 seconds); a colour that is moving can write over it before. Not tried on a device.
 - **Logitech mice with profiles in their memory** (such as the G502 X Lightspeed): DPI, DPI stages, polling rate and buttons are stored in the
   profile in use, after a copy of it was made. Not tested by us.
 - MonsGeek, Akko and related keyboards have no known way to give their battery by cable.

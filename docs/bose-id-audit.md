@@ -254,6 +254,15 @@ corrects the value shown.
 
 The names are the vendor's, from the same table, except for `0x1700` to `0x1BFF`, which it does not name.
 
+## Making and changing own modes (`1F06`, `1F08`, `1F09`), looked at again 2027-01-01
+
+Not built: `1F05` to `1F0A` are on the never-sent list, and only the owner takes an id off it. The sources do not disagree on the command:
+
+- Bose's app 13.3.4, as read by PairFree `docs/bose/PROTOCOL.md` section 7 (67877f47): `31.6 SETGET` is `[index, prompt (2), name (32, at most 31 bytes), level, auto level, (spatial, wind), (ANC)]`, the optional fields as that mode's last status carried them, so 37, 39 or 40 bytes; `31.9 START [index]` clears a user mode; `31.8 SETGET` sets the favourites.
+- A recording by bosectl (as PairFree cites it): the 39-byte write worked on a QC45 (`4075`) and a 40-byte one was refused.
+
+**Risk to put to the owner:** a wrong write overwrites or clears a mode the person made, and it stays. Building it would keep every mode's last status on disk first, as the OPPO curve is kept. Choosing or forgetting paired devices is not part of it.
+
 ## Found in the captures
 
 - A QC35 II answers each noise control write twice, 50 to 80 ms apart. The second answer could end the next write

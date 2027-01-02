@@ -50,6 +50,58 @@ Gadgetbridge has newer support for some EarFun models. Its repository could not 
 
 The bytes of each value differ per model; they are in `models/`.
 
+## Own equalizer
+
+Since 2027-01-01, SOUNDPEATS, TRUEFREE and EarFun take a curve of the person's own, through "Send" only (rule H2): the earbuds cannot be asked for their
+equalizer, so no curve is shown as theirs, nothing is confirmed and no older curve can be put back. The code is `crates/dc-protocol/src/earbuds/eq.rs`, the
+numbers per model `eq/table.rs`, both from PairFree `67877f47` (`docs/soundpeats/PROTOCOL.md` section 4 and `data/soundpeats/devices.json`;
+`docs/earfun/PROTOCOL.md` section 6 and `data/earfun/`), which reads the makers' apps and names the classes. The tests compare our frames with the apps' own
+writes (`eq/tests.rs`).
+
+- **Sent:** one frame per band, on the Qualcomm models under GAIA vendor `001D` command `0E 01` or `0E 02`, on EarFun's own frame `20 95`; about 50 ms apart.
+- **Range:** the maker's sliders, -6 to +6 dB on the makers' starting curve, -10 to +10 dB on the six-band EarFun models. PairFree offers 12 dB on some models; both SOUNDPEATS
+  apps stop at 6, so it is not done here. The master gain is the one the app sends, so nothing is louder than the app makes it.
+- **SOUNDPEATS goes by the firmware code** the earbuds told. The H3 (`S5`) has the starting curve that its real pair was sent, not the one of the server's data, which differs
+  (a real device beats the official source). Nine codes have no curve in the data or one that the write cannot carry, among them the Echo headphones.
+- **Tried:** the app's writes to a real `S2`, `S5`, `S7`, `T2`, `S19` and `S22` were recorded. On every other model nobody is known to have tried it, and the app and `dcx` say so.
+- **Not done:** the makers' named presets, the hearing test's curve (never), and switching their sound effects off with a curve of the own, which the app does.
+
+### TOZO
+
+Since 2027-01-01, 31 TOZO models take the ten-band curve (`000B` read, `100B` written) and six the "senior" curve with frequencies of its own (`0018`,
+`1018`): `earbuds/tozo_eq.rs`, from PairFree's reading of TOZO 5.5.2 (`docs/tozo/PROTOCOL.md` section 7; the app's function table and the marks that
+the maker's server gives each name, `data/tozo/`). The earbuds say their curve, so a change counts when they say the new one, and the curve from before the first change
+can be put back ("Old copies", below). Only the bands that are moved change, in the app's steps of 0.5 dB between -5 and +5; gains, Qs and frequencies that are not
+moved go back as told. The app's own numbers are not always such steps. A real AeroSound6 Pro's read, write and read-back were recorded (the tests use
+them); on every other model nobody is known to have tried it. Closed: every name that the server also puts on an Airoha or JuXin mark (their write
+carries filter coefficients, or another stack), the four that take only presets (`eq1`), and the NC9 Pro, which has no row.
+Checked name by name on 2027-01-01 against `server_products.json` and the function table of `commands.json`: each of the 31 has `custom_eq` and no `eq1` or
+`eq3` on every mark the server gives its name, each of the six has `eq3`, and none of those marks is on an Airoha or JuXin stack.
+
+### Old copies (TOZO, 1MORE, Motorola)
+
+The curve is read right before every write: where it is not the one shown, nothing is sent, and the new one is kept and shown. Two curves are one where
+gains, frequencies and Qs are the same. Before the first change the curve's answer, byte for byte, is kept on this computer (`saved-curves.json`); nothing is sent where it cannot be. It stands
+over links and restarts while the earbuds hold what this app sent; another curve was made elsewhere and becomes the new old copy. "Put back" writes those very
+bytes, whatever the app's step, within the maker's range, and counts only when the earbuds say the same gain bytes.
+
+### 1MORE
+
+Since 2027-01-01, 17 1MORE models with a custom curve in the maker's app take it (`0054` read, `0053` written; `earbuds/onemore_eq.rs`, from PairFree
+`docs/1more/PROTOCOL.md`, "Custom EQ", and `data/1more/devices.json`). -3 to +3 dB; a moved band goes in whole dB, one left alone goes back as told. It is
+changed only while the earbuds say that the Custom preset is on, where the model has presets. The Q12 is left out (twelve bands, and the app's read writes
+a fixed length). Nobody is known to have tried it.
+
+### Closed, looked at 2027-01-01
+
+| Brand | Why no curve of the person's own | What would open it |
+| :--- | :--- | :--- |
+| QCY | QCY's app adds a base gain of the model's panel to the curve it writes (`basedb`: 0 in most of the bundled panels, -5 in two), and no source says which model has which (PairFree `docs/qcy/PROTOCOL.md` section 7). Without it a curve could be louder than the app makes it. The parametric form has a master gain that the app computes from the summed response | the panel's `basedb` for each model |
+| Technics | the custom curve is a write to the chip's memory (`0A01`), which is never sent | the owner's yes |
+| Moondrop, Baseus | the writes of a curve are on the never-sent list (`0A06` to `0A08`; Baseus `31`, "cannot be read back", from before "Send") | the owner's yes |
+| Edifier, Haylou | no source for a curve of the person's own | a source |
+| Motorola | built 2027-01-01 (section "Motorola") | nothing |
+
 ## Recognised by
 
 The **whole** Bluetooth name (upper and lower case aside) and the serial port. That is not enough for a change:
@@ -75,7 +127,7 @@ codecs, LE Audio and Auracast (they drop the link), the fit test and draining wa
 
 | What | Why |
 | :--- | :--- |
-| Equalizer, all of them | The earbuds cannot be asked for it (P), so the old curve cannot be kept and no change can be confirmed |
+| The makers' equalizer presets, and any equalizer as a state on SOUNDPEATS and EarFun | The earbuds cannot be asked for it (P); a curve of the own is only sent (above) |
 | Two devices, on SOUNDPEATS and most EarFun models | Shown only: the change drops the link and on some models switches the codec or restarts the earbuds |
 | Scenes on the C30 | Its firmware answers and takes them differently (P, section 3.1) |
 | Movie mode on the Air5 Lite and Chasers | Works only together with two devices |
@@ -303,7 +355,10 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `HEAD length command type result length sequence payload CRC-32 TAIL` on Motorola's own service `fc9d9fe0-4899-11ee-be56-0242ac120002`.
 - **Sent:** protocol version 0000, batteries 0005 (they also tell charging), noise control 0200/0201, equalizer preset 0302/0303, spatial audio 030A/030B, game mode 030E/030F, bass boost 031C/031D, in-ear detection 0402/0403.
 - **Firmware** is not shown: it comes in one answer with three serial numbers.
-- **Closed:** the preset "Manual" and curves, head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
+- **Own curve (2027-01-01):** the preset "Manual" (63, shown as Custom) and its curve, read with 0305 (773) and written with 0306 (774), the report 0309 (777) read as the answer. Left and right gain, each band's type, frequency and Q go back as told;
+  only a moved band's gain changes, in whole dB, -10 to +10 with five bands (moto buds 2 ultra, `five_band`) and -3 to +3 with ten. The change is refused while another preset is on. Nobody is known to have tried it. The list of sets (769) is not
+  asked: earbuds without set 63 do not answer 773, and nothing is written without that answer.
+- **Closed:** head tracking, high-resolution sound (excludes game mode), gestures, two devices, volume boost, volume protection, everything that measures the ear.
 
 | Model | Settings |
 | :--- | :--- |
@@ -595,7 +650,7 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **`TOZO-NC9`, `-NC9 Pro`, `-T10`, `-T10S`, `-T6`, `-T6S` are closed altogether:** each name is sold on TOZO's own protocol and on Airoha's SDK, which the advert's mark tells apart, and our link does not pass the mark on.
 - **Closed:** the models on JuXin's protocol (Gaming Pods, T9, T9S); names that exist with both; cases and speakers; noise control of the NC9 Pro and
   Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
-  earbuds); the equalizer.
+  earbuds); the equalizer's presets (the curve of the person's own is above).
 - **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
   under a long number of the maker's own, which we do not look for. The TOZO HT3 also talks over a serial channel (PatrickFanella/tozo-control `56a3891`); not built, because the service is not named.
 

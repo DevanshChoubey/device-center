@@ -10,7 +10,7 @@ The init of the two Nord rows also sends `0200`, `0201`, `012F` and its own form
 
 The earbuds' own requests are answered, with one source each (section "Answers").
 
-The custom equalizer presets are read and never changed (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). High-res audio (`18`) and, on the rows no owner line names for it, dual connection (`11`), every
+A saved custom equalizer curve can be changed, never added or deleted (section "Custom equalizer"); the hearing profile is changed only on the confirmed rows whose owner line names it (section "Hearing profile"). High-res audio (`18`) and, on the rows no owner line names for it, dual connection (`11`), every
 setting of the Buds Wireless 3, the dynamic bass of the Nord Buds 4, parts of the added OnePlus, OPPO and
 realme rows, and most settings of the unconfirmed rows (sections below) are read but not changed. Since 2026-12-25 a setting is also changed where two separate public sources agree on it for the model (section "Opened with two public sources"), or the maker's own list has it for the model ("Opened by the maker's own list"); where another section says that such a setting is read only, that section is older. Game mode and 3D audio of some confirmed rows are changed only on a link whose command bitmap settles them (section below). Sixteen commands or ranges are never sent, and anything
 else is refused. The owner has tested none of this.
@@ -101,7 +101,7 @@ equalizer 4 (lines 37, 131, 737), 0 with a new own one, 5 (lines 124, 746), -1 w
 back on the first. All five writes of `041B` in it went out while the own equalizer 4 was in use (lines 853 to 862). Its curve, read with `0122`, does not
 hold the level and was the same before and after; it was not read between the writes. TheMridul/LeyMelody `4f88c54` `reference/docs/OPPO-PROTOCOL.md`
 section 17 says the same of the three bands of a realme Buds T310: the preset Bass Boost set them to +3, -2 and +2. That is a document that calls it a recording; the
-frames are not published. So a write of `041B` while a person's own equalizer is in use changes what the earbuds keep with it, which is the ground of `0418`, never sent.
+frames are not published. So a write of `041B` while a person's own equalizer is in use changes what the earbuds keep with it, which is kept with the curve `0418` changes (section "Custom equalizer").
 The app asks `010F` right before the write and refuses where the answer is not a preset of the model's table; it asks again after the write, and another answer
 means "not confirmed". After a change of the preset the level is read again and never carried over. No harm is known: this is care.
 
@@ -470,7 +470,8 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
 - **Which models.** The rows whose entry has `customEq` (PN-OPPO-371, 43 entries) and BudsLink's Buds Air 7 and Air 7
   Pro (`customEqSupport`, deviceConfigs/RealmeBudsAir7.js L17, RealmeBudsAir7Pro.js L17), which the private source's
   entries leave out. That is a dispute on the row, not on a byte: the list is only read, and only where the link's
-  bitmap sets bit 34, so the earbuds settle it themselves (`oppo/models/sound.rs`, `CUSTOM_EQ_MODELS`, 45 rows).
+  bitmap sets bit 34, so the earbuds settle it themselves (`oppo/models/sound.rs`, `CUSTOM_EQ_MODELS`: these 45 rows,
+  and the 21 of realme Link below).
 - **Read only where the bitmap lists it.** The private notes' source reads it only where bit 34 is set (PN-OPPO-369,
   PN-OPPO-370). Where the link has no bitmap byte for bit 34 (no answer, another status, a status alone) it is not
   read and says the capabilities were not read; where bit 34 is clear it says the earbuds do not list it. The next
@@ -481,16 +482,39 @@ UTF-8 keep a replacement character; BudsLink trims trailing NUL bytes, this app 
   (-6 to +6) in every frame seen; the notes also name `FB 05` (-5 to +5) for a preset (PN-OPPO-368, PN-OPPO-376). Gains are shown in the earbuds' own steps with the
   preset's range, never as dB: PairFree warns a byte may not be one dB (`docs/oneplus/PROTOCOL.md` L143); rbc
   found +-6 by probing (L96-99).
-- **Never changed.** `0418` stays never sent. Two encoders give its shape (`<action> <min> <max> <id> <name length>
-  <name> <band count> <bands>`): the private notes (PN-OPPO-368) and BudsLink's `setCustomEq` (opoBudsSocket.js
-  L710-733, actions add `01`, modify `02`, delete `03`, request `05` at opoBudsConfig.js L103-108); rbc L48 names the
-  command only. But no owner confirmation names custom curves: the keys are `battery anc dual eq find game gestures golden hires spatial wear wind`, and the model test's
-  equalizer step only selects built-in presets (PN-OPPO-374). And the sources disagree on whether a save also
-  selects the preset: the private notes' source and rbc (`write_eq`, "Store an EQ profile and make it active") say it
-  does, PairFree says "Preset selection is a separate operation" (`docs/oneplus/PROTOCOL.md` L144). A curve asked for
-  (`dcx set … oppo eq-custom`) is refused before any byte: an unconfirmed model, a model without them, no list read on
-  the link, a preset not in the list, another band count or a gain outside the preset's range each say so, and
-  otherwise the refusal says no owner confirmation names custom curves.
+- **Changed since 2027-01-01, one action only.** The owner was asked (2027-01-01): "May the app change saved EQ curves on
+  OnePlus, OPPO and realme earbuds, but never delete them?" and answered "Open EQ changes". The answer reached the
+  builder through the session that coordinates the work. Action `02` (change a saved curve) is sent; `01` (add), `03`
+  (delete) and every other action stay never sent: `guard::encode_custom_eq` takes `02` alone, and the general encoder
+  takes no `0418` at all. Renaming is not offered: the name goes back byte for byte, and a name that is not UTF-8 keeps
+  the curve read only.
+- **The sources.** Layout `<action> <min> <max> <id> <name length> <name> <band count>` then `<frequency, u16 LE> <gain>`
+  per band: the maker's app as read by PairFree (`docs/oneplus/PROTOCOL.md` L147, 67877f47, HeyMelody 117.6.6), which
+  names action 1 "add" and 2 "save and use" (`CATALOG_MAPPING.md`); the private notes (PN-OPPO-368) and BudsLink
+  `setCustomEq` (opoBudsSocket.js L710-733, opoBudsConfig.js L103-108: add `01`, modify `02`, delete `03`, request
+  `05`) give the same layout. `rbc` L48 names the command only.
+- **Which models.** The 66 rows whose list is read, each with `eq.custom` in the maker's own data: 38 in PairFree
+  `data/oneplus/devices.json` (HeyMelody's catalogue), 28 realme in `data/oneplus/realme.json` (realme Link 5.8.811),
+  67877f47 (`HEYMELODY_CURVES`, `REALME_CURVES`). 21 of those 28 were added on 2027-01-01: neither the private notes nor
+  BudsLink gives them a curve, realme Link's own configs do, and the earbuds still have to list bit 34 before anything is
+  read. Left out: TechLife Buds T200 Lite (`067C52`), which is no row of the model table. Only with the bands of the
+  model's catalogue entry (ten on the ten models of `TEN_BAND_CURVES`; 100, 170, 400, 4300, 9500, 12000 Hz on the Air 5
+  Pro and Air6 Pro; else six) and a range inside -6 to +6 (`CURVE_LIMIT`); a list that reports other bands or a wider
+  range is shown only.
+- **Selection.** The maker's app "saves and uses" and rbc "stores and makes active"; PairFree also says selection is a
+  separate operation. The app says that saving selects the curve, does not count the selected flag in the confirmation,
+  and reads the preset in use (`010F`) afterwards, so what is shown is what the earbuds say.
+- **Order of a change.** Read the list; refuse unless the curve is in it as it was shown (name and gains), the list
+  decodes whole and no two curves have one number; keep the curve as it is on this computer; send once; read the list
+  until the curve is the new one and every other curve is unchanged, or 5 s. Anything else is "not confirmed". A refusal
+  is followed by a read too.
+- **The old copy** (`saved-curves.json`, per device and preset number): the gains and the name. It stands while the
+  earbuds hold what this app sent, or what it was; a curve with other gains or another name was changed or made elsewhere
+  and becomes the new old copy before anything is sent over it. Put back is offered only onto a curve with the same number
+  and name that holds what this app left there (the session checks it again for `dcx … eq-custom … --back`). The file is changed under a lock
+  (`saved-curves.lock`), as the app and `dcx` both write it. Nothing is sent where it cannot be written.
+- **Nobody is known to have tried it** on a real pair, and the app and `dcx` say so.
+- **Earbuds with no saved curve** are sent nothing: this app does not add one.
 - **Not read.** The push `0506` (a preset changed) is not decoded; the scrubber masks it.
 - **Recordings.** The scrubber keeps the list's structure and masks only the preset names (`*`), so a replay reads
   the same presets; a list the decoder does not take becomes all `ff`, an error status, never a list of no preset.
@@ -1716,7 +1740,7 @@ What the maker's list does not settle:
 | `0405` | plays test sounds |
 | `040B`, `0429` | disconnect or unpair devices |
 | `040D`, `040E`, `0411`, `0412`, `0415` | scan the ears or change stored hearing data |
-| `0418` | creates, saves (and selects) or deletes stored equalizers; no owner confirmation names custom curves (section "Custom equalizer") |
+| `0418` | creates, saves (and selects) or deletes stored equalizers. One action, `02` on a saved curve, has its own encoder since 2027-01-01, by the owner's yes (section "Custom equalizer"); every other stays never sent |
 | `041C` | binds the earbuds to an account |
 | `041E` | the sources disagree about what it changes |
 | `042C` | records sound |

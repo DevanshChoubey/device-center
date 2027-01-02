@@ -69,6 +69,11 @@ pub enum ApiError {
         /// Whether the old values were sent again and read back.
         put_back: bool,
     },
+    /// The link dropped after some of an equalizer curve's bands had gone out, and the earbuds cannot say which they took.
+    #[error(
+        "the link dropped while the curve was going out, so only part of it may have been taken; send it again"
+    )]
+    SentInPart,
     /// Another program holds the device's control channel.
     #[error("another app is using the device's control channel; close it and try again")]
     ControlChannelBusy,

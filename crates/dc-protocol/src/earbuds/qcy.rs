@@ -403,6 +403,7 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         | What::LiftToMute
         | What::SpatialAudio
         | What::Equalizer
+        | What::Curve
         | What::Cancelling
         | What::Ambient
         | What::MovieMode
