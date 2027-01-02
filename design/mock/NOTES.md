@@ -1259,7 +1259,7 @@ with more of its rows, only those the model has: "Double tap", "Triple tap", "Pr
 or pauses"), "Pinch twice" ("Next track"), "Pinch three times" ("Previous track"); "Pinch and hold, left" and ", right" are choices. Two values for one setting are both said ("Left: Play or pause. Right: Nothing") and
 no choice is marked. A gesture the earbuds give no answer about has its row with "did not answer" and no control.
 
-**FreeBuds 3i gestures** (proposed, not yet approved). Scene `huawei-gestures-3i`. The group "Gestures" with "Double tap, left" and ", right" (also "Noise control") and one "Press and hold", whose choices are noise modes:
+**FreeBuds 3i gestures** (approved 2027-01-02 by the coordinator, under the owner's delegation). Scene `huawei-gestures-3i`. The group "Gestures" with "Double tap, left" and ", right" (also "Noise control") and one "Press and hold", whose choices are noise modes:
 "Noise cancelling and off", "Noise cancelling, awareness and off", "Noise cancelling and awareness", "Awareness and off", "Nothing". Only what the earbuds list is offered.
 
 **FreeBuds Studio touch controls** (proposed, not yet approved). Scene `huawei-studio`. The group "Gestures" with one switch, "Touch controls", under it "Off locks them: a touch on the headphones does nothing".
@@ -2651,12 +2651,16 @@ selected."
 A change over a time that is not ours to write over is refused with "the power-off timer reads {N} minutes, which device-center
 could not put back; change it in Edifier's app" (approved 2027-01-02 by the coordinator, under the owner's delegation; after the review of 05a9ee06).
 
-## Immersive experience on the Soundcore P40i (proposed 2027-01-02, not approved yet)
+## Immersive experience on the Soundcore P40i (2027-01-02)
 
 The P40i was display only; it now has one change. In "Settings" a chip row "Immersive experience": "Off", "Game mode", "Movie
 mode". Everything else stays a value, with the line under its group that says why, and the footnote says that nobody has tried the
 change. Scene `soundcore-immersive` (`brands/soundcore.js`), picture `review/soundcore-immersive.png`. The scene of a display-only
 model (`soundcore-readonly`) is now the AeroClip.
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation, with two changes of words. A group where one row is changed and others only shown says "Only the immersive experience can be
+changed here. The rest is not confirmed on this model yet, so Device Center only shows it.", and so does any such group of another model, naming its rows (the A40's noise control: "the noise control
+mode"). The footnote names the change: "nobody has tried these changes on this model yet: immersive experience."
 
 ## Power-off timer on the CMF Headphone Pro (2027-01-02)
 

@@ -20,8 +20,8 @@ use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{DeviceClass, Reading, WriteState};
 
 use crate::view::kit::{
-    CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Kit, Page, Range, Segment, has, on_off,
-    sentence,
+    CONFIRMED_NOTE, CONFIRMED_NOTE_HEADPHONES, Face, Field, Group, Kit, Page, Range, Row, Segment,
+    has, on_off, sentence,
 };
 use crate::view::time::Now;
 use crate::writes::Writes;
@@ -53,7 +53,54 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     } else if let Some(untried) = offer.not_tried() {
         rows.kit.footnote(format!("{CONFIRMED_NOTE} {untried}"));
     }
-    Some(rows.kit.finish())
+    let mut page = rows.kit.finish();
+    if let Page::Groups { groups, .. } = &mut page {
+        groups.iter_mut().for_each(name_what_changes);
+    }
+    Some(page)
+}
+
+/// Said of rows that are only shown, where no row of their group is changed.
+const ONLY_SHOWN: &str = "Not confirmed on this model yet, so Device Center only shows it.";
+
+/// Under a group that also has rows that are changed, names those: `ONLY_SHOWN` alone would be untrue of them.
+fn name_what_changes(group: &mut Group) {
+    let Some(note) = group.note.as_mut().filter(|n| n.contains(ONLY_SHOWN)) else {
+        return;
+    };
+    let changed: Vec<String> = group
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::ModeStrip(_) => Some("noise control mode"),
+            Row::Choice(c) => Some(c.title.as_str()),
+            Row::Switch(s) => Some(s.title.as_str()),
+            Row::Slider(s) => Some(s.title.as_str()),
+            Row::Value(_) | Row::Reason(_) => None,
+        })
+        .map(|title| format!("the {}", lower_first(title)))
+        .collect();
+    let named = match changed.split_last() {
+        None => return,
+        Some((last, [])) => last.clone(),
+        Some((last, others)) => format!("{} and {last}", others.join(", ")),
+    };
+    let said = format!(
+        "Only {named} can be changed here. The rest is not confirmed on this model yet, so Device Center only \
+         shows it."
+    );
+    *note = note.replace(ONLY_SHOWN, &said);
+}
+
+/// A row's title inside a sentence: an initialism keeps its capitals.
+fn lower_first(title: &str) -> String {
+    let mut letters = title.chars();
+    match (letters.next(), letters.clone().next()) {
+        (Some(first), Some(second)) if !second.is_uppercase() => {
+            first.to_lowercase().chain(letters).collect()
+        }
+        _ => title.to_owned(),
+    }
 }
 
 /// The mode and its strength are one scale on this model, and this app sets the ends of it.

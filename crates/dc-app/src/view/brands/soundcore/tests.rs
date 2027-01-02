@@ -436,9 +436,13 @@ fn a_reason_that_rows_share_is_said_once() {
     let (groups, _) = drawn(&device(A40));
     let noise = group(&groups, "Noise control");
     assert_eq!(shown(&groups, "Noise cancelling level"), (Some("3"), None));
+    // The mode above them is changed, so the line names it.
     assert_eq!(
         noise.note.as_deref(),
-        Some("Not confirmed on this model yet, so Device Center only shows it.")
+        Some(
+            "Only the noise control mode can be changed here. The rest is not confirmed on this model yet, so Device \
+             Center only shows it."
+        )
     );
 }
 
@@ -668,4 +672,54 @@ fn the_immersive_experience_of_the_p40i_is_a_row_of_chips() {
     let said = format!("{groups:?}");
     assert!(!said.contains("Not offered"), "{said}");
     assert!(!said.contains("not available on P40i"), "{said}");
+}
+
+const EVERY_DEVICE: [(&str, &str); 12] = [
+    LIBERTY_4_NC,
+    A40,
+    A40_HEARING,
+    Q20I,
+    LIBERTY_4,
+    SPACE_ONE_PRO,
+    SPACE_2,
+    LIBERTY_4_PRO,
+    LIFE_Q30,
+    AEROCLIP,
+    P40I,
+    R50I_VI,
+];
+
+// design/mock/brands/soundcore.js, `soundcore-immersive`: "only shows it" is never said of a group with a row that is changed.
+#[test]
+fn only_shows_it_stands_under_no_group_with_a_row_that_can_be_changed() {
+    let old = "Not confirmed on this model yet, so Device Center only shows it.";
+    for model in EVERY_DEVICE {
+        let (groups, _) = drawn(&device(model));
+        for group in &groups {
+            let changeable = group
+                .rows
+                .iter()
+                .any(|row| !matches!(row, Row::Value(_) | Row::Reason(_)));
+            let said = group.note.as_deref().is_some_and(|n| n.contains(old));
+            let alone = said
+                && group
+                    .note
+                    .as_deref()
+                    .is_some_and(|n| !n.contains("The rest"));
+            assert!(!(changeable && alone), "{}: {}", model.0, group.title);
+        }
+    }
+    let (groups, footnote) = drawn(&device(P40I));
+    assert_eq!(
+        group(&groups, "Settings").note.as_deref(),
+        Some(
+            "Only the immersive experience can be changed here. The rest is not confirmed on this model yet, so \
+             Device Center only shows it."
+        )
+    );
+    let footnote = footnote.expect("a footnote");
+    assert!(
+        footnote.contains("nobody has tried these changes on this model yet: immersive experience. A change counts"),
+        "{footnote}"
+    );
 }

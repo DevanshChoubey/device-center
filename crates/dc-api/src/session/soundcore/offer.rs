@@ -148,9 +148,16 @@ impl SoundcoreOffer {
     /// That nobody has tried the changes of this model, where that is so.
     #[must_use]
     pub fn not_tried(&self) -> Option<String> {
+        // The one change of the model that has the immersive experience.
+        let named = if self.model.layout.immersive.is_some() {
+            ": immersive experience"
+        } else {
+            ""
+        };
         not_tried(self.model).then(|| {
             format!(
-                "{NOT_TRIED_START} these changes on this model yet. A change counts only when the earbuds confirm it."
+                "{NOT_TRIED_START} these changes on this model yet{named}. A change counts only when the earbuds \
+                 confirm it."
             )
         })
     }

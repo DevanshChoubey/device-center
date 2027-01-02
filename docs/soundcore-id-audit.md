@@ -842,6 +842,9 @@ PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesC
   sends the same command). Read back from state byte 141, the byte after the auto power off bytes: the status in its high four
   bits, the last mode in its low four (the recorded P40i has `02`). A status the app does not have is not written over. Nobody is
   known to have tried it. It is the P40i's one change here: its noise control stays as above.
+  Whether game or movie mode also changes other settings (equalizer, gaming mode, noise control, dual connection): no source
+  read says so (PairFree `67877f47` writes the one byte and notes nothing else, OpenSCQ30 `b9d2bab` changes nothing but this
+  value), so the page says nothing of it.
 - **Sources allow, not built:** V20i lights (`0E 82` to `0E 87`).
 - **Models not in this list that the reading has:** others than the three above, not looked at one by one. Their service UUIDs for recognition were not checked.
 - **Life Note 3, P3 and Liberty 2 Pro:** the reading does name app classes for touch controls (`A3933DeviceManager`, `A3909DeviceManager`), but the action numbers are still only OpenSCQ30's.

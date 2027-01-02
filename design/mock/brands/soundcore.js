@@ -4,6 +4,8 @@
 (() => {
   const ONE = "Not confirmed on this model yet, so Device Center only shows it.";
   const NONE = "Not confirmed on this model yet, so Device Center only shows it.";
+  // Under a group where some rows are changed and the others only shown.
+  const PARTLY = what => "Only the " + what + " can be changed here. The rest is not confirmed on this model yet, so Device Center only shows it.";
   const HEARING = "This device reports HearID data, and it is not known how to send that back, so this app does not change its equalizer: that could damage a hearing profile.";
   const ROCK = "Not offered: Rock. Not confirmed on this model yet, so Device Center does not set it.";
   const HOUR = "Not offered: Auto power off after 1 h. Not confirmed on this model yet, so Device Center does not set it.";
@@ -43,7 +45,7 @@
           { title: "Connection", rows: [val("LDAC", "Off", APP), val("Dual connection", "On", APP), val("Connected devices", "Desk Laptop")] }] }; } },
       { id: "sc-a40", name: "Canal Buds", model: "Soundcore Space A40", brand: "Soundcore", cls: "earbuds", tone: "#8fd0a0", parts: buds(100, 80, 60), about: { firmware: "06.43" },
         page: () => { const m = fv("kit.model"), taps = [...ACT]; return { groups: [
-          { title: "Noise control", rows: [strip("nc"), val("Noise cancelling type", "Manual"), val("Noise cancelling level", "3"), val("Adaptive level", "0", "Set by the earbuds in the Adaptive type"), val("Transparency type", "Fully transparent"), val("Wind noise reduction", "Off")], note: ONE },
+          { title: "Noise control", rows: [strip("nc"), val("Noise cancelling type", "Manual"), val("Noise cancelling level", "3"), val("Adaptive level", "0", "Set by the earbuds in the Adaptive type"), val("Transparency type", "Fully transparent"), val("Wind noise reduction", "Off")], note: PARTLY("noise control mode") },
           { title: "Equalizer", rows: [m === "hearing" ? val("Equalizer", "Soundcore Signature", HEARING) : eq("Soundcore Signature")], note: m === "hearing" ? "" : ROCK },
           m === "alone" ? { title: "Touch controls", rows: [...both("Single", "Play or pause", "Play or pause", taps), ...both("Double", "Next track", "Next track", taps), ...both("Long", "Noise control", "Noise control", taps)].map(r => val(r.title, r.value)).concat(val("Noise control cycle", CYCLE[0], NONE)), note: ALONE }
           : { title: "Touch controls", rows: [...both("Single", "Volume down", "Volume up", taps.slice(0, 5)), ...both("Double", "Next track", "Play or pause", taps), ...both("Long", "Noise control", "Noise control", taps), val("Noise control cycle", CYCLE[0], NONE)],
@@ -85,9 +87,9 @@
           { title: "Touch controls", rows: [...both("Single", "Nothing", "Nothing", []), ...both("Double", "Next track", "Play or pause", []), ...both("Triple", "Noise control", "Nothing", []), ...both("Long", "Noise control", "Noise control", [])].map(r => val(r.title, r.value)).concat([val("Noise control cycle", "Noise Cancelling, Normal")]), note: NOT_YET },
           { title: "Settings", rows: [val("Touch tone", "Off"), val("Low battery prompt", "—", "It is not known which firmware of this model has this setting."),
             { type: "choice", key: "immersive", title: "Immersive experience", value: "Off", options: [["Off"], ["Game mode"], ["Movie mode"]] },
-            val("Auto power off", "30 min"), val("Volume limit", "95 dB", "Hearing protection: change it in the Soundcore app")], note: NOT_YET },
+            val("Auto power off", "30 min"), val("Volume limit", "95 dB", "Hearing protection: change it in the Soundcore app")], note: PARTLY("immersive experience") },
           { title: "Connection", rows: [val("Dual connection", "On", "Change it in the Soundcore app")] }],
-          note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the earbuds confirm it." }) },
+          note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: immersive experience. A change counts only when the earbuds confirm it." }) },
       { id: "sc-aeroclip", name: "Clip Buds", model: "Soundcore AeroClip", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(90, 90, 70), about: { firmware: "01.49" },
         page: () => ({ readOnly: READ_ONLY, groups: [
           { title: "Settings", rows: [val("Touch tone", "On")] }] }) },
