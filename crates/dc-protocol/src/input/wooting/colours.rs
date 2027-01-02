@@ -147,7 +147,7 @@ enum Step {
     Version,
     Active,
     Codes,
-    /// What all keys have, for a brightness: with Tachyon mode on it has a limit.
+    /// What all keys have: with Tachyon mode on the brightness has a limit.
     Base,
     Core,
     First,
@@ -204,7 +204,7 @@ pub(in crate::input) struct Colours {
     now: Light,
     asked: Option<Light>,
     writes: Vec<Ask>,
-    /// Tachyon mode is on; asked only for a brightness.
+    /// Tachyon mode is on.
     tachyon: bool,
     wrote: bool,
     end: Option<End>,
@@ -276,6 +276,7 @@ impl Colours {
 
     fn state(&self) -> KeyColours {
         KeyColours::of(self.places.clone(), self.now.copy(self.slot))
+            .with_most_brightness(self.tachyon.then_some(TACHYON_MOST))
     }
 
     fn take(&mut self, message: &[u8]) {
@@ -312,11 +313,7 @@ impl Colours {
                         .filter(|(_, code)| *code != NOTHING)
                         .map(|(place, _)| (place, place))
                         .collect();
-                    self.go_to(if matches!(self.wish, Some(Wish::Brightness(_))) {
-                        Step::Base
-                    } else {
-                        Step::Core
-                    });
+                    self.go_to(Step::Base);
                 }
                 None => self.fail(ReadError::NotReported),
             },

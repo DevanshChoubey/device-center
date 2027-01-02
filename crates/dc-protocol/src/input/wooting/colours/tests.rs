@@ -300,3 +300,11 @@ fn a_model_without_coloured_lights_is_offered_no_colours() {
         assert_eq!(has(model, (0x31E3, product)), lit, "{product:04X}");
     }
 }
+
+#[test]
+fn a_reading_says_how_bright_tachyon_mode_lets_it_be() {
+    let mut keyboard = Keyboard::new();
+    assert_eq!(keyboard.colours().most_brightness(), None);
+    keyboard.tachyon = true;
+    assert_eq!(keyboard.colours().most_brightness(), Some(179));
+}

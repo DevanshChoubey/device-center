@@ -59,6 +59,8 @@ pub struct KeyColours {
     pub brightness: Option<u8>,
     /// What it was before the first change here; `None` when nothing was changed here.
     pub original_brightness: Option<u8>,
+    /// The most that the brightness can be now, where something keeps it under the whole: a Wooting in Tachyon mode.
+    pub most_brightness: Option<u8>,
     /// The zones, on a keyboard that has them; else empty.
     pub zones: Zones,
     /// When it was asked.
@@ -211,6 +213,7 @@ impl Shared {
             originals: kept.map_or_else(Vec::new, |kept| said.colours_in(kept)),
             other_effect: kept.is_some_and(|kept| !said.has_the_effect_of(kept)),
             brightness: said.brightness(),
+            most_brightness: said.most_brightness(),
             original_brightness: kept
                 .and_then(dc_protocol::input::key_colours::KeyColours::brightness_in),
             zones: Zones {

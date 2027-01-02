@@ -2520,4 +2520,6 @@ The line about saving of the key colours (`in-colours`) says on a keyboard that 
 
 ## 034: a brightness of a Wooting saves the profile at a click
 
-In `in-colours-brightness` the Brightness group has a line above its chips: "One click saves all the lights of the profile: colours or brightness that another program chose and did not save are kept too, or replaced." `dcx` says the same before a colour or brightness change.
+In `in-colours-brightness` the Brightness group has a line above its chips: "One click saves all the lights of this profile. Colours or brightness that another program set without saving are saved too, or replaced." `dcx` says the same before a colour or brightness change. While Tachyon mode is on, the line also says "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused." (state `kc.tachyon`).
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: `in-more-half`, the lines of a Wooting that did not take a colour, "Which light belongs to which key was seen on a 60HE+ only", and the brightness line in its words above.

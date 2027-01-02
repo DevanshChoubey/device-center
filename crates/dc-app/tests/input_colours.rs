@@ -46,6 +46,7 @@ fn says(red: &[KeyPosition], kept: bool) -> KeyColours {
         other_effect: false,
         brightness: None,
         original_brightness: None,
+        most_brightness: None,
         zones: Zones::default(),
         read_at: at("14:30"),
         current: true,
@@ -447,6 +448,19 @@ fn a_keyboard_that_stores_before_it_can_be_asked_is_not_said_to_have_stored_noth
 #[test]
 fn a_brightness_is_saved_at_a_click_so_what_that_replaces_is_said_before() {
     let (rig, fake) = open(&wooting());
-    assert!(has(&rig, "One click saves all the lights of the profile"));
+    assert!(has(&rig, "One click saves all the lights of this profile"));
+    assert!(!has(&rig, "Tachyon"));
+    assert_eq!(paints(&fake), vec![]);
+}
+
+#[test]
+fn what_tachyon_mode_refuses_is_said_before_a_click() {
+    let mut now = wooting();
+    now.most_brightness = Some(179);
+    let (rig, fake) = open(&now);
+    assert!(has(
+        &rig,
+        "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused."
+    ));
     assert_eq!(paints(&fake), vec![]);
 }

@@ -135,7 +135,7 @@ impl Page<'_> {
                 step = Some(ColourStep::Brightness(old));
             }
         });
-        note_line(ui, view.note, self.pal);
+        note_line(ui, &view.note, self.pal);
         let labels: Vec<&str> = LEVELS.iter().map(|(words, _)| *words).collect();
         if let Some(clicked) = self.chips_from(ui, (0.0, 0.0), &labels, view.on, view.enabled)
             && let Some((_, level)) = LEVELS.get(clicked)

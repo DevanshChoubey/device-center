@@ -184,8 +184,8 @@ pub struct ShownRow {
 /// "Brightness", on a keyboard whose brightness is changed here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrightnessView {
-    /// What a click also does.
-    pub note: &'static str,
+    /// What a click also does, and what cannot be chosen now.
+    pub note: String,
     /// "Now 75%".
     pub now: String,
     /// The choice that is in use.
@@ -505,8 +505,10 @@ impl Told<'_> {
     }
 
     fn brightness(&self, free: bool) -> Option<BrightnessView> {
-        const SAVES_ALL: &str = "One click saves all the lights of the profile: colours or brightness that another program chose and did not \
-                                 save are kept too, or replaced.";
+        const SAVES_ALL: &str = "One click saves all the lights of this profile. Colours or brightness that another program set without \
+                                 saving are saved too, or replaced.";
+        const TACHYON: &str =
+            "Tachyon mode is on: this keyboard goes to 70% at most, so 75% and 100% are refused.";
         let level = self.now.brightness?;
         let percent = (u16::from(level).saturating_mul(100).saturating_add(127)) / 255;
         let it = name(self.s);
@@ -526,7 +528,10 @@ impl Told<'_> {
             _ => WriteLine::None,
         };
         Some(BrightnessView {
-            note: SAVES_ALL,
+            note: match self.now.most_brightness {
+                Some(_) => format!("{SAVES_ALL} {TACHYON}"),
+                None => SAVES_ALL.to_owned(),
+            },
             now: format!("Now {percent}%"),
             on: LEVELS.iter().position(|(_, l)| *l == level),
             back: self.now.original_brightness.filter(|old| *old != level),

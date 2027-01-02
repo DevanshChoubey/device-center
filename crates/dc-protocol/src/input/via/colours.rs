@@ -300,10 +300,7 @@ impl Dialog {
     }
 
     fn state(&self) -> KeyColours {
-        KeyColours {
-            places: self.places.clone(),
-            had: self.now.clone(),
-        }
+        KeyColours::of(self.places.clone(), self.now.clone())
     }
 
     /// The next colours to ask for, and the effect after the last.

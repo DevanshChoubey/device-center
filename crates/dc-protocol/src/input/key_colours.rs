@@ -16,6 +16,8 @@ pub struct KeyColours {
     /// The light of each key that has one.
     pub(super) places: Vec<(u8, u8)>,
     pub(super) had: LightCopy,
+    /// As [`KeyColours::most_brightness`].
+    most: Option<u8>,
 }
 
 /// The same as it goes to the disk: the bytes of every light, and the number of the effect.
@@ -89,7 +91,21 @@ impl LightCopy {
 
 impl KeyColours {
     pub(super) fn of(places: Vec<(u8, u8)>, had: LightCopy) -> Self {
-        Self { places, had }
+        Self {
+            places,
+            had,
+            most: None,
+        }
+    }
+
+    pub(super) fn with_most_brightness(self, most: Option<u8>) -> Self {
+        Self { most, ..self }
+    }
+
+    /// The most that the brightness can be now, where something keeps it under the whole: a Wooting in Tachyon mode.
+    #[must_use]
+    pub fn most_brightness(&self) -> Option<u8> {
+        self.most
     }
 
     /// The profile these are the lights of, on a keyboard where each one has its own copy ([`has_profiles`]).

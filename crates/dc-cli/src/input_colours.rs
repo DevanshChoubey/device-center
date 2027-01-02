@@ -177,7 +177,7 @@ fn warning(command: &ColoursCommand, stores_before_reading: bool) -> Option<&'st
             | ColoursCommand::Brightness { .. }
     );
     (saves && stores_before_reading).then_some(
-        "This saves all the lights of the profile: colours or brightness that another program chose and did not save are kept too, or \
+        "This saves all the lights of this profile. Colours or brightness that another program set without saving are saved too, or \
          replaced.",
     )
 }
@@ -298,6 +298,9 @@ fn list(keys: &InputKeys, now: &KeyColours, ids: (u16, u16)) -> Result<u8, Failu
             ))?;
         }
         say(WOOTING_LIGHTS)?;
+        if now.most_brightness.is_some() {
+            say("Tachyon mode is on: the brightness goes to 70% at most.")?;
+        }
         if !dc_api::input_devices::key_lights_seen(ids) {
             say(KEY_LIGHTS_NOT_SEEN)?;
         }
@@ -341,7 +344,10 @@ mod tests {
         let back = ColoursCommand::Back { keys: Vec::new() };
         let dimmer = ColoursCommand::Brightness { percent: 50 };
         for command in [&set, &back, &dimmer] {
-            assert!(warning(command, true).is_some_and(|w| w.contains("all the lights")));
+            assert!(
+                warning(command, true)
+                    .is_some_and(|w| w.contains("all the lights of this profile"))
+            );
             assert_eq!(warning(command, false), None);
         }
         assert_eq!(warning(&ColoursCommand::Show, true), None);
