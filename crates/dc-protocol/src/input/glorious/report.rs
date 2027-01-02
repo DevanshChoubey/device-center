@@ -1,7 +1,8 @@
 //! The reports: how one is built, what answers it, and which ones may be sent.
 
 use super::{
-    ASKS, BATTERY, DPI, LIFT, NAME, RATE_BY_CABLE, RATE_THROUGH_AIR, RECEIVER, SLEEP, STAGE, SYNC,
+    ASKS, BATTERY, BUTTON, DPI, LIFT, NAME, RATE_BY_CABLE, RATE_THROUGH_AIR, RECEIVER, SLEEP,
+    STAGE, SYNC, buttons,
 };
 
 /// The number of the report.
@@ -39,8 +40,10 @@ pub(super) fn report(command: u16, data: &[u8]) -> Vec<u8> {
 /// still lie there. A receiver says only zeros for a mouse that sleeps.
 pub(super) fn reply<'a>(asked: &[u8], said: &'a [u8]) -> Option<&'a [u8]> {
     let ours = said.len() == LENGTH && said.get(..3) == asked.get(..3) && said != asked;
-    // The answer about another stage has the same first three bytes, too, but says which one it is of.
-    let of_stage = asked.get(1..3) == Some(&DPI.to_be_bytes()[..]);
+    // The answer about another stage or button has the same first three bytes, too, but says which one it is of.
+    let of_stage = [DPI, BUTTON]
+        .iter()
+        .any(|c| asked.get(1..3) == Some(&c.to_be_bytes()[..]));
     let ours = ours && (!of_stage || said.get(HEAD) == asked.get(HEAD));
     let count = usize::from(*said.get(3)?);
     said.get(HEAD..HEAD.checked_add(count)?).filter(|_| ours)
@@ -55,6 +58,7 @@ fn may(command: u16, data: &[u8]) -> bool {
         )
         | (NAME, [1]) => true,
         (DPI, [stage]) => *stage < STAGES,
+        (BUTTON, [button]) => buttons::readable(*button),
         _ => may_set(command | ASKS, data),
     }
 }
@@ -62,6 +66,11 @@ fn may(command: u16, data: &[u8]) -> bool {
 /// The same for the change that belongs to `question`.
 fn may_set(question: u16, data: &[u8]) -> bool {
     match (question, data) {
+        // One button, never the left or the right one.
+        (BUTTON, [button, action @ ..]) => {
+            let action = <[u8; 5]>::try_from(action);
+            buttons::writable(*button) && action.is_ok_and(buttons::may_do)
+        }
         (RATE_BY_CABLE | RATE_THROUGH_AIR, [high, low]) => {
             let rate = u16::from_be_bytes([*high, *low]);
             let most = if question == RATE_BY_CABLE {

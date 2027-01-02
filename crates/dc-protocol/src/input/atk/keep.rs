@@ -79,12 +79,14 @@ pub fn eligible_name(model: &Model) -> Option<&'static str> {
     evidence(model)?.name(model)
 }
 
-/// Reject profile writes through helper links outside the source-backed list.
+/// Reject profile writes through helper links outside the source-backed list: those that keeping needs, and the mice of Lamzu and
+/// Pulsar on which the profile can be chosen.
 #[must_use]
 pub fn report_fits(model: &Model, report: &[u8]) -> bool {
     report.len() != super::V1_LENGTH
         || report.get(1) != Some(&super::SET_PROFILE_V1)
         || eligible_link(model)
+        || super::series::of(model).is_some_and(|s| s.buttons().is_some())
 }
 
 pub(super) fn supported(model: &Model, identity: Identity) -> bool {

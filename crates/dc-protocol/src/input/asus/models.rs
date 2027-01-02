@@ -434,7 +434,7 @@ macro_rules! openmouse {
         )
     };
 }
-pub(super) use {gear_link, ghelper, openmouse, ratbag, squire};
+pub(super) use {gear_link, ghelper, openmouse, ratbag, ratbag_python, squire};
 
 const LOGO: (LightZone, u8, u8) = (LightZone::Logo, 0, 0);
 const WHEEL: (LightZone, u8, u8) = (LightZone::Wheel, 1, 1);

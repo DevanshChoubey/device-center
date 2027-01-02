@@ -240,7 +240,7 @@ By cable or receiver, on Linux, Windows and macOS. Sources: `docs/input-id-audit
 | Choosing or calibrating a surface | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | calibration is left out on purpose |
 | Lights: steady, breathing, all colours, reacting, brightness | medium | yes on 28 models; `protocol/input/asus/values.rs` | device | rainbow and comet belong to all zones together and have no row |
 | Profile in use | medium | yes on 22 models; `protocol/input/asus/values.rs` | device | on some the sources disagree how many there are |
-| Buttons and keys on them | high | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device | not built yet; two sources and a recording exist |
+| Buttons and keys on them | high | yes on 17 mice, not the left and right button; `protocol/input/asus/buttons.rs` | device | tried by others on two of them; no media keys, double click or rapid fire; other models have one source or another layout |
 | Angle tuning, acceleration, zone mode, motion sync | low | no | device | no row, or one source |
 | Pairing, firmware, factory reset | low | no; `protocol/input/asus/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
@@ -257,7 +257,7 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Lift-off | medium | yes on 64 models; `protocol/input/rapoo/models.rs` | device | the sources disagree on the PAW3398 |
 | Straight lines, ripple control, debounce | medium | no; `docs/input-id-audit.md` | device | the sources disagree on what the numbers mean |
 | Key scan rate, sensor mode, angle, glass mode, radio | medium | no | device | no row in the app |
-| Buttons, macros, profiles and their names | high | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Buttons, macros, profiles and their names | high | buttons on 61 mice, not the left and right one; `protocol/input/rapoo/buttons.rs` | device | tried by others on the VT7 MAX only; macros, media keys, the wheel and profiles not built; on the Realtek mice nobody says which profile the buttons belong to |
 | Pairing, firmware, factory reset | low | no; `protocol/input/rapoo/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
 ### Lamzu Aurora, WL MOUSE HUB and Pulsar Fusion (Lamzu, WLmouse and Pulsar mice)
@@ -270,9 +270,9 @@ By cable or receiver. The newer mice of Lamzu and all of WLmouse on Linux, Windo
 | DPI stages, and which one is used | high | yes; `protocol/input/lamzu/values.rs`, `protocol/input/atk/settings.rs` | device | on Pulsar the stage in use only by the button |
 | Polling rate, lift-off, debounce, sleep | high | yes; the same files | device | not tried by us |
 | Straight lines, motion sync, ripple control | medium | yes; the same files | device | not tried by us |
-| Profile in use | medium | on the newer Lamzu and on WLmouse; `protocol/input/lamzu/values.rs` | device | not built for the first ones |
+| Profile in use | medium | yes; `protocol/input/lamzu/values.rs`, `protocol/input/atk/settings.rs` | device | not tried |
 | Angle, glass mode, frame rate, performance mode, light of the receiver | low | no | device | no row in the app |
-| Buttons, macros | high | no; `protocol/input/lamzu/mod.rs`, `NEVER_SENT` | device | not built yet; the left and right button are never changed |
+| Buttons, macros | high | buttons on 40 Lamzu and WLmouse mice, the first Atlantis and 21 Pulsar, not the left and right one; `protocol/input/lamzu/buttons.rs`, `protocol/input/atk/buttons.rs` | device | tried by others on the Thorn V2 and the Xlite V3 only; macros not built |
 | Pairing, firmware, factory reset | low | no; `protocol/input/lamzu/mod.rs`, `protocol/input/atk/mod.rs`, `NEVER_SENT` | device, file from cloud | left out on purpose |
 
 ### NinjaForce and Glorious CORE (Ninjutso and Glorious mice)
@@ -287,7 +287,7 @@ By cable or receiver. Ninjutso on Windows and Linux, Glorious on Linux, Windows 
 | Lift-off, sleep | medium | lift-off on the TEN, sleep on the Sora V3, both on 2 Glorious models; the same files | device | the sources name the heights of the Sora V3 differently; one source for the sleep of the TEN |
 | Motion sync | medium | yes on the TEN and 2 Glorious models; the same files | device | one source for the Sora V3 |
 | Debounce, light, receiver light, angle, system mode | medium | no | device | no row in the app that fits |
-| Buttons, macros | high | no; `NEVER_SENT` in both `mod.rs` | device | not built yet; the left and right button are never changed |
+| Buttons, macros | high | buttons on the Glorious Model O 3 and D 3, not the left and right one; `protocol/input/glorious/buttons.rs` | device | tried by others on the O 3 only; Ninjutso has one source; macros not built |
 | Pairing, firmware, factory reset | low | no; `NEVER_SENT` in both `mod.rs` | device, file from cloud | left out on purpose |
 
 ### Redragon's app and AULA HUB (Redragon and AULA mice)
@@ -298,7 +298,7 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 |---|---|---|---|---|
 | Battery | high | on the M933-ULT with charging, on the AULA V9 and X9 series without; `protocol/input/atk/battery.rs`, `protocol/input/aula/mod.rs` | device | the sources know no sign for charging |
 | DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | not built for AULA |
-| Buttons, macros, light | high | no; `NEVER_SENT` in `protocol/input/atk/mod.rs` and `protocol/input/aula/mod.rs` | device | not built yet; the left and right button are never changed |
+| Buttons, macros, light | high | buttons on the AULA V9 and X9 series by cable, not the left and right one; `protocol/input/aula/buttons.rs` | device | nobody is known to have tried it; the M933-ULT has one source; macros and light not built |
 | Pairing, firmware, factory reset | low | no; the same lists | device, file from cloud | left out on purpose |
 
 ### VIA

@@ -333,3 +333,50 @@ fn a_mouse_that_does_not_take_it_or_goes_away_is_not_confirmed() {
     let outcome = end(talk.as_mut(), |f| mouse.reply(f));
     assert_eq!(outcome, KeyOutcome::NotRead(ReadError::NotConnected));
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // The right click is on the back button alone.
+    let mut mouse = First::r1();
+    mouse.memory[0x64..0x68].copy_from_slice(&hex("01 04 00 50"));
+    mouse.memory[0x6C..0x70].copy_from_slice(&hex("01 02 00 52"));
+    let mut backup = keys::back_up(&mouse.keys()).expect("whole");
+    let outcome = mouse.set(&mut backup, 3, KeyChange::Off);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.written.len(), 0);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
+    for reading in [First::r1().keys(), Second::nk().keys()] {
+        crate::input::clicks::tests::clicks_at_every_cut(&reading, [0, 1, 2, 3, 4], |block, _| {
+            block
+        });
+    }
+}
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = First::r1().keys();
+    let refused = crate::input::clicks::refused::of(listed(First::IDS), &reading, 3);
+    assert_eq!(refused, ["modifiers alone"]);
+}
+
+#[test]
+fn what_a_button_of_the_other_protocol_refuses_has_no_chip() {
+    let reading = Second::nk().keys();
+    let refused = crate::input::clicks::refused::of(listed(Second::IDS), &reading, 3);
+    assert_eq!(
+        refused,
+        [
+            "Media(VolumeUp)",
+            "Media(VolumeDown)",
+            "Media(Mute)",
+            "Media(PlayPause)",
+            "Media(Next)",
+            "Media(Previous)",
+            "Media(Stop)",
+            "modifiers alone"
+        ]
+    );
+}

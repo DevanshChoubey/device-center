@@ -366,6 +366,60 @@ pub enum KeyChange {
     Original,
 }
 
+/// The special keys that a page offers, as (modifiers, usage), in its order: Esc, Tab, Caps Lock, Enter, Backspace, Delete, Space,
+/// the modifiers alone, Home, End, Page up, Page down and the arrows.
+pub const SPECIAL_KEYS: [(u8, u8); 22] = [
+    (0, 0x29),
+    (0, 0x2B),
+    (0, 0x39),
+    (0, 0x28),
+    (0, 0x2A),
+    (0, 0x4C),
+    (0, 0x2C),
+    (0x01, 0),
+    (0x02, 0),
+    (0x04, 0),
+    (0x08, 0),
+    (0x10, 0),
+    (0x20, 0),
+    (0x40, 0),
+    (0, 0x4A),
+    (0, 0x4D),
+    (0, 0x4B),
+    (0, 0x4E),
+    (0, 0x52),
+    (0, 0x51),
+    (0, 0x50),
+    (0, 0x4F),
+];
+
+/// Every change that a page offers for a button of a mouse, beside what it can do to the mouse itself and several keys that a
+/// person puts together.
+#[must_use]
+pub fn button_changes() -> Vec<KeyChange> {
+    let buttons = [
+        MouseButton::Left,
+        MouseButton::Right,
+        MouseButton::Middle,
+        MouseButton::Back,
+        MouseButton::Forward,
+        MouseButton::WheelUp,
+        MouseButton::WheelDown,
+    ];
+    let letters = (0x04..=0x27).chain(0x3A..=0x45).chain(0x68..=0x73);
+    let keys = SPECIAL_KEYS
+        .into_iter()
+        .chain(letters.map(|usage| (0, usage)));
+    let keys = keys.filter_map(|(modifiers, usage)| KeyStroke::new(modifiers, usage));
+    buttons
+        .map(KeyChange::Mouse)
+        .into_iter()
+        .chain(MediaKey::ALL.map(KeyChange::Media))
+        .chain(keys.map(KeyChange::Key))
+        .chain([KeyChange::Off])
+        .collect()
+}
+
 /// What one place does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyBinding {

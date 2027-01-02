@@ -181,13 +181,13 @@ mice! {
     L2 0x0011 "Maya" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L332");
     L2 0x0007 "Paro" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L337");
     L2 0x0017 "Thorn" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L340");
-    L2 0x0021 "Thorn V2" 30_000 true SHORT TO_1000 EVERYTHING ctl_list!("L343");
+    L2 0x0021 "Thorn V2" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L343");
     L2 0x001C "Tachi Lite" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L345");
     L2 0x0025 "Atlantis OG Champion" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L347");
     L2 0x0028 "Atlantis Mini" 30_000 true SHORT TO_1000 NOBODY ctl_list!("L349");
     L2 0x002C "Maya M (54H20)" 30_000 true SHORT TO_8000 NOBODY ctl_list!("L354");
     L2 0x0030 "Thorn V2 (54H20)" 50_000 true LONG TO_8000 NOBODY ctl_list!("L355");
-    L2 0x0040 "Thorn V2 (54H20, revision 2)" 50_000 true LONG TO_8000 NOBODY ctl_list!("L356");
+    L2 0x0040 "Thorn V2 (54H20, revision 2)" 50_000 true LONG TO_8000 EVERYTHING ctl_list!("L356");
     L2 0x0034 "DM198 (54H20)" 30_000 true SHORT TO_8000 NOBODY ctl_list!("L359");
     L2 0x0038 "DM198 OP (54H20)" 30_000 true SHORT TO_8000 NOBODY ctl_list!("L360");
     L2 0x003C "Maya (54H20)" 30_000 true SHORT TO_8000 NOBODY ctl_list!("L361");
@@ -240,7 +240,8 @@ const RECEIVERS: [Model; 37] = [
     receiver(L2, 0x002B, "Atlantis Mini", TO_1000),
     receiver(L2, 0x003B, "Maya X (54H20)", TO_8000),
     receiver(L2, 0x003F, "Atlantis Mini (54H20)", TO_8000),
-    receiver(L2, 0x0032, "Thorn V2 (54H20)", TO_8000),
+    // Two revisions of the mouse come with it, so it is asked which one it has.
+    receiver(L2, 0x0032, "Thorn V2 (54H20)", TO_8000 | SHARED),
     receiver(L2, 0x0054, "Mini (LM20)", TO_8000),
     receiver(L2, 0x002E, "mouse receiver", TO_8000 | SHARED),
     receiver(L2, 0x0036, "mouse receiver", TO_8000 | SHARED),

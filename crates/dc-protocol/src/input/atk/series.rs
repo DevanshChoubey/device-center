@@ -105,6 +105,32 @@ impl Series {
         matches!(self, Self::Atlantis)
     }
 
+    /// How many buttons are read and shown, from the top: left, right, wheel, back, forward and, of an Atlantis, the DPI button on
+    /// its bottom. A Pulsar with a second pair on its right side keeps them beside these; they are not shown. `None` where no two
+    /// sources say what is on the buttons.
+    pub(super) const fn buttons(self) -> Option<u8> {
+        match self {
+            Self::Atlantis => Some(6),
+            Self::Pulsar => Some(5),
+            Self::M933 => None,
+        }
+    }
+
+    /// Whether a button of it can turn the wheel or scroll sideways: Pulsar's program has no such kind.
+    pub(super) const fn scrolls_by_button(self) -> bool {
+        matches!(self, Self::Atlantis)
+    }
+
+    /// The series whose mice say `cid` first; `None` for those of ATK, VXE and VGN.
+    pub(super) const fn by_number(cid: u8) -> Option<Self> {
+        match cid {
+            ATLANTIS => Some(Self::Atlantis),
+            PULSAR => Some(Self::Pulsar),
+            M933 => Some(Self::M933),
+            _ => None,
+        }
+    }
+
     /// A mouse that does not say which one it is.
     pub(super) fn unnamed(self) -> Identity {
         Identity {

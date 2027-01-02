@@ -245,3 +245,14 @@ fn what_makes_no_sense_is_not_shown_and_a_setting_it_does_not_have_is_not_offere
     assert_eq!(settings.values.len(), 8);
     assert_eq!(mouse.set(INCA, &InputSetting::RippleControl(true)), None);
 }
+
+/// `ak4duy/lamzu-hub-linux` `f0755ac6` changed every setting on the mouse that says 0040, not on the older Thorn V2.
+#[test]
+fn only_the_thorn_v2_that_was_tried_counts_as_tried() {
+    for (paired, tried) in [("00 00 37 b0 00 40", true), ("00 00 37 b0 00 21", false)] {
+        let mut mouse = Mouse::inca();
+        mouse.paired = bytes(paired);
+        let settings = mouse.read((0x37B0, 0x002E));
+        assert_eq!(settings.not_tried.is_empty(), tried, "{paired}");
+    }
+}

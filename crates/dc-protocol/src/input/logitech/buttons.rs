@@ -509,6 +509,9 @@ impl Buttons {
         if !shape.has_left(&new) {
             return refused(NotChanged::LeftClick);
         }
+        if shape.has_right(&held.sector) && !shape.has_right(&new) {
+            return refused(NotChanged::RightClick);
+        }
         if self.only_looks {
             return Ok(KeyOutcome::Read(reading(&held, &held.sector)));
         }
