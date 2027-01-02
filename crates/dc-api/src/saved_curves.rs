@@ -269,6 +269,19 @@ impl Curves {
         })
     }
 
+    /// The earbuds say "never": nothing that was sent counts down any more. The old value stays.
+    pub(crate) fn forget_sent_timers(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
+        let sent = self
+            .timer(device, group)
+            .is_some_and(|t| t.confirmed.is_some() || t.pending.is_some());
+        if !sent {
+            return Ok(());
+        }
+        self.change_timer(device, group, |t| {
+            (t.confirmed, t.pending) = (None, None);
+        })
+    }
+
     /// Forgets the old value once the earbuds say it again. What was sent stays.
     pub(crate) fn drop_timer(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
         self.change_timer(device, group, |t| t.before = None)

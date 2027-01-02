@@ -1078,6 +1078,83 @@ async fn our_countdown_explains_nothing_once_it_has_run_out() {
     assert_eq!(answer, Ok(WriteOutcome::Confirmed));
 }
 
+/// A session `after` minutes after `THEN` over `lines`, on the device with the id byte 7.
+async fn session_at(lines: &[(u32, String)], kept: &Curves, after: i64) -> Device {
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let from = THEN.saturating_add(after.saturating_mul(MINUTE));
+    connect_at("X5 Lite", &[&lines], kept.clone(), 7, from).await
+}
+
+// The coordinator's review of d49a725c: 60 was sent, then "never", whose read-back was lost though the earbuds took it. Once
+// "never" is read, whenever that is, nothing of ours counts down, and 45 set elsewhere is not ours.
+#[tokio::test(start_paused = true)]
+async fn a_reading_of_never_ends_every_countdown() {
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    let mut lines = timer_start(1, 50);
+    lines.extend(timer_read(3000, 50));
+    lines.push((3010, made("out", 0xD2, &[])));
+    // Asked once more, and no answer.
+    lines.push((3400, made("out", 0xD3, &[])));
+    let e = session_at(&lines, &kept, 10).await;
+    assert_eq!(e.set(timer(0)).await, Ok(WriteOutcome::NotConfirmed));
+    e.check();
+    let mut lines = timer_start(1, 0);
+    lines.extend(timer_read(3000, 45));
+    let e = session_at(&lines, &kept, 15).await;
+    assert_eq!(
+        e.set(timer(90)).await,
+        Err(ApiError::TimerNotOurs { minutes: 45 })
+    );
+    // The value from before the first change stays.
+    assert_eq!(e.readings().power_off_before, Some(30));
+    e.check();
+}
+
+// A time that was read back replaces the one before it, and stays beside a later one that is not read back.
+#[tokio::test(start_paused = true)]
+async fn the_time_that_was_read_back_is_kept_as_such() {
+    // 60 was read back; 10 is sent and its read-back is lost: 55 is still what is left of the 60.
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    let mut lines = timer_start(1, 60);
+    lines.extend(timer_read(3000, 60));
+    lines.push((3010, made("out", 0xD1, &[0, 10])));
+    // Asked once more, and no answer.
+    lines.push((3400, made("out", 0xD3, &[])));
+    let e = session_at(&lines, &kept, 1).await;
+    assert_eq!(e.set(timer(10)).await, Ok(WriteOutcome::NotConfirmed));
+    e.check();
+    let answer = later(&kept, 7, 5, 55, timer(90), Some((0xD1, 90))).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    // 20 is sent and read back: what is left of the 60 explains nothing any more.
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    let answer = later(&kept, 7, 1, 60, timer(20), Some((0xD1, 20))).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    let answer = later(&kept, 7, 2, 55, timer(90), None).await;
+    assert_eq!(answer, Err(ApiError::TimerNotOurs { minutes: 55 }));
+}
+
+#[test]
+fn a_countdown_ends_after_one_minute_more_than_sent_and_an_exact_time_comes_first() {
+    let device = DeviceId::from_bytes([7; 16]);
+    let (_dir, kept) = store();
+    kept.sending_timer(device, 1, 60, 0).unwrap();
+    let end = MINUTE.saturating_mul(61);
+    for at in [MINUTE.saturating_mul(60).saturating_add(1), end] {
+        assert_eq!(kept.sent_behind(device, 1, 1, at), Some(60), "{at}");
+    }
+    assert_eq!(kept.sent_behind(device, 1, 1, end.saturating_add(1)), None);
+    // 30 was read back, and 90, sent 70 minutes before it, counts down past 30: the exact time is the answer.
+    let (_dir, kept) = store();
+    let at = MINUTE.saturating_mul(70);
+    kept.sending_timer(device, 1, 30, at).unwrap();
+    kept.took_timer(device, 1).unwrap();
+    kept.sending_timer(device, 1, 90, 0).unwrap();
+    assert_eq!(kept.sent_behind(device, 1, 30, at), Some(30));
+}
+
 // Of the last time read back and a later one that was not, either may explain a number, each within its own time.
 #[test]
 fn either_sent_time_explains_within_its_own_time() {

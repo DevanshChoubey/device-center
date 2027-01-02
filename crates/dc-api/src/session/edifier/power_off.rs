@@ -98,6 +98,11 @@ impl Session {
                 return Ok(());
             }
         };
+        if value == 0
+            && let Err(error) = self.kept.forget_sent_timers(self.state.borrow().id, group)
+        {
+            debug!(%error, "the sent times stay on the disk");
+        }
         if let Some(target) = wanted.filter(|_| fresh) {
             return self.timer_after_read(group, value, target, freshness).await;
         }
