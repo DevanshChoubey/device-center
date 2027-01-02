@@ -2554,3 +2554,12 @@ while it is on, stay on this computer and are never stored; the page says so. St
 the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
 following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
+
+## Touch controls on Edifier earbuds (proposed 2027-01-02)
+
+No new layout: on the earbuds page a group "Touch controls" with one chip row per tap or hold that the earbuds say they have, scene
+`edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
+("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
+"Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
+changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
+in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.

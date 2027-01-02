@@ -544,7 +544,7 @@ mod tests {
                 }
             }
         }
-        assert!((0..=u8::MAX).filter_map(touch::group).count() == 82);
+        assert_eq!((0..=u8::MAX).filter_map(touch::group).count(), 82);
     }
 
     // provenance: derived-doc, frames of real devices: mEDIFIER W820NB_Double_Gold.txt (10056b5)

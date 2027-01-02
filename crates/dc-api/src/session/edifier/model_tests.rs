@@ -541,7 +541,7 @@ fn touch_start(group: u8, values: &[u8]) -> Vec<(u32, String)> {
     for ((row, value), at) in rows.iter().zip(values).zip((1100_u32..).step_by(350)) {
         let gesture = row.gesture.wire();
         lines.push((at, made("out", 0xF0, &[gesture])));
-        lines.push((at + 50, made("in", 0xF0, &[gesture, *value])));
+        lines.push((at.wrapping_add(50), made("in", 0xF0, &[gesture, *value])));
     }
     lines
 }
