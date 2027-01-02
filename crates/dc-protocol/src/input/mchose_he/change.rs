@@ -9,7 +9,7 @@ use crate::input::keys::{KeyBackup, KeyReading, NotChanged, RestorePlan};
 const NOT_THIS: &str = "this key is not changed from here";
 const TURN_ON: &str = "turn rapid trigger on for this key first";
 const NO_KEYS: &str =
-    "the copy of before does not say which keys it is of; read the keys again first";
+    "the saved copy does not say which keys it is of, so no key is changed against it";
 const HAS_JOB: &str =
     "this key has a second job, which is kept in another place too; change it in M HUB";
 

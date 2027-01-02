@@ -202,6 +202,9 @@ pub(in crate::input) struct Values {
     /// The slots of tap and hold and of the pairs, and of the keys that stay on. Both empty in a copy of before 2027-01-01.
     pub(super) modtap: Vec<u8>,
     pub(super) toggle: Vec<u8>,
+    /// The keymap of a copy that did not say which layer it was of, kept as it was ("earlier, layer unknown") and never written.
+    /// Empty otherwise.
+    pub(super) earlier: Vec<u8>,
     /// The keymap of the other layer of the profile, read before a second job is changed: the rule of a pair is the same for both
     /// layers. Empty otherwise, and in no copy.
     pub(super) other: Vec<u8>,
@@ -416,6 +419,7 @@ impl Values {
             &self.modtap,
             &self.toggle,
             self.layer.as_slice(),
+            &self.earlier,
         ]
         .concat()
     }
@@ -425,10 +429,14 @@ impl Values {
         let (table, rest) = rest.split_at_checked(TABLE)?;
         let (map, rest) = rest.split_at_checked(MAP)?;
         let (factory, mut slots) = rest.split_at_checked(MAP)?;
-        let mut layer = None;
-        if slots.len() == MODTAP.saturating_add(TOGGLE).saturating_add(1) {
-            let (last, before) = slots.split_last()?;
-            (layer, slots) = (Some(*last), before);
+        // Behind the slots: the layer, and in some copies an earlier keymap of no known layer.
+        let both = MODTAP.saturating_add(TOGGLE);
+        let (mut layer, mut earlier): (Option<u8>, &[u8]) = (None, &[]);
+        let more = slots.len().saturating_sub(both);
+        if more == 1 || more == MAP.saturating_add(1) {
+            let (before, after) = slots.split_at_checked(both)?;
+            let (first, rest) = after.split_first()?;
+            (slots, layer, earlier) = (before, Some(*first), rest);
         }
         let (modtap, toggle) = slots.split_at_checked(MODTAP).unwrap_or((slots, &[]));
         let values = Self {
@@ -439,6 +447,7 @@ impl Values {
             factory: factory.to_vec(),
             modtap: modtap.to_vec(),
             toggle: toggle.to_vec(),
+            earlier: earlier.to_vec(),
             other: Vec::new(),
         };
         values.is_known().then_some(values)
@@ -585,6 +594,11 @@ pub(in crate::input) fn joined(
     let mut new = Values::stored(keys)?;
     let old = Values::stored(profile).filter(|old| old.profile == new.profile)?;
     new.table.clone_from(&old.table);
+    // A keymap of no known layer stays in the file.
+    new.earlier = match old.layer {
+        None => old.map.clone(),
+        Some(_) => old.earlier.clone(),
+    };
     for (toggle, size) in [(false, 6), (true, 3)] {
         let (from, kinds): (&[u8], &[u8]) = if toggle {
             (&old.toggle, &[0x91])

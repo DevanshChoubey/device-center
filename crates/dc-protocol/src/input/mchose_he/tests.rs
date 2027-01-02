@@ -1503,3 +1503,42 @@ fn putting_keys_back_leaves_the_rule_of_a_pair_that_the_other_layer_has() {
     confirmed(keyboard.talk(dialog));
     assert_eq!(keyboard.table, table, "Put back");
 }
+
+/// A copy of before the layer was kept, with `usage` on A in its keymap.
+fn without_layer(keyboard: &mut Keyboard, usage: u8) -> KeyBackup {
+    let at = usize::from(place(A)) * 3 + 2;
+    let was = std::mem::replace(&mut keyboard.map[at], usage);
+    let copy = back_up(&keyboard.read()).unwrap();
+    keyboard.map[at] = was;
+    let mut file = serde_json::to_value(&copy).unwrap();
+    file["profile_bytes"].as_array_mut().unwrap().pop();
+    // As such a copy was: its keys are those of its keymap.
+    serde_json::from_value(file).unwrap()
+}
+
+#[test]
+fn the_keymap_of_a_copy_without_a_layer_is_kept_in_it_and_never_written() {
+    let mut keyboard = Keyboard::new();
+    let mut copy = without_layer(&mut keyboard, S);
+    let old = copy.stored()[1 + 1024..][..MAP].to_vec();
+    let reading = keyboard.read();
+    assert!(copy.complete(&reading, &[]));
+    assert!(copy.stored().ends_with(&old), "it is still in the file");
+    // It reads back as a whole copy, and nothing of the old keymap goes out.
+    let mut copy = restarted(&copy);
+    let map = keyboard.map.clone();
+    let dialog = restore(keyboard.model(), 0, &mut copy, later()).unwrap();
+    let _ = keyboard.talk(dialog);
+    assert_eq!(keyboard.map, map);
+}
+
+#[test]
+fn a_copy_without_a_layer_is_not_given_the_keys_that_another_copy_says_were_changed() {
+    let mut keyboard = Keyboard::new();
+    // Made at another port, before the key was changed there.
+    let other = back_up(&keyboard.read()).unwrap();
+    let mut copy = without_layer(&mut keyboard, D);
+    keyboard.map[usize::from(place(A)) * 3 + 2] = S;
+    let reading = keyboard.read();
+    assert!(!copy.complete(&reading, &[&other]));
+}

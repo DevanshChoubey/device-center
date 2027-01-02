@@ -794,7 +794,14 @@ impl KeyBackup {
             return false;
         }
         if family(self.layout) == Family::MchoseHe && self.lacks_layer(reading) {
-            // Its keys can be those of the other layer: they are taken from now, before any is changed with this copy.
+            // Its keys can be those of the other layer: they are taken from now, before any is changed with this copy. Not where
+            // another copy of such a keyboard under another name, made for this layer, has other keys: they can have been changed there.
+            let mut same = others.iter().filter(|o| {
+                o.layout == self.layout && o.profile == self.profile && !o.lacks_layer(reading)
+            });
+            if !same.all(|o| o.keys == reading.raw) {
+                return false;
+            }
             let Some(whole) = mchose_he::joined(&reading.stored, &self.stored) else {
                 return false;
             };
