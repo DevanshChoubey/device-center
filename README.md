@@ -54,7 +54,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | OnePlus | 32 | 18, and some settings on 13 more |
 | OPPO | 58 | 13, and some settings on 37 more |
 | realme | 45 | 23, and some settings on 11 more |
-| Soundcore | 42, of these 3 by name only | 27 |
+| Soundcore | 45, of these 3 by name only | 29 |
 | Xiaomi, Redmi | 38 | 22 |
 | Google Pixel Buds | 5 | 5: noise control on the Pro, Pro 2 and 2a, and more by model |
 | Sennheiser | 19 | 19 |
@@ -63,7 +63,7 @@ On Linux, plug a mouse, a keyboard or a USB receiver in again after the installa
 | vivo, iQOO | 43 | 43: by model; 38 of them only from the maker's own list |
 | Jabra | 33 | 33: noise control, equalizer and more, by model |
 | JBL | 76, of these 65 on Linux only | 76: noise control, equalizer presets and more, by model |
-| Edifier | 42, of these 9 by name only | 12: noise control, and on 19 more if the earbuds say they have it |
+| Edifier | 42, of these 9 by name only | 12: noise control; on 19 more noise control and touch controls, if the device says it has them |
 | Cambridge Audio | 8, of these 2 by name only | 6 |
 | 1MORE, Technics, Moondrop, Motorola, Baseus | 126 | 97: by model |
 | Shokz, Skullcandy | 26 | 15: some Shokz models |
