@@ -38,7 +38,7 @@ pub enum Follow {
     Off,
     /// The screen's colour.
     Screen,
-    /// How loud the computer plays, in [`LiveLights::colour`].
+    /// How loud the computer plays, in `LiveLights::colour`.
     Sound,
     /// The person's own colours.
     Own,
