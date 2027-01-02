@@ -21,6 +21,7 @@ use tokio::time::sleep;
 use super::*;
 use crate::edifier::Ldac;
 use crate::session::COMMAND_CAPACITY;
+use dc_protocol::edifier::touch;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
@@ -507,5 +508,178 @@ async fn a_listed_model_is_asked_about_noise_only_after_the_capability_answer_na
     // No answer at all: the same.
     let e = connect("X5 Lite", &[&start]).await;
     assert!(e.set(NOISE_OFF).await.is_err());
+    e.check();
+}
+
+/// A frame of a listed earbud, with the sum its bytes have.
+fn made(way: &str, command: u8, payload: &[u8]) -> String {
+    let head = if way == "out" { 0xAA } else { 0xBB };
+    let len = u8::try_from(payload.len()).unwrap();
+    let mut bytes = vec![head, 0xEC, command, 0, len];
+    bytes.extend(payload);
+    bytes.push(bytes.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b)));
+    let mut line = way.to_owned();
+    for byte in bytes {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line
+}
+
+/// A listed model from its start until its taps and holds of `group` are read: `values` in the group's order.
+fn touch_start(group: u8, values: &[u8]) -> Vec<(u32, String)> {
+    let mut capability = [0_u8; 17];
+    capability[16] = group;
+    let mut lines = vec![
+        (0, "out aa ec c6 00 00 5c".to_owned()),
+        (50, "in bb ec c6 00 03 01 00 01 72".to_owned()),
+        (350, "out aa ec f2 00 00 88".to_owned()),
+        (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a".to_owned()),
+        (700, "out aa ec d8 00 00 6e".to_owned()),
+        (750, made("in", 0xD8, &capability)),
+    ];
+    let rows = touch::group(group).unwrap();
+    for ((row, value), at) in rows.iter().zip(values).zip((1100_u32..).step_by(350)) {
+        let gesture = row.gesture.wire();
+        lines.push((at, made("out", 0xF0, &[gesture])));
+        lines.push((at.wrapping_add(50), made("in", 0xF0, &[gesture, *value])));
+    }
+    lines
+}
+
+async fn touch_device(lines: &[(u32, String)]) -> Device {
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    connect("X5 Lite", &[&lines]).await
+}
+
+fn taps(e: &Device, gesture: Gesture) -> Option<TouchAction> {
+    let readings = e.readings();
+    let one = readings.touch.iter().find(|t| t.gesture == gesture)?;
+    confirmed(&one.reading)
+}
+
+const fn tap(gesture: Gesture, action: TouchAction) -> Setting {
+    Setting::Edifier(EdifierSetting::Touch(gesture, action))
+}
+
+// derived-doc: PairFree 67877f47 docs/edifier/PROTOCOL.md L290 and `EdifierModeTables.TOUCH_CONTROL` group 1. The frames are
+// made in that layout; nobody is known to have tried them on a model.
+#[tokio::test(start_paused = true)]
+async fn the_taps_of_the_group_the_earbuds_name_are_read_and_changed_with_a_read_back() {
+    use Gesture::{LeftDouble, RightDouble};
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend([
+        (3000, made("out", 0xF1, &[1, 3])),
+        // The answer to the change says nothing by itself.
+        (3010, made("in", 0xF1, &[1, 3])),
+        (3010, made("out", 0xF0, &[1])),
+        (3060, made("in", 0xF0, &[1, 3])),
+    ]);
+    let e = touch_device(&lines).await;
+    assert_eq!(taps(&e, LeftDouble), Some(TouchAction::PlayPause));
+    assert_eq!(taps(&e, RightDouble), Some(TouchAction::NextTrack));
+    assert_eq!(
+        e.set(tap(LeftDouble, TouchAction::PreviousTrack)).await,
+        Ok(WriteOutcome::Confirmed)
+    );
+    assert_eq!(taps(&e, LeftDouble), Some(TouchAction::PreviousTrack));
+    // What the group does not have for a gesture is refused, and nothing is sent.
+    assert!(
+        e.set(tap(LeftDouble, TouchAction::NextTrack))
+            .await
+            .is_err()
+    );
+    assert!(
+        e.set(tap(Gesture::Long, TouchAction::PlayPause))
+            .await
+            .is_err()
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_a_tap_that_is_only_acknowledged_or_says_the_old_action_is_not_confirmed() {
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend([
+        (3000, made("out", 0xF1, &[1, 3])),
+        (3010, made("in", 0xF1, &[1, 3])),
+        (3010, made("out", 0xF0, &[1])),
+        (3060, made("in", 0xF0, &[1, 2])),
+    ]);
+    let e = touch_device(&lines).await;
+    assert_eq!(
+        e.set(tap(Gesture::LeftDouble, TouchAction::PreviousTrack))
+            .await,
+        Ok(WriteOutcome::NotConfirmed)
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_action_the_list_does_not_have_is_not_read_as_anything_and_not_replaced() {
+    let e = touch_device(&touch_start(1, &[9, 3])).await;
+    let readings = e.readings();
+    assert!(matches!(
+        readings.touch[0].reading,
+        Reading::Error(ReadError::InvalidValue { raw: 9, .. })
+    ));
+    assert!(
+        e.set(tap(Gesture::LeftDouble, TouchAction::PlayPause))
+            .await
+            .is_err()
+    );
+    e.check();
+}
+
+// Group 8 can set a double tap of the left earbud to game mode (5), which the app fills from a list of its own: it is shown,
+// and never replaced, as it could not be put back.
+#[tokio::test(start_paused = true)]
+async fn an_action_with_a_list_of_its_own_is_shown_and_not_replaced() {
+    let rows = touch::group(8).unwrap();
+    let values: Vec<u8> = rows
+        .iter()
+        .map(|r| {
+            if r.gesture == Gesture::LeftDouble {
+                5
+            } else {
+                1
+            }
+        })
+        .collect();
+    let e = touch_device(&touch_start(8, &values)).await;
+    assert_eq!(taps(&e, Gesture::LeftDouble), Some(TouchAction::GameMode));
+    let refused = e
+        .set(tap(Gesture::LeftDouble, TouchAction::PlayPause))
+        .await;
+    assert!(
+        matches!(refused, Err(ApiError::Refused { .. })),
+        "{refused:?}"
+    );
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tap_told_on_its_own_or_late_as_before_is_taken_as_it_says() {
+    // On its own: the change is confirmed without being asked for.
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend([
+        (3000, made("out", 0xF1, &[1, 3])),
+        (3100, made("in", 0xF0, &[1, 3])),
+    ]);
+    let e = touch_device(&lines).await;
+    let change = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(change).await, Ok(WriteOutcome::Confirmed));
+    e.check();
+    // An old answer after the change went out does not end the wait: the read-back does.
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend([
+        (3000, made("out", 0xF1, &[1, 3])),
+        (3005, made("in", 0xF0, &[1, 2])),
+        (3010, made("in", 0xF1, &[1, 3])),
+        (3010, made("out", 0xF0, &[1])),
+        (3060, made("in", 0xF0, &[1, 3])),
+    ]);
+    let e = touch_device(&lines).await;
+    let change = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(change).await, Ok(WriteOutcome::Confirmed));
     e.check();
 }

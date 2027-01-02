@@ -2537,15 +2537,6 @@ Scene `in-more-half-new`: where the saved copy has the same half (made elsewhere
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: the line of `in-more-half-new`, in the words above.
 
-## Shokz on the earbuds page (2027-01-01, for the coordinator's approval)
-
-No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
-The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
-"Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
-"Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
-"Steadier link". Nobody is known to have tried a change, which the page says as for the others.
-Scenes `shokz-pro`, `shokz-dots`, `shokz-air`, `shokz-meet` in `brands/earbuds.js`. Pictures: `review/shokz-*.png`.
-
 ## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
 
 Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
@@ -2616,3 +2607,12 @@ following stops, on quit, and at the next start after a crash, only while the de
 - Keys page, above the keys, where the saved copy does not say which keys it is of: a row "Make a new copy" with "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes what the keys do now as their original. The old file is kept." `dcx input keys <device> use-copy new` does the same.
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: for several keys "A change of {keys} was not confirmed, so they may be wrong now. "Put all back" on the keys page puts them back."; for one key the line above, with the button that works ("Take it off" for a whole second job, else "Original").
+
+## Touch controls on Edifier earbuds (proposed 2027-01-02)
+
+No new layout: on the earbuds page a group "Touch controls" with one chip row per tap or hold that the earbuds say they have, scene
+`edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
+("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
+"Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
+changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
+in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.

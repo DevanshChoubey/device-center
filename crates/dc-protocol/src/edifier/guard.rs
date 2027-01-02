@@ -20,8 +20,9 @@ use super::catalog::{FAMILY, Protocol};
 use super::frame::assemble_in;
 use super::messages::{
     BATTERY, CAPABILITY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET,
-    Request, SOUND_QUERY, SOUND_SET, VERSION,
+    Request, SOUND_QUERY, SOUND_SET, TOUCH_QUERY, TOUCH_SET, VERSION,
 };
+use super::touch::{self, Gesture, TouchRow};
 use crate::wire::Source;
 
 /// The committed X5 Pro log every sent command is in.
@@ -234,6 +235,36 @@ pub static SENT: &[Sent] = &[
     },
 ];
 
+/// The gestures of `group`, on a model that names its groups.
+fn touch_row(protocol: &Protocol, group: u8, gesture: Gesture) -> Option<&'static TouchRow> {
+    touch::group(group)
+        .filter(|_| protocol.asks_group)?
+        .iter()
+        .find(|row| row.gesture == gesture)
+}
+
+/// The commands of the taps and holds, which rest on the maker's own app alone (rule H2: one official source is enough).
+pub static TOUCH_FROM_THE_APP: &[(u8, Source)] = &[
+    (
+        TOUCH_QUERY,
+        Source::Command {
+            name: "CommandIndex.getTapQuery (240), asked with [gesture]",
+            id: TOUCH_QUERY as u16,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L290",
+            date: "2027-01-02",
+        },
+    ),
+    (
+        TOUCH_SET,
+        Source::Command {
+            name: "CommandIndex.getTapSet (241), sent with [gesture, action]",
+            id: TOUCH_SET as u16,
+            url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/edifier/PROTOCOL.md#L290",
+            date: "2027-01-02",
+        },
+    ),
+];
+
 /// A change of one model that rests on the maker's own app alone (rule H2: one official source is enough).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FromTheApp {
@@ -386,6 +417,16 @@ pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refu
         ),
         Request::Ldac => ask(LDAC_QUERY, protocol.ldac),
         Request::Capability => ask(CAPABILITY, protocol.asks_group),
+        Request::Touch { group, gesture } => {
+            touch_row(protocol, group, gesture).map(|_| (TOUCH_QUERY, vec![gesture.wire()]))
+        }
+        Request::SetTouch {
+            group,
+            gesture,
+            action,
+        } => touch_row(protocol, group, gesture)
+            .and_then(|row| row.settable(action))
+            .map(|index| (TOUCH_SET, vec![gesture.wire(), index])),
     };
     let (command, payload) = built.ok_or(Refusal::NotOnModel)?;
     assemble_in(protocol.dialect, command, &payload).ok_or(Refusal::TooLong)
@@ -393,8 +434,9 @@ pub fn encode_for(protocol: &Protocol, request: Request) -> Result<Vec<u8>, Refu
 
 #[cfg(test)]
 mod tests {
-    use super::super::catalog::by_name;
+    use super::super::catalog::{MODELS, by_name};
     use super::super::messages::{EqPreset, NoiseMode, SoundMode};
+    use super::super::touch::TouchAction;
     use super::*;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -440,6 +482,69 @@ mod tests {
             assert!(SENT.iter().any(|s| s.command == built[2]), "{request:?}");
             assert!(capture.contains(&format!("out {bytes}")), "{bytes}");
         }
+    }
+
+    // derived-doc: PairFree 67877f47 docs/edifier/PROTOCOL.md L290 and `EdifierModeTables.TOUCH_CONTROL`, group 1: a double tap
+    // of the left earbud may be told 1 monitor, 2 play or pause, 3 previous, 4 volume up, 5 voice assistant.
+    #[test]
+    fn a_tap_is_asked_and_changed_as_the_apps_tables_say() {
+        let listed = MODELS
+            .iter()
+            .find(|m| m.protocol.asks_group)
+            .unwrap()
+            .protocol;
+        let ask = Request::Touch {
+            group: 1,
+            gesture: Gesture::LeftDouble,
+        };
+        let set = |action| Request::SetTouch {
+            group: 1,
+            gesture: Gesture::LeftDouble,
+            action,
+        };
+        let bytes = encode_for(listed, ask).unwrap();
+        assert_eq!((bytes[2], bytes[5]), (0xF0, 1), "{bytes:02X?}");
+        let bytes = encode_for(listed, set(TouchAction::PreviousTrack)).unwrap();
+        assert_eq!(
+            (bytes[2], &bytes[5..7]),
+            (0xF1, &[1, 3][..]),
+            "{bytes:02X?}"
+        );
+        for refused in [
+            set(TouchAction::NextTrack),
+            Request::SetTouch {
+                group: 1,
+                gesture: Gesture::LeftTriple,
+                action: TouchAction::PlayPause,
+            },
+            Request::Touch {
+                group: 17,
+                gesture: Gesture::LeftDouble,
+            },
+        ] {
+            assert_eq!(encode_for(listed, refused), Err(Refusal::NotOnModel));
+        }
+        // A model that does not say what group it is in is not asked.
+        assert_eq!(encode(ask), Err(Refusal::NotOnModel));
+        for (command, source) in TOUCH_FROM_THE_APP {
+            assert!(source.agrees_id(u16::from(*command)));
+            assert!(!NEVER_SENT.iter().any(|n| n.command == *command));
+        }
+    }
+
+    // An action that names an entry of a list of its own is read and never written.
+    #[test]
+    fn an_action_with_a_list_of_its_own_is_never_written() {
+        for number in 0..=u8::MAX {
+            for row in touch::group(number).unwrap_or_default() {
+                for (_, action) in row.actions {
+                    if !action.writable() {
+                        assert_eq!(row.settable(*action), None, "{number}");
+                    }
+                }
+            }
+        }
+        assert_eq!((0..=u8::MAX).filter_map(touch::group).count(), 82);
     }
 
     // provenance: derived-doc, frames of real devices: mEDIFIER W820NB_Double_Gold.txt (10056b5)
