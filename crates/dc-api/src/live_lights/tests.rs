@@ -67,6 +67,7 @@ fn device(volatile: bool, now: WriteState<InputSetting>) -> InputSnapshot {
         unstored_tried: Vec::new(),
         light_traits: crate::input_devices::LightTraits::default(),
         left_out: None,
+        stage_unknown: false,
     });
     s
 }
