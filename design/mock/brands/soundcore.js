@@ -8,6 +8,7 @@
   const ROCK = "Not offered: Rock. Not confirmed on this model yet, so Device Center does not set it.";
   const HOUR = "Not offered: Auto power off after 1 h. Not confirmed on this model yet, so Device Center does not set it.";
   const ALONE = "Take both earbuds out of the case to change a touch control.";
+  const NOT_YET = "Not confirmed on this model yet, so Device Center only shows it.";
   const READ_ONLY = "Device Center only shows the settings of this model. Change them in the Soundcore app.";
   const APP = "Change it in the Soundcore app";
   const PRESETS = ["Soundcore Signature", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Podcast", "Dance", "Deep", "Electronic", "Flat", "Hip-Hop", "Jazz", "Latin", "Lounge", "Piano", "Pop", "R&B", "Rock", "Small Speakers", "Spoken Word", "Treble Booster", "Treble Reducer"];
@@ -76,13 +77,20 @@
           { title: "Custom curve", rows: HZ.map((h, i) => val(h, db([2, 1, 0, 0, 0, 0, 0, 0][i]))) },
           { title: "Settings", rows: [sw("play", "Auto play and pause", "off"), pick("off", "Auto power off", "30 min", ["Off", "10 min", "20 min", "30 min", "1 h"])] },
           { title: "Connection", rows: [val("LDAC", "On", APP), val("Dual connection", "On", APP)] }] }) },
+      /* The immersive experience is the P40i's one change, from the Soundcore app alone; everything else is only shown. */
       { id: "sc-p40i", name: "Slate Buds", model: "Soundcore P40i", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(100, 100, 80), about: { firmware: "01.61" },
+        page: () => ({ groups: [
+          { title: "Noise control", rows: [val("Noise control", "Noise Cancelling"), val("Noise cancelling type", "Multi scene"), val("Noise cancelling level", "5"), val("Adaptive level", "1", "Set by the earbuds in the Adaptive type"), val("Scene", "Outdoor"), val("Transparency type", "Vocal"), val("Wind noise reduction", "On")], note: NOT_YET },
+          { title: "Equalizer", rows: [val("Equalizer", "Electronic", NOT_YET)] },
+          { title: "Touch controls", rows: [...both("Single", "Nothing", "Nothing", []), ...both("Double", "Next track", "Play or pause", []), ...both("Triple", "Noise control", "Nothing", []), ...both("Long", "Noise control", "Noise control", [])].map(r => val(r.title, r.value)).concat([val("Noise control cycle", "Noise Cancelling, Normal")]), note: NOT_YET },
+          { title: "Settings", rows: [val("Touch tone", "Off"), val("Low battery prompt", "—", "It is not known which firmware of this model has this setting."),
+            { type: "choice", key: "immersive", title: "Immersive experience", value: "Off", options: [["Off"], ["Game mode"], ["Movie mode"]] },
+            val("Auto power off", "30 min"), val("Volume limit", "95 dB", "Hearing protection: change it in the Soundcore app")], note: NOT_YET },
+          { title: "Connection", rows: [val("Dual connection", "On", "Change it in the Soundcore app")] }],
+          note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet. A change counts only when the earbuds confirm it." }) },
+      { id: "sc-aeroclip", name: "Clip Buds", model: "Soundcore AeroClip", brand: "Soundcore", cls: "earbuds", tone: "#7ec8c8", parts: buds(90, 90, 70), about: { firmware: "01.49" },
         page: () => ({ readOnly: READ_ONLY, groups: [
-          { title: "Noise control", rows: [val("Noise control", "Noise Cancelling"), val("Noise cancelling type", "Adaptive"), val("Noise cancelling level", "5"), val("Adaptive level", "3", "Set by the earbuds in the Adaptive type"), val("Scene", "Outdoor"), val("Transparency type", "Vocal"), val("Wind noise reduction", "On")] },
-          { title: "Equalizer", rows: [val("Equalizer", "Custom")] },
-          { title: "Custom curve", rows: HZ.map((h, i) => val(h, ["+4 dB", "+2 dB", "0 dB", "-1 dB", "0 dB", "+1 dB", "+3 dB", "+2 dB"][i])) },
-          { title: "Touch controls", rows: [...both("Single", "Play or pause", "Play or pause", []), ...both("Long", "Noise control", "Noise control", [])].map(r => val(r.title, r.value)) },
-          { title: "Settings", rows: [val("Touch tone", "On"), val("Auto power off", "30 min")] }] }) },
+          { title: "Settings", rows: [val("Touch tone", "On")] }] }) },
       { id: "sc-check", name: "Soundcore Life Q30", model: "Model not known yet", brand: "", cls: "mic", tone: "#7d8293", parts: [], gs: "connecting", link: "unsupported", freshText: "Connecting…", freshShort: "Connecting…",
         page: () => ({ notice: "Device Center shows no controls until it knows the model.", groups: [] }) }
     ],
@@ -110,7 +118,8 @@
       "soundcore-checking": ["Model not known yet", { dev: "sc-check" }],
       "soundcore-q20i": ["Q20i", { dev: "sc-q20i" }],
       "soundcore-modeonly": ["Liberty 4", { dev: "sc-l4" }],
-      "soundcore-readonly": ["P40i: display only", { dev: "sc-p40i" }]
+      "soundcore-immersive": ["P40i: immersive experience", { dev: "sc-p40i" }],
+      "soundcore-readonly": ["AeroClip: display only", { dev: "sc-aeroclip" }]
     }
   });
 })();

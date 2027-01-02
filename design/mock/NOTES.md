@@ -2646,6 +2646,13 @@ selected."
 A change over a time that is not ours to write over is refused with "the power-off timer reads {N} minutes, which device-center
 could not put back; change it in Edifier's app" (approved 2027-01-02 by the coordinator, under the owner's delegation; after the review of 05a9ee06).
 
+## Immersive experience on the Soundcore P40i (proposed 2027-01-02, not approved yet)
+
+The P40i was display only; it now has one change. In "Settings" a chip row "Immersive experience": "Off", "Game mode", "Movie
+mode". Everything else stays a value, with the line under its group that says why, and the footnote says that nobody has tried the
+change. Scene `soundcore-immersive` (`brands/soundcore.js`), picture `review/soundcore-immersive.png`. The scene of a display-only
+model (`soundcore-readonly`) is now the AeroClip.
+
 ## Power-off timer on the CMF Headphone Pro (2027-01-02)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that and approved the same day: below "Turn off

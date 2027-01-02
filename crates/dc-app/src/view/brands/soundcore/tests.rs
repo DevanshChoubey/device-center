@@ -52,6 +52,10 @@ const LIFE_Q30: (&str, &str) = (
     "Life Q30 / Q30",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3028_04.33.txt"),
 );
+const AEROCLIP: (&str, &str) = (
+    "AeroClip",
+    include_str!("../../../../../dc-protocol/src/soundcore/captures/a3388_01.49.txt"),
+);
 const P40I: (&str, &str) = (
     "P40i",
     include_str!("../../../../../dc-protocol/src/soundcore/captures/a3955_01.61.txt"),
@@ -215,7 +219,8 @@ fn every_control_is_one_the_session_takes() {
         (SPACE_2, true),
         (LIBERTY_4_PRO, true),
         (R50I_VI, true),
-        (P40I, false),
+        (P40I, true),
+        (AEROCLIP, false),
     ] {
         let s = device(which);
         let offer = SoundcoreOffer::of(&s).expect("an offer");
@@ -593,7 +598,7 @@ fn a_mode_that_moves_the_strength_says_so() {
 // guard.rs `read_only`.
 #[test]
 fn a_model_that_is_only_read_shows_values_and_the_reason() {
-    let (groups, footnote) = drawn(&device(P40I));
+    let (groups, footnote) = drawn(&device(AEROCLIP));
     assert_eq!(
         footnote.as_deref(),
         Some(
