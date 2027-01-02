@@ -452,7 +452,7 @@ pub fn settable_modes(model: &HuaweiModel) -> &'static [NoiseMode] {
 pub(crate) fn repeats_level(model: &HuaweiModel) -> bool {
     model
         .noise
-        .is_some_and(|noise| noise.cancelling == Second::Reported)
+        .is_some_and(|noise| matches!(noise.cancelling, Second::Reported | Second::InUse))
 }
 
 /// Whether every change of the mode carries the level last reported while noise cancelling was on.

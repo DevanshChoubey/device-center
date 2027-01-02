@@ -180,6 +180,57 @@ macro_rules! ai_space {
     };
 }
 
+/// Honor AI Space's battery request, read by `PairFree`. Nobody is known to have tried it on the models it is named for here.
+macro_rules! ai_space_battery {
+    ($model:literal) => {
+        Agreed {
+            model: $model,
+            what: Batteries,
+            command: 0x0108,
+            basis: Basis::Official {
+                app: "HONOR AI Space 10.63.11.300",
+                place: "docs/honor/PROTOCOL.md section 3, Battery",
+                read_in: Source::Command {
+                    name: "Battery",
+                    id: 0x0108,
+                    url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/honor/PROTOCOL.md#L31",
+                    date: "2027-01-02",
+                },
+            },
+            tried: false,
+        }
+    };
+}
+
+/// Honor AI Space's noise control command, for a product its own list gives the modes 0, 1 and 2.
+macro_rules! ai_space_noise {
+    ($model:literal, $product:literal, $line:literal) => {
+        Agreed {
+            model: $model,
+            what: Has(NoiseControl),
+            command: 0x2B04,
+            basis: Basis::Official {
+                app: "HONOR AI Space 10.63.11.300",
+                place: concat!(
+                    "data/honor/devices.json, product ",
+                    $product,
+                    ", noise 0, 1 and 2"
+                ),
+                read_in: Source::Command {
+                    name: "Noise control",
+                    id: 0x2B04,
+                    url: concat!(
+                        "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/data/honor/devices.json#L",
+                        $line
+                    ),
+                    date: "2027-01-02",
+                },
+            },
+            tried: false,
+        }
+    };
+}
+
 use Feature::{AwarenessTime, CancellingLevel, Equalizer, LowLatency, NoiseControl, WearDetection};
 use What::{Batteries, Has};
 
@@ -667,6 +718,18 @@ pub static AGREED: &[Agreed] = &[
         "mbbconnect: the time of AI awareness, 2B 63 and 2B 64, 5, 10 or 30 seconds; used by the owner of the same report",
         "docs/honor/PROTOCOL.md#L41"
     ),
+    ai_space_battery!("HONOR Earbuds 2 SE"),
+    ai_space_noise!("HONOR Earbuds 2 SE", "L003", "44"),
+    ai_space_battery!("HONOR Earbuds 2 Lite"),
+    ai_space_noise!("HONOR Earbuds 2 Lite", "L003", "44"),
+    ai_space_battery!("HONOR Earbuds S2"),
+    ai_space_noise!("HONOR Earbuds S2", "XBSG", "6314"),
+    ai_space_battery!("HONOR Earbuds 4"),
+    ai_space_noise!("HONOR Earbuds 4", "JK29", "3036"),
+    ai_space_battery!("HONOR Earbuds X9"),
+    ai_space_noise!("HONOR Earbuds X9", "JJBK", "2944"),
+    ai_space_battery!("HONOR Earbuds X10 Pro"),
+    ai_space_noise!("HONOR Earbuds X10 Pro", "T19C", "5368"),
 ];
 
 /// The entry for `what` of the model of this name, if there is one.

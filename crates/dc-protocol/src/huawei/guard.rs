@@ -984,7 +984,9 @@ fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Resul
             .ok_or(no_mode)
     };
     let second = match mode {
-        NoiseMode::Off if noise.cancelling == Second::Kept => Second::Kept,
+        NoiseMode::Off if matches!(noise.cancelling, Second::Kept | Second::InUse) => {
+            noise.cancelling
+        }
         NoiseMode::Off => return Ok(0),
         NoiseMode::NoiseCancelling => noise.cancelling,
         NoiseMode::Awareness => noise.awareness.ok_or(no_mode)?,
@@ -994,7 +996,7 @@ fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Resul
         Second::Normal => Ok(2),
         // The oldest form has no second byte, see `encode`.
         Second::Scalar => Err(no_mode),
-        Second::Reported => level.filter(|l| *l <= 3).ok_or(Refusal::LevelUnknown),
+        Second::Reported | Second::InUse => level.filter(|l| *l <= 3).ok_or(Refusal::LevelUnknown),
         Second::Kept => kept(),
         Second::Level => model
             .levels

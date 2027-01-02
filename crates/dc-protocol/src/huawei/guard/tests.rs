@@ -770,6 +770,66 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
             noise(NoiseMode::NoiseCancelling, None),
             "5A0006002B040101017800",
         ),
+        (
+            "HONOR Earbuds 2 SE",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds 2 SE",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
+        (
+            "HONOR Earbuds 2 Lite",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds 2 Lite",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
+        (
+            "HONOR Earbuds S2",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds S2",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
+        (
+            "HONOR Earbuds 4",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds 4",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
+        (
+            "HONOR Earbuds X9",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds X9",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
+        (
+            "HONOR Earbuds X10 Pro",
+            noise(NoiseMode::NoiseCancelling, Some(2)),
+            "5A0007002B0401020102C15E",
+        ),
+        (
+            "HONOR Earbuds X10 Pro",
+            noise(NoiseMode::Off, Some(2)),
+            "5A0007002B0401020002F26F",
+        ),
     ] {
         let sent = encode(model(name), request).unwrap();
         assert_eq!(sent, unspaced(bytes), "{name} {request:?}");

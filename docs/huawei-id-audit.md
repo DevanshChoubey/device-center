@@ -134,11 +134,12 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds 4i | FreeBuddy (described, no frame published for each setting); PairFree | Three modes, wearing detection |
 | HONOR CHOICE Earbuds X5 Pro, X5s Pro | MFBuds; HyperEars, my-x5s-pro. One model number | Three modes |
 | HONOR Earbuds 3 Pro | OpenFreebuds (frames of a real pair with Honor's app); PairFree (the app, and a report from another real pair) | Three modes, four levels, AI awareness and its time, double tap on each earbud, press and hold and its modes, wearing detection. Charging is shown: PairFree's report names the field |
-| FreeBuds Pro, Studio, HONOR Earbuds 4 | A project was used on them | None: batteries and firmware only |
+| FreeBuds Pro, Studio | A project was used on them | None: batteries and firmware only |
 | FreeLace Pro | Huawei's app | Noise control in the oldest form (`2B 05`, below). One battery |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | Noise control off and on, in the oldest form (`2B 05`, below) |
 | FreeBuds 3i, HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZA02, ZB02 and ZB04. Not tried. Asked for the batteries as that app does, by tag 1 alone | None: batteries and firmware only |
-| FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2, 2 SE, 2 Lite, S2, X10 Pro, X9 | A name | Nothing is sent |
+| HONOR Earbuds 2 Lite and 2 SE (product `L003`), S2 (`XBSG`), 4 (`JK29`), X9 (`JJBK`), X10 Pro (`T19C`) | Honor's app (PairFree `67877f47` `data/honor/devices.json`) | Noise control, after the earbuds report `00` and the product id |
+| FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2 | A name | Nothing is sent |
 
 ## Gestures
 
@@ -240,8 +241,8 @@ preferred device (`2B 32`), unpairing another device (`2B 33`, `2B 34`), ringing
 
 Source: PairFree `67877f4`, `data/honor/devices.json` (the product data of HONOR AI Space 10.63.11.300) and `docs/honor/PROTOCOL.md` L33-L40.
 
-- **Honor earbuds known by name only.** The app's data gives noise control (`2B 2A`, `2B 04`, modes 0 to 2) to the Earbuds 2 Lite (and 2 SE, its Chinese name), S2 (there the X10 Lite), 4, X9 and X10 Pro.
-  **Still closed:** nothing is changed until the device's own model number is checked, and no source says what these report. The two Honor products whose report is known end in `00` and the app's product id (`00USFY`, `00L001`).
+- **Honor noise control (2027-01-02).** Honor's app gives noise control (`2B 2A`, `2B 04`, modes 0 to 2) to the Earbuds 2 Lite (and 2 SE, its Chinese name), S2 (there the X10 Lite), 4, X9 and X10 Pro.
+  **Offered, by the owner's rule:** a change is sent only after the earbuds themselves reported a model number whose end is `00` and the app's product id (`…-00L003`, `…-00XBSG`, `…-00JK29`, `…-00JJBK`, `…-00T19C`), as the two Honor products with a known report do (`00USFY`, `00L001`). Any other answer means nothing is changed. The level last reported goes with every mode; levels are not offered. Nobody is known to have tried it on these models. The X5 stays closed.
   Needed: one model answer (`01 07`) from each, or the owner's word that this pattern is enough (a wrong number only means nothing is changed).
 - **CHOICE Earbuds X5:** the app's data has it, but a real one was changed with a one-byte `2B 04` (Nezerkill/honor-earbuds `470d310`), not the app's two bytes. Closed.
 - **Huawei, sources allow, not built:** FreeBuds 3 and FreeLace Pro noise control with the older read `2B 05`; FreeBuds 3i double tap and press and hold; FreeBuds Studio touch lock (`01 2D`, `01 2C`). From `docs/huawei/PROTOCOL.md` L118-L213.

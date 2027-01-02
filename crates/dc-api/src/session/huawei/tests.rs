@@ -511,6 +511,77 @@ async fn honor_earbuds_are_told_the_level_they_reported() {
     e.check();
 }
 
+/// The Honor models whose noise control is offered once the earbuds name the model number of the
+/// maker's app.
+const HONOR_NOISE: [(&str, &str); 6] = [
+    ("HONOR Earbuds 2 SE", "BTV-ME10-00L003"),
+    ("HONOR Earbuds 2 Lite", "BTV-ME10-00L003"),
+    ("HONOR Earbuds S2", "BTV-ME10-00XBSG"),
+    ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
+    ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
+    ("HONOR Earbuds X10 Pro", "BTV-ME10-00T19C"),
+];
+
+// provenance: derived-doc: PairFree 67877f4 docs/honor/PROTOCOL.md section 3 (noise control is read
+// as level and mode, written as mode and level, and the level in use goes with every mode) and
+// data/honor/devices.json. Made in that layout; nobody is known to have tried it on these models.
+#[tokio::test(start_paused = true)]
+async fn honor_noise_control_is_changed_with_the_level_in_use() {
+    for (name, number) in HONOR_NOISE {
+        let (number, off) = (info(number), made("in", 0x2B2A, &[(1, &[2, 0])]));
+        let to_nc = made("out", 0x2B04, &[(1, &[1, 2])]);
+        let nc = made("in", 0x2B2A, &[(1, &[2, 1])]);
+        let to_off = made("out", 0x2B04, &[(1, &[0, 2])]);
+        let again = made("in", 0x2B2A, &[(1, &[2, 0])]);
+        let lines = [
+            (0, ASK_INFO),
+            (0, ASK_BATTERY),
+            (100, number.as_str()),
+            (100, ASK_NOISE),
+            (110, BATTERY),
+            (120, off.as_str()),
+            (1000, to_nc.as_str()),
+            (1050, nc.as_str()),
+            (2000, to_off.as_str()),
+            (2050, again.as_str()),
+        ];
+        let e = connect(name, &lines).await;
+        e.sleep_until_ms(1000).await;
+        let cancel = HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling);
+        assert_eq!(e.set(cancel).await, CONFIRMED, "{name}");
+        e.sleep_until_ms(2000).await;
+        let quiet = HuaweiSetting::NoiseControl(NoiseMode::Off);
+        assert_eq!(e.set(quiet).await, CONFIRMED, "{name}");
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn honor_earbuds_with_another_model_number_are_not_changed() {
+    for (name, _) in HONOR_NOISE {
+        // Another product's id, the id without its leading zeros, and the Earbuds 3 Pro's code.
+        for number in ["BTV-ME10-00USFY", "BTV-ME10-L003", "IRO-T10"] {
+            let number = info(number);
+            let lines = [
+                (0, ASK_INFO),
+                (0, ASK_BATTERY),
+                (100, number.as_str()),
+                (110, BATTERY),
+            ];
+            let e = connect(name, &lines).await;
+            let off = HuaweiSetting::NoiseControl(NoiseMode::Off);
+            assert_eq!(
+                e.set(off).await,
+                Err(ApiError::Refused {
+                    reason: OTHER_MODEL
+                }),
+                "{name}"
+            );
+            e.check();
+        }
+    }
+}
+
 #[test]
 fn a_model_known_by_name_only_says_so_everywhere() {
     let model = model_by_name("HUAWEI FreeLace").unwrap();
