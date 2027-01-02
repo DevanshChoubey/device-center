@@ -49,6 +49,7 @@ fn place(id: DeviceId, reach: Reach, name: &str, items: &[Item]) -> Place {
         tried_for_now: true,
     });
     Place {
+        stage_unknown: false,
         id,
         reach,
         model: None,

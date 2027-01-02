@@ -2095,7 +2095,7 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Macros:** changing them is not built.
+- **Macros:** changing them is not built. Looked at 2027-01-02 for stored macros of ATK and VXE: the one public reading of where they are kept and how they are bound that was found ([OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/tree/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/atk)) is of the R1 family, and the app has no macro pages for this protocol yet.
 - **Choosing the profile** (2027-01-01) is offered only where somebody switched it on a real one and read it back: A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro (2,8), command `0F` with the numbers 0 to 3 (atk-control's reading of ATK HUB, and hrtz), and on the Atlantis generation of Lamzu and on Pulsar (see their section). Not on the second protocol, whose command for it nobody gives.
 - **Performance mode of the second protocol** (`1F`): AC takes it from another project. **Long range of the second:** its numbers mean something else there.
 
@@ -2420,6 +2420,7 @@ Whether a Harpe Ace Mini answers `12 05` is not certain: Gear Link never asks it
 **Corrected 2027-01-02:**
 - A Keris Wireless AimPoint (1A66) and a TUF M4 Air (1A03) are offered the first six places: left, right, wheel click, back, forward, DPI. [libratbag's files](https://github.com/libratbag/libratbag/tree/f77322f9/data/devices) list 7 and 6 buttons for them; which the seventh of the Keris is, nothing says.
 - libratbag lists 5 buttons for the Harpe Ace Aim Lab Edition (1A92). The official reading says more: [RIGStats](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), "Button bindings", reads ASUS Gear Link, whose eight are left, right, wheel click, back, forward, DPI, wheel up and wheel down, and its author changed them on one. All eight stay.
+- A change that is read back and not answered when it is stored (`50 03`) is said to work now and perhaps not to stay. Through the Omni receiver on Linux the helper program passes no answer to a change, so there it is always said.
 - Wheel down is never turned off. A reply to `12 05` that ends in `00 00` was only partly filled: it is an error, and no copy is made of it.
 
 ### Never sent
@@ -2483,6 +2484,8 @@ Tried: DPI stages, rate, motion sync and sleep on a VT2 (2, M), VT3 (H), VT7 MAX
 
 DPI goes in steps of 50, though the newer sensors know finer ones, and the number of stages stays as it is. A mouse on which one stage has a value between two steps does not take changes of its stages here. By the cable a battery of 1 % is shown as "not known": a VT2 said
 that when its receiver was pulled out (2, `docs/battery.md` 5).
+
+**The Realtek mice (cables 44xx) keep profiles and do not tell which is in use** (the one question a source gives, `A7`, is never sent). Their settings are read and changed in the first profile, and the app and `dcx` say so; no stage is shown as the one in use, and none is chosen from here (2027-01-02, owner's release kept as it was).
 
 ### What stays closed
 
@@ -2635,7 +2638,7 @@ light, performance mode.
 
 The left and the right button are never changed. A Pulsar button gets no wheel or sideways scroll (its program has no such kind). The second pair on the right side of the X2A and X2 Custom models (KM 14) is not shown: which slot is which rests on one user's reading. Tried by
 somebody only on the Pulsar Xlite V3; on the others the app and `dcx` say that nobody is known to have.
-**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source: looked at again 2027-01-02. Its comparison of memory after changes in Redragon's app is not a reading of that app which names the place in it, and "Try it" is built for single settings, not for a map of buttons. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source: looked at again 2027-01-02. Its comparison of memory after changes in Redragon's app is not a reading of that app which names the place in it, and "Try it" is built for single settings, not for a map of buttons. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`. The X2 CrazyLight (receiver 3710:5406, cable 3414), looked at 2027-01-02: [pulsar-mouse-linux](https://github.com/packerlschupfer/pulsar-mouse-linux/blob/7c7198d4b419eddbb7fef17ce00a9910d9a4998a/docs/protocol-x2-crazylight.md) (captures of Pulsar Fusion, tried on one) and [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/tree/ef29e64d2cacd845c9a312715c67a10ecea59a43/src/drivers/pulsar) (checked against Pulsar's web configurator) agree that it speaks the first protocol of ATK with resolutions in steps of 10. **What is missing:** neither names the usage page and usage of the collection that takes report 8, and a device is opened only where both match. The report descriptor of a real one (266 bytes on interface 1) would give them.
 
 ## Ninjutso
 

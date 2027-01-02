@@ -608,6 +608,8 @@ pub enum Setting {
 pub enum WriteOutcome {
     /// The device reported exactly the requested value.
     Confirmed,
+    /// The device does what was asked, and did not say that it stored it: it may be gone without power. It is not a success.
+    NotStored,
     /// The device did not confirm in time, the link dropped, or it reported another value.
     NotConfirmed,
 }

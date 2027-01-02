@@ -1890,3 +1890,12 @@ fn a_change_that_was_not_confirmed_names_the_key_and_a_copy_without_keys_can_be_
     rig.click("Make a new copy");
     assert_eq!(fake.0.lock().unwrap().copies, [KeyCopyChoice::New]);
 }
+
+/// Mock `in-buttons-unstored`: the change is done, so it is a notice with no "Try again".
+#[test]
+fn a_change_that_was_not_stored_is_said_and_not_asked_again() {
+    let requested = KeyRequest::One(CAPS, key(0x29));
+    let (rig, _) = keys_of(&told(fun60(), KeyWrite::NotStored { requested }));
+    shows("unstored", &rig, &[dc_api::input_devices::NOT_STORED]);
+    hides("unstored", &rig, &["Try again"]);
+}

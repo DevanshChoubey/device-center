@@ -3,11 +3,11 @@
 use std::fmt::Write as _;
 
 use dc_api::input_devices::{
-    Counts, DepthLimits, Dpi, InputField, InputKeys, InputSetting, InputSnapshot, InputState,
-    KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition, KeySystems,
-    KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION, MoreKeys,
-    NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorMode, SleepTimer, WheelMode,
-    by_depth_words, colour_word, curve_word, distance_words, effect_word, function_word,
+    Counts, DepthLimits, Dpi, DpiStages, InputField, InputKeys, InputSetting, InputSnapshot,
+    InputState, KeyAction, KeyJob, KeyJobs, KeyLight, KeyMap, KeyMemory, KeyOffer, KeyPosition,
+    KeySystems, KeyWrite, LampShows, LiftOff, Light, LightEffect, Limits, LitWhile, MOST_ROTATION,
+    MoreKeys, NEVER_FREED, Offer, PairRoom, PressDepth, SecondPress, SensorMode, SleepTimer,
+    WheelMode, by_depth_words, colour_word, curve_word, distance_words, effect_word, function_word,
     key_action_word, key_light_words, lamp_word, lift_word, lock_name, rotation_of, rotation_words,
     sensor_word, systems_words, wheel_word, zone_word,
 };
@@ -91,7 +91,13 @@ pub(crate) fn setting_line(s: &InputSnapshot, offer: &Offer) -> String {
         || "—".to_owned(),
         |r| {
             render::reading(r, |w| {
-                render::write_state(w, |v| value(v) + &light_of(s, v))
+                render::write_state(w, |v| {
+                    let unknown = s.settings.as_ref().is_some_and(|all| all.stage_unknown);
+                    if let (InputSetting::DpiStages(stages), true) = (v, unknown) {
+                        return resolutions(stages);
+                    }
+                    value(v) + &light_of(s, v)
+                })
             })
         },
     );
@@ -244,15 +250,20 @@ fn number(field: InputField, v: u16) -> String {
     }
 }
 
+/// The resolutions of the stages, without which one is in use.
+fn resolutions(stages: &DpiStages) -> String {
+    let all: Vec<String> = stages.stages.iter().copied().map(dpi).collect();
+    all.join(", ")
+}
+
 fn value(setting: &InputSetting) -> String {
     let field = setting.field();
     let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
     match setting {
         InputSetting::Dpi(d) => dpi(*d),
         InputSetting::DpiStages(s) => {
-            let all: Vec<String> = s.stages.iter().copied().map(dpi).collect();
             let active = u16::from(s.active).saturating_add(1);
-            format!("{}, stage {active} in use", all.join(", "))
+            format!("{}, stage {active} in use", resolutions(s))
         }
         InputSetting::PollingRate(v)
         | InputSetting::PointerSpeed(v)
@@ -854,7 +865,12 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
             start = "Another key was changed than the one that was asked for, and nothing more was sent.";
             Some((k, changed))
         }
-        Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
+        Some(
+            KeyWrite::NotConfirmed { .. }
+            | KeyWrite::Pending { .. }
+            | KeyWrite::NotStored { .. },
+        )
+        | None => None,
     });
     let Some((keys, differing)) = differing else {
         let why = s.read_by_another().map_or_default(crate::input::sentence);
@@ -879,7 +895,8 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dc_api::input_devices::KeyLayers;
+    use dc_api::input_devices::{InputSettings, KeyLayers};
+    use dc_core::{Freshness, Reading, Timestamp, WriteState};
 
     use super::*;
 
@@ -901,5 +918,56 @@ mod tests {
         let lines = more_lines(more(1));
         assert_eq!(lines.len(), 1);
         assert!(lines[0].contains("a/hold-ctrl"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_mouse_that_does_not_tell_its_stage_is_listed_without_one() {
+        let clock = dc_core::Clock::fixed(Timestamp::from_millis(0));
+        let service = dc_api::input_devices::InputDevices::replay(
+            "device 1532 00ab\n",
+            [0; 32],
+            clock,
+            std::sync::Arc::new(|| {}),
+        )
+        .unwrap();
+        service.listed().wait().unwrap();
+        let mut mouse = service.snapshots().remove(0);
+        let stages = DpiStages {
+            stages: [400, 800]
+                .map(|d| dc_api::input_devices::Dpi { x: d, y: d })
+                .to_vec(),
+            active: 1,
+        };
+        let offer = Offer {
+            field: InputField::DpiStages,
+            limits: dc_api::input_devices::Limits::Fixed,
+            read_only: None,
+            kept: true,
+        };
+        let value = Reading::Value {
+            value: WriteState::Confirmed(InputSetting::DpiStages(stages)),
+            freshness: Freshness::Snapshot {
+                read_at: Timestamp::from_millis(0),
+            },
+        };
+        let settings = InputSettings {
+            offers: vec![offer.clone()],
+            values: [(InputField::DpiStages, value)].into(),
+            profile_lights: std::collections::BTreeMap::new(),
+            not_tried: Vec::new(),
+            new_effects: Vec::new(),
+            unstored: Vec::new(),
+            unstored_tried: Vec::new(),
+            light_traits: dc_api::input_devices::LightTraits::default(),
+            left_out: None,
+            stage_unknown: false,
+        };
+        mouse.settings = Some(settings);
+        let line = |s: &InputSnapshot| setting_line(s, &offer);
+        assert!(line(&mouse).contains("800"), "{}", line(&mouse));
+        assert!(line(&mouse).contains("in use"), "{}", line(&mouse));
+        mouse.settings.as_mut().unwrap().stage_unknown = true;
+        assert!(line(&mouse).contains("400, 800"), "{}", line(&mouse));
+        assert!(!line(&mouse).contains("in use"), "{}", line(&mouse));
     }
 }

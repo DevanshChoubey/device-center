@@ -575,3 +575,72 @@ fn a_new_copy_keeps_how_deep_the_keys_went_before() {
     assert_eq!(r.service.restore_keys(r.id).wait(), done);
     assert_eq!(r.keyboard.with(|k| k.table.clone()), table);
 }
+
+#[test]
+fn half_a_job_for_a_mac_that_the_copy_has_too_is_not_said_to_go_back_with_original() {
+    let mut r = Rig::new();
+    let w = KeyPosition(place(0x1A).into());
+    r.keyboard.with(|k| {
+        k.mac = true;
+        let at = usize::from(place(0x1A)) * 3;
+        k.mac_map[at..at + 3].copy_from_slice(&[0x94, 0x01, 0x2E]);
+    });
+    r.restart();
+    r.keyboard.with(|k| k.changes_left = 0);
+    r.clock.advance(2_000);
+    let end = r.service.set_key(r.id, w, KeyChange::Key(types(S))).wait();
+    assert_ne!(end, Ok(WriteOutcome::Confirmed));
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(said.contains("Give it a key on the keys page."), "{said}");
+    assert!(!said.contains("\u{201c}Original\u{201d}"), "{said}");
+}
+
+#[test]
+fn a_job_that_the_copy_has_too_and_was_not_taken_off_is_not_said_to_go_back_by_taking_it_off() {
+    let mut r = Rig::new();
+    let a = KeyPosition(place(A).into());
+    let job = JobChange::Use(KeyJob::TapHold {
+        tap: types(S),
+        within: 200,
+    });
+    assert_eq!(
+        r.service.set_job(r.id, a, job).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    // The copy is lost: the next one is made of a keyboard that has the job.
+    std::fs::remove_file(r.copy_file()).unwrap();
+    r.restart();
+    r.keyboard.with(|k| k.changes_left = 0);
+    r.clock.advance(2_000);
+    let end = r.service.set_job(r.id, a, JobChange::Off).wait();
+    assert_ne!(end, Ok(WriteOutcome::Confirmed));
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(said.contains("\u{201c}Put all back\u{201d}"), "{said}");
+    assert!(!said.contains("Take it off"), "{said}");
+}
+
+#[test]
+fn from_five_keys_on_three_are_named_and_the_others_counted() {
+    let r = Rig::new();
+    // A to E.
+    for usage in 0x04..=0x08 {
+        r.clock.advance(2_000);
+        let key = KeyPosition(place(usage).into());
+        assert_eq!(
+            r.service.set_key(r.id, key, KeyChange::Off).wait(),
+            Ok(WriteOutcome::Confirmed)
+        );
+    }
+    r.keyboard.with(|k| k.changes_left = 0);
+    r.clock.advance(2_000);
+    assert_ne!(
+        r.service.restore_keys(r.id).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    // In the order of the list of keys.
+    assert!(
+        said.starts_with("A change of E, A, D and 2 more was not confirmed"),
+        "{said}"
+    );
+}

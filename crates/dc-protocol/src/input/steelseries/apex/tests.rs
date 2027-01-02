@@ -85,6 +85,7 @@ impl Board {
             other @ (KeyOutcome::NotRead(_)
             | KeyOutcome::Refused(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..)
             | KeyOutcome::NotConfirmed(_)) => panic!("{other:?}"),

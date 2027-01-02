@@ -38,6 +38,8 @@ pub(super) struct ChangeNote {
     /// What the device said afterwards that it has.
     said: Option<String>,
     outcome: Option<Result<WriteOutcome, ApiError>>,
+    /// The device does not tell which DPI stage is in use, so none is named.
+    stage_unknown: bool,
 }
 
 impl ChangeNote {
@@ -62,11 +64,18 @@ impl ChangeNote {
             sent: None,
             said: None,
             outcome: None,
+            stage_unknown: false,
         }
     }
 
+    /// The device of the change to `setting` does not tell which stage is in use.
+    pub(super) fn leave_out_the_stage(&mut self, setting: &InputSetting) {
+        self.stage_unknown = true;
+        self.asked = words(setting, true);
+    }
+
     pub(super) fn said(&mut self, now: Option<&InputSetting>) {
-        self.said = now.map(value);
+        self.said = now.map(|now| words(now, self.stage_unknown));
     }
 
     pub(super) fn ended(&mut self, outcome: &Result<WriteOutcome, ApiError>) {
@@ -88,6 +97,10 @@ pub(super) fn changes_something(next: &Exchange) -> bool {
 
 /// A setting with its value, in words.
 pub(super) fn value(setting: &InputSetting) -> String {
+    words(setting, false)
+}
+
+fn words(setting: &InputSetting, stage_unknown: bool) -> String {
     let field = name(setting.field());
     let on = |on: &bool| if *on { "on" } else { "off" }.to_owned();
     let value = match setting {
@@ -95,7 +108,11 @@ pub(super) fn value(setting: &InputSetting) -> String {
         InputSetting::Dpi(d) => format!("{} by {}", d.x, d.y),
         InputSetting::DpiStages(s) => {
             let stages: Vec<String> = s.stages.iter().map(|d| d.x.to_string()).collect();
-            format!("{}, number {} in use", stages.join(" "), s.active)
+            if stage_unknown {
+                stages.join(" ")
+            } else {
+                format!("{}, number {} in use", stages.join(" "), s.active)
+            }
         }
         InputSetting::PollingRate(hertz) => format!("{hertz} Hz"),
         InputSetting::SleepAfter(s) | InputSetting::Sleep(_, s) | InputSetting::LitFor(_, s) => {
@@ -533,7 +550,7 @@ fn settings(
     }
     for offer in &settings.offers {
         let said = match settings.values.get(&offer.field) {
-            Some(Reading::Value { value: now, .. }) => value(now.shown()),
+            Some(Reading::Value { value: now, .. }) => words(now.shown(), settings.stage_unknown),
             Some(Reading::Unsupported { reason }) => {
                 format!(
                     "{}: no value, {}",
@@ -599,6 +616,7 @@ fn last_change(page: &mut Page, change: Option<&ChangeNote>, personal: &Personal
     let _ = writeln!(page.text, "The device said afterwards: {said}");
     let outcome = match &note.outcome {
         Some(Ok(WriteOutcome::Confirmed)) => "confirmed by the device".to_owned(),
+        Some(Ok(WriteOutcome::NotStored)) => "done, and not stored".to_owned(),
         Some(Ok(WriteOutcome::NotConfirmed)) => "not confirmed".to_owned(),
         Some(Err(error)) => format!("refused: {}", personal.clean(&error.to_string())),
         None => "not over yet".to_owned(),
@@ -607,7 +625,9 @@ fn last_change(page: &mut Page, change: Option<&ChangeNote>, personal: &Personal
     if matches!(note.outcome, Some(Ok(WriteOutcome::Confirmed)) | None) {
         return;
     }
-    page.fail(if note.never_sent() {
+    page.fail(if note.outcome == Some(Ok(WriteOutcome::NotStored)) {
+        "The device does what was asked, and did not say that it stored it."
+    } else if note.never_sent() {
         "The device answers, but the last change was never sent to it, so it had nothing to confirm."
     } else {
         "The device answers, and the last change was sent, but the device did not say that it took it."

@@ -143,7 +143,7 @@ fn a_change_the_mouse_does_not_keep_is_said_and_not_stored() {
 
 /// The buttons hold what was asked, but the mouse did not say that it stored it: it may be gone after unplugging.
 #[test]
-fn a_change_whose_storing_is_not_answered_is_not_confirmed() {
+fn a_change_whose_storing_is_not_answered_is_told_as_not_stored() {
     for said in ["ff aa", ""] {
         let mut mouse = mouse();
         let mut backup = copy(&mut mouse);
@@ -151,7 +151,7 @@ fn a_change_whose_storing_is_not_answered_is_not_confirmed() {
         let to = KeyChange::Mouse(MouseButton::Middle);
         let outcome = change(&mut mouse, &mut backup, 4, to);
         assert!(
-            matches!(outcome, KeyOutcome::NotConfirmed(_)),
+            matches!(outcome, KeyOutcome::NotStored(_)),
             "{said:?}: {outcome:?}"
         );
     }
@@ -180,7 +180,7 @@ fn a_helper_that_says_nothing_to_a_change_still_reads_what_is_there() {
     // Whether it was stored is then not known.
     assert!(matches!(
         change(&mut mouse, &mut backup, 2, to),
-        KeyOutcome::NotConfirmed(_)
+        KeyOutcome::NotStored(_)
     ));
     assert_eq!(mouse.changes.last(), Some(&bytes("50 03")));
 }
@@ -283,6 +283,7 @@ fn an_answer_that_is_not_the_buttons_shows_none_and_writes_nothing() {
             KeyOutcome::NotRead(why) => *why == ReadError::NotReported,
             KeyOutcome::Refused(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..)
             | KeyOutcome::NotConfirmed(_) => false,

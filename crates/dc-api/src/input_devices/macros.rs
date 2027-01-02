@@ -830,6 +830,7 @@ impl Desk<'_> {
             KeyOutcome::NotRead(_)
             | KeyOutcome::NotConfirmed(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..) => {
                 let error = self.keys_unknown(known, slot, heard.fault());
@@ -1198,7 +1199,8 @@ pub(super) struct Counted {
 fn ended(button: WriteOutcome) -> MacroEnd {
     match button {
         WriteOutcome::Confirmed => MacroEnd::Done,
-        WriteOutcome::NotConfirmed => MacroEnd::ButtonNotConfirmed,
+        // No mouse with macros says this; if one did, the button is not called done.
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => MacroEnd::ButtonNotConfirmed,
     }
 }
 

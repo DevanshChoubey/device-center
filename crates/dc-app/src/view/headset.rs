@@ -1121,9 +1121,10 @@ impl Rows<'_> {
                 Ask::Ended(HeadsetSetting::Extra(target, _), Err(error)) if target == what => {
                     sentence(&error.to_string())
                 }
-                Ask::Ended(HeadsetSetting::Extra(target, _), Ok(WriteOutcome::NotConfirmed))
-                    if target == what =>
-                {
+                Ask::Ended(
+                    HeadsetSetting::Extra(target, _),
+                    Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed),
+                ) if target == what => {
                     format!("{} did not confirm the change. {reason}", self.name)
                 }
                 Ask::Nothing | Ask::Waiting(_) | Ask::Ended(..) => reason.to_owned(),
@@ -1466,7 +1467,9 @@ impl Rows<'_> {
         }
         let failed = match (state, ended) {
             (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(*requested),
-            (None, Some((value, Ok(WriteOutcome::NotConfirmed)))) => Some(value),
+            (None, Some((value, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)))) => {
+                Some(value)
+            }
             (Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None, _) => None,
         };
         match failed {
@@ -1709,7 +1712,7 @@ pub(super) fn attention(s: &HeadsetSnapshot, ask: Ask<'_>, now: &Now) -> Attenti
                 last_setting(title, reading, &*words, *last_confirmed)
             }
             // It does not say what it is set to, so there is no "still".
-            (None, Ask::Ended(asked, Ok(WriteOutcome::NotConfirmed)))
+            (None, Ask::Ended(asked, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)))
                 if same(asked, to).is_some() =>
             {
                 title.to_owned()

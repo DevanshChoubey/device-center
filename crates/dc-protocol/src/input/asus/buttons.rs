@@ -362,6 +362,10 @@ pub(in crate::input) struct Buttons {
     outcome: Option<KeyOutcome>,
     /// Whether the mouse said that it stored the change.
     saved: bool,
+    /// What each profile did not store ([`KeyDialog::hear_unstored`]).
+    unstored: Vec<(u8, Layout, Vec<RawKey>)>,
+    /// Every button that is to be written.
+    planned: Vec<RawKey>,
 }
 
 impl Buttons {
@@ -381,6 +385,8 @@ impl Buttons {
             pending: None,
             outcome: None,
             saved: false,
+            unstored: Vec::new(),
+            planned: Vec::new(),
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -557,8 +563,15 @@ impl Buttons {
         if self.rounds == 0 {
             return match self.decide(&reading) {
                 Err(why) => self.end(KeyOutcome::Refused(why)),
+                Ok(()) if self.writes.is_empty() && self.holds(&reading.raw) => {
+                    // The same question before it as after a change.
+                    self.rounds = 1;
+                    self.at = At::Check;
+                    self.ask(Ask::question(PROFILE, 0));
+                }
                 Ok(()) if self.writes.is_empty() => self.compare(reading),
                 Ok(()) => {
+                    self.planned = self.writes.iter().copied().collect();
                     self.rounds = 1;
                     self.write_next();
                 }
@@ -576,6 +589,14 @@ impl Buttons {
         self.rounds = self.rounds.saturating_add(1);
         self.rest = Some(REST);
         self.look();
+    }
+
+    /// Whether the profile in use still does a change of ours that it did not store.
+    fn holds(&self, now: &[RawKey]) -> bool {
+        let here = self.offered.map(|o| Layout::Asus(o.product));
+        self.unstored.iter().any(|(profile, whose, keys)| {
+            *profile == self.profile && Some(*whose) == here && keys.iter().any(|k| now.contains(k))
+        })
     }
 
     /// The buttons are read: what is to be written?
@@ -678,8 +699,7 @@ impl Buttons {
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
         } else if self.rounds > 0 && !self.saved {
-            // The mouse does what was asked, and may forget it when it loses power.
-            KeyOutcome::NotConfirmed(ReadError::NoReply)
+            KeyOutcome::NotStored(reading)
         } else if self.rounds > 0 {
             KeyOutcome::Confirmed(reading)
         } else {
@@ -707,6 +727,15 @@ impl Buttons {
 }
 
 impl KeyDialog for Buttons {
+    fn hear_unstored(&mut self, held: Vec<(u8, Layout, Vec<RawKey>)>) {
+        self.unstored = held;
+    }
+
+    fn writing(&self) -> Option<(u8, Layout, &[RawKey])> {
+        let whose = Layout::Asus(self.offered?.product);
+        (!self.planned.is_empty()).then_some((self.profile, whose, &self.planned))
+    }
+
     fn next(&mut self) -> Option<Exchange> {
         if let Some(wait) = self.rest.take() {
             return Some(resting(wait));

@@ -277,6 +277,9 @@ impl AppCore {
                 let left = places.iter().skip(1).cloned().collect();
                 self.actions.deleting = Deleting::PutsBack(left);
             }
+            Ask::Ended(requested, Ok(WriteOutcome::NotStored)) if *requested == wanted => {
+                self.actions.deleting = Deleting::NotStored(place);
+            }
             Ask::Ended(..) | Ask::Nothing => self.actions.deleting = Deleting::NotBack(place),
         }
         self.actions.back_sent = false;

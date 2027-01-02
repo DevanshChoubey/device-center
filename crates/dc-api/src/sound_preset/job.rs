@@ -116,7 +116,7 @@ impl Job {
     ) -> Next {
         let confirmed = match answer {
             Ok(WriteOutcome::Confirmed) => true,
-            Ok(WriteOutcome::NotConfirmed) => false,
+            Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => false,
             // The curve is in the slot already when only the preset used before is refused.
             Err(_) if self.step == Step::Before => false,
             Err(error) => return Next::Done(End::Refused(error)),

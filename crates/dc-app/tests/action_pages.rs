@@ -22,7 +22,7 @@ use dc_api::desktop::fake::Remote;
 use dc_api::desktop::service::{Command, Event};
 use dc_api::desktop::shortcuts::{Bound, ShortcutError, ShortcutEvent, ShortcutRequest, Style};
 use dc_api::input_devices::{
-    InputSnapshot, KeyAction, KeyChange, KeyPosition, KeyRequest, KeyStroke,
+    InputSnapshot, KeyAction, KeyChange, KeyPosition, KeyRequest, KeyStroke, NOT_STORED,
 };
 use dc_app::actions::{ActionHub, ActionsPage, Deleting, Draft, Import, Kind, Programs, Shown};
 use dc_app::route::{InputSub, Route};
@@ -389,6 +389,19 @@ fn an_action_whose_original_is_not_confirmed_is_not_deleted() {
     scene.sees(&["Delete\u{2026}"]);
     let deleting = scene.rig.core().actions.deleting();
     assert!(matches!(deleting, Deleting::NotBack(_)), "{deleting:?}");
+}
+
+#[test]
+fn an_action_whose_original_is_not_stored_is_kept_and_says_so() {
+    let mut scene = Scene::new();
+    scene.open("Open Files");
+    scene.rig.click("Delete\u{2026}");
+    scene.rig.click("Put the original back and delete");
+    scene.mouse_answers(WriteOutcome::NotStored);
+    assert!(scene.library().get("Open Files").is_some());
+    scene.sees(&["Open Files was not deleted.", NOT_STORED, "Delete\u{2026}"]);
+    let deleting = scene.rig.core().actions.deleting();
+    assert!(matches!(deleting, Deleting::NotStored(_)), "{deleting:?}");
 }
 
 #[test]

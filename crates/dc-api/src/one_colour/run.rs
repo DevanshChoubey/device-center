@@ -692,7 +692,7 @@ impl Run {
                 None
             }
             Ok(WriteOutcome::NotConfirmed) if gone => Some(End::Unplugged),
-            Ok(WriteOutcome::NotConfirmed) => Some(End::NotConfirmed),
+            Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => Some(End::NotConfirmed),
             Err(error) => Some(ended(error, gone)),
         };
         let (whose, counted) = (line.whose.clone(), line.counted);

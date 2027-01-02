@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(feature = "desktop")]
 use dc_core::input_keys::{KeyAction, KeyStroke};
 use dc_core::{DeviceId, Timestamp};
-use dc_protocol::input::keys::{self, KeyBackup, KeyReading};
+use dc_protocol::input::keys::{self, KeyBackup, KeyReading, Layout, RawKey};
 
 use super::{KeyPosition, OlderCopy};
 
@@ -54,6 +54,39 @@ pub(super) struct Kept {
     pub(super) wooting_jobs: Option<[u8; 32]>,
 }
 
+/// What is noted beside the copy of a profile of the changes that were sent to it and that it did not say it stored. The
+/// note is written before the change and goes with the answer to the command that stores it.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Unstored {
+    /// Whose places these are. The id of a device behind a receiver is the receiver's, and another mouse can be paired
+    /// with it: its note says nothing of that one. Two mice of one model cannot be told apart.
+    pub(super) whose: Option<Layout>,
+    /// What buttons were written to do; none when the note could not be read, and then it is only not known whether the
+    /// profile is stored, and nothing is sent for it.
+    pub(super) keys: Vec<RawKey>,
+    /// The place that was asked about; `None` for all of them.
+    pub(super) at: Option<u16>,
+}
+
+impl Unstored {
+    /// Whether it says something of a device whose places are `whose`.
+    pub(super) fn is_of(&self, whose: Option<Layout>) -> bool {
+        self.keys.is_empty() || self.whose == whose
+    }
+
+    /// What still stands when the profile reads `now`: a button that does something else lost our change. `None` when
+    /// nothing is left of it.
+    pub(super) fn still(&self, now: &[RawKey]) -> Option<Self> {
+        let keys: Vec<RawKey> = self
+            .keys
+            .iter()
+            .copied()
+            .filter(|k| now.contains(k))
+            .collect();
+        (self.keys.is_empty() || !keys.is_empty()).then_some(Self { keys, ..*self })
+    }
+}
+
 /// The id and the profile in the name of a file.
 fn named(name: &str) -> Option<(DeviceId, u8)> {
     let (id, profile) = name.strip_suffix(".json")?.split_once('-')?;
@@ -80,6 +113,66 @@ impl Backups {
 
     fn path(&self, id: DeviceId, profile: u8) -> PathBuf {
         self.0.join(format!("{id}-{profile}.json"))
+    }
+
+    fn note(&self, id: DeviceId, profile: u8) -> PathBuf {
+        self.0.join(format!("{id}-{profile}.unstored"))
+    }
+
+    /// The note of what this profile did not store; `None` when there is none. One that cannot be read says
+    /// that something was not.
+    pub(super) fn unstored(&self, id: DeviceId, profile: u8) -> Option<Unstored> {
+        let mut bytes = Vec::new();
+        let read = File::open(self.note(id, profile))
+            .and_then(|file| file.take(MAX_BYTES).read_to_end(&mut bytes));
+        match read {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => {
+                tracing::warn!(kind = ?e.kind(), "a note of what was not stored was not read");
+                Some(Unstored::default())
+            }
+            Ok(_) => Some(serde_json::from_slice(&bytes).unwrap_or_default()),
+        }
+    }
+
+    /// Writes or, with `None`, removes that note. With `was`, only while the note still says that: one that another
+    /// program took away meanwhile does not come back. The app and `dcx` take no turns here, so one that changes between
+    /// that look and the rename is written over.
+    pub(super) fn note_unstored(
+        &self,
+        id: DeviceId,
+        profile: u8,
+        what: Option<&Unstored>,
+        was: Option<&Unstored>,
+    ) -> Result<(), Failure> {
+        let stale = || was.is_some_and(|was| self.unstored(id, profile).as_ref() != Some(was));
+        let path = self.note(id, profile);
+        let Some(what) = what else {
+            if stale() {
+                return Ok(());
+            }
+            return match fs::remove_file(path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+                Err(_) | Ok(()) => Ok(()),
+            };
+        };
+        fs::create_dir_all(&self.0)?;
+        let bytes = serde_json::to_vec(what).map_err(|_| Failure::Io(ErrorKind::InvalidData))?;
+        let temp = path.with_extension(format!("unstored-{}", std::process::id()));
+        let written = create(&temp).and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            if stale() {
+                return fs::remove_file(&temp);
+            }
+            fs::rename(&temp, &path)
+        });
+        written.inspect_err(|_| {
+            let _ = fs::remove_file(&temp);
+        })?;
+        #[cfg(unix)]
+        self.sync();
+        Ok(())
     }
 
     /// The copy of this profile; `None` when there is none yet.

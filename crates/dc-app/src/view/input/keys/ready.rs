@@ -329,7 +329,7 @@ impl Told<'_> {
             Some(
                 KeyWrite::NotConfirmed { requested, .. } | KeyWrite::OtherChanged { requested, .. },
             ) => Some(*requested),
-            Some(KeyWrite::Pending { .. }) | None => None,
+            Some(KeyWrite::Pending { .. } | KeyWrite::NotStored { .. }) | None => None,
         };
         // As in `last_change`: a refusal is newer than what was not confirmed before it.
         let refused = ended.filter(|(_, refused)| *refused).map(|(r, _)| r);
