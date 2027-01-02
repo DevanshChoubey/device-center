@@ -180,6 +180,8 @@ pub struct InputKeys {
     /// The buttons whose copy was made while they played a macro of ours: what they did before is not known, so
     /// [`KeyChange::Original`] is refused for them, and every other change is possible.
     pub no_original: Vec<KeyPosition>,
+    /// What a button of a mouse cannot be given here, of what a page offers: the change would be refused. Empty for a keyboard.
+    pub not_possible: Vec<(KeyPosition, KeyChange)>,
     /// The buttons that play a macro of ours: each was read back from this device whole after the buttons were read.
     pub own: Vec<(KeyPosition, StoredMacro)>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
@@ -534,6 +536,7 @@ pub(super) fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::OtherKeys => refused(OTHER_KEYS),
         NotChanged::BadBackup => refused(UNREADABLE),
         NotChanged::LeftClick => refused("no button would be left for the left click"),
+        NotChanged::RightClick => refused("no button would be left for the right click"),
         NotChanged::NoWayBack => refused("what this key does could not be put back later"),
         NotChanged::OtherPlaces => {
             refused("the keys of this keyboard are not where they are expected")
@@ -542,7 +545,7 @@ pub(super) fn not_changed(why: NotChanged) -> ApiError {
         NotChanged::Steps => refused(
             "how far this key must move for rapid trigger is not a distance Device Center knows, so rapid trigger is left as it is. Set both distances first",
         ),
-        NotChanged::NotPossible => refused("a key of this keyboard cannot do this"),
+        NotChanged::NotPossible => refused("this key or button cannot do this"),
         NotChanged::MacroGone => {
             refused("the macro is not in this mouse any more, so the button was not changed")
         }
@@ -706,6 +709,7 @@ impl InputSnapshot {
             rapid_not_tried: reading.rapid_not_tried,
             older,
             no_original: backup.map_or_default(|b| b.unknown().to_vec()),
+            not_possible: Vec::new(),
             own: Vec::new(),
             has_backup: backup.is_some(),
             to_keep: keys::not_kept(reading),
@@ -1731,6 +1735,7 @@ impl Desk<'_> {
             };
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
             if let Some(keys) = &mut snapshot.keys {
+                keys.not_possible = keys::not_possible(known.interface.model, slot, reading);
                 keys.own = on_buttons(reading, &own);
                 keys.ready = backups.and_then(|b| ready_state(keys, id, b));
                 // Whose macro it is was not asked now.

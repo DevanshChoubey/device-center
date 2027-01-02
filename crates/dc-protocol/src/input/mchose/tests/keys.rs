@@ -216,3 +216,58 @@ fn a_copy_survives_a_file_and_a_broken_one_is_refused() {
     assert_ne!(of_none, text);
     assert!(serde_json::from_str::<KeyBackup>(&of_none).is_err());
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    let mouse = model(0x5253, 0x1020);
+    let mut device = l7_pro();
+    // Another program gave the right click to the forward button and turned the right one off.
+    device.next[28..32].copy_from_slice(&[0x29, 0xFF, 0xFF, 0xFF]);
+    device.next[32..36].copy_from_slice(&[0x31, 2, 0, 0]);
+    let mut copy = copy(mouse, &mut device);
+    let dialog = change(mouse, 0, &mut copy, FORWARD, KeyChange::Off, now()).unwrap();
+    let (outcome, writes) = talk(dialog, &mut device);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(writes, Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
+    let reading = reading(model(0x5253, 0x1020), &mut l7_pro());
+    crate::input::clicks::tests::clicks_at_every_cut(
+        &reading,
+        [0, 2, 1, 3, 4],
+        |mut block, place| {
+            // A button as new says only its place, so its click is written out.
+            if block[0] == 0 {
+                let usual = [0x01, 0x04, 0x02, 0x10, 0x08][usize::from(block[4])];
+                block[..4].copy_from_slice(&[1, usual, 0, 0]);
+            }
+            block[4] = place;
+            block
+        },
+    );
+}
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = reading(model(0x5253, 0x1020), &mut l7_pro());
+    let refused = crate::input::clicks::refused::of(model(0x5253, 0x1020), &reading, 3);
+    assert_eq!(refused, ["modifiers alone"]);
+}
+
+#[test]
+fn a_right_click_on_the_dpi_button_does_not_count() {
+    // Six buttons on an A7 V2, the last one the DPI button.
+    let mouse = model(0x3837, 0x100B);
+    let v2 = [0x37, 0x38, 0x19, 0x40, 0, 0, 0, 0, 9, 60, 0];
+    let mut device = Hub::new(v2, L7_BLOCK);
+    device.next[28..32].copy_from_slice(&[0x29, 0xFF, 0xFF, 0xFF]);
+    device.next[32..36].copy_from_slice(&[0x31, 2, 0, 0]);
+    device.next[40..44].copy_from_slice(&[0x51, 2, 0, 0]);
+    let mut copy = copy(mouse, &mut device);
+    let dialog = change(mouse, 0, &mut copy, FORWARD, KeyChange::Off, now()).unwrap();
+    let (outcome, writes) = talk(dialog, &mut device);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(writes, Vec::<Vec<u8>>::new());
+}

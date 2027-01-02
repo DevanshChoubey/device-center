@@ -64,6 +64,9 @@ pub(super) const HELD: u8 = 1;
 pub(super) type Binding = [u8; BYTES];
 
 const LEFT: Binding = [0x80, 1, 0, 1];
+const RIGHT: Binding = [0x80, 1, 0, 2];
+/// A click counts on these buttons: left, right, wheel, back and forward. Further ones can be anywhere on a mouse.
+const CLICKS: u8 = 5;
 pub(super) const OFF: Binding = [0xFF; BYTES];
 
 /// What the memory of a mouse is like, as it says itself.
@@ -297,7 +300,12 @@ impl Shape {
 
     /// Whether a button does the left click.
     pub(super) fn has_left(self, sector: &[u8]) -> bool {
-        (1..=self.buttons).any(|b| self.binding(sector, NORMAL, b) == Some(LEFT))
+        (1..=self.buttons.min(CLICKS)).any(|b| self.binding(sector, NORMAL, b) == Some(LEFT))
+    }
+
+    /// Whether a button does the right click.
+    pub(super) fn has_right(self, sector: &[u8]) -> bool {
+        (1..=self.buttons.min(CLICKS)).any(|b| self.binding(sector, NORMAL, b) == Some(RIGHT))
     }
 
     /// Every button in both layers.

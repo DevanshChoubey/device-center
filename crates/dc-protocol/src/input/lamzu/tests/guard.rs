@@ -33,6 +33,8 @@ fn every_command_can_be_sent_and_only_as_it_is_built() {
         let data = match s.command {
             BATTERY | PROFILE => Vec::new(),
             PAIRED => vec![2],
+            BUTTON => vec![3, 3, 0, 0xFF, 10],
+            c if c == BUTTON ^ ASKS => vec![3, 3, 0, 1, 1, 3],
             DPI => vec![3, 6],
             c if c == DPI ^ ASKS => bytes("03 02 03 20 03 20 06 40 06 40"),
             c if c == PROFILE ^ ASKS => vec![3],
@@ -81,6 +83,10 @@ fn what_harms_the_mouse_is_not_sent() {
         "00 00 02 06 04 01 00 01 00 00 00 08",       // a macro
         "00 00 02 08 02 00 01 00 01 00 01 ff 00 00", // a light
         "00 00 00 02 01 80 01",                      // a question to the receiver
+        "00 00 02 06 03 00 01 02 00 01 01 01",       // the right button
+        "00 00 02 06 03 00 01 06 00 01 01 02",       // a button that no mouse has
+        "00 00 02 08 03 00 01 03 00 10 03 00 01 01", // a macro on a button
+        "00 00 02 0f 03 80 04 03 00 ff 0a",          // a fourth profile
     ] {
         assert!(!takes(text), "{text}");
     }

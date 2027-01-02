@@ -56,6 +56,8 @@ fn every_command_can_be_sent_and_only_as_it_is_built() {
             c if c == WRITE | STAGE => bytes("06 00 00 00"),
             c if c == WRITE | TIMES => bytes("04 08 0a 03"),
             c if c == WRITE | DPI_X || c == WRITE | DPI_Y => bytes("20 03"),
+            // The four bytes of one button.
+            c if (WRITE..WRITE + 0x40).contains(&c) => bytes("03 00 04 00"),
             _ => Vec::new(),
         };
         assert_eq!(data.is_empty(), s.purpose == Purpose::Ask, "{}", s.name);
@@ -88,7 +90,8 @@ fn nothing_but_the_settings_is_written() {
     let never = [
         "a5 a5 04 00 06 00 00 03 00 01 00", // the left button
         "a5 a5 04 08 06 00 00 03 00 02 00", // the right button
-        "a5 a5 04 34 06 00 00 0a 00 00 00", // the button below
+        "a5 a5 04 24 06 00 00 0b ff 00 ff", // a wheel place
+        "a5 a5 04 00 06 00 00 03 00 04 00", // the left button, with anything
         "a5 a5 02 0c 01 00 00 01 01",       // use another profile
         "a5 a5 04 20 00 00 00 01 02 03 04", // the address of the radio
         "a5 a5 01 60 00 00 00 02",          // the protocol of the radio
@@ -116,7 +119,7 @@ fn nothing_but_the_settings_is_written() {
     for text in [
         "a5 a4 08 20 00 00 00",
         "a5 a4 18 80 08 00 00",
-        "a5 a4 04 00 06 00 00",
+        "a5 a4 04 24 06 00 00",
     ] {
         assert!(!takes(Line::Nordic, text), "{text}");
     }

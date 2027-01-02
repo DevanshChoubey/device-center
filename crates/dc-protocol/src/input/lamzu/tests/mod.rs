@@ -16,6 +16,7 @@ use dc_core::input::{Dpi, DpiStages, InputField, InputSetting};
 use super::super::settings::{Dialog, Settings, change, read};
 use super::super::{Exchange, Found, Model, ask, find};
 
+mod buttons;
 mod guard;
 mod listing;
 mod power;
@@ -64,6 +65,8 @@ struct Mouse {
     /// Every change: command, and what went with it without the zeros at the end.
     changes: Vec<(u16, Vec<u8>)>,
     asked: usize,
+    /// What each button does: kind, how many bytes, the bytes.
+    keys: BTreeMap<u8, Vec<u8>>,
 }
 
 impl Mouse {
@@ -79,6 +82,7 @@ impl Mouse {
             busy: 0,
             changes: Vec::new(),
             asked: 0,
+            keys: BTreeMap::new(),
         }
     }
 
@@ -132,6 +136,21 @@ impl Mouse {
                 }
             }
             0x0083 => said.extend(&self.says[&command]),
+            0x0380 => match self.keys.get(&data[1]) {
+                Some(record) => {
+                    said.extend(&data[..3]);
+                    said.extend(record);
+                }
+                None => said[0] = 0xA2,
+            },
+            0x0300 => {
+                let all = 3 + 2 + usize::from(data[4]);
+                self.changes.push((command, data[..all].to_vec()));
+                if self.fault != Fault::Forgetful {
+                    self.keys.insert(data[1], data[3..all].to_vec());
+                }
+                said.extend(&data[..all]);
+            }
             c if c & 0x80 == 0 => {
                 let end = data.iter().rposition(|b| *b != 0).map_or(0, |at| at + 1);
                 self.changes.push((command, data[..end.max(2)].to_vec()));

@@ -2095,7 +2095,8 @@ and `dcx` say that nobody is known to have tried. What an owner tried is not alw
 - **Light of the second protocol:** ATK HUB leaves it on for mice whose owners say they have none. **Light of the R1 Pro Max when it says off and breathing.**
 - **Colours of the stages in the second protocol:** no mouse with such a light was seen. They are kept as they are.
 - **Media keys on buttons of the second protocol:** one source, AH, without a real try. Reading them is possible.
-- **Choosing a profile by hand, macros:** no row, or changing them is out of scope.
+- **Macros:** changing them is not built.
+- **Choosing the profile** (2027-01-01) is offered only where somebody switched it on a real one and read it back: A9 Ultimate (1,3), MAD R+ (2,54) and VXE R1 Pro (2,8), command `0F` with the numbers 0 to 3 (atk-control's reading of ATK HUB, and hrtz), and on the Atlantis generation of Lamzu and on Pulsar (see their section). Not on the second protocol, whose command for it nobody gives.
 - **Performance mode of the second protocol** (`1F`): AC takes it from another project. **Long range of the second:** its numbers mean something else there.
 
 ### Not certain
@@ -2381,9 +2382,49 @@ What a change holds beside the setting goes back as it was read: the colour of a
 **Lift-off is closed on every model**, though R and S changed it on real mice. Its command (`51 35`) is the one that calibrates: ASUS Gear Link's function for it is called `setCalibration` (R, "Where GearLink is safer"), the height goes with the surface and its three
 calibration values, and one byte, the type, separates a new height from the start of a calibration. Calibration is never sent, so this is not either, and the question for it (`12 06`), which nothing else needs, is not asked.
 
+### Buttons
+
+Added 2027-01-01 (owner's yes for the button commands of these brands). The code is in `asus/buttons.rs`. `12 05 00` answers two bytes for each of eight buttons, in the
+order left, right, wheel click, back, forward, DPI, wheel up, wheel down: what it does and its kind (0 a key, 1 a mouse action). `51 21 00 00 <button> 01 <code> <kind>` sets one, where
+`<button>` is the code it had when new (`f0 f1 f2 e4 e5 e6 e8 e9`). Then the buttons are read again, and only when the mouse says the new one is it stored (`50 03`). The left and the
+right button are read and never written: the guard takes no other source than `f2 e4 e5 e6 e8 e9`.
+
+| Source | Read and write |
+| --- | --- |
+| G-Helper `ddece35f`, `AsusMouse.cs` (`ReadAndLogButtonBindings`, `GetSetButtonBindingPacket`, `ButtonSlots`) | both |
+| libratbag `f77322f9`, `src/asus.c`, `data/devices/asus-*` (with ratbag-python, by the same author: **one** source) | both |
+| ASUS Gear Link, as `rigstats` `0cc3106d`, lines 1881-1895, reads it, and what its author did on a Harpe Ace on 2026-10-18 | both, official and a real device |
+| ASUS Gear Link, captured by [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/asus-harpe-ace-mini.md) on a Harpe Ace Mini | write, official and a real device |
+| `squire-gear` `b1062ce2`, `protocol.json` 235: a Keris II Origin answered `12 05` with these eight | read, a real device |
+
+**Offered, by cable, own receiver and Omni receiver:** ROG Keris II Origin (1C0C), Harpe Ace Aim Lab Edition (1A92), Harpe Ace Mini (1B63), Gladius III Wireless AimPoint (1A70),
+Keris Wireless AimPoint (1A66), Strix Impact III Wireless (1AD7), Strix Impact III (1A88), Gladius III (197B), Gladius III Wireless (197D), Keris Wireless (195E), Keris (195C),
+Gladius II Core (18DD), Gladius II Origin PNK LTD (18CD), Strix Impact II (18E1), Strix Impact II Electro Punk (1956), Strix Impact II Wireless (1947), TUF Gaming M4 Air (1A03).
+Only the Harpe Ace Aim Lab Edition and the Harpe Ace Mini are known to have had a button changed; on the others the app and `dcx` say that nobody is known to have.
+
+**What a button can get:** the left, right and wheel click, back, forward, scroll up and down, the next DPI stage, and one key without Ctrl or Shift (the numbers that G-Helper and
+libratbag share: letters, digits, Enter, Escape, Backspace, Tab, Space, minus and the keys beside them, F1 to F12, Home, Page up, Delete, Page down, the arrows, number pad 1 to 9).
+**Closed:**
+
+- **Off:** G-Helper sends `00 00`, libratbag and Gear Link's capture `FF 01`. Two ordinary sources disagree, so it is offered only on the Harpe Ace Aim Lab Edition (`00 00`, done on a real
+  one) and the Harpe Ace Mini (`FF 01`, Gear Link).
+- **Media keys:** only G-Helper has their numbers for other mice than the Mini, and the reading of Gear Link for the Harpe Ace counts them differently.
+- **Double click, sniper, rapid fire, keys with modifiers:** one source, or a second command (`51 22`, not sent).
+- A button that does something else is shown, and left as it is.
+
+**Mice without buttons here, and why:** where the sources have other places (Gladius II, which has one more; Pugio and Pugio II, whose order differs), write-only buttons (Chakram X,
+Spatha X), one source only (Keris II Ace, Harpe II Ace and Extreme Edition 20, Harpe Ace Extreme, EVA Editions, M4 Wireless, TX, MD200, MD301, KJP), or no known profile number
+(Gladius II Origin, Gladius II Wireless, Chakram, Chakram Core, Strix Carry, Strix Impact, TUF M3, TUF M3 Gen II, TUF Mini Miku), so that a copy could not be told from that of another profile.
+Whether a Harpe Ace Mini answers `12 05` is not certain: Gear Link never asks it. A mouse that does not answer as above shows no buttons and gets none changed.
+
+**Corrected 2027-01-02:**
+- A Keris Wireless AimPoint (1A66) and a TUF M4 Air (1A03) are offered the first six places: left, right, wheel click, back, forward, DPI. [libratbag's files](https://github.com/libratbag/libratbag/tree/f77322f9/data/devices) list 7 and 6 buttons for them; which the seventh of the Keris is, nothing says.
+- libratbag lists 5 buttons for the Harpe Ace Aim Lab Edition (1A92). The official reading says more: [RIGStats](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), "Button bindings", reads ASUS Gear Link, whose eight are left, right, wheel click, back, forward, DPI, wheel up and wheel down, and its author changed them on one. All eight stay.
+- Wheel down is never turned off. A reply to `12 05` that ends in `00 00` was only partly filled: it is an error, and no copy is made of it.
+
 ### Never sent
 
-Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), what the buttons do (`51 21`, not built yet), and every other number. **No question is
+Factory reset (`50 04`), height and surface (`51 35`, calibration), surface reset (`51 36`), pairing, forgetting and restarting of the receiver (`A2`, `B0`), the serial number (`12 12`, by which libratbag tells the mice behind the receiver apart), rapid fire (`51 22`), and every other number. **No question is
 tried out:** R tells how a ROG keyboard was asked `12 01` to `12 3F` one after another and stayed broken, also after a reset and new firmware.
 
 ### Not known
@@ -2451,10 +2492,21 @@ that when its receiver was pulled out (2, `docs/battery.md` 5).
 - **Rate by the cable on the first 4K and HSDM line:** T writes the third byte, C the first and the third.
 - **Settings of the first VT9 Pro (nRF52):** 9 found resolutions in steps of 50, C reads them as they are.
 - **Settings of the MT760:** its memory is laid out differently (M). M changed them on a real one; not built.
-- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, buttons, macros.
+- **One source, or no row in the app yet:** angle of the sensor, glass mode, key scan rate, sensor mode for each rate, power of the radio, light at a low battery, profiles, names, macros.
 
 Not listed: the revision B of the first line (such as 1227, 4427) except that VT3 Pro, because C gives them other commands and a VT3 Pro of that revision took the first ones (T); the cafe mice (ESM...), VT2 RT, VT7 SE, VT1 SE, VT2 Ultra, the office mice other than the MT760, keyboards,
 and 3040, a receiver that waits for new firmware.
+
+### Buttons
+
+Added 2027-01-01 (owner's yes for the button commands of these brands). `rapoo/buttons.rs`. Four bytes for each button at `4 * number` of a profile: 0 left, 1 wheel click, 2 right, 3 DPI up, 4 DPI down, 5 forward, 6 back, 13 the bottom button. A change writes those four bytes and then every button is read again, twice.
+
+**Which buttons** a mouse has: A HUB 1.0.19's `RapooDevice.dll` and its layout files, as `Catalog.g.cs` of [rapoo-control](https://github.com/nico2525nn/rapoo-control/blob/cc5972290042f0457ec0ddeaa588a6bf9368acb4/uno/RapooControl/Device/Catalog.g.cs) has them (official), 61 mice of the nRF54 line. **What the bytes are:** the same app (`Protocol.cs`) and Rapoo's web driver, as [rapoo-vt7max-linux](https://github.com/matheus-wallace/rapoo-vt7max-linux/blob/ab911c2423addb912f9880f14b36a495147e02e1/docs/PROTOCOL.md) and [rvt](https://github.com/matheusgomes062/rvt/blob/e0454e07ef93cd9252156a12663d8c7f72dd438e/docs/PROTOCOL.md) read it on two VT7 MAX. Only on the VT7 MAX is one known to have been changed; on the others the app and `dcx` say that nobody is known to have.
+
+**A button can get:** a mouse button, a key with modifiers, DPI up, down or next, or nothing. The left and right button are never written.
+**Closed on the 15 mice with Realtek's chip (first 4K and HSDM lines, cables 44xx), 2027-01-02:** no source says whether their buttons are kept for each profile. `rapoo-control`'s `PROTOCOL.md` 4.6 has a question for the profile in use (`B7`), and its memory map of these mice gives one fixed place; that other lines store profiles differently it says itself. Without that answer a change could land in a profile that is not in use.
+
+**Closed:** media keys (rapoo-vt7max-linux writes them low byte first, `rvt` and A HUB high byte first), the wheel (two ways to write it), macros (a button that plays one is shown and left), profile names and switching, the 11 newer mice that A HUB 1.0.19 does not list (VT2 Air MAX V2, Gen 3 models and others), the office mice.
 
 ### Never sent
 
@@ -2479,7 +2531,7 @@ ids and what each mouse has in `models.rs`, the commands and the never-sent list
 | L | [DenzoNL/lamzuctl d16e85ae](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md): Lamzu's web app Aurora 1.0.40, its list of mice and receivers (`device_db.rs`) and its commands; its author changed a Maya X on Windows | MIT | official, and a real device |
 | W | [Creationsss/wl-mouse 946cc06f](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json): the list of mice in WL MOUSE HUB 1.0.47, as it is | AGPL-3.0 | official |
 | H | [ARTJ1/WLMouseHub 3166992d](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md): the commands of that app, tried on a HUAN | none | official, and a real device |
-| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): a Thorn V2 on Linux, every setting written and read back | MIT | a real device |
+| A | [ak4duy/lamzu-hub-linux f0755ac6](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6): on Linux a Thorn V2 of the 54H20, revision 2 (mouse id 0040, `model.rs` 4), behind its 8000 Hz receiver, every setting written and read back; by its cable it was only read | MIT | a real device |
 | B | [man1akmn/BeastHub b366ffbe](https://github.com/man1akmn/BeastHub/tree/b366ffbe): a Beast Max behind its receiver | MIT | a real device |
 | M | [OpenMouse mouse-protocol ef29e64d](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/lamzu-inca-testing.md): an Inca 8K behind its receiver, with its answers | AGPL-3.0 | a real device |
 
@@ -2507,17 +2559,29 @@ polling rate, sleep and debounce. A change is of the profile in use.
 
 Rate: 125 to 1000 Hz by the cable of most; from 500 to 8000 Hz on the Lamzu receivers of 8000 Hz and the cables of the nRF54H20 and LM20 lines; from 125 to 8000 Hz on the receivers of WLmouse and the cables of the HUAN, HUAN M, Beast G and Beast X V2.
 
-Tried by others: everything on a Thorn V2 (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+Tried by others: everything on a Thorn V2 (54H20, revision 2) (A) and a HUAN (H); profile, DPI, rate and sleep on a Maya X (L); DPI and rate on a Beast Max (B). On every other mouse the app and `dcx` say that nobody is known to have.
+
+**Corrected 2027-01-02:** until then the app took the older Thorn V2 (37B0:0021) for the mouse of source A, and showed its settings as tried. No source says that anybody changed anything on an 0021; it now says that nobody is known to have. The 8000 Hz receiver 0032 comes with both revisions of the 54H20 one, so it is asked which mouse it has.
 
 ### What stays closed
 
 - **A resolution for each direction:** the maker's app writes the stages again after it. A mouse that has it on takes no change of its stages here.
 - **No row in the app, or nobody tried it:** angle of the sensor, glass mode, frame rate, high-speed mode, light of the receiver, light, distance.
-- **Buttons and macros:** not built yet.
+- **Macros:** not built. A button that plays one is shown and left as it is.
+
+### Buttons
+
+Added 2027-01-01 (owner's yes for the button commands of these brands). `lamzu/buttons.rs`. Class 3, command 0, for the profile in use: `[profile, button, 0, kind, length, bytes]`; the question sends kind `FF` and length 10. Buttons: 1 left, 2 right,
+3 wheel click, 4 back, 5 forward; on the Thorn V2 of the 54H20, revision 2, also 20, the DPI button. Both makers' web apps say this: [Lamzu's](https://github.com/DenzoNL/lamzuctl/blob/d16e85ae5c76af596c123ba99b288505a99a5950/PROTOCOL.md) (12.1 to 12.4, `sm.SetButton`, official)
+and [WLmouse's](https://github.com/ARTJ1/WLMouseHub/blob/3166992d317bf0ae7f432a57719c0dbd2de15c24/docs/PROTOCOL.md) (official). What each rests on: for **Lamzu** the reading of its app alone, which names the button ids once for all the mice it serves (12.3, its list `Q2`) and says nothing model by model; for **WLmouse** its data file [env-models.json](https://github.com/Creationsss/wl-mouse/blob/946cc06f43859a39ad2c3a40cf3b065638c9c52c/data/env-models.json) too, which gives each of its 13 mice the same five (`KeyBindingSeq`). That file has no Lamzu mouse in it. Both are official readings, so both makers' mice meet H2. The DPI button is there only on that revision (id 0040), where
+[lamzu-hub-linux](https://github.com/ak4duy/lamzu-hub-linux/tree/f0755ac6) changed it on a real one; on the other models it has no second source that a person can press it, so it is not shown.
+
+**A button can get:** a mouse button, a key with Ctrl, Shift, Alt or the logo key, a media key, DPI up, down or next, or nothing. The left and the right button are read and never written; the guard takes no other number than 3, 4, 5 and 20.
+**Closed:** macros, rapid fire (type 2, shown as it is), polling, lift-off and performance cycling. On that revision the app says nothing is untried; on every other mouse that nobody is known to have tried.
 
 ### Never sent
 
-Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, buttons, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
+Factory reset (the same command starts a firmware update), the reset of a profile, the ids of the receiver, the serial number, macros, and every command that writes or erases the firmware. `lamzu/mod.rs`, `NEVER_SENT`.
 
 ### Not known
 
@@ -2557,8 +2621,21 @@ Tried by others: on a Lamzu Atlantis Mini all of it, on an OG V2 DPI, rate and l
 
 **Linux:** the interface with the settings also has system and media keys, and which others nobody says for every one, so there is no rule for it and the helper program asks. **Windows** opens only the collection FF02:0002. **macOS:** listed, not opened.
 
-**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** buttons, macros, colours,
-light, profiles, performance mode. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
+**Weak points:** the 4K receiver of a Thorn left the USB bus for a second after each change of the rate, that of a Maya did not (M): then the app says that the change is not certain, though the mouse may have taken it, and shows the right value at the next look. **Closed:** macros, colours,
+light, performance mode.
+
+**Choosing the profile** (2027-01-01). Four profiles, read with `0E` and set with `0F` (0 to 3). Atlantis: Lamzu's web app (`lamzuctl` `d16e85ae`, section 14) and an Atlantis Mini switched and back (OpenMouse, `lamzu-atlantis-testing.md`, "Onboard profiles"). Pulsar: Fusion 1.3.3 and what it writes (`pulsar-mouse-linux`, `nordic.py`). Nobody is known to have switched it on a Pulsar of these. The Redragon M933-ULT has only the question.
+
+**Buttons** (2027-01-01, owner's yes for the button commands of these brands). The same four bytes at `60` as the mice of ATK, and the keys of a button at `100`; `atk/buttons.rs`.
+
+| | Buttons | Sources |
+| --- | --- | --- |
+| Atlantis generation of Lamzu | left, right, wheel, back, forward, the DPI button on the bottom | Lamzu's web app, the kinds "from Ka enum", 96 and 256: [lamzuctl 88559734](https://github.com/DenzoNL/lamzuctl/blob/88559734f3a59c9a44b6708cdd4e79cd6695d382/PROTOCOL.md) (later kept only as its section 14); [lamzu-cfg](https://github.com/LeadSun/lamzu-cfg/blob/51c087919f731d55ef593b8006030b8aecc97676/src/atlantis.rs), on an Atlantis Mini Pro |
+| Pulsar | left, right, wheel, back, forward | Pulsar's Fusion 1.3.3, `Cfg.ini` (KM 10: `rcKey1-5`), with what Fusion and Pulsar's web app write, as [pulsar-mouse-linux](https://github.com/packerlschupfer/pulsar-mouse-linux/blob/7c7198d4b419eddbb7fef17ce00a9910d9a4998a/src/pulsar_mouse/drivers/nordic.py) reads them; buttons and key combinations written on a real Xlite V3 |
+
+The left and the right button are never changed. A Pulsar button gets no wheel or sideways scroll (its program has no such kind). The second pair on the right side of the X2A and X2 Custom models (KM 14) is not shown: which slot is which rests on one user's reading. Tried by
+somebody only on the Pulsar Xlite V3; on the others the app and `dcx` say that nobody is known to have.
+**Closed: the Redragon M933-ULT.** Only [m933-configurator](https://github.com/ladishash/m933-configurator/blob/a9fa26b2d005b8135462f0a9328921f15d9eb572/configurator/M933.cs) says what is on its buttons (set in Redragon's app and read back); OpenMouse's reading of the same mouse does not touch them. One ordinary source: looked at again 2027-01-02. Its comparison of memory after changes in Redragon's app is not a reading of that app which names the place in it, and "Try it" is built for single settings, not for a map of buttons. **Newer Pulsar mice** (vendor 3710) are not listed yet: `docs/brands.md`.
 
 ## Ninjutso
 
@@ -2589,7 +2666,9 @@ so there C and M are two sources; nobody is known to have changed anything on on
 
 An answer does not say which stage it is of, so another question comes between two stages. **Linux:** no source lists every collection of the interface, so there is no rule for it and the helper program asks. **Windows** opens only FF01:0001. **macOS:** listed, not opened.
 
-**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
+**Never sent:** buttons, another profile, factory reset (`14`), pairing (`1A`), the number of stages.
+
+**Buttons stay closed** (2027-01-01). Only [ClickSync](https://github.com/Nuitfanee/ClickSync/blob/3a945428b25bf6b2db0e8750f819666caff9cda5/src/protocols/protocol_api_ninjutso.js) has a button map, for a Sora V3, and it is an ordinary source with nobody's real change. OpenMouse, ninjutso-rs and the battery projects have none for the TEN or the Sora V3. Looked at again 2027-01-02: one ordinary source allows no more than "Try it", which is built for single settings, not for a map of buttons. **Closed:** angle, system mode, click settings, light of the receiver: no row in the app.
 
 **Not listed, and what is missing:** the **Sora V2** (1915:AE11 to AE16, receivers AE1C, AE8C and AE8A): four projects read its battery with feature report 5 on usage page FFA0, and none says the usage or the interface; one report of "Check my device" would settle it. The **Sora V1** (248A:5B2E, 5B2F):
 one source ([M](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/ninjutso-sora-v1-testing.md)); its battery can be read, its settings can not.
@@ -2619,7 +2698,11 @@ itself on Linux (with the rule file), Windows and macOS.
 | Motion sync | yes |
 | Sleep | never to 60 minutes |
 
-Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light, buttons. **Never sent:** firmware, serial number, buttons, the stage it begins with.
+Others changed all of these on both (V, O). **Closed:** debounce (two times, one for the main buttons and one for the others: no row in the app), light. **Never sent:** firmware, serial number, the stage it begins with.
+
+**Buttons** (2027-01-01, owner's yes for the button commands of these brands), `glorious/buttons.rs`: command `BB 18` for one button, `98` to read it: its number (0 left, 1 right, 2 wheel click, 7 forward, 8 back, 19 DPI; 21, the dock's, is not shown) and five bytes. O's
+`o3.py` (`BUTTONS`, `ACTIONS`, made from recordings of Glorious CORE with a Model O 3) and V's reading of CORE 2.1.23 (`MouseFunctionToHIDMap`). Offered: a mouse button, scroll up and down, a key with modifiers, a media key, DPI up and down, nothing. The left and the
+right button are read and never written. A button can also turn modifiers only, which is shown. **Closed:** DPI shift, macros, the function numbered `8 2`, which one reading calls lighting and the other profile. Nobody is known to have changed a button on a Model D 3; on the O 3 its author did.
 
 **Battery only**, by cable and receiver, 258A with interface 2 and the collection FFFF:0000 alone: Model O Wireless (2011, 2022), O- Wireless (2013, 2024), D Wireless (2012, 2023), D- Wireless (2014, 2025), O Pro Wireless (2015, 2027), O 2 Pro (2019, 2033), D 2 Pro (201A, 2034), O 2 Pro 4K/8K (201B, 2035), D 2 Pro
 4K/8K (201C, 2036), Series One Pro (2018, 2031), Series Two Pro (201D, 2039). Their settings can be written and not read, so nothing is changed on them. One project has the ids of the Model O and D the other way round; B, M and K do not.
@@ -2650,7 +2733,7 @@ The number of stages and the stage in use stay as they are: the sources have ano
 
 ## AULA
 
-Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. Only the battery is read. The code is in `crates/dc-protocol/src/input/aula/`.
+Mice only. Added 2026-12-28 from published sources; **nothing here was tried by us**, and we did not open or download anything of AULA. The battery is read, and by the cable the buttons (below); no other setting. The code is in `crates/dc-protocol/src/input/aula/`.
 
 | Source | Licence | Kind |
 | --- | --- | --- |
@@ -2666,8 +2749,12 @@ Mice only. Added 2026-12-28 from published sources; **nothing here was tried by 
 Several mice share an id and only a longer conversation says which one it is, so the app names the series. An answer counts only when it repeats the command: a relative of the V9 (WALLHACK, in OpenMouse) does, and of the V9 itself no source shows an answer. If it does not, the app shows no battery.
 The interface also sends keys, so on **Linux** the helper program asks, **Windows** opens only the maker's collection, and on **macOS** they are listed and not opened.
 
-**Settings are not built.** For the V9 and X9 series one official source has them all (DPI, rate, lift-off, motion sync, straight lines, debounce, sleep), in one block of 128 bytes that is written in 3 to 6 pieces between a beginning and an end. **Never sent:** that block, buttons,
+**Settings are not built.** For the V9 and X9 series one official source has them all (DPI, rate, lift-off, motion sync, straight lines, debounce, sleep), in one block of 128 bytes that is written in 3 to 6 pieces between a beginning and an end. **Never sent:** that block,
 macros, factory reset, pairing.
+
+**Buttons, by the cable** (2027-01-01, owner's yes for the button commands of these brands), `aula/buttons.rs`. Source: the same reading of AULA HUB (`docs/PROTOCOL.md`, "Commands" and "Button matrix"). Command `07` reads the table of when the mouse was new, `08` that of now, and `09` writes it, between `01` and `02`. Eleven slots of three bytes; which slot is which button shows in the table of when it was new. A change writes the table as it was read with one slot changed, then reads it again. By the cable the table goes in one report, and the guard refuses one that has not exactly one left and one right click. Over a receiver it would go in two pieces, so nothing is read or written there. **Nobody is known to have changed a button on one**, and the app says so. Offered: a mouse button, a key with modifiers, a media key, DPI up, down and next. **Closed:** off (no source says how), macros, rapid fire.
+
+**Settings, not built (2027-01-02):** they are one block of 128 bytes, read with `05` and written whole with `06` (`docs/PROTOCOL.md`, "Config block"). `06` is on the never-sent list, and the owner's yes for these mice covered the button commands only.
 
 **Not listed:** the **SC380 Pro** (receiver 258A:0138): [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/aula-sc380-pro.md) read AULA's program and a real one, which is enough for its battery, DPI and
 rate. But its settings come together with keys and its reports have 520 bytes, and the helper program for Linux carries 65: first that has to grow. SC590 Pro (B6A4:4000, 4001: one source), SC680 (it sends its battery unasked, together with keys), SC800, SC830 (one source each, settings only written), Kunlun X5 (one source).

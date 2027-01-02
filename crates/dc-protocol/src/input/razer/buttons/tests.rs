@@ -1262,3 +1262,38 @@ proptest! {
         prop_assert!(matches!(talk.outcome(), KeyOutcome::NotRead(_)));
     }
 }
+
+#[test]
+fn the_only_right_click_stays_wherever_it_sits() {
+    // The maker's app gave the right button's click to the wheel button.
+    let mut mouse = Mouse::new();
+    mouse.set(2, [1, 1, 3, 0, 0, 0, 0]);
+    mouse.set(3, [1, 1, 2, 0, 0, 0, 0]);
+    let mut backup = back_up(&mouse.read()).unwrap();
+    let talk = change(
+        self::mouse(),
+        0,
+        &mut backup,
+        KeyPosition(3),
+        KeyChange::Off,
+        at(0),
+    );
+    assert_eq!(
+        mouse.run(talk.unwrap()),
+        KeyOutcome::Refused(NotChanged::RightClick)
+    );
+    assert_eq!(mouse.writes.len(), 0);
+}
+
+#[test]
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
+    let reading = Mouse::new().read();
+    crate::input::clicks::tests::clicks_at_every_cut(&reading, [1, 2, 3, 4, 5], |block, _| block);
+}
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = Mouse::new().read();
+    let refused = crate::input::clicks::refused::of(mouse(), &reading, 4);
+    assert_eq!(refused, Vec::<String>::new());
+}

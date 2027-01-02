@@ -203,7 +203,7 @@ const ALONE: (u16, u16) = (0x373B, 0x124C);
 /// Whether what the buttons of `model` do can be read: not of the mice of Lamzu and Pulsar.
 #[must_use]
 pub(crate) fn has_buttons(model: &Model) -> bool {
-    series::of(model).is_none()
+    series::of(model).is_none_or(|s| s.buttons().is_some())
 }
 
 /// Whether the interface with the settings of `model` also sends keys, or it is not known that it does not. Then it is
