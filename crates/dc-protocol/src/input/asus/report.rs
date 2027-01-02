@@ -1,9 +1,10 @@
 //! The reports: how one is built, what answers it, and which ones may be sent.
 
+use super::buttons;
 use super::talk::Reply;
 use super::{
-    BOOSTER, FIELD, LENGTH, LIGHT, MOUSE, PAIRS, POWER, PROFILE, RECEIVER, SAVE, SENSOR, SET_LIGHT,
-    SET_POWER, SET_PROFILE,
+    BOOSTER, BUTTONS, FIELD, LENGTH, LIGHT, MOUSE, PAIRS, POWER, PROFILE, RECEIVER, SAVE, SENSOR,
+    SET_BUTTON, SET_LIGHT, SET_POWER, SET_PROFILE,
 };
 
 /// What a mouse says that sleeps, is out of reach, or does not take this.
@@ -106,7 +107,12 @@ pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
 fn may(command: u16, rest: &[u8]) -> bool {
     let zero = |from: usize| rest.iter().skip(from).all(|b| *b == 0);
     match (command, rest) {
-        (PROFILE | POWER | PAIRS | SAVE, _) => zero(0),
+        // Of the buttons, the one group that every mouse with these has.
+        (PROFILE | POWER | PAIRS | SAVE | BUTTONS, _) => zero(0),
+        // One button, never the left or the right one, to what a source says or the mouse had.
+        (SET_BUTTON, [0, 0, source, 1, code, kind, ..]) => {
+            buttons::writable_source(*source) && buttons::may_do(*code, *kind) && zero(6)
+        }
         (SENSOR, [part, ..]) => matches!(part, 0 | 2 | 3) && zero(1),
         (LIGHT, [zone, ..]) => *zone < EVERY_ZONE && zero(1),
         (BOOSTER, [2, ..]) => zero(1),

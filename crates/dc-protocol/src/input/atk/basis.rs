@@ -11,6 +11,8 @@ use super::{V1, V2};
 /// What can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Part {
+    /// Which profile is used.
+    Profile,
     Rate,
     Stages,
     /// The colours of the stages.
@@ -79,6 +81,18 @@ const fn lamzu(place: &'static str) -> Basis {
             "OpenMouse-Project/mouse-protocol",
             OPENMOUSE_SERIES,
             "docs/lamzu-atlantis-testing.md, Flash fields",
+        ),
+    }
+}
+
+/// Pulsar's own program: its data file, and what it was seen to write, with buttons changed on a real Xlite V3.
+const fn fusion(place: &'static str) -> Basis {
+    Basis::Official {
+        place,
+        read_in: (
+            "packerlschupfer/pulsar-mouse-linux",
+            "7c7198d4b419eddbb7fef17ce00a9910d9a4998a",
+            "src/pulsar_mouse/drivers/nordic.py",
         ),
     }
 }
@@ -369,6 +383,81 @@ pub(super) static BASES: &[(u8, Part, Basis)] = &[
             ),
         ]),
     ),
+    (
+        ATLANTIS,
+        Part::Buttons,
+        Basis::Separate([
+            (
+                "DenzoNL/lamzuctl",
+                "88559734f3a59c9a44b6708cdd4e79cd6695d382",
+                "PROTOCOL.md, Function Types (from Ka enum), 96 KeyFunction",
+            ),
+            (
+                "LeadSun/lamzu-cfg",
+                LAMZU_CFG,
+                "src/atlantis.rs, action_from_raw",
+            ),
+        ]),
+    ),
+    (
+        ATLANTIS,
+        Part::Keys,
+        Basis::Separate([
+            (
+                "DenzoNL/lamzuctl",
+                "88559734f3a59c9a44b6708cdd4e79cd6695d382",
+                "PROTOCOL.md, Function Types (from Ka enum), 256 ShortcutKey",
+            ),
+            ("LeadSun/lamzu-cfg", LAMZU_CFG, "src/atlantis.rs, COMBOS"),
+        ]),
+    ),
+    (
+        PULSAR,
+        Part::Buttons,
+        fusion("Pulsar Fusion 1.3.3, Cfg.ini KM, rcKey1-5, slots from 0x60"),
+    ),
+    (
+        PULSAR,
+        Part::Keys,
+        fusion("Pulsar Fusion 1.3.3, ShortcutKey records from 0x100"),
+    ),
+    (
+        V1,
+        Part::Profile,
+        Basis::Separate([
+            (
+                "NasirA1991/atk-control",
+                "a976598af2d13d278e64f6c38a1022a527a361e8",
+                "atk_control/protocol.py, command 0x0F",
+            ),
+            (
+                "azaek/hrtz",
+                "5bd271814ede92d9fd8dcde4f75433a0e755601a",
+                "docs/PROTOCOL.md, ATK",
+            ),
+        ]),
+    ),
+    (
+        ATLANTIS,
+        Part::Profile,
+        Basis::Separate([
+            (
+                "DenzoNL/lamzuctl",
+                "d16e85ae5c76af596c123ba99b288505a99a5950",
+                "PROTOCOL.md 14, 14 get profile, 15 set profile",
+            ),
+            (
+                "OpenMouse-Project/mouse-protocol",
+                OPENMOUSE_SERIES,
+                "docs/lamzu-atlantis-testing.md, Onboard profiles",
+            ),
+        ]),
+    ),
+    (
+        PULSAR,
+        Part::Profile,
+        fusion("Pulsar Fusion 1.3.3, profile commands 0x0E and 0x0F, four profiles"),
+    ),
     (PULSAR, Part::Rate, pulsar("pulsar_battery/cli.py, polling")),
     (
         PULSAR,
@@ -453,22 +542,26 @@ pub(super) fn is_based(of: u8, part: Part) -> bool {
 }
 
 use Part::{
-    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, Motion, RadioSleep, Range, Rate,
-    Ripple, Rotation, SensorMax, SensorMode, Sleep, Stages, Straight,
+    Buttons, Colours, Debounce, Heights, Keys, LiftOff, Light, Motion, Profile, RadioSleep, Range,
+    Rate, Ripple, Rotation, SensorMax, SensorMode, Sleep, Stages, Straight,
 };
 
 const R1_PRO: &[Part] = &[
-    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light, Buttons,
-    SensorMode,
+    Profile, Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light,
+    Buttons, SensorMode,
 ];
 const EVERYTHING_BUT_KEYS: &[Part] = &[
-    Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light, Buttons,
-    SensorMode, SensorMax, Rotation, Range,
+    Profile, Rate, Stages, Colours, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Light,
+    Buttons, SensorMode, SensorMax, Rotation, Range,
 ];
 const NO_LIGHT_OR_BUTTONS: &[Part] = &[
     Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple,
 ];
 const SERIES: &[Part] = NO_LIGHT_OR_BUTTONS;
+/// The same, and the profile switched and back.
+const SERIES_AND_PROFILE: &[Part] = &[
+    Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, Profile,
+];
 
 /// Second protocol, CID, MID, and what an owner is known to have changed on such a mouse and read back.
 ///
@@ -478,7 +571,7 @@ const SERIES: &[Part] = NO_LIGHT_OR_BUTTONS;
 static TRIED: &[(bool, u8, u32, &[Part])] = &[
     // Motion sync and ripple control: the same, `OpenMouse` at `ef29e64d` for 1,3 and 2,39.
     // A9 Ultimate, A9 Ultra Max 2.0 Tri-Mode, A9 Ultimate+.
-    (false, 1, 3, &[Rate, Stages, Colours, Heights, Straight, Ripple, Light, Buttons, Rotation]),
+    (false, 1, 3, &[Profile, Rate, Stages, Colours, Heights, Straight, Ripple, Light, Buttons, Rotation]),
     (false, 1, 37, &[Rate, Stages, Debounce, Sleep, Straight, Motion, Ripple, Buttons]),
     (false, 1, 53, &[Rate, Stages, Heights, Debounce, RadioSleep, Straight, Buttons, Keys]),
     // R1 Pro, R1 Pro Max.
@@ -494,6 +587,8 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (false, 2, 54, EVERYTHING_BUT_KEYS),
     (false, 2, 67, &[Rate, Stages, Light, Buttons]),
     (false, 2, 83, &[Rate, Stages, LiftOff, Debounce, Sleep, Straight, Motion, Ripple, SensorMode]),
+    // A Pulsar Xlite V3 by its receiver: `pulsar-mouse-linux` `7c7198d4`, `nordic.py`, "Status".
+    (false, 6, 7, &[Buttons, Keys]),
     // Pulsar X2H Mini: `OpenMouse` `ef29e64d`, `docs/pulsar-x2h-mini-testing.md`.
     (false, 6, 0x0D, &[Rate, Stages, LiftOff, Debounce, Straight, Motion, Ripple]),
     // Redragon M933-ULT, by its cable and behind its receiver: `docs/redragon-m933-ult.md`.
@@ -501,7 +596,7 @@ static TRIED: &[(bool, u8, u32, &[Part])] = &[
     (false, 23, 47, SERIES),
     // Lamzu Atlantis OG V2, Atlantis Mini, Thorn, Maya: `docs/lamzu-atlantis-testing.md`, `-thorn-`, `-maya-`.
     (false, 11, 1, &[Rate, Stages, LiftOff]),
-    (false, 11, 2, SERIES),
+    (false, 11, 2, SERIES_AND_PROFILE),
     (false, 11, 3, &[Rate]),
     (false, 11, 4, &[Rate, Stages, LiftOff, Debounce, Motion]),
     // R1 NK, R1 S NK, R1 SE+, A9 Plus 3.0.
@@ -523,9 +618,9 @@ mod tests {
     use super::super::identities::ROWS;
     use super::*;
 
-    const PARTS: [Part; 18] = [
-        Rate, Stages, Colours, LiftOff, Heights, Debounce, Sleep, RadioSleep, Straight, Light,
-        Buttons, Keys, Motion, Ripple, SensorMode, SensorMax, Rotation, Range,
+    const PARTS: [Part; 19] = [
+        Profile, Rate, Stages, Colours, LiftOff, Heights, Debounce, Sleep, RadioSleep, Straight,
+        Light, Buttons, Keys, Motion, Ripple, SensorMode, SensorMax, Rotation, Range,
     ];
     /// What only the first protocol has here.
     const FIRST: [Part; 7] = [
@@ -546,12 +641,14 @@ mod tests {
                 let of = |b: &&(u8, Part, Basis)| (b.0, b.1) == (protocol, part);
                 let bases: Vec<_> = BASES.iter().filter(of).collect();
                 // The second protocol's mice with a light were never seen: none is offered there. It has one time to sleep.
-                // The mice of Lamzu and Pulsar have no light, buttons or heights here.
+                // The mice of Lamzu and Pulsar have no light or heights here, and no two sources say the M933's buttons.
                 let of_series = [ATLANTIS, PULSAR, M933].contains(&protocol);
                 let none = if of_series {
-                    FIRST.contains(&part) || [Heights, Buttons, Keys].contains(&part)
+                    FIRST.contains(&part)
+                        || part == Heights
+                        || protocol == M933 && [Buttons, Keys, Profile].contains(&part)
                 } else {
-                    protocol == V2 && FIRST.contains(&part)
+                    protocol == V2 && (FIRST.contains(&part) || part == Profile)
                 };
                 let expected = usize::from(!none);
                 assert_eq!(bases.len(), expected, "{protocol} {part:?}");

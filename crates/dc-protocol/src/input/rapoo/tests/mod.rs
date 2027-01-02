@@ -18,6 +18,7 @@ use super::super::fetched::{Fetch, Fetcher};
 use super::super::settings::{Dialog, Settings, change, read};
 use super::super::{Channel, Exchange, Found, Model, ask, find};
 
+mod buttons;
 mod guard;
 mod listing;
 mod power;

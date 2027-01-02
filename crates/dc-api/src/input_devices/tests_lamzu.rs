@@ -12,7 +12,7 @@ use crate::peripherals::Charge;
 
 /// Receivers that come with one mouse.
 const INCA: u16 = 0x0010;
-const THORN: u16 = 0x0023;
+const THORN: u16 = 0x002E;
 
 /// The answers, without the profile, by class and command.
 const SAYS: [(u16, &[u8]); 11] = [
@@ -63,6 +63,8 @@ impl State {
         let profile = frame[6];
         match command {
             0x0085 => said.push(1),
+            // The receiver says which mouse it has: the Thorn V2 of the 54H20, revision 2.
+            0x008B => said.extend([0, 0, 0x37, 0xB0, 0, 0x40]),
             0x0083 => said.extend(&self.says[&command]),
             asked if asked & 0x80 != 0 => {
                 said.push(profile);
@@ -186,7 +188,10 @@ fn a_mouse_is_named_read_and_changed() {
     let rig = rig(Mouse::new(THORN));
     let one = rig.opened();
     assert_eq!(one.state, InputState::On);
-    assert_eq!(one.peripheral.name.as_deref(), Some("Lamzu Thorn V2"));
+    assert_eq!(
+        one.peripheral.name.as_deref(),
+        Some("Lamzu Thorn V2 (54H20, revision 2)")
+    );
     let level = one.battery().and_then(Reading::value).unwrap();
     assert_eq!(level.charge, Charge::Percent(Percent::new(100).unwrap()));
     assert_eq!(one.settings_not_tried(), None);

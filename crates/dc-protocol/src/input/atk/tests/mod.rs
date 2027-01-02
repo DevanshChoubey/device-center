@@ -188,6 +188,7 @@ fn a_real_r1_pro_is_read_as_its_app_showed_it() {
     let known = mouse.read((0x3554, 0xF58A));
     let fields: Vec<_> = known.offers.iter().map(|o| o.field).collect();
     let wanted = [
+        InputField::Profile,
         InputField::DpiStages,
         InputField::PollingRate,
         InputField::LiftOff,

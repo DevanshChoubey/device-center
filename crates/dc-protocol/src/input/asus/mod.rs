@@ -11,6 +11,7 @@
 //! lights. Which model rests on what: `models.rs` and `docs/input-id-audit.md`, "ASUS ROG and TUF".
 
 mod battery;
+pub(super) mod buttons;
 mod models;
 mod report;
 pub mod settings;
@@ -45,6 +46,8 @@ pub(super) const LIMIT: Duration = Duration::from_millis(600);
 
 /// Which profile and which stage are used.
 pub const PROFILE: u16 = 0x1200;
+/// What the buttons do, by group.
+pub const BUTTONS: u16 = 0x1205;
 /// The light of a zone.
 pub const LIGHT: u16 = 0x1203;
 /// Resolutions, their colours, and the other settings of the sensor.
@@ -55,6 +58,8 @@ pub const POWER: u16 = 0x1207;
 pub const BOOSTER: u16 = 0x7D20;
 /// What the Omni receiver carries.
 pub const PAIRS: u16 = 0xA000;
+/// Changing what one button does.
+pub const SET_BUTTON: u16 = 0x5121;
 /// Using another profile.
 pub const SET_PROFILE: u16 = 0x5002;
 /// Storing what was changed.
@@ -153,7 +158,9 @@ pub const SENT: &[Sent] = &[
     sent(PROFILE, "profile and stage", Purpose::Ask, (squire!("protocol.json#L121"), true), (ratbag!("src/asus.c#L38"), true)),
     sent(POWER, "battery", Purpose::Ask, (gear_link!("L1548"), true), (squire!("protocol.json#L37"), true)),
     sent(SENSOR, "sensor", Purpose::Ask, (squire!("protocol.json#L133"), true), (ratbag!("src/asus.c#L36"), true)),
+    sent(BUTTONS, "buttons", Purpose::Ask, (squire!("protocol.json#L235"), true), (ratbag!("src/asus.c#L37"), true)),
     sent(LIGHT, "light", Purpose::Ask, (squire!("protocol.json#L170"), true), (ratbag!("src/asus.c#L35"), true)),
+    sent(SET_BUTTON, "set a button", change(BUTTONS), (gear_link!("L1881"), true), (ratbag!("src/asus.c#L41"), true)),
     sent(SET_PROFILE, "use a profile", change(PROFILE), (gear_link!("L1840"), true), (ratbag!("src/asus.c#L42"), true)),
     sent(SAVE, "store", change(PROFILE), (gear_link!("L1840"), true), (squire!("protocol.json#L506"), true)),
     sent(FIELD, "first resolution", change(SENSOR), (gear_link!("L1840"), true), (squire!("protocol.json#L506"), true)),
@@ -180,7 +187,6 @@ pub const NEVER_SENT: &[NeverSent] = &[
     never(0x1212, "serial number", "it tells one mouse from every other"),
     never(0x1201, "buttons", "it is what the buttons do right now"),
     never(0x5004, "factory reset", "it clears all profiles"),
-    never(0x5121, "button", "what a button does is not offered yet"),
     never(0x5122, "rapid fire", "no second source"),
     // ASUS Gear Link calls it `setCalibration`: the height goes with the surface, and one other byte starts a calibration.
     never(0x5135, "height and surface", "calibration"),
