@@ -396,9 +396,9 @@ pub const fn class(model: &Model) -> DeviceClass {
 
 const fn parts(model: &Model) -> &'static [Part] {
     match model.body {
-        // Baseus' report names no side (`dc_protocol::earbuds`, its battery answer).
+        // Baseus' report names no side, and no source says which models tell a case's battery (`dc_protocol::earbuds`, its battery answer).
         Body::Earbuds if matches!(model.protocol, Protocol::Baseus | Protocol::BaseusWrapped) => {
-            &[Part::FirstEarbud, Part::SecondEarbud, Part::Case]
+            &[Part::FirstEarbud, Part::SecondEarbud]
         }
         Body::Earbuds => &[Part::Left, Part::Right, Part::Case],
         Body::EarbudsOnly => &[Part::Left, Part::Right],

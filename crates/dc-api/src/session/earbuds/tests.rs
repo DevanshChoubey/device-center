@@ -1562,8 +1562,6 @@ async fn a_wrapped_baseus_is_read_and_changed() {
         (10, baseus_in("19 00 10 12 10 12")),
         (10, baseus_out(1, "02")),
         (20, baseus_in("02 46 00 50 01")),
-        (20, baseus_out(1, "27")),
-        (30, baseus_in("27 5a")),
         (30, baseus_out(1, "33")),
         (40, baseus_in("33 01 66 02")),
         (40, baseus_out(1, "23")),
@@ -1577,8 +1575,7 @@ async fn a_wrapped_baseus_is_read_and_changed() {
         e.levels(),
         [
             (Part::FirstEarbud, Some(70)),
-            (Part::SecondEarbud, Some(80)),
-            (Part::Case, Some(90))
+            (Part::SecondEarbud, Some(80))
         ]
     );
     let is = |choice| Some(WriteState::Confirmed(choice));
@@ -1750,11 +1747,7 @@ impl Framing {
         ];
         let earbuds = self.name.ends_with("M4s");
         if earbuds {
-            out.extend([
-                (20, (self.says)("02 46 00 50 01")),
-                (20, (self.ask)("27")),
-                (30, (self.says)("27 5a")),
-            ]);
+            out.push((30, (self.says)("02 46 00 50 01")));
         } else {
             out.push((30, (self.says)("02 46 00 00 01")));
         }
@@ -1877,11 +1870,7 @@ async fn a_late_answer_confirms_nothing_on_a_baseus() {
         lines.extend([(200, (f.ask)("19")), (210, (f.says)("19 00 10 12 10 12"))]);
         lines.extend([(210, (f.ask)("02"))]);
         if f.name.ends_with("M4s") {
-            lines.extend([
-                (220, (f.says)("02 46 00 50 01")),
-                (220, (f.ask)("27")),
-                (230, (f.says)("27 5a")),
-            ]);
+            lines.push((230, (f.says)("02 46 00 50 01")));
         } else {
             lines.push((230, (f.says)("02 46 00 00 01")));
         }

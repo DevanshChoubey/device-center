@@ -377,9 +377,10 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. The unwrapped models say nothing about the length, so only the answers whose length the app's handlers use are read
   (PairFree takes them from the MH1 for every model, which is an assumption); what comes with another is dropped and asked again. The wrapped models: `78 9C`, the length of the whole, `02`, a category, the
   length of the message, the message, and CRC-16/MODBUS of all before it, high byte first.
-- **Sent:** firmware 19, battery 02, the case's battery 27 (earbuds), noise control 33/34, game mode 23/24, bass boost 53/54.
+- **Sent:** firmware 19, battery 02, noise control 33/34, game mode 23/24, bass boost 53/54.
 - **Earbuds' two batteries:** `docs/baseus/COMMANDS.md` says that the panel and the product decide which position of the `02` answer is which ear. No source says it
-  for a model, so they are shown as earbud 1 and earbud 2, with no side. The case is the `27` answer, as `BaseusTalk` takes it for earbuds.
+  for a model, so they are shown as earbud 1 and earbud 2, with no side. The `27` answer is the case or the main unit "where that panel consumes it", and no source
+  says which panels do, so it is not asked for and no case battery is shown.
 - **Noise control:** off `00 ff`, transparency `02 ff` (or the kind the earbuds last told), noise cancelling `01 scene`: adaptive 68, indoor 66, outdoor 67, commuting 65, travelling 6C, or a strength 1 to 10 where the
   app has a slider. A model for which the app has no list of scenes has one "noise cancelling", sent with `ff`. A value the model does not offer is shown as unrecognised and not replaced,
   as is noise cancelling reported with scene or strength `00`.

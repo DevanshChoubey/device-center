@@ -522,17 +522,120 @@ const HONOR_NOISE: [(&str, &str); 6] = [
     ("HONOR Earbuds X10 Pro", "BTV-ME10-00T19C"),
 ];
 
-// provenance: derived-doc: PairFree 67877f4 docs/honor/PROTOCOL.md section 3 (noise control is read
-// as level and mode, written as mode and level, and the level in use goes with every mode) and
-// data/honor/devices.json. Made in that layout; nobody is known to have tried it on these models.
+/// What an Honor model says about noise control, and the change it is sent: the level byte and the mode as it reports them.
+fn honor_says(level: u8, mode: u8) -> String {
+    made("in", 0x2B2A, &[(1, &[level, mode])])
+}
+
+/// The mode's byte in these frames.
+fn mode_byte(mode: NoiseMode) -> u8 {
+    match mode {
+        NoiseMode::Off => 0,
+        NoiseMode::NoiseCancelling => 1,
+        NoiseMode::Awareness => 2,
+    }
+}
+
+fn honor_change(mode: u8, second: u8) -> String {
+    made("out", 0x2B04, &[(1, &[mode, second])])
+}
+
+/// Connects an Honor model that says `said`, then asks for each of `wanted`, sending the change and hearing the answer after it.
+async fn honor_changes(
+    name: &str,
+    number: &str,
+    said: (u8, u8),
+    wanted: &[(NoiseMode, u8, (u8, u8))],
+) {
+    let number = info(number);
+    let mut lines = vec![
+        (0, ASK_INFO.to_owned()),
+        (0, ASK_BATTERY.to_owned()),
+        (100, number),
+        (100, ASK_NOISE.to_owned()),
+        (110, BATTERY.to_owned()),
+        (120, honor_says(said.0, said.1)),
+    ];
+    for ((mode, second, then), at) in wanted.iter().zip((1000_u32..).step_by(1000)) {
+        lines.push((at, honor_change(mode_byte(*mode), *second)));
+        lines.push((at.wrapping_add(50), honor_says(then.0, then.1)));
+    }
+    lines.push((19_000, last_word()));
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect(name, &lines).await;
+    for ((mode, _, _), at) in wanted.iter().zip((1000_u64..).step_by(1000)) {
+        e.sleep_until_ms(at).await;
+        let setting = HuaweiSetting::NoiseControl(*mode);
+        assert_eq!(e.set(setting).await, CONFIRMED, "{name} {mode:?}");
+    }
+    played_out(&e).await;
+}
+
+// provenance: derived-doc: OpenFreebuds 414ce1a (`openfreebuds/driver/huawei/handler/anc.py`, tried on an Earbuds S2,
+// V20.0.0.117) and c9db49f (the 2 SE and 2 Lite are driven as the FreeBuds 4i are); HONOR Earbuds X10 Pro's handler there
+// (V20.0.0.144). Made in those layouts.
 #[tokio::test(start_paused = true)]
-async fn honor_noise_control_is_changed_with_the_level_in_use() {
-    for (name, number) in HONOR_NOISE {
-        let (number, off) = (info(number), made("in", 0x2B2A, &[(1, &[2, 0])]));
-        let to_nc = made("out", 0x2B04, &[(1, &[1, 2])]);
-        let nc = made("in", 0x2B2A, &[(1, &[2, 1])]);
-        let to_off = made("out", 0x2B04, &[(1, &[0, 2])]);
-        let again = made("in", 0x2B2A, &[(1, &[2, 0])]);
+async fn honor_models_are_sent_the_form_that_was_tried_on_them() {
+    use NoiseMode::{Awareness, NoiseCancelling, Off};
+    // Off as `00 00`, and the other modes with `FF`: the level stays the earbuds' own.
+    for (name, number) in [
+        ("HONOR Earbuds 2 SE", "BTV-ME10-00L003"),
+        ("HONOR Earbuds 2 Lite", "BTV-ME10-00L003"),
+        ("HONOR Earbuds S2", "BTV-ME10-00XBSG"),
+    ] {
+        honor_changes(
+            name,
+            number,
+            (0, 0),
+            &[
+                (NoiseCancelling, 0xFF, (2, 1)),
+                (Awareness, 0xFF, (0, 2)),
+                (Off, 0, (0, 0)),
+            ],
+        )
+        .await;
+    }
+    // The X10 Pro is told a strength: the one last heard with noise cancelling, or "dynamic" where none was.
+    let (name, number) = ("HONOR Earbuds X10 Pro", "BTV-ME10-00T19C");
+    honor_changes(name, number, (0, 0), &[(NoiseCancelling, 3, (3, 1))]).await;
+    honor_changes(
+        name,
+        number,
+        (1, 1),
+        &[
+            (Off, 0, (0, 0)),
+            (NoiseCancelling, 1, (1, 1)),
+            (Awareness, 0xFF, (0, 2)),
+        ],
+    )
+    .await;
+}
+
+// An off report says strength 0 (PairFree issue 513), so the strength is only what noise cancelling itself reported.
+#[tokio::test(start_paused = true)]
+async fn the_strength_of_noise_cancelling_survives_the_other_modes() {
+    use NoiseMode::{NoiseCancelling, Off};
+    for (name, number) in [
+        ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
+        ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
+    ] {
+        honor_changes(
+            name,
+            number,
+            (2, 1),
+            &[(Off, 2, (0, 0)), (NoiseCancelling, 2, (2, 1))],
+        )
+        .await;
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_strength_that_was_never_heard_is_not_made_up() {
+    for (name, number) in [
+        ("HONOR Earbuds 4", "BTV-ME10-00JK29"),
+        ("HONOR Earbuds X9", "BTV-ME10-00JJBK"),
+    ] {
+        let (number, off) = (info(number), honor_says(0, 0));
         let lines = [
             (0, ASK_INFO),
             (0, ASK_BATTERY),
@@ -540,20 +643,154 @@ async fn honor_noise_control_is_changed_with_the_level_in_use() {
             (100, ASK_NOISE),
             (110, BATTERY),
             (120, off.as_str()),
-            (1000, to_nc.as_str()),
-            (1050, nc.as_str()),
-            (2000, to_off.as_str()),
-            (2050, again.as_str()),
         ];
         let e = connect(name, &lines).await;
         e.sleep_until_ms(1000).await;
-        let cancel = HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling);
-        assert_eq!(e.set(cancel).await, CONFIRMED, "{name}");
-        e.sleep_until_ms(2000).await;
-        let quiet = HuaweiSetting::NoiseControl(NoiseMode::Off);
-        assert_eq!(e.set(quiet).await, CONFIRMED, "{name}");
+        for mode in [NoiseMode::NoiseCancelling, NoiseMode::Awareness] {
+            assert_eq!(
+                e.set(HuaweiSetting::NoiseControl(mode)).await,
+                Err(ApiError::StateUnknown {
+                    feature: "noise control"
+                }),
+                "{name} {mode:?}"
+            );
+        }
         e.check();
     }
+}
+
+// `2B 03` with tag 1: the mode was changed on the earbuds (PairFree docs/huawei/PROTOCOL.md L149).
+#[tokio::test(start_paused = true)]
+async fn a_mode_changed_on_the_earbuds_is_asked_for_again() {
+    let (number, off) = (info("BTV-ME10-00L003"), honor_says(0, 0));
+    let changed = made("in", 0x2B03, &[(1, &[1])]);
+    let on = honor_says(2, 1);
+    let lines = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, ASK_NOISE),
+        (110, BATTERY),
+        (120, off.as_str()),
+        (1000, changed.as_str()),
+        (1000, ASK_NOISE),
+        (1050, on.as_str()),
+    ];
+    let e = connect("HONOR Earbuds 2 SE", &lines).await;
+    e.sleep_until_ms(1020).await;
+    assert_eq!(confirmed(&e.readings().noise_control), None);
+    e.sleep_until_ms(1100).await;
+    assert_eq!(
+        confirmed(&e.readings().noise_control),
+        Some(NoiseMode::NoiseCancelling)
+    );
+    e.check();
+}
+
+/// A battery report that says 42 %. It is delivered only once every line before it was played, what we send included.
+fn last_word() -> String {
+    made(
+        "in",
+        0x0127,
+        &[(1, &[42]), (2, &[42, 42, 42]), (3, &[0, 0, 0])],
+    )
+}
+
+/// The whole recording was played.
+async fn played_out(e: &Device) {
+    e.sleep_until_ms(20_000).await;
+    let state = e.state.borrow().clone();
+    let said =
+        |b: &dc_core::PartReading<Battery>| b.reading.value().map(|b| b.percent.get()) == Some(42);
+    assert!(state.battery.iter().any(said), "{:?}", state.battery);
+    e.check();
+}
+
+// The oldest models are asked before a request is called done: their earbuds change the mode on their own.
+#[tokio::test(start_paused = true)]
+async fn the_oldest_models_are_asked_before_a_mode_is_called_done() {
+    let [old, _] = ways();
+    let number = info(old.number);
+    let head = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, old.ask.as_str()),
+        (110, BATTERY),
+        (120, old.off.as_str()),
+        (1000, old.ask.as_str()),
+    ];
+    let off = HuaweiSetting::NoiseControl(NoiseMode::Off);
+    // Still off: nothing is sent.
+    let end = last_word();
+    let lines = [head.as_slice(), &[(1010, old.off.as_str()), (1060, &end)]].concat();
+    let e = connect(old.name, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(off).await, CONFIRMED);
+    played_out(&e).await;
+    // Changed on the earbuds meanwhile: the change is sent.
+    let to_off = made("out", 0x2B04, &[(1, &[0])]);
+    let after = [
+        (1010, old.on.as_str()),
+        (1020, to_off.as_str()),
+        (1030, NOISE_ACK),
+        (1030, old.ask.as_str()),
+        (1040, old.off.as_str()),
+        (1060, end.as_str()),
+    ];
+    let lines = [head.as_slice(), &after].concat();
+    let e = connect(old.name, &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(off).await, CONFIRMED);
+    played_out(&e).await;
+}
+
+// The FreeLace Pro is asked the newer way first, and is written to in the form it answers in.
+#[tokio::test(start_paused = true)]
+async fn the_freelace_pro_are_written_to_as_they_answer() {
+    let (number, end) = (info("BTFT0003-000117"), last_word());
+    let old_ask = "out 5a 00 05 00 2b 05 01 00 e8 89";
+    let cancel = HuaweiSetting::NoiseControl(NoiseMode::NoiseCancelling);
+    let head = [
+        (0, ASK_INFO),
+        (0, ASK_BATTERY),
+        (100, number.as_str()),
+        (100, ASK_NOISE),
+        (100, old_ask),
+        (110, BATTERY),
+    ];
+    // The newer answer: two bytes, and `FF` for the level.
+    let (off, on) = (honor_says(0, 0), honor_says(0, 1));
+    let two = made("out", 0x2B04, &[(1, &[1, 0xFF])]);
+    let after = [
+        (120, off.as_str()),
+        (1000, two.as_str()),
+        (1010, NOISE_ACK),
+        (1010, ASK_NOISE),
+        (1020, on.as_str()),
+        (1060, end.as_str()),
+    ];
+    let lines = [head.as_slice(), &after].concat();
+    let e = connect("HUAWEI FreeLace Pro", &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(cancel).await, CONFIRMED);
+    played_out(&e).await;
+    // Only the oldest answer: one byte.
+    let off = "in 5a 00 06 00 2b 05 01 01 00 1e 95";
+    let on = "in 5a 00 06 00 2b 05 01 01 01 0e b4";
+    let after = [
+        (120, off),
+        (1000, "out 5a 00 06 00 2b 04 01 01 01 78 00"),
+        (1010, NOISE_ACK),
+        (1010, old_ask),
+        (1020, on),
+        (1060, end.as_str()),
+    ];
+    let lines = [head.as_slice(), &after].concat();
+    let e = connect("HUAWEI FreeLace Pro", &lines).await;
+    e.sleep_until_ms(1000).await;
+    assert_eq!(e.set(cancel).await, CONFIRMED);
+    played_out(&e).await;
 }
 
 #[tokio::test(start_paused = true)]
@@ -1080,7 +1317,7 @@ fn ways() -> [Way; 2] {
             ask: ASK_NOISE.to_owned(),
             off: made("in", 0x2B2A, &[(1, &[2, 0])]),
             on: made("in", 0x2B2A, &[(1, &[2, 1])]),
-            change: made("out", 0x2B04, &[(1, &[1, 2])]),
+            change: made("out", 0x2B04, &[(1, &[1, 0xFF])]),
         },
     ]
 }

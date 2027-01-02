@@ -93,8 +93,15 @@ pub enum Second {
     /// Honor's Earbuds 3 Pro: the level last reported while noise cancelling was on, with every mode,
     /// off too, or Intelligent. They report 0 in the other modes, and keep whatever byte they are sent.
     Kept,
-    /// Honor's app (AI Space): the level the earbuds last reported, up to 3, with every mode, off too.
+    /// Honor's app (AI Space): the strength noise cancelling last reported, up to 3, with every mode. Off carries it too, or 0
+    /// where none was heard; another mode is refused then.
     InUse,
+    /// The X10 Pro: the strength noise cancelling last reported, or 3 ("dynamic") where none was heard (`OpenFreebuds`
+    /// `honor_earbuds_x10_pro.py`).
+    OrDynamic,
+    /// The `FreeLace Pro`: asked both the newer way (`2B 2A`) and the oldest (`2B 05`), and written to in the form that answers,
+    /// the newer first: the mode and `FF`, or the mode alone.
+    Either,
     /// The oldest models' form: noise control is asked for with `2B 05` and changed with the mode alone, without a second byte.
     Scalar,
 }
@@ -366,10 +373,10 @@ const OLD_TWO: Noise = Noise {
     cancelling: Second::Scalar,
     awareness: None,
 };
-/// The same with awareness.
-const OLD_THREE: Noise = Noise {
-    cancelling: Second::Scalar,
-    awareness: Some(Second::Scalar),
+/// The `FreeLace Pro`: off, noise cancelling and awareness, in the newer form or the oldest.
+const EITHER: Noise = Noise {
+    cancelling: Second::Either,
+    awareness: Some(Second::Either),
 };
 const ALL_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General, Ultra];
 const THREE_LEVELS: &[CancellingLevel] = &[Dynamic, Cozy, General];
@@ -400,22 +407,31 @@ const X5_PRO: HuaweiModel = HuaweiModel {
 };
 
 /// Honor earbuds whose noise control is what Honor's app has for them (`PairFree` 67877f4 `data/honor/devices.json`, modes 0, 1
-/// and 2; `evidence::AGREED`). Nothing is changed unless they report the app's product id after `00`. The level goes with every
-/// change and is not offered by itself.
+/// and 2; `evidence::AGREED`). Nothing is changed unless they report the app's product id after `00`. The strength is not
+/// offered by itself; `noise` is how a change of the mode carries it.
 const fn honor_noise(
     name: &'static str,
     other_names: &'static [&'static str],
     ids: &'static [&'static str],
+    noise: Noise,
 ) -> HuaweiModel {
     HuaweiModel {
         evidence: Evidence::Agreed,
-        noise: Some(Noise {
-            cancelling: Second::InUse,
-            awareness: Some(Second::InUse),
-        }),
+        noise: Some(noise),
         ..honor(name, other_names, ids)
     }
 }
+
+/// The strength goes with every mode, as Honor's app sends it.
+const IN_USE: Noise = Noise {
+    cancelling: Second::InUse,
+    awareness: Some(Second::InUse),
+};
+/// The X10 Pro: a strength with noise cancelling, `FF` with awareness.
+const X10_PRO: Noise = Noise {
+    cancelling: Second::OrDynamic,
+    awareness: Some(Second::Resume),
+};
 
 /// The other Honor earbuds with frames of their own, recorded with Honor's app (`OpenFreebuds` d362277
 /// `test_honor_3_pro.py`), and tried by a second owner (`PairFree` 67877f4 `data/honor/reports`).
@@ -686,7 +702,7 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
     HuaweiModel {
         evidence: Evidence::Used,
         one_battery: true,
-        noise: Some(OLD_THREE),
+        noise: Some(EITHER),
         ..named("HUAWEI FreeLace Pro", &["000117"])
     },
     HuaweiModel {
@@ -711,19 +727,20 @@ pub static HUAWEI_MODELS: &[HuaweiModel] = &[
         other_names: &["荣耀亲选耳机 X5s Pro", "荣耀亲选耳机X5s Pro"],
         ..X5_PRO
     },
-    honor_noise("HONOR Earbuds 4", &[], &["00JK29"]),
+    honor_noise("HONOR Earbuds 4", &[], &["00JK29"], IN_USE),
     honor("HONOR CHOICE Earbuds X5", &["荣耀亲选耳机 X5"], &[]),
     honor("HONOR Earbuds 2", &[], &[]),
-    honor_noise("HONOR Earbuds 2 SE", &[], &["00L003"]),
-    honor_noise("HONOR Earbuds 2 Lite", &[], &["00L003"]),
+    honor_noise("HONOR Earbuds 2 SE", &[], &["00L003"], RESUME),
+    honor_noise("HONOR Earbuds 2 Lite", &[], &["00L003"], RESUME),
     EARBUDS_3_PRO,
-    honor_noise("HONOR Earbuds S2", &["荣耀Earbuds S2"], &["00XBSG"]),
+    honor_noise("HONOR Earbuds S2", &["荣耀Earbuds S2"], &["00XBSG"], RESUME),
     honor_noise(
         "HONOR Earbuds X10 Pro",
         &["荣耀Earbuds X10 Pro"],
         &["00T19C"],
+        X10_PRO,
     ),
-    honor_noise("HONOR Earbuds X9", &[], &["00JJBK"]),
+    honor_noise("HONOR Earbuds X9", &[], &["00JJBK"], IN_USE),
     HuaweiModel {
         evidence: Evidence::Agreed,
         old_battery_question: true,
@@ -976,8 +993,7 @@ mod tests {
             assert_eq!(m.name, a.model);
             let honor = a.what == What::Batteries
                 || a.model == "HONOR Earbuds 3 Pro"
-                || a.what == What::Has(NoiseControl)
-                    && m.noise.is_some_and(|n| n.cancelling == Second::InUse);
+                || a.what == What::Has(NoiseControl) && m.maker == Maker::Honor;
             assert!(m.maker == Maker::Huawei || honor);
             assert_eq!(m.nothing_sent(), None, "{}", a.model);
             match a.what {

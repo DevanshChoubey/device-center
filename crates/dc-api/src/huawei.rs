@@ -452,7 +452,7 @@ pub fn settable_modes(model: &HuaweiModel) -> &'static [NoiseMode] {
 pub(crate) fn repeats_level(model: &HuaweiModel) -> bool {
     model
         .noise
-        .is_some_and(|noise| matches!(noise.cancelling, Second::Reported | Second::InUse))
+        .is_some_and(|noise| noise.cancelling == Second::Reported)
 }
 
 /// Whether every change of the mode carries the level last reported while noise cancelling was on.
@@ -460,6 +460,20 @@ pub(crate) fn keeps_level(model: &HuaweiModel) -> bool {
     model
         .noise
         .is_some_and(|noise| noise.cancelling == Second::Kept)
+}
+
+/// Whether the model's noise control is asked both ways and written to in the form that answers.
+pub(crate) fn either(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| noise.cancelling == Second::Either)
+}
+
+/// Whether the model's noise control has one of the oldest forms.
+pub(crate) fn oldest_form(model: &HuaweiModel) -> bool {
+    model
+        .noise
+        .is_some_and(|noise| matches!(noise.cancelling, Second::Scalar | Second::Either))
 }
 
 /// What the app can do with a model once it is listed.

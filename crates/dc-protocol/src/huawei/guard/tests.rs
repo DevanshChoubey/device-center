@@ -773,32 +773,32 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
         (
             "HONOR Earbuds 2 SE",
             noise(NoiseMode::NoiseCancelling, Some(2)),
-            "5A0007002B0401020102C15E",
+            "5A0007002B04010201FFFFEC",
         ),
         (
             "HONOR Earbuds 2 SE",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020002F26F",
+            "5A0007002B0401020000D22D",
         ),
         (
             "HONOR Earbuds 2 Lite",
             noise(NoiseMode::NoiseCancelling, Some(2)),
-            "5A0007002B0401020102C15E",
+            "5A0007002B04010201FFFFEC",
         ),
         (
             "HONOR Earbuds 2 Lite",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020002F26F",
+            "5A0007002B0401020000D22D",
         ),
         (
             "HONOR Earbuds S2",
             noise(NoiseMode::NoiseCancelling, Some(2)),
-            "5A0007002B0401020102C15E",
+            "5A0007002B04010201FFFFEC",
         ),
         (
             "HONOR Earbuds S2",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020002F26F",
+            "5A0007002B0401020000D22D",
         ),
         (
             "HONOR Earbuds 4",
@@ -828,7 +828,7 @@ fn what_the_evidence_table_names_is_written_as_its_sources_write_it() {
         (
             "HONOR Earbuds X10 Pro",
             noise(NoiseMode::Off, Some(2)),
-            "5A0007002B0401020002F26F",
+            "5A0007002B0401020000D22D",
         ),
     ] {
         let sent = encode(model(name), request).unwrap();

@@ -225,7 +225,7 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::OneMore => onemore::opening(),
         Protocol::Moondrop => moondrop::opening(model),
         Protocol::Motorola => motorola::opening(),
-        Protocol::Baseus | Protocol::BaseusWrapped => baseus::opening(model),
+        Protocol::Baseus | Protocol::BaseusWrapped => baseus::opening(),
         Protocol::Technics => vec![Ask::read(technics::MODEL)],
         Protocol::Haylou => haylou::opening(),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {

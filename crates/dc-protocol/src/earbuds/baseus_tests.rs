@@ -89,7 +89,7 @@ fn a_wrapped_reply_is_read_only_with_its_own_crc() {
 }
 
 #[test]
-fn earbuds_tell_two_levels_without_a_side_and_the_case() {
+fn earbuds_tell_two_levels_without_a_side_and_no_case() {
     let cell = |part, level| {
         Heard::Battery(Cell {
             part,
@@ -103,7 +103,6 @@ fn earbuds_tell_two_levels_without_a_side_and_the_case() {
         [
             cell(Part::FirstEarbud, Some(70)),
             cell(Part::SecondEarbud, Some(80)),
-            cell(Part::Case, Some(90)),
         ]
     );
     // headphones have no case and one level, which is not asked for twice
@@ -112,7 +111,8 @@ fn earbuds_tell_two_levels_without_a_side_and_the_case() {
         [cell(Part::Single, Some(70))]
     );
     let asks: Vec<u16> = opening(model(name)).iter().map(|a| a.command).collect();
-    assert_eq!(asks, [0x19, 0x02, 0x27]);
+    // No source says which models' panels take the `27` battery as their case's, so it is not asked for.
+    assert_eq!(asks, [0x19, 0x02]);
     let asks: Vec<u16> = opening(model("Baseus Bowie MH1"))
         .iter()
         .map(|a| a.command)

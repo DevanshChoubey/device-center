@@ -182,7 +182,7 @@ macro_rules! ai_space {
 
 /// Honor AI Space's battery request, read by `PairFree`. Nobody is known to have tried it on the models it is named for here.
 macro_rules! ai_space_battery {
-    ($model:literal) => {
+    ($model:literal, $tried:literal) => {
         Agreed {
             model: $model,
             what: Batteries,
@@ -197,14 +197,15 @@ macro_rules! ai_space_battery {
                     date: "2027-01-02",
                 },
             },
-            tried: false,
+            tried: $tried,
         }
     };
 }
 
-/// Honor AI Space's noise control command, for a product its own list gives the modes 0, 1 and 2.
+/// Honor AI Space's noise control command, for a product its own list gives the modes 0, 1 and 2. `tried` where `OpenFreebuds`
+/// changed it on a real pair of the model (the Earbuds S2, V20.0.0.117, 414ce1a; the X10 Pro, V20.0.0.144, its page there).
 macro_rules! ai_space_noise {
-    ($model:literal, $product:literal, $line:literal) => {
+    ($model:literal, $product:literal, $line:literal, $tried:literal) => {
         Agreed {
             model: $model,
             what: Has(NoiseControl),
@@ -226,7 +227,7 @@ macro_rules! ai_space_noise {
                     date: "2027-01-02",
                 },
             },
-            tried: false,
+            tried: $tried,
         }
     };
 }
@@ -439,12 +440,12 @@ pub static AGREED: &[Agreed] = &[
     old_noise!(
         "HUAWEI FreeBuds 3",
         "AI Life's Smart Audio plugin, FreeBuds 3 (004O): legacy ANC",
-        "docs/huawei/PROTOCOL.md#L118"
+        "docs/huawei/IMPLEMENTATION.md#L6"
     ),
     old_noise!(
         "HUAWEI FreeLace Pro",
         "AI Life's Smart Audio plugin, FreeLace Pro (ZA04, Nile): legacy ANC",
-        "docs/huawei/PROTOCOL.md#L197"
+        "docs/huawei/IMPLEMENTATION.md#L6"
     ),
     Agreed {
         model: "HUAWEI FreeBuds SE 3",
@@ -718,18 +719,18 @@ pub static AGREED: &[Agreed] = &[
         "mbbconnect: the time of AI awareness, 2B 63 and 2B 64, 5, 10 or 30 seconds; used by the owner of the same report",
         "docs/honor/PROTOCOL.md#L41"
     ),
-    ai_space_battery!("HONOR Earbuds 2 SE"),
-    ai_space_noise!("HONOR Earbuds 2 SE", "L003", "44"),
-    ai_space_battery!("HONOR Earbuds 2 Lite"),
-    ai_space_noise!("HONOR Earbuds 2 Lite", "L003", "44"),
-    ai_space_battery!("HONOR Earbuds S2"),
-    ai_space_noise!("HONOR Earbuds S2", "XBSG", "6314"),
-    ai_space_battery!("HONOR Earbuds 4"),
-    ai_space_noise!("HONOR Earbuds 4", "JK29", "3036"),
-    ai_space_battery!("HONOR Earbuds X9"),
-    ai_space_noise!("HONOR Earbuds X9", "JJBK", "2944"),
-    ai_space_battery!("HONOR Earbuds X10 Pro"),
-    ai_space_noise!("HONOR Earbuds X10 Pro", "T19C", "5368"),
+    ai_space_battery!("HONOR Earbuds 2 SE", false),
+    ai_space_noise!("HONOR Earbuds 2 SE", "L003", "44", false),
+    ai_space_battery!("HONOR Earbuds 2 Lite", false),
+    ai_space_noise!("HONOR Earbuds 2 Lite", "L003", "44", false),
+    ai_space_battery!("HONOR Earbuds S2", true),
+    ai_space_noise!("HONOR Earbuds S2", "XBSG", "6314", true),
+    ai_space_battery!("HONOR Earbuds 4", false),
+    ai_space_noise!("HONOR Earbuds 4", "JK29", "3036", false),
+    ai_space_battery!("HONOR Earbuds X9", false),
+    ai_space_noise!("HONOR Earbuds X9", "JJBK", "2944", false),
+    ai_space_battery!("HONOR Earbuds X10 Pro", true),
+    ai_space_noise!("HONOR Earbuds X10 Pro", "T19C", "5368", true),
 ];
 
 /// The entry for `what` of the model of this name, if there is one.

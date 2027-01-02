@@ -796,6 +796,10 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
         Request::Battery if model.old_battery_question => (BATTERY, vec![1, 0]),
         Request::Battery => (BATTERY, vec![1, 0, 2, 0, 3, 0]),
         Request::Noise => (noise_ask(model), read(model, Feature::NoiseControl, 1)?),
+        Request::NoiseNewer => {
+            only_either(model)?;
+            (NOISE, read(model, Feature::NoiseControl, 1)?)
+        }
         Request::WearDetection => (WEAR, read(model, Feature::WearDetection, 1)?),
         Request::LowLatency => (LATENCY, read(model, Feature::LowLatency, 2)?),
         Request::Equalizer => (EQ, read(model, Feature::Equalizer, 2)?),
@@ -812,6 +816,12 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
                 let second = second_byte(model, mode, level)?;
                 (NOISE_SET, vec![1, 2, mode.byte(), second])
             }
+        }
+        Request::SetNoiseResume(mode) => {
+            only_either(model)?;
+            changes(model, Feature::NoiseControl)?;
+            let second = if mode == NoiseMode::Off { 0 } else { 0xFF };
+            (NOISE_SET, vec![1, 2, mode.byte(), second])
         }
         Request::SetLevel(level) => {
             changes(model, Feature::CancellingLevel)?;
@@ -936,6 +946,8 @@ fn gestures(model: &HuaweiModel, request: Request) -> Result<(u16, Vec<u8>), Ref
         Request::Info
         | Request::Battery
         | Request::Noise
+        | Request::NoiseNewer
+        | Request::SetNoiseResume(_)
         | Request::WearDetection
         | Request::LowLatency
         | Request::Equalizer
@@ -950,9 +962,20 @@ fn gestures(model: &HuaweiModel, request: Request) -> Result<(u16, Vec<u8>), Ref
 }
 
 /// The fields of a read: one empty tag.
+/// Refuses on a model that is not asked both ways and written to in the one it answers.
+fn only_either(model: &HuaweiModel) -> Result<(), Refusal> {
+    if model.noise.is_some_and(|n| n.cancelling == Second::Either) {
+        Ok(())
+    } else {
+        Err(Refusal::NotListed)
+    }
+}
+
 /// Whether the model's noise control has the oldest form.
 fn old_noise(model: &HuaweiModel) -> bool {
-    model.noise.is_some_and(|n| n.cancelling == Second::Scalar)
+    model
+        .noise
+        .is_some_and(|n| matches!(n.cancelling, Second::Scalar | Second::Either))
 }
 
 fn noise_ask(model: &HuaweiModel) -> u16 {
@@ -984,8 +1007,10 @@ fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Resul
             .ok_or(no_mode)
     };
     let second = match mode {
-        NoiseMode::Off if matches!(noise.cancelling, Second::Kept | Second::InUse) => {
-            noise.cancelling
+        NoiseMode::Off if noise.cancelling == Second::Kept => Second::Kept,
+        // The strength heard goes with off too, and 0 where none was.
+        NoiseMode::Off if noise.cancelling == Second::InUse => {
+            return Ok(level.filter(|l| *l <= 3).unwrap_or(0));
         }
         NoiseMode::Off => return Ok(0),
         NoiseMode::NoiseCancelling => noise.cancelling,
@@ -995,7 +1020,8 @@ fn second_byte(model: &HuaweiModel, mode: NoiseMode, level: Option<u8>) -> Resul
         Second::Resume => Ok(0xFF),
         Second::Normal => Ok(2),
         // The oldest form has no second byte, see `encode`.
-        Second::Scalar => Err(no_mode),
+        Second::Scalar | Second::Either => Err(no_mode),
+        Second::OrDynamic => Ok(level.filter(|l| *l <= 3).unwrap_or(3)),
         Second::Reported | Second::InUse => level.filter(|l| *l <= 3).ok_or(Refusal::LevelUnknown),
         Second::Kept => kept(),
         Second::Level => model

@@ -13,7 +13,8 @@ use super::{Ask, Cell, Heard, level};
 const BATTERY: u16 = 0x02;
 const VERSION: u16 = 0x19;
 const GAME: u16 = 0x23;
-/// The battery of the case (`COMMANDS.md`, "Connection and identity"; `BaseusTalk.read`).
+/// The battery of the case or the main unit "where that panel consumes it" (`COMMANDS.md`, "Connection and identity"). No
+/// source says which panels do, so it is neither asked for nor shown; its length is known so that one that comes is passed over.
 const CASE: u16 = 0x27;
 const NOISE: u16 = 0x33;
 const BASS: u16 = 0x53;
@@ -37,12 +38,8 @@ const NO_SCENE: u8 = 0xFF;
 /// cancelling with nothing chosen is read as: no offer has it, so it is shown as unrecognised and never as off.
 const LEVELS: u8 = 0xF0;
 
-pub(super) fn opening(model: &Model) -> Vec<Ask> {
-    let mut asks = vec![Ask::read(VERSION), Ask::read(BATTERY)];
-    if model.body == Body::Earbuds {
-        asks.push(Ask::read(CASE));
-    }
-    asks
+pub(super) fn opening() -> Vec<Ask> {
+    vec![Ask::read(VERSION), Ask::read(BATTERY)]
 }
 
 fn battery(model: &Model, payload: &[u8]) -> Vec<Heard> {
@@ -97,11 +94,6 @@ fn noise(model: &Model, mode: u8, scene: u8) -> Option<u8> {
 pub(super) fn heard(model: &Model, frame: &Frame) -> Vec<Heard> {
     let one = match (frame.command, frame.payload.as_slice()) {
         (BATTERY, payload) => return battery(model, payload),
-        (CASE, [raw]) if model.body == Body::Earbuds => Heard::Battery(Cell {
-            part: Part::Case,
-            level: level(*raw),
-            charging: None,
-        }),
         (VERSION, [0, high, patch, ..]) => Heard::Firmware {
             code: None,
             version: format!("{}.{}.{patch}", high >> 4, high & 0x0F),
