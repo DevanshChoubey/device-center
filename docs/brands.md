@@ -307,7 +307,7 @@ Neo, Redmi Headphones Neo, Xiaomi Bone Conduction Headphones 2.
 </details>
 
 <details>
-<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, Shokz, Skullcandy, QCY and TOZO (not in BudsLink, 395)</summary>
+<summary>SOUNDPEATS, TRUEFREE, EarFun, 1MORE, Technics, Moondrop, Motorola, Baseus, Haylou, Shokz, Skullcandy, QCY and TOZO (not in BudsLink, 444)</summary>
 
 - The tables of [earbuds-id-audit.md](earbuds-id-audit.md), which has every model with its settings
 
