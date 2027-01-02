@@ -245,6 +245,8 @@ nothing is asked then. A check that fails prints nothing on stdout and exits 1.
 - `dcx input set <device> <setting> <value> --json` prints `{"format": 1, "outcome": "confirmed", "device": {...}}`.
   `outcome` is `confirmed` only when the device was asked again and gave exactly the value that was asked for, else
   `not-confirmed`. When nothing was sent, nothing is printed but the reason on stderr.
+  For the buttons of an ASUS mouse it can also be `not-stored` (added 2027-01-02): the button does it now, and the mouse did not
+  say that it stored it. The exit code is then that of `not-confirmed`.
 
 | Exit code | Meaning |
 | --- | --- |
