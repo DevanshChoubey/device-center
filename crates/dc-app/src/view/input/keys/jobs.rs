@@ -356,7 +356,7 @@ fn half_of_a_job(name: &str, copy_differs: bool) -> (&'static str, String) {
     let back = if copy_differs {
         "Taking it off gives it back what it had."
     } else {
-        "The saved copy has the same, so it does not say what the key had. Taking it off gives it what it was new with."
+        "The saved copy is damaged in the same way, so what this key did before is not known. Taking it off gives the key the job it had when new."
     };
     (
         "Half of a second job",

@@ -856,6 +856,9 @@ fn half_of_a_job_that_the_copy_has_too_goes_to_what_the_key_was_new_with() {
     keys.changed_jobs.clear();
     let (mut rig, _) = open(&s);
     rig.click("A");
-    assert!(says(&rig, "Taking it off gives it what it was new with"));
+    assert!(says(
+        &rig,
+        "Taking it off gives the key the job it had when new"
+    ));
     assert!(!says(&rig, "what it had"));
 }
