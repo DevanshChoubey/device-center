@@ -1,4 +1,5 @@
-//! AULA mice of the V9 and X9 series (Evision), by their cable or their receiver: the battery, and by the cable the buttons.
+//! AULA mice of the V9 and X9 series (Evision), by their cable or their receiver: the battery, the settings (`settings.rs`), and by
+//! the cable the buttons.
 //!
 //! Report 4 of 63 bytes out and in, on usage page FF1C; the answer repeats the command. The interface also sends keys, so the app does not open it where
 //! the system hands over all of it: on Linux the helper program asks.
@@ -8,6 +9,7 @@
 //! `src/wallhack/index.ts`. What is open and what is not: `docs/input-id-audit.md`, "AULA".
 
 pub(super) mod buttons;
+pub mod settings;
 
 use std::time::Duration;
 
@@ -31,6 +33,12 @@ pub const BATTERY: u16 = 0x1A;
 pub const BEGIN: u16 = 0x01;
 /// See [`BEGIN`].
 pub const END: u16 = 0x02;
+/// Which model it is.
+pub const INFO: u16 = 0x03;
+/// The block of settings.
+pub const READ_SETTINGS: u16 = 0x05;
+/// Writing the block of settings, whole.
+pub const SET_SETTINGS: u16 = 0x06;
 /// The buttons as they were when the mouse was new.
 pub const BUTTONS_NEW: u16 = 0x07;
 /// The buttons as they are now.
@@ -120,7 +128,7 @@ const fn part(command: u16, name: &'static str, line: &'static str) -> Sent {
     }
 }
 
-/// What is sent: questions, and the buttons. Beside each are its place in the list of commands, and how one is built.
+/// What is sent: questions, the buttons, and the settings. Beside each are its place in the list of commands, and how one is built.
 #[rustfmt::skip]
 pub const SENT: &[Sent] = &[
     asks(ONLINE, "whether the receiver reaches its mouse", hub!("L98"), hub!("L73")),
@@ -130,6 +138,14 @@ pub const SENT: &[Sent] = &[
     part(BEGIN, "begin a transfer", hub!("L92")),
     part(END, "end a transfer", hub!("L92")),
     part(SET_BUTTONS, "write the buttons", hub!("L94")),
+    asks(INFO, "which model it is", hub!("L90"), hub!("L73")),
+    asks(READ_SETTINGS, "the settings", hub!("L91"), hub!("L102")),
+    Sent {
+        purpose: Purpose::Change {
+            read_back: READ_SETTINGS,
+        },
+        ..asks(SET_SETTINGS, "write the settings", hub!("L92"), hub!("L102"))
+    },
 ];
 
 const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent {
@@ -138,11 +154,6 @@ const fn never(command: u16, name: &'static str, why: &'static str) -> NeverSent
 
 /// What must never be sent. The numbers: `docs/PROTOCOL.md` of `aulaar`, "Commands".
 pub const NEVER_SENT: &[NeverSent] = &[
-    never(
-        0x06,
-        "settings",
-        "it writes the whole block; not offered yet",
-    ),
     never(0x0D, "factory reset", "it erases what the person set"),
     never(0x15, "macros", "macros are left alone"),
     never(0xB2, "pair", "it can cut the mouse off from its receiver"),
@@ -172,6 +183,27 @@ fn table_report(command: u16, table: &[u8]) -> Vec<u8> {
     report
 }
 
+/// Whether `bytes` is a piece of the block of settings as it is cut for a cable or a receiver, with nothing else in it.
+fn is_piece(command: u16, bytes: &[u8]) -> bool {
+    let (Some(&length), Some(&low), Some(&high)) = (bytes.get(4), bytes.get(5), bytes.get(6))
+    else {
+        return false;
+    };
+    let at = usize::from(u16::from_le_bytes([low, high]));
+    let length = usize::from(length);
+    let cut = [true, false]
+        .iter()
+        .any(|cable| settings::pieces(*cable).any(|p| p == (at, length)));
+    let data = match command {
+        SET_SETTINGS => bytes.get(8..8usize.saturating_add(length)),
+        _ => Some(&[][..]),
+    };
+    cut && data.is_some_and(|data| {
+        // What is written has every value in it in range.
+        settings::fits(at, data) && settings::piece_report(command, at, length, data) == bytes
+    })
+}
+
 /// The command of `bytes`, when it is exactly a report we build.
 #[must_use]
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
@@ -184,7 +216,12 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
             let table = bytes.get(8..8 + buttons::TABLE)?;
             buttons::may_write(table) && table_report(command, table) == bytes
         }
-        BEGIN | END | BUTTONS_NEW | BUTTONS_NOW => table_report(command, &[]) == bytes,
+        BEGIN | END => table_report(command, &[]) == bytes || report(command, false) == bytes,
+        BUTTONS_NEW | BUTTONS_NOW => table_report(command, &[]) == bytes,
+        READ_SETTINGS | SET_SETTINGS => is_piece(command, bytes),
+        INFO => [settings::INFO_MODEL, settings::INFO_FIRMWARE]
+            .iter()
+            .any(|length| settings::piece_report(command, 0, *length, &[]) == bytes),
         _ => asks && [true, false].iter().any(|c| report(command, *c) == bytes),
     };
     (known && ours).then_some(command)
@@ -201,7 +238,17 @@ fn reply<'a>(asked: &[u8], said: &'a [u8]) -> Option<&'a [u8]> {
 /// Whether `report` answers the question `asked`. For the program that lets nothing else through (`dc-mouse-helper`).
 #[must_use]
 pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
-    command_of(asked).is_some() && reply(asked, report).is_some()
+    let Some(command) = command_of(asked) else {
+        return false;
+    };
+    // The ends of a transfer and a write are answered with the question itself, and so is a question whose answer is zeros:
+    // of the settings, what the model is and whether the mouse is there.
+    let echo = matches!(
+        command,
+        BEGIN | END | SET_SETTINGS | READ_SETTINGS | INFO | ONLINE
+    ) && report.len() == VISION_LENGTH
+        && report.get(..4) == asked.get(..4);
+    echo || reply(asked, report).is_some()
 }
 
 /// Asks whether the mouse is there, and for its battery.
@@ -300,5 +347,7 @@ impl Conversation for Battery {
     }
 }
 
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;

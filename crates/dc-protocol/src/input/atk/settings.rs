@@ -390,6 +390,7 @@ impl Dialog for Talk {
             stored: None,
             unstored: Vec::new(),
             stage_by_button: view.series().is_some_and(|s| !s.takes_stage()),
+            by_hand_only: false,
         }
     }
 

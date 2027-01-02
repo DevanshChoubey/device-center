@@ -12,6 +12,7 @@ mod depth;
 mod dpi;
 pub mod extras;
 mod jobs;
+mod kept;
 pub mod key_colours;
 mod keys;
 mod layers;
@@ -116,6 +117,7 @@ pub fn show(
         let (trials, closed) = (hub.trials(id), hub.closed_again(id));
         groups.extend(input::trial::trial_groups(device, &trials, closed));
     }
+    let kept = kept::banner(ui, core, device, svgs, pal);
     let put_right = trial::banner(ui, core, Some(device), svgs, pal);
     let mut go = None;
     let sends = input::unread::unread_page(device, hub.unread_state(id), &now);
@@ -150,6 +152,7 @@ pub fn show(
             }
         })
         .or(put_right)
+        .or(kept)
         .or(sent)
         .or(write.map(|setting| Intent::WriteInput(id, setting)));
     let confirmed = dc_api::works::confirmed::of_input(device);

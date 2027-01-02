@@ -2694,3 +2694,17 @@ these has one. A scene that holds another stage sets the values and says that th
 
 Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete` that says an original was not confirmed, with the sentence of
 `in-buttons-unstored` instead, after the name of the mouse. The action stays; deleting it again is the person's choice.
+
+## A mouse whose settings from before can be put back
+
+Scene `in-settings-first` is the page before anything is kept: a quiet banner without a button, which says that nobody is known to have tried it and
+that each change writes the whole block (asked by the coordinator with the approval, 2027-01-02).
+
+Scenes `in-settings-kept`, `in-settings-cut`, `in-settings-cut-unknown`, `in-settings-others` and `in-settings-damaged` (pictures
+`review/034-settings-*.png`), on the page of an AULA V9, under the top: one banner with the buttons that can be done. "Put settings back" where the
+mouse holds a block that was written here. "Keep as it is" after a write that was cut off: nothing is changed until one of the two is chosen.
+Where other settings are different from before too, "Dismiss" takes the note away: the old block stays on disk and the one setting can be set back by
+hand. The words of the cut-off, other-settings and damaged states are those the coordinator asked for with the approval of 2027-01-02. A copy that
+cannot be read is named, and "Set the file aside" moves it without deleting it. The six pictures were approved 2027-01-02 with those words changed; since the second review the cut-off states also say that it may be another mouse.
+
+The picture of `in-settings-first` (`review/034-settings-first.png`) was approved 2027-01-02 by the coordinator, under the owner's delegation.
