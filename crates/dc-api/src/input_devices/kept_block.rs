@@ -3,8 +3,8 @@
 //! written here (`docs/input-id-audit.md`, "AULA").
 //!
 //! Only a block that was planned here counts as ours: what is merely read back never does. A kept block is never written over
-//! unless the mouse holds it: the file is moved aside under a dated name, of which the first and the
-//! newest few stay. After a write that was cut off nothing is changed until
+//! unless the mouse holds it: the file is moved aside under a dated name, and no such file is ever
+//! deleted. After a write that was cut off nothing is changed until
 //! the block is put back, or the person keeps what the mouse holds.
 
 use std::fs;
@@ -30,8 +30,6 @@ const NOT_OURS: &str =
 const DAMAGED: &str = "the saved copy of this mouse's settings cannot be read, so nothing is written: set it aside first";
 const CUT_OFF_FIRST: &str = "writing was cut off earlier: put the settings back, or keep them as they are, before changing one";
 const NOTHING_TO_KEEP: &str = "nothing waits to be decided about this mouse's settings";
-/// How many of the files set aside stay beside the first.
-const NEWEST: usize = 3;
 
 fn refused(reason: &'static str) -> ApiError {
     ApiError::Refused { reason }
@@ -112,55 +110,29 @@ impl Place {
         sync(folder)
     }
 
-    /// The files set aside from this one, the oldest first, each with its number.
-    fn aside(&self) -> Vec<(PathBuf, u32)> {
+    /// The number behind the date of the newest file set aside from this one.
+    fn last_aside(&self) -> u32 {
         let (Some(folder), Some(name)) = (self.0.parent(), self.0.file_stem()) else {
-            return Vec::new();
+            return 0;
         };
         let prefix = format!("{}.before-", name.to_string_lossy());
         let files = fs::read_dir(folder).into_iter().flatten().flatten();
-        let mut aside: Vec<(PathBuf, u32)> = files
-            .filter_map(|f| {
-                let name = f.file_name().into_string().ok()?;
-                let rest = name.strip_prefix(&prefix)?.strip_suffix(".json")?;
-                let (_, number) = rest.split_once('-')?;
-                Some((f.path(), number.parse().ok()?))
-            })
-            .collect();
-        aside.sort_by_key(|(_, number)| *number);
-        aside
+        let numbers = files.filter_map(|f| {
+            let name = f.file_name().into_string().ok()?;
+            let rest = name.strip_prefix(&prefix)?.strip_suffix(".json")?;
+            rest.split_once('-')?.1.parse().ok()
+        });
+        numbers.max().unwrap_or(0)
     }
 
-    /// Moves the file to a name with `now` in it, under which nothing reads it, and drops old ones of those. The number
-    /// behind the date only grows, so that it says which was first also when the clock does not.
+    /// Moves the file to a name with `now` in it, under which nothing reads it. No such file is ever deleted: each is
+    /// tiny, and one can be the only original. The number behind the date only grows, so that it says which was first
+    /// also when the clock does not.
     fn set_aside(&self, now: i64) -> std::io::Result<()> {
-        let last = self.aside().last().map_or(0, |(_, number)| *number);
-        let number = last.saturating_add(1);
+        let number = self.last_aside().saturating_add(1);
         let aside = self.0.with_extension(format!("before-{now}-{number}.json"));
-        // A rename can write over a file, and not every file system has links.
-        if aside.try_exists()? {
-            return Err(ErrorKind::AlreadyExists.into());
-        }
-        fs::rename(&self.0, &aside)?;
-        self.prune();
+        move_to_new(&self.0, &aside)?;
         self.0.parent().map_or(Ok(()), sync)
-    }
-
-    /// Of the files set aside, the first that holds a block and the newest few stay. Nothing reads any of them: they are
-    /// there for the person.
-    fn prune(&self) {
-        let aside = self.aside();
-        let first = aside
-            .iter()
-            .position(|(f, _)| matches!(Place(f.clone()).load(), Ok(Some(_))));
-        let older = aside.len().saturating_sub(NEWEST);
-        for (at, (file, _)) in aside.iter().enumerate().take(older) {
-            if Some(at) != first
-                && let Err(error) = fs::remove_file(file)
-            {
-                tracing::warn!(kind = ?error.kind(), "an old copy of settings was not removed");
-            }
-        }
     }
 
     /// Why a file that could not be moved stops the person, with what to do.
@@ -179,6 +151,14 @@ impl Place {
             tracing::warn!(kind = ?error.kind(), "the copy of settings was not updated");
         }
     }
+}
+
+/// A rename that never writes over a file, without links, which not every file system has.
+fn move_to_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    if to.try_exists()? {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    fs::rename(from, to)
 }
 
 #[cfg(unix)]
@@ -497,6 +477,18 @@ impl Desk<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setting_aside_never_writes_over_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("a"), dir.path().join("b"));
+        fs::write(&from, "new").unwrap();
+        fs::write(&to, "old").unwrap();
+        let moved = move_to_new(&from, &to);
+        assert_eq!(moved.map_err(|e| e.kind()), Err(ErrorKind::AlreadyExists));
+        assert_eq!(fs::read_to_string(&from).unwrap(), "new");
+        assert_eq!(fs::read_to_string(&to).unwrap(), "old");
+    }
 
     #[test]
     fn a_file_that_cannot_be_moved_is_named_whole_with_what_to_do() {

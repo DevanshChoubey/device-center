@@ -546,17 +546,24 @@ fn a_copy_is_set_aside_also_when_the_mouse_does_not_answer() {
     assert_eq!(rig(&mouse, Some(dir.path())).kept(), None);
 }
 
+// A copy is tiny, and one of them can be the only original: none is ever deleted, also not one that cannot be read.
 #[test]
-fn of_the_copies_set_aside_the_first_and_the_newest_few_stay() {
+fn ten_changes_in_a_row_leave_every_file_that_was_set_aside() {
     let dir = tempfile::tempdir().unwrap();
     let mouse = Mouse::new();
     let rig = rig(&mouse, Some(dir.path()));
-    for turn in 0..8_u8 {
+    let folder = dir.path().join("kept-settings");
+    rig.set(InputSetting::MotionSync(true)).unwrap();
+    std::fs::write(folder.join(format!("{}.json", rig.id)), "damaged").unwrap();
+    rig.service.read_settings(rig.id).wait().unwrap();
+    rig.keep().unwrap();
+    for turn in 1..=10_u8 {
         // Something else wrote the mouse each time, so each copy takes the place of the one before.
         mouse.with(|m| m.block[100] = turn);
         rig.service.read_settings(rig.id).wait().unwrap();
         rig.set(InputSetting::MotionSync(turn % 2 == 0)).unwrap();
     }
-    let firsts: Vec<u8> = kept_blocks(dir.path()).iter().map(|b| b[100]).collect();
-    assert_eq!(firsts, [0, 4, 5, 6, 7]);
+    // The damaged one, nine copies set aside, and the one in use.
+    let files = std::fs::read_dir(&folder).unwrap().count();
+    assert_eq!(files, 11);
 }

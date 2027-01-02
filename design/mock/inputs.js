@@ -375,8 +375,8 @@ const INP = (() => {
     first: ["info", "Not tried on a real one.", "Nobody is known to have changed a setting on this mouse. Each change writes the whole block of its settings; the old block is saved first.", []],
     back: ["info", "Your old settings are saved.", "They are from before the first change here. Nobody is known to have changed a setting on this mouse.", [BACK]],
     cut: ["warn", "Writing was cut off.", "The mouse may hold only a part of the settings. It may also be another mouse of the same model as before; keeping it as it is then drops the notice for the other one. You can change settings again once you put the old ones back or keep them as they are.", [BACK, KEEP]],
-    unknown: ["warn", "Writing was cut off.", "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now. The old ones stay saved on this computer. You can change settings again once you keep them as they are.", [KEEP]],
-    others: ["warn", "Other settings changed too.", "Other settings are different from before too; the mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself.", ["Dismiss"]],
+    unknown: ["warn", "Writing was cut off.", "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now; keeping it as it is then drops the notice for the other one. The old ones stay saved on this computer. You can change settings again once you keep them as they are.", [KEEP]],
+    others: ["warn", "Other settings changed too.", "The mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself.", ["Dismiss"]],
     damaged: ["warn", "The saved copy cannot be read.", "You can change settings on this mouse again once you set it aside. It is not deleted: kept-settings/3f9c1a7e5b2d4c80a1f6e9d0b4c27a15.json", ["Set the file aside"]],
   };
 

@@ -339,10 +339,10 @@ impl KeptCopy {
                 "The mouse may hold only a part of the settings. It may also be another mouse of the same model as before; keeping it as it is then drops the notice for the other one. You can change settings again once you put the old ones back or keep them as they are."
             }
             Self::CutOffUnknown => {
-                "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now. The old ones stay saved on this computer. You can change settings again once you keep them as they are."
+                "The mouse holds settings that were not written here, so they cannot be put back from here: it may be another mouse than before, or have other firmware now; keeping it as it is then drops the notice for the other one. The old ones stay saved on this computer. You can change settings again once you keep them as they are."
             }
             Self::OthersChanged => {
-                "Other settings are different from before too; the mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself."
+                "The mouse or another program changed them. Your old settings stay saved on this computer. You can set this one back yourself."
             }
             Self::Damaged => {
                 "You can change settings on this mouse again once you set it aside. It is not deleted:"
