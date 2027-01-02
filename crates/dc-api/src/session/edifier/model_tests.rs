@@ -109,7 +109,9 @@ async fn connect_at(
         .unwrap();
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
-        Timestamp::from_millis(from + i64::try_from(start.elapsed().as_millis()).unwrap())
+        Timestamp::from_millis(
+            from.saturating_add(i64::try_from(start.elapsed().as_millis()).unwrap()),
+        )
     }));
     let mut seed = DeviceSnapshot::not_connected(
         DeviceId::from_bytes([id; 16]),
@@ -993,7 +995,7 @@ async fn later(
         &[&lines],
         kept.clone(),
         id,
-        THEN + after * MINUTE,
+        THEN.saturating_add(after.saturating_mul(MINUTE)),
     )
     .await;
     let answer = e.set(wanted).await;
@@ -1084,8 +1086,9 @@ fn either_sent_time_explains_within_its_own_time() {
     kept.sending_timer(device, 1, 180, 0).unwrap();
     kept.took_timer(device, 1).unwrap();
     // 10 was sent at minute 100 and not read back.
-    kept.sending_timer(device, 1, 10, 100 * MINUTE).unwrap();
-    let behind = |value, at: i64| kept.sent_behind(device, 1, value, at * MINUTE);
+    kept.sending_timer(device, 1, 10, MINUTE.saturating_mul(100))
+        .unwrap();
+    let behind = |value, at: i64| kept.sent_behind(device, 1, value, at.saturating_mul(MINUTE));
     assert_eq!(behind(9, 101), Some(10));
     assert_eq!(behind(80, 101), Some(180), "the confirmed one");
     // The 10 has run out; the 180 has not.
@@ -1105,7 +1108,14 @@ async fn a_time_our_countdown_explains_is_never_taken_as_the_value_from_before()
     lines.push((3010, made("out", 0xD1, &[0, 30])));
     lines.extend(timer_read(3400, 30));
     let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
-    let e = connect_at("X5 Lite", &[&lines], kept.clone(), 7, THEN + 30 * MINUTE).await;
+    let e = connect_at(
+        "X5 Lite",
+        &[&lines],
+        kept.clone(),
+        7,
+        THEN.saturating_add(30_i64.saturating_mul(MINUTE)),
+    )
+    .await;
     assert_eq!(e.readings().power_off_before, Some(30), "still offered");
     // The countdown reads 30 and the setting is 60: asking for 30 sends it.
     assert_eq!(e.set(timer(30)).await, Ok(WriteOutcome::Confirmed));
@@ -1117,7 +1127,14 @@ async fn a_time_our_countdown_explains_is_never_taken_as_the_value_from_before()
     lines.push((3010, made("out", 0xD1, &[0, 90])));
     lines.extend(timer_read(3400, 90));
     let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
-    let e = connect_at("X5 Lite", &[&lines], kept, 7, THEN + 40 * MINUTE).await;
+    let e = connect_at(
+        "X5 Lite",
+        &[&lines],
+        kept,
+        7,
+        THEN.saturating_add(40_i64.saturating_mul(MINUTE)),
+    )
+    .await;
     assert_eq!(e.set(timer(90)).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(e.readings().power_off_before, Some(30));
     e.check();

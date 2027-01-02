@@ -78,7 +78,11 @@ impl Sent {
         let Some(since) = now.checked_sub(self.at).filter(|since| *since >= 0) else {
             return false;
         };
-        if since > (i64::from(self.minutes) + 1) * 60_000 {
+        if since
+            > i64::from(self.minutes)
+                .saturating_add(1)
+                .saturating_mul(60_000)
+        {
             return false;
         }
         let since = u16::try_from(since / 60_000).unwrap_or(u16::MAX);
