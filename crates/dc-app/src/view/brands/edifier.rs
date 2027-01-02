@@ -7,6 +7,7 @@
 
 use dc_api::edifier::{
     EdifierReadings, EdifierSetting, EqPreset, FAMILY_LABEL, Ldac, NoiseMode, SoundMode,
+    TouchAction,
 };
 use dc_api::{DeviceSnapshot, Setting, SettingsSupport};
 use dc_core::{ReadError, Reading, WriteState};
@@ -26,7 +27,7 @@ const STRIP: usize = 5;
 /// The settings of `s`, or `None` for a device this module does not draw. See [`crate::view::kit`].
 pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     let e = s.edifier.as_ref()?;
-    let more = has(&e.sound_mode) || has(&e.equalizer) || has(&e.ldac);
+    let more = has(&e.sound_mode) || has(&e.equalizer) || has(&e.ldac) || !e.touch.is_empty();
     let readings_only = s.settings == SettingsSupport::ReadingsOnly;
     if readings_only && !more && !has(&e.noise_control) {
         return None;
@@ -63,7 +64,35 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
     if has(&e.ldac) {
         k.value("LDAC", Field::reported(&e.ldac), |v| ldac(*v).to_owned());
     }
+    touch(&mut k, e);
     Some(k.finish())
+}
+
+/// What each tap and hold does, on earbuds that said what theirs are.
+fn touch(k: &mut Kit<'_>, e: &EdifierReadings) {
+    if e.touch.is_empty() {
+        return;
+    }
+    k.group("Touch controls");
+    let said = |action: &TouchAction| action.words().to_owned();
+    for one in &e.touch {
+        let gesture = one.gesture;
+        let options: Vec<_> = one.choices.iter().map(|a| (a.words(), *a)).collect();
+        k.choice(gesture.words(), &one.reading, &options, said, |action| {
+            Setting::Edifier(EdifierSetting::Touch(gesture, action))
+        });
+        if let Some(before) = one.before {
+            let label = format!("Put back: {}", before.words());
+            k.choice(
+                &format!("{}, before the first change", gesture.words()),
+                &one.reading,
+                &[(label.as_str(), before)],
+                said,
+                |_| Setting::Edifier(EdifierSetting::PutBackTouch(gesture)),
+            )
+            .offer();
+        }
+    }
 }
 
 /// Whether the device is listed without a model of its own.
@@ -186,7 +215,7 @@ mod tests {
     //! Expected texts are the mock's (design/mock/brands/edifier.js) or dc-api's reasons as
     //! sentences.
 
-    use dc_api::edifier::SETTABLE_MODES;
+    use dc_api::edifier::{Gesture, SETTABLE_MODES, TouchReading};
     use dc_core::{DeviceClass, DeviceId, LinkState};
 
     use super::*;
@@ -204,6 +233,7 @@ mod tests {
             since: at("2026-11-25T14:00:00Z"),
         };
         s.edifier = Some(EdifierReadings {
+            touch: Vec::new(),
             noise_control,
             sound_mode: unsupported("not on this model"),
             equalizer: unsupported("not on this model"),
@@ -436,5 +466,71 @@ mod tests {
             };
             assert_eq!((v.value.as_deref(), v.sub.as_deref()), (None, Some(line)));
         }
+    }
+
+    // design/mock/brands/edifier.js, scene `edifier-touch`: a row of chips for each tap the earbuds say they have.
+    #[test]
+    fn each_tap_the_earbuds_have_gets_a_row_that_sets_it() {
+        let mut s = buds(unsupported("not on this model"));
+        let e = s.edifier.as_mut().unwrap();
+        e.touch = vec![TouchReading {
+            gesture: Gesture::LeftDouble,
+            reading: live(WriteState::Confirmed(TouchAction::PlayPause)),
+            choices: vec![TouchAction::PlayPause, TouchAction::PreviousTrack],
+            before: None,
+        }];
+        let row = rows(&s).into_iter().find_map(|r| match r {
+            Row::Choice(c) => (c.title == "Left earbud, double tap").then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        });
+        let Some(row) = row else {
+            panic!("no row for the tap: {:?}", rows(&s));
+        };
+        let set = |action| {
+            Some(Setting::Edifier(EdifierSetting::Touch(
+                Gesture::LeftDouble,
+                action,
+            )))
+        };
+        assert_eq!(row.write(0), None, "it is on");
+        assert_eq!(row.write(1), set(TouchAction::PreviousTrack));
+    }
+
+    // design/mock/brands/edifier.js, scene `edifier-touch-before`: the chip below the tap that was changed, and nothing more.
+    #[test]
+    fn what_a_tap_did_before_is_offered_below_it_with_one_chip() {
+        let mut s = buds(unsupported("not on this model"));
+        s.edifier.as_mut().unwrap().touch = vec![TouchReading {
+            gesture: Gesture::LeftDouble,
+            reading: live(WriteState::Confirmed(TouchAction::PreviousTrack)),
+            choices: vec![TouchAction::PlayPause, TouchAction::PreviousTrack],
+            before: Some(TouchAction::PlayPause),
+        }];
+        let row = rows(&s).into_iter().find_map(|r| match r {
+            Row::Choice(c) => {
+                (c.title == "Left earbud, double tap, before the first change").then_some(c)
+            }
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        });
+        let Some(row) = row else {
+            panic!("no row to put it back: {:?}", rows(&s));
+        };
+        assert_eq!(row.options.len(), 1);
+        assert_eq!(row.options[0].label, "Put back: Play or pause");
+        assert_eq!(
+            row.write(0),
+            Some(Setting::Edifier(EdifierSetting::PutBackTouch(
+                Gesture::LeftDouble
+            )))
+        );
+        assert!(row.notes.is_empty(), "{:?}", row.notes);
     }
 }

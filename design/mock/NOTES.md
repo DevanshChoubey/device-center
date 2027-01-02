@@ -2492,6 +2492,15 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
 
+## Shokz on the earbuds page (approved 2027-01-02 by the coordinator, under the owner's delegation)
+
+No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
+The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
+"Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
+"Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
+"Steadier link". Nobody is known to have tried a change, which the page says as for the others.
+Scenes `shokz-pro`, `shokz-dots`, `shokz-air`, `shokz-meet` in `brands/earbuds.js`. Pictures: `review/shokz-*.png`.
+
 ## Zones of Keychron and Lemokey keyboards (2027-01-01, the page of the colour of each key)
 
 **Not built into the app for now: changing the zones waits for the owner's yes.** A group "Zones" below "On the keyboard", on keyboards that say they have them: put the chosen keys in zone 1 or 2; for each zone its effect (seven, by what they do) and colour; "Show them" and "Put the zones back". A change is stored at once. Scene `in-colours-zones`; picture `design/mock/review/034-zones.png`.
@@ -2527,15 +2536,6 @@ Approved 2027-01-02 by the coordinator, under the owner's delegation: `in-more-h
 Scene `in-more-half-new`: where the saved copy has the same half (made elsewhere, or before the copy), the second sentence reads "The saved copy is damaged in the same way, so what this key did before is not known. Taking it off gives the key the job it had when new."
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: the line of `in-more-half-new`, in the words above.
-
-## Shokz on the earbuds page (2027-01-01, for the coordinator's approval)
-
-No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
-The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
-"Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
-"Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
-"Steadier link". Nobody is known to have tried a change, which the page says as for the others.
-Scenes `shokz-pro`, `shokz-dots`, `shokz-air`, `shokz-meet` in `brands/earbuds.js`. Pictures: `review/shokz-*.png`.
 
 ## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
 
@@ -2608,7 +2608,37 @@ following stops, on quit, and at the next start after a crash, only while the de
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: for several keys "A change of {keys} was not confirmed, so they may be wrong now. "Put all back" on the keys page puts them back."; for one key the line above, with the button that works ("Take it off" for a whole second job, else "Original").
 
+## Touch controls on Edifier earbuds (proposed 2027-01-02)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.** "Monitor mode" keeps the maker's word, as no source says
+what it does.
+
+No new layout: on the earbuds page a group "Touch controls" with one chip row per tap or hold that the earbuds say they have, scene
+`edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
+("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
+"Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
+changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
+in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
+
+## Putting a tap or hold back (Edifier, 2027-01-02, asked for by the coordinator's review)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation,** with the tap named in the label.
+
+Before a tap or hold is changed for the first time, what it did is read and kept on this computer. While it does something else, a
+chip row below it, "{the tap}, before the first change", has one chip "Put back: {what it did}". Scene `edifier-touch-before`
+(`brands/edifier.js`), picture `review/edifier-touch-before.png`. The row goes once the earbuds show the old action again.
+
+## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
+
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.**
+
+The footnote of the page of the Earbuds 2 SE, 2 Lite, 4, X9 and X10 Pro ends: "Turning noise cancelling on uses the strength last
+heard on this computer, which may be older than one set on the phone." No layout changes.
+
 Approved 2027-01-02 by the coordinator, under the owner's delegation: in that line, from five keys on, the first three are named and "and N more" follows. For one key the line also names only what works (the coordinator's review points): "Give it a key on the keys page." for a half on the keys for a Mac that the saved copy has too, and "Put all back" for a whole second job that the saved copy has already.
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation, without another program's name: on the X10 Pro one sentence stands before that
+line, "Where this computer has heard no strength, 3 (dynamic) is sent."
 
 ## A button that works and was not stored (approved 2027-01-02 by the coordinator, under the owner's delegation)
 
@@ -2639,3 +2669,5 @@ Scenes `in-settings-kept`, `in-settings-cut` and `in-settings-others` (pictures 
 "Put settings back". For mice that take all their settings in one block (AULA): the block from before the first change is kept, and can be written back
 while the mouse holds what was written here. The first is a quiet note; the other two are warnings: writing was broken off, or the mouse changed more
 than was asked. The words are those of the app and of `dcx input status`.
+
+The picture of `in-settings-first` (`review/034-settings-first.png`) was approved 2027-01-02 by the coordinator, under the owner's delegation.

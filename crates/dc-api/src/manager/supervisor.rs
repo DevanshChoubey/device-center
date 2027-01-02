@@ -352,7 +352,9 @@ impl SessionKind {
             Self::Airpods { model } => {
                 run_airpods(link, reopen, clock, model, state, commands).await
             }
-            Self::Edifier { model } => run_edifier_model(link, model, clock, state, commands).await,
+            Self::Edifier { model } => {
+                run_edifier_model(link, model, clock, state, commands, given.curves).await
+            }
             Self::Earbuds { model, .. } => {
                 run_earbuds(link, model, clock, state, commands, given.curves).await
             }

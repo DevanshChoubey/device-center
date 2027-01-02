@@ -117,6 +117,24 @@ pub(super) fn start<T: Copy + PartialEq>(
     })
 }
 
+/// As [`start`], but a value that is reported already is waited for too, so that the device is asked before it is called so.
+pub(super) fn start_and_ask<T: Copy + PartialEq>(
+    reading: &mut Reading<WriteState<T>>,
+    wanted: T,
+    now: dc_core::Timestamp,
+    feature: &'static str,
+) -> Option<Result<Begin, ApiError>> {
+    let begun = start(reading, wanted, now, feature)?;
+    if matches!(begun, Ok(Begin::AlreadySo))
+        && let Reading::Value { value, .. } = reading
+        && let Ok(pending) = value.clone().request(wanted, now)
+    {
+        *value = pending;
+        return Some(Ok(Begin::Send));
+    }
+    Some(begun)
+}
+
 /// The device reported `reported`, and the write keeps waiting.
 pub(super) fn keep_pending<T>(reading: &mut Reading<WriteState<T>>, reported: T, now: Freshness) {
     if let Reading::Value {

@@ -17,7 +17,7 @@
 use super::frame::{Piece, is_v1, payload_range, take, take_any, v1_sum};
 use super::messages::{
     BATTERY, DEVICE_STATE, EQ_QUERY, EQ_SET, LDAC_QUERY, NOISE_QUERY, NOISE_SET, SOUND_QUERY,
-    SOUND_SET, VERSION,
+    SOUND_SET, TOUCH_QUERY, TOUCH_SET, VERSION,
 };
 use crate::sony::scrub::Scrubbed;
 
@@ -27,7 +27,8 @@ const MASKED: u8 = 0xA5;
 fn passes(command: u8, len: usize) -> bool {
     match command {
         DEVICE_STATE => len == 0 || len == 6,
-        NOISE_QUERY | NOISE_SET => len <= 3,
+        // A gesture, an action and an entry of a list: numbers of the maker's own tables.
+        NOISE_QUERY | NOISE_SET | TOUCH_QUERY | TOUCH_SET => len <= 3,
         VERSION => len <= 8,
         BATTERY | SOUND_QUERY | SOUND_SET | EQ_QUERY | EQ_SET | LDAC_QUERY => len <= 2,
         _ => false,

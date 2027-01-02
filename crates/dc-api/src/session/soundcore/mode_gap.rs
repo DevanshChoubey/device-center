@@ -15,8 +15,10 @@ use crate::DeviceSnapshot;
 use crate::soundcore::{SoundcoreReadings, SoundcoreSetting};
 
 /// The models whose options wait for their mode.
-const HOLD_BACK: [SoundcoreModelId; 7] = [
+const HOLD_BACK: [SoundcoreModelId; 8] = [
     SoundcoreModelId::P30i,
+    // the app builds it with the P30i's classes
+    SoundcoreModelId::A30i,
     // its app has the ANC page of the P30i (PairFree `docs/soundcore/PROTOCOL.md:733-739`, 67877f4)
     SoundcoreModelId::P31i,
     SoundcoreModelId::SpaceOne,

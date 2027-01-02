@@ -742,7 +742,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Preset Master Hi-Fi | vivo TWS 5 | (b) the maker's list does not give it, one project does | the app choosing it once | `vivo/models.rs` |
 | Equalizer and sound modes | Edifier W820NB Plus, W830NB, NeoBuds Evo, FitBuds Turbo | (a) | the usual recording (`C4`, `09`) | `edifier/catalog.rs` |
 | Noise control | Edifier FitClip Ultra; mode 3 of the W820NB Plus | (e) the question drops the link; (b) two real pairs disagree, wind or a call | nothing for the FitClip; the W820NB Plus: the app choosing wind once | the same |
-| Equalizer, sound mode | Edifier, 19 models from the maker's list | (g) no source says which model has which; noise control is there since 2027-01-02 where the earbuds name their group (`D8`) | one owner of each | `edifier/catalog.rs` |
+| Equalizer, sound mode | Edifier, 19 models from the maker's list | (g) no source says which model has which; noise control and touch controls are there since 2027-01-02 where the earbuds name their groups (`D8`) | one owner of each | `edifier/catalog.rs` |
 | Everything | Edifier, 9 models by name only | (a) or none | battery and one change of noise control | the same |
 | Noise control | Moondrop Pudding, MIRAGE | (b) two projects give two of the values opposite meanings | an owner who listens to each once | `earbuds/models/moondrop.rs` |
 | Gestures | Technics, Moondrop, Motorola, Baseus; for both earbuds at once: 1MORE | (g) not built | building | the models' files there |
