@@ -9,7 +9,7 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer};
 
 use super::super::settings::{Dialog, Settings};
-use super::super::{Exchange, Model, Plug};
+use super::super::{Exchange, Model};
 use super::battery::{first_question, who};
 use super::models::{Line, Mouse, mouse};
 use super::report::{HEIGHTS, LOWEST, MINUTES, MOST_PROFILES, PARTS, RATES, STAGES, stage_place};
