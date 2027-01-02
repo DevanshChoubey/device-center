@@ -12,6 +12,9 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Soundcore: a change could be called "did not confirm" although the earbuds took it, because they were asked only once, right after it. A state that still has the old value is now asked for again for up to 5 seconds; the change itself is never sent twice.
 - "Check my device" shows Soundcore equalizer changes and states whole, with the serial number hidden.
 - Quitting from the tray with no window open now puts back what a game or a dark screen changed.
+- A mouse can no longer lose its last right click: Razer, Logitech, MCHOSE, SteelSeries and ATK mice now refuse a button change that would take it, as they did for the left click. Putting buttons back keeps both clicks after each step wherever that is possible, also when it is cut off.
+- The page of the buttons no longer offers an action that the mouse then refuses.
+- The older Lamzu Thorn V2 was named as tried on a real one; the tried one is the 54H20 revision 2.
 
 ### Added
 
@@ -24,6 +27,8 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
   - TOZO (37 models), 1MORE (17) and Motorola (8): the curve is read right before and after each change.
   - SOUNDPEATS, TRUEFREE and EarFun: a curve can be sent. The earbuds cannot be asked for it, so the page does not claim that it arrived.
   Hardly any of this was tried by anyone; the page of each says so. Not checked on a real device.
+- What the buttons of more gaming mice do: ASUS ROG and TUF (17 mice), Lamzu and WLmouse (40), the first Lamzu Atlantis and Pulsar (21), Rapoo (61), Glorious Model O 3 and D 3, and by cable AULA V9 and X9. The buttons as they were are kept first and can be put back; the main left and right button are never changed. On most models nobody is known to have tried it, and the page says so. Not checked on a real device.
+- The profile in use can be chosen on the first Lamzu Atlantis, on Pulsar mice and on three ATK and VXE mice (A9 Ultimate, MAD R+, VXE R1 Pro). Not checked on a real device.
 
 ### Changed
 
