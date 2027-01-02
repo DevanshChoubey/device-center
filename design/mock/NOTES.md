@@ -2631,8 +2631,8 @@ chip row below it, "{the tap}, before the first change", has one chip "Put back:
 ## Power-off timer on Edifier earbuds (2027-01-02)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation,** with the "Not confirmed: the earbuds report N minutes."
-line and the line for a time that is not one of the chips. Added after that, asked for by the coordinator, words not approved yet:
-below "Turn off after", "We do not know if it also turns off while music plays."
+line and the line for a time that is not one of the chips. Added after that, asked for by the coordinator and approved by them the
+same day: below "Turn off after", "We do not know if it also turns off while music plays."
 
 Opened by the owner on 2027-01-02, relayed by the coordinator. On the earbuds page a group "Power" with one chip row, "Turn off
 after": "Never" and the minutes of the menu that the earbuds name. After a change, "Turn off after, before the first change" with
@@ -2645,7 +2645,7 @@ selected."
 
 ## Power-off timer on the CMF Headphone Pro (2027-01-02)
 
-**Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that, words not approved yet: below "Turn off
+**Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that and approved the same day: below "Turn off
 after", "We do not know if it also turns off while music plays."
 
 Opened by the owner on 2027-01-02, relayed by the coordinator. In "Controls" a chip row "Turn off after" with the five times of
