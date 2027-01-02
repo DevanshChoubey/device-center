@@ -60,7 +60,7 @@ KIT.brand({
       { title: "Touch controls", rows: [
         { type: "choice", key: "tapl", title: "Left earbud, double tap", value: changed ? "Previous track" : "Play or pause",
           options: [["Monitor mode"], ["Play or pause"], ["Previous track"], ["Volume up"], ["Voice assistant"]] },
-        changed && { type: "choice", key: "tapl-before", title: "Before the first change", value: "", offer: true,
+        changed && { type: "choice", key: "tapl-before", title: "Left earbud, double tap, before the first change", value: "", offer: true,
           options: [["Put back: Play or pause"]] },
         { type: "choice", key: "tapr", title: "Right earbud, double tap", value: "Next track",
           options: [["Monitor mode"], ["Play or pause"], ["Next track"], ["Volume down"], ["Voice assistant"]] }] }],
