@@ -587,11 +587,15 @@ fn edifier_readings(r: &mut EdifierReadings, reason: &str) {
         noise_modes: _,
         sound_modes: _,
         eq_presets: _,
+        touch,
     } = r;
     one(noise_control, reason);
     one(sound_mode, reason);
     one(equalizer, reason);
     one(ldac, reason);
+    for t in touch {
+        one(&mut t.reading, reason);
+    }
 }
 
 fn vivo_readings(r: &mut VivoReadings, reason: &str) {

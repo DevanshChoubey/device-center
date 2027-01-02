@@ -13,6 +13,7 @@ use dc_protocol::edifier::catalog::{
 };
 pub use dc_protocol::edifier::messages::{EqPreset, Ldac, NoiseMode, SoundMode};
 use dc_protocol::edifier::models::{EDIFIER_UUID, MANUFACTURER, NOTIFY, WRITE};
+pub use dc_protocol::edifier::touch::{Gesture, TouchAction};
 use dc_transport::LinkProfile;
 
 use crate::DeviceSnapshot;
@@ -47,6 +48,19 @@ pub struct EdifierReadings {
     pub sound_modes: Vec<SoundMode>,
     /// The equalizer presets that can be asked for; empty when it is only read.
     pub eq_presets: Vec<EqPreset>,
+    /// What each tap or hold does, on a listed model that named the group of its gestures; empty until then.
+    pub touch: Vec<TouchReading>,
+}
+
+/// What one tap or hold does.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct TouchReading {
+    /// Which tap or hold.
+    pub gesture: Gesture,
+    /// What it does.
+    pub reading: Reading<WriteState<TouchAction>>,
+    /// What it can be told to do.
+    pub choices: Vec<TouchAction>,
 }
 
 /// A setting a front end can ask Edifier earbuds to change.
@@ -58,6 +72,8 @@ pub enum EdifierSetting {
     SoundMode(SoundMode),
     /// Change the equalizer preset.
     Equalizer(EqPreset),
+    /// Change what a tap or hold does.
+    Touch(Gesture, TouchAction),
 }
 
 /// The battery parts of earbuds.
@@ -97,6 +113,7 @@ impl EdifierReadings {
             noise_modes: p.noise.map_or(&[][..], |n| n.modes.settable).to_vec(),
             sound_modes: p.sound_modes.map_or(&[][..], |c| c.settable).to_vec(),
             eq_presets: p.equalizer.map_or(&[][..], |c| c.settable).to_vec(),
+            touch: Vec::new(),
         }
     }
 
@@ -113,6 +130,9 @@ impl EdifierReadings {
         update(&mut self.sound_mode, |old| stale(old, since, end_writes));
         update(&mut self.equalizer, |old| stale(old, since, end_writes));
         update(&mut self.ldac, |old| old.make_stale(since));
+        for one in &mut self.touch {
+            update(&mut one.reading, |old| stale(old, since, end_writes));
+        }
     }
 }
 
