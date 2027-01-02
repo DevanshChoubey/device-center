@@ -73,7 +73,7 @@ pub use key_colours::{
     KEY_COLOURS_NOT_TRIED, KeyColours, Painted, has_key_colours, key_colour_shown,
 };
 pub use key_words::{function_word, key_action_word, key_change, macro_step, macro_step_word};
-pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, OlderCopy};
+pub use keys::{InputKeys, KeyCopyChoice, KeyMemory, KeyRequest, KeyWrite, NOT_STORED, OlderCopy};
 pub(crate) use list::same_device;
 pub use list::{beside, for_alerts, once_each, shows_the_same, with_system_batteries};
 pub use macro_copies::MacroId;

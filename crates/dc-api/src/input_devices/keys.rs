@@ -465,6 +465,9 @@ impl KeyRequest {
     }
 }
 
+/// What is said of [`KeyWrite::NotStored`]: the words of the mock, scene `in-buttons-unstored`.
+pub const NOT_STORED: &str = "It works now. The mouse did not say that it stored it, so it may be gone after you unplug the mouse or switch it off.";
+
 /// A change of the keys that the device has not confirmed. [`InputKeys::map`] is still what it last said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyWrite {
@@ -474,6 +477,11 @@ pub enum KeyWrite {
         requested: KeyRequest,
         /// Since when.
         since: Timestamp,
+    },
+    /// The device does what was asked and did not say that it stored it: it may forget it when it loses power.
+    NotStored {
+        /// What was asked.
+        requested: KeyRequest,
     },
     /// The device did not say that it did all of it.
     NotConfirmed {
@@ -1397,6 +1405,12 @@ fn round_ended(id: DeviceId, profile: u8, backups: &Backups, profile_done: bool)
     }
 }
 
+/// What is kept of a change that was done, when the device did not say that it stored it.
+fn unstored(outcome: &KeyOutcome, requested: KeyRequest) -> Option<KeyWrite> {
+    let not = matches!(outcome, KeyOutcome::NotStored(_));
+    not.then_some(KeyWrite::NotStored { requested })
+}
+
 /// How a conversation about keys went.
 pub(super) struct Heard {
     pub(super) outcome: KeyOutcome,
@@ -1419,6 +1433,7 @@ impl Heard {
                 | KeyOutcome::NotConfirmed(ReadError::ControlChannelBusy) => Fault::ReadByAnother,
                 KeyOutcome::Read(_)
                 | KeyOutcome::Confirmed(_)
+                | KeyOutcome::NotStored(_)
                 | KeyOutcome::Differs(..)
                 | KeyOutcome::OtherChanged(..)
                 | KeyOutcome::Refused(_)
@@ -1557,6 +1572,7 @@ impl Desk<'_> {
         let result = match &heard.outcome {
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
+            | KeyOutcome::NotStored(reading)
             | KeyOutcome::Differs(reading, _)
             | KeyOutcome::OtherChanged(reading, _) => {
                 self.keys_are(known, slot, reading, backups, false);
@@ -1918,6 +1934,7 @@ impl Desk<'_> {
         // round until the keyboard also acknowledges the reload.
         if let KeyOutcome::Read(reading)
         | KeyOutcome::Confirmed(reading)
+        | KeyOutcome::NotStored(reading)
         | KeyOutcome::Differs(reading, _) = &heard.outcome
             && !(known.interface.model.family == Family::Wooting
                 && matches!(heard.outcome, KeyOutcome::Differs(..)))
@@ -1962,9 +1979,12 @@ impl Desk<'_> {
         let unsent = heard.changes == 0;
         match &heard.outcome {
             // `Read`: it did already what was asked, and nothing had to be written.
-            KeyOutcome::Read(reading) | KeyOutcome::Confirmed(reading) => {
+            KeyOutcome::Read(reading)
+            | KeyOutcome::Confirmed(reading)
+            | KeyOutcome::NotStored(reading) => {
                 self.keys_are(known, slot, reading, Some(backups), true);
-                ended(known, None);
+                // It does what was asked now. The page says so when it may not stay.
+                ended(known, unstored(&heard.outcome, requested));
                 Ok(WriteOutcome::Confirmed)
             }
             // What cannot go back because nobody knows it is no failure: the page says so. Everything else must be back.

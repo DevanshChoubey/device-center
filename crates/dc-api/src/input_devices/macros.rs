@@ -830,6 +830,7 @@ impl Desk<'_> {
             KeyOutcome::NotRead(_)
             | KeyOutcome::NotConfirmed(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..) => {
                 let error = self.keys_unknown(known, slot, heard.fault());

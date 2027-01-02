@@ -2369,6 +2369,7 @@ Whether a Harpe Ace Mini answers `12 05` is not certain: Gear Link never asks it
 **Corrected 2027-01-02:**
 - A Keris Wireless AimPoint (1A66) and a TUF M4 Air (1A03) are offered the first six places: left, right, wheel click, back, forward, DPI. [libratbag's files](https://github.com/libratbag/libratbag/tree/f77322f9/data/devices) list 7 and 6 buttons for them; which the seventh of the Keris is, nothing says.
 - libratbag lists 5 buttons for the Harpe Ace Aim Lab Edition (1A92). The official reading says more: [RIGStats](https://github.com/dvalfrid/rigstats/blob/0cc3106d5a1cd444bad81a3bc97079f1e0797a4f/docs/control-architecture.md), "Button bindings", reads ASUS Gear Link, whose eight are left, right, wheel click, back, forward, DPI, wheel up and wheel down, and its author changed them on one. All eight stay.
+- A change that is read back and not answered when it is stored (`50 03`) is said to work now and perhaps not to stay. Through the Omni receiver on Linux the helper program passes no answer to a change, so there it is always said.
 - Wheel down is never turned off. A reply to `12 05` that ends in `00 00` was only partly filled: it is an error, and no copy is made of it.
 
 ### Never sent

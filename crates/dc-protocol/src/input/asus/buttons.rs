@@ -678,8 +678,7 @@ impl Buttons {
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
         } else if self.rounds > 0 && !self.saved {
-            // The mouse does what was asked, and may forget it when it loses power.
-            KeyOutcome::NotConfirmed(ReadError::NoReply)
+            KeyOutcome::NotStored(reading)
         } else if self.rounds > 0 {
             KeyOutcome::Confirmed(reading)
         } else {

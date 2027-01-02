@@ -1107,6 +1107,8 @@ pub enum KeyOutcome {
     Refused(NotChanged),
     /// It was written to and then read: it holds what was asked.
     Confirmed(KeyReading),
+    /// It was read and does what was asked, and did not say that it stored it: it may forget it when it loses power.
+    NotStored(KeyReading),
     /// It was read again, and these places hold something else than was asked.
     Differs(KeyReading, Vec<KeyPosition>),
     /// It was read again, and these places changed, which were not to be changed. Nothing more was sent.

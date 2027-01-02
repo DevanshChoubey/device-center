@@ -849,7 +849,12 @@ pub(crate) fn keys_not_confirmed(s: &InputSnapshot) -> String {
             start = "Another key was changed than the one that was asked for, and nothing more was sent.";
             Some((k, changed))
         }
-        Some(KeyWrite::NotConfirmed { .. } | KeyWrite::Pending { .. }) | None => None,
+        Some(
+            KeyWrite::NotConfirmed { .. }
+            | KeyWrite::Pending { .. }
+            | KeyWrite::NotStored { .. },
+        )
+        | None => None,
     });
     let Some((keys, differing)) = differing else {
         let why = s.read_by_another().map_or_default(crate::input::sentence);

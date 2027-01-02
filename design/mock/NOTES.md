@@ -2482,3 +2482,10 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
 - A Low Energy device that is not for audio: the confirmation says "None. Device Center has no controls for it." and its button is "Pair"; after
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
+
+## A button that works and was not stored (approved 2027-01-02 by the coordinator, under the owner's delegation)
+
+Scene `in-buttons-unstored`, on the page of a mouse's buttons. An ASUS mouse keeps a change of a button only after it is told to store it. Where
+the change was read back and the mouse did not say that it stored it (through the Omni receiver on Linux it never does), the line under the button
+says, as a notice and not as a failure: "It works now. The mouse did not say that it stored it, so it may be gone after you unplug the mouse or
+switch it off." No "Try again".

@@ -333,6 +333,7 @@ impl Letters {
         match self.said.as_mut()? {
             KeyOutcome::Read(reading)
             | KeyOutcome::Confirmed(reading)
+            | KeyOutcome::NotStored(reading)
             | KeyOutcome::Differs(reading, _) => Some(reading),
             KeyOutcome::NotRead(_)
             | KeyOutcome::Refused(_)

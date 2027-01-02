@@ -10,7 +10,7 @@ use dc_api::input_devices::{
     ComputerKey, DeeperChange, DepthChange, DepthLimits, InputField, InputKeys, InputSnapshot,
     InputState, KeyAction, KeyChange, KeyCopyChoice, KeyDepth, KeyMap, KeyMemory, KeyOffer,
     KeyPosition, KeyRequest, KeySet, KeyWrite, LayerKey, LightZone, MacroId, MacroThere, MoreKeys,
-    MouseFunction, PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
+    MouseFunction, NOT_STORED, PressDepth, RapidDistances, RapidMove, RapidMoves, distance_words,
 };
 use dc_api::{ApiError, WriteOutcome};
 use dc_core::{DeviceId, Freshness, Reading};
@@ -540,7 +540,8 @@ pub(super) fn asked(s: &InputSnapshot) -> Option<&KeyRequest> {
         KeyWrite::NotConfirmed { requested, .. } | KeyWrite::OtherChanged { requested, .. } => {
             Some(requested)
         }
-        KeyWrite::Pending { .. } => None,
+        // It was done.
+        KeyWrite::Pending { .. } | KeyWrite::NotStored { .. } => None,
     }
 }
 
@@ -552,7 +553,7 @@ pub(super) fn failed(s: &InputSnapshot) -> Option<String> {
         Some(KeyWrite::OtherChanged { .. }) => {
             return Some(format!("A change reached another {}", part(s)));
         }
-        Some(KeyWrite::Pending { .. }) | None => return None,
+        Some(KeyWrite::Pending { .. } | KeyWrite::NotStored { .. }) | None => return None,
     };
     let told = Told {
         s,
@@ -737,7 +738,12 @@ impl<'a> Told<'a> {
                 Some(*requested)
             }
             (
-                Some(KeyWrite::NotConfirmed { .. } | KeyWrite::OtherChanged { .. }) | None,
+                Some(
+                    KeyWrite::NotConfirmed { .. }
+                    | KeyWrite::OtherChanged { .. }
+                    | KeyWrite::NotStored { .. },
+                )
+                | None,
                 Ask::Nothing | Ask::Busy | Ask::Ended(..),
             ) => match macros {
                 MacroState::Waiting(MacroAsk::Give(position, _)) => {
@@ -1292,6 +1298,9 @@ impl<'a> Told<'a> {
                 return (WriteLine::None, None);
             }
             (Ask::Ended(_, Err(error)), _) => return (WriteLine::Refused(refusal(error)), None),
+            (_, Some(KeyWrite::NotStored { .. })) => {
+                return (WriteLine::NotOffered(NOT_STORED.to_owned()), None);
+            }
             (_, Some(KeyWrite::OtherChanged { requested, changed })) => {
                 return (self.reached_another(*requested, changed), None);
             }

@@ -739,6 +739,7 @@ fn a_broken_off_change_is_never_called_done_and_can_be_put_back() {
             KeyOutcome::Confirmed(_) => assert!(leaves >= 56, "{leaves}"),
             KeyOutcome::Read(_)
             | KeyOutcome::Refused(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..) => {
                 panic!("{leaves}")

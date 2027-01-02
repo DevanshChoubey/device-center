@@ -588,6 +588,7 @@ fn key_write(change: &KeyWrite) -> Value {
     let numbers = |all: &[KeyPosition]| all.iter().map(|p| p.0).collect::<Vec<u16>>();
     match change {
         KeyWrite::Pending { .. } => json!({ "state": "pending" }),
+        KeyWrite::NotStored { .. } => json!({ "state": "not-stored" }),
         KeyWrite::NotConfirmed { differing, .. } => {
             json!({ "state": "not-confirmed", "differing": numbers(differing) })
         }

@@ -830,6 +830,7 @@ fn a_keyboard_that_falls_silent_is_not_believed() {
             }
             KeyOutcome::Read(_)
             | KeyOutcome::Confirmed(_)
+            | KeyOutcome::NotStored(_)
             | KeyOutcome::Differs(..)
             | KeyOutcome::OtherChanged(..) => panic!("{mute_from}: {outcome:?}"),
         }
