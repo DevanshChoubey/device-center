@@ -684,34 +684,11 @@ impl Session {
                 return Ok(());
             }
         };
-        let device = self.state.borrow().id;
         if let Some(target) = fresh {
-            // The read right before the change.
-            if value == target {
-                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
-                self.conclude(WriteOutcome::Confirmed);
-            } else if !value.writable() {
-                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
-                self.fail(ApiError::Refused { reason: OWN_LIST });
-            } else if let Err(error) = self.kept.keep_tap(device, group, gesture, value) {
-                warn!(%error, "the old action of a tap was not kept");
-                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
-                self.fail(ApiError::Refused { reason: NOT_KEPT });
-            } else {
-                self.tap_at(at, |one| keep_pending(&mut one.reading, value, freshness));
-                if let Some(write) = self.write.as_mut() {
-                    write.fresh = None;
-                }
-                self.show_before(at, group, gesture, value);
-                self.send(Request::SetTouch {
-                    group,
-                    gesture,
-                    action: target,
-                })
-                .await?;
-            }
-            return Ok(());
+            let tap = (at, group, gesture);
+            return self.change_after_read(tap, value, target, freshness).await;
         }
+        let device = self.state.borrow().id;
         // The earbuds show the old action again on their own or after a put back: it need not be kept. Not while another change
         // of this tap waits, as a late answer may be from before it.
         if wanted.is_none_or(|w| w == value)
@@ -722,6 +699,41 @@ impl Session {
         }
         self.show_before(at, group, gesture, value);
         self.report_at(Ok(value), wanted, freshness, at);
+        Ok(())
+    }
+
+    /// The read right before a change has come: `value` is kept on the disk, and only then is `target` sent.
+    async fn change_after_read(
+        &mut self,
+        (at, group, gesture): (usize, u8, Gesture),
+        value: TouchAction,
+        target: TouchAction,
+        freshness: Freshness,
+    ) -> Result<(), Stop> {
+        let device = self.state.borrow().id;
+        if value == target {
+            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+            self.conclude(WriteOutcome::Confirmed);
+        } else if !value.writable() {
+            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+            self.fail(ApiError::Refused { reason: OWN_LIST });
+        } else if let Err(error) = self.kept.keep_tap(device, group, gesture, value) {
+            warn!(%error, "the old action of a tap was not kept");
+            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+            self.fail(ApiError::Refused { reason: NOT_KEPT });
+        } else {
+            self.tap_at(at, |one| keep_pending(&mut one.reading, value, freshness));
+            if let Some(write) = self.write.as_mut() {
+                write.fresh = None;
+            }
+            self.show_before(at, group, gesture, value);
+            self.send(Request::SetTouch {
+                group,
+                gesture,
+                action: target,
+            })
+            .await?;
+        }
         Ok(())
     }
 
@@ -916,38 +928,11 @@ impl Session {
         self.send(request).await
     }
 
-    fn begin(&mut self, setting: Setting) -> Result<(EdifierSetting, Begin), ApiError> {
-        let model = self.model;
-        let mut change = own(setting, model.name)?;
-        if self.write.is_some() {
-            return Err(ApiError::WritePending);
-        }
-        let now = self.clock.now();
+    /// What a change is, what to call it when the device has it but is not known to take this value, and whether the
+    /// model has it and takes the value.
+    fn needs(&self, change: EdifierSetting) -> (&'static str, &'static str, bool, bool) {
         let p = self.protocol;
-        let taps = matches!(
-            change,
-            EdifierSetting::Touch(..) | EdifierSetting::PutBackTouch(_)
-        );
-        // Until the earbuds say what they can do, whether they have taps is not known.
-        if taps && p.asks_group && !self.capability_seen {
-            return Err(ApiError::StateUnknown {
-                feature: "touch controls",
-            });
-        }
-        if let EdifierSetting::PutBackTouch(gesture) = change {
-            let before = self.state.borrow().edifier.as_ref().and_then(|e| {
-                let one = e.touch.iter().find(|t| t.gesture == gesture)?;
-                one.before
-            });
-            change = EdifierSetting::Touch(
-                gesture,
-                before.ok_or(ApiError::Refused {
-                    reason: "there is no old action of this tap or hold to put back",
-                })?,
-            );
-        }
-        // What it is, and what to call it when the device has it but is not known to take this value.
-        let (feature, changing, has, takes) = match change {
+        match change {
             EdifierSetting::NoiseControl(mode) => (
                 "noise control",
                 "changing noise control to this mode",
@@ -979,7 +964,40 @@ impl Session {
                     row.is_some_and(|(_, r)| r.settable(action).is_some()),
                 )
             }
-        };
+        }
+    }
+
+    fn begin(&mut self, setting: Setting) -> Result<(EdifierSetting, Begin), ApiError> {
+        let model = self.model;
+        let mut change = own(setting, model.name)?;
+        if self.write.is_some() {
+            return Err(ApiError::WritePending);
+        }
+        let now = self.clock.now();
+        let p = self.protocol;
+        let taps = matches!(
+            change,
+            EdifierSetting::Touch(..) | EdifierSetting::PutBackTouch(_)
+        );
+        // Until the earbuds say what they can do, whether they have taps is not known.
+        if taps && p.asks_group && !self.capability_seen {
+            return Err(ApiError::StateUnknown {
+                feature: "touch controls",
+            });
+        }
+        if let EdifierSetting::PutBackTouch(gesture) = change {
+            let before = self.state.borrow().edifier.as_ref().and_then(|e| {
+                let one = e.touch.iter().find(|t| t.gesture == gesture)?;
+                one.before
+            });
+            change = EdifierSetting::Touch(
+                gesture,
+                before.ok_or(ApiError::Refused {
+                    reason: "there is no old action of this tap or hold to put back",
+                })?,
+            );
+        }
+        let (feature, changing, has, takes) = self.needs(change);
         if !takes {
             return Err(ApiError::FeatureNotOnModel {
                 feature: if has { changing } else { feature },
