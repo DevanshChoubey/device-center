@@ -371,10 +371,18 @@ impl TouchAction {
         }
     }
 
-    /// Whether it can be written: not one that names an entry of a list of its own.
+    /// Whether it can be written: not one that names an entry of a list of its own, and not "connection mode" or "Bluetooth
+    /// mode", of which no source says what they switch: it may be pairing.
     #[must_use]
     pub const fn writable(self) -> bool {
-        !matches!(self, Self::NoiseMode | Self::SceneMode | Self::GameMode)
+        !matches!(
+            self,
+            Self::NoiseMode
+                | Self::SceneMode
+                | Self::GameMode
+                | Self::ConnectionMode
+                | Self::BluetoothMode
+        )
     }
 }
 

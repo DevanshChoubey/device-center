@@ -31,6 +31,12 @@ pub(crate) enum EdifierChange {
         #[arg(value_parser = action)]
         action: TouchAction,
     },
+    /// Put back what a tap or hold did before Device Center first changed it.
+    TouchPutBack {
+        /// Which tap or hold, such as left-double.
+        #[arg(value_parser = gesture)]
+        gesture: Gesture,
+    },
 }
 
 fn gesture(word: &str) -> Result<Gesture, String> {
@@ -116,6 +122,7 @@ impl EdifierChange {
                 Sound::Spatial => SoundMode::Spatial,
             }),
             Self::Touch { gesture, action } => EdifierSetting::Touch(*gesture, *action),
+            Self::TouchPutBack { gesture } => EdifierSetting::PutBackTouch(*gesture),
             Self::Equalizer { preset } => EdifierSetting::Equalizer(match preset {
                 Preset::Classic => EqPreset::Classic,
                 Preset::Pop => EqPreset::Pop,

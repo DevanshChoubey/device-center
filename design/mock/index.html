@@ -2406,7 +2406,7 @@ function kitRow(d, r, c) {
   if (c.readOnly) return [val(unrec ? `unrecognised value (${unrec})` : shown, "")];
   if (r.readOnly) return [val(unrec ? `unrecognised value (${unrec})` : shown, kitSay(r.readOnly))];
   const off = c.lock || !!r.locked || refusesUnrec, now = unrec ? null : v.now, refused = kitSay(fv(k + ".refused", "")), still = unrec ? `unrecognised value (${unrec})` : words(v.now);
-  const none = unrec ? `${r.title}: unrecognised value (${unrec}). No option is selected.` : !r.options || r.options.some(o => o[0] === now) ? "" : `${r.title}: ${words(now)}. No option is selected.`;
+  const none = unrec ? `${r.title}: unrecognised value (${unrec}). No option is selected.` : r.offer || !r.options || r.options.some(o => o[0] === now) ? "" : `${r.title}: ${words(now)}. No option is selected.`;
   const again = x => c.lock || r.locked ? fbtn("Try again", x).replace("<button", "<button disabled") : fbtn("Try again", x);
   /* A refusal is dropped when the next change is asked for, so one that is there is the newest thing to say. */
   const line = refused ? ferr(refused) : v.wait ? fwait(`Waiting for ${d.name} to confirm${r.type === "slider" ? " " + words(v.wait) : ""}…`)

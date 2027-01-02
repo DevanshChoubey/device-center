@@ -61,6 +61,8 @@ pub struct TouchReading {
     pub reading: Reading<WriteState<TouchAction>>,
     /// What it can be told to do.
     pub choices: Vec<TouchAction>,
+    /// What it did before this app first changed it, while that is something else than it shows.
+    pub before: Option<TouchAction>,
 }
 
 /// A setting a front end can ask Edifier earbuds to change.
@@ -74,6 +76,8 @@ pub enum EdifierSetting {
     Equalizer(EqPreset),
     /// Change what a tap or hold does.
     Touch(Gesture, TouchAction),
+    /// Put back what a tap or hold did before this app first changed it.
+    PutBackTouch(Gesture),
 }
 
 /// The battery parts of earbuds.

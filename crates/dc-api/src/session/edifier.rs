@@ -45,10 +45,11 @@ use dc_protocol::edifier::touch::{self, Gesture, TouchAction, TouchRow};
 use dc_transport::Link;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
-use tracing::{Instrument as _, debug, info, info_span};
+use tracing::{Instrument as _, debug, info, info_span, warn};
 
 use self::values::{
     bad_length, chosen, keep_pending, ldac, no_reply, not_read_yet, own, reading, start,
+    start_and_ask,
 };
 use super::SessionCommand;
 use super::reading::{first_read_over, observe, time_out, update};
@@ -56,6 +57,7 @@ use super::sony_v1::SessionEnd;
 use crate::edifier::{
     EdifierReadings, EdifierSetting, PARTS, SINGLE, TouchReading, edifier_model_unreadable,
 };
+use crate::saved_curves::Curves;
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
 /// What an invalid noise control mode is called.
@@ -70,7 +72,10 @@ const EQ_NONE: u8 = 0xFF;
 const GAP: Duration = Duration::from_millis(350);
 /// The answer of a group whose modes are not known.
 /// Why noise control is not asked of a listed model whose capability answer names no group.
-const OWN_LIST: &str = "this tap or hold is set to a list of modes, which device-center could not put back; change it in Edifier's app";
+const OWN_LIST: &str = "this tap or hold is set to something device-center does not set, so it could not be put back; change it \
+    in Edifier's app";
+const NOT_KEPT: &str =
+    "device-center could not keep what this tap or hold does now, so it is not changed";
 const NO_GROUP: &str =
     "these earbuds do not say that they have noise control device-center knows, so it is not asked";
 const OTHER_GROUP: &str = "these earbuds use noise control modes device-center does not know";
@@ -83,7 +88,7 @@ pub(crate) async fn run_edifier(
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
 ) -> SessionEnd {
-    run_edifier_model(link, &UNKNOWN, clock, state, commands).await
+    run_edifier_model(link, &UNKNOWN, clock, state, commands, Curves::default()).await
 }
 
 /// Drives one Edifier device over `link` until the link closes or [`SessionCommand::Close`]
@@ -94,6 +99,7 @@ pub(crate) async fn run_edifier_model(
     clock: Clock,
     state: watch::Sender<DeviceSnapshot>,
     commands: mpsc::Receiver<SessionCommand>,
+    kept: Curves,
 ) -> SessionEnd {
     let span = info_span!("session", device = %state.borrow().id.short());
     let session = Session {
@@ -112,6 +118,8 @@ pub(crate) async fn run_edifier_model(
         initialised: false,
         noise_named: false,
         touch: None,
+        capability_seen: false,
+        kept,
     };
     session.run().instrument(span).await
 }
@@ -134,6 +142,8 @@ struct Write {
     due: Instant,
     /// The setting was asked for again after the device's answer to the change.
     asked: bool,
+    /// A tap or hold is read once more before its change goes out: what it is to do then.
+    fresh: Option<TouchAction>,
     reply: oneshot::Sender<Result<WriteOutcome, ApiError>>,
 }
 
@@ -160,6 +170,10 @@ struct Session {
     noise_named: bool,
     /// The group of the taps and holds that the capability answer named, if its list is known.
     touch: Option<u8>,
+    /// The capability answer came on this link.
+    capability_seen: bool,
+    /// Where what a tap did before a change is kept.
+    kept: Curves,
 }
 
 impl Session {
@@ -398,10 +412,14 @@ impl Session {
             Message::NoiseSet(_) => self.taken(Request::NoiseControl).await?,
             Message::Capability(said) => {
                 let said = said.ok();
+                self.capability_seen |= said.is_some();
+                if said.is_some_and(|c| c.touch.is_none()) {
+                    self.readings(|e| e.touch.clear());
+                }
                 self.name_touch(said.and_then(|c| c.touch));
                 self.capability(said.and_then(|c| c.noise));
             }
-            Message::Touch(said) => self.touched(said, answer),
+            Message::Touch(said) => self.touched(said, answer).await?,
             Message::TouchSet => {
                 if let Some(question) = self.write.as_ref().and_then(|w| self.question_of(w.change))
                     && matches!(question, Request::Touch { .. })
@@ -508,7 +526,8 @@ impl Session {
             EdifierSetting::SoundMode(mode) => Some(mode),
             EdifierSetting::NoiseControl(_)
             | EdifierSetting::Equalizer(_)
-            | EdifierSetting::Touch(..) => None,
+            | EdifierSetting::Touch(..)
+            | EdifierSetting::PutBackTouch(_) => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.sound_mode);
     }
@@ -523,7 +542,8 @@ impl Session {
             EdifierSetting::Equalizer(preset) => Some(preset),
             EdifierSetting::NoiseControl(_)
             | EdifierSetting::SoundMode(_)
-            | EdifierSetting::Touch(..) => None,
+            | EdifierSetting::Touch(..)
+            | EdifierSetting::PutBackTouch(_) => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.equalizer);
     }
@@ -551,7 +571,8 @@ impl Session {
             EdifierSetting::NoiseControl(mode) => Some(mode),
             EdifierSetting::SoundMode(_)
             | EdifierSetting::Equalizer(_)
-            | EdifierSetting::Touch(..) => None,
+            | EdifierSetting::Touch(..)
+            | EdifierSetting::PutBackTouch(_) => None,
         });
         self.report(value, wanted, freshness, |e| &mut e.noise_control);
     }
@@ -576,6 +597,7 @@ impl Session {
                     gesture: row.gesture,
                     reading: Reading::Error(ReadError::NotReadYet),
                     choices,
+                    before: None,
                 }
             })
             .collect();
@@ -603,35 +625,24 @@ impl Session {
         self.wait_until = Some(self.wait_until.map_or(until, |at| at.max(until)));
     }
 
-    /// What one tap or hold does. An action that is not in the group's list for it, or one that names an entry of a list of
-    /// its own that the list does not expect, is not read as anything.
-    fn touched(&mut self, said: Result<Touched, usize>, freshness: Freshness) {
+    /// What one tap or hold does. An action that is not in the group's list for it, one that names an entry of a list of its
+    /// own that the list does not expect, and an answer of another length are not read as anything: what was shown before is
+    /// not what it does now. A change that waits ends then.
+    async fn touched(
+        &mut self,
+        said: Result<Touched, usize>,
+        freshness: Freshness,
+    ) -> Result<(), Stop> {
         let Ok(said) = said else {
-            return;
+            return Ok(());
         };
-        let Some((_, row)) = self
+        let Some((group, row)) = self
             .touch_rows()
             .find(|(_, r)| r.gesture.wire() == said.gesture)
         else {
-            return;
+            return Ok(());
         };
-        let value = row
-            .action(said.action)
-            .filter(|a| !a.writable() || matches!(said.entry, None | Some(0)))
-            .ok_or_else(|| {
-                Reading::Error(ReadError::InvalidValue {
-                    what: "action of a tap or hold",
-                    raw: u32::from(said.action),
-                })
-            });
         let gesture = row.gesture;
-        let wanted = self.write.as_ref().and_then(|w| match w.change {
-            EdifierSetting::Touch(g, action) if g == gesture => Some(action),
-            EdifierSetting::Touch(..)
-            | EdifierSetting::NoiseControl(_)
-            | EdifierSetting::SoundMode(_)
-            | EdifierSetting::Equalizer(_) => None,
-        });
         let Some(at) = self
             .state
             .borrow()
@@ -639,29 +650,119 @@ impl Session {
             .as_ref()
             .and_then(|e| e.touch.iter().position(|t| t.gesture == gesture))
         else {
-            return;
+            return Ok(());
         };
-        // The list has one place for each gesture, made when the group was named.
-        self.report_at(value, wanted, freshness, at);
+        let value = said
+            .action
+            .and_then(|number| row.action(number))
+            .filter(|a| !a.writable() || matches!(said.entry, None | Some(0)))
+            .ok_or_else(|| ReadError::InvalidValue {
+                what: "action of a tap or hold",
+                raw: u32::from(said.action.unwrap_or_default()),
+            });
+        let (wanted, fresh) = match self.write.as_ref() {
+            Some(w) => match w.change {
+                EdifierSetting::Touch(g, action) if g == gesture => (Some(action), w.fresh),
+                EdifierSetting::Touch(..)
+                | EdifierSetting::PutBackTouch(_)
+                | EdifierSetting::NoiseControl(_)
+                | EdifierSetting::SoundMode(_)
+                | EdifierSetting::Equalizer(_) => (None, None),
+            },
+            None => (None, None),
+        };
+        let value = match value {
+            Ok(value) => value,
+            Err(error) => {
+                self.tap_at(at, |one| one.reading = Reading::Error(error));
+                if wanted.is_some() {
+                    match fresh {
+                        Some(_) => self.fail(ApiError::Refused { reason: OWN_LIST }),
+                        None => self.conclude(WriteOutcome::NotConfirmed),
+                    }
+                }
+                return Ok(());
+            }
+        };
+        let device = self.state.borrow().id;
+        if let Some(target) = fresh {
+            // The read right before the change.
+            if value == target {
+                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+                self.conclude(WriteOutcome::Confirmed);
+            } else if !value.writable() {
+                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+                self.fail(ApiError::Refused { reason: OWN_LIST });
+            } else if let Err(error) = self.kept.keep_tap(device, group, gesture, value) {
+                warn!(%error, "the old action of a tap was not kept");
+                self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+                self.fail(ApiError::Refused { reason: NOT_KEPT });
+            } else {
+                self.tap_at(at, |one| keep_pending(&mut one.reading, value, freshness));
+                if let Some(write) = self.write.as_mut() {
+                    write.fresh = None;
+                }
+                self.show_before(at, group, gesture, value);
+                self.send(Request::SetTouch {
+                    group,
+                    gesture,
+                    action: target,
+                })
+                .await?;
+            }
+            return Ok(());
+        }
+        // The earbuds show the old action again on their own or after a put back: it need not be kept. Not while another change
+        // of this tap waits, as a late answer may be from before it.
+        if wanted.is_none_or(|w| w == value)
+            && self.kept.tap_before(device, group, gesture) == Some(value)
+            && let Err(error) = self.kept.drop_tap(device, group, gesture)
+        {
+            debug!(%error, "the old action of a tap stays on the disk");
+        }
+        self.show_before(at, group, gesture, value);
+        self.report_at(Ok(value), wanted, freshness, at);
+        Ok(())
+    }
+
+    /// Changes the tap or hold at `at` of the list.
+    fn tap_at(&self, at: usize, change: impl FnOnce(&mut TouchReading)) {
+        self.readings(|e| {
+            if let Some(one) = e.touch.get_mut(at) {
+                change(one);
+            }
+        });
+    }
+
+    /// Shows what the tap did before this app changed it, while that is something else than it does now.
+    fn show_before(&self, at: usize, group: u8, gesture: Gesture, now: TouchAction) {
+        let device = self.state.borrow().id;
+        let before = self
+            .kept
+            .tap_before(device, group, gesture)
+            .filter(|b| *b != now);
+        self.tap_at(at, |one| one.before = before);
+    }
+
+    /// Ends the change in flight with `error`.
+    fn fail(&mut self, error: ApiError) {
+        if let Some(write) = self.write.take() {
+            let _ = write.reply.send(Err(error));
+        }
     }
 
     /// [`Self::report`] for the tap or hold at `at` of the list.
     fn report_at(
         &mut self,
-        value: Result<TouchAction, Reading<WriteState<TouchAction>>>,
+        value: Result<TouchAction, ReadError>,
         wanted: Option<TouchAction>,
         freshness: Freshness,
         at: usize,
     ) {
         let value = match value {
             Ok(value) => value,
-            Err(_) if wanted.is_some() => return,
-            Err(shown) => {
-                self.readings(|e| {
-                    if let Some(one) = e.touch.get_mut(at) {
-                        one.reading = shown;
-                    }
-                });
+            Err(error) => {
+                self.tap_at(at, |one| one.reading = Reading::Error(error));
                 return;
             }
         };
@@ -686,10 +787,12 @@ impl Session {
             EdifierSetting::NoiseControl(_) => Request::NoiseControl,
             EdifierSetting::SoundMode(_) => Request::SoundMode,
             EdifierSetting::Equalizer(_) => Request::Equalizer,
-            EdifierSetting::Touch(gesture, _) => Request::Touch {
-                group: self.touch_row(gesture)?.0,
-                gesture,
-            },
+            EdifierSetting::Touch(gesture, _) | EdifierSetting::PutBackTouch(gesture) => {
+                Request::Touch {
+                    group: self.touch_row(gesture)?.0,
+                    gesture,
+                }
+            }
         })
     }
 
@@ -784,26 +887,30 @@ impl Session {
             }
         };
         let now = Instant::now();
+        let fresh = match change {
+            EdifierSetting::Touch(_, action) => Some(action),
+            EdifierSetting::PutBackTouch(_)
+            | EdifierSetting::NoiseControl(_)
+            | EdifierSetting::SoundMode(_)
+            | EdifierSetting::Equalizer(_) => None,
+        };
         self.write = Some(Write {
             change,
             due: now.checked_add(REPLY_WAIT).unwrap_or(now),
             asked: false,
+            fresh,
             reply,
         });
         let request = match change {
             EdifierSetting::NoiseControl(mode) => Request::SetNoiseControl(mode),
             EdifierSetting::SoundMode(mode) => Request::SetSoundMode(mode),
             EdifierSetting::Equalizer(preset) => Request::SetEqualizer(preset),
-            EdifierSetting::Touch(gesture, action) => {
-                // `begin` found the row; without one nothing is sent and the change is not confirmed.
+            // The tap is read first; the change goes out once it is known what it does now.
+            EdifierSetting::Touch(gesture, _) | EdifierSetting::PutBackTouch(gesture) => {
                 let Some((group, _)) = self.touch_row(gesture) else {
                     return Ok(());
                 };
-                Request::SetTouch {
-                    group,
-                    gesture,
-                    action,
-                }
+                Request::Touch { group, gesture }
             }
         };
         self.send(request).await
@@ -811,12 +918,34 @@ impl Session {
 
     fn begin(&mut self, setting: Setting) -> Result<(EdifierSetting, Begin), ApiError> {
         let model = self.model;
-        let change = own(setting, model.name)?;
+        let mut change = own(setting, model.name)?;
         if self.write.is_some() {
             return Err(ApiError::WritePending);
         }
         let now = self.clock.now();
         let p = self.protocol;
+        let taps = matches!(
+            change,
+            EdifierSetting::Touch(..) | EdifierSetting::PutBackTouch(_)
+        );
+        // Until the earbuds say what they can do, whether they have taps is not known.
+        if taps && p.asks_group && !self.capability_seen {
+            return Err(ApiError::StateUnknown {
+                feature: "touch controls",
+            });
+        }
+        if let EdifierSetting::PutBackTouch(gesture) = change {
+            let before = self.state.borrow().edifier.as_ref().and_then(|e| {
+                let one = e.touch.iter().find(|t| t.gesture == gesture)?;
+                one.before
+            });
+            change = EdifierSetting::Touch(
+                gesture,
+                before.ok_or(ApiError::Refused {
+                    reason: "there is no old action of this tap or hold to put back",
+                })?,
+            );
+        }
         // What it is, and what to call it when the device has it but is not known to take this value.
         let (feature, changing, has, takes) = match change {
             EdifierSetting::NoiseControl(mode) => (
@@ -839,6 +968,8 @@ impl Session {
                 p.equalizer
                     .is_some_and(|c| c.settable_byte(preset).is_some()),
             ),
+            // Turned into a change of the tap above.
+            EdifierSetting::PutBackTouch(_) => ("touch controls", "putting it back", false, false),
             EdifierSetting::Touch(gesture, action) => {
                 let row = self.touch_row(gesture);
                 (
@@ -869,10 +1000,12 @@ impl Session {
                 EdifierSetting::Equalizer(v) => start(&mut e.equalizer, v, now, feature),
                 EdifierSetting::Touch(gesture, v) => {
                     match e.touch.iter_mut().find(|t| t.gesture == gesture) {
-                        Some(one) => start(&mut one.reading, v, now, feature),
+                        // Read once more even where it shows this already.
+                        Some(one) => start_and_ask(&mut one.reading, v, now, feature),
                         None => Some(Err(ApiError::StateUnknown { feature })),
                     }
                 }
+                EdifierSetting::PutBackTouch(_) => Some(Err(ApiError::StateUnknown { feature })),
             }
             .unwrap_or(Err(ApiError::FeatureNotOnModel {
                 feature,
@@ -889,7 +1022,14 @@ impl Session {
                 t.gesture == gesture
                     && matches!(
                         &t.reading,
-                        Reading::Value { value: WriteState::Confirmed(action), .. } if !action.writable()
+                        Reading::Value {
+                            value: WriteState::Confirmed(action)
+                                | WriteState::NotConfirmed {
+                                    last_confirmed: action,
+                                    ..
+                                },
+                            ..
+                        } if !action.writable()
                     )
             })
         })
@@ -901,11 +1041,25 @@ impl Session {
             return;
         };
         let change = write.change;
+        // The read before a change got no answer: nothing was sent.
+        if write.fresh.is_some() {
+            if let EdifierSetting::Touch(gesture, _) = change {
+                self.readings(|e| {
+                    for one in e.touch.iter_mut().filter(|t| t.gesture == gesture) {
+                        one.reading = Reading::Error(ReadError::NoReply);
+                    }
+                });
+            }
+            self.fail(ApiError::StateUnknown {
+                feature: "touch controls",
+            });
+            return;
+        }
         self.readings(|e| match change {
             EdifierSetting::NoiseControl(_) => update(&mut e.noise_control, time_out),
             EdifierSetting::SoundMode(_) => update(&mut e.sound_mode, time_out),
             EdifierSetting::Equalizer(_) => update(&mut e.equalizer, time_out),
-            EdifierSetting::Touch(gesture, _) => {
+            EdifierSetting::Touch(gesture, _) | EdifierSetting::PutBackTouch(gesture) => {
                 for one in e.touch.iter_mut().filter(|t| t.gesture == gesture) {
                     update(&mut one.reading, time_out);
                 }

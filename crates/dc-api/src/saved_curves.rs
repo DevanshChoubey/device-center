@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use dc_core::DeviceId;
+use dc_protocol::edifier::touch::{Gesture, TouchAction};
 
 use crate::disk;
 use crate::input_devices::whole;
@@ -25,6 +26,8 @@ const LOCK: &str = "saved-curves.lock";
 const LOCK_WAIT: Duration = Duration::from_millis(500);
 /// What is heard of the strength of noise cancelling of earbuds that are sent it with every change of the mode.
 const STRENGTHS: &str = "noise-strengths.json";
+/// What a tap or hold of Edifier earbuds did before this app first changed it.
+const TAPS: &str = "edifier-taps.json";
 /// More than every curve of many devices takes.
 const LIMIT: usize = 256 * 1024;
 
@@ -33,6 +36,15 @@ struct Strength {
     device: DeviceId,
     /// The level byte noise cancelling last reported.
     level: u8,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Tap {
+    device: DeviceId,
+    /// The group of gestures it was read in: an old action goes back onto the same one alone.
+    group: u8,
+    gesture: Gesture,
+    before: TouchAction,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -85,11 +97,77 @@ impl Curves {
             return Ok(());
         };
         let _lock = lock(dir)?;
-        // A file that cannot be read keeps nothing worth having: it is replaced.
-        let mut all = strengths(dir).unwrap_or_default();
+        // A file that was read and cannot be understood keeps nothing worth having: it is replaced. One that could not be read
+        // is left as it is.
+        let mut all = match strengths(dir) {
+            Ok(all) => all,
+            Err(error) if error.kind() == ErrorKind::InvalidData => Vec::new(),
+            Err(error) => return Err(error),
+        };
         all.retain(|s| s.device != device);
         all.push(Strength { device, level });
         disk::replace(dir, STRENGTHS, &serde_json::to_string(&all)?)
+    }
+
+    /// What the tap or hold did before this app first changed it, if that is kept.
+    pub(crate) fn tap_before(
+        &self,
+        device: DeviceId,
+        group: u8,
+        gesture: Gesture,
+    ) -> Option<TouchAction> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = taps(dir.as_deref()?).ok()?;
+        all.into_iter()
+            .find(|t| t.device == device && t.group == group && t.gesture == gesture)
+            .map(|t| t.before)
+    }
+
+    /// Before a tap or hold that does `now` is changed: makes sure that an old action is on the disk. The first one stays. An
+    /// error means that none is: the file cannot be written, or holds what this app cannot read, which is never written over.
+    pub(crate) fn keep_tap(
+        &self,
+        device: DeviceId,
+        group: u8,
+        gesture: Gesture,
+        now: TouchAction,
+    ) -> std::io::Result<()> {
+        self.change_taps(|all| {
+            let kept = all
+                .iter()
+                .any(|t| t.device == device && t.group == group && t.gesture == gesture);
+            if !kept {
+                all.push(Tap {
+                    device,
+                    group,
+                    gesture,
+                    before: now,
+                });
+            }
+        })
+    }
+
+    /// Forgets the old action once the earbuds show it again.
+    pub(crate) fn drop_tap(
+        &self,
+        device: DeviceId,
+        group: u8,
+        gesture: Gesture,
+    ) -> std::io::Result<()> {
+        self.change_taps(|all| {
+            all.retain(|t| t.device != device || t.group != group || t.gesture != gesture);
+        })
+    }
+
+    fn change_taps(&self, change: impl FnOnce(&mut Vec<Tap>)) -> std::io::Result<()> {
+        let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(dir) = dir.as_deref() else {
+            return Err(ErrorKind::NotFound.into());
+        };
+        let _lock = lock(dir)?;
+        let mut all = taps(dir)?;
+        change(&mut all);
+        disk::replace(dir, TAPS, &serde_json::to_string(&all)?)
     }
 
     /// Before the values `wanted` are sent over `now`, whose bytes are `bytes`: makes sure that an old copy is on the disk. An
@@ -164,11 +242,23 @@ impl Saved {
     }
 }
 
+/// The old actions on disk; none where there is no file yet.
+fn taps(dir: &Path) -> std::io::Result<Vec<Tap>> {
+    match disk::read(&dir.join(TAPS), LIMIT) {
+        Ok(Some(bytes)) => Ok(serde_json::from_slice(&bytes)?),
+        Ok(None) => Err(ErrorKind::Unsupported.into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
 /// The strengths on disk; none where there is no file yet.
 fn strengths(dir: &Path) -> std::io::Result<Vec<Strength>> {
     match disk::read(&dir.join(STRENGTHS), LIMIT) {
-        Ok(Some(bytes)) => Ok(serde_json::from_slice(&bytes)?),
-        Ok(None) => Err(ErrorKind::InvalidData.into()),
+        Ok(Some(bytes)) => {
+            serde_json::from_slice(&bytes).map_err(|_| ErrorKind::InvalidData.into())
+        }
+        Ok(None) => Err(ErrorKind::Unsupported.into()),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(error),
     }
@@ -305,5 +395,21 @@ mod tests {
         assert_eq!(curves.strength(device()), None);
         curves.keep_strength(device(), 2).unwrap();
         assert_eq!(curves.strength(device()), Some(2));
+    }
+}
+#[cfg(test)]
+mod read_errors {
+    use super::*;
+
+    // Review of 4171751, 7: only a file that was read and cannot be parsed is replaced.
+    #[test]
+    fn a_strength_file_that_could_not_be_read_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let curves = Curves::default();
+        curves.keep_in(dir.path());
+        std::fs::create_dir(dir.path().join(STRENGTHS)).unwrap();
+        let device = DeviceId::from_bytes([1; 16]);
+        assert!(curves.keep_strength(device, 2).is_err());
+        assert!(dir.path().join(STRENGTHS).is_dir());
     }
 }

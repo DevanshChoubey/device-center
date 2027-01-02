@@ -3190,6 +3190,41 @@ fn edifier_status_and_noise_control_report() {
     }
 }
 
+// derived-doc: the layout of real devices' frames, values of ours. Review of 4171751, 1: earbuds with touch controls and no noise
+// control group are waited for, by `status` and by a change.
+const EDIFIER_TAPS: &str = "# provenance: derived-doc\n# model: X5 Lite\n# address: 02:00:00:00:00:04\n# name: EDIFIER X5 Lite\n\
+0 out aa ec c6 00 00 5c\n50 in bb ec c6 00 03 01 00 01 72\n350 out aa ec f2 00 00 88\n400 in bb ec f2 00 06 03 39 39 46 00 00 5a\n700 out aa ec d8 00 00 6e\n750 in bb ec d8 00 11 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 91\n1100 out aa ec f0 00 01 01 88\n1150 in bb ec f0 00 02 01 02 9c\n1450 out aa ec f0 00 01 02 89\n1500 in bb ec f0 00 02 02 03 9e\n";
+
+#[test]
+fn edifier_taps_are_waited_for_without_a_noise_group() {
+    let env = Env::new();
+    let fixture = env.fixture("taps.txt", EDIFIER_TAPS);
+    let out = env.run(&["--replay", path(&fixture), "status", "EDIFIER X5 Lite"]);
+    let text = stdout(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let shown = galaxy_line(&text, "Left earbud, double tap");
+    assert!(shown.starts_with("Play or pause"), "{shown}");
+
+    // The change gets as far as reading the tap once more. A replay keeps nothing on the disk, so it ends there: before this the
+    // taps were not waited for, and the change said they had not been reported.
+    let change = "1600 out aa ec f0 00 01 01 88\n1610 in bb ec f0 00 02 01 02 9c\n";
+    let fixture = env.fixture("set.txt", &format!("{EDIFIER_TAPS}{change}"));
+    let args = [
+        "--replay",
+        path(&fixture),
+        "set",
+        "EDIFIER X5 Lite",
+        "edifier",
+        "touch",
+        "left-double",
+        "previous-track",
+    ];
+    let out = env.run(&args);
+    let text = format!("{}{}", stdout(&out), String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(text.contains("could not keep"), "{text}");
+}
+
 // derived-doc: the frames are those of real W820NB Double Gold headphones, mEDIFIER
 // doc/KnownCommands/W820NB_Double_Gold.txt (10056b5) L102-L103 and L172-L195; the times are ours.
 #[test]

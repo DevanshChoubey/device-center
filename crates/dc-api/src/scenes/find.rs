@@ -656,6 +656,8 @@ fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
             .touch
             .iter()
             .any(|t| t.gesture == g && t.choices.contains(&a)),
+        // A scene sets values; putting an old one back is not one.
+        EdifierSetting::PutBackTouch(_) => false,
     })
 }
 

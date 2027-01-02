@@ -258,6 +258,7 @@ fn bluetooth(setting: &Setting) -> Words {
             EdifierSetting::SoundMode(m) => of("Sound mode", said(m)),
             EdifierSetting::Equalizer(p) => of(EQUALIZER, said(p)),
             EdifierSetting::Touch(g, a) => of(g.words(), a.words().to_owned()),
+            EdifierSetting::PutBackTouch(g) => of(g.words(), "Put back".to_owned()),
         },
         Setting::Vivo(s) => match s {
             VivoSetting::NoiseControl(m) => of(NOISE, said(m)),

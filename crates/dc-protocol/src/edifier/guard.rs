@@ -532,6 +532,47 @@ mod tests {
         }
     }
 
+    // Rule H2: the two commands of the taps rest on the named source; without it this fails.
+    #[test]
+    fn the_touch_commands_have_their_source() {
+        for command in [0xF0, 0xF1] {
+            assert!(
+                TOUCH_FROM_THE_APP.iter().any(|(c, _)| *c == command),
+                "{command:02X}"
+            );
+        }
+    }
+
+    // Review of 4171751, 4: no source says what "connection mode" and "Bluetooth mode" switch, and it may be pairing.
+    #[test]
+    fn what_may_be_pairing_is_never_written() {
+        assert!(!TouchAction::ConnectionMode.writable());
+        assert!(!TouchAction::BluetoothMode.writable());
+    }
+
+    const TABLE_HASH: u64 = 0xDAAF_91AC_3D2B_002B;
+
+    // derived-upstream: PairFree 67877f47 `EdifierModeTables.TOUCH_CONTROL`, its 82 groups: every gesture's numbers and actions
+    // in the order written there, folded into one number by a script that read the Kotlin, not our table.
+    #[test]
+    fn the_tables_are_the_apps_number_for_number() {
+        let mut hash = 0xCBF2_9CE4_8422_2325_u64;
+        let mut fold = |text: &str| {
+            for byte in text.bytes() {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+            }
+        };
+        for number in 0..=u8::MAX {
+            for row in touch::group(number).unwrap_or_default() {
+                fold(&format!("{number}/{}:", row.gesture.wire()));
+                for (index, action) in row.actions {
+                    fold(&format!("{index}={};", action.name()));
+                }
+            }
+        }
+        assert_eq!(hash, TABLE_HASH);
+    }
+
     // An action that names an entry of a list of its own is read and never written.
     #[test]
     fn an_action_with_a_list_of_its_own_is_never_written() {

@@ -81,6 +81,17 @@ fn touch(k: &mut Kit<'_>, e: &EdifierReadings) {
         k.choice(gesture.words(), &one.reading, &options, said, |action| {
             Setting::Edifier(EdifierSetting::Touch(gesture, action))
         });
+        if let Some(before) = one.before {
+            let label = format!("Put back: {}", before.words());
+            k.choice(
+                "Before the first change",
+                &one.reading,
+                &[(label.as_str(), before)],
+                said,
+                |_| Setting::Edifier(EdifierSetting::PutBackTouch(gesture)),
+            )
+            .offer();
+        }
     }
 }
 
@@ -466,6 +477,7 @@ mod tests {
             gesture: Gesture::LeftDouble,
             reading: live(WriteState::Confirmed(TouchAction::PlayPause)),
             choices: vec![TouchAction::PlayPause, TouchAction::PreviousTrack],
+            before: None,
         }];
         let row = rows(&s).into_iter().find_map(|r| match r {
             Row::Choice(c) => (c.title == "Left earbud, double tap").then_some(c),
@@ -486,5 +498,37 @@ mod tests {
         };
         assert_eq!(row.write(0), None, "it is on");
         assert_eq!(row.write(1), set(TouchAction::PreviousTrack));
+    }
+
+    // design/mock/brands/edifier.js, scene `edifier-touch-before`: the chip below the tap that was changed, and nothing more.
+    #[test]
+    fn what_a_tap_did_before_is_offered_below_it_with_one_chip() {
+        let mut s = buds(unsupported("not on this model"));
+        s.edifier.as_mut().unwrap().touch = vec![TouchReading {
+            gesture: Gesture::LeftDouble,
+            reading: live(WriteState::Confirmed(TouchAction::PreviousTrack)),
+            choices: vec![TouchAction::PlayPause, TouchAction::PreviousTrack],
+            before: Some(TouchAction::PlayPause),
+        }];
+        let row = rows(&s).into_iter().find_map(|r| match r {
+            Row::Choice(c) => (c.title == "Before the first change").then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        });
+        let Some(row) = row else {
+            panic!("no row to put it back: {:?}", rows(&s));
+        };
+        assert_eq!(row.options.len(), 1);
+        assert_eq!(row.options[0].label, "Put back: Play or pause");
+        assert_eq!(
+            row.write(0),
+            Some(Setting::Edifier(EdifierSetting::PutBackTouch(
+                Gesture::LeftDouble
+            )))
+        );
+        assert!(row.notes.is_empty(), "{:?}", row.notes);
     }
 }

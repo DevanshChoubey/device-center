@@ -2620,6 +2620,12 @@ No new layout: on the earbuds page a group "Touch controls" with one chip row pe
 changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
 in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
 
+## Putting a tap or hold back (Edifier, proposed 2027-01-02, asked for by the coordinator's review; not approved yet)
+
+Before a tap or hold is changed for the first time, what it did is read and kept on this computer. While it does something else, a
+chip row below it, "Before the first change", has one chip "Put back: {what it did}". Scene `edifier-touch-before`
+(`brands/edifier.js`), picture `review/edifier-touch-before.png`. The row goes once the earbuds show the old action again.
+
 ## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation.**
@@ -2628,6 +2634,9 @@ The footnote of the page of the Earbuds 2 SE, 2 Lite, 4, X9 and X10 Pro ends: "T
 heard on this computer, which may be older than one set on the phone." No layout changes.
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: in that line, from five keys on, the first three are named and "and N more" follows. For one key the line also names only what works (the coordinator's review points): "Give it a key on the keys page." for a half on the keys for a Mac that the saved copy has too, and "Put all back" for a whole second job that the saved copy has already.
+
+Proposed 2027-01-02 after the coordinator's review points, not approved yet: on the X10 Pro one sentence stands before that
+line, "Where this computer has heard no strength, 3 (dynamic) is sent, as OpenFreebuds does."
 
 ## A button that works and was not stored (approved 2027-01-02 by the coordinator, under the owner's delegation)
 

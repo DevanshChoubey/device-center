@@ -111,8 +111,9 @@ pub struct Capability {
 pub struct Touched {
     /// The gesture's number.
     pub gesture: u8,
-    /// The action's number in the group's list for the gesture.
-    pub action: u8,
+    /// The action's number in the group's list for the gesture; `None` for an answer of another length, which says nothing
+    /// that can be read.
+    pub action: Option<u8>,
     /// The entry of a list of its own that the action names, where one is sent.
     pub entry: Option<u8>,
 }
@@ -369,10 +370,15 @@ pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
         TOUCH_QUERY if protocol.asks_group => Message::Touch(match p {
             [gesture, action, rest @ ..] if rest.len() <= 1 => Ok(Touched {
                 gesture: *gesture,
-                action: *action,
+                action: Some(*action),
                 entry: rest.first().copied(),
             }),
-            _ => Err(p.len()),
+            [gesture, ..] => Ok(Touched {
+                gesture: *gesture,
+                action: None,
+                entry: None,
+            }),
+            [] => Err(0),
         }),
         TOUCH_SET if protocol.asks_group => Message::TouchSet,
         NOISE_QUERY => Message::NoiseControl(noise(p)),

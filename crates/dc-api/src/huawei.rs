@@ -477,9 +477,33 @@ pub(crate) fn sends_strength(model: &HuaweiModel) -> bool {
 /// Where the strength of noise cancelling that goes with a change comes from, on the models that are sent one.
 #[must_use]
 pub fn strength_note(model: &HuaweiModel) -> Option<&'static str> {
-    sends_strength(model).then_some(
-        "Turning noise cancelling on uses the strength last heard on this computer, which may be older than one set on the phone.",
-    )
+    const HEARD: &str = "Turning noise cancelling on uses the strength last heard on this computer, which may be older than \
+        one set on the phone.";
+    // The X10 Pro is sent 3 where none was heard: what `OpenFreebuds` sends them (`honor_earbuds_x10_pro.py`), tried on a real
+    // pair. It is not known to be what the maker's app sends.
+    const OR_DYNAMIC: &str = "Where this computer has heard no strength, 3 (dynamic) is sent, as OpenFreebuds does. Turning \
+        noise cancelling on uses the strength last heard on this computer, which may be older than one set on the phone.";
+    let noise = model.noise?;
+    sends_strength(model).then_some(if noise.cancelling == Second::OrDynamic {
+        OR_DYNAMIC
+    } else {
+        HEARD
+    })
+}
+
+/// [`strength_note`] for the earbuds of `snapshot`, after a change that turns a noise control mode other than off on.
+#[must_use]
+pub fn strength_note_after(
+    snapshot: &DeviceSnapshot,
+    setting: crate::Setting,
+) -> Option<&'static str> {
+    let crate::Setting::Huawei(HuaweiSetting::NoiseControl(mode)) = setting else {
+        return None;
+    };
+    if mode == NoiseMode::Off {
+        return None;
+    }
+    model_of(snapshot).and_then(strength_note)
 }
 
 /// What to say where a change of noise control was not confirmed on earbuds that take it only while worn (`OpenFreebuds`,
