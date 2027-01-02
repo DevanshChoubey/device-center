@@ -861,6 +861,7 @@ pub(crate) fn failed(error: &ApiError) -> Failure {
         | ApiError::WritePending
         | ApiError::InvalidValue { .. }
         | ApiError::Refused { .. }
+        | ApiError::TimerNotOurs { .. }
         | ApiError::ChangedMore { .. }
         | ApiError::SentInPart
         | ApiError::ControlChannelBusy

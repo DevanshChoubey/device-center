@@ -53,7 +53,42 @@ struct Timer {
     device: DeviceId,
     /// The menu of durations it was read with: an old value goes back onto the same one alone.
     group: u8,
-    before: u16,
+    /// What it said before this app first changed it, until the device says that again.
+    before: Option<u16>,
+    /// The last time we sent that the device read back.
+    #[serde(default)]
+    confirmed: Option<Sent>,
+    /// The last time we sent, until it is read back.
+    #[serde(default)]
+    pending: Option<Sent>,
+}
+
+/// A time this app sent, and when: an Edifier reading below it may be what is left of it.
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+struct Sent {
+    minutes: u16,
+    at: i64,
+}
+
+impl Sent {
+    /// Whether `value` at `now` lies between the minutes sent less the whole minutes since, less one, and the minutes sent.
+    /// Once more than the minutes sent and one have passed, the countdown has run out and explains nothing. A clock that
+    /// went backwards explains nothing either, and "never" (0) is no countdown.
+    fn explains(self, value: u16, now: i64) -> bool {
+        let Some(since) = now.checked_sub(self.at).filter(|since| *since >= 0) else {
+            return false;
+        };
+        if since
+            > i64::from(self.minutes)
+                .saturating_add(1)
+                .saturating_mul(60_000)
+        {
+            return false;
+        }
+        let since = u16::try_from(since / 60_000).unwrap_or(u16::MAX);
+        let least = self.minutes.saturating_sub(since).saturating_sub(1);
+        value > 0 && (least..=self.minutes).contains(&value)
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -181,39 +216,106 @@ impl Curves {
 
     /// The minutes the power-off timer of `device` had before this app first changed it.
     pub(crate) fn timer_before(&self, device: DeviceId, group: u8) -> Option<u16> {
+        self.timer(device, group)?.before
+    }
+
+    /// The time we sent that `value`, read at `now`, may be what is left of. A time equal to `value` comes first.
+    pub(crate) fn sent_behind(
+        &self,
+        device: DeviceId,
+        group: u8,
+        value: u16,
+        now: i64,
+    ) -> Option<u16> {
+        let entry = self.timer(device, group)?;
+        let explains = [entry.pending, entry.confirmed]
+            .into_iter()
+            .flatten()
+            .filter(|sent| sent.explains(value, now));
+        let mut times = explains.map(|sent| sent.minutes).collect::<Vec<_>>();
+        times.sort_by_key(|minutes| *minutes != value);
+        times.first().copied()
+    }
+
+    fn timer(&self, device: DeviceId, group: u8) -> Option<Timer> {
         let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let all = timers(dir.as_deref()?).ok()?;
         all.into_iter()
             .find(|t| t.device == device && t.group == group)
-            .map(|t| t.before)
     }
 
     /// Before a timer that says `now` is changed: makes sure that an old value is on the disk, as [`Curves::keep_tap`] does.
     pub(crate) fn keep_timer(&self, device: DeviceId, group: u8, now: u16) -> std::io::Result<()> {
-        self.change_timers(|all| {
-            if !all.iter().any(|t| t.device == device && t.group == group) {
-                all.push(Timer {
-                    device,
-                    group,
-                    before: now,
-                });
-            }
+        self.change_timer(device, group, |t| {
+            t.before.get_or_insert(now);
         })
     }
 
-    /// Forgets the old value once the earbuds say it again.
-    pub(crate) fn drop_timer(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
-        self.change_timers(|all| all.retain(|t| t.device != device || t.group != group))
+    /// Before `minutes` are sent at `at`: they and the time go to the disk.
+    pub(crate) fn sending_timer(
+        &self,
+        device: DeviceId,
+        group: u8,
+        minutes: u16,
+        at: i64,
+    ) -> std::io::Result<()> {
+        self.change_timer(device, group, |t| t.pending = Some(Sent { minutes, at }))
     }
 
-    fn change_timers(&self, change: impl FnOnce(&mut Vec<Timer>)) -> std::io::Result<()> {
+    /// The device read back what was sent.
+    pub(crate) fn took_timer(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
+        self.change_timer(device, group, |t| {
+            t.confirmed = t.pending.take().or(t.confirmed);
+        })
+    }
+
+    /// The earbuds say "never": nothing that was sent counts down any more. The old value stays.
+    pub(crate) fn forget_sent_timers(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
+        let sent = self
+            .timer(device, group)
+            .is_some_and(|t| t.confirmed.is_some() || t.pending.is_some());
+        if !sent {
+            return Ok(());
+        }
+        self.change_timer(device, group, |t| {
+            (t.confirmed, t.pending) = (None, None);
+        })
+    }
+
+    /// Forgets the old value once the earbuds say it again. What was sent stays.
+    pub(crate) fn drop_timer(&self, device: DeviceId, group: u8) -> std::io::Result<()> {
+        self.change_timer(device, group, |t| t.before = None)
+    }
+
+    fn change_timer(
+        &self,
+        device: DeviceId,
+        group: u8,
+        change: impl FnOnce(&mut Timer),
+    ) -> std::io::Result<()> {
         let dir = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(dir) = dir.as_deref() else {
             return Err(ErrorKind::NotFound.into());
         };
         let _lock = lock(dir)?;
         let mut all = timers(dir)?;
-        change(&mut all);
+        let at = all
+            .iter()
+            .position(|t| t.device == device && t.group == group);
+        let mut entry = at.map_or(
+            Timer {
+                device,
+                group,
+                before: None,
+                confirmed: None,
+                pending: None,
+            },
+            |at| all.remove(at),
+        );
+        change(&mut entry);
+        if entry.before.is_some() || entry.confirmed.is_some() || entry.pending.is_some() {
+            all.push(entry);
+        }
         disk::replace(dir, TIMERS, &serde_json::to_string(&all)?)
     }
 

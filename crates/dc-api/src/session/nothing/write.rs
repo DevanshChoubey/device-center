@@ -532,7 +532,18 @@ impl Session {
             }));
             return Err(stop);
         }
-        let setting = match self.before_power_off(setting).await? {
+        let before = match self.before_power_off(setting).await {
+            Ok(before) => before,
+            // The link went during the read before the change: that is answered too.
+            Err(stop) => {
+                let _ = reply.send(Err(match stop {
+                    Stop::LinkLost => ApiError::NotConnected,
+                    Stop::Closed => ApiError::Shutdown,
+                }));
+                return Err(stop);
+            }
+        };
+        let setting = match before {
             Ok(setting) => setting,
             Err(error) => {
                 let _ = reply.send(Err(error));
