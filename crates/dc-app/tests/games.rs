@@ -543,3 +543,14 @@ fn pictures() {
         results.extend(rig.take_snapshot_results());
     }
 }
+
+// From the tray with no window: nothing ticks the app then.
+#[test]
+fn quitting_with_no_window_puts_the_values_back() {
+    let (mut rig, fake, watches) = with_mouse(library(true));
+    rig.advance_ms(100);
+    look(&mut rig, &watches, &[0]);
+    let (_waker, wakes) = dc_app::run_loop::Waker::new();
+    dc_app::run_loop::shut_down(rig.core_mut(), &wakes);
+    assert_eq!(fake.sets(), [dpi(800), dpi(1600)]);
+}

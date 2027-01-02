@@ -359,6 +359,13 @@ impl InputLink for Node {
         self.firmware
     }
 
+    fn listen(&mut self, wait: Duration) -> Result<Vec<u8>, HidError> {
+        let Channel::Interrupt { .. } = self.channel else {
+            return Err(HidError::NotTheListedInterface);
+        };
+        Ok(next_report(&mut self.file, wait)?.unwrap_or_default())
+    }
+
     fn send(&mut self, frame: &Frame) -> Result<(), HidError> {
         if !dc_protocol::input::unread::fits_screen_link(self.model, self.firmware(), frame) {
             return Err(HidError::NotTheListedInterface);

@@ -875,3 +875,24 @@ fn screen_explains_how_to_use_a_non_png_file() {
     assert_eq!(out, "");
     assert!(err.contains("Save it as a PNG first"), "{err}");
 }
+
+/// While the app runs, what the buttons do is changed there: it holds what was chosen, and would write over a change.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_buttons_are_not_changed_beside_a_running_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data").join("device-center");
+    std::fs::create_dir_all(&data).unwrap();
+    // What the app holds while it runs.
+    let lock = std::fs::File::create(data.join("buttons.lock")).unwrap();
+    lock.try_lock().unwrap();
+    for args in [
+        vec!["input", "buttons", NAME, "clear"],
+        vec!["input", "buttons", NAME, "set", "0x52", "press", "nothing"],
+    ] {
+        let (code, _, said) = run_in(dir.path(), START, &args);
+        assert_eq!(code, 1, "{said}");
+        assert!(said.contains("Device Center is running"), "{said}");
+    }
+    assert!(!data.join("mouse-buttons.json").exists());
+}

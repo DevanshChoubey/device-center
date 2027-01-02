@@ -28,7 +28,7 @@ zbus = { version = "6.9", default-features = false, features = ["default-rt", "p
 serde.workspace = true
 # Which program is in front (`src/front/`), at the versions the tree already builds for the window. All MIT, or Apache-2.0
 # with others. Nothing is linked: they speak the protocols themselves.
-rustix = { version = "1", features = ["event", "pipe"] }
+rustix = { version = "1", features = ["event", "pipe", "process"] }
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 x11rb = { version = "0.13", features = ["dpms", "xtest", "xkb"] }

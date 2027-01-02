@@ -58,7 +58,8 @@ impl AppCore {
     /// The part of a tick for programs. Whether there is anything new to draw.
     pub(super) fn tick_programs(&mut self) -> bool {
         let on = self.scenes.library().follows_programs();
-        if !on && self.scenes.adding.is_none() {
+        if !on && self.scenes.adding.is_none() && !self.buttons.wants_programs() {
+            self.buttons.forget_program();
             // Dropped: the system is not asked any more, and nothing it said is left.
             self.programs.front = None;
             self.programs.switcher = Switcher::default();
@@ -76,6 +77,9 @@ impl AppCore {
                 continue;
             }
             changed |= self.add_program(&program);
+            let mice = self.button_mice();
+            self.buttons.seen(&program, &mice);
+            changed |= self.buttons.wants_programs();
             if on {
                 let library = self.scenes.library();
                 self.programs.switcher.seen(&program, library, now);

@@ -115,6 +115,8 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 - **Magnetic keys.** How deep a key must go and rapid trigger, for one key, several, or all at once. On some models also last key wins (Snap Tap), another key on a tap, and a key that stays on. Some games forbid Snap Tap: check the rules of your game. Ready sets for games are starting points for a few keys in one step.
 - **One colour on all devices.** Pick a colour, or Off, for every connected mouse and keyboard whose lights the app can set. "Put back" returns the lights from before.
 - **Actions.** A mouse button or a key opens a program, types a text, presses keys or puts a scene on. The app must be running.
+- **Gestures on Logitech mice.** Hold a button and move the mouse for an action, also a different one per program. Linux and Windows, while the app runs. Not yet tried on a real mouse.
+- **Lights that follow.** The sound, the screen or colours of your own, on a few Razer mice, VIA keyboards and some Logitech devices. Sound needs Linux; the screen needs Windows or Linux with X11. Not yet tried on a real device.
 - **Macros in the mouse.** Store a macro in a Logitech or Razer mouse that has memory for it. It works without the app. Some games forbid macros.
 - **Try it.** A setting that is not certain on your model can be tried on your own device. The old value goes back unless you say that it worked. [For which models](docs/try-it.md).
 - **Games.** Another DPI, light or noise control while a game runs, and the values from before when it ends. Works on GNOME with Wayland too. Only for what a device is known not to store, and not in the Flatpak.

@@ -2513,3 +2513,35 @@ last listed.", "What it was before the first change", "You can change a saved cu
 earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds."
 
 Both pictures, `tozo-eq` and `oppo-extra-curve-saved` in its new place, **approved 2027-01-01 by the coordinator, under the owner's delegation**.
+
+## Mouse buttons (approved 2027-01-01 by the coordinator, under the owner's delegation)
+
+Approved with these changes, which are made here and in the app:
+
+1. The way in is the mouse's own page: a "Buttons" row there ("Buttons in this app" where the page has a row for the mouse's stored buttons too). No Settings row and no list of mice; "back" goes to the mouse.
+2. "As always" for Press (a button keeps its own job), "No action" for a movement. Where giving "hold and move" a job takes a plain press from the mouse, the app does that job itself
+   for Back, Forward and the middle button; for any other button a line beside Press says that a press does nothing.
+3. Ready choices without making an action first, as far as this system can do them: Back, Forward, Middle click, Copy, Paste, Undo, and on Windows and macOS also Show all windows,
+   Previous desktop, Next desktop. Then the person's own actions, then "New action…". Play or pause, next and previous track and the volume keys are left out: the present action code
+   presses keys of a keyboard only.
+4. The chips are centred in their card, as the other chip rows, and wrap in a narrow window (checked at 900 wide). The page says when the buttons are not active: the app does not hear
+   them, the desktop has not allowed typing, or the mouse is asleep or off.
+
+`mouse-buttons.js`; states `#scene=mb-*`, groups "Mouse buttons: …". No other approved scene changes. Every page is one column, Home at the top left, with "‹ the mouse" beside it.
+
+- A button of a Logitech mouse can do an action: per press, and for a button that can be held and moved also up, down, left and right.
+- **For a program:** "For" with a chip per program; what is not chosen for the program is as "Always". "Add a program…" takes the next one that comes to the front, as on the
+  page of a scene. Where the desktop says no program is in front, there is no "For" and a line says so. The program shown is kept per mouse and reset on leaving.
+- **What is read:** while a button with a movement is held, how far the mouse moved. Said on the page of the button.
+- The page says that nobody is known to have tried this on the model.
+
+## Lights that follow (approved 2027-01-01 by the coordinator, under the owner's delegation)
+
+Approved with a small colour dot on each colour chip; the chips are centred in their card, here and in the app.
+
+`live-lights.js`; states `#scene=lv-*`, groups "Lights that follow: …". In the Lighting group of a mouse or keyboard whose light changes are not stored in it, a row "Lights that
+follow"; it opens one page for all such devices. No other approved scene changes. Off until the person chooses a source, and off again at each start. The screen and the sound are read only
+while it is on, stay on this computer and are never stored; the page says so. States added after the review: sound in the Flatpak (not available), "It does not follow right now." with
+the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
+following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
+

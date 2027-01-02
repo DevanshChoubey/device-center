@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use dc_api::check::Report;
 use dc_api::connected_inputs::{ConnectedInput, ConnectedInputs, InputList};
+use dc_api::input_devices::buttons::{ButtonPressed, ButtonsState, Wanted};
 use dc_api::input_devices::picture::{self, Picture, PictureError};
 use dc_api::input_devices::{
     self, Extras, InputDevices, InputSetting, InputSnapshot, InputState, KeyColours, KeyCopyChoice,
@@ -90,6 +91,18 @@ pub trait InputService: Send {
     fn hide_macro(&self, id: DeviceId, which: MacroId) -> Answer<MacroEnd>;
     /// Whose page somebody looks at now: what is changed on that device itself is to show by itself.
     fn follow(&self, _id: Option<DeviceId>) {}
+    /// Which buttons of mice are to report to the app.
+    fn watch_buttons(&self, _wanted: Wanted) {}
+    /// Has a mouse name its buttons.
+    fn list_buttons(&self, _id: DeviceId) {}
+    /// What the mice said of their buttons.
+    fn button_states(&self) -> BTreeMap<DeviceId, ButtonsState> {
+        BTreeMap::new()
+    }
+    /// The buttons that were used.
+    fn button_presses(&self) -> Vec<ButtonPressed> {
+        Vec::new()
+    }
     /// Says which copy of what its keys did is the original. Nothing is sent to the device.
     fn choose_copy(&self, id: DeviceId, choice: KeyCopyChoice) -> Answer<()>;
     /// Checks which step between this computer and a device fails.
@@ -209,8 +222,11 @@ impl Services {
             }
         };
         let devices = InputDevices::start(key, data_dir, clock, repaint)?;
+        devices.guard_buttons_with(vec![crate::args::GIVE_BACK_BUTTONS.to_owned()]);
         if let Some(dir) = data_dir {
             devices.keep_backups_in(dir);
+            // The app takes buttons and gives them back; `dcx` does not.
+            devices.own_buttons(dir);
         }
         Ok(Self { devices, connected })
     }
@@ -219,6 +235,22 @@ impl Services {
 impl InputService for Services {
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.devices.snapshots()
+    }
+
+    fn watch_buttons(&self, wanted: Wanted) {
+        self.devices.watch_buttons(wanted);
+    }
+
+    fn list_buttons(&self, id: DeviceId) {
+        self.devices.list_buttons(id);
+    }
+
+    fn button_states(&self) -> BTreeMap<DeviceId, ButtonsState> {
+        self.devices.button_states()
+    }
+
+    fn button_presses(&self) -> Vec<ButtonPressed> {
+        self.devices.take_button_presses()
     }
 
     fn connected(&self, system: &[Peripheral]) -> Vec<ConnectedInput> {
@@ -665,6 +697,33 @@ enum Aside {
 }
 
 impl InputHub {
+    /// Says which buttons of mice are to report to the app.
+    pub(crate) fn watch_buttons(&self, wanted: Wanted) {
+        if let Some(service) = &self.service {
+            service.watch_buttons(wanted);
+        }
+    }
+
+    pub(crate) fn list_buttons(&self, id: DeviceId) {
+        if let Some(service) = &self.service {
+            service.list_buttons(id);
+        }
+    }
+
+    /// What the mice said of their buttons.
+    #[must_use]
+    pub fn button_states(&self) -> BTreeMap<DeviceId, ButtonsState> {
+        self.service
+            .as_ref()
+            .map_or_else(BTreeMap::new, |s| s.button_states())
+    }
+
+    pub(crate) fn take_button_presses(&self) -> Vec<ButtonPressed> {
+        self.service
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.button_presses())
+    }
+
     /// Starts looking for them on a thread of its own, which also reads the id key (`key`). Without a
     /// key, or on a system where they are not supported yet, there are none.
     #[must_use]
@@ -934,10 +993,14 @@ impl InputHub {
     }
 
     /// The same for a game or for the program in front: the device must not store it.
-    pub(crate) fn request_for_now(&mut self, id: DeviceId, setting: InputSetting) {
+    pub(crate) fn request_for_now(&mut self, id: DeviceId, setting: InputSetting) -> bool {
+        if self.busy(id) || self.service.is_none() {
+            return false;
+        }
         self.send_with(id, Change::Setting(setting), |service, id, setting| {
             service.set_for_now(id, setting)
         });
+        true
     }
 
     /// Asks for a change of one key, at once: its original can be put back at any time. For all of them the dialog

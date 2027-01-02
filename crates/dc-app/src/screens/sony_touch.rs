@@ -27,7 +27,7 @@ use crate::widgets::row::{RowLoading, RowSpec, row, row_loading};
 use crate::widgets::status_line::{Retry, StatusLine, status_line_in_card};
 
 /// `.f-pick` padding: sides, bottom (design/mock/index.html:554).
-const PICK_PAD: (f32, f32) = (16.0, 14.0);
+pub(crate) const PICK_PAD: (f32, f32) = (16.0, 14.0);
 /// The dash of a row with no value (`fdash`).
 const DASH: &str = "\u{2014}";
 

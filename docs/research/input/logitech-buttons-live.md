@@ -1,6 +1,6 @@
 # Logitech: buttons and gestures while the app runs (feature 1B04)
 
-Written 2026-12-24. **Nothing of this is built or sent:** 1B04 is on `NEVER_SENT`. This is what it would need. Facts only; no code was taken.
+Written 2026-12-24. **Built on 2027-01-01** as [input-id-audit.md](../../input-id-audit.md#buttons-that-report-to-the-app-1b04) says; the text below is the plan it came from. Then: **nothing of this is built or sent:** 1B04 is on `NEVER_SENT`. This is what it would need. Facts only; no code was taken.
 
 Sources: **S** pwr-Solaar/Solaar e7304c4c `lib/logitech_receiver/hidpp20.py`; **logiops** PixlOne/logiops d3a6685e
 `src/logid/backend/hidpp20/features/ReprogControls.{h,cpp}`; **OL** AprilNEA/OpenLogi 7e4aa67d `crates/openlogi-hidpp/src/feature/reprog_controls.rs`,

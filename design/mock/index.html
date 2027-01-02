@@ -837,6 +837,10 @@ body[data-blur="off"] .notices, body[data-blur="off"] .f-toast { backdrop-filter
 <script src="one-colour.js"></script>
 <!-- Actions: what a mouse button or a key can do (ACN below). -->
 <script src="actions.js"></script>
+<!-- Mouse buttons: what a button of a Logitech mouse does while Device Center runs (MBT below). -->
+<script src="mouse-buttons.js"></script>
+<!-- Lights that follow the screen, the sound or colours of one's own (LVL below). -->
+<script src="live-lights.js"></script>
 <!-- Report that it works: wraps the hooks of check.js. -->
 <script src="report.js"></script>
 <!-- Sound presets in the headphones: the row and its page (SPR below). -->
@@ -1459,6 +1463,8 @@ function renderInner() {
   else if (GAM.open()) { bar.innerHTML = GAM.bar(); page.innerHTML = GAM.page(); }
   else if (SCN.open()) { bar.innerHTML = SCN.bar(); page.innerHTML = SCN.page(); }
   else if (ACN.open()) { bar.innerHTML = ACN.bar(); page.innerHTML = ACN.page(); }
+  else if (MBT.open()) { bar.innerHTML = MBT.bar(); page.innerHTML = MBT.page(); }
+  else if (LVL.open()) { bar.innerHTML = LVL.bar(); page.innerHTML = LVL.page(); }
   else if (CHK.open()) { const d = S.view === "device" ? view(S.dev) : null; bar.innerHTML = CHK.bar(d); page.innerHTML = CHK.page(d ? d.name : "Trail Buds"); }
   else if (S.view === "settings") { bar.innerHTML = homeBar(); page.innerHTML = pageSettings(); }
   else {
@@ -3012,7 +3018,7 @@ for (const b of KIT.brands) {
   if (Object.keys(b.scenes || {}).length) SCENES[b.group] = Object.fromEntries(Object.entries(b.scenes).map(([id, [label, o]]) => [id, [label, { view: "device", ...o, f: o.sub === "f-ear" ? o.f : own(o.dev, o.f) }]]));
 }
 SCENES["Batteries"] = BATT.scenes; SCENES["Batteries in the tray"] = TBAT.scenes;
-INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, KNO.scenes, ONE.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
+INP.register(); globalThis.INVIEW = view; Object.assign(SCENES, INP.scenes, TRY.scenes, CHK.scenes, SPR.scenes, MUS.scenes, SCN.scenes, GAM.scenes, ACN.scenes, KNO.scenes, ONE.scenes, MBT.scenes, LVL.scenes); Object.assign(TOASTS, SCN.toasts(), ACN.toasts());
 function applyScene(id) {
   const s = Object.values(SCENES).map(g => g[id]).find(Boolean); if (!s) return;
   const o = s[1]; clearTimeout(S.fTimer); S.pending = null; S.dialog = o.dialog ? { kind: o.dialog, dev: o.dev } : null; gxReset(o);
