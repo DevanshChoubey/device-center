@@ -34,6 +34,8 @@ fn answer(kind: u16, seq: u8, payload: &[u8]) -> Vec<u8> {
 struct Held {
     says: Option<Vec<u8>>,
     takes: bool,
+    /// The link drops at the next `C011`.
+    hangs_up: bool,
     /// The payload of every change that arrived.
     sets: Vec<Vec<u8>>,
 }
@@ -49,6 +51,7 @@ async fn connect(says: &[u8], takes: bool, kept: Curves) -> Device {
     let held = Arc::new(Mutex::new(Held {
         says: Some(says.to_vec()),
         takes,
+        hangs_up: false,
         sets: Vec::new(),
     }));
     let (to_device, mut sent) = mpsc::channel::<Vec<u8>>(64);
@@ -58,6 +61,9 @@ async fn connect(says: &[u8], takes: bool, kept: Curves) -> Device {
         let mut decoder = Decoder::new();
         while let Some(bytes) = sent.recv().await {
             for frame in decoder.push(&bytes).into_iter().flatten() {
+                if frame.kind == 0xC011 && device.lock().unwrap().hangs_up {
+                    return;
+                }
                 let reply = {
                     let mut held = device.lock().unwrap();
                     match frame.kind {
@@ -188,4 +194,12 @@ async fn a_timed_power_off_that_reads_back_as_before_is_not_confirmed() {
     let e = connect(&[0, 60, 0], false, kept).await;
     assert_eq!(e.set(SET_120).await, Ok(WriteOutcome::NotConfirmed));
     assert_eq!(e.sets(), [vec![0, 120, 0]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_that_drops_during_the_read_before_a_change_is_said() {
+    let (_dir, kept) = store();
+    let e = connect(&[0, 60, 0], true, kept).await;
+    e.held.lock().unwrap().hangs_up = true;
+    assert_eq!(e.set(SET_120).await, Err(ApiError::NotConnected));
 }

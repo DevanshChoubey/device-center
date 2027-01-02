@@ -1029,6 +1029,7 @@ fn api_error(s: &DeviceSnapshot, e: &ApiError) -> String {
         ),
         ApiError::InvalidValue { what } => format!("The {what} is not a value {device} accepts."),
         ApiError::Refused { reason } => format!("{device} was not changed: {reason}."),
+        ApiError::TimerNotOurs { .. } => format!("{device} was not changed: {e}."),
         ApiError::ChangedMore { .. } | ApiError::SentInPart => {
             format!("{}.", capitalised(&e.to_string()))
         }

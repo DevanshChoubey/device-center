@@ -77,6 +77,17 @@ async fn connect(model: &str, lines: &[&[(u32, &str)]]) -> Device {
 
 /// [`connect`] with the folder where old actions are kept.
 async fn connect_keeping(model: &str, lines: &[&[(u32, &str)]], kept: Curves) -> Device {
+    connect_at(model, lines, kept, 7, 0).await
+}
+
+/// [`connect_keeping`] for the device with the id byte `id`, whose clock starts `from` milliseconds after 1970.
+async fn connect_at(
+    model: &str,
+    lines: &[&[(u32, &str)]],
+    kept: Curves,
+    id: u8,
+    from: i64,
+) -> Device {
     let model = by_name(Some(model)).unwrap();
     let mut text = "# provenance: derived-doc\n".to_owned();
     for (at, frame) in lines.iter().copied().flatten() {
@@ -98,10 +109,10 @@ async fn connect_keeping(model: &str, lines: &[&[(u32, &str)]], kept: Curves) ->
         .unwrap();
     let start = Instant::now();
     let clock = Clock::from_source(Arc::new(move || {
-        Timestamp::from_millis(i64::try_from(start.elapsed().as_millis()).unwrap())
+        Timestamp::from_millis(from + i64::try_from(start.elapsed().as_millis()).unwrap())
     }));
     let mut seed = DeviceSnapshot::not_connected(
-        DeviceId::from_bytes([7; 16]),
+        DeviceId::from_bytes([id; 16]),
         None,
         Some(model.name),
         model.class,
@@ -923,19 +934,148 @@ async fn a_number_outside_the_menu_is_shown_as_read_and_never_kept() {
     assert_eq!(minutes(&e), Some(45));
     assert_eq!(e.readings().power_off_before, None);
     e.check();
-    // Nothing that could be put back: it is not changed.
+    // Nothing of ours explains it: it is not changed, and the message says what was read.
     let (_dir, kept) = store();
     let mut lines = timer_start(1, 45);
     lines.extend(timer_read(3000, 44));
     let e = touch_keeping(&lines, kept).await;
-    assert!(matches!(
-        e.set(timer(60)).await,
-        Err(ApiError::Refused { .. })
-    ));
+    let refused = e.set(timer(60)).await;
+    assert_eq!(refused, Err(ApiError::TimerNotOurs { minutes: 44 }));
+    let said = refused.unwrap_err().to_string();
+    assert!(said.contains("44 minutes") && said.contains("change it in Edifier's app"));
     assert_eq!(minutes(&e), Some(44));
     e.check();
 }
 
+// The coordinator's rule (review of 05a9ee06): a number that is not in the menu is written over only where our own countdown
+// explains it, that is between the minutes we sent less the minutes since, less one, and the minutes we sent.
+
+/// 2027-01-02, some time after noon.
+const THEN: i64 = 1_798_900_000_000;
+const MINUTE: i64 = 60_000;
+
+/// A first change, from 30 to 60, at `THEN`, on the device with the id byte 7.
+async fn sent_sixty(kept: &Curves) {
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 60));
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect_at("X5 Lite", &[&lines], kept.clone(), 7, THEN).await;
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::Confirmed));
+    e.check();
+}
+
+/// A later session, `after` minutes on, whose earbuds say `says`, then asks for `wanted`. Returns the answer; `sends` is the
+/// change that is expected to go out, if one is.
+async fn later(
+    kept: &Curves,
+    id: u8,
+    after: i64,
+    says: u16,
+    wanted: Setting,
+    sends: Option<(u8, u16)>,
+) -> Result<WriteOutcome, ApiError> {
+    let mut lines = timer_start(1, says);
+    lines.extend(timer_read(3000, says));
+    if let Some((command, to)) = sends {
+        let payload = if command == 0xD2 {
+            Vec::new()
+        } else {
+            to.to_be_bytes().to_vec()
+        };
+        lines.push((3010, made("out", command, &payload)));
+        lines.extend(timer_read(3400, to));
+    }
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect_at(
+        "X5 Lite",
+        &[&lines],
+        kept.clone(),
+        id,
+        THEN + after * MINUTE,
+    )
+    .await;
+    let answer = e.set(wanted).await;
+    e.check();
+    answer
+}
+
+#[tokio::test(start_paused = true)]
+async fn our_own_countdown_is_written_over_and_nothing_else_is() {
+    // 30 minutes after 60 was sent, what is left of it lies between 29 and 60.
+    for says in [29, 59] {
+        for (wanted, sends) in [
+            (timer(90), (0xD1, 90)),
+            (timer(0), (0xD2, 0)),
+            (PUT_TIMER_BACK, (0xD1, 30)),
+        ] {
+            let (_dir, kept) = store();
+            sent_sixty(&kept).await;
+            let answer = later(&kept, 7, 30, says, wanted, Some(sends)).await;
+            assert_eq!(answer, Ok(WriteOutcome::Confirmed), "{says} {wanted:?}");
+        }
+    }
+    for says in [28, 61, 65535] {
+        for wanted in [timer(90), timer(0), PUT_TIMER_BACK] {
+            let (_dir, kept) = store();
+            sent_sixty(&kept).await;
+            let answer = later(&kept, 7, 30, says, wanted, None).await;
+            assert_eq!(
+                answer,
+                Err(ApiError::TimerNotOurs { minutes: says }),
+                "{says} {wanted:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_countdown_holds_after_a_restart_for_this_device_and_a_clock_that_went_on() {
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    // Another device of the same model: nothing was sent to it.
+    let answer = later(&kept, 8, 10, 49, timer(90), None).await;
+    assert_eq!(answer, Err(ApiError::TimerNotOurs { minutes: 49 }));
+    // A clock that is earlier than the sending explains nothing.
+    let answer = later(&kept, 7, -10, 59, timer(90), None).await;
+    assert_eq!(answer, Err(ApiError::TimerNotOurs { minutes: 59 }));
+    // Ten minutes on: 49 to 60.
+    let answer = later(&kept, 7, 10, 48, timer(90), None).await;
+    assert_eq!(answer, Err(ApiError::TimerNotOurs { minutes: 48 }));
+    let answer = later(&kept, 7, 10, 49, timer(90), Some((0xD1, 90))).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_time_our_countdown_explains_is_never_taken_as_the_value_from_before() {
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    // 30 is in the menu, and it is also what is left of our 60: the old value stays 30, and the setting is taken for 60.
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 30])));
+    lines.extend(timer_read(3400, 30));
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect_at("X5 Lite", &[&lines], kept.clone(), 7, THEN + 30 * MINUTE).await;
+    assert_eq!(e.readings().power_off_before, Some(30), "still offered");
+    // The countdown reads 30 and the setting is 60: asking for 30 sends it.
+    assert_eq!(e.set(timer(30)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, None);
+    e.check();
+    // Now nothing old is kept. 20 is in the menu and is what is left of the 30 we sent: 30 is kept, not 20.
+    let mut lines = timer_start(1, 20);
+    lines.extend(timer_read(3000, 20));
+    lines.push((3010, made("out", 0xD1, &[0, 90])));
+    lines.extend(timer_read(3400, 90));
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    let e = connect_at("X5 Lite", &[&lines], kept, 7, THEN + 40 * MINUTE).await;
+    assert_eq!(e.set(timer(90)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, Some(30));
+    e.check();
+}
+
+// The old test held that a kept old value lets any number be written over; the rule now allows only our own countdown.
 #[tokio::test(start_paused = true)]
 async fn time_left_read_back_is_not_confirmed_and_is_not_kept() {
     let (_dir, kept) = store();
@@ -943,10 +1083,12 @@ async fn time_left_read_back_is_not_confirmed_and_is_not_kept() {
     lines.extend(timer_read(3000, 30));
     lines.push((3010, made("out", 0xD1, &[0, 60])));
     lines.extend(timer_read(3400, 59));
-    // The value from before the first change is on the disk already, so the next change goes out.
-    lines.extend(timer_read(9000, 58));
-    lines.push((9010, made("out", 0xD1, &[0, 90])));
-    lines.extend(timer_read(9400, 90));
+    // Seconds later 45 is not what is left of our 60: nothing goes out.
+    lines.extend(timer_read(9000, 45));
+    // 59 is.
+    lines.extend(timer_read(10_000, 59));
+    lines.push((10_010, made("out", 0xD1, &[0, 90])));
+    lines.extend(timer_read(10_400, 90));
     let e = touch_keeping(&lines, kept).await;
     assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::NotConfirmed));
     assert_eq!(
@@ -956,8 +1098,60 @@ async fn time_left_read_back_is_not_confirmed_and_is_not_kept() {
             last_confirmed: 59
         })
     );
+    assert_eq!(
+        e.set(timer(90)).await,
+        Err(ApiError::TimerNotOurs { minutes: 45 })
+    );
     assert_eq!(e.set(timer(90)).await, Ok(WriteOutcome::Confirmed));
     assert_eq!(e.readings().power_off_before, Some(30));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_put_back_the_earbuds_already_read_goes_from_the_row_and_the_disk() {
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 60));
+    // Changed back elsewhere: the read before the put back says 30, which nothing of ours explains seconds after sending 60.
+    lines.extend(timer_read(4000, 30));
+    let e = connect_at(
+        "X5 Lite",
+        &[&lines
+            .iter()
+            .map(|(at, l)| (*at, l.as_str()))
+            .collect::<Vec<_>>()],
+        kept.clone(),
+        7,
+        THEN,
+    )
+    .await;
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.set(PUT_TIMER_BACK).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, None);
+    assert_eq!(kept.timer_before(DeviceId::from_bytes([7; 16]), 1), None);
+    e.check();
+}
+
+// An answer from before the change may say the old value: it is not dropped while the change waits.
+#[tokio::test(start_paused = true)]
+async fn the_old_value_is_not_dropped_while_another_change_waits() {
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 60));
+    lines.extend(timer_read(4000, 60));
+    lines.push((4010, made("out", 0xD1, &[0, 90])));
+    lines.extend(timer_read(4400, 30));
+    let e = touch_keeping(&lines, kept.clone()).await;
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.set(timer(90)).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        kept.timer_before(DeviceId::from_bytes([7; 16]), 1),
+        Some(30)
+    );
     e.check();
 }
 

@@ -102,19 +102,22 @@ impl Session {
             return self.timer_after_read(group, value, target, freshness).await;
         }
         let device = self.state.borrow().id;
-        // The old value need not be kept once the earbuds say it again, unless another change of the timer waits.
-        if wanted.is_none_or(|w| w == value)
-            && self.kept.timer_before(device, group) == Some(value)
-            && let Err(error) = self.kept.drop_timer(device, group)
+        if wanted == Some(value)
+            && let Err(error) = self.kept.took_timer(device, group)
         {
-            debug!(%error, "the old value of the timer stays on the disk");
+            debug!(%error, "the time that was taken stays as sent");
+        }
+        // The old value need not be kept once the earbuds say it again, unless another change of the timer waits.
+        if wanted.is_none_or(|w| w == value) {
+            self.forget_timer_before(group, value);
         }
         self.show_timer_before(group, value);
         self.report(Ok(value), wanted, freshness, |e| &mut e.power_off);
         Ok(())
     }
 
-    /// The read right before a change has come: `value` is kept on the disk, and only then is `target` sent.
+    /// The read right before a change has come: the old value and what is sent are put on the disk, and only then is
+    /// `target` sent. A time outside the menu is written over only where what we sent explains it.
     async fn timer_after_read(
         &mut self,
         group: u8,
@@ -123,53 +126,79 @@ impl Session {
         freshness: Freshness,
     ) -> Result<(), Stop> {
         let device = self.state.borrow().id;
-        if value == target {
+        let now = self.clock.now().as_millis();
+        let behind = self.kept.sent_behind(device, group, value, now);
+        // What is left of a longer time we sent: the setting is that time, not what is read.
+        let counted = behind.filter(|sent| *sent != value);
+        if value == target && counted.is_none() {
             self.readings(|e| settle(&mut e.power_off, value, freshness));
+            self.forget_timer_before(group, value);
+            self.show_timer_before(group, value);
             self.conclude(WriteOutcome::Confirmed);
             return Ok(());
         }
-        // Only a time of the menu is kept as the old value. Without one to put back nothing is changed.
-        let refused = if self.takes_minutes(value) {
-            self.kept
-                .keep_timer(device, group, value)
-                .err()
-                .map(|error| {
-                    warn!(%error, "the old value of the timer was not kept");
-                    if unreadable(&error) {
-                        TIMERS_DAMAGED
-                    } else {
-                        TIMER_NOT_KEPT
-                    }
-                })
-        } else {
-            self.kept
-                .timer_before(device, group)
-                .is_none()
-                .then_some(UNKNOWN_TIMER)
-        };
-        if let Some(reason) = refused {
+        if !self.takes_minutes(value) && behind.is_none() {
+            self.readings(|e| settle(&mut e.power_off, value, freshness));
+            self.fail(ApiError::TimerNotOurs { minutes: value });
+            return Ok(());
+        }
+        let kept = self
+            .kept
+            .keep_timer(device, group, counted.unwrap_or(value))
+            .and_then(|()| self.kept.sending_timer(device, group, target, now));
+        if let Err(error) = kept {
+            warn!(%error, "the old value of the timer was not kept");
+            let reason = if unreadable(&error) {
+                TIMERS_DAMAGED
+            } else {
+                TIMER_NOT_KEPT
+            };
             self.readings(|e| settle(&mut e.power_off, value, freshness));
             self.fail(ApiError::Refused { reason });
-        } else {
-            self.readings(|e| keep_pending(&mut e.power_off, value, freshness));
-            if let Some(write) = self.write.as_mut() {
-                write.fresh = false;
-            }
-            self.show_timer_before(group, value);
-            self.send(Request::SetTimer {
-                group,
-                minutes: target,
-            })
-            .await?;
-            self.ask_later(vec![Request::Timer]);
+            return Ok(());
         }
+        self.readings(|e| keep_pending(&mut e.power_off, value, freshness));
+        if let Some(write) = self.write.as_mut() {
+            write.fresh = false;
+        }
+        self.show_timer_before(group, value);
+        self.send(Request::SetTimer {
+            group,
+            minutes: target,
+        })
+        .await?;
+        self.ask_later(vec![Request::Timer]);
         Ok(())
     }
 
-    /// Shows what the timer said before this app changed it, while that is something else than `now`.
+    /// Whether `value`, read now, is what is left of a longer time we sent.
+    fn counted_down(&self, group: u8, value: u16) -> bool {
+        let device = self.state.borrow().id;
+        let now = self.clock.now().as_millis();
+        self.kept
+            .sent_behind(device, group, value, now)
+            .is_some_and(|sent| sent != value)
+    }
+
+    /// Drops the old value where the earbuds say it again, and not by counting down.
+    fn forget_timer_before(&self, group: u8, value: u16) {
+        let device = self.state.borrow().id;
+        if self.kept.timer_before(device, group) == Some(value)
+            && !self.counted_down(group, value)
+            && let Err(error) = self.kept.drop_timer(device, group)
+        {
+            debug!(%error, "the old value of the timer stays on the disk");
+        }
+    }
+
+    /// Shows what the timer said before this app changed it, while that is something else than it is set to.
     fn show_timer_before(&self, group: u8, now: u16) {
         let device = self.state.borrow().id;
-        let before = self.kept.timer_before(device, group).filter(|b| *b != now);
+        let counted = self.counted_down(group, now);
+        let before = self
+            .kept
+            .timer_before(device, group)
+            .filter(|b| *b != now || counted);
         self.readings(|e| e.power_off_before = before);
     }
 }

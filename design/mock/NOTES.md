@@ -2643,6 +2643,9 @@ A change of it that is not read back says "Not confirmed: the earbuds report {N 
 be the time left. A time that is not one of the chips is said as for any value: "Turn off after: 45 minutes. No option is
 selected."
 
+A change over a time that is not ours to write over is refused with "the power-off timer reads {N} minutes, which device-center
+could not put back; change it in Edifier's app" (proposed 2027-01-02, after the review of 05a9ee06).
+
 ## Power-off timer on the CMF Headphone Pro (2027-01-02)
 
 **Approved 2027-01-02 by the coordinator, under the owner's delegation.** Added after that and approved the same day: below "Turn off
