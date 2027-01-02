@@ -84,7 +84,7 @@ fn touch(k: &mut Kit<'_>, e: &EdifierReadings) {
         if let Some(before) = one.before {
             let label = format!("Put back: {}", before.words());
             k.choice(
-                "Before the first change",
+                &format!("{}, before the first change", gesture.words()),
                 &one.reading,
                 &[(label.as_str(), before)],
                 said,
@@ -511,7 +511,9 @@ mod tests {
             before: Some(TouchAction::PlayPause),
         }];
         let row = rows(&s).into_iter().find_map(|r| match r {
-            Row::Choice(c) => (c.title == "Before the first change").then_some(c),
+            Row::Choice(c) => {
+                (c.title == "Left earbud, double tap, before the first change").then_some(c)
+            }
             Row::ModeStrip(_)
             | Row::Switch(_)
             | Row::Slider(_)

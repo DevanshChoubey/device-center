@@ -378,7 +378,7 @@ fn the_page_says_where_the_strength_comes_from() {
     // The X10 Pro is sent a strength where none was heard, and the page says which.
     let x10 = note("HONOR Earbuds X10 Pro");
     assert!(
-        x10.contains("3 (dynamic) is sent, as OpenFreebuds does."),
+        x10.contains("3 (dynamic) is sent.") && !x10.contains("OpenFreebuds"),
         "{x10}"
     );
     for model in [

@@ -481,7 +481,7 @@ pub fn strength_note(model: &HuaweiModel) -> Option<&'static str> {
         one set on the phone.";
     // The X10 Pro is sent 3 where none was heard: what `OpenFreebuds` sends them (`honor_earbuds_x10_pro.py`), tried on a real
     // pair. It is not known to be what the maker's app sends.
-    const OR_DYNAMIC: &str = "Where this computer has heard no strength, 3 (dynamic) is sent, as OpenFreebuds does. Turning \
+    const OR_DYNAMIC: &str = "Where this computer has heard no strength, 3 (dynamic) is sent. Turning \
         noise cancelling on uses the strength last heard on this computer, which may be older than one set on the phone.";
     let noise = model.noise?;
     sends_strength(model).then_some(if noise.cancelling == Second::OrDynamic {
