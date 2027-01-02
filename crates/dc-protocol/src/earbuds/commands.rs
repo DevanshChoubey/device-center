@@ -87,6 +87,9 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::Baseus, What::Noise, 0x33, 0x34, 2),
     command(Protocol::Baseus, What::GameMode, 0x23, 0x24, 1),
     command(Protocol::Baseus, What::Bass, 0x53, 0x54, 1),
+    command(Protocol::BaseusWrapped, What::Noise, 0x33, 0x34, 2),
+    command(Protocol::BaseusWrapped, What::GameMode, 0x23, 0x24, 1),
+    command(Protocol::BaseusWrapped, What::Bass, 0x53, 0x54, 1),
     command(Protocol::Technics, What::Noise, 0x000A, 0x000B, 3),
     command(Protocol::Technics, What::AdaptiveCancelling, 0x0067, 0x0068, 1),
     command(Protocol::Technics, What::Ambient, 0x0021, 0x0022, 2),
@@ -154,6 +157,23 @@ pub static COMMANDS: &[Command] = &[
     command(Protocol::JblAb158, What::VoiceAware, 0xC007, 0xC107, 1),
     command(Protocol::JblAb158, What::AutoOff, 0xC001, 0xC101, 4),
     command(Protocol::JblAb158, What::SpatialAudio, 0x0013, 0x0012, 2),
+    // The id to ask with, the id to change with (bit 14 marks a change); a value and three bytes of 0.
+    command(Protocol::Shokz, What::SpatialAudio, 0x002B, 0x402B, 4),
+    command(Protocol::Shokz, What::InEar, 0x0022, 0x401F, 4),
+    command(Protocol::Shokz, What::CallNoise, 0x0034, 0x4038, 4),
+    command(Protocol::Shokz, What::DropAlert, 0x0047, 0x4068, 4),
+    command(Protocol::Shokz, What::OneEarStereo, 0x009B, 0x4109, 4),
+    command(Protocol::Shokz, What::SwapSides, 0x0023, 0x4020, 4),
+    command(Protocol::Shokz, What::HoldVolume, 0x0027, 0x4028, 4),
+    command(Protocol::Shokz, What::Mistouch, 0x0036, 0x403A, 4),
+    command(Protocol::Shokz, What::Delay, 0x003E, 0x4060, 4),
+    command(Protocol::Shokz, What::Noise, 0x003C, 0x403E, 4),
+    command(Protocol::Shokz, What::ButtonSounds, 0x0012, 0x4016, 4),
+    command(Protocol::Shokz, What::BusyLight, 0x0014, 0x4018, 4),
+    command(Protocol::Shokz, What::RefuseCalls, 0x0013, 0x4017, 4),
+    command(Protocol::Shokz, What::MuteReminder, 0x0015, 0x4019, 4),
+    command(Protocol::ShokzMeet2, What::MuteReminder, 0x0071, 0x4051, 4),
+    command(Protocol::ShokzMeet2, What::LiftToMute, 0x0074, 0x4054, 4),
 ];
 
 /// Changes with a command of their own beside the one in [`COMMANDS`]: TOZO switches each noise control mode on by itself.
@@ -187,11 +207,16 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::Motorola, 0x0005, "the batteries"),
     (Protocol::Baseus, 0x02, "the battery"),
     (Protocol::Baseus, 0x19, "the firmware"),
+    (Protocol::BaseusWrapped, 0x02, "the battery"),
+    (Protocol::BaseusWrapped, 0x19, "the firmware"),
     (Protocol::Technics, 0x0000, "the model id"),
     (Protocol::Technics, 0x0CD4, "which earbud leads"),
     (Protocol::Technics, 0x0CD6, "the battery of one earbud, or of the headphones"),
     (Protocol::Technics, 0x0040, "the battery of the case"),
     (Protocol::Haylou, 0x0202, "the battery"),
+    (Protocol::Shokz, 0x0002, "the firmware"),
+    (Protocol::Shokz, 0x0003, "the batteries of the earbuds, or of the headset"),
+    (Protocol::Shokz, 0x000B, "the battery of the case"),
     (Protocol::Qcy, 0x0305, "the firmware"),
     (Protocol::Qcy, 0xC100, "the batteries"),
     (Protocol::QcyNew, 0xFE30, "the firmware"),
@@ -211,6 +236,11 @@ pub static QUESTIONS: &[(Protocol, u16, &str)] = &[
     (Protocol::JblAb155, 0x0CD4, "which earbud leads"),
     (Protocol::JblAb155, 0x0CD6, "the battery of one earbud, or of the headphones"),
     (Protocol::JblAb155, 0x000B, "the battery of the case"),
+    (Protocol::TozoAiroha, 0x0CD4, "which earbud leads"),
+    (Protocol::TozoAiroha, 0x0CD6, "the battery of one earbud"),
+    (Protocol::SkullcandyRail, 0x0CD4, "which earbud leads"),
+    (Protocol::SkullcandyRail, 0x0CD6, "the battery of one earbud"),
+    (Protocol::SkullcandyRail, 0x000B, "the battery of the case"),
     (Protocol::JblAb1562, 0x1C07, "the firmware"),
     (Protocol::JblAb1562, 0x0CD4, "which earbud leads"),
     (Protocol::JblAb1562, 0x0CD6, "the battery of one earbud, or of the headphones"),
@@ -260,11 +290,26 @@ pub fn of(protocol: Protocol, what: What) -> Option<&'static Command> {
         | What::CaseTones
         | What::VoiceAware
         | What::Prompts
+        | What::CallNoise
+        | What::Mistouch
+        | What::HoldVolume
+        | What::SwapSides
+        | What::DropAlert
+        | What::OneEarStereo
+        | What::ButtonSounds
+        | What::BusyLight
+        | What::RefuseCalls
+        | What::MuteReminder
+        | What::LiftToMute
         | What::TakenOut => what,
     };
-    COMMANDS
-        .iter()
-        .find(|c| c.protocol == protocol && c.what == what)
+    let find = |protocol| {
+        COMMANDS
+            .iter()
+            .find(|c| c.protocol == protocol && c.what == what)
+    };
+    // The OpenMeet2 has the other switches of the OpenMeet.
+    find(protocol).or_else(|| (protocol == Protocol::ShokzMeet2).then(|| find(Protocol::Shokz))?)
 }
 
 const HAYLOU_ONE: &str = "https://github.com/santiagorelancio/haylou-s40-windows/blob/a2a335e643fa6a7e7c54ef17d06e07ca6dceb718/docs/PROTOCOLO-S40.md";
@@ -284,6 +329,11 @@ macro_rules! pairfree {
 fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static str)> {
     Some(match protocol {
         Protocol::Haylou => return None,
+        Protocol::Shokz | Protocol::ShokzMeet2 => (
+            "Shokz 6.3.0 for Android",
+            "CommonDeviceSppCmdUtil, CommonDeviceDataUtilNew and the screens of each model",
+            pairfree!("data/shokz/research/FINDINGS.md"),
+        ),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => (
             "QCY 4.0.7 and QCY Audio 1.2.2 for Android, and QCY's control panels",
             "JLDeviceImpl, QCYHeadsetClient, QCYConnectManager, DataBean and ItemViewSwitch",
@@ -308,6 +358,16 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "JBL Headphones 5.37.10 for Android",
             "AirohaConnector (which asks for the chip first), com.airoha.adapter.harman (AirohaDeviceStatusControl, AirohaAB1562DeviceStatusControl and its MmiStage classes) and RacePacket",
             pairfree!("docs/jbl/PROTOCOL.md"),
+        ),
+        Protocol::TozoAiroha => (
+            "TOZO 5.5.2 for Android",
+            "AirohaBlemanager and HeadsetAirohaControl (getAnc, setAncSetting), libmmi1562",
+            pairfree!("docs/tozo/PROTOCOL.md"),
+        ),
+        Protocol::SkullcandyRail => (
+            "Skullcandy 5.0.6 for Android",
+            "com.bragi.sdk.android.device.config.c (T70, T80_PLUS) and the anc and transparency request providers",
+            pairfree!("docs/skullcandy/PROTOCOL.md"),
         ),
         Protocol::Soundpeats => (
             "PeatsAudio 1.9.45 and SOUNDPEATS 2.5.3 for Android",
@@ -334,10 +394,13 @@ fn read_in(protocol: Protocol) -> Option<(&'static str, &'static str, &'static s
             "BudsProxy, PduParser and BudsConfigType",
             pairfree!("docs/motorola/PROTOCOL.md"),
         ),
-        Protocol::Baseus => (
+        // The commands are in `COMMANDS.md`; each model and how it is reached are in `data/baseus/catalogue.json`, and the
+        // scenes and strengths of its noise control in `BaseusAnc.kt`. The wrapping is in `docs/baseus/TRANSPORT.md`.
+        Protocol::Baseus | Protocol::BaseusWrapped => (
             "Baseus 2.18.0 for Android",
-            "ClassicBtDataRwManager and BluetoothDataWriteManager",
-            pairfree!("docs/baseus/PROTOCOL.md"),
+            "EarphoneFunctionShowFragmentNewUI and NoiseReduceDataModel (the commands, COMMANDS.md), DeviceManager (each model, \
+             data/baseus/catalogue.json) and its scenes and strengths (BaseusAnc.kt)",
+            pairfree!("docs/baseus/COMMANDS.md"),
         ),
         Protocol::Technics => (
             "Technics Audio Connect 5.0.1 for Android",

@@ -39,7 +39,7 @@ pub(in super::super) const P31I: SoundcoreModel = SoundcoreModel {
         auto_power_off: Some(132),
         limit_volume: Some(134),
         ambient_cycle: Some(118),
-        sound_modes: Some((119, &ModesFormat::D1202)),
+        sound_modes: Some((119, &ModesFormat::D1202_APP)),
         buttons: Some((110, &ButtonFormat::ONE_BYTE)),
         equalizer: Some(shown(38, &EqFormat::MAYBE_HEAR_ID)),
         ..HEAD
@@ -72,6 +72,8 @@ pub(in super::super) const R60I_NC: SoundcoreModel = SoundcoreModel {
             &HearingWrite::R60I_NC,
         )),
         spatial_audio: Some(137),
+        // r60i-control set the transparency kind on a real one, which the maker's app does not offer on the P31i.
+        sound_modes: Some((119, &ModesFormat::D1202)),
         ..P31I.layout
     },
     ..P31I

@@ -284,6 +284,8 @@ pub(crate) fn part(p: Part) -> &'static str {
         Part::Left => "Battery, left",
         Part::Right => "Battery, right",
         Part::Case => "Battery, case",
+        Part::FirstEarbud => "Battery, earbud 1",
+        Part::SecondEarbud => "Battery, earbud 2",
     }
 }
 
@@ -682,6 +684,8 @@ pub(crate) fn model(s: &DeviceSnapshot) -> String {
             | Brand::Haylou
             | Brand::Qcy
             | Brand::Tozo
+            | Brand::Shokz
+            | Brand::Skullcandy
             | Brand::Iqoo
             | Brand::Huawei
             | Brand::Honor

@@ -35,6 +35,10 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 - Wooting: tap and hold on one key, the colour of each key and the brightness. Not checked on a real device.
 - Keyboards with VIA or Vial: a layer or a modifier for the next key only. Not checked on a real device.
 - SteelSeries Aerox 3 Wireless: the colours of its three lights can be sent; the mouse does not say what it took. Not checked on a real device.
+- Shokz: 24 models show batteries and firmware, and 15 of them have settings such as spatial audio and in-ear detection. Not checked on a real device.
+- Baseus: 55 more models show batteries and firmware; 30 of them have noise control, game mode or bass boost. Which earbud is the left one is not known, so they are called earbud 1 and earbud 2. Not checked on a real device.
+- Noise control on Huawei FreeBuds 3 and FreeLace Pro, on Honor Earbuds 2 SE, 2 Lite, S2, 4, X9 and X10 Pro, on the soundcore P31i, and on 19 Edifier models if the earbuds say that they have it. Not checked on a real device.
+- Skullcandy Rail and Rail ANC, and nine TOZO models with Airoha's chips: the battery of the leading earbud, on Skullcandy also of the case. Not checked on a real device.
 
 ### Changed
 

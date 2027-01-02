@@ -395,3 +395,32 @@ async fn a_file_that_cannot_be_read_is_left_as_it_is() {
         assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes(), "{text:?}");
     }
 }
+
+/// An older version tried noise control on the P31i, which needs no trial now. A trial of it that was cut off still has its old
+/// value on the disk, and it is still put back.
+#[tokio::test(start_paused = true)]
+async fn a_cut_off_trial_of_a_model_that_needs_none_now_is_still_put_back() {
+    let (dir, p40i) = (dir(), Fake::new(Brand::Soundcore, 2));
+    let rig1 = rig(&p40i, dir.path()).await;
+    rig1.try_it().await.unwrap();
+    p40i.go_away();
+    assert_eq!(rig1.over().await, TrialStage::Stuck(StuckBy::Away));
+    let new = p40i.it().has;
+    assert_ne!(new, 2);
+    rig1.end().await;
+    // The record of the older version, for a P31i, on the device with the same address.
+    let file = dir.path().join("buds-trials.json");
+    let kept = std::fs::read_to_string(&file).unwrap();
+    // The firmware as the recorded P31i says it.
+    let kept = kept.replace("P40i", "P31i").replace("01.61", "01.81");
+    std::fs::write(&file, kept).unwrap();
+    let p31i = Fake::new(Brand::P31i, new);
+    let rig2 = rig(&p31i, dir.path()).await;
+    let view = rig2.view();
+    assert_eq!(view.stage, TrialStage::Unfinished);
+    assert!(rig2.trials().can.is_none());
+    answered(rig2.manager.put_buds_trial_back()).await.unwrap();
+    assert_eq!(rig2.view().stage, TrialStage::Back(Because::CutOff));
+    assert_eq!(p31i.it().has, 2);
+    rig2.end().await;
+}

@@ -503,35 +503,49 @@ fn a_motorola_answer_and_a_report_say_the_same() {
     );
 }
 
+/// The words of the audit's tables for each setting.
+fn setting_of(words: &str) -> Option<&'static str> {
+    Some(match words {
+        "noise control" | "noise cancelling on or off" => "noise-control",
+        "kind of noise cancelling" => "noise-cancelling",
+        "transparency" => "transparency",
+        "game mode" => "game-mode",
+        "movie mode" => "movie-mode",
+        "spatial audio" => "spatial-audio",
+        "dynamic equalizer" => "dynamic-equalizer",
+        "bass boost" => "bass-boost",
+        "two devices" => "two-devices",
+        "in-ear detection" => "in-ear-detection",
+        "touch controls" => "touch-controls",
+        "microphone" => "microphone",
+        "automatic power off" => "auto-power-off",
+        "equalizer preset" => "equalizer",
+        "connection" => "connection",
+        "what happens when an earbud is taken out" => "taken-out",
+        "wind noise reduction" => "wind-noise-reduction",
+        "gestures" => "gestures",
+        "VoiceAware" => "voice-aware",
+        "voice prompts" => "voice-prompts",
+        "volume on hold" => "hold-volume",
+        "ignoring touches while fitting" => "mistouch-prevention",
+        "call noise reduction" => "call-noise-reduction",
+        "drop alert" => "drop-alert",
+        "both channels in one earbud" => "one-ear-stereo",
+        "either earbud in either ear" => "swap-sides",
+        "audio delay" => "audio-delay",
+        "button sounds" => "button-sounds",
+        "busy light" => "busy-light",
+        "refusing calls" => "refuse-calls",
+        "mute reminder" => "mute-reminder",
+        "lift to mute" => "lift-to-mute",
+        _ => return None,
+    })
+}
+
 /// The tables of `docs/earbuds-id-audit.md` that have a row for every model say what its list has.
 #[test]
 fn the_audit_says_of_each_model_what_its_list_has() {
     const AUDIT: &str = include_str!("../../../../docs/earbuds-id-audit.md");
-    let what = |words: &str| {
-        Some(match words {
-            "noise control" | "noise cancelling on or off" => "noise-control",
-            "kind of noise cancelling" => "noise-cancelling",
-            "transparency" => "transparency",
-            "game mode" => "game-mode",
-            "movie mode" => "movie-mode",
-            "spatial audio" => "spatial-audio",
-            "dynamic equalizer" => "dynamic-equalizer",
-            "bass boost" => "bass-boost",
-            "two devices" => "two-devices",
-            "in-ear detection" => "in-ear-detection",
-            "touch controls" => "touch-controls",
-            "microphone" => "microphone",
-            "automatic power off" => "auto-power-off",
-            "equalizer preset" => "equalizer",
-            "connection" => "connection",
-            "what happens when an earbud is taken out" => "taken-out",
-            "wind noise reduction" => "wind-noise-reduction",
-            "gestures" => "gestures",
-            "VoiceAware" => "voice-aware",
-            "voice prompts" => "voice-prompts",
-            _ => return None,
-        })
-    };
     let mut missing = Vec::new();
     for m in all().filter(|m| {
         !matches!(
@@ -540,7 +554,6 @@ fn the_audit_says_of_each_model_what_its_list_has() {
             models::Maker::Technics
                 | models::Maker::Moondrop
                 | models::Maker::Motorola
-                | models::Maker::Baseus
                 | models::Maker::Haylou
                 | models::Maker::Google
                 | models::Maker::Beats
@@ -574,7 +587,7 @@ fn the_audit_says_of_each_model_what_its_list_has() {
             last.split(", ")
                 .map(|part| {
                     let (words, aside) = part.split_once(" (").unwrap_or((part, ""));
-                    let key = what(words).unwrap_or_else(|| panic!("{}: {words}", m.name));
+                    let key = setting_of(words).unwrap_or_else(|| panic!("{}: {words}", m.name));
                     (key.to_owned(), aside == "shown)")
                 })
                 .collect()

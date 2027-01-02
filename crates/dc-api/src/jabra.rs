@@ -380,7 +380,15 @@ pub(crate) fn batteries(model: &JabraModel, why: &ReadError) -> Vec<PartReading<
         (Some(reason), _) => unsupported(reason),
         // Without the event subscription the earbuds never say which of them holds the link.
         (None, Part::Left | Part::Right) if !model.names_sides() => unsupported(SIDE_NOT_SEEN),
-        (None, Part::Left | Part::Right | Part::Case | Part::Single) => Reading::Error(why.clone()),
+        (
+            None,
+            Part::Left
+            | Part::Right
+            | Part::Case
+            | Part::Single
+            | Part::FirstEarbud
+            | Part::SecondEarbud,
+        ) => Reading::Error(why.clone()),
     };
     parts(model)
         .iter()

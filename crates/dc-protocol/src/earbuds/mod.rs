@@ -29,9 +29,12 @@ pub mod motorola_eq;
 mod onemore;
 mod pixel;
 mod qcy;
+mod shokz;
+mod skullcandy;
 mod soundpeats;
 mod technics;
 mod tozo;
+mod tozo_airoha;
 pub mod tozo_eq;
 mod words;
 
@@ -56,6 +59,8 @@ pub enum Protocol {
     Motorola,
     /// Baseus: a number and a payload, with nothing that says how long it is.
     Baseus,
+    /// Baseus' models that wrap those messages with a length and a CRC.
+    BaseusWrapped,
     /// Technics: Airoha's RACE frames with Panasonic's commands. Other makers' devices with the same chip take other
     /// meanings from the same numbers, so the model id comes before anything else.
     Technics,
@@ -86,6 +91,14 @@ pub enum Protocol {
     JblAb1562,
     /// The same with a later chip.
     JblAb158,
+    /// Shokz: fields of four bytes behind a length and a CRC.
+    Shokz,
+    /// The same on the `OpenMeet2`, whose mute reminder has numbers of its own.
+    ShokzMeet2,
+    /// TOZO's products on Airoha's SDK.
+    TozoAiroha,
+    /// Skullcandy's Rail and Rail ANC: Airoha's RACE with the maker's own noise states.
+    SkullcandyRail,
 }
 
 /// A setting of a model.
@@ -190,9 +203,14 @@ pub enum Heard {
 pub fn question(protocol: Protocol, what: What) -> Option<Ask> {
     commands::of(protocol, what).map(|c| match (protocol, what) {
         (Protocol::Technics, What::Equalizer) => technics::bank(),
-        (Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158, _) => {
-            jbl::question(what, c.read)
-        }
+        (
+            Protocol::JblAb155
+            | Protocol::JblAb1562
+            | Protocol::JblAb158
+            | Protocol::TozoAiroha
+            | Protocol::SkullcandyRail,
+            _,
+        ) => jbl::question(what, c.read),
         (_, _) => Ask::read(c.read),
     })
 }
@@ -207,7 +225,7 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::OneMore => onemore::opening(),
         Protocol::Moondrop => moondrop::opening(model),
         Protocol::Motorola => motorola::opening(),
-        Protocol::Baseus => baseus::opening(),
+        Protocol::Baseus | Protocol::BaseusWrapped => baseus::opening(),
         Protocol::Technics => vec![Ask::read(technics::MODEL)],
         Protocol::Haylou => haylou::opening(),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
@@ -216,10 +234,23 @@ pub fn opening(model: &models::Model) -> Vec<Ask> {
         Protocol::Tozo => tozo::opening(),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::opening(),
         Protocol::Beats => beats::opening(),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::opening(),
+        Protocol::SkullcandyRail => skullcandy::opening(),
+        Protocol::TozoAiroha => tozo_airoha::opening(),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::opening(model.protocol)
         }
     }
+}
+
+/// Whether the battery of the earbud that does not lead is asked for. Where it is not, the model does not report it: it is
+/// reached through a command that passes others on, or only after asking to be told of changes, and neither is sent.
+#[must_use]
+pub const fn asks_the_other_earbud(protocol: Protocol) -> bool {
+    !matches!(
+        protocol,
+        Protocol::TozoAiroha | Protocol::SkullcandyRail | Protocol::JblAb1562
+    )
 }
 
 /// What to ask as soon as the model is known: the batteries, where they are not in the opening.
@@ -233,6 +264,7 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::Moondrop
         | Protocol::Motorola
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Haylou
         | Protocol::Qcy
         | Protocol::QcyNew
@@ -241,8 +273,11 @@ pub fn batteries(model: &models::Model) -> Vec<Ask> {
         | Protocol::Tozo
         | Protocol::Pixel2020
         | Protocol::PixelA
-        | Protocol::JblChip => Vec::new(),
+        | Protocol::JblChip
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail => Vec::new(),
         Protocol::Beats => beats::batteries(),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::batteries(model),
         Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => jbl::batteries(model),
         Protocol::Technics => technics::batteries(model),
     }
@@ -259,6 +294,7 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::OneMore
         | Protocol::Moondrop
         | Protocol::Baseus
+        | Protocol::BaseusWrapped
         | Protocol::Qcy
         | Protocol::QcyNew
         | Protocol::QcyItems
@@ -269,9 +305,16 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
         | Protocol::JblChip
         | Protocol::JblAb155
         | Protocol::JblAb1562
-        | Protocol::JblAb158 => true,
+        | Protocol::JblAb158
+        | Protocol::Shokz
+        | Protocol::ShokzMeet2 => true,
         // Beats tell it in a block with the serial numbers.
-        Protocol::Motorola | Protocol::Technics | Protocol::Haylou | Protocol::Beats => false,
+        Protocol::Motorola
+        | Protocol::Technics
+        | Protocol::Haylou
+        | Protocol::Beats
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail => false,
     }
 }
 
@@ -290,7 +333,7 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::OneMore => onemore::heard(model, frame),
         Protocol::Moondrop => moondrop::heard(frame),
         Protocol::Motorola => motorola::heard(frame),
-        Protocol::Baseus => baseus::heard(frame),
+        Protocol::Baseus | Protocol::BaseusWrapped => baseus::heard(model, frame),
         Protocol::Technics => technics::heard(model, frame),
         Protocol::Haylou => haylou::heard(frame),
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems | Protocol::QcyItemsOld => {
@@ -299,6 +342,9 @@ pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
         Protocol::Tozo => tozo::heard(model, frame),
         Protocol::Pixel2020 | Protocol::PixelA => pixel::heard(frame.command, &frame.payload),
         Protocol::Beats => beats::heard(model, frame.command, &frame.payload),
+        Protocol::Shokz | Protocol::ShokzMeet2 => shokz::heard(model, frame),
+        Protocol::SkullcandyRail => skullcandy::heard(model, frame),
+        Protocol::TozoAiroha => tozo_airoha::heard(model, frame),
         Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
             jbl::heard(model, frame)
         }
@@ -322,9 +368,12 @@ pub(crate) fn change(
         Protocol::OneMore => onemore::change(offer.what, byte),
         Protocol::Moondrop => moondrop::change(offer.what, byte),
         Protocol::Motorola => motorola::change(offer.what, byte),
-        Protocol::Baseus => Some(baseus::change(offer.what, byte)),
+        Protocol::Baseus | Protocol::BaseusWrapped => Some(baseus::change(offer.what, byte, last)),
         Protocol::Technics => technics::change(offer.what, byte, last),
         Protocol::Haylou | Protocol::Beats => Some(vec![byte]),
+        Protocol::Shokz | Protocol::ShokzMeet2 => Some(shokz::change(offer.what, byte)),
+        // Noise control of these is closed, and they have nothing else to change.
+        Protocol::SkullcandyRail | Protocol::TozoAiroha => None,
         Protocol::Qcy | Protocol::QcyNew | Protocol::QcyItems => {
             qcy::change(offer.what, byte, last)
         }
@@ -393,10 +442,18 @@ fn text(bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
+mod baseus_tests;
+#[cfg(test)]
 mod jbl_tests;
 #[cfg(test)]
 mod le_tests;
 #[cfg(test)]
 mod serial_tests;
 #[cfg(test)]
+mod shokz_tests;
+#[cfg(test)]
+mod skullcandy_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tozo_airoha_tests;

@@ -15,6 +15,10 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::Soundpeats | Protocol::EarfunGaia => 0x0309,
         Protocol::Moondrop => 0x0005,
         // The battery and the settings alone are read; the numbers are small.
+        Protocol::BaseusWrapped => {
+            let records = super::baseus::records(&frame.payload);
+            return !records.is_empty() && records.iter().all(|r| passes(Protocol::Baseus, r));
+        }
         Protocol::Motorola | Protocol::Baseus | Protocol::Beats => {
             return guard::name_of(protocol, frame.command).is_some() && frame.payload.len() <= 5;
         }
@@ -32,9 +36,22 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
         Protocol::Pixel2020 | Protocol::PixelA => {
             return guard::name_of(protocol, frame.command).is_some() && pixel::only_numbers(frame);
         }
-        Protocol::JblChip | Protocol::JblAb155 | Protocol::JblAb1562 | Protocol::JblAb158 => {
+        Protocol::JblChip
+        | Protocol::JblAb155
+        | Protocol::JblAb1562
+        | Protocol::JblAb158
+        | Protocol::TozoAiroha
+        | Protocol::SkullcandyRail => {
             let known = |form: &Protocol| guard::name_of(*form, frame.command).is_some();
             return jbl::FORMS.iter().any(known) && jbl::only_numbers(frame);
+        }
+        // The batteries and switches are a few numbers; the firmware is text, which is a version.
+        Protocol::Shokz | Protocol::ShokzMeet2 => {
+            let known = guard::name_of(protocol, frame.command).is_some()
+                || matches!(frame.command, 0x8003 | 0x8007);
+            let version = frame.command == 0x0002
+                && text(frame.payload.get(1..).unwrap_or(&[])).is_some_and(|t| is_version(&t));
+            return known && (frame.payload.len() <= 5 || version);
         }
         // Only single numbers are read; the others hold its address.
         Protocol::Haylou => {
@@ -71,6 +88,32 @@ fn passes(protocol: Protocol, frame: &Frame) -> bool {
     // Settings and gestures are small numbers; the letters of a name are not, and an address hardly ever is.
     let small = body.len() <= 4 || (body.len() <= 40 && body.iter().all(|b| *b < 0x20));
     guard::name_of(protocol, frame.command).is_some() && small
+}
+
+/// Blanks what the messages inside a wrapped Baseus one carry and keeps their numbers and lengths, so that it is still one.
+/// Where the lengths do not add up, all is blanked.
+fn blank_records(body: &mut [u8]) {
+    let Some((head, rest)) = body.split_at_mut_checked(2) else {
+        body.fill(0);
+        return;
+    };
+    if matches!(head, [_, 0x1B | 0x4D]) {
+        rest.fill(0);
+        return;
+    }
+    let mut rest = rest;
+    while let Some((length, tail)) = rest.split_first_mut() {
+        let length = usize::from(*length);
+        if length > tail.len() {
+            tail.fill(0);
+            return;
+        }
+        let (message, next) = tail.split_at_mut(length);
+        if let Some(payload) = message.get_mut(1..) {
+            payload.fill(0);
+        }
+        rest = next;
+    }
 }
 
 /// `1.2.3`, `v1.2`, or `S5_20250605_V0.4.9`.
@@ -140,7 +183,11 @@ impl EarbudsScrubber {
             return;
         }
         if let Some(payload) = raw.get_mut(at..at.saturating_add(len)) {
-            payload.fill(0);
+            if self.protocol == Protocol::BaseusWrapped {
+                blank_records(payload);
+            } else {
+                payload.fill(0);
+            }
         }
         match self.protocol {
             Protocol::Soundpeats
@@ -160,7 +207,9 @@ impl EarbudsScrubber {
             | Protocol::JblChip
             | Protocol::JblAb155
             | Protocol::JblAb1562
-            | Protocol::JblAb158 => {
+            | Protocol::JblAb158
+            | Protocol::TozoAiroha
+            | Protocol::SkullcandyRail => {
                 if let Some(rest) = raw.get_mut(at..) {
                     rest.fill(0);
                 }
@@ -173,9 +222,23 @@ impl EarbudsScrubber {
                     old.copy_from_slice(&crc.to_le_bytes());
                 }
             }
+            Protocol::Shokz | Protocol::ShokzMeet2 => {
+                let end = at.saturating_add(len);
+                let crc = crate::earbuds::frame::shokz_crc(raw.get(12..end).unwrap_or(&[]));
+                if let Some(old) = raw.get_mut(10..12) {
+                    old.copy_from_slice(&crc.to_le_bytes());
+                }
+            }
             Protocol::Tozo => {
                 if let Some(sum) = raw.get_mut(at.saturating_add(len)) {
                     *sum = 0;
+                }
+            }
+            Protocol::BaseusWrapped => {
+                let end = at.saturating_add(len);
+                let crc = crate::earbuds::frame::modbus_crc(raw.get(..end).unwrap_or(&[]));
+                if let Some(old) = raw.get_mut(end..end.saturating_add(2)) {
+                    old.copy_from_slice(&crc.to_be_bytes());
                 }
             }
             Protocol::Motorola => {

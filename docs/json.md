@@ -68,7 +68,7 @@ dongle reports, and the mice and keyboards this app reads over USB. A device thi
 | `source` | `bluetooth` (this app's own connection), `system` (the operating system), `headset-dongle`, `input-device` (a mouse or keyboard, by its own receiver or cable) or `game-controller` (one this app reads itself, on Windows and macOS; on Linux they are `system`) |
 | `link` | As in [a device](#a-device). `not-connected`: the device is gone. `lost`, for `system`: the system stopped answering, so whether the device is there is not known. In both its values are `stale` |
 | `may_be_off` | `true` on a `headset-dongle` whose base does not say whether its headset is on: the values may be from when it last was. The same for a `game-controller` whose receiver may answer for a controller that is off. Left out otherwise |
-| `parts` | One entry per battery: `part` (`single`, `left`, `right` or `case`) and `reading`, [a reading](#a-reading) |
+| `parts` | One entry per battery: `part` (`single`, `left`, `right`, `case`, or `earbud_1` and `earbud_2` where the earbuds do not say which ear is which) and `reading`, [a reading](#a-reading) |
 | `noise` | [A reading](#a-reading) of the noise control mode, with `source` `bluetooth` only: `noise-cancelling`, `ambient`, `transparency`, `adaptive`, `wind` or `off`. It is the mode the device reported, never one being changed to. Left out when the model has none, and in a mode none of the words fits |
 
 The makers' own names are kept: `ambient` is what Sony, Samsung, JBL and Edifier call ambient sound, `transparency` what the others call
@@ -523,7 +523,8 @@ The last line says it when a terminal would run a command, because Enter, Ctrl +
 
 ## Readings
 
-Every device has `firmware` (text) and a `battery`, or `battery_left`, `battery_right` and `battery_case`:
+Every device has `firmware` (text) and a `battery`, or `battery_left`, `battery_right` and `battery_case`, or, for
+earbuds whose report does not say which ear is which (Baseus), `battery_earbud_1` and `battery_earbud_2`:
 `percent`, and `charging` where the device says. "On or off" below is `true` or `false`. Where a value is an
 object, its fields are listed. A setting the model does not have is `unsupported`.
 

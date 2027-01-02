@@ -93,7 +93,8 @@ fn the_r60i_nc_is_not_taken_for_another_model() {
     }
 }
 
-// Rule H2: each has a recorded state and the layout of OpenSCQ30, so each is asked for its state. The P31i and the Sleep A30 are sent nothing else.
+// Rule H2: each has a recorded state and the layout of OpenSCQ30, so each is asked for its state. The Sleep A30 is sent nothing else. The
+// P31i also takes its noise control, as the maker's app has it (PairFree docs/soundcore/PROTOCOL.md L733-L739, 67877f4, read 2027-01-01).
 #[test]
 fn the_three_are_asked_for_their_state() {
     use crate::soundcore::guard::{nothing_sent, read_only};
@@ -102,7 +103,7 @@ fn the_three_are_asked_for_their_state() {
         assert_ne!(m.layout.body_len, 0, "{name}");
         assert_eq!(m.body, Body::Earbuds, "{name}");
         assert_eq!(nothing_sent(m), None, "{name}");
-        assert_eq!(read_only(m).is_none(), id == SoundcoreModelId::R60iNc);
+        assert_eq!(read_only(m).is_none(), id != SoundcoreModelId::SleepA30);
     }
 }
 

@@ -709,6 +709,8 @@ fn part_name(part: Part) -> Option<&'static str> {
         Part::Left => Some("Left"),
         Part::Right => Some("Right"),
         Part::Case => Some("Case"),
+        Part::FirstEarbud => Some("Earbud 1"),
+        Part::SecondEarbud => Some("Earbud 2"),
         Part::Single => None,
     }
 }

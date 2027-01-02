@@ -360,7 +360,9 @@ impl SessionKind {
             Self::Jbl { model, address, .. } => {
                 run_jbl(link, model, *address, clock, state, commands).await
             }
-            Self::Huawei { model } => run_huawei(link, clock, model, state, commands).await,
+            Self::Huawei { model } => {
+                run_huawei(link, clock, model, state, commands, given.curves).await
+            }
             Self::Jabra { model, .. } => run_jabra(link, clock, model, state, commands).await,
         }
     }

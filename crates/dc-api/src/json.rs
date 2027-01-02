@@ -274,6 +274,7 @@ words! {
         Jabra: "jabra",
         Soundpeats: "soundpeats", Truefree: "truefree", Earfun: "earfun", OneMore: "1more", Technics: "technics", Moondrop: "moondrop",
         Motorola: "motorola", Baseus: "baseus", Haylou: "haylou", Qcy: "qcy", Tozo: "tozo",
+        Shokz: "shokz", Skullcandy: "skullcandy",
     };
     DeviceClass {
         Headphones: "headphones", Earbuds: "earbuds", Watch: "watch", Band: "band", Ring: "ring",
@@ -283,7 +284,7 @@ words! {
         NoiseCancelling: "noise-cancelling", Ambient: "ambient", Transparency: "transparency",
         Adaptive: "adaptive", Wind: "wind", Off: "off",
     };
-    Part { Single: "single", Left: "left", Right: "right", Case: "case" };
+    Part { Single: "single", Left: "left", Right: "right", Case: "case", FirstEarbud: "earbud_1", SecondEarbud: "earbud_2" };
     Kind {
         Mouse: "mouse", Keyboard: "keyboard", Headset: "headset",
         GameController: "game-controller", Tablet: "tablet", Stylus: "stylus",
@@ -794,6 +795,8 @@ fn part_key(name: &str, part: Part) -> String {
         Part::Left => format!("{name}_left"),
         Part::Right => format!("{name}_right"),
         Part::Case => format!("{name}_case"),
+        Part::FirstEarbud => format!("{name}_earbud_1"),
+        Part::SecondEarbud => format!("{name}_earbud_2"),
     }
 }
 

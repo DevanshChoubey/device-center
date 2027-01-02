@@ -2528,6 +2528,15 @@ Scene `in-more-half-new`: where the saved copy has the same half (made elsewhere
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: the line of `in-more-half-new`, in the words above.
 
+## Shokz on the earbuds page (2027-01-01, for the coordinator's approval)
+
+No new layout: a Shokz device has the page of the other earbuds, with its battery cells and one switch or choice row per setting.
+The labels new to that page: "Microphone noise reduction in calls", "Ignore touches while fitting", "Hold to change the volume",
+"Wear either earbud in either ear", "Alert when an earbud drops", "Both channels in one earbud", "Button sounds", "Busy light",
+"Refuse calls", "Reminder while muted", "Lift the microphone to mute"; for the audio delay the choices "Standard", "Low delay" and
+"Steadier link". Nobody is known to have tried a change, which the page says as for the others.
+Scenes `shokz-pro`, `shokz-dots`, `shokz-air`, `shokz-meet` in `brands/earbuds.js`. Pictures: `review/shokz-*.png`.
+
 ## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
 
 Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
