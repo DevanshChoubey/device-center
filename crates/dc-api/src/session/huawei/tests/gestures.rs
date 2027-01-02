@@ -373,3 +373,50 @@ fn the_page_names_the_gestures_nobody_tried() {
     // OpenFreebuds ticks every gesture of the 6i as used on a real pair.
     assert!(said(SIX).is_none_or(|s| !s.contains("tap")));
 }
+
+// provenance: derived-upstream, PairFree 67877f47 docs/huawei/PROTOCOL.md L194-L195; frames assembled from its tags and values.
+#[tokio::test(start_paused = true)]
+async fn the_freebuds_3i_is_asked_for_its_lists_and_writes_back_only_what_they_have() {
+    const NAME: &str = "HUAWEI FreeBuds 3i";
+    let ask = |command| {
+        let none: &[u8] = &[];
+        made("out", command, &[(1, none), (2, none), (3, none)])
+    };
+    // Left next by its second number 4, right play or pause; the list has 4 and not 2.
+    let taps = made("in", 0x0120, &[(1, &[4]), (2, &[1]), (3, &[0, 1, 4, 0xFF])]);
+    let hold = made("in", 0x2B17, &[(1, &[0xFF]), (2, &[5]), (3, &[3, 5, 0xFF])]);
+    let set = made("out", 0x2B16, &[(2, &[3])]);
+    let after = made("in", 0x2B17, &[(1, &[0xFF]), (2, &[3]), (3, &[3, 5, 0xFF])]);
+    let battery = made("out", 0x0108, &[(1, &[])]);
+    let lines = vec![
+        (0, ASK_INFO.to_owned()),
+        (0, battery),
+        (100, info("BTFT0011-000039")),
+        (100, ask(0x0120)),
+        (100, ask(0x2B17)),
+        (110, BATTERY.to_owned()),
+        (140, taps),
+        (150, hold.clone()),
+        (1000, ask(0x2B17)),
+        (1040, hold),
+        (1040, set),
+        (1080, made("in", 0x2B16, &[(127, &[0, 1, 0x86, 0xA0])])),
+        (1080, ask(0x2B17)),
+        (1120, after),
+    ];
+    let e = device(NAME, &lines).await;
+    e.check();
+    assert_eq!(now(&e, Slot::DoubleTapLeft), Some(A::Next));
+    assert_eq!(now(&e, Slot::HoldCycle), Some(A::AllModes));
+    // The left value could not be set again, so that earbud is left alone; the right one can.
+    let model = model_by_name(NAME).unwrap();
+    let h = e.readings();
+    assert!(gesture_no_way_back(model, &h, Slot::DoubleTapLeft).is_some());
+    assert_eq!(gesture_no_way_back(model, &h, Slot::DoubleTapRight), None);
+    assert!(gesture_no_way_back(model, &h, Slot::HoldCycle).is_none());
+    e.sleep_until_ms(1000).await;
+    let change = HuaweiSetting::Gesture(Slot::HoldCycle, A::CancellingOff);
+    assert_eq!(e.set(change).await, CONFIRMED);
+    assert_eq!(now(&e, Slot::HoldCycle), Some(A::CancellingOff));
+    e.check();
+}

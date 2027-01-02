@@ -69,6 +69,14 @@
             pick("hr", "Press and hold, right", "assist", HOLD.slice(1)),
             pick("swl", "Swipe, left", "vol", [["vol", "Volume"], ["track", "Next or previous track"], ["none", "Nothing"]]),
             pick("swr", "Swipe, right", "track", [["vol", "Volume"], ["track", "Next or previous track"], ["none", "Nothing"]]) ] } ] }) },
+      // The older layout: a double tap for each earbud, and one press and hold that is a choice of noise modes. Only what the
+      // earbuds list is offered.
+      { id: "hw3i", name: "Demo 3i", model: "HUAWEI FreeBuds 3i", brand: "Huawei", cls: "earbuds", parts, about: { firmware: "1.0.0.100" },
+        page: () => ({ note: "Every setting shows what the earbuds last confirmed. As far as we know, nobody has tried these changes on this model yet: double tap, press and hold. They come from the maker's own app. A change counts only when the earbuds confirm it.", groups: [
+          { title: "Gestures", rows: [
+            pick("tl", "Double tap, left", "play", TAPS.slice(0, 4).concat([["nc", "Noise control"]], TAPS.slice(4))),
+            pick("tr", "Double tap, right", "next", TAPS.slice(0, 4).concat([["nc", "Noise control"]], TAPS.slice(4))),
+            pick("hold", "Press and hold", "all", [STEPS[2], STEPS[0], STEPS[1], STEPS[3], ["none", "Nothing"]]) ] } ] }) },
       // Its equalizer is in one source only: tried in try-it.js.
       { id: "hwse", name: "Demo SE 2", model: "HUAWEI FreeBuds SE 2", brand: "Huawei", cls: "earbuds", parts, about: { firmware: "5.0.0.110" },
         page: () => ({ groups: [
@@ -111,6 +119,7 @@
       "huawei-gestures-unrec": ["Press and hold not known", { dev: "hwg", f: { "hl.unrec": "0x0F" } }],
       "huawei-gestures-pinch": ["Pinch, and one double tap for both", { dev: "hw7" }],
       "huawei-gestures-clip": ["Swipe for each earbud", { dev: "hwclip" }],
+      "huawei-gestures-3i": ["Press and hold as a choice of noise modes", { dev: "hw3i" }],
       "huawei-honor": ["Honor", { dev: "honor" }],
       "huawei-honor-3": ["Honor with gestures", { dev: "honor3" }],
       "huawei-honor-3-off": ["Off, AI awareness off, level not said yet", { dev: "honor3", f: { nc: "off", said: "no", ai: "off" } }],

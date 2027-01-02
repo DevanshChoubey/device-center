@@ -1018,11 +1018,7 @@ mod tests {
     #[test]
     fn the_rows_without_frames_of_their_own() {
         let row = |name: &str| *model_by_name(name).unwrap();
-        for name in [
-            "HUAWEI FreeBuds 3i",
-            "HONOR FlyPods 3",
-            "HONOR Magic Earbuds",
-        ] {
+        for name in ["HONOR FlyPods 3", "HONOR Magic Earbuds"] {
             assert!(!row(name).has_settings(), "{name}");
         }
         assert!(row("HUAWEI FreeBuds SE 3").reports("BTFT0016-00015B"));

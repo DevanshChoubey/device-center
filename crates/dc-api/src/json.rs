@@ -957,6 +957,7 @@ const fn gesture_key(slot: huawei::Slot) -> &'static str {
         S::Hold => "press_and_hold",
         S::HoldLeft => "press_and_hold_left",
         S::HoldRight => "press_and_hold_right",
+        S::HoldCycle => "press_and_hold_cycle",
         S::Steps => "press_and_hold_modes",
         S::StepsLeft => "press_and_hold_modes_left",
         S::StepsRight => "press_and_hold_modes_right",

@@ -154,7 +154,7 @@ fn the_page_depends_on_the_model_alone() {
     let mut s = lost(device("HUAWEI FreeBuds 5"));
     assert!(page(&s, &Writes::new(), &now()).is_some());
     // Batteries only, and known by name only.
-    for model in ["HUAWEI FreeBuds 3i", "HUAWEI FreeLace"] {
+    for model in ["HONOR FlyPods 3", "HUAWEI FreeLace"] {
         assert_eq!(page(&device(model), &Writes::new(), &now()), None);
     }
     s.huawei = None;
@@ -165,6 +165,7 @@ fn the_page_depends_on_the_model_alone() {
 #[test]
 fn a_model_with_settings_has_the_page_that_add_device_promises() {
     for model in [
+        "HUAWEI FreeBuds 3i",
         "HUAWEI FreeBuds 4i",
         "HUAWEI FreeClip",
         "HUAWEI FreeClip 2",

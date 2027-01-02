@@ -734,7 +734,7 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Equalizer presets | Huawei FreeBuds 4 | (b) two readings of the maker's app | the earbuds' own list (`2B 4A`) once | the same |
 | Equalizer presets | Huawei FreeBuds SE 2, FreeClip, FreeLace Pro 2 | (a) | the usual recording | the same |
 | Noise control | Huawei FreeBuds Pro, Studio | (a) for the layout | the usual recording, with the reading | the same |
-| Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, 3i, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
+| Gestures | Honor, except the Earbuds 3 Pro; Huawei FreeBuds 3, Pro, Studio and FreeLace Pro; on every Huawei model what a gesture does during a call | (g) not built | which model has which, from the readings of both apps | the same |
 | In-ear detection | Honor X5 Pro, X5s Pro | (e) acknowledged, not done | nothing | `huawei/guard.rs` |
 | Everything | Huawei FreeLace and 2 Honor models by name only | (a) or none | battery and one change of noise control | `huawei/models.rs` |
 | Noise cancelling level, kind of transparency | vivo and iQOO, the 38 models of the maker's list | (b) no source gives the levels of each model that the captures bear out: the one list by noise class has "balanced" where real TWS 4 and 5 use "standard" | the maker's app choosing each level once, on the model | `vivo/models.rs` |

@@ -239,7 +239,7 @@ fn gestures_not_tried(model: &HuaweiModel) -> Vec<&'static str> {
     new.map(|offer| match offer.kind {
         Kind::DoubleTap | Kind::DoubleTapBoth => "double tap",
         Kind::TripleTap => "triple tap",
-        Kind::Hold | Kind::HoldOne => "press and hold",
+        Kind::Hold | Kind::HoldOne | Kind::HoldCycle => "press and hold",
         Kind::Steps | Kind::StepsOne => "noise modes of press and hold",
         Kind::Swipe | Kind::SwipeSides => "swipe",
         Kind::Pinch => "pinch",
@@ -270,7 +270,15 @@ pub fn gesture_no_way_back(
     let stuck = match gesture(readings, slot) {
         Some(GestureAction::Unknown(_)) => true,
         Some(GestureAction::Differs(left, right)) => unknown(left) || unknown(right),
-        Some(_) | None => false,
+        // Where only the list of the earbuds is offered, a value that is not in it could not be set again.
+        Some(now) => {
+            row.listed_only(slot.ask())
+                && readings
+                    .gestures
+                    .iter()
+                    .any(|one| one.slot == slot && !one.offered.contains(&now))
+        }
+        None => false,
     };
     if stuck {
         return Some(NO_WAY_BACK);
@@ -288,7 +296,7 @@ pub const fn gesture_title(slot: Slot) -> &'static str {
         Slot::DoubleTapRight => "Double tap, right",
         Slot::TripleTapLeft => "Triple tap, left",
         Slot::TripleTapRight => "Triple tap, right",
-        Slot::Hold => "Press and hold",
+        Slot::Hold | Slot::HoldCycle => "Press and hold",
         Slot::HoldLeft => "Press and hold, left",
         Slot::HoldRight => "Press and hold, right",
         Slot::Steps => "Noise modes to step through",

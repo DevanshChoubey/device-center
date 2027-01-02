@@ -20,6 +20,7 @@ listed in `docs/devices.md`; entries marked "not checked on a real device" are u
 
 ### Added
 
+- HUAWEI FreeBuds 3i: double tap and press and hold, in the app and `dcx`; only what the earbuds list is offered. Not checked on a real device.
 - Soundcore P40i: the immersive experience (off, game mode, movie mode), in the app and `dcx`. Not checked on a real device.
 - The power-off timer of the CMF Headphone Pro: read, changed and put back, in the app and `dcx`. Not checked on a real device.
 - The automatic power-off timer of the Edifier earbuds and headphones that name one: read, changed and put back, in the app and `dcx`. Not checked on a real device.

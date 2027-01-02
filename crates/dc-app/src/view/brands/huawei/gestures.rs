@@ -55,6 +55,7 @@ const fn pinch(slot: Slot) -> Option<(GestureAction, &'static str)> {
         | Slot::Hold
         | Slot::HoldLeft
         | Slot::HoldRight
+        | Slot::HoldCycle
         | Slot::Steps
         | Slot::StepsLeft
         | Slot::StepsRight

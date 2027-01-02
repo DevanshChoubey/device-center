@@ -346,7 +346,8 @@ Ported but not yet tried on hardware is **Untested**.
 | Earbuds | Huawei | FreeBuds Neo | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, equalizer preset, wearing detection, low latency and gestures in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried them) |
 | Earbuds | Huawei | FreeLace Pro 2 | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control and its level, low latency and gestures in the app (G144) and `dcx` |
 | Earbuds | Huawei | FreeArc | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; equalizer preset, low latency and gestures in the app (G144) and `dcx` (low latency: from the maker's own app, nobody that we know of has tried it) |
-| Headphones/Earbuds | Huawei | FreeBuds 3i, Pro, Studio | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Headphones/Earbuds | Huawei | FreeBuds Pro, Studio | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware only |
+| Earbuds | Huawei | FreeBuds 3i | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware; double tap and press and hold are changed in the app (G144) and `dcx` (from the maker's own app, nobody that we know of has tried it) |
 | Headphones/Earbuds | Huawei | FreeBuds 3, FreeLace Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; batteries and firmware, and what the model has of noise control, in the app and `dcx` (from the maker's own app: nobody that we know of has tried a change) |
 | Earbuds | Huawei | FreeLace | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; named only: nothing is sent to it ([huawei-id-audit.md](huawei-id-audit.md)) |
 | Earbuds | Honor | CHOICE Earbuds X5 Pro, X5s Pro | 🟡 | 🟡 | 🟡 | | | not tested on hardware by us; noise control in the app (G144) and `dcx`; wearing detection shown only |

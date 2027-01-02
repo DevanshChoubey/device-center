@@ -415,7 +415,7 @@ window.siteModels = [
 ["Honor","Magic Earbuds","shown"],
 ["Huawei","FreeArc","change"],
 ["Huawei","FreeBuds 3","change"],
-["Huawei","FreeBuds 3i","shown"],
+["Huawei","FreeBuds 3i","change"],
 ["Huawei","FreeBuds 4","change"],
 ["Huawei","FreeBuds 4E","change"],
 ["Huawei","FreeBuds 4i","change"],

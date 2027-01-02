@@ -861,7 +861,7 @@ pub fn encode(model: &HuaweiModel, request: Request) -> Result<Vec<u8>, Refusal>
             if !row.asks().contains(&ask) {
                 return Err(Refusal::NotOnModel(NO_GESTURE));
             }
-            (ask.command(), ask.fields())
+            (ask.command(), row.fields(ask))
         }
         Request::SetGesture(slot, action) => {
             let row = own_gestures(model)?;

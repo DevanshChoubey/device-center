@@ -1259,6 +1259,9 @@ with more of its rows, only those the model has: "Double tap", "Triple tap", "Pr
 or pauses"), "Pinch twice" ("Next track"), "Pinch three times" ("Previous track"); "Pinch and hold, left" and ", right" are choices. Two values for one setting are both said ("Left: Play or pause. Right: Nothing") and
 no choice is marked. A gesture the earbuds give no answer about has its row with "did not answer" and no control.
 
+**FreeBuds 3i gestures** (proposed, not yet approved). Scene `huawei-gestures-3i`. The group "Gestures" with "Double tap, left" and ", right" (also "Noise control") and one "Press and hold", whose choices are noise modes:
+"Noise cancelling and off", "Noise cancelling, awareness and off", "Noise cancelling and awareness", "Awareness and off", "Nothing". Only what the earbuds list is offered.
+
 ## Add device: no line about dcx (2026-12-21)
 
 Approved 2026-12-21 by the coordinator, under the owner's delegation. The app had two lines the mock never drew (G52 (b)): "In the dcx command-line

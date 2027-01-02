@@ -137,7 +137,8 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeBuds Pro, Studio | A project was used on them | None: batteries and firmware only |
 | FreeLace Pro | Huawei's app | Noise control in the oldest form (`2B 05`, below). One battery |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | Noise control off and on, in the oldest form (`2B 05`, below) |
-| FreeBuds 3i, HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZA02, ZB02 and ZB04. Not tried. Asked for the batteries as that app does, by tag 1 alone | None: batteries and firmware only |
+| FreeBuds 3i | Official, AI Life: product ZA02 (Walrus). Not tried. Asked for the batteries as that app does, by tag 1 alone | Double tap and press and hold (below) |
+| HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZB02 and ZB04. Not tried | None: batteries and firmware only |
 | HONOR Earbuds 2 Lite and 2 SE (product `L003`), S2 (`XBSG`), 4 (`JK29`), X9 (`JJBK`), X10 Pro (`T19C`) | Honor's app (PairFree `67877f47` `data/honor/devices.json`) | Noise control, after the earbuds report `00` and the product id |
 | FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2 | A name | Nothing is sent |
 
@@ -154,7 +155,11 @@ modes 1 cancelling and off, 2 all, 3 cancelling and awareness, 4 off and awarene
 - A recorded answer about the swipe has tag 1 alone, and Huawei's app then writes tags 1 and 2 (OpenFreebuds `test_gestures.py` L16-L17). For the one double tap of the FreeBuds 7
   and Pro 5 both tags must be there.
 - Left out: values that need Huawei's app (quick play 15, and 5 on a triple tap; song recognition 14; workout summary 20; recording 21), and what a gesture does during a call.
-- The FreeBuds 3, 3i, Pro, Studio and FreeLace Pro have another layout or no gesture list from Audio Connect; the Pro 2, Pro 2+ and Pro 3 have fewer gestures in Huawei's list than in OpenFreebuds.
+- **FreeBuds 3i**, the older layout (AI Life 11.0.2.305 as read by PairFree `67877f47` `docs/huawei/PROTOCOL.md` L194-L195 and `HuaweiControls.kt`): double tap for each earbud (`01 20`, `01 1F`; 0 assistant, 1 play or pause, 2
+  next, 3 noise control, 7 previous, `FF` nothing; 4 and 8 are read as next and previous and never sent) and one press and hold that is a choice of noise modes, written in tag 2 (`2B 17`, `2B 16`; 3 cancelling and off,
+  5 all, 6 cancelling and awareness, 9 awareness and off, `FF` nothing). Both are asked with tag 3, and only what the earbuds list there is offered; without a list nothing is. A value that is not in the list is not replaced, as
+  it could not be set again. The app's data names the HONOR FlyPods 3 and Magic Earbuds with the same layout; they are not built.
+- The FreeBuds 3, Pro, Studio and FreeLace Pro have another layout or no gesture list from Audio Connect; the Pro 2, Pro 2+ and Pro 3 have fewer gestures in Huawei's list than in OpenFreebuds.
 - We have none of these earbuds. "Not tried": nobody that we know of has changed it on the model; the app and `dcx` say so.
 
 | Model | Product | Gestures and their line | Not tried |
@@ -251,4 +256,4 @@ Source: PairFree `67877f4`, `data/honor/devices.json` (the product data of HONOR
   Needed: one model answer (`01 07`) from each, or the owner's word that this pattern is enough (a wrong number only means nothing is changed).
 - **CHOICE Earbuds X5:** the app's data has it, but a real one was changed with a one-byte `2B 04` (Nezerkill/honor-earbuds `470d310`), not the app's two bytes. Closed.
 - **A mode changed on the earbuds:** `2B 03` with tag 1 says so (PairFree L149); the mode is then asked for again.
-- **Huawei, sources allow, not built:** FreeBuds 3i double tap and press and hold; FreeBuds Studio touch lock (`01 2D`, `01 2C`). From `docs/huawei/PROTOCOL.md` L118-L213.
+- **Huawei, sources allow, not built:** double tap and press and hold of the HONOR FlyPods 3 and Magic Earbuds; FreeBuds Studio touch lock (`01 2D`, `01 2C`). From `docs/huawei/PROTOCOL.md` L118-L213.

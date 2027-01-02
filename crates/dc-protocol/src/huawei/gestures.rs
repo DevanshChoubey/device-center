@@ -41,6 +41,8 @@ pub enum Slot {
     HoldLeft,
     /// Press and hold on the right earbud.
     HoldRight,
+    /// Press and hold of the earbuds whose value is the noise modes it steps through, one setting.
+    HoldCycle,
     /// The noise modes press and hold steps through, one setting.
     Steps,
     /// The noise modes press and hold on the left earbud steps through.
@@ -140,6 +142,8 @@ pub enum Kind {
     Hold,
     /// One press and hold.
     HoldOne,
+    /// One press and hold whose value is the noise modes it steps through.
+    HoldCycle,
     /// The noise modes of each earbud's press and hold.
     Steps,
     /// The noise modes of the one press and hold.
@@ -164,6 +168,7 @@ impl Kind {
             Self::TripleTap => &[Slot::TripleTapLeft, Slot::TripleTapRight],
             Self::Hold => &[Slot::HoldLeft, Slot::HoldRight],
             Self::HoldOne => &[Slot::Hold],
+            Self::HoldCycle => &[Slot::HoldCycle],
             Self::Steps => &[Slot::StepsLeft, Slot::StepsRight],
             Self::StepsOne => &[Slot::Steps],
             Self::Swipe => &[Slot::Swipe],
@@ -181,10 +186,12 @@ pub struct Offer {
     pub kind: Kind,
     /// The values Huawei's app offers and this app has a word for. Empty for the pinches, which do one thing or nothing.
     pub values: &'static [u8],
-    /// The line in `data/huawei/devices.json`.
+    /// The line in `data/huawei/devices.json`; for a [`walrus`] gesture, the line in `docs/huawei/PROTOCOL.md`.
     pub line: u16,
     /// Whether a project ticks it as tried on a real pair of this model (`OpenFreebuds` d362277, `docs/devices`).
     pub tried: bool,
+    /// Whether only what the earbuds list is offered. They are then asked for the list, and without it nothing is.
+    pub listed_only: bool,
 }
 
 const fn offer(kind: Kind, values: &'static [u8], line: u16) -> Offer {
@@ -193,6 +200,13 @@ const fn offer(kind: Kind, values: &'static [u8], line: u16) -> Offer {
         values,
         line,
         tried: false,
+        listed_only: false,
+    }
+}
+const fn walrus(kind: Kind, values: &'static [u8], line: u16) -> Offer {
+    Offer {
+        listed_only: true,
+        ..offer(kind, values, line)
     }
 }
 const fn tried(kind: Kind, values: &'static [u8], line: u16) -> Offer {
@@ -215,6 +229,14 @@ pub struct Row {
 
 /// The models with gestures.
 pub static GESTURES: &[Row] = &[
+    Row {
+        model: "HUAWEI FreeBuds 3i",
+        product: "ZA02",
+        offers: &[
+            walrus(Kind::DoubleTap, &[1, 2, 7, 0, 3, NONE], 194),
+            walrus(Kind::HoldCycle, &[3, 5, 6, 9, NONE], 195),
+        ],
+    },
     Row {
         model: "HUAWEI FreeBuds 4i",
         product: "ZA08",
@@ -465,6 +487,18 @@ pub static GESTURES: &[Row] = &[
     },
 ];
 
+/// What says that a model's gesture is one of the [`walrus`] kind: the values and what they do.
+pub const WALRUS_BASIS: Basis = Basis::Official {
+    app: "HUAWEI AI Life 11.0.2.305",
+    place: "the gestures of the product ZA02 (Walrus)",
+    read_in: Source::Command {
+        name: "Walrus double tap and long press",
+        id: DOUBLE_TAP_SET,
+        url: "https://github.com/Omega-Destroyer/PairFree/blob/67877f47/docs/huawei/PROTOCOL.md#L194-L195",
+        date: "2027-01-02",
+    },
+};
+
 /// What says that a model has a gesture.
 pub const BASIS: Basis = Basis::Official {
     app: "HUAWEI Audio Connect 2.0.7.390",
@@ -484,7 +518,7 @@ impl Slot {
         match self {
             Self::DoubleTap | Self::DoubleTapLeft | Self::DoubleTapRight => Ask::DoubleTap,
             Self::TripleTapLeft | Self::TripleTapRight => Ask::TripleTap,
-            Self::Hold | Self::HoldLeft | Self::HoldRight => Ask::Hold,
+            Self::Hold | Self::HoldLeft | Self::HoldRight | Self::HoldCycle => Ask::Hold,
             Self::Steps | Self::StepsLeft | Self::StepsRight => Ask::Steps,
             Self::Swipe | Self::SwipeLeft | Self::SwipeRight => Ask::Swipe,
             Self::PinchOnce => Ask::PinchOnce,
@@ -509,6 +543,7 @@ impl Slot {
             | Self::Hold
             | Self::HoldLeft
             | Self::HoldRight
+            | Self::HoldCycle
             | Self::Swipe
             | Self::SwipeLeft
             | Self::SwipeRight
@@ -536,6 +571,7 @@ impl Slot {
             Self::DoubleTapRight
             | Self::TripleTapRight
             | Self::HoldRight
+            | Self::HoldCycle
             | Self::StepsRight
             | Self::SwipeRight => Tags::One(2),
             Self::PinchOnce | Self::PinchTwice | Self::PinchThreeTimes => Tags::Both(3, 4),
@@ -551,12 +587,21 @@ impl Slot {
         if byte == NONE {
             return A::Nothing;
         }
+        if matches!(self, Self::HoldCycle) {
+            return match byte {
+                3 => A::CancellingOff,
+                5 => A::AllModes,
+                6 => A::CancellingAwareness,
+                9 => A::OffAwareness,
+                other => A::Unknown(other),
+            };
+        }
         match (self.ask(), byte) {
             (Ask::DoubleTap, 1) | (Ask::PinchOnce, 2) => A::PlayPause,
             (Ask::DoubleTap | Ask::TripleTap, 2) | (Ask::PinchTwice, 4) => A::Next,
             (Ask::DoubleTap | Ask::TripleTap, 7) | (Ask::PinchThreeTimes, 3) => A::Previous,
             (Ask::DoubleTap | Ask::Hold, 0) | (Ask::PinchHold, 5) => A::Assistant,
-            (Ask::Hold, 3 | 10) | (Ask::PinchHold, 6) => A::NoiseControl,
+            (Ask::DoubleTap, 3) | (Ask::Hold, 3 | 10) | (Ask::PinchHold, 6) => A::NoiseControl,
             (Ask::Hold, 18) => A::VolumeUp,
             (Ask::Hold, 19) => A::VolumeDown,
             (Ask::Hold, 22) => A::GameMode,
@@ -666,6 +711,22 @@ impl Row {
         asks
     }
 
+    /// Whether only what the earbuds list is offered for `ask`.
+    #[must_use]
+    pub fn listed_only(&self, ask: Ask) -> bool {
+        let slots = |o: &Offer| o.listed_only && o.kind.slots().iter().any(|s| s.ask() == ask);
+        self.offers.iter().any(slots)
+    }
+
+    /// The fields of the question: with the list of what they take, where that is all that is offered.
+    pub(super) fn fields(&self, ask: Ask) -> Vec<u8> {
+        let mut fields = ask.fields();
+        if self.listed_only(ask) {
+            fields.extend([3, 0]);
+        }
+        fields
+    }
+
     /// What `slot` can do and the byte of each, in the order of the maker's list.
     #[must_use]
     pub fn actions(&self, slot: Slot) -> Vec<(GestureAction, u8)> {
@@ -684,6 +745,7 @@ impl Row {
             | Slot::Hold
             | Slot::HoldLeft
             | Slot::HoldRight
+            | Slot::HoldCycle
             | Slot::Steps
             | Slot::StepsLeft
             | Slot::StepsRight
@@ -699,6 +761,12 @@ impl Row {
     /// The action of a byte: unknown where the maker's list does not have it for this model.
     #[must_use]
     pub fn action(&self, slot: Slot, byte: u8) -> GestureAction {
+        // A second number of the next and of the previous track: read, never sent.
+        let byte = match (byte, slot.ask()) {
+            (4, Ask::DoubleTap) if self.listed_only(slot.ask()) => 2,
+            (8, Ask::DoubleTap) if self.listed_only(slot.ask()) => 7,
+            _ => byte,
+        };
         self.actions(slot)
             .into_iter()
             .find(|(_, b)| *b == byte)
@@ -749,7 +817,10 @@ impl Row {
             };
             let offered = self.actions(slot).into_iter();
             let offered = offered
-                .filter(|(_, b)| listed.is_none_or(|l| l.is_empty() || l.contains(b)))
+                .filter(|(_, b)| match listed {
+                    Some(list) if !list.is_empty() => list.contains(b),
+                    Some(_) | None => !self.listed_only(ask),
+                })
                 .map(|(action, _)| action)
                 .collect();
             Some(Said {

@@ -249,7 +249,7 @@ fn a_value_only_huaweis_app_can_use_is_unknown_and_never_sent() {
 
 #[test]
 fn every_row_is_a_huawei_model_with_a_place_in_the_list_for_each_gesture() {
-    assert_eq!(GESTURES.len(), 26);
+    assert_eq!(GESTURES.len(), 27);
     let mut seen = HashSet::new();
     let mut lines = HashSet::new();
     for row in GESTURES {
@@ -260,7 +260,7 @@ fn every_row_is_a_huawei_model_with_a_place_in_the_list_for_each_gesture() {
         let mut slots = HashSet::new();
         for offer in row.offers {
             assert!(
-                offer.line > 100 && lines.insert(offer.line),
+                offer.line > 100 && lines.insert((offer.listed_only, offer.line)),
                 "{} {offer:?}",
                 row.model
             );
@@ -287,4 +287,60 @@ fn every_row_is_a_huawei_model_with_a_place_in_the_list_for_each_gesture() {
         assert_eq!(row.gestures().is_some(), seen.contains(row.name));
     }
     assert!(matches!(BASIS, Basis::Official { .. }));
+}
+
+// provenance: derived-upstream, PairFree 67877f47 docs/huawei/PROTOCOL.md L194-L195 and HuaweiControls.kt: the reading of AI Life
+// 11.0.2.305 for the Walrus earbuds. The frames are assembled from its tags and values; none was captured.
+#[test]
+fn the_freebuds_3i_asks_for_the_list_and_offers_only_what_is_in_it() {
+    use GestureAction as A;
+    let model = model("HUAWEI FreeBuds 3i");
+    let row = model.gestures().unwrap();
+    assert_eq!(
+        row.slots().collect::<Vec<_>>(),
+        [Slot::DoubleTapLeft, Slot::DoubleTapRight, Slot::HoldCycle]
+    );
+    let sent = |request| encode(model, request).unwrap();
+    let wire = |command, fields: &[u8]| super::super::frame::assemble(command, fields).unwrap();
+    for ask in [Ask::DoubleTap, Ask::Hold] {
+        assert_eq!(
+            sent(Request::Gesture(ask)),
+            wire(ask.command(), &[1, 0, 2, 0, 3, 0])
+        );
+    }
+    assert_eq!(
+        sent(Request::SetGesture(Slot::DoubleTapRight, A::Next)),
+        wire(DOUBLE_TAP_SET, &[2, 1, 2])
+    );
+    // Press and hold is one setting, which the app writes in the second tag.
+    assert_eq!(
+        sent(Request::SetGesture(Slot::HoldCycle, A::OffAwareness)),
+        wire(HOLD_SET, &[2, 1, 9])
+    );
+    // 4 and 8 mean the next and the previous track too.
+    let taps = [1, 1, 4, 2, 1, 8, 3, 5, 0, 1, 4, 7, 0xFF];
+    let (_, said) = row.read(&answer(DOUBLE_TAP, &taps)).unwrap();
+    assert_eq!((said[0].action, said[1].action), (A::Next, A::Previous));
+    assert_eq!(
+        said[0].offered,
+        [A::PlayPause, A::Previous, A::Assistant, A::Nothing]
+    );
+    let hold = [1, 1, 0xFF, 2, 1, 5, 3, 4, 3, 5, 9, 0xFF];
+    let (_, said) = row.read(&answer(HOLD, &hold)).unwrap();
+    assert_eq!(
+        (said.len(), said[0].slot, said[0].action),
+        (1, Slot::HoldCycle, A::AllModes)
+    );
+    assert_eq!(
+        said[0].offered,
+        [A::CancellingOff, A::AllModes, A::OffAwareness, A::Nothing]
+    );
+    // Without the list nothing is offered.
+    let (_, said) = row.read(&answer(DOUBLE_TAP, &[1, 1, 1, 2, 1, 1])).unwrap();
+    assert_eq!(said[0].offered, []);
+    // The other earbuds read these bytes as before.
+    let six = of("HUAWEI FreeBuds 6i").unwrap();
+    for byte in [3, 4, 8] {
+        assert_eq!(six.action(Slot::DoubleTapLeft, byte), A::Unknown(byte));
+    }
 }
