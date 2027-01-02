@@ -474,6 +474,14 @@ pub(crate) fn sends_strength(model: &HuaweiModel) -> bool {
         .is_some_and(|noise| matches!(noise.cancelling, Second::InUse | Second::OrDynamic))
 }
 
+/// Where the strength of noise cancelling that goes with a change comes from, on the models that are sent one.
+#[must_use]
+pub fn strength_note(model: &HuaweiModel) -> Option<&'static str> {
+    sends_strength(model).then_some(
+        "Turning noise cancelling on uses the strength last heard on this computer, which may be older than one set on the phone.",
+    )
+}
+
 /// What to say where a change of noise control was not confirmed on earbuds that take it only while worn (`OpenFreebuds`,
 /// the Earbuds S2 and X10 Pro).
 #[must_use]

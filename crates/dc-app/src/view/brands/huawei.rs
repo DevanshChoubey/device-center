@@ -9,8 +9,8 @@ mod gestures;
 use dc_api::huawei::{
     AWARENESS_TIMES, AwarenessTime, CancellingLevel, EqPreset, Feature, HOLD_ACTIONS, HOLD_MODES,
     HoldAction, HoldModes, HuaweiModel, HuaweiReadings, HuaweiSetting, NoiseMode, Side, TapAction,
-    model_of, no_way_back, presets, refuses, settable_modes, settings_not_tried, tap_no_way_back,
-    taps, worn_only_note,
+    model_of, no_way_back, presets, refuses, settable_modes, settings_not_tried, strength_note,
+    tap_no_way_back, taps, worn_only_note,
 };
 use dc_api::{DeviceSnapshot, Setting};
 use dc_core::{Part, PartReading};
@@ -37,8 +37,12 @@ pub fn page(s: &DeviceSnapshot, writes: &Writes, now: &Now) -> Option<Page> {
         return None;
     }
     let mut k = Kit::new(s, writes, now);
-    if let Some(not_tried) = settings_not_tried(model) {
-        k.footnote(format!("{CONFIRMED_NOTE} {not_tried}"));
+    let more: Vec<String> = settings_not_tried(model)
+        .into_iter()
+        .chain(strength_note(model).map(str::to_owned))
+        .collect();
+    if !more.is_empty() {
+        k.footnote(format!("{CONFIRMED_NOTE} {}", more.join(" ")));
     }
 
     k.group("Noise control");

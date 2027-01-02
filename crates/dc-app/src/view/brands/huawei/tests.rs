@@ -356,3 +356,30 @@ fn the_time_is_off_with_ai_awareness_and_an_unknown_value_stays() {
         assert!(choice(&rows(&s), title).enabled, "{title}");
     }
 }
+
+// The strength that goes with a change is what this computer heard last, and the page says so.
+#[test]
+fn the_page_says_where_the_strength_comes_from() {
+    const SAYS: &str = "Turning noise cancelling on uses the strength last heard on this computer, which may be older than \
+                        one set on the phone.";
+    let note = |model| match page(&device(model), &Writes::new(), &now()) {
+        Some(Page::Groups { footnote, .. }) => footnote.unwrap_or_default(),
+        other => panic!("{other:?}"),
+    };
+    for model in [
+        "HONOR Earbuds 2 SE",
+        "HONOR Earbuds 2 Lite",
+        "HONOR Earbuds 4",
+        "HONOR Earbuds X9",
+        "HONOR Earbuds X10 Pro",
+    ] {
+        assert!(note(model).ends_with(SAYS), "{model}: {}", note(model));
+    }
+    for model in [
+        "HONOR Earbuds S2",
+        "HONOR CHOICE Earbuds X5 Pro",
+        "HUAWEI FreeBuds 5",
+    ] {
+        assert!(!note(model).contains(SAYS), "{model}");
+    }
+}

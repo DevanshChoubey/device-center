@@ -85,7 +85,8 @@ impl Curves {
             return Ok(());
         };
         let _lock = lock(dir)?;
-        let mut all = strengths(dir)?;
+        // A file that cannot be read keeps nothing worth having: it is replaced.
+        let mut all = strengths(dir).unwrap_or_default();
         all.retain(|s| s.device != device);
         all.push(Strength { device, level });
         disk::replace(dir, STRENGTHS, &serde_json::to_string(&all)?)
@@ -292,5 +293,17 @@ mod tests {
             std::fs::read_to_string(dir.path().join(FILE)).unwrap(),
             "not it"
         );
+    }
+
+    // A file that cannot be read holds nothing that is worth keeping it for: the next strength heard replaces it.
+    #[test]
+    fn a_strength_file_that_cannot_be_read_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let curves = Curves::default();
+        curves.keep_in(dir.path());
+        std::fs::write(dir.path().join(STRENGTHS), "not a file of ours").unwrap();
+        assert_eq!(curves.strength(device()), None);
+        curves.keep_strength(device(), 2).unwrap();
+        assert_eq!(curves.strength(device()), Some(2));
     }
 }

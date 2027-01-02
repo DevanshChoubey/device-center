@@ -2616,3 +2616,8 @@ No new layout: on the earbuds page a group "Touch controls" with one chip row pe
 "Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
 changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
 in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
+
+## Where the noise cancelling strength comes from (Honor, 2027-01-02, asked for by the coordinator)
+
+The footnote of the page of the Earbuds 2 SE, 2 Lite, 4, X9 and X10 Pro ends: "Turning noise cancelling on uses the strength last
+heard on this computer, which may be older than one set on the phone." No layout changes.
