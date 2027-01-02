@@ -30,7 +30,7 @@ use dc_core::input_keys::{
 use super::settings::{Command, PROFILE, PROFILES, profiles};
 use super::{AGAIN, CHECKSUM, CLASS, ID, LENGTH, QUESTIONS, READS, REPORT, STATUS, TRANSACTION};
 use super::{VENDOR, checksum, report};
-use crate::input::clicks::takes_the_right_click;
+use crate::input::clicks::{ordered, takes_the_right_click};
 use crate::input::guard::{Frame, Refused};
 use crate::input::keys::printed;
 use crate::input::keys::{
@@ -425,6 +425,14 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
     let mut wanted = differing(backup, current);
     // A button that gets the left click goes first, so that the others can lose it.
     wanted.sort_by_key(|k| k.block != LEFT || !PRESSED.contains(&k.position));
+    let click = |k: &RawKey| {
+        let pressed = k.layer == NORMAL && PRESSED.contains(&k.position);
+        if pressed {
+            decode(k.block)
+        } else {
+            KeyAction::Off
+        }
+    };
     let mut plan = RestorePlan {
         writes: Vec::new(),
         depths: Vec::new(),
@@ -454,6 +462,10 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
                 mouse.map_or(key.position.into(), |m| m.place(&key)),
             );
         }
+    }
+    // Halfway through there is still a click of each kind.
+    if mouse.is_some_and(|m| m.kind == Kind::Mouse) {
+        plan.writes = ordered(current, plan.writes, click);
     }
     plan
 }

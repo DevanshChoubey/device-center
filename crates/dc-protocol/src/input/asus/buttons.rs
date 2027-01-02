@@ -18,7 +18,7 @@ use dc_core::input_keys::{
     MouseFunction, OtherAction,
 };
 
-use super::super::clicks::takes_the_right_click;
+use super::super::clicks::{ordered, takes_the_right_click};
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, RawKey, RestorePlan,
 };
@@ -56,8 +56,8 @@ const PLACES: [(u8, &str); 8] = [
 /// The last place: wheel down. It is never turned off, so that a reply that was only partly filled, which ends in zeros, is not
 /// taken for buttons that are off.
 const LAST: u8 = COUNT - 1;
-/// The places a finger can press for a click.
-const PRESSED: std::ops::Range<u8> = 0..6;
+/// The places a hand can click: the two main ones, the wheel pressed and the two at the side. The DPI button is under some mice.
+const CLICKS: std::ops::Range<u8> = 0..5;
 /// The places that are written.
 const WRITABLE: std::ops::Range<u8> = 2..8;
 const COUNT: u8 = 8;
@@ -241,10 +241,18 @@ fn read_only(key: &RawKey) -> Option<&'static str> {
     }
 }
 
+/// What a button does where a hand can click it: the two main ones, the wheel pressed and the two at the side. A click anywhere else does not count as one.
+fn usable(key: &RawKey) -> KeyAction {
+    if CLICKS.contains(&key.position) {
+        decode(key.block)
+    } else {
+        KeyAction::Off
+    }
+}
+
 fn has_left(keys: &[RawKey]) -> bool {
     let left = KeyAction::Mouse(MouseButton::Left);
-    let pressed = keys.iter().filter(|k| PRESSED.contains(&k.position));
-    pressed.into_iter().any(|k| decode(k.block) == left)
+    keys.iter().any(|k| usable(k) == left)
 }
 
 /// Whether these are all the buttons of such a mouse, with a left click.
@@ -281,7 +289,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
             add(&mut left_out, key.position);
         }
     }
-    writes.sort_by_key(|k| decode(k.block) != KeyAction::Mouse(MouseButton::Left));
+    let writes = ordered(current, writes, usable);
     RestorePlan {
         writes,
         depths: Vec::new(),
@@ -327,6 +335,8 @@ enum At {
     Profile,
     Buttons,
     Write,
+    /// Which profile is in use, asked once more before the change is stored.
+    Check,
     Store,
     /// Reading once more after the change was stored.
     Stored,
@@ -350,6 +360,8 @@ pub(in crate::input) struct Buttons {
     rest: Option<Duration>,
     pending: Option<Pending>,
     outcome: Option<KeyOutcome>,
+    /// Whether the mouse said that it stored the change.
+    saved: bool,
 }
 
 impl Buttons {
@@ -368,6 +380,7 @@ impl Buttons {
             rest: None,
             pending: None,
             outcome: None,
+            saved: false,
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -553,9 +566,9 @@ impl Buttons {
         }
         let there = differing(&self.asked, &reading.raw).is_empty();
         if there && self.at == At::Buttons {
-            // Only what the mouse confirms is stored.
-            self.at = At::Store;
-            return self.ask(Ask::change(SAVE, Vec::new()));
+            // Only what the mouse confirms is stored, and only in the profile that was changed.
+            self.at = At::Check;
+            return self.ask(Ask::question(PROFILE, 0));
         }
         if there || self.rounds >= ROUNDS {
             return self.compare(reading);
@@ -613,7 +626,7 @@ impl Buttons {
                 return Err(NotChanged::LeftClick);
             }
         }
-        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+        if takes_the_right_click(&reading.raw, &self.asked, usable) {
             return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {
@@ -640,13 +653,17 @@ impl Buttons {
         let silent = *heard == Heard::Silence;
         let repeated = matches!(heard, Heard::Value(_)) || silent && carries_a_keyboard(self.model);
         self.rest = Some(settled(!silent));
+        if self.at == At::Store {
+            // Here silence does not count, also where a change is never answered: what is stored cannot be read.
+            self.saved = matches!(heard, Heard::Value(_));
+        }
         match self.at {
             At::Write if repeated => self.write_next(),
             At::Write => {
                 self.writes.clear();
                 self.look();
             }
-            At::Receiver | At::Profile | At::Buttons | At::Store | At::Stored => {
+            At::Receiver | At::Profile | At::Buttons | At::Check | At::Store | At::Stored => {
                 self.look();
                 self.at = At::Stored;
             }
@@ -660,6 +677,9 @@ impl Buttons {
         }
         self.end(if !wrong.is_empty() {
             KeyOutcome::Differs(reading, wrong)
+        } else if self.rounds > 0 && !self.saved {
+            // The mouse does what was asked, and may forget it when it loses power.
+            KeyOutcome::NotConfirmed(ReadError::NoReply)
         } else if self.rounds > 0 {
             KeyOutcome::Confirmed(reading)
         } else {
@@ -671,6 +691,13 @@ impl Buttons {
         if what == PAIRS {
             let mouse = paired(answer).and_then(behind_omni).and_then(traits);
             return self.mouse(mouse);
+        }
+        if what == PROFILE && self.at == At::Check {
+            if answer.get(10) != Some(&self.profile) {
+                return self.end(self.broken_off(ReadError::NotReported));
+            }
+            self.at = At::Store;
+            return self.ask(Ask::change(SAVE, Vec::new()));
         }
         if what == PROFILE {
             return self.take_profile(answer);

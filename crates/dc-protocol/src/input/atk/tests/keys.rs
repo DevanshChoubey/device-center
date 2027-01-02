@@ -347,9 +347,9 @@ fn the_only_right_click_stays_wherever_it_sits() {
 }
 
 #[test]
-fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
     for reading in [First::r1().keys(), Second::nk().keys()] {
-        crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 2, 3], |block, _| {
+        crate::input::clicks::tests::clicks_at_every_cut(&reading, [0, 1, 2, 3, 4], |block, _| {
             block
         });
     }

@@ -1,6 +1,6 @@
 //! The bytes of the buttons in both protocols, and what they mean.
 
-use crate::input::clicks::takes_the_right_click;
+use crate::input::clicks::{ordered, takes_the_right_click};
 
 use super::{
     Block, Identity, KeyAction, KeyChange, KeyStroke, LAYER, Layout, MediaKey, Model, MouseButton,
@@ -371,10 +371,7 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
         left_out: Vec::new(),
     };
     let mut after = current.to_vec();
-    let mut wanted = differing(backup, current);
-    // A button that gets the left click goes first: halfway there is still one.
-    wanted.sort_by_key(|k| !is_left(second, k.block));
-    for key in wanted {
+    for key in differing(backup, current) {
         if read_only(second, key.position, key.block).is_none() {
             put(&mut after, key);
             plan.writes.push(key);
@@ -387,5 +384,14 @@ pub(in crate::input) fn plan(layout: Layout, backup: &[RawKey], current: &[RawKe
             add(&mut plan.left_out, key.position);
         }
     }
+    let decode = if second { decode_second } else { decode_first };
+    // Halfway through there is still a click of each kind.
+    plan.writes = ordered(current, plan.writes, |k| {
+        if PRESSED.contains(&k.position) {
+            decode(k.block)
+        } else {
+            KeyAction::Off
+        }
+    });
     plan
 }

@@ -1286,9 +1286,9 @@ fn the_only_right_click_stays_wherever_it_sits() {
 }
 
 #[test]
-fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
     let reading = Mouse::new().read();
-    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [1, 3, 4], |block, _| block);
+    crate::input::clicks::tests::clicks_at_every_cut(&reading, [1, 2, 3, 4, 5], |block, _| block);
 }
 
 #[test]

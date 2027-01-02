@@ -197,9 +197,9 @@ fn the_only_right_click_stays_wherever_it_sits() {
 }
 
 #[test]
-fn a_put_back_that_stops_halfway_keeps_a_left_click() {
+fn a_put_back_that_stops_halfway_keeps_both_clicks() {
     let reading = read_keys(&mut mouse());
-    crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 3, 4], |block, _| block);
+    crate::input::clicks::tests::clicks_at_every_cut(&reading, [0, 2, 1, 5, 6], |block, _| block);
 }
 
 /// The mice with Realtek's chip (their cables begin with 44): no source says whether their buttons are kept per profile, and which
@@ -236,4 +236,21 @@ fn what_a_button_refuses_has_no_chip() {
             "modifiers alone"
         ]
     );
+}
+
+#[test]
+fn a_right_click_on_a_dpi_button_does_not_count() {
+    let mut mouse = mouse();
+    for (place, text) in [
+        (0x0608, "03 00 04 00"),
+        (0x0614, "03 00 02 00"),
+        (0x060C, "03 00 02 00"),
+    ] {
+        mouse.memory.extend((place..).zip(bytes(text)));
+    }
+    let mut backup = keys::back_up(&read_keys(&mut mouse)).unwrap();
+    let to = KeyChange::Mouse(MouseButton::Middle);
+    let outcome = change(&mut mouse, &mut backup, 5, to);
+    assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
+    assert_eq!(mouse.changes, []);
 }

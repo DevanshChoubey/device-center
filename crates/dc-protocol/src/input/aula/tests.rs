@@ -5,6 +5,8 @@ use super::*;
 use dc_core::Timestamp;
 use dc_core::input_keys::{KeyChange, KeyPosition, KeyStroke, MouseButton};
 
+use crate::input::keys::NotChanged;
+
 const CABLE: (u16, u16) = (0x320F, 0x22B7);
 const AIR: (u16, u16) = (0x320F, 0x22A0);
 
@@ -298,10 +300,41 @@ fn what_a_button_refuses_has_no_chip() {
     assert_eq!(
         refused,
         [
+            "Mouse(Left)",
+            "Mouse(Right)",
             "Mouse(WheelUp)",
             "Mouse(WheelDown)",
             "modifiers alone",
             "Off"
         ]
     );
+}
+
+/// A second left or right click is refused where the page asks, not only once the table is read.
+#[test]
+fn a_second_left_or_right_click_is_refused_before_anything_is_said_to_the_mouse() {
+    let mut table = Table::new();
+    let mut backup = keys::back_up(&table.read()).unwrap();
+    let model = find(CABLE.0, CABLE.1).unwrap();
+    for button in [MouseButton::Left, MouseButton::Right] {
+        let now = Timestamp::from_millis(0);
+        let to = KeyChange::Mouse(button);
+        let asked = keys::change(model, 0, &mut backup, KeyPosition(3), to, now);
+        assert!(matches!(asked, Err(NotChanged::NotPossible)), "{button:?}");
+    }
+}
+
+/// The guard holds the left click to the first slot and the right one to the second.
+#[test]
+fn a_table_with_left_or_right_somewhere_else_is_not_written() {
+    assert!(buttons::may_write(&table_bytes(NEW)));
+    let mut swapped = table_bytes(NEW);
+    swapped[..6].copy_from_slice(&[0x10, 2, 0, 0x10, 1, 0]);
+    let mut moved = table_bytes(NEW);
+    moved[..3].copy_from_slice(&[0x10, 8, 0]);
+    moved[9..12].copy_from_slice(&[0x10, 1, 0]);
+    for table in [swapped, moved] {
+        assert!(!buttons::may_write(&table), "{table:02x?}");
+        assert!(Frame::new(Family::Aula, table_report(SET_BUTTONS, &table)).is_err());
+    }
 }

@@ -7,9 +7,10 @@
 //! The left and the right button are read and never written; the guard refuses them. A button that plays a macro stays as it is.
 //!
 //! Sources, both of the makers' web apps: `DenzoNL/lamzuctl` `d16e85ae`, `PROTOCOL.md` 12 (Lamzu's Aurora 1.0.40, `index-CG8bcIP7.js`),
-//! and `ARTJ1/WLMouseHub` `3166992d`, `docs/PROTOCOL.md` (WL MOUSE HUB 1.0.47). The maker's data file `env-models.json` gives each
-//! model five buttons (`KeyBindingSeq` `01;04;05;02;03`). The Thorn V2 of the 54H20, revision 2
-//! (id 0040), has a sixth, the DPI button, changed on a real one by `ak4duy/lamzu-hub-linux` `f0755ac6`.
+//! and `ARTJ1/WLMouseHub` `3166992d`, `docs/PROTOCOL.md` (WL MOUSE HUB 1.0.47). Lamzu's app names the five buttons once, for all the
+//! mice it serves (12.3, its list `Q2`), not model by model. `WLmouse`'s data file `env-models.json` gives each of its 13 mice the
+//! same five (`KeyBindingSeq` `01;04;05;02;03`); it has no Lamzu mouse in it. The Thorn V2 of the 54H20, revision 2 (id 0040), has
+//! a sixth, the DPI button, changed on a real one by `ak4duy/lamzu-hub-linux` `f0755ac6`.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -20,7 +21,7 @@ use dc_core::input_keys::{
     MouseButton, MouseFunction, OtherAction,
 };
 
-use super::super::clicks::takes_the_right_click;
+use super::super::clicks::{ordered, takes_the_right_click};
 use super::super::keys::{
     KeyBackup, KeyDialog, KeyOutcome, KeyReading, Layout, NotChanged, PLAYS_MACRO, RawKey,
     RestorePlan,
@@ -209,9 +210,18 @@ fn read_only(key: &RawKey) -> Option<&'static str> {
     }
 }
 
+/// What a button does where a hand can click it: the five of every model, not the DPI button. A click anywhere else does not count as one.
+fn usable(key: &RawKey) -> KeyAction {
+    if (LEFT..=5).contains(&key.position) {
+        decode(key.block)
+    } else {
+        KeyAction::Off
+    }
+}
+
 fn has_left(keys: &[RawKey]) -> bool {
     let left = KeyAction::Mouse(MouseButton::Left);
-    keys.iter().any(|k| decode(k.block) == left)
+    keys.iter().any(|k| usable(k) == left)
 }
 
 /// Whether these are all the buttons of such a mouse, with a left click.
@@ -242,7 +252,7 @@ pub(in crate::input) fn plan(backup: &[RawKey], current: &[RawKey]) -> RestorePl
             add(&mut left_out, key.position);
         }
     }
-    writes.sort_by_key(|k| decode(k.block) != KeyAction::Mouse(MouseButton::Left));
+    let writes = ordered(current, writes, usable);
     RestorePlan {
         writes,
         depths: Vec::new(),
@@ -509,7 +519,7 @@ impl Buttons {
                 return Err(NotChanged::LeftClick);
             }
         }
-        if takes_the_right_click(&reading.raw, &self.asked, |k| decode(k.block)) {
+        if takes_the_right_click(&reading.raw, &self.asked, usable) {
             return Err(NotChanged::RightClick);
         }
         if self.job == Job::Restore {

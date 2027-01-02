@@ -58,6 +58,8 @@ const LEFT: u8 = 1;
 const RIGHT: u8 = 2;
 /// The buttons a finger can press for a click, on every one of these mice.
 const PRESSED: std::ops::Range<u8> = 0..6;
+/// Those of them where a click counts: the sixth is the DPI button.
+const CLICKS: std::ops::Range<u8> = 0..5;
 /// How long a mouse gets to take a change before it is asked.
 const TAKES: Duration = Duration::from_millis(300);
 
@@ -296,7 +298,7 @@ fn clicks<'a>(fields: impl Iterator<Item = &'a [u8]>) -> bool {
 /// Whether some button that can be pressed does the left click.
 fn has_left(keys: &[RawKey]) -> bool {
     let mut keys = keys.iter();
-    keys.any(|k| PRESSED.contains(&k.position) && k.block.first() == Some(&LEFT))
+    keys.any(|k| CLICKS.contains(&k.position) && k.block.first() == Some(&LEFT))
 }
 
 /// Whether `bytes`, a report with its number, is exactly a question or a change of this module. That it is one of the
@@ -660,7 +662,7 @@ impl Buttons {
             return self.end(KeyOutcome::Refused(NotChanged::LeftClick));
         }
         let clicked = |k: &RawKey| {
-            if PRESSED.contains(&k.position) && k.block.first() == Some(&RIGHT) {
+            if CLICKS.contains(&k.position) && k.block.first() == Some(&RIGHT) {
                 KeyAction::Mouse(MouseButton::Right)
             } else {
                 KeyAction::Off
