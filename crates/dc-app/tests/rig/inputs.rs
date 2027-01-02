@@ -81,6 +81,7 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         unstored_tried: Vec::new(),
         light_traits: LightTraits::default(),
         left_out: None,
+        stage_unknown: false,
     }
 }
 

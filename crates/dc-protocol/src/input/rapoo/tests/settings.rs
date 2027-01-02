@@ -117,29 +117,28 @@ fn a_height_is_counted_from_seven_tenths() {
     assert_eq!(mouse.changes, []);
 }
 
-/// The mice with Realtek's chip keep profiles, and the only way a source gives to ask which one is in use is a command that is never
-/// sent (`A7`: one source says it restarts the mouse). What is at the first profile could be shown as what the mouse does, and be
-/// changed, while another is in use: nothing of their settings is read or written.
 #[test]
-fn the_settings_of_the_realtek_mice_are_neither_read_nor_changed() {
-    let realtek = |m: &&Model| {
-        m.family == crate::input::Family::Rapoo && (0x4400..0x4500).contains(&m.product)
-    };
-    let cables: Vec<u16> = crate::input::models()
-        .filter(realtek)
-        .map(|m| m.product)
-        .collect();
-    assert_eq!(cables.len(), 15);
-    let mut vt2 = Mouse::vt2();
-    let known = vt2.read(0x1422);
-    let wanted = InputSetting::SleepAfter(120);
-    for cable in cables {
-        for product in [cable, cable - 0x3200] {
-            let model = model(product);
-            assert!(read(model, 0).is_none(), "{product:04x}");
-            assert!(change(model, 0, &known, &wanted).is_none(), "{product:04x}");
-        }
-    }
+fn a_mouse_of_the_first_hsdm_line_takes_its_resolutions_all_at_once() {
+    let mut mouse = Mouse::vt9();
+    let settings = mouse.read(0x1205);
+    assert_eq!(value(&settings, DPI), Some(stages(&[400, 800, 1200], 1)));
+    assert_eq!(
+        value(&settings, RATE),
+        Some(InputSetting::PollingRate(4000))
+    );
+    assert_eq!(settings.not_tried.len(), 4);
+    let set = stages(&[400, 850, 1200], 1);
+    assert_eq!(mouse.set(0x1205, &set), Some(set));
+    let new = bytes("90 01 52 03 b0 04 40 06 80 0c 00 19 90 65 02 00");
+    assert_eq!(mouse.changes, [(0x888, new.clone()), (0x8C8, new)]);
+    mouse.changes.clear();
+    let set = InputSetting::PollingRate(500);
+    assert_eq!(mouse.set(0x1205, &set), Some(set.clone()));
+    assert_eq!(mouse.changes, [(0x880, bytes("02 00 82 ff"))]);
+    // No 8000, and by the cable it is not known which byte counts.
+    assert_eq!(mouse.set(0x1205, &InputSetting::PollingRate(8000)), None);
+    assert_eq!(mouse.set(0x4405, &set), None);
+    assert_eq!(value(&mouse.read(0x4405), RATE), None);
 }
 
 #[test]
@@ -219,4 +218,23 @@ fn a_time_that_is_no_time_is_not_shown_and_one_of_another_program_stays_a_choice
     let now = InputSetting::SleepAfter(3000);
     assert_eq!(value(&settings, InputField::SleepAfter), Some(now.clone()));
     assert!(settings.offers.iter().any(|o| o.takes(&now)));
+}
+
+/// A mouse with Realtek's chip does not tell which profile is in use. What is read and changed is the first one, that is said, and
+/// no stage passes as the one in use.
+#[test]
+fn a_realtek_mouse_shows_and_changes_its_first_profile_and_says_so() {
+    let mut mouse = Mouse::vt9();
+    let settings = mouse.read(0x1205);
+    assert!(settings.stage_by_button);
+    let words = crate::input::settings::left_out(model(0x1205)).unwrap();
+    assert!(
+        words.starts_with("These are the settings of the first profile."),
+        "{words}"
+    );
+    assert_eq!(crate::input::settings::left_out(model(0x1422)), None);
+    // Another stage is not chosen from here.
+    let other = stages(&[400, 800, 1200], 2);
+    assert!(settings.moves_stage(&other));
+    assert!(!Mouse::vt2().read(0x1422).stage_by_button);
 }

@@ -256,6 +256,9 @@ pub struct InputSettings {
     pub light_traits: LightTraits,
     /// What its sister has and is neither asked nor shown here, as a sentence.
     pub left_out: Option<&'static str>,
+    /// Which stage the device uses now is not known: what is read is its first profile, and another may be in use. No stage is
+    /// marked as the one in use then, and none is chosen.
+    pub stage_unknown: bool,
 }
 
 /// Why a change was taken back that the device was not to store: from then on it may be made by hand only.

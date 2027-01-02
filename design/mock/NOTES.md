@@ -2489,3 +2489,9 @@ Scene `in-buttons-unstored`, on the page of a mouse's buttons. An ASUS mouse kee
 the change was read back and the mouse did not say that it stored it (through the Omni receiver on Linux it never does), the line under the button
 says, as a notice and not as a failure: "It works now. The mouse did not say that it stored it, so it may be gone after you unplug the mouse or
 switch it off." No "Try again".
+
+## Settings of the first profile only (approved 2027-01-02 by the coordinator, under the owner's delegation)
+
+Scene `in-mouse-first-profile`. Rapoo mice with Realtek's chip keep profiles and do not tell which is in use. Their settings are read and changed in
+the first one, and the page and `dcx` say: "These are the settings of the first profile. This mouse does not tell which profile is in use, so if
+another one is, nothing changes until you switch back." No stage is marked as the one in use and none can be chosen: that is not known.

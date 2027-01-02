@@ -513,6 +513,7 @@ impl InputSettings {
             unstored,
             light_traits: settings::light_traits(model, said),
             left_out: settings::left_out(model),
+            stage_unknown: dc_protocol::input::rapoo::settings::first_profile_only(model),
         }
     }
 }

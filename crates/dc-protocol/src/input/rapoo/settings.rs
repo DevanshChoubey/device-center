@@ -9,9 +9,9 @@ use dc_core::ReadError;
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff, Limits, Offer};
 
 use super::super::settings::{Dialog, Settings};
-use super::super::{Exchange, Model};
+use super::super::{Exchange, Model, Plug};
 use super::battery::{first_question, who};
-use super::models::{Line, Mouse, mouse};
+use super::models::{Line, Mouse, line_of, mouse};
 use super::report::{HEIGHTS, LOWEST, MINUTES, MOST_PROFILES, PARTS, RATES, STAGES, stage_place};
 use super::talk::{Heard, Pending, change as sends, resting};
 use super::{DPI_X, DPI_Y, INFO, RATE, READ, READ_PROFILE, SENSOR, STAGE, TIMES, WRITE};
@@ -93,6 +93,16 @@ pub fn read(model: &'static Model) -> Option<Box<dyn Dialog>> {
     talk(model, None)
 }
 
+/// Whether only the first profile of `model` is read and changed, and the mouse does not tell which one is in use: those with
+/// Realtek's chip. The one way a source gives to ask is a command that is never sent.
+#[must_use]
+pub fn first_profile_only(model: &Model) -> bool {
+    line_of(model) == Line::Lossy
+}
+
+/// What the page and `dcx` say of such a mouse: the words of the mock, scene `in-mouse-first-profile`.
+pub const FIRST_PROFILE: &str = "These are the settings of the first profile. This mouse does not tell which profile is in use, so if another one is, nothing changes until you switch back.";
+
 /// Changes one setting. The dialog reads it again first, and writes only what the mouse then still takes.
 #[must_use]
 pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Dialog>> {
@@ -100,8 +110,7 @@ pub fn change(model: &'static Model, wanted: &InputSetting) -> Option<Box<dyn Di
 }
 
 fn talk(model: &'static Model, wanted: Option<InputSetting>) -> Option<Box<dyn Dialog>> {
-    // Of a Realtek mouse no setting is read or written: its profile in use can only be asked with a command that is never sent.
-    let known = mouse(model.product).filter(|m| m.most_dpi > 0 && m.line != Line::Lossy)?;
+    let known = mouse(model.product).filter(|m| m.most_dpi > 0)?;
     let mut talk = Talk {
         model,
         mouse: Some(known),
@@ -130,8 +139,9 @@ impl Talk {
     fn begin(&mut self) {
         self.parts.clear();
         self.profile = None;
+        let first = (line_of(self.model) == Line::Nordic).then_some(READ_PROFILE);
         let parts = PARTS.iter().map(|p| READ | p.0);
-        let there: Vec<u16> = std::iter::once(READ_PROFILE).chain(parts).collect();
+        let there: Vec<u16> = first.into_iter().chain(parts).collect();
         let back = there.iter().rev().copied();
         self.questions = there.iter().copied().chain(back).collect();
         self.ask();
@@ -224,6 +234,7 @@ impl Talk {
     fn said(&self) -> Option<Said<'_>> {
         let said = Said {
             mouse: self.mouse?,
+            plug: self.model.plug,
             parts: &self.parts,
         };
         said.fits().then_some(said)
@@ -234,6 +245,7 @@ impl Talk {
 #[derive(Debug, Clone, Copy)]
 struct Said<'a> {
     mouse: &'static Mouse,
+    plug: Plug,
     parts: &'a Parts,
 }
 
@@ -303,16 +315,18 @@ impl Said<'_> {
 
     /// The settings of this mouse, in the order they are shown.
     fn fields(&self) -> Vec<InputField> {
+        let nordic = self.mouse.line == Line::Nordic;
         let mut all = vec![InputField::DpiStages];
         // Two sources give the sensor of the older mice another scale than a VT2 showed.
-        if self.mouse.has_known_heights() {
+        if nordic && self.mouse.has_known_heights() {
             all.push(InputField::LiftOff);
         }
-        all.extend([
-            InputField::MotionSync,
-            InputField::PollingRate,
-            InputField::SleepAfter,
-        ]);
+        all.push(InputField::MotionSync);
+        // By the cable the sources disagree on which byte the other mice take.
+        if nordic || self.plug == Plug::Receiver {
+            all.push(InputField::PollingRate);
+        }
+        all.push(InputField::SleepAfter);
         all
     }
 
@@ -333,7 +347,12 @@ impl Said<'_> {
                     fewest: count,
                 }
             }
-            Some(Item::Rate) => Limits::Choices(RATES.iter().map(|r| r.0).collect()),
+            Some(Item::Rate) => {
+                let fast = self.mouse.line == Line::Nordic;
+                let most = if fast { 8000 } else { 4000 };
+                let rates = RATES.iter().map(|r| r.0).filter(|r| *r <= most);
+                Limits::Choices(rates.collect())
+            }
             Some(Item::LiftOff) => {
                 let steps = (1..=HEIGHTS).map(|s| s.saturating_add(HEIGHT_BEFORE_FIRST));
                 Limits::Choices(steps.map(u16::from).collect())
@@ -393,10 +412,21 @@ impl Said<'_> {
         let mut all = Vec::new();
         for (list, forward) in lists {
             let of = |d: &Dpi| if forward { d.y } else { d.x };
+            let mut whole = self.part(list).to_vec();
             let pairs = wanted.stages.iter().zip(&now.stages).enumerate();
             let new = pairs.filter(|(_, (to, from))| of(to) != of(from));
-            for (at, (to, _)) in new {
-                all.push((stage_place(list, at), of(to).to_le_bytes().to_vec()));
+            for (at, to) in new.map(|(at, (to, _))| (at, to)) {
+                let bytes = of(to).to_le_bytes();
+                if self.mouse.line == Line::Nordic {
+                    all.push((stage_place(list, at), bytes.to_vec()));
+                    continue;
+                }
+                let place = at.checked_mul(2)?;
+                let place = whole.get_mut(place..place.checked_add(2)?)?;
+                place.copy_from_slice(&bytes);
+            }
+            if whole != self.part(list) {
+                all.push((list, whole));
             }
         }
         if wanted.active != now.active {
@@ -468,6 +498,8 @@ impl Dialog for Talk {
             values: offers.iter().map(|o| (o.field, value(o.field))).collect(),
             not_tried: offers.iter().filter(new).map(|o| o.field).collect(),
             offers,
+            // Which stage is in use is not known of the first profile alone, and none is chosen from here.
+            stage_by_button: first_profile_only(self.model),
             ..none
         }
     }

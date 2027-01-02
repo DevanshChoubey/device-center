@@ -933,6 +933,7 @@ mod tests {
             unstored_tried: Vec::new(),
             light_traits: LightTraits::default(),
             left_out: None,
+            stage_unknown: false,
         }
     }
 
@@ -987,6 +988,7 @@ mod tests {
             unstored_tried: Vec::new(),
             light_traits: LightTraits::default(),
             left_out: None,
+            stage_unknown: false,
         }
     }
 

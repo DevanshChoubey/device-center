@@ -1271,6 +1271,7 @@ impl Rows<'_> {
         };
         InputRow::Stages(StagesRow {
             now,
+            unmarked: self.settings.stage_unknown,
             waits,
             takes,
             most,

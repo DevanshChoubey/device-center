@@ -43,6 +43,7 @@ pub(super) fn device(id: u8, all: Vec<(Offer, InputSetting)>) -> InputSnapshot {
         unstored_tried: Vec::new(),
         light_traits: LightTraits::default(),
         left_out: None,
+        stage_unknown: false,
     });
     device
 }

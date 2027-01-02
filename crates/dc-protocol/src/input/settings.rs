@@ -273,6 +273,9 @@ pub fn light_traits(model: &Model, known: &Settings) -> LightTraits {
 pub fn left_out(model: &Model) -> Option<&'static str> {
     match model.family {
         Family::SteelSeries => steelseries::left_out(model),
+        Family::Rapoo => {
+            rapoo::settings::first_profile_only(model).then_some(rapoo::settings::FIRST_PROFILE)
+        }
         Family::Razer
         | Family::RongYuan
         | Family::Logitech
@@ -281,7 +284,6 @@ pub fn left_out(model: &Model) -> Option<&'static str> {
         | Family::CorsairNxp
         | Family::Atk
         | Family::Lamzu
-        | Family::Rapoo
         | Family::Ninjutso
         | Family::Glorious
         | Family::Aula
