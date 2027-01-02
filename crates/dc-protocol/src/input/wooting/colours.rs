@@ -346,7 +346,13 @@ impl Colours {
                 }
                 None => self.fail(ReadError::NotReported),
             },
-            Step::Write(index) => self.write(index.saturating_add(1)),
+            Step::Write(index) => {
+                let asked_which = matches!(self.writes.get(index), Some(Ask::Active));
+                if asked_which && message.first() != Some(&self.slot) {
+                    return self.fail(ReadError::NotReported);
+                }
+                self.write(index.saturating_add(1));
+            }
             Step::Listen | Step::Over => {}
         }
     }
@@ -378,6 +384,8 @@ impl Colours {
                     Ask::SetCore(asked.core.clone()),
                     Ask::SetColoursA(page_message(&asked.first)),
                     Ask::SetColoursB(page_message(&asked.second)),
+                    // The profile can have been switched on the keyboard meanwhile: then nothing is stored.
+                    Ask::Active,
                     Ask::SaveLight(self.slot),
                     Ask::Reload(self.slot),
                     Ask::Active,

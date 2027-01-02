@@ -53,6 +53,9 @@ struct Keyboard {
     ram: Light,
     /// What all keys have: field 5 is Tachyon mode.
     tachyon: bool,
+    /// Another profile is chosen on the keyboard while the colours are written.
+    switches: bool,
+    profile: u8,
     deaf: bool,
     live_at: usize,
     reads: usize,
@@ -72,6 +75,8 @@ impl Keyboard {
             stored: light.clone(),
             ram: light,
             tachyon: false,
+            switches: false,
+            profile: 0,
             deaf: false,
             live_at: usize::MAX,
             reads: 0,
@@ -95,7 +100,7 @@ impl Keyboard {
             let command = sent[3];
             let body = match command {
                 0x01 => vec![2, 14, 1],
-                0x0B => vec![0],
+                0x0B => vec![self.profile],
                 0x27 => message(&[Field::number(5, u8::from(self.tachyon))]),
                 0x30 => message(
                     &codes_of()
@@ -125,7 +130,12 @@ impl Keyboard {
         match sent[3] {
             0x16 => self.ram.core = body,
             0x0E => self.ram.first = page(&body).unwrap(),
-            0x0F => self.ram.second = page(&body).unwrap(),
+            0x0F => {
+                self.ram.second = page(&body).unwrap();
+                if self.switches {
+                    self.profile = 1;
+                }
+            }
             other => panic!("{other:02X}"),
         }
     }
@@ -307,4 +317,13 @@ fn a_reading_says_how_bright_tachyon_mode_lets_it_be() {
     assert_eq!(keyboard.colours().most_brightness(), None);
     keyboard.tachyon = true;
     assert_eq!(keyboard.colours().most_brightness(), Some(179));
+}
+
+#[test]
+fn nothing_is_stored_when_the_profile_is_switched_while_the_colours_are_written() {
+    let mut keyboard = Keyboard::new();
+    keyboard.switches = true;
+    let end = keyboard.wish(Wish::Paint(vec![(W, RED)], None));
+    assert!(matches!(end, End::NotConfirmed(_)), "{end:?}");
+    assert_eq!(keyboard.changes(), [0x16, 0x0E, 0x0F]);
 }
