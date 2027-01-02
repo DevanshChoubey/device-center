@@ -485,9 +485,8 @@ impl Keys {
             }
             Part::Toggle(_) => {
                 self.values.toggle = all;
-                // The rule of a pair is shared with the other layer of the profile.
-                if matches!(&self.job, Job::Change(change) if change.is_of_a_job())
-                    && self.values.other.is_empty()
+                // The rule of a pair is shared with the other layer of the profile: whatever is written looks at that first.
+                if matches!(self.job, Job::Change(_) | Job::Restore) && self.values.other.is_empty()
                 {
                     Part::Map(self.layer ^ 2)
                 } else {

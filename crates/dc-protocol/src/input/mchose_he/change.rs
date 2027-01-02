@@ -33,11 +33,6 @@ fn place(KeyPosition(position): KeyPosition) -> Result<u8, NotChanged> {
 }
 
 impl Change {
-    /// Whether it is about a second job.
-    pub(super) fn is_of_a_job(&self) -> bool {
-        matches!(self.to, To::Job(_))
-    }
-
     pub(in crate::input) fn depths(
         positions: &[KeyPosition],
         to: DepthChange,
@@ -170,6 +165,7 @@ impl Change {
             };
             new.set_record(*key, record).ok_or(no_way)?;
         }
+        new.keep_shared_rules(now)?;
         Ok(new)
     }
 }
@@ -231,6 +227,7 @@ pub(super) fn back(old: &Values, now: &Values) -> Values {
     for key in moved {
         let _ = to.go_back(old, key);
     }
+    let _ = to.keep_shared_rules(now);
     to
 }
 

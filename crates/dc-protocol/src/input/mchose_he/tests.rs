@@ -1483,3 +1483,23 @@ fn half_a_job_that_the_copy_has_too_is_never_called_done_and_goes_to_what_the_ke
         assert!(!keyboard.read().more.half.contains(&Some(place(W).into())));
     }
 }
+
+#[test]
+fn putting_keys_back_leaves_the_rule_of_a_pair_that_the_other_layer_has() {
+    let mut keyboard = Keyboard::new();
+    let mut copy = back_up(&keyboard.read()).unwrap();
+    // Made after the copy, with another program: for a Mac the two are a pair in which A counts.
+    let (a, d) = (place(A), place(D));
+    keyboard.other_map[usize::from(a) * 3..][..3].copy_from_slice(&[0x94, 30, d]);
+    keyboard.other_map[usize::from(d) * 3..][..3].copy_from_slice(&[0x94, 31, a]);
+    keyboard.table[Keyboard::at(a)][1] |= 0x10;
+    keyboard.table[Keyboard::at(d)][1] |= 0x20;
+    let table = keyboard.table.clone();
+    confirmed(keyboard.depths(&mut copy, &[A], to(200)));
+    confirmed(keyboard.depths(&mut copy, &[A], DepthChange::Original));
+    assert_eq!(keyboard.table, table, "Original");
+    confirmed(keyboard.depths(&mut copy, &[A, D], to(200)));
+    let dialog = restore(keyboard.model(), 0, &mut copy, later()).unwrap();
+    confirmed(keyboard.talk(dialog));
+    assert_eq!(keyboard.table, table, "Put back");
+}

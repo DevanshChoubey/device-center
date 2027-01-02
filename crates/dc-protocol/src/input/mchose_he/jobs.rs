@@ -197,6 +197,20 @@ impl Values {
         matches!(entry(&self.other, place), Some([0x93 | PAIR, ..]))
     }
 
+    /// Gives every key whose rule a pair of the other layer uses the rule that it has in `now`: nothing that goes back or is
+    /// changed here is to change it there.
+    pub(super) fn keep_shared_rules(&mut self, now: &Self) -> Result<(), NotChanged> {
+        for place in now.places() {
+            if !now.shares_rule(place) {
+                continue;
+            }
+            let rule = now.record(place).map(|r| r.0[1] >> 4);
+            let rule = rule.ok_or(NotChanged::NoWayBack)?;
+            self.set_rule(place, rule).ok_or(NotChanged::NoWayBack)?;
+        }
+        Ok(())
+    }
+
     /// Whether the rule of the key at `place` can be `rule`: not another one than a pair of the other layer has.
     fn rule_fits(&self, place: u8, rule: u8) -> Result<(), NotChanged> {
         let has = self.record(place).map(|r| r.0[1] >> 4);
