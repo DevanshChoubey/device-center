@@ -11,6 +11,7 @@
 use super::catalog::{FAMILY, Protocol, X5_MODES};
 use super::frame::{Dialect, Frame, XOR};
 use super::guard::{Refusal, encode};
+use super::touch::{Gesture, TouchAction};
 
 /// Ask the device state (the batteries of earbuds).
 pub(super) const DEVICE_STATE: u8 = 0xF2;
@@ -34,6 +35,10 @@ pub(super) const EQ_SET: u8 = 0xC4;
 pub(super) const LDAC_QUERY: u8 = 0x48;
 /// Ask what the device can do.
 pub(super) const CAPABILITY: u8 = 0xD8;
+/// Ask what a tap or hold does (the app's command 240).
+pub(super) const TOUCH_QUERY: u8 = 0xF0;
+/// Change it (241).
+pub(super) const TOUCH_SET: u8 = 0xF1;
 /// The first byte of the device state of headphones, which have one battery.
 const HEADSET: u8 = 0x04;
 /// The noise control group whose modes are known (the X5 Pro's).
@@ -64,6 +69,22 @@ pub enum Request {
     Ldac,
     /// Ask what the device can do.
     Capability,
+    /// Ask what one tap or hold does, on a model whose capability answer named this group.
+    Touch {
+        /// The group of its gestures.
+        group: u8,
+        /// Which tap or hold.
+        gesture: Gesture,
+    },
+    /// Change it.
+    SetTouch {
+        /// The group of its gestures.
+        group: u8,
+        /// Which tap or hold.
+        gesture: Gesture,
+        /// What it is to do.
+        action: TouchAction,
+    },
 }
 
 impl Request {
@@ -74,6 +95,27 @@ impl Request {
     pub fn encode(self) -> Result<Vec<u8>, Refusal> {
         encode(self)
     }
+}
+
+/// What the capability answer says that is read here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Capability {
+    /// The noise control group that the low four bits of the first byte name; `None` for 0.
+    pub noise: Option<u8>,
+    /// The group of the taps and holds, byte 16; `None` for 0 or an answer too short to have it.
+    pub touch: Option<u8>,
+}
+
+/// What one tap or hold does, as the device says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Touched {
+    /// The gesture's number.
+    pub gesture: u8,
+    /// The action's number in the group's list for the gesture; `None` for an answer of another length, which says nothing
+    /// that can be read.
+    pub action: Option<u8>,
+    /// The entry of a list of its own that the action names, where one is sent.
+    pub entry: Option<u8>,
 }
 
 /// A noise control mode. Which ones a model has, and their bytes, is in its
@@ -261,8 +303,12 @@ pub enum Message {
         /// The first payload byte, as sent.
         first: u8,
     },
-    /// What the device can do: the noise control group that the low four bits of the first byte name, or `None` for 0.
-    Capability(Result<Option<u8>, usize>),
+    /// What the device can do, as far as it is read here.
+    Capability(Result<Capability, usize>),
+    /// What one tap or hold does; `Err` with the payload length when it is too short.
+    Touch(Result<Touched, usize>),
+    /// The answer to a change of a tap or hold. It confirms nothing on its own.
+    TouchSet,
     /// Anything else, by command (now playing, name, settings this app does not read).
     Other(u8),
 }
@@ -314,9 +360,27 @@ pub fn decode_for(protocol: &Protocol, frame: &Frame) -> Message {
         }),
         CAPABILITY if protocol.asks_group => Message::Capability(
             p.first()
-                .map(|byte| Some(byte & 0x0F).filter(|group| *group > 0))
+                .map(|byte| Capability {
+                    noise: Some(byte & 0x0F).filter(|group| *group > 0),
+                    touch: p.get(16).copied().filter(|group| *group > 0),
+                })
                 .ok_or(p.len()),
         ),
+        // `[gesture, action]`, and a third byte for the entry of a list of its own.
+        TOUCH_QUERY if protocol.asks_group => Message::Touch(match p {
+            [gesture, action, rest @ ..] if rest.len() <= 1 => Ok(Touched {
+                gesture: *gesture,
+                action: Some(*action),
+                entry: rest.first().copied(),
+            }),
+            [gesture, ..] => Ok(Touched {
+                gesture: *gesture,
+                action: None,
+                entry: None,
+            }),
+            [] => Err(0),
+        }),
+        TOUCH_SET if protocol.asks_group => Message::TouchSet,
         NOISE_QUERY => Message::NoiseControl(noise(p)),
         NOISE_SET => Message::NoiseSet(noise(p)),
         VERSION if !p.is_empty() && p.len() <= 8 => Message::Version(p.to_vec()),

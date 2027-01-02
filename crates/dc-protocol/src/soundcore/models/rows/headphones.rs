@@ -432,3 +432,13 @@ pub(in super::super) const SPACE_2: SoundcoreModel = SoundcoreModel {
     tried: None,
     timing: TIMING,
 };
+
+/// Life Q20+: the app builds it with the manager of the Life Q30 family, with the same state and sound mode reads
+/// (`PairFree` 67877f47 `data/soundcore/devices.json` `A3045`). No real one was recorded.
+pub(in super::super) const LIFE_Q20_PLUS: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::LifeQ20Plus,
+    name: "Life Q20+",
+    upstream_name: "Soundcore Life Q20+",
+    code: [0x30, 0x45],
+    ..LIFE_Q30
+};

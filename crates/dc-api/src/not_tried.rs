@@ -14,7 +14,9 @@ use crate::input_devices::NOT_TRIED_START;
 fn settings(s: &DeviceSnapshot) -> Vec<String> {
     let mut all: Vec<_> = of_the_model(s).iter().map(|n| (*n).to_owned()).collect();
     all.extend(crate::sony::listed_not_tried(s));
-    if crate::touch::touch_not_tried(s) {
+    // Edifier's taps and holds rest on its app alone; no real one was seen to take a change.
+    let edifier_touch = s.edifier.as_ref().is_some_and(|e| !e.touch.is_empty());
+    if edifier_touch || crate::touch::touch_not_tried(s) {
         all.push("touch controls".to_owned());
     }
     if s.galaxy.is_some() {

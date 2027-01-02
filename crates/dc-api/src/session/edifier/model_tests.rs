@@ -20,7 +20,9 @@ use tokio::time::sleep;
 
 use super::*;
 use crate::edifier::Ldac;
+use crate::saved_curves::Curves;
 use crate::session::COMMAND_CAPACITY;
+use dc_protocol::edifier::touch;
 
 const ADDR: BtAddr = BtAddr([2, 0, 0, 0, 0, 1]);
 
@@ -70,6 +72,11 @@ struct Device {
 
 /// Connects to a `model` that says what `lines` replay, and waits 3 s: every question is asked.
 async fn connect(model: &str, lines: &[&[(u32, &str)]]) -> Device {
+    connect_keeping(model, lines, Curves::default()).await
+}
+
+/// [`connect`] with the folder where old actions are kept.
+async fn connect_keeping(model: &str, lines: &[&[(u32, &str)]], kept: Curves) -> Device {
     let model = by_name(Some(model)).unwrap();
     let mut text = "# provenance: derived-doc\n".to_owned();
     for (at, frame) in lines.iter().copied().flatten() {
@@ -102,7 +109,7 @@ async fn connect(model: &str, lines: &[&[(u32, &str)]]) -> Device {
     edifier_model_unreadable(&mut seed, model, &ReadError::NotConnected);
     let (state_tx, state) = watch::channel(seed);
     let (commands, rx) = mpsc::channel(COMMAND_CAPACITY);
-    tokio::spawn(run_edifier_model(link, model, clock, state_tx, rx));
+    tokio::spawn(run_edifier_model(link, model, clock, state_tx, rx, kept));
     sleep(Duration::from_millis(3000)).await;
     Device {
         transport,
@@ -507,5 +514,331 @@ async fn a_listed_model_is_asked_about_noise_only_after_the_capability_answer_na
     // No answer at all: the same.
     let e = connect("X5 Lite", &[&start]).await;
     assert!(e.set(NOISE_OFF).await.is_err());
+    e.check();
+}
+
+/// A frame of a listed earbud, with the sum its bytes have.
+fn made(way: &str, command: u8, payload: &[u8]) -> String {
+    let head = if way == "out" { 0xAA } else { 0xBB };
+    let len = u8::try_from(payload.len()).unwrap();
+    let mut bytes = vec![head, 0xEC, command, 0, len];
+    bytes.extend(payload);
+    bytes.push(bytes.iter().fold(0_u8, |sum, b| sum.wrapping_add(*b)));
+    let mut line = way.to_owned();
+    for byte in bytes {
+        write!(line, " {byte:02x}").unwrap();
+    }
+    line
+}
+
+/// A listed model from its start until its taps and holds of `group` are read: `values` in the group's order.
+fn touch_start(group: u8, values: &[u8]) -> Vec<(u32, String)> {
+    let mut capability = [0_u8; 17];
+    capability[16] = group;
+    let mut lines = vec![
+        (0, "out aa ec c6 00 00 5c".to_owned()),
+        (50, "in bb ec c6 00 03 01 00 01 72".to_owned()),
+        (350, "out aa ec f2 00 00 88".to_owned()),
+        (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a".to_owned()),
+        (700, "out aa ec d8 00 00 6e".to_owned()),
+        (750, made("in", 0xD8, &capability)),
+    ];
+    let rows = touch::group(group).unwrap();
+    for ((row, value), at) in rows.iter().zip(values).zip((1100_u32..).step_by(350)) {
+        let gesture = row.gesture.wire();
+        lines.push((at, made("out", 0xF0, &[gesture])));
+        lines.push((at.wrapping_add(50), made("in", 0xF0, &[gesture, *value])));
+    }
+    lines
+}
+
+async fn touch_device(lines: &[(u32, String)]) -> Device {
+    touch_keeping(lines, Curves::default()).await
+}
+
+/// [`touch_device`] with the folder where old actions are kept.
+async fn touch_keeping(lines: &[(u32, String)], kept: Curves) -> Device {
+    let lines: Vec<(u32, &str)> = lines.iter().map(|(at, l)| (*at, l.as_str())).collect();
+    connect_keeping("X5 Lite", &[&lines], kept).await
+}
+
+/// A folder for old actions, and the store that keeps them there.
+fn store() -> (tempfile::TempDir, Curves) {
+    let dir = tempfile::tempdir().unwrap();
+    let kept = Curves::default();
+    kept.keep_in(dir.path());
+    (dir, kept)
+}
+
+/// The fresh read before a change: the gesture is asked, and says `value`.
+fn fresh(at: u32, gesture: u8, value: u8) -> [(u32, String); 2] {
+    [
+        (at, made("out", 0xF0, &[gesture])),
+        (at.wrapping_add(5), made("in", 0xF0, &[gesture, value])),
+    ]
+}
+
+/// The change, its acknowledgement, and the read-back that says `value`.
+fn change(at: u32, gesture: u8, action: u8, value: u8) -> [(u32, String); 4] {
+    [
+        (at, made("out", 0xF1, &[gesture, action])),
+        (at.wrapping_add(10), made("in", 0xF1, &[gesture, action])),
+        (at.wrapping_add(10), made("out", 0xF0, &[gesture])),
+        (at.wrapping_add(60), made("in", 0xF0, &[gesture, value])),
+    ]
+}
+
+fn before(e: &Device, gesture: Gesture) -> Option<TouchAction> {
+    let readings = e.readings();
+    readings.touch.iter().find(|t| t.gesture == gesture)?.before
+}
+
+fn taps(e: &Device, gesture: Gesture) -> Option<TouchAction> {
+    let readings = e.readings();
+    let one = readings.touch.iter().find(|t| t.gesture == gesture)?;
+    confirmed(&one.reading)
+}
+
+const fn tap(gesture: Gesture, action: TouchAction) -> Setting {
+    Setting::Edifier(EdifierSetting::Touch(gesture, action))
+}
+
+// derived-doc: PairFree 67877f47 docs/edifier/PROTOCOL.md L290 and `EdifierModeTables.TOUCH_CONTROL` group 1 (left double tap:
+// 1 monitor, 2 play or pause, 3 previous, 4 volume up, 5 assistant). The frames are made in that layout; nobody is known to
+// have tried them on a model.
+#[tokio::test(start_paused = true)]
+async fn a_tap_is_read_freshly_changed_read_back_and_can_be_put_back() {
+    use Gesture::LeftDouble;
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    lines.extend(change(3010, 1, 3, 3));
+    lines.extend(fresh(4000, 1, 3));
+    lines.extend(change(4010, 1, 2, 2));
+    let e = touch_keeping(&lines, kept).await;
+    assert_eq!(taps(&e, LeftDouble), Some(TouchAction::PlayPause));
+    assert_eq!(before(&e, LeftDouble), None);
+    let to = tap(LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(before(&e, LeftDouble), Some(TouchAction::PlayPause));
+    sleep(Duration::from_millis(900)).await;
+    let back = Setting::Edifier(EdifierSetting::PutBackTouch(LeftDouble));
+    assert_eq!(e.set(back).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(taps(&e, LeftDouble), Some(TouchAction::PlayPause));
+    // The earbuds show the old action again: nothing is left to put back.
+    assert_eq!(before(&e, LeftDouble), None);
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_sent_when_the_old_action_cannot_be_kept() {
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    // A store without a folder keeps nothing.
+    let e = touch_keeping(&lines, Curves::default()).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert!(matches!(e.set(to).await, Err(ApiError::Refused { .. })));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_of_a_tap_that_is_only_acknowledged_or_says_the_old_action_is_not_confirmed() {
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    lines.extend(change(3010, 1, 3, 2));
+    let e = touch_keeping(&lines, kept).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::NotConfirmed));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fresh_read_that_differs_from_what_was_shown_decides() {
+    // Already as asked: nothing is sent. Set to a list of its own meanwhile: nothing is sent either.
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 3));
+    lines.extend(fresh(4000, 1, 9));
+    let e = touch_keeping(&lines, kept).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::Confirmed));
+    sleep(Duration::from_millis(900)).await;
+    let again = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert!(matches!(e.set(again).await, Err(ApiError::Refused { .. })));
+    assert!(matches!(
+        e.readings().touch[0].reading,
+        Reading::Error(ReadError::InvalidValue { raw: 9, .. })
+    ));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_action_the_list_does_not_have_is_not_read_as_anything_and_not_replaced() {
+    let e = touch_device(&touch_start(1, &[9, 3])).await;
+    assert!(matches!(
+        e.readings().touch[0].reading,
+        Reading::Error(ReadError::InvalidValue { raw: 9, .. })
+    ));
+    let to = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert!(e.set(to).await.is_err());
+    e.check();
+}
+
+// Review of 4171751, 2b: a read-back that cannot be read is shown as that, and the next change does not go over it.
+#[tokio::test(start_paused = true)]
+async fn an_unknown_read_back_ends_the_change_and_stops_the_next() {
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    lines.extend(change(3010, 1, 3, 9));
+    let e = touch_keeping(&lines, kept).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::NotConfirmed));
+    assert!(matches!(
+        e.readings().touch[0].reading,
+        Reading::Error(ReadError::InvalidValue { raw: 9, .. })
+    ));
+    let again = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert!(e.set(again).await.is_err());
+    e.check();
+}
+
+// Review of 4171751, 3: an answer of another length is not the older value still.
+#[tokio::test(start_paused = true)]
+async fn an_answer_of_another_length_is_shown_as_unreadable() {
+    for payload in [&[1][..], &[1, 3, 0, 0][..]] {
+        let mut lines = touch_start(1, &[2, 3]);
+        lines.push((2000, made("in", 0xF0, payload)));
+        let e = touch_device(&lines).await;
+        assert!(
+            matches!(e.readings().touch[0].reading, Reading::Error(_)),
+            "{payload:?}: {:?}",
+            e.readings().touch[0].reading
+        );
+        e.check();
+    }
+}
+
+// Group 8 can set a double tap of the left earbud to game mode (5), which the app fills from a list of its own: it is shown,
+// and never replaced, as it could not be put back. Review of 4171751, 2a: also when a read-back is what said it.
+#[tokio::test(start_paused = true)]
+async fn an_action_with_a_list_of_its_own_is_shown_and_not_replaced() {
+    let rows = touch::group(8).unwrap();
+    let values: Vec<u8> = rows
+        .iter()
+        .map(|r| {
+            if r.gesture == Gesture::LeftDouble {
+                5
+            } else {
+                1
+            }
+        })
+        .collect();
+    let e = touch_device(&touch_start(8, &values)).await;
+    assert_eq!(taps(&e, Gesture::LeftDouble), Some(TouchAction::GameMode));
+    let to = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert!(matches!(e.set(to).await, Err(ApiError::Refused { .. })));
+    e.check();
+    // A read-back says game mode.
+    let (_dir, kept) = store();
+    let values: Vec<u8> = rows.iter().map(|_| 1).collect();
+    let mut lines = touch_start(8, &values);
+    lines.extend(fresh(3500, 1, 1));
+    lines.extend(change(3510, 1, 2, 5));
+    let e = touch_keeping(&lines, kept).await;
+    sleep(Duration::from_millis(600)).await;
+    let up = tap(Gesture::LeftDouble, TouchAction::VolumeUp);
+    assert_eq!(e.set(up).await, Ok(WriteOutcome::NotConfirmed));
+    let next = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert!(matches!(e.set(next).await, Err(ApiError::Refused { .. })));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tap_told_on_its_own_or_late_as_before_is_taken_as_it_says() {
+    // On its own: the change is confirmed without being asked for.
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    lines.extend([
+        (3010, made("out", 0xF1, &[1, 3])),
+        (3100, made("in", 0xF0, &[1, 3])),
+    ]);
+    let e = touch_keeping(&lines, kept).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PreviousTrack);
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::Confirmed));
+    e.check();
+    // An old answer after the change went out does not end the wait: the read-back does.
+    let (_dir, kept) = store();
+    let mut lines = touch_start(1, &[2, 3]);
+    lines.extend(fresh(3000, 1, 2));
+    lines.extend([
+        (3010, made("out", 0xF1, &[1, 3])),
+        (3015, made("in", 0xF0, &[1, 2])),
+        (3020, made("in", 0xF1, &[1, 3])),
+        (3020, made("out", 0xF0, &[1])),
+        (3060, made("in", 0xF0, &[1, 3])),
+    ]);
+    let e = touch_keeping(&lines, kept).await;
+    assert_eq!(e.set(to).await, Ok(WriteOutcome::Confirmed));
+    e.check();
+}
+
+// Review of 4171751, 10: the third byte, a refresh, and what a lost link leaves.
+#[tokio::test(start_paused = true)]
+async fn the_entry_byte_a_refresh_and_a_lost_link() {
+    let mut lines = touch_start(1, &[2, 3]);
+    // An entry of a list on an action that is written: not read as that action.
+    lines.push((2000, made("in", 0xF0, &[1, 3, 4])));
+    // Refresh asks the batteries, the capabilities while no noise group was named, and then each tap again.
+    let mut capability = [0_u8; 17];
+    capability[16] = 1;
+    lines.extend([
+        (3000, "out aa ec f2 00 00 88".to_owned()),
+        (3010, "in bb ec f2 00 06 03 39 39 46 00 00 5a".to_owned()),
+        (3350, "out aa ec d8 00 00 6e".to_owned()),
+        (3360, made("in", 0xD8, &capability)),
+    ]);
+    lines.extend(fresh(3700, 1, 2));
+    lines.extend(fresh(4050, 2, 3));
+    let e = touch_device(&lines).await;
+    assert!(matches!(e.readings().touch[0].reading, Reading::Error(_)));
+    e.commands.send(SessionCommand::Refresh).await.unwrap();
+    sleep(Duration::from_millis(3000)).await;
+    assert_eq!(taps(&e, Gesture::LeftDouble), Some(TouchAction::PlayPause));
+    e.check();
+    e.commands.send(SessionCommand::Close).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    let readings = e.readings();
+    assert!(matches!(
+        readings.touch[0].reading,
+        Reading::Value {
+            freshness: Freshness::Stale { .. },
+            ..
+        }
+    ));
+    let note = e.state.borrow().settings_not_tried();
+    assert!(note.is_some_and(|text| text.contains("touch controls")));
+}
+
+// Review of 4171751, 6: a change asked before the earbuds said what they can do.
+#[tokio::test(start_paused = true)]
+async fn before_the_capability_answer_the_taps_are_not_known_yet() {
+    let lines = [
+        (0, "out aa ec c6 00 00 5c"),
+        (50, "in bb ec c6 00 03 01 00 01 72"),
+        (350, "out aa ec f2 00 00 88"),
+        (400, "in bb ec f2 00 06 03 39 39 46 00 00 5a"),
+        (700, "out aa ec d8 00 00 6e"),
+    ];
+    let e = connect("X5 Lite", &[&lines]).await;
+    let to = tap(Gesture::LeftDouble, TouchAction::PlayPause);
+    assert_eq!(
+        e.set(to).await,
+        Err(ApiError::StateUnknown {
+            feature: "touch controls"
+        })
+    );
     e.check();
 }

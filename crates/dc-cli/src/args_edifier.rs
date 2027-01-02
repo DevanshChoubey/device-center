@@ -2,7 +2,7 @@
 
 use clap::{Subcommand, ValueEnum};
 use dc_api::Setting;
-use dc_api::edifier::{EdifierSetting, EqPreset, NoiseMode, SoundMode};
+use dc_api::edifier::{EdifierSetting, EqPreset, Gesture, NoiseMode, SoundMode, TouchAction};
 
 /// An Edifier setting to change. What a model does not have is refused.
 #[derive(Debug, Subcommand)]
@@ -22,6 +22,36 @@ pub(crate) enum EdifierChange {
         /// The preset.
         preset: Preset,
     },
+    /// What a tap or hold does. `dcx status` lists those of the earbuds; nobody that we know of has tried a change.
+    Touch {
+        /// Which tap or hold, such as left-double or right-hold.
+        #[arg(value_parser = gesture)]
+        gesture: Gesture,
+        /// What it is to do, such as play-pause or next-track.
+        #[arg(value_parser = action)]
+        action: TouchAction,
+    },
+    /// Put back what a tap or hold did before Device Center first changed it.
+    TouchPutBack {
+        /// Which tap or hold, such as left-double.
+        #[arg(value_parser = gesture)]
+        gesture: Gesture,
+    },
+}
+
+fn gesture(word: &str) -> Result<Gesture, String> {
+    Gesture::ALL
+        .into_iter()
+        .find(|g| g.name() == word)
+        .ok_or_else(|| format!("one of {}", Gesture::ALL.map(Gesture::name).join(", ")))
+}
+
+fn action(word: &str) -> Result<TouchAction, String> {
+    let writable = TouchAction::ALL.into_iter().filter(|a| a.writable());
+    writable.clone().find(|a| a.name() == word).ok_or_else(|| {
+        let all: Vec<_> = writable.map(TouchAction::name).collect();
+        format!("one of {}", all.join(", "))
+    })
 }
 
 /// A noise control mode.
@@ -91,6 +121,8 @@ impl EdifierChange {
                 Sound::Game => SoundMode::Game,
                 Sound::Spatial => SoundMode::Spatial,
             }),
+            Self::Touch { gesture, action } => EdifierSetting::Touch(*gesture, *action),
+            Self::TouchPutBack { gesture } => EdifierSetting::PutBackTouch(*gesture),
             Self::Equalizer { preset } => EdifierSetting::Equalizer(match preset {
                 Preset::Classic => EqPreset::Classic,
                 Preset::Pop => EqPreset::Pop,

@@ -652,6 +652,12 @@ fn edifier_changes(s: &DeviceSnapshot, setting: EdifierSetting) -> bool {
         EdifierSetting::NoiseControl(m) => e.noise_modes.contains(&m),
         EdifierSetting::SoundMode(m) => e.sound_modes.contains(&m),
         EdifierSetting::Equalizer(p) => e.eq_presets.contains(&p),
+        EdifierSetting::Touch(g, a) => e
+            .touch
+            .iter()
+            .any(|t| t.gesture == g && t.choices.contains(&a)),
+        // A scene sets values; putting an old one back is not one.
+        EdifierSetting::PutBackTouch(_) => false,
     })
 }
 

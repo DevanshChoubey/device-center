@@ -402,6 +402,7 @@ fn personal_data_is_masked_and_the_readings_stay() {
 
 // Every row with a layout has either a capture or an independently specified synthetic privacy case.
 // The Liberty 5 Pro is sent nothing, and its row is the Liberty 4 NC's. The R50i VI's layout is the P20i's, checked here.
+// The A30i, Life Note C and Life Q20+ have the layouts of the P30i, Life P2 Mini and Life Q30 (`models/app_rows_tests.rs`).
 #[test]
 fn every_row_with_a_layout_is_checked() {
     for model in &SOUNDCORE_MODELS {
@@ -409,6 +410,12 @@ fn every_row_with_a_layout_is_checked() {
             model.layout.body_len == 0
                 || model.id == SoundcoreModelId::Liberty5Pro
                 || model.id == SoundcoreModelId::R50iVi
+                || matches!(
+                    model.id,
+                    SoundcoreModelId::A30i
+                        | SoundcoreModelId::LifeNoteC
+                        | SoundcoreModelId::LifeQ20Plus
+                )
                 || PERSONAL.iter().any(|p| p.model == model.id)
                 || SYNTHETIC.iter().any(|p| p.model == model.id),
             "{}",
@@ -600,7 +607,14 @@ fn a_space_a40_without_a_hearing_test_replays_its_equalizer_write() {
 fn every_vendor_service_leads_to_its_own_row() {
     for model in SOUNDCORE_MODELS {
         let found = model_of_vendor_uuid(&model.vendor_uuid()).map(|m| m.id);
-        let named = (model.id != SoundcoreModelId::R50iVi).then_some(model.id);
+        // No source names a service for these.
+        let unnamed = [
+            SoundcoreModelId::R50iVi,
+            SoundcoreModelId::A30i,
+            SoundcoreModelId::LifeNoteC,
+            SoundcoreModelId::LifeQ20Plus,
+        ];
+        let named = (!unnamed.contains(&model.id)).then_some(model.id);
         assert_eq!(found, named, "{}", model.name);
     }
 }

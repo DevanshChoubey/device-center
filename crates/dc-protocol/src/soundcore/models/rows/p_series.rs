@@ -106,6 +106,16 @@ pub(in super::super) const P30I: SoundcoreModel = SoundcoreModel {
     timing: TIMING,
 };
 
+/// A30i: `A3958AnalysisService` and `A3958CmdService`, the classes the app builds the P30i with (`PairFree` 67877f47
+/// `data/soundcore/devices.json` `A3958`). No real one was recorded.
+pub(in super::super) const A30I: SoundcoreModel = SoundcoreModel {
+    id: SoundcoreModelId::A30i,
+    name: "A30i",
+    upstream_name: "Soundcore A30i",
+    code: [0x39, 0x58],
+    ..P30I
+};
+
 /// P20i, P25i and R50i. The state has no case level.
 pub(in super::super) const P20I: SoundcoreModel = SoundcoreModel {
     id: SoundcoreModelId::P20i,

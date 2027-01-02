@@ -363,6 +363,20 @@ type Pins = &'static [(&'static str, &'static str)];
 /// The entries of [`pinned`].
 const PINNED: &[(SoundcoreModelId, Pins)] = &[
     (
+        SoundcoreModelId::A30i,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2027-01-02",
+        )],
+    ),
+    (
+        SoundcoreModelId::LifeQ20Plus,
+        &[(
+            "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
+            "2027-01-02",
+        )],
+    ),
+    (
         SoundcoreModelId::P31i,
         &[(
             "/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/",
@@ -944,10 +958,12 @@ fn a_silence_check_needs_the_host_list() {
 }
 
 /// Every entry whose source is the maker's own.
-const OFFICIAL: [(SoundcoreModelId, u16); 32] = [
+const OFFICIAL: [(SoundcoreModelId, u16); 37] = [
     (SoundcoreModelId::A20i, 0x0183),
     (SoundcoreModelId::A20i, 0x0283),
     (SoundcoreModelId::A20i, 0x0481),
+    (SoundcoreModelId::A30i, 0x0101),
+    (SoundcoreModelId::A30i, 0x0681),
     (SoundcoreModelId::Liberty2ProPlus, 0x0101),
     (SoundcoreModelId::Liberty4, 0x0481),
     (SoundcoreModelId::Liberty4, 0x0681),
@@ -961,6 +977,9 @@ const OFFICIAL: [(SoundcoreModelId, u16); 32] = [
     (SoundcoreModelId::LifeDot2s, 0x0101),
     (SoundcoreModelId::LifeNote3, 0x0101),
     (SoundcoreModelId::LifeNote3s, 0x0101),
+    (SoundcoreModelId::LifeNoteC, 0x0101),
+    (SoundcoreModelId::LifeQ20Plus, 0x0101),
+    (SoundcoreModelId::LifeQ20Plus, 0x0681),
     (SoundcoreModelId::LifeQ30, 0x0681),
     (SoundcoreModelId::LifeQ35, 0x0101),
     (SoundcoreModelId::LifeQ35, 0x0681),
