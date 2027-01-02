@@ -4,8 +4,8 @@
 use dc_protocol::input::Family;
 
 use super::{
-    InputField, InputSettings, InputSnapshot, InputState, KeyJob, LightEffect, LightZone, LitWhile,
-    SleepTimer, lock_name,
+    InputField, InputKeys, InputSettings, InputSnapshot, InputState, KeyJob, KeyPosition, KeysFor,
+    LightEffect, LightZone, LitWhile, SleepTimer, lock_name,
 };
 use crate::ApiError;
 use crate::peripherals::Kind;
@@ -81,27 +81,29 @@ impl InputSnapshot {
             .iter()
             .filter(|o| open.contains(o.position))
             .collect();
-        let quoted = |button| format!("\u{201c}{button}\u{201d}");
         let said = match named.as_slice() {
             [] => None,
             [one] => {
-                // "Original" is refused while a key has a whole second job.
-                let mut depths = keys.depths.iter();
-                let job = depths.find(|d| d.position == one.position);
-                let job = job.and_then(|d| d.job);
-                let whole = job.is_some_and(|j| j != KeyJob::None && j != KeyJob::Other);
-                let button = quoted(if whole { "Take it off" } else { "Original" });
+                let what = way_back_of(keys, one.position);
                 Some(format!(
-                    "A change of {} was not confirmed, so it may be wrong now. {button} on the keys page puts it back.",
+                    "A change of {} was not confirmed, so it may be wrong now. {what}",
                     one.name
                 ))
             }
             [first @ .., last] => {
-                let first: Vec<&str> = first.iter().map(|o| o.name.as_str()).collect();
+                let every: Vec<&str> = named.iter().map(|o| o.name.as_str()).collect();
+                // From five on, three are named and the others counted.
+                let listed = match every.as_slice() {
+                    [one, two, three, more @ ..] if more.len() > 1 => {
+                        format!("{one}, {two}, {three} and {} more", more.len())
+                    }
+                    _ => {
+                        let first: Vec<&str> = first.iter().map(|o| o.name.as_str()).collect();
+                        format!("{} and {}", first.join(", "), last.name)
+                    }
+                };
                 Some(format!(
-                    "A change of {} and {} was not confirmed, so they may be wrong now. {} on the keys page puts them back.",
-                    first.join(", "),
-                    last.name,
+                    "A change of {listed} was not confirmed, so they may be wrong now. {} on the keys page puts them back.",
                     quoted("Put all back")
                 ))
             }
@@ -481,4 +483,32 @@ const fn zone_name(zone: LightZone) -> &'static str {
         LightZone::Below => "below the keys",
         LightZone::Stages => "DPI lights",
     }
+}
+
+/// A button by its name, as it is written in a sentence.
+fn quoted(button: &str) -> String {
+    format!("\u{201c}{button}\u{201d}")
+}
+
+/// What puts one key back whose change was not confirmed: only what works in the state it is in.
+fn way_back_of(keys: &InputKeys, at: KeyPosition) -> String {
+    let mut depths = keys.depths.iter();
+    let job = depths.find(|d| d.position == at).and_then(|d| d.job);
+    let changed_job = keys.changed_jobs.iter().any(|(p, _)| *p == at);
+    // The saved copy has the same half, and nothing says what a key of the keys for a Mac did when new.
+    if keys.more.keys_for == KeysFor::Mac && keys.more.half.contains(&Some(at)) && !changed_job {
+        return "Give it a key on the keys page.".to_owned();
+    }
+    let button = match job {
+        // "Original" is refused while a key has a whole second job. Taking it off puts it back only where the copy does not have it.
+        Some(job) if job != KeyJob::None && job != KeyJob::Other => {
+            if changed_job {
+                "Take it off"
+            } else {
+                "Put all back"
+            }
+        }
+        Some(_) | None => "Original",
+    };
+    format!("{} on the keys page puts it back.", quoted(button))
 }

@@ -2598,3 +2598,5 @@ following stops, on quit, and at the next start after a crash, only while the de
 - Keys page, above the keys, where the saved copy does not say which keys it is of: a row "Make a new copy" with "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes what the keys do now as their original. The old file is kept." `dcx input keys <device> use-copy new` does the same.
 
 Approved 2027-01-02 by the coordinator, under the owner's delegation: for several keys "A change of {keys} was not confirmed, so they may be wrong now. "Put all back" on the keys page puts them back."; for one key the line above, with the button that works ("Take it off" for a whole second job, else "Original").
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: in that line, from five keys on, the first three are named and "and N more" follows. For one key the line also names only what works (the coordinator's review points): "Give it a key on the keys page." for a half on the keys for a Mac that the saved copy has too, and "Put all back" for a whole second job that the saved copy has already.
