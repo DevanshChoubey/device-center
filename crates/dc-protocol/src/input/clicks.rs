@@ -15,8 +15,9 @@ pub(super) fn takes_the_right_click(
     before.iter().any(right) && !after.iter().any(right)
 }
 
-/// `writes`, which set one button each, in an order after each of which `current` still has each click that it had; where no order
-/// keeps both, one that keeps the left click. Every write is in it once. `does` says what a button does where a hand can click it.
+/// `writes`, which set one button each, in an order after each of which `current` still has each click that it had, and a left
+/// click from the first write on where only the writes bring one; where no order does that for both, one that does for the left
+/// click. Every write is in it once. `does` says what a button does where a hand can click it.
 pub(super) fn ordered(
     current: &[RawKey],
     writes: Vec<RawKey>,
@@ -57,6 +58,8 @@ fn keeping(
     let has = |keys: &[RawKey], button: MouseButton| {
         keys.iter().any(|k| does(k) == KeyAction::Mouse(button))
     };
+    // A mouse without a left click gets one before anything else.
+    let needed = |b: MouseButton| has(current, b) || (b == MouseButton::Left && has(writes, b));
     let mut held = current.to_vec();
     let mut waiting = writes.to_vec();
     let mut order = Vec::with_capacity(writes.len());
@@ -67,7 +70,7 @@ fn keeping(
             .filter_map(|(index, write)| {
                 let mut after = held.clone();
                 put(&mut after, *write);
-                let kept = keep.iter().all(|b| has(&after, *b) || !has(current, *b));
+                let kept = keep.iter().all(|b| has(&after, *b) || !needed(*b));
                 let old = held.iter().find(|k| same_place(k, write));
                 let rank = match (old.is_some_and(clicks), clicks(write)) {
                     (false, true) => 0_u8,
@@ -115,13 +118,17 @@ mod order {
         (0_u8..).zip(what).map(|(p, w)| key(p, w)).collect()
     }
 
-    /// Whether after each of the writes `held` has every one of `clicks` that it had before.
+    /// Whether after each of the writes `held` has every one of `clicks` that it had before, and from the first write on a left
+    /// click where only the writes bring one.
     fn keeps(held: &[RawKey], writes: &[RawKey], clicks: &[u8]) -> bool {
         let has = |keys: &[RawKey], w: u8| keys.iter().any(|k| k.block[0] == w);
         let mut now = held.to_vec();
+        let brought = writes.iter().any(|k| k.block[0] == LEFT);
         writes.iter().all(|write| {
             put(&mut now, *write);
-            clicks.iter().all(|w| has(&now, *w) || !has(held, *w))
+            clicks
+                .iter()
+                .all(|w| has(&now, *w) || !(has(held, *w) || (*w == LEFT && brought)))
         })
     }
 
