@@ -41,6 +41,8 @@ pub(crate) enum ColoursCommand {
         percent: u8,
     },
     /// Put keys in a zone, on a keyboard that has zones.
+    // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
+    #[command(hide = true)]
     Zone {
         /// 1 or 2.
         #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
@@ -50,6 +52,8 @@ pub(crate) enum ColoursCommand {
         keys: Vec<String>,
     },
     /// Have a zone show one effect. Effects that the maker's app had in turn with it are taken out; zones-back brings them again.
+    // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
+    #[command(hide = true)]
     ZoneEffect {
         /// 1 or 2.
         #[arg(value_parser = clap::value_parser!(u8).range(1..=2))]
@@ -65,8 +69,12 @@ pub(crate) enum ColoursCommand {
         speed: u8,
     },
     /// Choose the effect that shows the zones.
+    // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
+    #[command(hide = true)]
     ShowZones,
     /// Put back the zones and their effects of before the first change here.
+    // Closed until the owner says yes (`ZONES_ARE_CHANGED`).
+    #[command(hide = true)]
     ZonesBack,
 }
 
@@ -349,6 +357,21 @@ fn list(keys: &InputKeys, now: &KeyColours, ids: (u16, u16)) -> Result<u8, Failu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_does_not_list_what_is_closed() {
+        let all = ColoursCommand::augment_subcommands(clap::Command::new("colours"));
+        let listed: Vec<&str> = all
+            .get_subcommands()
+            .filter(|c| !c.is_hide_set())
+            .map(clap::Command::get_name)
+            .collect();
+        assert!(listed.contains(&"set"), "{listed:?}");
+        assert!(
+            !listed.iter().any(|name| name.contains("zone")),
+            "{listed:?}"
+        );
+    }
 
     #[test]
     fn a_change_that_saves_all_lights_is_warned_of() {
