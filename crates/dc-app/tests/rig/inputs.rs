@@ -417,6 +417,8 @@ pub struct State {
     pub for_now: Vec<InputSetting>,
     /// How often the settings from before were asked back.
     pub put_backs: usize,
+    /// How often what the mouse holds was asked to be kept.
+    pub keeps: usize,
     /// Whether a change is in the list at once, as the device says it afterwards.
     pub applies: bool,
     pub set_ends: Option<Result<WriteOutcome, ApiError>>,
@@ -519,6 +521,12 @@ impl InputService for Fake {
 
     fn put_settings_back(&self, _id: DeviceId) -> Answer<WriteOutcome> {
         self.0.lock().unwrap().put_backs += 1;
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+
+    fn keep_settings(&self, _id: DeviceId) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().keeps += 1;
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
     }

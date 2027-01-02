@@ -647,12 +647,20 @@ impl Worker {
     }
 
     /// [`InputDevices::put_settings_back`](super::InputDevices::put_settings_back).
-    pub(super) fn put_back_block(&mut self, id: DeviceId) -> Result<WriteOutcome, ApiError> {
+    pub(super) fn put_back_block(
+        &mut self,
+        id: DeviceId,
+        keep: bool,
+    ) -> Result<WriteOutcome, ApiError> {
         let shared = Arc::clone(&self.shared);
         shared.no_other_trial_on(id)?;
         let (desk, known) = self.at(id)?;
         let slot = desk.awake(known, id)?;
-        let outcome = desk.put_settings_back(known, slot);
+        let outcome = if keep {
+            desk.keep_settings(known, slot)
+        } else {
+            desk.put_settings_back(known, slot)
+        };
         if outcome == Ok(WriteOutcome::Confirmed) {
             shared.was_changed(id);
         }

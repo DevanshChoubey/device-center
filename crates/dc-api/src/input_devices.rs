@@ -119,6 +119,7 @@ mod extras;
 mod ironclaw;
 mod json;
 mod kept_block;
+pub use kept_block::kept_file;
 mod key_colours;
 mod key_words;
 mod keys;
@@ -272,29 +273,52 @@ pub struct InputSettings {
     pub kept_copy: Option<KeptCopy>,
 }
 
-/// Why the block that a mouse had before can be written back.
+/// What is to be said of the copy that is kept of the settings of a mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeptCopy {
-    /// A setting was changed here.
+    /// A setting was changed here, and the block from before can be written back.
     PutBack,
-    /// Writing was broken off, and the mouse may hold only a part of it.
+    /// Writing was broken off. The mouse holds a part of it, and the block from before can be written back.
     CutOff,
+    /// Writing was broken off, and the mouse holds something that was not written here.
+    CutOffUnknown,
     /// The mouse changed other settings together with the one that was asked for.
     OthersChanged,
+    /// The copy on disk cannot be read.
+    Damaged,
 }
 
 impl KeptCopy {
+    /// Whether [`InputDevices::put_settings_back`] can be asked for.
+    #[must_use]
+    pub const fn can_put_back(self) -> bool {
+        match self {
+            Self::PutBack | Self::CutOff => true,
+            Self::CutOffUnknown | Self::OthersChanged | Self::Damaged => false,
+        }
+    }
+
+    /// Whether the person has to say [`InputDevices::keep_settings_as_they_are`], or may: until then nothing is changed.
+    #[must_use]
+    pub const fn can_keep(self) -> bool {
+        match self {
+            Self::CutOff | Self::CutOffUnknown | Self::Damaged => true,
+            Self::PutBack | Self::OthersChanged => false,
+        }
+    }
+
     /// The first words of what the page and `dcx` say of it: those of the mock, scenes `in-settings-kept`.
     #[must_use]
     pub const fn title(self) -> &'static str {
         match self {
             Self::PutBack => "Your old settings are saved.",
-            Self::CutOff => "Writing was cut off.",
+            Self::CutOff | Self::CutOffUnknown => "Writing was cut off.",
             Self::OthersChanged => "Other settings changed too.",
+            Self::Damaged => "The saved copy cannot be read.",
         }
     }
 
-    /// The rest of it.
+    /// The rest of it. For [`Self::Damaged`] the file follows ([`kept_file`]).
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
@@ -302,10 +326,16 @@ impl KeptCopy {
                 "They are from before the first change here. Nobody is known to have changed a setting on this mouse."
             }
             Self::CutOff => {
-                "Writing the settings was cut off, and the mouse may hold only a part of them. Put back writes them as they were before."
+                "The mouse may hold only a part of the settings. Nothing is changed until you put the old ones back or keep them as they are."
+            }
+            Self::CutOffUnknown => {
+                "The mouse holds settings that were not written here, so they cannot be put back from here. The old ones stay saved on this computer. Nothing is changed until you keep them as they are."
             }
             Self::OthersChanged => {
-                "The mouse changed other settings together with the one you asked for. Put back writes them as they were before."
+                "The mouse changed other settings together with the one you asked for. Your old settings stay saved on this computer. You can set this one back yourself."
+            }
+            Self::Damaged => {
+                "Nothing is changed on this mouse until you set it aside. It is not deleted:"
             }
         }
     }
@@ -340,6 +370,8 @@ enum Order {
     },
     PutSettingsBack {
         id: DeviceId,
+        /// Keep what the mouse holds instead, and send nothing to it.
+        keep: bool,
         done: Completer<WriteOutcome>,
     },
     Check {
@@ -732,11 +764,22 @@ impl InputDevices {
     /// ([`InputSettings::kept_copy`]). Only while the mouse holds what was written here.
     #[must_use]
     pub fn put_settings_back(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.order_kept(id, false)
+    }
+
+    /// The person keeps what such a mouse holds now, after a write was cut off or its copy cannot be read
+    /// ([`KeptCopy::can_keep`]). The copy is moved aside, not deleted, and nothing is sent to the mouse.
+    #[must_use]
+    pub fn keep_settings_as_they_are(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        self.order_kept(id, true)
+    }
+
+    fn order_kept(&self, id: DeviceId, keep: bool) -> Ticket<WriteOutcome> {
         if !self.shared.changing().insert(id) {
             return Ticket::ready(Err(ApiError::WritePending));
         }
         let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
-        self.order(Order::PutSettingsBack { id, done });
+        self.order(Order::PutSettingsBack { id, keep, done });
         ticket
     }
 
@@ -785,7 +828,7 @@ impl InputDevices {
             }
             Order::Check { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
             Order::Set { id, done, .. }
-            | Order::PutSettingsBack { id, done }
+            | Order::PutSettingsBack { id, done, .. }
             | Order::ChangeKeys { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
@@ -994,8 +1037,8 @@ impl Worker {
                 }
                 done.complete(read);
             }
-            Order::PutSettingsBack { id, done } => {
-                let outcome = self.put_back_block(id);
+            Order::PutSettingsBack { id, keep, done } => {
+                let outcome = self.put_back_block(id, keep);
                 // Before the answer, which may bring the next change at once.
                 self.shared.changing().remove(&id);
                 done.complete(outcome);

@@ -1,4 +1,7 @@
-//! Tests of the block of settings, with a made-up mouse that answers in the way that the source describes (`settings.rs`).
+//! Tests of the block of settings, with a made-up mouse. It is written from the source and not from our code: `aulaar`
+//! `564ad4e8`, `docs/PROTOCOL.md`, "Framing" and "Commands", and its `tests/fake_device.py`: every answer repeats the first seven
+//! bytes of the question; a block (`03` base information, `05` settings) is read between `01` and `02` by its length and place;
+//! byte 7 of the base information is the model, bytes 20 and 21 the firmware.
 
 use dc_core::input::{Dpi, DpiStages, InputField, InputSetting, LiftOff};
 
@@ -34,6 +37,8 @@ fn block() -> Vec<u8> {
     b[70] = 4;
     b[73] = 0x5A;
     b[100] = 0xC3;
+    // Every piece of a cable and of a receiver holds something.
+    b[124] = 0x11;
     b
 }
 
@@ -50,6 +55,17 @@ struct Mouse {
     cut_after: Option<usize>,
     /// Every command it was given.
     heard: Vec<u8>,
+    /// Every question for base information: how long, and from where.
+    asked_info: Vec<(usize, usize)>,
+    /// The mouse behind the receiver is not there.
+    away: bool,
+    /// The block is another one from this reading on.
+    moves_on_reading: Option<usize>,
+    readings: usize,
+    /// It repeats a question for this place and says nothing more.
+    echoes: Option<usize>,
+    /// It answers a question for this place with the piece of another.
+    shifts: Option<usize>,
 }
 
 impl Mouse {
@@ -67,10 +83,29 @@ impl Mouse {
         let at = usize::from(u16::from_le_bytes([asked[5], asked[6]]));
         let length = usize::from(asked[4]);
         match asked[3] {
-            0xAA => said[8] = 1,
-            0x03 => said[8] = self.which,
+            0xAA => said[8] = u8::from(!self.away),
+            0x03 => {
+                self.asked_info.push((length, at));
+                let mut info = [0; 22];
+                info[7] = self.which;
+                (info[20], info[21]) = (0x10, 0x05);
+                said[8..][..length].copy_from_slice(&info[at..][..length]);
+            }
             0x01 | 0x02 => {}
-            0x05 => said[8..][..length].copy_from_slice(&self.block[at..][..length]),
+            0x05 => {
+                if at == 0 {
+                    self.readings = self.readings.saturating_add(1);
+                    if self.moves_on_reading == Some(self.readings) {
+                        self.block[70] = 10;
+                    }
+                }
+                if self.echoes != Some(at) {
+                    said[8..][..length].copy_from_slice(&self.block[at..][..length]);
+                }
+                if self.shifts == Some(at) {
+                    said[5] = said[5].wrapping_add(1);
+                }
+            }
             0x06 => {
                 if self.cut_after.is_some_and(|n| self.written.len() >= n) {
                     return Vec::new();
@@ -236,7 +271,13 @@ fn only_a_block_that_was_written_here_is_put_back() {
     written[70] = 8;
     let put = |mouse: &mut Mouse, which, from: Option<&[u8]>| {
         let from = from.map(<[u8]>::to_vec);
-        let mut dialog = put_back(model, which, kept.clone(), written.clone(), from);
+        let mut dialog = put_back(
+            model,
+            (which, [0x10, 0x05]),
+            kept.clone(),
+            written.clone(),
+            from,
+        );
         mouse.run(dialog.as_mut());
         mouse.block.clone()
     };
@@ -277,4 +318,101 @@ fn only_pieces_of_a_block_in_range_pass_the_guard() {
     for number in [0x0D, 0x15, 0xB2, 0x0A, 0x04] {
         assert!(!taken(piece_report(number, 0, 56, &[])), "{number:02x}");
     }
+}
+
+#[test]
+fn the_model_is_byte_7_of_the_base_information_which_is_read_as_a_block() {
+    let mut mouse = Mouse::new();
+    mouse.read(CABLE);
+    assert_eq!(mouse.asked_info, [(10, 0), (22, 0)]);
+    assert_eq!(
+        mouse.heard.get(..6),
+        Some(&[0x01, 0x03, 0x02, 0x01, 0x03, 0x02][..])
+    );
+    let model = find(VENDOR, CABLE).unwrap();
+    let mut dialog = super::settings::read(model);
+    mouse.run(dialog.as_mut());
+    let block = dialog.whole_block().unwrap();
+    assert_eq!((block.which, block.firmware), (6, [0x10, 0x05]));
+}
+
+#[test]
+fn two_readings_that_differ_write_nothing() {
+    let mut mouse = Mouse::new();
+    mouse.moves_on_reading = Some(2);
+    let dialog = mouse.change(CABLE, &InputSetting::MotionSync(true));
+    assert_eq!(mouse.written, []);
+    let said = dialog.settings().values;
+    assert!(said.iter().all(|(_, value)| value.is_err()), "{said:?}");
+}
+
+#[test]
+fn a_receiver_whose_mouse_is_away_gets_nothing() {
+    let mut mouse = Mouse::new();
+    mouse.away = true;
+    mouse.change(AIR, &InputSetting::MotionSync(true));
+    assert_eq!(mouse.heard.first(), Some(&0xAA));
+    assert!(mouse.heard.iter().all(|c| *c == 0xAA), "{:?}", mouse.heard);
+}
+
+#[test]
+fn a_question_that_comes_back_is_not_a_piece_of_zeros_and_another_place_is_not_this_one() {
+    let spoils: [fn(&mut Mouse); 2] = [|m| m.echoes = Some(112), |m| m.shifts = Some(56)];
+    for spoil in spoils {
+        let mut mouse = Mouse::new();
+        spoil(&mut mouse);
+        mouse.change(CABLE, &InputSetting::MotionSync(true));
+        assert_eq!(mouse.written, []);
+        let said = mouse.read(CABLE);
+        assert!(said.offers.is_empty(), "{said:?}");
+    }
+}
+
+#[test]
+fn two_resolutions_of_a_stage_need_its_switch_and_the_number_of_stages_stays() {
+    let stages = |list: &[(u16, u16)]| {
+        let stages = list.iter().map(|(x, y)| Dpi { x: *x, y: *y }).collect();
+        InputSetting::DpiStages(DpiStages { stages, active: 1 })
+    };
+    let apart = stages(&[(450, 500), (800, 800), (1600, 1600)]);
+    let whole = block();
+    assert_eq!(patched(&whole, true, &apart), None);
+    let mut split = whole.clone();
+    split[stage(0).saturating_add(1)] = 1;
+    let new = patched(&split, true, &apart).unwrap();
+    assert_eq!(differing(&split, &new), [16, 18]);
+    let fewer = stages(&[(400, 400), (800, 800)]);
+    assert_eq!(patched(&whole, true, &fewer), None);
+    let too_high = stages(&[(42050, 42050), (800, 800), (1600, 1600)]);
+    assert_eq!(patched(&whole, true, &too_high), None);
+    let mut sleeps = whole;
+    sleeps[68..70].copy_from_slice(&181u16.to_le_bytes());
+    assert!(!is_whole(&sleeps));
+}
+
+// No source says that the older receiver takes more than 1000 times a second.
+#[test]
+fn the_older_receiver_is_offered_the_rates_up_to_1000() {
+    for (product, most) in [(CABLE, 8000), (AIR, 8000), (0x22BA, 1000)] {
+        let said = Mouse::new().read(product);
+        let offer = said
+            .offers
+            .iter()
+            .find(|o| o.field == InputField::PollingRate);
+        let takes = |hz| offer.unwrap().takes(&InputSetting::PollingRate(hz));
+        assert!(takes(most) && takes(125), "{product:04x}");
+        assert_eq!(takes(8000), most == 8000, "{product:04x}");
+    }
+}
+
+#[test]
+fn another_firmware_than_the_one_that_was_written_gets_nothing_back() {
+    let model = find(VENDOR, CABLE).unwrap();
+    let mut written = block();
+    written[70] = 8;
+    let mut mouse = Mouse::new();
+    mouse.block.clone_from(&written);
+    let mut dialog = put_back(model, (6, [0x10, 0x04]), block(), written, None);
+    mouse.run(dialog.as_mut());
+    assert_eq!(mouse.written, []);
 }

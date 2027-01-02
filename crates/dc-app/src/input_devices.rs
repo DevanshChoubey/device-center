@@ -68,6 +68,11 @@ pub trait InputService: Send {
         let reason = "there is nothing to put back";
         Box::new(move || Some(Err(ApiError::Refused { reason })))
     }
+    /// Keeps what such a mouse holds now ([`InputDevices::keep_settings_as_they_are`]).
+    fn keep_settings(&self, _id: DeviceId) -> Answer<WriteOutcome> {
+        let reason = "there is nothing to decide";
+        Box::new(move || Some(Err(ApiError::Refused { reason })))
+    }
     /// The same in the form that the device does not store, for a game or for the program in front. Never [`Self::set`] in its place:
     /// that may store it.
     fn set_for_now(&self, _id: DeviceId, _setting: InputSetting) -> Answer<WriteOutcome> {
@@ -291,6 +296,10 @@ impl InputService for Services {
         InputService::put_settings_back(&self.devices, id)
     }
 
+    fn keep_settings(&self, id: DeviceId) -> Answer<WriteOutcome> {
+        InputService::keep_settings(&self.devices, id)
+    }
+
     fn read_keys(&self, id: DeviceId) -> Answer<()> {
         InputService::read_keys(&self.devices, id)
     }
@@ -428,6 +437,11 @@ impl InputService for InputDevices {
 
     fn put_settings_back(&self, id: DeviceId) -> Answer<WriteOutcome> {
         let ticket = InputDevices::put_settings_back(self, id);
+        Box::new(move || ticket.poll())
+    }
+
+    fn keep_settings(&self, id: DeviceId) -> Answer<WriteOutcome> {
+        let ticket = InputDevices::keep_settings_as_they_are(self, id);
         Box::new(move || ticket.poll())
     }
 
@@ -644,6 +658,8 @@ enum Change {
     Copy(KeyCopyChoice),
     /// The settings from before are written back.
     PutSettingsBack,
+    /// What the mouse holds is kept, and the copy set aside.
+    KeepSettings,
 }
 
 /// Of which buttons a change replaces what they do.
@@ -673,7 +689,8 @@ fn buttons_of(change: &Change) -> Buttons {
             | KeyRequest::Keep,
         )
         | Change::Setting(_)
-        | Change::PutSettingsBack => Buttons::None,
+        | Change::PutSettingsBack
+        | Change::KeepSettings => Buttons::None,
     }
 }
 
@@ -983,13 +1000,27 @@ impl InputHub {
         }
         match (self.asked.get(&id), self.ended.get(&id)) {
             (Some((Change::Setting(setting), _)), _) => Ask::Waiting(setting),
-            (Some((Change::Keys(_) | Change::Copy(_) | Change::PutSettingsBack, _)), _) => {
-                Ask::Busy
-            }
+            (
+                Some((
+                    Change::Keys(_)
+                    | Change::Copy(_)
+                    | Change::PutSettingsBack
+                    | Change::KeepSettings,
+                    _,
+                )),
+                _,
+            ) => Ask::Busy,
             (None, Some((Change::Setting(setting), answer))) => Ask::Ended(setting, answer),
             (
                 None,
-                Some((Change::Keys(_) | Change::Copy(_) | Change::PutSettingsBack, _)) | None,
+                Some((
+                    Change::Keys(_)
+                    | Change::Copy(_)
+                    | Change::PutSettingsBack
+                    | Change::KeepSettings,
+                    _,
+                ))
+                | None,
             ) => Ask::Nothing,
         }
     }
@@ -1011,25 +1042,51 @@ impl InputHub {
             macros,
             change: match (asked, ended) {
                 (Some((Change::Keys(requested), _)), _) => Ask::Waiting(requested),
-                (Some((Change::Setting(_) | Change::Copy(_) | Change::PutSettingsBack, _)), _) => {
-                    Ask::Busy
-                }
+                (
+                    Some((
+                        Change::Setting(_)
+                        | Change::Copy(_)
+                        | Change::PutSettingsBack
+                        | Change::KeepSettings,
+                        _,
+                    )),
+                    _,
+                ) => Ask::Busy,
                 (None, Some((Change::Keys(requested), answer))) => Ask::Ended(requested, answer),
                 (
                     None,
-                    Some((Change::Setting(_) | Change::Copy(_) | Change::PutSettingsBack, _))
+                    Some((
+                        Change::Setting(_)
+                        | Change::Copy(_)
+                        | Change::PutSettingsBack
+                        | Change::KeepSettings,
+                        _,
+                    ))
                     | None,
                 ) => Ask::Nothing,
             },
             copy: match (asked, ended) {
                 (Some((Change::Copy(choice), _)), _) => Ask::Waiting(choice),
-                (Some((Change::Setting(_) | Change::Keys(_) | Change::PutSettingsBack, _)), _) => {
-                    Ask::Busy
-                }
+                (
+                    Some((
+                        Change::Setting(_)
+                        | Change::Keys(_)
+                        | Change::PutSettingsBack
+                        | Change::KeepSettings,
+                        _,
+                    )),
+                    _,
+                ) => Ask::Busy,
                 (None, Some((Change::Copy(choice), answer))) => Ask::Ended(choice, answer),
                 (
                     None,
-                    Some((Change::Setting(_) | Change::Keys(_) | Change::PutSettingsBack, _))
+                    Some((
+                        Change::Setting(_)
+                        | Change::Keys(_)
+                        | Change::PutSettingsBack
+                        | Change::KeepSettings,
+                        _,
+                    ))
                     | None,
                 ) => Ask::Nothing,
             },
@@ -1046,11 +1103,20 @@ impl InputHub {
         self.send(id, Change::PutSettingsBack);
     }
 
+    /// Keeps what the mouse holds now.
+    pub(crate) fn request_keep_settings(&mut self, id: DeviceId) {
+        self.send(id, Change::KeepSettings);
+    }
+
     /// How the last put back of its settings ended, when that was the last change asked of it.
     pub(crate) fn put_back_ended(&self, id: DeviceId) -> Option<&Result<WriteOutcome, ApiError>> {
         match self.ended.get(&id) {
             Some((Change::PutSettingsBack, answer)) => Some(answer),
-            Some((Change::Setting(_) | Change::Keys(_) | Change::Copy(_), _)) | None => None,
+            Some((
+                Change::Setting(_) | Change::Keys(_) | Change::Copy(_) | Change::KeepSettings,
+                _,
+            ))
+            | None => None,
         }
     }
 
@@ -1127,6 +1193,7 @@ impl InputHub {
                     Change::Setting(setting) => set(service.as_ref(), id, setting.clone()),
                     Change::Keys(requested) => service.set_keys(id, *requested),
                     Change::PutSettingsBack => service.put_settings_back(id),
+                    Change::KeepSettings => service.keep_settings(id),
                     Change::Copy(choice) => {
                         let kept = service.choose_copy(id, *choice);
                         Box::new(move || kept().map(|end| end.map(|()| WriteOutcome::Confirmed)))

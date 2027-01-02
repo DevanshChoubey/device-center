@@ -122,6 +122,8 @@ fn whole(s: &InputSnapshot) -> Value {
             let word = match kept {
                 KeptCopy::PutBack => "put-back",
                 KeptCopy::CutOff => "cut-off",
+                KeptCopy::CutOffUnknown => "cut-off-unknown",
+                KeptCopy::Damaged => "damaged",
                 KeptCopy::OthersChanged => "others-changed",
             };
             o.insert("kept_settings".to_owned(), json!(word));

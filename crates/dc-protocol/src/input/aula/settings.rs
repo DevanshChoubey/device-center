@@ -1,7 +1,8 @@
 //! The settings of the V9 and X9 series, by their cable or their receiver: one block of 128 bytes.
 //!
 //! `05` reads the block and `06` writes it, whole, in pieces between `01` and `02`: by the cable 56 bytes in a piece, through a
-//! receiver 24. There is no checksum and no version. A change reads the block twice just before it, changes only the bytes of the
+//! receiver 24. Which model it is (byte 7) and which firmware (bytes 20 and 21) is read the same way with `03`, 10 and 22
+//! bytes long. An answer repeats the command, the length and the place. There is no checksum and no version. A change reads the block twice just before it, changes only the bytes of the
 //! one setting, writes all 128 and reads them again. Every other byte goes back as it was read. A block of another length, or with
 //! a value outside what the source gives, is never written.
 //!
@@ -46,6 +47,11 @@ const DPI_MOST: u16 = 42000;
 const DPI_STEP: u16 = 50;
 /// The models the source names, by byte 7 of what the mouse says of itself.
 const MODELS: u8 = 12;
+/// How long the base information is read for the model, and for the firmware (`docs/PROTOCOL.md`, "Commands").
+pub(super) const INFO_MODEL: usize = 10;
+pub(super) const INFO_FIRMWARE: usize = 22;
+/// The older receiver. No source says that it takes the fast rates: it is offered those up to 1000.
+const OLDER_RECEIVER: u16 = 0x22BA;
 
 /// How often a question is sent, each further time only after a silence; what writes is sent once.
 const SENDS: u8 = 3;
@@ -294,7 +300,14 @@ pub fn patched(block: &[u8], by_cable: bool, wanted: &InputSetting) -> Option<Ve
     Some(new)
 }
 
-fn offer(block: &[u8], field: InputField, closed: bool) -> Offer {
+fn rates_of(product: u16) -> &'static [u16] {
+    let older = product == OLDER_RECEIVER;
+    RATES
+        .get(..if older { 4 } else { RATES.len() })
+        .unwrap_or(&[])
+}
+
+fn offer(block: &[u8], field: InputField, closed: bool, product: u16) -> Offer {
     let limits = match item(field) {
         Some(Item::Stages) => {
             let count = stages(block).map_or(0, |s| s.stages.len());
@@ -307,7 +320,7 @@ fn offer(block: &[u8], field: InputField, closed: bool) -> Offer {
                 fewest: count,
             }
         }
-        Some(Item::Rate) => Limits::Choices(RATES.to_vec()),
+        Some(Item::Rate) => Limits::Choices(rates_of(product).to_vec()),
         Some(Item::Lift) => Limits::Choices(HEIGHTS.iter().map(|h| u16::from(*h)).collect()),
         Some(Item::Sleep) => Limits::Choices(SLEEPS.to_vec()),
         Some(Item::Debounce) => Limits::Choices(DEBOUNCES.iter().map(|d| u16::from(*d)).collect()),
@@ -329,6 +342,7 @@ enum Job {
     /// Write `kept`, if the mouse of the model `which` still holds what was written to it.
     PutBack {
         which: u8,
+        firmware: [u8; 2],
         kept: Vec<u8>,
         written: Vec<u8>,
         from: Option<Vec<u8>>,
@@ -340,8 +354,8 @@ enum Job {
 enum Step {
     /// Whether the receiver reaches its mouse.
     Online,
-    /// Which model it is.
-    Which,
+    /// Base information, this many bytes of it: which model, or which firmware.
+    Info(usize),
     Begin,
     End,
     Read(usize, usize),
@@ -371,6 +385,7 @@ struct Talk {
     rest: Option<Duration>,
     buffer: Vec<u8>,
     which: Option<u8>,
+    firmware: Option<[u8; 2]>,
     before: Option<Vec<u8>>,
     planned: Option<Vec<u8>>,
     after: Option<Vec<u8>>,
@@ -392,6 +407,7 @@ impl Talk {
             rest: None,
             buffer: Vec::new(),
             which: None,
+            firmware: None,
             before: None,
             planned: None,
             after: None,
@@ -401,7 +417,10 @@ impl Talk {
         if model.plug == Plug::Receiver {
             talk.steps.push_back(Step::Online);
         }
-        talk.steps.push_back(Step::Which);
+        for length in [INFO_MODEL, INFO_FIRMWARE] {
+            let parts = [Step::Begin, Step::Info(length), Step::End];
+            talk.steps.extend(parts);
+        }
         talk.read_block(Pass::First);
         talk
     }
@@ -422,7 +441,7 @@ impl Talk {
         let by_cable = self.by_cable();
         Some(match step {
             Step::Online => report(ONLINE, by_cable),
-            Step::Which => report(INFO, by_cable),
+            Step::Info(length) => piece_report(INFO, 0, *length, &[]),
             Step::Begin => report(BEGIN, by_cable),
             Step::End => report(END, by_cable),
             Step::Read(at, length) => piece_report(READ_SETTINGS, *at, *length, &[]),
@@ -505,11 +524,15 @@ impl Talk {
             Job::Change(wanted) => patched(before, self.by_cable(), wanted),
             Job::PutBack {
                 which: of,
+                firmware,
                 kept,
                 written,
                 from,
-            } => (*of == which && is_ours(before, written, from.as_deref()) && is_whole(kept))
-                .then(|| kept.clone()),
+            } => (*of == which
+                && Some(*firmware) == self.firmware
+                && is_ours(before, written, from.as_deref())
+                && is_whole(kept))
+            .then(|| kept.clone()),
         };
         let Some(planned) = planned.filter(|p| p != before) else {
             return;
@@ -526,8 +549,9 @@ impl Talk {
 
     /// Whether `said` answers this step, and takes what it says.
     fn take(&mut self, step: &Step, asked: &[u8], said: &[u8]) -> bool {
-        // A piece of zeros, and the echo of a write, are the question itself.
-        let echo = said.len() == VISION_LENGTH && said.get(..4) == asked.get(..4);
+        let whole = said.len() == VISION_LENGTH;
+        // The command, the length and the place come back.
+        let header = whole && said.get(..7) == asked.get(..7);
         match step {
             Step::Online => {
                 let there = reply(asked, said).and_then(|v| v.first().copied());
@@ -536,23 +560,25 @@ impl Talk {
                 }
                 there.is_some()
             }
-            Step::Which => {
-                self.which = reply(asked, said).and_then(|v| v.first().copied());
-                self.which.is_some()
-            }
-            Step::Begin | Step::End => echo,
-            Step::Read(_, length) => {
-                let right = echo && said.get(4) == asked.get(4);
+            // The ends of a transfer say nothing but that.
+            Step::Begin | Step::End => whole && said.get(..4) == asked.get(..4),
+            Step::Info(length) | Step::Read(_, length) => {
+                // The question itself is not an answer of zeros: it may be all that comes back.
                 let data = said.get(8..).and_then(|d| d.get(..*length));
-                match data.filter(|_| right) {
-                    Some(data) => {
-                        self.buffer.extend_from_slice(data);
-                        true
+                let Some(data) = data.filter(|_| header && said != asked) else {
+                    return false;
+                };
+                match (step, data) {
+                    (Step::Info(INFO_MODEL), [.., which, _, _]) => self.which = Some(*which),
+                    (Step::Info(_), [.., first, second]) => {
+                        self.firmware = Some([*first, *second]);
                     }
-                    None => false,
+                    _ => self.buffer.extend_from_slice(data),
                 }
+                true
             }
-            Step::Write(..) => echo && said.get(4) == asked.get(4),
+            // A write is echoed.
+            Step::Write(..) => header,
             Step::Judge(_) => false,
         }
     }
@@ -615,7 +641,9 @@ impl Dialog for Talk {
             Job::Change(wanted) => Some(wanted.field()),
             Job::Read | Job::PutBack { .. } => None,
         };
-        let Some(block) = self.latest().filter(|b| b.len() == BLOCK) else {
+        // Readings that broke off or differed say nothing of the mouse, unless something was written since.
+        let usable = self.failed.is_none() || self.wrote;
+        let Some(block) = self.latest().filter(|b| usable && b.len() == BLOCK) else {
             let field = field_asked.unwrap_or(InputField::DpiStages);
             let error = self.failed.clone().unwrap_or(ReadError::NotReported);
             return Settings {
@@ -629,7 +657,9 @@ impl Dialog for Talk {
             .map(|i| i.0)
             .filter(|f| field_asked.is_none_or(|w| w == *f))
             .filter(|f| *f != InputField::DpiStages || stages(block).is_some());
-        let offers: Vec<Offer> = fields.map(|f| offer(block, f, closed)).collect();
+        let offers: Vec<Offer> = fields
+            .map(|f| offer(block, f, closed, self.model.product))
+            .collect();
         let values = offers.iter().map(|o| {
             let value = value(block, self.by_cable(), o.field);
             (o.field, value.ok_or(ReadError::NotReported))
@@ -650,6 +680,7 @@ impl Dialog for Talk {
     fn whole_block(&self) -> Option<WholeBlock> {
         Some(WholeBlock {
             which: self.which?,
+            firmware: self.firmware?,
             before: self.before.clone()?,
             planned: self.planned.clone(),
             after: self.after.clone(),
@@ -668,17 +699,18 @@ pub(in crate::input) fn change(model: &'static Model, wanted: &InputSetting) -> 
     Box::new(Talk::new(model, Job::Change(wanted.clone())))
 }
 
-/// Writes `kept` back, if the mouse of the model `which` holds `written`, or a mix of it and `from` where writing was cut off.
+/// Writes `kept` back, if the mouse of the model `which` with the firmware `firmware` holds `written`, or a mix of it and `from` where writing was cut off.
 #[must_use]
 pub fn put_back(
     model: &'static Model,
-    which: u8,
+    (which, firmware): (u8, [u8; 2]),
     kept: Vec<u8>,
     written: Vec<u8>,
     from: Option<Vec<u8>>,
 ) -> Box<dyn Dialog> {
     let job = Job::PutBack {
         which,
+        firmware,
         kept,
         written,
         from,

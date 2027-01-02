@@ -2665,9 +2665,11 @@ Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete`
 Scene `in-settings-first` is the page before anything is kept: a quiet banner without a button, which says that nobody is known to have tried it and
 that each change writes the whole block (asked by the coordinator with the approval, 2027-01-02).
 
-Scenes `in-settings-kept`, `in-settings-cut` and `in-settings-others` (pictures `review/034-settings-*.png`), on the page of an AULA V9, under the top: one banner with the button
-"Put settings back". For mice that take all their settings in one block (AULA): the block from before the first change is kept, and can be written back
-while the mouse holds what was written here. The first is a quiet note; the other two are warnings: writing was broken off, or the mouse changed more
-than was asked. The words are those of the app and of `dcx input status`.
+Scenes `in-settings-kept`, `in-settings-cut`, `in-settings-cut-unknown`, `in-settings-others` and `in-settings-damaged` (pictures
+`review/034-settings-*.png`), on the page of an AULA V9, under the top: one banner with the buttons that can be done. "Put settings back" where the
+mouse holds a block that was written here. "Keep as it is" after a write that was cut off: nothing is changed until one of the two is chosen.
+Where the mouse changed other settings too, there is no button: the old block stays on disk and the one setting can be set back by hand. A copy that
+cannot be read is named, and "Set the file aside" moves it without deleting it. Changed after the review of 2027-01-02: the words and buttons of the
+cut-off and other-settings states need approval again; `cut-unknown` and `damaged` are new.
 
 The picture of `in-settings-first` (`review/034-settings-first.png`) was approved 2027-01-02 by the coordinator, under the owner's delegation.

@@ -1,13 +1,17 @@
 //! Mice that take all of their settings in one block (AULA). The block as it was is kept on disk before the first write, every
-//! write is compared byte for byte with what is read back, and the kept block can be written back while the mouse still holds
-//! what was written here (`docs/input-id-audit.md`, "AULA").
+//! write is compared with what is read back, and the kept block can be written back while the mouse holds a block that was
+//! written here (`docs/input-id-audit.md`, "AULA").
+//!
+//! Only a block that was planned here counts as ours: what is merely read back never does. A kept block is never written over
+//! unless the mouse holds it: the file is moved aside under a dated name. After a write that was cut off nothing is changed until
+//! the block is put back, or the person keeps what the mouse holds.
 
 use std::fs;
 use std::io::{ErrorKind, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use dc_core::DeviceId;
-use dc_protocol::input::aula::settings::{NOT_UNDERSTOOD, is_ours, put_back};
+use dc_protocol::input::aula::settings::{BLOCK, NOT_UNDERSTOOD, is_ours, is_whole, put_back};
 use dc_protocol::input::settings::WholeBlock;
 
 use super::backups::create;
@@ -22,35 +26,64 @@ const NOT_KEPT: &str = "Device Center could not keep a copy of the mouse's setti
 const NOTHING_KEPT: &str = "no copy of these settings is kept, so there is nothing to put back";
 const NOT_OURS: &str =
     "the mouse holds settings that were not written here, so nothing is put back";
+const DAMAGED: &str = "the saved copy of this mouse's settings cannot be read, so nothing is written: set it aside first";
+const CUT_OFF_FIRST: &str = "writing was cut off earlier: put the settings back, or keep them as they are, before changing one";
+const NOTHING_TO_KEEP: &str = "nothing waits to be decided about this mouse's settings";
 
 fn refused(reason: &'static str) -> ApiError {
     ApiError::Refused { reason }
 }
 
+/// The file of the copy of the mouse `id`, from the app's data folder: for the page to name one that cannot be read.
+#[must_use]
+pub fn kept_file(id: DeviceId) -> String {
+    format!("{FOLDER}/{id}.json")
+}
+
+/// Whether two blocks are the same but for the stage in use, which the button on the mouse changes without a word.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    is_ours(a, b, None)
+}
+
 /// What is on disk of one mouse.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 struct Record {
-    /// Which model the mouse said it is: another mouse behind the same receiver is not written with this.
+    /// Which model and firmware the mouse said it has: nothing is written to another with this.
     model: u8,
+    firmware: [u8; 2],
     /// The block as it was before the first change, or before the first since something else changed it.
     kept: Vec<u8>,
-    /// The block that was written last.
+    /// The block that was planned and sent last.
     written: Vec<u8>,
-    /// What it replaced, while nobody has read back that it is there.
+    /// What it replaces, while nobody has read back that it is there.
     from: Option<Vec<u8>>,
     /// The mouse changed other bytes with it.
     others: bool,
 }
 
+impl Record {
+    fn is_of(&self, block: &WholeBlock) -> bool {
+        self.model == block.which && self.firmware == block.firmware
+    }
+}
+
+/// The file is there and is not a record.
+struct Damaged;
+
 #[derive(Debug, Clone)]
 struct Place(PathBuf);
 
 impl Place {
-    fn load(&self) -> Option<Record> {
-        let bytes = fs::read(&self.0).ok()?;
-        serde_json::from_slice(&bytes)
-            .inspect_err(|_| tracing::warn!("a copy of settings cannot be read"))
-            .ok()
+    fn load(&self) -> Result<Option<Record>, Damaged> {
+        let bytes = match fs::read(&self.0) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(Damaged),
+        };
+        let record: Record = serde_json::from_slice(&bytes).map_err(|_| Damaged)?;
+        let from = record.from.as_ref().map_or(BLOCK, Vec::len);
+        let whole = [record.kept.len(), record.written.len(), from] == [BLOCK; 3];
+        whole.then_some(Some(record)).ok_or(Damaged)
     }
 
     /// Writes `record`, or with `None` removes what is there.
@@ -73,9 +106,24 @@ impl Place {
         written.inspect_err(|_| {
             let _ = fs::remove_file(&temp);
         })?;
-        #[cfg(unix)]
-        fs::File::open(folder)?.sync_all()?;
-        Ok(())
+        sync(folder)
+    }
+
+    /// Moves the file to a name with `now` in it, under which nothing reads it: nothing of it is lost.
+    fn set_aside(&self, now: i64) -> std::io::Result<()> {
+        for number in 0..=u8::MAX {
+            let aside = self.0.with_extension(format!("before-{now}-{number}.json"));
+            // A link never takes the place of a file that is there.
+            match fs::hard_link(&self.0, &aside) {
+                Ok(()) => {
+                    fs::remove_file(&self.0)?;
+                    return self.0.parent().map_or(Ok(()), sync);
+                }
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
     }
 
     fn note(&self, record: Option<&Record>) {
@@ -85,17 +133,41 @@ impl Place {
     }
 }
 
-/// What to record when a write ended with `after` on the mouse instead of `planned`, which replaced `before`.
-fn came_out(mut record: Record, before: &[u8], planned: &[u8], after: &[u8]) -> Record {
-    if after == planned {
+#[cfg(unix)]
+fn sync(folder: &Path) -> std::io::Result<()> {
+    fs::File::open(folder)?.sync_all()
+}
+
+#[cfg(not(unix))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the other systems have no such call"
+)]
+fn sync(_: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// What to note when a write that was to leave `planned` in place of `before` was read back as `after`. `old` is what
+/// was noted before it.
+fn came_out(
+    mut record: Record,
+    old: Option<&Record>,
+    before: &[u8],
+    planned: &[u8],
+    after: &[u8],
+) -> Option<Record> {
+    if same(after, planned) {
         record.from = None;
+        record.others = false;
+    } else if same(after, before) {
+        // The mouse took nothing of it.
+        return old.cloned();
     } else if !is_ours(after, planned, Some(before)) {
-        // The mouse did this with our write: that is what it holds now, and it can be put back.
-        record.written = after.to_vec();
+        // The mouse did something else with our write. What it holds now is not ours.
         record.from = None;
         record.others = true;
     }
-    record
+    Some(record)
 }
 
 impl Desk<'_> {
@@ -104,30 +176,38 @@ impl Desk<'_> {
         Some(Place(folder.join(format!("{id}.json"))))
     }
 
-    /// What can be said of the kept copy, for a mouse of `model` that holds `block` now.
+    /// What can be said of the kept copy, for a mouse that holds `block` now.
     pub(super) fn kept_copy(&self, id: DeviceId, block: &WholeBlock) -> Option<KeptCopy> {
         let place = self.kept_place(id)?;
-        let mut record = place.load()?;
-        let now = &block.before;
-        if record.model != block.which {
+        let mut record = match place.load() {
+            Ok(record) => record?,
+            Err(Damaged) => return Some(KeptCopy::Damaged),
+        };
+        if !record.is_of(block) {
             return None;
         }
-        if record.from.is_some() && *now == record.written {
+        let now = &block.before;
+        let can = is_whole(now) && is_whole(&record.kept);
+        if let Some(from) = record.from.clone() {
+            if same(now, &record.written) {
+                record.others = false;
+            } else if same(now, &from) {
+                record.written = from;
+            } else if can && is_ours(now, &record.written, Some(&from)) {
+                return Some(KeptCopy::CutOff);
+            } else {
+                return Some(KeptCopy::CutOffUnknown);
+            }
             record.from = None;
             place.note(Some(&record));
         }
-        if is_ours(now, &record.kept, None)
-            || !is_ours(now, &record.written, record.from.as_deref())
-        {
-            return None;
-        }
-        Some(if record.from.is_some() {
-            KeptCopy::CutOff
-        } else if record.others {
-            KeptCopy::OthersChanged
+        if same(now, &record.kept) {
+            None
+        } else if same(now, &record.written) {
+            can.then_some(KeptCopy::PutBack)
         } else {
-            KeptCopy::PutBack
-        })
+            record.others.then_some(KeptCopy::OthersChanged)
+        }
     }
 
     /// Changes one setting of such a mouse.
@@ -145,28 +225,38 @@ impl Desk<'_> {
         let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
         let id = id.ok_or(ApiError::NotConnected)?;
         let place = self.kept_place(id).ok_or(refused(NOT_KEPT))?;
+        let old = place.load().map_err(|Damaged| refused(DAMAGED))?;
+        if old.as_ref().is_some_and(|o| o.from.is_some()) {
+            return Err(refused(CUT_OFF_FIRST));
+        }
         let model = known.interface.model;
         let settings = known.read.get(&slot).map(|r| r.settings.clone());
         let dialog = settings
             .and_then(|s| (self.dialogs.change)(model, slot, &s, setting))
             .ok_or_else(|| super::settings::not_taken(setting))?;
-        let old = place.load();
         let mut failed = false;
+        let now = self.clock.now().as_millis();
         let heard = self.talk_keeping(&known.interface, dialog, &mut |block| {
             let Some(planned) = &block.planned else {
                 return true;
             };
-            let ours = old.as_ref().filter(|o| {
-                o.model == block.which && is_ours(&block.before, &o.written, o.from.as_deref())
-            });
+            let ours = old
+                .as_ref()
+                .filter(|o| o.is_of(block) && same(&block.before, &o.written));
+            // One that the mouse does not hold now may be the only way back for another state of it.
+            let moved = match &old {
+                Some(o) if ours.is_none() && o.kept != block.before => place.set_aside(now),
+                Some(_) | None => Ok(()),
+            };
             let record = Record {
                 model: block.which,
+                firmware: block.firmware,
                 kept: ours.map_or_else(|| block.before.clone(), |o| o.kept.clone()),
                 written: planned.clone(),
                 from: Some(block.before.clone()),
                 others: false,
             };
-            failed = place.keep(Some(&record)).is_err();
+            failed = moved.and_then(|()| place.keep(Some(&record))).is_err();
             !failed
         });
         note.sent = Some(heard.changes);
@@ -187,6 +277,8 @@ impl Desk<'_> {
                 place.note(old.as_ref());
             }
             let closed = heard.settings.offers.iter().any(|o| o.read_only.is_some());
+            // What was just read is what is shown, whatever it says.
+            self.read_again(known, slot);
             return if value.as_ref() == Some(setting) {
                 Ok(WriteOutcome::Confirmed)
             } else if closed {
@@ -196,12 +288,12 @@ impl Desk<'_> {
             };
         }
         let planned = block.planned.unwrap_or_default();
-        let done = block.after.as_ref() == Some(&planned);
+        let mut done = false;
         if let Some(after) = &block.after {
-            if *after == block.before {
-                place.note(old.as_ref());
-            } else if let Some(record) = place.load() {
-                place.note(Some(&came_out(record, &block.before, &planned, after)));
+            done = same(after, &planned) && value.as_ref() == Some(setting);
+            if let Ok(Some(record)) = place.load() {
+                let noted = came_out(record, old.as_ref(), &block.before, &planned, after);
+                place.note(noted.as_ref());
             }
         }
         self.read_again(known, slot);
@@ -237,10 +329,11 @@ impl Desk<'_> {
         let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
         let id = id.ok_or(ApiError::NotConnected)?;
         let place = self.kept_place(id).ok_or(refused(NOTHING_KEPT))?;
-        let old = place.load().ok_or(refused(NOTHING_KEPT))?;
+        let old = place.load().map_err(|Damaged| refused(DAMAGED))?;
+        let old = old.ok_or(refused(NOTHING_KEPT))?;
         let dialog = put_back(
             known.interface.model,
-            old.model,
+            (old.model, old.firmware),
             old.kept.clone(),
             old.written.clone(),
             old.from.clone(),
@@ -269,25 +362,27 @@ impl Desk<'_> {
             if block.planned.is_some() {
                 place.note(Some(&old));
             }
-            if block.which == old.model && is_ours(&block.before, &old.kept, None) {
+            let there = fault.is_none() && old.is_of(&block) && same(&block.before, &old.kept);
+            if there {
                 place.note(None);
-                self.read_again(known, slot);
-                return Ok(WriteOutcome::Confirmed);
             }
-            return Err(refused(if block.planned.is_some() {
-                NOT_SENT
+            self.read_again(known, slot);
+            return if there {
+                Ok(WriteOutcome::Confirmed)
+            } else if block.planned.is_some() || fault.is_some() {
+                Err(refused(NOT_SENT))
             } else {
-                NOT_OURS
-            }));
+                Err(refused(NOT_OURS))
+            };
         }
-        let done = block.after.as_ref() == Some(&old.kept);
-        if done {
-            place.note(None);
-        } else if let Some(after) = &block.after {
-            if *after == block.before {
-                place.note(Some(&old));
-            } else if let Some(record) = place.load() {
-                place.note(Some(&came_out(record, &block.before, &old.kept, after)));
+        let mut done = false;
+        if let Some(after) = &block.after {
+            done = same(after, &old.kept);
+            if done {
+                place.note(None);
+            } else if let Ok(Some(record)) = place.load() {
+                let noted = came_out(record, Some(&old), &block.before, &old.kept, after);
+                place.note(noted.as_ref());
             }
         }
         self.read_again(known, slot);
@@ -296,5 +391,27 @@ impl Desk<'_> {
         } else {
             WriteOutcome::NotConfirmed
         })
+    }
+
+    /// The person keeps what the mouse holds: the copy is set aside, and nothing is sent to the mouse.
+    pub(super) fn keep_settings(
+        &self,
+        known: &mut super::Known,
+        slot: u8,
+    ) -> Result<WriteOutcome, ApiError> {
+        let id = known.snapshots.get(&slot).map(|s| s.peripheral.id);
+        let id = id.ok_or(ApiError::NotConnected)?;
+        let place = self.kept_place(id).ok_or(refused(NOTHING_TO_KEEP))?;
+        let waits = match place.load() {
+            Ok(record) => record.is_some_and(|r| r.from.is_some()),
+            Err(Damaged) => true,
+        };
+        if !waits {
+            return Err(refused(NOTHING_TO_KEEP));
+        }
+        let now = self.clock.now().as_millis();
+        place.set_aside(now).map_err(|_| refused(NOT_KEPT))?;
+        self.read_again(known, slot);
+        Ok(WriteOutcome::Confirmed)
     }
 }

@@ -13,7 +13,7 @@ mod rig;
 
 use dc_api::input_devices::{
     Colour, InputField, InputSetting, InputSnapshot, InputState, KeptCopy, LiftOff, Limits,
-    WHOLE_BLOCK, WHOLE_BLOCK_TITLE,
+    WHOLE_BLOCK, WHOLE_BLOCK_TITLE, kept_file,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -185,20 +185,37 @@ fn a_mouse_that_does_not_tell_its_stage_marks_none_and_chooses_none() {
 }
 
 #[test]
-fn settings_that_were_kept_are_put_back_by_a_button() {
-    for (kept, title) in [
-        (KeptCopy::PutBack, "Your old settings are saved."),
-        (KeptCopy::CutOff, "Writing was cut off."),
-        (KeptCopy::OthersChanged, "Other settings changed too."),
-    ] {
+fn each_state_of_the_kept_settings_offers_what_can_be_done_with_it() {
+    let all = [
+        (KeptCopy::PutBack, vec!["Put settings back"]),
+        (KeptCopy::CutOff, vec!["Put settings back", "Keep as it is"]),
+        (KeptCopy::CutOffUnknown, vec!["Keep as it is"]),
+        (KeptCopy::OthersChanged, vec![]),
+        (KeptCopy::Damaged, vec!["Set the file aside"]),
+    ];
+    for (kept, buttons) in all {
         let mut mouse = fixed();
         mouse.settings.as_mut().unwrap().kept_copy = Some(kept);
-        let (mut rig, fake) = page(mouse);
-        let said = format!("{title} {}", kept.words());
-        shows("kept", &rig, &[said.as_str(), "Put settings back"]);
-        rig.click("Put settings back");
-        rig.advance_ms(50);
-        assert_eq!(fake.0.lock().unwrap().put_backs, 1);
+        let id = mouse.peripheral.id;
+        let (rig, _) = page(mouse.clone());
+        let mut said = format!("{} {}", kept.title(), kept.words());
+        if kept == KeptCopy::Damaged {
+            said = format!("{said} {}", kept_file(id));
+        }
+        shows("kept", &rig, &[said.as_str()]);
+        for label in ["Put settings back", "Keep as it is", "Set the file aside"] {
+            assert_eq!(rig.has(label), buttons.contains(&label), "{kept:?} {label}");
+        }
+        // One at a time: while the mouse is asked, nothing else is offered.
+        for label in buttons {
+            let (mut rig, fake) = page(mouse.clone());
+            rig.click(label);
+            rig.advance_ms(50);
+            let now = fake.0.lock().unwrap();
+            let back = label == "Put settings back";
+            let asked = (now.put_backs, now.keeps);
+            assert_eq!(asked, (usize::from(back), usize::from(!back)), "{kept:?}");
+        }
     }
     let (rig, _) = page(fixed());
     assert!(!rig.has("Put settings back"));

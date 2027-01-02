@@ -148,6 +148,8 @@ pub enum Intent {
     WriteInput(DeviceId, dc_api::input_devices::InputSetting),
     /// Write back the settings a mouse had before they were changed here.
     PutSettingsBack(DeviceId),
+    /// Keep what such a mouse holds now, and set its saved copy aside.
+    KeepSettings(DeviceId),
     /// Choose colours for the keys of a keyboard, save them, or have it show them.
     KeyColours(DeviceId, crate::view::input::key_colours::ColourStep),
     /// Change one of the settings of a kind of their own of a keyboard, or put its original back.

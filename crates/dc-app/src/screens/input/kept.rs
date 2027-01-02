@@ -1,8 +1,8 @@
 //! The settings that a mouse had before, which can be written back: the mock's scenes `in-settings-kept`,
-//! `in-settings-cut` and `in-settings-others`; before the first change, `in-settings-first`.
+//! `in-settings-cut`, `in-settings-cut-unknown`, `in-settings-others` and `in-settings-damaged`; before the first change, `in-settings-first`.
 
 use dc_api::WriteOutcome;
-use dc_api::input_devices::{InputSnapshot, KeptCopy, WHOLE_BLOCK, WHOLE_BLOCK_TITLE};
+use dc_api::input_devices::{InputSnapshot, KeptCopy, WHOLE_BLOCK, WHOLE_BLOCK_TITLE, kept_file};
 use egui::Ui;
 
 use crate::core::AppCore;
@@ -12,13 +12,18 @@ use crate::theme::tokens::Palette;
 use crate::widgets::banner::{BannerButton, BannerKind, banner_with_actions};
 use crate::widgets::button::BtnKind;
 
-const LABEL: &str = "Put settings back";
+const PUT_BACK: &str = "Put settings back";
+const KEEP: &str = "Keep as it is";
+const SET_ASIDE: &str = "Set the file aside";
 
 /// How loud the banner over the settings is.
 fn kind_of(kept: KeptCopy) -> BannerKind {
     match kept {
         KeptCopy::PutBack => BannerKind::Info,
-        KeptCopy::CutOff | KeptCopy::OthersChanged => BannerKind::Warn,
+        KeptCopy::CutOff
+        | KeptCopy::CutOffUnknown
+        | KeptCopy::OthersChanged
+        | KeptCopy::Damaged => BannerKind::Warn,
     }
 }
 
@@ -56,12 +61,32 @@ pub(super) fn banner(
     if core.input_devices.busy(id) {
         return None;
     }
-    let (kind, title) = (kind_of(kept), kept.title());
-    let button = BannerButton {
-        label: LABEL,
+    let words = if kept == KeptCopy::Damaged {
+        format!("{} {}", kept.words(), kept_file(id))
+    } else {
+        kept.words().to_owned()
+    };
+    let button = |label| BannerButton {
+        label,
         kind: BtnKind::Plain,
         name: None,
     };
-    let (_, clicked) = banner_with_actions(ui, kind, title, kept.words(), &[button], svgs, pal);
-    clicked.map(|_| Intent::PutSettingsBack(id))
+    let mut buttons = Vec::new();
+    let mut asks = Vec::new();
+    if kept.can_put_back() {
+        buttons.push(button(PUT_BACK));
+        asks.push(Intent::PutSettingsBack(id));
+    }
+    if kept.can_keep() {
+        let label = if kept == KeptCopy::Damaged {
+            SET_ASIDE
+        } else {
+            KEEP
+        };
+        buttons.push(button(label));
+        asks.push(Intent::KeepSettings(id));
+    }
+    let (kind, title) = (kind_of(kept), kept.title());
+    let (_, clicked) = banner_with_actions(ui, kind, title, &words, &buttons, svgs, pal);
+    clicked.and_then(|i| asks.get(i).cloned())
 }

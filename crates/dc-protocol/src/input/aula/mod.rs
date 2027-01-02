@@ -209,7 +209,7 @@ fn is_piece(command: u16, bytes: &[u8]) -> bool {
 pub fn command_of(bytes: &[u8]) -> Option<u16> {
     let command = u16::from(*bytes.get(3)?);
     let known = SENT.iter().any(|s| s.command == command);
-    let asks = matches!(command, ONLINE | BATTERY | INFO);
+    let asks = matches!(command, ONLINE | BATTERY);
     let ours = match command {
         // The whole table, and one that keeps a left and a right click.
         SET_BUTTONS => {
@@ -219,6 +219,9 @@ pub fn command_of(bytes: &[u8]) -> Option<u16> {
         BEGIN | END => table_report(command, &[]) == bytes || report(command, false) == bytes,
         BUTTONS_NEW | BUTTONS_NOW => table_report(command, &[]) == bytes,
         READ_SETTINGS | SET_SETTINGS => is_piece(command, bytes),
+        INFO => [settings::INFO_MODEL, settings::INFO_FIRMWARE]
+            .iter()
+            .any(|length| settings::piece_report(command, 0, *length, &[]) == bytes),
         _ => asks && [true, false].iter().any(|c| report(command, *c) == bytes),
     };
     (known && ours).then_some(command)
@@ -238,8 +241,8 @@ pub fn is_answer(asked: &[u8], report: &[u8]) -> bool {
     let Some(command) = command_of(asked) else {
         return false;
     };
-    // The ends of a transfer and a piece of zeros are answered with the question itself.
-    let echo = matches!(command, BEGIN | END | READ_SETTINGS | SET_SETTINGS)
+    // The ends of a transfer and a write are answered with the question itself.
+    let echo = matches!(command, BEGIN | END | SET_SETTINGS)
         && report.len() == VISION_LENGTH
         && report.get(..4) == asked.get(..4);
     echo || reply(asked, report).is_some()

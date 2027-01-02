@@ -101,8 +101,8 @@ fn what_a_mouse_says_unasked_is_not_its_battery() {
 fn nothing_but_the_questions_and_the_buttons_can_be_built() {
     for command in 0..=u8::MAX {
         // The questions and the two parts of a transfer have these four bytes; the tables are asked for with a length of their own.
-        let built =
-            [ONLINE, BATTERY, INFO, BEGIN, END, READ_SETTINGS].contains(&u16::from(command));
+        // Base information is read with a length of its own, as the tables are.
+        let built = [ONLINE, BATTERY, BEGIN, END, READ_SETTINGS].contains(&u16::from(command));
         for data in [0, 1] {
             let mut report = vec![4, 0, 0, command, 56, 0, 0, 0, data];
             report.resize(64, 0);

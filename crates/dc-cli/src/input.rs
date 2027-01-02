@@ -9,8 +9,9 @@ use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
     self, Access, DeeperChange, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
-    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
-    WHOLE_BLOCK, WHOLE_BLOCK_TITLE, field_word, lit_word, lock_word, timer_word, zone_word,
+    InputSnapshot, InputState, KeptCopy, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
+    WHOLE_BLOCK, WHOLE_BLOCK_TITLE, field_word, kept_file, lit_word, lock_word, timer_word,
+    zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -104,6 +105,12 @@ pub(crate) enum InputCommand {
     /// Write back the settings a mouse had before they were first changed here, on a mouse that takes all of them at once.
     /// Only while it holds what was written here; `dcx input status` says when there is something to put back.
     PutSettingsBack {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+    },
+    /// Keep the settings such a mouse holds now, after a write was cut off or when its saved copy cannot be read. The copy
+    /// is moved aside, not deleted, and nothing is sent to the mouse.
+    KeepSettings {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
     },
@@ -370,6 +377,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         } => input_more::leave(&devices, device, *computer, *yes),
         InputCommand::Access { device } => access(&devices, device),
         InputCommand::PutSettingsBack { device } => put_settings_back(cli, &devices, device),
+        InputCommand::KeepSettings { device } => keep_settings(&devices, device),
         InputCommand::Send {
             device,
             what,
@@ -441,6 +449,7 @@ fn change_of_a_key(
         | InputCommand::Leave { .. }
         | InputCommand::Access { .. }
         | InputCommand::PutSettingsBack { .. }
+        | InputCommand::KeepSettings { .. }
         | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),
     }
 }
@@ -470,6 +479,18 @@ fn put_settings_back(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u
             Ok(NOT_CONFIRMED)
         }
     }
+}
+
+/// `dcx input keep-settings`.
+fn keep_settings(devices: &InputDevices, query: &str) -> Result<u8, Failure> {
+    let device = find(devices, query)?;
+    let id = device.peripheral.id;
+    let read = devices.read_settings(id).wait();
+    read.map_err(|e| failed(&e))?;
+    let kept = devices.keep_settings_as_they_are(id).wait();
+    kept.map_err(|e| failed(&e))?;
+    say("The settings stay as the mouse holds them. The saved copy was moved aside, not deleted.")?;
+    Ok(0)
 }
 
 /// `dcx input access`.
@@ -686,8 +707,15 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
             say(text)?;
         }
         if let Some(kept) = device.settings.as_ref().and_then(|s| s.kept_copy) {
-            say(&format!("{} {}", kept.title(), kept.words()))?;
-            say("`dcx input put-settings-back <device>` writes them back.")?;
+            let file = (kept == KeptCopy::Damaged).then(|| kept_file(device.peripheral.id));
+            let file = file.map_or_else(String::new, |f| format!(" {f}"));
+            say(&format!("{} {}{file}", kept.title(), kept.words()))?;
+            if kept.can_put_back() {
+                say("`dcx input put-settings-back <device>` writes them back.")?;
+            }
+            if kept.can_keep() {
+                say("`dcx input keep-settings <device>` keeps what the mouse holds.")?;
+            }
         }
         let first = device.settings.as_ref();
         if first.is_some_and(|s| s.by_hand_only && s.kept_copy.is_none()) {

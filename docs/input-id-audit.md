@@ -2760,14 +2760,16 @@ The interface also sends keys, so on **Linux** the helper program asks, **Window
 
 | Offered | Bytes | Values |
 | --- | --- | --- |
-| DPI stages and the one in use | 12, and 9 bytes for each from 14 | 100 to 42000 in steps of 50; as many stages as are switched on |
-| Report rate | 11 by cable, 10 through a receiver | 125 to 8000 |
+| DPI stages and the one in use | 12, and 9 bytes for each from 14 | 100 to 42000 in steps of 50 (the source gives this one range for all models, none for each); as many stages as are switched on |
+| Report rate | 11 by cable, 10 through a receiver | 125 to 8000; up to 1000 through the older receiver 22BA, for which no source says more |
 | Lift-off distance | 13 | 1 or 2 mm |
 | Sleep | 68, 69 | 180, 240, 300, 600, 900, 1200 s |
 | Debounce | 70 | 1, 2, 4, 6, 8, 10 ms |
 | Motion sync, angle snapping | 71, 72 | off, on |
 
-**Limits.** Only mice whose byte 7 of `03` is one of the source's twelve models. The block is read twice just before a change; only the bytes of the one setting differ in what is written, and every other byte goes back as read. A block of another length or with a value outside the source's range is never written; the guard checks each piece, too. Before the first write the whole block is on disk. After a write all 128 bytes are read and compared: done only if all of them are as planned. **Put back** writes the kept block, and only while the mouse holds what was written here (the stage in use is not compared: the button on the mouse changes it). A cut-off write is named at the next start. Not set by scenes or game profiles. Before the first change the page and `dcx` say that nobody is known to have tried it and that each change writes the whole block. These models have one profile (byte 0 is 0; another value closes the block).
+**Reading.** `03` is read as a block, between `01` and `02`: 10 bytes, of which byte 7 is the model, and 22, of which 20 and 21 are the firmware (`aulaar`, `device.py` `config_id`, `mouse_firmware`). The other commands were read again in the same way: `05`/`06` pieces, `1A`, `AA`, `07`/`08`/`09` are as the source builds them. Every answer to a block must repeat the command, the length and the place, and an answer that is only the question is not taken for zeros: a mouse of which a whole piece is zeros would then not be read at all.
+
+**Limits.** Only mice whose byte 7 of `03` is one of the source's twelve models. The block is read twice just before a change; only the bytes of the one setting differ in what is written, and every other byte goes back as read. A block of another length or with a value outside the source's range is never written; the guard checks each piece, too. Before the first write the whole block is on disk. After a write all 128 bytes are read and compared: done only if all of them are as planned. **Put back** writes the kept block, and only while the mouse holds a block that was planned here (the stage in use is not compared: the button on the mouse changes it); what is merely read back never counts as written, and where the mouse changed other bytes too there is no put back. A kept block that the mouse does not hold is moved aside under a dated name before another is kept; a file that cannot be read stops changes. After a cut-off write nothing is changed until it is put back or the person keeps what the mouse holds, and it is named at the next start. The copy holds the model and the firmware, and is not used for another. Not set by scenes or game profiles. Before the first change the page and `dcx` say that nobody is known to have tried it and that each change writes the whole block. These models have one profile (byte 0 is 0; another value closes the block).
 
 **Closed:** the lights (bytes 1 to 8 and 76 to 78) and the sensor's rotation (74): the source has them, they are not built.
 

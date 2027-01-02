@@ -43,6 +43,8 @@ pub struct Settings {
 pub struct WholeBlock {
     /// Which model the device says it is.
     pub which: u8,
+    /// Which firmware it says it has.
+    pub firmware: [u8; 2],
     /// The block as it was before anything was written.
     pub before: Vec<u8>,
     /// The block that is to be written, when one is.
