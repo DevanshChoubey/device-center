@@ -236,3 +236,12 @@ version pass when their length is the one read; every other payload is set to ze
 masked. Bytes outside a frame are zeroed and counted as not masked.
 A recording of the serial service takes both frame versions, and passes the battery, sound mode, equalizer and LDAC
 commands too.
+
+## Looked at again 2027-01-01: settings besides noise control
+
+Source: PairFree `67877f47`, `docs/edifier/PROTOCOL.md` section 4 (Edifier Connect 8.5.8).
+
+- **Touch controls: sources allow them, not built.** The earbuds say their group in byte 16 of the capability answer (`D8`), and the app's table gives the gestures and actions of 82 groups. Needed: that question, the table, and a page with a choice per gesture.
+- **Noise control of the models from the maker's list (2027-01-01, changed after review).** These models are first asked the capability question `D8` (PairFree `67877f47`, `docs/edifier/PROTOCOL.md` L126-L131: Edifier Connect reads it on connect; `silverpoetry/HyperEars` has the same id). `CC` is asked only when the low four bits of its first byte name a group that the app has a menu for, as the reading has it (`DeviceFunctionQueryResponse.ncGroupIndex`). No source says which listed model has noise control, and a FitClip Ultra drops the link at `CC`. Earbuds that answer with no group, or not at all, are never asked and never changed. **Limit:** a group of 16 or more has 0 in those four bits and is not asked about; a recording of a real capability answer would settle it. The clips are not asked `D8` or `CC`. The NeoBuds Pro (its older frame names no group) and the LolliClip are not asked. Nobody is known to have tried one; the app and `dcx` say so.
+- **Power-off timer (`D1` to `D3`): closed.** On the never-sent list; the owner decides.
+- **Voice prompts, LHDC, wind noise reduction, power off without audio, status light, two devices, LDAC, in-ear detection: closed.** No source says which model has which.

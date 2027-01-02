@@ -642,3 +642,10 @@ bytes: GalaxyBudsClient `FmgMuteEarbudEncoder.cs:14`, `MuteUpdateDecoder.cs`; Ga
 ends it.
 
 None of this was checked on hardware.
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Galaxy Buds (2019) voice focus** (`85`): GalaxyBudsClient and Gadgetbridge both have it; whether they are independent was not checked, and `85` means low latency on other models. Not built.
+- Buds3, Buds3 FE and Buds4 closed rows: nothing new.

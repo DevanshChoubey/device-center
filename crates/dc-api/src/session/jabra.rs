@@ -805,6 +805,7 @@ impl Session {
                     Part::Left => earbud(levels, link, Side::Left),
                     Part::Right => earbud(levels, link, Side::Right),
                     Part::Single => Some(levels.holder),
+                    Part::FirstEarbud | Part::SecondEarbud => None,
                 };
                 if self.tells(part.part) {
                     part.reading = battery(level, freshness);

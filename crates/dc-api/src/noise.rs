@@ -293,6 +293,8 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         | Choice::TalkThru
         | Choice::Spoken
         | Choice::Tones
+        | Choice::LowLatency
+        | Choice::HighStability
         | Choice::Music
         | Choice::Video
         | Choice::Preset(_)

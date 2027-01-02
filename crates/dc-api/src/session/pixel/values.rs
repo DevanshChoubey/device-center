@@ -179,7 +179,7 @@ pub(super) fn apply_battery(
                     Part::Left => battery.left,
                     Part::Right => battery.right,
                     Part::Case => battery.case,
-                    Part::Single => None,
+                    Part::Single | Part::FirstEarbud | Part::SecondEarbud => None,
                 },
                 freshness,
             ),

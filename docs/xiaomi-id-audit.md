@@ -338,3 +338,10 @@ updates nobody asked for.
 - **Not done yet.** See "Auto answer, automatic noise cancelling and the level" for the level, adaptive sound, spatial audio, two devices and adaptive
   volume.
 - **One connection.** The earbuds accept one control connection. The Xiaomi Earbuds app must be closed.
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **A catalogue reading:** TIANLI0/EncoDeck `42fdf8d`, `XiaomiModelFeatures.g.cs`, generated from Xiaomi's product catalogues, gives noise levels for the Buds 6S, 7S, 8S, Air 5, Buds 3 Pro and Headphones Neo. It names neither the app version nor the catalogue file, so whether it counts as an official source is for the coordinator. Not built.
+- FlipBuds Pro, AirDots 3 Pro, Redmi Buds 3, Air SE, Buds 4, Clip Neo: nothing.

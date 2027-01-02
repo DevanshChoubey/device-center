@@ -111,6 +111,17 @@ pub(super) fn change(what: What, byte: u8) -> Option<Vec<u8>> {
         | What::CaseTones
         | What::VoiceAware
         | What::Prompts
+        | What::CallNoise
+        | What::Mistouch
+        | What::HoldVolume
+        | What::SwapSides
+        | What::DropAlert
+        | What::OneEarStereo
+        | What::ButtonSounds
+        | What::BusyLight
+        | What::RefuseCalls
+        | What::MuteReminder
+        | What::LiftToMute
         | What::Key(_) => Some(vec![byte]),
     }
 }

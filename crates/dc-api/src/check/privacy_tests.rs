@@ -162,6 +162,60 @@ fn frame(family: Family, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<
 }
 
 /// [`frame`] of the brands that share one module.
+/// As `earbuds::frame` lays it out: an answer has bit 15 in its number and direction 2.
+fn shokz_frame(to_device: bool, n: u16, payload: &[u8]) -> Vec<u8> {
+    let len = u8::try_from(payload.len()).unwrap();
+    let size = u32::from(len);
+    let number = u32::from(n) | if to_device { 0 } else { 0x8000 };
+    let mut body = Vec::new();
+    for field in [1, size + 32, 2, 4, 2, 3, 4, number, 4, size] {
+        body.extend(field.to_le_bytes());
+    }
+    body.extend(payload);
+    let mut crc: u16 = 0;
+    for byte in &body {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ if crc & 1 == 0 { 0 } else { 0xA001 };
+        }
+    }
+    let mut out = vec![0xA5, 0x5A, len + 44, 0, 1, 0, 0, 0, len + 40, 0];
+    out.extend((!crc).to_le_bytes());
+    out.extend(body);
+    out
+}
+
+/// A wrapped Baseus message with `n` as its number. A payload too long for one byte of length is not sent.
+fn baseus_wrapped(n: u16, payload: &[u8]) -> Option<Vec<u8>> {
+    let n = u8::try_from(n).ok()?;
+    let len = u8::try_from(payload.len()).ok()?;
+    let head = [
+        0x78,
+        0x9C,
+        0,
+        len.checked_add(10)?,
+        2,
+        1,
+        len.checked_add(1)?,
+        n,
+    ];
+    let mut out = [&head[..], payload].concat();
+    let mut crc: u16 = 0xFFFF;
+    for byte in &out {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    out.extend(crc.to_be_bytes());
+    Some(out)
+}
+
+#[expect(clippy::too_many_lines, reason = "one arm for each maker: a table")]
 fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> Option<Vec<u8>> {
     let [high, low] = n.to_be_bytes();
     let len = u8::try_from(payload.len()).unwrap();
@@ -171,10 +225,8 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             with(&[0xFF, 4, 0, len, 0x00, 0x0A, high, low])
         }
         Earbuds::Moondrop => with(&[0xFF, 4, 0, len, 0x00, 0x1D, high, low]),
-        Earbuds::Baseus => {
-            let number = u8::try_from(n).ok()?;
-            with(&[if to_device { 0xBA } else { 0xAA }, number])
-        }
+        Earbuds::Baseus => with(&[if to_device { 0xBA } else { 0xAA }, u8::try_from(n).ok()?]),
+        Earbuds::BaseusWrapped => return baseus_wrapped(n, payload),
         Earbuds::Motorola => {
             let kind = if to_device { 0x80 } else { 0x20 };
             let body = [high, low, kind, 0, len, 0, 0, 0];
@@ -183,7 +235,9 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             out.extend(b"TAIL");
             out
         }
-        Earbuds::Technics
+        Earbuds::TozoAiroha
+        | Earbuds::SkullcandyRail
+        | Earbuds::Technics
         | Earbuds::JblChip
         | Earbuds::JblAb155
         | Earbuds::JblAb1562
@@ -200,6 +254,7 @@ fn earbuds_frame(protocol: Earbuds, to_device: bool, n: u16, payload: &[u8]) -> 
             let xor = head.iter().fold(0, |x, b| x ^ b);
             with(&[&head[..], &[xor]].concat())
         }
+        Earbuds::Shokz | Earbuds::ShokzMeet2 => shokz_frame(to_device, n, payload),
         Earbuds::Haylou => {
             let kind = if to_device { 0xC0 } else { 0x00 };
             let status: &[u8] = if to_device { &[] } else { &[0] };
@@ -381,13 +436,19 @@ fn no_message_of_any_family_brings_a_name_an_address_or_a_serial_number() {
 /// The numbers whose payload some masker lets through, or takes apart as a list.
 fn read_numbers(family: Family) -> Vec<u16> {
     match family {
-        Family::Sony => (0..=0x01FF).collect(),
+        Family::Sony | Family::Earbuds(Earbuds::Shokz | Earbuds::ShokzMeet2) => {
+            (0..=0x01FF).collect()
+        }
         Family::Galaxy(_)
         | Family::Airpods
         | Family::Edifier
         | Family::Jbl
         | Family::Earbuds(
-            Earbuds::OneMore | Earbuds::Baseus | Earbuds::Pixel2020 | Earbuds::PixelA,
+            Earbuds::OneMore
+            | Earbuds::Baseus
+            | Earbuds::BaseusWrapped
+            | Earbuds::Pixel2020
+            | Earbuds::PixelA,
         ) => (0..=0xFF).collect(),
         Family::Nothing => numbers().filter(|n| n >> 12 >= 4).collect(),
         Family::Soundcore => (0x0000..=0x12FF).collect(),
@@ -408,7 +469,8 @@ fn read_numbers(family: Family) -> Vec<u16> {
         Family::Earbuds(Earbuds::Soundpeats | Earbuds::EarfunGaia) => (0x8300..=0x83FF).collect(),
         Family::Earbuds(Earbuds::Moondrop) => (0..=0x20FF).collect(),
         Family::Earbuds(Earbuds::Beats) => (0x0100..=0x01FF).chain(0x0400..=0x05FF).collect(),
-        Family::Earbuds(Earbuds::Technics) => (0..=0xFF)
+        Family::Earbuds(Earbuds::Technics | Earbuds::TozoAiroha | Earbuds::SkullcandyRail) => (0
+            ..=0xFF)
             .chain(0x0900..=0x0901)
             .chain(0x0CD0..=0x0CDF)
             .collect(),

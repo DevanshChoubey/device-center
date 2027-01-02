@@ -4,7 +4,7 @@ Every frame that the shared earbuds module sends or reads, with its sources. Wri
 `crates/dc-protocol/src/earbuds/`: `commands.rs` (sent, each with its source), `guard.rs` (`NEVER_SENT`), `models/` (what each model has). Those
 files are the authority and their tests check them.
 
-**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, one of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's, 11 Beats and 11 of JBL. What each one has is below.
+**Result.** 69 SOUNDPEATS and TRUEFREE models, 17 of EarFun, 46 of 1MORE, 9 of Technics, 7 of Moondrop, 8 of Motorola, 56 of Baseus, one of Haylou, 133 of QCY, 63 of TOZO, two of Google's, 11 Beats and 11 of JBL. What each one has is below.
 The first sections are about SOUNDPEATS, TRUEFREE and EarFun and about what holds for all; the others have a section each.
 **Nothing here has been tried on a real device by us.** Others changed settings on a real SOUNDPEATS H3 and Air5 Pro+, 1MORE PistonBuds PRO Q30, Technics EAH-AZ100, and
 Moondrop Space Travel, Space Travel 2 and EDGE, Haylou S40, QCY H3, H3 Pro, HT05 and MeloBuds N70, and TOZO AeroSound6 Pro and AeroSound3 (not every setting on each). On every other model nobody is known to have tried a change, and the app and `dcx` say so.
@@ -369,11 +369,85 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 
 ## Baseus
 
-- **Source:** PairFree `67877f47`, `docs/baseus/PROTOCOL.md`: Baseus 2.18.0, classes named (**official**), and recordings of that app with a **real Bowie MH1**, firmware 1.0.18.
-- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. Nothing says how long an answer is, so only the eight that are known are read; what comes with another one is dropped and asked again at the next look.
-- **Sent:** firmware 19, battery 02, noise control 33/34 (off, transparency, five scenes), game mode 23/24, bass boost 53/54.
-- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit, and the other
-  Baseus models: their answers have other lengths and nobody has recorded them.
+- **Source:** PairFree `67877f47`, a published reading of Baseus 2.18.0 for Android (`com.baseus.intelligent`, **official**), read 2027-01-01. `data/baseus/catalogue.json` has each model's transport, form, panel rows and other names
+  (`DeviceManager.t`, `H0`, `Q0`); `docs/baseus/COMMANDS.md` the commands (`EarphoneFunctionShowFragmentNewUI.Query/Setting/ResultHandle`, `NoiseReduceDataModel`); `BaseusAnc.kt` the scenes and strengths of each
+  model's noise control (`NoiseReduceDataModel.f`, `DeviceManager.l`); `docs/baseus/TRANSPORT.md` the two serial framings (`BluetoothDataWriteManager.c`, `HeadPhoneDataResolveManager.b`, `d` and `f`).
+  Recordings of the app with a **real Bowie MH1**, firmware 1.0.18, are in `docs/baseus/PROTOCOL.md`.
+- **Tried on a real one:** the Bowie MH1 alone, by somebody with the vendor's app, not with ours. The app and `dcx` say so for every model.
+- **Frames:** `BA number payload` asks, `AA number payload` answers, on the serial port. The unwrapped models say nothing about the length, so only the answers whose length the app's handlers use are read
+  (PairFree takes them from the MH1 for every model, which is an assumption); what comes with another is dropped and asked again. The wrapped models: `78 9C`, the length of the whole, `02`, a category, the
+  length of the message, the message, and CRC-16/MODBUS of all before it, high byte first.
+- **Sent:** firmware 19, battery 02, noise control 33/34, game mode 23/24, bass boost 53/54.
+- **Earbuds' two batteries:** `docs/baseus/COMMANDS.md` says that the panel and the product decide which position of the `02` answer is which ear. No source says it
+  for a model, so they are shown as earbud 1 and earbud 2, with no side. The `27` answer is the case or the main unit "where that panel consumes it", and no source
+  says which panels do, so it is not asked for and no case battery is shown.
+- **Noise control:** off `00 ff`, transparency `02 ff` (or the kind the earbuds last told), noise cancelling `01 scene`: adaptive 68, indoor 66, outdoor 67, commuting 65, travelling 6C, or a strength 1 to 10 where the
+  app has a slider. A model for which the app has no list of scenes has one "noise cancelling", sent with `ff`. A value the model does not offer is shown as unrecognised and not replaced,
+  as is noise cancelling reported with scene or strength `00`.
+- **Closed:** the equalizer (a preset is written with its whole curve, and the curve cannot be read back), spatial audio, wind noise and buttons (not built), LDAC (drops the link), two devices, the volume limit,
+  sleep mode, find sound, resets and pairing. The Sleep SK1 (other frames) and the test model are not listed. Bass BH1 NC and EH10 NC get "adaptive" from firmware 1.1.16 in the app; it is not offered, so one
+  that reports it shows an unrecognised value.
+- **Bluetooth LE models are not built** (83, of which 29 have noise control and 5 game mode). The app finds them in a Bluetooth LE scan by name; their address there is not the paired one, and no answer
+  that may be read tells it (`AA80`, which holds an address, is on the never-sent list). device-center opens a second address only when something proves whose it is.
+
+| Model | Form | Settings |
+| :--- | :--- | :--- |
+| Baseus AS01 | earbuds | batteries and firmware only |
+| Baseus Bass 1+ | earbuds | batteries and firmware only |
+| Baseus Bass BC1 | earbuds | batteries and firmware only |
+| Baseus Bass BD1 | earbuds | batteries and firmware only |
+| Baseus Bass BF1 | earbuds | batteries and firmware only |
+| Baseus Bass BH1 | headphones | batteries and firmware only |
+| Baseus Bass BH1 Air | headphones | noise control, game mode |
+| Baseus Bass BH1 Lite | headphones | batteries and firmware only |
+| Baseus Bass BH1 NC | headphones | noise control, game mode |
+| Baseus Bass BP1 Pro | earbuds | noise control, game mode |
+| Baseus Bass BS1 | earbuds | batteries and firmware only |
+| Baseus Bass BS1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BS1 NC | earbuds | noise control, game mode |
+| Baseus Bass BS2 Lite | earbuds | batteries and firmware only |
+| Baseus Bass E19s | earbuds | batteries and firmware only |
+| Baseus Bass EH10 NC | headphones | noise control, game mode |
+| Baseus Bass EP10 Pro | earbuds | noise control, game mode |
+| Baseus Bass TWS 1 | earbuds | batteries and firmware only |
+| Baseus Bowie E3 2025 | earbuds | batteries and firmware only |
+| Baseus Bowie M3s | earbuds | noise control, game mode |
+| Baseus Bowie MA10s | earbuds | noise control, game mode |
+| Baseus Bowie MC1 | earbuds | batteries and firmware only |
+| Baseus Bowie MC1 Pro | earbuds | batteries and firmware only |
+| Baseus Bowie MC2 Air | earbuds | game mode |
+| Baseus Bowie MC2 S | earbuds | game mode |
+| Baseus Bowie MC2 S 先锋版 | earbuds | game mode |
+| Baseus Bowie MF1 | earbuds | batteries and firmware only |
+| Baseus Bowie MH1 | headphones | noise control, game mode, bass boost |
+| Baseus Eli 15i Fit | earbuds | batteries and firmware only |
+| Baseus Eli Sport2 | earbuds | batteries and firmware only |
+| Baseus NoraClip Air | earbuds | game mode |
+| Baseus AS01 Air | earbuds | batteries and firmware only |
+| Baseus Bass BC1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BC1 星光版 | earbuds | batteries and firmware only |
+| Baseus Bass BC2 | earbuds | batteries and firmware only |
+| Baseus Bass BC2s | earbuds | batteries and firmware only |
+| Baseus Bass BF1 Lite | earbuds | batteries and firmware only |
+| Baseus Bass BP1 NC | earbuds | noise control, game mode |
+| Baseus Bass BP1 Ultra | earbuds | noise control, game mode |
+| Baseus Bass BS2 NC | earbuds | noise control, game mode |
+| Baseus Bass EP10 NC | earbuds | noise control, game mode |
+| Baseus Bass EP10 Ultra | earbuds | noise control, game mode |
+| Baseus Bass GH03 | headphones | game mode, bass boost |
+| Baseus Bass W04 | earbuds | batteries and firmware only |
+| Baseus Bass WM01s | earbuds | game mode |
+| Baseus Bass WM02s | earbuds | game mode |
+| Baseus BH1 NC Lite | headphones | noise control, game mode |
+| Baseus Bowie M4s | earbuds | noise control, game mode |
+| Baseus Bowie MC2 | earbuds | game mode |
+| Baseus Bowie MC2 NC | earbuds | noise control, game mode |
+| Baseus Bowie MP1 | earbuds | noise control, game mode |
+| Baseus Bowie MS1 | earbuds | noise control, game mode |
+| Baseus EH10 NC Lite | headphones | noise control, game mode |
+| Baseus Inspire XC1 | earbuds | game mode |
+| Baseus Inspire XH1 | headphones | noise control, game mode |
+| Baseus Inspire XP1 | earbuds | noise control, game mode |
 
 ## Haylou
 
@@ -574,7 +648,11 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 - **Frames:** `command(2) length payload sum`. 00xx asks, 10xx changes (answered with a status), 20xx is told by itself.
 - **Sent:** firmware 0001, batteries 0002, noise control 0030 with a command per mode (1004 off and noise cancelling, 1005 transparency, 1007 against wind, 1011 adaptive), game mode 0006/1006, in-ear detection
   0016/1016, two devices 0025/1025, gestures 0003/1003 (all eight at once, the other seven as they were told).
-- **Closed:** the models on another chip maker's protocol (TOZO-NC2, -NC7, -NC9, -T10, -T6 and others, Gaming Pods, T9); names that exist with both; cases and speakers; noise control of the NC9 Pro and
+- **On Airoha's SDK** (TOZO-NC2, -NC7, -T20 and their Pro, Plus and Max forms of the NC7 and NC9; section 10.1, `AirohaBlemanager`, `HeadsetAirohaControl`): opened only with Airoha's serial service listed. Sent: which earbud leads 0CD4 and that earbud's battery 0CD6. The other earbud's battery is not asked for (it needs a command that passes others on), and the page says that the model does not report it. Nobody that we know of has tried one.
+- **Noise control of these is closed (2027-01-01).** TOZO's app writes `0E06 00 0A <filter> 00 01` for noise cancelling (mode byte 0), and all its 25 products on this SDK are on AB1562 chips (`data/tozo/server_products.json`). The same project's reading of JBL's app has mode 1 on the AB1562 (`docs/jbl/PROTOCOL.md`, "Noise on"), and a real Wave Beam 2 dropped its link on 0 (issue 317). Known harm stays closed (H2); the off and transparency writes of the same command are closed with it, as one noise control is not offered by halves. Open it only with a source that says what mode byte a TOZO AB1562 takes.
+- **`0CD6` has two readings.** TOZO's says the agent's level and then its partner's; Airoha's own SDK stage as read in JBL's, Denon's, Dell's and Fairbuds' apps says status, the role that was asked about, and its level, which also matches the question having a role byte. The second is followed, and only an answer about the asked role (0) is taken, as TOZO's reading would put another level there.
+- **`TOZO-NC9`, `-NC9 Pro`, `-T10`, `-T10S`, `-T6`, `-T6S` are closed altogether:** each name is sold on TOZO's own protocol and on Airoha's SDK, which the advert's mark tells apart, and our link does not pass the mark on.
+- **Closed:** the models on JuXin's protocol (Gaming Pods, T9, T9S); names that exist with both; cases and speakers; noise control of the NC9 Pro and
   Open X2 Pro (their mark "only anc normal" is explained nowhere) and the modes "leisure" and "custom pattern"; gestures of the models that keep some of theirs fixed; spatial audio and LDAC (may restart the
   earbuds); the equalizer's presets (the curve of the person's own is above).
 - **Weak points:** a real NC9 Pro did not advertise while it was connected, and was reached on its classic address; our link does not try that, so it will find no channel there. Older earbuds have the two characteristics
@@ -645,6 +723,15 @@ Real earbuds, seen by projects that do not build on each other. Licences: MIT, G
 | TOZO Z6 | left, right | batteries and firmware only |
 | TOZO-A1 | left, right | batteries and firmware only |
 | TOZO-T12 | left, right | batteries and firmware only |
+| TOZO-NC2 | leading earbud | batteries and firmware only |
+| TOZO-NC2 Pro | leading earbud | batteries and firmware only |
+| TOZO-NC7 | leading earbud | batteries and firmware only |
+| TOZO-NC7 Pro | leading earbud | batteries and firmware only |
+| TOZO NC7 | leading earbud | batteries and firmware only |
+| TOZO NC7 Pro | leading earbud | batteries and firmware only |
+| TOZO-NC9 Plus | leading earbud | batteries and firmware only |
+| TOZO-NC9 Pro Max | leading earbud | batteries and firmware only |
+| TOZO-T20 | leading earbud | batteries and firmware only |
 
 ## Older Pixel Buds
 
@@ -720,7 +807,7 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
   - *SafeSound, the sound limiter, Personi-Fi*: hearing. *Hi-Res, LE Audio*: they drop the link. *Finding the earbuds*: a sound in the ear.
 - **Not built yet:** balance and the levels of noise cancelling and Ambient Aware (sliders, which this page does not have).
 - **Left out:** the Quantum models (a dongle, and settings of their own), Club Pro+, Reflect Mini NC and Live Free NC+ (no file says what they have).
-- **Weak points:** on a model with an AB1562 or AB1563 (the Wave Beam 2 has one) the battery of the earbud that does not lead stays "not reported", because it is reached only with 0D01; over Fast Pair it was shown before. Which chip the Tune models have is not known.
+- **Weak points:** on a model with an AB1562 or AB1563 (the Wave Beam 2 has one) only the leading earbud's battery is shown, and the other one says that the model does not report it, because it is reached only with 0D01; over Fast Pair it was shown before. Which chip the Tune models have is not known.
 
 | Model | Batteries | Settings |
 | :--- | :--- | :--- |
@@ -731,13 +818,79 @@ The other JBL models are in [jbl-id-audit.md](jbl-id-audit.md).
 | JBL Live Buds 3 | left, right, case | noise control, spatial audio, VoiceAware, voice prompts, automatic power off |
 | JBL Tour Pro 3 | left, right, case | noise control, VoiceAware, voice prompts, automatic power off |
 | JBL Endurance Race 2 | left, right, case | noise control, VoiceAware, voice prompts |
-| JBL Wave Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
+| JBL Wave Beam 2 | leading earbud, case | noise control, VoiceAware, voice prompts |
 | JBL Vibe Beam 2 | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL LIVE FREE 2 TWS | left, right, case | noise control, VoiceAware, voice prompts |
 | JBL Reflect Aero | left, right, case | noise control, VoiceAware, voice prompts |
+
+## Shokz
+
+- **Source:** the maker's app, Shokz 6.3.0 for Android, as read by PairFree `67877f47` (`docs/shokz/PROTOCOL.md`, `data/shokz/research/FINDINGS.md`, sections 1, 2, 3 and 5), which names the classes and screens (rule H2, one official
+  source). Gadgetbridge `a96c488` (`service/devices/shokz`) asks the batteries the same way and reads a level the same way. Read 2027-01-01.
+- **Tried on a real one:** by nobody that we know of. The app and `dcx` say so.
+- **Link:** the serial service the model's app takes: the serial port for the OpenFit and OpenFit SE, `FC4A` for the newer ones, `FEF0` for the rest. Recognised by the whole Bluetooth name.
+- **Frames:** `A5 5A`, the length, a CRC-16/MAXIM and fields of four bytes: the direction (1 set, 2 get, 3 told by the earbuds), the command and the value.
+- **Sent:** firmware 02, batteries 03, case 0B; for each setting its own read, and a change (the command with bit `0x4000`) with one byte and three bytes of 0. A change counts when the value is read back.
+- **Battery:** the earbuds tell a level of 1 to 9, which is 20 to 100 percent; the case a percentage. The app's formula makes 0 into 10 percent, but the same project's session takes 1 and above alone, so 0 is shown as not known.
+- **Never sent:** what resets, renames, finds the earbuds by sound, erases what is stored, sets up Wi-Fi or updates the firmware. Each has its reason in `guard.rs`.
+- **Not built:** the button controls (one choice writes two messages), the equalizers (another page), automatic power off, and two devices at once (turning it off needs this computer's address).
+- **Left out:** the original OpenRun Pro, which speaks another protocol, and names too short to be told from another device. The case of the OpenFit 2 AI is read on another scale, so it is not shown.
+- **Needed from an owner:** a recording of the app with one model, with its firmware: the opening answers, and one change of each setting with the value read back.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| OpenFit by Shokz | left, right, case | batteries and firmware only |
+| OpenFit SE by Shokz | left, right, case | batteries and firmware only |
+| OpenFit Air by Shokz | left, right, case | volume on hold, ignoring touches while fitting |
+| OpenFit Air SE by Shokz | left, right, case | volume on hold, ignoring touches while fitting |
+| OpenFit 2 by Shokz | left, right, case | spatial audio |
+| OpenFit 2+ by Shokz | left, right, case | spatial audio, call noise reduction |
+| OpenFit 2 SE by Shokz | left, right, case | spatial audio |
+| OpenFit Pro by Shokz | left, right, case | noise control, spatial audio, in-ear detection, audio delay |
+| OpenFit 2 AI by Shokz | left, right | batteries and firmware only |
+| OpenFit Air 2 by Shokz | left, right, case | call noise reduction, audio delay |
+| OpenDots ONE by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction |
+| OpenDots ONE SE by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction |
+| OpenDots 2 by Shokz | left, right, case | spatial audio, in-ear detection, drop alert, both channels in one earbud, either earbud in either ear |
+| OpenDots Air by Shokz | left, right, case | spatial audio, in-ear detection, call noise reduction, either earbud in either ear |
+| OpenRun Pro 2 by Shokz | one | batteries and firmware only |
+| OpenRun Pro 2s by Shokz | one | spatial audio |
+| OpenRun Air 2 by Shokz | one | call noise reduction |
+| OpenSwim Pro by Shokz | one | batteries and firmware only |
+| OpenSwim Pro 2 by Shokz | one | batteries and firmware only |
+| OpenTri by Shokz | one | batteries and firmware only |
+| OpenMeet by Shokz | one | button sounds, busy light, refusing calls, mute reminder |
+| OpenMeet2 by Shokz | one | button sounds, busy light, refusing calls, mute reminder, lift to mute |
+| OpenComm2 by Shokz_II | one | batteries and firmware only |
+| OpenComm2 by Shokz_MER | one | batteries and firmware only |
+
+## Skullcandy
+
+- **Source:** the maker's app, Skullcandy 5.0.6 for Android, as read by PairFree `67877f47` (`docs/skullcandy/PROTOCOL.md`, sections 9, 14 and 16), which names the classes (rule H2, one official source). Read 2027-01-01.
+- **Tried on a real one:** by nobody that we know of. The app and `dcx` say so.
+- **Link:** Airoha's serial service as the SDK has it for the Rail, `FFEEDDCC-BBAA-9988-7766-554433221100`. The Rail ANC's entry cannot be read and is taken to be the same: a Rail ANC that does not list it is not opened. The name alone ("Rail") opens nothing.
+- **Frames:** Airoha's RACE, as JBL's models with these chips.
+- **Sent:** which earbud leads 0CD4, its battery 0CD6, the case 000B.
+- **Noise control is closed (2027-01-01).** The reading writes filter 4 for transparency and reads 9 to 11 as it. On Airoha's chips 4 is a noise cancelling filter, so the reading contradicts itself; and it writes mode byte 0, which a real AB1562 of another maker dropped its link on.
+- **Battery:** the leading earbud and the case. The other earbud's comes only after asking to be told of changes, which is not sent; the page says that the model does not report it.
+- **Not built:** the strength sliders, multipoint (no read of it), buttons, equalizer, voice control.
+- **Left out:** the other models of the app: Grind, Grind Fuel, Push Active and Crusher ANC 2 speak text lines (`AT.UIAUDIO`) whose reply lines do not say which setting they answer; Method 360 and 540 ANC and Crusher 1080 ANC speak Skullcandy's own remote calls, some behind a second pairing; the Qualcomm and BES models and the rest have no service named for them.
+- **Needed from an owner:** a recording of the app with one of them: the service it opens, the battery answers, and noise control switched once each way.
+
+| Model | Batteries | Settings |
+| :--- | :--- | :--- |
+| Rail | leading earbud, case | batteries and firmware only |
+| Rail ANC | leading earbud, case | batteries and firmware only |
 
 ## Looked at and not built
 
 | Brand | What is missing |
 | :--- | :--- |
 | boAt | One reading of its app exists (PairFree, `docs/boat/PROTOCOL.md`), for five chip families. BES models need a key agreement and encryption; JieLi models a key inside the maker's app, which we do not take. The simple family (WuQi) names a service that a real Nirvana Ion does not list (its issue 336). Needed: a recording of the app with one WuQi or Bluetrum model |
+
+## Searched again 2027-01-01
+
+PairFree `67877f4`, OpenSCQ30 `b9d2bab`, Gadgetbridge `a96c488`, SonyHeadphonesClient `04fedec`, GalaxyBudsClient `b5906c4`, and web searches. gadgetbridge.org was not reachable. No maker's app was downloaded. Nothing here was tried on hardware.
+
+- **Baseus: the serial models are built (2027-01-01), see above; the Bluetooth LE ones are not.** What was found first (PairFree, `docs/baseus/`): Noise control on about 50 models and game mode on about 36: models whose serial frames carry a length and a CRC (`TRANSPORT.md` L16-L45), models over Bluetooth LE, and direct serial ones (whose message lengths that reading takes from the MH1, an assumption). Commands in `COMMANDS.md`. Gadgetbridge also has the Bowie MC1 from a recording.
+- **QCY: nothing new.** The 10 shared names need the advert's maker id, which our link does not pass on (`docs/qcy/PROTOCOL.md` L27-L56). The T13 Pro is an eleventh such name.

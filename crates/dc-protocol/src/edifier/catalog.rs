@@ -102,8 +102,10 @@ pub struct Protocol {
     pub battery: BatterySource,
     /// Whether it is known to answer the firmware version request.
     pub version: bool,
-    /// Its noise control; `None` when it has none, or none we can read: it is never asked then.
+    /// Its noise control; `None` when it has none, or none we can read: it is never asked then, unless `asks_group`.
     pub noise: Option<NoiseControl>,
+    /// Whether noise control is asked for to learn which group the device has ([`super::menus`]).
+    pub asks_group: bool,
     /// Its sound modes (game mode).
     pub sound_modes: Option<Choices<SoundMode>>,
     /// Its equalizer presets.
@@ -176,6 +178,7 @@ pub static FAMILY: Protocol = Protocol {
     sound_modes: None,
     equalizer: None,
     ldac: false,
+    asks_group: false,
 };
 
 /// What a device whose model is not known is called.
@@ -305,6 +308,7 @@ const V1_HEADPHONES: Protocol = Protocol {
     sound_modes: Some(game(&[SoundMode::Music, SoundMode::Game])),
     equalizer: None,
     ldac: false,
+    asks_group: false,
 };
 
 /// The W820NB Double Gold: the log of Edifier's app with real headphones, mEDIFIER
@@ -318,6 +322,7 @@ const DOUBLE_GOLD: Protocol = Protocol {
         EqPreset::Rock,
     ])),
     ldac: true,
+    asks_group: false,
     ..V1_HEADPHONES
 };
 
@@ -365,6 +370,7 @@ const W860NB_PRO: Protocol = Protocol {
     sound_modes: None,
     equalizer: None,
     ldac: false,
+    asks_group: false,
 };
 
 /// The W820NB Plus: edifier-control `README.md` L58-L70 and portal-anc `portal-anc.ps1` L106-L248,
@@ -485,6 +491,7 @@ const EVO_PRO: Protocol = Protocol {
     sound_modes: None,
     equalizer: None,
     ldac: false,
+    asks_group: false,
 };
 
 /// The `FitBuds` Turbo: `HyperEars` `docs/edifier-bes-protocol.md` L152-L168 (frames of real
@@ -590,6 +597,7 @@ const LISTED_EARBUDS: Protocol = Protocol {
     sound_modes: None,
     equalizer: None,
     ldac: false,
+    asks_group: true,
 };
 const LISTED_HEADPHONES: Protocol = Protocol {
     battery: BatterySource::Percent,
@@ -603,10 +611,16 @@ const LISTED_HEADPHONES_XOR: Protocol = Protocol {
     dialect: Dialect::V2Xor,
     ..LISTED_HEADPHONES
 };
-/// The `NeoBuds` Pro: the older frame.
+/// The `NeoBuds` Pro: the older frame, whose reports name no group.
 const LISTED_EARBUDS_V1: Protocol = Protocol {
     dialect: Dialect::V1,
+    asks_group: false,
     ..LISTED_EARBUDS
+};
+/// Open earbuds that clip on are not asked: a real `FitClip Ultra` drops the link on the question.
+const LISTED_CLIP_XOR: Protocol = Protocol {
+    asks_group: false,
+    ..LISTED_EARBUDS_XOR
 };
 /// The W800BT Plus: no serial link in the list, and the two characteristics that we use.
 const LISTED_LOW_ENERGY: Protocol = Protocol {
@@ -681,7 +695,7 @@ pub static MODELS: &[EdifierModel] = &[
     earbuds("NeoBuds Plus", &["neobudsplus"], &FAMILY),
     earbuds("NeoBuds Planar", &["neobudsplanar"], &LISTED_EARBUDS_XOR),
     earbuds("NeoDots", &["neodots"], &LISTED_EARBUDS_XOR),
-    earbuds("LolliClip", &["lolliclip"], &LISTED_EARBUDS_XOR),
+    earbuds("LolliClip", &["lolliclip"], &LISTED_CLIP_XOR),
     earbuds("Comfo C", &["comfoc"], &FAMILY),
     earbuds("Comfo Flex", &["comfoflex"], &FAMILY),
     earbuds("X1 Lite", &["x1lite"], &FAMILY),
@@ -709,6 +723,12 @@ fn key(name: &str) -> String {
 /// The settings that can be changed on the model with this name and that no real one was seen to take.
 #[must_use]
 pub fn not_tried(name: &str) -> &'static [&'static str] {
+    if MODELS
+        .iter()
+        .any(|m| m.name == name && m.protocol.asks_group)
+    {
+        return &["noise control"];
+    }
     match name {
         "NeoBuds Evo" => &["equalizer", "game mode"],
         "NeoBuds Pro 3" => &["noise control"],

@@ -63,12 +63,9 @@ fn the_weaker_strengths_go_out_with_the_row_of_a_trial_alone() {
     }
 }
 
-/// The block of the noise control in a recorded state (`captures/d1202_01.83.txt`, `a3955_01.61.txt`).
+/// The block of the noise control in a recorded state (`captures/a3955_01.61.txt`).
 fn block(model: &SoundcoreModel) -> Vec<u8> {
-    let text = match model.name {
-        "P31i" => include_str!("../soundcore/captures/d1202_01.83.txt"),
-        _ => include_str!("../soundcore/captures/a3955_01.61.txt"),
-    };
+    let text = include_str!("../soundcore/captures/a3955_01.61.txt");
     let state = text
         .lines()
         .find_map(|l| l.strip_prefix("< 0101 "))
@@ -81,7 +78,9 @@ fn block(model: &SoundcoreModel) -> Vec<u8> {
 fn a_soundcore_block_goes_back_byte_for_byte_but_for_the_mode() {
     use sc::guard::{check_model, read_only};
     use sc::messages::Request;
-    for name in ["P31i", "P40i"] {
+    // The P31i needs no trial since 2027-01-01: the maker's app has its noise control (PairFree docs/soundcore/PROTOCOL.md L733, 67877f4).
+    assert_eq!(tried("P31i"), None);
+    for name in ["P40i"] {
         assert_eq!(tried(name).unwrap().trial, BudsTrial::NoiseMode);
         let plain = SOUNDCORE_MODELS.iter().find(|m| m.name == name).unwrap();
         let open = soundcore(plain.id, true).unwrap();

@@ -921,6 +921,8 @@ fn batteries(s: &HeadsetSnapshot) -> Vec<(&'static str, String)> {
         // As of when an earbud was last put in.
         Part::Case => "Battery, case (old)",
         Part::Single => "Battery",
+        Part::FirstEarbud => "Battery, earbud 1",
+        Part::SecondEarbud => "Battery, earbud 2",
     };
     let parts = &s.peripheral.batteries;
     parts

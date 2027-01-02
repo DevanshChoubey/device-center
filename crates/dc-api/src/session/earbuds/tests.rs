@@ -1523,3 +1523,383 @@ async fn a_curve_cut_off_by_the_link_is_said_to_be_taken_in_part() {
     earbuds_unreadable(&mut s, model_by_name(H3).unwrap(), &ReadError::NotConnected);
     assert_eq!(cut(&s), Some(choice));
 }
+
+/// A message of a wrapped Baseus model, as `BaseusTalk`'s tests build one (PairFree 67877f47): `78 9C`, the length, `02`, a
+/// category, the size, the record, CRC-16/MODBUS high byte first.
+fn baseus_frame(category: u8, record: &[u8]) -> String {
+    let len = u8::try_from(record.len()).unwrap();
+    let mut out = vec![0x78, 0x9C, 0, len.wrapping_add(9), 2, category, len];
+    out.extend(record);
+    let mut crc: u16 = 0xFFFF;
+    for byte in &out {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    out.extend(crc.to_be_bytes());
+    line(&out)
+}
+
+fn baseus_in(record: &str) -> String {
+    format!("in{}", baseus_frame(1, &hex(record)))
+}
+
+fn baseus_out(category: u8, record: &str) -> String {
+    format!("out{}", baseus_frame(category, &hex(record)))
+}
+
+/// Derived from the reading's layouts with values of ours: a Bowie M4s is read and changed, and the kind of transparency that it
+/// told goes back with the change.
+#[tokio::test(start_paused = true)]
+async fn a_wrapped_baseus_is_read_and_changed() {
+    let lines = [
+        (0, baseus_out(1, "19")),
+        (10, baseus_in("19 00 10 12 10 12")),
+        (10, baseus_out(1, "02")),
+        (20, baseus_in("02 46 00 50 01")),
+        (30, baseus_out(1, "33")),
+        (40, baseus_in("33 01 66 02")),
+        (40, baseus_out(1, "23")),
+        (50, baseus_in("23 00")),
+        (1200, baseus_out(3, "34 02 02")),
+        (2200, baseus_out(1, "33")),
+        (2210, baseus_in("33 02 ff 02")),
+    ];
+    let e = connect("Baseus Bowie M4s", &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::FirstEarbud, Some(70)),
+            (Part::SecondEarbud, Some(80))
+        ]
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(NOISE), is(Choice::Indoor));
+    assert_eq!(e.value(What::GameMode), is(Choice::Off));
+    assert_eq!(e.set(NOISE, Choice::Transparency).await, CONFIRMED);
+    assert_eq!(e.value(NOISE), is(Choice::Transparency));
+    e.check();
+}
+
+/// A Shokz frame as `PairFree` 67877f47 `docs/shokz/PROTOCOL.md` lays it out: direction 1 set, 2 get, 3 told of its own.
+fn shokz(way: &str, direction: u32, id: u32, value: &[u8]) -> String {
+    let n = u32::try_from(value.len()).unwrap();
+    let mut body = Vec::new();
+    for field in [1, n.wrapping_add(32), 2, 4, direction, 3, 4, id, 4, n] {
+        body.extend(field.to_le_bytes());
+    }
+    body.extend(value);
+    let mut crc: u16 = 0;
+    for byte in &body {
+        crc ^= u16::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 0 {
+                crc >> 1
+            } else {
+                (crc >> 1) ^ 0xA001
+            };
+        }
+    }
+    let mut out = vec![0xA5, 0x5A];
+    out.extend(u16::try_from(n.wrapping_add(44)).unwrap().to_le_bytes());
+    out.extend([1, 0, 0, 0]);
+    out.extend(u16::try_from(n.wrapping_add(40)).unwrap().to_le_bytes());
+    out.extend((!crc).to_le_bytes());
+    out.extend(body);
+    format!("{way}{}", line(&out))
+}
+
+/// The start of an `OpenFit Air`'s link.
+fn air_start() -> Vec<(u32, String)> {
+    vec![
+        (0, shokz("out", 2, 0x02, &[])),
+        (10, shokz("in", 2, 0x02, b"\x001.2")),
+        (10, shokz("out", 2, 0x03, &[])),
+        (20, shokz("in", 2, 0x03, &[0, 7, 9])),
+        (20, shokz("out", 2, 0x0B, &[])),
+        (30, shokz("in", 2, 0x0B, &[0, 55])),
+        (30, shokz("out", 2, 0x27, &[])),
+        (40, shokz("in", 2, 0x27, &[0, 1])),
+        (40, shokz("out", 2, 0x36, &[])),
+        (50, shokz("in", 2, 0x36, &[0, 0])),
+    ]
+}
+
+/// Rule H5: only an acknowledgement, an old message again, a late answer, an update nobody asked for, and a change with its
+/// read-back. The values are ours.
+#[tokio::test(start_paused = true)]
+async fn a_shokz_change_counts_only_when_read_back() {
+    let mut lines = air_start();
+    lines.extend([
+        (1000, shokz("out", 1, 0x28, &[0, 0, 0, 0])),
+        // the earbuds only say that they took it, and then the old value again
+        (1010, shokz("in", 1, 0x28, &[0])),
+        (2000, shokz("out", 2, 0x27, &[])),
+        (2010, shokz("in", 2, 0x27, &[0, 1])),
+        (5000, shokz("out", 2, 0x27, &[])),
+        // late, with the new value
+        (7000, shokz("in", 2, 0x27, &[0, 0])),
+        // told of their own
+        (9000, shokz("in", 3, 0x03, &[3, 4])),
+    ]);
+    let e = connect("OpenFit Air by Shokz", &lines).await;
+    assert_eq!(
+        e.levels(),
+        [
+            (Part::Left, Some(80)),
+            (Part::Right, Some(100)),
+            (Part::Case, Some(55))
+        ]
+    );
+    let is = |choice| Some(WriteState::Confirmed(choice));
+    assert_eq!(e.value(What::HoldVolume), is(Choice::Off));
+    assert_eq!(e.set(What::HoldVolume, Choice::On).await, CONFIRMED);
+    assert_eq!(e.value(What::HoldVolume), is(Choice::On));
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        e.levels()[..2],
+        [(Part::Left, Some(40)), (Part::Right, Some(50))]
+    );
+    e.check();
+}
+
+/// The Airoha SDK models and the Rail: the leading earbud's battery alone, an answer that is only a status, the level told
+/// later and again, and one told of its own. The other earbud is not asked, which is said as such.
+#[tokio::test(start_paused = true)]
+async fn the_ones_that_ask_one_earbud_say_so_of_the_other() {
+    for (name, case) in [("TOZO-NC9 Plus", false), ("Rail ANC", true)] {
+        let mut lines = vec![
+            (0, race(0x5A, 0x0CD4, "")),
+            (10, race(0x5B, 0x0CD4, "00 01")),
+            (10, race(0x5A, 0x0CD6, "00")),
+            (20, race(0x5B, 0x0CD6, "00")),
+            (20, race(0x5D, 0x0CD6, "00 00 50")),
+            // the same again, and late
+            (30, race(0x5D, 0x0CD6, "00 00 50")),
+        ];
+        if case {
+            lines.extend([
+                (40, race(0x5A, 0x000B, "")),
+                (50, race(0x5B, 0x000B, "00 28")),
+            ]);
+        }
+        // a level of their own, and one about the earbud that was not asked about
+        lines.extend([
+            (4000, race(0x5D, 0x0CD6, "00 00 46")),
+            (4010, race(0x5D, 0x0CD6, "00 01 11")),
+        ]);
+        let e = connect(name, &lines).await;
+        sleep(Duration::from_secs(5)).await;
+        assert_eq!(
+            e.levels()[..2],
+            [(Part::Left, None), (Part::Right, Some(70))]
+        );
+        let state = e.state.borrow();
+        let left = &state.battery[0].reading;
+        assert!(
+            matches!(left, Reading::Unsupported { .. }),
+            "{name}: {left:?}"
+        );
+        drop(state);
+        assert!(e.set(NOISE, Choice::Off).await.is_err(), "{name}");
+        e.check();
+    }
+}
+
+// The five ways a change of a Baseus model can go (rule H5), in both framings. derived-doc: PairFree 67877f47
+// `docs/baseus/COMMANDS.md` and `TRANSPORT.md`; the values and times are ours.
+
+/// One framing: a model of it, a question, an answer and a change.
+struct Framing {
+    name: &'static str,
+    ask: fn(&str) -> String,
+    says: fn(&str) -> String,
+    change: fn(&str) -> String,
+}
+
+const FRAMINGS: [Framing; 2] = [
+    Framing {
+        name: "Baseus Bowie M4s",
+        ask: |id| baseus_out(1, id),
+        says: baseus_in,
+        change: |record| baseus_out(3, record),
+    },
+    Framing {
+        name: "Baseus Bowie MH1",
+        ask: |id| format!("out ba {id}"),
+        says: |record| format!("in aa {record}"),
+        change: |record| format!("out ba {record}"),
+    },
+];
+
+impl Framing {
+    /// Until everything is read: noise control is indoor, game mode and (on the headphones) bass are off.
+    fn start(&self) -> Vec<(u32, String)> {
+        let mut out = vec![
+            (0, (self.ask)("19")),
+            (10, (self.says)("19 00 10 12 10 12")),
+            (10, (self.ask)("02")),
+        ];
+        let earbuds = self.name.ends_with("M4s");
+        if earbuds {
+            out.push((30, (self.says)("02 46 00 50 01")));
+        } else {
+            out.push((30, (self.says)("02 46 00 00 01")));
+        }
+        out.extend([
+            (30, (self.ask)("33")),
+            (40, (self.says)("33 01 66")),
+            (40, (self.ask)("23")),
+            (50, (self.says)("23 00")),
+        ]);
+        if !earbuds {
+            out.extend([(50, (self.ask)("53")), (60, (self.says)("53 00"))]);
+        }
+        out
+    }
+
+    /// The change to transparency, as it goes out.
+    fn to_transparency(&self) -> String {
+        (self.change)("34 02 ff")
+    }
+}
+
+async fn change_with(framing: &Framing, after: Vec<(u32, String)>) -> (Device, Outcome) {
+    let lines = [framing.start(), after].concat();
+    let e = connect(framing.name, &lines).await;
+    let outcome = e.set(NOISE, Choice::Transparency).await;
+    (e, outcome)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_change_is_confirmed_by_its_read_back() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (210, (f.says)("34 01")),
+                (1200, (f.ask)("33")),
+                (1210, (f.says)("33 02 ff")),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, CONFIRMED, "{}", f.name);
+        assert_eq!(
+            e.value(NOISE),
+            Some(WriteState::Confirmed(Choice::Transparency))
+        );
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_acknowledgement_alone_confirms_nothing() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (210, (f.says)("34 01")),
+                (1200, (f.ask)("33")),
+                (4200, (f.ask)("33")),
+                (7200, (f.ask)("33")),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_that_tells_the_old_value_again_has_not_confirmed() {
+    for f in FRAMINGS {
+        let old = || (f.says)("33 01 66");
+        let (e, outcome) = change_with(
+            &f,
+            vec![
+                (200, f.to_transparency()),
+                (1200, (f.ask)("33")),
+                (1210, old()),
+                (4200, (f.ask)("33")),
+                (4210, old()),
+                (7200, (f.ask)("33")),
+                (7210, old()),
+            ],
+        )
+        .await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
+        assert_eq!(
+            e.value(NOISE),
+            Some(WriteState::NotConfirmed {
+                requested: Choice::Transparency,
+                last_confirmed: Choice::Indoor
+            }),
+            "{}",
+            f.name
+        );
+        e.check();
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_baseus_that_tells_the_change_on_its_own_has_confirmed_it() {
+    for f in FRAMINGS {
+        let (e, outcome) = change_with(
+            &f,
+            vec![(200, f.to_transparency()), (600, (f.says)("33 02 ff"))],
+        )
+        .await;
+        assert_eq!(outcome, CONFIRMED, "{}", f.name);
+        e.check();
+    }
+}
+
+// A question of a refresh got no answer. Its answer comes after the change, saying what was asked for: it may be from before
+// the change, so the value is asked for once more, and that says the old one.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_confirms_nothing_on_a_baseus() {
+    for f in FRAMINGS {
+        let mut lines = f.start();
+        lines.extend([(200, (f.ask)("19")), (210, (f.says)("19 00 10 12 10 12"))]);
+        lines.extend([(210, (f.ask)("02"))]);
+        if f.name.ends_with("M4s") {
+            lines.push((230, (f.says)("02 46 00 50 01")));
+        } else {
+            lines.push((230, (f.says)("02 46 00 00 01")));
+        }
+        // No answer to the noise control, then the rest.
+        lines.extend([
+            (230, (f.ask)("33")),
+            (2230, (f.ask)("23")),
+            (2240, (f.says)("23 00")),
+        ]);
+        if !f.name.ends_with("M4s") {
+            lines.extend([(2240, (f.ask)("53")), (2250, (f.says)("53 00"))]);
+        }
+        let old = || (f.says)("33 01 66");
+        lines.extend([
+            (2300, f.to_transparency()),
+            (2400, (f.says)("33 02 ff")),
+            (2400, (f.ask)("33")),
+            (2410, old()),
+            (5300, (f.ask)("33")),
+            (5310, old()),
+            (8300, (f.ask)("33")),
+            (8310, old()),
+            (11300, (f.ask)("33")),
+        ]);
+        let e = connect(f.name, &lines).await;
+        e.commands.send(SessionCommand::Refresh).await.unwrap();
+        sleep(Duration::from_millis(2100)).await;
+        let outcome = e.set(NOISE, Choice::Transparency).await;
+        assert_eq!(outcome, NOT_CONFIRMED, "{}", f.name);
+        e.check();
+    }
+}

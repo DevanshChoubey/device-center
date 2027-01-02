@@ -512,3 +512,21 @@ async fn the_settings_of_the_a20i_are_confirmed_by_the_state() {
         takes([0x39, 0x48], A20I, setting, (command, body), (at, reported)).await;
     }
 }
+
+// derived-doc: PairFree docs/soundcore/PROTOCOL.md L733-L739 (67877f4, read 2027-01-01) for the P31i's block of eight bytes, on its recorded
+// state (dc-protocol captures/d1202_01.83.txt); the state after is derived, with the changed byte.
+#[tokio::test(start_paused = true)]
+async fn the_noise_control_of_a_p31i_is_confirmed_by_the_state() {
+    const P31I: &str =
+        include_str!("../../../../../dc-protocol/src/soundcore/captures/d1202_01.83.txt");
+    let normal = "02 50 00 00 00 00 00 00";
+    let setting = S::Ambient(AmbientMode::Normal);
+    takes(
+        [0x12, 0x02],
+        P31I,
+        setting,
+        ("06 81", normal),
+        (119, normal),
+    )
+    .await;
+}
