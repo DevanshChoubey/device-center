@@ -422,3 +422,125 @@ fn putting_back_says_when_it_was_not_stored() {
     assert_eq!(done, Ok(WriteOutcome::NotStored));
     assert!(rig.says_not_stored());
 }
+
+/// The same mouse after this program was started again, `days` later: the memory of a mouse rests between changes.
+fn restarted(mouse: &Mouse, dir: &tempfile::TempDir, days: i64) -> (Rig, DeviceId) {
+    let rig = rig(mouse.clone());
+    rig.clock.advance(days.saturating_mul(86_400_000));
+    rig.service.keep_backups_in(dir.path());
+    let id = rig.one().peripheral.id;
+    (rig, id)
+}
+
+impl Rig {
+    /// The mouse now uses this profile.
+    fn profile(&self, number: u8) {
+        self.mouse.with(|m| {
+            let said = m.says.get_mut(&bytes(PROFILE)[..3]).unwrap();
+            said[10] = number;
+        });
+    }
+
+    fn read_keys(&self, id: DeviceId) {
+        self.clock.advance(2_000);
+        self.service.read_keys(id).wait().unwrap();
+    }
+
+    /// The back button does what it did when it was new.
+    fn as_new(&self, id: DeviceId) -> Result<WriteOutcome, ApiError> {
+        self.clock.advance(2_000);
+        let to = KeyChange::Original;
+        self.service.set_key(id, KeyPosition(2), to).wait()
+    }
+
+    /// It lost its power: what it did not store is gone.
+    fn forgets(&self) {
+        let mut answer = bytes(KEYS);
+        answer.resize(64, 0);
+        self.mouse
+            .with(|m| m.says.insert(answer[..3].to_vec(), answer));
+    }
+}
+
+#[test]
+fn what_one_profile_did_not_store_is_not_stored_from_another() {
+    let save = bytes("50 03 00 00 00 00");
+    let (rig, id, _dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    rig.sent();
+    rig.store(Store::Does);
+    rig.profile(1);
+    rig.read_keys(id);
+    assert!(!rig.says_not_stored());
+    // It does that already there, and nothing of ours waits there.
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), Vec::<Vec<u8>>::new());
+    rig.profile(0);
+    rig.read_keys(id);
+    assert!(rig.says_not_stored());
+    assert_eq!(rig.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(rig.sent(), [save]);
+}
+
+#[test]
+fn a_change_that_was_not_stored_is_still_told_after_a_restart() {
+    let save = bytes("50 03 00 00 00 00");
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+
+    // Also when nothing is read before it is asked again, as by a second run of `dcx`.
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(second.sent(), std::slice::from_ref(&save));
+
+    let (third, id) = restarted(&first.mouse, &dir, 2);
+    third.read_keys(id);
+    assert!(third.says_not_stored());
+    third.store(Store::Does);
+    assert_eq!(third.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(third.sent(), std::slice::from_ref(&save));
+
+    let (fourth, id) = restarted(&first.mouse, &dir, 3);
+    fourth.read_keys(id);
+    assert!(!fourth.says_not_stored());
+    assert_eq!(fourth.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(fourth.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_change_that_the_mouse_lost_is_forgotten() {
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    first.forgets();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    assert_eq!(second.as_new(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+    assert!(!second.says_not_stored());
+}
+
+#[test]
+fn a_note_that_cannot_be_read_does_not_mean_stored() {
+    let save = bytes("50 03 00 00 00 00");
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    let note = dir
+        .path()
+        .join("key-backups")
+        .join(format!("{id}-0.unstored"));
+    assert!(note.is_file(), "the note is beside the copy");
+    std::fs::write(&note, "not a note").unwrap();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.store(Store::Does);
+    second.read_keys(id);
+    assert!(second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), [save]);
+    assert!(!note.exists());
+}

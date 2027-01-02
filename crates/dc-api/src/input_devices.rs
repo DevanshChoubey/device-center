@@ -784,8 +784,8 @@ struct Known {
     /// The device has another interface that looks the same.
     twins: bool,
     keys_read: BTreeMap<u8, KeysRead>,
-    /// A change that a device does and did not say it stored, by slot, and what the buttons did then.
-    unstored: BTreeMap<u8, (KeyRequest, KeyMap)>,
+    /// Notes of what was not stored that could not be written to disk, by slot and profile ([`backups::Unstored`]).
+    unstored: BTreeMap<(u8, u8), backups::Unstored>,
     /// The profile each used when everything was last read, or when it was last looked at (`live.rs`).
     in_use: BTreeMap<u8, u8>,
     /// The macros that were begun since it was plugged in, and while its mouse was on: nothing else tells the mouse from

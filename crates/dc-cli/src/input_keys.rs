@@ -6,7 +6,7 @@ use clap::Subcommand;
 use dc_api::input_devices::{
     self, ByDepth, Counts, DeeperChange, DepthChange, DepthKey, DepthPoints, InputDevices,
     InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition,
-    KeySet, KeyStroke, NOT_STORED, OlderCopy, PressDepth, RapidDistances,
+    KeySet, KeyStroke, KeyWrite, NOT_STORED, OlderCopy, PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -378,6 +378,10 @@ fn show(devices: &InputDevices, query: &str, json: bool) -> Result<u8, Failure> 
         }
         for text in device.keys.iter().flat_map(key_lines) {
             say(&text)?;
+        }
+        let change = device.keys.as_ref().and_then(|k| k.change.as_ref());
+        if matches!(change, Some(KeyWrite::NotStored { .. })) {
+            say(NOT_STORED)?;
         }
         let not_tried = [
             device.may_be_wrong(),

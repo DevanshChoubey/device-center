@@ -362,8 +362,8 @@ pub(in crate::input) struct Buttons {
     outcome: Option<KeyOutcome>,
     /// Whether the mouse said that it stored the change.
     saved: bool,
-    /// An earlier change is not stored: store, also when nothing is written.
-    unstored: bool,
+    /// What each profile did not store ([`KeyDialog::hear_unstored`]).
+    unstored: Vec<(u8, Vec<RawKey>)>,
 }
 
 impl Buttons {
@@ -383,7 +383,7 @@ impl Buttons {
             pending: None,
             outcome: None,
             saved: false,
-            unstored: false,
+            unstored: Vec::new(),
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -560,7 +560,7 @@ impl Buttons {
         if self.rounds == 0 {
             return match self.decide(&reading) {
                 Err(why) => self.end(KeyOutcome::Refused(why)),
-                Ok(()) if self.writes.is_empty() && self.unstored => {
+                Ok(()) if self.writes.is_empty() && self.holds(&reading.raw) => {
                     // The same question before it as after a change.
                     self.rounds = 1;
                     self.at = At::Check;
@@ -585,6 +585,13 @@ impl Buttons {
         self.rounds = self.rounds.saturating_add(1);
         self.rest = Some(REST);
         self.look();
+    }
+
+    /// Whether the profile in use still does a change of ours that it did not store.
+    fn holds(&self, now: &[RawKey]) -> bool {
+        self.unstored.iter().any(|(profile, keys)| {
+            *profile == self.profile && (keys.is_empty() || keys.iter().any(|k| now.contains(k)))
+        })
     }
 
     /// The buttons are read: what is to be written?
@@ -715,8 +722,8 @@ impl Buttons {
 }
 
 impl KeyDialog for Buttons {
-    fn store_again(&mut self) {
-        self.unstored = true;
+    fn hear_unstored(&mut self, held: Vec<(u8, Vec<RawKey>)>) {
+        self.unstored = held;
     }
 
     fn next(&mut self) -> Option<Exchange> {

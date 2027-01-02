@@ -12,13 +12,15 @@ use std::time::Instant;
 use dc_core::by_depth::ByDepth;
 use dc_core::layers::{self, NoWay};
 use dc_core::{DeviceId, Freshness, ReadError, Reading, Timestamp};
-use dc_protocol::input::keys::{self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged};
+use dc_protocol::input::keys::{
+    self, KeyBackup, KeyDialog, KeyOutcome, KeyReading, NotChanged, RawKey,
+};
 use dc_protocol::input::macros::{self, MacroCopy, Use as MacroUse};
 use dc_protocol::input::settings::{self, Dialog, Settings};
 use dc_protocol::input::{Family, Model};
 use dc_transport::input::HidError;
 
-use super::backups::{Backups, Failure, Kept, older};
+use super::backups::{self, Backups, Failure, Kept, older};
 use super::check::{ChangeNote, changes_something};
 use super::deep_words::no_depth;
 use super::macro_copies::Kept as Ours;
@@ -477,6 +479,9 @@ impl KeyRequest {
         }
     }
 }
+
+/// More profiles than any device with a note has.
+const MOST_PROFILES: u8 = 8;
 
 /// What is said of [`KeyWrite::NotStored`]: the words of the mock, scene `in-buttons-unstored`.
 pub const NOT_STORED: &str = "It works now. The mouse did not say that it stored it, so it may be gone after you unplug the mouse or switch it off.";
@@ -1791,7 +1796,9 @@ impl Desk<'_> {
                 wooting,
             },
         );
-        known.warn_unstored(slot);
+        if let Some(backups) = backups {
+            known.lost_unstored(slot, reading, backups);
+        }
     }
 
     /// The device could not be asked for its keys: what it said before is not current any more.
@@ -2090,9 +2097,9 @@ impl Desk<'_> {
         backups: &Backups,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
-        if known.unstored.contains_key(&slot) {
-            dialog.store_again();
-        }
+        let held =
+            (0..MOST_PROFILES).filter_map(|p| Some((p, known.unstored(slot, p, backups)?.keys)));
+        dialog.hear_unstored(held.collect());
         let now = self.clock.now();
         if let Some(keys) = known.keys(slot) {
             keys.change = Some(KeyWrite::Pending {
@@ -2128,7 +2135,7 @@ impl Desk<'_> {
             round_ended(id, reading.map.profile, backups, profile_done);
         }
         let result = self.changed(known, slot, requested, &heard, backups);
-        known.stored_or_not(slot, requested, &heard.outcome);
+        known.stored_or_not(slot, requested, &heard.outcome, backups);
         if had && result.is_ok() {
             // The DPI and the polling rate went back with the buttons. A failure is told by the settings.
             let _ = self.read(known, slot);
@@ -2217,12 +2224,7 @@ impl Desk<'_> {
                 })
             }
             KeyOutcome::NotConfirmed(_) => {
-                let change = if unsent {
-                    None
-                } else {
-                    not_confirmed(Vec::new())
-                };
-                ended(known, change);
+                ended(known, not_confirmed(Vec::new()).filter(|_| !unsent));
                 let error = self.keys_unknown(known, slot, heard.fault());
                 if error == ApiError::Shutdown {
                     return Err(error);
@@ -2279,15 +2281,65 @@ impl Known {
         self.snapshots.get_mut(&slot)?.keys.as_mut()
     }
 
-    /// Notes how storing ended. Only an answer to the command to store takes a warning away.
-    fn stored_or_not(&mut self, slot: u8, requested: KeyRequest, outcome: &KeyOutcome) {
+    /// What the profile of the device in `slot` did not store.
+    fn unstored(&self, slot: u8, profile: u8, backups: &Backups) -> Option<backups::Unstored> {
+        let id = self.snapshots.get(&slot)?.peripheral.id;
+        let held = self.unstored.get(&(slot, profile)).cloned();
+        held.or_else(|| backups.unstored(id, profile))
+    }
+
+    /// Keeps that note, or with `None` drops it. One that the disk does not take stays with this program.
+    fn note_unstored(
+        &mut self,
+        slot: u8,
+        profile: u8,
+        what: Option<backups::Unstored>,
+        backups: &Backups,
+    ) {
+        let Some(id) = self.snapshots.get(&slot).map(|s| s.peripheral.id) else {
+            return;
+        };
+        self.unstored.remove(&(slot, profile));
+        if let Err(failure) = backups.note_unstored(id, profile, what.as_ref()) {
+            let _ = not_kept(failure);
+            if let Some(what) = what {
+                self.unstored.insert((slot, profile), what);
+            }
+        }
+    }
+
+    /// Notes how storing ended. Only an answer to the command to store takes a note away.
+    fn stored_or_not(
+        &mut self,
+        slot: u8,
+        requested: KeyRequest,
+        outcome: &KeyOutcome,
+        backups: &Backups,
+    ) {
         match outcome {
             KeyOutcome::NotStored(reading) => {
-                let what = (requested, reading.map.clone());
-                self.unstored.insert(slot, what);
+                let profile = reading.map.profile;
+                let at = if let KeyRequest::One(position, _) = requested {
+                    Some(position.0)
+                } else {
+                    None
+                };
+                let old = self.unstored(slot, profile, backups);
+                // One that could not be read stays as it is: nothing of the profile is known.
+                if old.as_ref().is_none_or(|o| !o.keys.is_empty()) {
+                    let mut keys = old.map_or_else(Vec::new, |o| o.keys);
+                    let ours =
+                        |k: &&RawKey| at.is_none_or(|at| KeyPosition::from(k.position).0 == at);
+                    for key in reading.raw_keys().iter().filter(ours) {
+                        keys.retain(|k| (k.layer, k.position) != (key.layer, key.position));
+                        keys.push(*key);
+                    }
+                    let what = backups::Unstored { keys, at };
+                    self.note_unstored(slot, profile, Some(what), backups);
+                }
             }
-            KeyOutcome::Confirmed(_) => {
-                self.unstored.remove(&slot);
+            KeyOutcome::Confirmed(reading) => {
+                self.note_unstored(slot, reading.map.profile, None, backups);
             }
             KeyOutcome::Read(_)
             | KeyOutcome::Differs(..)
@@ -2296,20 +2348,45 @@ impl Known {
             | KeyOutcome::NotRead(_)
             | KeyOutcome::NotConfirmed(_) => {}
         }
-        self.warn_unstored(slot);
+        self.warn_unstored(slot, backups);
     }
 
-    /// Says again that a change is not stored, while the device does what it did then and nothing else is to be said.
-    fn warn_unstored(&mut self, slot: u8) {
-        let Some((requested, map)) = self.unstored.get(&slot).cloned() else {
+    /// Says that a change is not stored where the note of the profile that was read stands and nothing else is to be
+    /// said, and takes that back where it does not.
+    fn warn_unstored(&mut self, slot: u8, backups: &Backups) {
+        let Some(keys) = self.snapshots.get(&slot).and_then(|s| s.keys.as_ref()) else {
             return;
         };
-        if let Some(keys) = self.keys(slot)
-            && keys.change.is_none()
-            && keys.map.value() == Some(&map)
-        {
-            keys.change = Some(KeyWrite::NotStored { requested });
+        let Some(profile) = keys.map.value().map(|m| m.profile) else {
+            return;
+        };
+        let note = self.unstored(slot, profile, backups);
+        if let Some(keys) = self.keys(slot) {
+            match note {
+                Some(note) if keys.change.is_none() => {
+                    let requested = note.at.map_or(KeyRequest::PutAllBack, |at| {
+                        KeyRequest::One(KeyPosition(at), KeyChange::Original)
+                    });
+                    keys.change = Some(KeyWrite::NotStored { requested });
+                }
+                None if matches!(keys.change, Some(KeyWrite::NotStored { .. })) => {
+                    keys.change = None;
+                }
+                Some(_) | None => {}
+            }
         }
+    }
+
+    /// Drops what a note says of keys that do something else now: our change of them is gone.
+    fn lost_unstored(&mut self, slot: u8, reading: &KeyReading, backups: &Backups) {
+        let profile = reading.map.profile;
+        if let Some(note) = self.unstored(slot, profile, backups) {
+            let still = note.still(reading.raw_keys());
+            if still.as_ref() != Some(&note) {
+                self.note_unstored(slot, profile, still, backups);
+            }
+        }
+        self.warn_unstored(slot, backups);
     }
 
     /// What the device in `slot` said of its keys is not current any more.

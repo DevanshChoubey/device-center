@@ -387,6 +387,12 @@ pub struct KeyReading {
 type Reacts = (Option<u8>, Option<[u16; 2]>);
 
 impl KeyReading {
+    /// The whole map in bytes, as it was read; empty when it cannot be written back.
+    #[must_use]
+    pub fn raw_keys(&self) -> &[RawKey] {
+        &self.raw
+    }
+
     /// The saved whole-keyboard depth and range on a version 5 Keychron profile.
     #[must_use]
     pub fn profile_depth(&self) -> Option<(PressDepth, DepthLimits)> {
@@ -1210,9 +1216,10 @@ pub trait KeyDialog: Send {
     /// Hears what the person found out on their own device, before anything is asked ([`super::trial`]).
     fn open(&mut self, _opened: &[Opened]) {}
 
-    /// Hears that the device does an earlier change that it did not say it stored: this one is stored also when nothing has
-    /// to be written. Only a dialog that can end in [`KeyOutcome::NotStored`] has anything to do here.
-    fn store_again(&mut self) {}
+    /// Hears of the changes that the device did not say it stored: for each profile, what its keys did then (none when that
+    /// is not known). Where the profile in use still does some of it, what is asked is stored also when nothing has to be
+    /// written. Only a dialog that can end in [`KeyOutcome::NotStored`] has anything to do here.
+    fn hear_unstored(&mut self, _held: Vec<(u8, Vec<RawKey>)>) {}
 
     /// Hears which firmware the USB device says it has (`bcdDevice`), before anything is asked; `None` when the system does not tell.
     fn hear_firmware(&mut self, _firmware: Option<u16>) {}

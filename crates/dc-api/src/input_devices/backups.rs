@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(feature = "desktop")]
 use dc_core::input_keys::{KeyAction, KeyStroke};
 use dc_core::{DeviceId, Timestamp};
-use dc_protocol::input::keys::{self, KeyBackup, KeyReading};
+use dc_protocol::input::keys::{self, KeyBackup, KeyReading, RawKey};
 
 use super::{KeyPosition, OlderCopy};
 
@@ -54,6 +54,30 @@ pub(super) struct Kept {
     pub(super) wooting_jobs: Option<[u8; 32]>,
 }
 
+/// A change that a device does and did not say it stored, as it is noted beside the copy of the profile.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Unstored {
+    /// What each of these does since the change; none when the note could not be read, and then nothing of the
+    /// profile is known to be stored.
+    pub(super) keys: Vec<RawKey>,
+    /// The place that was asked about; `None` for all of them.
+    pub(super) at: Option<u16>,
+}
+
+impl Unstored {
+    /// What still stands when the profile reads `now`: a key that does something else lost our change. `None` when
+    /// nothing is left of it.
+    pub(super) fn still(&self, now: &[RawKey]) -> Option<Self> {
+        let keys: Vec<RawKey> = self
+            .keys
+            .iter()
+            .copied()
+            .filter(|k| now.contains(k))
+            .collect();
+        (self.keys.is_empty() || !keys.is_empty()).then_some(Self { keys, at: self.at })
+    }
+}
+
 /// The id and the profile in the name of a file.
 fn named(name: &str) -> Option<(DeviceId, u8)> {
     let (id, profile) = name.strip_suffix(".json")?.split_once('-')?;
@@ -80,6 +104,56 @@ impl Backups {
 
     fn path(&self, id: DeviceId, profile: u8) -> PathBuf {
         self.0.join(format!("{id}-{profile}.json"))
+    }
+
+    fn note(&self, id: DeviceId, profile: u8) -> PathBuf {
+        self.0.join(format!("{id}-{profile}.unstored"))
+    }
+
+    /// The note of what this profile did not store; `None` when there is none. One that cannot be read says
+    /// that something was not.
+    pub(super) fn unstored(&self, id: DeviceId, profile: u8) -> Option<Unstored> {
+        let mut bytes = Vec::new();
+        let read = File::open(self.note(id, profile))
+            .and_then(|file| file.take(MAX_BYTES).read_to_end(&mut bytes));
+        match read {
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => {
+                tracing::warn!(kind = ?e.kind(), "a note of what was not stored was not read");
+                Some(Unstored::default())
+            }
+            Ok(_) => Some(serde_json::from_slice(&bytes).unwrap_or_default()),
+        }
+    }
+
+    /// Writes or, with `None`, removes that note.
+    pub(super) fn note_unstored(
+        &self,
+        id: DeviceId,
+        profile: u8,
+        what: Option<&Unstored>,
+    ) -> Result<(), Failure> {
+        let path = self.note(id, profile);
+        let Some(what) = what else {
+            return match fs::remove_file(path) {
+                Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+                Err(_) | Ok(()) => Ok(()),
+            };
+        };
+        fs::create_dir_all(&self.0)?;
+        let bytes = serde_json::to_vec(what).map_err(|_| Failure::Io(ErrorKind::InvalidData))?;
+        let temp = path.with_extension(format!("unstored-{}", std::process::id()));
+        let written = create(&temp).and_then(|mut file| {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            fs::rename(&temp, &path)
+        });
+        written.inspect_err(|_| {
+            let _ = fs::remove_file(&temp);
+        })?;
+        #[cfg(unix)]
+        self.sync();
+        Ok(())
     }
 
     /// The copy of this profile; `None` when there is none yet.
