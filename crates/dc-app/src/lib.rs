@@ -660,11 +660,25 @@ fn on_wayland() -> bool {
         && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty())
 }
 
+/// Where small files go that are written often and need not outlast the computer: the session's runtime folder, which
+/// is in memory, where there is one; else `data`.
+fn runtime_dir(data: &std::path::Path) -> std::path::PathBuf {
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from) else {
+        return data.to_owned();
+    };
+    // In a Flatpak only its own folder there outlasts a run of the app.
+    match std::env::var_os("FLATPAK_ID") {
+        Some(id) => runtime.join("app").join(id),
+        None => runtime,
+    }
+}
+
 /// Gives `core` what is kept in the app's folder: the sound presets' old values and the scenes, which can follow the
 /// program in front once the person wants that.
 fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &Waker) -> AppCore {
     use dc_api::desktop::running::{Running, Started};
     let changed = waker.repaint();
+    core.watch_lights_with(waker.repaint());
     core.watch_programs_with(Box::new(move || {
         dc_api::desktop::front::Front::start(std::sync::Arc::clone(&changed))
     }));
@@ -692,8 +706,23 @@ fn with_kept_files(mut core: AppCore, dir: Option<std::path::PathBuf>, waker: &W
     core.one_colour = one_colour::OneColour::start(dir.clone(), waker.repaint());
     let downloads = checks::system_downloads;
     core.actions = actions::ActionHub::start(dir.clone(), downloads, waker.repaint());
+    core.buttons = core::MouseButtons::start(dir.clone(), waker.repaint());
+    core.watch_session_with(dc_api::desktop::session::in_front(waker.repaint()));
+    core.keep_lights_in(dir.clone(), runtime_dir(&dir), waker.repaint());
     core.scenes = scenes::SceneHub::start(dir, downloads, waker.repaint());
     core
+}
+
+/// Gives the buttons of mice back once the app that started this copy is gone (`--give-back-buttons`).
+pub fn give_back_buttons() {
+    // Ctrl-C or a closed terminal of the app must not end this copy with it.
+    dc_api::desktop::session::leave();
+    if let (Some(key), Ok(dir)) = (id_key(), boot::system_data_dir()) {
+        let pipe = std::io::stdin().lock();
+        if let Err(error) = dc_api::input_devices::buttons::give_back_after(pipe, key, &dir) {
+            tracing::warn!(%error, "the buttons could not be given back");
+        }
+    }
 }
 
 /// Runs the app until it quits. When it already runs, brings that window to the front instead.

@@ -18,6 +18,7 @@ mod bose_offer;
 mod bose_own;
 mod bose_snapshot;
 pub mod buds_trials;
+pub mod button_actions;
 
 /// Bose types: its readings, settings and the value types they carry.
 pub mod bose {
@@ -51,8 +52,10 @@ pub mod control;
 /// the headset microphone and codec (`dc-desktop`), for front ends, which import only this crate (rule C1).
 #[cfg(feature = "desktop")]
 pub mod desktop {
+    pub use dc_desktop::ambient;
     #[cfg(feature = "desktop-fake")]
     pub use dc_desktop::fake;
+    pub use dc_desktop::session;
     pub use dc_desktop::{
         DesktopError, caps, codec, front, games, login, mic, notify, output, player, polled,
         programs, running, sandbox, screen, service, shortcuts, soundfix, tray,
@@ -93,6 +96,7 @@ pub mod input_devices;
 pub mod jabra;
 pub mod jbl;
 pub mod json;
+pub mod live_lights;
 mod manager;
 pub mod noise;
 mod not_tried;

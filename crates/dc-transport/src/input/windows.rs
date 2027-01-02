@@ -446,6 +446,14 @@ mod bus {
             self.write(bytes)?.map_err(|e| self.failed(e))
         }
 
+        fn listen(&mut self, wait: Duration) -> Result<Vec<u8>, HidError> {
+            let Open::Reports { links, waiting, .. } = &mut self.open else {
+                return Err(HidError::NotTheListedInterface);
+            };
+            let got = next(self.model, links, wait, waiting);
+            got.map_err(|e| self.failed(e))
+        }
+
         fn fetch(&mut self) -> Result<Vec<u8>, HidError> {
             if dc_protocol::input::unread::is_screen_link(self.model) {
                 return Err(HidError::NotTheListedInterface);

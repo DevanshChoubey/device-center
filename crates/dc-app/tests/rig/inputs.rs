@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use dc_api::connected_inputs::ConnectedInput;
+use dc_api::input_devices::buttons::{ButtonPressed, ButtonsState, Wanted};
 use dc_api::input_devices::picture::{Picture, PictureError};
 use dc_api::input_devices::{
     Colour, DepthLimits, Dpi, DpiStages, Extras, InputDevices, InputField, InputKeys, InputSetting,
@@ -450,6 +451,10 @@ pub struct State {
     pub trial: Option<TrialView>,
     pub trial_asks: Vec<TrialAsk>,
     pub trial_ends: Option<Result<(), ApiError>>,
+    /// What the mice said of their buttons, what was last asked of them and the presses not taken yet.
+    pub button_states: std::collections::BTreeMap<DeviceId, ButtonsState>,
+    pub wanted_buttons: Wanted,
+    pub button_presses: Vec<ButtonPressed>,
 }
 
 /// What the app asked of the macros of a mouse.
@@ -466,6 +471,18 @@ pub enum AskedMacro {
 pub struct Fake(pub Arc<Mutex<State>>);
 
 impl InputService for Fake {
+    fn watch_buttons(&self, wanted: Wanted) {
+        self.0.lock().unwrap().wanted_buttons = wanted;
+    }
+
+    fn button_states(&self) -> std::collections::BTreeMap<DeviceId, ButtonsState> {
+        self.0.lock().unwrap().button_states.clone()
+    }
+
+    fn button_presses(&self) -> Vec<ButtonPressed> {
+        std::mem::take(&mut self.0.lock().unwrap().button_presses)
+    }
+
     fn snapshots(&self) -> Vec<InputSnapshot> {
         self.0.lock().unwrap().list.clone()
     }

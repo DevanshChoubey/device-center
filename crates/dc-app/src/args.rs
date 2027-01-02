@@ -3,6 +3,9 @@
 #[cfg(feature = "replay")]
 use std::path::PathBuf;
 
+/// The argument that only gives the buttons back ([`crate::give_back_buttons`]).
+pub const GIVE_BACK_BUTTONS: &str = "--give-back-buttons";
+
 /// What `device-center` was started with.
 #[derive(Debug, Clone, Default, clap::Parser)]
 #[command(name = "device-center", version, about)]
@@ -18,6 +21,9 @@ pub struct Args {
     /// Start again after an update: waits for the copy that installed it to end (the app's own).
     #[arg(long, hide = true)]
     pub after_update: bool,
+    /// Give the buttons of mice back once the program that started this one is gone (the app's own).
+    #[arg(long, hide = true)]
+    pub give_back_buttons: bool,
     /// Write diagnostics to stderr at this level (off by default): device-center's own, and the
     /// renderer's (frames, surface errors, the GPU adapter). Bluetooth addresses and device
     /// names are never logged.

@@ -4,6 +4,7 @@
 //! (`dc_protocol::input`). On Linux, Windows and macOS.
 
 use std::fmt;
+use std::time::Duration;
 
 use dc_protocol::input::{Frame, Model};
 
@@ -177,6 +178,17 @@ pub trait InputLink: Send {
     /// # Errors
     /// [`HidError`].
     fn fetch(&mut self) -> Result<Vec<u8>, HidError>;
+
+    /// Waits at most `wait` for a report that the device sends by itself, such as that a button is held. Empty when
+    /// none came. Only for reports ([`dc_protocol::input::Channel::Interrupt`]); a link that cannot wait for less
+    /// than its usual time waits that.
+    ///
+    /// # Errors
+    /// [`HidError`].
+    fn listen(&mut self, wait: Duration) -> Result<Vec<u8>, HidError> {
+        let _ = wait;
+        self.fetch()
+    }
 
     /// The version that the USB device says it has (`bcdDevice`): `0x0416` is 4.16. `None` when the system does not tell, and on
     /// Bluetooth.

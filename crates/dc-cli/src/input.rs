@@ -75,6 +75,14 @@ pub(crate) enum InputCommand {
         #[command(subcommand)]
         command: Option<ColoursCommand>,
     },
+    /// The buttons of a Logitech mouse that do actions while Device Center runs. Without a command: all of them. Nothing is written to the
+    /// mouse.
+    Buttons {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+        #[command(subcommand)]
+        command: Option<crate::input_buttons::ButtonsCommand>,
+    },
     /// Send a mouse or keyboard to another computer it knows. It is gone from this one then; the key or button on the device brings it back.
     /// `dcx input more` lists its computers.
     Leave {
@@ -346,6 +354,9 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
         InputCommand::Colours { device, command } => {
             input_colours::run(&devices, device, command.as_ref())
         }
+        InputCommand::Buttons { device, command } => {
+            crate::input_buttons::run(&devices, device, command.as_ref())
+        }
         InputCommand::Leave {
             device,
             computer,
@@ -419,6 +430,7 @@ fn change_of_a_key(
         | InputCommand::Set { .. }
         | InputCommand::More { .. }
         | InputCommand::Colours { .. }
+        | InputCommand::Buttons { .. }
         | InputCommand::Leave { .. }
         | InputCommand::Access { .. }
         | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),

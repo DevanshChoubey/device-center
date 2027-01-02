@@ -136,6 +136,9 @@ pub fn between_windows(core: &mut AppCore, wakes: &Wakes, front: &Front) -> Afte
 /// Closes the links (rule D4) and returns once they are closed, or after the core's limit.
 pub fn shut_down(core: &mut AppCore, wakes: &Wakes) {
     while core.begin_close() == CloseStep::Wait {
+        // What a game, the dark screen or following lights changed goes back by the app's own steps, as it does
+        // while a window draws: with none, nothing else takes them.
+        core.tick();
         wakes.wait(CLOSING_POLL);
     }
 }

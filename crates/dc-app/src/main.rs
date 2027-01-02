@@ -15,6 +15,10 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(e) => e.exit(),
     };
+    if args.give_back_buttons {
+        dc_app::give_back_buttons();
+        return ExitCode::SUCCESS;
+    }
     match dc_app::run(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

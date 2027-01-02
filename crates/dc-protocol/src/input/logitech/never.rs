@@ -31,7 +31,11 @@ pub static NEVER_SENT: &[NeverSent] = &[
         "hidden features",
         "opens functions meant for the maker",
     ),
-    never(0x1B04, "key reassignment", "another part of the app"),
+    never(
+        0x1B04,
+        "key reassignment",
+        "only a diversion that the device does not keep passes, through `Frame::logitech_buttons`",
+    ),
     never(
         0x8071,
         "lights under the program's control",

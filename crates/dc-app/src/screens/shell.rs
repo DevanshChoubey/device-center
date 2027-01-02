@@ -220,6 +220,7 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             None
         }
         Some(Intent::KeyColours(id, step)) => {
+            core.colours_by_hand(id, &step);
             core.input_devices.apply_colours(id, step);
             ui.ctx().request_repaint();
             None
@@ -398,6 +399,16 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             core.apply_one_colour(step)
         }
+        Some(Intent::Live(step)) => {
+            core.apply_live_lights(step);
+            ui.ctx().request_repaint();
+            None
+        }
+        Some(Intent::Buttons(step)) => {
+            let to = core.apply_mouse_buttons(step);
+            ui.ctx().request_repaint();
+            to
+        }
         Some(Intent::Action(step)) => {
             ui.ctx().request_repaint();
             core.apply_action(step)
@@ -473,6 +484,7 @@ pub(super) fn back_of(core: &AppCore, route: Route) -> Route {
             )
         }
         Route::Input(id, InputSub::Macro(_)) => Route::Input(id, InputSub::Macros),
+        Route::Input(id, InputSub::AppButton(_)) => Route::Input(id, InputSub::AppButtons),
         Route::Input(id, InputSub::Ready(Some(_))) => Route::Input(id, InputSub::Ready(None)),
         Route::Input(id, InputSub::Ready(None)) => Route::Input(id, InputSub::Depth),
         Route::Sub(id, _) | Route::Input(id, _) | Route::Check(Some(id)) => Route::Device(id),
@@ -523,6 +535,8 @@ fn leave_a_device_that_is_gone(core: &mut AppCore) {
                 let read = core.input_devices.keys_read_ended(*now);
                 core.input_devices.get(*now).is_some_and(|s| match page {
                     InputSub::Keys => input::has_keys(s, read),
+                    InputSub::AppButtons | InputSub::AppButton(_) => input::is_app_mouse(s),
+                    InputSub::FollowLights => dc_api::live_lights::can_follow(s),
                     InputSub::Depth | InputSub::Ready(_) => input::has_depths(s, read),
                     InputSub::Jobs => input::has_jobs(s, read),
                     InputSub::Access => input::access::access_page(s).is_some(),
@@ -896,6 +910,11 @@ fn screen(
         }
         Route::Input(id, page) => core.input_devices.get(id).and_then(|s| match page {
             InputSub::Keys => super::input::keys(ui, core, s, svgs, pal),
+            InputSub::AppButtons => super::mouse_buttons::mouse(ui, core, id, svgs, pal),
+            InputSub::FollowLights => super::live_lights::show(ui, core, svgs, pal),
+            InputSub::AppButton(button) => {
+                super::mouse_buttons::one_button(ui, core, id, button, pal)
+            }
             InputSub::Depth => super::input::depth(ui, core, s, svgs, pal),
             InputSub::Access => super::input::access::show(ui, s, svgs, pal),
             InputSub::Jobs => super::input::jobs(ui, core, s, svgs, pal),

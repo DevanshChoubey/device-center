@@ -11,6 +11,7 @@ mod file;
 mod library;
 mod places;
 mod play;
+mod ready;
 mod seen;
 mod store;
 mod words;
@@ -30,6 +31,7 @@ pub use library::{
 };
 pub use places::{Button, Places, Seen, keys_in_copies};
 pub use play::{Ended, Now, Playing, forget};
+pub use ready::Ready;
 pub use seen::marked;
 pub use store::{FILE, StoreError, export, export_into, import, load, save};
 pub use words::{RUNS, seconds};
