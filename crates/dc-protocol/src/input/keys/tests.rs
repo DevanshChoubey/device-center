@@ -30,6 +30,7 @@ fn backup() -> KeyBackup {
         let_go: Vec::new(),
         tops: Vec::new(),
         cut_off: false,
+        unfinished: Vec::new(),
     };
     stored.try_into().unwrap()
 }

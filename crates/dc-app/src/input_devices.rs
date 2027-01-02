@@ -423,6 +423,7 @@ impl InputService for InputDevices {
             KeyRequest::Deeper(position, change) => self.set_deeper(id, position, change),
             KeyRequest::PutAllBack => self.restore_keys(id),
             KeyRequest::Keep => self.keep_keys(id),
+            KeyRequest::Profile(at) => self.use_key_profile(id, at),
             KeyRequest::Ready(set) => self.use_ready_set(id, set),
             KeyRequest::Unready => self.leave_ready_set(id),
             // A macro is given with `give_macro`, which reads it back first.
@@ -528,6 +529,11 @@ impl InputService for InputDevices {
             PaintAsk::Keys(keys) => self.paint_keys(id, keys),
             PaintAsk::Show => self.show_key_colours(id),
             PaintAsk::OldEffect => self.put_effect_back(id),
+            PaintAsk::Zone(keys, zone) => self.put_keys_in_zone(id, keys, zone),
+            PaintAsk::Look(zone, look) => self.set_zone_look(id, zone, look),
+            PaintAsk::ShowZones => self.show_zones(id),
+            PaintAsk::ZonesBack => self.put_zones_back(id),
+            PaintAsk::Brightness(level) => self.set_key_brightness(id, level),
         };
         Box::new(move || ticket.poll())
     }
@@ -629,7 +635,8 @@ fn buttons_of(change: &Change) -> Buttons {
         Change::Keys(KeyRequest::One(position, _) | KeyRequest::Macro(position)) => {
             Buttons::One(*position)
         }
-        Change::Keys(KeyRequest::PutAllBack)
+        // What every key does is then that of the other profile.
+        Change::Keys(KeyRequest::PutAllBack | KeyRequest::Profile(_))
         | Change::Copy(_)
         | Change::Setting(InputSetting::Profile(_)) => Buttons::All,
         Change::Keys(
@@ -1014,7 +1021,8 @@ impl InputHub {
             | KeyRequest::Deeper(..)
             | KeyRequest::Ready(_)
             | KeyRequest::Unready
-            | KeyRequest::Keep => {
+            | KeyRequest::Keep
+            | KeyRequest::Profile(_) => {
                 self.send(id, Change::Keys(requested));
             }
             KeyRequest::PutAllBack => self.putting_back = Some(id),

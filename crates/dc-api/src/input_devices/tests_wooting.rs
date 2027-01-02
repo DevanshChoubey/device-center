@@ -40,6 +40,9 @@ enum JobFault {
     DamageBackup,
 }
 
+/// The core and the two pages of a profile, in use and stored.
+type Lights = ([Vec<u8>; 3], [Vec<u8>; 3]);
+
 #[derive(Default)]
 struct State {
     depths: Vec<u8>,
@@ -58,6 +61,9 @@ struct State {
     stop_after_stage: Option<Arc<Shared>>,
     live_after_write: bool,
     waiting: VecDeque<Vec<u8>>,
+    /// The profile in use, and the lights of each one that was looked at: the core and the two pages, in use and stored.
+    profile: u8,
+    lights: std::collections::BTreeMap<u8, Lights>,
     /// Which read gets an answer to another program's question, counted from 0 since the interface was opened.
     live_at: Option<usize>,
     reads: usize,
@@ -76,6 +82,42 @@ struct Keyboard(Arc<Mutex<State>>);
 impl Keyboard {
     fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
         f(&mut self.0.lock().unwrap())
+    }
+}
+
+/// A page of colours, every place with the same one: 16 bits as a varint, three rows of 21.
+fn page_of(colour: u16) -> Vec<u8> {
+    let bytes: Vec<u8> = if colour < 128 {
+        vec![u8::try_from(colour).unwrap()]
+    } else {
+        let low = u8::try_from(colour & 0x7F).unwrap() | 0x80;
+        vec![low, u8::try_from(colour >> 7).unwrap()]
+    };
+    let packed = bytes.repeat(21);
+    let length = u8::try_from(packed.len()).unwrap();
+    let row = [&[0x0A, length + 2, 0x0A, length][..], &packed].concat();
+    row.repeat(3)
+}
+
+/// The core of the light at full brightness, and the two pages in one colour.
+fn lit(colour: u16) -> [Vec<u8>; 3] {
+    let core = vec![0x0A, 0x07, 0x08, 0xFF, 0x01, 0x10, 0xFF, 0xFF, 0x03];
+    [core, page_of(colour), page_of(colour)]
+}
+
+/// Blue in the first profile, and green in the others.
+const BLUE_565: u16 = 0x001F;
+const GREEN_565: u16 = 0x07E0;
+
+impl State {
+    fn light(&mut self) -> &mut Lights {
+        let colour = if self.profile == 0 {
+            BLUE_565
+        } else {
+            GREEN_565
+        };
+        let new = || (lit(colour), lit(colour));
+        self.lights.entry(self.profile).or_insert_with(new)
     }
 }
 
@@ -120,15 +162,25 @@ impl State {
                         shared.stop.store(true, Ordering::Relaxed);
                     }
                 }
+                (0x16, _) => self.light().0[0] = message,
+                (0x0E, _) => self.light().0[1] = message,
+                (0x0F, _) => self.light().0[2] = message,
                 other => panic!("{other:02X?}"),
             }
             return;
         }
         let body = match sent[3] {
             0x01 => self.firmware.unwrap_or([2, 14, 1]).to_vec(),
-            0x0B => vec![u8::from(
-                self.job_fault == JobFault::SwitchProfile && self.writes > 0,
-            )],
+            0x0B if self.job_fault == JobFault::SwitchProfile && self.writes > 0 => vec![1],
+            0x0B => vec![self.profile],
+            0x32 => self.light().1[0].clone(),
+            0x23 => self.light().1[1].clone(),
+            0x24 => self.light().1[2].clone(),
+            0x08 => {
+                let light = self.light();
+                light.1 = light.0.clone();
+                Vec::new()
+            }
             0x27 => BASE.to_vec(),
             0x30 => rows(),
             0x31 => self.depths.clone(),
@@ -142,6 +194,8 @@ impl State {
                 Vec::new()
             }
             0x26 => {
+                let light = self.light();
+                light.0 = light.1.clone();
                 self.reloaded += 1;
                 if let Some(other) = self.after_reload.take() {
                     self.jobs = other;
@@ -467,6 +521,27 @@ fn a_ready_set_goes_on_and_every_byte_goes_back() {
         assert_eq!(r.service.leave_ready_set(r.id).wait(), done, "{set:?}");
         assert_eq!(bytes(), before, "{set:?}");
     }
+}
+
+#[test]
+fn the_colours_of_each_profile_have_their_own_copy() {
+    let r = rig();
+    r.service.read_keys(r.id).wait().unwrap();
+    let red = Colour { r: 255, g: 0, b: 0 };
+    let done = Ok(Painted::Confirmed);
+    assert_eq!(r.service.paint_keys(r.id, vec![(A, red)]).wait(), done);
+    r.keyboard.with(|k| k.profile = 1);
+    assert_eq!(r.service.paint_keys(r.id, vec![(A, red)]).wait(), done);
+    let shown = r.service.key_colours(r.id).unwrap();
+    let was = shown.originals.iter().find(|(p, _)| *p == A).unwrap().1;
+    assert_eq!(was, key_colour_in_565(Colour { r: 0, g: 255, b: 0 }));
+    assert_eq!(r.service.set_key_brightness(r.id, 100).wait(), done);
+    assert_eq!(r.service.put_key_colours_back(r.id, vec![A]).wait(), done);
+    r.keyboard
+        .with(|k| assert_eq!(k.light().1[1..], lit(GREEN_565)[1..]));
+    r.keyboard.with(|k| k.profile = 0);
+    assert_eq!(r.service.put_key_colours_back(r.id, vec![A]).wait(), done);
+    r.keyboard.with(|k| assert_eq!(k.light().1, lit(BLUE_565)));
 }
 
 mod jobs;

@@ -1382,6 +1382,8 @@ Short names, with where each comes from.
 | Q | OpenMouse-Project/mouse-protocol `da38edb5`, `src/steelseries/` | battery from R; the other commands from GG's definition files; for the mice below it says that it had no device |
 | H | HeyOkay/HaloBattery `ee15d11b`, K kboeckler/mouse-monitor `e05e7639`, D joaoarebalo/Wireless-Device-Battery-Monitor-Fallen `770625bf` | battery commands from R or GG: they add real readings, not a source |
 
+**Lights of the Aerox 3 Wireless** (since 2027-01-01, "Send"): `21 01 zone r g b` by cable, `61` by the receiver, zones 0 to 2 from the top of the strip; not kept without power. rivalcfg 189ff05f `aerox3_wireless_wired.py` (colour commands), gort818 aa1020d4 `aerox3-wireless.txt` L17-L23 (seen), steelmc `mice.json`. Only 1838, 183A and 187A; nothing goes to the Dragon Lore by its receiver (1878).
+
 ### Models
 
 All on usage FFC0:0001, interface 3; the Rival Pro on 2, the Apex 3 TKL on 1, the Rival 5 on 0. R and W give every mouse of a row the same command and
@@ -2771,7 +2773,7 @@ research file. They are `05` (a key), `07 03` and `09 03` (RGB matrix), `07 01` 
 `08 03` and `08 01` to read them back. `FE 00` to `FE 02` ask a Vial keyboard for its rows and columns. Every change is read back, because the answer repeats it also when nothing
 happened. The light is set, read, and only then kept, once.
 
-**Layer keys, and tap and hold** (from version 11 on, and Vial) go out with the same `05`; only their codes are new: the maker's own source (Keychron/qmk_firmware 57e682ca, `quantum/keycodes.h` L41-L60, L106). One that would leave no way back is refused before
+**Layer keys, tap and hold, and keys for the next key only** (`52 80` layer, `52 A0` modifiers, since 2027-01-01; from version 11 on, and Vial) go out with the same `05`; only their codes are new: the maker's own source (Keychron/qmk_firmware 57e682ca, `quantum/keycodes.h` L41-L60, L106). One that would leave no way back is refused before
 anything is sent, by the map that was just read. On keyboards of other makers we don't know the options of the firmware: with two held layers at once the worst is a layer that stays on until the key is pressed again or the cable is pulled. Codes and the rule: `docs/research/input/via.md`, "Codes of keys". The app says that nobody is known to have tried them.
 
 **Keys in versions 10 and 11.** The VIA app has one way to set a key for every version from 8 on, and Remap, which was written apart from it, the
@@ -2903,6 +2905,12 @@ colours has the number 23.
 - **Not asked:** the bit of `A7 01` that says that a keyboard has these commands. The list and `A8 01` decide it.
 - **Never sent:** which lights belong to which zone and what the zones do (`A8 0D`, `0F`), and the lamps (`A8 04`). **Not built:** the kinds of the effect (`A8 07`, `08`), and zones.
 
+### Zones of Keychron and Lemokey
+
+**Read only for now.** `A8 0D` and `A8 0F`, which set them, are on the never-sent list until the owner says yes (2027-01-02): the list shown to the owner did not name zones. No row of them is in the app, and `dcx` refuses. What follows is what was built and comes back with that yes.
+
+Added 2027-01-01 from the maker's firmware, `Keychron/qmk_firmware` 57e682ca, `keyboards/keychron/common/rgb/keychron_rgb.c` L212-L280, `mixed_rgb.c` and `keychron_rgb_type.h`; **no keyboard was read or changed**. `A8 0B` says how many zones and how many effects in the list of each (2 and 5; else nothing of this is shown), `0C`/`0D` the zone of every light, `0E`/`0F` the effects of a zone (effect, hue, saturation, speed, time in ms); effect 24 shows them, `A8 02` keeps them. The guard takes no other zone, nothing beyond the last light, no place beyond the fifth and no effect from 24 on in a list. A copy of zones and lists is on the disk with the colours before the first change. Effect numbers are those of the 21 animations that all 171 listed keyboards have.
+
 ### Magnetic keys of Keychron and Lemokey
 
 Command `A9` on the same interface, of the keyboards in `crates/dc-protocol/src/input/via/keychron.txt` (175 pairs of USB ids; made by `scripts/keychron-boards.py`), only when the
@@ -3021,7 +3029,10 @@ A question is the feature report `01 D1 DA command profile 0 0 0`; the answer an
 | DKS, field 1 | four codes, 255 for none; four bytes, one for each point | "Hold" 0, "Down" 1, "Up" 2, "Single" 3, two bits for each key (second project, `docs/wooting-support.md` L355-L376, `src/wooting/index.ts` L2872-L2932). The one captured (`docs/captures/README.md` L124) reads the same: W down at the start and up in the end, the Shift down when it is fully pressed. A third field would set a second depth in an unknown unit. Those jobs stay locked. The two-field form is limited to the wired 60HE+ as described below |
 
 The first project reads the third field of a SOCD message as the way ("1 = last input wins"). The names in the maker's app say otherwise, and an owner's pair with "Last Input Priority" had 4 in the second field and 0 in the third, so that reading is not used.
-No source says what a key does when the other one is let go; the app does not say it either. Mod-tap (field 2) is only shown.
+No source says what a key does when the other one is let go; the app does not say it either.
+
+- **Mod-tap** (field 2, since 2027-01-01). `{2: {1: tap code, 2: hold code}, 8: key, 9: 0}`: captured from Wootility 5.4.2 on a 60HE+ (`docs/captures/README.md` L103-L105 of the first project, five entries) and the same two numbers in the message descriptors of the app
+  (`AKC_ModTapItem` in the second). The hold code is the key's own code; a mod-tap that holds another code is only shown. A third field (a time) and a fourth (how it decides) have no known unit: we send neither, so the keyboard's own time counts, and one that has them is only shown. Nobody is known to have tried it through Device Center on any model.
 
 - **By depth (DKS).** The owner approved the wired 60HE+ only, on 2026-12-29. The three USB ids `1320`–`1322` represent its gamepad modes. The firmware must be 2.13.0, 2.14.1 or 2.14.2, the versions documented by the two projects above.
   [Wootility’s W and left Shift example](https://github.com/eng1n88r/wooting/blob/7d4c6ad09d78ffd783261ba93ac75233fbeece5d/docs/captures/README.md#L120-L130)
@@ -3045,6 +3056,8 @@ No source says what a key does when the other one is let go; the app does not sa
 - **Not known:** whether a pair works on the keyboard as Wootility says (it was only read and written), what firmware before 2.13 answers, and whether a list of depths or of rapid trigger that needs more than the report of 32 bytes is taken (from about five keys on): no
   source sent one. What was not taken is told, because it is read back.
 - **Not here:** the One, the Two and the first 60HE. Their older firmware has another usage page and other reports.
+
+**Lights** (since 2027-01-01; both projects, `docs/protocol.md` L93-L115 and `docs/wooting-support.md` L290-L346): `32` the core of the light and `23`, `24` the colours of the rows (16 bit), written with outputs `16`, `0E`, `0F` and stored with `08`. Changed here: the colour of single keys and the brightness. The core and both pages go out as they were read, with the change, before `08`, which saves all of the profile's lights; so what another program chose and had not stored is replaced, or, where reads give the memory in use, stored. Both are said before saving. The effect is not changed: the sources differ on what "Static" is. Nobody is known to have tried it through Device Center. Which light belongs to which key (the place in the matrix) was seen on a 60HE+ only; the app and `dcx` say so on other models. The UwU without RGB (`1500`-`1502`) has no coloured lights (`hasRGB: false`) and is offered none. With Tachyon mode on, a brightness above 179 is refused (`eng1n88r/wooting` `docs/protocol.md` L120-L121).
 
 ### Magnetic keys of MCHOSE
 
@@ -3080,9 +3093,33 @@ A report is `55 command 00 sum length place place 00` and up to 56 bytes; the ke
 - **What is typed.** In a debug mode that M HUB turns on (its page of key travel, and the calibration) the keyboard tells every program that has it open which key moves and how deep, in reports that start with `A0`. All that is written under "What is typed" for
   Wooting counts here, too. The settings are read before the keys; if the mode is on, nothing more is asked. The mode itself is never set, and the block that has it is never written.
 - **Linux.** No rule comes with Device Center; the page shows one to copy, with the same first sentence as for Wooting, because every program with access could turn that mode on.
-- **Never sent** (`mchose_he/mod.rs`): `06` (settings with the debug mode), `A8`, `A9`, `B1` (calibration), `EE` (reset), `5F` and `80` to `84` (firmware), and every other change.
-- **Not here:** second jobs (pairs, tap and hold, keys that stay on) need changes in three tables, the key map among them. Steps of 0.001 mm: the source says that an Ace 68 II accepts them and its keys then stop working. A key that has them is shown with them, and gets
+- **What a key does** (since 2027-01-01): `09`, the keymap of one layer (512 bytes each, four per profile) in pieces of 56 bytes, read back with `08`. Only the layer in use is written. An entry is `10 modifiers usage`, `20 mask 00` (mouse button), `21 00 01`/`FF` (wheel) or `30 usage usage` (media); same source, "Key actions" and `src/mchose/keymap.ts`, tried on a real Ace 68 Air III and Ace 68 II. Fn keys (type `F0`) and places without a key are never written; a key with a second job is changed only after the job is taken off; a piece of the keymap of nothing but zeros is refused. Macros are never written.
+- **Copies** are kept for each profile and layer (Windows, and Mac): a keymap is only written from a copy of the same layer, and an entry of type `F0` is never written back. How keys react and the slots are of the whole profile, so the copy of the second layer takes them from the first. A copy from before this kept no layer: only depths go back from it. Before a key is changed, what is read now becomes its keymap, and the old one stays in the file, never written; not where another copy of such a keyboard under another name has other keys, and then no key is changed.
+- **Second jobs** (since 2027-01-01), as in the same source, "Rapid snap and SOCD pairs", "Key actions" and `src/mchose/advanced.ts`, tried on a real Ace 68 Air III and Ace 68 II: tap and hold (`92`, slot, time in 10 ms; table `A4`/`A5` of 32 slots of tap and hold), pairs of which one counts (`94`, slot, other key; two slots `{own, other}`; the rule in the upper half of byte 1 of both travel records, mirrored for the second), and a key that stays on (`91`, slot; table `A6`/`A7`). A slot is filled before a key names it and emptied only after none does. A free slot is one of nothing but zeros. Rapid snap (`93`), layer tap (`95`) and DKS (`90`) are only shown and stay. A change that was cut off can leave half of one of ours (an entry `91`, `92` or `94` that does not fit its slot or its partner): taking it off, "Original" and "Put back" restore entry, slot and rule from the copy. Where the copy has the same half it is no original: the key gets what it was new with (`07`). The 56-byte pieces cut some entries in two (places 18, 37, 74, 93 and so on), so a slot named twice is not believed by such a key, and a slot is emptied only by the one key that names it. Not every cut can be recognised: taking a job off that is cut at such a place can leave a plain entry that looks like a key somebody chose. So the copy notes every key that the change touches before the first write, and each stays named, with what puts it back, until it was read back whole. A cut can also leave a slot filled that no key names: nothing reads it, it stays, and it takes one of the 32 places. On the keys for a Mac the factory table read here (the first layer's) is not written: a half there that the copy has too is mended by giving the key a key. The rule of a pair is in the travel table, which both layers of a profile share: before a job is changed the other layer is read, and a rule that a pair there uses is left as it is; another one is refused.
+- **Which profile is in use** (since 2027-01-01): `04` reads `[place, how many, order of 4]`; `0E` writes the same 56 bytes with the place changed and is read back with `04` (same source, "Profile table"; its authors changed it on a real Ace 68 Air III, "Hardware checks"; on the other four models nobody is known to have). It goes over the same interface as every other command here, which types nothing. Before it, the settings of the profile that is to be used are read (`05` at its place): where the keyboard is set there to tell which key moves, or they do not come, nothing is changed. No key is changed by it, so no copy is made.
+- **Never sent** (`mchose_he/mod.rs`): `06` (settings with the debug mode), `A8`, `A9`, `B1` (calibration), `EE` (reset), `5F` and `80` to `84` (firmware), `0B`, `0D`, `A3`, `F2` (colours, macros, DKS, names: not built), and every other change.
+- **Not here:** polling rate and lights, both in the settings block `06` that also has the debug mode; DKS and rapid snap pairs; Steps of 0.001 mm: the source says that an Ace 68 II accepts them and its keys then stop working. A key that has them is shown with them, and gets
   steps of 0.01 mm when its distance is changed.
+
+### What stayed closed on keyboards (2027-01-01)
+
+Looked at for "build what the makers' apps do". Each of these is on a never-sent list for more than "not built yet", or needs a way of its own that was not built; none was opened.
+
+| Keyboard | What | Why it stayed |
+| --- | --- | --- |
+| Wooting | what the keys do (`114`, `14` out) | on the never-sent list as "not verified". Since: a capture from Wootility on a 60HE+ (`eng1n88r/wooting` 7d4c6ad0, "Key codes recovered") and the app's message descriptors (OpenMouse 518e27c7); the report header for `14` has one source. An empty message means "default keys" |
+| Wooting | use another profile (`17`) | on the never-sent list: "the keys of the keyboard do that" |
+| Wooting | one depth as the base of all keys (`111`) | on the never-sent list: "it changes every key that has nothing of its own". One depth for all keys is there without it: "All keys" gives every key a depth of its own |
+| MCHOSE | polling rate and lights | both in the settings block `05`/`06`, which has the debug mode; `06` is on the never-sent list for that |
+| MCHOSE | DKS (`A3`, `90`) | The source has the bytes of a slot, but not for certain what they do on a typed key: how many "zones" a bar stays held can be read as a tap or as a press until the next point, the app folds a full bar into three that no rule there explains, and the authors never typed such a key ("Not exercised"). MCHOSE's help pages could not be reached (2027-01-01). An editor would show a guess as what the key does; such a key stays only shown. To settle it: the maker's description of the bars, or somebody with the keyboard |
+| MCHOSE | rapid snap pairs (`93`) | what such a pair does is not said |
+| Keychron | another magnetic profile (`A9 11`) | on the never-sent list: "the keys of the keyboard do that" |
+| Keychron | game controller (`A9 20` to `23`) | "not verified", and `A9 23` stops the typing |
+| VIA, Vial | knobs of plain VIA (`15`), Vial's further functions (`FE 0D`), unlocking, macros | unchanged |
+| MonsGeek, Akko | report rate, key colours, live light | on the never-sent list as "changes the device" or "not a setting"; `03` is also stored and not used on one model |
+| SteelSeries | buttons of the Aerox 3, Aerox 5 and Prime Wireless | nothing reads them back, so no way back |
+| SteelSeries | macros stored in the device | no source |
+| Corsair | brightness, DPI and DPI stage of the Scimitar RGB Elite without software mode (`01 02`, `01 21`, `01 22`, `01 4F`) | two sources, one real (above, "Needs the owner's yes"); on the never-sent list as "settings are only read here" |
 
 ### Not offered: AULA MINI60HE MAX
 

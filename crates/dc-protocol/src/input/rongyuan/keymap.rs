@@ -485,7 +485,7 @@ fn decode(bytes: [u8; 4]) -> KeyAction {
 
 /// The bytes for `change`; `None` when a key cannot do it, or for the original, which is in the backup. A key holds
 /// two modifiers at most, with another key.
-fn encode(change: KeyChange) -> Option<[u8; 4]> {
+pub(in crate::input) fn encode(change: KeyChange) -> Option<[u8; 4]> {
     Some(match change {
         KeyChange::Off => [0; 4],
         KeyChange::Media(key) => {
@@ -2228,6 +2228,11 @@ fn besides(board: &Board) -> MoreKeys {
         held: if board.old { 0 } else { HELD },
         layers: None,
         not_tried: true,
+        profiles: None,
+        half: [None; 2],
+        keys_for: dc_core::input_keys::KeysFor::Windows,
+        no_keys_in_copy: false,
+        unfinished: dc_core::input_keys::KeySet::default(),
     }
 }
 

@@ -27,7 +27,7 @@ use crate::input::trial::{Opened, Trial};
 /// The layer that has what a tap types.
 pub(super) const TAP_LAYER: u8 = 1;
 
-const TAP_HOLD: u8 = 3;
+pub(in crate::input) const TAP_HOLD: u8 = 3;
 pub(in crate::input) const STAYS: u8 = 4;
 const REPEATS: u8 = 5;
 pub(in crate::input) const LAST_WINS: u8 = 7;
@@ -128,6 +128,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
             last_wins: true,
             one_of: None,
             tap_hold: true,
+            own_tap_time: false,
             stays: true,
             lets_go: true,
             repeats: true,
@@ -147,6 +148,7 @@ pub(super) fn kinds(id: u32, firmware: u16, opened: &[Opened], trying: Option<Tr
         last_wins: open(Trial::LastWins),
         one_of: None,
         tap_hold: open(Trial::TapHold),
+        own_tap_time: false,
         // Never a trial: that a second press lets the key go again is known of the firmware of one model.
         stays: false,
         lets_go: false,

@@ -99,6 +99,8 @@ const TRY = (() => {
   const ROWS = [["Polling rate", "How often the mouse reports to the computer, in times a second", ["125", "250", "500", "1000"], "500", "500 a second"],
     ["Sleep when not used", "Minutes until it sleeps", ["1", "5", "10", "20"], "", ""],
     ["Dims its lights", "Seconds without use until they get dark", ["Never", "30", "60", "300"], "", ""]];
+  /* An Aerox 3 Wireless has its three lights, too (2027-01-01). */
+  const LIGHTS = ["Upper light", "Middle light", "Lower light"].map(t => [t, "The colour of one light of the strip. Without power the mouse shows its own colours again", ["Off", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink", "White"], "", ""]);
   const sendRow = ([title, sub, all, pick, say], i) => { const st = i ? "" : send(), on = st === "chosen" || st === "wait";
     const line = !st || st === "chosen" ? "" : st === "wait" ? fwait(`Sending ${say}…`)
       : st === "sent" ? `<div class="status-line" role="status">Sent at 14:32: ${say}. The mouse does not say whether it took it.</div>`
@@ -106,7 +108,7 @@ const TRY = (() => {
     return `<div class="row noicon side"><span class="row-main"><span class="row-title">${title}</span>${sub ? `<span class="row-sub">${sub}</span>` : ""}</span></div>
       <div class="f-pick try-send"><span class="chips">${all.map(v => `<button class="chip" aria-label="${title}: ${v}" aria-pressed="${on && v === pick}" ${st === "wait" ? "disabled" : ""} data-fx="send::chosen">${v}</button>`).join("")}</span><button class="btn small primary" aria-label="Send ${title}" ${st === "chosen" && !i ? "" : "disabled"} data-fx="send:wait:sent:">Send</button></div>${line}`; };
   const sendPage = () => `${note("info", "<b>This mouse never says how it is set.</b> Choose a value and send it. Device Center can't check whether the mouse took it, and shows no value as the one it has.")}
-    ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], [sendRow(r, i)])).join("")}
+    ${ROWS.map((r, i) => fgrp(["Connection", "Power", "Lighting"][i], i === 2 ? [sendRow(r, i), ...LIGHTS.map(l => sendRow(l, 1))] : [sendRow(r, i)])).join("")}
     <p class="footnote">There is no old value to put back, because the mouse does not tell it. As far as we know, nobody has tried these changes on this model yet.</p>`;
 
   /* A headset with a dongle that never answers: the same rows, and its dial, which it does say. */

@@ -50,7 +50,11 @@ fn number(layer: u8) -> u16 {
 /// Whether what the key does now or did before has to do with the layers in a way that can be chosen on "Layers" or "Tap and hold".
 pub(super) fn kind_of(does: KeyAction) -> Option<Kind> {
     layer_key(does).map(|key| match key {
-        LayerKey::Below | LayerKey::Held(_) | LayerKey::OnOff(_) => Kind::Layers,
+        LayerKey::Below
+        | LayerKey::Held(_)
+        | LayerKey::OnOff(_)
+        | LayerKey::ForNext(_)
+        | LayerKey::HeldForNext(_) => Kind::Layers,
         LayerKey::TapOrHold { .. } | LayerKey::TapOrLayer { .. } => Kind::TapHold,
     })
 }
@@ -209,6 +213,23 @@ impl Told<'_> {
         if at.layers.count > 1 {
             parts.push(LayerPart::row("A layer on and off", sub, on_off));
         }
+        let next = self.above(at, LayerKey::ForNext);
+        if !next.is_empty() {
+            parts.push(LayerPart::row(
+                "Another layer for the next key",
+                "Press and let go: the next key does what it has on that layer. After it all is as before.",
+                next,
+            ));
+        }
+        let held = HELD.map(|held| {
+            let label = KeyStroke::new(held, 0).map_or_else(String::new, names::stroke_name);
+            self.chip(at, label, LayerKey::HeldForNext(held))
+        });
+        parts.push(LayerPart::row(
+            "A modifier for the next key",
+            "Press and let go: it counts for the next key that you press, and then it is off again.",
+            held.to_vec(),
+        ));
         parts
     }
 

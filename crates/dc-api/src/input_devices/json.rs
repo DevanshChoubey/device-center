@@ -359,6 +359,7 @@ fn second_jobs(jobs: KeyJobs, all: &mut Map<String, Value>) {
         by_letter,
         by_depth,
         tap_hold,
+        own_tap_time: _,
         stays,
         lets_go: _,
         repeats,

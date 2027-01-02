@@ -467,6 +467,22 @@ pub struct KeyBackup {
     tops: Vec<u8>,
     /// As [`KeyBackup::is_cut_off`].
     cut_off: bool,
+    /// As [`KeyBackup::unfinished`].
+    unfinished: Vec<KeyPosition>,
+}
+
+/// A list of keys, also as one key alone, which an older file has.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<KeyPosition>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        One(KeyPosition),
+        Many(Vec<KeyPosition>),
+    }
+    Ok(match Kept::deserialize(from)? {
+        Kept::One(key) => vec![key],
+        Kept::Many(keys) => keys,
+    })
 }
 
 /// [`KeyBackup`] in a file.
@@ -496,6 +512,12 @@ struct Stored {
     tops: Vec<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cut_off: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    unfinished: Vec<KeyPosition>,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -569,6 +591,7 @@ impl TryFrom<Stored> for KeyBackup {
             let_go,
             tops,
             cut_off,
+            unfinished,
         } = stored;
         let whole = match family(layout) {
             Family::Razer
@@ -628,6 +651,7 @@ impl TryFrom<Stored> for KeyBackup {
             let_go,
             tops,
             cut_off,
+            unfinished,
         })
     }
 }
@@ -647,6 +671,7 @@ impl From<KeyBackup> for Stored {
             let_go: backup.let_go,
             tops: backup.tops,
             cut_off: backup.cut_off,
+            unfinished: backup.unfinished,
         }
     }
 }
@@ -764,6 +789,9 @@ impl KeyBackup {
         if self.has_profile_default() && he::has_slots(&reading.stored) {
             return true;
         }
+        if family(self.layout) == Family::MchoseHe && self.lacks_layer(reading) {
+            return true;
+        }
         let jobs = reading.raw_depths.iter().any(|d| d.job.is_some());
         let ends = reading.raw_depths.iter().any(|d| d.ends.is_some());
         let tops = reading.raw_depths.iter().any(|d| d.top.is_some());
@@ -788,6 +816,41 @@ impl KeyBackup {
             || ((none || pairs) && family(self.layout) == Family::Via)
     }
 
+    /// The keys of changes that the keyboard did not confirm; they may have been cut off and left another way than asked.
+    #[must_use]
+    pub fn unfinished(&self) -> &[KeyPosition] {
+        &self.unfinished
+    }
+
+    /// Notes which keys a change is about to be made of and are not known to be whole; none when all are.
+    pub fn set_unfinished(&mut self, keys: Vec<KeyPosition>) {
+        self.unfinished = keys;
+    }
+
+    /// Whether this copy of an MCHOSE keyboard does not say which keys it is of, so that no key is changed against it.
+    #[must_use]
+    pub fn has_no_keys_of(&self, reading: &KeyReading) -> bool {
+        family(self.layout) == Family::MchoseHe && self.lacks_layer(reading)
+    }
+
+    /// Whether this is a copy of an MCHOSE keyboard from before it was kept which layer its keys are of.
+    fn lacks_layer(&self, reading: &KeyReading) -> bool {
+        !mchose_he::has_layer(&self.stored) && mchose_he::has_layer(&reading.stored)
+    }
+
+    /// For a new copy of the keys of the other layer of a profile that `older` is a copy of: how the keys react and the slots are of the
+    /// whole profile, so they are as `older` has them. Only an MCHOSE keyboard keeps a copy for each layer.
+    pub fn take_profile_of(&mut self, older: &Self) -> bool {
+        if family(self.layout) != Family::MchoseHe || self.layout != older.layout {
+            return false;
+        }
+        let Some(whole) = mchose_he::joined(&self.stored, &older.stored) else {
+            return false;
+        };
+        (self.stored, self.keys, self.depths) = whole;
+        true
+    }
+
     /// Adds how each key reacts, and how far it moves for that, to a copy from before that was kept, from the first reading after it. With this copy
     /// nothing of ours changed it in between: without it, no such change is made. With one of `others`, the copies of
     /// such devices under other names, it can have been: what is not as in all of those that say it stays unknown.
@@ -795,6 +858,21 @@ impl KeyBackup {
     pub fn complete(&mut self, reading: &KeyReading, others: &[&Self]) -> bool {
         if Some(self.layout) != reading.layout || self.profile != reading.map.profile {
             return false;
+        }
+        if family(self.layout) == Family::MchoseHe && self.lacks_layer(reading) {
+            // Its keys can be those of the other layer: they are taken from now, before any is changed with this copy. Not where
+            // another copy of such a keyboard under another name, made for this layer, has other keys: they can have been changed there.
+            let mut same = others.iter().filter(|o| {
+                o.layout == self.layout && o.profile == self.profile && !o.lacks_layer(reading)
+            });
+            if !same.all(|o| o.keys == reading.raw) {
+                return false;
+            }
+            let Some(whole) = mchose_he::joined(&reading.stored, &self.stored) else {
+                return false;
+            };
+            (self.stored, self.keys, self.depths) = whole;
+            return true;
         }
         if family(self.layout) == Family::Razer {
             let same = |o: &&&Self| o.layout == self.layout && o.profile == self.profile;
@@ -1195,6 +1273,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         let_go: Vec::new(),
         tops: Vec::new(),
         cut_off: false,
+        unfinished: Vec::new(),
     })
     .ok()
 }
@@ -1313,21 +1392,46 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::MchoseHe => Box::new(mchose_he::Keys::change_key(
+            model, backup, position, change,
+        )?),
         Family::Asus => Box::new(asus::Buttons::change(model, backup, position, change)?),
         Family::Lamzu => Box::new(lamzu::Buttons::change(model, backup, position, change)?),
         Family::Rapoo => Box::new(rapoo::Buttons::change(model, backup, position, change)?),
         Family::Glorious => Box::new(glorious::Buttons::change(model, backup, position, change)?),
         Family::Aula => Box::new(aula::Buttons::change(model, backup, position, change)?),
-        Family::Wooting
-        | Family::MchoseHe
-        | Family::Corsair
-        | Family::CorsairNxp
-        | Family::Ninjutso => {
+        Family::Wooting | Family::Corsair | Family::CorsairNxp | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     };
     backup.count(now)?;
     Ok(dialog)
+}
+
+/// Puts the profile at place `at` of the keyboard's own list in use, and reads the keys that it then has. No key is changed by it, so no copy is needed.
+///
+/// # Errors
+/// [`NotChanged::Model`] for a model where this is not done from here. Then nothing is sent.
+pub fn use_profile(model: &'static Model, at: u8) -> Result<Box<dyn KeyDialog>, NotChanged> {
+    match model.family {
+        Family::MchoseHe => Ok(Box::new(mchose_he::Keys::use_profile(model, at))),
+        Family::Razer
+        | Family::RongYuan
+        | Family::Via
+        | Family::Logitech
+        | Family::SteelSeries
+        | Family::Atk
+        | Family::Mchose
+        | Family::Wooting
+        | Family::Corsair
+        | Family::CorsairNxp
+        | Family::Asus
+        | Family::Lamzu
+        | Family::Rapoo
+        | Family::Ninjutso
+        | Family::Glorious
+        | Family::Aula => Err(NotChanged::Model),
+    }
 }
 
 /// Changes how far one magnetic key of `model` is pressed when it counts as pressed, or whether it has rapid trigger, in
@@ -1532,7 +1636,9 @@ pub fn change_job(
             Box::new(letters::Letters::change(backup, position, change)?)
         }
         Family::Via => magnetic(backup, he::Change::job(position, change)?)?,
-        Family::MchoseHe => return Err(NotChanged::NotPossible),
+        Family::MchoseHe => Box::new(mchose_he::Keys::change_job(
+            model, backup, position, change,
+        )?),
         Family::Wooting => {
             let change = wooting::Change::job(model, position, change)?;
             Box::new(wooting::Keys::change(model, backup, change))
@@ -1975,6 +2081,9 @@ pub fn changed_jobs(
     }
     if via::ids(backup.layout).is_some_and(he::is) {
         return Ok(he::changed_jobs(&backup.stored, &current.stored));
+    }
+    if family(backup.layout) == Family::MchoseHe {
+        return Ok(mchose_he::changed_jobs(&backup.stored, &current.stored));
     }
     if family(backup.layout) == Family::Wooting {
         let (then, now) = (&backup.stored, &current.stored);

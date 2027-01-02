@@ -2,8 +2,9 @@
 
 use clap::ValueEnum;
 use dc_api::input_devices::{
-    InputDevices, KEEP_PROFILE_WARNING, Sending, Unread, keeps_by_switching_profiles,
-    not_tried_to_send, unread_line, unread_offers, unread_title, unread_value,
+    InputDevices, KEEP_PROFILE_WARNING, LIGHT_COLOURS, Sending, Unread,
+    keeps_by_switching_profiles, not_tried_to_send, unread_line, unread_offers, unread_title,
+    unread_value,
 };
 
 use crate::input::{failed, find};
@@ -20,6 +21,12 @@ pub(crate) enum What {
     Sleep,
     /// Seconds until its lights get dark, or `never`. Also sets full brightness and turns their smart mode off.
     Dim,
+    /// The upper light of an Aerox 3 Wireless: off, red, orange, yellow, green, cyan, blue, purple, pink or white.
+    TopLight,
+    /// The middle one, with the same colours.
+    MiddleLight,
+    /// The lower one, with the same colours.
+    BottomLight,
 }
 
 impl What {
@@ -29,6 +36,9 @@ impl What {
             Unread::Dpi => Self::Dpi,
             Unread::SleepAfter => Self::Sleep,
             Unread::DimAfter => Self::Dim,
+            Unread::TopLight => Self::TopLight,
+            Unread::MiddleLight => Self::MiddleLight,
+            Unread::BottomLight => Self::BottomLight,
         }
     }
 
@@ -38,6 +48,9 @@ impl What {
             Self::Dpi => Unread::Dpi,
             Self::Sleep => Unread::SleepAfter,
             Self::Dim => Unread::DimAfter,
+            Self::TopLight => Unread::TopLight,
+            Self::MiddleLight => Unread::MiddleLight,
+            Self::BottomLight => Unread::BottomLight,
         }
     }
 
@@ -47,13 +60,41 @@ impl What {
     }
 }
 
-/// A number, or `never`, which is 0.
-pub(crate) fn value_of(text: &str) -> Result<u16, String> {
+/// A value as it is typed: which of the two it is says for what it can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Given {
+    /// A number, or `never` which is 0.
+    Number(u16),
+    /// The name of a colour of a light, by its place in the list.
+    Colour(u16),
+}
+
+impl Given {
+    /// The value for `what`: a colour only for a light, and a light only by the name of a colour.
+    fn for_setting(self, what: What) -> Option<u16> {
+        let light = matches!(what, What::TopLight | What::MiddleLight | What::BottomLight);
+        match self {
+            Self::Number(value) => (!light).then_some(value),
+            Self::Colour(value) => light.then_some(value),
+        }
+    }
+}
+
+/// A number, `never`, or the name of a colour of a light.
+pub(crate) fn value_of(text: &str) -> Result<Given, String> {
     if text.eq_ignore_ascii_case("never") {
-        return Ok(0);
+        return Ok(Given::Number(0));
+    }
+    let colour = LIGHT_COLOURS
+        .iter()
+        .position(|(name, _)| text.eq_ignore_ascii_case(name));
+    if let Some(at) = colour.and_then(|at| u16::try_from(at).ok()) {
+        return Ok(Given::Colour(at));
     }
     let number = text.parse().ok().filter(|n| *n != 0);
-    number.ok_or_else(|| "give a number, or never".to_owned())
+    number
+        .map(Given::Number)
+        .ok_or_else(|| "give a number, never, or the colour of a light".to_owned())
 }
 
 const NEVER_SAYS: &str = "This mouse never says how it is set, so nobody can check what is sent, and there is no old value to put back.";
@@ -61,7 +102,7 @@ const NEVER_SAYS: &str = "This mouse never says how it is set, so nobody can che
 pub(crate) fn run(
     devices: &InputDevices,
     query: &str,
-    asked: Option<(What, u16)>,
+    asked: Option<(What, Given)>,
     keep: bool,
 ) -> Result<u8, Failure> {
     let device = find(devices, query)?;
@@ -82,15 +123,18 @@ pub(crate) fn run(
         say(not_tried_to_send(&device))?;
         return Ok(0);
     };
+    let fits = value.for_setting(what);
     let what = what.unread();
-    if !offers
-        .iter()
-        .any(|o| o.what == what && o.values.contains(&value))
-    {
+    let offered = fits.filter(|value| {
+        offers
+            .iter()
+            .any(|o| o.what == what && o.values.contains(value))
+    });
+    let Some(value) = offered else {
         let text =
             format!("This value is not offered. `dcx input send \"{query}\"` lists what is.");
         return Err(Failure::new(USAGE, text));
-    }
+    };
     let ticket = devices.send_unread(device.peripheral.id, Sending::Value(what, value));
     ticket.wait().map_err(|e| failed(&e))?;
     say(&sent(what, value))?;
@@ -135,11 +179,19 @@ mod tests {
 
     #[test]
     fn a_value_is_a_number_or_never() {
-        assert_eq!(value_of("never"), Ok(0));
-        assert_eq!(value_of("500"), Ok(500));
+        assert_eq!(value_of("never"), Ok(Given::Number(0)));
+        assert_eq!(value_of("500"), Ok(Given::Number(500)));
         for text in ["", "0", "-1", "fast", "70000"] {
             assert!(value_of(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_colour_is_a_value_of_a_light_only() {
+        let red = value_of("red").unwrap();
+        assert_eq!(red.for_setting(What::Sleep), None, "red is not one minute");
+        assert!(red.for_setting(What::TopLight).is_some());
+        assert_eq!(value_of("1").unwrap().for_setting(What::TopLight), None);
     }
 
     #[test]
