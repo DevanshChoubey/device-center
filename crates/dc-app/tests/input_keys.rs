@@ -1487,7 +1487,7 @@ fn fun60_more(caps: KeyAction) -> InputSnapshot {
         half: [None; 2],
         keys_for: dc_api::input_devices::KeysFor::Windows,
         no_keys_in_copy: false,
-        unfinished: None,
+        unfinished: dc_api::input_devices::KeySet::default(),
     };
     if let Reading::Value { value, .. } = &mut keys.map {
         let mut all = value.keys.iter_mut();
@@ -1884,7 +1884,7 @@ fn the_profiles_of_a_keyboard_match_their_snapshots() {
 fn a_change_that_was_not_confirmed_names_the_key_and_a_copy_without_keys_can_be_made_again() {
     let mut s = mchose_profiles();
     let keys = s.keys.as_mut().unwrap();
-    (keys.more.unfinished, keys.more.no_keys_in_copy) = (Some(CAPS), true);
+    (keys.more.unfinished, keys.more.no_keys_in_copy) = (KeySet::of([CAPS]).unwrap(), true);
     let (mut rig, fake) = open_in(&s, InputSub::Keys, ThemeMode::Dark);
     assert!(says(&rig, "A change of Caps Lock was not confirmed"));
     rig.click("Make a new copy");

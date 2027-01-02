@@ -503,7 +503,7 @@ fn more(values: &Values) -> MoreKeys {
             dc_core::input_keys::KeysFor::Windows
         },
         no_keys_in_copy: false,
-        unfinished: None,
+        unfinished: dc_core::input_keys::KeySet::default(),
     }
 }
 

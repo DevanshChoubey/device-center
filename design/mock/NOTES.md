@@ -2596,3 +2596,5 @@ following stops, on quit, and at the next start after a crash, only while the de
 - `in-more-half-mac`: on the keys for a Mac the second sentence ends "Give it a key on the keys page." and there is no "Take it off".
 - Keys page, in the line about the last change: "A change of {key} was not confirmed, so it may be wrong now. "Original" on the keys page puts it back."
 - Keys page, above the keys, where the saved copy does not say which keys it is of: a row "Make a new copy" with "The saved copy of these keys does not say which keys it is of, so no key is changed against it. A new copy takes what the keys do now as their original. The old file is kept." `dcx input keys <device> use-copy new` does the same.
+
+Approved 2027-01-02 by the coordinator, under the owner's delegation: for several keys "A change of {keys} was not confirmed, so they may be wrong now. "Put all back" on the keys page puts them back."; for one key the line above, with the button that works ("Take it off" for a whole second job, else "Original").

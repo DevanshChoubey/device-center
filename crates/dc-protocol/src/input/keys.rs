@@ -468,7 +468,21 @@ pub struct KeyBackup {
     /// As [`KeyBackup::is_cut_off`].
     cut_off: bool,
     /// As [`KeyBackup::unfinished`].
-    unfinished: Option<KeyPosition>,
+    unfinished: Vec<KeyPosition>,
+}
+
+/// A list of keys, also as one key alone, which an older file has.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<KeyPosition>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Kept {
+        One(KeyPosition),
+        Many(Vec<KeyPosition>),
+    }
+    Ok(match Kept::deserialize(from)? {
+        Kept::One(key) => vec![key],
+        Kept::Many(keys) => keys,
+    })
 }
 
 /// [`KeyBackup`] in a file.
@@ -498,8 +512,12 @@ struct Stored {
     tops: Vec<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     cut_off: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    unfinished: Option<KeyPosition>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "one_or_many"
+    )]
+    unfinished: Vec<KeyPosition>,
 }
 
 /// Whether such a device has several profiles and is not asked which it uses: no two sources have a question for it.
@@ -798,15 +816,15 @@ impl KeyBackup {
             || ((none || pairs) && family(self.layout) == Family::Via)
     }
 
-    /// The key of the last change of keys that the keyboard did not confirm; it may have been cut off and left another way than asked.
+    /// The keys of changes that the keyboard did not confirm; they may have been cut off and left another way than asked.
     #[must_use]
-    pub fn unfinished(&self) -> Option<KeyPosition> {
-        self.unfinished
+    pub fn unfinished(&self) -> &[KeyPosition] {
+        &self.unfinished
     }
 
-    /// Notes which key a change is about to be made of, or that none is open.
-    pub fn set_unfinished(&mut self, key: Option<KeyPosition>) {
-        self.unfinished = key;
+    /// Notes which keys a change is about to be made of and are not known to be whole; none when all are.
+    pub fn set_unfinished(&mut self, keys: Vec<KeyPosition>) {
+        self.unfinished = keys;
     }
 
     /// Whether this copy of an MCHOSE keyboard does not say which keys it is of, so that no key is changed against it.
@@ -1255,7 +1273,7 @@ pub fn back_up(reading: &KeyReading) -> Option<KeyBackup> {
         let_go: Vec::new(),
         tops: Vec::new(),
         cut_off: false,
-        unfinished: None,
+        unfinished: Vec::new(),
     })
     .ok()
 }
@@ -1374,18 +1392,15 @@ pub fn change(
         )?),
         Family::Atk => Box::new(atk::Buttons::change(model, backup, position, change)?),
         Family::Mchose => Box::new(mchose::Buttons::change(model, backup, position, change)?),
+        Family::MchoseHe => Box::new(mchose_he::Keys::change_key(
+            model, backup, position, change,
+        )?),
         Family::Asus => Box::new(asus::Buttons::change(model, backup, position, change)?),
         Family::Lamzu => Box::new(lamzu::Buttons::change(model, backup, position, change)?),
         Family::Rapoo => Box::new(rapoo::Buttons::change(model, backup, position, change)?),
         Family::Glorious => Box::new(glorious::Buttons::change(model, backup, position, change)?),
         Family::Aula => Box::new(aula::Buttons::change(model, backup, position, change)?),
-        Family::MchoseHe => Box::new(mchose_he::Keys::change_key(
-            model, backup, position, change,
-        )?),
-        Family::Wooting
-        | Family::Corsair
-        | Family::CorsairNxp
-        | Family::Ninjutso => {
+        Family::Wooting | Family::Corsair | Family::CorsairNxp | Family::Ninjutso => {
             return Err(NotChanged::Model);
         }
     };

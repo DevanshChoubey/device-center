@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 
 use dc_core::Timestamp;
-use dc_core::input_keys::{KeyAction, KeyStroke};
+use dc_core::input_keys::{Counts, KeyAction, KeyStroke};
 use dc_protocol::input::{Frame, find};
 use dc_transport::input::{HidError, InputLink};
 
@@ -441,8 +441,9 @@ fn a_change_that_was_not_confirmed_names_the_key_until_it_is_put_right() {
     r.keyboard.with(|k| k.changes_left = usize::MAX);
     r.restart();
     let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    // Both keys of the pair: for several, all are put back.
     assert!(
-        said.contains(" A ") && said.contains("\u{201c}Original\u{201d}"),
+        said.contains("A and S") && said.contains("\u{201c}Put all back\u{201d}"),
         "{said}"
     );
     r.clock.advance(2_000);
@@ -487,4 +488,90 @@ fn a_copy_that_no_key_can_be_changed_against_can_be_made_again_and_the_old_file_
     let old: serde_json::Value = serde_json::from_slice(&old).unwrap();
     assert_eq!(kept["profile_bytes"], old["profile_bytes"]);
     assert_eq!(r.service.set_key(r.id, a, KeyChange::Off).wait(), done);
+}
+
+/// A pair of A and C: the entry of C, at place 74, is cut in two by the pieces of the keymap.
+fn cut_pair_taken_off(r: &Rig) -> (KeyPosition, KeyPosition) {
+    const C: u8 = 0x06;
+    assert_eq!(place(C), 74);
+    let (a, c) = (KeyPosition(place(A).into()), KeyPosition(place(C).into()));
+    let pair = JobChange::Use(KeyJob::LastWins { with: c });
+    assert_eq!(
+        r.service.set_job(r.id, a, pair).wait(),
+        Ok(WriteOutcome::Confirmed)
+    );
+    r.clock.advance(2_000);
+    r.keyboard.with(|k| k.changes_left = 2);
+    let end = r.service.set_job(r.id, a, JobChange::Off).wait();
+    assert_ne!(end, Ok(WriteOutcome::Confirmed));
+    r.keyboard.with(|k| k.changes_left = usize::MAX);
+    (a, c)
+}
+
+#[test]
+fn every_key_of_a_change_that_was_not_confirmed_is_named_until_it_is_read_back_whole() {
+    let mut r = Rig::new();
+    let (a, c) = cut_pair_taken_off(&r);
+    // Said at once, before any further reading.
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(said.contains("A and C") || said.contains("A, C"), "{said}");
+    assert!(said.contains("\u{201c}Put all back\u{201d}"), "{said}");
+    r.restart();
+    r.clock.advance(2_000);
+    let done = Ok(WriteOutcome::Confirmed);
+    assert_eq!(r.service.set_key(r.id, a, KeyChange::Original).wait(), done);
+    // C types nothing and is still named.
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(
+        said.contains("of C ") && said.contains("\u{201c}Original\u{201d}"),
+        "{said}"
+    );
+    r.clock.advance(2_000);
+    assert_eq!(r.service.set_key(r.id, c, KeyChange::Original).wait(), done);
+    assert_eq!(r.service.snapshots()[0].may_be_wrong(), None);
+}
+
+#[test]
+fn a_whole_second_job_that_was_not_confirmed_is_to_be_taken_off() {
+    let r = Rig::new();
+    let (a, c) = (KeyPosition(place(A).into()), KeyPosition(place(S).into()));
+    let pair = JobChange::Use(KeyJob::OneOf {
+        with: c,
+        counts: Counts::This,
+    });
+    // The slots and everything of the keymap arrive, and not the rule of the pair.
+    r.keyboard.with(|k| k.changes_left = 3);
+    let end = r.service.set_job(r.id, a, pair).wait();
+    r.keyboard.with(|k| k.changes_left = usize::MAX);
+    assert_ne!(end, Ok(WriteOutcome::Confirmed));
+    r.service.read_keys(r.id).wait().unwrap();
+    let said = r.service.snapshots()[0].may_be_wrong().unwrap();
+    assert!(said.contains("A and S") || said.contains("A, S"), "{said}");
+}
+
+#[test]
+fn a_new_copy_keeps_how_deep_the_keys_went_before() {
+    let mut r = Rig::new();
+    let a = KeyPosition(place(A).into());
+    let done = Ok(WriteOutcome::Confirmed);
+    let table = r.keyboard.with(|k| k.table.clone());
+    let to = DepthChange::To(PressDepth(200));
+    assert_eq!(r.service.set_depth(r.id, a, to).wait(), done);
+    let file = r.copy_file();
+    let folder = file.parent().unwrap().to_owned();
+    std::fs::copy(&file, folder.join(format!("{}-1.json", "ab".repeat(16)))).unwrap();
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    old["profile_bytes"].as_array_mut().unwrap().pop();
+    std::fs::write(&file, serde_json::to_vec(&old).unwrap()).unwrap();
+    r.keyboard
+        .with(|k| k.maps[1][usize::from(place(A)) * 3 + 2] = S);
+    r.restart();
+    r.service
+        .choose_key_copy(r.id, KeyCopyChoice::New)
+        .wait()
+        .unwrap();
+    r.clock.advance(2_000);
+    assert_eq!(r.service.restore_keys(r.id).wait(), done);
+    assert_eq!(r.keyboard.with(|k| k.table.clone()), table);
 }

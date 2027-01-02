@@ -4,7 +4,7 @@
 use dc_protocol::input::Family;
 
 use super::{
-    InputField, InputSettings, InputSnapshot, InputState, LightEffect, LightZone, LitWhile,
+    InputField, InputSettings, InputSnapshot, InputState, KeyJob, LightEffect, LightZone, LitWhile,
     SleepTimer, lock_name,
 };
 use crate::ApiError;
@@ -70,19 +70,46 @@ impl InputSnapshot {
         self.keys.as_ref()?.cut_off.then_some(CUT_OFF)
     }
 
-    /// What to know about keys that can be another way than asked: which key the last change that was not confirmed was of, or that a
-    /// change of several did not come to its end ([`Self::cut_off`]).
+    /// What to know about keys that can be another way than asked: which keys of changes that were not confirmed are not known to be
+    /// whole since, and that a change of several did not come to its end ([`Self::cut_off`]).
     #[must_use]
     pub fn may_be_wrong(&self) -> Option<String> {
         let keys = self.keys.as_ref()?;
-        let Some(position) = keys.more.unfinished else {
-            return self.cut_off().map(str::to_owned);
+        let open = keys.more.unfinished;
+        let named: Vec<_> = keys
+            .offers
+            .iter()
+            .filter(|o| open.contains(o.position))
+            .collect();
+        let quoted = |button| format!("\u{201c}{button}\u{201d}");
+        let said = match named.as_slice() {
+            [] => None,
+            [one] => {
+                // "Original" is refused while a key has a whole second job.
+                let mut depths = keys.depths.iter();
+                let job = depths.find(|d| d.position == one.position);
+                let job = job.and_then(|d| d.job);
+                let whole = job.is_some_and(|j| j != KeyJob::None && j != KeyJob::Other);
+                let button = quoted(if whole { "Take it off" } else { "Original" });
+                Some(format!(
+                    "A change of {} was not confirmed, so it may be wrong now. {button} on the keys page puts it back.",
+                    one.name
+                ))
+            }
+            [first @ .., last] => {
+                let first: Vec<&str> = first.iter().map(|o| o.name.as_str()).collect();
+                Some(format!(
+                    "A change of {} and {} was not confirmed, so they may be wrong now. {} on the keys page puts them back.",
+                    first.join(", "),
+                    last.name,
+                    quoted("Put all back")
+                ))
+            }
         };
-        let offer = keys.offers.iter().find(|o| o.position == position)?;
-        Some(format!(
-            "A change of {} was not confirmed, so it may be wrong now. \u{201c}Original\u{201d} on the keys page puts it back.",
-            offer.name
-        ))
+        match (said, self.cut_off()) {
+            (Some(said), Some(cut_off)) => Some(format!("{said} {cut_off}")),
+            (said, cut_off) => said.or_else(|| cut_off.map(str::to_owned)),
+        }
     }
 
     /// That another program reads the keyboard, so that nothing is asked and changed. Without a capital letter and a full stop, as the reasons of errors.
