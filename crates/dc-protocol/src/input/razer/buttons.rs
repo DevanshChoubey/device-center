@@ -403,7 +403,7 @@ pub(in crate::input) fn put(keys: &mut [RawKey], new: RawKey) {
     }
 }
 
-fn same_place(one: &RawKey, other: &RawKey) -> bool {
+pub(in crate::input) fn same_place(one: &RawKey, other: &RawKey) -> bool {
     (one.layer, one.position) == (other.layer, other.position)
 }
 
