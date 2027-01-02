@@ -65,3 +65,51 @@ pub(super) mod tests {
         }
     }
 }
+
+#[cfg(test)]
+pub(super) mod refused {
+    use dc_core::Timestamp;
+    use dc_core::input_keys::{KeyChange, KeyPosition, button_changes};
+
+    use crate::input::Model;
+    use crate::input::keys::{self, KeyReading, NotChanged};
+
+    /// What the button at `position` is not given a chip for. Every other change that a page offers for it is taken up by the
+    /// mouse's own code. Keys are told by their number and modifiers, the rest by their name.
+    pub(in crate::input) fn of(
+        model: &'static Model,
+        reading: &KeyReading,
+        position: u16,
+    ) -> Vec<String> {
+        let place = KeyPosition(position);
+        let all = keys::not_possible(model, 0, reading);
+        let refused: Vec<KeyChange> = all.iter().filter(|r| r.0 == place).map(|r| r.1).collect();
+        let backup = keys::back_up(reading).unwrap();
+        let functions = reading.functions.iter().map(|f| KeyChange::Function(*f));
+        for change in button_changes().into_iter().chain(functions) {
+            let at = Timestamp::from_millis(0);
+            let asked = keys::change(model, 0, &mut backup.clone(), place, change, at);
+            let unable = matches!(asked, Err(NotChanged::NotPossible));
+            assert_eq!(unable, refused.contains(&change), "{change:?}");
+        }
+        refused
+            .iter()
+            .map(|c| match c {
+                // Keys are many: only the kinds of them are named.
+                KeyChange::Key(k) if k.usage() == 0 => "modifiers alone".to_owned(),
+                KeyChange::Key(k) if k.usage() >= 0x68 => "F13 to F24".to_owned(),
+                KeyChange::Key(k) => format!("key {:#04x}", k.usage()),
+                KeyChange::Mouse(_)
+                | KeyChange::Media(_)
+                | KeyChange::Function(_)
+                | KeyChange::Off
+                | KeyChange::Original => format!("{c:?}"),
+            })
+            .fold(Vec::new(), |mut named, name| {
+                if !named.contains(&name) {
+                    named.push(name);
+                }
+                named
+            })
+    }
+}

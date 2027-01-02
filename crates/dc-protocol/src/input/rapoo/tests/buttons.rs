@@ -216,3 +216,24 @@ fn the_buttons_of_the_realtek_mice_are_not_read() {
     }
     assert_eq!(count, 15);
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = read_keys(&mut mouse());
+    let refused = crate::input::clicks::refused::of(model(VT7_MAX), &reading, 5);
+    assert_eq!(
+        refused,
+        [
+            "Mouse(WheelUp)",
+            "Mouse(WheelDown)",
+            "Media(VolumeUp)",
+            "Media(VolumeDown)",
+            "Media(Mute)",
+            "Media(PlayPause)",
+            "Media(Next)",
+            "Media(Previous)",
+            "Media(Stop)",
+            "modifiers alone"
+        ]
+    );
+}

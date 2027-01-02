@@ -289,3 +289,19 @@ fn no_table_without_one_left_and_one_right_click_is_written() {
         assert!(Frame::new(Family::Aula, report(&wrong)).is_err());
     }
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = Table::new().read();
+    let model = find(CABLE.0, CABLE.1).unwrap();
+    let refused = crate::input::clicks::refused::of(model, &reading, 3);
+    assert_eq!(
+        refused,
+        [
+            "Mouse(WheelUp)",
+            "Mouse(WheelDown)",
+            "modifiers alone",
+            "Off"
+        ]
+    );
+}

@@ -249,6 +249,8 @@ pub struct KeysView {
     functions: Vec<MouseFunction>,
     /// What a key can do besides.
     more: MoreKeys,
+    /// What a button cannot be given.
+    not_possible: Vec<(KeyPosition, KeyChange)>,
     /// "Layers" and "Tap and hold" for the chosen key.
     layer_parts: [Vec<LayerPart>; 2],
     /// What to know before the chosen key is changed: a title and a text each.
@@ -289,7 +291,9 @@ impl KeysView {
             })
         };
         let changes = kind.changes(&self.functions);
-        changes.into_iter().filter_map(chip).collect()
+        // What this button would refuse has no chip.
+        let can = |c: &KeyChange| !self.not_possible.contains(&(chosen.position, *c));
+        changes.into_iter().filter(can).filter_map(chip).collect()
     }
 }
 
@@ -991,6 +995,7 @@ impl<'a> Told<'a> {
             waits: self.waits,
             functions: self.keys.functions.clone(),
             more: self.keys.more,
+            not_possible: self.keys.not_possible.clone(),
             layer_parts: free.map_or_else(Default::default, |o| self.layer_parts(o.position)),
             layer_notes: free.map_or_else(Vec::new, |o| self.layer_notes(o.position)),
             enabled: self.enabled,
@@ -1090,28 +1095,13 @@ impl<'a> Told<'a> {
         own.or_else(|| self.way_back_stays(offer.position))
     }
 
-    fn chosen(&self, offer: &KeyOffer) -> ChosenKey {
-        let position = offer.position;
-        let stays = self.stays(offer);
-        let (does, did) = (self.does(position), self.did(position));
-        let original = did.is_some()
-            && !self.keys.no_original.contains(&position)
-            && self.keys.way_back(position, KeyChange::Original).is_ok();
-        let sub = match (&stays, did) {
-            (Some(why), _) => {
-                let why = why.trim_end_matches('.');
-                format!("It can't be changed here: {why}.")
-            }
-            (None, _) if self.keys.no_original.contains(&position) => NO_ORIGINAL.to_owned(),
-            (None, Some(did)) => names::original_line(did),
-            (None, None) if !self.chose() => CHOOSE.to_owned(),
-            (None, None) => "Not changed here.".to_owned(),
-        };
-        let kinds = match (&stays, part(self.s)) {
-            (Some(_), _) => &[],
-            (None, "button") if self.keys.functions.is_empty() => OF_A_BUTTON,
-            (None, "button") => OF_ITS_OWN_BUTTON,
-            (None, _) => OF_A_KEY,
+    /// The kinds of which the key at `position` can be given something.
+    fn kinds_of(&self, position: KeyPosition, stays: bool) -> Vec<Kind> {
+        let kinds = match (stays, part(self.s)) {
+            (true, _) => &[],
+            (false, "button") if self.keys.functions.is_empty() => OF_A_BUTTON,
+            (false, "button") => OF_ITS_OWN_BUTTON,
+            (false, _) => OF_A_KEY,
         };
         let mut kinds = kinds.to_vec();
         // What the device cannot do has no place here.
@@ -1138,8 +1128,33 @@ impl<'a> Told<'a> {
                 | Kind::FKeys
                 | Kind::Nothing => true,
             };
-            has && can
+            // A kind of which this button can take nothing is not shown.
+            let changes = k.changes(functions);
+            let refused = |c: &KeyChange| self.keys.not_possible.contains(&(position, *c));
+            let some = changes.is_empty() || !changes.iter().all(refused);
+            has && can && some
         });
+        kinds
+    }
+
+    fn chosen(&self, offer: &KeyOffer) -> ChosenKey {
+        let position = offer.position;
+        let stays = self.stays(offer);
+        let (does, did) = (self.does(position), self.did(position));
+        let original = did.is_some()
+            && !self.keys.no_original.contains(&position)
+            && self.keys.way_back(position, KeyChange::Original).is_ok();
+        let sub = match (&stays, did) {
+            (Some(why), _) => {
+                let why = why.trim_end_matches('.');
+                format!("It can't be changed here: {why}.")
+            }
+            (None, _) if self.keys.no_original.contains(&position) => NO_ORIGINAL.to_owned(),
+            (None, Some(did)) => names::original_line(did),
+            (None, None) if !self.chose() => CHOOSE.to_owned(),
+            (None, None) => "Not changed here.".to_owned(),
+        };
+        let mut kinds = self.kinds_of(position, stays.is_some());
         if stays.is_none() && self.macro_chips(position).is_some() {
             // Beside what the app does itself.
             let actions = kinds.iter().position(|k| *k == Kind::Actions);

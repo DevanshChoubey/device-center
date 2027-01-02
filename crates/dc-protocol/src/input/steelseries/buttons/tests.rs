@@ -432,3 +432,10 @@ fn the_only_right_click_stays_wherever_it_sits() {
     assert_eq!(outcome, KeyOutcome::Refused(NotChanged::RightClick));
     assert_eq!(mouse.written.len(), 0);
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = Mouse::new(0x1880).read();
+    let refused = crate::input::clicks::refused::of(known_model(0x1880), &reading, 3);
+    assert_eq!(refused, Vec::<String>::new());
+}

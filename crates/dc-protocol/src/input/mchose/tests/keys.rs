@@ -248,3 +248,10 @@ fn a_put_back_that_stops_halfway_keeps_a_left_click() {
         },
     );
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = reading(model(0x5253, 0x1020), &mut l7_pro());
+    let refused = crate::input::clicks::refused::of(model(0x5253, 0x1020), &reading, 3);
+    assert_eq!(refused, ["modifiers alone"]);
+}

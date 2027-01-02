@@ -18,7 +18,7 @@ use dc_core::input::InputField;
 use dc_core::input_keys::{
     DeeperChange, DeeperKeys, DepthChange, DepthLimits, JobChange, KeyAction, KeyBinding,
     KeyChange, KeyDepth, KeyEnds, KeyJob, KeyJobs, KeyMap, KeyOffer, KeyPosition, MoreKeys,
-    MouseFunction, PressDepth, RapidMove, RapidMoves,
+    MouseFunction, PressDepth, RapidMove, RapidMoves, button_changes,
 };
 use dc_core::{ReadError, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -44,7 +44,7 @@ use super::via::keymap as via;
 use super::via::letters;
 use super::wooting;
 pub use super::wooting::{WootingJobs, wooting_jobs};
-use super::{Exchange, Family, Model, Plug};
+use super::{Exchange, Family, Kind, Model, Plug};
 
 mod profile;
 pub use profile::{ProfileKey, change_selected_depths};
@@ -1241,6 +1241,31 @@ pub(super) fn check(model: &'static Model, backup: &KeyBackup) -> Result<(), Not
     } else {
         Err(NotChanged::OtherDevice)
     }
+}
+
+/// What a button of a mouse cannot be given, of what a page offers for one ([`button_changes`] and what the mouse can do to
+/// itself). Each is asked of [`change`], so that a page never offers what would then be refused. Nothing for a keyboard, and
+/// nothing while there is no way back.
+#[must_use]
+pub fn not_possible(
+    model: &'static Model,
+    slot: u8,
+    reading: &KeyReading,
+) -> Vec<(KeyPosition, KeyChange)> {
+    let mouse = model.kind == Kind::Mouse;
+    let Some(backup) = back_up(reading).filter(|_| mouse) else {
+        return Vec::new();
+    };
+    let functions = reading.functions.iter().map(|f| KeyChange::Function(*f));
+    let offered: Vec<KeyChange> = button_changes().into_iter().chain(functions).collect();
+    let free = reading.offers.iter().filter(|o| o.read_only.is_none());
+    free.flat_map(|offer| offered.iter().map(|c| (offer.position, *c)))
+        .filter(|(position, wanted)| {
+            let at = Timestamp::from_millis(0);
+            let asked = change(model, slot, &mut backup.clone(), *position, *wanted, at);
+            matches!(asked, Err(NotChanged::NotPossible))
+        })
+        .collect()
 }
 
 /// Changes what one key of `model` does, in the profile of `backup`, which must be the one in use.

@@ -327,3 +327,26 @@ fn a_mouse_for_which_the_source_lists_six_buttons_is_offered_six() {
         assert!(refused.is_err(), "{product:04x}");
     }
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = read_keys(&mut mouse());
+    let refused = crate::input::clicks::refused::of(model(RECEIVER), &reading, 3);
+    assert_eq!(
+        refused,
+        [
+            "Media(VolumeUp)",
+            "Media(VolumeDown)",
+            "Media(Mute)",
+            "Media(PlayPause)",
+            "Media(Next)",
+            "Media(Previous)",
+            "Media(Stop)",
+            "key 0x39",
+            "modifiers alone",
+            "key 0x4d",
+            "F13 to F24",
+            "Off"
+        ]
+    );
+}

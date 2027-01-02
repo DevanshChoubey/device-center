@@ -354,3 +354,29 @@ fn a_put_back_that_stops_halfway_keeps_a_left_click() {
         });
     }
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = First::r1().keys();
+    let refused = crate::input::clicks::refused::of(listed(First::IDS), &reading, 3);
+    assert_eq!(refused, ["modifiers alone"]);
+}
+
+#[test]
+fn what_a_button_of_the_other_protocol_refuses_has_no_chip() {
+    let reading = Second::nk().keys();
+    let refused = crate::input::clicks::refused::of(listed(Second::IDS), &reading, 3);
+    assert_eq!(
+        refused,
+        [
+            "Media(VolumeUp)",
+            "Media(VolumeDown)",
+            "Media(Mute)",
+            "Media(PlayPause)",
+            "Media(Next)",
+            "Media(Previous)",
+            "Media(Stop)",
+            "modifiers alone"
+        ]
+    );
+}

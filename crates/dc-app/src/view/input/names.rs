@@ -1,5 +1,7 @@
 //! Keys and buttons in words, and the drawing of a keyboard.
 
+use dc_core::input_keys::SPECIAL_KEYS;
+
 use dc_api::input_devices::{
     ComputerKey, KeyAction, KeyChange, KeyOffer, KeyPosition, KeyStroke, LayerKey, MediaKey,
     MouseButton, MouseFunction, OtherAction,
@@ -97,32 +99,6 @@ const MODIFIERS: [(u8, &str); 8] = [
     (RIGHT_WIN, "Right Win"),
 ];
 
-/// The special keys, as (modifiers, usage), in the page's order.
-const SPECIAL: [(u8, u8); 22] = [
-    (0, 0x29),
-    (0, 0x2B),
-    (0, 0x39),
-    (0, 0x28),
-    (0, 0x2A),
-    (0, 0x4C),
-    (0, 0x2C),
-    (LEFT_CTRL, 0),
-    (LEFT_SHIFT, 0),
-    (LEFT_ALT, 0),
-    (LEFT_WIN, 0),
-    (RIGHT_CTRL, 0),
-    (RIGHT_SHIFT, 0),
-    (RIGHT_ALT, 0),
-    (0, 0x4A),
-    (0, 0x4D),
-    (0, 0x4B),
-    (0, 0x4E),
-    (0, 0x52),
-    (0, 0x51),
-    (0, 0x50),
-    (0, 0x4F),
-];
-
 impl Kind {
     /// Its label.
     #[must_use]
@@ -183,7 +159,7 @@ impl Kind {
             ]
             .map(KeyChange::Media)
             .to_vec(),
-            Self::Special => keys(&mut SPECIAL.into_iter()),
+            Self::Special => keys(&mut SPECIAL_KEYS.into_iter()),
             // A to Z, then 0, which comes after 9 in the table, to 9.
             Self::Letters => keys(
                 &mut (0x04..=0x1D)

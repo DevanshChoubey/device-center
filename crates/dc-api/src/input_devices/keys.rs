@@ -180,6 +180,8 @@ pub struct InputKeys {
     /// The buttons whose copy was made while they played a macro of ours: what they did before is not known, so
     /// [`KeyChange::Original`] is refused for them, and every other change is possible.
     pub no_original: Vec<KeyPosition>,
+    /// What a button of a mouse cannot be given here, of what a page offers: the change would be refused. Empty for a keyboard.
+    pub not_possible: Vec<(KeyPosition, KeyChange)>,
     /// The buttons that play a macro of ours: each was read back from this device whole after the buttons were read.
     pub own: Vec<(KeyPosition, StoredMacro)>,
     /// Whether there is a copy of this profile to go back to: one is kept before the first change.
@@ -687,6 +689,7 @@ impl InputSnapshot {
             rapid_not_tried: reading.rapid_not_tried,
             older,
             no_original: backup.map_or_default(|b| b.unknown().to_vec()),
+            not_possible: Vec::new(),
             own: Vec::new(),
             has_backup: backup.is_some(),
             to_keep: keys::not_kept(reading),
@@ -1630,6 +1633,7 @@ impl Desk<'_> {
             };
             snapshot.take_keys(reading, backup.as_ref(), older, self.clock.now());
             if let Some(keys) = &mut snapshot.keys {
+                keys.not_possible = keys::not_possible(known.interface.model, slot, reading);
                 keys.own = on_buttons(reading, &own);
                 keys.ready = backups.and_then(|b| ready_state(keys, id, b));
                 // Whose macro it is was not asked now.

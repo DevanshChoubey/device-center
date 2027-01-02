@@ -1290,3 +1290,10 @@ fn a_put_back_that_stops_halfway_keeps_a_left_click() {
     let reading = Mouse::new().read();
     crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [1, 3, 4], |block, _| block);
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = Mouse::new().read();
+    let refused = crate::input::clicks::refused::of(mouse(), &reading, 4);
+    assert_eq!(refused, Vec::<String>::new());
+}

@@ -170,3 +170,10 @@ fn a_put_back_that_stops_halfway_keeps_a_left_click() {
     let reading = read_keys(&mut mouse(), O3);
     crate::input::clicks::tests::a_left_click_at_every_cut(&reading, [0, 2, 7], |block, _| block);
 }
+
+#[test]
+fn what_a_button_refuses_has_no_chip() {
+    let reading = read_keys(&mut mouse(), O3);
+    let refused = crate::input::clicks::refused::of(model(O3), &reading, 8);
+    assert_eq!(refused, ["modifiers alone"]);
+}
