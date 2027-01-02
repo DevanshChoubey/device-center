@@ -34,6 +34,7 @@ pub fn device(s: &InputSnapshot) -> String {
 pub fn outcome(s: &InputSnapshot, outcome: WriteOutcome) -> String {
     let word = match outcome {
         WriteOutcome::Confirmed => "confirmed",
+        WriteOutcome::NotStored => "not-stored",
         WriteOutcome::NotConfirmed => "not-confirmed",
     };
     json!({ "format": FORMAT, "outcome": word, "device": whole(s) }).to_string()

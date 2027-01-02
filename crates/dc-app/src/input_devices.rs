@@ -1254,7 +1254,10 @@ impl InputHub {
             if let Some((change, _)) = self.asked.remove(&id) {
                 // What the keys do now is not known then: they are read again.
                 if matches!(change, Change::Keys(_) | Change::Copy(_))
-                    && answer != Ok(WriteOutcome::Confirmed)
+                    && !matches!(
+                        answer,
+                        Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored)
+                    )
                     && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
                 {
                     open.keys.asked = None;

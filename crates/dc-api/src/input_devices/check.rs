@@ -599,6 +599,7 @@ fn last_change(page: &mut Page, change: Option<&ChangeNote>, personal: &Personal
     let _ = writeln!(page.text, "The device said afterwards: {said}");
     let outcome = match &note.outcome {
         Some(Ok(WriteOutcome::Confirmed)) => "confirmed by the device".to_owned(),
+        Some(Ok(WriteOutcome::NotStored)) => "done, and not stored".to_owned(),
         Some(Ok(WriteOutcome::NotConfirmed)) => "not confirmed".to_owned(),
         Some(Err(error)) => format!("refused: {}", personal.clean(&error.to_string())),
         None => "not over yet".to_owned(),
@@ -607,7 +608,9 @@ fn last_change(page: &mut Page, change: Option<&ChangeNote>, personal: &Personal
     if matches!(note.outcome, Some(Ok(WriteOutcome::Confirmed)) | None) {
         return;
     }
-    page.fail(if note.never_sent() {
+    page.fail(if note.outcome == Some(Ok(WriteOutcome::NotStored)) {
+        "The device does what was asked, and did not say that it stored it."
+    } else if note.never_sent() {
         "The device answers, but the last change was never sent to it, so it had nothing to confirm."
     } else {
         "The device answers, and the last change was sent, but the device did not say that it took it."

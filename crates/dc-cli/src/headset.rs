@@ -580,7 +580,7 @@ fn set(
             say("Confirmed")?;
             Ok(0)
         }
-        Ok(WriteOutcome::NotConfirmed) => {
+        Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             if matches!(setting, HeadsetSetting::Extra(what, _) if what.game_buds_button()) {
                 say(
                     "The headset did not confirm the full button table. Check the buttons again with `dcx headset status`.",

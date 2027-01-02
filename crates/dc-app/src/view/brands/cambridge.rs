@@ -249,10 +249,12 @@ fn noise(
         (None, Some((mode, WriteOutcome::Confirmed))) => {
             WriteState::Confirmed(Shown::Changed(mode))
         }
-        (None, Some((mode, WriteOutcome::NotConfirmed))) => WriteState::NotConfirmed {
-            requested: Shown::Mode(mode),
-            last_confirmed: Shown::Unsaid,
-        },
+        (None, Some((mode, WriteOutcome::NotStored | WriteOutcome::NotConfirmed))) => {
+            WriteState::NotConfirmed {
+                requested: Shown::Mode(mode),
+                last_confirmed: Shown::Unsaid,
+            }
+        }
         (None, None) => WriteState::Confirmed(Shown::Unsaid),
     };
     Reading::Value { value, freshness }

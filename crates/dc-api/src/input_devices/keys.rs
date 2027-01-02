@@ -776,7 +776,10 @@ impl Worker {
         let outcome = self.change_keys_noted(id, requested, &mut note);
         note.ended(&outcome);
         self.changes.insert(id, note);
-        if outcome == Ok(WriteOutcome::Confirmed) {
+        if matches!(
+            outcome,
+            Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored)
+        ) {
             self.shared.was_changed(id);
         }
         outcome
@@ -1677,6 +1680,7 @@ impl Desk<'_> {
                 wooting,
             },
         );
+        known.warn_unstored(slot);
     }
 
     /// The device could not be asked for its keys: what it said before is not current any more.
@@ -1910,10 +1914,13 @@ impl Desk<'_> {
         &self,
         known: &mut Known,
         slot: u8,
-        (requested, dialog): (KeyRequest, Box<dyn KeyDialog>),
+        (requested, mut dialog): (KeyRequest, Box<dyn KeyDialog>),
         backups: &Backups,
         note: &mut ChangeNote,
     ) -> Result<WriteOutcome, ApiError> {
+        if known.unstored.contains_key(&slot) {
+            dialog.store_again();
+        }
         let now = self.clock.now();
         if let Some(keys) = known.keys(slot) {
             keys.change = Some(KeyWrite::Pending {
@@ -1947,6 +1954,7 @@ impl Desk<'_> {
             round_ended(id, reading.map.profile, backups, profile_done);
         }
         let result = self.changed(known, slot, requested, &heard, backups);
+        known.stored_or_not(slot, requested, &heard.outcome);
         if had && result.is_ok() {
             // The DPI and the polling rate went back with the buttons. A failure is told by the settings.
             let _ = self.read(known, slot);
@@ -1985,7 +1993,11 @@ impl Desk<'_> {
                 self.keys_are(known, slot, reading, Some(backups), true);
                 // It does what was asked now. The page says so when it may not stay.
                 ended(known, unstored(&heard.outcome, requested));
-                Ok(WriteOutcome::Confirmed)
+                Ok(if matches!(heard.outcome, KeyOutcome::NotStored(_)) {
+                    WriteOutcome::NotStored
+                } else {
+                    WriteOutcome::Confirmed
+                })
             }
             // What cannot go back because nobody knows it is no failure: the page says so. Everything else must be back.
             KeyOutcome::Differs(reading, places)
@@ -2093,6 +2105,39 @@ impl Known {
 
     pub(super) fn keys(&mut self, slot: u8) -> Option<&mut InputKeys> {
         self.snapshots.get_mut(&slot)?.keys.as_mut()
+    }
+
+    /// Notes how storing ended. Only an answer to the command to store takes a warning away.
+    fn stored_or_not(&mut self, slot: u8, requested: KeyRequest, outcome: &KeyOutcome) {
+        match outcome {
+            KeyOutcome::NotStored(reading) => {
+                let what = (requested, reading.map.clone());
+                self.unstored.insert(slot, what);
+            }
+            KeyOutcome::Confirmed(_) => {
+                self.unstored.remove(&slot);
+            }
+            KeyOutcome::Read(_)
+            | KeyOutcome::Differs(..)
+            | KeyOutcome::OtherChanged(..)
+            | KeyOutcome::Refused(_)
+            | KeyOutcome::NotRead(_)
+            | KeyOutcome::NotConfirmed(_) => {}
+        }
+        self.warn_unstored(slot);
+    }
+
+    /// Says again that a change is not stored, while the device does what it did then and nothing else is to be said.
+    fn warn_unstored(&mut self, slot: u8) {
+        let Some((requested, map)) = self.unstored.get(&slot).cloned() else {
+            return;
+        };
+        if let Some(keys) = self.keys(slot)
+            && keys.change.is_none()
+            && keys.map.value() == Some(&map)
+        {
+            keys.change = Some(KeyWrite::NotStored { requested });
+        }
     }
 
     /// What the device in `slot` said of its keys is not current any more.

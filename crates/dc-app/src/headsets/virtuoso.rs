@@ -104,9 +104,11 @@ impl VirtuosoHub {
                 Pending::Change(ticket) => ticket.poll().map(|answer| {
                     answer.and_then(|outcome| match outcome {
                         WriteOutcome::Confirmed => Ok(()),
-                        WriteOutcome::NotConfirmed => Err(ApiError::Refused {
-                            reason: "The headset did not confirm the requested value.",
-                        }),
+                        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => {
+                            Err(ApiError::Refused {
+                                reason: "The headset did not confirm the requested value.",
+                            })
+                        }
                     })
                 }),
                 Pending::Restore(ticket) => ticket.poll(),

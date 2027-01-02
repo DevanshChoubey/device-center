@@ -263,7 +263,7 @@ fn open(slot: &Slot<'_>) -> Result<u8, Failure> {
         }
         match slot.send(Setting::EqPreset(slot.offer.slot))? {
             Ok(WriteOutcome::Confirmed) => {}
-            Ok(WriteOutcome::NotConfirmed) => {
+            Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
                 say(&format!(
                     "{} did not confirm the switch to Manual.",
                     slot.name()

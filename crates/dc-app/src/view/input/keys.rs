@@ -1311,7 +1311,10 @@ impl<'a> Told<'a> {
                     differing,
                 }),
             ) => (*requested, differing.as_slice()),
-            (Ask::Ended(requested, Ok(WriteOutcome::NotConfirmed)), _) => (*requested, none),
+            (
+                Ask::Ended(requested, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)),
+                _,
+            ) => (*requested, none),
             (
                 Ask::Nothing
                 | Ask::Busy

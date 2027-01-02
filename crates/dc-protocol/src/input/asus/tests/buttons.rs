@@ -143,7 +143,7 @@ fn a_change_the_mouse_does_not_keep_is_said_and_not_stored() {
 
 /// The buttons hold what was asked, but the mouse did not say that it stored it: it may be gone after unplugging.
 #[test]
-fn a_change_whose_storing_is_not_answered_is_not_confirmed() {
+fn a_change_whose_storing_is_not_answered_is_told_as_not_stored() {
     for said in ["ff aa", ""] {
         let mut mouse = mouse();
         let mut backup = copy(&mut mouse);

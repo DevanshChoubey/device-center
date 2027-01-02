@@ -6,7 +6,7 @@ use clap::Subcommand;
 use dc_api::input_devices::{
     self, ByDepth, Counts, DeeperChange, DepthChange, DepthKey, DepthPoints, InputDevices,
     InputKeys, InputSnapshot, JobChange, KeyChange, KeyCopyChoice, KeyJob, KeyOffer, KeyPosition,
-    KeySet, KeyStroke, KeyWrite, NOT_STORED, OlderCopy, PressDepth, RapidDistances,
+    KeySet, KeyStroke, NOT_STORED, OlderCopy, PressDepth, RapidDistances,
 };
 use dc_api::{ApiError, WriteOutcome};
 
@@ -589,13 +589,9 @@ fn tell(
     json: bool,
 ) -> Result<u8, Failure> {
     let device = now(devices, device);
-    let stored = !matches!(
-        device.keys.as_ref().and_then(|k| k.change.as_ref()),
-        Some(KeyWrite::NotStored { .. })
-    );
     let (text, code) = match outcome {
-        WriteOutcome::Confirmed if !stored => (NOT_STORED.to_owned(), 0),
         WriteOutcome::Confirmed => ("Confirmed".to_owned(), 0),
+        WriteOutcome::NotStored => (NOT_STORED.to_owned(), NOT_CONFIRMED),
         WriteOutcome::NotConfirmed => (keys_not_confirmed(&device), NOT_CONFIRMED),
     };
     if json {

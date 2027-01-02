@@ -161,8 +161,12 @@ impl AppCore {
         id: DeviceId,
         answer: &Result<WriteOutcome, ApiError>,
     ) {
-        if *answer != Ok(WriteOutcome::Confirmed) {
-            self.programs.alone.insert(id);
+        match answer {
+            // It took the change; only whether it stays is not known.
+            Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored) => {}
+            Ok(WriteOutcome::NotConfirmed) | Err(_) => {
+                self.programs.alone.insert(id);
+            }
         }
     }
 

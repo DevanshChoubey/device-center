@@ -113,7 +113,7 @@ pub(super) fn set(
             say("Confirmed")?;
             Ok(0)
         }
-        WriteOutcome::NotConfirmed => {
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => {
             say("The headset did not confirm the requested value.")?;
             Ok(NOT_CONFIRMED)
         }

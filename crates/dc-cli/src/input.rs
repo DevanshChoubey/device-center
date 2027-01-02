@@ -730,7 +730,7 @@ fn set(
                     }
                     Ok(0)
                 }
-                WriteOutcome::NotConfirmed => {
+                WriteOutcome::NotStored | WriteOutcome::NotConfirmed => {
                     if !json {
                         say(&not_confirmed(&device, field))?;
                     }

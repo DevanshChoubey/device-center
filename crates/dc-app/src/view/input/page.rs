@@ -1029,7 +1029,9 @@ impl Rows<'_> {
         }
         let failed = match (state, ended) {
             (Some(WriteState::NotConfirmed { requested, .. }), _) => Some(requested),
-            (None, Some((asked, Ok(WriteOutcome::NotConfirmed)))) => Some(asked),
+            (None, Some((asked, Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed)))) => {
+                Some(asked)
+            }
             (Some(WriteState::Confirmed(_) | WriteState::Pending { .. }) | None, _) => None,
         };
         let Some(requested) = failed else {

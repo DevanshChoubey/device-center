@@ -16,7 +16,7 @@ use super::library::{Part, Scene};
 use super::place::{Meant, Place, meant};
 use super::play::HeldItem;
 use super::words;
-use crate::input_devices::InputSetting;
+use crate::input_devices::{InputSetting, NOT_STORED};
 use crate::{ApiError, WriteOutcome};
 
 /// Who puts it on.
@@ -67,6 +67,8 @@ pub enum Why {
     Changed,
     /// The device did not confirm it.
     NotConfirmed,
+    /// The device does it, and did not say that it stored it.
+    NotStored,
     /// It was refused, with this reason.
     Refused(String),
 }
@@ -369,6 +371,7 @@ impl Run {
         );
         step.state = match result {
             Ok(WriteOutcome::Confirmed) => State::Set,
+            Ok(WriteOutcome::NotStored) => State::Not(Why::NotStored),
             Ok(WriteOutcome::NotConfirmed) => State::Not(Why::NotConfirmed),
             Err(error) => State::Not(Why::Refused(error.to_string())),
         };
@@ -500,6 +503,7 @@ fn sentence(device: &str, why: &Why, titles: &[&str]) -> String {
         ),
         Why::Changed => format!("{device}: you changed {all} yourself meanwhile."),
         Why::NotConfirmed => format!("{device} did not confirm: {all}."),
+        Why::NotStored => format!("{device}: {all}. {NOT_STORED}"),
         Why::Refused(reason) => {
             let end = if reason.ends_with(['.', '!', '?']) {
                 ""

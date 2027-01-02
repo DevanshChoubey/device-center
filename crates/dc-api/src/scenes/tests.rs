@@ -1,6 +1,7 @@
 //! The rules of scenes. Every expected value is a rule of this module or of `docs/engineering-rules.md` (A1, A2, A5,
 //! D5, D7), written out by hand; device values are made up.
 
+use crate::input_devices::NOT_STORED;
 use dc_core::{Brand, DeviceId, Freshness, LinkState, Reading, Timestamp, WriteState};
 
 use super::find::of_device;
@@ -291,6 +292,20 @@ fn changes_go_one_at_a_time_and_a_failure_is_named() {
         run.failures(),
         ["Studio Cans did not confirm: Noise control."]
     );
+}
+
+#[test]
+fn a_change_that_was_not_stored_is_not_called_set() {
+    let places = places(&[cans(1)], &[], &[]);
+    let id = places[0].id;
+    let office = scene("Office", vec![cans_part(Some(1), vec![off()])]);
+    let mut run = Run::new(&office, &places, By::Hand);
+    run.due(&places, FREE);
+    run.answered(id, &Ok(WriteOutcome::NotStored));
+    assert!(run.done() && !run.all_set());
+    assert_eq!(run.line(), "0 of 1 set");
+    let said = format!("Studio Cans: Noise control. {NOT_STORED}");
+    assert_eq!(run.failures(), [said]);
 }
 
 #[test]

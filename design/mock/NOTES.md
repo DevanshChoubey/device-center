@@ -2557,3 +2557,8 @@ switch it off." No "Try again".
 Scene `in-mouse-first-profile`. Rapoo mice with Realtek's chip keep profiles and do not tell which is in use. Their settings are read and changed in
 the first one, and the page and `dcx` say: "These are the settings of the first profile. This mouse does not tell which profile is in use, so if
 another one is, nothing changes until you switch back." No stage is marked as the one in use and none can be chosen: that is not known.
+
+## An action that was not deleted because the put back is not stored
+
+Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete` that says an original was not confirmed, with the sentence of
+`in-buttons-unstored` instead, after the name of the mouse. The action stays; deleting it again is the person's choice.

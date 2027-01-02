@@ -1,5 +1,6 @@
 //! "Try it" on the page of an action (mock `ac-try*`): the countdown, what is being done, and how it ended.
 
+use dc_api::input_devices::NOT_STORED;
 use std::time::{Duration, Instant};
 
 use dc_api::actions::{Action, Ended, Leave, Now, Use};
@@ -155,6 +156,11 @@ pub(super) fn ended(
         let bold = format!("{} was not deleted.", action.name);
         let (device, button) = (&place.device_name, place.button.to_lowercase());
         let rest = format!("{device} did not confirm the original of the {button}.");
+        banner(ui, BannerKind::Warn, &bold, &rest, svgs, pal);
+    }
+    if let Deleting::NotStored(place) = core.actions.deleting() {
+        let bold = format!("{} was not deleted.", action.name);
+        let rest = format!("{}: {NOT_STORED}", place.device_name);
         banner(ui, BannerKind::Warn, &bold, &rest, svgs, pal);
     }
     let mut act = |bold: &str, rest: &str, label: &str| {

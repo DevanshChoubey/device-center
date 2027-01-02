@@ -194,7 +194,7 @@ fn set(app: &App, manager: &DeviceManager, id: DeviceId, value: &str) -> Result<
             say("Confirmed")?;
             Ok(0)
         }
-        Ok(WriteOutcome::NotConfirmed) => {
+        Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             let now = manager.buds_trials(&id).now;
             let now = now.map_or("not known", |v| v.word());
             say(&format!("Not confirmed. The device last said: {now}."))?;
