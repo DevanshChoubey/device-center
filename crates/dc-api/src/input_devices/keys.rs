@@ -1408,6 +1408,15 @@ fn round_ended(id: DeviceId, profile: u8, backups: &Backups, profile_done: bool)
     }
 }
 
+/// How a change ended whose keys do what was asked.
+fn done(outcome: &KeyOutcome) -> WriteOutcome {
+    if matches!(outcome, KeyOutcome::NotStored(_)) {
+        WriteOutcome::NotStored
+    } else {
+        WriteOutcome::Confirmed
+    }
+}
+
 /// What is kept of a change that was done, when the device did not say that it stored it.
 fn unstored(outcome: &KeyOutcome, requested: KeyRequest) -> Option<KeyWrite> {
     let not = matches!(outcome, KeyOutcome::NotStored(_));
@@ -1993,11 +2002,7 @@ impl Desk<'_> {
                 self.keys_are(known, slot, reading, Some(backups), true);
                 // It does what was asked now. The page says so when it may not stay.
                 ended(known, unstored(&heard.outcome, requested));
-                Ok(if matches!(heard.outcome, KeyOutcome::NotStored(_)) {
-                    WriteOutcome::NotStored
-                } else {
-                    WriteOutcome::Confirmed
-                })
+                Ok(done(&heard.outcome))
             }
             // What cannot go back because nobody knows it is no failure: the page says so. Everything else must be back.
             KeyOutcome::Differs(reading, places)

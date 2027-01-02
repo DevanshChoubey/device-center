@@ -282,7 +282,7 @@ fn the_stage_of_a_mouse_that_does_not_tell_it_is_never_written_or_named() {
     let done = rig.set(InputSetting::DpiStages(wanted.clone()));
     assert_eq!(done, Ok(WriteOutcome::Confirmed));
     let changes = rig.mouse.with(|m| m.changes.clone());
-    assert!(!changes.is_empty());
+    assert_ne!(changes, []);
     assert!(changes.iter().all(|(at, _)| *at != STAGE), "{changes:?}");
     let report = rig.service.check(rig.one().peripheral.id).wait().unwrap();
     assert!(report.text.contains("900"), "{}", report.text);

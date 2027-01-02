@@ -205,6 +205,14 @@ struct Services {
     connected: Option<ConnectedInputs>,
 }
 
+/// Whether the keys do what was asked, stored or not: they were read.
+fn does_it(answer: &Result<WriteOutcome, ApiError>) -> bool {
+    matches!(
+        answer,
+        Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored)
+    )
+}
+
 impl Services {
     /// The copies of what keys did are kept in `data_dir`; without it no key is changed.
     fn start(
@@ -1254,10 +1262,7 @@ impl InputHub {
             if let Some((change, _)) = self.asked.remove(&id) {
                 // What the keys do now is not known then: they are read again.
                 if matches!(change, Change::Keys(_) | Change::Copy(_))
-                    && !matches!(
-                        answer,
-                        Ok(WriteOutcome::Confirmed | WriteOutcome::NotStored)
-                    )
+                    && !does_it(&answer)
                     && let Some(open) = self.open.as_mut().filter(|o| o.id == id)
                 {
                     open.keys.asked = None;
