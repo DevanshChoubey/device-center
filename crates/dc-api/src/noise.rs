@@ -296,6 +296,7 @@ const fn earbuds(m: Choice) -> Option<Noise> {
         | Choice::Music
         | Choice::Video
         | Choice::Preset(_)
+        | Choice::Curve(_)
         | Choice::Unknown(_) => None,
     }
 }

@@ -182,10 +182,17 @@ fn lock(store: &Store) -> Result<File, ApiError> {
 }
 
 impl DeviceManager {
+    /// Keeps the curves of the earbuds in this folder as they were before a change. Without it none
+    /// is changed. [`Self::keep_trials_in`] does this too.
+    pub fn keep_curves_in(&self, dir: &Path) {
+        self.shared().curves.keep_in(dir);
+    }
+
     /// Keeps trials in this folder, reads what an earlier run left, and opens on every device that connects what a person opened
-    /// there. Without it nothing can be tried.
+    /// there. Without it nothing can be tried. The curves kept before a change go there too.
     pub fn keep_trials_in(&self, dir: &Path) {
         let shared = self.shared();
+        shared.curves.keep_in(dir);
         let store = Store::in_data_dir(dir);
         let state = store.load().unwrap_or_else(|failure| {
             tracing::warn!(?failure, "the trials were not read");

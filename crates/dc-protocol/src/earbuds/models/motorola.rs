@@ -4,7 +4,7 @@
 //! built in (`assets/buds_features.json`). An owner of the moto buds 2 fusion has no bass boost, though the list has it
 //! (issue 482), so it is not there. The code names in that list are left out.
 //!
-//! Left out on purpose: the equalizer curve and its preset "Manual", head tracking, high-resolution sound (it excludes game
+//! The preset "Manual" (63) is the person's own curve (`super::super::motorola_eq`). Left out on purpose: head tracking, high-resolution sound (it excludes game
 //! mode), gestures, two devices, everything that changes the volume or measures the ear.
 
 use super::super::words::{Choice, Preset, What};
@@ -28,6 +28,7 @@ static PRESETS: &[Offer] = &[plain(
         (Choice::Preset(Preset::MoreBass), 2),
         (Choice::Preset(Preset::MoreTreble), 1),
         (Choice::Preset(Preset::Vocal), 3),
+        (Choice::Preset(Preset::Custom), 63),
     ],
 )];
 static SPATIAL: &[Offer] = &[plain(What::SpatialAudio, ONE_ZERO)];

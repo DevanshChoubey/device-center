@@ -110,6 +110,7 @@ Your brand is missing? See [the plans](docs/brands.md) or [ask for it](https://g
 
 - **All batteries in one place.** In the app and in the tray, with a warning when one is low. On Linux also other wireless devices, such as game controllers.
 - **Noise control and sound.** Noise cancelling, ambient sound, equalizer, and what a touch does, where the model has it.
+- **Your own equalizer.** Set the bands yourself on many earbuds, now also by OnePlus, OPPO, realme, TOZO, 1MORE, Motorola, SOUNDPEATS and EarFun, by model. The old curve can be put back where the earbuds tell it. Most of these were not yet tried on real earbuds.
 - **Buttons and keys.** Choose what a button or key does. It is stored in the device, a copy is made first, and you can put it back.
 - **DPI, polling rate and lights** of mice and keyboards.
 - **Magnetic keys.** How deep a key must go and rapid trigger, for one key, several, or all at once. On some models also last key wins (Snap Tap), another key on a tap, and a key that stays on. Some games forbid Snap Tap: check the rules of your game. Ready sets for games are starting points for a few keys in one step.

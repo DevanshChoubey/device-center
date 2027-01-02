@@ -10,18 +10,23 @@
 pub mod find;
 pub mod touch;
 
+use dc_api::oppo::{CustomCurve, OppoSetting};
 use dc_api::{DeviceSnapshot, Setting};
-use egui::{Color32, Ui};
+use egui::{Color32, Id, Ui};
 
 use super::Intent;
 use super::headphones::footnote_of;
+use super::input::unread::status;
+use super::kit::Draw;
 use super::sony_touch::{note_line, pick, write_line};
 use crate::core::AppCore;
 use crate::paint::svg::Svgs;
+use crate::theme::size::GROUP_TITLE_MARGIN_TOP;
 use crate::theme::tokens::Palette;
 use crate::view::device::display_name;
 use crate::view::headphones::hero_tone;
-use crate::view::oppo::extras::{ExtraRow, groups};
+use crate::view::oppo::curve::{Draft, SAVE, curves};
+use crate::view::oppo::extras::{CUSTOM_ROW, ExtraRow, groups};
 use crate::view::oppo::sections::{Section, sections};
 use crate::view::oppo::{
     BassRow, Control, EQ_ROW, EqChips, LEVEL_ROW, Levels, NOISE_GROUP, Noise, NoiseStrip, OppoPage,
@@ -29,6 +34,7 @@ use crate::view::oppo::{
 };
 use crate::view::time::Now;
 use crate::widgets::banner::{BannerKind, banner};
+use crate::widgets::button::{BtnKind, btn};
 use crate::widgets::group::{group, group_title};
 use crate::widgets::modes::{ModesOutcome, modes_galaxy, modes_loading};
 use crate::widgets::row::{RowLoading, RowSpec, row, row_loading, row_with};
@@ -78,11 +84,100 @@ pub fn show(
                 }
             };
             let extras = groups(device, &core.writes, &now);
-            let more = sections_of(ui, &sections(&model, extras), tone, svgs, pal);
-            write.or(more)
+            let sections = sections(&model, extras);
+            // The saved curves stand right below the group that lists them.
+            let listed = sections
+                .iter()
+                .position(|s| s.rows.iter().any(|r| r.title() == Some(CUSTOM_ROW)));
+            let (above, below) = sections.split_at(listed.map_or(0, |at| at.saturating_add(1)));
+            let first = sections_of(ui, above, tone, svgs, pal);
+            let curve = saved_curves(ui, core, device, svgs, pal);
+            let rest = sections_of(ui, below, tone, svgs, pal);
+            curve.or(write).or(first).or(rest)
         })
         .inner;
     write.map(|w| Intent::Write(device.id, w))
+}
+
+/// The saved curves the earbuds keep: the sliders keep a draft until it is saved.
+fn saved_curves(
+    ui: &mut Ui,
+    core: &AppCore,
+    device: &DeviceSnapshot,
+    svgs: &mut Svgs,
+    pal: &Palette,
+) -> Option<Setting> {
+    let key = |preset: u8| Id::new(("oppo-curve", device.id, preset));
+    let cards = curves(device, &core.writes, |preset| {
+        ui.data(|d| d.get_temp::<Draft>(key(preset)))
+    });
+    let draw = Draw {
+        name: display_name(device),
+        tone: hero_tone(core.devices(), device),
+        pal,
+    };
+    let setting = |curve| Setting::Oppo(OppoSetting::CustomEq(curve));
+    let mut asked = None;
+    for card in cards {
+        let keep = |ui: &mut Ui, curve: CustomCurve, sent: bool| {
+            let draft = Draft {
+                curve,
+                from: card.now,
+                name: card.name.clone(),
+                sent,
+            };
+            ui.data_mut(|d| d.insert_temp(key(card.preset), draft));
+            ui.ctx().request_repaint();
+        };
+        let moved = ui
+            .push_id(("oppo-curve", card.preset), |ui| {
+                draw.page(ui, &card.page, svgs)
+            })
+            .inner;
+        if let Some(curve) = moved {
+            keep(ui, curve, false);
+        }
+        ui.add_space(GROUP_TITLE_MARGIN_TOP);
+        group(ui, pal, |ui| {
+            let sub = "Nothing is sent until then";
+            row_with(
+                ui,
+                svgs,
+                &spec("Save this curve", Some(sub), None),
+                pal,
+                |ui| {
+                    if btn(ui, SAVE, BtnKind::Primary, true, card.save, pal).clicked() {
+                        keep(ui, card.draft, true);
+                        asked = Some(setting(card.draft));
+                    }
+                    // Only the sliders move; nothing is sent.
+                    if let Some(flat) = card.flat
+                        && btn(ui, "Flat", BtnKind::Plain, true, card.enabled, pal).clicked()
+                    {
+                        keep(ui, flat, false);
+                    }
+                },
+            );
+            if let Some(before) = card.before {
+                let sub = "What it was before the first change";
+                row_with(
+                    ui,
+                    svgs,
+                    &spec("The curve from before", Some(sub), None),
+                    pal,
+                    |ui| {
+                        if btn(ui, "Put back", BtnKind::Plain, true, card.enabled, pal).clicked() {
+                            ui.data_mut(|d| d.remove::<Draft>(key(card.preset)));
+                            asked = Some(setting(before.put_back()));
+                        }
+                    },
+                );
+            }
+            status(ui, &card.line, pal);
+        });
+        footnote_of(ui, &card.footnote, pal);
+    }
+    asked
 }
 
 /// `oppo-reading`: the strip is a skeleton.

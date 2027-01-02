@@ -21,8 +21,10 @@ use dc_protocol::oppo::guard::{
 use dc_protocol::oppo::messages::Request;
 
 pub use dc_protocol::oppo::bass::{BassRange, Tone, Tones};
+use dc_protocol::oppo::custom_eq::change_payload;
 pub use dc_protocol::oppo::custom_eq::{CustomBand, CustomPreset};
 pub use dc_protocol::oppo::gestures::{Gesture, GestureAction, GestureRow, Hold, Side};
+use dc_protocol::oppo::guard::encode_custom_eq;
 pub use dc_protocol::oppo::hosts::{Host, HostState};
 pub use dc_protocol::oppo::models::{
     AncLevel, Bass, FAMILY_LABEL, Feature, NoiseMode, OppoEqPreset, OppoModel,
@@ -75,11 +77,14 @@ pub struct OppoReadings {
     /// Missing in a snapshot saved before it was read: then "not read yet".
     #[serde(default = "not_read_yet")]
     pub hearing_profile: Reading<WriteState<bool>>,
-    /// The custom equalizer presets the earbuds keep, as their list read on the link says. Read
-    /// only: no change of a curve is sent. Missing in a snapshot saved before it was read: then
-    /// "not read yet".
+    /// The custom equalizer presets the earbuds keep, as their list read on the link says.
+    /// Missing in a snapshot saved before it was read: then "not read yet".
     #[serde(default = "not_read_yet")]
     pub custom_eq: Reading<Vec<CustomPreset>>,
+    /// The curves as they were before this app first changed them, kept on this computer: what
+    /// can be put back. Not a reading of the earbuds.
+    #[serde(default)]
+    pub custom_before: Vec<CustomCurve>,
     /// The devices the earbuds list for dual connection, in their order, as the list read on the
     /// link or their last push says. No address is kept. Read only. Missing in a snapshot saved
     /// before it was read: then "not read yet".
@@ -149,10 +154,10 @@ pub enum OppoSetting {
     Switch(Feature, bool),
     /// Make one bud's gesture do an action the model offers for it.
     Gesture(Side, Gesture, GestureAction),
-    /// Give a custom equalizer preset the earbuds reported these gains. Always refused before any
-    /// byte is sent ([`CUSTOM_EQ_NOT_NAMED`]): no owner confirmation names custom curves. A preset
-    /// that is not in the list read on the link, a band count other than the preset's or a gain
-    /// outside its range is refused as such first.
+    /// Give a custom equalizer preset the earbuds already keep these gains; it also selects that
+    /// preset. The curve as it was is kept on this computer first, and the change is confirmed only
+    /// when the list read again shows it with every other curve unchanged. No preset is added or
+    /// deleted.
     CustomEq(CustomCurve),
     /// Find my earbuds: make both buds play a tone, or stop it. It has no reading: the earbuds'
     /// acknowledgement is the confirmation, and nothing is sent again. A start is a sensitive action
@@ -188,6 +193,9 @@ pub struct CustomCurve {
     preset: u8,
     gains: [i8; MAX_CUSTOM_BANDS],
     bands: u8,
+    /// These gains are the ones kept from before: they go only onto the curve they were kept from.
+    #[serde(default)]
+    back: bool,
 }
 
 impl CustomCurve {
@@ -207,7 +215,22 @@ impl CustomCurve {
             preset,
             gains: all,
             bands,
+            back: false,
         })
+    }
+
+    /// The same curve as a put back: it is sent only while the preset is the one these gains were kept from, by number and
+    /// name, and holds what this app left there.
+    #[must_use]
+    pub const fn put_back(mut self) -> Self {
+        self.back = true;
+        self
+    }
+
+    /// Whether this is a put back.
+    #[must_use]
+    pub const fn is_put_back(&self) -> bool {
+        self.back
     }
 
     /// The preset's id.
@@ -223,11 +246,39 @@ impl CustomCurve {
     }
 }
 
-/// Why a custom equalizer curve is never changed: no owner's confirmation names custom curves (the
-/// confirmations name the equalizer, and their test only selects presets), and saving a curve also
-/// selects it, which one source denies (`docs/oppo-id-audit.md`, "Custom equalizer").
-pub const CUSTOM_EQ_NOT_NAMED: &str =
-    "not confirmed on this model yet, so Device Center only shows it";
+/// Why no curve is changed where the earbuds keep none: this app does not add one.
+pub const CUSTOM_EQ_NONE_SAVED: &str = "these earbuds keep no curve of your own, and Device Center does not add one. Save one in the maker's app first";
+
+/// Why no curve is changed where two saved curves have one number: a change could reach the other.
+pub const CUSTOM_EQ_SAME_NUMBER: &str =
+    "the earbuds list two curves under one number, so Device Center only shows them";
+
+/// Why nothing is put back where nothing is kept for the curve as it is now.
+pub const CUSTOM_EQ_NOTHING_BACK: &str =
+    "nothing is kept from before for this curve as it is now, so nothing was sent";
+
+/// Why a curve is not changed that differs from the one shown when the change was asked for.
+pub const CUSTOM_EQ_CHANGED: &str =
+    "this curve changed on the earbuds meanwhile, so nothing was sent. Look at it again";
+
+/// Why a curve is not changed whose name leaves no room for the curve in one message.
+pub const CUSTOM_EQ_NAME_LONG: &str =
+    "this curve's name is too long to send back, so Device Center only shows it";
+
+/// Why no curve is changed while the curve as it is cannot be saved on this computer.
+pub const CUSTOM_EQ_NOT_SAVED_HERE: &str =
+    "the curve as it is now could not be saved on this computer, so nothing was sent";
+
+/// Why a curve is not changed that has other bands, or a wider range, than its model is known to have.
+pub const CUSTOM_EQ_BANDS_NOT_KNOWN: &str = "the earbuds report other bands or another range for this curve than their model is known to have, so Device Center only shows it";
+
+/// Why a curve is not changed whose name cannot be sent back byte for byte.
+pub const CUSTOM_EQ_NAME: &str =
+    "this curve's name cannot be sent back unchanged, so Device Center only shows it";
+
+/// What the app and `dcx` say beside a change of a curve.
+pub const CUSTOM_EQ_UNTRIED: &str =
+    "As far as we know, nobody has tried this change on these earbuds.";
 
 /// Why the custom equalizer is not read on a link whose command bitmap does not list it (bit 34).
 /// The next link reads it again where its bitmap allows.
@@ -533,7 +584,7 @@ pub(crate) fn bass_request(
 }
 
 /// The request that changes `setting` on `model`; `None` where the model does not have it, does not
-/// list the value, or it is never written (a custom curve, `CUSTOM_EQ_NOT_NAMED`). A gesture's names
+/// list the value, or it has no request of its own (a custom curve). A gesture's names
 /// one button: the guard's checks do not depend on which.
 fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
     match setting {
@@ -554,6 +605,23 @@ fn request_of(model: &OppoModel, setting: OppoSetting) -> Option<Request> {
         }
         OppoSetting::CustomEq(_) => None,
     }
+}
+
+/// Whether two of `list` have one number: then none of them is changed ([`CUSTOM_EQ_SAME_NUMBER`]).
+#[must_use]
+pub fn same_number(list: &[CustomPreset]) -> bool {
+    let mut ids: Vec<u8> = list.iter().map(|p| p.id).collect();
+    ids.sort_unstable();
+    ids.windows(2).any(|w| matches!(w, [a, b] if a == b))
+}
+
+/// Whether this app changes the saved curve `preset` of `model`: it has the bands and a range the
+/// model is known to have, and a name that can be sent back unchanged.
+#[must_use]
+pub fn curve_changeable(model: &OppoModel, preset: &CustomPreset) -> bool {
+    let gains: Vec<i8> = preset.bands.iter().map(|b| b.gain).collect();
+    change_payload(preset, &gains)
+        .is_some_and(|payload| encode_custom_eq(model.product_id, 0, &payload).is_ok())
 }
 
 /// Whether this app sends `setting` to `model`: the model has it, and it is not on the protocol's
@@ -958,6 +1026,7 @@ impl OppoReadings {
             auto_answer: switch(Feature::AutoAnswer),
             hearing_profile: switch(Feature::HearingProfile),
             custom_eq: gate_by(model, why, OppoModel::has_custom_eq),
+            custom_before: Vec::new(),
             hosts: gate_by(model, why, |m| m.has(Feature::DualConnection)),
             gestures: OppoGestures::each(|_, gesture| match model {
                 None => error(why),
@@ -999,6 +1068,7 @@ impl OppoReadings {
             auto_answer: Reading::Unsupported { reason: no() },
             hearing_profile: Reading::Unsupported { reason: no() },
             custom_eq: Reading::Unsupported { reason: no() },
+            custom_before: Vec::new(),
             hosts: Reading::Unsupported { reason: no() },
             gestures: OppoGestures::each(|_, _| Reading::Unsupported { reason: no() }),
             product_id: None,
@@ -1095,7 +1165,12 @@ fn apply(s: &mut DeviceSnapshot, why: &ReadError) {
 /// what is known of their sound stays; so does what is known of the link.
 pub(crate) fn put_readings(s: &mut DeviceSnapshot, readings: OppoReadings) {
     let (find, silent_link) = s.oppo.as_ref().map_or_default(|o| (o.find, o.silent_link));
+    let custom_before = s
+        .oppo
+        .as_mut()
+        .map_or_default(|o| std::mem::take(&mut o.custom_before));
     s.oppo = Some(Box::new(OppoReadings {
+        custom_before,
         silent_link,
         find,
         ..readings
