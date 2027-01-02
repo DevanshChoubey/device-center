@@ -2617,8 +2617,8 @@ No new layout: on the earbuds page a group "Touch controls" with one chip row pe
 `edifier-touch` (`brands/edifier.js`), picture `review/edifier-touch.png`. New copy: "Touch controls"; the rows are named for the tap
 ("Left earbud, double tap", "Right earbud, press and hold", "Single tap", …) and the chips for what it does ("Play or pause",
 "Next track", "Cycle noise control", …). A tap set to a list of modes (noise control, scene or game mode) shows that word; it is not
-changed, and the change is refused with "this tap or hold is set to a list of modes, which device-center could not put back; change it
-in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
+changed, and the change is refused with "this tap or hold is set to something device-center does not set, so it could not be put back;
+change it in Edifier's app". Nobody is known to have tried a change, which the page says as for the others.
 
 ## Putting a tap or hold back (Edifier, 2027-01-02, asked for by the coordinator's review)
 
@@ -2634,6 +2634,10 @@ Opened by the owner on 2027-01-02, relayed by the coordinator. On the earbuds pa
 after": "Never" and the minutes of the menu that the earbuds name. After a change, "Turn off after, before the first change" with
 the chip "Put back: {what it was}", as for a tap. Scenes `edifier-timer` and `edifier-timer-before` (`brands/edifier.js`),
 picture `review/edifier-timer-before.png`.
+
+A change of it that is not read back says "Not confirmed: the earbuds report {N minutes}." below the chips, as what is read may
+be the time left. A time that is not one of the chips is said as for any value: "Turn off after: 45 minutes. No option is
+selected."
 
 ## Power-off timer on the CMF Headphone Pro (proposed 2027-01-02, not approved yet)
 

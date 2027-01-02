@@ -649,7 +649,12 @@ fn set(app: &App, query: &str, change: &Change) -> Result<u8, Failure> {
         }
         Ok(WriteOutcome::NotStored | WriteOutcome::NotConfirmed) => {
             let now = app.device(s.id).unwrap_or(s);
-            say(&not_confirmed(&now, setting))?;
+            // Edifier's timer may read back as the time left: what was read is said, not that the change failed.
+            let timer = now
+                .edifier
+                .as_ref()
+                .and_then(|e| render_edifier::timer_not_confirmed(e, setting));
+            say(&timer.unwrap_or_else(|| not_confirmed(&now, setting)))?;
             if let Some(note) = dc_api::huawei::strength_note_after(&now, setting) {
                 say(note)?;
             }

@@ -914,25 +914,81 @@ async fn the_power_off_timer_is_read_first_changed_read_back_and_put_back() {
     e.check();
 }
 
+// The coordinator's doubt about `D3`: a recording shows no answer, so it may be the time left. A number that is not in the menu
+// is shown as read, and it is never kept as the old value or written back.
 #[tokio::test(start_paused = true)]
-async fn an_unknown_timer_value_is_not_shown_as_one_and_not_written_over() {
+async fn a_number_outside_the_menu_is_shown_as_read_and_never_kept() {
     let (_dir, kept) = store();
     let e = touch_keeping(&timer_start(1, 45), kept).await;
-    assert_eq!(
-        e.readings().power_off,
-        Reading::Error(ReadError::InvalidValue {
-            what: "power-off timer",
-            raw: 45
-        })
-    );
-    assert!(e.set(timer(60)).await.is_err());
+    assert_eq!(minutes(&e), Some(45));
+    assert_eq!(e.readings().power_off_before, None);
     e.check();
-    // Said by the read right before the change.
+    // Nothing that could be put back: it is not changed.
+    let (_dir, kept) = store();
+    let mut lines = timer_start(1, 45);
+    lines.extend(timer_read(3000, 44));
+    let e = touch_keeping(&lines, kept).await;
+    assert!(matches!(
+        e.set(timer(60)).await,
+        Err(ApiError::Refused { .. })
+    ));
+    assert_eq!(minutes(&e), Some(44));
+    e.check();
+}
+
+#[tokio::test(start_paused = true)]
+async fn time_left_read_back_is_not_confirmed_and_is_not_kept() {
     let (_dir, kept) = store();
     let mut lines = timer_start(1, 30);
-    lines.extend(timer_read(3000, 45));
+    lines.extend(timer_read(3000, 30));
+    lines.push((3010, made("out", 0xD1, &[0, 60])));
+    lines.extend(timer_read(3400, 59));
+    // The value from before the first change is on the disk already, so the next change goes out.
+    lines.extend(timer_read(9000, 58));
+    lines.push((9010, made("out", 0xD1, &[0, 90])));
+    lines.extend(timer_read(9400, 90));
     let e = touch_keeping(&lines, kept).await;
-    assert!(e.set(timer(60)).await.is_err());
+    assert_eq!(e.set(timer(60)).await, Ok(WriteOutcome::NotConfirmed));
+    assert_eq!(
+        e.readings().power_off.value(),
+        Some(&WriteState::NotConfirmed {
+            requested: 60,
+            last_confirmed: 59
+        })
+    );
+    assert_eq!(e.set(timer(90)).await, Ok(WriteOutcome::Confirmed));
+    assert_eq!(e.readings().power_off_before, Some(30));
+    e.check();
+}
+
+/// A file of old values that cannot be read stops the change, and the message names it.
+#[tokio::test(start_paused = true)]
+async fn a_damaged_file_of_old_values_is_named() {
+    let (dir, kept) = store();
+    std::fs::write(dir.path().join("power-off-timers.json"), "not json").unwrap();
+    let mut lines = timer_start(1, 30);
+    lines.extend(timer_read(3000, 30));
+    let e = touch_keeping(&lines, kept).await;
+    let Err(ApiError::Refused { reason }) = e.set(timer(60)).await else {
+        panic!("not refused");
+    };
+    assert!(reason.contains("power-off-timers.json"), "{reason}");
+    e.check();
+    let (dir, kept) = store();
+    std::fs::write(dir.path().join("edifier-taps.json"), "not json").unwrap();
+    let mut lines = touch_start(1, &[2, 2]);
+    lines.extend(fresh(3000, 1, 2));
+    let e = touch_keeping(&lines, kept).await;
+    let set = Setting::Edifier(EdifierSetting::Touch(
+        Gesture::LeftDouble,
+        TouchAction::PreviousTrack,
+    ));
+    let Err(ApiError::Refused { reason }) = e.set(set).await else {
+        panic!("not refused");
+    };
+    assert!(reason.contains("edifier-taps.json"), "{reason}");
+    // Nothing waits after a refusal: the tap shows what was read.
+    assert_eq!(taps(&e, Gesture::LeftDouble), Some(TouchAction::PlayPause));
     e.check();
 }
 

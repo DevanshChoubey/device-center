@@ -7,10 +7,13 @@ use tracing::{debug, warn};
 use super::super::{Session, Stop};
 use super::{WRITE_WAIT, lacks};
 use crate::nothing::NothingSetting;
+use crate::saved_curves::unreadable;
 use crate::{ApiError, Setting};
 
 /// The group the store of old timers files these under: the devices have one menu.
 const MENU: u8 = 0;
+const DAMAGED: &str = "power-off-timers.json in device-center's data folder cannot be read; move that file away, then try \
+    again";
 const NOT_KEPT: &str =
     "device-center could not keep what the power-off timer says now, so it is not changed";
 
@@ -81,7 +84,12 @@ impl Session {
             && let Err(error) = self.kept.keep_timer(device, MENU, says)
         {
             warn!(%error, "the old value of the timer was not kept");
-            return Ok(Err(ApiError::Refused { reason: NOT_KEPT }));
+            let reason = if unreadable(&error) {
+                DAMAGED
+            } else {
+                NOT_KEPT
+            };
+            return Ok(Err(ApiError::Refused { reason }));
         }
         Ok(Ok(Setting::Nothing(NothingSetting::PowerOffTime(minutes))))
     }

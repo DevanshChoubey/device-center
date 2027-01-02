@@ -111,9 +111,15 @@ fn power_off(k: &mut Kit<'_>, e: &EdifierReadings) {
         n => format!("{n} minutes"),
     };
     let options: Vec<_> = e.power_off_choices.iter().map(|m| (said(m), *m)).collect();
-    k.choice("Turn off after", &e.power_off, &options, said, |m| {
+    let row = k.choice("Turn off after", &e.power_off, &options, said, |m| {
         Setting::Edifier(EdifierSetting::PowerOffTimer(m))
     });
+    if let Some(WriteState::NotConfirmed { last_confirmed, .. }) = e.power_off.value() {
+        row.not_confirmed_says(format!(
+            "Not confirmed: the earbuds report {}.",
+            said(last_confirmed)
+        ));
+    }
     if let Some(before) = e.power_off_before {
         let label = format!("Put back: {}", said(&before));
         k.choice(
@@ -252,6 +258,7 @@ mod tests {
 
     use super::*;
     use crate::view::fixtures::{at, live_at, now};
+    use crate::view::galaxy::WriteLine;
     use crate::view::kit::{Choice, ModeStrip, Row};
 
     fn buds(noise_control: Reading<WriteState<NoiseMode>>) -> DeviceSnapshot {
@@ -599,5 +606,32 @@ mod tests {
         assert_eq!(back.options[0].label, "Put back: Never");
         assert_eq!(back.write(0), set(EdifierSetting::PutBackPowerOffTimer));
         assert!(back.notes.is_empty(), "{:?}", back.notes);
+    }
+
+    // The coordinator's doubt about `D3`: a number read back after a change may be the time left, so the line says what was
+    // read and not that the change failed.
+    #[test]
+    fn a_timer_that_was_not_confirmed_says_what_the_earbuds_report() {
+        let mut s = buds(unsupported("not on this model"));
+        let e = s.edifier.as_mut().unwrap();
+        e.power_off = live(WriteState::NotConfirmed {
+            requested: 60,
+            last_confirmed: 59,
+        });
+        e.power_off_choices = vec![0, 30, 60];
+        let row = rows(&s).into_iter().find_map(|r| match r {
+            Row::Choice(c) => (c.title == "Turn off after").then_some(c),
+            Row::ModeStrip(_)
+            | Row::Switch(_)
+            | Row::Slider(_)
+            | Row::Value(_)
+            | Row::Reason(_) => None,
+        });
+        assert_eq!(
+            row.map(|r| r.line),
+            Some(WriteLine::NotConfirmed {
+                text: "Not confirmed: the earbuds report 59 minutes.".to_owned()
+            })
+        );
     }
 }

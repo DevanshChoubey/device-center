@@ -1,7 +1,7 @@
 //! What `dcx` prints for the readings of Edifier devices.
 
 use dc_api::edifier::{EdifierReadings, EdifierSetting, EqPreset, Ldac, NoiseMode, SoundMode};
-use dc_core::{Freshness, Reading};
+use dc_core::{Freshness, Reading, WriteState};
 
 use crate::render::{reading, write_state};
 
@@ -68,6 +68,24 @@ pub(crate) fn confirmed_value(
             )
         }
     }
+}
+
+/// What a change of the power-off timer that was not confirmed says; `None` for every other setting.
+pub(crate) fn timer_not_confirmed(e: &EdifierReadings, setting: dc_api::Setting) -> Option<String> {
+    let put_back = dc_api::Setting::Edifier(EdifierSetting::PutBackPowerOffTimer);
+    let of_the_timer = matches!(
+        setting,
+        dc_api::Setting::Edifier(EdifierSetting::PowerOffTimer(_))
+    ) || setting == put_back;
+    let Some(WriteState::NotConfirmed { last_confirmed, .. }) = e.power_off.value() else {
+        return None;
+    };
+    of_the_timer.then(|| {
+        format!(
+            "Not confirmed: the earbuds report {}.",
+            timer(*last_confirmed)
+        )
+    })
 }
 
 fn timer(minutes: u16) -> String {

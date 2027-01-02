@@ -48,7 +48,7 @@ use tokio::time::{Instant, sleep_until};
 use tracing::{Instrument as _, debug, info, info_span, warn};
 
 use self::values::{
-    bad_length, chosen, keep_pending, ldac, no_reply, not_read_yet, own, reading, start,
+    bad_length, chosen, keep_pending, ldac, no_reply, not_read_yet, own, reading, settle, start,
     start_and_ask,
 };
 use super::SessionCommand;
@@ -57,7 +57,7 @@ use super::sony_v1::SessionEnd;
 use crate::edifier::{
     EdifierReadings, EdifierSetting, PARTS, SINGLE, TouchReading, edifier_model_unreadable,
 };
-use crate::saved_curves::Curves;
+use crate::saved_curves::{Curves, unreadable};
 use crate::{ApiError, DeviceSnapshot, REPLY_WAIT, Setting, WriteOutcome};
 
 /// What an invalid noise control mode is called.
@@ -78,8 +78,12 @@ const OWN_LIST: &str = "this tap or hold is set to something device-center does 
 const TIMER: &str = "power-off timer";
 const NO_TIMER: &str =
     "these earbuds do not say that they have a power-off timer device-center knows";
-const UNKNOWN_TIMER: &str =
-    "the power-off timer says something device-center does not set, so it is not changed";
+const UNKNOWN_TIMER: &str = "the power-off timer reads a time device-center does not set, so it could not be put back; it is \
+    not changed";
+const TAPS_DAMAGED: &str = "edifier-taps.json in device-center's data folder cannot be read; move that file away, then try \
+    again";
+const TIMERS_DAMAGED: &str = "power-off-timers.json in device-center's data folder cannot be read; move that file away, then \
+    try again";
 const TIMER_NOT_KEPT: &str =
     "device-center could not keep what the power-off timer says now, so it is not changed";
 const NOT_KEPT: &str =
@@ -741,15 +745,20 @@ impl Session {
     ) -> Result<(), Stop> {
         let device = self.state.borrow().id;
         if value == target {
-            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+            self.tap_at(at, |one| settle(&mut one.reading, value, freshness));
             self.conclude(WriteOutcome::Confirmed);
         } else if !value.writable() {
-            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
+            self.tap_at(at, |one| settle(&mut one.reading, value, freshness));
             self.fail(ApiError::Refused { reason: OWN_LIST });
         } else if let Err(error) = self.kept.keep_tap(device, group, gesture, value) {
             warn!(%error, "the old action of a tap was not kept");
-            self.tap_at(at, |one| observe(&mut one.reading, value, freshness));
-            self.fail(ApiError::Refused { reason: NOT_KEPT });
+            self.tap_at(at, |one| settle(&mut one.reading, value, freshness));
+            let reason = if unreadable(&error) {
+                TAPS_DAMAGED
+            } else {
+                NOT_KEPT
+            };
+            self.fail(ApiError::Refused { reason });
         } else {
             self.tap_at(at, |one| keep_pending(&mut one.reading, value, freshness));
             if let Some(write) = self.write.as_mut() {

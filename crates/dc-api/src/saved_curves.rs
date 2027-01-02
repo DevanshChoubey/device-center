@@ -320,6 +320,14 @@ fn strengths(dir: &Path) -> std::io::Result<Vec<Strength>> {
     }
 }
 
+/// Whether a file of old values was read and could not be understood, where the message should name it.
+pub(crate) fn unreadable(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        ErrorKind::InvalidData | ErrorKind::UnexpectedEof
+    )
+}
+
 /// The right to change the file, until it is dropped.
 fn lock(dir: &Path) -> std::io::Result<std::fs::File> {
     let began = Instant::now();
@@ -467,5 +475,66 @@ mod read_errors {
         let device = DeviceId::from_bytes([1; 16]);
         assert!(curves.keep_strength(device, 2).is_err());
         assert!(dir.path().join(STRENGTHS).is_dir());
+    }
+}
+
+// Review of 16a2ef66, 2: an old value goes back onto the same device and menu alone, and a file that cannot be read is not
+// written over.
+#[cfg(test)]
+mod old_values {
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, Curves) {
+        let dir = tempfile::tempdir().unwrap();
+        let curves = Curves::default();
+        curves.keep_in(dir.path());
+        (dir, curves)
+    }
+
+    const ONE: fn() -> DeviceId = || DeviceId::from_bytes([1; 16]);
+    const OTHER: fn() -> DeviceId = || DeviceId::from_bytes([2; 16]);
+
+    #[test]
+    fn an_old_tap_is_for_its_device_and_group_alone() {
+        let (_dir, kept) = store();
+        let gesture = Gesture::LeftDouble;
+        kept.keep_tap(ONE(), 1, gesture, TouchAction::PlayPause)
+            .unwrap();
+        assert_eq!(
+            kept.tap_before(ONE(), 1, gesture),
+            Some(TouchAction::PlayPause)
+        );
+        assert_eq!(kept.tap_before(OTHER(), 1, gesture), None);
+        assert_eq!(kept.tap_before(ONE(), 2, gesture), None);
+        kept.drop_tap(OTHER(), 1, gesture).unwrap();
+        kept.drop_tap(ONE(), 2, gesture).unwrap();
+        assert!(kept.tap_before(ONE(), 1, gesture).is_some());
+    }
+
+    #[test]
+    fn an_old_timer_is_for_its_device_and_menu_alone() {
+        let (_dir, kept) = store();
+        kept.keep_timer(ONE(), 1, 30).unwrap();
+        assert_eq!(kept.timer_before(ONE(), 1), Some(30));
+        assert_eq!(kept.timer_before(OTHER(), 1), None);
+        assert_eq!(kept.timer_before(ONE(), 2), None);
+    }
+
+    #[test]
+    fn a_damaged_file_of_old_values_is_left_as_it_is() {
+        for damaged in ["not json", "[{", ""] {
+            let (dir, kept) = store();
+            for file in [TAPS, TIMERS] {
+                std::fs::write(dir.path().join(file), damaged).unwrap();
+            }
+            let tap = kept.keep_tap(ONE(), 1, Gesture::LeftDouble, TouchAction::PlayPause);
+            assert!(tap.is_err_and(|e| unreadable(&e)), "{damaged:?}");
+            let timer = kept.keep_timer(ONE(), 1, 30);
+            assert!(timer.is_err_and(|e| unreadable(&e)), "{damaged:?}");
+            for file in [TAPS, TIMERS] {
+                let now = std::fs::read_to_string(dir.path().join(file)).unwrap();
+                assert_eq!(now, damaged);
+            }
+        }
     }
 }

@@ -5,10 +5,10 @@ use dc_protocol::edifier::messages::Request;
 use dc_protocol::edifier::timer::durations;
 use tracing::{debug, warn};
 
-use super::values::{bad_length, keep_pending};
-use super::{NO_TIMER, Session, Stop, TIMER, TIMER_NOT_KEPT, UNKNOWN_TIMER};
+use super::values::{bad_length, keep_pending, settle};
+use super::{NO_TIMER, Session, Stop, TIMER_NOT_KEPT, TIMERS_DAMAGED, UNKNOWN_TIMER};
 use crate::edifier::EdifierSetting;
-use crate::session::reading::observe;
+use crate::saved_curves::unreadable;
 use crate::{ApiError, WriteOutcome};
 
 impl Session {
@@ -77,11 +77,9 @@ impl Session {
             None => (None, false),
         };
         let value = match said {
-            Ok(minutes) if self.takes_minutes(minutes) => Ok(minutes),
-            Ok(minutes) => Err(Reading::Error(ReadError::InvalidValue {
-                what: TIMER,
-                raw: u32::from(minutes),
-            })),
+            // Also a number that is not in the menu: `D3` may give the time left. It is shown as read, and neither kept
+            // nor written back.
+            Ok(minutes) => Ok(minutes),
             Err(len) => Err(bad_length("power-off timer length", len)),
         };
         let value = match value {
@@ -126,14 +124,32 @@ impl Session {
     ) -> Result<(), Stop> {
         let device = self.state.borrow().id;
         if value == target {
-            self.readings(|e| observe(&mut e.power_off, value, freshness));
+            self.readings(|e| settle(&mut e.power_off, value, freshness));
             self.conclude(WriteOutcome::Confirmed);
-        } else if let Err(error) = self.kept.keep_timer(device, group, value) {
-            warn!(%error, "the old value of the timer was not kept");
-            self.readings(|e| observe(&mut e.power_off, value, freshness));
-            self.fail(ApiError::Refused {
-                reason: TIMER_NOT_KEPT,
-            });
+            return Ok(());
+        }
+        // Only a time of the menu is kept as the old value. Without one to put back nothing is changed.
+        let refused = if self.takes_minutes(value) {
+            self.kept
+                .keep_timer(device, group, value)
+                .err()
+                .map(|error| {
+                    warn!(%error, "the old value of the timer was not kept");
+                    if unreadable(&error) {
+                        TIMERS_DAMAGED
+                    } else {
+                        TIMER_NOT_KEPT
+                    }
+                })
+        } else {
+            self.kept
+                .timer_before(device, group)
+                .is_none()
+                .then_some(UNKNOWN_TIMER)
+        };
+        if let Some(reason) = refused {
+            self.readings(|e| settle(&mut e.power_off, value, freshness));
+            self.fail(ApiError::Refused { reason });
         } else {
             self.readings(|e| keep_pending(&mut e.power_off, value, freshness));
             if let Some(write) = self.write.as_mut() {
