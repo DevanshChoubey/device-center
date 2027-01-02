@@ -393,7 +393,10 @@ impl Session {
     /// An answer to `command` came that may be from before the change in flight: if it is about the same setting, the value is
     /// asked for again at once.
     pub(super) fn ask_once_more(&mut self, command: u16) {
-        let Some(write) = self.write.as_ref().filter(|w| w.sent.is_some()) else {
+        // Also a change that is not sent yet and waits for its curve: it would wait for an answer that has come.
+        let waiting =
+            |w: &&Write| w.sent.is_some() || (w.awaiting.is_some() && w.read_at.is_some());
+        let Some(write) = self.write.as_ref().filter(waiting) else {
             return;
         };
         let what = write.setting.what;

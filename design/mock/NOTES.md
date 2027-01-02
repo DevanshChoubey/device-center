@@ -2483,6 +2483,37 @@ The owner saw one device where his system's Bluetooth list showed many. Scenes `
   pairing, no line claims that it works as an audio device.
 - The footnote says "Nearby lists only devices seen in this scan."
 
+## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
+
+Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
+six-band EarFun models), a card with "Send this curve" and a "Send" button, and a footnote. A slider only moves the draft; nothing is sent until "Send". No curve is ever shown as the earbuds', and there is no old one to put back.
+New copy: "Your own equalizer", "Send this curve", "Nothing is sent until then", "Sending your curve…", "Sent at {time}: {curve}. The earbuds can't confirm it.", "These earbuds do not say what their equalizer is, so Device Center
+shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.", and on models nobody is known to have tried "As far as we know, nobody has tried this on this model yet."
+
+On TOZO models the earbuds say their curve (2027-01-01): the same group, but the sliders show what the earbuds last said (bands of 0.5 dB, -5 to +5 dB, tenths as told), a slider is sent when let go, and under them
+a row "The curve from before" with "What it was before the first change" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
+earbuds to confirm your curve…", "The earbuds did not confirm the change. The sliders show what they last said."
+1MORE models with a custom curve have the same group (whole dB, -3 to +3), refused with "Choose the Custom equalizer preset first; the curve is heard only with it." while another preset is on.
+
+**Approved 2027-01-01 by the coordinator, under the owner's delegation** ("Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun"), with three changes, made: the sliders keep the curve that was sent (`peats-eq-sent`);
+a "Flat" button beside "Send" only moves the draft to the maker's standard curve; and after a link dropped with part of the bands out, "The link dropped while the curve was going out, so only part of it may have been
+taken. Send it again." (`peats-eq-cut`).
+
+## Changing a saved curve on OnePlus, OPPO and realme (proposed 2027-01-01)
+
+**Approved 2027-01-01 by the coordinator, under the owner's delegation**, with two changes, made: a gap between the slider card and "Save this curve", and the cards right below the group that lists the presets
+("Sound"), not at the end of the page. Where the earbuds keep no curve, the row says "The earbuds keep none. Save one in the {brand} app first." Scene `tozo-eq` draws the read-back equalizer of TOZO and 1MORE with
+its "Put back", as approved with the SOUNDPEATS changes.
+
+Scenes `oppo-extra`, `-curve-draft`, `-curve-wait`, `-curve-failed`, `-curve-saved`; pictures `review/oppo-extra-curve-saved.*.png`. The owner allowed changing saved curves, never adding or deleting one. Right below the preset list, per saved
+curve: a card "Change “Name”" with a slider per band in the earbuds' own steps, then "Save this curve" with "Flat" and "Save", a row "The curve from before" with "Put back" once the curve differs from what it was before the
+first change, and a footnote. A slider only moves the draft; "Save" is off until something moved. The note under "Custom presets" now says where to change one.
+New copy: "Save this curve", "Nothing is sent until then", "Save", "Saving your curve…", "Not saved yet. The earbuds still have their own curve.", "The earbuds did not confirm the change. The sliders start at what they
+last listed.", "What it was before the first change", "You can change a saved curve below; add or delete one in the {brand} app.", and the footnote "Saving also selects this curve. The numbers are the
+earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds."
+
+Both pictures, `tozo-eq` and `oppo-extra-curve-saved` in its new place, **approved 2027-01-01 by the coordinator, under the owner's delegation**.
+
 ## Mouse buttons (approved 2027-01-01 by the coordinator, under the owner's delegation)
 
 Approved with these changes, which are made here and in the app:
@@ -2514,35 +2545,3 @@ while it is on, stay on this computer and are never stored; the page says so. St
 the reason (tried again by itself), "Paused." while a game, a scene or the dark screen has the lights, and a device whose light was changed by hand or by a scene. The old light is put back when
 following stops, on quit, and at the next start after a crash, only while the device still shows the colour that was sent last. Added after the second review: "The old light could not be written down." and "The colour could not be written down.", and on the mouse buttons page the sentence about two people logged in at once.
 
-||||||| b8d522098
-
-## Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun (proposed 2027-01-01)
-
-Scenes `peats-eq`, `-eq-wait`, `-eq-sent` (`brands/earbuds.js`); pictures `review/peats-eq-sent.*.png`. Under the settings: a group "Your own equalizer" with one slider per band of the model (-6 to +6 dB, -10 to +10 dB on the
-six-band EarFun models), a card with "Send this curve" and a "Send" button, and a footnote. A slider only moves the draft; nothing is sent until "Send". No curve is ever shown as the earbuds', and there is no old one to put back.
-New copy: "Your own equalizer", "Send this curve", "Nothing is sent until then", "Sending your curve…", "Sent at {time}: {curve}. The earbuds can't confirm it.", "These earbuds do not say what their equalizer is, so Device Center
-shows no curve as theirs and cannot put an older one back. The sliders start at the maker's standard curve.", and on models nobody is known to have tried "As far as we know, nobody has tried this on this model yet."
-
-On TOZO models the earbuds say their curve (2027-01-01): the same group, but the sliders show what the earbuds last said (bands of 0.5 dB, -5 to +5 dB, tenths as told), a slider is sent when let go, and under them
-a row "The curve from before" with "What it was before the first change" and "Put back" once the curve differs. Footnote "The sliders show what the earbuds last said." New copy also: "Waiting for the
-earbuds to confirm your curve…", "The earbuds did not confirm the change. The sliders show what they last said."
-1MORE models with a custom curve have the same group (whole dB, -3 to +3), refused with "Choose the Custom equalizer preset first; the curve is heard only with it." while another preset is on.
-
-**Approved 2027-01-01 by the coordinator, under the owner's delegation** ("Your own equalizer on SOUNDPEATS, TRUEFREE and EarFun"), with three changes, made: the sliders keep the curve that was sent (`peats-eq-sent`);
-a "Flat" button beside "Send" only moves the draft to the maker's standard curve; and after a link dropped with part of the bands out, "The link dropped while the curve was going out, so only part of it may have been
-taken. Send it again." (`peats-eq-cut`).
-
-## Changing a saved curve on OnePlus, OPPO and realme (proposed 2027-01-01)
-
-**Approved 2027-01-01 by the coordinator, under the owner's delegation**, with two changes, made: a gap between the slider card and "Save this curve", and the cards right below the group that lists the presets
-("Sound"), not at the end of the page. Where the earbuds keep no curve, the row says "The earbuds keep none. Save one in the {brand} app first." Scene `tozo-eq` draws the read-back equalizer of TOZO and 1MORE with
-its "Put back", as approved with the SOUNDPEATS changes.
-
-Scenes `oppo-extra`, `-curve-draft`, `-curve-wait`, `-curve-failed`, `-curve-saved`; pictures `review/oppo-extra-curve-saved.*.png`. The owner allowed changing saved curves, never adding or deleting one. Right below the preset list, per saved
-curve: a card "Change “Name”" with a slider per band in the earbuds' own steps, then "Save this curve" with "Flat" and "Save", a row "The curve from before" with "Put back" once the curve differs from what it was before the
-first change, and a footnote. A slider only moves the draft; "Save" is off until something moved. The note under "Custom presets" now says where to change one.
-New copy: "Save this curve", "Nothing is sent until then", "Save", "Saving your curve…", "Not saved yet. The earbuds still have their own curve.", "The earbuds did not confirm the change. The sliders start at what they
-last listed.", "What it was before the first change", "You can change a saved curve below; add or delete one in the {brand} app.", and the footnote "Saving also selects this curve. The numbers are the
-earbuds' own steps, not decibels. Before the first change Device Center keeps the curve on this computer. As far as we know, nobody has tried this change on these earbuds."
-
-Both pictures, `tozo-eq` and `oppo-extra-curve-saved` in its new place, **approved 2027-01-01 by the coordinator, under the owner's delegation**.

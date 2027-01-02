@@ -1462,6 +1462,26 @@ async fn nothing_is_sent_where_the_curve_cannot_be_read_right_before() {
     e.check();
 }
 
+/// A lost answer is still owed for a while, so the next one to the same question may be it: a change that waits for its read
+/// asks once more, and goes out.
+#[tokio::test(start_paused = true)]
+async fn a_lost_curve_answer_does_not_refuse_the_next_change() {
+    let (_dir, curves) = store();
+    let lines = [
+        vec![(200, "out 00 18 00 00".to_owned())],
+        aero_read(2300, &hex(AERO_HELD)),
+        aero_write(2320, &hex(AERO_HELD), &aero_moved()),
+    ]
+    .concat();
+    let e = aero(&lines, curves).await;
+    assert!(matches!(
+        e.set(What::Curve, moved()).await,
+        Err(ApiError::StateUnknown { .. })
+    ));
+    assert_eq!(e.set(What::Curve, moved()).await, CONFIRMED);
+    e.check();
+}
+
 /// The 1MORE curve is heard only with the custom preset, so it is changed only then; nothing is sent otherwise.
 #[tokio::test(start_paused = true)]
 async fn a_1more_curve_waits_for_the_custom_preset() {
