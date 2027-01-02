@@ -1,12 +1,12 @@
 //! Models that no real one was recorded of: the Soundcore app builds each with the classes of another model, so each is read as
-//! that model and sent nothing but the state request.
+//! that model. The Life Note C is sent the state request alone; the other two also the noise control write the app has for them.
 //!
 //! derived-doc: PairFree 67877f47 `docs/soundcore/PROTOCOL.md` section 14 (L640-L645) and `data/soundcore/devices.json`
 //! (`A3958`, `A3943`, `A3045`), which read Soundcore 5.0.35.
 
 use super::*;
-use crate::soundcore::guard::read_only;
-use crate::soundcore::messages::{Message, Request, decode};
+use crate::soundcore::guard::{not_tried, read_only};
+use crate::soundcore::messages::{AmbientMode, Message, NcMode, Request, SoundModes, decode};
 
 const ADDED: [(&str, &str, [u8; 2], &str); 3] = [
     ("soundcore A30i", "A30i", [0x39, 0x58], "P30i / R50i NC"),
@@ -29,7 +29,7 @@ fn row(name: &str) -> &'static SoundcoreModel {
 }
 
 #[test]
-fn they_are_found_by_name_and_only_asked_for_their_state() {
+fn they_are_found_by_name_and_asked_for_their_state() {
     for (bluetooth, name, code, _) in ADDED {
         let facts = DeviceFacts {
             name: Some(bluetooth),
@@ -40,7 +40,6 @@ fn they_are_found_by_name_and_only_asked_for_their_state() {
         assert_eq!(found, Some(name), "{bluetooth}");
         let model = row(name);
         assert_eq!(model.code, code, "{name}");
-        assert!(read_only(model).is_some(), "{name}");
         assert!(Request::GetState.frame(model).is_ok(), "{name}");
     }
     assert!(
@@ -73,4 +72,32 @@ fn each_reads_the_state_of_the_model_whose_classes_the_app_uses() {
     };
     let (new, old) = (read(&a30i, "A30i"), read(&p30i, "P30i / R50i NC"));
     assert_eq!((new.left, new.right), (old.left, old.right));
+}
+
+// derived-doc: PairFree 67877f47 `docs/soundcore/PROTOCOL.md` L721-L722 (the P30i family's `06 81` block, read from
+// `A3958AnalysisService.y3` and `A3958CmdService.M0`) and L403-L415 (the A3951 manager's `06 81`, which the Life Q20+ is
+// built with, without scenes or transparency kinds).
+#[test]
+fn the_noise_control_their_app_writes_can_be_changed() {
+    let changes = |name: &str, change: fn(&mut SoundModes)| {
+        let model = row(name);
+        let (_, format) = model.layout.sound_modes.unwrap();
+        // The second byte is the level on the A30i, and the scene on the Life Q20+, 0 to 3.
+        let second = if name == "A30i" { 0x10 } else { 0 };
+        let mut next = SoundModes::decode(&[0, second, 0, 0, 0, 0, 0], format).unwrap();
+        change(&mut next);
+        Request::SetSoundModes(next).frame(model).is_ok()
+    };
+    let transparency: fn(&mut SoundModes) = |m| m.ambient = AmbientMode::Transparency;
+    let level: fn(&mut SoundModes) = |m| m.manual_level = Some(3);
+    let wind: fn(&mut SoundModes) = |m| m.wind_noise = Some(true);
+    for name in ["A30i", "Life Q20+"] {
+        assert!(read_only(row(name)).is_none(), "{name}");
+        assert!(not_tried(row(name)), "{name}");
+        assert!(changes(name, transparency), "{name}");
+    }
+    assert!(changes("A30i", level) && changes("A30i", wind));
+    // The Life Q20+ has no scenes and no kinds in the app: its mode alone is changed.
+    assert!(!changes("Life Q20+", |m| m.nc_mode = Some(NcMode::Indoor)));
+    assert!(read_only(row("Life Note C")).is_some());
 }

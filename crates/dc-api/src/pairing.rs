@@ -1239,6 +1239,7 @@ mod recognise_tests {
             with_settings,
             [
                 "A20i",
+                "A30i",
                 "Liberty 3 Pro",
                 "Liberty 4",
                 "Liberty 4 NC",
@@ -1248,6 +1249,7 @@ mod recognise_tests {
                 "Life A2 NC",
                 "Life Dot 2 NC",
                 "Life P3",
+                "Life Q20+",
                 "Life Q30 / Q30",
                 "Life Q35",
                 "Life Tune",

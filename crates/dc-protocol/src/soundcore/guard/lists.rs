@@ -68,6 +68,50 @@ const fn app_read(place: &'static str) -> ModelSend {
     )
 }
 
+/// The noise control block of the P30i family, as the app's own A3958 classes write it (`06 81`).
+const A3958_APP_URL: &str = "https://github.com/Omega-Destroyer/PairFree/blob/67877f47ebce79ce2893799384f36ee48eb0e36e/docs/soundcore/PROTOCOL.md#L721-L722";
+const A3958_OFFICIAL: SourceKind = SourceKind::Official {
+    app: "Soundcore 5.0.35",
+    place: "A3958AnalysisService.y3 and A3958CmdService.M0",
+};
+const fn a3958_noise() -> ModelSend {
+    official(
+        0x0681,
+        "Soundcore app 5.0.35, its model registry (PairFree data/soundcore/devices.json)",
+        "A3958CmdService.M0 noise control",
+        A3958_APP_URL,
+        A3958_OFFICIAL,
+    )
+}
+const fn read_today(name: &'static str, url: &'static str) -> Source {
+    Source::Command {
+        name,
+        id: 0x0681,
+        url,
+        date: "2027-01-02",
+    }
+}
+/// What a write of the P30i family's block carries back beside what it changes: the transparency option, 0 to 2, and the sixth
+/// byte, 0 or 1.
+const A3958_CARRIED: &[Carried] = &[
+    Carried {
+        at: 2,
+        known: &[(0, 2)],
+    },
+    Carried {
+        at: 5,
+        known: &[(0, 1)],
+    },
+];
+const fn a3958_field(field: ModeField) -> FieldSend {
+    FieldSend {
+        field,
+        first: "Soundcore app 5.0.35, its model registry (PairFree data/soundcore/devices.json)",
+        second: read_today("A3958CmdService.M0 noise control", A3958_APP_URL),
+        kind: A3958_OFFICIAL,
+    }
+}
+
 const fn family_read(first: &'static str) -> ModelSend {
     official(
         0x0101,
@@ -685,7 +729,10 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::A30i,
-        sends: Sends::Only(&[app_read("A3958AnalysisService and A3958CmdService")]),
+        sends: Sends::Only(&[
+            app_read("A3958AnalysisService and A3958CmdService"),
+            a3958_noise(),
+        ]),
     },
     ModelSends {
         model: SoundcoreModelId::LifeNoteC,
@@ -693,7 +740,7 @@ pub const MODEL_SENDS: &[ModelSends] = &[
     },
     ModelSends {
         model: SoundcoreModelId::LifeQ20Plus,
-        sends: Sends::Only(&[app_read("A3951DeviceManager")]),
+        sends: Sends::Only(&[app_read("A3951DeviceManager"), a3951_noise()]),
     },
     ModelSends {
         model: SoundcoreModelId::P30i,
@@ -1282,6 +1329,26 @@ pub const MODE_FIELDS: &[ModeFields] = &[
             A3936,
         )],
         carried: &[],
+    },
+    ModeFields {
+        model: SoundcoreModelId::A30i,
+        fields: &[
+            a3958_field(ModeField::Ambient),
+            a3958_field(ModeField::ManualLevel),
+            a3958_field(ModeField::NcMode),
+            a3958_field(ModeField::Transport),
+            a3958_field(ModeField::WindNoise),
+        ],
+        carried: A3958_CARRIED,
+    },
+    // The app's page for it has no scenes and no transparency kinds (PROTOCOL.md L415).
+    ModeFields {
+        model: SoundcoreModelId::LifeQ20Plus,
+        fields: &[FieldSend {
+            second: read_today("A3951DeviceManager.m1 noise control", A3951_APP_URL),
+            ..a3951_field(ModeField::Ambient)
+        }],
+        carried: A3951_CARRIED,
     },
     ModeFields {
         model: SoundcoreModelId::P30i,
@@ -1946,6 +2013,8 @@ pub const MODE_FIELDS: &[ModeFields] = &[
 
 /// Models whose changes the sources have, none of which says that a real one took them.
 pub const NOT_TRIED: &[SoundcoreModelId] = &[
+    SoundcoreModelId::A30i,
+    SoundcoreModelId::LifeQ20Plus,
     SoundcoreModelId::P31i,
     SoundcoreModelId::A20i,
     SoundcoreModelId::P20i,
