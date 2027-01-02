@@ -139,7 +139,7 @@ The info reply also carries serial numbers and an address. They are not kept, no
 | FreeLace Pro | Huawei's app | Noise control in the oldest form (`2B 05`, below). One battery |
 | FreeBuds 3 | OpenFreebuds (ticked), Huawei's app | Noise control off and on, in the oldest form (`2B 05`, below) |
 | FreeBuds 3i | Official, AI Life: product ZA02 (Walrus). Not tried. Asked for the batteries as that app does, by tag 1 alone | Double tap and press and hold (below) |
-| HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZB02 and ZB04. Not tried | None: batteries and firmware only |
+| HONOR FlyPods 3, Magic Earbuds | Official, AI Life: products ZB02 and ZB04. Not tried | None: batteries and firmware only. The reading gives them the gestures of the FreeBuds 3i, but no source read gives the model number they report, so they cannot be told by their own answer, and no setting is changed on a model that cannot |
 | HONOR Earbuds 2 Lite and 2 SE (product `L003`), S2 (`XBSG`), 4 (`JK29`), X9 (`JJBK`), X10 Pro (`T19C`) | Honor's app (PairFree `67877f47` `data/honor/devices.json`) | Noise control, after the earbuds report `00` and the product id |
 | FreeLace; HONOR CHOICE Earbuds X5, HONOR Earbuds 2 | A name | Nothing is sent |
 
