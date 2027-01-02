@@ -1047,6 +1047,54 @@ async fn the_countdown_holds_after_a_restart_for_this_device_and_a_clock_that_we
     assert_eq!(answer, Ok(WriteOutcome::Confirmed));
 }
 
+// The coordinator's end of that rule: once more than W + 1 minutes have passed, what we sent has run out and explains nothing,
+// so that a time set elsewhere days later is not written over.
+#[tokio::test(start_paused = true)]
+async fn our_countdown_explains_nothing_once_it_has_run_out() {
+    // 60 was sent: one minute before the end, 45 is still explained.
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    let answer = later(&kept, 7, 60, 45, timer(90), Some((0xD1, 90))).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+    // After the end, and days later, it is not.
+    for after in [62, 3 * 24 * 60] {
+        for wanted in [timer(90), timer(0), PUT_TIMER_BACK] {
+            let (_dir, kept) = store();
+            sent_sixty(&kept).await;
+            let answer = later(&kept, 7, after, 45, wanted, None).await;
+            assert_eq!(
+                answer,
+                Err(ApiError::TimerNotOurs { minutes: 45 }),
+                "{after} {wanted:?}"
+            );
+        }
+    }
+    // A number of the menu is changed as ever, and is then a value of its own: nothing counts it down.
+    let (_dir, kept) = store();
+    sent_sixty(&kept).await;
+    let answer = later(&kept, 7, 3 * 24 * 60, 20, timer(90), Some((0xD1, 90))).await;
+    assert_eq!(answer, Ok(WriteOutcome::Confirmed));
+}
+
+// Of the last time read back and a later one that was not, either may explain a number, each within its own time.
+#[test]
+fn either_sent_time_explains_within_its_own_time() {
+    let (_dir, kept) = store();
+    let device = DeviceId::from_bytes([7; 16]);
+    kept.sending_timer(device, 1, 180, 0).unwrap();
+    kept.took_timer(device, 1).unwrap();
+    // 10 was sent at minute 100 and not read back.
+    kept.sending_timer(device, 1, 10, 100 * MINUTE).unwrap();
+    let behind = |value, at: i64| kept.sent_behind(device, 1, value, at * MINUTE);
+    assert_eq!(behind(9, 101), Some(10));
+    assert_eq!(behind(80, 101), Some(180), "the confirmed one");
+    // The 10 has run out; the 180 has not.
+    assert_eq!(behind(9, 112), None);
+    assert_eq!(behind(69, 112), Some(180));
+    // Both have run out.
+    assert_eq!(behind(69, 182), None);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_time_our_countdown_explains_is_never_taken_as_the_value_from_before() {
     let (_dir, kept) = store();

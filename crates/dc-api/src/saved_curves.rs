@@ -72,11 +72,15 @@ struct Sent {
 
 impl Sent {
     /// Whether `value` at `now` lies between the minutes sent less the whole minutes since, less one, and the minutes sent.
-    /// A clock that went backwards explains nothing, and "never" (0) is no countdown.
+    /// Once more than the minutes sent and one have passed, the countdown has run out and explains nothing. A clock that
+    /// went backwards explains nothing either, and "never" (0) is no countdown.
     fn explains(self, value: u16, now: i64) -> bool {
         let Some(since) = now.checked_sub(self.at).filter(|since| *since >= 0) else {
             return false;
         };
+        if since > (i64::from(self.minutes) + 1) * 60_000 {
+            return false;
+        }
         let since = u16::try_from(since / 60_000).unwrap_or(u16::MAX);
         let least = self.minutes.saturating_sub(since).saturating_sub(1);
         value > 0 && (least..=self.minutes).contains(&value)

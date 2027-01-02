@@ -2644,7 +2644,7 @@ be the time left. A time that is not one of the chips is said as for any value: 
 selected."
 
 A change over a time that is not ours to write over is refused with "the power-off timer reads {N} minutes, which device-center
-could not put back; change it in Edifier's app" (proposed 2027-01-02, after the review of 05a9ee06).
+could not put back; change it in Edifier's app" (approved 2027-01-02 by the coordinator, under the owner's delegation; after the review of 05a9ee06).
 
 ## Power-off timer on the CMF Headphone Pro (2027-01-02)
 
