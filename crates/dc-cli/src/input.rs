@@ -9,8 +9,8 @@ use clap::Subcommand;
 use dc_api::check::Report;
 use dc_api::input_devices::{
     self, Access, DeeperChange, DepthChange, InputDevices, InputField, InputSetting, InputSettings,
-    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth, field_word,
-    lit_word, lock_word, timer_word, zone_word,
+    InputSnapshot, InputState, KeyChange, Light, NO_ACCESS_SETTINGS, Offer, PressDepth,
+    WHOLE_BLOCK, WHOLE_BLOCK_TITLE, field_word, lit_word, lock_word, timer_word, zone_word,
 };
 use dc_api::peripherals::{SystemBatteries, SystemStatus};
 use dc_api::{ApiError, WriteOutcome};
@@ -686,8 +686,12 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
             say(text)?;
         }
         if let Some(kept) = device.settings.as_ref().and_then(|s| s.kept_copy) {
-            say(kept.words())?;
+            say(&format!("{} {}", kept.title(), kept.words()))?;
             say("`dcx input put-settings-back <device>` writes them back.")?;
+        }
+        let first = device.settings.as_ref();
+        if first.is_some_and(|s| s.by_hand_only && s.kept_copy.is_none()) {
+            say(&format!("{WHOLE_BLOCK_TITLE} {WHOLE_BLOCK}"))?;
         }
         if let Some(why) = device.settings.as_ref().and_then(|s| s.left_out) {
             say(why)?;
@@ -737,6 +741,10 @@ fn set(
     };
     let setting = change.setting(&has).map_err(|e| Failure::new(USAGE, e))?;
     let field = setting.field();
+    // Before the change goes out.
+    if has.by_hand_only && has.kept_copy.is_none() {
+        writeln!(io::stderr().lock(), "{WHOLE_BLOCK_TITLE} {WHOLE_BLOCK}")?;
+    }
     if let Some(text) = device.settings_change_notice()
         && has
             .offers

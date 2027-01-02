@@ -284,12 +284,22 @@ pub enum KeptCopy {
 }
 
 impl KeptCopy {
-    /// What the page and `dcx` say of it: the words of the mock, scenes `in-settings-kept`.
+    /// The first words of what the page and `dcx` say of it: those of the mock, scenes `in-settings-kept`.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::PutBack => "Your old settings are saved.",
+            Self::CutOff => "Writing was cut off.",
+            Self::OthersChanged => "Other settings changed too.",
+        }
+    }
+
+    /// The rest of it.
     #[must_use]
     pub const fn words(self) -> &'static str {
         match self {
             Self::PutBack => {
-                "The settings from before the first change are kept. Nobody is known to have changed a setting on this mouse."
+                "They are from before the first change here. Nobody is known to have changed a setting on this mouse."
             }
             Self::CutOff => {
                 "Writing the settings was cut off, and the mouse may hold only a part of them. Put back writes them as they were before."
@@ -300,6 +310,12 @@ impl KeptCopy {
         }
     }
 }
+
+/// What the page and `dcx` say of a mouse that takes all its settings in one block, while no copy of one is kept: the
+/// words of the mock, scene `in-settings-first`.
+pub const WHOLE_BLOCK_TITLE: &str = "Not tried on a real one.";
+/// See [`WHOLE_BLOCK_TITLE`].
+pub const WHOLE_BLOCK: &str = "Nobody is known to have changed a setting on this mouse. Each change writes the whole block of its settings; the old block is saved first.";
 
 /// Why a change was taken back that the device was not to store: from then on it may be made by hand only.
 pub const STORED_ALL_THE_SAME: &str = dc_protocol::input::unstored::MOVED;

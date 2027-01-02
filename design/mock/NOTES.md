@@ -2632,6 +2632,9 @@ Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete`
 
 ## A mouse whose settings from before can be put back
 
+Scene `in-settings-first` is the page before anything is kept: a quiet banner without a button, which says that nobody is known to have tried it and
+that each change writes the whole block (asked by the coordinator with the approval, 2027-01-02).
+
 Scenes `in-settings-kept`, `in-settings-cut` and `in-settings-others` (pictures `review/034-settings-*.png`), on the page of an AULA V9, under the top: one banner with the button
 "Put settings back". For mice that take all their settings in one block (AULA): the block from before the first change is kept, and can be written back
 while the mouse holds what was written here. The first is a quiet note; the other two are warnings: writing was broken off, or the mouse changed more

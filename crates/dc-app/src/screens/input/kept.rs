@@ -1,8 +1,8 @@
 //! The settings that a mouse had before, which can be written back: the mock's scenes `in-settings-kept`,
-//! `in-settings-cut` and `in-settings-others`.
+//! `in-settings-cut` and `in-settings-others`; before the first change, `in-settings-first`.
 
 use dc_api::WriteOutcome;
-use dc_api::input_devices::{InputSnapshot, KeptCopy};
+use dc_api::input_devices::{InputSnapshot, KeptCopy, WHOLE_BLOCK, WHOLE_BLOCK_TITLE};
 use egui::Ui;
 
 use crate::core::AppCore;
@@ -14,12 +14,11 @@ use crate::widgets::button::BtnKind;
 
 const LABEL: &str = "Put settings back";
 
-/// The banner over the settings, and what its button asks for.
-pub(super) fn banner_of(kept: KeptCopy) -> (BannerKind, &'static str) {
+/// How loud the banner over the settings is.
+fn kind_of(kept: KeptCopy) -> BannerKind {
     match kept {
-        KeptCopy::PutBack => (BannerKind::Info, "The old settings are kept."),
-        KeptCopy::CutOff => (BannerKind::Warn, "Writing was cut off."),
-        KeptCopy::OthersChanged => (BannerKind::Warn, "Other settings changed too."),
+        KeptCopy::PutBack => BannerKind::Info,
+        KeptCopy::CutOff | KeptCopy::OthersChanged => BannerKind::Warn,
     }
 }
 
@@ -42,11 +41,22 @@ pub(super) fn banner(
         let title = "The settings were not put back.";
         crate::widgets::banner::banner(ui, BannerKind::Warn, title, &why, svgs, pal);
     }
-    let kept = device.settings.as_ref().and_then(|s| s.kept_copy)?;
-    if core.input_devices.busy(id) || !crate::view::input::is_live(device) {
+    let settings = device.settings.as_ref()?;
+    if !crate::view::input::is_live(device) {
         return None;
     }
-    let (kind, title) = banner_of(kept);
+    let Some(kept) = settings.kept_copy else {
+        // Before the first change: what a change of this mouse does.
+        if settings.by_hand_only {
+            let (title, why) = (WHOLE_BLOCK_TITLE, WHOLE_BLOCK);
+            crate::widgets::banner::banner(ui, BannerKind::Info, title, why, svgs, pal);
+        }
+        return None;
+    };
+    if core.input_devices.busy(id) {
+        return None;
+    }
+    let (kind, title) = (kind_of(kept), kept.title());
     let button = BannerButton {
         label: LABEL,
         kind: BtnKind::Plain,

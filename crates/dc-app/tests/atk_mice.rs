@@ -13,6 +13,7 @@ mod rig;
 
 use dc_api::input_devices::{
     Colour, InputField, InputSetting, InputSnapshot, InputState, KeptCopy, LiftOff, Limits,
+    WHOLE_BLOCK, WHOLE_BLOCK_TITLE,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -186,7 +187,7 @@ fn a_mouse_that_does_not_tell_its_stage_marks_none_and_chooses_none() {
 #[test]
 fn settings_that_were_kept_are_put_back_by_a_button() {
     for (kept, title) in [
-        (KeptCopy::PutBack, "The old settings are kept."),
+        (KeptCopy::PutBack, "Your old settings are saved."),
         (KeptCopy::CutOff, "Writing was cut off."),
         (KeptCopy::OthersChanged, "Other settings changed too."),
     ] {
@@ -201,6 +202,20 @@ fn settings_that_were_kept_are_put_back_by_a_button() {
     }
     let (rig, _) = page(fixed());
     assert!(!rig.has("Put settings back"));
+}
+
+// A mouse that takes all its settings in one block says so before anything is changed, and that nobody tried it.
+#[test]
+fn a_mouse_with_one_block_of_settings_says_so_before_the_first_change() {
+    let mut mouse = fixed();
+    mouse.settings.as_mut().unwrap().by_hand_only = true;
+    let (rig, _) = page(mouse);
+    let said = format!("{WHOLE_BLOCK_TITLE} {WHOLE_BLOCK}");
+    shows("before", &rig, &[said.as_str()]);
+    assert!(WHOLE_BLOCK.contains("whole block") && WHOLE_BLOCK.contains("Nobody is known"));
+    assert!(!rig.has("Put settings back"));
+    let (rig, _) = page(fixed());
+    assert!(!painted(&rig).iter().any(|t| t.contains(WHOLE_BLOCK_TITLE)));
 }
 
 /// One whose settings come with its keys (`atk-helper`).
