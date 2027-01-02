@@ -5,7 +5,8 @@
 //! report, so it can be checked as one; through a receiver it goes in two pieces, and there nothing is read or written. A change
 //! writes the table as it was read, with the one button changed, and then reads it again.
 //!
-//! The left and the right button keep their bytes: the guard refuses a table that has not exactly one of each.
+//! The left and the right button keep their bytes: the guard refuses a table that has not exactly one of each, the left in the
+//! first slot and the right in the second.
 //!
 //! derived-upstream, facts only: `shDavlatbek/aulaar` `564ad4e8` (GPL-2.0), `docs/PROTOCOL.md`, "Commands" and "Button matrix",
 //! which reads AULA HUB, the module `vision` of its SDK. Nobody is known to have changed a button on one.
@@ -72,9 +73,13 @@ fn may_do(bytes: [u8; 3]) -> bool {
 pub(super) fn may_write(table: &[u8]) -> bool {
     let (slots, rest) = table.as_chunks::<3>();
     let one = |wanted: [u8; 3]| slots.iter().filter(|s| **s == wanted).count() == 1;
+    // No source gives the order of the slots; a mouse is told apart by what it had when new. The guard sees only the report, so it
+    // takes the ordinary order alone: a mouse with another one has none of its buttons changed.
+    let placed = slots.first() == Some(&LEFT) && slots.get(1) == Some(&RIGHT);
     rest.is_empty()
         && slots.len() == SLOTS
         && slots.iter().all(|s| may_do(*s))
+        && placed
         && one(LEFT)
         && one(RIGHT)
 }
@@ -316,7 +321,9 @@ impl Buttons {
             | KeyChange::Media(_)
             | KeyChange::Function(_)
             | KeyChange::Off => {
-                encode(change).ok_or(NotChanged::NotPossible)?;
+                // A second left or right click is refused: one of each is what the guard holds on to.
+                let bytes = encode(change).filter(|b| *b != LEFT && *b != RIGHT);
+                bytes.ok_or(NotChanged::NotPossible)?;
             }
         }
         Ok(Self::new(
