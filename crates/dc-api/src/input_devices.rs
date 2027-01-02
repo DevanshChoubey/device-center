@@ -118,6 +118,7 @@ mod extra_words;
 mod extras;
 mod ironclaw;
 mod json;
+mod kept_block;
 mod key_colours;
 mod key_words;
 mod keys;
@@ -264,6 +265,40 @@ pub struct InputSettings {
     /// Which stage the device uses now is not known: what is read is its first profile, and another may be in use. No stage is
     /// marked as the one in use then, and none is chosen.
     pub stage_unknown: bool,
+    /// Its settings are changed by hand only: not by a scene or a game profile.
+    pub by_hand_only: bool,
+    /// Of a mouse that takes all its settings in one block: the block from before can be written back
+    /// ([`InputDevices::put_settings_back`]). `None` when there is nothing to put back.
+    pub kept_copy: Option<KeptCopy>,
+}
+
+/// Why the block that a mouse had before can be written back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptCopy {
+    /// A setting was changed here.
+    PutBack,
+    /// Writing was broken off, and the mouse may hold only a part of it.
+    CutOff,
+    /// The mouse changed other settings together with the one that was asked for.
+    OthersChanged,
+}
+
+impl KeptCopy {
+    /// What the page and `dcx` say of it: the words of the mock, scenes `in-settings-kept`.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::PutBack => {
+                "The settings from before the first change are kept. Nobody is known to have changed a setting on this mouse."
+            }
+            Self::CutOff => {
+                "Writing the settings was cut off, and the mouse may hold only a part of them. Put back writes them as they were before."
+            }
+            Self::OthersChanged => {
+                "The mouse changed other settings together with the one you asked for. Put back writes them as they were before."
+            }
+        }
+    }
 }
 
 /// Why a change was taken back that the device was not to store: from then on it may be made by hand only.
@@ -285,6 +320,10 @@ enum Order {
         id: DeviceId,
         setting: InputSetting,
         lasts: settings::Lasts,
+        done: Completer<WriteOutcome>,
+    },
+    PutSettingsBack {
+        id: DeviceId,
         done: Completer<WriteOutcome>,
     },
     Check {
@@ -673,6 +712,18 @@ impl InputDevices {
         ticket
     }
 
+    /// Writes the settings of a mouse that takes them in one block as they were before the first change
+    /// ([`InputSettings::kept_copy`]). Only while the mouse holds what was written here.
+    #[must_use]
+    pub fn put_settings_back(&self, id: DeviceId) -> Ticket<WriteOutcome> {
+        if !self.shared.changing().insert(id) {
+            return Ticket::ready(Err(ApiError::WritePending));
+        }
+        let (ticket, done) = Ticket::pending(Arc::clone(&self.shared.repaint));
+        self.order(Order::PutSettingsBack { id, done });
+        ticket
+    }
+
     /// Checks a device ("Check my device", see [`crate::check`]): whether it is plugged in, may be opened and
     /// answers, each setting, and what came of the last change that was asked for here. It changes nothing.
     /// A device this app cannot control gets a report too.
@@ -717,7 +768,9 @@ impl InputDevices {
                 done.complete(Err(ApiError::TooManyRequests));
             }
             Order::Check { done, .. } => done.complete(Err(ApiError::TooManyRequests)),
-            Order::Set { id, done, .. } | Order::ChangeKeys { id, done, .. } => {
+            Order::Set { id, done, .. }
+            | Order::PutSettingsBack { id, done }
+            | Order::ChangeKeys { id, done, .. } => {
                 self.shared.changing().remove(&id);
                 done.complete(Err(ApiError::TooManyRequests));
             }
@@ -924,6 +977,12 @@ impl Worker {
                     self.was_read(id, false);
                 }
                 done.complete(read);
+            }
+            Order::PutSettingsBack { id, done } => {
+                let outcome = self.put_back_block(id);
+                // Before the answer, which may bring the next change at once.
+                self.shared.changing().remove(&id);
+                done.complete(outcome);
             }
             Order::Set {
                 id,
@@ -1176,6 +1235,8 @@ mod tests_apex;
 mod tests_asus;
 #[cfg(test)]
 mod tests_atk;
+#[cfg(test)]
+mod tests_aula;
 #[cfg(test)]
 mod tests_corsair;
 #[cfg(test)]

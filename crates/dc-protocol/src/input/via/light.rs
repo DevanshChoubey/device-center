@@ -337,6 +337,7 @@ impl Dialog for Change {
             stored: None,
             unstored: Vec::new(),
             stage_by_button: false,
+            by_hand_only: false,
         }
     }
 

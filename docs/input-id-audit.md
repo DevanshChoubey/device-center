@@ -2752,12 +2752,24 @@ Mice only. Added 2026-12-28 from published sources; **nothing here was tried by 
 Several mice share an id and only a longer conversation says which one it is, so the app names the series. An answer counts only when it repeats the command: a relative of the V9 (WALLHACK, in OpenMouse) does, and of the V9 itself no source shows an answer. If it does not, the app shows no battery.
 The interface also sends keys, so on **Linux** the helper program asks, **Windows** opens only the maker's collection, and on **macOS** they are listed and not opened.
 
-**Settings are not built.** For the V9 and X9 series one official source has them all (DPI, rate, lift-off, motion sync, straight lines, debounce, sleep), in one block of 128 bytes that is written in 3 to 6 pieces between a beginning and an end. **Never sent:** that block,
-macros, factory reset, pairing.
+**Settings, by cable and receiver.** See "Settings" below. **Never sent:** macros, factory reset, pairing.
 
 **Buttons, by the cable** (2027-01-01, owner's yes for the button commands of these brands), `aula/buttons.rs`. Source: the same reading of AULA HUB (`docs/PROTOCOL.md`, "Commands" and "Button matrix"). Command `07` reads the table of when the mouse was new, `08` that of now, and `09` writes it, between `01` and `02`. Eleven slots of three bytes; which slot is which button shows in the table of when it was new. A change writes the table as it was read with one slot changed, then reads it again. By the cable the table goes in one report, and the guard refuses one that has not exactly one left and one right click. Over a receiver it would go in two pieces, so nothing is read or written there. **Nobody is known to have changed a button on one**, and the app says so. Offered: a mouse button, a key with modifiers, a media key, DPI up, down and next. **Closed:** off (no source says how), macros, rapid fire.
 
-**Settings, not built (2027-01-02):** they are one block of 128 bytes, read with `05` and written whole with `06` (`docs/PROTOCOL.md`, "Config block"). `06` is on the never-sent list, and the owner's yes for these mice covered the button commands only.
+**Settings** (opened by the owner on 2027-01-02, "Open all six", relayed by the coordinator), `aula/settings.rs`. One official source: the reading of AULA HUB above (`docs/PROTOCOL.md`, "Block transfer", "Commands" and "Config block"). **Nobody is known to have tried it on any of these mice.** One block of 128 bytes holds all settings: `05` reads it and `06` writes it whole, between `01` and `02`, by the cable in 3 pieces and through a receiver in 6. There is no checksum and no version.
+
+| Offered | Bytes | Values |
+| --- | --- | --- |
+| DPI stages and the one in use | 12, and 9 bytes for each from 14 | 100 to 42000 in steps of 50; as many stages as are switched on |
+| Report rate | 11 by cable, 10 through a receiver | 125 to 8000 |
+| Lift-off distance | 13 | 1 or 2 mm |
+| Sleep | 68, 69 | 180, 240, 300, 600, 900, 1200 s |
+| Debounce | 70 | 1, 2, 4, 6, 8, 10 ms |
+| Motion sync, angle snapping | 71, 72 | off, on |
+
+**Limits.** Only mice whose byte 7 of `03` is one of the source's twelve models. The block is read twice just before a change; only the bytes of the one setting differ in what is written, and every other byte goes back as read. A block of another length or with a value outside the source's range is never written; the guard checks each piece, too. Before the first write the whole block is on disk. After a write all 128 bytes are read and compared: done only if all of them are as planned. **Put back** writes the kept block, and only while the mouse holds what was written here (the stage in use is not compared: the button on the mouse changes it). A cut-off write is named at the next start. Not set by scenes or game profiles. These models have one profile (byte 0 is 0; another value closes the block).
+
+**Closed:** the lights (bytes 1 to 8 and 76 to 78) and the sensor's rotation (74): the source has them, they are not built.
 
 **Not listed:** the **SC380 Pro** (receiver 258A:0138): [OpenMouse](https://github.com/OpenMouse-Project/mouse-protocol/blob/ef29e64d2cacd845c9a312715c67a10ecea59a43/docs/aula-sc380-pro.md) read AULA's program and a real one, which is enough for its battery, DPI and
 rate. But its settings come together with keys and its reports have 520 bytes, and the helper program for Linux carries 65: first that has to grow. SC590 Pro (B6A4:4000, 4001: one source), SC680 (it sends its battery unasked, together with keys), SC800, SC830 (one source each, settings only written), Kunlun X5 (one source).

@@ -110,6 +110,7 @@ impl Dialog for MadeUp {
                 new_effects: Vec::new(),
                 unstored: Vec::new(),
                 stage_by_button: false,
+                by_hand_only: false,
                 stored: None,
             };
         } else if let Ok((offers, values, not_tried, new_effects)) =
@@ -122,6 +123,7 @@ impl Dialog for MadeUp {
                 new_effects,
                 unstored: Vec::new(),
                 stage_by_button: false,
+                by_hand_only: false,
                 stored: None,
             };
         }

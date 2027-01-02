@@ -83,6 +83,8 @@ pub fn settings(all: &[(Offer, InputSetting)]) -> InputSettings {
         light_traits: LightTraits::default(),
         left_out: None,
         stage_unknown: false,
+        by_hand_only: false,
+        kept_copy: None,
     }
 }
 
@@ -413,6 +415,8 @@ pub struct State {
     pub sets: Vec<InputSetting>,
     /// Those of them that the device must not store.
     pub for_now: Vec<InputSetting>,
+    /// How often the settings from before were asked back.
+    pub put_backs: usize,
     /// Whether a change is in the list at once, as the device says it afterwards.
     pub applies: bool,
     pub set_ends: Option<Result<WriteOutcome, ApiError>>,
@@ -509,6 +513,12 @@ impl InputService for Fake {
         }
         now.sets.push(setting);
         drop(now);
+        let state = Arc::clone(&self.0);
+        Box::new(move || state.lock().unwrap().set_ends.clone())
+    }
+
+    fn put_settings_back(&self, _id: DeviceId) -> Answer<WriteOutcome> {
+        self.0.lock().unwrap().put_backs += 1;
         let state = Arc::clone(&self.0);
         Box::new(move || state.lock().unwrap().set_ends.clone())
     }

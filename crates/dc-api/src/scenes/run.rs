@@ -71,6 +71,8 @@ pub enum Why {
     NotStored,
     /// The device does not tell which DPI stage is in use, so none is chosen on it.
     StageUnknown,
+    /// Its settings are changed by hand only.
+    NotByScenes,
     /// It was refused, with this reason.
     Refused(String),
 }
@@ -346,6 +348,10 @@ impl Run {
                 step.state = State::Not(Why::Away(away));
                 continue;
             }
+            if matches!(step.item, Item::Input(_)) && place.is_some_and(|p| p.by_hand_only) {
+                step.state = State::Not(Why::NotByScenes);
+                continue;
+            }
             let all = place.map_or(&[][..], |p| &p.found);
             let now = all.iter().find(|f| f.title == words::title(&step.item));
             if now.is_some_and(|f| f.now.as_ref() == Ok(&step.item)) {
@@ -540,6 +546,9 @@ fn sentence(device: &str, why: &Why, titles: &[&str]) -> String {
         Why::Changed => format!("{device}: you changed {all} yourself meanwhile."),
         Why::NotConfirmed => format!("{device} did not confirm: {all}."),
         Why::NotStored => format!("{device}: {all}. {NOT_STORED}"),
+        Why::NotByScenes => format!(
+            "{device}: {all} {was} not set, because the settings of this mouse are not set by scenes or game profiles."
+        ),
         Why::StageUnknown => format!(
             "{device}: {all} {was} left as it is, because this mouse does not tell which stage is in use."
         ),

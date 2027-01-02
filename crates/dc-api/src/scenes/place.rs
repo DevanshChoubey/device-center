@@ -29,6 +29,8 @@ pub struct Place {
     pub found: Vec<Found>,
     /// Whether it does not tell which DPI stage is in use, so that none is chosen on it.
     pub stage_unknown: bool,
+    /// Whether its settings are changed by hand only: a scene or a game profile sets none.
+    pub by_hand_only: bool,
     /// The person's own choices for its keys.
     pub keys: Vec<Found>,
     /// What its keys are called.
@@ -73,6 +75,7 @@ fn of_bluetooth(s: &DeviceSnapshot) -> Place {
         away,
         found: of_device(s),
         stage_unknown: false,
+        by_hand_only: false,
         keys: Vec::new(),
         key_names: BTreeMap::new(),
     }
@@ -97,6 +100,7 @@ fn from_headset(s: &HeadsetSnapshot) -> Place {
         },
         found: of_headset(s),
         stage_unknown: false,
+        by_hand_only: false,
         keys: Vec::new(),
         key_names: BTreeMap::new(),
     }
@@ -124,6 +128,7 @@ fn from_input(s: &InputSnapshot) -> Place {
         },
         found: of_input(s),
         stage_unknown: s.settings.as_ref().is_some_and(|x| x.stage_unknown),
+        by_hand_only: s.settings.as_ref().is_some_and(|x| x.by_hand_only),
         keys: keys_of(s),
         key_names: offers.map(|o| (o.position, o.name.clone())).collect(),
     }

@@ -101,6 +101,12 @@ pub(crate) enum InputCommand {
         /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
         device: String,
     },
+    /// Write back the settings a mouse had before they were first changed here, on a mouse that takes all of them at once.
+    /// Only while it holds what was written here; `dcx input status` says when there is something to put back.
+    PutSettingsBack {
+        /// Id prefix (at least 4 hex characters, see `dcx input list`) or exact name.
+        device: String,
+    },
     /// Send a value to a mouse that never says how it is set. Nobody can check whether it took it, there is no old value to put back,
     /// and `status` does not show it. Without a value: what can be sent.
     Send {
@@ -363,6 +369,7 @@ pub(crate) fn run(cli: &Cli, command: &InputCommand) -> Result<u8, Failure> {
             yes,
         } => input_more::leave(&devices, device, *computer, *yes),
         InputCommand::Access { device } => access(&devices, device),
+        InputCommand::PutSettingsBack { device } => put_settings_back(cli, &devices, device),
         InputCommand::Send {
             device,
             what,
@@ -433,7 +440,35 @@ fn change_of_a_key(
         | InputCommand::Buttons { .. }
         | InputCommand::Leave { .. }
         | InputCommand::Access { .. }
+        | InputCommand::PutSettingsBack { .. }
         | InputCommand::Send { .. } => Err(Failure::new(USAGE, "This changes no key.")),
+    }
+}
+
+/// `dcx input put-settings-back`.
+fn put_settings_back(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure> {
+    let device = find(devices, query)?;
+    let id = device.peripheral.id;
+    let read = devices.read_settings(id).wait();
+    read.map_err(|e| failed(&e))?;
+    let outcome = devices.put_settings_back(id).wait();
+    let outcome = outcome.map_err(|e| failed(&e))?;
+    if cli.json {
+        say(&input_devices::json_outcome(&now(devices, device), outcome))?;
+    }
+    match outcome {
+        WriteOutcome::Confirmed => {
+            if !cli.json {
+                say("Confirmed: the mouse has the settings it had before.")?;
+            }
+            Ok(0)
+        }
+        WriteOutcome::NotStored | WriteOutcome::NotConfirmed => {
+            if !cli.json {
+                say("Not confirmed: the mouse does not hold all of the old settings.")?;
+            }
+            Ok(NOT_CONFIRMED)
+        }
     }
 }
 
@@ -649,6 +684,10 @@ fn status(cli: &Cli, devices: &InputDevices, query: &str) -> Result<u8, Failure>
         }
         if let Some(text) = device.settings_change_notice() {
             say(text)?;
+        }
+        if let Some(kept) = device.settings.as_ref().and_then(|s| s.kept_copy) {
+            say(kept.words())?;
+            say("`dcx input put-settings-back <device>` writes them back.")?;
         }
         if let Some(why) = device.settings.as_ref().and_then(|s| s.left_out) {
             say(why)?;

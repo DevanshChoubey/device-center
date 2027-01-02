@@ -2629,3 +2629,10 @@ these has one. A scene that holds another stage sets the values and says that th
 
 Scene `ac-delete-unstored`, on the page of one action: the banner of `ac-delete` that says an original was not confirmed, with the sentence of
 `in-buttons-unstored` instead, after the name of the mouse. The action stays; deleting it again is the person's choice.
+
+## A mouse whose settings from before can be put back
+
+Scenes `in-settings-kept`, `in-settings-cut` and `in-settings-others`, on the page of a mouse's settings, under the top: one banner with the button
+"Put settings back". For mice that take all their settings in one block (AULA): the block from before the first change is kept, and can be written back
+while the mouse holds what was written here. The first is a quiet note; the other two are warnings: writing was broken off, or the mouse changed more
+than was asked. The words are those of the app and of `dcx input status`.

@@ -961,6 +961,8 @@ mod tests {
             light_traits: dc_api::input_devices::LightTraits::default(),
             left_out: None,
             stage_unknown: false,
+            by_hand_only: false,
+            kept_copy: None,
         };
         mouse.settings = Some(settings);
         let line = |s: &InputSnapshot| setting_line(s, &offer);

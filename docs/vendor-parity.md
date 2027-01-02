@@ -300,7 +300,7 @@ By cable or receiver, on Windows and Linux. Sources: `docs/input-id-audit.md`, "
 | Function | Daily use | Ours, with proof | Where | What stops us |
 |---|---|---|---|---|
 | Battery | high | on the M933-ULT with charging, on the AULA V9 and X9 series without; `protocol/input/atk/battery.rs`, `protocol/input/aula/mod.rs` | device | the sources know no sign for charging |
-| DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | not built for AULA |
+| DPI, polling rate, lift-off, debounce, sleep, straight lines, motion sync, ripple control | high | on the M933-ULT; `protocol/input/atk/settings.rs` | device | on the AULA V9 and X9 series all but ripple control (`protocol/input/aula/settings.rs`); nobody is known to have tried it |
 | Buttons, macros, light | high | buttons on the AULA V9 and X9 series by cable, not the left and right one; `protocol/input/aula/buttons.rs` | device | nobody is known to have tried it; the M933-ULT has one source; macros and light not built |
 | Pairing, firmware, factory reset | low | no; the same lists | device, file from cloud | left out on purpose |
 

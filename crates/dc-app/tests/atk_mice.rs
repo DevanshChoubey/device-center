@@ -12,7 +12,7 @@
 mod rig;
 
 use dc_api::input_devices::{
-    Colour, InputField, InputSetting, InputSnapshot, InputState, LiftOff, Limits,
+    Colour, InputField, InputSetting, InputSnapshot, InputState, KeptCopy, LiftOff, Limits,
 };
 use dc_api::peripherals::Kind;
 #[cfg(feature = "snapshots")]
@@ -181,6 +181,26 @@ fn a_mouse_that_does_not_tell_its_stage_marks_none_and_chooses_none() {
     rig.click("Change\u{2026}");
     rig.advance_ms(50);
     assert_eq!(fake.sets(), []);
+}
+
+#[test]
+fn settings_that_were_kept_are_put_back_by_a_button() {
+    for (kept, title) in [
+        (KeptCopy::PutBack, "The old settings are kept."),
+        (KeptCopy::CutOff, "Writing was cut off."),
+        (KeptCopy::OthersChanged, "Other settings changed too."),
+    ] {
+        let mut mouse = fixed();
+        mouse.settings.as_mut().unwrap().kept_copy = Some(kept);
+        let (mut rig, fake) = page(mouse);
+        let said = format!("{title} {}", kept.words());
+        shows("kept", &rig, &[said.as_str(), "Put settings back"]);
+        rig.click("Put settings back");
+        rig.advance_ms(50);
+        assert_eq!(fake.0.lock().unwrap().put_backs, 1);
+    }
+    let (rig, _) = page(fixed());
+    assert!(!rig.has("Put settings back"));
 }
 
 /// One whose settings come with its keys (`atk-helper`).

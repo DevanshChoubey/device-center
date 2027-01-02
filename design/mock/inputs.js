@@ -365,8 +365,14 @@ const INP = (() => {
   };
 
   /* ---------- The page ---------- */
+  /* A mouse that takes all its settings in one block: the block from before can be written back. */
+  const KEPT = {
+    back: ["info", "The old settings are kept.", "The settings from before the first change are kept. Nobody is known to have changed a setting on this mouse."],
+    cut: ["warn", "Writing was cut off.", "Writing the settings was cut off, and the mouse may hold only a part of them. Put back writes them as they were before."],
+    others: ["warn", "Other settings changed too.", "The mouse changed other settings together with the one you asked for. Put back writes them as they were before."],
+  };
   const page = d => {
-    const x = X(d), w = word(d), out = b => hero(d) + banner(d) + b;
+    const x = X(d), w = word(d), kept = KEPT[fv("in.kept", "")], out = b => hero(d) + banner(d) + (kept ? `<div class="banner ${kept[0]}" role="status">${I.info}<span class="grow"><b>${kept[1]}</b> ${kept[2]}</span><button class="btn small">Put settings back</button></div>` : "") + b;
     if (["inapex", "inapexpro"].includes(d.id) && fv("in.screen", "")) {
       const keys = [row({ icon: I.hand, color: d.tone, title: "What each key does", sub: "1 changed", link: true, go: "sub:in-map" })];
       if (x.deep) keys.push(row({ icon: ICO.depth, color: d.tone, title: "How deep each key must go", sub: "0.4 to 2.0 mm", link: true, go: "sub:in-depth" }));
@@ -486,7 +492,7 @@ const INP = (() => {
       "in-keyboard": ["By cable, battery not readable", sc(KB)], "in-keyboard-battery": ["By receiver, with a battery", sc("inkeysbatt")], "in-keyboard-wait": ["Profile waiting", sc(KB, { [KB + ".profile"]: "0>1" })], "in-keyboard-failed": ["Light not confirmed", sc(KB, { [KB + ".light.keys"]: "breathing/ff9500/2!wave/ff9500/2" })],
       "in-keyboard-effect": ["An effect without a name", sc(KB, { [KB + ".light.keys"]: "other/ff9500/2" })], "in-keyboard-unplugged": ["Unplugged", sc(KB, { "in.state": "unplugged" })], "in-keyboard-noaccess": ["No permission", sc(KB, { "in.state": "noaccess" })] },
     "Mice and keyboards: what a key does": {
-      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)],
+      "in-keys": ["Keys", sc(F6, {}, mp)], "in-keys-letters": ["Keys: letters", sc(F6, { "in.key": "g", "in.cat": "letters" }, mp)], "in-keys-wait": ["Key waiting", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute>caps=Escape~rctrl=Mute" }, mp)], "in-keys-failed": ["Key not confirmed", sc(F6, { [F6 + ".map"]: "caps=Left Ctrl~rctrl=Mute!rctrl=Mute" }, mp)], "in-mouse-first-profile": ["Settings of the first profile only", sc(M, { "in.first": "1" })], "in-buttons-unstored": ["A button that works and was not stored", sc(M, { "in.unstored": "1" }, mp)], "in-settings-kept": ["Old settings kept, to put back", sc(M, { "in.kept": "back" })], "in-settings-cut": ["Writing the settings was cut off", sc(M, { "in.kept": "cut" })], "in-settings-others": ["Other settings changed too", sc(M, { "in.kept": "others" })],
       "in-keys-reset": ["Put every original back", sc(F6, {}, { ...mp, dialog: "in-map" })], "in-keys-profile": ["A keyboard whose profile in use can be changed", sc(F6, { "in.profile": "2" }, mp)], "in-keys-unplugged": ["Keys: unplugged", sc(F6, { "in.state": "unplugged" }, mp)], "in-keys-none": ["Nothing changed yet", sc(F6, { [F6 + ".map"]: "-" }, mp)], "in-keys-fn": ["Fn stays Fn", sc(F6, { "in.key": "fn" }, mp)], "in-keys-fixed": ["A keyboard whose keys can't be changed", sc(F6, { "in.fixed": "1", [F6 + ".map"]: "-" }, mp)],
       "in-keys-reading": ["Keys not read yet", sc(F6, { "in.keys": "reading" }, mp)], "in-keys-error": ["Keys not readable", sc(F6, { "in.keys": "error" }, mp)],
       "in-keys-older": ["An older copy: which one is the original?", sc(F6, { "in.older": "1", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-older-two": ["Two older copies", sc(F6, { "in.older": "2", [F6 + ".map"]: "-", [F6 + ".depth"]: "-" }, mp)], "in-keys-layers": ["Several layers, places not known", sc("invia", {}, mp)],

@@ -245,6 +245,11 @@ fn apply(ui: &Ui, core: &mut AppCore, route: Route, intent: Option<Intent>) -> O
             ui.ctx().request_repaint();
             None
         }
+        Some(Intent::PutSettingsBack(id)) => {
+            core.input_devices.request_put_settings_back(id);
+            ui.ctx().request_repaint();
+            None
+        }
         Some(Intent::Unread(id, step)) => {
             core.input_devices.apply_unread(id, step);
             ui.ctx().request_repaint();

@@ -81,6 +81,7 @@ fn scene(name: &str, parts: Vec<Part>) -> Scene {
 fn mouse(byte: u8, name: &str, found: Vec<Found>) -> Place {
     Place {
         stage_unknown: false,
+        by_hand_only: false,
         id: DeviceId::from_bytes([byte; 16]),
         reach: Reach::Input,
         model: Some(name.to_owned()),
@@ -333,6 +334,25 @@ fn a_mouse_that_does_not_tell_its_stage_gets_the_values_and_says_what_was_left_o
     assert_eq!(run.line(), "1 of 2 set");
     let said = "Mouse: the DPI stage was left as it is, because this mouse does not tell which stage is in use.";
     assert_eq!(run.failures(), [said]);
+}
+
+#[test]
+fn a_mouse_whose_settings_are_changed_by_hand_only_gets_nothing_from_a_scene() {
+    let item = dpi(900);
+    let mut there = mouse(3, "Mouse", vec![says(dpi(800), true)]);
+    there.by_hand_only = true;
+    let id = there.id;
+    let here = [there];
+    let held = scene("Office", vec![mouse_part(3, vec![item])]);
+    for by in [By::Hand, By::Program, By::Game] {
+        let mut run = Run::new(&held, &here, by);
+        assert_eq!(run.due(&here, FREE), [Do::Read(id)]);
+        run.was_read(id, &Ok(()));
+        assert_eq!(run.due(&here, FREE), [], "{by:?}");
+        assert!(run.done() && !run.all_set());
+        let said = "Mouse: DPI now was not set, because the settings of this mouse are not set by scenes or game profiles.";
+        assert_eq!(run.failures(), [said]);
+    }
 }
 
 #[test]
