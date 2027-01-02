@@ -363,7 +363,9 @@ pub(in crate::input) struct Buttons {
     /// Whether the mouse said that it stored the change.
     saved: bool,
     /// What each profile did not store ([`KeyDialog::hear_unstored`]).
-    unstored: Vec<(u8, Vec<RawKey>)>,
+    unstored: Vec<(u8, Layout, Vec<RawKey>)>,
+    /// Every button that is to be written.
+    planned: Vec<RawKey>,
 }
 
 impl Buttons {
@@ -384,6 +386,7 @@ impl Buttons {
             outcome: None,
             saved: false,
             unstored: Vec::new(),
+            planned: Vec::new(),
         };
         if model.product == OMNI_RECEIVER {
             dialog.ask(first_question(model));
@@ -568,6 +571,7 @@ impl Buttons {
                 }
                 Ok(()) if self.writes.is_empty() => self.compare(reading),
                 Ok(()) => {
+                    self.planned = self.writes.iter().copied().collect();
                     self.rounds = 1;
                     self.write_next();
                 }
@@ -589,8 +593,9 @@ impl Buttons {
 
     /// Whether the profile in use still does a change of ours that it did not store.
     fn holds(&self, now: &[RawKey]) -> bool {
-        self.unstored.iter().any(|(profile, keys)| {
-            *profile == self.profile && (keys.is_empty() || keys.iter().any(|k| now.contains(k)))
+        let here = self.offered.map(|o| Layout::Asus(o.product));
+        self.unstored.iter().any(|(profile, whose, keys)| {
+            *profile == self.profile && Some(*whose) == here && keys.iter().any(|k| now.contains(k))
         })
     }
 
@@ -722,8 +727,13 @@ impl Buttons {
 }
 
 impl KeyDialog for Buttons {
-    fn hear_unstored(&mut self, held: Vec<(u8, Vec<RawKey>)>) {
+    fn hear_unstored(&mut self, held: Vec<(u8, Layout, Vec<RawKey>)>) {
         self.unstored = held;
+    }
+
+    fn writing(&self) -> Option<(u8, Layout, &[RawKey])> {
+        let whose = Layout::Asus(self.offered?.product);
+        (!self.planned.is_empty()).then_some((self.profile, whose, &self.planned))
     }
 
     fn next(&mut self) -> Option<Exchange> {

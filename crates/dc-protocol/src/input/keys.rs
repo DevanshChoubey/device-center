@@ -387,6 +387,12 @@ pub struct KeyReading {
 type Reacts = (Option<u8>, Option<[u16; 2]>);
 
 impl KeyReading {
+    /// Whose places it has; `None` when nothing of it can be written back.
+    #[must_use]
+    pub fn whose(&self) -> Option<Layout> {
+        self.layout
+    }
+
     /// The whole map in bytes, as it was read; empty when it cannot be written back.
     #[must_use]
     pub fn raw_keys(&self) -> &[RawKey] {
@@ -1216,10 +1222,16 @@ pub trait KeyDialog: Send {
     /// Hears what the person found out on their own device, before anything is asked ([`super::trial`]).
     fn open(&mut self, _opened: &[Opened]) {}
 
-    /// Hears of the changes that the device did not say it stored: for each profile, what its keys did then (none when that
-    /// is not known). Where the profile in use still does some of it, what is asked is stored also when nothing has to be
-    /// written. Only a dialog that can end in [`KeyOutcome::NotStored`] has anything to do here.
-    fn hear_unstored(&mut self, _held: Vec<(u8, Vec<RawKey>)>) {}
+    /// Hears of the changes that the device did not say it stored: the profile, whose places they are, and what its keys
+    /// did then. Where the profile in use of such a device still does some of it, what is asked is stored also when
+    /// nothing has to be written. Only a dialog that can end in [`KeyOutcome::NotStored`] has anything to do here.
+    fn hear_unstored(&mut self, _held: Vec<(u8, Layout, Vec<RawKey>)>) {}
+
+    /// What it is about to write, and in which profile, of a device that keeps it only once it is told to store. It is
+    /// asked when [`Self::next`] gave a report that changes something, before that is sent.
+    fn writing(&self) -> Option<(u8, Layout, &[RawKey])> {
+        None
+    }
 
     /// Hears which firmware the USB device says it has (`bcdDevice`), before anything is asked; `None` when the system does not tell.
     fn hear_firmware(&mut self, _firmware: Option<u16>) {}

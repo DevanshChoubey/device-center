@@ -54,6 +54,8 @@ enum Store {
     Refuses,
     /// It says nothing to it.
     Silent,
+    /// It is unplugged before it takes it.
+    Unplugs,
 }
 
 impl State {
@@ -61,6 +63,10 @@ impl State {
         let (number, body) = (frame[0], &frame[1..]);
         if body.starts_with(&[0x50, 0x03]) {
             self.changes.push(body[..6].to_vec());
+            if self.store == Store::Unplugs {
+                self.unplugged = true;
+                return Vec::new();
+            }
             if self.store == Store::Silent {
                 return Vec::new();
             }
@@ -523,24 +529,101 @@ fn a_change_that_the_mouse_lost_is_forgotten() {
     assert!(!second.says_not_stored());
 }
 
+fn note_of(dir: &tempfile::TempDir, id: DeviceId) -> std::path::PathBuf {
+    dir.path()
+        .join("key-backups")
+        .join(format!("{id}-0.unstored"))
+}
+
+// A damaged note says only that nobody knows: nothing is sent because of it.
 #[test]
-fn a_note_that_cannot_be_read_does_not_mean_stored() {
-    let save = bytes("50 03 00 00 00 00");
+fn a_note_that_cannot_be_read_does_not_mean_stored_and_sends_nothing() {
     let (first, id, dir) = with_keys();
     first.store(Store::Refuses);
     first.to_back(id).unwrap();
     first.sent();
-    let note = dir
-        .path()
-        .join("key-backups")
-        .join(format!("{id}-0.unstored"));
+    let note = note_of(&dir, id);
     assert!(note.is_file(), "the note is beside the copy");
     std::fs::write(&note, "not a note").unwrap();
     let (second, id) = restarted(&first.mouse, &dir, 1);
     second.store(Store::Does);
     second.read_keys(id);
     assert!(second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::NotStored));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+    assert!(second.says_not_stored());
+    // A real change stores as usual, and then all of it is stored.
+    assert_eq!(second.as_new(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent().last(), Some(&bytes("50 03 00 00 00 00")));
+    assert!(!note.exists());
+}
+
+#[test]
+fn only_what_a_put_back_wrote_is_noted() {
+    let (first, id, dir) = with_keys();
+    first.to_back(id).unwrap();
+    let changed = first.mouse.with(|m| m.says[&bytes(KEYS)[..3]].clone());
+    first.store(Store::Refuses);
+    first.clock.advance(2_000);
+    let done = first.service.restore_keys(id).wait();
+    assert_eq!(done, Ok(WriteOutcome::NotStored));
+    // It lost its power: the button does again what was stored.
+    let key = changed[..3].to_vec();
+    first.mouse.with(|m| m.says.insert(key, changed));
+    first.sent();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(!second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+}
+
+#[test]
+fn a_change_that_was_cut_off_before_it_was_stored_is_stored_when_asked_again() {
+    let save = bytes("50 03 00 00 00 00");
+    let (first, id, dir) = with_keys();
+    first.store(Store::Unplugs);
+    assert_eq!(first.to_back(id), Ok(WriteOutcome::NotConfirmed));
+    first.mouse.with(|m| m.unplugged = false);
+    first.store(Store::Does);
+    first.sent();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(second.says_not_stored());
     assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
     assert_eq!(second.sent(), [save]);
-    assert!(!note.exists());
+}
+
+// The id is the receiver's, and another mouse can be paired with it later.
+#[test]
+fn a_note_of_another_mouse_behind_the_receiver_says_nothing_of_this_one() {
+    let (first, id, dir) = with_keys();
+    first.store(Store::Refuses);
+    first.to_back(id).unwrap();
+    first.sent();
+    let note = note_of(&dir, id);
+    let text = std::fs::read_to_string(&note).unwrap();
+    let other = text.replacen(r#""Asus":"#, r#""Asus":1"#, 1);
+    assert_ne!(other, text);
+    std::fs::write(&note, other).unwrap();
+    let (second, id) = restarted(&first.mouse, &dir, 1);
+    second.read_keys(id);
+    assert!(!second.says_not_stored());
+    assert_eq!(second.to_back(id), Ok(WriteOutcome::Confirmed));
+    assert_eq!(second.sent(), Vec::<Vec<u8>>::new());
+}
+
+// The app and `dcx` can run at once: one that drops a part of a note does not bring back what the other took away.
+#[test]
+fn a_note_that_another_program_took_away_does_not_come_back() {
+    let (rig, id, dir) = with_keys();
+    rig.store(Store::Refuses);
+    rig.to_back(id).unwrap();
+    let backups = backups::Backups::in_data_dir(dir.path());
+    let read = backups.unstored(id, 0).unwrap();
+    backups.note_unstored(id, 0, None, None).unwrap();
+    backups
+        .note_unstored(id, 0, Some(&read), Some(&read))
+        .unwrap();
+    assert_eq!(backups.unstored(id, 0), None);
 }

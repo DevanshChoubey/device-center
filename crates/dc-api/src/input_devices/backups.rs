@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(feature = "desktop")]
 use dc_core::input_keys::{KeyAction, KeyStroke};
 use dc_core::{DeviceId, Timestamp};
-use dc_protocol::input::keys::{self, KeyBackup, KeyReading, RawKey};
+use dc_protocol::input::keys::{self, KeyBackup, KeyReading, Layout, RawKey};
 
 use super::{KeyPosition, OlderCopy};
 
@@ -54,18 +54,27 @@ pub(super) struct Kept {
     pub(super) wooting_jobs: Option<[u8; 32]>,
 }
 
-/// A change that a device does and did not say it stored, as it is noted beside the copy of the profile.
+/// What is noted beside the copy of a profile of the changes that were sent to it and that it did not say it stored. The
+/// note is written before the change and goes with the answer to the command that stores it.
 #[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Unstored {
-    /// What each of these does since the change; none when the note could not be read, and then nothing of the
-    /// profile is known to be stored.
+    /// Whose places these are. The id of a device behind a receiver is the receiver's, and another mouse can be paired
+    /// with it: its note says nothing of that one. Two mice of one model cannot be told apart.
+    pub(super) whose: Option<Layout>,
+    /// What buttons were written to do; none when the note could not be read, and then it is only not known whether the
+    /// profile is stored, and nothing is sent for it.
     pub(super) keys: Vec<RawKey>,
     /// The place that was asked about; `None` for all of them.
     pub(super) at: Option<u16>,
 }
 
 impl Unstored {
-    /// What still stands when the profile reads `now`: a key that does something else lost our change. `None` when
+    /// Whether it says something of a device whose places are `whose`.
+    pub(super) fn is_of(&self, whose: Option<Layout>) -> bool {
+        self.keys.is_empty() || self.whose == whose
+    }
+
+    /// What still stands when the profile reads `now`: a button that does something else lost our change. `None` when
     /// nothing is left of it.
     pub(super) fn still(&self, now: &[RawKey]) -> Option<Self> {
         let keys: Vec<RawKey> = self
@@ -74,7 +83,7 @@ impl Unstored {
             .copied()
             .filter(|k| now.contains(k))
             .collect();
-        (self.keys.is_empty() || !keys.is_empty()).then_some(Self { keys, at: self.at })
+        (self.keys.is_empty() || !keys.is_empty()).then_some(Self { keys, ..*self })
     }
 }
 
@@ -126,15 +135,22 @@ impl Backups {
         }
     }
 
-    /// Writes or, with `None`, removes that note.
+    /// Writes or, with `None`, removes that note. With `was`, only while the note still says that: one that another
+    /// program took away meanwhile does not come back. The app and `dcx` take no turns here, so one that changes between
+    /// that look and the rename is written over.
     pub(super) fn note_unstored(
         &self,
         id: DeviceId,
         profile: u8,
         what: Option<&Unstored>,
+        was: Option<&Unstored>,
     ) -> Result<(), Failure> {
+        let stale = || was.is_some_and(|was| self.unstored(id, profile).as_ref() != Some(was));
         let path = self.note(id, profile);
         let Some(what) = what else {
+            if stale() {
+                return Ok(());
+            }
             return match fs::remove_file(path) {
                 Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
                 Err(_) | Ok(()) => Ok(()),
@@ -146,6 +162,9 @@ impl Backups {
         let written = create(&temp).and_then(|mut file| {
             file.write_all(&bytes)?;
             file.sync_all()?;
+            if stale() {
+                return fs::remove_file(&temp);
+            }
             fs::rename(&temp, &path)
         });
         written.inspect_err(|_| {
