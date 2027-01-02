@@ -431,6 +431,8 @@ pub(super) const fn scene_setting(what: What) -> bool {
         | What::Touch
         | What::Microphone
         | What::AutoOff
+        // Nothing reads it, so no scene can keep or put back one.
+        | What::Curve
         | What::Key(_) => false,
     }
 }

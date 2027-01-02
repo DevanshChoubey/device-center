@@ -101,6 +101,7 @@ pub(super) fn change(what: What, byte: u8, last: Option<&[u8]>) -> Option<Vec<u8
         What::AutoOff if byte == 0 => Some(vec![0, 5]),
         What::AutoOff => Some(vec![1, byte]),
         What::Cancelling
+        | What::Curve
         | What::GameMode
         | What::MovieMode
         | What::SpatialAudio

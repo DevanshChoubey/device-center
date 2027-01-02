@@ -605,7 +605,7 @@ model by model, and why it is changed or only read:
   read, and no change is ever sent to it; the app shows its values with a footnote that says so
   (G125). The DIZO entries carry no settings, so only their battery is read.
 - **The app and `dcx`.** "Settings in the app (G105)" means the device page has the settings: every confirmed
-  model has one. Gestures, the hearing profile, custom equalizer presets (read only), find my earbuds and the dual
+  model has one. Gestures, the hearing profile, custom equalizer presets (a saved curve can be changed, none is added or deleted), find my earbuds and the dual
   connection device list are on that page too (G142), where the model has them. On some models game
   mode, 3D audio and dual connection are changed, in the app and `dcx`, only once the earbuds have said on this connection how they
   switch them; until then they are shown, with the reason.

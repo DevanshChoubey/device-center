@@ -1,5 +1,5 @@
 # provenance: derived-doc
-# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/tozo/research/vectors.json (what a real AeroSound6 Pro told TOZO 5.5.1: firmware, batteries, noise control, touch; the other three values are ours); read 2026-12-28
+# source: https://github.com/Omega-Destroyer/PairFree at 67877f4, data/tozo/research/vectors.json (what a real AeroSound6 Pro told TOZO 5.5.1: firmware, batteries, noise control, touch and, since 2027-01-01, the senior equalizer curve; the other three values are ours); read 2026-12-28
 # model: TOZO AeroSound6 Pro
 # address: 02:00:00:00:00:01
 # name: TOZO AeroSound6 Pro
@@ -18,3 +18,5 @@
 60 in 00 03 0a 00 03 0a 06 00 01 02 00 05 00 1b
 60 out 00 25 00 00
 70 in 00 25 01 00 00
+70 out 00 18 00 00
+80 in 00 18 28 14 00 1d 00 32 00 1d 00 64 00 10 00 c8 00 08 00 90 01 00 01 20 03 07 01 40 06 09 01 80 0c 0f 01 00 19 10 01 00 32 1e 02 e9

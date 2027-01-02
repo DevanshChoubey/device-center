@@ -772,6 +772,7 @@ mod tests {
             auto_answer: no(),
             hearing_profile: no(),
             custom_eq: no(),
+            custom_before: Vec::new(),
             hosts: no(),
             gestures: dc_api::oppo::OppoGestures::each(|_, _| {
                 read(WriteState::Confirmed(dc_api::oppo::GestureAction::None))

@@ -10,9 +10,12 @@
 //! copied from any of the projects.
 
 pub mod commands;
+pub mod eq;
 pub mod frame;
 pub mod guard;
 pub mod models;
+pub mod onemore_eq;
+pub mod readable;
 pub mod scrub;
 
 mod baseus;
@@ -22,12 +25,14 @@ mod haylou;
 mod jbl;
 mod moondrop;
 mod motorola;
+pub mod motorola_eq;
 mod onemore;
 mod pixel;
 mod qcy;
 mod soundpeats;
 mod technics;
 mod tozo;
+pub mod tozo_eq;
 mod words;
 
 pub use words::{Choice, Key, Preset, Press, Side, What};
@@ -174,6 +179,8 @@ pub enum Heard {
     Form(Option<Protocol>),
     /// The byte a setting has.
     Setting(What, u8),
+    /// An equalizer curve the earbuds can say, with each band's frequency in tenths of a hertz.
+    Curve(eq::Curve, Vec<u32>),
     /// The question was understood and refused.
     Refused,
 }
@@ -271,6 +278,11 @@ pub const fn tells_firmware(protocol: Protocol) -> bool {
 /// What `frame` says of `model`. Empty for a message that says nothing we know.
 #[must_use]
 pub fn heard(model: &models::Model, frame: &frame::Frame) -> Vec<Heard> {
+    if let Some((curve, frequencies)) =
+        readable::form(model).and_then(|f| f.read(frame.command, &frame.payload))
+    {
+        return vec![Heard::Curve(curve, frequencies)];
+    }
     match model.protocol {
         Protocol::Soundpeats => soundpeats::heard(model, frame),
         Protocol::EarfunGaia => earfun::gaia_heard(model, frame),

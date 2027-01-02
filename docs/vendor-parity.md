@@ -491,7 +491,7 @@ An iPhone or Mac owner uninstalls nothing, as this is part of the system. We mat
 | Noise control | high | yes on confirmed models; `api/oppo.rs` | device | the same |
 | Controls: what two or three taps do [HM1] | medium | yes on confirmed models; `protocol/oppo/gestures.rs` | device | the same |
 | Equalizer presets (HeyMelody's side: not verified) | high | yes on confirmed models; `api/oppo.rs` | device | |
-| Own equalizer (not verified) | medium | read only; `protocol/oppo/custom_eq.rs` | device | no owner's report names it |
+| Own equalizer (not verified) | medium | yes, on 66 models with realme's: changing a curve that is already saved, never adding or deleting one; `protocol/oppo/custom_eq.rs`, `api/session/oppo/curve.rs` | device | nobody is known to have tried it |
 | Golden Sound, personal noise cancelling [HM1, HM2] | low | partly: a stored profile on and off; `api/oppo.rs` | app, then device | the test is left out: hearing |
 | Hi-Res sound [HM2] | medium | read only; `api/oppo.rs` | device | restarts the link, so nothing confirms it |
 | Two devices at once [HM2] | high | partly: where an owner named it; `api/oppo.rs` | device | |
@@ -710,7 +710,6 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Loud volume notice | Google Pixel Buds | (g) protects the hearing | nothing | `pixel/guard/lists.rs` |
 | Every change | OPPO, OnePlus, Realme, DIZO: 22 models read for their battery only | (g) no settings are known for the model | an owner of the model: each setting changed once and seen to work | `oppo/guard.rs` |
 | Voice boost, wind, 3D audio, some equalizers | OPPO, OnePlus, Realme, confirmed models | (g) the owner's report does not name that setting | the same, for that one setting | `oppo/guard/lists.rs` |
-| Own equalizer | the same | (b) whether saving also selects it | HeyMelody saving a curve while another preset is on (`04 18`) | the same |
 | Hi-Res sound | the same | (f) it restarts the link | a reading after the restart that shows it, on a real pair | the same |
 | Game mode where the capabilities are unclear | the same, Buds 4 among them | (b) which bit counts | the answer to the capabilities question, and what the app sends | `oppo/guard.rs` |
 | "Voice assistant" as an action | the same | (b) `03` or `04` | the app choosing it once | `oppo/gestures.rs` |
@@ -749,9 +748,9 @@ We searched for no others in a systematic way: two more searches (Buds FE equali
 | Two devices where LDAC ends it, LDAC, sleep mode, equalizer, gestures of the older JieLi models and of those with ZR's chips, in-ear detection `2C` | QCY | (e) the first two restart the earbuds; (b) for sleep mode; (g) the rest is not built | for sleep mode a listener; else building | `earbuds/models/qcy.rs`, `qcy_items.rs` |
 | Everything | TOZO on Airoha's and JuXin's protocols | (g) not built | building | `earbuds/models/tozo.rs` |
 | Noise control | TOZO NC9 Pro, Open X2 Pro | (g) a mark of theirs is explained nowhere | an owner who says which modes the maker's app shows | the same |
-| Spatial audio, LDAC, equalizer | TOZO | (e) the first two may restart the earbuds; (g) the equalizer is not built | a page that says so first | the same |
+| Spatial audio, LDAC | TOZO | (e) they may restart the earbuds (the own equalizer is there on 37 models since 2027-01-02) | a page that says so first | the same |
 | Everything | boAt | (g) two chip families need a key; the third names a service that a real one does not list | a recording of the app with one model | `docs/earbuds-id-audit.md` |
-| Equalizer, presets and own curve | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it, so a change could never be confirmed | nothing: it is "Send" without a shown state (`docs/try-it.md`), if the owner wants it | `earbuds/guard.rs` |
+| Equalizer, presets | SOUNDPEATS, TRUEFREE, EarFun | (g) the earbuds cannot be asked for it. Their own curve can be sent since 2027-01-02, without a shown state | nothing: "Send" would do for the presets too | `earbuds/guard.rs` |
 | Two devices at once | SOUNDPEATS, TRUEFREE, most EarFun models | (e) the change drops the link and switches the codec, or restarts the earbuds | a page that says so first | the same |
 | Kind of noise cancelling | SOUNDPEATS C30 | (b) its firmware takes other values than it tells | the app choosing each once | `earbuds/models/soundpeats.rs` |
 | Touch controls | Some older SOUNDPEATS models | (a) that the switch is written the other way round is inferred | the app switching it once | the same |

@@ -1,0 +1,33 @@
+# provenance: derived-upstream and derived-private
+# upstream: as oppo_nord4_init_derived.txt; the custom equalizer list has the layout of derived-private: PN-OPPO-368
+# model: OnePlus Nord Buds 4
+# address: 02:00:00:00:00:01
+# name: Trail Buds
+# derived-from: the Nord Buds 4 script of crates/dc-api/src/session/oppo/tests/nord.rs with the handshake answer of nord3.rs (AIR7_PRO_BITMAP, used for its bits: custom curves and the device list)
+# note: everything else is synthetic: one saved curve "Gym" of ten bands, selected, and the mock's device list
+0 out aa 07 00 00 00 01 01 00 00
+10 in aa 10 00 00 00 81 01 09 00 00 bf 4f 5a e6 65 dc 40 04
+20 out aa 0b 00 00 05 02 02 04 00 03 01 02 03
+30 in aa 08 00 00 05 82 02 01 00 00
+40 out aa 07 00 00 03 01 03 00 00
+50 in aa 0b 00 00 03 81 03 04 00 00 14 70 06
+60 out aa 07 00 00 05 01 04 00 00
+70 in aa 14 00 00 05 81 04 0d 00 00 00 42 54 2c 31 2e 32 2e 33 2e 34 00
+80 out aa 07 00 00 06 01 05 00 00
+90 in aa 0f 00 00 06 81 05 08 00 00 03 01 50 02 4b 03 3c
+100 out aa 09 00 00 0c 01 06 02 00 01 01
+110 in aa 0b 00 00 0c 81 06 04 00 00 01 01 08
+120 out aa 0c 00 00 0d 01 07 05 00 04 04 11 1b 1d
+130 in aa 11 00 00 0d 81 07 0a 00 00 04 04 01 11 01 1b 01 1d 01
+140 out aa 07 00 00 0f 01 08 00 00
+150 in aa 09 00 00 0f 81 08 02 00 00 01
+160 out aa 07 00 00 24 01 09 00 00
+170 in aa 0b 00 00 24 81 09 04 00 00 fb 05 02
+180 out aa 07 00 00 08 01 0a 00 00
+190 in aa 29 00 00 08 81 0a 22 00 00 08 01 01 01 01 01 01 02 06 01 01 03 05 01 01 04 08 02 01 01 01 02 01 02 06 02 01 03 05 02 01 04 08
+200 out aa 07 00 00 22 01 0b 00 00
+210 in aa 30 00 00 22 81 0b 29 00 00 01 01 fa 06 01 03 47 79 6d 0a 1f 00 fe 3e 00 ff 7d 00 00 fa 00 01 f4 01 02 e8 03 03 d0 07 02 a0 0f 01 40 1f 00 80 3e ff
+220 out aa 09 00 00 0d 01 0c 02 00 01 0b
+230 in aa 0b 00 00 0d 81 0c 04 00 00 01 0b 00
+240 out aa 07 00 00 12 01 0d 00 00
+250 in aa 1e 00 00 12 81 0d 17 00 00 01 21 00 00 00 00 02 0e 02 01 0b 44 65 73 6b 20 4c 61 70 74 6f 70

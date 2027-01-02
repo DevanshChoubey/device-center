@@ -45,6 +45,7 @@ fn keys(heard: &[Heard]) -> Vec<(Side, Press, u8)> {
             | Heard::Battery(_)
             | Heard::Version(_)
             | Heard::Form(_)
+            | Heard::Curve(..)
             | Heard::Refused => None,
         })
         .collect()

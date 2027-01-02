@@ -296,6 +296,8 @@ pub(crate) struct Shared {
     last_connected: Mutex<Option<DeviceId>>,
     /// What a person tries on their own earbuds, and what they opened.
     pub(crate) buds: crate::buds_trials::Desk,
+    /// The curves kept before they were changed.
+    pub(crate) curves: crate::saved_curves::Curves,
     /// Where the person chose a link to AirPods.
     pub(crate) apple_links: crate::apple_link::Desk,
 }
@@ -543,6 +545,7 @@ impl DeviceManager {
             servers: Mutex::new(Vec::new()),
             last_connected: Mutex::new(None),
             buds: crate::buds_trials::Desk::default(),
+            curves: crate::saved_curves::Curves::default(),
             apple_links,
         });
         let (shutdown, shutdown_rx) = oneshot::channel();
